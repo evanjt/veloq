@@ -460,6 +460,11 @@ pub(crate) fn set_files_root(root: &str) {
     *DOCUMENTS_DIR.lock_recover() = (!root.is_empty()).then(|| PathBuf::from(root));
 }
 
+/// The documents directory the app last handed over, `None` until it has.
+pub(crate) fn files_root() -> Option<PathBuf> {
+    DOCUMENTS_DIR.lock_recover().clone()
+}
+
 /// Where a file a row names sits now, `None` while it cannot be known.
 ///
 /// A name relative to the documents directory resolves against the live one,
@@ -560,6 +565,32 @@ fn stage_shared_lift(
     })?
     .ok()??;
     let path = Path::new(&ride.fit_path).with_file_name(format!("shared-{}.fit", ride.id));
+    crate::atomic_file::write_atomically(&path, &bytes).ok()?;
+    ride.fit_path = path.to_string_lossy().into_owned();
+    Some(StagedFit(ride.fit_path.clone()))
+}
+
+/// The file an upload is sent as when the athlete changed the sport of a
+/// recording that has not landed: the file's bytes with that sport written
+/// into them, beside the file and removed when the attempt ends. The file the
+/// row names and the kept original are not touched. `None` when no sport was
+/// edited, it is the one the file holds, or the file cannot be rewritten, and
+/// the file is sent as it is.
+fn stage_edited_sport(
+    install: u64,
+    ride: &mut FfiRecordingEntry,
+    resolution: &Resolution,
+) -> Option<StagedFit> {
+    if resolution.bytes == Bytes::Manual {
+        return None;
+    }
+    let sport = under(install, |e| {
+        crate::persistence::activity::edits::unsent_for(&e.db, ride)
+    })??
+    .sport
+    .filter(|sport| *sport != ride.activity_type)?;
+    let bytes = crate::fit::write::with_sport(&std::fs::read(&ride.fit_path).ok()?, &sport)?;
+    let path = Path::new(&ride.fit_path).with_file_name(format!("sport-{}.fit", ride.id));
     crate::atomic_file::write_atomically(&path, &bytes).ok()?;
     ride.fit_path = path.to_string_lossy().into_owned();
     Some(StagedFit(ride.fit_path.clone()))
@@ -809,6 +840,8 @@ fn upload_ride_under(
     } else {
         stage_shared_lift(install, &mut ride, &resolution)
     };
+    let mut ride = ride;
+    let _sport_staged = stage_edited_sport(install, &mut ride, &resolution);
     let (ride, lift) = with_strength_description(install, ride);
     let result = send_and_settle(
         install,
@@ -843,6 +876,35 @@ static NEXT_GENERATION: std::sync::atomic::AtomicU64 = std::sync::atomic::Atomic
 
 fn in_flight() -> std::sync::MutexGuard<'static, HashMap<String, Run>> {
     IN_FLIGHT.lock_recover()
+}
+
+/// Runs live when a partial clear began, by ride and generation. A run's
+/// outcome write is refused once the install has moved, so its row would stay
+/// `uploading`; each is released as in doubt when its run ends.
+static OWED_RELEASE: LazyLock<Mutex<HashMap<String, u64>>> =
+    LazyLock::new(|| Mutex::new(HashMap::new()));
+
+/// Mark every live run as owing its ride a release, ahead of a partial clear
+/// that moves the install. A run that ends before the move has settled its
+/// row and the release finds nothing uploading; one that ends after it has its
+/// write refused, and the release is what moves the row on.
+pub(crate) fn owe_release_to_live_runs() {
+    let live: Vec<(String, u64)> = in_flight()
+        .iter()
+        .map(|(id, run)| (id.clone(), run.generation))
+        .collect();
+    OWED_RELEASE.lock_recover().extend(live);
+}
+
+/// Release a ride whose run ended after its install moved, under the install
+/// now open, so the next drain looks on the target before it sends again.
+fn release_after_retired_run(id: &str) {
+    let now_ms = crate::persistence::attempts::now_ms();
+    let open = crate::persistence::engine_install();
+    let released = under(open, |e| e.release_stranded_upload(id, now_ms));
+    if let Some(Err(err)) = released {
+        log::warn!("veloqrs: [upload] could not release {id} after a clear: {err}");
+    }
 }
 
 /// One run's hold on a ride between its begin and its outcome. Dropped without
@@ -886,14 +948,29 @@ impl Flight {
 
     /// Remove this run's own entry, and nobody else's.
     fn leave(&self) -> Vec<mpsc::Sender<FfiUploadResult>> {
-        let mut flights = in_flight();
-        match flights.get(&self.id) {
-            Some(run) if run.generation == self.generation => flights
-                .remove(&self.id)
-                .map(|run| run.waiters)
-                .unwrap_or_default(),
-            _ => Vec::new(),
+        let waiters = {
+            let mut flights = in_flight();
+            match flights.get(&self.id) {
+                Some(run) if run.generation == self.generation => flights
+                    .remove(&self.id)
+                    .map(|run| run.waiters)
+                    .unwrap_or_default(),
+                _ => return Vec::new(),
+            }
+        };
+        let owed = {
+            let mut owed = OWED_RELEASE.lock_recover();
+            match owed.get(&self.id) {
+                Some(generation) if *generation == self.generation => {
+                    owed.remove(&self.id).is_some()
+                }
+                _ => false,
+            }
+        };
+        if owed {
+            release_after_retired_run(&self.id);
         }
+        waiters
     }
 
     fn land(self, result: &FfiUploadResult) {

@@ -22,10 +22,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/activity_columns.rs#fit_line
   - says: No line is drawn for fewer than two points or for points that all share one horizontal value.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/activity_columns.rs#fit_line
-  - says: Normalised power is the fourth root of the mean fourth power of the 30 second rolling mean of power.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs#normalised_power
-  - says: The efficiency factor needs power, and decoupling compares it between the two halves of the activity by time.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs#efficiency
+  - says: Normalised power, efficiency factor and decoupling are intervals.icu's, and are blank for an activity it does not hold.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs
   - says: A change on Periods is marked only when it passes a deadband set for each figure, and fatigue, form, climb and load carry no good or bad.
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend_table.rs#TREND_METRICS
   - says: The percentage change is the move over the earlier total, rounded, and absent when the earlier total is not above zero.
@@ -56,6 +54,8 @@ One chart holds up to {{fact link.curveWindows}} windows, each a period, so this
 
 Two periods side by side, **{{label connectPage.periods.a}}** and **{{label connectPage.periods.b}}**, with each figure's total and the change between them. **{{label connectPage.periods.swap}}** exchanges them.
 
+The time-in-zone and curve panels read one sport, chosen above them and kept in the address. The page starts on the sport with the most time across the two periods. Cycling is read by power; running and swimming are read by heart rate for zones and by pace for the curve.
+
 A mark is drawn only when the move passes a deadband that belongs to the figure: fitness and fatigue must move by more than a point, and form by twice that, since form is the difference of the two. The percentage is the move over the earlier total, rounded to a whole number, and it is left off when the earlier total is nil.
 
 Fatigue, form, climb and load carry no good or bad, because a higher figure is neither. Fitness and the hours, activities and distance of a week do.
@@ -68,8 +68,4 @@ When either period is not fully on the phone, the page says **{{label connectPag
 
 The line is an ordinary least squares fit, `y = a + bx`. The spread beside it is how far the points sit from the line: the square root of the sum of the squared gaps divided by the number of points less two. A line through a single pair fits them exactly, so their spread is zero. No line is drawn for a single point, or when every point shares one horizontal value.
 
-Three of the figures are worked out from the activity's own data:
-
-- **{{label connectPage.explore.figure.normalisedPower}}** is the fourth root of the mean fourth power of a {{fact rideScore.rollingSeconds}} second rolling mean of power. It needs a power meter.
-- **{{label connectPage.explore.figure.efficiencyFactor}}** is normalised power divided by mean heart rate, and needs power.
-- **{{label connectPage.explore.figure.decoupling}}** is the efficiency factor of the first half less that of the second, over the first, as a percentage, with the halves cut by time. A positive figure means the second half gave less power for each heartbeat.
+Three of the figures are intervals.icu's, and Veloq works none of them out: **{{label connectPage.explore.figure.normalisedPower}}**, **{{label connectPage.explore.figure.efficiencyFactor}}** and **{{label connectPage.explore.figure.decoupling}}**. An activity intervals.icu does not hold is blank for all three, not zero.

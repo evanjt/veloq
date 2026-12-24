@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
-import { AppState, StyleSheet, View } from 'react-native';
+import { AppState, ScrollView, StyleSheet, View } from 'react-native';
 import * as Clipboard from 'expo-clipboard';
 import { useTranslation } from 'react-i18next';
 
@@ -14,7 +14,7 @@ import {
 } from '@/shared/ui';
 import type { TextFieldHandle } from '@/shared/ui/TextField';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, layout, spacing } from '@/theme';
+import { colors, darkColors, layout, opacity, spacing } from '@/theme';
 
 interface GarminKeySheetProps {
   visible: boolean;
@@ -83,12 +83,21 @@ export function GarminKeySheet({
 
   return (
     <FullWindowModal visible={visible} transparent animationType="slide" onRequestClose={onDismiss}>
-      <View style={styles.backdrop}>
-        <KeyboardLift testID="garmin-key-sheet-lift">
+      <View testID="garmin-key-sheet-backdrop" style={styles.backdrop}>
+        <KeyboardLift testID="garmin-key-sheet-lift" style={styles.lift}>
           <View
             testID="garmin-key-sheet"
-            style={[styles.sheet, { backgroundColor: themeColors.surfacePage }]}
+            style={[
+              styles.sheet,
+              { backgroundColor: themeColors.surfaceRaised, borderColor: themeColors.border },
+            ]}
           >
+            <ScrollView
+              testID="garmin-key-sheet-scroll"
+              contentContainerStyle={styles.content}
+              keyboardShouldPersistTaps="handled"
+              showsVerticalScrollIndicator={false}
+            >
             <Txt role="bodyBold">{title}</Txt>
             {description ? (
               <Txt role="bodySmall" tone="secondary">
@@ -155,6 +164,7 @@ export function GarminKeySheet({
               onPress={onDismiss}
               disabled={busy}
             />
+            </ScrollView>
           </View>
         </KeyboardLift>
       </View>
@@ -167,10 +177,14 @@ const styles = StyleSheet.create({
     flex: 1,
     justifyContent: 'flex-end',
     padding: spacing.md,
+    backgroundColor: opacity.overlay.scrim,
   },
+  lift: { flexShrink: 1 },
   sheet: {
-    gap: spacing.sm,
-    padding: spacing.md,
+    flexShrink: 1,
+    borderWidth: StyleSheet.hairlineWidth,
     borderRadius: layout.borderRadiusXxl,
+    overflow: 'hidden',
   },
+  content: { gap: spacing.sm, padding: spacing.md },
 });

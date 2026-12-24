@@ -1,6 +1,6 @@
 import { useState, useCallback } from 'react';
 import { useTranslation } from 'react-i18next';
-import { settings, strength, type GpxFile, type StrengthFile } from 'veloqrs';
+import { strength, type GpxFile, type StrengthFile } from 'veloqrs';
 import {
   buildActivityFitFile,
   buildActivityGpxFile,
@@ -10,24 +10,8 @@ import {
   buildSectionGpxFile,
 } from '@/shared/native/gpxFile';
 import { shareFile, shareFileBytes, type ShareAnchor } from '@/shared/native/shareFile';
-import { chooseAction, inform } from '@/shared/ui/dialog';
-import { writeSettingsNow } from '@/shared/storage/settingsStorage';
-
-const RADIUS_KEY = '__export_privacy_radius_m';
-const HOME_CHOSEN_KEY = '__export_home_chosen';
-
-/** Metres left out at each end when the athlete asks for the start and end to be left out. */
-const LEAVE_OUT_RADIUS_M = '250';
-
-/** Whether the athlete has said what an activity or route file shows of its start and end. */
-function privacyAnswered(): boolean {
-  try {
-    return settings.getSetting(RADIUS_KEY) != null;
-  } catch {
-    // A read that fails is not an unanswered question: the engine refuses the file itself.
-    return true;
-  }
-}
+import { inform } from '@/shared/ui/dialog';
+import { awaitExportPrivacyAnswer } from '../lib/exportPrivacyAnswer';
 
 /** An activity shared by id: the engine reads its track and names it. */
 interface ExportParams {
@@ -55,10 +39,10 @@ export function useGpxExport() {
   const { t } = useTranslation();
 
   /**
-   * Build the engine's file, then send it. An activity or route file asks once,
-   * while the athlete has not answered, whether to leave the start and end out,
-   * and a dismissal shares nothing. Nothing is sent, and the athlete is
-   * told why, when the engine builds nothing. A failure is reported, not thrown.
+   * Build the engine's file, then send it. An activity or route file awaits the
+   * export privacy answer before it is built, so a dismissal shares nothing.
+   * Nothing is sent, and the athlete is told why, when the engine builds
+   * nothing. A failure is reported, not thrown.
    */
   const share = useCallback(
     async function shareFile<F extends { filename: string }>(
@@ -69,30 +53,7 @@ export function useGpxExport() {
       asksPrivacy = false
     ): Promise<void> {
       if (exporting) return;
-      if (asksPrivacy && !privacyAnswered()) {
-        chooseAction({
-          title: t('export.privacyAskTitle'),
-          message: t('export.privacyAskMessage'),
-          cancelLabel: t('common.cancel'),
-          actions: [
-            {
-              label: t('export.privacyAskWhole'),
-              onPress: () => {
-                if (writeSettingsNow({ [RADIUS_KEY]: '0' }))
-                  void shareFile(kind, build, send, failure);
-              },
-            },
-            {
-              label: t('export.privacyAskLeaveOut'),
-              onPress: () => {
-                if (writeSettingsNow({ [RADIUS_KEY]: LEAVE_OUT_RADIUS_M, [HOME_CHOSEN_KEY]: '1' }))
-                  void shareFile(kind, build, send, failure);
-              },
-            },
-          ],
-        });
-        return;
-      }
+      if (asksPrivacy && !(await awaitExportPrivacyAnswer(t))) return;
       setExportingKind(kind);
       try {
         const file = build();

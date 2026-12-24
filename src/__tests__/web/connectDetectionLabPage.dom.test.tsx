@@ -8,7 +8,8 @@
  * order and writes no setting, and a released grouping control asks one grouping run; Keep, once confirmed, sends one section config write carrying the
  * values under trial and nothing else; Discard sends no write; a start the phone refuses as busy
  * says so; leaving with changed values asks first. The detection settings offer the lab only on a
- * phone that lists the preview methods.
+ * phone that lists the preview methods. Keep is enabled only for the values the lab has drawn: a
+ * changed value that is refused, still running or failed leaves it off.
  */
 
 import { act, fireEvent, screen, within } from '@testing-library/react';
@@ -59,12 +60,23 @@ const LAB_ASKS = [
   'detection.previewCancel',
 ];
 
+/**
+ * The demo phone. A finished run's payload carries the config its start was asked, as the engine
+ * does, so a preview of the values under trial is taken as one; the fixture's own config is the
+ * same for every run and would match none of them.
+ */
 function demoPhone(over: Record<string, unknown> = {}, methods?: readonly string[]) {
+  let started: object | null = null;
   return fakePhone((method, params) => {
     if (method in over) return over[method];
     if (SETTING_WRITES.includes(method)) return {};
+    if (method === 'detection.previewStart') started = (params as { config: object }).config;
     const answer = answerAsk(SCRIPT, method, params as Record<string, unknown>);
     if (answer.error !== undefined) throw new Error(answer.error);
+    const taken = answer.result as { payload: { config: object } | null } | undefined;
+    if (method === 'detection.previewTake' && taken?.payload && started) {
+      return { payload: { ...taken.payload, config: started } };
+    }
     return answer.result;
   }, methods);
 }
@@ -114,6 +126,8 @@ async function release(field: string) {
   });
   await settle();
 }
+
+const keepButton = () => document.querySelector('#detection-lab-keep') as HTMLButtonElement;
 
 describe('the detection lab page', () => {
   it('opens on the live catalogue and runs nothing until a slider is released', async () => {
@@ -261,6 +275,95 @@ describe('the detection lab page', () => {
     expect((document.querySelector('#detection-lab-keep') as HTMLButtonElement).disabled).toBe(
       false
     );
+  });
+
+  it('keeps Keep disabled when a changed value is refused, while the map still shows the older preview', async () => {
+    const over: Record<string, unknown> = {};
+    await open('#/detection?minActivities=5', demoPhone(over));
+    expect(keepButton().disabled).toBe(false);
+    over['detection.previewStart'] = { outcome: 'busy', retryAtMs: null, hold: null };
+    await release('minActivities');
+    expect(location.hash).toBe('#/detection?minActivities=6');
+    expect(document.querySelector('[data-notice="busy"]')).not.toBeNull();
+    expect(document.querySelector('#detection-lab-map')?.getAttribute('data-state')).toBe(
+      'complete'
+    );
+    expect(keepButton().disabled).toBe(true);
+  });
+
+  it.each([
+    [
+      'a run in progress',
+      {
+        'detection.previewProgress': {
+          state: 'running',
+          phase: 'matching',
+          completed: 3,
+          total: 6,
+          percent: 50,
+        },
+      },
+    ],
+    [
+      'a failed run',
+      {
+        'detection.previewProgress': {
+          state: 'failed',
+          phase: '',
+          completed: 0,
+          total: 0,
+          percent: 0,
+        },
+      },
+    ],
+  ])('keeps Keep disabled after a changed value starts %s', async (_, after) => {
+    const over: Record<string, unknown> = {};
+    await open('#/detection?minActivities=5', demoPhone(over));
+    expect(keepButton().disabled).toBe(false);
+    Object.assign(over, after);
+    await release('minActivities');
+    expect(location.hash).toBe('#/detection?minActivities=6');
+    expect(keepButton().disabled).toBe(true);
+  });
+
+  it('keeps Keep disabled while a run is in flight for the values the drawn preview ran with', async () => {
+    const over: Record<string, unknown> = {};
+    await open('#/detection?minActivities=5', demoPhone(over));
+    expect(keepButton().disabled).toBe(false);
+    over['detection.previewProgress'] = {
+      state: 'running',
+      phase: 'matching',
+      completed: 3,
+      total: 6,
+      percent: 50,
+    };
+    await release('minActivities');
+    const input = document.querySelector('#detection-lab-minActivities') as HTMLInputElement;
+    await act(async () => {
+      fireEvent.change(input, { target: { value: '5' } });
+    });
+    await act(async () => {
+      fireEvent.keyDown(input, { key: 'Enter' });
+    });
+    await settle();
+    expect(location.hash).toBe('#/detection?minActivities=5');
+    expect(document.querySelector('#detection-lab-progress')).not.toBeNull();
+    expect(keepButton().disabled).toBe(true);
+  });
+
+  it('keeps Keep disabled in sections mode while a strictness value is under trial, which only the grouping mode draws', async () => {
+    await open('#/detection?minActivities=5&endpointThreshold=210');
+    expect(keepButton().disabled).toBe(true);
+  });
+
+  it('keeps Keep disabled in grouping mode while a section value is under trial, which only the sections mode draws', async () => {
+    await open('#/detection?mode=grouping&minActivities=5&endpointThreshold=210');
+    expect(keepButton().disabled).toBe(true);
+  });
+
+  it('enables Keep in grouping mode once the grouping of the strictness under trial is drawn', async () => {
+    await open('#/detection?mode=grouping&endpointThreshold=210');
+    expect(keepButton().disabled).toBe(false);
   });
 
   it('draws the held notice above the map, outside the controls', async () => {

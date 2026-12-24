@@ -117,24 +117,28 @@ export type ExerciseListRow = {
   trend: number[];
 };
 
-const rowOf = (row: IndexRow, equipment: ReadonlyMap<number, string>): ExerciseListRow => ({
-  id: exerciseId({ category: row.exerciseCategory, name: row.exerciseNameId }),
-  category: row.exerciseCategory,
-  name: row.exerciseName,
-  primary: row.primaryMuscles,
-  secondary: row.secondaryMuscles,
-  equipment: equipment.get(row.exerciseCategory) ?? null,
-  sessions: row.sessions,
-  lastDone: row.lastDone,
-  bestSet: row.bestSet,
-  oneRepMax: row.oneRepMax,
-  trend: row.recentOneRepMax.map((record) => record.value),
-});
+const rowOf = (row: IndexRow, equipment: ReadonlyMap<string, string>): ExerciseListRow => {
+  const id = exerciseId({ category: row.exerciseCategory, name: row.exerciseNameId });
+  return {
+    id,
+    category: row.exerciseCategory,
+    name: row.exerciseName,
+    primary: row.primaryMuscles,
+    secondary: row.secondaryMuscles,
+    // A row with no name id has no exercise to look up, so it is left blank rather than guessed.
+    equipment: row.exerciseNameId === null ? null : equipment.get(id) ?? null,
+    sessions: row.sessions,
+    lastDone: row.lastDone,
+    bestSet: row.bestSet,
+    oneRepMax: row.oneRepMax,
+    trend: row.recentOneRepMax.map((record) => record.value),
+  };
+};
 
 /** Every exercise the view keeps, in its order. `names` gives a muscle's words for the search. */
 export function exerciseListRows(
   index: readonly IndexRow[],
-  equipment: ReadonlyMap<number, string>,
+  equipment: ReadonlyMap<string, string>,
   view: ExercisesView,
   names: (slug: string) => string = (slug) => slug
 ): ExerciseListRow[] {
@@ -167,13 +171,19 @@ export function exerciseListRows(
   );
 }
 
-/** The equipment each exercise category is done with, from the picker's rows. */
-export function equipmentByCategory(
-  rows: readonly { category: number; equipment: string }[]
-): Map<number, string> {
-  const held = new Map<number, string>();
-  for (const row of rows) if (!held.has(row.category)) held.set(row.category, row.equipment);
-  return held;
+/**
+ * The equipment each exercise is done with, keyed by its id, from the picker's rows. A category's
+ * exercises differ (a barbell and a dumbbell bench press share one), so a category cannot answer.
+ */
+export function equipmentByExercise(
+  rows: readonly { category: number; name: number; equipment: string }[]
+): Map<string, string> {
+  return new Map(
+    rows.map((row): [string, string] => [
+      exerciseId({ category: row.category, name: row.name }),
+      row.equipment,
+    ])
+  );
 }
 
 /** The Compare entry of the table's bulk bar: two to four exercises. */

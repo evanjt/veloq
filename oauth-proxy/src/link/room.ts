@@ -136,8 +136,9 @@ export function clientAddress(request: Request): string {
 function limitKey(address: string): string {
   const groups = address.includes(':') ? expandIpv6(address) : null;
   if (!groups) return address;
+  const [carried6 = 0, carried7 = 0] = groups.slice(6);
   if (groups.slice(0, 5).every((group) => group === 0) && groups[5] === 0xffff) {
-    return [groups[6] >> 8, groups[6] & 0xff, groups[7] >> 8, groups[7] & 0xff].join('.');
+    return [carried6 >> 8, carried6 & 0xff, carried7 >> 8, carried7 & 0xff].join('.');
   }
   const prefix = groups
     .slice(0, 4)
@@ -153,14 +154,15 @@ function expandIpv6(address: string): number[] | null {
   if (dotted) {
     const octets = dotted.slice(1).map(Number);
     if (octets.some((octet) => octet > 255)) return null;
-    const high = ((octets[0] << 8) | octets[1]).toString(16);
-    const low = ((octets[2] << 8) | octets[3]).toString(16);
+    const [a = 0, b = 0, c = 0, d = 0] = octets;
+    const high = ((a << 8) | b).toString(16);
+    const low = ((c << 8) | d).toString(16);
     text = `${address.slice(0, dotted.index)}${high}:${low}`;
   }
   const halves = text.split('::');
   if (halves.length > 2) return null;
-  const head = parseGroups(halves[0]);
-  const tail = halves.length === 2 ? parseGroups(halves[1]) : [];
+  const head = parseGroups(halves[0] ?? '');
+  const tail = halves.length === 2 ? parseGroups(halves[1] ?? '') : [];
   if (!head || !tail) return null;
   const elided = 8 - head.length - tail.length;
   if (halves.length === 2 ? elided < 1 : elided !== 0) return null;

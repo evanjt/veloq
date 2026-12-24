@@ -404,6 +404,7 @@ mod every_source_in_every_order {
             athlete_id: Some("athlete".to_string()),
             notes: None,
             rpe: None,
+            name_typed: None,
             uploads: Vec::new(),
         }
     }

@@ -8,6 +8,7 @@ dynamic = ["version"]
 description = "Pair with Veloq, read the library, import rides and export them, from Python over the link"
 readme = "README.md"
 license = "Apache-2.0"
+license-files = ["LICENSE"]
 requires-python = ">=3.11"
 classifiers = [
     "Programming Language :: Python :: 3",
@@ -26,7 +27,12 @@ test = ["pytest>=8", "pytest-timeout>=2.3"]
 manifest-path = "../../modules/veloqrs/rust/veloq-python/Cargo.toml"
 module-name = "veloq._native"
 python-source = "src"
-include = [{ path = "src/veloq/methods.json", format = ["sdist", "wheel"] }]
+# THIRD_PARTY_NOTICES.txt is written by the release workflow from the lock file before the build;
+# a local build has none and takes only the files it finds.
+include = [
+    { path = "src/veloq/methods.json", format = ["sdist", "wheel"] },
+    { path = "THIRD_PARTY_NOTICES.txt", format = ["sdist", "wheel"] },
+]
 
 [tool.pytest.ini_options]
 testpaths = ["tests"]

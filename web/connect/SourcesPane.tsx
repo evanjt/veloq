@@ -12,6 +12,7 @@ import { reasonKey } from './libraryStatus';
 import { SOURCE_NAMES, selectedSource, sourceHref, sourceRows, type SourceRow } from './sources';
 import { Profile } from './settingsParts';
 import type { SettingsReads } from './settingsReads';
+import { ReadNotice } from './shell/StatePanes';
 import { useRead } from './useRead';
 
 const STATE_NAMES: Record<string, ParseKeys> = {
@@ -29,6 +30,8 @@ function stateText(row: SourceRow, t: TFunction): string {
   if (!state) return t('connectPage.sourcesTable.states.notConnected');
   const source = t(SOURCE_NAMES[row.id]);
   switch (state.kind) {
+    case 'loading':
+      return t('connectPage.read.loading');
     case 'removed':
       return t('connectPage.sourcesTable.states.removed');
     case 'accessNeeded':
@@ -108,6 +111,16 @@ export function SourcesPane({
   const selected = selectedSource(query);
   return (
     <>
+      {library.error ? (
+        <ReadNotice
+          error={library.error}
+          subject={t('connectPage.read.subject.library')}
+          onRetry={library.retry}
+        />
+      ) : null}
+      {garmin.error ? (
+        <ReadNotice error={garmin.error} subject={t(SOURCE_NAMES.garmin)} onRetry={garmin.retry} />
+      ) : null}
       <table id="sources-table" className="settings-table">
         <thead>
           <tr>

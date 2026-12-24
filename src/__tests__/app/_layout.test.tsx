@@ -1,6 +1,6 @@
 import type { RoutePath } from '@/shared/app/navigation';
 import React from 'react';
-import { Pressable, Text, type ColorSchemeName } from 'react-native';
+import { AppState, Pressable, Text, type ColorSchemeName } from 'react-native';
 import { Stack, router, type Href } from 'expo-router';
 import { AuthGate, unstable_settings } from '@/app/_layout';
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -19,6 +19,8 @@ import { initialLockState, useAppLock } from '@/shared/app/appLock';
 import { useAppLockFeed } from '@/shared/app/useAppLockFeed';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import type { DeviceUnlockResult } from '@/shared/app/deviceAuthentication';
+import { queryClient } from '@/shared/query/QueryProvider';
+import { queryKeys } from '@/shared/query/queryKeys';
 
 jest.mock('expo-router', () =>
   require('../__shared__/moduleVariants').variants('expo-router', [
@@ -370,6 +372,7 @@ const APPInsightLinkBack = {
   'section/[id]/index': leaf('section'),
   'route/[id]/index': leaf('route'),
   'sheets/insight': leaf('insight sheet'),
+  about: leaf('about'),
   login: leaf('login'),
 };
 
@@ -651,6 +654,30 @@ describe('_layout', () => {
       expect(app.getPathname()).toBe('/insights');
     });
 
+    it('a tab opened from a stack screen ends the tab group already there', async () => {
+      await openApp();
+      await act(async () => navigateTo('/about'));
+      await settleInsightLinkBack();
+      expect(app.getPathname()).toBe('/about');
+
+      await chooseTab('/insights');
+
+      expect(app.getPathname()).toBe('/insights');
+      expect(routeNames()).toEqual(['(tabs)']);
+    });
+
+    it('a tab opened over the insight sheet leaves the sheet and the one tab group', async () => {
+      await openApp();
+      await chooseTab('/insights');
+      await act(async () => navigateTo('/sheets/insight'));
+      await settleInsightLinkBack();
+
+      await chooseTab('/map');
+
+      expect(app.getPathname()).toBe('/map');
+      expect(routeNames()).toEqual(['(tabs)']);
+    });
+
     it('back from a tab chosen on the tab bar goes to the Feed', async () => {
       await openApp();
       await chooseTab('/insights');
@@ -843,6 +870,77 @@ describe('_layout', () => {
       expect(result.getByText('login', hidden)).toBeTruthy();
       expect(result.queryByTestId(lockScreen)).toBeNull();
       expect(mockUnlock).not.toHaveBeenCalled();
+    });
+  });
+
+  describe('zoneOnForeground', () => {
+    /**
+     * Scenario: the phone crosses a zone while Veloq stays in memory, and the app comes back to
+     * the front. The runtime holds the old zone offset until the host says it moved, so a read of
+     * today made first would still be the old day.
+     *
+     * Expected behaviour: the offset is reset before the day is read, so a day that differs in
+     * the new zone resets the feed's query, and a day that is the same leaves it alone.
+     */
+    const resetHost = '__veloqResetTimezoneCache';
+    let change: ((state: string) => void) | null = null;
+    let reset: jest.Mock;
+    let resetQueries: jest.SpyInstance;
+
+    beforeEach(() => {
+      jest.setSystemTime(new Date(2026, 5, 10, 12, 0, 0));
+      signedIn();
+      change = null;
+      jest.spyOn(AppState, 'addEventListener').mockImplementation(((
+        type: string,
+        listener: (state: string) => void
+      ) => {
+        if (type === 'change') change = listener;
+        return { remove: jest.fn() };
+      }) as never);
+      reset = jest.fn();
+      (globalThis as Record<string, unknown>)[resetHost] = reset;
+      resetQueries = jest.spyOn(queryClient, 'resetQueries').mockResolvedValue(undefined);
+    });
+
+    afterEach(() => {
+      delete (globalThis as Record<string, unknown>)[resetHost];
+      jest.restoreAllMocks();
+    });
+
+    async function comeToFront() {
+      await open({ initialUrl: '/' });
+      await settle();
+      resetQueries.mockClear();
+      reset.mockClear();
+      await act(async () => change?.('active'));
+    }
+
+    it('resets the offset before the day is read, so a new day resets the feed', async () => {
+      reset.mockImplementation(() => jest.setSystemTime(new Date(2026, 5, 11, 12, 0, 0)));
+
+      await comeToFront();
+
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(resetQueries).toHaveBeenCalledWith({
+        queryKey: queryKeys.activities.infinite.all,
+      });
+    });
+
+    it('leaves the feed alone when the day is the same', async () => {
+      await comeToFront();
+
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(resetQueries).not.toHaveBeenCalled();
+    });
+
+    it('resets on every foreground, and survives a runtime with no host function', async () => {
+      await comeToFront();
+      await act(async () => change?.('active'));
+      expect(reset).toHaveBeenCalledTimes(2);
+
+      delete (globalThis as Record<string, unknown>)[resetHost];
+      await expect(act(async () => change?.('active'))).resolves.not.toThrow();
     });
   });
 });

@@ -24,7 +24,7 @@ use crate::persistence::strength_signature::{RECENT_GROUP_LIMIT, recent};
 use crate::strength::catalogue;
 use crate::strength::focus::{FocusState, last_done_exercise};
 use crate::strength::volume::set_volume_kg;
-use crate::strength::watch_link::{LinkFacts, WatchStatus};
+use crate::strength::watch_link::{LinkFacts, WatchStatus, working_no};
 use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use crate::{
     FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveHeartRate, FfiLiveStrengthExercise,
@@ -33,8 +33,6 @@ use crate::{
     FfiStrengthStartKind, FfiWatchAnswer,
 };
 use rusqlite::Connection;
-
-const SECONDS_PER_DAY: i64 = 86_400;
 
 fn database(error: impl std::fmt::Display) -> VeloqError {
     VeloqError::database(error.to_string())
@@ -143,15 +141,12 @@ pub(crate) fn session_to_ffi_at(
                 .sets
                 .iter()
                 .any(|set| set.weight_kg.is_some_and(|kg| kg > 0.0));
-            let mut working = 0_u32;
             let sets = exercise
                 .sets
                 .iter()
-                .map(|set| {
-                    let working_no = (!set.warm_up).then(|| {
-                        working += 1;
-                        working
-                    });
+                .enumerate()
+                .map(|(index, set)| {
+                    let working_no = working_no(&exercise.sets, index);
                     let before = working_no
                         .and_then(|no| last.and_then(|last| last.sets.get(no as usize - 1)));
                     FfiLiveStrengthSet {
@@ -446,7 +441,7 @@ pub(crate) fn start_data(conn: &Connection, now: i64) -> Result<FfiStrengthStart
                 .collect(),
             signature: group.signature,
             times: group.times,
-            last_done_days: ((now - group.last_done).max(0) / SECONDS_PER_DAY) as u32,
+            last_done_days: crate::clock::calendar_days_since(group.last_done, now),
             latest_activity_id: group.latest_activity_id,
             muscles: group.muscles,
             equipment: group

@@ -9,7 +9,8 @@
  * its own is no question the account can answer, so it narrows an ask that has
  * one of the two and offers nothing without. An import run is never asked of
  * the account, which holds rides the run did not store, so no ask is offered
- * within one. A climb range is no question the account can answer either.
+ * within one. A climb range is no question the account can answer either, and
+ * nor is a label: the account's search takes none and its rows carry none.
  */
 
 import type { RemoteActivityQuery } from '@/shared/native/remoteActivitySearch';
@@ -17,12 +18,13 @@ import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDat
 import { feedSportGroup } from './feedActivityGroups';
 import { feedFilterBoundsQuery, type FeedFilter } from './feedFilter';
 
-/** A name or a date range is set, which is what the account can be asked with, and no import run or climb range narrows the feed. The account's activities carry no climb to judge, so a climb range would state a false "nothing found". */
+/** A name or a date range is set, which is what the account can be asked with, and no import run, climb range or label narrows the feed. The account's activities carry no climb to judge, so a climb range would state a false "nothing found". The account search takes no label and its rows carry none, so a label would list rows the filter excludes. */
 export function canSearchAccount(filter: FeedFilter): boolean {
   return (
     filter.importRun === null &&
     filter.climb === null &&
     filter.climbPerKm === null &&
+    filter.labels.size === 0 &&
     (filter.searchText.trim().length > 0 || filter.range !== null)
   );
 }

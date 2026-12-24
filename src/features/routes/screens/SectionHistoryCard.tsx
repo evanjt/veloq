@@ -9,6 +9,7 @@ import { DetailFallback } from '../components';
 import { SectionHistoryPanel } from '../components/section';
 import { useLedgerActivityNames } from '../hooks/useLedgerActivityNames';
 import { useSectionDetailData } from '../hooks/useSectionDetailData';
+import { useSectionHistory } from '../hooks/useSectionHistory';
 import { useSectionLedger } from '../hooks/useSectionLedger';
 import { versionSelection } from '../lib/sectionFocusSubject';
 import { type CardPlacement } from './cardPlacement';
@@ -30,7 +31,8 @@ export function SectionHistoryCard({ id, placement = 'sheet' }: SectionHistoryCa
   const refresh = useCallback(() => setRefreshKey((key) => key + 1), []);
   const { data: detail, status, ledger: ledgerBundle } = useSectionDetailData(id, refreshKey);
   const ledger = useSectionLedger(id, ledgerBundle);
-  const activityNames = useLedgerActivityNames(ledger.history);
+  const history = useSectionHistory(id, refreshKey);
+  const activityNames = useLedgerActivityNames(history);
   const revert = useCallback(
     (version: number) => {
       if (ledger.isReverting) return;
@@ -80,7 +82,7 @@ export function SectionHistoryCard({ id, placement = 'sheet' }: SectionHistoryCa
     <SectionHistoryPanel
       isDark={isDark}
       showTitle={titled}
-      history={ledger.history}
+      history={history}
       versions={ledger.versions}
       pinnedVersion={ledger.pinnedVersion}
       shownVersion={null}

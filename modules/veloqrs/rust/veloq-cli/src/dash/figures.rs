@@ -253,6 +253,18 @@ pub enum Units {
     Imperial,
 }
 
+/// The sports the engine reads as a pace on foot (its running and walking
+/// families), lowercased because callers pass either case. The water side is
+/// matched on the word `swim`, which both of its sports carry.
+const ON_FOOT: &[&str] = &[
+    "run",
+    "virtualrun",
+    "trailrun",
+    "treadmill",
+    "walk",
+    "hike",
+];
+
 impl Units {
     fn pick<T>(self, metric: T, imperial: T) -> T {
         match self {
@@ -338,7 +350,7 @@ impl Units {
             let sport = sport.to_lowercase();
             let over = if sport.contains("swim") {
                 self.pick(100.0, 91.44)
-            } else if sport.contains("run") {
+            } else if ON_FOOT.contains(&sport.as_str()) {
                 self.pick(1_000.0, METRES_PER_MILE)
             } else {
                 return format!("{:.1} {}", self.speed(speed), self.speed_unit());
@@ -392,6 +404,12 @@ mod tests {
         assert_eq!(Units::Metric.speed_text("Ride", Some(7.5)), "27.0 km/h");
         assert_eq!(Units::Metric.speed_text("TrailRun", Some(4.0)), "4:10 /km");
         assert_eq!(Units::Metric.speed_text("Run", Some(0.0)), NONE);
+        assert_eq!(Units::Metric.speed_text("Hike", Some(1.25)), "13:20 /km");
+        assert_eq!(Units::Metric.speed_text("Walk", Some(1.25)), "13:20 /km");
+        assert_eq!(Units::Metric.speed_text("Treadmill", Some(4.0)), "4:10 /km");
+        assert_eq!(Units::Metric.speed_text("run", Some(4.0)), "4:10 /km");
+        assert_eq!(Units::Metric.speed_text("OpenWaterSwim", Some(1.0)), "1:40 /100 m");
+        assert_eq!(Units::Metric.speed_text("Kayaking", Some(2.0)), "7.2 km/h");
     }
 
     #[test]

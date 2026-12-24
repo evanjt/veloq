@@ -3,10 +3,15 @@ import { StyleSheet, type ScrollViewInstance, type ViewInstance } from 'react-na
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
-import { ErrorState, Txt } from '@/shared/ui';
+import { Txt } from '@/shared/ui';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { DetailFallback } from '../components';
-import { isLapped, SectionLapList, SectionStreamsNotice } from '../components/section';
+import {
+  isLapped,
+  SectionLapList,
+  SectionReadFailures,
+  SectionStreamsNotice,
+} from '../components/section';
 import { RANGE_DAYS, type SectionTimeRange } from '../constants';
 import { useSectionCardReads } from '../hooks/useSectionCardReads';
 import { useSectionLaps } from '../hooks/useSectionLaps';
@@ -134,25 +139,14 @@ export function SectionLapsCard({
           {scope.join(' · ')}
         </Text>
       ) : null}
-      {streamsError ? (
-        <ErrorState
-          variant="inline"
-          error={streamsError}
-          onRetry={refetchStreams}
-          testID="section-laps-stream-failure"
-        />
-      ) : null}
       {!streamsError && ready && outstanding > 0 ? (
         <SectionStreamsNotice outstanding={outstanding} onRetry={refetchStreams} />
       ) : null}
-      {performanceError !== undefined && (
-        <ErrorState
-          variant="inline"
-          error={performanceError}
-          onRetry={refresh}
-          testID="section-laps-performance-failure"
-        />
-      )}
+      <SectionReadFailures
+        testIDPrefix="section-laps"
+        streams={{ error: streamsError, retry: refetchStreams }}
+        performance={{ error: performanceError, retry: refresh }}
+      />
       <SectionLapList
         isDark={isDark}
         showTitle={titled}

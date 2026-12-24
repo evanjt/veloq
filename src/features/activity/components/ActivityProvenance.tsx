@@ -67,6 +67,12 @@ export interface SuppliedPart {
   source: FfiSourceKind;
 }
 
+/** One series a second recording filled, as the detail read lists them. */
+export interface FilledSeries {
+  kind: string;
+  source: FfiSourceKind;
+}
+
 interface Props {
   /** The source the ride is named by; null until the detail read answers. */
   provenance: FfiSourceKind | null | undefined;
@@ -74,6 +80,8 @@ interface Props {
   provenanceWriter?: string | null | undefined;
   /** Each part a source gave. More than one source among them lists them all. */
   suppliedParts?: readonly SuppliedPart[] | null | undefined;
+  /** Each series a second recording filled. Its source is named beside the others'. */
+  filledSeries?: readonly FilledSeries[] | null | undefined;
 }
 
 /**
@@ -82,11 +90,21 @@ interface Props {
  * nothing to open. A ride that is intervals.icu's own copy shows nothing, and
  * so does a Garmin ride in a demo without the Garmin switch.
  */
-export function ActivityProvenanceLine({ provenance, provenanceWriter, suppliedParts }: Props) {
+export function ActivityProvenanceLine({
+  provenance,
+  provenanceWriter,
+  suppliedParts,
+  filledSeries,
+}: Props) {
   const { t } = useTranslation();
   const garminOn = useGarminAccountShown();
-  const listed = (suppliedParts ?? []).filter(
-    (held) => garminOn || held.source !== FfiSourceKind.Garmin
+  const filledFrom = [...new Set((filledSeries ?? []).map((filled) => filled.source))].map(
+    (source) => ({ part: 'series', source })
+  );
+  const listed = [...(suppliedParts ?? []), ...filledFrom].filter(
+    (held, at, all) =>
+      (garminOn || held.source !== FfiSourceKind.Garmin) &&
+      all.findIndex((other) => other.part === held.part && other.source === held.source) === at
   );
   if (new Set(listed.map((held) => held.source)).size > 1) {
     return (

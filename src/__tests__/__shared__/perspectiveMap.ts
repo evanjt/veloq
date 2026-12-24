@@ -116,15 +116,19 @@ export function makePerspectiveMap({ pitch, elevation = () => 0, unit = 1 }: Fak
     },
     /** The ground height under a point, as the library's terrain query answers it. */
     queryTerrainElevation: (point: Pt): number => elevation(point),
-    /** The eye: behind the centre along the bearing, at the height the pitch leaves it. */
-    getFreeCameraOptions: () => {
-      const p = (state.pitch * Math.PI) / 180;
-      const b = (state.bearing * Math.PI) / 180;
-      const back = (EYE * Math.sin(p)) / scale() / unit;
-      const [east, north] = turn(0, -back, b);
-      const at: Pt = [state.center[0] + east, state.center[1] - north];
-      const altitude = (EYE * Math.cos(p)) / scale();
-      return { position: { toLngLat: () => at, toAltitude: () => altitude } };
+    /** The camera the library's transform reports: behind the centre along the bearing, at the height the pitch leaves it. */
+    transform: {
+      getCameraLngLat: () => {
+        const p = (state.pitch * Math.PI) / 180;
+        const b = (state.bearing * Math.PI) / 180;
+        const back = (EYE * Math.sin(p)) / scale() / unit;
+        const [east, north] = turn(0, -back, b);
+        return [state.center[0] + east, state.center[1] - north] as Pt;
+      },
+      getCameraAltitude: () => {
+        const p = (state.pitch * Math.PI) / 180;
+        return (EYE * Math.cos(p)) / scale();
+      },
     },
     once: (event: string, listener: () => void) => {
       (listeners[event] ??= []).push(listener);

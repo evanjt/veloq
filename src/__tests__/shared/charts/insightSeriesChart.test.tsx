@@ -298,6 +298,26 @@ describe('separate efforts', () => {
     expect(strokedPaths(tree).length).toBeGreaterThan(0);
   });
 
+  it('draws a falling value of an inverted sparkline rising, as the sheet does', async () => {
+    const points = [50, 48, 46, 44, 42, 40].map((value, i) => ({ value, date: (100 + i) * DAY }));
+    const tree = await render(
+      <InsightRowTrend
+        history={{
+          kind: 'sparkline',
+          series: [{ label: 'Heart rate', points }],
+          inverted: true,
+          target: '/section/s1' as never,
+        }}
+        color="#0D9488"
+        isDark={false}
+      />
+    );
+    const d: string = tree.UNSAFE_getAllByType(Path)[0]!.props.path;
+    const ys = [...d.matchAll(/[ML]([-\d.]+) ([-\d.]+)/g)].map((m) => Number(m[2]));
+    expect(ys).toHaveLength(6);
+    expect(ys[5]!).toBeLessThan(ys[0]!);
+  });
+
   it('draws a running week too short for an outline as a solid bar in the marked colour', async () => {
     const week = (i: number) => ({ date: i * 7 * DAY, value: i === 5 ? 1 : 10 });
     const tree = await render(

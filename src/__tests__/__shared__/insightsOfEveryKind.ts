@@ -6,12 +6,12 @@
 import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
 import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
-import { generateRouteInsights } from '@/features/insights/generators/routeInsights';
+import { routeCards } from '@/__tests__/__shared__/routeCandidate';
 import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
 import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
 import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
 import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
-import { generateSectionChangedInsights } from '@/features/insights/generators/sectionChanged';
+import { sectionChangedCards } from '@/__tests__/__shared__/sectionChangedCandidate';
 import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import type { Insight, TFunc } from '@/features/insights/types';
 import type { StrengthProgressionRecord, StrengthSummary } from '@/features/strength/types';
@@ -173,7 +173,7 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
       t
     ),
     ...generateStalePRInsights([stale], t, NOW),
-    ...generateRouteInsights(
+    ...routeCards(
       [
         {
           routeId: 'loop',
@@ -188,9 +188,9 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
           recentEfforts: [],
         },
       ],
-      { records: 1, faster: 0, slower: 0 },
       NOW,
-      t
+      t,
+      { counts: { records: 1, faster: 0, slower: 0 } }
     ),
     ...generateFitnessMilestoneInsights(
       {
@@ -242,7 +242,7 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
       t
     ),
     ...generateEfficiencyTrendInsights([efficiency], NOW, t),
-    ...generateSectionChangedInsights(
+    ...sectionChangedCards(
       [{ sectionId: 'weir', sectionName: 'Weir', kind: 'recut', at: NOW }],
       NOW,
       t

@@ -321,6 +321,11 @@ pub fn from_fit(sport: Option<u8>, sub_sport: Option<u8>) -> &'static str {
     const YOGA: u8 = 43;
     const PILATES: u8 = 44;
     const HIIT: u8 = 70;
+    const PICKLEBALL: u8 = 84;
+    const SQUASH: u8 = 94;
+    const BADMINTON: u8 = 95;
+    const RACQUETBALL: u8 = 96;
+    const TABLE_TENNIS: u8 = 97;
     let sub = sub_sport.unwrap_or(0);
     match sport {
         Some(1) => match sub {
@@ -366,6 +371,18 @@ pub fn from_fit(sport: Option<u8>, sub_sport: Option<u8>) -> &'static str {
         },
         Some(11) => "Walk",
         Some(17) => "Hike",
+        Some(48) => "StairStepper",
+        Some(62) => "HighIntensityIntervalTraining",
+        Some(64) => match sub {
+            PICKLEBALL => "Pickleball",
+            SQUASH => "Squash",
+            BADMINTON => "Badminton",
+            RACQUETBALL => "Racquetball",
+            TABLE_TENNIS => "TableTennis",
+            _ => "Other",
+        },
+        Some(65 | 66) => "Wheelchair",
+        Some(88) => "Canoeing",
         Some(35) => "Snowshoe",
         Some(12) => "NordicSki",
         Some(13) => match sub {
@@ -442,6 +459,13 @@ pub fn to_fit(sport: &str) -> (u8, u8) {
         "Kayaking" => (41, 0),
         "Windsurf" => (43, 0),
         "Kitesurf" => (44, 0),
+        "Wheelchair" => (65, 0),
+        "Pickleball" => (64, 84),
+        "Squash" => (64, 94),
+        "Badminton" => (64, 95),
+        "Racquetball" => (64, 96),
+        "TableTennis" => (64, 97),
+        "Canoeing" => (88, 0),
         _ => (0, 0),
     }
 }
@@ -461,6 +485,8 @@ pub fn to_fit(sport: &str) -> (u8, u8) {
 /// it is read from the route that carries it.
 pub const TYPE_LABELS: &[(&str, &str)] = &[
     ("cycling", "Ride"),
+    ("biking", "Ride"),
+    ("bike", "Ride"),
     ("road_biking", "Ride"),
     ("indoor_cycling", "Ride"),
     ("recumbent_cycling", "Ride"),
@@ -811,6 +837,18 @@ mod tests {
             (Some(4), Some(70), "HighIntensityIntervalTraining"),
             (Some(10), Some(62), "Workout"),
             (Some(4), Some(62), "Workout"),
+            (Some(62), None, "HighIntensityIntervalTraining"),
+            (Some(62), Some(70), "HighIntensityIntervalTraining"),
+            (Some(48), None, "StairStepper"),
+            (Some(64), Some(84), "Pickleball"),
+            (Some(64), Some(94), "Squash"),
+            (Some(64), Some(95), "Badminton"),
+            (Some(64), Some(96), "Racquetball"),
+            (Some(64), Some(97), "TableTennis"),
+            (Some(64), None, "Other"),
+            (Some(65), None, "Wheelchair"),
+            (Some(66), None, "Wheelchair"),
+            (Some(88), None, "Canoeing"),
             (Some(0), None, "Other"),
             (None, None, "Other"),
             (Some(200), None, "Other"),
@@ -841,6 +879,19 @@ mod tests {
     /// profile cannot tell apart.
     #[test]
     fn a_written_sport_reads_back_as_itself() {
+        // Sports the profile numbers that the writer once left at (0, 0), which
+        // a file then read back as Other. Each now has its own pair.
+        for name in [
+            "Wheelchair",
+            "Pickleball",
+            "Squash",
+            "Badminton",
+            "Racquetball",
+            "TableTennis",
+            "Canoeing",
+        ] {
+            assert_ne!(to_fit(name), (0, 0), "{name} is written with no sport");
+        }
         let unreadable = ["Treadmill", "Velomobile"];
         let every_name = CYCLING
             .iter()

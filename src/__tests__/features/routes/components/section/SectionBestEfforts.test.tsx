@@ -15,6 +15,7 @@ import { SectionBestEfforts } from '@/features/routes/components/section/Section
 import { bestEffortRows } from '@/features/routes/lib/sectionBestEfforts';
 import { atUtcOffsetAsync } from '@/__tests__/__shared__/fixedOffsetDate';
 import { formatShortDateWithYear } from '@/shared/format/format';
+import { trophyMetal } from '@/theme';
 
 jest.mock('@/shared/format/format', () => ({
   ...jest.requireActual('@/shared/format/format'),
@@ -131,6 +132,10 @@ describe('SectionBestEfforts', () => {
       .map((node) => String(node.props.testID));
     expect(ids).toEqual([1, 2, 3, 4, 5].map((rank) => `section-best-effort-l${rank}`));
     expect(view.getAllByTestId('section-best-effort-record')).toHaveLength(1);
+    expect(view.getByRole('image', { name: 'Personal record' })).toBeTruthy();
+    expect(view.getByTestId('section-best-effort-record-glyph')).toHaveStyle({
+      color: trophyMetal(false).top,
+    });
     expect(view.getByText('1:41')).toBeTruthy();
     expect(view.getByText(/151 bpm$/)).toBeTruthy();
     expect(view.getByText('All efforts (42)')).toBeTruthy();
@@ -172,6 +177,28 @@ describe('SectionBestEfforts', () => {
 
     expect(onSelect).toHaveBeenCalledWith('a3', 'l3');
     expect(onOpenAll).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows and speaks the estimated wording for a projected time, and only for that one', async () => {
+    const view = await render(
+      <SectionBestEfforts
+        rows={bestEffortRows([effort(1, { estimated: true }), effort(2)], null, [])}
+        basis="time"
+        selectedActivityId={null}
+        effortCount={2}
+        onSelect={jest.fn()}
+        onOpenAll={jest.fn()}
+      />
+    );
+
+    expect(view.getByText('1:41, estimated')).toBeTruthy();
+    expect(view.getByText('1:42')).toBeTruthy();
+    expect(view.getByTestId('section-best-effort-l1').props.accessibilityLabel).toContain(
+      '1:41, estimated'
+    );
+    expect(view.getByTestId('section-best-effort-l2').props.accessibilityLabel).not.toContain(
+      'estimated'
+    );
   });
 
   it('draws nothing for a direction with no efforts', async () => {

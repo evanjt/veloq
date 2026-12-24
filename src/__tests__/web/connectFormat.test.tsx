@@ -8,6 +8,7 @@ import {
   monthText,
   localDateTime,
   km,
+  longKm,
   axisDuration,
   megabytes,
   setUnitSystem,
@@ -20,7 +21,7 @@ import {
 } from '../../../web/connect/format';
 import { comparisonFigures } from '../../../web/connect/pages/FitnessPane';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
-import { FeedPage } from '../../../web/connect/pages/Feed';
+import { FeedPage, feedCell } from '../../../web/connect/pages/Feed';
 import { parse } from '../../../web/connect/router';
 import type { Session, Snapshot } from '../../../web/connect/session';
 import { card, newestFirst } from '../__shared__/connectDemoBase';
@@ -420,6 +421,20 @@ describe('connectFormat', () => {
   });
 });
 
+describe('the feed column of intensity', () => {
+  /**
+   * Scenario: a feed card carries intensity as the engine stores it, a percentage of threshold, so
+   * 81.4 is 81 per cent.
+   *
+   * Expected behaviour: the column writes the whole percentage with its unit, as the phone prints
+   * it, and not the bare number.
+   */
+
+  it('writes intensity as a whole percentage with its unit', () => {
+    expect(feedCell({ ...card(newestFirst[0]), intensity: 81.4 }, 'intensity')).toBe('81%');
+  });
+});
+
 describe('connectPageActivitiesTotals', () => {
   beforeAll(() => {
     useVariant('react-i18next', 1);
@@ -550,5 +565,27 @@ describe('connectPageActivitiesTotals', () => {
       ).toBe(true);
       root.unmount();
     });
+  });
+});
+
+describe('km writes a short distance in metres or feet', () => {
+  afterEach(() => setUnitSystem('metric'));
+
+  it('writes whole metres under a kilometre and a decimal from it', () => {
+    expect(km(340)).toBe('340 m');
+    expect(km(750)).toBe('750 m');
+    expect(km(260)).not.toBe(km(340));
+    expect(km(1500)).toBe('1.5 km');
+    expect(km(null)).toBeNull();
+  });
+
+  it('writes feet under a quarter mile and miles from it', () => {
+    setUnitSystem('imperial');
+    expect(km(340)).toBe('1,115 ft');
+    expect(km(1609.344)).toBe('1.0 mi');
+  });
+
+  it('keeps an axis in one unit with longKm', () => {
+    expect(longKm(340)).toBe('0.3 km');
   });
 });

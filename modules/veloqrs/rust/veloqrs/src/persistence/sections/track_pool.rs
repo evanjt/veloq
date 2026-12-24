@@ -71,12 +71,14 @@ pub(crate) fn load_tracks_chunked(
         CHUNK_SIZE,
         FailedChunk::Abort,
         "TrackPool",
+        // One hold per chunk: the statement's read mark ends with the chunk,
+        // so a suspension waits for one chunk and the next waits for the
+        // resume. A refusal is a cancellation, never an empty pool.
         || {
             if cancel.load(Ordering::SeqCst) {
-                Err(TrackLoadError::Cancelled)
-            } else {
-                Ok(())
+                return Err(TrackLoadError::Cancelled);
             }
+            crate::persistence::suspension::begin_read().ok_or(TrackLoadError::Cancelled)
         },
         |event| {
             let TrackChunkEvent::Row {
@@ -156,15 +158,23 @@ pub(crate) fn load_tracks_chunked(
     })
 }
 
-/// Decoded time streams for `ids`, read in [`CHUNK_SIZE`] batches. An id with
-/// no stored stream, or whose blob does not decode, is absent from the map.
+/// The suspension refused a read piece: the engine is suspended and the
+/// calling thread may not wait. Not an empty answer, so a caller stops.
+#[derive(Debug, PartialEq, Eq)]
+pub(crate) struct ReadRefused;
+
+/// Decoded time streams for `ids`, read in [`CHUNK_SIZE`] batches, each under
+/// its own read hold so a suspension waits for one batch. An id with no stored
+/// stream, or whose blob does not decode, is absent from the map. A refused
+/// hold is an error, never a smaller map.
 pub(crate) fn load_time_streams_chunked(
     conn: &Connection,
     ids: &[&str],
-) -> HashMap<String, Vec<u32>> {
+) -> Result<HashMap<String, Vec<u32>>, ReadRefused> {
     let mut streams: HashMap<String, Vec<u32>> = HashMap::with_capacity(ids.len());
 
     for chunk in ids.chunks(CHUNK_SIZE) {
+        let _read = crate::persistence::suspension::begin_read().ok_or(ReadRefused)?;
         let placeholders: String = question_marks(chunk.len());
         let sql = format!(
             "SELECT activity_id, times FROM time_streams WHERE activity_id IN ({})",
@@ -198,7 +208,7 @@ pub(crate) fn load_time_streams_chunked(
         }
     }
 
-    streams
+    Ok(streams)
 }
 
 /// Per-point time offsets for `tracks`, positional and in `tracks` order.
@@ -213,18 +223,18 @@ pub(crate) fn load_time_streams_chunked(
 pub(crate) fn load_seconds_chunked<'a>(
     conn: &Connection,
     tracks: impl Into<PoolView<'a>>,
-) -> Vec<Vec<u32>> {
+) -> Result<Vec<Vec<u32>>, ReadRefused> {
     let tracks = tracks.into();
     let ids: Vec<&str> = tracks.iter().map(|(id, _)| id).collect();
-    let mut streams = load_time_streams_chunked(conn, &ids);
+    let mut streams = load_time_streams_chunked(conn, &ids)?;
 
-    tracks
+    Ok(tracks
         .iter()
         .map(|(id, points)| match streams.remove(id) {
             Some(times) if times.len() == points.len() => times,
             _ => Vec::new(),
         })
-        .collect()
+        .collect())
 }
 
 /// Borrowed view of [`load_seconds_chunked`]'s rows, the shape the detector
@@ -314,7 +324,7 @@ mod tests {
         let tracks: Vec<_> = ids.iter().map(|id| track(id, POINTS)).collect();
 
         let (held, peak) =
-            crate::test_alloc::peak_live_during(|| load_seconds_chunked(&engine.db, &tracks));
+            crate::test_alloc::peak_live_during(|| load_seconds_chunked(&engine.db, &tracks).unwrap());
 
         assert_eq!(held.len(), TRACKS);
         assert!(held.iter().all(|row| row.len() == POINTS));
@@ -574,7 +584,7 @@ mod tests {
         store(&mut engine, &[("a2", &[0, 5, 10]), ("a1", &[0, 7, 14])]);
 
         let pool = vec![track("a1", 3), track("a2", 3)];
-        let seconds = load_seconds_chunked(&engine.db, &pool);
+        let seconds = load_seconds_chunked(&engine.db, &pool).unwrap();
 
         assert_eq!(seconds, vec![vec![0, 7, 14], vec![0, 5, 10]]);
     }
@@ -595,7 +605,7 @@ mod tests {
         );
 
         let pool = vec![track("short", 3), track("long", 3), track("exact", 3)];
-        let seconds = load_seconds_chunked(&engine.db, &pool);
+        let seconds = load_seconds_chunked(&engine.db, &pool).unwrap();
 
         assert!(seconds[0].is_empty(), "two times cannot index three points");
         assert!(
@@ -621,7 +631,7 @@ mod tests {
         store(&mut engine, &flat);
 
         let pool: Vec<(String, Vec<GpsPoint>)> = ids.iter().map(|id| track(id, 2)).collect();
-        let seconds = load_seconds_chunked(&engine.db, &pool);
+        let seconds = load_seconds_chunked(&engine.db, &pool).unwrap();
 
         assert_eq!(seconds.len(), count);
         for (i, row) in seconds.iter().enumerate() {

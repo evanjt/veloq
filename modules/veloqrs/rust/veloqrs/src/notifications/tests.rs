@@ -1646,6 +1646,27 @@ mod pooled_highlight {
     }
 
     fn add_section_outing(engine: &mut PersistentEngine, id: &str, direction: &str, time: f64) {
+        add_section_outing_on(engine, id, direction, time, 1);
+    }
+
+    /// A record is measured against outings dated before it, so a rival the PR
+    /// beat is placed a day earlier than the activity that holds the PR.
+    fn add_earlier_section_outing(
+        engine: &mut PersistentEngine,
+        id: &str,
+        direction: &str,
+        time: f64,
+    ) {
+        add_section_outing_on(engine, id, direction, time, -1);
+    }
+
+    fn add_section_outing_on(
+        engine: &mut PersistentEngine,
+        id: &str,
+        direction: &str,
+        time: f64,
+        days_after_a1: i64,
+    ) {
         let coords: Vec<GpsPoint> = (0..8)
             .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.001, 7.3))
             .collect();
@@ -1655,7 +1676,7 @@ mod pooled_highlight {
         let mut second = engine.activity_metrics.get("a1").unwrap().clone();
         second.activity_id = id.to_string();
         second.name = id.to_string();
-        second.date += 86_400;
+        second.date += days_after_a1 * 86_400;
         engine.set_activity_metrics(vec![second]).unwrap();
         engine
             .db
@@ -1683,6 +1704,7 @@ mod pooled_highlight {
             .unwrap();
     }
 
+    /// Dated a day before a1, so a1 sets its records against it.
     fn add_activity_of(engine: &mut PersistentEngine, id: &str, sport: &str) {
         let coords: Vec<GpsPoint> = (0..8)
             .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.001, 7.3))
@@ -1694,7 +1716,7 @@ mod pooled_highlight {
         metrics.activity_id = id.to_string();
         metrics.name = id.to_string();
         metrics.sport_type = sport.to_string();
-        metrics.date += 86_400;
+        metrics.date -= 86_400;
         engine.set_activity_metrics(vec![metrics]).unwrap();
     }
 
@@ -1752,7 +1774,7 @@ mod pooled_highlight {
         let tmp = TempDir::new().unwrap();
         let mut engine = engine_with_a_section_pr(&tmp);
         let old_time = engine.get_section_performances("s0").records[0].best_time;
-        add_section_outing(&mut engine, "a0", "same", old_time + 1.0);
+        add_earlier_section_outing(&mut engine, "a0", "same", old_time + 1.0);
         let scoped = |pr_sports| {
             NotificationGate::new(
                 Default::default(),
@@ -1781,7 +1803,7 @@ mod pooled_highlight {
         let tmp = TempDir::new().unwrap();
         let mut engine = engine_with_a_section_pr(&tmp);
         let old_time = engine.get_section_performances("s0").records[0].best_time;
-        add_section_outing(&mut engine, "a0", "same", old_time + 1.0);
+        add_earlier_section_outing(&mut engine, "a0", "same", old_time + 1.0);
         let scope = |highlight: Highlight| match highlight {
             Highlight::SectionPr { scope, .. } => scope,
             other => panic!("expected a section PR: {other:?}"),
@@ -1823,7 +1845,7 @@ mod pooled_highlight {
         let tmp = TempDir::new().unwrap();
         let mut engine = engine_with_a_section_pr(&tmp);
         let old_time = engine.get_section_performances("s0").records[0].best_time;
-        add_section_outing(&mut engine, "a0", "same", old_time + 1.0);
+        add_earlier_section_outing(&mut engine, "a0", "same", old_time + 1.0);
         assert_ne!(
             resolve_highlight_pooled(&engine.db, "a1", &gate(true, false)),
             crate::notifications::Highlight::None,
@@ -2665,6 +2687,65 @@ fn strength_session_off_posts_the_plain_entry() {
         resolve_highlight_pooled(&engine.db, "record", &off),
         Highlight::StrengthRecord { .. }
     ));
+}
+
+/// Scenario: a stored claim names the rung its entry came from.
+///
+/// Expected behaviour: the rung gives the registry kind that names the channel,
+/// and a rung from no version this knows is the recorded entry.
+#[test]
+fn a_stored_rung_names_the_kind_that_gates_it() {
+    for (rung, kind) in [
+        ("section_pr", "sectionPr"),
+        ("strength_record", "sectionPr"),
+        ("faster_on_route", "fasterThanUsual"),
+        ("pace_milestone", "fitnessMilestone"),
+        ("slower_on_section", "slowerThanUsual"),
+        ("strength_muscles", "strengthSession"),
+        ("new_section", "newSection"),
+        ("none", "recorded"),
+        ("a_rung_from_later", "recorded"),
+    ] {
+        assert_eq!(kind_for_rung(rung), kind, "{rung}");
+    }
+}
+
+/// Scenario: the athlete turns Personal bests off for Strength, and a session
+/// sets a volume record.
+///
+/// Expected behaviour: the record is not announced; the session falls to the
+/// muscles it worked, and to the plain entry when that switch is off too.
+#[test]
+fn personal_bests_off_for_strength_hides_the_strength_record() {
+    let (_tmp, engine) = lift_engine();
+    for (id, days) in [("a", 70), ("b", 50), ("c", 30), ("d", 10)] {
+        curl_session(&engine, id, days, 20.0);
+    }
+    curl_session(&engine, "record", 0, 40.0);
+    let scoped = |types: NotificationTypes| {
+        NotificationGate::new(
+            types,
+            preferences::NotificationOptions {
+                pr_sports: vec![crate::FfiSportFamily::Strength],
+                ..Default::default()
+            },
+        )
+    };
+
+    assert_eq!(
+        resolve_highlight_pooled(&engine.db, "record", &scoped(NotificationTypes::default())),
+        Highlight::StrengthMuscles {
+            muscles: vec!["biceps".into()]
+        }
+    );
+    let muscles_off = NotificationTypes {
+        strength_session: false,
+        ..NotificationTypes::default()
+    };
+    assert_eq!(
+        resolve_highlight_pooled(&engine.db, "record", &scoped(muscles_off)),
+        Highlight::None
+    );
 }
 
 /// Scenario: twelve weeks ago a session curled 900 kg; four sessions since,

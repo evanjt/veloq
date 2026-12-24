@@ -141,9 +141,13 @@ function ReviewScreenContent() {
     draft.trimEnd ?? lastPoint,
   ]);
 
+  // A name in the draft is one the athlete typed, since the draft takes nothing else. A route's
+  // name is the caller's own and is kept the same way.
+  const [nameTyped, setNameTyped] = useState(draft.name !== undefined || !!params.name);
   const handleNameChange = useCallback(
     (value: string) => {
       setName(value);
+      setNameTyped(true);
       editDraft({ name: value });
     },
     [setName, editDraft]
@@ -225,6 +229,7 @@ function ReviewScreenContent() {
     handleUpgradeToOAuth,
     offersApiKey,
     switchToApiKey,
+    keySheet,
     canRetry,
     keptRecording,
     shareKeptRecording,
@@ -233,6 +238,7 @@ function ReviewScreenContent() {
     isManual,
     type,
     name,
+    nameTyped,
     summary,
     notes,
     rpe,
@@ -463,6 +469,7 @@ function ReviewScreenContent() {
           <ButtonRow testID="review-action-buttons" actions={actions} />
         </View>
       </KeyboardClearance>
+      {keySheet}
     </KeyboardAvoidingView>
   );
 }

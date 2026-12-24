@@ -425,12 +425,18 @@ pub fn prepare_activity(
     let (sport_number, sub_sport) = match activity.sport {
         Some(_) => (activity.sport, activity.sub_sport),
         None if format == "fit" => (None, activity.sub_sport),
-        None => listed
-            .and_then(|l| l.activity_type.as_ref())
-            .and_then(|kind| crate::sport::listed_fit(&kind.type_key))
-            .map_or((None, activity.sub_sport), |(sport, sub)| {
-                (Some(sport), Some(sub))
-            }),
+        None => activity
+            .track_type
+            .as_deref()
+            .and_then(crate::sport::listed_fit)
+            .map(|(sport, sub)| (Some(sport), Some(sub)))
+            .or_else(|| {
+                listed
+                    .and_then(|l| l.activity_type.as_ref())
+                    .and_then(|kind| crate::sport::listed_fit(&kind.type_key))
+                    .map(|(sport, sub)| (Some(sport), Some(sub)))
+            })
+            .unwrap_or((None, activity.sub_sport)),
     };
     let sport = crate::sport::from_fit(sport_number, sub_sport);
     let raw = activity.streams();
@@ -1482,13 +1488,46 @@ pub fn ingest_typed_into(
     let id = listed.activity_id.to_string();
     match place_file(engine, &prepared, SourceKind::Garmin, &id, &[]) {
         Placed::Held(_) => return Ok(Ingested::AlreadyStored),
-        Placed::Same(row) | Placed::Within(row) => return Ok(Ingested::Linked { to: row }),
+        Placed::Same(row) => {
+            hold_typed_on(engine, &row, listed, &id)?;
+            return Ok(Ingested::Linked { to: row });
+        }
+        Placed::Within(row) => {
+            let now = chrono::Utc::now().timestamp();
+            ride_door::hold_race(&engine.db, &row, SourceKind::Garmin, &id, now)
+                .map_err(|e| IngestError::Storage(e.to_string()))?;
+            return Ok(Ingested::Linked { to: row });
+        }
         Placed::Declared(_) | Placed::New { .. } => {}
     }
     let kept = Kept::Nowhere {
         source: SourceKind::Garmin,
     };
     settle(engine, &key, kept, &[], prepared)
+}
+
+/// Record Garmin as a holder of `row`, the ride an activity typed in on Garmin
+/// matches, and give the row the name and description it has none of. The
+/// row's figures stay as they are: a typed entry carries none to add.
+fn hold_typed_on(
+    engine: &mut PersistentEngine,
+    row: &str,
+    listed: &ListedActivity,
+    id: &str,
+) -> Result<(), IngestError> {
+    let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
+    let now = chrono::Utc::now().timestamp();
+    let account = ride_sources::account_for(&engine.db, SourceKind::Garmin).map_err(storage)?;
+    ride_sources::record(&engine.db, row, SourceKind::Garmin, &account, id, now)
+        .map_err(storage)?;
+    if let Err(e) = engine.fill_listed_text(
+        row,
+        listed.activity_name.as_deref(),
+        listed.description.as_deref(),
+    ) {
+        log::warn!("veloqrs: [garmin] the listed text of {row} not filled: {e}");
+    }
+    Ok(())
 }
 
 /// [`ingest_typed_into`] on the library open at `install`, left for the caller
@@ -1521,9 +1560,9 @@ pub fn follow_listed_into(engine: &mut PersistentEngine, listed: &[&ListedActivi
 }
 
 /// [`follow_listed_into`] on the library open at `install`.
-pub fn follow_listed(install: u64, listed: &[&ListedActivity]) {
-    let _ =
-        crate::persistence::with_persistent_engine_for(install, |e| follow_listed_into(e, listed));
+pub fn follow_listed(install: u64, listed: &[&ListedActivity]) -> usize {
+    crate::persistence::with_persistent_engine_for(install, |e| follow_listed_into(e, listed))
+        .unwrap_or(0)
 }
 
 /// Store the original of one listed activity in the library open at

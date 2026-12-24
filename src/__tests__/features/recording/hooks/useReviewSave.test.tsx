@@ -114,11 +114,11 @@ jest.mock('@/features/recording/lib/storage/recordingLibrary', () =>
       () => ({
         saveRecording: jest.fn(),
         attachEngineActivity: jest.fn(async () => null),
-        holdsRecordingStartingIn: jest.fn((from: number, to: number) => {
+        holdsRecordedActivity: jest.fn((start: number, times: readonly number[]) => {
           if (mockLibraryUnreadable) throw new Error('engine not ready');
-          return mockLibraryRows.some(
-            (row) => row.kind !== 'manual' && row.startTime! >= from && row.startTime! <= to
-          );
+          return jest
+            .requireActual('@/features/recording/lib/storage/recordingLibrary')
+            .rowsHoldActivity(mockLibraryRows, start, times);
         }),
       }),
     ]
@@ -710,6 +710,7 @@ describe('useReviewSave', () => {
         await act(() => result.current.shareKeptRecording());
         expect(mockShareFit).toHaveBeenCalledWith(
           expect.objectContaining({ id: 'rec-1' }),
+          expect.any(Function),
           undefined
         );
       });
@@ -1603,6 +1604,23 @@ describe('reviewSaveHeldRide', () => {
       const review = await renderHook(() => useReviewSave(reviewArgs));
       await act(() => review.result.current.handleSave());
       expect(mockSaveRecording).toHaveBeenCalledTimes(1);
+    });
+
+    it('is saved, with its backup kept until then, when another activity started inside its span', async () => {
+      await stopRide('athlete-a');
+      useRecordingStore.setState({ stopTime: START + 90 * 60_000 });
+      libraryRow(START + 35 * 60_000);
+      mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
+      mockSaveRecording.mockImplementationOnce(async () => {
+        expect(await loadRecordingBackup()).not.toBeNull();
+        return { id: 'rec-new', uploadStatus: 'pending' };
+      });
+
+      const review = await renderHook(() => useReviewSave(reviewArgs));
+      await act(() => review.result.current.handleSave());
+
+      expect(mockSaveRecording).toHaveBeenCalledTimes(1);
+      expect(await loadRecordingBackup()).toBeNull();
     });
 
     it('is still offered when the library holds only an earlier ride or a manual entry', async () => {

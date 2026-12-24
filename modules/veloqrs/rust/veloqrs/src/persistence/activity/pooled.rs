@@ -1204,7 +1204,8 @@ fn order_clause(sort: Option<crate::FfiFeedSort>) -> String {
 /// fills in the same transaction; every other figure is read from the
 /// stored body in the same statement, and only when a filter asks for it.
 /// A body the metrics write missed is matched on its own payload, and one
-/// that will not parse matches no search. A payload is copied out only for the rows on the page.
+/// that will not parse matches no search. The scan copies a body out only for a row the metrics write
+/// missed, and the page's own rows are read by key afterwards.
 fn page_bodies(
     conn: &Connection,
     query: &crate::FfiActivityBodiesQuery,
@@ -1229,11 +1230,12 @@ fn page_bodies(
          WHERE b.date >= ?1 AND b.date <= ?2
          ORDER BY {order}"
         ),
-        prefix = crate::persistence::feed_match::FACT_PREFIX,
+        prefix = crate::persistence::feed_match::SCAN_PREFIX,
         columns = judge.columns(),
         name_body = "CASE WHEN json_valid(b.raw) THEN json_extract(b.raw, '$.name') END",
         order = order_clause(query.sort),
     ))?;
+    let mut raw = conn.prepare_cached("SELECT raw FROM activity_bodies WHERE activity_id = ?1")?;
     let mut rows = stmt.query(params![
         query
             .oldest_ts
@@ -1270,7 +1272,8 @@ fn page_bodies(
             let key = row.get::<_, String>(OWN)?;
             let web_id =
                 super::intervals_web_id(&key, row.get::<_, Option<String>>(OWN + 1)?.as_deref());
-            take(row.get(0)?, key, web_id);
+            let body: String = raw.query_row(params![key], |r| r.get(0))?;
+            take(body, key, web_id);
         }
         matched += 1;
     }
@@ -1284,8 +1287,6 @@ fn page_bodies(
             (None, Some(_)) => std::cmp::Ordering::Greater,
             (None, None) => std::cmp::Ordering::Equal,
         });
-        let mut raw =
-            conn.prepare_cached("SELECT raw FROM activity_bodies WHERE activity_id = ?1")?;
         for (_, key, web_id) in named
             .into_iter()
             .skip(first)

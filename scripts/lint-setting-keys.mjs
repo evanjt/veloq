@@ -95,6 +95,7 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__export_home_lng', 'Engine-only export privacy preference'],
   ['__export_home_chosen', 'Engine-only export privacy preference'],
   ['__export_privacy_radius_m', 'Engine-only export privacy preference'],
+  ['__export_privacy_last_radius_m', 'Engine-only export privacy preference'],
   ['oldest_activity_date', 'Demo library boundary'],
   ['sync.last_success_at', 'Engine sync history'],
   ['__last_auto_backup', 'Engine backup history'],
@@ -106,6 +107,14 @@ const ENGINE_ONLY_KEYS = new Map([
     'Engine library state: a Garmin key was connected, carried by a record backup',
   ],
   ['__last_backup_failure', 'Engine backup diagnostic'],
+  [
+    '__last_auto_backup_attempt',
+    'Engine backup state: when a run last failed for good on every destination, so the schedule waits',
+  ],
+  [
+    '__backup_superseded_objects',
+    'Engine backup state: the object names each destination must still lose',
+  ],
   ['__backup_owed_carriers', 'Engine backup state: the carriers still owed the last zip'],
   ['__backup_waiting_on_key', 'Engine backup state: runs are held until the recovery key is saved'],
   [

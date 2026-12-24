@@ -101,7 +101,7 @@ export function correctExerciseSets(
 
 /**
  * One correction to a lift recorded on the phone, its sets named by their `setOrder`: a set's
- * reps, weight in kilograms and side, the exercise of some sets, a set removed, or a copy of a set
+ * reps, weight in kilograms, time in seconds and side, the exercise of some sets, a set removed, or a copy of a set
  * added below it.
  */
 export type RecordedSetEdit =
@@ -110,6 +110,7 @@ export type RecordedSetEdit =
       setOrder: number;
       reps?: number | undefined;
       weightKg?: number | undefined;
+      durationSecs?: number | undefined;
       side?: string | undefined;
     }
   | { kind: 'Exercise'; setOrders: number[]; category: number; name?: number | undefined }
@@ -128,6 +129,7 @@ function recordedSetEdit(edit: RecordedSetEdit): FfiRecordedSetEdit {
         setOrder: edit.setOrder,
         ...present('reps', edit.reps),
         ...present('weightKg', edit.weightKg),
+        ...present('durationSecs', edit.durationSecs),
         ...present('side', edit.side),
       });
     case 'Exercise':

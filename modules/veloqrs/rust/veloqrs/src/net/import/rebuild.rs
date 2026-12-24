@@ -24,12 +24,17 @@
 //! nothing else: [`phone_series`] reads its FIT once and adds the series and
 //! clock, on the same thread as the rebuild and after it.
 //!
+//! A file ride stored at its UTC start, before a zone was inferred for a file
+//! that gives none, is given its wall clock by [`zone`], on the same thread
+//! after the rebuild.
+//!
 //! The pass is resumable: a batch asks for the keys after a cursor, so a key
 //! that fails is passed over within a run and met again by the next one.
 
 pub(crate) mod phone_series;
 pub(crate) mod rederive;
 pub(crate) mod temperature;
+pub(crate) mod zone;
 
 use crate::net::garmin::ingest::{IngestError, Ingested, Kept, finish_batch, settle};
 use crate::persistence::originals::original_of;
@@ -301,7 +306,7 @@ pub(crate) fn owed_keys(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Str
 /// The rides the thread owes: those to rebuild, and the recordings owed the
 /// series their file holds.
 fn owed_count(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
-    Ok(owed_keys(conn)?.len() as i64 + phone_series::owed_count(conn)?)
+    Ok(owed_keys(conn)?.len() as i64 + phone_series::owed_count(conn)? + zone::owed_count(conn)?)
 }
 
 /// Rebuild the rides owed on a thread of its own, a batch at a time, then
@@ -337,6 +342,15 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
             phone_series::phone_series_batch(engine, &after, BATCH)
         }) {
             rebuilt |= !batch.added.is_empty();
+            let Some(last) = batch.last else { break };
+            after = last;
+            std::thread::yield_now();
+        }
+        let mut after = String::new();
+        while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
+            zone::zone_batch(engine, &after, BATCH)
+        }) {
+            rebuilt |= !batch.rezoned.is_empty();
             let Some(last) = batch.last else { break };
             after = last;
             std::thread::yield_now();

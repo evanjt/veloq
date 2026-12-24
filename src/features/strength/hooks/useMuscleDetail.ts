@@ -38,7 +38,7 @@ export function useMuscleDetail(
 ): MuscleGroupDetail | null {
   const { t } = useTranslation();
   // A FIT parsed after the screen opened is the event, not the ids below.
-  const readActivities = useEngineRead(['activities']);
+  const readActivities = useEngineRead(['activities', 'fitParsed']);
   const name = slug ? muscleName(slug, t) : '';
 
   return useMemo(() => {

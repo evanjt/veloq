@@ -16,8 +16,8 @@
         <string id="AllSets">全セット</string>
         <string id="StartTitle">リフトを開始</string>
         <string id="Version">バージョン</string>
-        <string id="Waiting">プランを待っています</string>
-        <string id="WaitingHint">Veloqで筋トレを開始</string>
+        <string id="Waiting">筋トレなし</string>
+        <string id="WaitingHint">Veloq で開始</string>
         <string id="Starting">筋トレを開始しています</string>
         <string id="NoAnswer">Veloqから応答がありません</string>
         <string id="NoAnswerHint">スマホで筋トレ画面を開いてください</string>
@@ -27,5 +27,31 @@
         <string id="Now">現在</string>
         <string id="Done">完了</string>
         <string id="NoLift">進行中の筋トレなし</string>
+        <string id="StartEmpty">空</string>
+        <string id="ExercisesOne">$1$ 種目</string>
+        <string id="ExercisesMany">$1$ 種目</string>
+        <string id="SetsOne">$1$ セット</string>
+        <string id="SetsMany">$1$ セット</string>
+        <string id="TimesOne">$1$ 回</string>
+        <string id="TimesMany">$1$ 回</string>
+        <string id="PhoneAway">スマートフォンが圏外です</string>
+        <string id="PhoneAwayHint">近づけて Bluetooth をオンに</string>
+        <string id="OpenVeloq">スマートフォンで Veloq を開く</string>
+        <string id="PressStart">START を押す</string>
+        <string id="Paused">一時停止中</string>
+        <string id="LapEnds">LAP でセットを終了</string>
+        <string id="StartedAt">開始 $1$</string>
+        <string id="StatusTitle">ステータス</string>
+        <string id="StatusPhone">スマートフォン</string>
+        <string id="StatusVeloq">Veloq</string>
+        <string id="StatusHolds">保持中</string>
+        <string id="StatusToSend">送信待ち</string>
+        <string id="InReach">接続中</string>
+        <string id="NotInReach">圏外</string>
+        <string id="NotHeard">まだ受信なし</string>
+        <string id="AgoSeconds">$1$秒前</string>
+        <string id="AgoMinutes">$1$分前</string>
+        <string id="AgoHours">$1$時間前</string>
+        <string id="ClearEmpty">空の筋トレを消去</string>
     </strings>
 </resources>

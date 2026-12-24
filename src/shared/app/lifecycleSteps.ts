@@ -122,6 +122,7 @@ export const lifecycle = {
     discardHeldImport: new StepPhase('session.discardHeldImport'),
     disconnectGarmin: new StepPhase('session.disconnectGarmin'),
     removeAppleHealth: new StepPhase('session.removeAppleHealth'),
+    removeHealthConnect: new StepPhase('session.removeHealthConnect'),
   },
   /** The library wipe, in the three places its steps run. */
   wipe: {

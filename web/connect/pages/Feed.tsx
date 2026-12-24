@@ -23,7 +23,15 @@ import {
   kmh,
   metresOfDistance,
   climb,
+  climbAmount,
+  climbUnit,
+  metresOfClimb,
+  speedUnit,
+  speedValue,
   temperature,
+  temperatureUnit,
+  temperatureValue,
+  celsiusOfTemperature,
 } from '../format';
 import { useSportName } from '../names';
 import {
@@ -74,12 +82,13 @@ import {
   FEED_FIGURES,
   FEED_FLAGS,
   NO_FILTERS,
-  noFilters,
+  narrowings,
   feedOrder,
   feedSortChoice,
   nextFeedSort,
   type ColumnKey,
   type FeedQuery,
+  type Narrowing,
 } from '../table';
 import {
   Badge,
@@ -308,9 +317,46 @@ function goFeed(query: FeedQuery) {
 
 const SECONDS_PER_MINUTE = 60;
 
+/** How a stored figure reads in the unit a field shows, and how a typed number goes back. */
+type Scale = { shown: (stored: number) => number; stored: (shown: number) => number };
+
+/** A scale where the field's unit holds `perUnit` of the stored unit. */
+const perUnitScale = (perUnit: number): Scale => ({
+  shown: (stored) => stored / perUnit,
+  stored: (shown) => shown * perUnit,
+});
+
+/** A stored figure with the float noise of a conversion rounded off, so a typed bound reads back. */
+const storedFigure = (value: number) => Math.round(value * 1e4) / 1e4;
+
+/** The figures the engine stores in a unit the athlete does not read, each with the unit it shows. */
+const FIGURE_SCALES: Partial<Record<FeedFigure, { scale: () => Scale; unit: () => string }>> = {
+  climb: {
+    scale: () => ({ shown: climbAmount, stored: metresOfClimb }),
+    unit: climbUnit,
+  },
+  climbPerKm: {
+    scale: () => ({ shown: climbAmount, stored: metresOfClimb }),
+    unit: () => `${climbUnit()}/km`,
+  },
+  averageSpeed: {
+    scale: () => ({ shown: speedValue, stored: (shown) => shown / speedValue(1) }),
+    unit: speedUnit,
+  },
+  temperature: {
+    scale: () => ({ shown: temperatureValue, stored: celsiusOfTemperature }),
+    unit: temperatureUnit,
+  },
+  elapsedTime: {
+    scale: () => perUnitScale(SECONDS_PER_MINUTE),
+    unit: () => 'min',
+  },
+};
+
 /** A bound as the text its field shows, in the field's unit to one decimal. */
-function boundText(value: number | null, perUnit: number): string {
-  return value === null ? '' : String(Math.round((value / perUnit) * 10) / 10);
+function boundText(value: number | null, scale: Scale | number): string {
+  const read = typeof scale === 'number' ? perUnitScale(scale) : scale;
+  return value === null ? '' : String(Math.round(read.shown(value) * 10) / 10);
 }
 
 /**
@@ -329,15 +375,18 @@ function BoundField({
   label: string;
   placeholder: string;
   value: number | null;
-  perUnit: number;
+  perUnit: Scale | number;
   /** A figure that can be below zero, such as a temperature, takes a negative bound. */
   signed?: boolean;
   onCommit: (value: number | null) => void;
 }) {
-  const [draft, setDraft] = useFilterDraft(boundText(value, perUnit), (text) => {
+  const scale = typeof perUnit === 'number' ? perUnitScale(perUnit) : perUnit;
+  const [draft, setDraft] = useFilterDraft(boundText(value, scale), (text) => {
     const typed = Number(text.trim().replace(',', '.'));
     onCommit(
-      text.trim() !== '' && Number.isFinite(typed) && (signed || typed > 0) ? typed * perUnit : null
+      text.trim() !== '' && Number.isFinite(typed) && (signed || typed > 0)
+        ? storedFigure(scale.stored(typed))
+        : null
     );
   });
   return (
@@ -353,8 +402,8 @@ function BoundField({
 }
 
 /** The library's extreme in the field's unit, as the placeholder of an empty field. */
-function boundPlaceholder(value: number | null | undefined, perUnit: number): string {
-  return value == null ? '' : String(Math.round((value / perUnit) * 10) / 10);
+function boundPlaceholder(value: number | null | undefined, scale: Scale | number): string {
+  return value == null ? '' : boundText(value, scale);
 }
 
 /**
@@ -657,6 +706,19 @@ function withFlag(filters: FeedFilters, flag: FeedFlag, state: string): FeedFilt
   };
 }
 
+/** A figure's name with the unit its bounds are typed in, where that differs from the stored one. */
+function figureName(name: string, figure: FeedFigure): string {
+  const unit = FIGURE_SCALES[figure]?.unit();
+  return unit ? `${name} (${unit})` : name;
+}
+
+/** A chip's bound: the stored figure in the unit it is typed in, with that unit. */
+function figureBound(figure: FeedFigure, stored: number | null): number | string | null {
+  const converted = FIGURE_SCALES[figure];
+  if (stored === null || !converted) return stored;
+  return `${boundText(stored, converted.scale())} ${converted.unit()}`;
+}
+
 function FigureBounds({
   figure,
   filters,
@@ -669,7 +731,9 @@ function FigureBounds({
   onChange: (next: FeedFilters) => void;
 }) {
   const { t } = useTranslation();
-  const name = t(FIGURE_LABELS[figure]);
+  const converted = FIGURE_SCALES[figure];
+  const scale = converted?.scale() ?? perUnitScale(1);
+  const name = figureName(t(FIGURE_LABELS[figure]), figure);
   const held = filters.figures.find((f) => f.figure === figure);
   const range = bounds?.figures.find((b) => b.figure === figure);
   return (
@@ -677,17 +741,17 @@ function FigureBounds({
       <legend>{name}</legend>
       <BoundField
         label={t('connectPage.builder.min', { name })}
-        placeholder={boundPlaceholder(range?.min, 1)}
+        placeholder={boundPlaceholder(range?.min, scale)}
         value={held?.min ?? null}
-        perUnit={1}
+        perUnit={scale}
         signed
         onCommit={(min) => onChange(withFigure(filters, figure, { min }))}
       />
       <BoundField
         label={t('connectPage.builder.max', { name })}
-        placeholder={boundPlaceholder(range?.max, 1)}
+        placeholder={boundPlaceholder(range?.max, scale)}
         value={held?.max ?? null}
-        perUnit={1}
+        perUnit={scale}
         signed
         onCommit={(max) => onChange(withFigure(filters, figure, { max }))}
       />
@@ -765,58 +829,101 @@ function ValuePicker({
 function ActiveFilters({ query }: { query: FeedQuery }) {
   const { t } = useTranslation();
   const { filters } = query;
-  if (noFilters(filters)) return null;
+  const narrowed = narrowings(query);
+  if (narrowed.length === 0) return null;
   const set = (next: FeedFilters) => goFeed({ ...query, filters: next });
-  const chips: { key: string; text: string; remove: () => void }[] = [
-    ...filters.figures.map((f) => {
-      const name = t(FIGURE_LABELS[f.figure]);
-      const text =
-        f.min !== null && f.max !== null
-          ? t('connectPage.builder.chipRange', { name, min: f.min, max: f.max })
-          : f.min !== null
-            ? t('connectPage.builder.chipMin', { name, min: f.min })
-            : t('connectPage.builder.chipMax', { name, max: f.max });
-      return {
-        key: `figure:${f.figure}`,
-        text,
-        remove: () =>
-          set({
-            ...filters,
-            figures: filters.figures.filter((g) => g.figure !== f.figure),
+  /** The chip's text for a min, a max or both bounds of the named filter. */
+  const range = (name: string, min: number | string | null, max: number | string | null) =>
+    min !== null && max !== null
+      ? t('connectPage.builder.chipRange', { name, min, max })
+      : min !== null
+        ? t('connectPage.builder.chipMin', { name, min })
+        : t('connectPage.builder.chipMax', { name, max });
+  const chipFor = (n: Narrowing): { key: string; text: string; remove: () => void } | null => {
+    switch (n.kind) {
+      case 'distance': {
+        // The bounds are metres in the address; the chip reads them in the athlete's unit.
+        const perUnit = metresOfDistance(1);
+        const scale = (metres: number | null) =>
+          metres === null ? null : boundText(metres, perUnit);
+        return {
+          key: 'distance',
+          text: range(
+            t('connectPage.library.distance', { unit: distanceUnit() }),
+            scale(n.min),
+            scale(n.max)
+          ),
+          remove: () => goFeed({ ...query, minDistance: null, maxDistance: null }),
+        };
+      }
+      case 'duration':
+        return {
+          key: 'duration',
+          text: range(t('connectPage.library.duration'), totalClock(n.min), totalClock(n.max)),
+          remove: () => goFeed({ ...query, minMovingTime: null, maxMovingTime: null }),
+        };
+      case 'family':
+        // The sport choice above the row shows its own selection, so it draws no chip here.
+        return null;
+      case 'figure':
+        return {
+          key: `figure:${n.figure}`,
+          text: range(
+            t(FIGURE_LABELS[n.figure]),
+            figureBound(n.figure, n.min),
+            figureBound(n.figure, n.max)
+          ),
+          remove: () =>
+            set({
+              ...filters,
+              figures: filters.figures.filter((g) => g.figure !== n.figure),
+            }),
+        };
+      case 'sport':
+        return {
+          key: `sport:${n.value}`,
+          text: n.value,
+          remove: () =>
+            set({ ...filters, sports: filters.sports.filter((v) => v !== n.value) }),
+        };
+      case 'device':
+        return {
+          key: `device:${n.value}`,
+          text: n.value,
+          remove: () =>
+            set({ ...filters, devices: filters.devices.filter((v) => v !== n.value) }),
+        };
+      case 'label':
+        return {
+          key: `label:${n.value}`,
+          text: n.value,
+          remove: () =>
+            set({ ...filters, labels: filters.labels.filter((v) => v !== n.value) }),
+        };
+      case 'flag':
+        return {
+          key: `flag:${n.flag}`,
+          text: t(n.wanted ? 'connectPage.builder.chipFlagOn' : 'connectPage.builder.chipFlagOff', {
+            name: t(FLAG_LABELS[n.flag]),
           }),
-      };
-    }),
-    ...filters.sports.map((value) => ({
-      key: `sport:${value}`,
-      text: value,
-      remove: () => set({ ...filters, sports: filters.sports.filter((v) => v !== value) }),
-    })),
-    ...filters.devices.map((value) => ({
-      key: `device:${value}`,
-      text: value,
-      remove: () =>
-        set({
-          ...filters,
-          devices: filters.devices.filter((v) => v !== value),
-        }),
-    })),
-    ...filters.labels.map((value) => ({
-      key: `label:${value}`,
-      text: value,
-      remove: () => set({ ...filters, labels: filters.labels.filter((v) => v !== value) }),
-    })),
-    ...filters.flags.map((f) => ({
-      key: `flag:${f.flag}`,
-      text: t(f.wanted ? 'connectPage.builder.chipFlagOn' : 'connectPage.builder.chipFlagOff', {
-        name: t(FLAG_LABELS[f.flag]),
-      }),
-      remove: () =>
-        set({
-          ...filters,
-          flags: filters.flags.filter((g) => g.flag !== f.flag),
-        }),
-    })),
-  ];
+          remove: () =>
+            set({
+              ...filters,
+              flags: filters.flags.filter((g) => g.flag !== n.flag),
+            }),
+        };
+      case 'importRun':
+        return {
+          key: 'importRun',
+          text: t('feed.filter.importRunUnknown'),
+          remove: () => set({ ...filters, importRun: null }),
+        };
+    }
+  };
+  const chips = narrowed.flatMap((n) => {
+    const chip = chipFor(n);
+    return chip ? [chip] : [];
+  });
   return (
     <ChipGroup label={t('connectPage.builder.active')}>
       {chips.map((chip) => (
@@ -871,7 +978,8 @@ function MoreButton({ onMore }: { onMore: () => void }) {
   );
 }
 
-const cell = (card: Card, key: ColumnKey): string | null => {
+/** A feed column's text for a card, or null where the card carries no value for it. */
+export const feedCell = (card: Card, key: ColumnKey): string | null => {
   switch (key) {
     case 'date':
       return card.startDateLocal ? dayTextOf(card.startDateLocal) || null : null;
@@ -896,7 +1004,7 @@ const cell = (card: Card, key: ColumnKey): string | null => {
     case 'np':
       return card.normalisedPower == null ? null : `${Math.round(card.normalisedPower)} W`;
     case 'intensity':
-      return card.intensity == null ? null : card.intensity.toFixed(2);
+      return card.intensity == null ? null : `${Math.round(card.intensity)}%`;
     case 'cadence':
       return card.cadence == null
         ? null
@@ -911,6 +1019,8 @@ const cell = (card: Card, key: ColumnKey): string | null => {
       return card.effort == null ? null : String(Math.round(card.effort));
     case 'feel':
       return card.feel == null ? null : String(Math.round(card.feel));
+    case 'labels':
+      return (card.labels ?? []).join(', ');
     default:
       return card.name;
   }
@@ -1022,6 +1132,21 @@ function FeedTable({
   const [collected, setCollected] = useState<Card[]>([]);
   const [picked, setPicked] = useState<Record<string, string[]>>({});
   const chosen = new Set(selected);
+  const filterKey = JSON.stringify(filter);
+  // What a head collected belongs to the filter it was gathered under: when the filter changes the
+  // collected rows and their ids leave the selection, so no action reaches what is no longer listed.
+  const gatheredUnder = useRef(filterKey);
+  const latest = useRef({ selected, picked });
+  latest.current = { selected, picked };
+  useEffect(() => {
+    if (gatheredUnder.current === filterKey) return;
+    gatheredUnder.current = filterKey;
+    const { selected: held, picked: gathered } = latest.current;
+    const drop = new Set(Object.values(gathered).flat());
+    setCollected([]);
+    setPicked({});
+    if (drop.size > 0) onSelect(held.filter((id) => !drop.has(id)));
+  }, [filterKey, onSelect]);
   const rows = useMemo(() => {
     if (!grouped) return listed;
     const seen = new Map<string, Card>();
@@ -1042,7 +1167,6 @@ function FeedTable({
   ).data;
   const footTotals = grouped && scoped === null ? labelTotals?.total : totals;
   const figures = footTotals === undefined ? undefined : totalsByColumn(footTotals);
-  const filterKey = JSON.stringify(filter);
   const collect = async () => {
     try {
       return await collectMatching(queries, filter);
@@ -1061,9 +1185,16 @@ function FeedTable({
   const bulkActions = [...bulk.slice(0, 3), fetchAgain, ...bulk.slice(3)];
   // The palette and the keys offer what the bar offers, to the rows selected.
   const chosenRows = rows.filter((card) => selected.includes(card.id));
-  const entries = selectionEntries(bulkActions, chosenRows, openAddress);
+  // With every match selected the keys and the palette reach the whole match, as the bar does.
+  const reachesMatch = wideAll && !grouped && matched !== undefined;
+  const entries = selectionEntries(
+    bulkActions,
+    chosenRows,
+    openAddress,
+    reachesMatch ? collect : undefined
+  );
   usePageActionsRegistered(
-    selectionPaletteActions(entries, chosenRows.length, (action, count) =>
+    selectionPaletteActions(entries, reachesMatch ? matched : chosenRows.length, (action, count) =>
       t('connectPage.selection.paletteEntry', { action, count })
     )
   );
@@ -1179,7 +1310,11 @@ function FeedTable({
     sortable: FEED_SORTABLE.includes(column.key),
     clip: column.key === 'name',
     primary: column.key === 'name',
-    freeText: column.key === 'name',
+    freeText: column.key === 'name' || column.key === 'labels',
+    ...(column.key === 'name' ? { text: (card: Card) => card.name } : {}),
+    ...(column.key === 'sport'
+      ? { text: (card: Card) => (card.sportType ? sportName(card.sportType) : '') }
+      : {}),
     ...(column.key === 'name' ? { cellProps: (card: Card) => ({ title: card.name }) } : {}),
     cell: (card: Card) => {
       if (column.key === 'name') {
@@ -1218,7 +1353,7 @@ function FeedTable({
           </span>
         );
       }
-      return cell(card, column.key);
+      return feedCell(card, column.key);
     },
   }));
   return (

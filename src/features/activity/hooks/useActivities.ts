@@ -24,7 +24,13 @@ import { useFeedDateSpan } from './useFeedDateSpan';
 import { useOldestActivityDate } from '@/shared/app/useOldestActivityDate';
 import { useDetailCoordinates } from './useDetailCoordinates';
 import { feedSportGroup, type FeedGroup } from '../lib/feedActivityGroups';
-import { feedStartPage, firstRangePage, olderRangePage, type FeedRange } from '../lib/feedRange';
+import {
+  feedOldestDay,
+  feedStartPage,
+  firstRangePage,
+  olderRangePage,
+  type FeedRange,
+} from '../lib/feedRange';
 import {
   feedFilterBoundsQuery,
   feedFilterEngineQuery,
@@ -97,13 +103,13 @@ export function useInfiniteActivities() {
   const { data: bounds, isPending: boundsPending } = useFeedDateSpan();
   const newestDay = bounds?.newestTs !== undefined ? epochDayKeyUtc(bounds.newestTs) : null;
   const startPage = feedStartPage(newestDay, formatLocalDate(new Date()));
-  // The census date reaches past what is stored. A library with no census
-  // (files, Garmin) ends at its oldest stored activity.
-  const oldestDay = oldestActivityDate
-    ? formatLocalDate(oldestActivityDate)
-    : bounds?.oldestTs !== undefined
-      ? epochDayKeyUtc(bounds.oldestTs)
-      : null;
+  // The feed ends at the earlier of the census date and the oldest stored
+  // activity: a file or Garmin activity can lie before the census, and a
+  // library with no census (files, Garmin) ends at its oldest stored activity.
+  const oldestDay = feedOldestDay(
+    oldestActivityDate ? formatLocalDate(oldestActivityDate) : null,
+    bounds?.oldestTs !== undefined ? epochDayKeyUtc(bounds.oldestTs) : null
+  );
 
   useFeedPagesRead();
   const queryClient = useQueryClient();

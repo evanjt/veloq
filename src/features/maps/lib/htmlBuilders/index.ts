@@ -19,4 +19,5 @@ export type {
   MapSurfaceHtmlConfig,
   MapSurfaceSpec,
   MapTerrainSpec,
+  MapUriImageSpec,
 } from './mapSurface';

@@ -3,7 +3,7 @@ title: Schwellenwerte und Profil
 description: Woher deine FTP, Herzfrequenzen und Zonen kommen, wessen Wert zählt und was angezeigt wird, wenn niemand einen angegeben hat.
 sidebar:
   order: 7
-translatedFrom: 71f07cd53a6ca3edd319983b119ae6bb8e42cdce
+translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -13,6 +13,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/zone_settings.rs#zone_bounds
   - says: The Thresholds and profile screen is a row in Settings.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
+  - says: An activity's time in each zone is counted against the zones cut from the thresholds.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs#settle_zone_times
 ---
 
 Deine Aktivitäten werden an deinen Schwellenwerten gemessen: der Leistung, Herzfrequenz oder dem Tempo, die du etwa eine Stunde halten könntest. Liegen sie ungefähr richtig, bedeuten deine Belastung, deine Zonen und deine Form etwas.
@@ -20,6 +22,8 @@ Deine Aktivitäten werden an deinen Schwellenwerten gemessen: der Leistung, Herz
 Veloq übernimmt diese aus deinen Quellen. Du tippst sie nicht in Veloq ein. Öffne **{{label thresholds.title}}** in den Einstellungen unter **{{label settings.groupCollects}}**, um jeden Wert und seine Herkunft zu sehen. Du kommst auch über eine leere Schwellenwert-Karte bei Trends und über den Hinweis bei den Herzfrequenzzonen einer Aktivität, der nach deinem Maximum fragt, dorthin.
 
 {{walk settings-thresholds}}
+
+Öffne oben auf der Seite **{{label thresholds.changes.title}}** für eine datierte Liste jeder Änderung deiner FTP, Schwellenherzfrequenz, maximalen Herzfrequenz und deines Schwellentempos, nach Sportart gruppiert und die neueste zuerst. Eine Änderung öffnet die Aktivität, die sie zuerst trug. Wenn manche Aktivitäten nicht heruntergeladen sind, sagt die Liste, dass frühere Änderungen fehlen können.
 
 ## Was darauf steht
 
@@ -43,7 +47,9 @@ Für eine Aktivität an einem bestimmten Tag nimmt Veloq das Erste davon, das es
 
 ## Wenn niemand einen angegeben hat
 
-Ist nichts davon da, bleibt der Wert leer. Veloq schätzt keinen Schwellenwert aus deinen Aktivitäten. Eine Zeile ohne Wert zeigt keinen Wert und keine Quellenzeile. Eine Aktivität, die den Wert braucht, zeigt keine Belastung, auch keine geratene.
+Ist nichts davon da, bleibt der Wert leer. Veloq schätzt keinen Schwellenwert aus deinen Aktivitäten. Eine Zeile ohne Wert zeigt keinen Wert und keine Quellenzeile.
+
+Was ein Schwellenwert dagegen liefert, ist die Zeit in den Zonen: Die Zeit einer Aktivität in jeder Zone wird gegen die Zonen gezählt, die aus den Schwellenwerten abgeleitet sind. Die Belastung kommt nicht aus einem Schwellenwert. Sie stammt von intervals.icu, und eine Aktivität, die intervals.icu nicht hat, zeigt deshalb keine, nicht eine geratene.
 
 ## Zonen
 

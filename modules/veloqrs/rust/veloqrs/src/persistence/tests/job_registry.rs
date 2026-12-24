@@ -530,22 +530,59 @@ mod controls {
     #[test]
     fn the_original_files_download_waits_for_the_reset_once_its_own_tenth_is_spent() {
         use crate::net::resume::{DownloadsHold, HoldCause};
+        use crate::persistence::PersistentEngine;
+        use crate::persistence::screens::job_detail_data_under;
         let reset = chrono::Utc::now() + chrono::Duration::hours(6);
-        let owed = owing(|o| o.originals = 40);
-        let live = LiveJobs {
+        let reset_ms = crate::WholeNumber(reset.timestamp_millis());
+        let spent = || LiveJobs {
             originals_hold: Some(DownloadsHold {
                 until: reset,
                 cause: HoldCause::Budget,
             }),
             ..LiveJobs::resting()
         };
-        let rows = rows_of(&live, &owed, &[]);
+        let owed = owing(|o| o.originals = 40);
+        let rows = rows_of(&spent(), &owed, &[]);
         let row = row_of(&rows, BackgroundJob::OriginalFiles);
         assert_eq!(row.state, FfiJobState::Waiting);
         assert_eq!(row.waits_on, FfiJobWait::DailyShare);
+        assert_eq!(row.until_ms, Some(reset_ms));
         assert_eq!(
-            row.until_ms,
-            Some(crate::WholeNumber(reset.timestamp_millis()))
+            check_command(&rows, BackgroundJob::OriginalFiles, FfiJobControl::RunNow),
+            Err(FfiControlReason::HeldUntil { until_ms: reset_ms })
+        );
+
+        let engine = PersistentEngine::in_memory().unwrap();
+        let detail =
+            job_detail_data_under(&engine.db, BackgroundJob::OriginalFiles, &spent()).unwrap();
+        assert_eq!(detail.limits.hold_until_ms, Some(reset_ms));
+        assert_eq!(detail.limits.hold_cause, Some(crate::FfiHoldCause::Budget));
+    }
+
+    #[test]
+    fn run_now_on_the_original_files_names_the_hold_only_when_one_holds_them() {
+        use super::super::FfiJobCommandOutcome::{Done, Refused};
+        use super::super::controls::originals_run_now_outcome;
+        use crate::net::resume::{DownloadsHold, HoldCause};
+        let reset = chrono::Utc::now() + chrono::Duration::hours(6);
+        let held = DownloadsHold {
+            until: reset,
+            cause: HoldCause::Budget,
+        };
+        let reset_ms = crate::WholeNumber(reset.timestamp_millis());
+        assert_eq!(originals_run_now_outcome(true, None), Done);
+        assert_eq!(originals_run_now_outcome(true, Some(held)), Done);
+        assert_eq!(
+            originals_run_now_outcome(false, Some(held)),
+            Refused {
+                reason: FfiControlReason::HeldUntil { until_ms: reset_ms }
+            }
+        );
+        assert_eq!(
+            originals_run_now_outcome(false, None),
+            Refused {
+                reason: FfiControlReason::NotOffered
+            }
         );
     }
 
@@ -670,6 +707,130 @@ mod controls {
         assert_eq!(
             check_command(&rows, BackgroundJob::StreamBackfill, FfiJobControl::RunNow),
             Err(FfiControlReason::AlreadyRunning)
+        );
+    }
+
+    fn run_now_reason(live: &LiveJobs, owed: &OwedWork, job: BackgroundJob) -> FfiControlReason {
+        let rows = rows_of(live, owed, &[]);
+        let state = row_of(&rows, job)
+            .controls
+            .iter()
+            .find(|state| state.control == FfiJobControl::RunNow)
+            .expect("run now is listed");
+        assert!(!state.enabled, "{job:?} must list run now disabled");
+        let reason = state.reason.expect("a disabled control names its reason");
+        assert_eq!(
+            check_command(&rows, job, FfiJobControl::RunNow),
+            Err(reason)
+        );
+        reason
+    }
+
+    #[test]
+    fn run_now_foresees_a_rebuild_owed_route_matching_off_and_a_spent_originals_share() {
+        let rebuilding = owing(|o| {
+            o.detection = 3;
+            o.cutover = true;
+        });
+        assert_eq!(
+            run_now_reason(&LiveJobs::resting(), &rebuilding, BackgroundJob::Detection),
+            FfiControlReason::WaitsBehind
+        );
+
+        let off = LiveJobs {
+            route_matching_off: true,
+            ..LiveJobs::resting()
+        };
+        assert_eq!(
+            run_now_reason(&off, &owing(|o| o.detection = 3), BackgroundJob::Detection),
+            FfiControlReason::RouteMatchingOff
+        );
+        assert_eq!(
+            run_now_reason(
+                &off,
+                &owing(|o| o.elevation = 3),
+                BackgroundJob::ElevationBackfill
+            ),
+            FfiControlReason::RouteMatchingOff
+        );
+
+        let deferred = owing(|o| {
+            o.series = 900;
+            o.elevation = 4;
+        });
+        assert_eq!(
+            run_now_reason(
+                &LiveJobs::resting(),
+                &deferred,
+                BackgroundJob::StreamBackfill
+            ),
+            FfiControlReason::WaitsBehind
+        );
+
+        let spent = LiveJobs {
+            originals_hold: Some(hold(HoldCause::Budget, UNTIL)),
+            ..LiveJobs::resting()
+        };
+        assert_eq!(
+            run_now_reason(
+                &spent,
+                &owing(|o| o.originals = 2),
+                BackgroundJob::OriginalFiles
+            ),
+            FfiControlReason::HeldUntil {
+                until_ms: crate::WholeNumber(UNTIL)
+            }
+        );
+    }
+
+    #[test]
+    fn a_start_the_engine_refused_is_never_reported_as_done() {
+        use super::super::FfiJobCommandOutcome::{Done, Refused};
+        use super::super::controls::outcome_of;
+        use crate::persistence::start::{FfiStartOutcome as Start, FfiStartResult};
+        let reason = FfiControlReason::SignedOut;
+        let of = |outcome: Start| outcome_of(outcome.into(), reason);
+        assert_eq!(of(Start::Started), Done);
+        assert_eq!(
+            of(Start::Busy),
+            Refused {
+                reason: FfiControlReason::AlreadyRunning
+            }
+        );
+        assert_eq!(of(Start::NotConfigured), Refused { reason });
+        assert_eq!(
+            of(Start::NotOwed),
+            Refused {
+                reason: FfiControlReason::NothingOwed
+            }
+        );
+        assert_eq!(
+            of(Start::Offline),
+            Refused {
+                reason: FfiControlReason::Offline
+            }
+        );
+        assert_eq!(
+            of(Start::Held),
+            Refused {
+                reason: FfiControlReason::WaitsBehind
+            }
+        );
+        for other in [Start::NotReady, Start::Failed] {
+            assert_eq!(
+                of(other),
+                Refused {
+                    reason: FfiControlReason::NotOffered
+                }
+            );
+        }
+        assert_eq!(
+            outcome_of(FfiStartResult::backing_off(UNTIL), reason),
+            Refused {
+                reason: FfiControlReason::HeldUntil {
+                    until_ms: crate::WholeNumber(UNTIL)
+                }
+            }
         );
     }
 
@@ -1059,7 +1220,7 @@ mod detail {
         crate::test_trace::untrace(&mut engine.db);
         let seen = SEEN_SQL.lock_recover().clone();
         assert!(
-            !seen.iter().any(|sql| sql.contains("activity_bodies")),
+            !seen.iter().any(|sql| sql.contains("stream_types")),
             "the page priced the queue: {seen:?}"
         );
         // 160 of 200 left, so four fifths of the price held at the start.
@@ -1073,8 +1234,7 @@ mod detail {
         owe_streams(&engine, 10);
         let mut live = LiveJobs::resting();
         live.stream_priced_bytes = 1;
-        let page =
-            job_detail_data_under(&engine.db, BackgroundJob::StreamBackfill, &live).unwrap();
+        let page = job_detail_data_under(&engine.db, BackgroundJob::StreamBackfill, &live).unwrap();
         assert!(
             page.owed_bytes.is_some_and(|bytes| bytes.0 > 1),
             "owed bytes: {:?}",
@@ -1452,18 +1612,11 @@ fn the_original_files_job_reads_running_while_any_one_of_its_parts_does() {
 
 mod failed_activities {
     use super::*;
-    use crate::persistence::attempts::{JobKey, Release};
-    use crate::persistence::start::FfiStartOutcome;
+    use crate::persistence::job_failures::FfiJobFailureReason;
 
     fn fail_series(engine: &PersistentEngine, id: &str) {
-        let key = JobKey::new("streams", &[id, "watts"]);
-        engine.claim_job(&key, 1_000).unwrap();
         engine
-            .release_job(
-                &key,
-                Release::failed(FfiStartOutcome::Failed, Some("transport error: down")),
-                2_000,
-            )
+            .record_stream_backfill_failure(id, FfiJobFailureReason::Offline.token())
             .unwrap();
     }
 
@@ -1549,6 +1702,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 &crate::persistence::sections::identity::SectionChangeCounts::default(),
                 1,
                 1_000,
+                false,
             );
         },
         BackgroundJob::ElevationBackfill => |conn| {
@@ -1603,7 +1757,14 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
             crate::net::import::rebuild::temperature::record_run(conn, 3, 2, 1, 1_000);
         },
         BackgroundJob::PartRederive => |conn| {
-            crate::net::import::rebuild::rederive::record_run(conn, true, 1, 0, 0, 1_000);
+            crate::net::import::rebuild::rederive::record_run(
+                conn,
+                true,
+                &["i1".to_string()],
+                &[],
+                &[],
+                1_000,
+            );
         },
         BackgroundJob::Sync => |conn| {
             crate::net::sync::write_sync_end(
@@ -1664,7 +1825,11 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 conn,
                 1_000,
                 6,
-                2,
+                crate::net::gps_pass::RunTally {
+                    landed: 2,
+                    failed: 0,
+                    owed: 4,
+                },
                 crate::net::gps_pass::PassEnd::NetworkLost,
             );
         },
@@ -1679,6 +1844,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 },
                 1_000,
                 FfiRunEnd::Stopped,
+                &[],
             );
         },
         BackgroundJob::RecordingUpload => |conn| {
@@ -1699,6 +1865,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                     planned: 40,
                     drawn: 40,
                     unreadable: 0,
+                    undrawn: 0,
                     cancelled: false,
                 },
             );
@@ -1766,4 +1933,214 @@ fn every_job_records_a_run_at_its_end_with_why_it_ended() {
             .unwrap_or_else(|| panic!("{}'s run opens to its detail", job.token()));
         assert_eq!(detail.run.ended_because, last.ended_because);
     }
+}
+
+mod holds {
+    //! Scenario: the athlete presses Pause or Resume on a download in a state
+    //! the job is not running in.
+    //!
+    //! Expected behaviour: a pause is stored in any state and the row then
+    //! offers Resume, a download held only by the series stop names that
+    //! download and offers no Resume of its own, and the stored data update's
+    //! pause is stored so a launch does not start it again.
+
+    use super::super::controls::FfiJobCommandOutcome;
+    use super::super::{
+        FfiJobControl, FfiJobRow, FfiJobState, FfiJobWait, LiveJobs, OwedWork, job_rows,
+    };
+    use super::{owe_part, owe_streams};
+    use crate::net::stream_backfill::STREAM_HOLD_KEY;
+    use crate::persistence::PersistentEngine;
+    use crate::persistence::job_runs::BackgroundJob;
+
+    fn controls(rows: &[FfiJobRow], job: BackgroundJob) -> Vec<FfiJobControl> {
+        super::row(rows, job)
+            .controls
+            .iter()
+            .map(|state| state.control)
+            .collect()
+    }
+
+    #[test]
+    fn pausing_the_series_download_while_nothing_runs_stores_the_hold_and_offers_resume() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        owe_streams(&engine, 3);
+        let before = super::rows(&engine, &LiveJobs::resting());
+        assert!(controls(&before, BackgroundJob::StreamBackfill).contains(&FfiJobControl::Pause));
+
+        let outcome = super::super::run_command(
+            &engine.db,
+            BackgroundJob::StreamBackfill,
+            FfiJobControl::Pause,
+        )
+        .unwrap();
+        assert_eq!(outcome, FfiJobCommandOutcome::Done);
+
+        assert!(crate::net::stream_backfill::autostart_held(&engine.db).unwrap());
+        let after = super::rows(&engine, &LiveJobs::resting());
+        let stream = super::row(&after, BackgroundJob::StreamBackfill);
+        assert_eq!(stream.state, FfiJobState::Held);
+        assert_eq!(
+            controls(&after, BackgroundJob::StreamBackfill),
+            vec![FfiJobControl::Resume]
+        );
+    }
+
+    #[test]
+    fn a_waiting_series_download_with_a_stored_hold_reads_held_and_offers_resume() {
+        let mut owed = OwedWork::none();
+        owed.series = 3;
+        owed.series_permission = crate::net::stream_backfill::SeriesPermission::Held;
+        let mut live = LiveJobs::resting();
+        live.stream.phase = crate::ffi::FfiStreamBackfillPhase::Waiting;
+        live.stream.resumes_at_ms = Some(1_791_000_000_000 + 5_400_000);
+        let rows = job_rows(&live, &owed, &[]);
+        let stream = super::row(&rows, BackgroundJob::StreamBackfill);
+        assert_eq!(stream.state, FfiJobState::Held);
+        assert_eq!(
+            controls(&rows, BackgroundJob::StreamBackfill),
+            vec![FfiJobControl::Resume]
+        );
+    }
+
+    #[test]
+    fn a_series_hold_with_no_series_owed_still_offers_resume() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        crate::net::backfill_pass::store_hold(&engine.db, STREAM_HOLD_KEY).unwrap();
+        let rows = super::rows(&engine, &LiveJobs::resting());
+        let stream = super::row(&rows, BackgroundJob::StreamBackfill);
+        assert_eq!(stream.state, FfiJobState::Held);
+        assert_eq!(
+            controls(&rows, BackgroundJob::StreamBackfill),
+            vec![FfiJobControl::Resume]
+        );
+    }
+
+    #[test]
+    fn nothing_owed_offers_no_pause() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        let rows = super::rows(&engine, &LiveJobs::resting());
+        for job in [
+            BackgroundJob::StreamBackfill,
+            BackgroundJob::OriginalFiles,
+            BackgroundJob::ElevationBackfill,
+            BackgroundJob::PartRederive,
+        ] {
+            assert!(
+                !controls(&rows, job).contains(&FfiJobControl::Pause),
+                "{} owes nothing",
+                job.token()
+            );
+        }
+    }
+
+    #[test]
+    fn originals_held_only_by_the_series_stop_wait_on_that_download_and_offer_no_resume() {
+        let mut owed = OwedWork::none();
+        owed.originals = 3;
+        owed.series_permission = crate::net::stream_backfill::SeriesPermission::Held;
+        let rows = job_rows(&LiveJobs::resting(), &owed, &[]);
+        let originals = super::row(&rows, BackgroundJob::OriginalFiles);
+        assert_eq!(originals.state, FfiJobState::Waiting);
+        assert_eq!(
+            originals.waits_on,
+            FfiJobWait::AnotherJob {
+                job: BackgroundJob::StreamBackfill
+            }
+        );
+        assert!(!controls(&rows, BackgroundJob::OriginalFiles).contains(&FfiJobControl::Resume));
+        let stream = super::row(&rows, BackgroundJob::StreamBackfill);
+        assert_eq!(stream.state, FfiJobState::Held);
+        assert!(controls(&rows, BackgroundJob::StreamBackfill).contains(&FfiJobControl::Resume));
+    }
+
+    #[test]
+    fn pausing_the_stored_data_update_holds_it_after_the_process_flag_is_gone() {
+        use crate::net::import::rebuild::rederive;
+        use crate::persistence::start::FfiStartOutcome;
+        let engine = PersistentEngine::in_memory().unwrap();
+        owe_part(&engine, "rd-owed", "series", "intervals");
+        assert_eq!(rederive::start_gate(&engine.db), None);
+
+        let outcome = super::super::run_command(
+            &engine.db,
+            BackgroundJob::PartRederive,
+            FfiJobControl::Pause,
+        )
+        .unwrap();
+        assert_eq!(outcome, FfiJobCommandOutcome::Done);
+
+        rederive::clear_pause_flag_for_test();
+        assert_eq!(
+            rederive::start_gate(&engine.db),
+            Some(FfiStartOutcome::Held)
+        );
+        let rows = super::rows(&engine, &LiveJobs::resting());
+        assert_eq!(
+            super::row(&rows, BackgroundJob::PartRederive).state,
+            FfiJobState::Paused
+        );
+        assert_eq!(
+            controls(&rows, BackgroundJob::PartRederive),
+            vec![FfiJobControl::Resume]
+        );
+    }
+}
+
+/// Scenario: the athlete stops a detection, and a new ground pass fails.
+///
+/// Expected behaviour: each leaves one run in its job's history and as its
+/// last run, so the page stops showing the success before it. The stopped
+/// detection reads stopped and says what it left when the fold counted it, and
+/// the failed pass reads failed with what it owed, or nothing when the count
+/// cannot be read.
+#[test]
+fn a_stopped_detection_and_a_failed_new_ground_pass_each_leave_one_run() {
+    use crate::persistence::job_runs::{FfiRunEnd, RunOutcome, job_run_history_of, job_runs};
+    use crate::persistence::sections::detection::record_stopped_run_in;
+    use crate::persistence::sections::detection_slot::FailedRun;
+
+    let engine = PersistentEngine::in_memory().unwrap();
+    crate::persistence::sections::detection::record_applied_run(
+        &engine.db,
+        4,
+        &crate::persistence::sections::identity::SectionChangeCounts::default(),
+        0,
+        1_000,
+        false,
+    );
+    assert_eq!(FailedRun::stopped_of(None).stopped, Some(None));
+    record_stopped_run_in(&engine.db, Some(2_000), 4, 0, Some(3));
+
+    let history = job_run_history_of(&engine.db, BackgroundJob::Detection, 10).unwrap();
+    let stopped = history
+        .iter()
+        .find(|entry| entry.outcome == RunOutcome::Stopped)
+        .expect("the stop is in the history");
+    assert_eq!(stopped.ended_because, Some(FfiRunEnd::Stopped));
+    assert_eq!(stopped.left, Some(3));
+    let last = job_runs(&engine.db)
+        .unwrap()
+        .into_iter()
+        .find(|run| run.job == BackgroundJob::Detection)
+        .unwrap();
+    assert_eq!(last.outcome, RunOutcome::Stopped);
+
+    engine
+        .db
+        .execute("DROP TABLE activity_new_ground", [])
+        .unwrap();
+    crate::persistence::new_ground::record_failed_run(&engine.db, 3_000, "no such table");
+    let ground = job_run_history_of(&engine.db, BackgroundJob::NewGround, 10).unwrap();
+    let [failed] = ground.as_slice() else {
+        panic!("one failed run, not {}", ground.len());
+    };
+    assert_eq!(failed.outcome, RunOutcome::Failed);
+    assert_eq!(failed.left, None, "the owed count cannot be read");
+    let last = job_runs(&engine.db)
+        .unwrap()
+        .into_iter()
+        .find(|run| run.job == BackgroundJob::NewGround)
+        .unwrap();
+    assert_eq!(last.outcome, RunOutcome::Failed);
 }

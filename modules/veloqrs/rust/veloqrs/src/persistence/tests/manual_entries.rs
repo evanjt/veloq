@@ -36,6 +36,7 @@ fn recording(id: &str) -> FfiRecordingEntry {
         athlete_id: Some("athlete-1".to_string()),
         notes: None,
         rpe: None,
+        name_typed: None,
         uploads: Vec::new(),
     }
 }

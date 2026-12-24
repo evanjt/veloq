@@ -74,7 +74,7 @@ interface SyncDateRangeState {
   /** Update the sync date range - expands to include requested range */
   expandRange: (oldest: string, newest: string) => ExpandRangeResult;
   /** Restore range from engine without triggering re-computation */
-  initialiseRange: (oldest: string, newest: string) => void;
+  initialiseRange: (oldest?: string, newest?: string) => void;
   /** Reset to the default activity window and lock expansion */
   reset: () => void;
   /** The engine accepted a window download. */
@@ -97,6 +97,16 @@ function getDefaultRange() {
     oldest: defaultWindowOldest(today),
     newest: formatLocalDate(today),
   };
+}
+
+/**
+ * The days a track pass reaches. The newest end is today as of the call, never an older day
+ * the store was seeded with, so an app left open past midnight still reaches new activities.
+ */
+export function trackPassRange(): { oldest: string; newest: string } {
+  const { oldest, newest } = useSyncDateRange.getState();
+  const today = formatLocalDate(new Date());
+  return { oldest, newest: newest > today ? newest : today };
 }
 
 /**
@@ -157,15 +167,17 @@ export const useSyncDateRange = create<SyncDateRangeState>((set, get) => ({
     return 'unchanged';
   },
 
-  initialiseRange: (oldest: string, newest: string) => {
+  initialiseRange: (oldest?: string, newest?: string) => {
     const current = get();
-    if (oldest < current.oldest || newest > current.newest) {
+    const nextOldest = oldest && oldest < current.oldest ? oldest : current.oldest;
+    const nextNewest = newest && newest > current.newest ? newest : current.newest;
+    if (nextOldest !== current.oldest || nextNewest !== current.newest) {
       if (__DEV__) {
         log.log(
-          `[SyncDateRange] Initialised range from engine: ${oldest} - ${newest} (no recomputation)`
+          `[SyncDateRange] Initialised range from engine: ${nextOldest} - ${nextNewest} (no recomputation)`
         );
       }
-      set({ oldest, newest });
+      set({ oldest: nextOldest, newest: nextNewest });
     }
   },
 

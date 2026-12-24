@@ -20,6 +20,12 @@ function achievedOn(pr: SectionPR, now: number): Date {
     : new Date(now - pr.daysAgo * TIME.DAY);
 }
 
+/** A time with the section page's mark when it was projected to a gate. */
+function estimatedTime(seconds: number, estimated: boolean | undefined, t: TFunc): string {
+  const time = formatDuration(seconds);
+  return estimated ? t('sections.estimatedValue', { value: time }) : time;
+}
+
 /** A previous best older than this is named by its month and year. */
 const OLD_BEST_DAYS = 365;
 
@@ -51,14 +57,14 @@ export function generateSectionPRInsights(
   if (!recentPRs || recentPRs.length === 0) return [];
 
   const insights: Insight[] = [];
-  // Emit up to the surface cap for this category - pipeline will dedupe/re-rank.
+  // The engine lists the newest records first, so the cap keeps the most recent.
   const prs = recentPRs.slice(0, maxPerCategoryFor('section_pr'));
 
   for (const pr of prs) {
     if (!pr.sectionId || !pr.sectionName || !Number.isFinite(pr.bestTime)) continue;
     const bestTime = {
       label: t('insights.data.bestTime'),
-      value: formatDuration(pr.bestTime),
+      value: estimatedTime(pr.bestTime, pr.bestEstimated, t),
       context: 'good' as const,
     };
     insights.push(
@@ -107,6 +113,7 @@ export function generateSectionPRInsights(
               sectionId: pr.sectionId,
               sectionName: pr.sectionName,
               bestTime: pr.bestTime,
+              bestEstimated: pr.bestEstimated,
               // The record's sport, not the section's: the sheet's icon reads
               // this and a run on a much-ridden climb drew a bicycle.
               sportType: pr.sportType,

@@ -283,7 +283,7 @@ function LoginScreenContent() {
               />
             ) : null}
 
-            {queuedMessage && !error ? (
+            {queuedMessage ? (
               <InlineNotice
                 testID="login-queued-text"
                 tone="neutral"

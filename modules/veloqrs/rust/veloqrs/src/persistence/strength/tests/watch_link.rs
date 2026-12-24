@@ -370,6 +370,12 @@ fn a_watch_joining_with_no_lift_is_offered_the_start_list() {
             .any(|e| e[0] == "workout" && e[1] == workout.as_str() && e[2] == "Pull day")
     );
     assert!(engine.live_strength_session().unwrap().is_none());
+    // The counts ride after the four, for a field that words them itself.
+    assert_eq!(entries[0].as_array().unwrap().len(), 4);
+    let row = entries.iter().find(|e| e[0] == "workout").unwrap();
+    assert_eq!(row.as_array().unwrap().len(), 6);
+    assert_eq!(row[4], 1);
+    assert_eq!(row[5], 3);
 }
 
 /// Scenario: the watch chooses a saved workout, and sends the choice again

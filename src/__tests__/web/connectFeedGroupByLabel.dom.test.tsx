@@ -186,4 +186,18 @@ describe('the Activities table grouped by label', () => {
     expect(ask.filters.labels).toEqual(['gravel']);
     expect(dataRows()).toHaveLength(3);
   });
+
+  it('lets go of a ticked group when the filter changes', async () => {
+    await mount();
+    fireEvent.click(within(head('label:gravel')).getByRole('checkbox'));
+    await settle();
+    const foot = () => document.querySelector('[data-kit="table-foot"]')?.textContent ?? '';
+    expect(foot()).toContain('connectPage.table.selected {"count":3}');
+    await act(async () => {
+      window.location.hash = '#/activities?group=label&minDistance=1';
+    });
+    await settle();
+    expect(foot()).not.toContain('connectPage.table.selected');
+    expect(within(head('label:gravel')).getByRole('checkbox')).not.toBeChecked();
+  });
 });

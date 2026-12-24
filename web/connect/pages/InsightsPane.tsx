@@ -231,12 +231,36 @@ function Drawer({ insight, onClose }: { insight: Insight; onClose: () => void })
   );
 }
 
+/** The retry of a planned read the caller gave none for; it is only ever shown with an error. */
+const noRetry = () => {};
+
 /**
  * The next planned workout of the coming fortnight, in one line that opens it on the calendar,
- * which holds the plan in full.
+ * which holds the plan in full. Until the events have been read the line is a placeholder, and a
+ * refused read shows the calendar's notice. The nothing-planned line is printed only for an answer.
  */
-function NextPlanned({ events }: { events: PlannedEvent[] }) {
+function NextPlanned({
+  events,
+  error,
+  onRetry,
+}: {
+  events: PlannedEvent[] | undefined;
+  error: ReadError | null;
+  onRetry: () => void;
+}) {
   const { t } = useTranslation();
+  if (events === undefined) {
+    if (error) {
+      return (
+        <ReadNotice error={error} subject={t('connectPage.calendar.heading')} onRetry={onRetry} />
+      );
+    }
+    return (
+      <p id="insights-next-planned" className="next-planned">
+        {t('connectPage.read.loading')}
+      </p>
+    );
+  }
   const next = nextWorkout(events);
   return (
     <p id="insights-next-planned" className="next-planned">
@@ -263,6 +287,8 @@ export function InsightsPane({
   openCard,
   onOpenCard,
   planned,
+  plannedError,
+  onRetryPlanned,
   views,
 }: {
   parts: InsightsParts | undefined;
@@ -275,13 +301,17 @@ export function InsightsPane({
   onOpenCard: (id: string | null) => void;
   /** The planned events of the coming fortnight, once the phone has answered; the next workout is named. */
   planned: PlannedEvent[] | undefined;
+  /** Why the planned events have no answer, with none held. */
+  plannedError?: ReadError | null;
+  onRetryPlanned?: () => void;
   /** The saved views control of the page header. */
   views?: ReactNode;
 }) {
-  const { t, i18n } = useTranslation();
+  const { t } = useTranslation();
+  const unitSystem = parts?.profile?.unitSystem;
   const settings = useMemo(
-    () => insightsSettings(parts?.settings, i18n.language),
-    [parts?.settings, i18n.language]
+    () => insightsSettings(parts?.settings, unitSystem),
+    [parts?.settings, unitSystem]
   );
   const { insights, failed } = useMemo(
     () =>
@@ -337,7 +367,11 @@ export function InsightsPane({
             )}
             {openInsight ? <Drawer insight={openInsight} onClose={() => onOpenCard(null)} /> : null}
           </div>
-          <NextPlanned events={planned ?? []} />
+          <NextPlanned
+            events={planned}
+            error={plannedError ?? null}
+            onRetry={onRetryPlanned ?? noRetry}
+          />
         </>
       )}
     </section>

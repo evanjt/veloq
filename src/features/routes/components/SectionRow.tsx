@@ -31,6 +31,7 @@ import type { Section } from '@/types';
 import type { SectionArea } from 'veloqrs';
 import { Icon } from '@/shared/ui/Icon';
 import { Badge } from '@/shared/ui/Badge';
+import { GoldTrophy } from '@/shared/ui';
 
 interface SectionRowProps {
   section: Section;
@@ -144,16 +145,13 @@ export const SectionRow = memo(function SectionRow({
             <Icon name="pin" size={iconSize.xs} color={palette.textSecondary} style={styles.mark} />
           ) : null}
           {section.latestIsRecord ? (
-            // A View rather than the icon alone: the icon does not carry an
-            // accessibility label through, and a trophy says nothing by itself.
-            <View
+            <GoldTrophy
               testID={`section-row-record-${section.id}`}
-              accessibilityRole="image"
-              accessibilityLabel={t('sections.latestIsRecord')}
+              size={iconSize.xs}
+              shine={false}
+              label={t('sections.latestIsRecord')}
               style={styles.mark}
-            >
-              <Icon name="trophy" size={iconSize.xs} color={palette.achievement} />
-            </View>
+            />
           ) : null}
           {wellnessLinkWord ? (
             <View

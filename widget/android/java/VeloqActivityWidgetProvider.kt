@@ -2,7 +2,9 @@ package __PKG__.widget
 
 import android.appwidget.AppWidgetManager
 import android.appwidget.AppWidgetProvider
+import android.content.ComponentName
 import android.content.Context
+import android.content.Intent
 import android.os.Bundle
 import com.veloq.WidgetDataRefreshWorker
 
@@ -16,6 +18,24 @@ class VeloqActivityWidgetProvider : AppWidgetProvider() {
     val snap = WidgetSnapshot.read(context)
     for (id in ids) update(context, manager, snap, id)
     WidgetDataRefreshWorker.widgetPlaced(context)
+  }
+
+  /**
+   * The day word is drawn from the phone's day, so a change of day, of the clock or of the zone
+   * redraws every placed widget from the stored snapshot, with no network and whatever the source.
+   */
+  override fun onReceive(context: Context, intent: Intent) {
+    when (intent.action) {
+      Intent.ACTION_DATE_CHANGED,
+      Intent.ACTION_TIME_CHANGED,
+      Intent.ACTION_TIMEZONE_CHANGED -> {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(ComponentName(context, VeloqActivityWidgetProvider::class.java))
+        val snap = WidgetSnapshot.read(context)
+        for (id in ids) update(context, manager, snap, id)
+      }
+      else -> super.onReceive(context, intent)
+    }
   }
 
   override fun onEnabled(context: Context) {

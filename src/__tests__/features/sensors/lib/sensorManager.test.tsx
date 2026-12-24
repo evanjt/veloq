@@ -508,6 +508,72 @@ describe('sensorManager', () => {
 
       expect(store.getState().availability).not.toBe('needsLocation');
     });
+
+    describe('a grant made during a recording session', () => {
+      afterEach(() => {
+        mockConnectToDevice.mockReset();
+      });
+
+      it('connects a paired sensor the session holds when the grant is read back', async () => {
+        setPlatform('android', 33);
+        store.setState({ knownSensors: [SENSOR], connections: {} });
+        androidAnswers(NEVER, NEVER);
+        await manager.requestBlePermissions();
+        manager.holdSensors('session');
+        mockConnectToDevice.mockReturnValueOnce(new Promise(() => {}));
+
+        androidHolds(true);
+        await manager.refreshBleAccess();
+        await settle();
+
+        expect(mockConnectToDevice).toHaveBeenCalledTimes(1);
+        expect(mockConnectToDevice).toHaveBeenCalledWith(SENSOR.id, expect.anything());
+      });
+
+      it('connects nothing when no recording session owns the sensors', async () => {
+        setPlatform('android', 33);
+        store.setState({ knownSensors: [SENSOR], connections: {} });
+        androidAnswers(NEVER, NEVER);
+        await manager.requestBlePermissions();
+
+        androidHolds(true);
+        await manager.refreshBleAccess();
+        await settle();
+
+        expect(mockConnectToDevice).not.toHaveBeenCalled();
+      });
+
+      it('leaves out a sensor the session dropped', async () => {
+        setPlatform('android', 33);
+        store.setState({ knownSensors: [SENSOR], connections: {} });
+        androidAnswers(NEVER, NEVER);
+        await manager.requestBlePermissions();
+        manager.holdSensors('session');
+        await manager.dropSensorForSession(SENSOR.id);
+
+        androidHolds(true);
+        await manager.refreshBleAccess();
+        await settle();
+
+        expect(mockConnectToDevice).not.toHaveBeenCalled();
+      });
+
+      it('connects a paired sensor once when the grant comes through the start of the session', async () => {
+        setPlatform('android', 33);
+        store.setState({ knownSensors: [SENSOR], connections: {} });
+        androidAnswers(NEVER, NEVER);
+        await manager.requestBlePermissions();
+        manager.holdSensors('session');
+        mockConnectToDevice.mockReturnValueOnce(new Promise(() => {}));
+
+        androidAnswers(GRANTED, GRANTED);
+        await manager.requestBlePermissions();
+        await manager.connectKnownSensors();
+        await settle();
+
+        expect(mockConnectToDevice).toHaveBeenCalledTimes(1);
+      });
+    });
   });
 
   describe('a ride with paired sensors and the radio off', () => {

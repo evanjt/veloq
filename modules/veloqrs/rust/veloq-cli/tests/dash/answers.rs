@@ -115,13 +115,6 @@ pub fn fitness_screen(week_distance: f64) -> Value {
 
 fn insights() -> Value {
     json!({
-        "form": {
-            "date": "2024-06-12",
-            "ctl": 54.2,
-            "atl": 61.4,
-            "formText": "-7",
-            "formZone": "grey",
-        },
         "weeklyTotals": [
             { "start": 1_717_372_800, "stats": stats(3, 4.0, 127_000.0, 280.0), "partial": false },
             { "start": 1_717_977_600, "stats": stats(4, 5.0, 142_300.0, 320.0), "partial": true },
@@ -187,7 +180,7 @@ fn card(id: &str, name: &str, distance: f64) -> Value {
         "normalisedPower": 221.0,
         "averageSpeed": 7.6,
         "trainingLoad": 88.0,
-        "intensity": 0.84,
+        "intensity": 81.4,
         "calories": 912.0,
     })
 }
@@ -449,6 +442,7 @@ pub fn library() -> Answers {
                 "formText": ["-65", "-7"],
                 "fitnessText": ["54", "54"],
                 "fatigueText": ["60", "61"],
+                "formZone": ["red", "grey"],
             }),
         ),
         ("fitness.bestEfforts", best_efforts()),
@@ -567,7 +561,7 @@ pub fn empty() -> Answers {
         ),
         (
             "insights.data",
-            json!({ "form": null, "weeklyTotals": [], "recentPrs": [], "trendSections": [] }),
+            json!({ "weeklyTotals": [], "recentPrs": [], "trendSections": [] }),
         ),
         (
             "feed.page",

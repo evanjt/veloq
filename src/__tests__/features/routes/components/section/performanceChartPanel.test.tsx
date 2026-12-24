@@ -560,6 +560,56 @@ describe('PerformanceChartPanel under three counted attempts', () => {
     expect(tree.getByTestId('section-scatter-chart')).toBeTruthy();
   });
 
+  it('offers the excluded attempts link under the rows, since the plot is not drawn', async () => {
+    const onToggle = jest.fn();
+    const tree = await render(
+      panel({ chartData: two, excludedCount: 1, onToggleShowExcluded: onToggle })
+    );
+
+    await fireEvent.press(tree.getByTestId('performance-excluded-link'));
+    expect(onToggle).toHaveBeenCalledTimes(1);
+  });
+
+  it('lists a shown excluded attempt as a row whose card offers Include', async () => {
+    const excludedAttempt = {
+      ...two[0],
+      id: 'lap-x',
+      activityId: 'act-x',
+      date: new Date(2026, 4, 1),
+      isExcluded: true,
+    } as unknown as (typeof two)[number];
+    const tree = await render(
+      panel({
+        chartData: [...two, excludedAttempt],
+        highlightedActivityId: 'act-1',
+        excludedCount: 1,
+        showExcluded: true,
+        onToggleShowExcluded: jest.fn(),
+        onIncludeActivity: jest.fn(),
+      })
+    );
+
+    expect(tree.getAllByTestId(/^performance-attempt-row-/)).toHaveLength(2);
+    // Only an excluded attempt has an action to offer here, so the menu is Include.
+    expect(tree.queryByTestId('selected-attempt-menu')).toBeNull();
+    await fireEvent.press(tree.getByTestId('performance-excluded-row-act-x'));
+    expect(tree.getByTestId('selected-attempt-menu')).toBeTruthy();
+  });
+
+  it('keeps the rows from being empty when every attempt left is excluded', async () => {
+    const onlyExcluded = two.map((p) => ({ ...p, isExcluded: true })) as unknown as typeof two;
+    const tree = await render(
+      panel({
+        chartData: onlyExcluded,
+        excludedCount: 2,
+        showExcluded: true,
+        onToggleShowExcluded: jest.fn(),
+      })
+    );
+
+    expect(tree.getAllByTestId(/^performance-excluded-row-/)).toHaveLength(2);
+  });
+
   it('counts an excluded attempt for nothing', async () => {
     const withExcluded = forward
       .slice(0, 3)

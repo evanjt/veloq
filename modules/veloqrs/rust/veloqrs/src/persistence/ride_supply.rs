@@ -165,8 +165,25 @@ pub fn covers(held: Option<i64>, offered: Option<i64>) -> bool {
 /// The most points of the shorter track checked against the longer.
 const PATH_SAMPLES: usize = 64;
 
+/// The ground a track covers, in metres, summed along its points. A device
+/// that saves a point every few seconds holds fewer points over a longer path,
+/// so the count of points does not say which track is shorter.
+fn path_metres(track: &[GpsPoint]) -> f64 {
+    track
+        .windows(2)
+        .map(|pair| {
+            super::distance::haversine_distance_meters(
+                pair[0].latitude,
+                pair[0].longitude,
+                pair[1].latitude,
+                pair[1].longitude,
+            )
+        })
+        .sum()
+}
+
 /// Whether the held track and the file's track are one path: most of the
-/// shorter lies on the longer, whichever starts first. A file that began late
+/// shorter, by ground covered, lies on the longer, whichever starts first. A file that began late
 /// or stopped early is still the ride, and two people who start together and
 /// part are not. A held track of no points agrees with any.
 #[must_use]
@@ -177,7 +194,7 @@ pub fn tracks_agree(held: &[GpsPoint], offered: &[GpsPoint]) -> bool {
     if offered.is_empty() {
         return false;
     }
-    let (shorter, longer) = if held.len() <= offered.len() {
+    let (shorter, longer) = if path_metres(held) <= path_metres(offered) {
         (held, offered)
     } else {
         (offered, held)
@@ -652,6 +669,30 @@ pub fn filled_from(conn: &Connection, row: &str, kind: &str) -> SqlResult<Option
     Ok(found.and_then(|(from, lag)| Some((Origin::parse(from.as_deref()?)?, lag.unwrap_or(0)))))
 }
 
+/// Every series of the ride `row` that a second recording filled, with the
+/// source it was read from and the lag it was read at, in kind order. A series
+/// the ride's own source gave is left out.
+///
+/// # Errors
+///
+/// Fails when the rows cannot be read.
+pub fn filled_series(conn: &Connection, row: &str) -> SqlResult<Vec<(String, SourceKind, i64)>> {
+    let kinds: Vec<String> = conn
+        .prepare_cached(
+            "SELECT kind FROM activity_streams
+             WHERE activity_id = ?1 AND filled_from IS NOT NULL ORDER BY kind",
+        )?
+        .query_map(params![row], |r| r.get(0))?
+        .collect::<SqlResult<_>>()?;
+    let mut filled = Vec::with_capacity(kinds.len());
+    for kind in kinds {
+        if let Some((Origin::Source(source), lag)) = filled_from(conn, row, &kind)? {
+            filled.push((kind, source, lag));
+        }
+    }
+    Ok(filled)
+}
+
 /// A recording's series as [`Channel`]s, those whose length is its clock's.
 fn channels_of<'a>(
     streams: &'a [crate::net::types::StreamDto],
@@ -1032,5 +1073,44 @@ mod lag_tests {
         let over = record(&mixed(0.48), 1, 30);
         assert_eq!(lag((VELOCITY, &held), (VELOCITY, &under)), None);
         assert_eq!(lag((VELOCITY, &held), (VELOCITY, &over)), Some(30));
+    }
+}
+
+#[cfg(test)]
+mod agree_tests {
+    use super::*;
+
+    /// A straight road north, one point every `step` seconds at 8 m/s.
+    fn road(points: usize, step: usize) -> Vec<GpsPoint> {
+        (0..points)
+            .map(|i| GpsPoint {
+                latitude: 46.0 + (i * step) as f64 * 8.0 / 111_195.0,
+                longitude: 6.0,
+                elevation: None,
+            })
+            .collect()
+    }
+
+    #[test]
+    fn a_sparse_file_with_fewer_points_over_a_longer_path_agrees_with_a_cut_short_recording() {
+        let short_dense = road(1800, 1);
+        let long_sparse = road(1543, 7);
+        assert!(tracks_agree(&short_dense, &long_sparse));
+        assert!(tracks_agree(&long_sparse, &short_dense));
+        assert!(!apart_tracks(&short_dense, &long_sparse));
+    }
+
+    #[test]
+    fn tracks_on_different_roads_still_disagree() {
+        let a = road(1800, 1);
+        let b: Vec<GpsPoint> = road(1543, 7)
+            .into_iter()
+            .map(|p| GpsPoint {
+                longitude: 6.5,
+                ..p
+            })
+            .collect();
+        assert!(!tracks_agree(&a, &b));
+        assert!(!tracks_agree(&b, &a));
     }
 }

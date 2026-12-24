@@ -71,8 +71,10 @@ export function useApiKeyLogin({ setError }: UseApiKeyLoginParams) {
           return 'unreachable';
         }
         if (check.kind !== FfiCallKind.Ok || !check.id) {
+          // Only a 401 says anything about the key. Any other answer, a 5xx included,
+          // is the server not answering, so the line must not send the athlete to recheck the key.
           const rejected = check.status === 401;
-          setError(rejected ? t('login.invalidApiKey') : t('login.connectionFailed'));
+          setError(rejected ? t('login.invalidApiKey') : t('login.intervalsUnreachable'));
           if (rejected) await clearPendingApiKey();
           return rejected ? 'rejected' : 'noConnection';
         }
@@ -100,7 +102,7 @@ export function useApiKeyLogin({ setError }: UseApiKeyLoginParams) {
         // The root layout takes the athlete in once the library's identity is settled.
         return 'signedIn';
       } catch (error) {
-        setError(t(signInFailureKey(error, 'login.connectionFailed')));
+        setError(t(signInFailureKey(error, 'login.intervalsUnreachable')));
         return 'unreachable';
       } finally {
         setIsApiKeyLoading(false);
@@ -154,7 +156,15 @@ export function useApiKeyLogin({ setError }: UseApiKeyLoginParams) {
         return;
       }
       setQueuedMessage(null);
-      await signIn(pending);
+      const outcome = await signIn(pending);
+      // The check cleared the notice before it ran. A key the server could not answer for stays
+      // held, so show the notice and its discard button again, unless the athlete discarded it.
+      if (
+        (outcome === 'noConnection' || outcome === 'unreachable') &&
+        generation === pendingGenerationRef.current
+      ) {
+        setQueuedMessage(t('login.queuedOffline'));
+      }
     } finally {
       pendingValidationRef.current = false;
       if (pendingRetryRef.current) {

@@ -117,21 +117,24 @@ enum VeloqImportTask {
 
   private static func run(_ task: BGProcessingTask) {
     let finish = ImportOneShot()
+    // Taken before the expiry handler can run, so whoever claims the finish
+    // gives back a hold that exists, once.
+    guard veloq_engine_resume_for_wake() else {
+      task.setTaskCompleted(success: false)
+      return
+    }
     task.expirationHandler = {
       // Out of time: stop the engine writing before the system suspends the
       // app, ask for another window and say the run was cut short.
       if finish.claim() {
-        VeloqWidgetRefreshTask.quietEngineIfInBackground(deadlineMs: expiredQuietDeadlineMs)
+        VeloqWidgetRefreshTask.quietEngineIfInBackground(
+          deadlineMs: expiredQuietDeadlineMs, stopNow: true)
         schedule()
         task.setTaskCompleted(success: false)
       }
     }
 
     DispatchQueue.global(qos: .utility).async {
-      guard veloq_engine_resume_for_wake() else {
-        if finish.claim() { task.setTaskCompleted(success: false) }
-        return
-      }
       var last = progress()
       while busy(last) {
         Thread.sleep(forTimeInterval: pollSeconds)

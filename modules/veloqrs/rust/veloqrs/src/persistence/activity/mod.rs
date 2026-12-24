@@ -118,10 +118,12 @@ pub(crate) struct ActivityNeighbours {
 }
 
 /// An activity a section or dormant record names is not the engine's to remove.
+/// A geometry version that stores its own line does not name one: it reads
+/// without the ride.
 const REFERENCE_ACTIVITY_EXCLUSION: &str = "id NOT IN (SELECT representative_activity_id \
     FROM sections WHERE representative_activity_id IS NOT NULL) \
     AND id NOT IN (SELECT rep_activity_id FROM section_geometry \
-    WHERE rep_activity_id IS NOT NULL) \
+    WHERE rep_activity_id IS NOT NULL AND length(blob) = 0) \
     AND id NOT IN (SELECT json_extract(value, '$.ground.rep_activity_id') \
     FROM json_each(COALESCE((SELECT value FROM settings \
     WHERE key = '__record_restore_pending'), '[]')) \
@@ -344,23 +346,42 @@ impl PersistentEngine {
     // ========================================================================
 
     /// Add an activity with the GPS coordinates intervals.icu sent for it.
+    ///
+    /// It leaves the Best Efforts judgement owed and does not settle it. A
+    /// caller that stores several activities in one pass calls this for each
+    /// and settles once when the pass ends, as the track download does. One
+    /// activity on its own is a batch, so it is judged by
+    /// [`Self::add_activities_batch`].
     pub fn add_activity(
         &mut self,
         id: String,
         coords: Vec<GpsPoint>,
         sport_type: String,
     ) -> SqlResult<Vec<String>> {
-        self.add_activities_batch(vec![(id, coords, sport_type)])
+        self.store_activities(vec![(id, coords, sport_type)])
     }
 
     /// Add multiple activities intervals.icu sent in a single transaction with
-    /// one R-tree rebuild.
+    /// one R-tree rebuild, and judge the Best Efforts seen-state once after it
+    /// commits, however many activities it holds.
     ///
     /// Reports the ids whose stored track was replaced with a different one.
     /// Everything derived from a track is stale for exactly those, and the
     /// caller is what announces it: this runs under the engine lock, and a
     /// reader woken here would wake into a lock it cannot take.
     pub fn add_activities_batch(
+        &mut self,
+        activities: Vec<(String, Vec<GpsPoint>, String)>,
+    ) -> SqlResult<Vec<String>> {
+        let mutated = self.store_activities(activities)?;
+        self.settle_best_efforts_judgement();
+        Ok(mutated)
+    }
+
+    /// The transaction behind [`Self::add_activity`] and
+    /// [`Self::add_activities_batch`]: the rows, the climb rows, and the
+    /// judgement marked owed. It never settles.
+    fn store_activities(
         &mut self,
         mut activities: Vec<(String, Vec<GpsPoint>, String)>,
     ) -> SqlResult<Vec<String>> {
@@ -445,6 +466,9 @@ impl PersistentEngine {
             .write_activities_batch(&activities, Origin::INTERVALS)
             .and_then(|written| {
                 super::climb_bests::refresh_all(&self.db, climb_moved.iter().copied())?;
+                if !mutated_ids.is_empty() {
+                    crate::persistence::new_ground::invalidate(&self.db, &mut self.new_ground)?;
+                }
                 Ok(written)
             });
         let written = match written {
@@ -477,6 +501,7 @@ impl PersistentEngine {
                 self.time_streams.pop(id);
             }
             self.evict_processed_activity_ids(&mutated_ids);
+            self.forget_replaced_tracks_in_registry(&mutated_ids)?;
         }
 
         // A re-sync that hands back what is already stored changes nothing a
@@ -590,45 +615,9 @@ impl PersistentEngine {
         name: Option<&str>,
         description: Option<&str>,
     ) -> SqlResult<bool> {
-        let Some(held) = self.get_activity_body(id) else {
+        let Some((before, raw)) = listed_text_fill(&self.db, id, name, description)? else {
             return Ok(false);
         };
-        let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
-        let mut raw: serde_json::Map<String, serde_json::Value> =
-            serde_json::from_str(&held).map_err(invalid)?;
-        let before = raw.clone();
-        let edited: (bool, bool) = self
-            .db
-            .query_row(
-                "SELECT name IS NOT NULL, description IS NOT NULL
-                 FROM activity_edits WHERE activity_id = ?1",
-                params![id],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()?
-            .unwrap_or((false, false));
-        let stored = |key: &str| {
-            raw.get(key)
-                .and_then(serde_json::Value::as_str)
-                .map(str::trim)
-                .unwrap_or_default()
-                .to_string()
-        };
-        let sport = stored("type");
-        let own_name = stored("name");
-        let own_description = stored("description");
-        if let Some(listed) = name.map(str::trim).filter(|n| !n.is_empty())
-            && !edited.0
-            && (own_name.is_empty() || own_name == sport)
-        {
-            raw.insert("name".to_string(), listed.into());
-        }
-        if let Some(listed) = description.map(str::trim).filter(|d| !d.is_empty())
-            && !edited.1
-            && own_description.is_empty()
-        {
-            raw.insert("description".to_string(), listed.into());
-        }
         self.store_body_fields(id, &before, raw)
     }
 
@@ -636,9 +625,11 @@ impl PersistentEngine {
     /// name is taken when it differs from the source's last one, which the
     /// athlete's own name does not count as. The sport is taken when `type_key`
     /// differs from the one the list last gave, and only then, since the row's
-    /// sport may come from a file that says more than the list's type. The
-    /// athlete's edit stays over either. False when nothing changes or the row
-    /// is not held.
+    /// sport may come from a file that says more than the list's type. A row
+    /// stored as Other is also taken when the list names a sport, unless it is
+    /// a multisport race. The athlete's edit stays over either, and a body
+    /// intervals.icu serves is left whole. False when nothing changes or the
+    /// row is not held.
     pub(crate) fn follow_listed_fields(
         &mut self,
         id: &str,
@@ -648,11 +639,17 @@ impl PersistentEngine {
         let Some(held) = self.get_activity_body(id) else {
             return Ok(false);
         };
+        // A body intervals.icu serves is named and typed there, so Garmin's
+        // list, which the pull reads last, must not write over it.
+        if crate::persistence::ride_supply::served(&self.db, id)? {
+            return Ok(false);
+        }
         let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
         let mut raw: serde_json::Map<String, serde_json::Value> =
             serde_json::from_str(&held).map_err(invalid)?;
         let before = raw.clone();
-        let source = crate::persistence::activity_edits::of(&self.db, id)?.source;
+        let edits = crate::persistence::activity_edits::of(&self.db, id)?;
+        let source = edits.source;
         if let Some(listed) = name.map(str::trim).filter(|n| !n.is_empty())
             && source.name.as_deref() != Some(listed)
         {
@@ -663,11 +660,22 @@ impl PersistentEngine {
                 .get(crate::net::garmin::ingest::LISTED_TYPE)
                 .and_then(serde_json::Value::as_str)
                 .map(str::to_owned);
-            if last.as_deref().is_some_and(|last| last != type_key) {
-                raw.insert(
-                    "type".to_string(),
-                    crate::sport::from_type_key(type_key).into(),
-                );
+            let listed = crate::sport::from_type_key(type_key);
+            let relisted = last.as_deref().is_some_and(|last| last != type_key);
+            // A row stored as Other while the list names a sport was stored before
+            // its file's sport was read, so the list corrects it. A multisport race
+            // is Other by decision and is left as it is.
+            // The body carries the athlete's sport over the source's once they set
+            // one, so the source's own sport is read from beside the edit.
+            let stored_type = match edits.edited.sport {
+                Some(_) => source.sport.as_deref(),
+                None => raw.get("type").and_then(serde_json::Value::as_str),
+            };
+            let corrected = listed != crate::sport::UNKNOWN
+                && stored_type == Some(crate::sport::UNKNOWN)
+                && !crate::persistence::ride_identity::marked_multisport(&self.db, id)?;
+            if relisted || corrected {
+                raw.insert("type".to_string(), listed.into());
             }
             if last.as_deref() != Some(type_key) {
                 raw.insert(
@@ -887,6 +895,7 @@ impl PersistentEngine {
             return Ok(());
         }
         let track_replaced = !coords.is_empty() && self.activity_metadata.contains_key(id);
+        let ground_moves = !coords.is_empty() && self.replaces_stored_track(id, coords);
         if nonblocking_begin {
             self.db.busy_timeout(std::time::Duration::ZERO)?;
         }
@@ -904,6 +913,9 @@ impl PersistentEngine {
             let written = if coords.is_empty() {
                 Vec::new()
             } else {
+                if ground_moves {
+                    crate::persistence::new_ground::invalidate(&self.db, &mut self.new_ground)?;
+                }
                 let written = self.write_activities_batch(
                     &[(id.to_owned(), coords.to_vec(), metrics.sport_type.clone())],
                     series.map_or(Origin::PHONE, |series| series.origin),
@@ -1218,8 +1230,12 @@ impl PersistentEngine {
             .and_then(|raw| raw.get("type")?.as_str().map(str::to_owned))
             .or_else(|| self.activity_metrics.get(id).map(|m| m.sport_type.clone()))
             .unwrap_or_else(|| crate::sport::UNKNOWN.to_string());
+        let ground_moves = self.replaces_stored_track(id, coords);
         crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
+            if ground_moves {
+                crate::persistence::new_ground::invalidate(&self.db, &mut self.new_ground)?;
+            }
             self.db.execute(
                 "DELETE FROM activity_streams WHERE activity_id = ?1",
                 params![id],
@@ -1285,6 +1301,9 @@ impl PersistentEngine {
         let metrics = metrics_from_body(&raw, crate::ffi_types::int_from_wire(body.date), id)?;
         crate::persistence::begin_write_txn(&self.db)?;
         let result = (|| {
+            if track_replaced {
+                crate::persistence::new_ground::invalidate(&self.db, &mut self.new_ground)?;
+            }
             let written = if retrack {
                 self.db.execute(
                     "DELETE FROM activity_streams WHERE activity_id = ?1",
@@ -1486,6 +1505,38 @@ impl PersistentEngine {
         Ok(())
     }
 
+    /// Take activities whose stored track was replaced out of the section
+    /// registry and the visible sections, and store the registry.
+    ///
+    /// The registry keeps each member's start and end indices into the track
+    /// it was cut from. Left in place, the next detection does not see the
+    /// activity as an arrival, and a section whose change is held back saves
+    /// those indices over the rows written against the new track. Forgetting
+    /// it makes the next detection place it again, as a removal does.
+    fn forget_replaced_tracks_in_registry(&mut self, ids: &[String]) -> SqlResult<()> {
+        let mut identity = self.identity.clone();
+        let mut sections = self.sections.clone();
+        let mut moved = false;
+        for id in ids {
+            moved |= super::sections::purge_activity_from_tiers(&mut identity, &mut sections, id);
+        }
+        if !moved {
+            return Ok(());
+        }
+        let blob = super::sections::identity_blob_for(&identity).ok_or_else(|| {
+            rusqlite::Error::ToSqlConversionFailure("Cannot encode section identity".into())
+        })?;
+        self.db.execute(
+            "INSERT INTO identity_state (key, blob, updated_at)
+             VALUES (?, ?, datetime('now'))
+             ON CONFLICT(key) DO UPDATE SET blob = excluded.blob, updated_at = excluded.updated_at",
+            params![super::sections::SECTION_IDENTITY_KEY, blob],
+        )?;
+        self.identity = identity;
+        self.sections = sections;
+        Ok(())
+    }
+
     /// Store a track as it arrived: every point is kept, and what is derived
     /// from it is derived from the usable ones.
     ///
@@ -1499,6 +1550,15 @@ impl PersistentEngine {
     ) -> SqlResult<()> {
         let coords = &codec::as_stored(received);
         let track_data = codec::serialize_track_points(received);
+        // A version cut from the track being replaced names a range of it, and
+        // the range indexes whatever track stands under the id. Its line is
+        // stored first, while the old track can still give it.
+        if self
+            .load_gps_track_blob(id)
+            .is_some_and(|stored| !codec::track_matches(&stored, received))
+        {
+            self.orphan_geometry_cut_from(id)?;
+        }
         // What was measured from the track being replaced no longer stands.
         super::sections::measures::clear_for_replaced_track(&self.db, id, &track_data)?;
         crate::persistence::terrain_pose::clear_for_replaced_track(&self.db, id, &track_data)?;
@@ -1859,6 +1919,14 @@ impl PersistentEngine {
         codec::track_blob(&self.db, activity_id).ok().flatten()
     }
 
+    /// Whether `coords` would replace a stored track with a different one. The
+    /// values measured from the stored track stand only while it stands, so
+    /// this is the change the new-ground owner is told of.
+    fn replaces_stored_track(&self, activity_id: &str, coords: &[GpsPoint]) -> bool {
+        self.load_gps_track_blob(activity_id)
+            .is_some_and(|stored| !codec::track_matches(&stored, coords))
+    }
+
     pub(super) fn load_gps_track_from_db(&self, activity_id: &str) -> Option<Vec<GpsPoint>> {
         self.track(activity_id)
             .into_option("load_gps_track_from_db", activity_id)
@@ -2039,6 +2107,72 @@ mod given_up_tracks_tests;
 #[cfg(test)]
 #[path = "../tests/feed_cards.rs"]
 mod feed_cards_tests;
+
+/// A stored body's fields.
+type BodyFields = serde_json::Map<String, serde_json::Value>;
+
+/// Whether [`PersistentEngine::fill_listed_text`] would change the stored body
+/// of `id` for this listed name and description. The one rule of what an index
+/// may fill, read without writing.
+pub(crate) fn would_fill_listed_text(
+    conn: &rusqlite::Connection,
+    id: &str,
+    name: Option<&str>,
+    description: Option<&str>,
+) -> SqlResult<bool> {
+    Ok(listed_text_fill(conn, id, name, description)?.is_some_and(|(before, raw)| before != raw))
+}
+
+/// The body of `id` as stored and as an index listing `name` and `description`
+/// leaves it. `None` when the ride has no body. A name is filled when the body
+/// has none of its own, and a description when it has none; a field the
+/// athlete has edited is left alone.
+fn listed_text_fill(
+    conn: &rusqlite::Connection,
+    id: &str,
+    name: Option<&str>,
+    description: Option<&str>,
+) -> SqlResult<Option<(BodyFields, BodyFields)>> {
+    let Some(held) = pooled::activity_body(conn, id).ok().flatten() else {
+        return Ok(None);
+    };
+    let invalid = |e: serde_json::Error| rusqlite::Error::ToSqlConversionFailure(Box::new(e));
+    let mut raw: serde_json::Map<String, serde_json::Value> =
+        serde_json::from_str(&held).map_err(invalid)?;
+    let before = raw.clone();
+    let edited: (bool, bool) = conn
+        .query_row(
+            "SELECT name IS NOT NULL, description IS NOT NULL
+             FROM activity_edits WHERE activity_id = ?1",
+            params![id],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .optional()?
+        .unwrap_or((false, false));
+    let stored = |key: &str| {
+        raw.get(key)
+            .and_then(serde_json::Value::as_str)
+            .map(str::trim)
+            .unwrap_or_default()
+            .to_string()
+    };
+    let sport = stored("type");
+    let own_name = stored("name");
+    let own_description = stored("description");
+    if let Some(listed) = name.map(str::trim).filter(|n| !n.is_empty())
+        && !edited.0
+        && (own_name.is_empty() || own_name == sport)
+    {
+        raw.insert("name".to_string(), listed.into());
+    }
+    if let Some(listed) = description.map(str::trim).filter(|d| !d.is_empty())
+        && !edited.1
+        && own_description.is_empty()
+    {
+        raw.insert("description".to_string(), listed.into());
+    }
+    Ok(Some((before, raw)))
+}
 
 #[cfg(test)]
 mod tests {
@@ -3425,6 +3559,8 @@ mod tests {
         // the removal of any activity with a track clears.
         // `removed_rides` is the tombstone a delete writes on purpose, so the
         // delete list must not empty it. Sign-out and clear all empty it.
+        // `activity_sports` is the copy of each metrics row's sport, and the
+        // trigger on the metrics delete removes its row.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -3446,6 +3582,7 @@ mod tests {
             "section_history_activity",
             "evidence_cluster_members",
             "removed_rides",
+            "activity_sports",
         ];
         let uncovered: Vec<&String> = tables
             .iter()

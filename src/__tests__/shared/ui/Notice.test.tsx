@@ -1,7 +1,8 @@
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
-import { AccessibilityInfo } from 'react-native';
+import { AccessibilityInfo, Platform } from 'react-native';
 
 import { hideNotice, NoticeHost, showNotice } from '@/shared/ui/Notice';
+import { SheetPortalHost } from '@/shared/ui/SheetPortalHost';
 
 /**
  * Scenario: a change is saved and the app offers Undo in a snackbar, which is the only way back.
@@ -116,5 +117,45 @@ describe('the app notice', () => {
     await act(() => hideNotice(first));
 
     expect(screen.getByText('Second')).toBeTruthy();
+  });
+
+  describe('with a sheet presented on iOS', () => {
+    const originalOS = Platform.OS;
+    beforeEach(() => {
+      Platform.OS = 'ios';
+    });
+    afterEach(() => {
+      Platform.OS = originalOS;
+    });
+
+    it('draws the notice once, in the sheet and not in the root host', async () => {
+      await render(
+        <>
+          <NoticeHost />
+          <SheetPortalHost>{null}</SheetPortalHost>
+        </>
+      );
+      await act(async () => {});
+
+      await show({ message: 'Attempt excluded', action: { label: 'Undo', onPress: jest.fn() } });
+
+      expect(screen.getAllByText('Attempt excluded')).toHaveLength(1);
+      expect(screen.getAllByTestId('notice-snackbar')).toHaveLength(1);
+    });
+
+    it('returns the notice to the root host when the sheet goes', async () => {
+      const tree = (sheet: boolean) => (
+        <>
+          <NoticeHost />
+          {sheet && <SheetPortalHost>{null}</SheetPortalHost>}
+        </>
+      );
+      const view = await render(tree(true));
+      await act(async () => {});
+      await show({ message: 'Attempt excluded', duration: 60000 });
+      await act(async () => view.rerender(tree(false)));
+
+      expect(screen.getAllByText('Attempt excluded')).toHaveLength(1);
+    });
   });
 });

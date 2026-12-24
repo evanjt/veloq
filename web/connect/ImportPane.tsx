@@ -9,7 +9,7 @@
 // queues anything.
 
 import type { ParseKeys } from 'i18next';
-import { useState, type DragEvent } from 'react';
+import { useRef, useState, type DragEvent } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { AWAY_KEY } from './connection';
@@ -30,6 +30,7 @@ import {
   importQueue,
   queueFiles,
   queueRemoved,
+  queueSent,
   setImportQueue,
   useImportQueue,
 } from './importQueue';
@@ -39,21 +40,13 @@ import { ImportPreviewPanel } from './ImportPreviewPanel';
 import { StrengthImport } from './StrengthImport';
 import type { Upload } from './session';
 import { uploadTextKey } from './trayRows';
+import { RUNNING_PHASES, TransferBusy } from './upload';
 import { Button, FilePicker } from './ui';
 
 const TRANSFER_PHASES: readonly Upload['phase'][] = ['hashing', 'sending', 'waiting'];
 
 /** The phases after the import ran, when the phone can say what it did. */
 const SETTLED_PHASES: readonly Upload['phase'][] = ['finished', 'stopped', 'cancelled'];
-
-const STOPPABLE_PHASES: readonly Upload['phase'][] = [
-  'hashing',
-  'sending',
-  'waiting',
-  'scanning',
-  'previewed',
-  'importing',
-];
 
 /** The linked devices, where a browser's rights are given again. */
 const DEVICES_HREF = '#/settings/linked-devices';
@@ -108,7 +101,11 @@ export function ImportPane({
   const job = upload?.job ?? null;
   const preview = upload?.phase === 'previewed' ? (upload.summary ?? null) : null;
   const [failedRead, setFailedRead] = useState<Refusal | null>(null);
-  const running = upload !== null && STOPPABLE_PHASES.includes(upload.phase);
+  /** Whether Start has been pressed and its files are still being read into one archive. */
+  const [preparing, setPreparing] = useState(false);
+  /** The same flag, read at once: a second press before the read ends is not a second import. */
+  const preparingRef = useRef(false);
+  const running = upload !== null && RUNNING_PHASES.includes(upload.phase);
   const refusal: Refusal | null =
     failedRead ??
     (!takesLoneTracks && isLoneTrack(queue.entries)
@@ -124,14 +121,27 @@ export function ImportPane({
     queueFiles(entries);
   };
   const start = async () => {
-    const sending = queue.entries;
-    const file = await importableFrom(sending).catch((error: unknown) => {
+    if (preparingRef.current) return;
+    preparingRef.current = true;
+    setPreparing(true);
+    // Read at the press, not from the render: a file dropped while the bundle is read is not sent.
+    const sending = importQueue().entries;
+    let file: File | null = null;
+    try {
+      file = await importableFrom(sending);
+    } catch (error: unknown) {
       setFailedRead(error instanceof BundleTooLarge ? 'tooLarge' : 'refusedType');
-      return null;
-    });
+    } finally {
+      preparingRef.current = false;
+      setPreparing(false);
+    }
     if (!file) return;
-    setImportQueue(EMPTY_QUEUE);
-    void importArchive(file);
+    setImportQueue(queueSent(importQueue(), sending));
+    importArchive(file).catch((error: unknown) => {
+      // A transfer already running refuses the begin: the files it would have sent wait again.
+      if (!(error instanceof TransferBusy)) throw error;
+      queueFiles(sending);
+    });
   };
   const onDrop = (event: DragEvent) => {
     // Taken here, the drop is not read again by the page's own drop target.
@@ -224,6 +234,7 @@ export function ImportPane({
         <QueueList
           entries={queue.entries}
           blocked={running || refusal === 'loneTrack'}
+          preparing={preparing}
           onStart={() => void start()}
           onAdd={add}
         />
@@ -291,11 +302,14 @@ export function ImportPane({
 function QueueList({
   entries,
   blocked,
+  preparing,
   onStart,
   onAdd,
 }: {
   entries: readonly DroppedEntry[];
   blocked: boolean;
+  /** Whether Start has been pressed and the files are being read, so Start waits for them. */
+  preparing: boolean;
   onStart: () => void;
   onAdd: (entries: DroppedEntry[]) => void;
 }) {
@@ -310,6 +324,11 @@ function QueueList({
             size: megabytes(sendSize(entries)),
           })}
         </p>
+        {preparing ? (
+          <p id="import-preparing" role="status">
+            {t('connectPage.import.preparing')}
+          </p>
+        ) : null}
         <Button
           id="import-remove-all"
           variant="secondary"
@@ -324,7 +343,12 @@ function QueueList({
           multiple
           onPickMany={(files) => onAdd(pickedEntries(files))}
         />
-        <Button id="import-start" variant="primary" disabled={blocked} onClick={onStart}>
+        <Button
+          id="import-start"
+          variant="primary"
+          disabled={blocked || preparing}
+          onClick={onStart}
+        >
           {t('connectPage.import.start')}
         </Button>
       </div>

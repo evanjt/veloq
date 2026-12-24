@@ -100,8 +100,8 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
             conn,
             &portion_activity_ids,
         ),
-        history: crate::persistence::sections::history::pooled::linked_section_history(
-            conn, section_id, &names,
+        history_count: crate::persistence::sections::history::pooled::listed_history_count(
+            conn, section_id,
         ),
         geometry_versions:
             crate::persistence::sections::history::pooled::section_geometry_versions(
@@ -132,4 +132,19 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
         }),
         section,
     }
+}
+
+/// The section's change ledger as the history card lists it, oldest first.
+/// The detail read carries only how many rows that is, so building every
+/// row's line and rides waits for the card that shows them.
+pub fn section_history_events(
+    conn: &Connection,
+    section_id: &str,
+) -> Vec<crate::FfiSectionHistoryEvent> {
+    use crate::persistence::sections::named::pooled as named;
+    crate::persistence::sections::history::pooled::linked_section_history(
+        conn,
+        section_id,
+        &named::NamesOnDemand(conn),
+    )
 }

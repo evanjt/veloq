@@ -1,4 +1,5 @@
 import { act, fireEvent, render } from '@testing-library/react-native';
+import { Dimensions, StyleSheet } from 'react-native';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
 import {
   FITNESS_SPARKLINE_HEIGHT,
@@ -338,6 +339,41 @@ describe('summaryCardFitnessLanes', () => {
     expect(view.queryByText(/–/)).toBeNull();
     expect(view.queryByText(/units\.daysShort/)).toBeNull();
   });
+
+  it.each([1, 1.3])(
+    'prints the two fatigue limits clear of each other at text scale %s',
+    async (fontScale) => {
+      const saved = Dimensions.get('window');
+      Dimensions.set({ window: { ...saved, fontScale } });
+      try {
+        const view = await renderCard(FITNESS, {
+          fitnessScale: { low: 29, high: 37 },
+          fatigueScale: { low: 15, high: 65 },
+          showFatigueLane: true,
+        });
+        // The overlay's box is its wrapper's, which the card gives its caption line and the lane.
+        const overlay = view.getByTestId('summary-card-fatigue-axis');
+        const box = StyleSheet.flatten<{ height: number }>(overlay.parent!.props.style);
+        await settle(() =>
+          fireEvent(overlay, 'layout', {
+            nativeEvent: { layout: { x: 0, y: 0, width: 300, height: box.height } },
+          })
+        );
+        const label = (i: number) =>
+          StyleSheet.flatten<{ top: number; height: number }>(
+            view.getByTestId(`summary-card-fatigue-axis-${i}`).props.style
+          );
+        const high = label(0);
+        const low = label(1);
+
+        expect(high.top).toBeGreaterThanOrEqual(0);
+        expect(low.top + low.height).toBeLessThanOrEqual(box.height);
+        expect(Math.abs(low.top - high.top)).toBeGreaterThanOrEqual(high.height);
+      } finally {
+        Dimensions.set({ window: saved });
+      }
+    }
+  );
 
   it('keeps a steady month inside a fifth of the plot', async () => {
     const steady = [61.4, 61.6, 61.9, 62.1, 62.4, 62.7, 62.9];

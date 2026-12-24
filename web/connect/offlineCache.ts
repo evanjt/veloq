@@ -1,8 +1,11 @@
 // What the page's service worker does with a request, as plain functions so
-// they run without a browser. A page load goes to the network first and keeps
-// what it got, so a site that is up is always current. A built file is named
-// by a hash of its bytes, so the cache is read first. With the site down both
-// are answered from what the first open kept.
+// they run without a browser. Only two kinds of request are kept: a page load,
+// which goes to the network first and keeps what it got, so a site that is up
+// is always current, and a built file, which is named by a hash of its bytes
+// and so can be read from the cache first. With the site down both are answered
+// from what the first open kept. Everything else, including any request made
+// with `no-store` or `reload`, goes straight to the network and is stored
+// nowhere, so a live answer such as the phones found is never replayed.
 
 /** The part of a browser cache the answers use. */
 export type CacheLike = {
@@ -18,7 +21,20 @@ export type Answer = {
   shell: string;
   cache: CacheLike;
   network: () => Promise<Response>;
+  /** The cache mode the browser gave the request, when the request carries one. */
+  requestCache?: RequestCache;
 };
+
+/** A built file's name: a hyphen, at least four letters or digits, then the extension. */
+const BUILT_NAME = /-[A-Za-z0-9]{4,}\.[A-Za-z0-9]+$/;
+
+/** Whether a request is for a file the build wrote, named by a hash of its bytes. */
+function isBuiltFile(url: string): boolean {
+  return BUILT_NAME.test(new URL(url).pathname);
+}
+
+/** The cache modes that ask the network for a fresh answer, which the worker must not replay. */
+const FRESH_ONLY: ReadonlySet<RequestCache> = new Set<RequestCache>(['no-store', 'reload']);
 
 export async function answerRequest({
   url,
@@ -26,7 +42,10 @@ export async function answerRequest({
   shell,
   cache,
   network,
+  requestCache,
 }: Answer): Promise<Response> {
+  const fresh = requestCache !== undefined && FRESH_ONLY.has(requestCache);
+  if (fresh || (!navigate && !isBuiltFile(url))) return network();
   const key = navigate ? shell : url;
   if (!navigate) {
     const held = await cache.match(key);

@@ -231,6 +231,44 @@ def test_a_script_pairs_reads_imports_once_and_exports_across_the_phone_leaving(
     assert len(fits) == 6, fits
 
 
+def test_closing_the_phone_while_an_import_waits_in_its_confirm_ends_both(engine, tmp_path):
+    from veloq import connect
+
+    entered = threading.Event()
+    release = threading.Event()
+    beats = []
+
+    def confirm(preview):
+        entered.set()
+        release.wait(30)
+        return True
+
+    async def script():
+        async with await connect(
+            by="qr", address=engine.address, scope=("read", "import"), show=lambda k, t: engine.invite(t)
+        ) as phone:
+            rides = tmp_path / "rides"
+            rides_in(engine, rides, 2)
+            importing = asyncio.create_task(phone.import_files(rides, confirm=confirm))
+            while not entered.is_set():
+                await asyncio.sleep(0.01)
+            closing = asyncio.create_task(phone.close())
+            await asyncio.sleep(0.2)
+            # A third thread still runs while close waits for the import.
+            ticker = threading.Thread(target=lambda: beats.append(True))
+            ticker.start()
+            ticker.join(5)
+            release.set()
+            await asyncio.wait_for(closing, 10)
+            try:
+                await asyncio.wait_for(importing, 10)
+            except Exception:
+                pass
+
+    asyncio.run(script())
+    assert beats == [True]
+
+
 SERIES = ["time", "heartrate", "watts", "latlng", "altitude", "distance", "cadence"]
 
 

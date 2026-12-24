@@ -85,6 +85,35 @@ class LastActivityWidgetTest {
   private fun content(snap: WidgetSnapshot, size: SummarySize): LastActivityContent =
     LastActivityWidget.content(snap, size)!!
 
+  private fun withDays(): WidgetSnapshot {
+    val root =
+      JSONObject()
+        .put("emptyLibrary", false)
+        .put(
+          "latest",
+          latest(matchedHeadline)
+            .put("dateDay", 20_708)
+            .put("dateLabels", JSONArray(listOf("Today", "Yesterday", "Monday", "Tuesday"))),
+        )
+    return WidgetSnapshot.parse(root)
+  }
+
+  @Test
+  fun the_day_word_follows_the_phones_day_without_a_new_snapshot() {
+    val snap = withDays()
+    val words =
+      listOf(0L, 1L, 2L, 3L, 9L).map {
+        LastActivityWidget.content(snap, SummarySize.SMALL, today = 20_708 + it)!!.date
+      }
+    assertEquals(listOf("Today", "Yesterday", "Monday", "Tuesday", "Tuesday"), words)
+  }
+
+  @Test
+  fun a_snapshot_without_day_words_keeps_its_stored_word() {
+    val c = LastActivityWidget.content(snapshot(matchedHeadline), SummarySize.SMALL, today = 99_999)!!
+    assertEquals("Today", c.date)
+  }
+
   @Test
   fun a_matched_activity_leads_with_its_rank_and_the_gap_with_every_attempt_as_a_dot() {
     val c = content(snapshot(matchedHeadline), SummarySize.MEDIUM)

@@ -22,12 +22,9 @@ fn series(streams: &[StreamRow], kind: &str) -> Vec<Option<f64>> {
         .unwrap_or_default()
 }
 
-/// Seconds after the start of each sample, and the points when the ride has a
-/// track. The track's own count sets the number of samples; a ride with no
-/// track takes its count from the stored time index.
-fn clock(ride: &PackedRide, streams: &[StreamRow]) -> Option<(Vec<f64>, Vec<crate::GpsPoint>)> {
-    let points = ride
-        .track
+/// The ride's track points, a corrected track without its elevation.
+fn track_points(ride: &PackedRide) -> Vec<crate::GpsPoint> {
+    ride.track
         .as_ref()
         .and_then(|t| {
             let points = codec::deserialize_points(&t.track_data).ok()?;
@@ -41,7 +38,17 @@ fn clock(ride: &PackedRide, streams: &[StreamRow]) -> Option<(Vec<f64>, Vec<crat
                 points
             })
         })
-        .unwrap_or_default();
+        .unwrap_or_default()
+}
+
+/// Seconds after the start of each sample, and the points when the ride has a
+/// track. A track is timed by its own time index, else by the stored time
+/// series, and only by one with an entry for each point; a ride with no track
+/// takes its count from the stored time index. `None` when a track has no such
+/// times, because a file written from them would number its points as if they
+/// were a second apart.
+fn clock(ride: &PackedRide, streams: &[StreamRow]) -> Option<(Vec<f64>, Vec<crate::GpsPoint>)> {
+    let points = track_points(ride);
     let times: Option<Vec<f64>> = ride
         .time_stream
         .as_ref()
@@ -55,11 +62,20 @@ fn clock(ride: &PackedRide, streams: &[StreamRow]) -> Option<(Vec<f64>, Vec<crat
     if !points.is_empty() {
         let time = times
             .filter(|t| t.len() == points.len())
-            .unwrap_or_else(|| (0..points.len()).map(|i| i as f64).collect());
+            .or_else(|| {
+                Some(from_series)
+                    .filter(|t| t.len() == points.len() && t.iter().all(|s| s.is_finite()))
+            })?;
         return Some((time, points));
     }
     let time = times.or_else(|| (!from_series.is_empty()).then_some(from_series))?;
     Some((time, Vec::new()))
+}
+
+/// Whether the ride holds a track that [`clock`] cannot time. Such a ride packs its rows but no
+/// standard file. A ride with no track and no times has no rows to write at all, and is not this.
+pub(crate) fn track_without_times(ride: &PackedRide) -> bool {
+    !track_points(ride).is_empty() && clock(ride, &ride.streams).is_none()
 }
 
 /// A distance that accumulates: a sample with no reading keeps the last one.
@@ -158,10 +174,27 @@ pub fn activity_fit(ride: &PackedRide) -> Option<Vec<u8>> {
 /// A ride's rows as the recording the FIT writer takes, or `None` when the rows
 /// hold no start or no samples to write. The seal and the export both write
 /// their file from this, so the two cannot disagree on what a ride holds.
+///
+/// The start and sport are the `activities` row's when it has them. A ride with
+/// no track has no such row, so they come from its body, read the way the
+/// write path reads it when it saves the body.
 #[must_use]
 pub fn activity_recording(ride: &PackedRide) -> Option<FfiRecordingFit> {
-    let start = ride.activity.as_ref().and_then(|a| a.start_date)?;
-    let sport = ride.activity.as_ref().map(|a| a.sport_type.clone())?;
+    let from_body = || {
+        let body = ride.body.as_ref()?;
+        crate::net::intervals::metrics_from_body(&body.raw, body.date, &ride.key).ok()
+    };
+    let stored = ride.activity.as_ref();
+    // The body's date is the wall-clock start that the activities row takes its
+    // own start from, so the offset below applies to either the same way.
+    let start = match stored.and_then(|a| a.start_date) {
+        Some(start) => start,
+        None => from_body()?.date,
+    };
+    let sport = match stored {
+        Some(activity) => activity.sport_type.clone(),
+        None => from_body()?.sport_type,
+    };
     // The stored start is the wall clock read as UTC; FIT timestamps are UTC.
     let start = start - utc_offset_secs(ride.body.as_ref()).unwrap_or(0);
     let (time, points) = clock(ride, &ride.streams)?;
@@ -196,11 +229,26 @@ pub fn activity_recording(ride: &PackedRide) -> Option<FfiRecordingFit> {
         time,
     };
     let laps = laps(ride, &streams);
+    let paused_seconds = paused_seconds(ride.body.as_ref(), &streams.time);
     Some(FfiRecordingFit {
         activity_type: sport,
         start_unix_millis: start as f64 * 1000.0,
         streams,
         laps,
-        paused_seconds: 0.0,
+        paused_seconds,
     })
+}
+
+/// The seconds the clock ran with the timer stopped: the clock's span less the
+/// body's `moving_time`, held between none and the span. None is written as no pause when the
+/// body holds no moving time.
+fn paused_seconds(body: Option<&super::ride_bytes::BodyRow>, time: &[f64]) -> f64 {
+    let elapsed = time.last().copied().filter(|t| t.is_finite());
+    let moving = body
+        .and_then(|b| serde_json::from_str::<serde_json::Value>(&b.raw).ok())
+        .and_then(|raw| raw.get("moving_time")?.as_f64())
+        .filter(|m| m.is_finite());
+    elapsed
+        .zip(moving)
+        .map_or(0.0, |(elapsed, moving)| (elapsed - moving).clamp(0.0, elapsed))
 }

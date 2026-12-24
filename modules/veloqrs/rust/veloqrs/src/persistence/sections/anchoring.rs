@@ -14,7 +14,7 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::sections::editing::{LineWrite, SourceAnchor};
 use crate::persistence::sections::geometry;
 use crate::persistence::sections::history::{
-    KIND_REFERENCE_ANCHORED, SOURCE_CONSENSUS, append_history_on, milestone_prior_geometry_on,
+    KIND_REFERENCE_ANCHORED, SOURCE_CONSENSUS, milestone_prior_geometry_on,
     pooled::pinned_section_version, record_archived_geometry_on,
 };
 
@@ -286,13 +286,16 @@ impl PersistentEngine {
             "moved": moved,
         })
         .to_string();
-        append_history_on(
+        // A repair of rows an older build wrote, run once on the way up.
+        super::changes::write_change_on(
             &self.db,
-            section_id,
-            KIND_REFERENCE_ANCHORED,
-            Some(&details),
-            Some(version),
-            None,
+            super::changes::ChangeDraft::new(
+                section_id,
+                KIND_REFERENCE_ANCHORED,
+                super::changes::Actor::Upgrade,
+            )
+            .details(Some(details))
+            .version(Some(version)),
         )
         .map_err(|e| e.to_string())?;
         Ok(Some(moved))

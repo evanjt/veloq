@@ -45,6 +45,8 @@ A link needs the phone to be open for most things. Reading from the copy works w
 
 On an iPhone a wake that is not delivered shows a notification to tap instead.
 
+After you disconnect on the phone, or when the phone has been out of reach for a while, the page offers **Notify phone**. It asks the helper to show a notification on the phone, which you tap to open Veloq. The page says when the request was sent. The helper allows one such notification a day for each link, so a second press the same day is refused and the page says so.
+
 ## The two devices cannot find each other
 
 Veloq uses no server to carry your data. The devices meet through a helper that introduces them, then talk directly. If no direct path forms, the link does not work, and there is no fallback relay.

@@ -6,11 +6,11 @@ import { navigateTo } from '@/shared/app/navigation';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { formatDuration, formatEpochDayUtc } from '@/shared/format/format';
 import { Sparkline, type SparklinePoint } from '@/shared/charts';
-import { colors, darkColors, iconSize, spacing, themePalette, typography } from '@/theme';
+import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
 import type { Insight, SupportingRoute } from '@/types';
 import { SheetContext } from './SheetContext';
 import { InsightHistoryChart } from '../InsightHistoryChart';
-import { composeAccessibilityLabel, Row, Stack, Txt } from '@/shared/ui';
+import { composeAccessibilityLabel, GoldTrophy, Row, Stack, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import type { TFunc } from '../../types';
 import { sectionWithSport } from '../../lib/cardSport';
@@ -61,7 +61,12 @@ const RouteRow = React.memo(function RouteRow({ route }: { route: SupportingRout
           />
           <NameText style={[styles.name, isDark && styles.nameDark]}>{label}</NameText>
           {route.isRecentRecord ? (
-            <Icon name="trophy" size={iconSize.sm} color={themePalette(isDark).achievement} />
+            <GoldTrophy
+              testID={`route-insight-record-${route.rowKey}`}
+              size={iconSize.sm}
+              shine={false}
+              label={t('a11y.personalRecord')}
+            />
           ) : null}
         </Stack>
         <Txt role="caption" tone="secondary">

@@ -75,8 +75,8 @@ function isLive(status: RecordingStatus): boolean {
 }
 
 function ingestWatchFix(coords: Location.LocationObjectCoords, timestamp: number): void {
-  const { latitude, longitude, accuracy, heading } = coords;
-  useRecordingLiveStore.getState().setFix({ latitude, longitude }, accuracy, heading);
+  const { latitude, longitude, accuracy, heading, speed } = coords;
+  useRecordingLiveStore.getState().setFix({ latitude, longitude }, accuracy, heading, speed);
   ingestFix(coords, timestamp);
 }
 

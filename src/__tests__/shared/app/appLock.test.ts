@@ -6,7 +6,10 @@ import {
   lockCovers,
   nativeMirror,
   reduceLock,
+  reportRecorderInFront,
+  reportSignedIn,
   useAppLock,
+  whenUnlocked,
   whenFrontUnlocked,
   type LockEvent,
   type LockState,
@@ -329,5 +332,60 @@ describe('in front for a linked computer', () => {
     const next = jest.fn();
     whenFrontUnlocked(next);
     expect(next).toHaveBeenCalledTimes(1);
+  });
+});
+
+/**
+ * Scenario: an opened backup waits for the lock before it is imported, and nobody is signed in so
+ * no unlock screen is ever drawn.
+ * Expected behaviour: the wait ends when nobody is signed in, and stays while a signed-in app is
+ * locked, even with the recorder in front.
+ */
+describe('waiting for the unlock', () => {
+  const flush = async () => {
+    for (let i = 0; i < 5; i++) await Promise.resolve();
+  };
+
+  afterEach(() => {
+    reportSignedIn(true);
+    reportRecorderInFront(false);
+    useAppLock.setState({ locked: false });
+  });
+
+  it('resolves with the lock on and nobody signed in', async () => {
+    useAppLock.setState({ locked: true });
+    reportSignedIn(false);
+    let done = false;
+    void whenUnlocked().then(() => {
+      done = true;
+    });
+    await flush();
+    expect(done).toBe(true);
+  });
+
+  it('resolves when the athlete signs out while it waits', async () => {
+    useAppLock.setState({ locked: true });
+    reportSignedIn(true);
+    let done = false;
+    void whenUnlocked().then(() => {
+      done = true;
+    });
+    await flush();
+    expect(done).toBe(false);
+    reportSignedIn(false);
+    await flush();
+    expect(done).toBe(true);
+  });
+
+  it('stays pending when locked and signed in with the recorder in front', async () => {
+    useAppLock.setState({ locked: true });
+    reportSignedIn(true);
+    reportRecorderInFront(true);
+    let done = false;
+    void whenUnlocked().then(() => {
+      done = true;
+    });
+    await flush();
+    expect(done).toBe(false);
   });
 });

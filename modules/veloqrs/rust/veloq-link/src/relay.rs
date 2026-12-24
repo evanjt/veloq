@@ -299,6 +299,9 @@ pub fn serve_with(
             while !flag.load(Ordering::SeqCst) {
                 match listener.accept() {
                     Ok((stream, _)) => {
+                        let Ok(stream) = accepted(stream) else {
+                            continue;
+                        };
                         let rooms = rooms.clone();
                         let observe = observe.clone();
                         let tls = tls.clone();
@@ -352,6 +355,15 @@ fn refuse(status: StatusCode) -> ErrorResponse {
     let mut response = ErrorResponse::new(None);
     *response.status_mut() = status;
     response
+}
+
+/// A connection taken from the listener, set to block. The listener is
+/// non-blocking so the accept loop can see `stop`, and on macOS and Windows an
+/// accepted socket inherits that mode, which fails a TLS handshake and spins
+/// a seated peer's read loop; Linux does not inherit it.
+fn accepted(stream: TcpStream) -> std::io::Result<TcpStream> {
+    stream.set_nonblocking(false)?;
+    Ok(stream)
 }
 
 const SLICE: Duration = Duration::from_millis(50);
@@ -446,6 +458,27 @@ mod tests {
         assert!(is_room_id(&id(number("roomIdMinLength"))));
         assert!(is_room_id(&id(number("roomIdMaxLength"))));
         assert!(!is_room_id(&id(number("roomIdMaxLength") + 1)));
+    }
+
+    #[test]
+    fn an_accepted_stream_blocks_for_its_read_timeout() {
+        use std::io::Read;
+        let listener = TcpListener::bind("127.0.0.1:0").unwrap();
+        let client = TcpStream::connect(listener.local_addr().unwrap()).unwrap();
+        let (taken, _) = listener.accept().unwrap();
+        // What macOS and Windows hand back from a non-blocking listener.
+        taken.set_nonblocking(true).unwrap();
+        let mut taken = accepted(taken).unwrap();
+        taken.set_slice(SLICE).unwrap();
+        let started = Instant::now();
+        let mut byte = [0u8; 1];
+        let error = taken.read(&mut byte).unwrap_err();
+        assert!(matches!(
+            error.kind(),
+            ErrorKind::WouldBlock | ErrorKind::TimedOut
+        ));
+        assert!(started.elapsed() >= SLICE - Duration::from_millis(10));
+        drop(client);
     }
 
     fn peer() -> (Sender<Out>, Receiver<Out>) {

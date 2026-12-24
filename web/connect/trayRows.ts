@@ -73,6 +73,22 @@ const EXPORT_TEXT = {
   failed: 'connectPage.export.failed',
 } as const satisfies Record<LibraryExport['phase'], ParseKeys>;
 
+/**
+ * The values every export line takes, whichever phase it is in: the rides done while the phone
+ * writes (`done`), the bytes saved otherwise, the rides it holds (`activities`) and the size. The
+ * pane and the tray both read their line through this, so a key's value names are set once.
+ */
+export function exportValues(libraryExport: LibraryExport): Record<string, string | number> {
+  return {
+    done:
+      libraryExport.phase === 'building'
+        ? libraryExport.ridesDone
+        : megabytes(libraryExport.written),
+    activities: libraryExport.rides,
+    size: megabytes(libraryExport.bytes),
+  };
+}
+
 export type Transfers = {
   upload: Upload | null;
   libraryExport: LibraryExport | null;
@@ -118,11 +134,7 @@ export function trayRows({
       id: 'export',
       running,
       text: EXPORT_TEXT[libraryExport.phase],
-      values: {
-        done: building ? libraryExport.ridesDone : megabytes(libraryExport.written),
-        rides: libraryExport.rides,
-        size: megabytes(libraryExport.bytes),
-      },
+      values: exportValues(libraryExport),
       progress: building ? null : { value: libraryExport.written, max: libraryExport.bytes },
       cancel: false,
       href: '#/library/export',

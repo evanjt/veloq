@@ -386,6 +386,7 @@ describe('useApiKeyLogin.offlineApiKeySignIn', () => {
       });
 
       expect(held.key).toBe('a-valid-key');
+      expect(result.current.queuedMessage).toBe('login.queuedOffline');
     });
 
     it('still validates straight away while the radio is up', async () => {
@@ -397,6 +398,20 @@ describe('useApiKeyLogin.offlineApiKeySignIn', () => {
 
       expect(mockValidateCredentials).toHaveBeenCalledWith('api_key', 'a-valid-key');
       expect(useAuthStore.getState().setCredentials).toHaveBeenCalledWith('a-valid-key', '900001');
+      expect(held.key).toBeNull();
+    });
+
+    it('says a server fault is no answer from intervals.icu, not a bad key', async () => {
+      mockValidateCredentials.mockResolvedValue({ kind: FfiCallKind.Http, status: 503 });
+      const { setError, result } = await login();
+
+      await act(async () => {
+        await result.current.handleApiKeyLogin('a-valid-key');
+      });
+
+      expect(setError).toHaveBeenLastCalledWith('login.intervalsUnreachable');
+      expect(setError).not.toHaveBeenCalledWith('login.connectionFailed');
+      expect(useAuthStore.getState().setCredentials).not.toHaveBeenCalled();
       expect(held.key).toBeNull();
     });
 
@@ -599,14 +614,14 @@ describe('useApiKeyLogin.signInLibraryWipeFailure', () => {
     expect(setError).toHaveBeenLastCalledWith('alerts.failedToClear');
   });
 
-  it('API key sign-in still reports an unreachable server as a connection failure', async () => {
+  it('API key sign-in still reports a check that throws as intervals.icu not answering', async () => {
     jest.mocked(validateCredentials).mockRejectedValue(new Error('offline'));
     const setError = jest.fn();
     const { result } = await renderHook(() => useApiKeyLogin({ setError }));
 
     await act(() => result.current.handleApiKeyLogin('a-valid-key'));
 
-    expect(setError).toHaveBeenLastCalledWith('login.connectionFailed');
+    expect(setError).toHaveBeenLastCalledWith('login.intervalsUnreachable');
   });
 
   it('OAuth sign-in names the failed wipe, not an OAuth failure', async () => {

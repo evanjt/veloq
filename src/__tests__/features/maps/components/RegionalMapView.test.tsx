@@ -1,6 +1,6 @@
 /**
  * Scenario: the regional map is rendered over a list of activity bounds that
- * may be empty, partly invalid, or missing their start points.
+ * may be empty or partly invalid.
  *
  * Expected behaviour: it mounts, exposes its overlay toggles and the fit-all
  * control, and the toggles stay pressable without a GL context.
@@ -8,9 +8,12 @@
 
 import React from 'react';
 import { act, render, fireEvent, screen } from '@testing-library/react-native';
-import { StyleSheet } from 'react-native';
+import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { RegionalMapView } from '@/features/maps/components/RegionalMapView';
+import type { MapFeatureHit } from '@/features/maps/components/MapSurface';
+import { MAP_SOURCE_CREDITS } from '@/features/maps/lib/mapSourceCredits';
+import { REGION_SETTLE_DEBOUNCE_MS } from '@/features/maps/lib/mapBudgets';
 import { TERRAIN_UNAVAILABLE_TEST_ID } from '@/features/maps/components/TerrainUnavailableNotice';
 import { decodeCoords } from 'veloqrs';
 import { mapTabFitInset } from '@/features/maps/lib/cameraPadding';
@@ -23,6 +26,11 @@ import { sportMarkColour } from '@/features/maps/lib/activityCategories';
 import { useHeatmapPreference } from '@/features/maps/stores/HeatmapPreferenceStore';
 import type { SurfacePatch } from '@/features/maps/lib/mapSurfacePatch';
 import type { MapLayerSpec } from '@/features/maps/lib/htmlBuilders';
+import {
+  CLUSTER_CIRCLE_LAYER_ID,
+  CLUSTER_SOURCE_ID,
+} from '@/features/maps/lib/regionalMapLayerSpecs';
+import type { OpeningFrame } from '@/features/maps/lib/openingFrame';
 
 // The map page is hidden from screen readers, so a query reaching it includes hidden elements.
 const MAP_PAGE = { includeHiddenElements: true };
@@ -65,17 +73,27 @@ jest.mock('@/features/maps/lib/mapSurfacePatch', () => {
 /** Every camera fit the map surface was asked for, with its padding. */
 const mockFitBounds = jest.fn();
 
+/** The callbacks and the style the map surface was last rendered with, so a test can read them. */
+const mockSurface: { onMapReady?: () => void; mapStyle?: string } = {};
+
+/** What the page answers a viewport query with, set by a test to the page's state then. */
+let mockViewportFeatures: MapFeatureHit[] = [];
+const mockQueryViewportFeatures = jest.fn(async (_layers: string[]) => mockViewportFeatures);
+
 jest.mock('@/features/maps/components/MapSurface', () => {
   const ReactLocal = require('react');
   const actual = jest.requireActual('@/features/maps/components/MapSurface');
   return {
     ...actual,
     MapSurface: ReactLocal.forwardRef((props: Record<string, unknown>, ref: unknown) => {
+      mockSurface.onMapReady = props.onMapReady as (() => void) | undefined;
+      mockSurface.mapStyle = props.mapStyle as string | undefined;
       const inner = ReactLocal.useRef(null);
       ReactLocal.useImperativeHandle(ref, () => ({
         fitBounds: (...args: unknown[]) => mockFitBounds(...args),
         getClusterLeaves: (...args: unknown[]) => inner.current?.getClusterLeaves?.(...args),
         setCamera: (...args: unknown[]) => inner.current?.setCamera?.(...args),
+        queryViewportFeatures: (layers: string[]) => mockQueryViewportFeatures(layers),
       }));
       return ReactLocal.createElement(actual.MapSurface, { ...props, ref: inner });
     }),
@@ -89,14 +107,38 @@ jest.mock('@/shared/app/useSetOwnParams', () => ({
 }));
 
 const mockClearHeatmapView = jest.fn();
+const mockReportHeatmapView = jest.fn();
 
 jest.mock('@/features/maps/lib/heatmapGeneration', () => ({
   ...jest.requireActual('@/features/maps/lib/heatmapGeneration'),
   clearHeatmapView: () => mockClearHeatmapView(),
+  reportHeatmapView: (...args: unknown[]) => mockReportHeatmapView(...args),
+}));
+
+/** The camera saved on the last session, or null for a first launch. */
+let mockStoredCamera: { center: [number, number]; zoom: number } | null = null;
+
+jest.mock('@/features/maps/lib/storage/mapCameraState', () => ({
+  ...jest.requireActual('@/features/maps/lib/storage/mapCameraState'),
+  getMapCameraState: () => mockStoredCamera,
 }));
 
 let mockPathname = '/map';
 let mockGlobalStyle = 'light';
+const mockGlobalStyleListeners = new Set<() => void>();
+
+function mockSubscribeGlobalStyle(listener: () => void) {
+  mockGlobalStyleListeners.add(listener);
+  return () => {
+    mockGlobalStyleListeners.delete(listener);
+  };
+}
+
+/** Writes the Explore Map style the way the preferences context does, re-rendering each reader. */
+function mockSetGlobalStyle(style: string) {
+  mockGlobalStyle = style;
+  for (const listener of mockGlobalStyleListeners) listener();
+}
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
@@ -106,12 +148,17 @@ jest.mock('expo-router', () => ({
 }));
 
 jest.mock('@/features/settings/stores/MapPreferencesContext', () => ({
-  useMapPreferences: () => ({
-    preferences: { defaultStyle: 'light' },
-    getGlobalMapStyle: () => mockGlobalStyle,
-    setGlobalMapStyle: jest.fn(),
-    getStyleForActivity: () => 'light',
-  }),
+  useMapPreferences: () => {
+    const { useSyncExternalStore } = require('react');
+    // Subscribed as the context is, so a change re-renders every reader of the preference.
+    useSyncExternalStore(mockSubscribeGlobalStyle, () => mockGlobalStyle);
+    return {
+      preferences: { defaultStyle: 'light' },
+      getGlobalMapStyle: () => mockGlobalStyle,
+      setGlobalMapStyle: async (style: string | null) => mockSetGlobalStyle(style ?? 'light'),
+      getStyleForActivity: () => 'light',
+    };
+  },
 }));
 
 const mockStatusBarStyles: string[] = [];
@@ -181,7 +228,6 @@ function activity(id: string, overrides: Partial<ActivityBoundsItem> = {}): Acti
     date: Date.UTC(2026, 0, 15, 10, 0, 0) / 1000,
     distance: 42_000,
     duration: 5400,
-    startPoint: [46.948, 7.447],
     ...overrides,
   };
 }
@@ -194,6 +240,19 @@ async function press3D() {
   await fireEvent.press(screen.getByTestId('map-toggle-3d'));
 }
 
+/** Lets a real timer run out, for a debounce or a delayed query the map schedules. */
+function pause(ms: number) {
+  return act(() => new Promise((resolve) => setTimeout(resolve, ms)));
+}
+
+/** A press of the style row closes the layers menu, so each step opens it again. */
+async function pressStyleToggle() {
+  if (!screen.queryByTestId('map-layers-menu')) {
+    await act(async () => fireEvent.press(screen.getByTestId('map-layers')));
+  }
+  await act(async () => fireEvent.press(screen.getByTestId('map-toggle-style')));
+}
+
 function renderRegional(props: Partial<React.ComponentProps<typeof RegionalMapView>> = {}) {
   return render(
     <SafeAreaProvider initialMetrics={METRICS}>
@@ -202,7 +261,24 @@ function renderRegional(props: Partial<React.ComponentProps<typeof RegionalMapVi
   );
 }
 
+/** Opens over the Swiss activities, whose densest cluster is the credit's first reading. */
+const SWISS_OPENING_FRAME: OpeningFrame = {
+  targetBounds: { sw: [7.44, 46.94], ne: [7.46, 46.96] },
+  center: [7.45, 46.95],
+  worldSpanning: false,
+  clusterZoom: 12,
+};
+const VIENNA_CENTER: [number, number] = [16.37, 48.21];
+const VIENNA_BOUNDS = {
+  sw: [16.3, 48.15] as [number, number],
+  ne: [16.45, 48.28] as [number, number],
+};
+
 describe('RegionalMapView', () => {
+  beforeEach(() => {
+    mockSetGlobalStyle('light');
+  });
+
   /**
    * Scenario: a link names a section, so the popup opens without a tap on the
    * overlay.
@@ -561,6 +637,41 @@ describe('RegionalMapView', () => {
     expect(screen.getByTestId(TERRAIN_UNAVAILABLE_TEST_ID)).toBeTruthy();
   });
 
+  /**
+   * Scenario: a filter change on the Map tab built a mark for every kept activity on the JS
+   * thread, and the surface patcher serialised the whole set into the page script.
+   *
+   * Expected behaviour: the marks source is the engine's URL for the key the read answered, so
+   * the page is sent the same bytes for three activities as for three thousand, and no mark
+   * is built here at all.
+   */
+  it('sends the marks as the engine URL, the same bytes for three activities as three thousand', async () => {
+    const sentMarks = async (count: number) => {
+      mockPatches.length = 0;
+      const view = await renderRegional({
+        activities: Array.from({ length: count }, (_, i) => activity(`a${i}`)),
+        marksKey: '9f0c3a71d2e4b685',
+      });
+      await postFromPage({ type: 'mapReady' });
+      const sent = mockPatches.flatMap((patch) =>
+        patch.sources?.[CLUSTER_SOURCE_ID]
+          ? [JSON.stringify(patch.sources[CLUSTER_SOURCE_ID])]
+          : []
+      );
+      await view.unmount();
+      return sent;
+    };
+
+    const few = await sentMarks(3);
+    const many = await sentMarks(3_000);
+
+    expect(few.length).toBeGreaterThan(0);
+    expect(many.map((json) => json.length)).toEqual(few.map((json) => json.length));
+    const data = (JSON.parse(few[0] ?? '{}') as { data: unknown }).data;
+    expect(typeof data).toBe('string');
+    expect(data as string).toContain('veloq-geo/activity-marks/9f0c3a71d2e4b685');
+  });
+
   describe('3D selected line colour', () => {
     /**
      * Scenario: an activity is selected on the global map with the heatmap enabled, then the
@@ -657,18 +768,11 @@ describe('RegionalMapView', () => {
     expect(mockStatusBarStyles.at(-1)).toBe('dark');
 
     expect(screen.queryByTestId('map-style-toggle')).toBeNull();
-    // A press of the row closes the menu, so each step opens it again.
-    const stepStyle = async () => {
-      if (!screen.queryByTestId('map-layers-menu')) {
-        await act(async () => fireEvent.press(screen.getByTestId('map-layers')));
-      }
-      await act(async () => fireEvent.press(screen.getByTestId('map-toggle-style')));
-    };
-    await stepStyle();
+    await pressStyleToggle();
     expect(mockStatusBarStyles.at(-1)).toBe('light');
-    await stepStyle();
+    await pressStyleToggle();
     expect(mockStatusBarStyles.at(-1)).toBe('light');
-    await stepStyle();
+    await pressStyleToggle();
     expect(mockStatusBarStyles.at(-1)).toBe('dark');
 
     mockPathname = '/activity/a1';
@@ -680,6 +784,55 @@ describe('RegionalMapView', () => {
     );
     expect(mockStatusBarStyles).toEqual([]);
     mockPathname = '/map';
+  });
+
+  /**
+   * Scenario: the athlete opens the Map tab, then changes the Explore Map style in Settings. The
+   * tab stays mounted, so the change arrives while it is open.
+   *
+   * Expected behaviour: the surface draws the style the preference holds at each change, the
+   * default included, without a remount or a tap on the map's own style control.
+   */
+  it('draws the Explore Map style the preference holds under the open tab', async () => {
+    await renderRegional();
+    expect(mockSurface.mapStyle).toBe('light');
+
+    await act(async () => mockSetGlobalStyle('satellite'));
+    expect(mockSurface.mapStyle).toBe('satellite');
+
+    await act(async () => mockSetGlobalStyle('light'));
+    expect(mockSurface.mapStyle).toBe('light');
+  });
+
+  /**
+   * Scenario: the athlete's activities are in Switzerland, so the map opens over them on the
+   * light base. They pan over Vienna, which settles on the light base, and then switch to
+   * satellite.
+   *
+   * Expected behaviour: the credit names the imagery drawn over Vienna, where the athlete
+   * settled, not the cluster the map opened on.
+   */
+  it('credits the satellite imagery under the settled view, not the opening cluster', async () => {
+    const onAttributionChange = jest.fn();
+    await renderRegional({ onAttributionChange, openingFrame: SWISS_OPENING_FRAME });
+    await postFromPage({ type: 'mapReady' });
+    await postFromPage({
+      type: 'regionDidChange',
+      center: VIENNA_CENTER,
+      zoom: 11,
+      bearing: 0,
+      pitch: 0,
+      bounds: VIENNA_BOUNDS,
+    });
+    // The settle is debounced, so the view is read once the debounce has passed.
+    await pause(REGION_SETTLE_DEBOUNCE_MS + 100);
+
+    await pressStyleToggle();
+    await pressStyleToggle();
+
+    const credit = onAttributionChange.mock.calls.at(-1)?.[0] as string;
+    expect(credit).toContain(MAP_SOURCE_CREDITS.austria.shortCredit);
+    expect(credit).not.toContain(MAP_SOURCE_CREDITS.swisstopo.shortCredit);
   });
 
   /**
@@ -711,22 +864,108 @@ describe('RegionalMapView', () => {
     expect(mockClearHeatmapView).toHaveBeenCalledTimes(1);
   });
 
+  /**
+   * Scenario: the map reopens on the camera the athlete left. A restored camera gets
+   * no fit and no region event, so nothing else tells the heatmap tile pass where it is.
+   *
+   * Expected behaviour: once the surface is ready, the restored view is reported as a
+   * settle reports it, and a first launch with nothing saved reports nothing.
+   */
+  describe('the camera the map reopens on', () => {
+    afterEach(() => {
+      mockStoredCamera = null;
+      mockReportHeatmapView.mockClear();
+    });
+
+    it('reports the restored view to the heatmap once the surface is ready', async () => {
+      mockStoredCamera = { center: [7.44, 46.94], zoom: 15 };
+      await renderRegional();
+      act(() => mockSurface.onMapReady?.());
+      expect(mockReportHeatmapView).toHaveBeenLastCalledWith([7.44, 46.94], 15);
+    });
+
+    it('reports nothing on a first launch with no saved camera', async () => {
+      mockStoredCamera = null;
+      await renderRegional();
+      act(() => mockSurface.onMapReady?.());
+      expect(mockReportHeatmapView).not.toHaveBeenCalled();
+    });
+
+    /**
+     * Scenario: the map reopens on the Vienna view the athlete left, over activities that lie in
+     * Switzerland. A restored camera gets no region event, so nothing else reports where it is.
+     *
+     * Expected behaviour: a switch to satellite after the surface is ready credits the imagery
+     * under the restored view, not the cluster the map would have opened on.
+     */
+    it('credits the restored view for satellite, not the opening cluster', async () => {
+      mockStoredCamera = { center: VIENNA_CENTER, zoom: 11 };
+      const onAttributionChange = jest.fn();
+      await renderRegional({ onAttributionChange, openingFrame: SWISS_OPENING_FRAME });
+      await postFromPage({ type: 'mapReady' });
+
+      await pressStyleToggle();
+      await pressStyleToggle();
+
+      const credit = onAttributionChange.mock.calls.at(-1)?.[0] as string;
+      expect(credit).toContain(MAP_SOURCE_CREDITS.austria.shortCredit);
+      expect(credit).not.toContain(MAP_SOURCE_CREDITS.swisstopo.shortCredit);
+    });
+  });
+
+  describe('the cluster counts a screen reader hears', () => {
+    let screenReader: jest.SpyInstance;
+    beforeEach(() => {
+      screenReader = jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
+    });
+    afterEach(() => {
+      screenReader.mockRestore();
+      mockViewportFeatures = [];
+    });
+
+    /** A cluster as the page answers a viewport query: its id, its count and where it sits. */
+    const cluster = (id: number, count: number): MapFeatureHit => ({
+      layerId: CLUSTER_CIRCLE_LAYER_ID,
+      id,
+      properties: { cluster_id: id, point_count: count },
+      geometry: null,
+      screen: { x: 120, y: 240 },
+    });
+
+    /**
+     * Scenario: a screen reader is on and the athlete opens the Map tab. The first query, 250 ms
+     * after the mount, finds the page not yet drawing clusters, and the page reports ready after
+     * it. Then the athlete chooses one sport, which changes the marks.
+     *
+     * Expected behaviour: the cluster is announced once the page is ready, and its count follows
+     * the filter rather than the unfiltered map.
+     */
+    it('announces the clusters once the page is ready, and their counts after a filter change', async () => {
+      const view = await renderRegional({ marksKey: 'all' });
+      await pause(400);
+      expect(screen.queryByTestId('map-cluster-count-1')).toBeNull();
+
+      mockViewportFeatures = [cluster(1, 3)];
+      await postFromPage({ type: 'mapReady' });
+      const announced = await screen.findByTestId('map-cluster-count-1');
+      expect(announced.props.accessibilityLabel).toMatch(/3/);
+
+      mockViewportFeatures = [cluster(1, 2)];
+      await view.rerender(
+        <SafeAreaProvider initialMetrics={METRICS}>
+          <RegionalMapView activities={[activity('a1'), activity('a2')]} marksKey="ride" />
+        </SafeAreaProvider>
+      );
+      await pause(400);
+      const filtered = screen.getByTestId('map-cluster-count-1').props.accessibilityLabel;
+      expect(filtered).toMatch(/2/);
+      expect(filtered).not.toMatch(/3/);
+    });
+  });
+
   describe('degenerate input', () => {
     const cases: [string, Partial<React.ComponentProps<typeof RegionalMapView>>][] = [
       ['an empty activity list', { activities: [] }],
-      [
-        'an activity with no start point',
-        { activities: [activity('a1', { startPoint: undefined })] },
-      ],
-      [
-        'a non-finite start point',
-        {
-          activities: [
-            activity('a1', { startPoint: [NaN, 7.447] }),
-            activity('a2', { startPoint: [46.949, Infinity] }),
-          ],
-        },
-      ],
       [
         'collapsed bounds',
         {

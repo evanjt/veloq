@@ -302,12 +302,26 @@ const SECONDS: Spellings = &[
 const KILOMETRES: Spellings = &[
     ("kilometre", "s"),
     ("kilometer", "s"),
+    ("kilómetro", "s"),
+    ("kilometro", "s"),
+    ("quilómetro", "s"),
+    ("quilômetro", "s"),
+    ("quilometro", "s"),
+    ("chilometro", ""),
+    ("chilometri", ""),
     ("km", "s"),
     ("k", ""),
     ("公里", ""),
     ("キロ", ""),
 ];
-const MILES: Spellings = &[("mile", "s"), ("mi", "")];
+const MILES: Spellings = &[
+    ("mile", "s"),
+    ("milla", "s"),
+    ("milha", "s"),
+    ("miglio", ""),
+    ("miglia", ""),
+    ("mi", ""),
+];
 const YARDS: Spellings = &[("yard", "s"), ("yd", "s")];
 const METRES: Spellings = &[
     ("metre", "s"),
@@ -525,19 +539,29 @@ fn parse(c: &[char], start: usize, end: usize) -> f64 {
         .unwrap_or(f64::INFINITY)
 }
 
-/// A spelling from `table` at `i`, the first that fits, as its end.
+/// The longest spelling from `table` at `i`, as its end. A word that ends in a letter
+/// with another letter straight after it is a longer word, not this unit.
 fn spelling(c: &[char], i: usize, table: Spellings) -> Option<usize> {
+    let mut best: Option<usize> = None;
     for &(base, optional) in table {
-        if let Some(mut end) = lit(c, i, base) {
-            for ch in optional.chars() {
-                if c.get(end) == Some(&ch) {
-                    end += 1;
-                }
+        let Some(mut end) = lit(c, i, base) else {
+            continue;
+        };
+        for ch in optional.chars() {
+            if c.get(end) == Some(&ch) {
+                end += 1;
             }
-            return Some(end);
+        }
+        let text = &c[i..end];
+        let last = text.iter().rposition(|&ch| ch != '.').map(|k| text[k]);
+        if last.is_some_and(|ch| ch.is_ascii_alphabetic()) && letter_follows(c, end) {
+            continue;
+        }
+        if best.is_none_or(|b| end > b) {
+            best = Some(end);
         }
     }
-    None
+    best
 }
 
 fn phrase(c: &[char], i: usize, alternatives: &[&str]) -> Option<usize> {
@@ -1012,6 +1036,7 @@ fn quantity(c: &[char], i: usize) -> (TokKind, usize) {
     }
     let end = number(c, i).unwrap_or(i + 1);
     let value = parse(c, i, end);
+    let thousands = thousands_point(c, i, end);
     let units: [(Spellings, Option<f64>, bool); 8] = [
         (HOURS, Some(3600.0), true),
         (MINUTES, Some(60.0), true),
@@ -1027,11 +1052,11 @@ fn quantity(c: &[char], i: usize) -> (TokKind, usize) {
         let Some(unit_end) = spelling(c, start, table) else {
             continue;
         };
-        let text = &c[start..unit_end];
-        let last = text.iter().rposition(|&ch| ch != '.').map(|k| text[k]);
-        if last.is_some_and(|ch| ch.is_ascii_alphabetic()) && letter_follows(c, unit_end) {
-            continue;
-        }
+        let value = if thousands && !is_time && scale.is_none_or(|s| s <= 1.0) {
+            value * 1000.0
+        } else {
+            value
+        };
         return match scale {
             Some(scale) if is_time => (TokKind::Quantity(Some(value * scale), None), unit_end),
             Some(scale) => (TokKind::Quantity(None, Some(value * scale)), unit_end),
@@ -1039,6 +1064,15 @@ fn quantity(c: &[char], i: usize) -> (TokKind, usize) {
         };
     }
     (TokKind::Number(value), end)
+}
+
+/// `1.000`: a point and exactly three digits after one to three digits that do not start
+/// with a zero, which in front of a metre or yard unit is a thousands sign.
+fn thousands_point(c: &[char], i: usize, end: usize) -> bool {
+    let Some(whole) = digits(c, i) else {
+        return false;
+    };
+    (1..=3).contains(&(whole - i)) && c[i] != '0' && c.get(whole) == Some(&'.') && end - whole == 4
 }
 
 /// A letter follows that is not the "x" of a repeat sign.

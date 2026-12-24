@@ -359,31 +359,28 @@ where
         let mut unauthorized = false;
         let mut refusal = None;
         for (activity_id, result) in fetched {
-            match result {
-                // An empty answer is stored too, as a zero-length row. This lane
-                // asked for exactly one thing and upstream said there is none, so
-                // the row records that the question was put. Dropping it left the
-                // activity named by `get_activities_missing_time_streams` on every
-                // pass for the life of the install, and left the section screens
-                // waiting out `TIME_STREAM_TIMEOUT_MS` for an announcement that
-                // never came.
-                Ok(times) => {
-                    if let Err(e) = store(activity_id.clone(), times).await {
-                        log::warn!("[Sync] time stream {activity_id} not stored: {e}");
-                        first_failure.get_or_insert(e);
-                    }
+            let times = match result {
+                Ok(times) => times,
+                // Upstream holds no stream for this activity, which is the same
+                // answer a stream with no points gives. It is stored as an empty
+                // list: dropping it left the activity named by
+                // `get_activities_missing_time_streams` on every pass for the life
+                // of the install, and left the section screens waiting out
+                // `TIME_STREAM_TIMEOUT_MS` for an announcement that never came.
+                Err(e) if e.is_absent_answer() => {
+                    log::info!("[Sync] time stream {activity_id} not found upstream");
+                    Vec::new()
                 }
                 // One refusal speaks for the chunk: what already came back is
                 // kept and nothing further is asked for.
-                Err(NetError::Unauthorized) => unauthorized = true,
+                Err(NetError::Unauthorized) => {
+                    unauthorized = true;
+                    continue;
+                }
                 Err(e) if e.is_refusal() => {
                     log::info!("[Sync] time stream {} held back: {}", activity_id, e);
                     refusal.get_or_insert(e);
-                }
-                // Upstream has no stream for this activity, so there is nothing
-                // to be owed and nothing failed.
-                Err(NetError::Http { status: 404, .. }) => {
-                    log::warn!("[Sync] time stream {} not found upstream", activity_id);
+                    continue;
                 }
                 // One activity without streams must not stop the batch; the
                 // section list would stay stuck on "loading". The first such
@@ -392,7 +389,15 @@ where
                 Err(e) => {
                     log::warn!("[Sync] time stream {} failed: {}", activity_id, e);
                     first_failure.get_or_insert(e);
+                    continue;
                 }
+            };
+            // An empty answer is stored too, as a zero-length row. This lane asked
+            // for exactly one thing and upstream answered it, so the row records
+            // that the question was put.
+            if let Err(e) = store(activity_id.clone(), times).await {
+                log::warn!("[Sync] time stream {activity_id} not stored: {e}");
+                first_failure.get_or_insert(e);
             }
         }
         if unauthorized {

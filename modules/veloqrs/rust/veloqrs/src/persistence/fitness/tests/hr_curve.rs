@@ -152,6 +152,34 @@ fn a_zero_reading_and_a_gap_in_the_clock_are_dropouts_too() {
     );
 }
 
+/// A clock whose steps repeat `pattern` seconds until it passes `secs`.
+fn uneven_clock(pattern: &[usize], secs: usize) -> Vec<f64> {
+    let mut stamps = vec![0.0];
+    let mut at = 0;
+    for step in pattern.iter().cycle() {
+        at += step;
+        if at > secs {
+            break;
+        }
+        stamps.push(at as f64);
+    }
+    stamps
+}
+
+#[test]
+fn a_watch_that_writes_only_on_a_change_has_unbroken_runs_across_its_usual_gaps() {
+    let stamps = uneven_clock(&[1, 3, 5, 7], 3700);
+    let bpm = vec![Some(160.0); stamps.len()];
+    let streams = [
+        stream("time", stamps.into_iter().map(Some).collect()),
+        stream("heartrate", bpm),
+    ];
+    let points = heart_rate_points(&streams).unwrap();
+    for secs in [60, 600, 1200] {
+        assert_eq!(points[slot(secs)], 160.0, "{secs} s on an uneven clock");
+    }
+}
+
 #[test]
 fn streams_without_heart_rate_have_no_figures() {
     let streams = [clock(100), stream("watts", vec![Some(200.0); 100])];

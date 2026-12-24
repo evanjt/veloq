@@ -100,12 +100,13 @@ pub struct ActivityEdits {
 /// Lay what the athlete typed at save onto the row a recording joined, as
 /// their edit of it, filling only the fields they have not edited there. A
 /// typed value that fails the checks is left out and the rest still land.
+/// Answers the fields it filled, none of which the athlete had edited there.
 /// Inside the caller's transaction.
 pub(crate) fn lay_typed(
     conn: &Connection,
     activity_id: &str,
     typed: &ActivityEdit,
-) -> rusqlite::Result<()> {
+) -> rusqlite::Result<ActivityEdit> {
     let held = of(conn, activity_id)?.edited;
     let fresh = ActivityEdit {
         name: typed.name.clone(),
@@ -114,20 +115,30 @@ pub(crate) fn lay_typed(
         rpe: typed.rpe,
     };
     let Ok(fresh) = checked(&fresh) else {
-        return Ok(());
+        return Ok(ActivityEdit::default());
+    };
+    let filled = ActivityEdit {
+        name: fresh.name.filter(|_| held.name.is_none()),
+        sport: None,
+        description: fresh.description.filter(|_| held.description.is_none()),
+        rpe: fresh.rpe.filter(|_| held.rpe.is_none()),
     };
     let merged = ActivityEdit {
-        name: held.name.clone().or(fresh.name),
+        name: held.name.clone().or_else(|| filled.name.clone()),
         sport: held.sport.clone(),
-        description: held.description.clone().or(fresh.description),
-        rpe: held.rpe.or(fresh.rpe),
+        description: held
+            .description
+            .clone()
+            .or_else(|| filled.description.clone()),
+        rpe: held.rpe.or(filled.rpe),
     };
     if merged == held {
-        return Ok(());
+        return Ok(ActivityEdit::default());
     }
     let now = chrono::Utc::now().timestamp();
     write(conn, activity_id, &merged, &ActivityEdit::default(), now)?;
-    settle_metrics_row(conn, activity_id)
+    settle_metrics_row(conn, activity_id)?;
+    Ok(filled)
 }
 
 /// The edit as it is stored: a name trimmed, and empty read as the source's,
@@ -246,8 +257,8 @@ pub(crate) fn unsent_for(
 }
 
 /// `ride` as an upload sends it: the athlete's unsent edit over its name,
-/// notes and effort. The sport is not carried here, since a recorded file
-/// keeps the sport it was written with.
+/// notes and effort. The sport is not carried here: an upload writes it into
+/// the bytes it sends and leaves the recorded file as it was.
 pub(crate) fn laid_over(
     conn: &Connection,
     mut ride: crate::persistence::recordings::FfiRecordingEntry,

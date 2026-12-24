@@ -93,6 +93,16 @@ pub struct FfiSectionChangeSummary {
     /// On a record row folded onto a re-cut, the id of that re-cut's row.
     /// Unit: identifier.
     pub folded_into: Option<f64>,
+    /// Which side of a hand-over the row is: `replaced` for the section that
+    /// left, `took_over` for the one that stayed, `merged_into` for a section
+    /// folded into another, `absorbed` for the survivor of that merge. Absent
+    /// on a row that names no other section.
+    pub role: Option<String>,
+    /// The other section in that hand-over, with its standing now.
+    pub other: Option<FfiSectionLink>,
+    /// For a split, how many sections it left behind.
+    /// Unit: count.
+    pub piece_count: Option<u32>,
 }
 
 /// One boundary record, reduced to its counts. `count` of `of` is the share

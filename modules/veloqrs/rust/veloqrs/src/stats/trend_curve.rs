@@ -77,8 +77,15 @@ fn smooth(xs: &[f64], ys: &[f64], output_count: usize) -> Vec<Smoothed> {
             swyy += w * y * y;
         }
 
+        // Far from every attempt the weight comes from one cluster, and its
+        // slope run out across the gap says nothing, so the curve there is the
+        // weighted mean.
+        let nearest = xs
+            .iter()
+            .map(|&x| (x - x0).abs())
+            .fold(f64::INFINITY, f64::min);
         let denom = sw * swxx - swx * swx;
-        let (a, b) = if denom.abs() < 1e-12 {
+        let (a, b) = if denom.abs() < 1e-12 || nearest > h {
             (if sw > 0.0 { swy / sw } else { 0.0 }, 0.0)
         } else {
             let b = (sw * swxy - swx * swy) / denom;
@@ -106,8 +113,9 @@ fn smooth(xs: &[f64], ys: &[f64], output_count: usize) -> Vec<Smoothed> {
 /// Fewest counted attempts a direction needs for a trend.
 const MIN_TREND_ATTEMPTS: usize = 5;
 
-/// The smoothed curve over `(time, value)` pairs, with its band, both clamped
-/// to the values' own range plus padding so neither can leave the chart.
+/// The smoothed curve over `(time, value)` pairs, with its band, every edge
+/// clamped to the values' own range plus padding so none can leave the chart
+/// and lower, value and upper stay in that order.
 /// `None` below five attempts: a fit through fewer is a line between points.
 fn band(times: &[f64], values: &[f64]) -> Option<Vec<FfiTrendBandPoint>> {
     if times.len() < MIN_TREND_ATTEMPTS {
@@ -130,14 +138,15 @@ fn band(times: &[f64], values: &[f64]) -> Option<Vec<FfiTrendBandPoint>> {
     let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
     let spread = (hi - lo) * RANGE_PADDING;
     let pad = if spread == 0.0 { FLAT_PADDING } else { spread };
+    let clamp = |v: f64| v.clamp(lo - pad, hi + pad);
     Some(
         curve
             .into_iter()
             .map(|p| FfiTrendBandPoint {
                 time: origin + p.x * span,
-                value: (lo - pad).max((hi + pad).min(p.y)),
-                upper: (hi + pad).min(p.y + p.std),
-                lower: (lo - pad).max(p.y - p.std),
+                value: clamp(p.y),
+                upper: clamp(p.y + p.std),
+                lower: clamp(p.y - p.std),
             })
             .collect(),
     )
@@ -314,6 +323,8 @@ mod tests {
             match_percentage: None,
             outside_distance_band: false,
             is_record: false,
+            rank: None,
+            gap: None,
         }
     }
 
@@ -380,5 +391,35 @@ mod tests {
             .collect();
         assert!(route_trend_curves(&attempts[..4]).forward_speed.is_none());
         assert!(route_trend_curves(&attempts).forward_speed.is_some());
+    }
+
+    #[test]
+    fn a_long_gap_after_a_steady_run_keeps_the_band_in_order_and_on_the_chart() {
+        let mut points: Vec<FfiSectionChartPoint> = (0..40)
+            .map(|d| point(f64::from(d), 3.0 + f64::from(d) * 0.02, "same"))
+            .collect();
+        points.push(point(400.0, 3.4, "same"));
+        let curves = trend_curves(&points);
+        for (curve, values) in [
+            (
+                curves.forward_speed.unwrap(),
+                points.iter().map(|p| p.speed).collect::<Vec<_>>(),
+            ),
+            (
+                curves.forward_time.unwrap(),
+                points.iter().map(|p| f64::from(p.section_time)).collect(),
+            ),
+        ] {
+            let lo = values.iter().copied().fold(f64::INFINITY, f64::min);
+            let hi = values.iter().copied().fold(f64::NEG_INFINITY, f64::max);
+            let pad = (hi - lo) * RANGE_PADDING;
+            for p in &curve {
+                assert!(p.lower <= p.value && p.value <= p.upper, "{p:?}");
+                assert!(
+                    p.lower >= lo - pad - 1e-9 && p.upper <= hi + pad + 1e-9,
+                    "{p:?}"
+                );
+            }
+        }
     }
 }

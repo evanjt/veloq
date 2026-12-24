@@ -30,7 +30,7 @@ export const PERIOD_DAYS: Record<SpanPeriod, number> = {
 
 /** The span a press on a stepping button moves to: the next, and the first after the last. */
 export function nextSpanPeriod(period: SpanPeriod): SpanPeriod {
-  return SPAN_PERIODS[(SPAN_PERIODS.indexOf(period) + 1) % SPAN_PERIODS.length]!;
+  return SPAN_PERIODS[(SPAN_PERIODS.indexOf(period) + 1) % SPAN_PERIODS.length] ?? period;
 }
 
 /**

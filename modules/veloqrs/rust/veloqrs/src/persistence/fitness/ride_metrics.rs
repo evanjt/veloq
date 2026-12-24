@@ -71,9 +71,15 @@ struct Second {
     heart_rate: Option<f64>,
 }
 
-/// The median (the lower of two) of the positive steps between consecutive stamps, or `None`
-/// when there is no step.
-fn usual_spacing(stamps: impl Iterator<Item = f64>) -> Option<f64> {
+/// How long a reading on this clock stands for the seconds after it: the median
+/// (the lower of two) of the positive steps between consecutive stamps, or the
+/// longest step of up to [`MAX_HOLD_SECONDS`] that recurs, when that is longer.
+/// A step recurs when it comes at least twice and in one step in twenty, so a
+/// watch that writes a reading only on a change, one to eight seconds apart, is
+/// held across its usual gaps, while a single stop of the recorder is still a
+/// dropout. `None` when there is no step. The one rule the curves and the zone
+/// times share, applied to each channel's own stamps.
+pub(crate) fn usual_spacing(stamps: impl Iterator<Item = f64>) -> Option<f64> {
     let mut previous: Option<f64> = None;
     let mut steps: Vec<f64> = Vec::new();
     for stamp in stamps {
@@ -83,7 +89,19 @@ fn usual_spacing(stamps: impl Iterator<Item = f64>) -> Option<f64> {
         previous = Some(stamp);
     }
     steps.sort_by(f64::total_cmp);
-    steps.get(steps.len().saturating_sub(1) / 2).copied()
+    let median = steps.get(steps.len().saturating_sub(1) / 2).copied()?;
+    let floor = (steps.len() / 20).max(2);
+    let mut recurring = median;
+    let mut i = 0;
+    while i < steps.len() {
+        let bucket = steps[i].round();
+        let end = steps[i..].partition_point(|step| step.round() <= bucket) + i;
+        if end - i >= floor && steps[end - 1] <= MAX_HOLD_SECONDS {
+            recurring = recurring.max(steps[end - 1]);
+        }
+        i = end;
+    }
+    Some(recurring)
 }
 
 /// The longest gap a reading is held across on this clock: the usual spacing
@@ -137,33 +155,79 @@ pub(crate) fn hold_by_own_spacing(time: &[f64], values: &[Option<f64>]) -> Vec<O
     out
 }
 
+/// A power reading: a finite number not below zero. 0 W is coasting, and a
+/// reading.
+fn watts_reading(v: f64) -> bool {
+    v.is_finite() && v >= 0.0
+}
+
+/// A heart rate or cadence reading: a finite number above zero. A zero is a
+/// dropout or a coast, and no reading.
+fn beat_reading(v: f64) -> bool {
+    v.is_finite() && v > 0.0
+}
+
+/// The reading at `i` of a held series, when `valid` takes it.
+fn reading_at(series: &[Option<f64>], i: usize, valid: fn(f64) -> bool) -> Option<f64> {
+    series.get(i).copied().flatten().filter(|v| valid(*v))
+}
+
 /// One entry per second ridden. A reading is held across the seconds up to
 /// the next one, so a recorder that logs every few seconds still counts them
 /// all, and a longer gap is dropped rather than counted.
 fn seconds(samples: &Samples) -> Vec<Second> {
-    let at = |series: &[Option<f64>], i: usize| {
-        series
-            .get(i)
-            .copied()
-            .flatten()
-            .filter(|v| v.is_finite() && *v >= 0.0)
-    };
-    let held_channel = |series: &[Option<f64>]| hold_by_own_spacing(&samples.time, series);
-    let (watts, heart_rate) = (
-        held_channel(&samples.watts),
-        held_channel(&samples.heart_rate),
-    );
+    let watts = hold_by_own_spacing(&samples.time, &samples.watts);
+    let heart_rate = hold_by_own_spacing(&samples.time, &samples.heart_rate);
     let limit = hold_limit(&samples.time);
     let mut out = Vec::with_capacity(samples.time.len());
     for i in 0..samples.time.len() {
         let held = held_seconds(&samples.time, i, limit);
         let second = Second {
-            watts: at(&watts, i),
-            heart_rate: at(&heart_rate, i).filter(|hr| *hr > 0.0),
+            watts: reading_at(&watts, i, watts_reading),
+            heart_rate: reading_at(&heart_rate, i, beat_reading),
         };
         out.extend(std::iter::repeat_n(second, held));
     }
     out
+}
+
+/// The mean of a part of a ride's power, heart rate and cadence, each reading
+/// weighted by the seconds it stands for under the same hold rule as the zone
+/// times. A stream logged every seven seconds weighs seven times one logged
+/// each second. Power keeps 0 W; a zero heart rate or cadence is no reading.
+#[derive(Debug, Clone, Copy, Default, PartialEq)]
+pub(crate) struct RangeMeans {
+    pub watts: Option<f64>,
+    pub heart_rate: Option<f64>,
+    pub cadence: Option<f64>,
+}
+
+/// The time-weighted means of a part of a ride, on the clock `time`. Each
+/// series is aligned to `time`. `None` for a channel with no reading in the part.
+pub(crate) fn range_means(
+    time: &[f64],
+    watts: &[Option<f64>],
+    heart_rate: &[Option<f64>],
+    cadence: &[Option<f64>],
+) -> RangeMeans {
+    let limit = hold_limit(time);
+    let mean = |series: &[Option<f64>], valid: fn(f64) -> bool| {
+        let held = hold_by_own_spacing(time, series);
+        let (mut total, mut total_seconds) = (0.0, 0.0);
+        for i in 0..time.len() {
+            if let Some(v) = reading_at(&held, i, valid) {
+                let weight = held_seconds(time, i, limit) as f64;
+                total += v * weight;
+                total_seconds += weight;
+            }
+        }
+        (total_seconds > 0.0).then(|| total / total_seconds)
+    };
+    RangeMeans {
+        watts: mean(watts, watts_reading),
+        heart_rate: mean(heart_rate, beat_reading),
+        cadence: mean(cadence, beat_reading),
+    }
 }
 
 /// Normalised power of a run of power readings: the fourth root of the mean

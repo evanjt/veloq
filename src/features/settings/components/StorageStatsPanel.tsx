@@ -7,7 +7,7 @@ import { formatPercent } from '@/shared/format/number';
 import { BYTES_PER_BUDGET_MB, type BasemapTileSizes, useTileCacheSettings } from '@/features/maps';
 import { deviceUsage } from '../lib/deviceUsage';
 import { mapCacheTotal } from '../lib/mapCacheTotal';
-import { navigateTo } from '@/shared/app/navigation';
+import { navigateTab } from '@/shared/app/navigation';
 import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '../lib/insightsListRoutes';
 import { libraryCaption } from '../lib/libraryCaption';
 import { useScreenLock } from '../hooks/useScreenLock';
@@ -544,7 +544,7 @@ export function StorageStatsPanel({
           testID={`storage-count-${key}`}
           behaviour="navigate"
           disabled={!routeMatchingEnabled}
-          onPress={() => navigateTo(route)}
+          onPress={() => navigateTab(route)}
           {...(routeMatchingEnabled ? { value: String(count) } : {})}
           accessibilityLabel={composeAccessibilityLabel(
             t(key),

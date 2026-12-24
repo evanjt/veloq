@@ -16,8 +16,8 @@
         <string id="AllSets">Todas as séries</string>
         <string id="StartTitle">Iniciar um treino</string>
         <string id="Version">Versão</string>
-        <string id="Waiting">À espera do plano</string>
-        <string id="WaitingHint">Inicie um treino no Veloq</string>
+        <string id="Waiting">Ainda sem treino</string>
+        <string id="WaitingHint">Inicie um no Veloq</string>
         <string id="Starting">A iniciar o treino</string>
         <string id="NoAnswer">O Veloq não respondeu</string>
         <string id="NoAnswerHint">Abra o ecrã de força no telemóvel</string>
@@ -27,5 +27,31 @@
         <string id="Now">Agora</string>
         <string id="Done">Feita</string>
         <string id="NoLift">Nenhum treino a decorrer</string>
+        <string id="StartEmpty">Vazio</string>
+        <string id="ExercisesOne">$1$ exercício</string>
+        <string id="ExercisesMany">$1$ exercícios</string>
+        <string id="SetsOne">$1$ série</string>
+        <string id="SetsMany">$1$ séries</string>
+        <string id="TimesOne">$1$ vez</string>
+        <string id="TimesMany">$1$ vezes</string>
+        <string id="PhoneAway">Telemóvel fora de alcance</string>
+        <string id="PhoneAwayHint">Aproxime-o, Bluetooth ligado</string>
+        <string id="OpenVeloq">Abra o Veloq no telemóvel</string>
+        <string id="PressStart">Prima START</string>
+        <string id="Paused">Em pausa</string>
+        <string id="LapEnds">LAP termina a série</string>
+        <string id="StartedAt">Iniciado $1$</string>
+        <string id="StatusTitle">Estado</string>
+        <string id="StatusPhone">Telemóvel</string>
+        <string id="StatusVeloq">Veloq</string>
+        <string id="StatusHolds">Contém</string>
+        <string id="StatusToSend">Por enviar</string>
+        <string id="InReach">Ao alcance</string>
+        <string id="NotInReach">Fora de alcance</string>
+        <string id="NotHeard">Ainda sem resposta</string>
+        <string id="AgoSeconds">há $1$ s</string>
+        <string id="AgoMinutes">há $1$ min</string>
+        <string id="AgoHours">há $1$ h</string>
+        <string id="ClearEmpty">Limpar treino vazio</string>
     </strings>
 </resources>

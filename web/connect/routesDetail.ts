@@ -66,6 +66,10 @@ export type Attempt = {
   /** Seconds. */
   movingTime: number;
   isBest: boolean;
+  /** The engine's place among the counted attempts of its direction; null where it has none. */
+  rank: number | null;
+  /** Seconds behind the engine's fastest counted attempt of its direction; null where it has none. */
+  gap: number | null;
   /** Beats per minute; null where the activity recorded none. */
   avgHr: number | null;
   /** Watts; null where the activity recorded none. */
@@ -78,17 +82,32 @@ export const ATTEMPT_COLUMNS = ['name', 'date', 'time', 'gap', 'rank', 'speed'] 
 export type AttemptColumn = (typeof ATTEMPT_COLUMNS)[number];
 export type AttemptOrder = { column: AttemptColumn; descending: boolean };
 
-/** The table's rows ordered as asked, ties by date; the input is left as it was. */
-export function attemptsOf(rows: readonly Attempt[], order: AttemptOrder): Attempt[] {
-  // The gap and the rank both follow the moving time, so they order as it does.
+/**
+ * The table's rows ordered as asked, ties by date; the input is left as it was. An attempt the
+ * engine gave no rank or gap sorts after the ones that have one, whichever way the column runs.
+ */
+export function attemptsOf<Row extends Attempt>(rows: readonly Row[], order: AttemptOrder): Row[] {
   if (order.column === 'name') {
     const named = order.descending ? -1 : 1;
     return [...rows].sort((a, b) => named * a.name.localeCompare(b.name) || a.date - b.date);
   }
-  const key = (row: Attempt) =>
-    order.column === 'date' ? row.date : order.column === 'speed' ? row.speed : row.movingTime;
   const sign = order.descending ? -1 : 1;
-  return [...rows].sort((a, b) => sign * (key(a) - key(b)) || a.date - b.date);
+  const key = (row: Attempt): number | null =>
+    order.column === 'date'
+      ? row.date
+      : order.column === 'speed'
+        ? row.speed
+        : order.column === 'rank'
+          ? row.rank
+          : order.column === 'gap'
+            ? row.gap
+            : row.movingTime;
+  return [...rows].sort((a, b) => {
+    const x = key(a);
+    const y = key(b);
+    if (x === null || y === null) return x === y ? a.date - b.date : x === null ? 1 : -1;
+    return sign * (x - y) || a.date - b.date;
+  });
 }
 
 /** Press a column head: the same column reverses, a new one opens in its natural order. */
@@ -96,23 +115,6 @@ export function pressedAttempts(order: AttemptOrder, column: AttemptColumn): Att
   return order.column === column
     ? { column, descending: !order.descending }
     : { column, descending: column === 'date' || column === 'speed' };
-}
-
-export type RankedAttempt = Attempt & {
-  /** Seconds slower than the fastest attempt; 0 for it. */
-  gap: number;
-  /** One more than the attempts that took less time, so equal times share a place. */
-  rank: number;
-};
-
-/** The rows each with its gap to the fastest and its place; the order is the one given. */
-export function rankedAttempts(rows: readonly Attempt[]): RankedAttempt[] {
-  const fastest = rows.reduce((best, row) => Math.min(best, row.movingTime), Infinity);
-  return rows.map((row) => ({
-    ...row,
-    gap: row.movingTime - fastest,
-    rank: 1 + rows.filter((other) => other.movingTime < row.movingTime).length,
-  }));
 }
 
 export type Side = 'ahead' | 'behind' | 'level';

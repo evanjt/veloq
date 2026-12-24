@@ -25,7 +25,7 @@ Any other path answers `404`. Outside the `/link/` routes, `OPTIONS` answers `40
 
 ## Deploy
 
-Deploy with Wrangler from this directory. `wrangler.toml` declares everything the worker binds: the KV namespaces `OAUTH_STATES` and `DEVICE_TOKENS`, the rate limiters `STATE_LIMIT`, `TOKEN_LIMIT`, `REGISTER_LIMIT`, `UNREGISTER_LIMIT` and `LINK_LIMIT`, the Durable Object classes `ROOMS` and `WAKES` (created by the `v1` migration), and the cron trigger that reads push receipts. Deploying to the account that owns those namespaces needs only the secrets below.
+Deploy with Wrangler from this directory. `wrangler.toml` declares everything the worker binds: the KV namespaces `OAUTH_STATES` and `DEVICE_TOKENS`, the rate limiters `STATE_LIMIT`, `TOKEN_LIMIT`, `REGISTER_LIMIT`, `UNREGISTER_LIMIT` and `LINK_LIMIT`, the Durable Object classes `ROOMS` and `WAKES` (created by the `v1` migration) and `PUSH_LEDGER` (the webhook's seen events and receipts, created by `v4`), and the cron trigger that reads push receipts. Deploying to the account that owns those namespaces needs only the secrets below.
 
 ```bash
 cd oauth-proxy
@@ -148,7 +148,7 @@ wrangler tail --search push_refused
 A missing or revoked FCM or APNs credential on the Expo project shows up as
 `push_refused` with `code` `InvalidCredentials` on every push to that platform.
 
-An accepted push is kept in `DEVICE_TOKENS` under `receipt:<ticket id>` for
+An accepted push is kept in the `PUSH_LEDGER` object, as a row for its ticket id, for
 three hours, and the cron trigger in `wrangler.toml` reads those receipts every
 fifteen minutes. A receipt that names an unregistered device prunes the token;
 a receipt request that fails leaves the pushes for the next run.

@@ -785,7 +785,9 @@ pub(crate) fn correct_session(
         name,
     )
     .map_err(|e| VeloqError::database(e.to_string()))?;
-    exercise_session_from(conn, activity_id).map_err(VeloqError::from)
+    let session = exercise_session_from(conn, activity_id).map_err(VeloqError::from)?;
+    observer::notify(Announcement::ActivitiesStored);
+    Ok(session)
 }
 
 /// Put the given sets back to the exercise the watch wrote and read the
@@ -796,7 +798,9 @@ pub(crate) fn revert_session(
     set_orders: &[u32],
 ) -> Result<FfiExerciseSession, VeloqError> {
     crate::persistence::exercise_corrections::revert(conn, activity_id, set_orders)?;
-    exercise_session_from(conn, activity_id).map_err(VeloqError::from)
+    let session = exercise_session_from(conn, activity_id).map_err(VeloqError::from)?;
+    observer::notify(Announcement::ActivitiesStored);
+    Ok(session)
 }
 
 /// What the strength cards of a feed paint, for a batch of activity ids: one
@@ -867,16 +871,20 @@ pub(crate) fn muscle_detail_from(
 /// The period and the trailing weeks the strength screen reads, from the
 /// phone's wall clock in seconds: the wall-clock-as-UTC space activity dates are
 /// stamped in, so no time zone enters. The period is `period_days` days ending
-/// tonight. The weeks are seven days each, oldest first, the last ending tonight,
+/// on the day of `end_wall` when one is given, else tonight. The weeks are seven days each, oldest first, the last ending tonight,
 /// so they meet with no gap and no overlap.
 pub(crate) fn screen_windows(
     now_wall: i64,
     period_days: u32,
+    end_wall: Option<i64>,
     weeks: u32,
 ) -> (i64, i64, Vec<FfiTimestampRange>) {
     const DAY: i64 = 86_400;
     let today = now_wall.div_euclid(DAY);
-    let (start, end) = crate::clock::trailing_days_bounds(now_wall, i64::from(period_days.max(1)));
+    let (start, end) = crate::clock::trailing_days_bounds(
+        end_wall.unwrap_or(now_wall),
+        i64::from(period_days.max(1)),
+    );
     let ranges = (0..weeks)
         .rev()
         .map(|back| {
@@ -1121,6 +1129,31 @@ mod tests {
                 .collect::<Vec<_>>()
         };
         assert_eq!(shape(&read), shape(&session));
+    }
+
+    /// The feed card and the open muscle strip are built from the corrected sets,
+    /// and neither is a query, so the write owns telling them.
+    #[test]
+    fn correcting_and_reverting_a_watch_set_each_announce_after_the_commit() {
+        let _guard = serial_global_state();
+        let (_dir, engine) = watch_engine();
+        let recorder = Recorder::new();
+        set_observer(Some(recorder.clone()));
+
+        correct_session(&engine.db, "a", &[3], 28, Some(3)).unwrap();
+        crate::observer::flush();
+        let after_correct = recorder.events();
+        revert_session(&engine.db, "a", &[3]).unwrap();
+        crate::observer::flush();
+        let after_revert = recorder.events();
+        let refused = correct_session(&engine.db, "a", &[99], 28, Some(3));
+        crate::observer::flush();
+        set_observer(None);
+
+        assert_eq!(after_correct, vec!["activities_stored"]);
+        assert_eq!(after_revert, vec!["activities_stored", "activities_stored"]);
+        assert!(refused.is_err());
+        assert_eq!(recorder.events().len(), 2, "a refusal announces nothing");
     }
 
     #[test]

@@ -219,16 +219,11 @@ impl SettingsManager {
         use crate::persistence::library_sources::{library_state_in, ride_fates};
         let sources = sources_with_runs()?;
         let mut state = with_reader_try(|conn| library_state_in(conn, &sources))?;
-        let fates = with_reader_try(ride_fates)?;
         let intervals_held = sources.iter().all(|source| {
             source.kind != FfiSourceKind::Intervals
                 || source.state != crate::persistence::library_sources::FfiSourceState::SignInNeeded
         });
-        state.rides = if intervals_held {
-            fates
-        } else {
-            fates.without_refill()
-        };
+        state.rides = with_reader_try(|conn| ride_fates(conn, intervals_held))?;
         Ok(state)
     }
 

@@ -3,7 +3,8 @@
 use super::*;
 
 /// What `strength.screen` is asked: the phone's wall clock in seconds and the span
-/// of days the period reads, as the strength tab picks it.
+/// of days the period reads, as the strength tab picks it, and the instant its last
+/// day falls on when the period closed before today.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkStrengthAsk {
@@ -11,6 +12,11 @@ pub struct FfiLinkStrengthAsk {
     pub now_wall_seconds: f64,
     /// Unit: day.
     pub period_days: u32,
+    /// Any wall-clock second on the period's last day, in the space activities are dated
+    /// in; absent is today. The weekly rows keep reading the weeks up to today.
+    /// Unit: epoch_second.
+    #[serde(default)]
+    pub end_ts: Option<f64>,
 }
 
 /// What `strength.exercise` is asked: the exercise, a category and a name.

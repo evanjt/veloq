@@ -16,7 +16,9 @@ class Lift {
         SET_PLACE,
         SET_OF,
         SET_LAST,
-        SET_WEIGHTS
+        SET_WEIGHTS,
+        SET_COUNT,
+        SET_TIMED
     }
 
     // An event as it waits for the phone.
@@ -69,16 +71,31 @@ class Lift {
     // The last event number made for this session.
     var made as Number = 0;
     var stopped as Boolean = false;
+    // Epoch seconds the watch took this lift's first plan, or 0 for a lift stored before it was kept.
+    var began as Number = 0;
     // Sets done this session by address, each with the reps corrected on the watch or -1.
     var done as Dictionary = {};
     // The weight corrected on the watch for a set done, by address, in the plan's unit.
     var weights as Dictionary = {};
+    // How many sets the phone says are done outside the plan held: those before its first set.
+    var before as Number = 0;
 
     var mPartsId as String or Null = null;
     var mPartsRev as Number = 0;
     var mParts as Array = [];
 
     function hasPlan() as Boolean { return id != null && sets.size() > 0; }
+
+    // A lift is held that has no set at all, as one started with nothing in it. The watch may
+    // let it go, since there is nothing in it to lose.
+    function empty() as Boolean { return id != null && sets.size() == 0 && done.size() == 0; }
+
+    // Lets go of the lift when it is empty, and of nothing else. True when it did.
+    function dropEmpty() as Boolean {
+        if (!empty()) { return false; }
+        drop();
+        return true;
+    }
 
     // A lift is held and not stopped, whether or not it has sets left to do. A lift started empty
     // and one whose sets are all done are both live, and the timer, the heart rate and the start
@@ -91,9 +108,17 @@ class Lift {
         return index < sets.size() ? sets[index] as Array : null;
     }
 
-    function doneCount() as Number { return done.size(); }
+    // The sets done before the plan plus those of the plan done on the watch. A set an earlier plan
+    // of the lift held and this one leaves out is in `before`, and counted once.
+    function doneCount() as Number {
+        var inside = 0;
+        for (var i = 0; i < sets.size(); i++) {
+            if (done.hasKey(key(sets[i] as Array))) { inside++; }
+        }
+        return before + inside;
+    }
 
-    function total() as Number { return done.size() + sets.size() - index; }
+    function total() as Number { return before + sets.size(); }
 
     function inPlan(at as Number) as Boolean { return at >= 0 && at < sets.size(); }
 
@@ -110,6 +135,16 @@ class Lift {
     // The weights the plan offers for the set at `at`, or null when it carries none.
     function weightChoices(at as Number) as Array or Null {
         return inPlan(at) ? choicesOf(sets[at] as Array) : null;
+    }
+
+    // What a set asks for as a number, its reps or a hold's seconds, or 0 when it names neither.
+    static function countOf(set as Array) as Number {
+        return set.size() > SET_COUNT ? whole(set[SET_COUNT]) : 0;
+    }
+
+    // Whether the set's count is seconds, as a hold's is.
+    static function timedOf(set as Array) as Boolean {
+        return set.size() > SET_TIMED && whole(set[SET_TIMED]) == 1;
     }
 
     static function choicesOf(set as Array) as Array or Null {
@@ -207,8 +242,9 @@ class Lift {
     }
 
     // The reps of the set named, which counts only while it is the set done last.
+    // A count below one is not recorded, as the engine records none, so it is not shown either.
     function reps(count as Number, now as Number, set as Array or Null) as Array or Null {
-        if (stopped || !isLast(set)) { return null; }
+        if (stopped || count < 1 || !isLast(set)) { return null; }
         done.put(key(set as Array), count);
         return event(set as Array, "reps", now, 0, count);
     }
@@ -314,6 +350,7 @@ class Lift {
         }
         rev = planRev;
         sets = all;
+        before = whole(message["done"]);
         index = 0;
         took(message);
         return true;
@@ -401,8 +438,10 @@ class Lift {
         place = 0;
         made = 0;
         stopped = false;
+        began = 0;
         done = {};
         weights = {};
+        before = 0;
         mPartsId = null;
         mPartsRev = 0;
         mParts = [];
@@ -416,7 +455,7 @@ class Lift {
     function keep() as Dictionary {
         return { "id" => id, "rev" => rev, "sets" => sets, "i" => index, "r" => resting,
             "rs" => restStart, "re" => restEnd, "p" => place, "q" => made, "x" => stopped,
-            "d" => done, "w" => weights };
+            "d" => done, "w" => weights, "b" => began, "n" => before };
     }
 
     function restore(kept as Dictionary) as Void {
@@ -431,6 +470,8 @@ class Lift {
         place = whole(kept["p"]);
         made = whole(kept["q"]);
         stopped = kept["x"] == true;
+        began = whole(kept["b"]);
+        before = whole(kept["n"]);
         done = kept["d"] instanceof Dictionary ? kept["d"] as Dictionary : {};
         weights = kept["w"] instanceof Dictionary ? kept["w"] as Dictionary : {};
         // A lift that was stopped belongs to a finished activity, so a new one starts with none.

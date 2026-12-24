@@ -26,7 +26,7 @@
     "expo-env.d.ts"
   ],
   "exclude": [
-    "modules/veloqrs/rust/tracematch/web/**",
+    "modules/veloqrs/rust/**/web/**",
     "modules/veloqrs/rust/**/target/**",
     "modules/veloqrs/src/generated/**"
   ],

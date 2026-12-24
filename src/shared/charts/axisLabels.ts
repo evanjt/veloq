@@ -41,7 +41,9 @@ interface YAxisLayout {
  * Labels drawn inside the plot at its left edge, each just above its
  * gridline so the line stays readable. The projection is the canvas's own, so
  * a label and its gridline meet. A label with no room above its line sits
- * under it, and none leaves the box.
+ * under it, and none leaves the box. Two labels that would overlap are spread
+ * apart: the lower moves down, then the upper moves up into the room above it,
+ * so a pair of labels never prints on top of each other.
  */
 export function yAxisLayout(input: YAxisLayoutInput): YAxisLayout {
   const { width, height, padding, values, domain, labelHeight } = input;
@@ -57,6 +59,20 @@ export function yAxisLayout(input: YAxisLayoutInput): YAxisLayout {
     const above = line - labelHeight;
     return Math.min(lowest, above >= 0 ? above : Math.max(0, line));
   });
+  // Labels in the order they print, top to bottom.
+  const order = labelTops.map((_, i) => i).sort((a, b) => labelTops[a]! - labelTops[b]!);
+  // Downward: no label starts above the bottom of the one above it.
+  for (let k = 1; k < order.length; k++) {
+    const upper = order[k - 1]!;
+    const here = order[k]!;
+    labelTops[here] = Math.max(labelTops[here]!, labelTops[upper]! + labelHeight);
+  }
+  // Upward: from the bottom, each label stays in the box and clears the one below it.
+  for (let k = order.length - 1; k >= 0; k--) {
+    const here = order[k]!;
+    const ceiling = k + 1 < order.length ? labelTops[order[k + 1]!]! - labelHeight : lowest;
+    labelTops[here] = Math.max(0, Math.min(labelTops[here]!, ceiling, lowest));
+  }
   return { plot: { left: 0, right: width }, labelTops };
 }
 

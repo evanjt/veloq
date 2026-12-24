@@ -75,7 +75,7 @@ import { useNearbyRouteOverlay } from '../hooks/useNearbyRouteOverlay';
 import { getEngine } from '@/shared/native/engine';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { readPlannedWorkouts, refreshPlannedWorkouts } from '@/features/home/light';
-import { replaceTo, navigateTo } from '@/shared/app/navigation';
+import { replaceTo, navigateTo, returnTo } from '@/shared/app/navigation';
 import { formatDuration, formatElevation } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { AddSensorChip, SessionSensorList, useEntrySensors } from '@/features/sensors';
@@ -173,7 +173,7 @@ function RecordScreenContent() {
       savedToLibrary: ride?.savedToLibrary ?? false,
       strengthLive: strength.getLiveFocusState() != null,
     });
-    if (route) replaceTo(route);
+    if (route) returnTo(route);
   }, []);
 
   useEffect(() => {
@@ -276,8 +276,9 @@ function RecordScreenContent() {
           onUseApiKey={offersApiKey ? apiKey.switchToApiKey : undefined}
           onContinue={reason === 'no_permission' ? continueWithoutScope : undefined}
           isUpgrading={isUpgrading}
-          error={upgradeError ?? apiKey.error}
+          error={upgradeError}
         />
+        {apiKey.keySheet}
       </ScreenSafeAreaView>
     );
   }

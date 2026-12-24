@@ -31,16 +31,6 @@ const INSTANT_NAME = new RegExp(
   String.raw`^veloq-(\d{4}-\d{2}-\d{2})T(\d{2})-(\d{2})-(\d{2})-(\d{3})Z${COPY}${EXTENSION}$`
 );
 
-/** `veloq-2026-03-14T06-30-00-000Z.veloqdb`: the whole-database snapshot an older automatic run wrote. */
-const LEGACY_DATABASE_NAME = new RegExp(
-  String.raw`^veloq-\d{4}-\d{2}-\d{2}T\d{2}-\d{2}-\d{2}-\d{3}Z\.veloqdb$`
-);
-
-/** Whether the name is a whole-database snapshot an older automatic run wrote. */
-export function isLegacyDatabaseName(name: string): boolean {
-  return LEGACY_DATABASE_NAME.test(name);
-}
-
 function pad(n: number): string {
   return String(n).padStart(2, '0');
 }

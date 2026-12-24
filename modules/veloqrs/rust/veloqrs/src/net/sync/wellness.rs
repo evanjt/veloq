@@ -121,19 +121,34 @@ pub(super) fn answered_after(
 /// `owed_from` is the oldest day the census owes an activity download for.
 /// That activity moves fitness and form from its day on, so the window reaches
 /// back to it, never past the year the screens show.
+///
+/// `asked` is the run intervals.icu last answered, held or not: the request
+/// also reaches back to the fortnight before its last day (`refetch_from`),
+/// since upstream still changes those days after it answered. It never reaches
+/// past the year either.
 pub(super) fn wellness_oldest(
     stored: &BTreeSet<chrono::NaiveDate>,
     answered: Option<AnsweredDays>,
+    asked: Option<AnsweredDays>,
     owed_from: Option<&str>,
     today: chrono::NaiveDate,
 ) -> chrono::NaiveDate {
     let year = today - chrono::Duration::days(WELLNESS_DAYS);
     let oldest = first_unheld(stored, answered, year, today);
+    let oldest = refetch_from(asked).map_or(oldest, |from| oldest.min(from.max(year)));
     let owed = owed_from.and_then(|day| chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d").ok());
     match owed {
         Some(day) if day < oldest => day.max(year),
         _ => oldest,
     }
+}
+
+/// The day a request reaches back to because intervals.icu was last asked on
+/// the run's last day: the fortnight before it. Only the fortnight before a
+/// day is still changing upstream, so the same span counted back from today
+/// (`first_unheld` stops there) is the most a request may start at.
+pub(super) fn refetch_from(asked: Option<AnsweredDays>) -> Option<chrono::NaiveDate> {
+    asked.map(|run| run.through - chrono::Duration::days(WELLNESS_REFRESH_DAYS))
 }
 
 /// The first day, from `start`, the fortnight's year does not hold: `start`
@@ -202,6 +217,9 @@ pub(super) fn wellness_chunk(
 /// answered empty for it, and the run would otherwise hold that day as asked
 /// for ever. The request then starts at the first day, back to `floor`, that
 /// no stored row covers, and the run it records replaces the old one.
+///
+/// A forced sync still reads the run's last day before it sets the run aside,
+/// so the fortnight before that day is refetched (`wellness_oldest`).
 pub(super) fn wellness_request(
     stored: &BTreeSet<chrono::NaiveDate>,
     answered: Option<AnsweredDays>,
@@ -210,6 +228,7 @@ pub(super) fn wellness_request(
     today: chrono::NaiveDate,
     force: bool,
 ) -> (chrono::NaiveDate, chrono::NaiveDate, AnsweredDays) {
+    let asked = answered;
     let answered = answered.filter(|_| !force);
     if !force && let Some((from, through)) = wellness_chunk(stored, answered, floor, today) {
         return (from, through, answered_after(stored, answered, from, today));
@@ -217,10 +236,11 @@ pub(super) fn wellness_request(
     let oldest = match floor.filter(|_| force) {
         Some(floor) if floor < today - chrono::Duration::days(WELLNESS_DAYS) => {
             let held = first_unheld(stored, None, floor, today);
-            let owed = wellness_oldest(stored, None, owed_from, today);
+            let held = refetch_from(asked).map_or(held, |from| held.min(from).max(floor));
+            let owed = wellness_oldest(stored, None, asked, owed_from, today);
             held.min(owed)
         }
-        _ => wellness_oldest(stored, answered, owed_from, today),
+        _ => wellness_oldest(stored, answered, asked, owed_from, today),
     };
     (
         oldest,

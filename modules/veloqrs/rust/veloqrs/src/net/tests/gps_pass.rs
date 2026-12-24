@@ -138,6 +138,40 @@ fn a_pass_that_does_not_start_frees_the_slot() {
     assert_eq!(h.started().len(), 2);
 }
 
+/// Scenario: the daily share stopped a pass, the phone slept past the reset and
+/// the wake that lifts the hold never ran.
+///
+/// Expected behaviour: a hold whose time has passed is lifted by the next ask,
+/// which starts over the held range joined with its own.
+#[test]
+fn a_hold_whose_time_has_passed_is_lifted_by_the_next_ask() {
+    let (h, _wakes) = waking_harness();
+    h.service.request(range("2024-01-01", "2024-03-31"));
+    h.service
+        .finish(PassEnd::HeldUntil(chrono::Utc::now() - chrono::Duration::minutes(1)));
+    assert_eq!(h.started().len(), 1, "finishing starts nothing");
+
+    let asked = h.service.request(range("2024-04-01", "2024-04-30"));
+
+    assert_eq!(asked.outcome, FfiStartOutcome::Started);
+    assert_eq!(h.started().len(), 2);
+    assert_eq!(h.started()[1], range("2024-01-01", "2024-04-30"));
+}
+
+/// A hold that has not yet passed still holds the ask.
+#[test]
+fn a_hold_still_in_the_future_keeps_holding_the_ask() {
+    let (h, _wakes) = waking_harness();
+    h.service.request(range("2024-01-01", "2024-03-31"));
+    h.service
+        .finish(PassEnd::HeldUntil(chrono::Utc::now() + chrono::Duration::hours(1)));
+
+    let asked = h.service.request(range("2024-04-01", "2024-04-30"));
+
+    assert_eq!(asked.outcome, FfiStartOutcome::Held);
+    assert_eq!(h.started().len(), 1);
+}
+
 /// The instants a test service was asked to wake at, in order.
 type Wakes = Arc<Mutex<Vec<chrono::DateTime<chrono::Utc>>>>;
 

@@ -379,6 +379,43 @@ export interface TerrainPose {
   pitch: number;
 }
 
+/** Degrees two angles may differ by and still be one angle. */
+const POSE_TOLERANCE_DEGREES = 1.5;
+
+/**
+ * Whether a picture drawn at `drawn` is at the engine's `stored` angle. A bearing is compared
+ * round the circle, since the picture records the map's -180 to 180 and the engine keeps 0 to 360.
+ */
+export function isAtStoredPose(drawn: TerrainPose, stored: TerrainPose): boolean {
+  const turn = (((drawn.bearing - stored.bearing) % 360) + 540) % 360;
+  return (
+    Math.abs(turn - 180) <= POSE_TOLERANCE_DEGREES &&
+    Math.abs(drawn.pitch - stored.pitch) <= POSE_TOLERANCE_DEGREES
+  );
+}
+
+/** What a cached 3D picture records about the angle it was drawn at. */
+interface DrawnPose extends TerrainPose {
+  windowClass?: string | undefined;
+}
+
+/**
+ * Whether a held 3D picture is owed a redraw at the engine's angle: it is drawn at an angle that
+ * is not the engine's for this window class. A picture drawn for another class is left, since the
+ * class has its own angle and a redraw at each fold would never settle. One drawn at the request
+ * angle, or saved before the class was recorded, is compared as it is.
+ */
+export function terrainPoseRedrawOwed(
+  drawn: DrawnPose | null,
+  stored: TerrainPose | null,
+  windowClass: string
+): boolean {
+  if (!stored) return false;
+  if (!drawn) return true;
+  if (drawn.windowClass !== undefined && drawn.windowClass !== windowClass) return false;
+  return !isAtStoredPose(drawn, stored);
+}
+
 /**
  * The verdict drawn at the angle the engine stored for the activity, so the card, its stand-in
  * and the activity's map face one way. Only the bearing and pitch are the stored angle: the centre

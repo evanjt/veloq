@@ -149,19 +149,17 @@ impl PersistentEngine {
             &state.points,
             false,
         )?;
-        self.db
-            .execute(
-                "INSERT INTO section_history (section_id, at, kind, details, geometry_version)
-                 VALUES (?1, ?2, ?3, ?4, ?5)",
-                params![
-                    section_id,
-                    at,
-                    kind,
-                    string(&state.row.values, "details"),
-                    stored
-                ],
-            )
-            .map_err(|e| e.to_string())?;
+        sections::changes::place_carried_on(
+            &self.db,
+            &sections::changes::CarriedRow::from_values(
+                &state.row.values,
+                section_id,
+                at,
+                kind,
+                Some(stored),
+            ),
+        )
+        .map_err(|e| e.to_string())?;
         let remaining: Vec<RecordRow> = self
             .pending_record_rows()?
             .into_iter()

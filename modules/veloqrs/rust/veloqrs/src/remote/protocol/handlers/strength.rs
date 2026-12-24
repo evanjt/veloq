@@ -77,7 +77,7 @@ pub(in crate::remote::protocol) fn draft_set(
         weight: set
             .weight_kg
             .or(set.planned_weight_kg)
-            .map(|kg| display_weight(kg, unit)),
+            .map(|kg| entered_weight(kg, unit)),
         duration_secs: set.duration_secs.or(set.planned_duration_secs),
         side: set.side.clone(),
         warm_up: set.warm_up,
@@ -92,7 +92,7 @@ pub(in crate::remote::protocol) fn last_time_sets(
         .iter()
         .map(|set| FfiLinkDraftSet {
             reps: set.reps,
-            weight: set.weight_kg.map(|kg| display_weight(kg, unit)),
+            weight: set.weight_kg.map(|kg| entered_weight(kg, unit)),
             duration_secs: set.duration_secs,
             side: None,
             warm_up: false,

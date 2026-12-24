@@ -13,7 +13,6 @@ import {
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useSupportStore } from '@/shared/app/SupportStore';
 import { sourceFor } from '@/shared/app/source';
-import { useCanNotify } from '@/shared/app/source/sessionNotify';
 
 import { useSurfaceShown } from '../lib/experimental';
 import { setupSlidesAnswerable, tourOffer, type TourOffer } from '../lib/tour/tourOffer';
@@ -22,6 +21,7 @@ import { getTutorialSetupSlides } from '../components/whatsNew/slides';
 import { useNotificationPreferences } from '../stores/NotificationPreferencesStore';
 import { useNotificationPrompt } from '../stores/NotificationPromptStore';
 import { useWhatsNewStore } from '../stores/WhatsNewStore';
+import { useNotifyAnswer } from './useNotifyAnswer';
 import { useUsesGarmin } from './useGarminOffer';
 import { useDaysOfUse, useLaunchSurfaces, useQuietPeriod } from './useLaunchSurfaces';
 
@@ -37,7 +37,7 @@ export function useTourOffer(): TourOffer | null {
   const quiet = useQuietPeriod();
   const usesGarmin = useUsesGarmin();
   const shown = useSurfaceShown();
-  const canAnnounce = useCanNotify(sourceFor({ authMethod, isDemoMode }));
+  const canAnnounce = useNotifyAnswer(sourceFor({ authMethod, isDemoMode })).canEnable;
 
   return isLoaded
     ? tourOffer({
@@ -80,7 +80,7 @@ export function useNotificationsEligible(): boolean {
   const promptLoaded = useNotificationPrompt((s) => s.isLoaded);
   const dismissed = useNotificationPrompt((s) => s.dismissed);
   const tourAnswer = useWhatsNewStore((s) => s.tourOffer.answers.notifications);
-  const canAnnounce = useCanNotify(sourceFor({ authMethod, isDemoMode }));
+  const canAnnounce = useNotifyAnswer(sourceFor({ authMethod, isDemoMode })).canEnable;
   return (
     isAuthenticated &&
     canAnnounce &&

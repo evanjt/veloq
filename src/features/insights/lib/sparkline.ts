@@ -11,14 +11,19 @@ type SeriesKind = 'timeline' | 'sparkline' | 'bars';
 
 /**
  * The values at the top and bottom edge of a history's drawing. A timeline is
- * section times, where less is faster, so its fastest effort is at the top.
+ * section times, where less is faster, so its fastest effort is at the top; so
+ * is any history marked inverted, where a lower value is the better one.
  * Bars stand on zero, so zero is inside the range whatever the weeks hold.
  */
-export function historyRange(kind: SeriesKind, values: number[]): { top: number; bottom: number } {
+export function historyRange(
+  kind: SeriesKind,
+  values: number[],
+  inverted = false
+): { top: number; bottom: number } {
   const min = Math.min(...values);
   const max = Math.max(...values);
   if (kind === 'bars') return { top: Math.max(0, max), bottom: Math.min(0, min) };
-  return kind === 'timeline' ? { top: min, bottom: max } : { top: max, bottom: min };
+  return kind === 'timeline' || inverted ? { top: min, bottom: max } : { top: max, bottom: min };
 }
 
 interface SparklineOptions {
@@ -30,7 +35,7 @@ interface SparklineOptions {
   marksOnSamples?: boolean;
   /** Separate efforts draw as dots; a continuous series keeps its line. A timeline defaults to efforts. */
   efforts?: boolean;
-  /** A lower value is better, so the sheet draws it higher. */
+  /** A lower value is better, so the row and the sheet both draw it higher. */
   inverted?: boolean;
   /** The level of each compared block, drawn as a segment over its dates. */
   levels?: HistoryLevel[];

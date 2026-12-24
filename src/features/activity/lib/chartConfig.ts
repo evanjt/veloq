@@ -308,8 +308,8 @@ export const CHART_CONFIGS: Record<ChartTypeId, ChartConfig> = {
   },
 };
 
-// Primary chart types to show in selector
-const PRIMARY_CHART_IDS: ChartTypeId[] = [
+// Primary chart types to show in selector. The lanes the layout editor offers are these.
+export const PRIMARY_CHART_IDS: ChartTypeId[] = [
   'power',
   'heartrate',
   'cadence',

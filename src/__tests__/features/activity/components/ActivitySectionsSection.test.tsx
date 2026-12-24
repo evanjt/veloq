@@ -9,6 +9,7 @@ import { openHost, useMapSheetHosts } from '@/shared/app/mapSheetHost';
 import { useMapSheetStops, restingStop } from '@/shared/app/mapSheetStop';
 import type { ActivityLedgerChange, SectionEncounter } from 'veloqrs';
 import type { SectionEncounterGroup } from '@/features/activity/lib/groupSectionEncounters';
+import type { SectionScrubHandlers } from '@/features/activity/lib/sectionScrubGesture';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('react-i18next', () =>
@@ -77,6 +78,35 @@ jest.mock('@/features/activity/components/SectionInlinePlot', () =>
       }),
       () => ({
         SectionInlinePlot: (props: unknown) => mockSectionInlinePlot(props),
+      }),
+      () => ({
+        // A row that reports its layout through the callback it was given, as the real plot's
+        // onLayout does, and keeps the scrub handlers so a test can start a hold on it.
+        SectionInlinePlot: (props: {
+          group: { sectionId: string };
+          index: number;
+          scrubHandlers: { start: (pageY: number) => void };
+          onRowHeight: (sectionId: string, height: number) => void;
+          firstRowRef: (ref: unknown) => void;
+        }) => {
+          const { useEffect } = require('react');
+          const { Pressable } = require('react-native');
+          const { sectionId } = props.group;
+          const { index, onRowHeight, firstRowRef } = props;
+          mockPlotScrub.current = props.scrubHandlers;
+          useEffect(() => {
+            mockRowLayouts.set(sectionId, (height: number) => onRowHeight(sectionId, height));
+            return () => {
+              mockRowLayouts.delete(sectionId);
+            };
+          }, [onRowHeight, sectionId]);
+          useEffect(() => {
+            if (index !== 0) return undefined;
+            firstRowRef({ measureInWindow: (cb: (x: number, y: number) => void) => cb(0, 0) });
+            return () => firstRowRef(null);
+          }, [index, firstRowRef]);
+          return <Pressable testID={`row-${sectionId}`} />;
+        },
       }),
     ]
   )
@@ -166,6 +196,44 @@ const encountersSectionRowFocus = [
 ];
 
 const mockSectionInlinePlot = jest.fn((_props: unknown) => null);
+
+// Each measured row's layout report, by section id: the list hears a height only when the row's
+// layout reports one, never because the list re-rendered.
+const mockRowLayouts = new Map<string, (height: number) => void>();
+
+// The scrub handlers the rows were given, so a test can start a hold.
+const mockPlotScrub: { current: { start: (pageY: number) => void } | null } = { current: null };
+
+/** Lay out the rows: each listed section reports the height its plot measured. */
+function layOutRows(heights: Record<string, number>) {
+  act(() => {
+    for (const [sectionId, height] of Object.entries(heights)) {
+      mockRowLayouts.get(sectionId)?.(height);
+    }
+  });
+}
+
+function measuredList(encounters: SectionEncounter[], onHighlightedSectionIdChange: jest.Mock) {
+  return (
+    <ActivitySectionsSection
+      activityId="a1"
+      sportType="Ride"
+      encounters={encounters}
+      isDark={false}
+      isMetric
+      cacheDays={30}
+      highlightedSectionId={null}
+      onHighlightedSectionIdChange={onHighlightedSectionIdChange}
+      removeSection={jest.fn()}
+    />
+  );
+}
+
+const TRAILS = ['trail-0', 'trail-1', 'trail-2'];
+
+function sectionsOf(ids: string[]): SectionEncounter[] {
+  return ids.map((sectionId) => encounter(sectionId, 'Climb'));
+}
 
 const mockDisableSection = jest.fn(() => true);
 
@@ -438,6 +506,171 @@ describe('ActivitySectionsSection', () => {
         expect(screen.getByTestId('row-trail-1').props.accessibilityState.selected).toBe(false);
         expect(hostSelection(key, 0)).toEqual({ kind: 'section', id: 'trail-1' });
       });
+    });
+  });
+
+  describe('a hold after the list is re-read', () => {
+    beforeAll(() => {
+      useVariant('@/features/activity/components/SectionInlinePlot', 3);
+    });
+
+    it('highlights the held row after a re-read hands back the same sections', async () => {
+      const onHighlight = jest.fn();
+      const screen = render(measuredList(sectionsOf(TRAILS), onHighlight));
+      layOutRows({ 'trail-0': 40, 'trail-1': 40, 'trail-2': 40 });
+
+      // The engine's detail read hands the same sections back as a new array, and no row's
+      // layout changes, so no row reports again.
+      screen.rerender(measuredList(sectionsOf(TRAILS), onHighlight));
+
+      await act(async () => {
+        mockPlotScrub.current?.start(60);
+      });
+
+      expect(onHighlight).toHaveBeenCalledWith('trail-1');
+    });
+
+    it('keeps the heights of the sections that stay when one that left is dropped', async () => {
+      const onHighlight = jest.fn();
+      const screen = render(measuredList(sectionsOf(TRAILS), onHighlight));
+      layOutRows({ 'trail-0': 40, 'trail-1': 80, 'trail-2': 40 });
+
+      screen.rerender(measuredList(sectionsOf(['trail-1', 'trail-2']), onHighlight));
+
+      // trail-1 is now the first row and is 80 tall, so 100 is in trail-2.
+      await act(async () => {
+        mockPlotScrub.current?.start(100);
+      });
+      expect(onHighlight).toHaveBeenLastCalledWith('trail-2');
+
+      await act(async () => {
+        mockPlotScrub.current?.start(50);
+      });
+      expect(onHighlight).toHaveBeenLastCalledWith('trail-1');
+    });
+  });
+
+  describe('sectionScrub', () => {
+    /**
+     * Scenario: the athlete scrolls the Sections tab 300 px, then holds the plot of a card and drags
+     * the highlight through the rows. Twelve cards, each 100 px, and the first row sits at window-Y
+     * 100 when the list is at its top.
+     *
+     * Expected behaviour: the finger's window-Y resolves to the card under it at the list's current
+     * offset, so the card the finger is over is the one highlighted. Auto-scroll at the bottom edge
+     * stops at the end of the content rather than running on.
+     */
+    const ROW_HEIGHT = 100;
+    const FIRST_ROW_AT_TOP = 100;
+    let rowsScrolled = 0;
+    let handlersSeen: SectionScrubHandlers | null = null;
+
+    interface ScrubRowProbeProps {
+      index: number;
+      onRowHeight: (sectionId: string, height: number) => void;
+      firstRowRef: (ref: unknown) => void;
+      scrubHandlers: SectionScrubHandlers;
+    }
+
+    // Stands in for a row's plot: row 0 reports its height and its window-Y, which moves up by the
+    // scroll the way a real row does, and every row hands the list its scrub handlers.
+    function ScrubRowProbe(props: ScrubRowProbeProps) {
+      React.useLayoutEffect(() => {
+        handlersSeen = props.scrubHandlers;
+        if (props.index !== 0) return;
+        props.onRowHeight('trail-0', ROW_HEIGHT);
+        props.firstRowRef({
+          measureInWindow: (done: (x: number, y: number) => void) =>
+            done(0, FIRST_ROW_AT_TOP - rowsScrolled),
+        });
+      });
+      return null;
+    }
+
+    function handlers(): SectionScrubHandlers {
+      if (!handlersSeen) throw new Error('the scrub handlers were not handed to a row');
+      return handlersSeen;
+    }
+
+    function scrollList(screen: ReturnType<typeof renderList>, y: number) {
+      rowsScrolled = y;
+      const list = screen.UNSAFE_getByType(FlatList);
+      act(() => {
+        list.props.onScroll({ nativeEvent: { contentOffset: { x: 0, y } } });
+      });
+    }
+
+    beforeAll(() => {
+      useVariant('@/features/activity/components/SectionInlinePlot', 2);
+      useVariant('@/features/routes', 0);
+      useVariant('@/shared/native/engine', 0);
+      useVariant('@/shared/app/MapSheetCards', 0);
+      useVariant('veloqrs', 0);
+    });
+
+    let scrollToOffset: jest.SpyInstance | undefined;
+
+    beforeEach(() => {
+      rowsScrolled = 0;
+      handlersSeen = null;
+      jest.useFakeTimers();
+      mockSectionInlinePlot.mockImplementation(
+        ((props: ScrubRowProbeProps) => <ScrubRowProbe {...props} />) as never
+      );
+    });
+
+    afterEach(() => {
+      mockSectionInlinePlot.mockImplementation((_props: unknown) => null);
+      scrollToOffset?.mockRestore();
+      scrollToOffset = undefined;
+      jest.useRealTimers();
+    });
+
+    it('highlights the card under the finger after the list has scrolled', async () => {
+      const onHighlight = jest.fn();
+      const screen = renderList({
+        focusSectionId: null,
+        onHighlightedSectionIdChange: onHighlight,
+      });
+      scrollList(screen, 300);
+
+      // Row 0 now sits at window-Y -200. The finger at 350 is on content 550, the sixth card.
+      await act(async () => {
+        handlers().start(350);
+      });
+
+      expect(onHighlight).toHaveBeenLastCalledWith('trail-5');
+    });
+
+    it('stops auto-scroll at the end of the content', () => {
+      scrollToOffset = jest
+        .spyOn(FlatList.prototype, 'scrollToOffset')
+        .mockImplementation(() => {});
+      const screen = renderList({ focusSectionId: null });
+      const list = screen.UNSAFE_getByType(FlatList);
+      // Twelve cards of 100 px in a 400 px window: the furthest the list scrolls is 800.
+      act(() => {
+        list.props.onLayout({ nativeEvent: { layout: { x: 0, y: 0, width: 400, height: 400 } } });
+        list.props.onContentSizeChange(400, 1200);
+      });
+
+      // A finger 60 px above the bottom edge drives the auto-scroll down for 400 ticks, far more
+      // than the 800 px the list can travel.
+      act(() => {
+        handlers().move(390);
+      });
+      act(() => {
+        jest.advanceTimersByTime(16 * 400);
+      });
+      act(() => {
+        handlers().end();
+      });
+
+      const offsets = (scrollToOffset?.mock.calls ?? []).map(
+        ([arg]) => (arg as { offset: number }).offset
+      );
+      expect(Math.max(...offsets)).toBe(800);
+      expect(offsets[offsets.length - 1]).toBe(800);
     });
   });
 

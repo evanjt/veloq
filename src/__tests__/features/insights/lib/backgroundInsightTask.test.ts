@@ -61,7 +61,8 @@ jest.mock('@/shared/native/appGroup', () => ({
     mockWakeCalls.push('resume');
     return true;
   }),
-  prepareEngineForSuspension: jest.fn(async () => {
+  prepareEngineForSuspension: jest.fn(async () => true),
+  releaseEngineWake: jest.fn(async () => {
     mockWakeCalls.push('stop');
     return true;
   }),

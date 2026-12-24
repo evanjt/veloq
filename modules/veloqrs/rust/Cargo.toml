@@ -106,9 +106,11 @@ opt-level = 3
 # Copies of two archive decoders with their SHA-256 taken from `veloq_link::digest`,
 # which is CommonCrypto on Apple targets. The published crates name the `sha2` crate
 # for the xz SHA-256 check and the 7z AES key derivation, which the Apple build must
-# not carry. Each copy is a published release with `vendor/patches/hash.patch` applied,
-# which also trims the manifest to the library. `vendor/refresh.sh LZMA SEVENZ` rebuilds
-# both from the named releases.
+# not carry. Each copy is a published release with every file in `vendor/patches` applied,
+# which also trims the manifest to the library and lets a 7z block go on after a checksum
+# failure the caller has seen. `vendor/refresh.sh LZMA SEVENZ` rebuilds both from the named
+# releases, and `scripts/check-vendor-patches.mjs` fails when a vendored source differs from
+# upstream by anything the patch files do not hold.
 [patch.crates-io]
 lzma-rust2 = { path = "vendor/lzma-rust2" }
 sevenz-rust2 = { path = "vendor/sevenz-rust2" }

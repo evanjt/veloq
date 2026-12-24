@@ -206,36 +206,38 @@ pub(crate) fn rebuild_signatures(
     Ok(rebuilt)
 }
 
-/// Build the signature of every stored track that has none, under `config`.
 /// A ride that arrives with its track and no signature, as a restored one
-/// does, then reads as a signature no route holds, and the next load owes the
-/// library a regroup. A track too short or unreadable to build one is left
-/// alone. Answers how many rows it wrote.
-pub(crate) fn build_missing_signatures(
+/// does, reads as a signature no route holds, and the next load owes the
+/// library a regroup, so a restore builds them. The activities owed one are
+/// built one at a time, each its own guarded write. A track too short or
+/// unreadable to build one is left alone.
+pub(crate) fn ids_missing_signatures(conn: &Connection) -> SqlResult<Vec<String>> {
+    conn.prepare(
+        "SELECT g.activity_id FROM gps_tracks g
+         WHERE NOT EXISTS (SELECT 1 FROM signatures s WHERE s.activity_id = g.activity_id)",
+    )?
+    .query_map([], |row| row.get(0))?
+    .collect()
+}
+
+/// Build and store one activity's signature. False when its track is absent
+/// or does not read, or holds too little to match.
+pub(crate) fn build_signature(
     conn: &Connection,
+    id: &str,
     config: &tracematch::MatchConfig,
-) -> SqlResult<usize> {
-    let ids: Vec<String> = conn
-        .prepare(
-            "SELECT g.activity_id FROM gps_tracks g
-             WHERE NOT EXISTS (SELECT 1 FROM signatures s WHERE s.activity_id = g.activity_id)",
-        )?
-        .query_map([], |row| row.get(0))?
-        .collect::<SqlResult<_>>()?;
-    let mut built = 0;
-    for id in &ids {
-        let Some(blob) = codec::track_blob(conn, id)? else {
-            continue;
-        };
-        let codec::TrackRead::Present(points) = codec::TrackRead::of_row(conn, id, &blob) else {
-            continue;
-        };
-        if let Some(signature) = RouteSignature::from_points(id, &points, config) {
-            super::activities::write_signature(conn, id, &signature)?;
-            built += 1;
-        }
-    }
-    Ok(built)
+) -> SqlResult<bool> {
+    let Some(blob) = codec::track_blob(conn, id)? else {
+        return Ok(false);
+    };
+    let codec::TrackRead::Present(points) = codec::TrackRead::of_row(conn, id, &blob) else {
+        return Ok(false);
+    };
+    let Some(signature) = RouteSignature::from_points(id, &points, config) else {
+        return Ok(false);
+    };
+    super::activities::write_signature(conn, id, &signature)?;
+    Ok(true)
 }
 
 /// Whether the stored groups were made under a rule other than `config`. Only

@@ -177,3 +177,85 @@ pub(crate) fn wrap(data: Vec<u8>) -> Vec<u8> {
     file.extend_from_slice(&file_crc.to_le_bytes());
     file
 }
+
+/// `file` with the sport its session, laps and sport message name replaced by
+/// `sport` as the app names it, the closing CRC recomputed. The input is not
+/// touched. `None` when the file is not one this reads end to end: a chained
+/// file, a bad CRC or a message that runs past the data.
+pub(crate) fn with_sport(file: &[u8], sport: &str) -> Option<Vec<u8>> {
+    const MESG_SPORT: u16 = 12;
+    const MESG_SESSION: u16 = 18;
+    const MESG_LAP: u16 = 19;
+    let header = usize::from(*file.first()?);
+    if header < 12 || file.len() < header + 2 || file.get(8..12)? != b".FIT" {
+        return None;
+    }
+    let end = header + u32::from_le_bytes(file.get(4..8)?.try_into().ok()?) as usize;
+    if file.len() != end + 2 || crc(&file[..end]) != u16::from_le_bytes([file[end], file[end + 1]])
+    {
+        return None;
+    }
+    let (sport_number, sub_sport) = crate::sport::to_fit(sport);
+    type Definition = (u16, Vec<(u8, usize)>, usize);
+    let mut definitions: [Option<Definition>; 16] = Default::default();
+    let mut out = file.to_vec();
+    let mut at = header;
+    while at < end {
+        let head = *file.get(at)?;
+        at += 1;
+        if head & 0x80 != 0 {
+            let (_, fields, developer) = definitions[usize::from((head >> 5) & 0x03)].as_ref()?;
+            at += fields.iter().map(|(_, size)| size).sum::<usize>() + developer;
+            continue;
+        }
+        let local = usize::from(head & 0x0F);
+        if head & 0x40 != 0 {
+            let big = *file.get(at + 1)? == 1;
+            let id_bytes = [*file.get(at + 2)?, *file.get(at + 3)?];
+            let id = if big {
+                u16::from_be_bytes(id_bytes)
+            } else {
+                u16::from_le_bytes(id_bytes)
+            };
+            let count = usize::from(*file.get(at + 4)?);
+            let mut fields = Vec::with_capacity(count);
+            for n in 0..count {
+                let number = *file.get(at + 5 + n * 3)?;
+                fields.push((number, usize::from(*file.get(at + 6 + n * 3)?)));
+            }
+            at += 5 + count * 3;
+            let mut developer = 0;
+            if head & 0x20 != 0 {
+                let count = usize::from(*file.get(at)?);
+                for n in 0..count {
+                    developer += usize::from(*file.get(at + 2 + n * 3)?);
+                }
+                at += 1 + count * 3;
+            }
+            definitions[local] = Some((id, fields, developer));
+            continue;
+        }
+        let (id, fields, developer) = definitions[local].as_ref()?;
+        let (sport_field, sub_field) = match *id {
+            MESG_SPORT => (0, 1),
+            MESG_SESSION => (5, 6),
+            MESG_LAP => (23, 24),
+            _ => (u8::MAX, u8::MAX),
+        };
+        for (number, size) in fields {
+            if *size == 1 && *number == sport_field {
+                *out.get_mut(at)? = sport_number;
+            } else if *size == 1 && *number == sub_field {
+                *out.get_mut(at)? = sub_sport;
+            }
+            at += size;
+        }
+        at += developer;
+    }
+    if at != end {
+        return None;
+    }
+    let crc = crc(&out[..end]).to_le_bytes();
+    out[end..].copy_from_slice(&crc);
+    Some(out)
+}

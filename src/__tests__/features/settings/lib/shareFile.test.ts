@@ -7,6 +7,9 @@ import {
   shareFileBytes,
   shareSecretText,
   shareText,
+  SHARE_FAILED_PREFIX,
+  takeSharedFiles,
+  waitingSharedFileUris,
   sweepSecretExports,
   sweepStaleExports,
 } from '@/shared/native/shareFile';
@@ -25,6 +28,9 @@ jest.mock('veloqrs', () =>
 jest.mock('expo-sharing', () => ({
   ...jest.requireActual('expo-sharing'),
   shareAsync: jest.fn(async () => undefined),
+  getResolvedSharedPayloadsAsync: jest.fn(async () => []),
+  getSharedPayloads: jest.fn(() => []),
+  clearSharedPayloads: jest.fn(),
 }));
 jest.mock('expo-modules-core', () => ({
   ...jest.requireActual('expo-modules-core'),
@@ -594,5 +600,48 @@ describe('stale exports', () => {
       expect.stringContaining('share-fresh'),
       expect.anything()
     );
+  });
+});
+
+describe('a share the extension part copied', () => {
+  /**
+   * Scenario: the iOS share extension copied two of three shared files and stored a count of the
+   * one it lost beside them.
+   * Expected behaviour: the app is handed the two files with the count, and the count is no file.
+   */
+  const file = (n: number) => ({
+    value: `file:///group/shared-into/${n}/ride-${n}.fit`,
+    shareType: 'file',
+    contentUri: `file:///group/shared-into/${n}/ride-${n}.fit`,
+    contentType: 'file',
+    originalName: `ride-${n}.fit`,
+  });
+  const failure = (count: number) => ({
+    value: `${SHARE_FAILED_PREFIX}${count}`,
+    shareType: 'text',
+    contentType: 'text',
+  });
+
+  it('hands the failed count on with its files', async () => {
+    jest
+      .mocked(Sharing.getResolvedSharedPayloadsAsync)
+      .mockResolvedValueOnce([file(1), file(2), failure(1)] as never);
+
+    const taken = await takeSharedFiles();
+
+    expect(taken.failed).toBe(1);
+    expect(taken.files.map((f) => f.name)).toEqual(['ride-1.fit', 'ride-2.fit']);
+  });
+
+  it('reports no loss for a whole share', async () => {
+    jest.mocked(Sharing.getResolvedSharedPayloadsAsync).mockResolvedValueOnce([file(1)] as never);
+
+    expect((await takeSharedFiles()).failed).toBe(0);
+  });
+
+  it('keeps the count out of the waiting files', () => {
+    jest.mocked(Sharing.getSharedPayloads).mockReturnValueOnce([file(1), failure(2)] as never);
+
+    expect(waitingSharedFileUris()).toEqual([file(1).value]);
   });
 });

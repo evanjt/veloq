@@ -1,8 +1,20 @@
 import {
+  activityMarksData,
   buildRegionalLayers,
+  buildRegionalSources,
   CLUSTER_CIRCLE_LAYER_ID,
+  CLUSTER_SOURCE_ID,
+  markColourExpression,
+  RECENCY_FADE,
+  recencyOpacityExpression,
   selectedRouteColor,
+  SPIDER_POINT_LAYER_ID,
+  UNCLUSTERED_POINT_LAYER_ID,
 } from '@/features/maps/lib/regionalMapLayerSpecs';
+import { createSurfacePatcher } from '@/features/maps/lib/mapSurfacePatch';
+import type { MapGeoJSONData } from '@/features/maps/lib/htmlBuilders';
+import { EMPTY_FEATURE_COLLECTION } from '@/features/maps/lib/coordinates';
+import { SPORT_FAMILY_ORDER, sportMarkColour } from '@/shared/activity/sportCategories';
 import { composite, contrastRatio } from '@/__tests__/__shared__/contrast';
 import { mapPalette } from '@/theme';
 import { HEATMAP_SOURCE_MINZOOM } from '@/features/maps/lib/heatmapTiles';
@@ -65,6 +77,136 @@ const selectedOutline = (base: 'light' | 'dark' | 'satellite', showHeatmap: bool
     selectedSectionId: null,
     routeColor: SPORT,
   }).find((l) => l.id === 'selected-route-outline')?.paint?.['line-color'] as string;
+
+function marksSources(markersGeoJSON: MapGeoJSONData) {
+  return buildRegionalSources({
+    markersGeoJSON,
+    sectionsGeoJSON: EMPTY_FEATURE_COLLECTION,
+    routesGeoJSON: EMPTY_FEATURE_COLLECTION,
+    userLocationGeoJSON: EMPTY_FEATURE_COLLECTION,
+    routeGeoJSON: EMPTY_FEATURE_COLLECTION,
+    spiderPointsGeoJSON: EMPTY_FEATURE_COLLECTION,
+    spiderLinesGeoJSON: EMPTY_FEATURE_COLLECTION,
+    heatmapEnabled: false,
+    heatmapBase: 'light',
+  });
+}
+
+function marksLayers(isDark: boolean, nowWallSeconds = 1_788_000_000) {
+  return buildRegionalLayers({
+    palette: mapPalette('light'),
+    showActivities: true,
+    showSections: false,
+    showRoutes: false,
+    showHeatmap: false,
+    heatmapEnabled: false,
+    hasSpider: true,
+    hasUserLocation: false,
+    hasRouteData: false,
+    selectedActivityId: null,
+    selectedSectionId: null,
+    routeColor: '#000000',
+    isDark,
+    nowWallSeconds,
+  });
+}
+
+/** Evaluate a `match` over `['get', 'family']` for one family, as the page would. */
+function matchColour(expression: unknown[], family: string): unknown {
+  const [, , ...rest] = expression;
+  const fallback = rest.at(-1);
+  for (let i = 0; i + 1 < rest.length; i += 2) {
+    if (rest[i] === family) return rest[i + 1];
+  }
+  return fallback;
+}
+
+describe('the activity marks', () => {
+  /**
+   * Scenario: a filter change on the Map tab built a mark per kept activity in
+   * JavaScript, and the surface patcher stringified the whole set into the page
+   * script; a theme change built and sent it again for the colours.
+   *
+   * Expected behaviour: the marks source is the engine's URL for the key the
+   * read answered, so the bytes the patcher serialises for it are the same for
+   * a key over three activities as for one over three thousand. A theme change
+   * moves the paint alone and sends no source.
+   */
+  it('is a URL, so the bytes the patcher serialises do not grow with activities', () => {
+    // The keys the engine answers name the set by a hash of what it holds.
+    const few = createSurfacePatcher().next({
+      sources: marksSources(activityMarksData('9f0c3a71d2e4b685')),
+      layers: [],
+    });
+    const many = createSurfacePatcher().next({
+      sources: marksSources(activityMarksData('1b7e40c9a3d2f586')),
+      layers: [],
+    });
+
+    const sent = few.sourceJson[CLUSTER_SOURCE_ID] ?? '';
+    expect(sent).toContain('veloq-geo/activity-marks/9f0c3a71d2e4b685');
+    expect(many.sourceJson[CLUSTER_SOURCE_ID]?.length).toBe(sent.length);
+  });
+
+  it('is the empty collection while the read has answered no key', () => {
+    expect(activityMarksData(undefined)).toBe(EMPTY_FEATURE_COLLECTION);
+    expect(activityMarksData('')).toBe(EMPTY_FEATURE_COLLECTION);
+  });
+
+  it('sends no source again for the same key, nor for a theme change', () => {
+    const patcher = createSurfacePatcher();
+    patcher.next({
+      sources: marksSources(activityMarksData('9f0c3a71d2e4b685')),
+      layers: marksLayers(false),
+    });
+
+    const again = patcher.next({
+      sources: marksSources(activityMarksData('9f0c3a71d2e4b685')),
+      layers: marksLayers(true),
+    });
+
+    expect(again.patch?.sources).toBeUndefined();
+    expect(again.patch?.layers).toBeDefined();
+  });
+
+  it.each([false, true])('colours each mark and spider leg by its family, dark %s', (isDark) => {
+    const layers = marksLayers(isDark);
+    for (const id of [UNCLUSTERED_POINT_LAYER_ID, SPIDER_POINT_LAYER_ID]) {
+      const colour = layers.find((l) => l.id === id)?.paint?.['circle-color'] as unknown[];
+      expect(colour).toEqual(markColourExpression(isDark));
+      for (const family of SPORT_FAMILY_ORDER) {
+        expect(matchColour(colour, family)).toBe(sportMarkColour(family, isDark));
+      }
+      // A family a newer engine names reads as Other, as the map key does.
+      expect(matchColour(colour, 'Paragliding')).toBe(sportMarkColour('Other', isDark));
+    }
+  });
+
+  /**
+   * Scenario: each mark fades with the age of its ride, from its wall-clock date.
+   *
+   * Expected behaviour: full at the clock the layers were built against, the
+   * faintest a year before it and earlier, linear between, and both ends are
+   * wall-clock seconds so no device offset enters.
+   */
+  it('fades a mark by its date over the year before now', () => {
+    const now = 1_788_000_000;
+    const year = 365 * 86_400;
+    const layer = marksLayers(false, now).find((l) => l.id === UNCLUSTERED_POINT_LAYER_ID);
+    const opacity = layer?.paint?.['circle-opacity'];
+
+    expect(opacity).toEqual(recencyOpacityExpression(now));
+    expect(opacity).toEqual([
+      'interpolate',
+      ['linear'],
+      ['get', 'date'],
+      now - year,
+      RECENCY_FADE.oldest,
+      now,
+      RECENCY_FADE.newest,
+    ]);
+  });
+});
 
 describe('regionalMapLayerSpecs', () => {
   /**

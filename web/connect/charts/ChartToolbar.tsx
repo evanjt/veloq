@@ -25,7 +25,7 @@ export type ChartMenuProps = {
   names: readonly string[];
   /** The range a zoomed chart shows, written for a file name; null while whole. */
   zoomedTo: string | null;
-  /** The chart's frame, whose drawing the image saves. */
+  /** The chart's frame, whose drawing (the svg with role group) the image saves. */
   frame: RefObject<HTMLElement | null>;
   tabled: boolean;
   onTabled: (tabled: boolean) => void;
@@ -60,7 +60,7 @@ export function ChartToolbar(props: ChartToolbarProps) {
       label: t('connectPage.chart.downloadImage'),
       disabled: menu.tabled,
       onSelect: () => {
-        const svg = menu.frame.current?.querySelector('svg');
+        const svg = menu.frame.current?.querySelector('svg[role="group"]');
         if (!svg) return;
         void chartPng(svg).then((bytes) =>
           saveBytes(chartFileName('png', menu.names, menu.zoomedTo), 'image/png', bytes)

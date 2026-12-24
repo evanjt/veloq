@@ -30,6 +30,11 @@ interface ClusterCountOverlayProps {
   surfaceRef: React.RefObject<MapSurfaceRef | null>;
   /** Show the overlay text visibly (for debug or as the primary label source). */
   visible?: boolean;
+  /**
+   * What the drawn clusters depend on, such as the marks and the layer's visibility. A change
+   * asks again once the page has had time to draw it, so the nodes follow a filter.
+   */
+  drawnKey?: string;
 }
 
 interface ClusterPoint {
@@ -69,7 +74,7 @@ function clusterOverlayNeeded(options: { visible: boolean; screenReaderOn: boole
 export const ClusterCountOverlay = React.forwardRef<
   ClusterCountOverlayRef,
   ClusterCountOverlayProps
->(function ClusterCountOverlay({ surfaceRef, visible = false }, ref) {
+>(function ClusterCountOverlay({ surfaceRef, visible = false, drawnKey = '' }, ref) {
   const { t } = useTranslation();
   const [clusters, setClusters] = useState<ClusterPoint[]>([]);
   const [screenReaderOn, setScreenReaderOn] = useState(false);
@@ -133,10 +138,12 @@ export const ClusterCountOverlay = React.forwardRef<
       setClusters([]);
       return undefined;
     }
-    // One refresh on mount so testIDs exist before the first region change.
+    // One refresh on mount so testIDs exist before the first region change, and one after each
+    // change to what the page draws. The page answers nothing until it is ready, so the mount
+    // query may find no clusters; the surface's ready event asks again.
     const timer = setTimeout(refresh, INITIAL_QUERY_DELAY_MS);
     return () => clearTimeout(timer);
-  }, [refresh, needed]);
+  }, [refresh, needed, drawnKey]);
 
   return (
     <View style={styles.container} pointerEvents="none">

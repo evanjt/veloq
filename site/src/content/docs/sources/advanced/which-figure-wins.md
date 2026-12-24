@@ -42,7 +42,7 @@ claims:
     proof: modules/veloqrs/rust/veloq-import/src/wellness.rs#into_days
   - says: Soreness, fatigue, stress, mood and motivation come from intervals.icu alone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#SelfReport
-  - says: Your connector order puts the connectors you list first, leaves the rest after them in the default order, and keeps Veloq's own figures last.
+  - says: Your connector order puts the connectors you list first, and leaves the rest after them in the default order.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#from_connectors
   - says: Taking wellness from one connector only gives that connector's rows alone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#from_connectors
@@ -89,7 +89,7 @@ A source that joins a row adds its own reference to it. The parts it gives are s
 
 ## One day, several sources
 
-A wellness day can hold figures from intervals.icu, from Garmin, from Health Connect, from Apple Health, from imported files, and from Veloq itself. The day shows each **group** of figures from one source:
+A wellness day can hold figures from intervals.icu, from Garmin, from Health Connect, from Apple Health and from imported files. The day shows each **group** of figures from one source:
 
 | Group | Tried in this order |
 |---|---|
@@ -111,6 +111,6 @@ With two or more connected sources the account page lists them and shows **{{lab
 
 {{gallery wellness-connector-order two-connectors}}
 
-The order you set applies to every group that connector serves. A connector you leave out of the list follows the listed ones in the default order. Veloq's own figures stay last whatever you set. Setting **{{label sources.wellnessOrder.useFrom}}** to one connector goes further for the measured figures: HRV, resting heart rate, sleep, steps, VO2 max, weight and body fat then come from that connector's rows alone, and show no value on a day it does not hold. Fitness, fatigue, ramp rate, eFTP and the how-you-felt scores do not change. Figures the other sources hold are hidden, not deleted.
+The order you set applies to every group that connector serves. A connector you leave out of the list follows the listed ones in the default order. Setting **{{label sources.wellnessOrder.useFrom}}** to one connector goes further for the measured figures: HRV, resting heart rate, sleep, steps, VO2 max, weight and body fat then come from that connector's rows alone, and show no value on a day it does not hold. Fitness, fatigue, ramp rate, eFTP and the how-you-felt scores do not change. Figures the other sources hold are hidden, not deleted.
 
 Changing the order updates every wellness day, and the app says so while it does.

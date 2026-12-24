@@ -16,8 +16,8 @@
         <string id="AllSets">所有组</string>
         <string id="StartTitle">开始训练</string>
         <string id="Version">版本</string>
-        <string id="Waiting">正在等待计划</string>
-        <string id="WaitingHint">在 Veloq 中开始训练</string>
+        <string id="Waiting">暂无训练</string>
+        <string id="WaitingHint">在 Veloq 中开始</string>
         <string id="Starting">正在开始训练</string>
         <string id="NoAnswer">Veloq 没有回应</string>
         <string id="NoAnswerHint">请在手机上打开力量训练界面</string>
@@ -27,5 +27,31 @@
         <string id="Now">当前</string>
         <string id="Done">完成</string>
         <string id="NoLift">没有进行中的训练</string>
+        <string id="StartEmpty">空白</string>
+        <string id="ExercisesOne">$1$ 个动作</string>
+        <string id="ExercisesMany">$1$ 个动作</string>
+        <string id="SetsOne">$1$ 组</string>
+        <string id="SetsMany">$1$ 组</string>
+        <string id="TimesOne">$1$ 次</string>
+        <string id="TimesMany">$1$ 次</string>
+        <string id="PhoneAway">手机不在范围内</string>
+        <string id="PhoneAwayHint">请靠近手机并开启蓝牙</string>
+        <string id="OpenVeloq">在手机上打开 Veloq</string>
+        <string id="PressStart">按 START</string>
+        <string id="Paused">已暂停</string>
+        <string id="LapEnds">按 LAP 结束本组</string>
+        <string id="StartedAt">开始于 $1$</string>
+        <string id="StatusTitle">状态</string>
+        <string id="StatusPhone">手机</string>
+        <string id="StatusVeloq">Veloq</string>
+        <string id="StatusHolds">当前内容</string>
+        <string id="StatusToSend">待发送</string>
+        <string id="InReach">在范围内</string>
+        <string id="NotInReach">不在范围内</string>
+        <string id="NotHeard">尚未收到</string>
+        <string id="AgoSeconds">$1$ 秒前</string>
+        <string id="AgoMinutes">$1$ 分钟前</string>
+        <string id="AgoHours">$1$ 小时前</string>
+        <string id="ClearEmpty">清除空训练</string>
     </strings>
 </resources>

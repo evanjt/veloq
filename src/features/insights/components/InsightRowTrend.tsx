@@ -68,16 +68,18 @@ function downFrom(range: { top: number; bottom: number }, value: number): number
 }
 
 /** A dated series into the strip: dates across, values between the range's top and bottom. */
-function placeSeries(points: SeriesPoint[], kind: 'timeline' | 'sparkline', evenly: boolean) {
+function placeSeries(
+  points: SeriesPoint[],
+  kind: 'timeline' | 'sparkline',
+  evenly: boolean,
+  inverted: boolean
+) {
   const first = points[0];
   if (!first) return [];
   const firstDate = points.reduce((lowest, p) => Math.min(lowest, p.date), first.date);
   const lastDate = points.reduce((highest, p) => Math.max(highest, p.date), first.date);
   const dateSpan = lastDate - firstDate;
-  const range = historyRange(
-    kind,
-    points.map((p) => p.value)
-  );
+  const range = historyRange(kind, points.map((p) => p.value), inverted);
   const w = TREND_WIDTH - INSET * 2;
   const h = TREND_HEIGHT - INSET * 2;
   return points.map((point, index) => {
@@ -98,20 +100,22 @@ function placeSeries(points: SeriesPoint[], kind: 'timeline' | 'sparkline', even
 function SeriesDrawing({
   kind,
   efforts,
+  inverted,
   series,
   mark,
   palette,
 }: {
   kind: 'timeline' | 'sparkline';
   efforts: boolean;
+  inverted: boolean;
   series: HistorySeries;
   mark: HistoryMark | undefined;
   palette: Palette;
 }) {
   const placed = useMemo(() => {
     const ordered = efforts ? [...series.points].sort((a, b) => a.date - b.date) : series.points;
-    return placeSeries(ordered, kind, efforts);
-  }, [series.points, kind, efforts]);
+    return placeSeries(ordered, kind, efforts, inverted);
+  }, [series.points, kind, efforts, inverted]);
   const span = mark && 'from' in mark ? placed.filter((p) => isMarked(p.date, mark)) : [];
   const best = placed.reduce<(typeof placed)[number] | undefined>(
     (top, p) => (!top || p.y < top.y ? p : top),
@@ -238,6 +242,7 @@ export const InsightRowTrend = React.memo(function InsightRowTrend({
             <SeriesDrawing
               kind={history.kind}
               efforts={historyIsEfforts(history)}
+              inverted={history.inverted === true}
               series={first}
               mark={history.mark}
               palette={palette}

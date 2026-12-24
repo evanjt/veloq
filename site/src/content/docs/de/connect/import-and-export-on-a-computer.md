@@ -1,6 +1,6 @@
 ---
 title: Import und Export auf einem Computer
-description: Zieh einen Ordner mit alten Aktivitäten auf die Seite oder hol die ganze Bibliothek heraus: Das Telefon erledigt die Arbeit, du bestätigst.
+description: "Zieh einen Ordner mit alten Aktivitäten auf die Seite oder hol die ganze Bibliothek heraus: Das Telefon erledigt die Arbeit, du bestätigst."
 sidebar:
   order: 4
 translatedFrom: cbaead6c5eeb617aa9207fb899b452623ea9ca1d

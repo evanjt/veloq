@@ -86,6 +86,24 @@ export function activityMapControlCount({
   return mapControlSet('activity', { compassShown, fullscreen: enableFullscreen }).length;
 }
 
+/**
+ * The column an activity map's fit reads: laid out for the compass slot whether or not the compass
+ * is drawn. The compass comes and goes with the camera, and a fit that counted it would move with
+ * every turn, which a turn with the fingers down takes as a settle. The drawn column still sizes
+ * from the buttons shown.
+ */
+export function activityFitColumn(
+  flags: Omit<ActivityMapControlFlags, 'compassShown'>,
+  mapHeight: number,
+  top: number
+): MapControlColumnLayout {
+  return mapControlColumnLayout(
+    activityMapControlCount({ ...flags, compassShown: true }),
+    mapHeight,
+    top
+  );
+}
+
 interface MapControlColumnLayout {
   /** Columns the buttons wrap into. */
   columns: number;
@@ -95,6 +113,8 @@ interface MapControlColumnLayout {
   width: number;
   /** Width from the map's right edge that the column occupies; text beside it stays clear of this. */
   footprint: number;
+  /** Bottom edge of the lowest button, from the map's top edge; `top` when no button is drawn. */
+  bottom: number;
 }
 
 /**
@@ -106,16 +126,18 @@ export function mapControlColumnLayout(
   mapHeight: number,
   top: number
 ): MapControlColumnLayout {
-  if (count <= 0) return { columns: 0, maxHeight: 0, width: 0, footprint: 0 };
+  if (count <= 0) return { columns: 0, maxHeight: 0, width: 0, footprint: 0, bottom: top };
   const step = MAP_CONTROL_SIZE + MAP_CONTROL_GAP;
   const maxHeight = Math.max(step, mapHeight - top - layout.cardMargin);
   const perColumn = Math.max(1, Math.floor((maxHeight + MAP_CONTROL_GAP) / step));
   const columns = Math.ceil(count / perColumn);
+  const rows = Math.ceil(count / columns);
   return {
     columns,
     maxHeight,
     width: columns * step - MAP_CONTROL_GAP,
     footprint: MAP_CONTROL_EDGE + columns * step,
+    bottom: top + rows * step - MAP_CONTROL_GAP,
   };
 }
 

@@ -290,9 +290,18 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261224_030039_rank_trend_outings.sql"),
     include_str!("../migrations/m20261224_030101_push_run_phases.sql"),
     include_str!("../migrations/m20261224_031119_route_catalogue_figures.sql"),
+    include_str!("../migrations/m20261224_054213_run_key.sql"),
     include_str!("../migrations/m20261224_054500_garmin_original_absent.sql"),
     include_str!("../migrations/m20261224_054600_stream_backfill_failure.sql"),
-    include_str!("../migrations/m20261224_054213_run_key.sql"),
+    include_str!("../migrations/m20261224_060246_served_thresholds.sql"),
+    include_str!("../migrations/m20261224_060820_library_rebuild_losses.sql"),
+    include_str!("../migrations/m20261224_061125_recording_name_typed.sql"),
+    include_str!("../migrations/m20261224_061306_routes_screen_lookups.sql"),
+    include_str!("../migrations/m20261224_063920_library_rebuilds_owned_unread.sql"),
+    include_str!("../migrations/m20261224_081249_uneven_curves_held.sql"),
+    include_str!("../migrations/m20261224_081915_part_repair_rebuilt.sql"),
+    include_str!("../migrations/m20261224_093747_job_run_items.sql"),
+    include_str!("../migrations/m20261224_093746_section_change_marks.sql"),
 ];
 }
 
@@ -1781,8 +1790,8 @@ END;"#,
     }
 
     /// The routes screen's stored counts and their triggers, the indexes its
-    /// lists page through, and the index that lists the sections with no name
-    /// of their own.
+    /// lists page through, the index its length range is read from the ends
+    /// of, and the index that lists the sections with no name of their own.
     ///
     /// Made on every open, like the ranking triggers, because a rebuild of
     /// `sections` drops the triggers and the indexes and copies its rows
@@ -1806,6 +1815,8 @@ CREATE INDEX IF NOT EXISTS idx_sections_list_distance
     ON sections({SECTION_REMOVED}, distance_meters DESC, id);
 CREATE INDEX IF NOT EXISTS idx_sections_list_signature
     ON sections({SECTION_REMOVED}, COALESCE(rank_score, -1.0) DESC, id);
+CREATE INDEX IF NOT EXISTS idx_sections_live_distance
+    ON sections(distance_meters) WHERE COALESCE(disabled, 0) = 0 AND superseded_by IS NULL;
 DROP INDEX IF EXISTS idx_route_groups_activity_count;
 CREATE INDEX IF NOT EXISTS idx_route_groups_list_count
     ON route_groups(activity_count DESC, id);

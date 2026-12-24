@@ -1644,17 +1644,21 @@ const CONTRACTS: Contract[] = [
       },
     }))
   ),
-  {
-    agree: 'VeloqEngineSuspension.h declares veloq_engine_resume_for_wake, a symbol Rust exports',
+  ...[
+    'veloq_engine_resume_for_wake',
+    'veloq_engine_release_wake',
+    'veloq_engine_stop_unless_held',
+  ].map((name) => ({
+    agree: `VeloqEngineSuspension.h declares ${name}, a symbol Rust exports`,
     a: {
       file: 'modules/veloq-app-group/ios/VeloqEngineSuspension.h',
-      has: 'veloq_engine_resume_for_wake(',
+      has: `${name}(`,
     },
     b: {
       file: `${RUST}/persistence/suspension.rs`,
-      has: /pub extern "C" fn veloq_engine_resume_for_wake\(/,
+      has: new RegExp(`pub extern "C" fn ${name}\\(`),
     },
-  },
+  })),
   {
     agree: 'the pod registers the subscriber that reports the background to the engine',
     a: {
@@ -1688,6 +1692,14 @@ const CONTRACTS: Contract[] = [
     b: {
       file: 'modules/veloq-app-group/ios/VeloqAppGroupModule.swift',
       has: 'AsyncFunction("prepareEngineForSuspension")',
+    },
+  },
+  {
+    agree: 'the App Group module defines the releaseEngineWake the app calls',
+    a: { file: 'src/shared/native/appGroup.ts', has: 'mod?.releaseEngineWake' },
+    b: {
+      file: 'modules/veloq-app-group/ios/VeloqAppGroupModule.swift',
+      has: 'AsyncFunction("releaseEngineWake")',
     },
   },
   ...[
@@ -2660,6 +2672,35 @@ describe('the renderer every map page asks for is the one both platforms ship', 
     );
     expect(read(`${TILE_IOS}/VeloqTileSchemeHandler.m`)).toContain(`@"${immutable}"`);
   });
+
+  describe('the page scripts read only members the renderer has', () => {
+    const renderer = () => fs.readFileSync(path.join(ROOT, BASEMAP, MAPLIBRE_GL_JS_FILE), 'utf8');
+    const scripts = () =>
+      [
+        'src/features/maps/lib/htmlBuilders/shared.ts',
+        'src/features/maps/lib/htmlBuilders/snapshotWorker.ts',
+        'src/features/maps/lib/htmlBuilders/terrainSnapshotScripts.ts',
+        'src/features/maps/lib/htmlBuilders/mapSurfaceScripts.ts',
+      ]
+        .map(read)
+        .join('\n');
+
+    it.each(['getCameraAltitude', 'getCameraLngLat', 'tileManagers', 'queryTerrainElevation'])(
+      'the renderer defines %s, which the page scripts use',
+      (member) => {
+        expect(scripts()).toContain(member);
+        expect(renderer()).toContain(member);
+      }
+    );
+
+    it.each(['getFreeCameraOptions', 'sourceCaches'])(
+      'the page scripts do not use %s, which the renderer lacks',
+      (member) => {
+        expect(renderer()).not.toContain(member);
+        expect(scripts()).not.toContain(member);
+      }
+    );
+  });
 });
 
 describe('the app links the open-export page at the path the site publishes it', () => {
@@ -2939,7 +2980,9 @@ describe('the connect page schema follows the engine', () => {
 describe('every exercise in the engine catalogue has a label in every locale', () => {
   const catalogueKeys = (): string[] => {
     const table = read('modules/veloqrs/rust/veloqrs/src/strength/catalogue_table.rs');
-    return [...new Set([...table.matchAll(/^ {8}"([a-z0-9_]+)",$/gm)].map((m) => m[1]))];
+    // A row is `(category, name, "key", ...)`, on one line or broken over several.
+    const rows = table.matchAll(/^ {4}\(\s*\d+,\s*\d+,\s*"([a-z0-9_]+)"/gm);
+    return [...new Set([...rows].map((m) => m[1]))];
   };
   // Locales that carry only the words that differ from the language they fall back to.
   const REGIONAL = new Set(['en-AU', 'en-US', 'es-ES', 'es-419', 'de-CH', 'pt-BR']);
@@ -2949,6 +2992,11 @@ describe('every exercise in the engine catalogue has a label in every locale', (
 
   it('finds the catalogue', () => {
     expect(catalogueKeys().length).toBeGreaterThan(1000);
+  });
+
+  it('reads the one-line rows as well as the broken ones', () => {
+    expect(catalogueKeys()).toContain('squat');
+    expect(catalogueKeys()).toContain('barbell_bench_press');
   });
 
   it.each(loadableLocales())(

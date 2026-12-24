@@ -16,7 +16,7 @@ import { ActivityStreams } from './ActivityStreams';
 import { ChartTypeSelector } from './ChartTypeSelector';
 import { ChartXAxisSwitch, type ChartXAxisMode } from './ChartXAxisSwitch';
 import { IntervalsTable } from './IntervalsTable';
-import { ActivityProvenanceLine, type SuppliedPart } from './ActivityProvenance';
+import { ActivityProvenanceLine, type FilledSeries, type SuppliedPart } from './ActivityProvenance';
 import { ActivityNotificationClaim } from './ActivityNotificationClaim';
 import { InsightfulStats } from './stats';
 import type { StatStream } from './stats/types';
@@ -95,6 +95,7 @@ import {
   activityCardShown,
   activityLaneLabels,
   chosenLanes,
+  editableActivityBlocks,
   hiddenCards,
   inLaneOrder,
   layoutWithLanes,
@@ -185,6 +186,7 @@ interface ActivityChartsSectionProps {
   provenance?: FfiSourceKind | null | undefined;
   provenanceWriter?: string | null | undefined;
   suppliedParts?: readonly SuppliedPart[] | null | undefined;
+  filledSeries?: readonly FilledSeries[] | null | undefined;
   /** What the activity's notification claimed, from the detail screen read */
   notificationClaim?: NotificationClaim | null | undefined;
   /** The hold on the ride, from the detail screen read: its laps are not shared */
@@ -236,6 +238,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   provenance,
   provenanceWriter,
   suppliedParts,
+  filledSeries,
   notificationClaim,
   heldBack,
   origins,
@@ -255,7 +258,10 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
 
   // Chart state
   const [selectedCharts, setSelectedCharts] = useState<ChartTypeId[]>([]);
-  const [chartsInitialised, setChartsInitialised] = useState(false);
+  // The layout the drawn lanes were last seeded from. The chips only ever change the lanes they
+  // store, so a layout that arrives from outside them (the first read, or the editor saved) seeds
+  // them again.
+  const [seededFrom, setSeededFrom] = useState<readonly FfiLayoutBlock[] | null>(null);
   const [isChartFullscreen, setIsChartFullscreen] = useState(false);
   const [xAxisMode, setXAxisMode] = useState<ChartXAxisMode>('distance');
   const [belowFoldMounted, setBelowFoldMounted] = useState(false);
@@ -274,7 +280,10 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
     [activity, sport, summary?.cadenceUnit]
   );
 
-  const laneAverages = useMemo(() => engineLaneAverages(activity, summary), [activity, summary]);
+  const laneAverages = useMemo(
+    () => engineLaneAverages(activity, summary, effectiveChartConfigs),
+    [activity, summary, effectiveChartConfigs]
+  );
 
   // The streams this activity has data for, with speed or pace as its sport reads it.
   const availableCharts = useMemo(
@@ -288,16 +297,17 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   const effectiveXAxisMode = !hasDistance ? 'time' : xAxisMode;
   const canToggleXAxis = hasDistance && hasTime;
 
-  // Initialise with single default chart when data loads. Set during render
-  // rather than in an effect, so the first frame with streams already carries it.
-  if (!chartsInitialised && availableCharts.length > 0 && activity) {
+  // Seed the drawn lanes from the layout when data loads, and again whenever the layout is handed
+  // down anew. Set during render rather than in an effect, so the first frame with streams already
+  // carries it.
+  if (seededFrom !== blocks && availableCharts.length > 0 && activity) {
     const availableIds = new Set<string>(availableCharts.map((c) => c.id));
     const chosen = chosenLanes(blocks, KNOWN_LANES).filter((lane) => availableIds.has(lane));
     const defaultChart = defaultChartFor(sport);
     const isDefaultAvailable = availableCharts.some((c) => c.id === defaultChart);
     const initialChart = isDefaultAvailable ? defaultChart : availableCharts[0].id;
     setSelectedCharts(chosen.length > 0 ? chosen : [initialChart]);
-    setChartsInitialised(true);
+    setSeededFrom(blocks);
   }
 
   // The layout as this visit left it: the read's, until a lane toggle stores a newer one.
@@ -429,11 +439,11 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
     void openLayoutSheet({
       screen: ACTIVITY_LAYOUT_SCREEN,
       title: t('layout.editTitle'),
-      blocks: layoutBlocks,
+      blocks: editableActivityBlocks(layoutBlocks),
       labels: layoutBlockLabels(
         ACTIVITY_LAYOUT_SCREEN,
         t,
-        activityLaneLabels(effectiveChartConfigs)
+        activityLaneLabels(effectiveChartConfigs, t)
       ),
     }).then((changed) => {
       if (changed) onLayoutChanged?.();
@@ -713,6 +723,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                   provenance={provenance}
                   provenanceWriter={provenanceWriter}
                   suppliedParts={suppliedParts}
+                  filledSeries={filledSeries}
                 />
 
                 <ActivityGarminSwap activityId={activityId} />

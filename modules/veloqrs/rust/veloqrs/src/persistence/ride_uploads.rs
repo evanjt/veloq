@@ -436,6 +436,31 @@ pub fn release_stranded(conn: &Connection, now: i64) -> SqlResult<usize> {
     )
 }
 
+/// Release one upload a retired install left mid-flight, as
+/// `release_stranded` does for every row, and answer whether it moved.
+pub fn release_stranded_one(conn: &Connection, key: &UploadKey, now: i64) -> SqlResult<bool> {
+    let changed = conn.execute(
+        &format!(
+            "UPDATE ride_uploads
+             SET attempts = attempts + 1,
+                 last_attempt_at = ?4,
+                 last_error = 'The cache was cleared while this ride was uploading',
+                 in_doubt = 1,
+                 state = CASE WHEN attempts + 1 >= ?5 THEN 'failed' ELSE 'pending' END
+             WHERE {KEY} AND {}",
+            UploadMove::ReleaseStranded.leaving_clause()
+        ),
+        params![
+            key.activity_id,
+            key.target,
+            key.account_ref,
+            now,
+            i64::from(MAX_AUTO_RETRIES)
+        ],
+    )?;
+    Ok(changed > 0)
+}
+
 /// Stop the automatic uploads to `target` of every account but `account_ref`.
 pub fn hold_other_accounts(conn: &Connection, target: &str, account_ref: &str) -> SqlResult<usize> {
     conn.execute(

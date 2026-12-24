@@ -32,7 +32,7 @@ Where intervals.icu serves the curves, Veloq draws intervals.icu's, with its pow
 
 For every activity Veloq keeps its best at {{fact curves.durations.length}} lengths of time, from the shortest burst up to two hours, and at {{fact curves.distances.length}} distances. A library curve takes the best of every activity in the window. The windows are the last 7, 30, 42, 90, 180 and 365 days, and all time.
 
-Veloq reads at most {{fact curves.maxRideHours}} hours of one activity, since more than that is a recording left running. A missing power reading, or a gap in the activity's clock, counts as zero watts.
+Veloq reads at most {{fact curves.maxRideHours}} hours of one activity, since more than that is a recording left running. A missing power reading counts as zero watts. A reading stands for the seconds up to the next one, across the gap the activity's clock usually leaves: the middle step, or the longest step of up to ten seconds that keeps recurring, so a watch that writes only on a change, one to eight seconds apart, is read as unbroken. A longer gap, or a single stop of the recorder, is a dropout: it counts as zero watts for power and ends the run for heart rate. For pace, a step faster than a person can move (12.5 m/s running, 8 m/s walking, 4 m/s swimming) is a bad GPS fix, and the effort is broken there rather than credited with the jump.
 
 {{walk fitness-power-curve}}
 

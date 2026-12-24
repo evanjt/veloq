@@ -240,7 +240,7 @@ export async function runPackRestore(
     return summary;
   }
   try {
-    summary.listMissing = manifest.path === null;
+    summary.listMissing = offer.packs.length > 0 && manifest.path === null;
     if (offer.activity) {
       summary.activity = isCancelled?.()
         ? 'owed'

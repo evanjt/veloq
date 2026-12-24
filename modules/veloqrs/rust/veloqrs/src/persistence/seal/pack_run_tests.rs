@@ -434,6 +434,51 @@ fn a_month_holding_a_part_owed_a_repair_is_left_as_its_pack_holds_it() {
     );
 }
 
+/// Scenario: a folder holds a whole pack for December, a ride of the month then
+/// owes a repair, and a server is declared that holds nothing.
+///
+/// Expected behaviour: December is not staged for the server, since sealing it
+/// would send the server the damaged stored part. Once the repair is cleared the
+/// server is sent the month.
+#[test]
+fn a_month_owing_a_repair_is_not_staged_for_a_destination_that_lacks_it() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    stamp_targets(&engine, "folder-a", "https://dav.example");
+    declare_object_carriers(&engine, &["folder"]);
+    run(&engine, dir.path(), &sealing);
+    for text in ["2023-11", "2023-12"] {
+        carry_to(&engine, &sealing, text, &["folder"]);
+    }
+    engine
+        .db
+        .execute(
+            "UPDATE time_streams SET times = x'090909' WHERE activity_id = 'c'",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO stored_part_repairs (activity_id, part, noted_at) VALUES ('c', 'track', 1)",
+            [],
+        )
+        .unwrap();
+
+    declare_object_carriers(&engine, &["folder", "webdav"]);
+    let held = run(&engine, dir.path(), &sealing);
+    let december = pack_name(&sealing.key_id, month("2023-12"));
+    assert!(!names(&held).contains(&december.as_str()), "{:?}", names(&held));
+
+    engine
+        .db
+        .execute("DELETE FROM stored_part_repairs", [])
+        .unwrap();
+    let sealed = run(&engine, dir.path(), &sealing);
+    assert!(names(&sealed).contains(&december.as_str()));
+}
+
 #[test]
 fn a_month_whose_ride_owes_a_repair_with_no_pack_yet_is_sealed() {
     let engine = seeded();

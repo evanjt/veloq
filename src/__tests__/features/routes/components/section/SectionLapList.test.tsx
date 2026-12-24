@@ -1,6 +1,6 @@
 import { StyleSheet } from 'react-native';
 import { fireEvent, render } from '@testing-library/react-native';
-import { opacity } from '@/theme';
+import { opacity, trophyMetal } from '@/theme';
 import { SectionLapList } from '@/features/routes/components/section/SectionLapList';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
 import { useDebugStore } from '@/features/settings/light';
@@ -128,6 +128,21 @@ describe('SectionLapList', () => {
     expect(queryByTestId('section-lap-record-a-10')).toBeNull();
     expect(queryByTestId('section-lap-record-b-5')).toBeNull();
     expect(queryByTestId('section-lap-record-b-20')).toBeNull();
+  });
+
+  it('draws the lap record as the gold mark, with no canvas, in the trophy metal', async () => {
+    const withFragment = { ...record('a', [10, 40]) };
+    withFragment.laps = [
+      { ...withFragment.laps[0]!, time: 40, isRecord: false },
+      { ...withFragment.laps[1]!, direction: 'same' as const, time: 95, isRecord: true },
+    ];
+    const { getByTestId, queryByTestId } = await render(
+      <SectionLapList isDark={false} records={[withFragment, record('b', [5, 20])]} {...noop} />
+    );
+    expect(queryByTestId('section-lap-record-a-40-canvas')).toBeNull();
+    expect(getByTestId('section-lap-record-a-40-glyph')).toHaveStyle({
+      color: trophyMetal(false).top,
+    });
   });
 
   it("shows a lap's stored mean watts, and nothing for a lap without power", async () => {

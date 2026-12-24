@@ -72,7 +72,8 @@ export interface RecordingNotificationPayload {
   countdown?: boolean;
   /**
    * The name of the channel this posts on when no foreground service holds a notification to
-   * replace. Absent on a ride, which waits for its service's.
+   * replace, so a service Android refused to start still leaves the clock and its buttons in the
+   * shade. A service's notification, once there, is replaced in place.
    */
   ownChannel?: string;
   /**
@@ -264,6 +265,7 @@ export function buildRecordingNotificationPayload(
     // ride did not spend moving.
     elapsedText: `${translate('recording.status.paused', 'Paused')} · ${elapsedText}`,
     running: status === 'recording',
+    ownChannel: translate('recording.backgroundNotificationTitle', 'Recording activity'),
     actions,
     guidance: guidance?.line ?? null,
     vibrate: guidance?.vibrate ?? false,

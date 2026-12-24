@@ -1,27 +1,75 @@
 import type { FfiRouteInsight } from 'veloqrs';
-import type { DataPoint, Insight, InsightMethodology, SupportingRoute, TFunc } from '../types';
+import type {
+  DataPoint,
+  Insight,
+  InsightMethodology,
+  SupportingRoute,
+  SupportingTrend,
+  TFunc,
+} from '../types';
 import { makeInsight } from '../lib/insightBuilder';
-import { confidenceFrom } from '../lib/config';
 import { sectionWithSport } from '../lib/cardSport';
 import { sparkline } from '../lib/sparkline';
+import {
+  candidateTrend,
+  numberArg,
+  optionalNumberArg,
+  type InsightCandidate,
+  type LocaleKey,
+  type WordingContext,
+} from '../lib/insightCandidate';
 import { formatDuration, formatDurationDelta, formatMonthYear } from '@/shared/format/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { verdictIcon, verdictRung } from '@/shared/format/trend';
-import { TIME } from '@/shared/app/time';
 import { printedValue } from '../lib/printedValue';
 
-const MAX_ROUTES_IN_BODY = 3;
+/** The engine's message keys for a route card. */
+const RECORD = 'route.record';
+const FASTER = 'route.faster';
+const SLOWER = 'route.slower';
+const GROUP = 'route.group';
 
-/** The engine's counts over every row it returned, which this generator does not recompute. */
-export interface RouteInsightCounts {
-  records: number;
-  faster: number;
-  slower: number;
-}
+/** The locale keys a route card reads. */
+export const ROUTE_WORDS: readonly LocaleKey[] = [
+  { key: 'insights.route.recordTitle' },
+  { key: 'insights.route.fasterTitle' },
+  { key: 'insights.route.slowerTitle' },
+  { key: 'insights.route.recordCount', plural: true },
+  { key: 'insights.route.fasterCount', plural: true },
+  { key: 'insights.route.slowerCount', plural: true },
+  { key: 'insights.route.groupMore' },
+  { key: 'insights.sectionWithSport' },
+  { key: 'insights.line.routeRecord' },
+  { key: 'insights.line.routeFaster' },
+  { key: 'insights.line.routeSlower' },
+  { key: 'insights.line.routeFasterBy' },
+  { key: 'insights.line.routeSlowerBy' },
+  { key: 'insights.line.routeGroup' },
+  { key: 'insights.data.bestTime' },
+  { key: 'insights.data.change' },
+  { key: 'insights.data.recentEfforts' },
+  { key: 'insights.methodology.route' },
+  { key: 'insights.methodology.routeSince' },
+];
+
+const MAX_ROUTES_IN_BODY = 3;
 
 const directionOf = (row: FfiRouteInsight) => (row.isReverse ? 'reverse' : 'forward');
 
 const rowKeyOf = (row: FfiRouteInsight) => `${row.routeId}-${row.sportType}-${directionOf(row)}`;
+
+const pairOf = (routeId: string, sportType: string) => `${routeId}:${sportType}`;
+
+/**
+ * The bundle's rows for the routes the card lists, in the bundle's order. A
+ * route ridden both ways is one listed route and two rows, so both come.
+ */
+function listedRows(candidate: InsightCandidate, context: WordingContext): FfiRouteInsight[] {
+  const listed = new Set(candidate.rows.map((row) => pairOf(row.id, row.sportType)));
+  return (context.routeInsights ?? []).filter((row) =>
+    listed.has(pairOf(row.routeId, row.sportType))
+  );
+}
 
 function supportingRoutes(rows: readonly FfiRouteInsight[]): SupportingRoute[] {
   // A direction is named where the list holds both of a route's, or the row is
@@ -29,7 +77,7 @@ function supportingRoutes(rows: readonly FfiRouteInsight[]): SupportingRoute[] {
   const bothWays = new Set<string>();
   const seen = new Map<string, boolean>();
   for (const row of rows) {
-    const bucket = `${row.routeId}:${row.sportType}`;
+    const bucket = pairOf(row.routeId, row.sportType);
     const other = seen.get(bucket);
     if (other !== undefined && other !== row.isReverse) bothWays.add(bucket);
     seen.set(bucket, row.isReverse);
@@ -40,7 +88,7 @@ function supportingRoutes(rows: readonly FfiRouteInsight[]): SupportingRoute[] {
     routeName: row.routeName,
     sportType: row.sportType,
     direction:
-      row.isReverse || bothWays.has(`${row.routeId}:${row.sportType}`)
+      row.isReverse || bothWays.has(pairOf(row.routeId, row.sportType))
         ? directionOf(row)
         : undefined,
     isRecentRecord: row.isRecentRecord,
@@ -54,170 +102,171 @@ function supportingRoutes(rows: readonly FfiRouteInsight[]): SupportingRoute[] {
   }));
 }
 
-function summaryTitle(counts: RouteInsightCounts, t: TFunc): string {
+function summaryTitle(candidate: InsightCandidate, t: TFunc): string {
+  const records = numberArg(candidate, 'records');
+  const faster = numberArg(candidate, 'faster');
+  const slower = numberArg(candidate, 'slower');
   const parts = [
-    counts.records > 0 ? t('insights.route.recordCount', { count: counts.records }) : null,
-    counts.faster > 0 ? t('insights.route.fasterCount', { count: counts.faster }) : null,
-    counts.slower > 0 ? t('insights.route.slowerCount', { count: counts.slower }) : null,
+    records > 0 ? t('insights.route.recordCount', { count: records }) : null,
+    faster > 0 ? t('insights.route.fasterCount', { count: faster }) : null,
+    slower > 0 ? t('insights.route.slowerCount', { count: slower }) : null,
   ].filter((part): part is string => part !== null);
   return parts.join(', ');
 }
 
-/**
- * Route records and trends as one card: a single card for one row, a group card
- * for two or more, in the stale-PR group's shape.
- *
- * The engine decides which routes qualify and counts them, so the rows and the
- * counts are taken whole and nothing here filters or recounts.
- */
-export function generateRouteInsights(
-  rows: readonly FfiRouteInsight[] | undefined,
-  counts: RouteInsightCounts | undefined,
-  now: number,
-  t: TFunc
-): Insight[] {
-  if (!rows || rows.length === 0) return [];
+/** The single card's title, icon and its tone, by the engine's message. */
+const SINGLE: Readonly<
+  Record<string, { title: string; icon: string; tone: 'record' | 'positive' | 'negative' }>
+> = {
+  [RECORD]: { title: 'insights.route.recordTitle', icon: 'trophy-outline', tone: 'record' },
+  [FASTER]: { title: 'insights.route.fasterTitle', icon: 'trending-up', tone: 'positive' },
+  [SLOWER]: { title: 'insights.route.slowerTitle', icon: 'trending-down', tone: 'negative' },
+};
 
-  const routes = supportingRoutes(rows);
-  const hasRecord = rows.some((r) => r.isRecentRecord);
-  const thinnest = Math.min(...rows.map((r) => r.attemptCount));
-  const meta = {
-    comparisonKind: 'self' as const,
-    // The freshest row, so the card is only as stale as its least stale route;
-    // and the thinnest, so one thin route does not carry a group through a gate
-    // it would fail alone.
-    sourceTimestamp: now - Math.min(...rows.map((r) => r.daysSinceLast)) * TIME.DAY,
-    repetitionCount: thinnest,
-  };
-  const methodology: InsightMethodology = {
-    description: t('insights.methodology.route'),
-  };
+/** A card about one route: its record, or its recent times against the earlier ones. */
+function singleRouteInsight(
+  candidate: InsightCandidate,
+  context: WordingContext,
+  methodology: InsightMethodology
+): Insight | null {
+  const { t, now } = context;
+  const shape = SINGLE[candidate.key];
+  const [row] = listedRows(candidate, context);
+  if (!shape || !row) return null;
+  const isRecord = candidate.key === RECORD;
+  const faster = candidate.key === FASTER;
 
-  const [row, ...others] = rows;
-  if (!row) return [];
-  if (others.length === 0) {
-    const name = sectionWithSport(row.routeName, row.sportType, t);
-    const titleKey = row.isRecentRecord
-      ? 'insights.route.recordTitle'
-      : row.trend > 0
-        ? 'insights.route.fasterTitle'
-        : 'insights.route.slowerTitle';
-    const bestTime: DataPoint = {
-      label: t('insights.data.bestTime'),
-      value: formatDuration(row.bestTime),
-      context: 'good',
-    };
-    // A record keeps its record sentence; a trend states the engine's change
-    // between the two median windows, negative faster.
-    const trendSeconds = row.isRecentRecord ? undefined : row.trendSeconds;
-    // A trend's method names the month of the oldest attempt it compared.
-    const trendSince = row.isRecentRecord ? undefined : row.trendSince;
-    const rowMethodology: InsightMethodology =
-      trendSince === undefined || !Number.isFinite(trendSince)
-        ? methodology
-        : {
-            description: `${methodology.description} ${t('insights.methodology.routeSince', {
-              month: formatMonthYear(wallClockSecondsToLocalDate(trendSince)),
-            })}`,
-          };
-    const change: DataPoint | undefined =
-      trendSeconds === undefined
-        ? undefined
-        : {
-            label: t('insights.data.change'),
-            value: `${trendSeconds < 0 ? '-' : '+'}${formatDurationDelta(Math.abs(trendSeconds))}`,
-            context: trendSeconds < 0 ? 'good' : 'concern',
-          };
-    const line = row.isRecentRecord
-      ? t('insights.line.routeRecord', { name: row.routeName, time: printedValue(bestTime) })
-      : trendSeconds !== undefined
-        ? t(row.trend > 0 ? 'insights.line.routeFasterBy' : 'insights.line.routeSlowerBy', {
-            name: row.routeName,
-            change: formatDurationDelta(Math.abs(trendSeconds)),
-            time: printedValue(bestTime),
-          })
-        : t(row.trend > 0 ? 'insights.line.routeFaster' : 'insights.line.routeSlower', {
-            name: row.routeName,
-            time: printedValue(bestTime),
-          });
-    return [
-      makeInsight({
-        id: `route-${rowKeyOf(row)}`,
-        category: 'route',
-        priority: hasRecord ? 2 : 3,
-        icon: row.isRecentRecord
-          ? 'trophy-outline'
-          : row.trend > 0
-            ? 'trending-up'
-            : 'trending-down',
-        iconTone: row.isRecentRecord ? 'record' : row.trend > 0 ? 'positive' : 'negative',
-        title: t(titleKey, { name }),
-        line,
-        navigationTarget: `/route/${row.routeId}`,
-        timestamp: now,
-        confidence: confidenceFrom('route', row.attemptCount),
-        supportingData: {
-          ...sparkline(
-            row.recentEfforts,
-            t('insights.data.recentEfforts'),
-            `/route/${row.routeId}`,
-            { kind: 'timeline', format: (seconds) => formatDuration(Math.round(seconds)) }
-          ),
-          // The figure and change a card too short a history to draw states instead.
-          hero: bestTime,
-          change,
-          trend:
-            trendSeconds === undefined
-              ? undefined
-              : trendSeconds < 0
-                ? { direction: 'down', verdict: 'improved' }
-                : { direction: 'up', verdict: 'declined' },
-          routes,
-        },
-        methodology: rowMethodology,
-        meta: { ...meta, placeName: row.routeName },
+  const bestTime: DataPoint = {
+    label: t('insights.data.bestTime'),
+    value: formatDuration(numberArg(candidate, 'best_time')),
+    context: 'good',
+  };
+  // The engine's change between the two median windows, negative faster,
+  // where it measured one.
+  const trendSeconds = optionalNumberArg(candidate, 'change');
+  // A trend's method names the month of the oldest attempt it compared.
+  const trendSince = optionalNumberArg(candidate, 'since');
+  const rowMethodology: InsightMethodology =
+    trendSince === undefined
+      ? methodology
+      : {
+          description: `${methodology.description} ${t('insights.methodology.routeSince', {
+            month: formatMonthYear(wallClockSecondsToLocalDate(trendSince)),
+          })}`,
+        };
+  const change: DataPoint | undefined =
+    trendSeconds === undefined
+      ? undefined
+      : {
+          label: t('insights.data.change'),
+          value: `${trendSeconds < 0 ? '-' : '+'}${formatDurationDelta(Math.abs(trendSeconds))}`,
+          context: trendSeconds < 0 ? 'good' : 'concern',
+        };
+  const line = isRecord
+    ? t('insights.line.routeRecord', { name: row.routeName, time: printedValue(bestTime) })
+    : trendSeconds !== undefined
+      ? t(faster ? 'insights.line.routeFasterBy' : 'insights.line.routeSlowerBy', {
+          name: row.routeName,
+          change: formatDurationDelta(Math.abs(trendSeconds)),
+          time: printedValue(bestTime),
+        })
+      : t(faster ? 'insights.line.routeFaster' : 'insights.line.routeSlower', {
+          name: row.routeName,
+          time: printedValue(bestTime),
+        });
+
+  return makeInsight({
+    id: `route-${rowKeyOf(row)}`,
+    category: 'route',
+    priority: candidate.priority as Insight['priority'],
+    icon: shape.icon,
+    iconTone: shape.tone,
+    title: t(shape.title, { name: sectionWithSport(row.routeName, row.sportType, t) }),
+    line,
+    navigationTarget: `/route/${row.routeId}`,
+    timestamp: now,
+    confidence: candidate.confidence ?? null,
+    supportingData: {
+      ...sparkline(row.recentEfforts, t('insights.data.recentEfforts'), `/route/${row.routeId}`, {
+        kind: 'timeline',
+        format: (seconds) => formatDuration(Math.round(seconds)),
       }),
-    ];
-  }
+      // The figure and change a card too short a history to draw states instead.
+      hero: bestTime,
+      change,
+      trend: candidateTrend(candidate),
+      routes: supportingRoutes([row]),
+    },
+    methodology: rowMethodology,
+    meta: {
+      comparisonKind: 'self',
+      sourceTimestamp: candidate.sourceDate * 1000,
+      repetitionCount: candidate.repetitionCount,
+      placeName: row.routeName,
+    },
+  });
+}
 
-  // Only a caller with no engine counts (a fixture older than the read) falls
-  // back to the rows.
-  const summary = counts ?? {
-    records: rows.filter((r) => r.isRecentRecord).length,
-    faster: rows.filter((r) => r.trend > 0).length,
-    slower: rows.filter((r) => r.trend < 0).length,
+/** One card over every route the engine found, stating its counts. */
+function routeGroupInsight(
+  candidate: InsightCandidate,
+  context: WordingContext,
+  methodology: InsightMethodology
+): Insight | null {
+  const { t, now } = context;
+  const rows = listedRows(candidate, context);
+  const [first] = rows;
+  if (!first) return null;
+  const hasRecord = rows.some((row) => row.isRecentRecord);
+  const trend: SupportingTrend = candidateTrend(candidate) ?? {
+    direction: 'flat',
+    verdict: 'flat',
   };
   const named = rows
     .slice(0, MAX_ROUTES_IN_BODY)
-    .map((r) => sectionWithSport(r.routeName, r.sportType, t))
+    .map((row) => sectionWithSport(row.routeName, row.sportType, t))
     .join(', ');
   const more =
     rows.length > MAX_ROUTES_IN_BODY
       ? ` ${t('insights.route.groupMore', { n: rows.length - MAX_ROUTES_IN_BODY })}`
       : '';
-  const better = summary.records + summary.faster;
-  // A tie between faster and slower routes is no improvement.
-  const direction = better > summary.slower ? 'up' : summary.slower > better ? 'down' : 'flat';
-  const verdict =
-    better > summary.slower ? 'improved' : summary.slower > better ? 'declined' : 'flat';
-  const counted = summaryTitle(summary, t);
+  const counted = summaryTitle(candidate, t);
 
-  return [
-    makeInsight({
-      id: 'route-group',
-      category: 'route',
-      priority: hasRecord ? 2 : 3,
-      icon: hasRecord ? 'trophy-outline' : verdictIcon(verdict, direction),
-      iconTone: hasRecord ? 'record' : verdictRung(verdict),
-      title: counted,
-      line: t('insights.line.routeGroup', { counts: counted }),
-      body: named + more,
-      navigationTarget: `/route/${row.routeId}`,
-      timestamp: now,
-      confidence: confidenceFrom('route', thinnest),
-      supportingData: { routes },
-      methodology,
-      meta,
-    }),
-  ];
+  return makeInsight({
+    id: 'route-group',
+    category: 'route',
+    priority: candidate.priority as Insight['priority'],
+    icon: hasRecord ? 'trophy-outline' : verdictIcon(trend.verdict, trend.direction),
+    iconTone: hasRecord ? 'record' : verdictRung(trend.verdict),
+    title: counted,
+    line: t('insights.line.routeGroup', { counts: counted }),
+    body: named + more,
+    navigationTarget: `/route/${first.routeId}`,
+    timestamp: now,
+    confidence: candidate.confidence ?? null,
+    supportingData: { routes: supportingRoutes(rows) },
+    methodology,
+    meta: {
+      comparisonKind: 'self',
+      sourceTimestamp: candidate.sourceDate * 1000,
+      repetitionCount: candidate.repetitionCount,
+    },
+  });
+}
+
+/**
+ * Route records and trends as one card: a single card for one route, a group
+ * card for two or more, in the stale-PR group's shape.
+ *
+ * The engine decides which routes qualify, which card they make and counts
+ * them, so this only words its candidate over the rows the bundle carries. No
+ * rows, as with route matching off, is no card.
+ */
+export function routeInsight(candidate: InsightCandidate, context: WordingContext): Insight | null {
+  const methodology: InsightMethodology = {
+    description: context.t('insights.methodology.route'),
+  };
+  return candidate.key === GROUP
+    ? routeGroupInsight(candidate, context, methodology)
+    : singleRouteInsight(candidate, context, methodology);
 }

@@ -79,6 +79,11 @@ struct MemoryStore {
     typed: Mutex<Vec<i64>>,
     /// The activities each listing asked to follow.
     followed: Mutex<Vec<i64>>,
+    /// The activities whose original joins a row already held, instead of
+    /// storing a new one.
+    joins: Mutex<HashSet<i64>>,
+    /// How many rows a following reports as changed.
+    renamed: Mutex<usize>,
     finished: Mutex<Vec<Vec<String>>>,
     /// Every call the store saw, in order: `ingest:ID`, `finish`, `announce:ID`.
     calls: Mutex<Vec<String>>,
@@ -173,6 +178,11 @@ impl PullStore for MemoryStore {
             None => {}
         }
         self.held.lock().unwrap().insert(listed.activity_id);
+        if self.joins.lock().unwrap().contains(&listed.activity_id) {
+            return Ok(Ingested::Linked {
+                to: "row".to_string(),
+            });
+        }
         Ok(Ingested::Stored { tracked: true })
     }
 
@@ -186,11 +196,16 @@ impl PullStore for MemoryStore {
         Ok(Ingested::Stored { tracked: false })
     }
 
-    fn follow(&self, listed: &[&ListedActivity]) {
+    fn follow(&self, listed: &[&ListedActivity]) -> usize {
         self.followed
             .lock()
             .unwrap()
             .extend(listed.iter().map(|l| l.activity_id));
+        *self.renamed.lock().unwrap()
+    }
+
+    fn changed(&self) {
+        self.calls.lock().unwrap().push("changed".to_string());
     }
 
     fn finish(&self, keys: &[String]) {
@@ -1873,4 +1888,138 @@ fn the_install_store_tells_the_app_what_a_pull_stored() {
         "a window that stored rides tells the feed"
     );
     set_observer(None);
+}
+
+/// Scenario: the wellness answers of the first pass hold no figure at all, and
+/// the next pass comes thirty days later.
+///
+/// Expected behaviour: the first pass still leaves a watermark at the first day
+/// it asked, so the second asks from there and stores the days between, not only
+/// its own trailing week.
+#[test]
+fn a_first_week_with_no_figures_does_not_leave_a_hole() {
+    let garmin = Garmin::new();
+    let covering = garmin.summarises_days(
+        "2026-10-19",
+        "2026-11-24",
+        &days_after(day(2026, 10, 25), 10),
+    );
+    garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::with_backfill_done();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    assert_eq!(store.get(WELLNESS_WATERMARK).as_deref(), Some("2026-10-19"));
+    run(&garmin, &store, day(2026, 11, 24), &never()).unwrap();
+
+    covering.assert_calls(1);
+    let stored = store.vitals_dates();
+    for date in days_after(day(2026, 10, 25), 10) {
+        assert!(stored.contains(&date), "{date} was not stored: {stored:?}");
+    }
+}
+
+/// Scenario: windows whose rides join or rename activities the library already
+/// holds, and one that changes nothing.
+///
+/// Expected behaviour: each window that changed a held row tells the feed once,
+/// and the window that changed nothing tells nobody.
+#[test]
+fn a_join_or_a_followed_rename_tells_the_feed_and_a_quiet_window_does_not() {
+    // (joined original, held already, rows a following changes, expects a call)
+    for (joined, held, renamed, expects) in [
+        (true, false, 0, true),
+        (false, true, 1, true),
+        (false, true, 0, false),
+    ] {
+        let garmin = Garmin::new();
+        garmin.lists("2026-09-25", "2026-10-25", &[1]);
+        garmin.serves(1);
+        let store = MemoryStore::with_backfill_done();
+        if joined {
+            store.joins.lock().unwrap().insert(1);
+        }
+        if held {
+            store.held.lock().unwrap().insert(1);
+        }
+        *store.renamed.lock().unwrap() = renamed;
+
+        run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+        let told = store
+            .calls
+            .lock()
+            .unwrap()
+            .iter()
+            .filter(|call| *call == "changed")
+            .count();
+        assert_eq!(
+            told,
+            usize::from(expects),
+            "joined {joined}, held {held}, renamed {renamed}"
+        );
+        assert!(
+            !store.calls.lock().unwrap().contains(&"finish".to_string()),
+            "nothing was stored"
+        );
+    }
+}
+
+/// Scenario: Garmin lists two activities and the first has an activity type
+/// with no `typeKey`.
+///
+/// Expected behaviour: the unreadable entry is skipped, the second is stored,
+/// and the pass does not end as Garmin unreachable.
+#[test]
+fn one_unreadable_list_entry_does_not_fail_the_page() {
+    let garmin = Garmin::new();
+    garmin.server.mock(|when, then| {
+        when.method(GET)
+            .path(LIST_PATH)
+            .query_param("startDate", "2026-09-25")
+            .query_param("endDate", "2026-10-25");
+        then.status(200).json_body(json!([
+            {"activityId": 1, "activityType": {"parentTypeId": 17}},
+            {
+                "activityId": 2,
+                "startTimeLocal": "2026-10-20 07:00:00",
+                "startTimeGMT": "2026-10-20 05:00:00",
+                "activityType": {"typeKey": "cycling"}
+            }
+        ]));
+    });
+    garmin.serves(2);
+    let store = MemoryStore::with_backfill_done();
+
+    let end = run(&garmin, &store, day(2026, 10, 25), &never());
+
+    assert_eq!(end, Ok(()));
+    assert_eq!(store.ingested(), vec![2]);
+}
+
+/// Scenario: the max-metrics wellness request answers 500 for ever while the
+/// daily summaries answer.
+///
+/// Expected behaviour: the resting heart rate days are stored, and the
+/// watermark stays unset, since the VO2max days are still owed.
+#[test]
+fn one_failing_wellness_kind_keeps_the_others() {
+    let garmin = Garmin::new();
+    garmin.summarises("2026-10-19", "2026-10-25", "2026-10-24");
+    garmin.server.mock(|when, then| {
+        when.method(GET).path_matches(r"^/metrics-service/");
+        then.status(500);
+    });
+    garmin.serves_no_wellness_else();
+    garmin.lists_nothing_else();
+    let store = MemoryStore::with_backfill_done();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+
+    assert!(store.vitals_dates().contains(&"2026-10-24".to_string()));
+    assert_eq!(
+        store.get(WELLNESS_WATERMARK),
+        None,
+        "the owed days stay owed"
+    );
 }

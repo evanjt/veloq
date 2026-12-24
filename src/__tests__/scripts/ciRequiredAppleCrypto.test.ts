@@ -34,6 +34,9 @@ describe('Apple crypto job planning', () => {
     expect(reaches(['modules/veloqrs/rust/veloq-link/src/digest/apple.rs'])).toBe(true);
     expect(reaches(['modules/veloqrs/rust/veloqrs/src/persistence/seal/aead.rs'])).toBe(true);
     expect(reaches(['modules/veloqrs/rust/Cargo.lock'])).toBe(true);
+    expect(reaches(['modules/veloqrs/rust/veloq-link/swift/AesGcm.swift'])).toBe(true);
+    expect(reaches(['modules/veloqrs/rust/veloq-link/src/aes_gcm.rs'])).toBe(true);
+    expect(reaches(['modules/veloqrs/rust/veloq-link/build.rs'])).toBe(true);
     expect(reaches(['modules/veloqrs/rust/veloqrs/src/persistence/screens.rs'])).toBe(false);
     expect(reaches(['src/app/index.tsx'])).toBe(false);
   });

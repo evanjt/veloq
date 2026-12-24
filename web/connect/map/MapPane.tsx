@@ -771,7 +771,11 @@ function LoadedMapPane(props: MapPaneProps) {
           return;
         }
         if (event.key === 'Enter') {
-          latest.current.onEnter?.();
+          // Enter on a control inside the pane is that control's own: only the pane, or the
+          // canvas it holds, takes the Enter that opens the selection.
+          if (event.target === event.currentTarget || event.target === container.current) {
+            latest.current.onEnter?.();
+          }
           return;
         }
         if (event.key === 'f' && !event.ctrlKey && !event.metaKey && !event.altKey) {

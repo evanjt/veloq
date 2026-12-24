@@ -3,7 +3,7 @@ import { buildRecordingBackup } from '@/features/recording/lib/storage/recording
 import { resetAutoPause } from '@/features/recording/lib/manualPause';
 import { useRecordingLiveStore } from '@/features/recording/stores/RecordingLiveStore';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import { replaceTo } from '@/shared/app/navigation';
+import { returnTo } from '@/shared/app/navigation';
 
 /**
  * Take a stopped ride back from review to its live screen, paused.
@@ -21,7 +21,7 @@ export async function resumeStoppedRecording(): Promise<void> {
   const after = useRecordingStore.getState();
   if (after.status !== 'paused') return;
 
-  replaceTo(`/recording/${after.activityType}`);
+  returnTo(`/recording/${after.activityType}`);
   const backup = buildRecordingBackup({
     ...after,
     routeChoice: useRecordingLiveStore.getState().routeChoice,

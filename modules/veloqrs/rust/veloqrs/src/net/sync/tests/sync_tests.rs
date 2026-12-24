@@ -93,6 +93,70 @@ mod time_stream_walk {
         );
         assert!(matches!(outcome, Err(NetError::RateLimited)), "{outcome:?}");
     }
+
+    /// Scenario: upstream holds no time stream for an activity and answers
+    /// 404, 410 or 422 for it, the same as it does for an interval body.
+    ///
+    /// Expected behaviour: the answer is stored for that activity as an empty
+    /// list, so the row closes the gap and nothing is returned as a failure.
+    #[test]
+    fn an_absent_stream_is_stored_as_the_empty_answer() {
+        for status in [404u16, 410, 422] {
+            let activity_id = format!("gone{status}");
+            let stored = RefCell::new(Vec::new());
+            let outcome = crate::runtime::block_on(drain_time_streams_with(
+                vec![activity_id.clone()],
+                || true,
+                |_| async move {
+                    Err::<Vec<u32>, NetError>(NetError::Http {
+                        status,
+                        body: String::new(),
+                    })
+                },
+                |activity_id, times| {
+                    stored.borrow_mut().push((activity_id, times));
+                    async { Ok(()) }
+                },
+            ));
+
+            assert!(outcome.is_ok(), "{status}: {outcome:?}");
+            assert_eq!(
+                stored.into_inner(),
+                vec![(activity_id, Vec::<u32>::new())],
+                "{status}"
+            );
+        }
+    }
+
+    /// Scenario: the server fails for an activity with a 500 rather than
+    /// saying it has no stream.
+    ///
+    /// Expected behaviour: nothing is stored for it, so it stays owed, and the
+    /// failure is returned so the key backs off.
+    #[test]
+    fn a_server_failure_is_not_stored_as_the_empty_answer() {
+        let stored = RefCell::new(Vec::new());
+        let outcome = crate::runtime::block_on(drain_time_streams_with(
+            ids(1),
+            || true,
+            |_| async {
+                Err::<Vec<u32>, NetError>(NetError::Http {
+                    status: 500,
+                    body: String::new(),
+                })
+            },
+            |activity_id, _times| {
+                stored.borrow_mut().push(activity_id);
+                async { Ok(()) }
+            },
+        ));
+
+        assert!(stored.into_inner().is_empty());
+        assert!(
+            matches!(outcome, Err(NetError::Http { status: 500, .. })),
+            "{outcome:?}"
+        );
+    }
 }
 
 fn signed_in_service() -> SyncService {
@@ -449,6 +513,59 @@ fn force_ignores_the_answered_wellness_run() {
     holed.insert(year);
     let (forced, _, _) = wellness_request(&holed, answered, None, None, today, true);
     assert_eq!(forced, gap);
+}
+
+/// Scenario: the app was away for more than a fortnight. The last answered run
+/// ends twenty days ago and rows are stored for every day up to its end, so
+/// the days after it are the only ones the stored rows leave unheld.
+///
+/// Expected behaviour: the request reaches back to the fortnight before the day
+/// intervals.icu was last asked, forced or not, because upstream still changes
+/// the days in that fortnight after it answered. It does not start the day
+/// after the last stored row, which would leave the last synced day's early
+/// values in place.
+#[test]
+fn a_long_gap_reaches_back_to_the_fortnight_before_the_last_answer() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 30).unwrap();
+    let year = today - chrono::Duration::days(WELLNESS_DAYS);
+    let last_asked = today - chrono::Duration::days(20);
+    let stored: BTreeSet<_> = year
+        .iter_days()
+        .take_while(|day| *day <= last_asked)
+        .collect();
+    let answered = Some(AnsweredDays {
+        from: year,
+        through: last_asked,
+    });
+    let refetch = last_asked - chrono::Duration::days(WELLNESS_REFRESH_DAYS);
+
+    let (quiet, newest, _) = wellness_request(&stored, answered, None, None, today, false);
+    assert_eq!((quiet, newest), (refetch, today));
+
+    let (forced, _, _) = wellness_request(&stored, answered, None, None, today, true);
+    assert_eq!(forced, refetch);
+}
+
+/// Scenario: the recorded run ends more than a year back, so the fortnight
+/// before its end falls before the year the window covers.
+///
+/// Expected behaviour: the request never reaches past the year, so the whole
+/// year is asked rather than a start before it.
+#[test]
+fn an_answer_older_than_the_year_asks_the_whole_year() {
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 6, 30).unwrap();
+    let year = today - chrono::Duration::days(WELLNESS_DAYS);
+    let stored = BTreeSet::new();
+    let answered = Some(AnsweredDays {
+        from: year,
+        through: year + chrono::Duration::days(5),
+    });
+
+    let (quiet, _, _) = wellness_request(&stored, answered, None, None, today, false);
+    assert_eq!(quiet, year);
+
+    let (forced, _, _) = wellness_request(&stored, answered, None, None, today, true);
+    assert_eq!(forced, year);
 }
 
 #[test]

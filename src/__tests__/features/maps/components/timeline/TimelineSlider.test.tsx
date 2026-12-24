@@ -3,6 +3,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { StyleSheet } from 'react-native';
 import { TimelineSlider } from '@/features/maps/components/timeline/TimelineSlider';
 import { createTimelineLayout } from '@/features/maps/lib/timelineLayout';
+import { getIntlLocale } from '@/shared/format/format';
 
 interface CapturedGesture {
   config?: Record<string, number | undefined>;
@@ -70,6 +71,15 @@ function latest(testID: string): CapturedGesture | undefined {
   return [...mockDetected].reverse().find((d) => d.testID === testID)?.gesture;
 }
 
+/** The date a handle speaks, in the form the slider formats its handles with. */
+function spokenDate(date: Date): string {
+  return date.toLocaleDateString(getIntlLocale(), {
+    year: 'numeric',
+    month: 'long',
+    day: 'numeric',
+  });
+}
+
 async function tapTrack(x: number) {
   const tap = [...gestures()].reverse().find((g) => g.handlers?.onEnd && !g.handlers?.onUpdate);
   await act(() => {
@@ -88,7 +98,13 @@ describe('accessibility', () => {
   const endDate = new Date(2026, 0, 1);
 
   async function setup(
-    props: { startDate?: Date; endDate?: Date; expandOnly?: boolean; fixedEnd?: boolean } = {}
+    props: {
+      startDate?: Date;
+      endDate?: Date;
+      expandOnly?: boolean;
+      fixedEnd?: boolean;
+      startLabelDate?: Date;
+    } = {}
   ) {
     const onRangeChange = jest.fn();
     const view = await render(
@@ -100,6 +116,7 @@ describe('accessibility', () => {
         onRangeChange={onRangeChange}
         expandOnly={props.expandOnly ?? false}
         fixedEnd={props.fixedEnd ?? false}
+        {...(props.startLabelDate ? { startLabelDate: props.startLabelDate } : {})}
       />
     );
     const act = (testID: string, actionName: 'increment' | 'decrement') =>
@@ -171,6 +188,26 @@ describe('accessibility', () => {
     expect(onRangeChange.mock.calls[0][1]).toEqual(new Date(2025, 11, 1));
     await act('timeline-slider-end-handle', 'increment');
     expect(onRangeChange).toHaveBeenCalledTimes(1);
+  });
+
+  // The start handle is drawn with startLabelDate, the proposed start while a change is pending,
+  // so a screen reader must hear that same date rather than the committed start beneath it.
+  it('speaks the proposed start that its label draws, not the committed start', async () => {
+    const { view } = await setup({
+      startDate: new Date(2024, 2, 31),
+      startLabelDate: new Date(2024, 1, 29),
+      expandOnly: true,
+    });
+    expect(view.getByTestId(START).props.accessibilityValue).toEqual({
+      text: spokenDate(new Date(2024, 1, 29)),
+    });
+  });
+
+  it('speaks the committed start when no proposed start is shown', async () => {
+    const { view } = await setup({ startDate: new Date(2024, 2, 31), expandOnly: true });
+    expect(view.getByTestId(START).props.accessibilityValue).toEqual({
+      text: spokenDate(new Date(2024, 2, 31)),
+    });
   });
 });
 

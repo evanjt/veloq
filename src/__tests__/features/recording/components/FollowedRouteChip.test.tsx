@@ -134,15 +134,29 @@ describe('FollowedRouteChip guidance', () => {
 
   it('shows no turn while off route, even with a next turn held', () => {
     render(<FollowedRouteChip route={lakeLoop} onStop={jest.fn()} />);
-    give({
-      status: FfiFollowStatus.OffRoute,
-      crossTrackM: 140,
-      bearingToRouteDeg: 90,
-      nextTurn: { alongM: 900, distanceM: 50, angleDeg: -90 },
-    });
+    give(
+      {
+        status: FfiFollowStatus.OffRoute,
+        crossTrackM: 140,
+        bearingToRouteDeg: 90,
+        nextTurn: { alongM: 900, distanceM: 50, angleDeg: -90 },
+      },
+      30
+    );
 
     expect(detail()).not.toContain('recording.guidance.turn');
     expect(screen.queryByTestId('followed-route-turn')).toBeNull();
-    expect(screen.getByTestId('followed-route-arrow')).toBeTruthy();
+    expect(JSON.stringify(screen.getByTestId('followed-route-arrow').props.style)).toContain(
+      '60deg'
+    );
+  });
+
+  it('draws no arrow off route while the phone has no heading', () => {
+    render(<FollowedRouteChip route={lakeLoop} onStop={jest.fn()} />);
+    give({ status: FfiFollowStatus.OffRoute, crossTrackM: 140, bearingToRouteDeg: 90 }, null);
+
+    expect(screen.queryByTestId('followed-route-arrow')).toBeNull();
+    expect(title().children).toContain('recording.guidance.offRoute');
+    expect(title().children).toContain('140 m');
   });
 });

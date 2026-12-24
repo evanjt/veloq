@@ -469,6 +469,22 @@ describe('connectHeldCopy', () => {
     });
   });
 
+  describe('a page signed out by the phone with a copy of some age', () => {
+    const disconnected = { ...waiting, reason: 'disconnected' } as unknown as State;
+
+    it('draws the link banner when nothing is held, whatever the copy age', async () => {
+      await mount(disconnected, false, sync({ asOf: Date.now() - 60_000 }));
+      expect(document.getElementById('link-banner')).not.toBeNull();
+    });
+
+    it('offers Notify phone, and a press calls wakePhone once', async () => {
+      const wakePhone = jest.fn();
+      await mount(disconnected, false, NO_COPY, { wakePhone });
+      fireEvent.click(document.getElementById('link-notify') as HTMLElement);
+      expect(wakePhone).toHaveBeenCalledTimes(1);
+    });
+  });
+
   describe('a held page while the phone is away', () => {
     it('keeps the sidebar and the page live, so the athlete can move through the copy', async () => {
       await mount(waiting, true, sync({ asOf: Date.now() - 60_000 }));

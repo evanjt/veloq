@@ -65,6 +65,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     provenance: null,
     provenanceWriter: null,
     suppliedParts: [],
+    filledSeries: [],
     serverFigures: false,
     heatmapHidden: false,
     replacedClimb: null,

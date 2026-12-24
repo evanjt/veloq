@@ -158,6 +158,7 @@ interface FitPage {
     duration: number,
     options?: { bearing?: number; maxZoom?: number }
   ) => void;
+  _veloqCancelRefit: () => number;
 }
 
 function loadPage(map: ReturnType<typeof makePerspectiveMap>['map']): FitPage {
@@ -381,8 +382,9 @@ describe('htmlBuildersShared', () => {
         const route = line(northSouth[0], northSouth[1], 200);
         const { map } = makePerspectiveMap({ pitch: 60, elevation });
         loadPage(map)._veloqFitInset(route, INSET, 0);
-        const eye = map.getFreeCameraOptions().position;
-        expect(eye.toAltitude()).toBeGreaterThan(map.queryTerrainElevation(eye.toLngLat()));
+        expect(map.transform.getCameraAltitude()).toBeGreaterThan(
+          map.queryTerrainElevation(map.transform.getCameraLngLat())
+        );
         expectInsideInset(spanOf(map, route));
       });
     });
@@ -426,7 +428,7 @@ describe('htmlBuildersShared', () => {
         const camera = selectionCameraSpec({ kind: 'section', id: 'climb' }, route, INSET);
         if (!camera) throw new Error('no camera');
         new Function('window', buildSetCameraScript(camera, 0))(page);
-        return { map, load: () => ((relief = true), map.fire('idle')) };
+        return { map, page, load: () => ((relief = true), map.fire('idle')) };
       }
 
       it('frames the subject again once the relief under it has loaded', () => {
@@ -441,6 +443,29 @@ describe('htmlBuildersShared', () => {
         const settled = { ...map.state };
         map.fire('idle');
         expect(map.state).toEqual(settled);
+      });
+
+      it('leaves a camera the athlete moved before the relief loaded where the move left it', () => {
+        const { map, page, load } = fitBeforeRelief();
+        // A gesture start cancels the pending refit through the page's one owner of that.
+        page._veloqCancelRefit();
+        map.jumpTo({ center: [900, 100] });
+        const moved = { ...map.state };
+        load();
+        expect(map.state).toEqual(moved);
+      });
+
+      it('leaves a later centre and zoom script standing when the relief loads', () => {
+        const { map, page, load } = fitBeforeRelief();
+        new Function('window', buildSetCameraScript({ center: [900, 100], zoom: 13 }, 0))(page);
+        const moved = { ...map.state };
+        load();
+        expect(map.state).toEqual(moved);
+      });
+
+      it('has the surface page cancel the pending refit on an athlete gesture', () => {
+        const script = surfaceRuntimeScript(config);
+        expect(script).toMatch(/originalEvent\)[\s\S]{0,120}_veloqCancelRefit/);
       });
     });
   });

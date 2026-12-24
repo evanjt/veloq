@@ -325,6 +325,7 @@ fn ride(dir: &TempDir, id: &str, created_at: i64) -> FfiRecordingEntry {
         athlete_id: Some(ATHLETE.to_string()),
         notes: None,
         rpe: None,
+        name_typed: None,
         uploads: Vec::new(),
     }
 }
@@ -475,6 +476,34 @@ fn a_ride_whose_install_changed_mid_request_writes_nothing() {
     assert!(!r1.linked());
     assert!(!r1.effort_sent());
     assert_eq!(intervals_id_of_activity("local-r1"), None);
+}
+
+/// Scenario: a partial clear moves the install while a ride's request is out,
+/// and the request then succeeds.
+/// Expected behaviour: the outcome is dropped, and the ride is released as in
+/// doubt once its run ends, so it is never left uploading and the next drain
+/// looks on the target before it sends again.
+#[test]
+fn a_ride_whose_install_moved_in_a_partial_clear_is_released_when_its_run_ends() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_partial_clear_release.db");
+    insert(&ride(&dir, "r1", 1_000));
+    let mut fake = Fake::answering(vec![landed("i9")]);
+    fake.during_send = Some(Box::new(|| {
+        owe_release_to_live_runs();
+        crate::persistence::invalidate_engine_install();
+    }));
+
+    let result = upload_ride("r1", false, &fake, &now);
+
+    assert_eq!(result.outcome, FfiUploadOutcome::Uploaded);
+    let r1 = row("r1");
+    assert_eq!(r1.upload_status, "pending");
+    assert!(in_doubt("r1"));
+    assert_eq!(r1.intervals_ref(), None);
+
+    drain(&fake, &an_hour_later);
+    assert_eq!(fake.sent(), vec!["r1".to_string()], "sent once, not twice");
 }
 
 /// Scenario: each answer the server can give for one ride.
@@ -2037,6 +2066,7 @@ fn corrected_landed_lift(dir: &tempfile::TempDir, account: &str) {
                 set_order: 0,
                 reps: Some(8),
                 weight_kg: Some(60.0),
+                duration_secs: None,
                 side: None,
             },
             dir.path(),
@@ -2845,6 +2875,7 @@ fn a_set_corrected_while_the_upload_is_in_doubt_is_sent_after_it_settles() {
                 set_order: 0,
                 reps: Some(6),
                 weight_kg: Some(60.0),
+                duration_secs: None,
                 side: None,
             },
             dir.path(),
@@ -3010,6 +3041,58 @@ fn an_edit_made_before_the_upload_is_what_is_sent() {
         vec![Some("Club 10 km notes".to_string())]
     );
     assert_eq!(*fake.rpe.lock().unwrap(), vec![("i9".to_string(), 8)]);
+}
+
+/// Scenario: a recording saved offline as a ride is renamed and its sport
+/// changed to a run in the feed before it uploads.
+/// Expected behaviour: the bytes sent decode as a run, while the file the row
+/// names keeps the sport it was written with and no copy is left behind.
+#[test]
+fn an_edited_sport_is_written_into_the_file_that_is_sent() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_edited_sport.db");
+    let mut entry = with_provisional(ride(&dir, "s1", 1_000), "prov-s1");
+    let kept = crate::fit::recording::FfiRecordingFit {
+        activity_type: "Ride".into(),
+        start_unix_millis: 1_700_000_000_000.0,
+        streams: crate::fit::recording::FfiRecordingStreams {
+            time: vec![0.0, 1.0, 2.0],
+            ..Default::default()
+        },
+        laps: Vec::new(),
+        paused_seconds: 0.0,
+    }
+    .to_fit();
+    let path = entry.fit_path.trim_start_matches("file://").to_string();
+    std::fs::write(&path, &kept).unwrap();
+    insert(&entry);
+    edit_of("prov-s1", "Club 10 km", Some("Run"), 8);
+    let fake = Fake::answering(vec![landed("i9")]);
+
+    assert_eq!(
+        upload_ride("s1", false, &fake, &now).outcome,
+        FfiUploadOutcome::Uploaded
+    );
+
+    let sent = fake.sent_bytes.lock().unwrap()[0].clone().unwrap();
+    assert_ne!(sent, kept);
+    let sport_of = |file: &[u8]| {
+        fitparser::from_bytes(file)
+            .unwrap()
+            .into_iter()
+            .find(|r| r.kind() == fitparser::profile::MesgNum::Session)
+            .and_then(|r| {
+                r.fields()
+                    .iter()
+                    .find(|f| f.name() == "sport")
+                    .map(|f| f.value().to_string())
+            })
+    };
+    assert_eq!(sport_of(&sent).as_deref(), Some("running"));
+    assert_eq!(sport_of(&kept).as_deref(), Some("cycling"));
+    assert_eq!(std::fs::read(&path).unwrap(), kept);
+    assert!(!dir.path().join("sport-s1.fit").exists());
+    assert_eq!(*fake.names.lock().unwrap(), vec!["Club 10 km"]);
 }
 
 /// Scenario: a manual entry is edited, sport included, before it uploads.
@@ -3402,6 +3485,7 @@ fn a_corrected_lift_paired_with_a_health_workout_is_replaced_without_its_heart_r
                 set_order: 0,
                 reps: Some(10),
                 weight_kg: Some(62.5),
+                duration_secs: None,
                 side: None,
             },
             &dir.path().join("docs"),
@@ -3449,6 +3533,7 @@ fn a_paired_lift_keeps_the_watchs_figures_through_correction_and_parting() {
                 set_order: 0,
                 reps: Some(10),
                 weight_kg: Some(62.5),
+                duration_secs: None,
                 side: None,
             },
             &dir.path().join("docs"),

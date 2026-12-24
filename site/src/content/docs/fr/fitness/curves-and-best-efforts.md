@@ -1,0 +1,63 @@
+---
+title: Courbes et meilleurs efforts
+description: Les courbes de puissance et d'allure de la page Performance, et l'écran des meilleurs efforts qui liste tes records.
+sidebar:
+  order: 6
+translatedFrom: 4110aad25a2117ff97ecbb3e82dfff04f3ad9a97
+claims:
+  - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
+  - says: The FTP line on the power curve is the cycling FTP the Thresholds page shows, from intervals.icu's sport settings or a file, never an estimate.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#cycling_ftp
+  - says: The chart tells you when its curve was worked out on the phone.
+    proof: src/features/stats/components/PowerCurveChart.tsx
+  - says: The pace chart shows D' and R² beside the model intervals.icu serves.
+    proof: src/features/stats/components/PaceCurveChart.tsx
+  - says: The best efforts screen lists cycling, running and swimming records at set checkpoints.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/bests.rs#POWER_CHECKPOINTS_S
+  - says: A best that is new since you last looked is marked.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
+---
+
+La page {{label fitnessScreen.places.performance}} répond à « quel est le meilleur effort dont je suis capable ? », pour toutes les durées d'effort à la fois.
+
+{{walk tab-fitness}}
+
+## La courbe
+
+Choisis un sport et une période. La **{{label stats.powerCurve}}** (vélo) trace ta meilleure puissance pour chaque durée, de quelques secondes à environ deux heures, le long du bas. Les efforts courts sont à gauche, les longs à droite : un bon sprinteur et un bon rouleur de contre-la-montre n'ont donc pas la même forme de ligne. Passe en watts par kilogramme si Veloq connaît ton poids.
+
+La course à pied a sa **{{label stats.paceCurve}}**, construite de la même façon avec la distance à la place de la durée, et la natation a la sienne. Touche un point pour ouvrir l'activité qui l'a établi.
+
+Deux éléments se posent sur la courbe :
+
+- Une **ligne FTP** en pointillés, intitulée « FTP setting ». Elle reprend la FTP de tes réglages de sport intervals.icu.
+- Un **modèle**, avec la puissance critique (CP) et W' (D' en course à pied). Ce sont les modèles d'intervals.icu, affichés seulement quand il sert la courbe. Veloq n'en ajuste aucun lui-même : une courbe calculée sur ton téléphone montre tes meilleurs efforts, sans modèle.
+
+Le graphique indique clairement quand la courbe a été calculée sur ton téléphone à partir de tes propres activités.
+
+La **FTP estimée** (eFTP) est le chiffre servi par intervals.icu, et reste vide sans lui.
+
+En course à pied, un interrupteur **allure ajustée à la pente** met à la place la courbe d'intervals.icu. Veloq ne calcule pas la sienne : sans intervals.icu, il n'y a rien à montrer.
+
+## Meilleurs efforts
+
+Touche le trophée en haut de l'onglet Fitness pour ouvrir **{{label bestEffortsScreen.title}}**.
+
+{{walk fitness-best-efforts}}
+
+Choisis une période (d'une semaine à tout l'historique) et tu obtiens une carte par sport :
+
+- **Vélo :** de 5 secondes à 2 heures. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
+- **Course à pied :** de 400 m au marathon, mile et semi-marathon compris. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
+- **Natation :** de 100 m à 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
+
+Le vélo met les watts en avant, la course à pied et la natation le temps. Une ligne ouvre l'activité qui a établi le record.
+
+Un record nouveau depuis ta dernière visite est signalé : le trophée brille, la pastille de période est mise en valeur, et la date prend la couleur du record. Un record n'est nouveau que si une autre activité le détient désormais, que cette activité est arrivée sur le téléphone après ta dernière visite, et que son chiffre bat celui que tu avais vu. Un record qui sort de sa fenêtre, un chiffre recalculé à la hausse ou une fenêtre qui se vide ne sont pas signalés.
+
+Une carte expérimentale **{{label bestEffortsScreen.climbingBests}}** peut être activée dans les fonctions expérimentales. Voir [fonctions expérimentales](../../data/advanced/experimental-features/).
+
+## Le détail
+
+[Courbes de puissance et d'allure](../advanced/power-and-pace-curves/) donne l'ajustement, les fenêtres et l'eFTP quotidienne.

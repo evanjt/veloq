@@ -97,6 +97,33 @@ impl<P: PassPhase> PassState<P> {
     }
 }
 
+/// Record the athlete's pause of a job in its stored setting `key`. The hold
+/// is stored in any state, running or not, so a pause pressed while a job
+/// waits or rests still holds across launches until the athlete resumes.
+pub(crate) fn store_hold(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<()> {
+    crate::persistence::settings::set_settings_on(conn, &[(key.to_string(), "held".to_string())])
+        .map(|_| ())
+}
+
+/// Lift the athlete's pause stored in `key`.
+pub(crate) fn lift_hold(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<()> {
+    crate::persistence::settings::delete_setting_on(conn, key)
+}
+
+/// Whether the athlete's pause is stored in `key`.
+pub(crate) fn hold_stored(conn: &rusqlite::Connection, key: &str) -> rusqlite::Result<bool> {
+    Ok(crate::persistence::settings::setting_from(conn, key)?.is_some())
+}
+
+/// Store the hold through the engine in use, logging `what` when it cannot be
+/// written, since the next launch would then start the job again.
+pub(crate) fn store_hold_in_engine(key: &str, what: &str) {
+    let recorded = crate::error::with_engine(|e| store_hold(&e.db, key));
+    if !matches!(recorded, Ok(Ok(()))) {
+        log::warn!("[{what}] the pause could not be recorded, so the next launch may start again");
+    }
+}
+
 /// What a pass that ran to its end did, in the last-run record's terms.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct Ran {

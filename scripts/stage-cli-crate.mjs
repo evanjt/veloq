@@ -31,6 +31,26 @@ const LIBRARY_NAMES = LIBRARIES.map(moduleName).join('|');
 const LIBRARY_PATH = new RegExp(`\\b(${LIBRARY_NAMES})::`, 'g');
 const OWN_OR_LIBRARY_PATH = new RegExp(`\\bcrate::|\\b(${LIBRARY_NAMES})::`, 'g');
 
+// The published crate names `lzma-rust2` and `sevenz-rust2` by version, so it gets the registry's
+// copies and none of the files in vendor/patches. These only reroute SHA-256 and mark sources,
+// which the registry copies do equivalently. Any other patch file changes what the decoder does
+// and would be missing from the command it publishes.
+const NEUTRAL_PATCHES = ['hash.patch', 'notes.patch'];
+
+/** Refuses to stage while a vendored decoder carries a change the published crate would lose. */
+function refuseBehaviourPatches(root) {
+  const folder = join(root, 'modules/veloqrs/rust/vendor/patches');
+  const changing = existsSync(folder)
+    ? readdirSync(folder).filter((n) => n.endsWith('.patch') && !NEUTRAL_PATCHES.includes(n))
+    : [];
+  if (changing.length) {
+    throw new Error(
+      `${changing.join(', ')} change the vendored decoders' behaviour, and the staged crate takes ` +
+        'the unpatched registry copies. Publish the patched decoders first, or carry them as modules.'
+    );
+  }
+}
+
 /** The workspace's manifests as cargo reads them, with inherited values filled in. */
 function workspacePackages(root) {
   const out = execFileSync(
@@ -196,6 +216,7 @@ function copySource({ root, out, crateDir, to, rewrite }) {
 export function stageCliCrate({ root = ROOT, page, out }) {
   if (!existsSync(join(page, 'index.html'))) throw new Error(`${page} holds no Connect page build`);
   if (existsSync(out) && readdirSync(out).length) throw new Error(`${out} is not empty`);
+  refuseBehaviourPatches(root);
   const packages = workspacePackages(root);
   const folder = (name) => dirname(packages.get(name).manifest_path);
   const source = join(out, 'src');
@@ -233,6 +254,10 @@ export function stageCliCrate({ root = ROOT, page, out }) {
   cpSync(join(root, 'LICENSE'), join(out, 'LICENSE'));
   cpSync(join(root, 'modules/veloqrs/rust/Cargo.lock'), join(out, 'Cargo.lock'));
   cpSync(page, join(out, 'connect-page'), { recursive: true });
+  // The page inside the crate is built from packages whose licences ask for their notice.
+  if (existsSync(join(page, 'THIRD_PARTY_NOTICES.txt'))) {
+    cpSync(join(page, 'THIRD_PARTY_NOTICES.txt'), join(out, 'THIRD_PARTY_NOTICES.txt'));
+  }
   writeFileSync(join(out, 'Cargo.toml'), manifest(packages));
 }
 
@@ -247,6 +272,7 @@ if (process.argv[1] && import.meta.url === pathToFileURL(process.argv[1]).href) 
     console.error('stage-cli-crate: --page <folder> and --out <folder> are required.');
     process.exit(1);
   }
-  stageCliCrate({ page: resolve(page), out: resolve(out) });
+  const root = argument('--root');
+  stageCliCrate({ page: resolve(page), out: resolve(out), ...(root && { root: resolve(root) }) });
   console.log(`stage-cli-crate: ${resolve(out)}`);
 }

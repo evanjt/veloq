@@ -403,6 +403,9 @@ module.exports = [
       // The connect page's screenshots, written by `npm run connect:screenshots`
       // and git-ignored, so they exist only in a checkout that has run it.
       'connect-screenshots/**',
+      // The scratch directory `check-bindings-fresh` regenerates into. It is git-ignored, and a run
+      // that was killed outright leaves it behind, so nothing may lint what it holds.
+      '.bindings-fresh-*/**',
       'coverage/**',
       'dist/**',
       '.expo/**',

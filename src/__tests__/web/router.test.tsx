@@ -165,6 +165,29 @@ describe('connectListFilter', () => {
       setCommitted('typed');
       expect(draft.text).toBe('typed more');
     });
+
+    it('keeps the typed text when Back clears the address and Forward brings it back', () => {
+      const commits: string[] = [];
+      const { draft, setCommitted } = mountDraft('', (text) => commits.push(text));
+      act(() => draft.set('alps'));
+      act(() => jest.advanceTimersByTime(FILTER_PAUSE_MS));
+      expect(commits).toEqual(['alps']);
+      // The page writes the committed text into the address, which comes back to the field.
+      setCommitted('alps');
+
+      // Back takes the filter away from outside the field, and Forward restores it.
+      setCommitted('');
+      expect(draft.text).toBe('');
+      setCommitted('alps');
+      expect(draft.text).toBe('alps');
+
+      // Nothing is written over the restored address, and typing after it still commits.
+      act(() => jest.advanceTimersByTime(FILTER_PAUSE_MS * 2));
+      expect(commits).toEqual(['alps']);
+      act(() => draft.set('alpsx'));
+      act(() => jest.advanceTimersByTime(FILTER_PAUSE_MS));
+      expect(commits).toEqual(['alps', 'alpsx']);
+    });
   });
 });
 

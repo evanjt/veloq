@@ -1,8 +1,9 @@
 // The Explore page's plot: one dot per activity at its two values, coloured by sport family, the
 // engine's line and band behind them, a drag that boxes the dots inside it and a click or Enter on
-// a dot that opens it. It places what the answer holds and works out no figure.
+// a dot that opens it and Space on one that selects it, with the arrow keys stepping between dots.
+// It places what the answer holds and works out no figure.
 
-import { useState, type KeyboardEvent, type PointerEvent } from 'react';
+import { useRef, useState, type KeyboardEvent, type PointerEvent } from 'react';
 
 import { type Box, type Point } from '../explore';
 import { linearX, timeTicks, valueAxis, yOf, type Trend } from '../charts/scale';
@@ -33,6 +34,8 @@ export type PlotProps = {
   hovered: string | null;
   onHover: (id: string | null) => void;
   onOpen: (id: string) => void;
+  /** Space on a dot: adds it to the selection, or takes it out. */
+  onToggle: (id: string) => void;
   /** A finished drag, in data units, and whether shift was held. */
   onBox: (box: Box, add: boolean) => void;
   /** A click on the empty plot. */
@@ -44,6 +47,8 @@ const colourOf = (family: string) => `var(--colour-sport-${family})`;
 export function ExploreChart(props: PlotProps) {
   const { points } = props;
   const [drag, setDrag] = useState<{ from: [number, number]; to: [number, number] } | null>(null);
+  const [active, setActive] = useState<string | null>(null);
+  const dotRefs = useRef(new Map<string, { focus?: () => void } | null>());
   if (points.length === 0) {
     return (
       <figure className="chart explore-chart" aria-label={props.label}>
@@ -97,12 +102,50 @@ export function ExploreChart(props: PlotProps) {
   const at = (x: number, offset: number) =>
     yOf((line?.intercept ?? 0) + (line?.slope ?? 0) * x + offset, yAxis, BOX);
   const [d0, d1] = xDomain;
+  // The dots in reading order, which is what the arrow keys step through; only the active one is
+  // a tab stop, so a year of activities costs one Tab.
+  const order = [...points].sort((a, b) => a.x - b.x || a.y - b.y).map((p) => p.id);
+  const current = active !== null && order.includes(active) ? active : (order[0] ?? null);
+  const moveTo = (index: number) => {
+    const id = order[Math.max(0, Math.min(order.length - 1, index))];
+    if (id === undefined) return;
+    setActive(id);
+    dotRefs.current.get(id)?.focus?.();
+  };
   const keyOf = (id: string) => (event: KeyboardEvent) => {
-    if (event.key === 'Enter') {
-      event.preventDefault();
-      props.onOpen(id);
+    const at = order.indexOf(id);
+    switch (event.key) {
+      case 'Enter':
+        event.preventDefault();
+        props.onOpen(id);
+        break;
+      case ' ':
+      case 'Spacebar':
+        event.preventDefault();
+        props.onToggle(id);
+        break;
+      case 'ArrowRight':
+      case 'ArrowDown':
+        event.preventDefault();
+        moveTo(at + 1);
+        break;
+      case 'ArrowLeft':
+      case 'ArrowUp':
+        event.preventDefault();
+        moveTo(at - 1);
+        break;
+      case 'Home':
+        event.preventDefault();
+        moveTo(0);
+        break;
+      case 'End':
+        event.preventDefault();
+        moveTo(order.length - 1);
+        break;
     }
   };
+  const describe = (p: Point) =>
+    `${p.name}, ${props.xTitle} ${props.formatX(p.x)}, ${props.yTitle} ${props.formatY(p.y)}`;
 
   return (
     <figure className="chart explore-chart" aria-label={props.label}>
@@ -201,15 +244,21 @@ export function ExploreChart(props: PlotProps) {
                 cy={yOf(p.y, yAxis, BOX)}
                 r={hot ? 7 : 5}
                 fill={colourOf(p.family)}
-                tabIndex={0}
+                ref={(node) => {
+                  dotRefs.current.set(p.id, node as unknown as { focus?: () => void } | null);
+                }}
+                tabIndex={current === p.id ? 0 : -1}
                 role="button"
-                aria-label={p.name}
+                aria-label={describe(p)}
                 aria-pressed={on}
                 onClick={() => props.onOpen(p.id)}
                 onKeyDown={keyOf(p.id)}
                 onPointerEnter={() => props.onHover(p.id)}
                 onPointerLeave={() => props.onHover(null)}
-                onFocus={() => props.onHover(p.id)}
+                onFocus={() => {
+                  setActive(p.id);
+                  props.onHover(p.id);
+                }}
                 onBlur={() => props.onHover(null)}
               />
             );

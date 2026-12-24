@@ -83,6 +83,15 @@ final class HealthPageReader {
     }
   }
 
+  /// Whether the sheet has types still to ask: those the running system adds to
+  /// the series, which an earlier system never showed.
+  func accessNeeded(_ done: @escaping (Result<Bool, Error>) -> Void) {
+    guard HKHealthStore.isHealthDataAvailable() else { return done(.success(false)) }
+    store.getRequestStatusForAuthorization(toShare: [], read: Self.readTypes) { status, error in
+      if let error { done(.failure(error)) } else { done(.success(status == .shouldRequest)) }
+    }
+  }
+
   /// The workouts added, changed or deleted since `anchor`, at most `limit`
   /// of them. An anchor that does not decode starts from the beginning: the
   /// engine already holds what it has stored, so a full re-read only costs
@@ -310,7 +319,7 @@ final class HealthPageReader {
   }
 
   private static func isEmptyResult(_ error: Error) -> Bool {
-    (error as? HKError)?.code == .errorNoData
+    HealthJoin.isEmptySeries((error as? HKError)?.code)
   }
 
   // MARK: - One workout

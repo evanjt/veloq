@@ -71,3 +71,34 @@ vaultIt('clears the weight and the side when both are emptied', () => {
 
   expect(mockResolve).toHaveBeenCalledWith({ reps: 8, weightKg: undefined, side: undefined });
 });
+
+it('offers a hold its time and sends the corrected seconds', () => {
+  open({ isMetric: true, reps: undefined, weightKg: undefined, durationSecs: 60 });
+  fireEvent.changeText(screen.getByTestId('recorded-set-seconds'), '40');
+  save();
+
+  expect(mockResolve).toHaveBeenCalledWith({
+    reps: undefined,
+    weightKg: undefined,
+    durationSecs: 40,
+    side: undefined,
+  });
+});
+
+it('offers a set of reps no time field and sends none', () => {
+  open({ isMetric: true, durationSecs: 45 });
+  expect(screen.queryByTestId('recorded-set-seconds')).toBeNull();
+  save();
+
+  expect(mockResolve.mock.calls[0]![0]).not.toHaveProperty('durationSecs');
+});
+
+it('does not save a hold time that is not whole seconds', () => {
+  open({ isMetric: true, reps: undefined, weightKg: undefined, durationSecs: 60 });
+  fireEvent.changeText(screen.getByTestId('recorded-set-seconds'), '-4');
+  save();
+  fireEvent.changeText(screen.getByTestId('recorded-set-seconds'), '4.5');
+  save();
+
+  expect(mockResolve).not.toHaveBeenCalled();
+});

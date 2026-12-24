@@ -6,7 +6,7 @@ import { useTranslation } from 'react-i18next';
 import { strength, type FfiFocusState } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
-import { navigateTo } from '@/shared/app/navigation';
+import { returnToLiveSession } from '@/shared/app/navigation';
 import { useScreenPathname } from '@/shared/app/screenUnderSheet';
 import {
   colors,
@@ -89,7 +89,7 @@ function StrengthReturnPill({ pathname }: { pathname: string }) {
   return (
     <FloatingPill
       testID="recording-return-pill"
-      onPress={() => route && navigateTo(route)}
+      onPress={() => route && returnToLiveSession(route)}
       accessibilityLabel={t('recording.returnToRecording', 'Return to recording')}
       lead={
         <>
@@ -137,7 +137,7 @@ function RecordingReturnPillInner({ status }: { status: RecordingStatus }) {
   return (
     <FloatingPill
       testID="recording-return-pill"
-      onPress={() => route && navigateTo(route)}
+      onPress={() => route && returnToLiveSession(route)}
       accessibilityLabel={t('recording.returnToRecording', 'Return to recording')}
       lead={
         <>

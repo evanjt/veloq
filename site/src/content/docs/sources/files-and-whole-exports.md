@@ -11,9 +11,9 @@ claims:
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
   - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
-    proof: src/features/settings/components/ImportCollection.tsx#guideZip
+    proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
-    proof: src/features/settings/components/ImportCollection.tsx#guideZip
+    proof: src/i18n/locales/en-GB.json#guideZip
   - says: A library of imported files has no account, no credential and no connector.
     proof: src/shared/app/source/index.ts#files
 ---

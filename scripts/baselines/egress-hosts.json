@@ -1,12 +1,21 @@
 {
   "shared": [
-    "*.google.com",
-    "*.googleapis.com",
-    "*.gstatic.com",
-    "*.googleusercontent.com",
     "connectivitycheck.gstatic.com",
-    "time.android.com"
+    "time.android.com",
+    "www.google.com",
+    "android.googleapis.com",
+    "android.clients.google.com",
+    "mtalk.google.com",
+    "play.googleapis.com",
+    "play-fe.googleapis.com",
+    "www.googleapis.com",
+    "ssl.gstatic.com",
+    "www.gstatic.com",
+    "clients3.google.com",
+    "clients4.google.com",
+    "dl.google.com"
   ],
+  "required": ["map"],
   "stages": {
     "first-launch": [],
     "demo": [],

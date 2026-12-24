@@ -8,7 +8,7 @@ import {
 } from '@/features/activity/hooks/useMapPreviewCoordinates';
 import { getEngine } from '@/shared/native/engine';
 import { decodeCoords } from 'veloqrs';
-import { deleteTerrainPreviewsForActivity } from '@/features/maps';
+import { deleteCameraOverride, deleteTerrainPreviewsForActivity } from '@/features/maps';
 import { buildPreviewTracks } from '@/features/home/hooks/useStartupData';
 import { queryKeys } from '@/shared/query/queryKeys';
 import type { LatLng } from '@/shared/geo/polyline';
@@ -60,6 +60,7 @@ jest.mock('@/features/maps', () =>
       mapDataLicenceEntries: jest.requireActual('@/features/maps/lib/mapSourceCredits')
         .mapDataLicenceEntries,
       deleteTerrainPreviewsForActivity: jest.fn().mockResolvedValue(undefined),
+      deleteCameraOverride: jest.fn().mockResolvedValue(undefined),
     }),
     () => jest.requireActual('@/features/maps'),
   ])
@@ -112,6 +113,12 @@ const engine = {
     };
   }),
 };
+
+function announceRemoved(activityIds: string[], activityGone: boolean) {
+  listeners
+    .get('activitiesRemoved')
+    ?.forEach((cb) => cb({ activityIds, activityGone } as never));
+}
 
 function announceMutated(activityIds: string[]) {
   listeners.get('gpsTracksMutated')?.forEach((cb) => cb({ activityIds }));
@@ -342,6 +349,34 @@ describe('useMapPreviewCoordinates', () => {
         expect(result.current.coordinates).toBe(held);
         expect(deleteTerrainPreviewsForActivity).toHaveBeenCalledWith('a2');
         expect(deleteTerrainPreviewsForActivity).toHaveBeenCalledWith('a3');
+      });
+    });
+
+    describe('removedActivityLosesItsPictures', () => {
+      beforeAll(() => {
+        useVariant('@/features/maps', 0);
+      });
+      beforeEach(() => {
+        jest.clearAllMocks();
+      });
+
+      it('drops the pictures and the saved camera of an activity that went', async () => {
+        await renderHook(() => useCard('a1'), { wrapper });
+        await act(async () => {
+          announceRemoved(['a1'], true);
+        });
+        expect(deleteTerrainPreviewsForActivity).toHaveBeenCalledWith('a1');
+        expect(deleteTerrainPreviewsForActivity).not.toHaveBeenCalledWith('a2');
+        expect(deleteCameraOverride).toHaveBeenCalledWith('a1');
+      });
+
+      it('keeps the saved camera when only the track was withdrawn', async () => {
+        await renderHook(() => useCard('a1'), { wrapper });
+        await act(async () => {
+          announceRemoved(['a1'], false);
+        });
+        expect(deleteTerrainPreviewsForActivity).toHaveBeenCalledWith('a1');
+        expect(deleteCameraOverride).not.toHaveBeenCalled();
       });
     });
 

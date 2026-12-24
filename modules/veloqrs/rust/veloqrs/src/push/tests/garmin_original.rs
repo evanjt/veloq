@@ -249,6 +249,37 @@ fn a_stub_with_a_key_held_is_completed_from_the_original() {
     drop(held);
 }
 
+/// Scenario: the stub's Garmin original names a ride the library already holds
+/// under another key, so the ingest links to that row and stores none of its own.
+///
+/// Expected behaviour: the push completes on the row that holds the ride, so
+/// its name and its tap belong to a stored activity, never the absent Garmin
+/// key. An original stored as its own row completes on the Garmin key.
+#[test]
+fn an_original_that_joins_a_held_ride_completes_on_that_ride() {
+    use crate::net::garmin::ingest::Ingested;
+    let original = garmin_source_key(GARMIN_RIDE);
+    assert_eq!(
+        super::garmin::completed_key(
+            Ingested::Linked {
+                to: "src-file-held".into()
+            },
+            original.clone()
+        ),
+        "src-file-held"
+    );
+    for stored in [
+        Ingested::Stored { tracked: true },
+        Ingested::Stored { tracked: false },
+        Ingested::AlreadyStored,
+    ] {
+        assert_eq!(
+            super::garmin::completed_key(stored, original.clone()),
+            original
+        );
+    }
+}
+
 /// Scenario: the same push, and then the files and records the handler leaves
 /// behind are read as bytes.
 ///

@@ -147,6 +147,7 @@ fn start_entries(conn: &Connection) -> SqlResult<Vec<StartEntry>> {
         id: String::new(),
         name: "Empty".to_string(),
         detail: String::new(),
+        counts: Vec::new(),
     }];
     for workout in saved_workouts(conn)? {
         entries.push(StartEntry {
@@ -157,6 +158,7 @@ fn start_entries(conn: &Connection) -> SqlResult<Vec<StartEntry>> {
                 "{} exercises, {} sets",
                 workout.exercise_count, workout.set_count
             ),
+            counts: vec![workout.exercise_count, workout.set_count],
         });
     }
     for group in recent(conn, RECENT_GROUP_LIMIT)? {
@@ -168,6 +170,7 @@ fn start_entries(conn: &Connection) -> SqlResult<Vec<StartEntry>> {
             id: group.latest_activity_id,
             name: names.join(", "),
             detail: format!("{} times", group.times),
+            counts: vec![group.times],
         });
     }
     Ok(entries)
@@ -333,6 +336,7 @@ impl PersistentEngine {
                 Some(_) => {
                     undo.over = None;
                     undo.over_sent = None;
+                    undo.over_due = None;
                 }
                 None => {}
             }

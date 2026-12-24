@@ -34,6 +34,7 @@ import {
 import type { MapSurfaceSpec, SnapshotRequest } from '@/features/maps/lib/htmlBuilders';
 import { terrain3DSource } from '@/features/maps/components/mapStyles';
 import type { MapStyleType } from '@/features/maps/components/mapStyles';
+import { trophyIcon, trophyIconId } from '@/features/maps/lib/mapIcons';
 import { mapPageBaseUrl } from '@/features/maps/lib/tileTransport';
 import { findChromium, launchChromium } from '@/__tests__/__shared__/headlessMapPage';
 import type { Chromium, MapPage } from '@/__tests__/__shared__/headlessMapPage';
@@ -1016,6 +1017,53 @@ describe('the map pages in a headless Chromium', () => {
       expect(String(report.reason)).toContain('none delivered');
       // The failed DEM requests are the only errors the page raised.
       expect(page.errors().filter((error) => !error.includes('[terrain]'))).toEqual([]);
+    },
+    PAGE_TIMEOUT_MS
+  );
+
+  it.each([false, true])(
+    'draws the PR trophy page-side for dark=%s and renders a feature on its layer',
+    async (isDark) => {
+      const id = trophyIconId(isDark);
+      const page = await openSurface(browser, undefined, {
+        images: [trophyIcon(isDark)],
+        sources: {
+          pr: {
+            kind: 'geojson',
+            data: {
+              type: 'Feature',
+              properties: {},
+              geometry: { type: 'Point', coordinates: ROUTE[1] },
+            },
+          },
+        },
+        layers: [
+          {
+            id: 'pr-icon',
+            type: 'symbol',
+            source: 'pr',
+            layout: {
+              'icon-image': id,
+              'icon-size': 0.6,
+              'icon-allow-overlap': true,
+              'icon-ignore-placement': true,
+            },
+          },
+        ],
+      });
+      try {
+        await page.evaluate(`window.__settle('trophy drawn')`);
+        expect(await page.evaluate<boolean>(`window.map.hasImage(${JSON.stringify(id)})`)).toBe(
+          true
+        );
+        expect(
+          await page.evaluate<number>(
+            "window.map.queryRenderedFeatures({ layers: ['pr-icon'] }).length"
+          )
+        ).toBeGreaterThan(0);
+      } finally {
+        await page.close();
+      }
     },
     PAGE_TIMEOUT_MS
   );

@@ -231,14 +231,45 @@ export const FEED_FLAGS: readonly FeedFlag[] = [
   'labelled',
 ];
 
-/** Whether a filter list holds nothing. */
-export const noFilters = (filters: FeedFilters): boolean =>
-  filters.figures.length +
-    filters.sports.length +
-    filters.devices.length +
-    filters.flags.length +
-    filters.labels.length ===
-    0 && filters.importRun === null;
+/**
+ * One thing that narrows the feed, as the row draws it. A bound pair is one entry, so its chip
+ * clears both of its bounds. Distances are in metres and durations in seconds. A sport family is
+ * an entry too, though its chip is the sport choice above the row, which already shows it.
+ */
+export type Narrowing =
+  | { kind: 'distance'; min: number | null; max: number | null }
+  | { kind: 'duration'; min: number | null; max: number | null }
+  | { kind: 'family'; family: SportFamily }
+  | { kind: 'figure'; figure: FeedFigure; min: number | null; max: number | null }
+  | { kind: 'sport'; value: string }
+  | { kind: 'device'; value: string }
+  | { kind: 'label'; value: string }
+  | { kind: 'flag'; flag: FeedFlag; wanted: boolean }
+  | { kind: 'importRun'; run: number };
+
+/**
+ * Everything in the query that narrows the feed, in the order the row draws it. The row, its chips
+ * and its Clear all are drawn from this list alone, so none can disagree about whether anything
+ * is set.
+ */
+export function narrowings(query: FeedQuery): Narrowing[] {
+  const { filters } = query;
+  const list: Narrowing[] = [];
+  if (query.minDistance !== null || query.maxDistance !== null)
+    list.push({ kind: 'distance', min: query.minDistance, max: query.maxDistance });
+  if (query.minMovingTime !== null || query.maxMovingTime !== null)
+    list.push({ kind: 'duration', min: query.minMovingTime, max: query.maxMovingTime });
+  for (const family of query.families) list.push({ kind: 'family', family });
+  for (const held of filters.figures)
+    list.push({ kind: 'figure', figure: held.figure, min: held.min, max: held.max });
+  for (const value of filters.sports) list.push({ kind: 'sport', value });
+  for (const value of filters.devices) list.push({ kind: 'device', value });
+  for (const value of filters.labels) list.push({ kind: 'label', value });
+  for (const held of filters.flags)
+    list.push({ kind: 'flag', flag: held.flag, wanted: held.wanted });
+  if (filters.importRun !== null) list.push({ kind: 'importRun', run: filters.importRun });
+  return list;
+}
 
 /** A figure bound in the address: empty or not a finite number reads as unset. */
 function readFigureBound(text: string | undefined): number | null | undefined {

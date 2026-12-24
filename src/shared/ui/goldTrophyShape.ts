@@ -23,7 +23,7 @@ export const SPARKLES = [
 ] as const;
 
 /** How much of a pass one sparkle takes. */
-export const SPARKLE_SPAN = 0.5;
+const SPARKLE_SPAN = 0.5;
 
 /** The sweeping band's width and drop, in box units. */
 export const BAND_WIDTH = TROPHY_BOX * 0.5;

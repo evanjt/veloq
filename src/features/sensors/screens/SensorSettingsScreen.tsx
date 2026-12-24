@@ -31,6 +31,7 @@ import {
   disconnectSensor,
   reconnectSensor,
   canReconnect,
+  needsPairingHere,
   isBleAvailable,
   refreshBleAccess,
   turnOnBluetooth,
@@ -153,6 +154,7 @@ function SensorSettingsScreenContent() {
   const scanning = useSensorStore((s) => s.scanning);
   const discovered = useSensorStore((s) => s.discovered);
   const knownSensors = useSensorStore((s) => s.knownSensors);
+  const pairedOn = useSensorStore((s) => s.pairedOn);
   const connections = useSensorStore((s) => s.connections);
   const isLoaded = useSensorStore((s) => s.isLoaded);
   const availability = useSensorStore((s) => s.availability);
@@ -377,9 +379,11 @@ function SensorSettingsScreenContent() {
                       </Text>
                     ))}
                     <Text style={[styles.statusText, { color: statusColor }]}>
-                      {connection
-                        ? t(`sensors.status.${connection.status}`)
-                        : t('sensors.status.disconnected', 'Not connected')}
+                      {needsPairingHere(sensor, pairedOn)
+                        ? t('sensors.status.needsPairing')
+                        : connection
+                          ? t(`sensors.status.${connection.status}`)
+                          : t('sensors.status.disconnected', 'Not connected')}
                       {connection?.batteryPercent != null
                         ? ` · ${formatPercent(connection.batteryPercent)}`
                         : ''}

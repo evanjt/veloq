@@ -10,6 +10,7 @@ export { styles as sectionDetailStyles } from './SectionDetail.styles';
 export { SectionHistoryPanel } from './SectionHistoryPanel';
 export { SectionLapList, isLapped } from './SectionLapList';
 export { SectionStreamsNotice } from './SectionStreamsNotice';
+export { SectionReadFailures } from './SectionReadFailures';
 export { DetailCardLinks } from './DetailCardLinks';
 export { SectionStatsCards } from './SectionStatsCards';
 export { SectionEfficiencyCard } from './SectionEfficiencyCard';

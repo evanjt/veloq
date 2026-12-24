@@ -13,12 +13,18 @@ const RIDE_NOTIFICATION_KIND = 'ride_notification';
 interface PulledRideEntry {
   title: string;
   body: string;
+  /** The registry kind that names the entry's channel, absent for an entry from before the engine said. */
+  kind?: string;
+  /** An update of an entry the platform already confirmed, shown only while that entry is in the tray. */
+  replace?: boolean;
 }
 
 interface PulledRideDeps {
   /** The title and body the engine recorded for the ride, or null when it recorded none. */
   readEntry: (activityId: string) => PulledRideEntry | null | Promise<PulledRideEntry | null>;
-  present: (activityId: string, title: string, body: string) => Promise<void>;
+  present: (activityId: string, title: string, body: string, kind?: string) => Promise<void>;
+  /** Whether the tray still holds the ride's entry. Absent where the platform cannot say. */
+  inTray?: (activityId: string) => Promise<boolean>;
   /** Tell the engine the entry was presented, so the ride stops being owed. */
   confirm: (activityId: string, title: string, body: string) => void | Promise<void>;
 }
@@ -47,7 +53,12 @@ export function createPulledRidePoster(deps: PulledRideDeps) {
       if (!entry || !entry.title.trim()) return false;
       const wording = JSON.stringify([entry.title, entry.body]);
       if (posted.get(activityId) === wording) return false;
-      await deps.present(activityId, entry.title, entry.body);
+      // An update of an entry the platform confirmed changes that entry in the
+      // tray and nothing else: one the athlete dismissed is not brought back,
+      // and the update is settled as not shown.
+      const shown =
+        entry.replace && deps.inTray ? await deps.inTray(activityId) : true;
+      if (shown) await deps.present(activityId, entry.title, entry.body, entry.kind);
       posted.set(activityId, wording);
       try {
         await deps.confirm(activityId, entry.title, entry.body);
@@ -55,7 +66,7 @@ export function createPulledRidePoster(deps: PulledRideDeps) {
         // The entry is in the tray; an unconfirmed ride is offered again at the
         // next registration and this handler will not present it twice.
       }
-      return true;
+      return shown;
     } catch {
       return false;
     } finally {

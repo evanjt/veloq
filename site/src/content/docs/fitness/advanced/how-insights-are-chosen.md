@@ -8,6 +8,10 @@ claims:
     proof: src/features/insights/lib/rules.ts
   - says: The section trend card counts the sections that got faster and slower, and lists the faster ones first by their gain, then the unchanged ones, then the slower ones by their loss.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/section_trend.rs#by_relative_change
+  - says: One route with a recent record or a trend gets a card of its own, and two or more share one card that counts them.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/route.rs#candidate
+  - says: A section that changed is named once, by its newest change, and only so many changed sections are named at a time.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/section_changed.rs#LIMIT
   - says: A card's triggering event must be recent enough, and the age limit differs by card.
     proof: src/features/insights/lib/rules.ts#passesRecency
   - says: Some cards need a minimum number of efforts before they speak.

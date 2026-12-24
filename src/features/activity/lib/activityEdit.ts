@@ -64,13 +64,13 @@ export function changedActivityEditFields(
 /**
  * Stores an edit through the engine, which keeps it over every later sync. Only the fields in
  * `changed` are written, over what the activity holds now, so a field set on another device
- * meanwhile stays. False when the engine refuses it.
+ * meanwhile stays. Resolves false when the engine refuses it.
  */
-export function saveActivityEdit(
+export async function saveActivityEdit(
   activityId: string,
   edit: FfiActivityEdit,
   changed: FfiActivityEditField[]
-): boolean {
+): Promise<boolean> {
   return activities.setActivityEdit(activityId, edit, changed);
 }
 

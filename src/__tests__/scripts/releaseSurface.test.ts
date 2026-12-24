@@ -91,6 +91,25 @@ describe('release surface', () => {
     expect(problems.join('\n')).toContain('allowBackup');
   });
 
+  it('names an added and a gone meta-data key once the record holds the section', () => {
+    const tree = manifest([{ name: 'meta-data', attrs: { name: 'lib.telemetry', value: 'on' } }]);
+    const withComponentKey = tree.children![2].children!;
+    withComponentKey[1].children = [{ name: 'meta-data', attrs: { name: 'lib.hidden' } }];
+    const found = surface.surfaceOf(surface.parseBinaryManifest(axmlManifest(tree)));
+    expect(found.metaData).toEqual([
+      'application lib.telemetry',
+      'service lib.SyncService lib.hidden',
+    ]);
+    const record = { ...reviewed, metaData: { 'application lib.old': 'gone' } };
+    const problems: string[] = surface.surfaceProblems(found, record);
+    expect(problems).toEqual([
+      'added meta-data: application lib.telemetry',
+      'added meta-data: service lib.SyncService lib.hidden',
+      'gone meta-data: application lib.old',
+    ]);
+    expect(surface.surfaceProblems(found, reviewed)).toEqual([]);
+  });
+
   it('records the permission guarding a component', () => {
     const tree = manifest([
       component('service', 'lib.Job', {

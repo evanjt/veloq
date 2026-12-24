@@ -31,10 +31,37 @@ jobs:
       - name: Checkout (for the gate check)
         uses: actions/checkout@v7
 
+      # A publish to a registry cannot be taken back, so a tag that names another version than
+      # the tree is refused before anything is staged.
+      - name: Check the tag names the app version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node scripts/check-release-tag.mjs "${{ github.ref_name }}"
+
       - name: Test and E2E Gate on main for the tagged sha
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-main-gates.mjs "${{ github.sha }}"
+
+  # The app release signs and checks the same tag. The registry publish follows it, so a
+  # version the app never shipped is not used up. The publish stays in this workflow: the
+  # registry's trusted publishing names the workflow file.
+  release-run:
+    name: Wait for the tag's Release run
+    needs: main-gates
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout (for the wait)
+        uses: actions/checkout@v7
+
+      - name: Wait for the Release run of this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/wait-release-run.mjs "${{ github.ref_name }}" "${{ github.sha }}"
 
   wheels:
     name: Wheel ${{ matrix.target }}
@@ -62,6 +89,11 @@ jobs:
       - uses: actions/setup-python@v6
         with:
           python-version: '3.11'
+
+      # The wheel holds the link library compiled in, so the licences of its crates travel with it.
+      - name: Write the licence notices
+        shell: bash
+        run: node scripts/generate-rust-notices.mjs --binaries veloq-python --out python/veloq/THIRD_PARTY_NOTICES.txt
 
       - name: Build the wheel
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
@@ -94,6 +126,11 @@ jobs:
         with:
           submodules: recursive
 
+      # The wheel holds the link library compiled in, so the licences of its crates travel with it.
+      - name: Write the licence notices
+        shell: bash
+        run: node scripts/generate-rust-notices.mjs --binaries veloq-python --out python/veloq/THIRD_PARTY_NOTICES.txt
+
       - name: Build the source archive
         uses: PyO3/maturin-action@e83996d129638aa358a18fbd1dfb82f0b0fb5d3b # v1.51.0
         with:
@@ -110,7 +147,7 @@ jobs:
   # the `pypi` environment, so no token is stored.
   publish:
     name: Publish to the package index
-    needs: [wheels, sdist]
+    needs: [wheels, sdist, release-run]
     if: startsWith(github.ref, 'refs/tags/')
     runs-on: ubuntu-24.04
     timeout-minutes: 15

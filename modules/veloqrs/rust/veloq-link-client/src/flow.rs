@@ -9,7 +9,7 @@ use veloq_link::discovery::Phone;
 use veloq_link::driver::Connector;
 use veloq_link::endpoints::Endpoints;
 use veloq_link::pairing::{
-    PAIRING_TTL_SECS, Role, code_room, code_secret, decode_unpadded, encode_proof, proof,
+    PAIRING_TTL_SECS, Role, code_room_and_secret, decode_unpadded, encode_proof, proof,
     proofs_match, room_for,
 };
 use veloq_link::request::Farewell;
@@ -217,11 +217,12 @@ pub fn pair_by_code(
     let code = new_code()?;
     let wait = Duration::from_secs(PAIRING_TTL_SECS as u64);
     show(&spelled_code(&code));
+    let (room, secret) = code_room_and_secret(&code);
     let connection = meet(
         relay,
         settings,
         &identity,
-        &code_room(&code),
+        &room,
         None,
         None,
         wait,
@@ -229,7 +230,7 @@ pub fn pair_by_code(
     let (mut saved, connection, hello) = prove(
         connection,
         identity,
-        code_secret(&code),
+        secret,
         Some(scope),
         settings,
         wait,

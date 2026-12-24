@@ -73,9 +73,25 @@ pub struct FfiQuarantineReport {
     pub recordings_unread: u32,
     /// Unit: count.
     pub route_names_unread: u32,
+    /// Rows of what the athlete set on activities (edits, labels, entries
+    /// typed by hand) the rebuild could not read.
+    /// Unit: count.
+    pub activity_details_unread: u32,
+    /// Rows of strength sessions, sets, rests, equipment and set corrections
+    /// the rebuild could not read.
+    /// Unit: count.
+    pub lifts_unread: u32,
+    /// Rows of kept original files the rebuild could not read.
+    /// Unit: count.
+    pub files_unread: u32,
+    /// Rows of any other table of the athlete's own records the rebuild could
+    /// not read: thresholds, zones, profile values, saved views, week plans,
+    /// forced matches.
+    /// Unit: count.
+    pub others_unread: u32,
     /// Whether anything the athlete owns was lost: a recording, a file
     /// activity with no original, a named route, an own section, a section
-    /// event, a pin, a removed corridor or a setting. The catalogue and the
+    /// event, a pin, a removed corridor, a setting, an activity's edits, a lift, a kept file or any other record. The catalogue and the
     /// geometry versions are never counted, since a sync refills them.
     pub anything_lost: bool,
 }
@@ -91,6 +107,10 @@ impl FfiQuarantineReport {
             || self.intents_unread > 0
             || self.recordings_unread > 0
             || self.route_names_unread > 0
+            || self.activity_details_unread > 0
+            || self.lifts_unread > 0
+            || self.files_unread > 0
+            || self.others_unread > 0
     }
 }
 

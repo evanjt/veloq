@@ -72,8 +72,10 @@ enum VeloqWidgetRefreshTask {
     // Rescheduled first, so a run that is cut short still leaves the next one.
     schedule()
     // The engine stopped writing when the app last went to the background,
-    // and the refresh writes the wellness it pulls.
-    veloq_engine_resume_after_suspension()
+    // and the refresh writes the wellness it pulls. It takes a hold the end of
+    // the run gives back, so a refresh that ends does not stop an import or a
+    // wake still using the engine.
+    _ = veloq_engine_resume_for_wake()
 
     let finish = OneShot()
     task.expirationHandler = {
@@ -81,7 +83,7 @@ enum VeloqWidgetRefreshTask {
       // cancelled, so its answer is discarded when it arrives, but its writes
       // are stopped before the system suspends the app again.
       if finish.claim() {
-        quietEngineIfInBackground(deadlineMs: expiredQuietDeadlineMs)
+        quietEngineIfInBackground(deadlineMs: expiredQuietDeadlineMs, stopNow: true)
         task.setTaskCompleted(success: false)
       }
     }
@@ -105,9 +107,12 @@ enum VeloqWidgetRefreshTask {
   /// Stop the engine writing before the system suspends the app again, since
   /// the library sits in the App Group container and a lock held on it there
   /// at suspension ends the app. Left alone when the athlete has opened the app
-  /// meanwhile. The state is read and the background reported on the main
-  /// thread, where the foreground resume also runs, so the two cannot cross.
-  static func quietEngineIfInBackground(deadlineMs: UInt32) {
+  /// meanwhile. The caller holds the engine open for a wake, and the hold is
+  /// given back here: the engine stops only when no other wake holds it, or at
+  /// once with `stopNow`, which a task the system cut short passes. The state
+  /// is read and the background reported on the main thread, where the
+  /// foreground resume also runs, so the two cannot cross.
+  static func quietEngineIfInBackground(deadlineMs: UInt32, stopNow: Bool = false) {
     let reportBackground = {
       guard UIApplication.shared.applicationState == .background else { return false }
       veloq_engine_entered_background()
@@ -115,7 +120,12 @@ enum VeloqWidgetRefreshTask {
     }
     let inBackground =
       Thread.isMainThread ? reportBackground() : DispatchQueue.main.sync(execute: reportBackground)
-    if inBackground { _ = veloq_engine_prepare_for_suspension(deadlineMs) }
+    if inBackground {
+      _ = veloq_engine_release_wake(deadlineMs, stopNow)
+    } else {
+      // In front the foreground resume owns the engine and clears the holds.
+      _ = veloq_engine_release_wake(0, false)
+    }
   }
 
   /// The snapshot the engine composed, as the file holds it, or nil when there

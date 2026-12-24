@@ -343,6 +343,83 @@ fn each_direction_judges_its_own_attempts() {
     assert!(!is_record(&result, "f2") && !is_record(&result, "r1"));
 }
 
+fn directed_page(
+    attempts: &[Attempt],
+    reverse: &[&str],
+    current: &str,
+) -> crate::RoutePerformanceResult {
+    let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
+    let matches: Vec<crate::ActivityMatchInfo> = attempts
+        .iter()
+        .map(|a| crate::ActivityMatchInfo {
+            activity_id: a.id.clone(),
+            match_percentage: 95.0,
+            direction: if reverse.contains(&a.id.as_str()) {
+                crate::Direction::Reverse
+            } else {
+                crate::Direction::Same
+            },
+        })
+        .collect();
+    route_performances(
+        &ids,
+        Some(&matches),
+        &[],
+        metrics_of(attempts, 0),
+        Some(current),
+        None,
+        &Outings::none(),
+    )
+}
+
+fn standing(result: &crate::RoutePerformanceResult, id: &str) -> (Option<u32>, Option<u32>) {
+    let p = result
+        .performances
+        .iter()
+        .find(|p| p.activity_id == id)
+        .expect("performance present");
+    (p.rank, p.gap)
+}
+
+/// Scenario: a route done forward twice, once in reverse and once cut short outside the band.
+/// Expected behaviour: the engine answers each attempt's place and gap among its own sport and
+/// direction's counted attempts, so the cut-short faster one takes no place and moves no gap, and
+/// the reverse one is not ranked against the forward ones.
+#[test]
+fn each_attempt_answers_its_rank_and_gap_among_the_counted_ones_of_its_direction() {
+    let attempts = vec![
+        attempt("f1", "Run", 4300.0, 1200),
+        attempt("f2", "Run", 4300.0, 1300),
+        attempt("r1", "Run", 4300.0, 1100),
+        attempt("cut", "Run", 3650.0, 900),
+    ];
+
+    let result = directed_page(&attempts, &["r1"], "f1");
+
+    assert_eq!(standing(&result, "f1"), (Some(1), Some(0)));
+    assert_eq!(standing(&result, "f2"), (Some(2), Some(100)));
+    assert_eq!(standing(&result, "cut"), (None, None));
+    // Alone in its direction: nothing to place against, but it is the fastest there.
+    assert_eq!(standing(&result, "r1"), (None, Some(0)));
+}
+
+/// Scenario: two attempts tie for first.
+/// Expected behaviour: both show second with no gap, as a tie for first is no record.
+#[test]
+fn a_tie_for_first_answers_second_with_no_gap() {
+    let attempts = vec![
+        attempt("a", "Run", 4300.0, 1200),
+        attempt("b", "Run", 4300.0, 1200),
+        attempt("c", "Run", 4300.0, 1250),
+    ];
+
+    let result = page(&attempts, &[], "a");
+
+    assert_eq!(standing(&result, "a"), (Some(2), Some(0)));
+    assert_eq!(standing(&result, "b"), (Some(2), Some(0)));
+    assert_eq!(standing(&result, "c"), (Some(3), Some(50)));
+}
+
 /// Scenario: a route attempted twice, the second faster.
 /// Expected behaviour: a pair is not a record. The third attempt can take one.
 #[test]

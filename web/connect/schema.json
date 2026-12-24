@@ -287,6 +287,9 @@
         "activities",
         "sections",
         "routes",
+        "series",
+        "strength",
+        "wellness",
         "settings"
       ],
       "item": {
@@ -937,6 +940,7 @@
       "write": false,
       "reads": [
         "activities",
+        "wellness",
         "settings"
       ],
       "item": null,
@@ -1186,6 +1190,7 @@
       "name": "strength.exercise",
       "write": false,
       "reads": [
+        "activities",
         "strength",
         "settings"
       ],
@@ -1204,6 +1209,7 @@
       "name": "strength.exercises",
       "write": false,
       "reads": [
+        "activities",
         "strength",
         "settings"
       ],
@@ -1264,6 +1270,7 @@
       "name": "strength.lastTime",
       "write": false,
       "reads": [
+        "activities",
         "strength",
         "settings"
       ],
@@ -1500,7 +1507,8 @@
       "write": false,
       "reads": [
         "activities",
-        "series"
+        "series",
+        "settings"
       ],
       "item": {
         "argument": "id",
@@ -1521,7 +1529,8 @@
       "write": false,
       "reads": [
         "activities",
-        "series"
+        "series",
+        "settings"
       ],
       "item": {
         "argument": "id",
@@ -1627,7 +1636,8 @@
       "reads": [
         "activities",
         "series",
-        "routes"
+        "routes",
+        "settings"
       ],
       "item": {
         "argument": "id",
@@ -1649,7 +1659,8 @@
       "reads": [
         "activities",
         "series",
-        "routes"
+        "routes",
+        "settings"
       ],
       "item": {
         "argument": "id",
@@ -1669,7 +1680,8 @@
       "name": "export.sectionGpx",
       "write": false,
       "reads": [
-        "sections"
+        "sections",
+        "settings"
       ],
       "item": {
         "argument": "id",
@@ -1689,7 +1701,8 @@
       "name": "export.sectionFit",
       "write": false,
       "reads": [
-        "sections"
+        "sections",
+        "settings"
       ],
       "item": {
         "argument": "id",
@@ -2006,6 +2019,8 @@
       "name": "settings.thresholdHistory",
       "write": false,
       "reads": [
+        "activities",
+        "wellness",
         "settings"
       ],
       "item": null,
@@ -3185,7 +3200,7 @@
       "item": null,
       "clock": [],
       "hold": null,
-      "description": "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.summary can read what it found.",
+      "description": "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.summary can read what it found. A Veloq library export is restored whole instead, which needs the edit right as well as the import right, is refused without it, and is listed as one change under the computer; its status reads running until the restore ends.",
       "params": {
         "$ref": "#/$defs/FfiLinkImportRef"
       },
@@ -3873,7 +3888,7 @@
               "type": "null"
             }
           ],
-          "description": "The eFTP step this ride caused, the figures the push states. None for\nanything but a ride that moved the accepted eFTP."
+          "description": "The fitness step this activity caused, in the unit it is stated in: a\nride's eFTP in watts, a run's or swim's critical speed in metres per\nsecond. None when it moved nothing."
         },
         "notificationClaim": {
           "anyOf": [
@@ -4048,21 +4063,6 @@
           ],
           "description": "A pool swim's lengths, rests, SWOLF and per-stroke totals. None for\nevery sport but `Swim`."
         },
-        "hrvBeatIntervals": {
-          "type": "array",
-          "items": {
-            "anyOf": [
-              {
-                "type": "number"
-              },
-              {
-                "type": "null"
-              }
-            ]
-          },
-          "description": "The beat intervals of the stored original's `hrv` messages, in file\norder. A slot the device left unset is None, so a gap stays a gap.\nEmpty when the original holds none, is not a FIT file or is not kept.",
-          "unit": "second"
-        },
         "syncFailure": {
           "anyOf": [
             {
@@ -4232,6 +4232,13 @@
             "$ref": "#/$defs/FfiSuppliedPart"
           },
           "description": "Each part of the ride a source gave, with that source, so the page can\nname where each came from when more than one gave something. A part\nVeloq worked out is not listed."
+        },
+        "filledSeries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiFilledSeries"
+          },
+          "description": "Each series a second recording filled where the ride held none, with\nthe source it was read from, so the page can name it beside the source\nof the rest. A series the ride's own source gave is not listed."
         }
       },
       "required": [
@@ -4266,7 +4273,6 @@
         "ledgerChanges",
         "intervalsId",
         "poolSwim",
-        "hrvBeatIntervals",
         "syncFailure",
         "heldBack",
         "stub",
@@ -4288,7 +4294,8 @@
         "seriesOrigin",
         "seriesComputedHere",
         "serverFigures",
-        "suppliedParts"
+        "suppliedParts",
+        "filledSeries"
       ],
       "additionalProperties": false,
       "description": "All data needed to paint the activity detail screen in one call.\nReplaces a fan-out that grew one trace extraction per matched section."
@@ -4427,12 +4434,60 @@
         "unit": {
           "type": "string",
           "description": "`\"W\"` for a ride's eFTP, `\"m/s\"` for a run's critical speed or a\nswim's CSS."
+        },
+        "paceMetricText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The pace after the step per kilometre or per 100 m, with no unit. None\nfor a ride, and for a step that leaves the printed pace unchanged."
+        },
+        "paceImperialText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The pace after the step per mile or per 100 yd, with no unit."
+        },
+        "secondsMetric": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whole seconds the printed pace gained per kilometre or per 100 m,\nnegative when it lost them."
+        },
+        "secondsImperial": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whole seconds the printed pace gained per mile or per 100 yd, negative\nwhen it lost them."
         }
       },
       "required": [
         "before",
         "after",
-        "unit"
+        "unit",
+        "paceMetricText",
+        "paceImperialText",
+        "secondsMetric",
+        "secondsImperial"
       ],
       "additionalProperties": false,
       "description": "What one activity did to the accepted fitness figure: the value before it,\nthe value after, and the unit both are in."
@@ -4764,11 +4819,11 @@
               "type": "null"
             }
           ],
-          "description": "The section's name now, absent when it has none."
+          "description": "The section's name now, or the name its retirement kept when it is\ngone. Absent when it has none."
         },
         "sectionType": {
           "type": "string",
-          "description": "`auto` or `custom`."
+          "description": "`auto` or `custom`, empty for a section that is gone."
         },
         "at": {
           "type": "string"
@@ -4779,7 +4834,22 @@
         },
         "relation": {
           "type": "string",
-          "description": "How the row names the activity: around, fork_around, reanchored_from or\nreanchored_to."
+          "description": "How the row names the activity: around, fork_around, reanchored_from,\nreanchored_to, record_gained, record_lost or reference."
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Whether the section can still be opened: it is in the catalogue, not\ndisabled and not superseded. A merged or dissolved section is not."
+        },
+        "survivor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSectionLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The live section that took the ground of a section that is gone, when\nthe ledger names one."
         },
         "summary": {
           "anyOf": [
@@ -4801,10 +4871,12 @@
         "at",
         "kind",
         "relation",
+        "available",
+        "survivor",
         "summary"
       ],
       "additionalProperties": false,
-      "description": "A ledger row that names one activity, with the section it sits on.\n\n`relation` says how the row names it: `around` and `fork_around` for the\nlists a change attributes, `reanchored_from` and `reanchored_to` for the\ntwo ends of a reference re-anchor. None of them says the activity caused\nthe change.\nIt is where the activity was around the change, never a cause."
+      "description": "A ledger row that names one activity, with the section it sits on.\n\n`relation` says how the row names it: `around` and `fork_around` for the\nlists a change attributes, `reanchored_from` and `reanchored_to` for the\ntwo ends of a reference re-anchor, `record_lost` and `record_gained` for\nthe two ends of a record move, and `reference` for the ride a section's\nline was anchored, set or expanded on. None of them says the activity caused\nthe change.\nIt is where the activity was around the change, never a cause."
     },
     "FfiActivityMembership": {
       "type": "object",
@@ -5544,6 +5616,10 @@
           "type": "boolean",
           "description": "True when this activity's duration is the best across all route attempts"
         },
+        "isRecentPr": {
+          "type": "boolean",
+          "description": "`is_pr`, and this activity started no more than the recent record\nwindow before now. Never true when `is_pr` is false."
+        },
         "trend": {
           "type": "number",
           "description": "-1=slower, 0=neutral, 1=faster, by the route insights' rule: the\nmedian of this attempt and the two before it against the median of\nthe three before those.",
@@ -5619,6 +5695,7 @@
         "routeId",
         "routeName",
         "isPr",
+        "isRecentPr",
         "trend",
         "trendSeconds",
         "usualGapSeconds",
@@ -7946,6 +8023,10 @@
           "type": "boolean",
           "description": "The best is the lap this direction's record stands on, judged over\nevery included traversal. A range's best that is not is only the best\nof the range."
         },
+        "bestIsRecentRecord": {
+          "type": "boolean",
+          "description": "`best_is_record`, and the best's activity started no more than the\nrecent record window before now. Never true when `best_is_record` is\nfalse."
+        },
         "recordTimeSecs": {
           "anyOf": [
             {
@@ -8019,6 +8100,7 @@
         "bestTimeSecs",
         "bestEstimated",
         "bestIsRecord",
+        "bestIsRecentRecord",
         "recordTimeSecs",
         "recordActivityId",
         "recordPaceText",
@@ -9105,8 +9187,8 @@
               "type": "null"
             }
           ],
-          "description": "Intensity factor, 1.0 at threshold.",
-          "unit": "ratio"
+          "description": "Intensity factor as a percentage.",
+          "unit": "percent"
         },
         "cadence": {
           "anyOf": [
@@ -9709,6 +9791,30 @@
       "additionalProperties": false,
       "description": "The totals over the activities a feed filter matches, or over a list of\nids."
     },
+    "FfiFilledSeries": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "The stream kind: `heartrate`, `watts`, `cadence` and so on."
+        },
+        "source": {
+          "$ref": "#/$defs/FfiSourceKind",
+          "description": "The source that recorded it."
+        },
+        "lagSecs": {
+          "type": "number",
+          "description": "The seconds the recording was shifted to line up with the ride."
+        }
+      },
+      "required": [
+        "kind",
+        "source",
+        "lagSecs"
+      ],
+      "additionalProperties": false,
+      "description": "One series of a ride that a second recording filled."
+    },
     "FfiFitnessScreenData": {
       "type": "object",
       "properties": {
@@ -10209,11 +10315,12 @@
         },
         "setNumber": {
           "type": "number",
-          "description": "One-based, so a screen can say \"set 2 of 3\".",
+          "description": "The working number, one-based and skipping warm-ups, so a screen says \"set 2 of 3\" as\nthe set's own row does. A warm-up has no working number: it holds its place among the\nwarm-ups and `warm_up` says to name it so.",
           "unit": "index"
         },
         "setCount": {
           "type": "number",
+          "description": "The working sets of the exercise, warm-ups left out.",
           "unit": "count"
         },
         "reps": {
@@ -16529,7 +16636,7 @@
               "type": "null"
             }
           ],
-          "description": "Keep the rides that start at this Unix time or later; the record and the\nlibrary tables are written whole whatever this says.",
+          "description": "Keep the rides that start at this local wall-clock time or later, in\nseconds as if that clock read UTC, the space activity dates are stored in; the record and the\nlibrary tables are written whole whatever this says.",
           "unit": "second"
         },
         "until": {
@@ -16541,7 +16648,7 @@
               "type": "null"
             }
           ],
-          "description": "Keep the rides that start at this Unix time or earlier; the record and the\nlibrary tables are written whole whatever this says.",
+          "description": "Keep the rides that start at this local wall-clock time or earlier, in\nseconds as if that clock read UTC, the space activity dates are stored in; the record and the\nlibrary tables are written whole whatever this says.",
           "unit": "second"
         },
         "form": {
@@ -17266,7 +17373,7 @@
       "properties": {
         "status": {
           "type": "string",
-          "description": "`connected`, `keyNeeded` or `off` for where the connector stands;\n`rejected`, `malformed`, `unreachable` or `noActivityAccess` for a key\nGarmin did not take; `notKept` for a key Garmin took that the phone's\nkeychain would not keep; `refused` when the athlete declined on the phone."
+          "description": "`connected`, `keyNeeded` or `off` for where the connector stands;\n`rejected`, `malformed`, `unreachable` or `noActivityAccess` for a key\nGarmin did not take; `notKept` for a key Garmin took that the phone's\nkeychain would not keep; `refused` when the athlete declined on the phone;\n`unread` when the phone could not read where the connector stands."
         },
         "account": {
           "anyOf": [
@@ -18751,7 +18858,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "unit": "percent"
         },
         "cadence": {
           "anyOf": [
@@ -21195,6 +21303,18 @@
         "periodDays": {
           "type": "number",
           "unit": "day"
+        },
+        "endTs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Any wall-clock second on the period's last day, in the space activities are dated\nin; absent is today. The weekly rows keep reading the weeks up to today.",
+          "unit": "epoch_second"
         }
       },
       "required": [
@@ -21202,7 +21322,7 @@
         "periodDays"
       ],
       "additionalProperties": false,
-      "description": "What `strength.screen` is asked: the phone's wall clock in seconds and the span\nof days the period reads, as the strength tab picks it."
+      "description": "What `strength.screen` is asked: the phone's wall clock in seconds and the span\nof days the period reads, as the strength tab picks it, and the instant its last\nday falls on when the period closed before today."
     },
     "FfiLinkStrengthDocumentAsk": {
       "type": "object",
@@ -23546,6 +23666,58 @@
       ],
       "description": "Why the map draws no activity, so the tab names its cause rather than\nshowing a bare basemap."
     },
+    "FfiMapOpeningFrame": {
+      "type": "object",
+      "properties": {
+        "south": {
+          "type": "number",
+          "unit": "degree"
+        },
+        "west": {
+          "type": "number",
+          "unit": "degree"
+        },
+        "north": {
+          "type": "number",
+          "unit": "degree"
+        },
+        "east": {
+          "type": "number",
+          "unit": "degree"
+        },
+        "centreLat": {
+          "type": "number",
+          "description": "The centre of the bounds, the latitude half.",
+          "unit": "degree"
+        },
+        "centreLng": {
+          "type": "number",
+          "description": "The centre of the bounds, the longitude half.",
+          "unit": "degree"
+        },
+        "worldSpanning": {
+          "type": "boolean",
+          "description": "The bounds fit only below zoom 3, so the camera jumps to the centre at\n`cluster_zoom` rather than fitting them."
+        },
+        "clusterZoom": {
+          "type": "number",
+          "description": "The zoom the bounds fit at, held to 5 through 9: the web map's zoom\nlevel, which doubles the scale at each step.",
+          "unit": "index"
+        }
+      },
+      "required": [
+        "south",
+        "west",
+        "north",
+        "east",
+        "centreLat",
+        "centreLng",
+        "worldSpanning",
+        "clusterZoom"
+      ],
+      "additionalProperties": false,
+      "description": "Where the Map tab's camera opens: the bounds of the densest cluster of the\nactivities a read keeps, rather than of all of them, so a library spread\nover two continents does not open on the ocean between them."
+    },
     "FfiMapScreenData": {
       "type": "object",
       "properties": {
@@ -23632,6 +23804,21 @@
             }
           ],
           "description": "Names the activities `activities` keeps in the heatmap's tile source,\nso a filter draws its own heat. `None` while the filter keeps every\nactivity the heatmap draws: the whole library's tiles are the answer.\nTwo filters keeping the same activities share a token."
+        },
+        "marksKey": {
+          "type": "string",
+          "description": "The key the page asks `veloq-geo/activity-marks/<key>` under for the\nmarks of `activities`, one point per activity at its start. A read that\nkeeps what the last one kept answers the same key."
+        },
+        "openingFrame": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiMapOpeningFrame"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Where the map opens over `activities`; `None` while there are none."
         }
       },
       "required": [
@@ -23645,7 +23832,9 @@
         "sections",
         "emptyReason",
         "unmapped",
-        "heatmapToken"
+        "heatmapToken",
+        "marksKey",
+        "openingFrame"
       ],
       "additionalProperties": false,
       "description": "Everything the map tab paints with in one call."
@@ -26049,9 +26238,29 @@
           "type": "number",
           "unit": "count"
         },
+        "activityDetailsUnread": {
+          "type": "number",
+          "description": "Rows of what the athlete set on activities (edits, labels, entries\ntyped by hand) the rebuild could not read.",
+          "unit": "count"
+        },
+        "liftsUnread": {
+          "type": "number",
+          "description": "Rows of strength sessions, sets, rests, equipment and set corrections\nthe rebuild could not read.",
+          "unit": "count"
+        },
+        "filesUnread": {
+          "type": "number",
+          "description": "Rows of kept original files the rebuild could not read.",
+          "unit": "count"
+        },
+        "othersUnread": {
+          "type": "number",
+          "description": "Rows of any other table of the athlete's own records the rebuild could\nnot read: thresholds, zones, profile values, saved views, week plans,\nforced matches.",
+          "unit": "count"
+        },
         "anythingLost": {
           "type": "boolean",
-          "description": "Whether anything the athlete owns was lost: a recording, a file\nactivity with no original, a named route, an own section, a section\nevent, a pin, a removed corridor or a setting. The catalogue and the\ngeometry versions are never counted, since a sync refills them."
+          "description": "Whether anything the athlete owns was lost: a recording, a file\nactivity with no original, a named route, an own section, a section\nevent, a pin, a removed corridor, a setting, an activity's edits, a lift, a kept file or any other record. The catalogue and the\ngeometry versions are never counted, since a sync refills them."
         }
       },
       "required": [
@@ -26073,6 +26282,10 @@
         "intentsUnread",
         "recordingsUnread",
         "routeNamesUnread",
+        "activityDetailsUnread",
+        "liftsUnread",
+        "filesUnread",
+        "othersUnread",
         "anythingLost"
       ],
       "additionalProperties": false,
@@ -26267,6 +26480,10 @@
           "type": "number",
           "unit": "second"
         },
+        "bestEstimated": {
+          "type": "boolean",
+          "description": "`best_time` is an estimate: every eligible lap of the record's\ndirection was projected to a gate, so the time and the gain over\n`previous_best_time` are estimated too."
+        },
         "daysAgo": {
           "type": "number",
           "unit": "day"
@@ -26363,6 +26580,7 @@
         "sectionId",
         "sectionName",
         "bestTime",
+        "bestEstimated",
         "daysAgo",
         "achievedDate",
         "sportType",
@@ -26490,7 +26708,7 @@
               "type": "null"
             }
           ],
-          "description": "Seconds faster than the step before. The record's own step is measured\nagainst the best other outing instead. `None` on the first step unless\nthat step is the record.",
+          "description": "Seconds faster than the step before. The record's own step is measured\nagainst the best other outing dated before it instead, and is `None`\nwhen no earlier outing exists.",
           "unit": "second"
         },
         "improvementSpeed": {
@@ -26502,7 +26720,7 @@
               "type": "null"
             }
           ],
-          "description": "Metres per second faster than the step before, with the record's own\nstep measured against the best other outing as `improvement_secs` is.\n`None` on the first step unless that step is the record.",
+          "description": "Metres per second faster than the step before, with the record's own\nstep measured against the best earlier other outing as\n`improvement_secs` is, and `None` with no earlier outing.",
           "unit": "metre_per_second"
         },
         "improvementPace": {
@@ -26685,6 +26903,17 @@
           "description": "The effort from 1 to 10 the athlete set on the review screen, `None`\nwhen the slider was never moved.",
           "unit": "point"
         },
+        "nameTyped": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whether the athlete changed the name on the review screen: `Some(false)`\nis the suggestion left alone, and `None` a recording saved before the\nanswer was kept. A recording that joins another source's activity gives\nit this name only when it is typed."
+        },
         "uploads": {
           "type": "array",
           "items": {
@@ -26715,6 +26944,7 @@
         "athleteId",
         "notes",
         "rpe",
+        "nameTyped",
         "uploads"
       ],
       "additionalProperties": false,
@@ -27656,6 +27886,29 @@
         "isRecord": {
           "type": "boolean",
           "description": "True when this attempt strictly beats every other counted attempt in\nits sport and direction, under the one record rule."
+        },
+        "rank": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The place this attempt takes among the other outings over the route in\nits sport and direction: first only for a strict record, a tie for first\nshowing second. `None` for an attempt that is not counted (partial,\nuntimed, outside the band) and for one with no other outing to place against."
+        },
+        "gap": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Seconds behind the fastest counted attempt in its sport and direction, 0\nfor that attempt. `None` for an attempt that is not counted.",
+          "unit": "second"
         }
       },
       "required": [
@@ -27673,7 +27926,9 @@
         "direction",
         "matchPercentage",
         "outsideDistanceBand",
-        "isRecord"
+        "isRecord",
+        "rank",
+        "gap"
       ],
       "additionalProperties": false,
       "description": "A single performance point for route comparison."
@@ -28460,6 +28715,10 @@
           "type": "boolean",
           "description": "This effort is the lap the direction's record stands on, judged over\nevery included traversal."
         },
+        "isRecentRecord": {
+          "type": "boolean",
+          "description": "`is_record`, and the lap's activity started no more than the recent\nrecord window before now. Never true when `is_record` is false."
+        },
         "estimated": {
           "type": "boolean",
           "description": "The lap's time was projected to a gate rather than timed on the ground."
@@ -28477,6 +28736,7 @@
         "avgHr",
         "avgPower",
         "isRecord",
+        "isRecentRecord",
         "estimated"
       ],
       "additionalProperties": false,
@@ -28615,6 +28875,40 @@
           ],
           "description": "On a record row folded onto a re-cut, the id of that re-cut's row.",
           "unit": "identifier"
+        },
+        "role": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which side of a hand-over the row is: `replaced` for the section that\nleft, `took_over` for the one that stayed, `merged_into` for a section\nfolded into another, `absorbed` for the survivor of that merge. Absent\non a row that names no other section."
+        },
+        "other": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiSectionLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The other section in that hand-over, with its standing now."
+        },
+        "pieceCount": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "For a split, how many sections it left behind.",
+          "unit": "count"
         }
       },
       "required": [
@@ -28624,7 +28918,10 @@
         "atMetres",
         "reason",
         "records",
-        "foldedInto"
+        "foldedInto",
+        "role",
+        "other",
+        "pieceCount"
       ],
       "additionalProperties": false,
       "description": "The headline of a ledger row and at most one reason, computed in the\nengine so no screen does geometry or arithmetic on counts."
@@ -28762,6 +29059,10 @@
           "type": "boolean",
           "description": "The section record for this point's direction: the one traversal that\nbeats every other by time over the whole included history, whatever\nrange the chart shows. False for a tie, a lone traversal, and any point\nwhen the range holds no record traversal."
         },
+        "isRecentBest": {
+          "type": "boolean",
+          "description": "`is_best`, and the lap's activity started no more than the recent record\nwindow before now. Never true when `is_best` is false."
+        },
         "avgPower": {
           "anyOf": [
             {
@@ -28857,6 +29158,7 @@
         "sectionDistance",
         "direction",
         "isBest",
+        "isRecentBest",
         "avgPower",
         "outsideDistanceBand",
         "matchPercentage",
@@ -29051,12 +29353,10 @@
           },
           "description": "Activities whose time streams still have to be fetched"
         },
-        "history": {
-          "type": "array",
-          "items": {
-            "$ref": "#/$defs/FfiSectionHistoryEvent"
-          },
-          "description": "The section's change ledger, oldest first"
+        "historyCount": {
+          "type": "number",
+          "description": "How many rows the section's history card lists: every ledger row but\nthe kept archived states. The rows come from `get_history`.",
+          "unit": "count"
         },
         "geometryVersions": {
           "type": "array",
@@ -29105,7 +29405,7 @@
         "activityRows",
         "mapSignatures",
         "missingTimeStreamIds",
-        "history",
+        "historyCount",
         "geometryVersions",
         "pinnedVersion",
         "blocks",
@@ -29173,6 +29473,10 @@
         "isPr": {
           "type": "boolean",
           "description": "Whether this activity holds the PR for this (section, direction)"
+        },
+        "isRecentPr": {
+          "type": "boolean",
+          "description": "`is_pr`, and this activity started no more than the recent record\nwindow before now. Never true when `is_pr` is false."
         },
         "isComplete": {
           "type": "boolean",
@@ -29279,6 +29583,7 @@
         "lapPaceMetricText",
         "lapPaceImperialText",
         "isPr",
+        "isRecentPr",
         "isComplete",
         "rank",
         "visitCount",
@@ -31140,6 +31445,10 @@
           "type": "boolean",
           "description": "The section's record was set on its most recent outing. The feed card\nand the activity plot both mark a record; this is the same fact keyed by\nsection, so the sections list can mark it too."
         },
+        "latestIsRecentRecord": {
+          "type": "boolean",
+          "description": "`latest_is_record`, and that latest outing started no more than the\nrecent record window before now. Never true when `latest_is_record` is\nfalse."
+        },
         "wellnessLink": {
           "anyOf": [
             {
@@ -31226,6 +31535,7 @@
         "rankScore",
         "sportRankScore",
         "latestIsRecord",
+        "latestIsRecentRecord",
         "wellnessLink",
         "trend",
         "nearbyDistanceMeters",
@@ -31394,6 +31704,10 @@
           "type": "boolean",
           "description": "The section's record was set on its most recent outing. The feed card\nand the activity plot both mark a record; this is the same fact keyed by\nsection, so the sections list can mark it too."
         },
+        "latestIsRecentRecord": {
+          "type": "boolean",
+          "description": "`latest_is_record`, and that latest outing started no more than the\nrecent record window before now. Never true when `latest_is_record` is\nfalse."
+        },
         "wellnessLink": {
           "anyOf": [
             {
@@ -31478,6 +31792,7 @@
         "elevationIsLoss",
         "isLift",
         "latestIsRecord",
+        "latestIsRecentRecord",
         "wellnessLink",
         "trend",
         "nearbyDistanceMeters",
@@ -34958,6 +35273,17 @@
             }
           ]
         },
+        "hrvDate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The day `hrv` was read from. Unit: epoch_second."
+        },
         "hrvSource": {
           "anyOf": [
             {
@@ -34990,6 +35316,17 @@
             }
           ]
         },
+        "rhrDate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The day `rhr` was read from. Unit: epoch_second."
+        },
         "weight": {
           "anyOf": [
             {
@@ -35010,6 +35347,17 @@
               "type": "null"
             }
           ]
+        },
+        "weightDate": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The day `weight` was read from. Unit: epoch_second."
         },
         "fatigue": {
           "anyOf": [
@@ -35194,11 +35542,14 @@
         "formPreviousText",
         "hrv",
         "hrvTrend",
+        "hrvDate",
         "hrvSource",
         "rhr",
         "rhrTrend",
+        "rhrDate",
         "weight",
         "weightTrend",
+        "weightDate",
         "fatigue",
         "fitnessPrevious",
         "fitnessPreviousDate",
@@ -35749,6 +36100,8 @@
     "FfiActivityColumnTrend.intercept",
     "FfiActivityColumnTrend.slope",
     "FfiActivityColumnTrend.spread",
+    "FfiActivityFitnessStep.secondsImperial",
+    "FfiActivityFitnessStep.secondsMetric",
     "FfiActivityRange.averageGrade",
     "FfiActivityRange.averageHeartRate",
     "FfiActivityRange.averageSpeed",
@@ -35767,6 +36120,7 @@
     "FfiFeedFigureRange.max",
     "FfiFeedFigureRange.min",
     "FfiFeedSum.sum",
+    "FfiFilledSeries.lagSecs",
     "FfiLibraryRow.withOriginal",
     "FfiLibraryRow.withStreams",
     "FfiLibraryRow.withTrack",
@@ -35777,7 +36131,6 @@
     "FfiLinkLeanRow.cadence",
     "FfiLinkLeanRow.effort",
     "FfiLinkLeanRow.feel",
-    "FfiLinkLeanRow.intensity",
     "FfiLinkRangeAsk.from",
     "FfiLinkRangeAsk.to",
     "FfiLinkedConnection.endedAt",
@@ -35792,7 +36145,11 @@
     "FfiPreviewPool.activities",
     "FfiPreviewPool.empty",
     "FfiPreviewPool.unreadable",
+    "FfiRoutePerformance.rank",
     "FfiRouteSpread.previewGroups",
-    "FfiUnreadableOriginal.start"
+    "FfiUnreadableOriginal.start",
+    "FfiWellnessSummary.hrvDate",
+    "FfiWellnessSummary.rhrDate",
+    "FfiWellnessSummary.weightDate"
   ]
 }

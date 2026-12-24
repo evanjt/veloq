@@ -281,8 +281,8 @@ describe('DataFieldGrid', () => {
         avgSpeed: 5,
         distance: 1000,
         heartrate: 0,
-        power: 0,
-        cadence: 0,
+        power: null as number | null,
+        cadence: null as number | null,
         elevation: 450,
         elevationGain: 20,
         calories: 10,
@@ -325,6 +325,23 @@ describe('DataFieldGrid', () => {
         });
         await fireEvent.press(tree.getByTestId('data-field-heartrate'));
         await fireEvent.press(tree.getByTestId('data-field-power'));
+        expect(onEmptySensorTap).not.toHaveBeenCalled();
+      });
+
+      it('shows a fresh zero as 0 W and 0 rpm and a tap does nothing', async () => {
+        const { tree, onEmptySensorTap } = await renderGrid({
+          ...METRICS,
+          power: 0,
+          cadence: 0,
+        });
+        expect(tree.getByTestId('data-field-power').props.accessibilityLabel).toBe(
+          'recording.fields.power, 0 W'
+        );
+        expect(tree.getByTestId('data-field-cadence').props.accessibilityLabel).toBe(
+          'recording.fields.cadence, 0 rpm'
+        );
+        await fireEvent.press(tree.getByTestId('data-field-power'));
+        await fireEvent.press(tree.getByTestId('data-field-cadence'));
         expect(onEmptySensorTap).not.toHaveBeenCalled();
       });
 

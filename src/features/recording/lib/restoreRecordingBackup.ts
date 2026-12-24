@@ -3,7 +3,7 @@ import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { useRecordingStore, streamTotals } from '../stores/RecordingStore';
 import { useRecordingLiveStore } from '../stores/RecordingLiveStore';
 import { clearRecordingBackup, loadRecordingBackup } from './storage/recordingBackup';
-import { holdsRecordingStartingIn } from './storage/recordingLibrary';
+import { holdsRecordedActivity } from './storage/recordingLibrary';
 import { sessionReturnRoute } from './sessionReturnRoute';
 import { readWorkoutFollow } from './planFollow';
 import type { RecordingBackup } from '../types';
@@ -82,21 +82,24 @@ export function restoreRecordingBackup(
     rawSpeed: null,
     _lastRawFix: null,
     _rejectedFixes: [],
+    // A ride still in progress that the foreground brings back was not watched while the app was
+    // dead, so its first fix starts a new stretch rather than measuring from the last sample.
+    _anchorNextFix: !live && !stopped,
   });
   return sessionReturnRoute(useRecordingStore.getState());
 }
 
 /**
  * Whether the library already holds this stopped ride, so that reopening it
- * would save it a second time. The device records one ride at a time, so a
- * recorded entry starting inside the ride is that ride, whoever it is stamped
- * with: a trimmed save starts after the ride did. A library that cannot be read
+ * would save it a second time. A resumed ride spans other rides recorded
+ * meanwhile, so the match is the ride's own start or one of its sample times,
+ * which is where a trimmed save starts. A library that cannot be read
  * holds nothing, and the backup is kept.
  */
 export function libraryHoldsRide(backup: RecordingBackup): boolean {
   if (backup.status !== 'stopped') return false;
   try {
-    return holdsRecordingStartingIn(backup.startTime, backup.stopTime ?? backup.savedAt);
+    return holdsRecordedActivity(backup.startTime, backup.streams.time);
   } catch {
     return false;
   }

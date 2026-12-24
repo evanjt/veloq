@@ -34,7 +34,7 @@ jest.mock('@/features/recording/lib/recordingNotification', () => ({
   holdStrengthNotification: jest.fn(),
 }));
 
-jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
+jest.mock('@/shared/app/navigation', () => ({ returnToLiveSession: jest.fn() }));
 
 jest.mock('@/features/recording/lib/liveActivity/bridge', () => ({
   isLiveActivitySupported: jest.fn(() => true),
@@ -49,7 +49,7 @@ const {
   clearRecordingNotification,
   holdStrengthNotification,
 } = require('@/features/recording/lib/recordingNotification');
-const { navigateTo } = require('@/shared/app/navigation');
+const { returnToLiveSession } = require('@/shared/app/navigation');
 const mockBridge = require('@/features/recording/lib/liveActivity/bridge');
 const Notifications = require('expo-notifications');
 const { strength } = require('veloqrs');
@@ -197,7 +197,18 @@ describe('Finish pressed on the lift notification', () => {
       expect.any(Number)
     );
     expect(holdStrengthNotification).toHaveBeenCalledWith('review', 1_800_000_000);
-    expect(navigateTo).toHaveBeenCalledWith('/recording/WeightTraining');
+    expect(returnToLiveSession).toHaveBeenCalledWith('/recording/WeightTraining');
+  });
+
+  it('moves a lift screen already open to its review', async () => {
+    strength.getLiveFocusState.mockReturnValue(focus({}));
+    const { result } = renderHook(() => useLiveStrengthSession());
+    await act(async () => {});
+    expect(result.current.session?.endedAt).toBeUndefined();
+
+    await act(async () => endStrengthSession(1_800_000_000));
+
+    expect(result.current.session?.endedAt).toBe(1_800_000_010);
   });
 
   it('ends the lift at the moment of the press when the press is older than this launch', () => {
@@ -220,7 +231,7 @@ describe('Finish pressed on the lift notification', () => {
     endStrengthSession(1_800_000_000);
 
     expect(strength.editLiveStrengthSession).not.toHaveBeenCalled();
-    expect(navigateTo).not.toHaveBeenCalled();
+    expect(returnToLiveSession).not.toHaveBeenCalled();
   });
 
   it('does not open the screen when the engine refuses the stop', () => {
@@ -229,7 +240,7 @@ describe('Finish pressed on the lift notification', () => {
     });
     endStrengthSession(1_800_000_000);
 
-    expect(navigateTo).not.toHaveBeenCalled();
+    expect(returnToLiveSession).not.toHaveBeenCalled();
   });
 });
 

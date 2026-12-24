@@ -353,6 +353,8 @@ fn encode_column(key: ColumnKey, raw: &[u8]) -> (u8, usize, Vec<u8>) {
 }
 
 pub(super) fn frame(payload: &[u8]) -> Vec<u8> {
+    #[cfg(test)]
+    super::originals::count_deflate();
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::best());
     encoder
         .write_all(payload)
@@ -626,8 +628,65 @@ const UINT16_INVALID: u16 = 0xFFFF;
 /// When the container is truncated, damaged or of a version this reader does
 /// not know.
 pub fn hrv_beat_intervals(bytes: &[u8]) -> Result<Vec<Option<f64>>> {
+    Ok(beats_of(&columns_of(bytes, HRV_MESSAGE, HRV_TIME)?))
+}
+
+/// The beat intervals of a file's tokens, the values [`hrv_beat_intervals`]
+/// gives for the container [`encode`] writes from the same tokens, in the same
+/// order. The fields are read where they sit, grouped as the container groups
+/// them, so the file is not encoded to answer.
+#[must_use]
+pub fn hrv_beat_intervals_of_tokens(tokens: &RawFit<'_>) -> Vec<Option<f64>> {
+    let mut columns: Vec<(ColumnKey, Vec<u8>)> = Vec::new();
+    for segment in &tokens.segments {
+        let mut slots: [Option<(Vec<ColumnKey>, Vec<ColumnKey>)>; 16] =
+            std::array::from_fn(|_| None);
+        for message in &segment.messages {
+            match message {
+                Message::Definition(def) => slots[usize::from(def.local)] = Some(field_keys(def)),
+                Message::Data(data) => {
+                    let Some((standard, developer)) = &slots[usize::from(data.local)] else {
+                        continue;
+                    };
+                    let mut rest = data.body;
+                    for key in standard.iter().chain(developer) {
+                        let size = usize::from(key.size);
+                        if rest.len() < size {
+                            break;
+                        }
+                        let (bytes, after) = rest.split_at(size);
+                        if key.kind == FIELD_STANDARD
+                            && key.global == HRV_MESSAGE
+                            && key.number == HRV_TIME
+                        {
+                            match columns.iter_mut().find(|(known, _)| known == key) {
+                                Some((_, raw)) => raw.extend_from_slice(bytes),
+                                None => columns.push((*key, bytes.to_vec())),
+                            }
+                        }
+                        rest = after;
+                    }
+                }
+            }
+        }
+    }
+    let columns: Vec<Column> = columns
+        .into_iter()
+        .map(|(key, raw)| Column {
+            size: key.size,
+            base_type: key.base,
+            big_endian: key.big_endian,
+            raw,
+        })
+        .collect();
+    beats_of(&columns)
+}
+
+/// The beat intervals held in the `time` columns of `hrv` messages, in column
+/// order and then in file order within each column.
+fn beats_of(columns: &[Column]) -> Vec<Option<f64>> {
     let mut beats = Vec::new();
-    for column in columns_of(bytes, HRV_MESSAGE, HRV_TIME)? {
+    for column in columns {
         if column.base_type != UINT16_BASE {
             continue;
         }
@@ -640,7 +699,7 @@ pub fn hrv_beat_intervals(bytes: &[u8]) -> Result<Vec<Option<f64>>> {
             beats.push((value != UINT16_INVALID).then(|| f64::from(value) / 1000.0));
         }
     }
-    Ok(beats)
+    beats
 }
 
 fn read_definition_with_raw(raw: &[u8]) -> Result<(Vec<u8>, ReadDefinition)> {

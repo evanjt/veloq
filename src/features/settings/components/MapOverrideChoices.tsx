@@ -59,7 +59,7 @@ export function MapOverrideChoices({ family }: { family: string }) {
       {MAP_STYLES_WITH_DEFAULT.map((option) => {
         const label =
           option === 'default'
-            ? t('settings.sameAsExploreMap')
+            ? t('settings.sameAsDefaultStyle')
             : t(STYLE_LABELS[option] as 'settings.light');
         return (
           <Row

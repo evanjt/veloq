@@ -1,5 +1,6 @@
 import '@/composition/lifecycleRegistrations';
-import { Alert, type AlertButton } from 'react-native';
+import { Alert, StyleSheet, type AlertButton } from 'react-native';
+import { colors, opacity } from '@/theme';
 import { act, fireEvent, render, waitFor, within } from '@testing-library/react-native';
 import GarminConnectorScreen from '@/app/garmin-connector';
 import { GarminConnector } from '@/features/settings/components/GarminConnector';
@@ -132,7 +133,7 @@ jest.mock('@/features/recording', () =>
       usePermissionUpgrade: () => ({ upgradePermissions: mockUpgrade, ...mockPermission }),
       useSwitchToApiKey: () => ({
         switchToApiKey: mockSwitchToApiKey,
-        error: mockSwitchError.error,
+        keySheet: null,
       }),
       UseApiKeyButton: jest.requireActual('@/features/recording/components/UseApiKeyButton')
         .UseApiKeyButton,
@@ -145,7 +146,7 @@ jest.mock('@/features/recording', () =>
     () => jest.requireActual('@/features/recording'),
     () => ({
       usePermissionUpgrade: () => ({ upgradePermissions: jest.fn() }),
-      useSwitchToApiKey: () => ({ switchToApiKey: jest.fn(), error: null }),
+      useSwitchToApiKey: () => ({ switchToApiKey: jest.fn(), keySheet: null }),
       useWriteAccessMissing: () => false,
     }),
   ])
@@ -202,12 +203,9 @@ const mockPermission: { error: string | null; offersApiKey: boolean } = {
 
 const mockSwitchToApiKey = jest.fn(async () => {});
 
-const mockSwitchError: { error: string | null } = { error: null };
-
 function clearPermissionFailure() {
   mockPermission.error = null;
   mockPermission.offersApiKey = false;
-  mockSwitchError.error = null;
 }
 
 const fetchSpy = jest.spyOn(global, 'fetch');
@@ -680,17 +678,6 @@ describe('GarminConnector', () => {
         expect(screen.getByText('invented write scope failure')).toBeTruthy();
         expect(screen.queryByTestId('garmin-use-api-key')).toBeNull();
       });
-
-      it('shows a failed sign-out in the same line in place of the upgrade failure', async () => {
-        useAuthStore.setState({ authMethod: 'oauth' });
-        useUploadPermissionStore.setState({ isLoaded: true, hasWritePermission: null });
-        mockPermission.error = 'invented upgrade failure';
-        mockPermission.offersApiKey = true;
-        mockSwitchError.error = 'invented sign-out failure';
-        const screen = await connectedScreen(false);
-        expect(screen.getByText('invented sign-out failure')).toBeTruthy();
-        expect(screen.queryByText('invented upgrade failure')).toBeNull();
-      });
     });
 
     describe('the Garmin connector automatic swap switch', () => {
@@ -796,6 +783,25 @@ describe('GarminConnector', () => {
 
       const sheet = within(await screen.findByTestId('garmin-key-sheet'));
       expect(sheet.getByTestId('garmin-sheet-input')).toBeTruthy();
+    });
+
+    it('stands on a dimmed backdrop and scrolls its steps, so a tall sheet stays reachable', async () => {
+      const screen = await render(<GarminConnector />);
+      fireEvent.press(await screen.findByTestId('garmin-add-key'));
+
+      const backdrop = StyleSheet.flatten(
+        (await screen.findByTestId('garmin-key-sheet-backdrop')).props.style
+      );
+      expect(backdrop.backgroundColor).toBe(opacity.overlay.scrim);
+      const panel = StyleSheet.flatten(screen.getByTestId('garmin-key-sheet').props.style);
+      expect(panel.backgroundColor).not.toBe(colors.surfacePage);
+      expect(panel.flexShrink).toBe(1);
+      const scroll = within(screen.getByTestId('garmin-key-sheet-scroll'));
+      expect(scroll.getByText('login.startGarmin')).toBeTruthy();
+      expect(scroll.getByTestId('garmin-sheet-input')).toBeTruthy();
+      expect(screen.getByTestId('garmin-key-sheet-scroll').props.keyboardShouldPersistTaps).toBe(
+        'handled'
+      );
     });
 
     it('titles the sheet for an athlete who already has intervals.icu, not as a Garmin-only start', async () => {

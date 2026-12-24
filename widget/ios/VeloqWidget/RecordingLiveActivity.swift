@@ -185,7 +185,7 @@ private struct StrengthCardText: View {
           .foregroundStyle(WidgetTheme.Record.foreground)
           .lineLimit(2)
       }
-      if !isStale, let next = state.nextSet {
+      if let next = state.nextSet, !(isStale && stoppedLabel != nil) {
         Text("Next step")
           .widgetFont(.caption, weight: .semibold)
           .foregroundStyle(RecordingCardStyle.secondaryText)

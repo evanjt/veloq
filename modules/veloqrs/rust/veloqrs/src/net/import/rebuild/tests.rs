@@ -167,6 +167,7 @@ fn recording_for(
         athlete_id: None,
         notes: Some("Rode the loop twice".to_string()),
         rpe: Some(7),
+        name_typed: None,
         uploads: Vec::new(),
     }
 }
@@ -727,7 +728,7 @@ mod rederive {
         let second = rederive_all(&mut engine, 5);
 
         assert!(first.changed.is_empty(), "{first:?}");
-        assert_eq!(first.left, 1);
+        assert_eq!(first.left.len(), 1);
         assert_eq!(stream_rows(&engine, key), before);
         assert_eq!(versions(&engine, key), vec![(Part::Series, 0)]);
         assert_eq!(
@@ -985,7 +986,7 @@ mod rederive {
         let pass = rederive_all(&mut engine, 2);
 
         assert_eq!(pass.changed, vec![ride.key.clone()]);
-        assert_eq!(pass.failed, 0);
+        assert_eq!(pass.failed, Vec::<String>::new());
         assert_eq!(facts_of(&engine, &ride.key), ride.facts);
         assert_eq!(versions(&engine, &ride.key), at_current(&engine, &ride.key));
         assert_eq!(library_rows(&engine), library);
@@ -1029,6 +1030,16 @@ mod rederive {
                 .unwrap()
         };
         let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+        // The rides below are held by intervals.icu, which is owed their files
+        // only while it is connected.
+        crate::persistence::library_sources::add(
+            &engine.db,
+            crate::persistence::library_sources::FfiSourceKind::Intervals,
+            None,
+            Some("i900100"),
+            1,
+        )
+        .unwrap();
 
         let fit = ride_in_hundredths();
         let (served_key, fileless_key) = ("i-served-with-file", "i-served-no-file");
@@ -1174,7 +1185,7 @@ mod rederive {
         served_file.assert_calls(1);
         no_file.assert_calls(5);
         anything_else.assert_calls(0);
-        assert_eq!(pass.failed, 0);
+        assert_eq!(pass.failed, Vec::<String>::new());
         assert!(pass.changed.contains(&served_key.to_string()), "{pass:?}");
         assert!(
             !pass.changed.contains(&fileless_key.to_string()),
@@ -1229,7 +1240,7 @@ mod rederive {
             .unwrap();
         let raised = rederive_all(&mut engine, 2);
         assert!(raised.last.is_some(), "the rides are met again");
-        assert_eq!(raised.failed, 0);
+        assert_eq!(raised.failed, Vec::<String>::new());
         assert_eq!(raised.decoded, 1, "{raised:?}");
         assert_eq!(row_of(&engine, served_key, "velocity_smooth"), speed);
         assert_eq!(bodies(&engine), athlete_fields);
@@ -1831,5 +1842,151 @@ mod phone_series {
 
         assert!(first.added.is_empty());
         assert_eq!(second.added, vec![KEY.to_string()]);
+    }
+}
+
+/// Scenario: a GPX stamped in UTC was stored before a zone was inferred for a
+/// file that gives none, so its row sits at its UTC start; the athlete's phone
+/// is ten hours ahead. A FIT whose file gives an offset of zero sits beside it.
+///
+/// Expected behaviour: the GPX row's wall clock moves ten hours on and is
+/// marked inferred; the FIT row is untouched; a second pass decodes neither
+/// original again; a ride a server body replaced is never written.
+mod zone_repair {
+    use super::*;
+    use crate::net::import::rebuild::zone::zone_all;
+    use crate::persistence::ride_zone::{INFERRED_KEY, set_phone_zone};
+
+    const START: i64 = 1_780_866_000;
+
+    fn gpx_bytes() -> Vec<u8> {
+        let mut out = String::from(
+            "<?xml version=\"1.0\" encoding=\"UTF-8\"?>\n<gpx version=\"1.1\" creator=\"test\" \
+             xmlns=\"http://www.topografix.com/GPX/1/1\"><trk><type>running</type><trkseg>\n",
+        );
+        for i in 0..10 {
+            let time = chrono::DateTime::from_timestamp(START + i, 0)
+                .unwrap()
+                .format("%Y-%m-%dT%H:%M:%SZ");
+            out.push_str(&format!(
+                "<trkpt lat=\"{:.6}\" lon=\"7.000000\"><ele>500</ele><time>{time}</time></trkpt>\n",
+                46.0 + i as f64 * 0.0001
+            ));
+        }
+        out.push_str("</trkseg></trk></gpx>\n");
+        out.into_bytes()
+    }
+
+    /// Store `bytes` as a file, then put the row back as an earlier build wrote
+    /// it: the wall clock at the UTC start, with no mark.
+    fn stored_the_old_way(engine: &mut PersistentEngine, format: &str, bytes: &[u8]) -> String {
+        let key = file_source_key(bytes);
+        let prepared = prepare_kept(&key, format, bytes);
+        settle(
+            engine,
+            &key,
+            Kept::Table {
+                source: SourceKind::Files,
+            },
+            bytes,
+            prepared,
+        )
+        .expect("stored");
+        let mut raw = raw_of(engine, &key);
+        let utc = raw["start_date"]
+            .as_str()
+            .unwrap()
+            .trim_end_matches('Z')
+            .to_string();
+        let start = chrono::NaiveDateTime::parse_from_str(&utc, "%Y-%m-%dT%H:%M:%S")
+            .unwrap()
+            .and_utc()
+            .timestamp();
+        raw["start_date_local"] = utc.into();
+        raw.as_object_mut().unwrap().remove(INFERRED_KEY);
+        engine
+            .restore_stored_body(&key, start, &raw.to_string(), None)
+            .unwrap();
+        key
+    }
+
+    fn start_of(engine: &PersistentEngine, key: &str) -> (i64, String) {
+        let date: i64 = engine
+            .db
+            .query_row(
+                "SELECT date FROM activity_bodies WHERE activity_id = ?1",
+                [key],
+                |r| r.get(0),
+            )
+            .unwrap();
+        let local = raw_of(engine, key)["start_date_local"]
+            .as_str()
+            .unwrap()
+            .to_string();
+        (date, local)
+    }
+
+    #[test]
+    fn a_file_with_no_offset_takes_the_phones_clock_and_is_read_once() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let gpx = stored_the_old_way(&mut engine, "gpx", &gpx_bytes());
+        let mut zoned = outdoor_ride();
+        zoned.start_unix = START + 86_400;
+        zoned.utc_offset_secs = 0;
+        let fit = stored_the_old_way(&mut engine, "fit", &zoned.to_fit());
+        let _zone = set_phone_zone(|_| 10 * 3_600);
+
+        let first = zone_all(&mut engine, 1);
+
+        assert_eq!(first.rezoned, vec![gpx.clone()], "{first:?}");
+        assert_eq!(first.read, 1, "{first:?}");
+        let (date, local) = start_of(&engine, &gpx);
+        assert_eq!(date, START + 10 * 3_600);
+        assert_eq!(local, "2026-06-08T07:00:00");
+        assert_eq!(raw_of(&engine, &gpx)[INFERRED_KEY], true);
+        let identity: i64 = engine
+            .db
+            .query_row(
+                "SELECT start_local - start_utc FROM ride_identity WHERE activity_id = ?1",
+                [&gpx],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(identity, 10 * 3_600);
+        let (fit_date, _) = start_of(&engine, &fit);
+        assert_eq!(fit_date, zoned.start_unix, "a file's own zero is a zone");
+        assert!(raw_of(&engine, &fit).get(INFERRED_KEY).is_none());
+
+        for key in [&gpx, &fit] {
+            engine
+                .db
+                .execute(
+                    "UPDATE ride_originals SET body = x'00' WHERE activity_id = ?1",
+                    [key],
+                )
+                .unwrap();
+        }
+        let second = zone_all(&mut engine, 1);
+        assert_eq!(second.last, None, "settled rows are not read again");
+        assert_eq!(start_of(&engine, &gpx).0, START + 10 * 3_600);
+    }
+
+    #[test]
+    fn a_body_the_server_served_is_not_a_file_body() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let gpx = stored_the_old_way(&mut engine, "gpx", &gpx_bytes());
+        crate::persistence::ride_parts::stamp_now(
+            &engine.db,
+            &gpx,
+            crate::persistence::ride_parts::Part::ServerFigures,
+            crate::persistence::Origin::INTERVALS,
+        )
+        .unwrap();
+        let _zone = set_phone_zone(|_| 10 * 3_600);
+
+        let pass = zone_all(&mut engine, 5);
+
+        assert_eq!(pass.last, None);
+        assert_eq!(start_of(&engine, &gpx).0, START);
     }
 }

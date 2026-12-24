@@ -255,6 +255,32 @@ describe('WeekPlanCard', () => {
     expect(raised.mock.calls[0]![0].message).toMatch(/weekPlan\.notSaved/);
   });
 
+  it('says the week is full, without engine text, when the engine refuses a move into a full week', () => {
+    jest.mocked(fitness.getWeekPlan).mockReturnValue([line({ day: '2026-12-27' })]);
+    jest.mocked(fitness.changeWeekPlan).mockImplementation(() => {
+      throw Object.assign(new Error('VeloqError.WeekPlanFull'), { tag: 'WeekPlanFull' });
+    });
+    const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
+    const { getByTestId } = render(<WeekPlanCard today={TUESDAY} activities={[]} />);
+    fireEvent.press(getByTestId('week-plan-move-l1'));
+    const message = raised.mock.calls[0]![0].message;
+    expect(message).toMatch(/weekPlan\.weekFull/);
+    expect(message).not.toMatch(/VeloqError|notSaved/);
+  });
+
+  it('keeps the generic line, with no engine text, for any other refusal', () => {
+    jest.mocked(fitness.getWeekPlan).mockReturnValue([line({ day: '2026-12-27' })]);
+    jest.mocked(fitness.changeWeekPlan).mockImplementation(() => {
+      throw Object.assign(new Error('VeloqError.Refused'), { tag: 'Refused' });
+    });
+    const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
+    const { getByTestId } = render(<WeekPlanCard today={TUESDAY} activities={[]} />);
+    fireEvent.press(getByTestId('week-plan-move-l1'));
+    const message = raised.mock.calls[0]![0].message;
+    expect(message).toMatch(/weekPlan\.notSaved/);
+    expect(message).not.toMatch(/VeloqError|Refused/);
+  });
+
   it('shows a notice when a sheet answer is refused on save', async () => {
     mockOpen.mockResolvedValue({
       kind: 'selected',

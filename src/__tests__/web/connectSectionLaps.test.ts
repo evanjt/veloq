@@ -13,6 +13,7 @@ import {
   LAP_DEFAULT,
   lapValue,
   excludeActivities,
+  includeActivities,
   excludeLaps,
   includeLaps,
   lapRows,
@@ -77,12 +78,31 @@ describe('the bulk lap edits', () => {
 
   it('undoes a batch with the inverse writes, last first', () => {
     const done = excludeLaps('s1', rows.slice(0, 3));
-    expect(undoOf(done)).toEqual([
+    expect(undoOf(done, rows)).toEqual([
       { method: 'section.includeLap', params: { id: 's1', activityId: 'a3', startIndex: 30 } },
       { method: 'section.includeLap', params: { id: 's1', activityId: 'a2', startIndex: 20 } },
     ]);
-    expect(undoOf(undoOf(done))).toEqual(done);
-    expect(undoOf([])).toEqual([]);
+    expect(undoOf(undoOf(done, rows), rows)).toEqual(done);
+    expect(undoOf([], rows)).toEqual([]);
+  });
+
+  it('undoes excluding an activity with the one lap that counted, not the one already excluded', () => {
+    // a2 has lap 20 counted and lap 90 already excluded.
+    expect(undoOf(excludeActivities('s1', rows.slice(0, 2)), rows)).toEqual([
+      { method: 'section.includeLap', params: { id: 's1', activityId: 'a2', startIndex: 20 } },
+    ]);
+  });
+
+  it('undoes including an activity with the laps that were excluded only', () => {
+    const a2 = rows.filter((row) => row.activityId === 'a2');
+    expect(undoOf(includeActivities('s1', a2), rows)).toEqual([
+      { method: 'section.excludeLap', params: { id: 's1', activityId: 'a2', startIndex: 90 } },
+    ]);
+  });
+
+  it('writes nothing to undo an activity write that changed no lap', () => {
+    const a3 = rows.filter((row) => row.activityId === 'a3');
+    expect(undoOf(includeActivities('s1', a3), rows)).toEqual([]);
   });
 });
 

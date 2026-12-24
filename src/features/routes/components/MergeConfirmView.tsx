@@ -17,6 +17,7 @@ import { colors, darkColors, iconSize, layout, spacing, typography } from '@/the
 import { ROW_PREVIEW_HEIGHT, ROW_PREVIEW_WIDTH } from '@/shared/ui/trackRowLayout';
 import { NameText } from '@/shared/ui/NameText';
 import { shortPointsOfEncoded } from '../lib/encodedTrack';
+import { MAX_NAMED_RIDES } from '../lib/departedRides';
 import type {
   MergeConfirmSheetInput,
   MergeConfirmSheetResult,
@@ -32,8 +33,6 @@ import type {
  * out are listed for whichever is kept. Merge waits until a candidate is chosen. The frame is the
  * sheet's scroll view, and the gallery draws the same body in a plain one.
  */
-
-const MAX_NAMED_RIDES = 5;
 
 /**
  * Where the candidate runs, drawn from the line the engine thinned for a row, so two numbered

@@ -634,3 +634,72 @@ fn deleting_a_restored_section_leaves_it_restorable_into_the_auto_section_it_rep
     assert_eq!(superseded_by(&engine, "s_recut").as_deref(), Some("s_auto"));
     assert!(retired_entry(&engine, "s_auto").is_none());
 }
+
+/// Scenario: a rebuild finishes while elevation is still owed, so its diff
+/// holds no counts, and the counts are written once the download is done.
+/// Expected behaviour: the history holds one rebuild row throughout. After the
+/// counts land it keeps the start and the finish the rebuild had, which are
+/// not moved to the end of the download, and carries the real counts.
+#[test]
+fn a_rebuild_that_waited_on_elevation_is_one_row_with_its_first_finish() {
+    use crate::persistence::job_runs::{BackgroundJob, RunKey, RunOutcome, job_run_history_of};
+    let dir = TempDir::new().expect("tempdir");
+    let mut engine = library(&dir, "elevation-owed.db");
+    engine
+        .add_activity("a2".into(), ride(7.1), "Ride".into())
+        .expect("add_activity");
+    assert!(
+        super::elevation_owed(&engine.db).unwrap(),
+        "elevation is owed"
+    );
+    let diff = format!(
+        r#"{{"token":"{}","counts":null,"settings_reset":null}}"#,
+        super::CUTOVER_ID
+    );
+    engine
+        .set_setting(super::CUTOVER_DIFF_KEY, &diff)
+        .expect("store the diff");
+    engine.record_rebuild_run(RunOutcome::Complete, Some(&diff), 1_000, &RunKey::mint());
+    let rows = |engine: &PersistentEngine| {
+        job_run_history_of(&engine.db, BackgroundJob::Cutover, 10).expect("history")
+    };
+    let before = rows(&engine);
+    let [first] = before.as_slice() else {
+        panic!("one row at the rebuild's end");
+    };
+
+    engine
+        .record_elevation_state(&[(
+            "a2".to_string(),
+            crate::persistence::ELEVATION_STATE_UNAVAILABLE,
+        )])
+        .expect("elevation state");
+    std::thread::sleep(std::time::Duration::from_millis(5));
+    engine.fill_cutover_counts();
+
+    let stored: serde_json::Value = serde_json::from_str(
+        &engine
+            .get_setting(super::CUTOVER_DIFF_KEY)
+            .unwrap()
+            .expect("the diff"),
+    )
+    .unwrap();
+    assert!(!stored["counts"].is_null(), "the counts were written");
+    let counts = engine.cutover_counts().expect("counts");
+    let after = rows(&engine);
+    let [run] = after.as_slice() else {
+        panic!("the rebuild reads once, not {} times", after.len());
+    };
+    assert_eq!(run.id, first.id);
+    assert_eq!(run.started_at, first.started_at);
+    assert_eq!(run.finished_at, first.finished_at);
+    assert_eq!(
+        (run.added, run.changed, run.retired),
+        (counts.new, counts.changed, counts.gone)
+    );
+    assert_eq!(
+        engine.get_setting(super::CUTOVER_RUN_KEY).unwrap(),
+        None,
+        "the key is spent once the counts are written"
+    );
+}

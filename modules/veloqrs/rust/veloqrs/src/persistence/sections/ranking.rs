@@ -141,8 +141,11 @@ fn stamp_records(
         for point in points.iter_mut() {
             if point.lap_id == lap.id && point.activity_id == record.activity_id {
                 point.is_best = true;
-                point.is_recent_best =
-                    crate::persistence::records::is_recent_record(point.activity_date, now, crate::persistence::records::RECENT_RECORD_WINDOW_DAYS);
+                point.is_recent_best = crate::persistence::records::is_recent_record(
+                    point.activity_date,
+                    now,
+                    crate::persistence::records::RECENT_RECORD_WINDOW_DAYS,
+                );
             }
         }
     }
@@ -957,10 +960,11 @@ mod workout_trend_encoding_tests {
     /// at 340 s ridden last.
     ///
     /// Expected behaviour: the descent has beaten nothing in its own
-    /// direction, so the banner's PR is the best climb against the next climb.
+    /// direction, so the banner's PR is the best climb, measured against the
+    /// best climb ridden before it.
     #[test]
     fn the_banner_pr_is_a_strict_record_in_one_direction() {
-        // (label, efforts as (date, time, direction), banner PR, the best it beat)
+        // (label, efforts as (date, time, direction), banner PR, the best earlier time it beat)
         type Case<'a> = (&'a str, &'a [(i64, f64, &'a str)], f64, f64);
         let cases: [Case; 2] = [
             (
@@ -972,7 +976,7 @@ mod workout_trend_encoding_tests {
                     (1_700_300_000, 340.0, "reverse"),
                 ],
                 550.0,
-                570.0,
+                585.0,
             ),
             (
                 "the_most_recently_set_record_of_the_two_directions_is_the_banner_pr",
@@ -1227,6 +1231,52 @@ mod workout_trend_encoding_tests {
             let quick = chart.points.iter().find(|p| p.lap_id == "quick").unwrap();
             assert!(quick.estimated);
             assert_eq!(quick.record_gap_secs, Some(-8.0));
+        }
+
+        fn ranks_of(chart: &crate::FfiSectionChartData) -> Vec<(String, Option<u32>)> {
+            let mut ranks: Vec<_> = chart
+                .points
+                .iter()
+                .map(|p| (p.lap_id.clone(), p.rank))
+                .collect();
+            ranks.sort();
+            ranks
+        }
+
+        #[test]
+        fn an_estimated_lap_faster_than_every_timed_one_takes_no_rank() {
+            let chart = chart_from_cutoff(
+                &perf(vec![
+                    (1_000, lap("a", 100.0, 400.0, "same")),
+                    (2_000, lap("b", 104.0, 400.0, "same")),
+                    (3_000, estimated(lap("quick", 95.0, 400.0, "same"))),
+                ]),
+                i64::MIN,
+            );
+            assert_eq!(
+                ranks_of(&chart),
+                vec![
+                    ("a".to_string(), Some(1)),
+                    ("b".to_string(), Some(2)),
+                    ("quick".to_string(), None),
+                ]
+            );
+            assert_eq!(stamped(&chart), vec!["a"]);
+        }
+
+        #[test]
+        fn a_direction_with_only_estimated_laps_still_ranks_them() {
+            let chart = chart_from_cutoff(
+                &perf(vec![
+                    (1_000, estimated(lap("a", 100.0, 400.0, "same"))),
+                    (2_000, estimated(lap("b", 95.0, 400.0, "same"))),
+                ]),
+                i64::MIN,
+            );
+            assert_eq!(
+                ranks_of(&chart),
+                vec![("a".to_string(), Some(2)), ("b".to_string(), Some(1))]
+            );
         }
 
         #[test]

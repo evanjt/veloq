@@ -8,7 +8,7 @@ import { StyleSheet } from 'react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { themePalette } from '@/theme';
 import { ROUTES_LIST_ROUTE, SECTIONS_LIST_ROUTE } from '@/features/settings/lib/insightsListRoutes';
-import { navigateTo } from '@/shared/app/navigation';
+import { navigateTab } from '@/shared/app/navigation';
 import { answerSheet } from '@/__tests__/__shared__/answerSheet';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { getEnrolledLevelAsync } from 'expo-local-authentication';
@@ -65,9 +65,10 @@ jest.mock('react-i18next', () =>
 
 jest.mock('@/shared/app/navigation', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/app/navigation', [
-    () => ({ navigateTo: jest.fn() }),
+    () => ({ navigateTo: jest.fn(), navigateTab: jest.fn() }),
     () => ({
       navigateTo: jest.fn(),
+      navigateTab: jest.fn(),
       goBack: jest.requireActual('@/shared/app/navigation').goBack,
     }),
     () => jest.requireActual('@/shared/app/navigation'),
@@ -688,14 +689,14 @@ describe('StorageStatsPanel', () => {
         ['settings.routesCount', ROUTES_LIST_ROUTE, 2],
         ['settings.sectionsCount', SECTIONS_LIST_ROUTE, 3],
       ])('%s opens its list when pressed', async (key, route, count) => {
-        jest.mocked(navigateTo).mockClear();
+        jest.mocked(navigateTab).mockClear();
         const { getByTestId } = await panelStorageUsedAndFree(null);
         const row = getByTestId(`storage-count-${key}`);
 
         expect(row.props.accessibilityLabel).toBe(`${key}, ${count}`);
         fireEvent.press(row);
 
-        expect(navigateTo).toHaveBeenCalledWith(route);
+        expect(navigateTab).toHaveBeenCalledWith(route);
       });
     });
   });

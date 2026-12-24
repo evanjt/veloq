@@ -1,3 +1,4 @@
+// Changed from the published sevenz-rust2-0.28.0: a block goes on after a checksum failure the caller has seen (vendor/patches/reader-checksum.patch).
 use std::{
     cell::{Cell, RefCell},
     fs::File,

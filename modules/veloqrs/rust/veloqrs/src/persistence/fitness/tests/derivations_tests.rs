@@ -617,6 +617,26 @@ fn each_years_cumulative_ends_on_that_years_total() {
 }
 
 #[test]
+fn a_range_opening_mid_year_carries_the_earlier_part_of_that_year_in_its_running_total() {
+    use crate::remote::protocol::FfiTotalsBucket::Month;
+    let engine = engine_with(vec![
+        on_day_as("a", "Ride", "2025-03-10", Some(50.0)),
+        on_day_as("b", "Ride", "2025-09-10", Some(25.0)),
+    ]);
+
+    let totals = totals_of(&engine, "2025-07-01", "2025-12-31", Month);
+
+    assert_eq!(totals.buckets[0].start_day, "2025-07-01");
+    let counted: u32 = totals.buckets.iter().map(|b| b.total.count).sum();
+    assert_eq!(counted, 1);
+    let days = &totals.cumulative[0].days;
+    assert_eq!(days.len(), 2);
+    assert_eq!(days[0].figures.count, 1);
+    assert_eq!(days[1].figures.count, 2);
+    assert_eq!(days[1].figures.load, 75.0);
+}
+
+#[test]
 fn the_running_bucket_is_partial_and_the_families_narrow_the_read() {
     use crate::FfiSportFamily::Run;
     use crate::remote::protocol::FfiTotalsBucket::Month;

@@ -57,6 +57,11 @@ function shiftDay(day: string, days: number): string {
   return formatLocalDate(addLocalDays(new Date(parts.year, parts.month - 1, parts.day), days));
 }
 
+/** The Monday of the week a line saves to: the next week's while Next week is on. */
+export function savedWeek(monday: string, nextWeek: boolean): string {
+  return nextWeek ? shiftDay(monday, 7) : monday;
+}
+
 /** Whole days from `monday` to `day`, or null when the line has no day. */
 export function dayOffsetOf(monday: string, day: string | undefined): number | null {
   if (day == null) return null;
@@ -110,7 +115,7 @@ function draftOf(
   form: LineForm,
   copiedFromActivityId: string | undefined
 ): FfiWeekPlanDraft {
-  const week = form.nextWeek ? shiftDay(monday, 7) : monday;
+  const week = savedWeek(monday, form.nextWeek);
   const draft: FfiWeekPlanDraft = { week, sport: form.sport, text: form.text.trim() };
   if (form.dayOffset != null) draft.day = shiftDay(week, form.dayOffset);
   if (form.savedWorkoutId != null) draft.savedWorkoutId = form.savedWorkoutId;

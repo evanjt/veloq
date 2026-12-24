@@ -472,48 +472,132 @@ fn a_platform_days_steps_land_in_the_wellness_row_with_their_source() {
     assert_eq!(read(&engine, "2025-03-04").steps, Some(9_000.0));
 }
 
-#[test]
-fn a_platform_total_of_zero_clears_the_stored_sleep_of_that_day_only() {
-    use crate::WholeNumber;
-    use crate::persistence::library_sources::FfiSourceKind;
-    use crate::persistence::wellness::HealthPlatformDay;
-
-    let (_dir, mut engine) = engine();
-    let day = |date: &str, sleep: Option<i64>, steps: Option<f64>| HealthPlatformDay {
+fn platform_day(
+    date: &str,
+    weight: Option<f64>,
+    sleep: Option<i64>,
+    steps: Option<f64>,
+) -> crate::persistence::wellness::HealthPlatformDay {
+    crate::persistence::wellness::HealthPlatformDay {
         date: date.to_string(),
         hrv: None,
         hrv_method: None,
         resting_hr: None,
-        weight: None,
-        sleep_secs: sleep.map(WholeNumber),
+        weight,
+        sleep_secs: sleep.map(crate::WholeNumber),
         steps,
-    };
+    }
+}
+
+fn covering(from: &str, to: &str, kinds: &[&str]) -> crate::persistence::wellness::HealthReadCoverage {
+    crate::persistence::wellness::HealthReadCoverage {
+        from: from.to_string(),
+        to: to.to_string(),
+        kinds: kinds.iter().map(|k| k.to_string()).collect(),
+    }
+}
+
+#[test]
+fn a_covered_weighing_the_read_no_longer_holds_is_cleared_and_the_day_keeps_its_steps() {
+    use crate::persistence::library_sources::FfiSourceKind;
+
+    let (_dir, mut engine) = engine();
+    engine
+        .upsert_health_platform_wellness(
+            FfiSourceKind::AppleHealth,
+            &[platform_day("2025-03-04", Some(700.0), None, Some(5_000.0))],
+        )
+        .unwrap();
+    assert_eq!(read(&engine, "2025-03-04").weight, Some(700.0));
+
+    let changed = engine
+        .write_health_platform_read(
+            FfiSourceKind::AppleHealth,
+            &[platform_day("2025-03-04", None, None, Some(5_000.0))],
+            Some(&covering("2025-03-01", "2025-03-10", &["weight", "steps"])),
+        )
+        .unwrap();
+
+    let day = read(&engine, "2025-03-04");
+    assert_eq!(day.weight, None);
+    assert_eq!(day.steps, Some(5_000.0));
+    assert_eq!(changed, vec!["2025-03-04".to_string()]);
+}
+
+#[test]
+fn a_weighing_of_a_type_the_read_did_not_cover_stays() {
+    use crate::persistence::library_sources::FfiSourceKind;
+
+    let (_dir, mut engine) = engine();
+    engine
+        .upsert_health_platform_wellness(
+            FfiSourceKind::AppleHealth,
+            &[platform_day("2025-03-04", Some(700.0), None, Some(5_000.0))],
+        )
+        .unwrap();
+    engine
+        .write_health_platform_read(
+            FfiSourceKind::AppleHealth,
+            &[platform_day("2025-03-04", None, None, Some(5_200.0))],
+            Some(&covering("2025-03-01", "2025-03-10", &["steps"])),
+        )
+        .unwrap();
+    let day = read(&engine, "2025-03-04");
+    assert_eq!(day.weight, Some(700.0));
+    assert_eq!(day.steps, Some(5_200.0));
+}
+
+#[test]
+fn a_day_outside_the_covered_span_keeps_its_figures() {
+    use crate::persistence::library_sources::FfiSourceKind;
+
+    let (_dir, mut engine) = engine();
     engine
         .upsert_health_platform_wellness(
             FfiSourceKind::AppleHealth,
             &[
-                day("2025-03-04", Some(1_800), Some(5_000.0)),
-                day("2025-03-05", Some(28_800), None),
+                platform_day("2025-02-01", Some(70.0), None, None),
+                platform_day("2025-03-04", Some(71.0), None, None),
             ],
         )
         .unwrap();
-    assert_eq!(read(&engine, "2025-03-04").sleep_secs, Some(1_800));
+    engine
+        .write_health_platform_read(
+            FfiSourceKind::AppleHealth,
+            &[],
+            Some(&covering("2025-03-01", "2025-03-10", &["weight"])),
+        )
+        .unwrap();
+    assert_eq!(read(&engine, "2025-02-01").weight, Some(70.0));
+    let rows: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM wellness WHERE date = '2025-03-04'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(rows, 0, "a covered day left holding nothing has no row");
+}
 
+#[test]
+fn clearing_the_last_figure_removes_the_platforms_row() {
+    use crate::persistence::library_sources::FfiSourceKind;
+
+    let (_dir, mut engine) = engine();
     engine
         .upsert_health_platform_wellness(
             FfiSourceKind::AppleHealth,
-            &[
-                day("2025-03-04", Some(0), None),
-                day("2025-03-05", Some(28_800), None),
-                day("2025-03-06", Some(0), None),
-            ],
+            &[platform_day("2025-03-06", None, Some(25_000), None)],
         )
         .unwrap();
-
-    let cleared = read(&engine, "2025-03-04");
-    assert_eq!(cleared.sleep_secs, None);
-    assert_eq!(cleared.steps, Some(5_000.0));
-    assert_eq!(read(&engine, "2025-03-05").sleep_secs, Some(28_800));
+    engine
+        .write_health_platform_read(
+            FfiSourceKind::AppleHealth,
+            &[],
+            Some(&covering("2025-03-01", "2025-03-10", &["sleep"])),
+        )
+        .unwrap();
     let rows: i64 = engine
         .db
         .query_row(
@@ -523,4 +607,22 @@ fn a_platform_total_of_zero_clears_the_stored_sleep_of_that_day_only() {
         )
         .unwrap();
     assert_eq!(rows, 0);
+}
+
+#[test]
+fn a_read_with_no_coverage_and_no_days_writes_nothing() {
+    use crate::persistence::library_sources::FfiSourceKind;
+
+    let (_dir, mut engine) = engine();
+    engine
+        .upsert_health_platform_wellness(
+            FfiSourceKind::AppleHealth,
+            &[platform_day("2025-03-04", Some(70.0), None, None)],
+        )
+        .unwrap();
+    let changed = engine
+        .write_health_platform_read(FfiSourceKind::AppleHealth, &[], None)
+        .unwrap();
+    assert!(changed.is_empty());
+    assert_eq!(read(&engine, "2025-03-04").weight, Some(70.0));
 }

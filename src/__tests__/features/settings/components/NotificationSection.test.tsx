@@ -1158,11 +1158,17 @@ describe('the notification kind pages', () => {
       });
     });
 
-    it('draws no switch for a family with no rung yet', () => {
-      seed();
-      const { queryByTestId } = render(<NotificationMilestonesPage />);
-      expect(queryByTestId('notification-milestone-runPace')).toBeNull();
-      expect(queryByTestId('notification-milestone-swimPace')).toBeNull();
+    it('draws a switch for every family and writes the pace switch off', () => {
+      const { setOptions } = seed();
+      const { getByTestId } = render(<NotificationMilestonesPage />);
+      expect(getByTestId('notification-milestone-ftp')).toBeTruthy();
+      expect(getByTestId('notification-milestone-swimPace')).toBeTruthy();
+      fireEvent.press(getByTestId('notification-milestone-runPace'));
+      expect(setOptions).toHaveBeenCalledWith(
+        expect.objectContaining({
+          milestoneFamilies: { ftp: true, runPace: false, swimPace: true },
+        })
+      );
       expect(
         milestoneFamilyRows({
           prSource: PrSource.Both,
@@ -1170,8 +1176,8 @@ describe('the notification kind pages', () => {
           significance: SIGNIFICANCE,
           prSports: [],
           fasterSports: [],
-        })
-      ).toHaveLength(1);
+        }).map((row) => row.key)
+      ).toEqual(['ftp', 'runPace', 'swimPace']);
     });
   });
 

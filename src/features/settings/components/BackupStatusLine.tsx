@@ -139,7 +139,7 @@ function wellnessUnprotectedText(t: TFunction, status: BackupStatus | undefined)
 function fullDestinations(failures: Record<string, BackupFailure>, status: BackupStatus): string[] {
   const ids = (status.destinations ?? []).map((destination) => destination.id);
   return Object.keys(failures)
-    .filter((key) => key.endsWith(':objects') && failures[key].kind === 'quota')
+    .filter((key) => key.endsWith(':objects') && failures[key]?.kind === 'quota')
     .map(
       (key) => ids.find((id) => objectFailureId(id) === key) ?? key.slice(0, -':objects'.length)
     );

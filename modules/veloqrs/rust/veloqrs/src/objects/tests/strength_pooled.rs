@@ -88,7 +88,7 @@ fn secondary_muscle_takes_half_of_each_set_in_the_period_read() {
     let _guard = serial_global_state();
     let _tmp = init_global_engine("strength_secondary_activity.db");
     seed_strength();
-    let secondary = muscles::exercise_muscle_groups(CATEGORY)
+    let secondary = muscles::exercise_muscle_groups(CATEGORY, None)
         .iter()
         .find(|muscle| muscle.intensity == 1)
         .unwrap()

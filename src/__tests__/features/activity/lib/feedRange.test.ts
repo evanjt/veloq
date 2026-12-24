@@ -1,4 +1,5 @@
 import {
+  feedOldestDay,
   feedRangeForPreset,
   feedStartPage,
   firstRangePage,
@@ -81,5 +82,33 @@ describe('feed start page', () => {
       oldest: '2026-11-19',
       newest: '2026-12-18',
     });
+  });
+});
+
+describe('feed oldest day', () => {
+  it('reaches a file or Garmin activity older than the intervals.icu census', () => {
+    // The athlete's intervals.icu account starts in 2023, and a file imported
+    // from 2015 is stored beside it. The feed must scroll back to 2015.
+    expect(feedOldestDay('2023-01-10', '2015-03-01')).toBe('2015-03-01');
+  });
+
+  it('keeps the census day when the stored span starts after it', () => {
+    expect(feedOldestDay('2015-03-01', '2015-03-05')).toBe('2015-03-01');
+  });
+
+  it('keeps the census day when the stored span agrees with it', () => {
+    expect(feedOldestDay('2015-03-01', '2015-03-01')).toBe('2015-03-01');
+  });
+
+  it('takes the census day alone when nothing is stored', () => {
+    expect(feedOldestDay('2023-01-10', null)).toBe('2023-01-10');
+  });
+
+  it('takes the stored span alone for a library with no census, such as files or Garmin', () => {
+    expect(feedOldestDay(null, '2015-03-01')).toBe('2015-03-01');
+  });
+
+  it('is null for an empty library', () => {
+    expect(feedOldestDay(null, null)).toBeNull();
   });
 });

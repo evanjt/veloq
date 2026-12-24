@@ -27,6 +27,7 @@ function effortOfPoint(point: FfiSectionChartPoint, rank: number): FfiSectionBes
     ...(point.speedPace !== undefined && { paceText: point.speedPace }),
     ...(point.avgPower !== undefined && { avgPower: point.avgPower }),
     isRecord: point.isBest,
+    isRecentRecord: false,
     estimated: point.estimated,
   };
 }

@@ -21,6 +21,16 @@ const channels = (): VeloqPushChannels | null =>
  */
 export const RECORDED_CHANNEL_ID = 'veloq-activity-recorded';
 
+/**
+ * The channel a kind's entry posts on: the engine's registry kind names it,
+ * and a kind this build does not list, or none, reads as recorded.
+ */
+export function activityChannelId(kind?: string | null): string {
+  return kind && kind !== 'recorded' && kind in ACTIVITY_CHANNEL_NAME_KEYS
+    ? `veloq-activity-${kind}`
+    : RECORDED_CHANNEL_ID;
+}
+
 /** Each kind's channel name: the title of its row in the settings, and the recorded entry's title. */
 export const ACTIVITY_CHANNEL_NAME_KEYS: Record<string, string> = {
   sectionPr: 'notifications.settings.sectionPr',

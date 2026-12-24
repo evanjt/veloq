@@ -47,6 +47,13 @@ describe('canSearchAccount', () => {
       canSearchAccount({ ...NONE, searchText: 'ferry', climbPerKm: { low: 12, high: 30 } })
     ).toBe(false);
   });
+
+  it('offers nothing under a chosen label, which the account cannot narrow', () => {
+    const gravel = new Set(['gravel']);
+    const range = { oldest: '2024-03-01', newest: '2024-03-31' };
+    expect(canSearchAccount({ ...NONE, searchText: 'morning', labels: gravel })).toBe(false);
+    expect(canSearchAccount({ ...NONE, range, labels: gravel })).toBe(false);
+  });
 });
 
 describe('shouldOfferRemoteSearch', () => {

@@ -492,13 +492,13 @@ fn has_fit_magic(prefix: &[u8]) -> bool {
 
 /// Whether the head of a file opens a TCX document.
 fn has_tcx_root(head: &[u8]) -> bool {
-    let head = &head[..head.len().min(HEAD_BYTES)];
+    let head = crate::xml_ride::utf8_text(&head[..head.len().min(HEAD_BYTES)]);
     head.windows(23).any(|w| w == b"<TrainingCenterDatabase")
 }
 
 /// Whether the head of a file opens a GPX or a TCX document.
 pub fn has_xml_ride_root(bytes: &[u8]) -> bool {
-    let head = &bytes[..bytes.len().min(2048)];
+    let head = crate::xml_ride::utf8_text(&bytes[..bytes.len().min(HEAD_BYTES)]);
     let contains = |needle: &[u8]| head.windows(needle.len()).any(|w| w == needle);
     contains(b"<gpx") || contains(b"<TrainingCenterDatabase")
 }
@@ -949,11 +949,35 @@ impl Walk<'_> {
                 return Ok(self.emit(|| failed_with(name, reason)));
             }
         };
+        // The files that hold data, in the order a walk visits them: a block at a
+        // time, each block front to back. A block given up leaves the files after
+        // it in this order unread, and this is where they are named.
+        let ordered: Vec<(usize, String)> = {
+            let listing = archive.archive();
+            let mut held: Vec<(usize, usize)> = listing
+                .stream_map
+                .file_block_index
+                .iter()
+                .enumerate()
+                .filter_map(|(file, block)| block.map(|block| (block, file)))
+                .collect();
+            held.sort();
+            held.into_iter()
+                .filter(|(_, file)| {
+                    let entry = &listing.files[*file];
+                    !entry.is_directory() && !entry.is_anti_item()
+                })
+                .map(|(block, file)| (block, within(prefix, listing.files[file].name())))
+                .collect()
+        };
+        let mut visited = 0usize;
         let mut outcome = Ok(ControlFlow::Continue(()));
         let walked = archive.for_each_entries_with_decision(|entry, data| {
             if entry.is_directory() || entry.is_anti_item() {
                 return Ok(EntryDecision::Continue);
             }
+            let position = visited;
+            visited += 1;
             let entry_name = within(prefix, entry.name());
             let mut watched = Watched {
                 inner: data,
@@ -967,6 +991,9 @@ impl Walk<'_> {
             // what the entry left unread is read through, up to the cap. An
             // entry that cannot be read through is one failed entry, and the
             // blocks after it are still read.
+            // Read before the drain, which sets it on any error: it says whether
+            // the entry's own read already reported a failure.
+            let reported = watched.failed;
             match drained_within(&mut watched, MAX_DRAIN_BYTES) {
                 Ok(true) => Ok(EntryDecision::Continue),
                 Ok(false) => Err(sevenz_rust2::Error::Other(
@@ -977,7 +1004,7 @@ impl Walk<'_> {
                     .into(),
                 )),
                 Err(e) => {
-                    if !watched.failed {
+                    if !reported {
                         let reason = e.to_string();
                         outcome = Ok(self.emit(|| failed(&entry_name, &reason)));
                         if !matches!(outcome, Ok(ControlFlow::Continue(()))) {
@@ -991,11 +1018,28 @@ impl Walk<'_> {
                             .and_then(|inner| inner.downcast_ref::<sevenz_rust2::Error>()),
                         Some(sevenz_rust2::Error::ChecksumVerificationFailed)
                     );
-                    Ok(if checksum {
-                        EntryDecision::Continue
-                    } else {
-                        EntryDecision::SkipBlock
-                    })
+                    if checksum {
+                        return Ok(EntryDecision::Continue);
+                    }
+                    // Any other error gives the block up, and the files after
+                    // this one in it are never visited, so each is reported here.
+                    if let Some((block, _)) = ordered.get(position) {
+                        for (_, left) in ordered[position + 1..]
+                            .iter()
+                            .take_while(|(later, _)| later == block)
+                        {
+                            outcome = Ok(self.emit(|| {
+                                failed(
+                                    left,
+                                    "the entry was not read, the block of the archive holding it did not decode",
+                                )
+                            }));
+                            if !matches!(outcome, Ok(ControlFlow::Continue(()))) {
+                                return Ok(EntryDecision::Stop);
+                            }
+                        }
+                    }
+                    Ok(EntryDecision::SkipBlock)
                 }
             }
         });

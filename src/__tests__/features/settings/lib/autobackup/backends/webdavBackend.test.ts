@@ -95,6 +95,11 @@ function propfind(hrefs: string[]): string {
   return `<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">${entries}</d:multistatus>`;
 }
 
+/** A listing of these sidecars, each beside the backup file it describes. */
+function propfindWithFiles(hrefs: string[]): string {
+  return propfind([...hrefs, ...hrefs.map((href) => href.replace(/\.meta\.json$/, ''))]);
+}
+
 function entryJson(id: string, timestamp: string): string {
   return JSON.stringify({ ...METADATA, id, timestamp });
 }
@@ -218,8 +223,7 @@ describe('webdavBackend', () => {
 
   describe('webdavBackend.listBackups', () => {
     it('reads sidecars from a 207 with mixed namespace prefixes and relative hrefs', async () => {
-      const xml = propfind([
-        '/remote.php/dav/files/athlete/Veloq/',
+      const xml = propfindWithFiles([
         '/remote.php/dav/files/athlete/Veloq/veloq-old.veloqdb.meta.json',
         'https://cloud.example.com/remote.php/dav/files/athlete/Veloq/veloq-new.veloqdb.meta.json',
       ]);
@@ -244,7 +248,7 @@ describe('webdavBackend', () => {
       const base = '/remote.php/dav/files/athlete/Veloq/';
       const days = Array.from({ length: 200 }, (_, i) => i);
       const names = days.map((i) => `veloq-d${String(i).padStart(3, '0')}.veloqdb`);
-      const xml = propfind(names.map((name) => `${base}${name}.meta.json`));
+      const xml = propfindWithFiles(names.map((name) => `${base}${name}.meta.json`));
       let inFlight = 0;
       let peak = 0;
       const fetchMock = jest.fn(async (url: string, init: RequestInit = {}) => {
@@ -268,12 +272,26 @@ describe('webdavBackend', () => {
       expect(peak).toBeLessThanOrEqual(8);
     });
 
+    it('lists no backup for a sidecar whose backup file is not in the listing', async () => {
+      const base = '/remote.php/dav/files/athlete/Veloq/';
+      const xml = propfind([`${base}veloq-backup-2026-03-14-073005.sealed.meta.json`]);
+      const fetchMock = routeFetch({
+        PROPFIND: () => response(207, xml),
+        GET: () =>
+          response(200, entryJson('veloq-backup-2026-03-14-073005.sealed', '2026-03-14T07:30:05.000Z')),
+      });
+
+      await expect(webdavBackend.listBackups()).resolves.toEqual([]);
+      expect(fetchMock.mock.calls.filter(([, init]) => !init?.method)).toEqual([]);
+    });
+
     it('lists a zip that has no sidecar by the instant its name carries', async () => {
       const base = '/remote.php/dav/files/athlete/Veloq/';
       const xml = propfind([
         base,
         `${base}veloq-backup-2026-10-10.zip`,
         `${base}veloq-sidecar.veloqdb.meta.json`,
+        `${base}veloq-sidecar.veloqdb`,
         `${base}holiday.jpg`,
       ]);
       const fetchMock = routeFetch({
@@ -319,7 +337,7 @@ describe('webdavBackend', () => {
     });
 
     it('sends no credential to an absolute href on another scheme or host', async () => {
-      const xml = propfind([
+      const xml = propfindWithFiles([
         SERVER.replace('https:', 'http:') + 'Veloq/veloq-plain.veloqdb.meta.json',
         'https://other.example.org/dav/Veloq/veloq-foreign.veloqdb.meta.json',
         new URL(SERVER).pathname + 'Veloq/veloq-ok.veloqdb.meta.json',
@@ -353,7 +371,7 @@ describe('webdavBackend', () => {
     });
 
     it('skips a corrupt sidecar without losing the rest of the listing', async () => {
-      const xml = propfind([
+      const xml = propfindWithFiles([
         '/remote.php/dav/files/athlete/Veloq/veloq-broken.veloqdb.meta.json',
         '/remote.php/dav/files/athlete/Veloq/veloq-good.veloqdb.meta.json',
       ]);
@@ -378,6 +396,9 @@ describe('webdavBackend', () => {
         `<ns0:response><ns0:href xmlns:ns0="DAV:">${base}veloq-prefixed.veloqdb.meta.json</ns0:href></ns0:response>` +
         `<d:response><d:href>${base}veloq-null.veloqdb.meta.json</d:href></d:response>` +
         `<d:response><d:href>${base}veloq-plain.veloqdb.meta.json</d:href></d:response>` +
+        ['100%-done', 'veloq-prefixed', 'veloq-null', 'veloq-plain']
+          .map((n) => `<d:response><d:href>${base}${n}.veloqdb</d:href></d:response>`)
+          .join('') +
         '</ns0:multistatus>';
       routeFetch({
         PROPFIND: () => response(207, xml),
@@ -396,7 +417,7 @@ describe('webdavBackend', () => {
     });
 
     it('skips a sidecar that parses but lacks a string id or timestamp', async () => {
-      const xml = propfind([
+      const xml = propfindWithFiles([
         '/remote.php/dav/files/athlete/Veloq/veloq-array.veloqdb.meta.json',
         '/remote.php/dav/files/athlete/Veloq/veloq-numeric.veloqdb.meta.json',
         '/remote.php/dav/files/athlete/Veloq/veloq-good.veloqdb.meta.json',
@@ -420,7 +441,7 @@ describe('webdavBackend', () => {
     it('fails the listing when a sidecar stalls after its headers, rather than skipping it', async () => {
       jest.useFakeTimers({ doNotFake: ['nextTick', 'setImmediate'] });
       try {
-        const xml = propfind([
+        const xml = propfindWithFiles([
           '/remote.php/dav/files/athlete/Veloq/veloq-stalled.veloqdb.meta.json',
         ]);
         routeFetch({ PROPFIND: () => response(207, xml), GET: () => stalledResponse() });

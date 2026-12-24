@@ -71,6 +71,12 @@ pub struct FfiRecordingEntry {
     /// when the slider was never moved.
     /// Unit: point.
     pub rpe: Option<u32>,
+    /// Whether the athlete changed the name on the review screen: `Some(false)`
+    /// is the suggestion left alone, and `None` a recording saved before the
+    /// answer was kept. A recording that joins another source's activity gives
+    /// it this name only when it is typed.
+    #[serde(default)]
+    pub name_typed: Option<bool>,
     /// Every upload of the recording's ride, one per target and account, read
     /// from `ride_uploads`. A write of an entry takes the reference, link and
     /// effort of the one to intervals.icu under its athlete from here.
@@ -249,7 +255,8 @@ fn listed_rows() -> String {
     format!(
         "(SELECT id, kind, fit_path, streams_path, activity_type, name, start_time,
                  duration_seconds, distance_meters, elevation_gain, avg_heartrate,
-                 paired_event_id, created_at, engine_activity_id, athlete_id, notes, rpe
+                 paired_event_id, created_at, engine_activity_id, athlete_id, notes, rpe,
+                 name_typed
           FROM recordings
           UNION ALL
           SELECT {OWED_RIDE}.activity_id, 'garmin',
@@ -263,7 +270,7 @@ fn listed_rows() -> String {
                  json_extract(b.raw, '$.total_elevation_gain'),
                  json_extract(b.raw, '$.average_heartrate'),
                  NULL, b.date * 1000.0, {OWED_RIDE}.activity_id,
-                 NULLIF({OWED_RIDE}.account_ref, ''), NULL, NULL
+                 NULLIF({OWED_RIDE}.account_ref, ''), NULL, NULL, NULL
           FROM ride_uploads {OWED_RIDE}
           JOIN activity_bodies b ON b.activity_id = {OWED_RIDE}.activity_id
           WHERE {OWED_RIDE}.target = '{target}' AND {OWED_RIDE}.confirmed_at IS NULL
@@ -304,7 +311,8 @@ fn entry_columns(athlete: &str) -> String {
          r.duration_seconds, r.distance_meters, r.elevation_gain, r.avg_heartrate, \
          r.paired_event_id, r.created_at, COALESCE(u.state, 'localOnly'), \
          COALESCE(u.attempts, 0), u.last_attempt_at, u.last_error, \
-         r.engine_activity_id, {athlete}, r.notes, r.rpe, u.activity_id, u.account_ref"
+         r.engine_activity_id, {athlete}, r.notes, r.rpe, u.activity_id, u.account_ref, \
+         r.name_typed"
     )
 }
 
@@ -331,7 +339,7 @@ fn select_as_sent() -> String {
 /// among them: it is the ride's `ride_uploads` row.
 const RECORDING_COLUMNS: &str = "id, kind, fit_path, streams_path, activity_type, name, \
      start_time, duration_seconds, distance_meters, elevation_gain, avg_heartrate, \
-     paired_event_id, created_at, engine_activity_id, athlete_id, notes, rpe";
+     paired_event_id, created_at, engine_activity_id, athlete_id, notes, rpe, name_typed";
 
 fn row_to_entry(row: &Row) -> SqlResult<FfiRecordingEntry> {
     Ok(FfiRecordingEntry {
@@ -356,6 +364,7 @@ fn row_to_entry(row: &Row) -> SqlResult<FfiRecordingEntry> {
         athlete_id: row.get(18)?,
         notes: row.get(19)?,
         rpe: row.get(20)?,
+        name_typed: row.get(23)?,
         uploads: Vec::new(),
     })
 }
@@ -573,7 +582,7 @@ impl PersistentEngine {
         let changed = conn.execute(
             &format!(
                 "INSERT OR IGNORE INTO recordings ({RECORDING_COLUMNS}) \
-                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
+                 VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)"
             ),
             params![
                 entry.id,
@@ -593,6 +602,7 @@ impl PersistentEngine {
                 entry.athlete_id,
                 entry.notes,
                 entry.rpe,
+                entry.name_typed,
             ],
         )?;
         if changed > 0 {
@@ -808,6 +818,20 @@ impl PersistentEngine {
         }
         crate::net::connectivity::nudge();
         Ok(changed as u32)
+    }
+
+    /// Release one ride whose upload outcome a partial clear dropped, leaving
+    /// it in doubt so its next attempt looks on the target before sending.
+    /// Answers whether it moved: a ride no longer uploading is left alone.
+    pub fn release_stranded_upload(&self, id: &str, now: i64) -> SqlResult<bool> {
+        let Some(key) = upload_key_of(&self.db, id)? else {
+            return Ok(false);
+        };
+        let moved = ride_uploads::release_stranded_one(&self.db, &key, now)?;
+        if moved {
+            crate::net::connectivity::nudge();
+        }
+        Ok(moved)
     }
 
     /// Whether an earlier attempt at the ride may have created its activity
@@ -1101,6 +1125,7 @@ mod tests {
             athlete_id: Some("i296629".to_string()),
             notes: None,
             rpe: None,
+            name_typed: None,
             uploads: Vec::new(),
         }
     }

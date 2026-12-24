@@ -97,6 +97,12 @@ function controlReasonLine(t: TFunction, reason: FfiControlReason | undefined): 
       return t('backgroundJobs.controls.reason.offline');
     case FfiControlReason_Tags.NotStoppable:
       return t('backgroundJobs.controls.reason.notStoppable');
+    case FfiControlReason_Tags.WaitsBehind:
+      return t('backgroundJobs.controls.reason.waitsBehind');
+    case FfiControlReason_Tags.RouteMatchingOff:
+      return t('backgroundJobs.controls.reason.routeMatchingOff');
+    case FfiControlReason_Tags.SignedOut:
+      return t('backgroundJobs.controls.reason.signedOut');
     default:
       return t('backgroundJobs.controls.reason.notOffered');
   }

@@ -16,8 +16,8 @@
         <string id="AllSets">Alle sets</string>
         <string id="StartTitle">Training starten</string>
         <string id="Version">Versie</string>
-        <string id="Waiting">Wachten op het plan</string>
-        <string id="WaitingHint">Start een training in Veloq</string>
+        <string id="Waiting">Nog geen training</string>
+        <string id="WaitingHint">Start er een in Veloq</string>
         <string id="Starting">Training wordt gestart</string>
         <string id="NoAnswer">Veloq reageerde niet</string>
         <string id="NoAnswerHint">Open het krachtscherm op de telefoon</string>
@@ -27,5 +27,31 @@
         <string id="Now">Nu</string>
         <string id="Done">Klaar</string>
         <string id="NoLift">Geen training bezig</string>
+        <string id="StartEmpty">Leeg</string>
+        <string id="ExercisesOne">$1$ oefening</string>
+        <string id="ExercisesMany">$1$ oefeningen</string>
+        <string id="SetsOne">$1$ set</string>
+        <string id="SetsMany">$1$ sets</string>
+        <string id="TimesOne">$1$ keer</string>
+        <string id="TimesMany">$1$ keer</string>
+        <string id="PhoneAway">Telefoon buiten bereik</string>
+        <string id="PhoneAwayHint">Houd hem dichtbij, Bluetooth aan</string>
+        <string id="OpenVeloq">Open Veloq op de telefoon</string>
+        <string id="PressStart">Druk op START</string>
+        <string id="Paused">Gepauzeerd</string>
+        <string id="LapEnds">LAP beëindigt de set</string>
+        <string id="StartedAt">Gestart $1$</string>
+        <string id="StatusTitle">Status</string>
+        <string id="StatusPhone">Telefoon</string>
+        <string id="StatusVeloq">Veloq</string>
+        <string id="StatusHolds">Bevat</string>
+        <string id="StatusToSend">Te verzenden</string>
+        <string id="InReach">Binnen bereik</string>
+        <string id="NotInReach">Buiten bereik</string>
+        <string id="NotHeard">Nog niets gehoord</string>
+        <string id="AgoSeconds">$1$ s geleden</string>
+        <string id="AgoMinutes">$1$ min geleden</string>
+        <string id="AgoHours">$1$ u geleden</string>
+        <string id="ClearEmpty">Lege training wissen</string>
     </strings>
 </resources>

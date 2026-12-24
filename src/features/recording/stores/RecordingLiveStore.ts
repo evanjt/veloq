@@ -1,6 +1,12 @@
 import { create } from 'zustand';
 import type { FfiRouteFollow, FfiRouteTurn } from 'veloqrs';
 
+/** A course is taken only from a fix moving faster than this, in metres per second. */
+export const MIN_COURSE_SPEED_MPS = 1;
+
+/** How long a course is held through fixes that carry none, counted from the fix it came from. */
+export const HEADING_HOLD_MS = 10_000;
+
 /**
  * Live values the recording session produces and the screen only displays.
  * They are not part of the recorded activity, so they live beside the
@@ -10,8 +16,13 @@ import type { FfiRouteFollow, FfiRouteTurn } from 'veloqrs';
 interface RecordingLiveState {
   currentLocation: { latitude: number; longitude: number } | null;
   accuracy: number | null;
-  /** Compass heading of the last fix in degrees from north, null when the device gave none. */
+  /**
+   * Course over ground in degrees from north, from the last moving fix that carried one and held
+   * for HEADING_HOLD_MS. Null when none is held.
+   */
   heading: number | null;
+  /** Wall time the held heading was taken from its fix, null when no heading is held. */
+  headingTakenAt: number | null;
   /** Wall time of the last location callback, any accuracy. Null before the first fix. */
   lastFixAt: number | null;
   /**
@@ -55,7 +66,8 @@ interface RecordingLiveState {
   setFix: (
     location: { latitude: number; longitude: number },
     accuracy: number | null,
-    heading?: number | null
+    course?: number | null,
+    speed?: number | null
   ) => void;
   setAutoPaused: (autoPaused: boolean) => void;
   setBackgroundTrackingFailed: (failed: boolean) => void;
@@ -67,6 +79,7 @@ export const useRecordingLiveStore = create<RecordingLiveState>((set) => ({
   currentLocation: null,
   accuracy: null,
   heading: null,
+  headingTakenAt: null,
   lastFixAt: null,
   entryFix: null,
   autoPaused: false,
@@ -86,9 +99,30 @@ export const useRecordingLiveStore = create<RecordingLiveState>((set) => ({
 
   clearRouteChoice: () => set({ routeChoice: null }),
 
-  setFix: (location, accuracy, heading = null) => {
-    set({ currentLocation: location, accuracy, heading, lastFixAt: Date.now() });
-  },
+  setFix: (location, accuracy, course = null, speed = null) =>
+    set((state) => {
+      const now = Date.now();
+      if (course !== null && course >= 0 && speed !== null && speed > MIN_COURSE_SPEED_MPS) {
+        return {
+          currentLocation: location,
+          accuracy,
+          heading: course,
+          headingTakenAt: now,
+          lastFixAt: now,
+        };
+      }
+      const held =
+        state.heading !== null &&
+        state.headingTakenAt !== null &&
+        now - state.headingTakenAt <= HEADING_HOLD_MS;
+      return {
+        currentLocation: location,
+        accuracy,
+        heading: held ? state.heading : null,
+        headingTakenAt: held ? state.headingTakenAt : null,
+        lastFixAt: now,
+      };
+    }),
 
   setAutoPaused: (autoPaused) => set({ autoPaused }),
 
@@ -102,6 +136,7 @@ export const useRecordingLiveStore = create<RecordingLiveState>((set) => ({
       currentLocation: null,
       accuracy: null,
       heading: null,
+      headingTakenAt: null,
       lastFixAt: null,
       entryFix: null,
       autoPaused: false,

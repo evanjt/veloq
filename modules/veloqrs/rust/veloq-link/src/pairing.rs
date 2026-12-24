@@ -135,6 +135,8 @@ const CODE_KDF_SALT: &[u8] = b"veloq link code";
 /// the 2^60 codes with a cheap hash, whether in advance or while the athlete
 /// types.
 fn code_key(code: &str) -> [u8; 32] {
+    #[cfg(test)]
+    KEY_RUNS.with(|runs| runs.set(runs.get() + 1));
     use argon2::{Algorithm, Argon2, Params, Version};
     let params = Params::new(CODE_KDF_KIB, CODE_KDF_PASSES, CODE_KDF_LANES, Some(32))
         .expect("the cost constants are within Argon2's bounds");
@@ -145,15 +147,37 @@ fn code_key(code: &str) -> [u8; 32] {
     key
 }
 
+#[cfg(test)]
+thread_local! {
+    /// How many times this thread has stretched a code, for the tests that
+    /// hold the derivation to one run per code.
+    static KEY_RUNS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
 /// The room a code names, from the stretched key, so the script and the phone
 /// meet without either holding a QR payload.
 pub fn code_room(code: &str) -> String {
-    URL_SAFE_NO_PAD.encode(hmac_sha256(&code_key(code), &[b"room"]))
+    room_of(&code_key(code))
 }
 
 /// The secret a code stands for, which both sides prove they hold.
 pub fn code_secret(code: &str) -> [u8; SECRET_BYTES] {
-    hmac_sha256(&code_key(code), &[b"secret"])
+    secret_of(&code_key(code))
+}
+
+/// The room and the secret a code names, from one stretch of its key: each
+/// stretch is the slow part, so a caller that needs both takes them here.
+pub fn code_room_and_secret(code: &str) -> (String, [u8; SECRET_BYTES]) {
+    let key = code_key(code);
+    (room_of(&key), secret_of(&key))
+}
+
+fn room_of(key: &[u8; 32]) -> String {
+    URL_SAFE_NO_PAD.encode(hmac_sha256(key, &[b"room"]))
+}
+
+fn secret_of(key: &[u8; 32]) -> [u8; SECRET_BYTES] {
+    hmac_sha256(key, &[b"secret"])
 }
 
 /// The port the phone asks for first when it answers a direct link: below the
@@ -493,6 +517,16 @@ mod tests {
         assert_ne!(code_room(code), code_room("K7QXM2PDW4HP"));
         assert_ne!(code_secret(code), code_secret("K7QXM2PDW4HP"));
         assert_ne!(code_room(code), URL_SAFE_NO_PAD.encode(code_secret(code)));
+    }
+
+    #[test]
+    fn a_code_costs_one_stretch_for_its_room_and_its_secret() {
+        let code = "K7QXM2PDW4HN";
+        let before = KEY_RUNS.with(|runs| runs.get());
+        let (room, secret) = code_room_and_secret(code);
+        assert_eq!(KEY_RUNS.with(|runs| runs.get()) - before, 1);
+        assert_eq!(room, code_room(code));
+        assert_eq!(secret, code_secret(code));
     }
 
     /// A UTC day: 2023-11-14.

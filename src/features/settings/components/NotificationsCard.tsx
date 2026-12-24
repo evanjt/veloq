@@ -12,14 +12,13 @@ import { useTranslation } from 'react-i18next';
 
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
-import { useCanNotify } from '@/shared/app/source/sessionNotify';
 import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { PermissionNotice, TextLink } from '@/shared/ui';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
 
 import { useNotificationsEligible } from '../hooks/useFeedAsk';
-import { useNotifyTiming } from '../hooks/useNotifyTiming';
+import { useNotifyAnswer } from '../hooks/useNotifyAnswer';
 import {
   NOTIFICATION_LINE_KEY,
   notificationLine,
@@ -39,11 +38,13 @@ export function NotificationsCard() {
   const authMethod = useAuthStore((s) => s.authMethod);
   const isDemoMode = useAuthStore((s) => s.isDemoMode);
   const source = sourceFor({ authMethod, isDemoMode });
-  const canNotify = useCanNotify(source);
+  const { canEnable, garminKeyLost, garminSupplies, timing } = useNotifyAnswer(source);
   const line = notificationLine({
     source,
-    canNotify,
-    timing: timingFor(source, useNotifyTiming()),
+    canNotify: canEnable,
+    timing: timingFor(source, timing),
+    garminSupplies,
+    garminKeyLost,
   });
 
   const eligible = useNotificationsEligible();

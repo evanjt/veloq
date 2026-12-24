@@ -538,6 +538,170 @@ fn a_pack_gives_back_an_original_to_a_ride_whose_rows_the_library_holds() {
     assert_eq!(original_of(&target.db, "src-file-aa").unwrap(), Some(other));
 }
 
+/// Scenario: the old phone held a ride with the watch's file as its original
+/// and the phone's own recording beside it. The new phone holds the ride with
+/// the original already, then restores the pack.
+///
+/// Expected behaviour: the held original stays the original, and the file
+/// beside it comes back. A packed original that differs from the held one is
+/// held beside it too, and bytes the library holds are not stored twice.
+#[test]
+fn a_pack_restored_over_a_ride_with_an_original_keeps_the_files_it_holds() {
+    use crate::persistence::originals::{extra_originals_of, original_of, set_aside};
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    let packed = seed_imported_ride(&source, "src-file-aa");
+    let phone = b"<gpx><trk>the phone</trk></gpx>".to_vec();
+    set_aside(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Phone,
+        "gpx",
+        &phone,
+        7,
+    )
+    .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
+    let pack = pack_bytes(dir.path(), &sealing, "2023-11");
+
+    let target = engine();
+    import_pack(&target.db, &pack, &sealing.dek).unwrap();
+    target
+        .db
+        .execute("DELETE FROM ride_original_extras", [])
+        .unwrap();
+    assert!(
+        extra_originals_of(&target.db, "src-file-aa")
+            .unwrap()
+            .is_empty()
+    );
+
+    import_pack(&target.db, &pack, &sealing.dek).unwrap();
+
+    assert_eq!(
+        original_of(&target.db, "src-file-aa").unwrap(),
+        Some(packed.clone())
+    );
+    assert_eq!(
+        extra_originals_of(&target.db, "src-file-aa").unwrap(),
+        vec![phone.clone()]
+    );
+
+    // A second restore stores nothing twice.
+    import_pack(&target.db, &pack, &sealing.dek).unwrap();
+    assert_eq!(count(&target, "ride_original_extras"), 1);
+
+    // A held original that differs from the packed one stays the original and
+    // the packed one is held beside it.
+    let other = crate::fit::synthetic::outdoor_ride().to_fit();
+    target
+        .db
+        .execute("DELETE FROM ride_original_extras", [])
+        .unwrap();
+    crate::persistence::originals::replace_original(
+        &target.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &other,
+        5,
+    )
+    .unwrap();
+    target
+        .db
+        .execute("DELETE FROM ride_original_extras", [])
+        .unwrap();
+    let packed_again = {
+        let again = engine();
+        let bytes = seed_imported_ride(&again, "src-file-aa");
+        drop(again);
+        bytes
+    };
+    import_pack(&target.db, &pack, &sealing.dek).unwrap();
+    assert_eq!(original_of(&target.db, "src-file-aa").unwrap(), Some(other));
+    let beside = extra_originals_of(&target.db, "src-file-aa").unwrap();
+    assert!(beside.contains(&packed), "the packed original is held");
+    assert!(beside.contains(&phone), "the packed extra is held");
+}
+
+/// Scenario: a health store session was kept, a device's FIT replaced it as the
+/// original, and the ride is sealed and restored in a fresh library.
+///
+/// Expected behaviour: the session text comes back beside the original as a
+/// health file with the digest it had, and a pack written when health files
+/// were filed as FIT entries restores them as health too.
+#[test]
+fn a_health_file_set_aside_for_a_fit_keeps_its_format_through_a_pack() {
+    use crate::persistence::originals::{extra_files_of, replace_original};
+    let dir = tempfile::tempdir().unwrap();
+    let source = engine();
+    seed_imported_ride(&source, "src-file-aa");
+    source.db.execute("DELETE FROM ride_originals", []).unwrap();
+    source
+        .db
+        .execute("DELETE FROM ride_original_extras", [])
+        .unwrap();
+    let session = serde_json::to_vec(&crate::persistence::health_session::HealthSession {
+        record_id: "h1".to_string(),
+        kind: "running".to_string(),
+        start_unix: 1_700_000_000,
+        ..Default::default()
+    })
+    .unwrap();
+    keep_original(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::AppleHealth,
+        "health",
+        &session,
+        3,
+    )
+    .unwrap();
+    replace_original(
+        &source.db,
+        "src-file-aa",
+        crate::persistence::SourceKind::Garmin,
+        "fit",
+        &crate::fit::synthetic::outdoor_ride().to_fit(),
+        4,
+    )
+    .unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_pack_backup(
+        &source.db,
+        dir.path(),
+        &sealing,
+        &mut Counter(40),
+        &|| None,
+        &[],
+    )
+    .unwrap();
+    let pack = pack_bytes(dir.path(), &sealing, "2023-11");
+
+    let target = engine();
+    import_pack(&target.db, &pack, &sealing.dek).unwrap();
+
+    let held = extra_files_of(&target.db, "src-file-aa").unwrap();
+    assert_eq!(held, vec![("health".to_string(), session.clone())]);
+
+    // A health file named as a FIT, as an older pack wrote it.
+    assert_eq!(format_of_file("fit", &session), "health");
+    assert_eq!(
+        format_of_file("fit", &crate::fit::synthetic::outdoor_ride().to_fit()),
+        "fit"
+    );
+    assert_eq!(format_of_file("gpx", &session), "gpx");
+}
+
 /// Scenario: rides keep a GPX original and a TCX original, are sealed, and a
 /// fresh library restores them from the pack.
 ///
@@ -711,16 +875,64 @@ fn a_pack_stops_storing_once_the_stop_trips() {
     let (sealing, _) = sealed_library(dir.path());
     let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
     let target = engine();
-    let asked = std::cell::Cell::new(0);
 
     let done = store_pack_until(&target.db, &bytes, &sealing.dek, &|| {
-        asked.set(asked.get() + 1);
-        asked.get() > 1
+        count(&target, "activities") >= 1
     })
     .unwrap();
 
     assert_eq!(done.stored, 1);
     assert_eq!(count(&target, "activities"), 1);
+}
+
+/// Scenario: the athlete chooses Delete library while a pack restore is
+/// between its check for a stop and its write. The wipe commits and moves the
+/// install, then the insert gets the write lock.
+///
+/// Expected behaviour: the stop is asked again inside the write's own
+/// transaction, so the ride is not stored into the emptied library.
+#[test]
+fn a_ride_is_not_stored_into_a_library_wiped_after_the_stop_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+    let wiped = std::cell::Cell::new(false);
+
+    let done = store_pack_until(&target.db, &bytes, &sealing.dek, &|| wiped.replace(true)).unwrap();
+
+    assert_eq!(done, PackImport::default());
+    assert_eq!(count(&target, "activities"), 0);
+    assert_eq!(count(&target, "ride_originals"), 0);
+}
+
+/// Scenario: the library is replaced while a restore derives what its rides
+/// owe, after every ride is stored.
+///
+/// Expected behaviour: nothing is derived into the new library, and the same
+/// library derives them when it is still the open one.
+#[test]
+fn a_restore_derives_nothing_into_a_library_that_moved() {
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let target = engine();
+    store_pack_until(&target.db, &bytes, &sealing.dek, &|| false).unwrap();
+    let owed = |conn: &Connection| -> i64 {
+        conn.query_row(
+            "SELECT (SELECT COUNT(*) FROM activity_metrics) + (SELECT COUNT(*) FROM signatures)",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap()
+    };
+    let before = owed(&target.db);
+
+    derive_restored(&target.db, 3, &|| true).unwrap();
+    assert_eq!(owed(&target.db), before, "a moved library is not written");
+
+    derive_restored(&target.db, 3, &|| false).unwrap();
+    assert!(owed(&target.db) > before, "the open library derives them");
 }
 
 #[test]
@@ -1103,4 +1315,75 @@ fn packs_listed_without_their_manifest_are_offered_by_the_month_in_their_name() 
     assert_eq!(offer.rides, 0);
     assert_eq!(offer.bytes, 1149.0);
     assert!(offer.activity.is_none());
+}
+
+/// Scenario: the app goes to the background while a pack restore is inside one
+/// ride's write, on iOS where a transaction open at suspension ends in a
+/// termination.
+///
+/// Expected behaviour: the suspension is not quiet until that write ends, and
+/// the next ride waits for the resume before it writes.
+#[test]
+fn a_pack_restore_is_held_by_the_suspension_inside_each_rides_write() {
+    use crate::persistence::suspension::{
+        entered_background, is_suspended, prepare_for_suspension, resume_after_suspension,
+    };
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::tempdir().unwrap();
+    let (sealing, _) = sealed_library(dir.path());
+    let bytes = pack_bytes(dir.path(), &sealing, "2023-11");
+    let path = dir.path().join("target.db");
+    let target = crate::persistence::PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    drop(target);
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let (done_tx, done_rx) = mpsc::channel();
+    let restore_path = path.clone();
+    let dek = sealing.dek.clone();
+    let restore = crate::threads::spawn_named("veloq-test-rst", move || {
+        let conn =
+            crate::persistence::seal::pack_run::open_run_connection(restore_path.to_str().unwrap())
+                .unwrap();
+        // The second ask is the one inside the first ride's transaction.
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            if asked.get() == 2 {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            }
+            false
+        };
+        let done = store_pack_until(&conn, &bytes, &dek, &stop).unwrap();
+        done_tx.send(done.stored).unwrap();
+    });
+    entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+    entered_background();
+    let (quiet_tx, quiet_rx) = mpsc::channel();
+    let suspender = std::thread::spawn(move || {
+        quiet_tx
+            .send(prepare_for_suspension(Duration::from_secs(10)))
+            .unwrap();
+    });
+    assert!(
+        quiet_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the suspension is not quiet while a ride is being written"
+    );
+
+    release_tx.send(()).unwrap();
+    assert_eq!(quiet_rx.recv_timeout(Duration::from_secs(10)), Ok(true));
+    suspender.join().unwrap();
+    assert!(is_suspended());
+    assert!(
+        done_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the next ride waits for the resume"
+    );
+
+    resume_after_suspension();
+    assert_eq!(done_rx.recv_timeout(Duration::from_secs(10)), Ok(3));
+    restore.join().unwrap();
 }

@@ -285,19 +285,23 @@ pub fn stream_backfill_progress() -> StreamBackfillSnapshot {
 ///
 pub fn stop_stream_backfill() {
     BACKFILL.cancelled.store(true, Ordering::SeqCst);
-    if BACKFILL.running.load(Ordering::SeqCst) {
-        hold_autostart();
+    hold_autostart();
+}
+
+/// The stop, recorded on `conn`: the same as [`stop_stream_backfill`], for a
+/// caller that already holds the library's connection.
+pub(crate) fn stop_stream_backfill_on(conn: &rusqlite::Connection) {
+    BACKFILL.cancelled.store(true, Ordering::SeqCst);
+    if crate::net::backfill_pass::store_hold(conn, STREAM_HOLD_KEY).is_err() {
+        log::warn!(
+            "[StreamBackfill] the stop could not be recorded, so the next sync may ask again"
+        );
     }
 }
 
 /// Record the athlete's stop.
 fn hold_autostart() {
-    let recorded = crate::error::with_engine(|e| e.set_setting(STREAM_HOLD_KEY, "held"));
-    if !matches!(recorded, Ok(Ok(()))) {
-        log::warn!(
-            "[StreamBackfill] the stop could not be recorded, so the next sync may ask again"
-        );
-    }
+    crate::net::backfill_pass::store_hold_in_engine(STREAM_HOLD_KEY, "StreamBackfill");
 }
 
 /// Whether a stop holds the automatic start: one was recorded and no yes has
@@ -481,6 +485,13 @@ pub(crate) fn reconnected() -> Option<FfiStartOutcome> {
 /// the same tracks twice.
 pub fn consent_stream_backfill() -> FfiStartOutcome {
     release_autostart_hold();
+    // The stop's phase is lifted with its hold, or the row keeps reading held
+    // for a pass that was told yes.
+    if !BACKFILL.running.load(Ordering::SeqCst)
+        && stream_backfill_progress().phase == STREAM_PHASE_STOPPED
+    {
+        set_phase(crate::ffi::FfiStreamBackfillPhase::Idle);
+    }
     let elevation_owed = crate::error::with_reader(
         crate::net::elevation_backfill::pooled_elevation_backfill_remaining,
     );
@@ -776,6 +787,7 @@ pub fn run_stream_backfill(transport: &Transport, athlete_id: &str) -> StreamBac
         log::info!("[Streams] backfill refused: a pass is already in flight");
         return StreamBackfillRun::Refused;
     };
+    BACKFILL.cancelled.store(false, Ordering::SeqCst);
     run_in_slot(
         slot,
         engine_install(),
@@ -863,7 +875,6 @@ fn run_pass(install: u64, session: &LiveSource) -> StreamBackfillRun {
         .and_then(Result::ok)
         .map_or(0, |(_, bytes)| bytes);
     BACKFILL.estimate_bytes.store(priced, Ordering::Relaxed);
-    BACKFILL.cancelled.store(false, Ordering::SeqCst);
     BACKFILL.total.store(queue.len() as u32, Ordering::Relaxed);
     BACKFILL.completed.store(0, Ordering::Relaxed);
     BACKFILL.stored.store(0, Ordering::Relaxed);
@@ -1157,6 +1168,7 @@ pub fn start_stream_backfill() -> FfiStartOutcome {
     let Some(slot) = BACKFILL.claim() else {
         return FfiStartOutcome::Busy;
     };
+    BACKFILL.cancelled.store(false, Ordering::SeqCst);
     BACKFILL.stopped_offline.store(false, Ordering::SeqCst);
     if crate::net::connectivity::is_offline() {
         log::info!("[Streams] backfill deferred: offline");

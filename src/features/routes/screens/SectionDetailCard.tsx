@@ -166,8 +166,10 @@ function SectionDetailCardContent({
   // Disabled state from section data
   const isSectionDisabled = isSectionRetired(section);
 
-  // The ledger: stored versions, the pin, and every change with its context.
+  // The ledger: stored versions and the pin. Only the count of changes is read here; the history
+  // card reads the rows.
   const ledger = useSectionLedger(id, ledgerBundle);
+  const historyCount = detail?.historyCount ?? 0;
 
   // Section CRUD actions (rename, delete, toggle disable, exclude/include,
   // reference activity, rematch) - extracted into a hook for clarity.
@@ -407,7 +409,7 @@ function SectionDetailCardContent({
           onOpenInMap={openInMap}
           onEditBounds={startTrim}
           onOpenHistory={openHistory}
-          historyCount={ledger.history.length}
+          historyCount={historyCount}
           onOpenExport={hasLine ? openExport : undefined}
           onEditLayout={editLayout}
           tint={options.headerTintColor}
@@ -432,7 +434,7 @@ function SectionDetailCardContent({
     openHistory,
     openExport,
     hasLine,
-    ledger.history.length,
+    historyCount,
     editLayout,
     startTrim,
   ]);

@@ -184,3 +184,12 @@ func folderIsUbiquitous(_ folder: URL) -> Bool {
   let values = try? folder.resourceValues(forKeys: [.isUbiquitousItemKey])
   return values?.isUbiquitousItem == true
 }
+
+/// Whether the folder is on the phone's own storage. The On My iPhone provider keeps its
+/// folders in a shared app-group container, while iCloud Drive and every other provider
+/// answer from elsewhere. A folder in iCloud Drive, or one the system cannot say about,
+/// reads as not.
+func folderIsOnPhone(_ folder: URL) -> Bool {
+  if folderIsUbiquitous(folder) { return false }
+  return folder.standardizedFileURL.path.contains("/Containers/Shared/AppGroup/")
+}

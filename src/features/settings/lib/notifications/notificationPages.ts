@@ -23,18 +23,16 @@ export const PR_SOURCE_CHOICES: readonly {
 type FamilyKey = keyof NotificationOptions['milestoneFamilies'];
 
 /**
- * The fitness families the athlete can switch, in the order they are drawn, and whether the
- * engine announces a step in each yet. Only FTP has a rung; a family with none is left off the
- * page, since its switch would promise a push that never comes.
+ * The fitness families the athlete can switch, in the order they are drawn. The engine announces
+ * a step in each, so each has a switch.
  */
 const MILESTONE_FAMILIES: readonly {
   key: FamilyKey;
   labelKey: ParseKeys;
-  hasRung: boolean;
 }[] = [
-  { key: 'ftp', labelKey: 'notifications.settings.familyFtp', hasRung: true },
-  { key: 'runPace', labelKey: 'notifications.settings.familyRunPace', hasRung: false },
-  { key: 'swimPace', labelKey: 'notifications.settings.familySwimPace', hasRung: false },
+  { key: 'ftp', labelKey: 'notifications.settings.familyFtp' },
+  { key: 'runPace', labelKey: 'notifications.settings.familyRunPace' },
+  { key: 'swimPace', labelKey: 'notifications.settings.familySwimPace' },
 ];
 
 interface MilestoneFamilyRow {
@@ -43,9 +41,9 @@ interface MilestoneFamilyRow {
   value: boolean;
 }
 
-/** The switches the Fitness milestones page draws: one per family that has a rung. */
+/** The switches the Fitness milestones page draws: one per family. */
 export function milestoneFamilyRows(options: NotificationOptions): MilestoneFamilyRow[] {
-  return MILESTONE_FAMILIES.filter((family) => family.hasRung).map(({ key, labelKey }) => ({
+  return MILESTONE_FAMILIES.map(({ key, labelKey }) => ({
     key,
     labelKey,
     value: options.milestoneFamilies[key],

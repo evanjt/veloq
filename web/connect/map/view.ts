@@ -76,8 +76,8 @@ export type MapState = {
   base: PageBase | null;
   /** The first day the timeline shows, `YYYY-MM-DD`; null starts at the first activity. */
   since: string | null;
-  /** The map draped over the elevation model and tilted. */
-  terrain: boolean;
+  /** The map draped over the elevation model and tilted; null where the address names neither. */
+  terrain: boolean | null;
   /** The last day the timeline shows, `YYYY-MM-DD`; null shows every day. */
   until: string | null;
   /** Whether the floating panel is open; false folds it to its chip. */
@@ -111,7 +111,7 @@ export function mapQuery(state: MapState): [string, string][] {
   if (state.colour !== 'sport') query.push(['colour', state.colour]);
   if (state.base) query.push(['base', state.base]);
   if (state.since) query.push(['since', state.since]);
-  if (state.terrain) query.push(['terrain', '1']);
+  if (state.terrain !== null) query.push(['terrain', state.terrain ? '1' : '0']);
   if (state.until) query.push(['until', state.until]);
   if (!state.panel) query.push(['panel', 'closed']);
   return query;
@@ -137,6 +137,10 @@ export function mapHash(state: MapState): string {
   return write({ screen: 'map', id: null, query: mapQuery(state) });
 }
 
+/** The terrain an address names: on for `1`, off for `0`, and none for anything else. */
+const readTerrain = (value: string | null): boolean | null =>
+  value === '1' ? true : value === '0' ? false : null;
+
 /** The state in a route's query; anything unknown reads as the default. */
 export function readMapQuery(route: Route): MapState {
   const get = (key: string) => queryValue(route, key);
@@ -158,7 +162,7 @@ export function readMapQuery(route: Route): MapState {
     view: readViewport(get('view')),
     colour: COLOURINGS.find((colouring) => colouring === get('colour')) ?? 'sport',
     base: BASES.find((base) => base === get('base')) ?? null,
-    terrain: get('terrain') === '1',
+    terrain: readTerrain(get('terrain')),
     since: dayOrNull(get('since')),
     until: dayOrNull(get('until')),
     panel: get('panel') !== 'closed',
@@ -299,16 +303,37 @@ export function toggleFamily(
 /** The UTC calendar day, `YYYY-MM-DD`, that an epoch second falls on. */
 export const isoDay = (seconds: number) => new Date(seconds * 1000).toISOString().slice(0, 10);
 
+/**
+ * The epoch seconds the timeline keeps: `from` inclusive, `upTo` exclusive, each the start of a
+ * UTC day, so a day is kept in full. Null leaves that end open.
+ */
+export type KeptSeconds = { from: number | null; upTo: number | null };
+
+/** The start of a UTC day `YYYY-MM-DD` in epoch seconds, or null when the text names no day. */
+const dayStartSeconds = (day: string): number | null => {
+  const seconds = Date.parse(`${day}T00:00:00Z`) / 1000;
+  return Number.isFinite(seconds) ? seconds : null;
+};
+
+/** The seconds the timeline keeps, from the first day to the last, both inclusive. */
+export function keptSeconds(since: string | null, until: string | null): KeptSeconds {
+  const end = until === null ? null : dayStartSeconds(until);
+  return {
+    from: since === null ? null : dayStartSeconds(since),
+    upTo: end === null ? null : end + DAY_SECONDS,
+  };
+}
+
 /** The activities from the first day to the last, both inclusive; null leaves that end open. */
 export function within<A extends { date: number }>(
   rows: readonly A[],
   since: string | null,
   until: string | null
 ): A[] {
-  return rows.filter((row) => {
-    const day = isoDay(row.date);
-    return (since === null || day >= since) && (until === null || day <= until);
-  });
+  const { from, upTo } = keptSeconds(since, until);
+  return rows.filter(
+    (row) => (from === null || row.date >= from) && (upTo === null || row.date < upTo)
+  );
 }
 
 export type MonthMark = {

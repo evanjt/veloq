@@ -1672,7 +1672,7 @@ const NOW_WALL: i64 = WEIGHT_TRAINING_BASE + 2 * DAY + 1_000;
 
 #[test]
 fn the_period_is_the_days_ending_tonight_and_the_weeks_are_seven_days_each() {
-    let (start, end, weeks) = crate::objects::strength::screen_windows(NOW_WALL, 7, STRENGTH_WEEKS);
+    let (start, end, weeks) = crate::objects::strength::screen_windows(NOW_WALL, 7, None, STRENGTH_WEEKS);
     let day_start = |ts: i64| ts.div_euclid(DAY) * DAY;
     assert_eq!(end, day_start(NOW_WALL) + DAY - 1);
     assert_eq!(start, day_start(NOW_WALL) - 6 * DAY);
@@ -1684,6 +1684,42 @@ fn the_period_is_the_days_ending_tonight_and_the_weeks_are_seven_days_each() {
     for pair in weeks.windows(2) {
         assert_eq!(pair[1].start_ts, pair[0].end_ts + 1.0);
     }
+}
+
+#[test]
+fn a_period_that_closed_before_today_counts_only_its_own_days() {
+    let engine = engine_with_strength();
+    let first_day_end = WEIGHT_TRAINING_BASE.div_euclid(DAY) * DAY + DAY - 1;
+    let activity_count = |ask: &str| {
+        let request = write_request("strength.screen", ask);
+        let got: Value = serde_json::from_str(&answer_from(
+            &engine.db,
+            &Caller::default(),
+            &request,
+        ))
+        .expect("a JSON reply");
+        assert!(got.get("error").is_none(), "{got}");
+        got["result"]["summary"]["activityCount"].as_u64().unwrap()
+    };
+    let to_today = format!(r#"{{"nowWallSeconds":{NOW_WALL},"periodDays":30}}"#);
+    assert_eq!(activity_count(&to_today), 2);
+    let closed = format!(
+        r#"{{"nowWallSeconds":{NOW_WALL},"periodDays":30,"endTs":{first_day_end}}}"#
+    );
+    assert_eq!(activity_count(&closed), 1);
+    let none = format!(r#"{{"nowWallSeconds":{NOW_WALL},"periodDays":30,"endTs":null}}"#);
+    assert_eq!(activity_count(&none), 2);
+}
+
+#[test]
+fn the_period_ends_on_the_day_it_is_given_and_the_weeks_still_end_tonight() {
+    let day_start = |ts: i64| ts.div_euclid(DAY) * DAY;
+    let end_ts = NOW_WALL - 5 * DAY;
+    let (start, end, weeks) =
+        crate::objects::strength::screen_windows(NOW_WALL, 7, Some(end_ts), STRENGTH_WEEKS);
+    assert_eq!(end, day_start(end_ts) + DAY - 1);
+    assert_eq!(start, day_start(end_ts) - 6 * DAY);
+    assert_eq!(weeks[3].end_ts, (day_start(NOW_WALL) + DAY - 1) as f64);
 }
 
 fn reply_from(engine: &PersistentEngine, caller: &Caller, request: &str) -> Value {
@@ -3087,6 +3123,42 @@ fn saved_id(engine: &mut PersistentEngine, ask: &str) -> String {
 }
 
 #[test]
+fn a_workout_read_and_saved_straight_back_keeps_every_weight() {
+    let mut engine = linked_strength_engine();
+    let id = saved_id(
+        &mut engine,
+        r#"{"name":"Legs","exercises":[{"category":7,"sets":[{"reps":8,"weight":16.25},{"reps":8,"weight":1.125}]}],"groups":[]}"#,
+    );
+    let read = reply(
+        &engine,
+        &format!(r#"{{"id":1,"method":"strength.workout","params":{{"id":"{id}"}}}}"#),
+    );
+    let workout = &read["result"]["workout"];
+    let again = json!({
+        "id": id,
+        "name": "Legs renamed",
+        "exercises": workout["exercises"],
+        "groups": workout["groups"],
+    });
+    let saved = written(
+        &mut engine,
+        &write_request("strength.saveWorkout", &again.to_string()),
+    );
+    assert!(saved.get("error").is_none(), "{saved}");
+    let reread = reply(
+        &engine,
+        &format!(r#"{{"id":2,"method":"strength.workout","params":{{"id":"{id}"}}}}"#),
+    );
+    let weights: Vec<&Value> = reread["result"]["workout"]["exercises"][0]["sets"]
+        .as_array()
+        .expect("sets")
+        .iter()
+        .map(|set| &set["weight"])
+        .collect();
+    assert_eq!(weights, vec![&json!(16.25), &json!(1.125)], "{reread}");
+}
+
+#[test]
 fn saved_views_are_kept_arranged_and_removed_over_the_link() {
     let mut engine = linked_strength_engine();
     let saved = written(
@@ -4042,6 +4114,30 @@ fn export_estimate_is_a_read_and_answers_the_rides_and_bytes() {
     assert!(refused.contains("plain"), "{refused}");
 }
 
+/// Scenario: the Connect export pane asks `export.estimate` for every form before it
+/// offers them, on a phone whose recovery key is not saved, so no sealed export can be
+/// made. Expected behaviour: the estimate refuses `encrypted` by the rule `export.begin`
+/// applies, naming that form first so the pane disables it; the open form still answers;
+/// and once a key is held the sealed form answers too.
+#[test]
+fn export_estimate_refuses_the_sealed_form_while_no_recovery_key_is_held() {
+    use crate::persistence::seal::{OsRandom, Sealing};
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = PersistentEngine::in_memory().unwrap();
+    let conn = &engine.db;
+    crate::remote::export::hold_seal(None);
+    let refused = export_estimate(conn, json!({"form": "encrypted"})).unwrap_err();
+    assert!(refused.contains("recovery key"), "{refused}");
+    assert!(refused.contains("`encrypted`"), "{refused}");
+    let open = export_estimate(conn, json!({"form": "decrypted"})).unwrap();
+    assert_eq!(open["rides"], 0);
+    let held = Sealing::new(b"a held secret", &mut OsRandom).expect("a data key");
+    crate::remote::export::hold_seal(Some(held));
+    let sealed = export_estimate(conn, json!({"form": "encrypted"}));
+    crate::remote::export::hold_seal(None);
+    assert_eq!(sealed.expect("a held key answers")["rides"], 0);
+}
+
 #[test]
 fn export_begin_refuses_a_missing_form_an_unknown_form_and_the_retired_originals_field() {
     assert!(export_options(json!({"since": null})).is_err());
@@ -4568,6 +4664,24 @@ fn engine_with_every_domain() -> PersistentEngine {
             )],
         )
         .expect("a planned event");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                     start_date, name, distance_meters, duration_secs)
+             VALUES ('pool1', 'Swim', 0, 0, 0, 0, 1700000000, 'Lane swim', 0, 0)",
+            [],
+        )
+        .expect("a swim");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                           elapsed_time, elevation_gain, sport_type)
+             VALUES ('pool1', 'Lane swim', 1700000000, 0, 0, 0, 0, 'Swim')",
+            [],
+        )
+        .expect("a swim's figures");
     store_streams(&engine, "i1");
     engine
         .set_interval_body(
@@ -4630,6 +4744,7 @@ fn every_read_answered(
                 "compare.curves" => r#"{"ids":["r1","r2"],"kind":"power"}"#.to_owned(),
                 "feed.sparklines" => r#"{"days":100000}"#.to_owned(),
                 "insights.plannedEvents" => r#"{"oldestTs":0,"newestTs":2000000000}"#.to_owned(),
+                "activity.detail" => r#"{"id":"pool1"}"#.to_owned(),
                 "fitness.loads" => r#"{"startTs":0,"endTs":2000000000}"#.to_owned(),
                 "fitness.activities" => {
                     r#"{"startTs":0,"endTs":2000000000,"sportFamilies":[],"pair":null}"#.to_owned()
@@ -4667,17 +4782,37 @@ const EMPTY_IN_THE_FIXTURE: &[&str] = &["feed.highlights", "fitness.zones", "fit
 /// computed-at field, with no argument naming it. Two answers a second apart differ whatever
 /// was written between them, so the domain check leaves them out.
 const READS_THE_WALL_CLOCK: &[&str] = &[
-    "export.activityGpx",
-    "export.activityFit",
-    "export.routeGpx",
-    "export.routeFit",
-    "export.sectionGpx",
-    "export.sectionFit",
     "fitness.hrCurve",
     "fitness.powerCurve",
     "fitness.paceCurve",
     "fitness.curveSet",
 ];
+
+/// An export's answer with the instant it was made taken out, so two answers differ only when
+/// the file they carry does. A GPX loses its `<time>` lines. A FIT file is binary and carries
+/// the clock in its header, so it is compared by its name and length.
+fn without_export_time(name: &str, answer: &Value) -> Value {
+    if !name.starts_with("export.") {
+        return answer.clone();
+    }
+    let mut answer = answer.clone();
+    if let Some(content) = answer["result"]["file"]["content"]
+        .as_str()
+        .map(str::to_owned)
+    {
+        let kept = if name.ends_with("Gpx") {
+            content
+                .lines()
+                .filter(|line| !line.trim_start().starts_with("<time>"))
+                .collect::<Vec<_>>()
+                .join("\n")
+        } else {
+            format!("{} bytes", content.len())
+        };
+        answer["result"]["file"]["content"] = json!(kept);
+    }
+    answer
+}
 
 /// A write one domain's rows take, run against the engine.
 type Write = (Domain, Box<dyn Fn(&mut PersistentEngine)>);
@@ -4701,15 +4836,47 @@ fn a_write_moves_only_the_answers_that_declare_its_domain() {
                     .upsert_activity_bodies(&[(
                         "i3".into(),
                         1_737_100_000,
-                        r#"{"id":"i3","type":"Swim","name":"Lake lengths","moving_time":900}"#
+                        r#"{"id":"i3","type":"Swim","name":"Lake lengths","moving_time":900,"icu_ftp":287}"#
                             .into(),
                     )])
                     .expect("an activity");
+                // A strength activity the exercise history joins for its name and date.
+                engine
+                    .db
+                    .execute(
+                        "INSERT OR REPLACE INTO activity_metrics (activity_id, name, date,
+                             distance, moving_time, elapsed_time, elevation_gain, sport_type)
+                         VALUES ('watch-1', 'Garage session', 1737000000, 0, 0, 0, 0,
+                                 'WeightTraining')",
+                        [],
+                    )
+                    .expect("a renamed strength activity");
             }),
         ),
         (
             Domain::Series,
-            Box::new(|engine| store_streams(engine, "i2")),
+            Box::new(|engine| {
+                store_streams(engine, "i2");
+                // The pool swim's file lands: its lengths and the pool's size.
+                engine
+                    .db
+                    .execute(
+                        "INSERT INTO swim_lengths (activity_id, length_index, elapsed_secs,
+                             total_strokes) VALUES ('pool1', 0, 30.0, 18)",
+                        [],
+                    )
+                    .expect("a length");
+                engine
+                    .db
+                    .execute(
+                        "INSERT INTO pool_swims (activity_id, pool_length_m) VALUES ('pool1', 25.0)",
+                        [],
+                    )
+                    .expect("a pool");
+                engine
+                    .mark_fit_outcome("pool1", crate::persistence::FitOutcome::Parsed)
+                    .expect("a settled file");
+            }),
         ),
         (
             Domain::Sections,
@@ -4729,6 +4896,27 @@ fn a_write_moves_only_the_answers_that_declare_its_domain() {
         (
             Domain::Wellness,
             Box::new(|engine| {
+                // 1970-01-02 is the last day of the periods window the fixture asks for.
+                let day = |date: &str, ctl: f64, atl: f64| crate::persistence::wellness::WellnessRow {
+                    date: date.into(),
+                    ctl: Some(ctl),
+                    atl: Some(atl),
+                    ramp_rate: None,
+                    hrv: None,
+                    resting_hr: None,
+                    weight: None,
+                    sleep_secs: None,
+                    sleep_score: None,
+                    soreness: None,
+                    fatigue: None,
+                    stress: None,
+                    mood: None,
+                    motivation: None,
+                    raw: None,
+                };
+                engine
+                    .upsert_wellness(&[day("1970-01-02", 12.0, 9.0)])
+                    .expect("a wellness day in the periods window");
                 engine
                     .upsert_wellness(&[crate::persistence::wellness::WellnessRow {
                         date: "2026-01-11".into(),
@@ -4789,6 +4977,14 @@ fn a_write_moves_only_the_answers_that_declare_its_domain() {
                 );
             }),
         ),
+        (
+            Domain::Settings,
+            Box::new(|engine| {
+                engine
+                    .set_setting("__export_privacy_radius_m", "5000")
+                    .expect("a wider export trim");
+            }),
+        ),
     ];
 
     let mut empty = Vec::new();
@@ -4812,7 +5008,7 @@ fn a_write_moves_only_the_answers_that_declare_its_domain() {
         write(&mut engine);
         let after = every_read_answered(&engine, &reader, &cut);
         for ((name, was), (_, is)) in before.iter().zip(&after) {
-            if was == is {
+            if without_export_time(name, was) == without_export_time(name, is) {
                 continue;
             }
             let read = declared(name);

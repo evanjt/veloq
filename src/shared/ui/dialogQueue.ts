@@ -6,7 +6,7 @@
 
 import { useSyncExternalStore } from 'react';
 
-export type DialogButtonRole = 'cancel' | 'default' | 'destructive';
+type DialogButtonRole = 'cancel' | 'default' | 'destructive';
 
 export interface DialogButton {
   text: string;

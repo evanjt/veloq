@@ -117,7 +117,29 @@ impl PersistentEngine {
                 .iter()
                 .filter(|id| !decisions.full.contains(id))
                 .collect();
+            // The kept section's own lap state on each ride the donor held a
+            // decision on, which the merge overwrites with the donor's.
+            let mut touched: Vec<&String> = donor_decisions
+                .full
+                .iter()
+                .chain(donor_decisions.partial.iter().map(|(id, _)| id))
+                .collect();
+            touched.sort();
+            touched.dedup();
+            let kept_laps: Vec<serde_json::Value> = touched
+                .into_iter()
+                .map(|id| {
+                    let partial = decisions.partial.iter().find(|(held, _)| held == id);
+                    serde_json::json!({
+                        "activity_id": id,
+                        "whole": decisions.full.contains(id),
+                        "excluded": partial.map(|(_, c)| c.excluded.clone()).unwrap_or_default(),
+                        "included": partial.map(|(_, c)| c.included.clone()).unwrap_or_default(),
+                    })
+                })
+                .collect();
             serde_json::json!({
+                "kept_laps": kept_laps,
                 "name": name,
                 "is_user_defined": is_user_defined,
                 "pin": self.pinned_section_version(primary_id),
@@ -295,13 +317,14 @@ impl PersistentEngine {
             .unwrap_or(0);
 
         let absorbed = serde_json::json!({ "absorbed": [secondary_id] }).to_string();
-        super::history::append_history_on(
+        super::changes::write_change_on(
             &self.db,
-            primary_id,
-            super::history::KIND_ABSORBED,
-            Some(&absorbed),
-            None,
-            None,
+            super::changes::ChangeDraft::new(
+                primary_id,
+                super::history::KIND_ABSORBED,
+                super::changes::Actor::Athlete,
+            )
+            .details(Some(absorbed)),
         )?;
 
         Ok((departed, freed, merged_outings))

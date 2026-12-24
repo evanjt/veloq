@@ -22,4 +22,13 @@ void veloq_engine_resume_after_suspension(void);
 /// background so the next prepare stops it again. True when it is open.
 bool veloq_engine_resume_for_wake(void);
 
+/// A wake is done: give back its hold and stop the engine unless another wake
+/// still holds it. `stop_now` stops it whatever else holds it, for a wake the
+/// system cut short. Blocks for up to `deadline_ms`.
+bool veloq_engine_release_wake(uint32_t deadline_ms, bool stop_now);
+
+/// Stop the engine for a suspension unless a wake holds it, which then stops it
+/// when it ends. Blocks for up to `deadline_ms`.
+bool veloq_engine_stop_unless_held(uint32_t deadline_ms);
+
 #endif

@@ -53,6 +53,29 @@ describe('selection actions in the palette and on keys', () => {
   });
 });
 
+describe('every match selected', () => {
+  it('runs a key or palette action on every match, not the rows loaded', async () => {
+    const seen = jest.fn();
+    const hide: BulkAction<{ id: string }> = { key: 'hideFromHeatmap', label: 'Hide', run: seen };
+    const gather = jest.fn(async () => rows(109));
+    const entries = selectionEntries([hide], rows(100), jest.fn(), gather);
+    selectionKeyAction(entries, { key: 'h', inField: false }, true)?.();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen).toHaveBeenCalledWith(rows(109));
+  });
+
+  it('runs nothing when the whole match could not be read', async () => {
+    const seen = jest.fn();
+    const hide: BulkAction<{ id: string }> = { key: 'hideFromHeatmap', label: 'Hide', run: seen };
+    const entries = selectionEntries([hide], rows(100), jest.fn(), async () => null);
+    entries[0]!.run();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(seen).not.toHaveBeenCalled();
+  });
+});
+
 describe('rows that need attention', () => {
   const t = (key: string) => key;
   it('marks a fault with the engine message and a stub with its reason', () => {

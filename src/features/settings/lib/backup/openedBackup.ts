@@ -67,16 +67,33 @@ export function openedFrom(url: string): Opened | null {
 }
 
 /**
- * Whether a link the system handed the app is a file that fills a library from files: a share,
- * whose names are read later, or a file that is no backup. A backup waits for the sign-in that
- * restores it.
+ * Whether a link the system handed the app is a file that fills a library from files. The one
+ * owner of that answer: a backup waits for the sign-in that restores it, a share with nothing
+ * waiting starts nothing, and a device that keeps an intervals.icu library waits for that
+ * athlete's sign-in whatever was shared.
+ *
+ * A share is read by the names of the files waiting: true when one is an activity file, or an
+ * archive that is no named backup. A name that says nothing counts as an activity file, since the
+ * engine's scan tells the kinds apart from the first bytes later. An empty or unreadable list
+ * answers false.
  */
-export function startsFilesLibrary(url: string): boolean {
+export function startsFilesLibrary(
+  url: string,
+  waiting: readonly string[] | null,
+  intervalsLibraryKept: boolean
+): boolean {
+  if (intervalsLibraryKept) return false;
   const opened = openedFrom(url);
   if (!opened) return false;
-  if (opened.kind === 'share') return true;
-  // A zip is as likely an export as a record, and the scan tells them apart.
-  const kind = backupExtension(fileNameOf(opened.uri));
+  if (opened.kind === 'share') {
+    return (waiting ?? []).some((uri) => isNotBackupName(fileNameOf(uri)));
+  }
+  return isNotBackupName(fileNameOf(opened.uri));
+}
+
+/** A zip is as likely an export as a record, and the scan tells them apart. */
+function isNotBackupName(name: string): boolean {
+  const kind = backupExtension(name);
   return kind === null || kind === '.zip';
 }
 
@@ -318,8 +335,20 @@ function handedOverCopy(uri: string): string | null {
 type Source = { uri: string; name: string | null };
 
 async function importOpened(opened: Opened, t: TFunction): Promise<void> {
-  const sources: Source[] =
-    opened.kind === 'file' ? [{ uri: opened.uri, name: null }] : await takeSharedFiles();
+  let sources: Source[] = [];
+  if (opened.kind === 'file') {
+    sources = [{ uri: opened.uri, name: null }];
+  } else {
+    const taken = await takeSharedFiles();
+    sources = taken.files;
+    // Files the share could not copy are named, so a part-copied batch does not read as whole.
+    if (taken.failed > 0) {
+      inform({
+        title: t('backup.sharedFilesLostTitle'),
+        message: t('backup.sharedFilesLost', { count: taken.failed }),
+      });
+    }
+  }
   for (const source of sources) {
     try {
       await importSource(source, opened.kind === 'share' ? 'share' : 'opened', t);

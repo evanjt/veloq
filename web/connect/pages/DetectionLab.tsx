@@ -20,10 +20,12 @@ import { GROUPING_PARAM_RANGES, paintPreview } from '@/features/routes/lib/group
 import {
   INITIAL_RUN,
   differs,
+  keepPreviewed,
   keepWrites,
   labArea,
   labMode,
   labStep,
+  sectionsDrawn,
   trialOf,
   withTrialValue,
   withoutTrial,
@@ -33,6 +35,7 @@ import {
   type LabNotice,
   type PreviewHold,
   type PreviewSection,
+  type Previewed,
   type RunState,
   type Trial,
 } from '../detectionLab';
@@ -170,7 +173,7 @@ function Lab({ route, saved }: { route: Route; saved: DetectionSettings }) {
 
   const writes = keepWrites(saved, trial);
   const grouping = writes.every((write) => write.method === 'detection.setStrictness');
-  const actions = (drawn: boolean) => (
+  const actions = (previewed: Previewed) => (
     <div className="lab-actions">
       <WriteReason reason={blocked ? t(blocked) : undefined} />
       {refusal ? <Alert tone="error">{refusal}</Alert> : null}
@@ -188,7 +191,7 @@ function Lab({ route, saved }: { route: Route; saved: DetectionSettings }) {
         <Button
           id="detection-lab-keep"
           variant="primary"
-          disabled={!changed || !drawn || blocked !== null}
+          disabled={!changed || !keepPreviewed(writes, previewed) || blocked !== null}
           onClick={() => setConfirming(true)}
         >
           {t('settings.previewKeep')}
@@ -237,8 +240,13 @@ function Lab({ route, saved }: { route: Route; saved: DetectionSettings }) {
           area={area}
           areas={ranked}
           trial={trial}
-          controls={(notice, drawn) => (
-            <Controls picker={picker} fields={fields} notice={notice} actions={actions(drawn)} />
+          controls={(notice, previewed) => (
+            <Controls
+              picker={picker}
+              fields={fields}
+              notice={notice}
+              actions={actions(previewed)}
+            />
           )}
         />
       ) : (
@@ -248,8 +256,13 @@ function Lab({ route, saved }: { route: Route; saved: DetectionSettings }) {
           saved={saved}
           reset={kept}
           areaUnknown={areas.data !== undefined && area === null}
-          controls={(notice, drawn) => (
-            <Controls picker={picker} fields={fields} notice={notice} actions={actions(drawn)} />
+          controls={(notice, previewed) => (
+            <Controls
+              picker={picker}
+              fields={fields}
+              notice={notice}
+              actions={actions(previewed)}
+            />
           )}
         />
       )}
@@ -566,7 +579,7 @@ function SectionsLab(props: {
   saved: DetectionSettings;
   reset: number;
   areaUnknown: boolean;
-  controls: (notice: React.ReactNode, drawn: boolean) => React.ReactNode;
+  controls: (notice: React.ReactNode, previewed: Previewed) => React.ReactNode;
 }) {
   const { t } = useTranslation();
   const { area, trial, saved } = props;
@@ -669,7 +682,7 @@ function SectionsLab(props: {
         maxRem={30}
         fill
         stackBelow={1100}
-        first={props.controls(notice, preview !== null)}
+        first={props.controls(notice, { sections: sectionsDrawn(state, trial), grouping: false })}
         second={
           <div className="lab-map-and-changes">
             <div
@@ -881,7 +894,7 @@ function GroupingLab(props: {
   area: Area | null;
   areas: readonly Area[];
   trial: Trial;
-  controls: (notice: React.ReactNode, drawn: boolean) => React.ReactNode;
+  controls: (notice: React.ReactNode, previewed: Previewed) => React.ReactNode;
 }) {
   const { t } = useTranslation();
   const style = useMapStyle();
@@ -984,7 +997,10 @@ function GroupingLab(props: {
       maxRem={30}
       fill
       stackBelow={1100}
-      first={props.controls(notice, painted !== null)}
+      first={props.controls(notice, {
+        sections: false,
+        grouping: painted !== null && !grouping.loading && !grouping.refreshing && !grouping.error,
+      })}
       second={
         <div className="lab-map-and-changes">
           <div

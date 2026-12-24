@@ -1,0 +1,9 @@
+# SHA-256 of what vendor/refresh.sh downloads, and of each upstream file a patch in vendor/patches changes.
+# A release is added here only after its crate has been read.
+77b1ef24c57b441d91c7f70c72848ba55b1cf17838843d0a4ea75a9115284221  lzma-rust2-0.26.1.crate
+2ab5b2612d7dfdab380507d98c3264f332cd4a4a125de4d853f258c455acdbd0  sevenz-rust2-0.28.0.crate
+edfbbc64e8dd03067a954eb98d9546504561718d1dd0096d25311a02509b43b9  lzma-rust2/Cargo.toml
+2931535aa4259642d439ed51db9a8f533e1d82281568c0bb6156d1409e6e4b91  lzma-rust2/src/xz.rs
+6e8045ce0e734332d888598c0f378ca939c1d48bfb23f8dfe3f8b3e30ad4f163  sevenz-rust2/Cargo.toml
+77d88435adba43d6dd8cf49c06d958c7b79ab9594ef394bc2eea2ecdd918be5a  sevenz-rust2/src/encryption/aes.rs
+1c51161dd50e37238d49b26444a3669cf716e18017bc878afe644f532b6acc20  sevenz-rust2/src/reader.rs

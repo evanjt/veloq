@@ -1,7 +1,7 @@
 //! Scenario: an athlete holds a carrier folder, or the encrypted export zip, and
 //! a recovery key, and no copy of the app.
 //!
-//! Expected behaviour: every ride comes out as the FIT file the pack holds, byte
+//! Expected behaviour: every ride comes out as the file the pack holds for it, byte
 //! for byte, the record comes out as readable JSON, and a wrong key, a damaged
 //! pack or a pack the manifest does not describe writes nothing it cannot vouch
 //! for and says so.
@@ -262,6 +262,137 @@ fn a_ride_with_no_original_comes_out_as_the_fit_file_built_from_its_rows() {
     assert!(!files.contains_key("ride-delta.fit"));
     assert_eq!(report.rides_written, 1);
     assert_eq!(report.rides_without_fit, ["ride-delta"]);
+}
+
+/// A carrier folder holding one pack of `rides` for `month`, with the record and
+/// a manifest that lists the pack, all sealed under the fixture key.
+fn carrier_of_rides(dir: &Path, month: Month, rides: &[PackRide]) {
+    let sealing = fixture_sealing();
+    let mut rng = Drawn {
+        queued: vec![],
+        counter: 40,
+    };
+    let pack = write_pack(month, rides, &sealing, &mut rng).unwrap();
+    let names: Vec<String> = rides.iter().map(|ride| ride.key.clone()).collect();
+    let listing = vec![ManifestPack::new(
+        &sealing.key_id,
+        month,
+        names,
+        pack.len() as u64,
+    )];
+    std::fs::write(dir.join("veloq-record.sealed"), record(&sealing)).unwrap();
+    std::fs::write(dir.join(pack_name(&sealing.key_id, month)), &pack).unwrap();
+    std::fs::write(
+        dir.join(manifest_name(&sealing.key_id)),
+        write_manifest(&listing, &sealing, &mut rng).unwrap(),
+    )
+    .unwrap();
+}
+
+#[test]
+fn a_gpx_original_comes_out_as_a_gpx_file_beside_its_fit_extra() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let month: Month = "2026-05".parse().unwrap();
+    let rides = vec![PackRide {
+        key: "ride-epsilon".into(),
+        source: "import".into(),
+        start: "2026-05-01T06:00:00Z".into(),
+        kept_at: None,
+        entries: vec![
+            RideEntry {
+                kind: EntryKind::StreamsBin,
+                bytes: b"rows".to_vec(),
+                source: None,
+            },
+            RideEntry {
+                kind: EntryKind::OriginalGpx,
+                bytes: b"<gpx>recording</gpx>".to_vec(),
+                source: None,
+            },
+            RideEntry {
+                kind: EntryKind::ExtraOriginalFit(1),
+                bytes: b"extra fit".to_vec(),
+                source: Some("device".into()),
+            },
+        ],
+    }];
+    carrier_of_rides(carrier_dir.path(), month, &rides);
+
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+
+    let files = written(out.path());
+    assert_eq!(files["ride-epsilon.gpx"], b"<gpx>recording</gpx>");
+    assert_eq!(files["ride-epsilon-1.fit"], b"extra fit");
+    assert!(!files.contains_key("ride-epsilon.fit"));
+    assert_eq!(report.rides_written, 1);
+    assert!(
+        report.rides_without_fit.is_empty(),
+        "{:?}",
+        report.rides_without_fit
+    );
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
+}
+
+#[test]
+fn each_original_keeps_its_extension_and_a_built_fit_is_only_for_a_ride_with_no_original() {
+    let carrier_dir = tempfile::tempdir().unwrap();
+    let out = tempfile::tempdir().unwrap();
+    let month: Month = "2026-06".parse().unwrap();
+    let ride = |key: &str, entries: Vec<RideEntry>| PackRide {
+        key: key.into(),
+        source: "device".into(),
+        start: "2026-06-01T06:00:00Z".into(),
+        kept_at: None,
+        entries,
+    };
+    let part = |kind: EntryKind, bytes: &[u8]| RideEntry {
+        kind,
+        bytes: bytes.to_vec(),
+        source: None,
+    };
+    let rides = vec![
+        ride(
+            "ride-zeta",
+            vec![
+                part(EntryKind::StreamsBin, b"rows"),
+                part(EntryKind::OriginalTcx, b"<TrainingCenterDatabase/>"),
+                part(EntryKind::ExtraOriginalTcx(2), b"second tcx"),
+                part(EntryKind::ActivityFit, b"built fit"),
+            ],
+        ),
+        ride(
+            "ride-eta",
+            vec![
+                part(EntryKind::StreamsBin, b"rows"),
+                part(EntryKind::OriginalHealth, br#"{"sessions":[]}"#),
+            ],
+        ),
+        ride(
+            "ride-theta",
+            vec![
+                part(EntryKind::StreamsBin, b"rows"),
+                part(EntryKind::ActivityFit, b"built fit"),
+            ],
+        ),
+    ];
+    carrier_of_rides(carrier_dir.path(), month, &rides);
+
+    let report = unseal(carrier_dir.path(), RECOVERY, out.path()).unwrap();
+
+    let files = written(out.path());
+    assert_eq!(files["ride-zeta.tcx"], b"<TrainingCenterDatabase/>");
+    assert_eq!(files["ride-zeta-2.tcx"], b"second tcx");
+    assert!(!files.contains_key("ride-zeta.fit"));
+    assert_eq!(files["ride-eta.health.json"], br#"{"sessions":[]}"#);
+    assert_eq!(files["ride-theta.fit"], b"built fit");
+    assert_eq!(report.rides_written, 3);
+    assert!(
+        report.rides_without_fit.is_empty(),
+        "{:?}",
+        report.rides_without_fit
+    );
+    assert!(report.problems.is_empty(), "{:?}", report.problems);
 }
 
 #[test]

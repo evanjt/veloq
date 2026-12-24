@@ -1,7 +1,7 @@
 /**
  * Hook for camera, bounds, and zoom logic in RegionalMapView.
- * Pre-computes activity centers, calculates initial bounds, and positions the
- * camera once the map has settled.
+ * Takes the opening frame the map read answers and positions the camera once
+ * the map has settled.
  *
  * WORLD-SPANNING DATA: When activities span multiple continents, fitting the
  * bounds produces a useless world-zoom view and its animation fights user pan
@@ -9,24 +9,25 @@
  */
 
 import { useMemo, useRef, useEffect, useState, useCallback } from 'react';
-import { startCenterFor } from '../lib/markerCentre';
-import type { ActivityBoundsItem } from '@/types';
 import type { MapSurfaceRef } from '@/features/maps/components/MapSurface';
 import { cameraMove } from '@/theme';
 import type { MapEdgeInset } from '@/features/maps/lib/activityCamera';
-import { openingFrame, type OpeningFrame } from '@/features/maps/lib/openingFrame';
+import type { OpeningFrame } from '@/features/maps/lib/openingFrame';
+import type { RegionalCamera } from '@/features/maps/hooks/useInitialRegionalCamera';
 
 interface UseRegionalMapCameraOptions {
-  activities: ActivityBoundsItem[];
+  /** Where the engine opens the map over the kept activities, null while it keeps none. */
+  openingFrame: OpeningFrame | null;
   surfaceRef: React.RefObject<MapSurfaceRef | null>;
   /** True when the map opened on a camera the athlete left, so no fit runs over it. */
   cameraRestored?: boolean;
+  /** The camera the surface opens on. Read for the zoom and centre only when `cameraRestored`. */
+  initialCamera: RegionalCamera;
   /** What the sheet leaves clear for the opening fit, or null until the map is measured. */
   overviewPadding: MapEdgeInset | null;
 }
 
 interface UseRegionalMapCameraResult {
-  activityCenters: Record<string, [number, number]>;
   mapCenter: [number, number] | null;
   currentZoomRef: React.MutableRefObject<number>;
   currentCenterRef: React.MutableRefObject<[number, number] | null>;
@@ -34,32 +35,20 @@ interface UseRegionalMapCameraResult {
 }
 
 export function useRegionalMapCamera({
-  activities,
+  openingFrame,
   surfaceRef,
   cameraRestored = false,
+  initialCamera,
   overviewPadding,
 }: UseRegionalMapCameraOptions): UseRegionalMapCameraResult {
   // Refs for zoom and centre, so a region change during a gesture does not re-render the
   // map screen: a render per frame of a pan costs frames the gesture needs.
-  const currentZoomRef = useRef(10);
-  const currentCenterRef = useRef<[number, number] | null>(null);
-
-  // ===========================================
-  // 120HZ OPTIMISATION: Pre-compute and cache activity start positions
-  // ===========================================
-  // The start point rides in on the map screen read, so this no longer depends
-  // on the signatures load. It used to: every marker was uploaded once on its
-  // bounds centre and again when the signatures arrived and moved it, which is
-  // two N-point uploads and two Supercluster index builds per mount.
-  const activityCenters = useMemo(() => {
-    const centers: Record<string, [number, number]> = {};
-
-    for (const activity of activities) {
-      centers[activity.id] = startCenterFor(activity);
-    }
-
-    return centers;
-  }, [activities]);
+  // A restored map gets no region event until the athlete moves it, so these start
+  // from the camera it opened on. Without that the fan and the heatmap tap read zoom 10.
+  const currentZoomRef = useRef(cameraRestored ? initialCamera.zoom : 10);
+  const currentCenterRef = useRef<[number, number] | null>(
+    cameraRestored ? initialCamera.center : null
+  );
 
   const initialBoundsRef = useRef<OpeningFrame | null>(null);
 
@@ -72,19 +61,15 @@ export function useRegionalMapCamera({
   // repositioning, keeping programmaticMoveRef=true indefinitely and blocking user interaction.
   const hasAutoRepositionedRef = useRef(cameraRestored);
 
-  // The bounds, once, from the first activities this hook is given anything in.
-  //
-  // Keyed on whether there are any rather than on the list, so a background
-  // sync landing while the map is open does not recompute them. Each pass
-  // walks the whole library twice and bins every centre, and the answer
-  // is only ever read while it is the first one: the camera should not jump
-  // mid-sync either.
-  const hasActivities = activities.length > 0;
+  // The first frame the read answers, kept: each read answers one, and a
+  // background sync landing while the map is open must not move the camera
+  // mid-sync. Keyed on whether there is one rather than on the frame.
+  const hasFrame = openingFrame !== null;
   const initialBounds = useMemo(
-    () => (hasActivities ? openingFrame(activities) : null),
-    // `activities` is deliberately not a dep. See above.
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- New activities do not move the initial camera.
-    [hasActivities]
+    () => openingFrame,
+    // `openingFrame` is deliberately not a dep. See above.
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- A later frame does not move the initial camera.
+    [hasFrame]
   );
 
   // The same value where a callback or an effect can read it, which is the only
@@ -104,12 +89,6 @@ export function useRegionalMapCamera({
       currentCenterRef.current = mapCenter;
     }
   }, [mapCenter]);
-
-  // A stable ref so markUserInteracted (a useCallback with no deps) can read
-  // the current list. Adding `activities` as a dep would recreate the callback
-  // on every render and destabilise handleRegionDidChange in useMapHandlers.
-  const activitiesRef = useRef(activities);
-  activitiesRef.current = activities;
 
   /** Apply the computed camera position - fit all activities with padding. */
   const applyPosition = useCallback(
@@ -158,7 +137,7 @@ export function useRegionalMapCamera({
       // route into the map, and the opening view must not fly away from it.
       if (surfaceRef.current?.cameraCommanded?.()) hasAutoRepositionedRef.current = true;
 
-      if (!hasAutoRepositionedRef.current && activitiesRef.current.length > 0) {
+      if (!hasAutoRepositionedRef.current) {
         const data = initialBoundsRef.current;
         if (data) {
           applyPosition(data);
@@ -168,22 +147,18 @@ export function useRegionalMapCamera({
     }
   }, [applyPosition, surfaceRef]);
 
-  // Fallback: auto-reposition if activities arrived AFTER the initial settle.
+  // Fallback: auto-reposition if the frame arrived AFTER the initial settle.
   // The common path fires the camera command synchronously in markUserInteracted above.
-  // This effect only runs when hasCameraSettled becomes true AND activities were empty at settle time.
+  // This effect only runs when hasCameraSettled becomes true AND there was no frame at settle time.
   useEffect(() => {
     if (!hasCameraSettled) return;
     if (hasAutoRepositionedRef.current) return;
-    if (activities.length === 0) return;
+    if (!initialBounds) return;
 
-    const data = initialBoundsRef.current;
-    if (!data) return;
-
-    applyPosition(data);
-  }, [activities, hasCameraSettled, applyPosition]);
+    applyPosition(initialBounds);
+  }, [initialBounds, hasCameraSettled, applyPosition]);
 
   return {
-    activityCenters,
     mapCenter,
     currentZoomRef,
     currentCenterRef,

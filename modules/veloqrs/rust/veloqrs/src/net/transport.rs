@@ -192,6 +192,13 @@ impl NetError {
         matches!(self, NetError::Deferred { .. } | NetError::RateLimited)
     }
 
+    /// Whether upstream answered that it holds nothing for the one item asked
+    /// about: a 404, 410 or 422. That is an answer and not a failure, so the
+    /// caller stores it as empty rather than leaving the item owed.
+    pub fn is_absent_answer(&self) -> bool {
+        matches!(self, NetError::Http { status, .. } if matches!(status, 404 | 410 | 422))
+    }
+
     /// Whether this failure is upstream answering for the one item asked
     /// about, so the ask counts against it. A refusal or a rejected credential
     /// speaks for the whole walk, and a connectivity failure says nothing
@@ -462,9 +469,9 @@ impl Transport {
         let mut last: Option<NetError> = None;
         loop {
             // Single shared choke point: the budget, then the pace.
-            let probe = match self.governor.acquire(dispatch).await {
-                Admission::Deferred { until } => return Err(NetError::Deferred { until }),
-                admission => admission == Admission::Probe,
+            let (probe, generation) = match self.governor.acquire_stamped(dispatch).await {
+                (Admission::Deferred { until }, _) => return Err(NetError::Deferred { until }),
+                (admission, generation) => (admission == Admission::Probe, generation),
             };
             let timeout = self.timeouts.attempt(lane, self.spent(started));
             if timeout.is_zero() {
@@ -486,7 +493,7 @@ impl Transport {
                     let budget = parse_budget(resp.headers());
 
                     if status.is_success() {
-                        self.note_success(lane, &budget);
+                        self.note_success(lane, &budget, generation);
                         // The elevation pass's own ask cannot vouch for itself.
                         if lane != Lane::Garmin && !path.ends_with("/streams.json") {
                             crate::net::connectivity::note_link_proof();
@@ -628,9 +635,9 @@ impl Transport {
         loop {
             // Same single choke point as the reads: writes share the budget
             // and the pace.
-            let probe = match self.governor.acquire(dispatch).await {
-                Admission::Deferred { until } => return Err(NetError::Deferred { until }),
-                admission => admission == Admission::Probe,
+            let (probe, generation) = match self.governor.acquire_stamped(dispatch).await {
+                (Admission::Deferred { until }, _) => return Err(NetError::Deferred { until }),
+                (admission, generation) => (admission == Admission::Probe, generation),
             };
             let timeout = self.timeouts.attempt(lane, self.spent(started));
             if timeout.is_zero() {
@@ -660,7 +667,7 @@ impl Transport {
                 // budget left no time for at all does above.
                 return Err(NetError::RateLimited);
             }
-            match self.settle_write(lane, send, attempt, probe).await {
+            match self.settle_write(lane, send, attempt, probe, generation).await {
                 WriteStep::Done(result) => return result,
                 WriteStep::Backoff(wait) => {
                     if !self.retry_fits(lane, started, wait) {
@@ -697,9 +704,9 @@ impl Transport {
         let mut attempt = 0u32;
         let started = (self.clock)();
         loop {
-            let probe = match self.governor.acquire(dispatch).await {
-                Admission::Deferred { until } => return Err(NetError::Deferred { until }),
-                admission => admission == Admission::Probe,
+            let (probe, generation) = match self.governor.acquire_stamped(dispatch).await {
+                (Admission::Deferred { until }, _) => return Err(NetError::Deferred { until }),
+                (admission, generation) => (admission == Admission::Probe, generation),
             };
             if attempt > 0 && self.timeouts.attempt(lane, self.spent(started)).is_zero() {
                 return Err(NetError::RateLimited);
@@ -718,7 +725,7 @@ impl Transport {
                 .timeout(timeout)
                 .multipart(form);
             match self
-                .settle_write(lane, req.send().await, attempt, probe)
+                .settle_write(lane, req.send().await, attempt, probe, generation)
                 .await
             {
                 WriteStep::Done(result) => return result,
@@ -751,7 +758,7 @@ impl Transport {
 
     /// Hand a success to the governor, and resume at once whatever waited on
     /// a cooldown it ended.
-    fn note_success(&self, lane: Lane, budget: &RateBudget) {
+    fn note_success(&self, lane: Lane, budget: &RateBudget, generation: u64) {
         // Garmin's answers say nothing about intervals.icu's cooldown.
         if lane == Lane::Garmin {
             self.governor.note_garmin_success();
@@ -760,7 +767,10 @@ impl Transport {
         if let Some(line) = first_pair_record(budget) {
             log::info!("veloqrs: [transport] {line}");
         }
-        if self.governor.note_success(budget, self.governor.now()) {
+        if self
+            .governor
+            .note_success_under(budget, self.governor.now(), generation)
+        {
             crate::net::resume::cooldown_cleared();
         }
     }
@@ -806,6 +816,7 @@ impl Transport {
         send: Result<reqwest::Response, reqwest::Error>,
         attempt: u32,
         probe: bool,
+        generation: u64,
     ) -> WriteStep {
         let resp = match send {
             Ok(resp) => resp,
@@ -815,7 +826,7 @@ impl Transport {
         let budget = parse_budget(resp.headers());
 
         if status.is_success() {
-            self.note_success(lane, &budget);
+            self.note_success(lane, &budget, generation);
             // The status says the server applied the write. A body that breaks
             // off after it loses only the answer's detail, and reporting a
             // transport failure would have the caller send the write again.

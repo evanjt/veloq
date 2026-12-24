@@ -351,15 +351,26 @@ pub(crate) fn store_ride_classified(
         || crate::persistence::originals::original_of(conn, &key)
             .map_err(|e| RideFailure::Storage(e.to_string()))?
             .is_none();
-    if owed && let (Some(original), Some(source)) = (original, source) {
+    if let (Some(original), Some(source)) = (original, source) {
         let format = original.kind.original_format().unwrap_or("fit");
         let kept_at = ride
             .kept_at
             .unwrap_or_else(|| chrono::Utc::now().timestamp());
-        keep_fuller(conn, &key, source, format, &original.bytes, kept_at)
+        if owed {
+            keep_fuller(conn, &key, source, format, &original.bytes, kept_at)
+                .map_err(|e| RideFailure::Storage(e.to_string()))?;
+            if format == "fit" {
+                keep_file_thresholds(conn, &key, source, &original.bytes);
+            }
+        }
+        // The row's own original stays the original. Every other file the
+        // pack holds is offered beside it, so a restore over a ride the
+        // library already holds loses none of the athlete's files.
+        let held = crate::persistence::originals::original_of(conn, &key)
             .map_err(|e| RideFailure::Storage(e.to_string()))?;
-        if format == "fit" {
-            keep_file_thresholds(conn, &key, source, &original.bytes);
+        if !owed && held.as_deref() != Some(original.bytes.as_slice()) {
+            set_aside(conn, &key, source, format, &original.bytes, kept_at)
+                .map_err(|e| RideFailure::Storage(e.to_string()))?;
         }
         for ((extra, format), held_from) in ride
             .entries
@@ -367,13 +378,38 @@ pub(crate) fn store_ride_classified(
             .filter_map(|entry| Some((entry, entry.kind.extra_original()?.1)))
             .zip(extra_sources)
         {
-            set_aside(conn, &key, held_from, format, &extra.bytes, kept_at)
-                .map_err(|e| RideFailure::Storage(e.to_string()))?;
+            if held.as_deref() == Some(extra.bytes.as_slice()) {
+                continue;
+            }
+            set_aside(
+                conn,
+                &key,
+                held_from,
+                format_of_file(format, &extra.bytes),
+                &extra.bytes,
+                kept_at,
+            )
+            .map_err(|e| RideFailure::Storage(e.to_string()))?;
         }
     }
     crate::persistence::ride_identity::settle_multisport(conn, &key)
         .map_err(|e| RideFailure::Storage(e.to_string()))?;
     Ok(stored)
+}
+
+/// The format a file beside a ride's original is kept under. A pack written
+/// before health files had an entry name of their own holds one as a FIT entry,
+/// so a file named for a FIT that carries no FIT header and reads as a health
+/// session is a health file.
+fn format_of_file(named: &'static str, bytes: &[u8]) -> &'static str {
+    if named == "fit"
+        && bytes.get(8..12) != Some(b".FIT".as_slice())
+        && serde_json::from_slice::<crate::persistence::health_session::HealthSession>(bytes)
+            .is_ok()
+    {
+        return "health";
+    }
+    named
 }
 
 /// The source each file beside a packed ride's original was kept from, in the
@@ -481,7 +517,7 @@ pub fn import_pack_until(
         shortfall,
         ..stored
     };
-    derive_restored(conn, done.stored).map_err(StoreFailure::Storage)?;
+    derive_restored(conn, done.stored, stop).map_err(StoreFailure::Storage)?;
     Ok(done)
 }
 
@@ -542,9 +578,11 @@ fn store_rides(
         if stop() {
             break;
         }
-        match store_ride_classified(conn, ride) {
-            Ok(true) => done.stored += 1,
-            Ok(false) => done.skipped += 1,
+        match store_ride_guarded(conn, ride, stop) {
+            Ok(Some(true)) => done.stored += 1,
+            Ok(Some(false)) => done.skipped += 1,
+            // The library moved between the check above and the write.
+            Ok(None) => break,
             Err(RideFailure::Refused(why)) => {
                 log::warn!("veloqrs: [pack_restore] {} refused: {why}", ride.key);
                 done.refused += 1;
@@ -553,6 +591,28 @@ fn store_rides(
         }
     }
     Ok(done)
+}
+
+/// [`store_ride_classified`] as one guarded write: under the suspension hold
+/// and the lifecycle lock, in one transaction, and only while `stop` answers
+/// false inside it. `None` means the library moved and nothing was written.
+/// A wipe that committed after the caller's own check is refused here, which
+/// the check alone cannot do because this write waits on the wipe's lock.
+pub(crate) fn store_ride_guarded(
+    conn: &Connection,
+    ride: &PackRide,
+    stop: &dyn Fn() -> bool,
+) -> Result<Option<bool>, RideFailure> {
+    use crate::persistence::guarded_write::{Guarded, Refused, guarded_txn};
+    match guarded_txn(conn, stop, || store_ride_classified(conn, ride)) {
+        Ok(stored) => Ok(Some(stored)),
+        Err(Guarded::Refused(Refused::Moved)) => Ok(None),
+        Err(Guarded::Refused(Refused::Suspended)) => {
+            Err(RideFailure::Storage("the engine is suspended".to_string()))
+        }
+        Err(Guarded::Sql(error)) => Err(RideFailure::Storage(error.to_string())),
+        Err(Guarded::Failed(failure)) => Err(failure),
+    }
 }
 
 /// Build what a restore derives from the rides it stored: what gave each part
@@ -567,24 +627,84 @@ fn store_rides(
 /// # Errors
 ///
 /// Fails when a derived table cannot be written.
-pub(crate) fn derive_restored(conn: &Connection, stored: u32) -> Result<(), String> {
-    crate::persistence::ride_parts::fill_missing(conn).map_err(|e| e.to_string())?;
-    crate::persistence::fitness::fill_missing_metrics(conn).map_err(|e| e.to_string())?;
-    crate::persistence::wellness_store::resolve_all(conn).map_err(|e| e.to_string())?;
-    if stored > 0 {
-        crate::persistence::exercise_usage::rebuild_all(conn).map_err(|e| e.to_string())?;
+pub(crate) fn derive_restored(
+    conn: &Connection,
+    stored: u32,
+    stop: &dyn Fn() -> bool,
+) -> Result<(), String> {
+    use crate::persistence::{fitness, ride_parts, routes};
+    type Step<'a> = &'a dyn Fn() -> Result<(), String>;
+    let steps: [(bool, Step); 5] = [
+        (true, &|| {
+            ride_parts::fill_missing(conn)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+        (true, &|| {
+            fitness::fill_missing_metrics(conn)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+        (true, &|| {
+            crate::persistence::wellness_store::resolve_all(conn)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+        (stored > 0, &|| {
+            crate::persistence::exercise_usage::rebuild_all(conn)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        }),
+        (true, &|| {
+            fitness::curves_local::fold_restored(
+                conn,
+                crate::persistence::streams::wall_now_seconds(),
+            )
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+        }),
+    ];
+    for (due, step) in steps {
+        if due && !guarded_piece(conn, stop, step)? {
+            return Ok(());
+        }
     }
-    crate::persistence::fitness::curves_local::fold_restored(
-        conn,
-        crate::persistence::streams::wall_now_seconds(),
-    )
-    .map_err(|e| e.to_string())?;
     let config =
         crate::persistence::settings::match_config_from(conn).map_err(|e| e.to_string())?;
-    crate::persistence::routes::build_missing_signatures(conn, &config)
-        .map_err(|e| e.to_string())?;
-    crate::persistence::activity_lines::backfill(conn).map_err(|e| e.to_string())?;
+    // One write per activity, so no hold outlasts a suspension's deadline.
+    for id in routes::ids_missing_signatures(conn).map_err(|e| e.to_string())? {
+        let built = guarded_piece(conn, stop, || {
+            routes::build_signature(conn, &id, &config)
+                .map(|_| ())
+                .map_err(|e| e.to_string())
+        })?;
+        if !built {
+            return Ok(());
+        }
+    }
+    guarded_piece(conn, stop, || {
+        crate::persistence::activity_lines::backfill(conn)
+            .map(|_| ())
+            .map_err(|e| e.to_string())
+    })?;
     Ok(())
+}
+
+/// One piece of what a restore derives, as a guarded write of its own. False
+/// when the library moved first, so the pieces after it are not run.
+pub(crate) fn guarded_piece(
+    conn: &Connection,
+    stop: &dyn Fn() -> bool,
+    write: impl FnOnce() -> Result<(), String>,
+) -> Result<bool, String> {
+    use crate::persistence::guarded_write::{Guarded, Refused, guarded_txn};
+    match guarded_txn(conn, stop, write) {
+        Ok(()) => Ok(true),
+        Err(Guarded::Refused(Refused::Moved)) => Ok(false),
+        Err(Guarded::Refused(Refused::Suspended)) => Err("the engine is suspended".to_string()),
+        Err(Guarded::Sql(error)) => Err(error.to_string()),
+        Err(Guarded::Failed(why)) => Err(why),
+    }
 }
 
 /// The names a carrier holds the packs under that hold any of `keys`, newest
@@ -648,7 +768,8 @@ pub fn packed_rides(bytes: &[u8], dek: &Dek) -> Result<BTreeMap<String, PackedCo
                     | EntryKind::OriginalHealth => Some((0, entry.bytes)),
                     EntryKind::ExtraOriginalFit(n)
                     | EntryKind::ExtraOriginalGpx(n)
-                    | EntryKind::ExtraOriginalTcx(n) => Some((n, entry.bytes)),
+                    | EntryKind::ExtraOriginalTcx(n)
+                    | EntryKind::ExtraOriginalHealth(n) => Some((n, entry.bytes)),
                     EntryKind::StreamsBin | EntryKind::ActivityFit => None,
                 })
                 .collect();

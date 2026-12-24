@@ -315,6 +315,70 @@ fn six_efforts_rank_by_time_and_state_the_rankers_improvement() {
     assert_eq!(data.progress.reverse, None);
 }
 
+fn reversed_lap(mut lap: crate::SectionLap) -> crate::SectionLap {
+    lap.direction = "reverse".to_string();
+    lap
+}
+
+fn result_of(records: Vec<crate::SectionPerformanceRecord>) -> crate::SectionPerformanceResult {
+    crate::SectionPerformanceResult {
+        records,
+        ..Default::default()
+    }
+}
+
+/// Scenario: a section climbed five times, then descended once, later.
+///
+/// Expected behaviour: the climb's best is a record over five outings, and the
+/// lone descent holds none, whatever the pass count of the section.
+#[test]
+fn a_lone_descent_of_a_climbed_section_holds_no_record_and_no_count() {
+    let mut records: Vec<_> = [("c1", 90, 100.0), ("c2", 80, 101.0), ("c3", 70, 102.0)]
+        .into_iter()
+        .chain([("c4", 60, 103.0), ("c5", 50, 104.0)])
+        .map(|(id, age, time)| outing(id, age, vec![lap(id, 0, time, 1.0)]))
+        .collect();
+    records.push(outing("d1", 5, vec![reversed_lap(lap("d1", 0, 90.0, 1.0))]));
+    let result = result_of(records);
+
+    assert_eq!(
+        crate::persistence::records::standing_record_outings(&result, 100.0),
+        Some(5)
+    );
+    assert_eq!(crate::persistence::records::standing_record_outings(&result, 90.0), None);
+}
+
+/// Scenario: two outings tie on the best time, and one outing laps the best
+/// time twice against slower outings.
+///
+/// Expected behaviour: a tie holds no record; two laps of one outing are one
+/// outing's record, counted among the outings of its direction.
+#[test]
+fn a_tie_between_outings_has_no_count_and_laps_of_one_outing_count_once() {
+    let tie = result_of(vec![
+        outing("a", 30, vec![lap("a", 0, 100.0, 1.0)]),
+        outing("b", 20, vec![lap("b", 0, 100.0, 1.0)]),
+        outing("c", 10, vec![lap("c", 0, 110.0, 1.0)]),
+    ]);
+    assert_eq!(crate::persistence::records::standing_record_outings(&tie, 100.0), None);
+
+    let double = result_of(vec![
+        outing(
+            "a",
+            30,
+            vec![lap("a", 0, 100.0, 1.0), lap("a", 20, 100.0, 1.0)],
+        ),
+        outing("b", 20, vec![lap("b", 0, 110.0, 1.0)]),
+    ]);
+    assert_eq!(
+        crate::persistence::records::standing_record_outings(&double, 100.0),
+        Some(2)
+    );
+
+    let lone = result_of(vec![outing("a", 30, vec![lap("a", 0, 100.0, 1.0)])]);
+    assert_eq!(crate::persistence::records::standing_record_outings(&lone, 100.0), None);
+}
+
 #[test]
 fn a_first_record_falls_from_nothing() {
     let data = forward_efforts(&[("first", 20, 100.0), ("slower", 10, 110.0)]);

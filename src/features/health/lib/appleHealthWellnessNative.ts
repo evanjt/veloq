@@ -16,8 +16,8 @@ function createAppleWellnessPlatform(native: VeloqHealthModule): AppleWellnessPl
 
 /** The engine's platform wellness write, which the FitnessManager owns. */
 export const appleWellnessEngine: AppleWellnessEngine = {
-  upsertHealthPlatformWellness: (days) =>
-    fitness.upsertHealthPlatformWellness(FfiSourceKind.AppleHealth, days),
+  storeHealthPlatformReadings: (read) =>
+    fitness.storeHealthPlatformReadings(FfiSourceKind.AppleHealth, read),
 };
 
 const native = veloqHealth();

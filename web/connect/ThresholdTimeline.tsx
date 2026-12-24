@@ -98,11 +98,13 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
   const units = unitSystemNow();
   const rows = sport ? changeRows(history, sport, units) : [];
   const ftp = sport ? figureSteps(history, sport, 'ftp', null) : [];
-  const eftp = eftpPoints(history);
+  const eftp = sport ? eftpPoints(history, sport) : [];
 
   if (!sport) return null;
 
   const marks = eftpMarks(history, sport);
+  // The watts chart is drawn only when the sport has an FTP step or an eFTP point to show.
+  const watts = ftp.length > 0 || eftp.length > 0 || marks.length > 0;
   const pace = paceSteps(history, sport, units);
   const xs = [
     ...new Set([...ftp.map(([x]) => x), ...eftp.map(([x]) => x), ...marks.map(([x]) => x)]),
@@ -141,46 +143,48 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
       ) : null}
       <div className="thresholds-history">
         <div>
-          <Chart
-            kind="line"
-            label={t('connectPage.settings.thresholds.history.chart')}
-            empty={t('connectPage.settings.thresholds.history.empty')}
-            none={t('connectPage.settings.notSet')}
-            categories={xs.map((x) => dayText(x / 1000))}
-            x={{ values: xs, kind: 'time', locale: i18n.language }}
-            series={[
-              {
-                name: t(FIELD_KEYS.ftp),
+          {watts ? (
+            <Chart
+              kind="line"
+              label={t('connectPage.settings.thresholds.history.chart')}
+              empty={t('connectPage.settings.thresholds.history.empty')}
+              none={t('connectPage.settings.notSet')}
+              categories={xs.map((x) => dayText(x / 1000))}
+              x={{ values: xs, kind: 'time', locale: i18n.language }}
+              series={[
+                {
+                  name: t(FIELD_KEYS.ftp),
+                  colour: streamColour('power'),
+                  unit: 'W',
+                  values: xs.map(heldAt),
+                },
+                {
+                  name: t('connectPage.settings.thresholds.history.eftp'),
+                  colour: streamColour('speed'),
+                  unit: 'W',
+                  values: xs.map((x) => eftpAt.get(x) ?? null),
+                },
+              ]}
+              steps={{
+                name: t('connectPage.settings.thresholds.history.changes'),
                 colour: streamColour('power'),
-                unit: 'W',
-                values: xs.map(heldAt),
-              },
-              {
-                name: t('connectPage.settings.thresholds.history.eftp'),
-                colour: streamColour('speed'),
-                unit: 'W',
-                values: xs.map((x) => eftpAt.get(x) ?? null),
-              },
-            ]}
-            steps={{
-              name: t('connectPage.settings.thresholds.history.changes'),
-              colour: streamColour('power'),
-              points: ftp,
-            }}
-            {...(marks.length > 0
-              ? {
-                  marks: {
-                    name: t('connectPage.settings.thresholds.history.eftpChanges'),
-                    colour: streamColour('speed'),
-                    points: marks,
-                  },
-                }
-              : {})}
-            onAt={(index) => setUnder(index === null ? null : { ms: xs[index] ?? NaN })}
-            picked={litRow ? xs.indexOf(litRow.date * 1000) : null}
-            format={(value) => String(Math.round(value))}
-            height={CHART_HEIGHT}
-          />
+                points: ftp,
+              }}
+              {...(marks.length > 0
+                ? {
+                    marks: {
+                      name: t('connectPage.settings.thresholds.history.eftpChanges'),
+                      colour: streamColour('speed'),
+                      points: marks,
+                    },
+                  }
+                : {})}
+              onAt={(index) => setUnder(index === null ? null : { ms: xs[index] ?? NaN })}
+              picked={litRow ? xs.indexOf(litRow.date * 1000) : null}
+              format={(value) => String(Math.round(value))}
+              height={CHART_HEIGHT}
+            />
+          ) : null}
           {pace ? (
             <Chart
               kind="line"
@@ -271,7 +275,7 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
               ))}
             </tbody>
           </table>
-        ) : null}
+          ) : null}
       </div>
     </section>
   );

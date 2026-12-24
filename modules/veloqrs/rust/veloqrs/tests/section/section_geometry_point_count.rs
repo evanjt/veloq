@@ -173,3 +173,68 @@ fn a_quarantine_salvage_carries_the_count_across() {
         .flatten();
     assert_eq!(count, Some(i64::from(POINTS)));
 }
+
+/// Scenario: a sync sends an activity a fuller track under the id an exact
+/// version was cut from.
+/// Expected behaviour: the version keeps the line it was cut from, and takes
+/// it from the old track when that track returns.
+#[test]
+fn a_fuller_track_arriving_keeps_the_line_cut_from_the_old_one() {
+    let (_dir, path, version) = library();
+    {
+        let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        engine
+            .add_activities_batch(vec![(
+                "a1".into(),
+                track(POINTS + 5, 0.0),
+                "Ride".into(),
+            )])
+            .expect("a fuller copy arrives");
+    }
+
+    let kept = restore(&path, version).expect("the line was stored before the replace");
+    assert_eq!(kept, track(POINTS, 0.0)[0..12].to_vec());
+    let source: String = open(&path)
+        .query_row(
+            "SELECT source FROM section_geometry WHERE section_id = ?",
+            params![SID],
+            |row| row.get(0),
+        )
+        .expect("the version row");
+    assert_eq!(source, "orphaned");
+
+    {
+        let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        engine
+            .add_activities_batch(vec![("a1".into(), track(POINTS, 0.0), "Ride".into())])
+            .expect("the first track returns");
+    }
+    let conn = open(&path);
+    let (source, blob_len): (String, i64) = conn
+        .query_row(
+            "SELECT source, length(blob) FROM section_geometry WHERE section_id = ?",
+            params![SID],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the version row");
+    assert_eq!((source.as_str(), blob_len), ("exact", 0));
+}
+
+#[test]
+fn an_identical_track_arriving_again_leaves_the_version_exact() {
+    let (_dir, path, _) = library();
+    {
+        let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+        engine
+            .add_activities_batch(vec![("a1".into(), track(POINTS, 0.0), "Ride".into())])
+            .expect("the same track arrives");
+    }
+    let (source, blob_len): (String, i64) = open(&path)
+        .query_row(
+            "SELECT source, length(blob) FROM section_geometry WHERE section_id = ?",
+            params![SID],
+            |row| Ok((row.get(0)?, row.get(1)?)),
+        )
+        .expect("the version row");
+    assert_eq!((source.as_str(), blob_len), ("exact", 0));
+}

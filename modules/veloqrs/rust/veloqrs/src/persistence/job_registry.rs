@@ -244,6 +244,9 @@ pub(crate) struct LiveJobs {
     /// What holds the original files, which adds their own tenth of the day.
     pub(crate) originals_hold: Option<DownloadsHold>,
     pub(crate) offline: bool,
+    /// The athlete switched route matching off, so detection and the elevation
+    /// backfill that feeds it do not run.
+    pub(crate) route_matching_off: bool,
     pub(crate) daily_limit: Option<crate::net::governor::FfiDailyLimit>,
     /// The original files' own day figure, a tenth of the backfill's.
     pub(crate) originals_limit: Option<crate::net::governor::FfiDailyLimit>,
@@ -301,6 +304,7 @@ impl LiveJobs {
             hold: None,
             originals_hold: None,
             offline: false,
+            route_matching_off: false,
             daily_limit: None,
             originals_limit: None,
             catch_up_offered: false,
@@ -373,7 +377,7 @@ impl LiveJobs {
             part_repair: crate::net::import::repair::running(),
             temperature: crate::net::import::rebuild::temperature::running(),
             rederive: crate::net::import::rebuild::rederive::running_total(),
-            rederive_paused: crate::net::import::rebuild::rederive::paused(),
+            rederive_paused: crate::net::import::rebuild::rederive::paused_on(conn),
             originals: crate::net::original_backfill::running()
                 || crate::net::garmin::redownload::running(),
             garmin: crate::net::garmin::pull::screen_read(conn),
@@ -406,6 +410,7 @@ impl LiveJobs {
             hold: crate::net::resume::downloads_hold(),
             originals_hold: crate::net::resume::original_files_hold(),
             offline: crate::net::connectivity::is_offline(),
+            route_matching_off: !crate::persistence::settings::detection_enabled_from(conn),
             daily_limit: crate::net::governor::daily_limit(),
             originals_limit: crate::net::governor::originals_daily_limit(),
             catch_up_offered: crate::net::governor::catch_up_pace_holds(),
@@ -417,6 +422,17 @@ impl LiveJobs {
     /// The mark of `job`'s run in flight, when it keeps one.
     pub(crate) fn mark(&self, job: BackgroundJob) -> Option<&JobMark> {
         self.marks.iter().find(|mark| mark.job == job)
+    }
+
+    /// The hold that keeps `job` from its downloads: the original files' own
+    /// tenth of the day, or the backfill's hold for the elevation and stream
+    /// downloads. None for a job that draws on neither.
+    pub(crate) fn hold_of(&self, job: BackgroundJob) -> Option<DownloadsHold> {
+        match job {
+            BackgroundJob::OriginalFiles => self.originals_hold,
+            BackgroundJob::ElevationBackfill | BackgroundJob::StreamBackfill => self.hold,
+            _ => None,
+        }
     }
 }
 
@@ -780,16 +796,22 @@ fn stream(f: &Facts<'_>) -> Status {
                 owed,
             );
         }
-        FfiStreamBackfillPhase::Waiting | FfiStreamBackfillPhase::Deferred => {
-            return Status::waiting(owed, f.pass_wait(pass.resumes_at_ms));
-        }
         FfiStreamBackfillPhase::Stopped => {
             return Status::on_athlete(FfiJobState::Held, owed);
         }
         _ => {}
     }
-    if owed > 0 && f.owed.series_permission != SeriesPermission::Granted {
+    // A stored hold reads held with nothing owed too, or the row would offer
+    // no Resume for a stop that still stands. It is read before a wait, since
+    // a stop made while the download waits is the athlete's and outlasts it.
+    if f.owed.series_permission != SeriesPermission::Granted {
         return Status::on_athlete(FfiJobState::Held, owed);
+    }
+    if matches!(
+        pass.phase,
+        FfiStreamBackfillPhase::Waiting | FfiStreamBackfillPhase::Deferred
+    ) {
+        return Status::waiting(owed, f.pass_wait(pass.resumes_at_ms));
     }
     if owed > 0
         && let Some(wait) = f.network_wait()
@@ -915,13 +937,26 @@ fn original_files(f: &Facts<'_>) -> Status {
     if f.live.originals {
         return Status::running(Counted::default(), owed);
     }
+    if f.owed.originals_paused {
+        return Status::on_athlete(FfiJobState::Held, owed);
+    }
     if owed == 0 {
         return f.resting(owed);
     }
-    if f.owed.series_permission != SeriesPermission::Granted || f.owed.originals_paused {
-        return Status::on_athlete(FfiJobState::Held, owed);
+    // The series download's stop is not this download's own pause: it waits on
+    // that download, which is where the athlete lifts it.
+    if f.owed.series_permission != SeriesPermission::Granted {
+        return Status::waiting(
+            owed,
+            (
+                FfiJobWait::AnotherJob {
+                    job: BackgroundJob::StreamBackfill,
+                },
+                None,
+            ),
+        );
     }
-    if let Some(wait) = f.network_wait_under(f.live.originals_hold) {
+    if let Some(wait) = f.network_wait_under(f.live.hold_of(BackgroundJob::OriginalFiles)) {
         return Status::waiting(owed, wait);
     }
     if f.live.stream.phase == FfiStreamBackfillPhase::Fetching {

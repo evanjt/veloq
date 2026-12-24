@@ -10,12 +10,14 @@
 
 import {
   removeRetiredKeySets,
+  resetRetirementReads,
   retiredSealAt,
   type RetirementOptions,
 } from '@/features/settings/lib/autobackup/keyRetirement';
-import { base32Lower, readRetiredKeys } from '@/features/settings/lib/autobackup/ridePacks';
+import { base32Lower, readRetiredKeys, supersededOwed } from '@/features/settings/lib/autobackup/ridePacks';
 import type { BackupBackend } from '@/features/settings/lib/autobackup/backends/types';
 import { fromHex, toHex } from '@/shared/format/hex';
+import { missingObjectFailure } from '@/features/settings/lib/autobackup/backends/errors';
 import type { FfiSeal } from 'veloqrs';
 
 const mockFiles = new Map<string, string>();
@@ -189,6 +191,7 @@ const left = (held: Place) => ({
 });
 
 beforeEach(() => {
+  resetRetirementReads();
   mockFiles.clear();
   mockSettings.clear();
   removePlatformKey.mockClear();
@@ -231,6 +234,42 @@ describe('removing a retired key from the destinations', () => {
     expect(left(folder)).toEqual({ records: [HELD, OTHER].sort(), objects: [] });
     expect(readRetiredKeys(null)).toEqual({});
     expect(removePlatformKey).toHaveBeenCalledWith(RETIRED);
+  });
+
+  it('clears a destination past a listed record the server no longer holds', async () => {
+    const dav = place();
+    withOldSet(dav, 'whole');
+    const ghost = 'veloq-2026-09-01-000000.sealed';
+    dav.records.set(ghost, RETIRED);
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+
+    await run({ dav }, undefined, (carrier) => ({
+      ...carrier,
+      download: async (name: string, dest: string) => {
+        if (name === ghost) throw missingObjectFailure('Download', name);
+        return carrier.download(name, dest);
+      },
+    }));
+
+    expect(dav.objects.has(manifestName(RETIRED))).toBe(false);
+    expect(readRetiredKeys(null)).toEqual({});
+    expect(removePlatformKey).toHaveBeenCalledWith(RETIRED);
+  });
+
+  it('keeps a destination when a record fails to download for another reason', async () => {
+    const dav = place();
+    withOldSet(dav, 'whole');
+    mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+
+    await run({ dav }, undefined, (carrier) => ({
+      ...carrier,
+      download: async () => {
+        throw new Error('the connection dropped');
+      },
+    })).catch(() => {});
+
+    expect(dav.deletes).toEqual([]);
+    expect(readRetiredKeys(null)).toEqual({ [RETIRED]: ['dav'] });
   });
 
   it('removes nothing from a destination that holds no record under the held key', async () => {
@@ -390,6 +429,53 @@ describe('removing a retired key from the destinations', () => {
       ]);
     });
 
+    it('reads each record and manifest once while the destination stays held', async () => {
+      const dav = place();
+      withOldSet(dav, 'whole');
+      dav.records.set('veloq-2026-10-03-000000.sealed', RETIRED);
+      mockSettings.set('__backup_retired_keys', JSON.stringify({ [RETIRED]: ['dav'] }));
+      manifests.set(manifestName(RETIRED), ['ride-a', 'ride-b']);
+      manifests.set(manifestName(HELD), ['ride-a']);
+      const carrier = carrierOver('dav', dav);
+      const download = jest.spyOn(carrier, 'download');
+      const fetchObject = jest.spyOn(carrier, 'fetchObject');
+      const again = () =>
+        removeRetiredKeySets({
+          heldKeyId: HELD,
+          heldSeal: sealOf(HELD),
+          carriers: [carrier],
+          engine,
+          readPlatformKey: async (keyId: string) =>
+            platformKeys.has(keyId) ? platformKeyOf(keyId) : undefined,
+          removePlatformKey,
+          retargeted: () => false,
+          scopes: { activity: true, wellness: true },
+        });
+
+      const first = await again();
+      const downloaded = download.mock.calls.length;
+      const fetched = fetchObject.mock.calls.length;
+      const second = await again();
+
+      expect(downloaded).toBe(dav.records.size);
+      expect(second.holds).toEqual(first.holds);
+      expect(second.holds).toEqual([
+        { keyId: RETIRED, destination: 'dav', reason: 'missing', count: 1 },
+      ]);
+      expect(download.mock.calls.length).toBe(downloaded);
+      expect(fetchObject.mock.calls.length).toBe(fetched);
+    });
+
+    it('still sees an activity that became owing between two held passes', async () => {
+      const first = await holdWithTwoMissing();
+      expect(first.report.holds[0].reason).toBe('missing');
+      heldBack.add('ride-b');
+
+      const second = await run({ dav: first.dav });
+
+      expect(second.holds[0]).toMatchObject({ reason: 'owing' });
+    });
+
     it('reports an unreadable manifest and an owing activity as their own reasons', async () => {
       platformKeys.delete(RETIRED);
       const first = await holdWithTwoMissing();
@@ -453,6 +539,36 @@ describe('removing a retired key from the destinations', () => {
 
       expect(dav.objects.has(stale)).toBe(false);
       expect(folder.objects.has(stale)).toBe(true);
+    });
+
+    it('deletes a name an earlier run recorded, which this run is not told of, and strikes it', async () => {
+      const dav = place();
+      withOldSet(dav, 'whole');
+      dav.objects.add(stale);
+      mockSettings.set('__backup_retired_keys', '');
+      mockSettings.set('__backup_superseded_objects', JSON.stringify({ dav: [stale] }));
+
+      await run({ dav });
+
+      expect(dav.objects.has(stale)).toBe(false);
+      expect(supersededOwed('dav')).toEqual([]);
+    });
+
+    it('keeps a recorded name where the destination still owes objects', async () => {
+      const dav = place();
+      withOldSet(dav, 'whole');
+      dav.objects.add(stale);
+      mockSettings.set('__backup_retired_keys', '');
+      mockSettings.set(
+        '__backup_owed_objects',
+        JSON.stringify({ dav: { packs: [], manifest: manifestName(HELD) } })
+      );
+      mockSettings.set('__backup_superseded_objects', JSON.stringify({ dav: [stale] }));
+
+      await run({ dav });
+
+      expect(dav.objects.has(stale)).toBe(true);
+      expect(supersededOwed('dav')).toEqual([stale]);
     });
 
     it('keeps a retired key pack named as superseded at a destination the check holds', async () => {

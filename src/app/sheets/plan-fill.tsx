@@ -7,6 +7,7 @@ import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { formatShortDate, formatShortDateWithWeekday } from '@/shared/format/format';
 import { PressTarget, SheetActions, SheetHeader, Stack, Txt } from '@/shared/ui';
+import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { layout, opacity, spacing } from '@/theme';
 
@@ -39,7 +40,7 @@ function PlanFillSheetContent() {
   };
 
   return (
-    <View testID="plan-fill-sheet">
+    <SheetScrollView testID="plan-fill-sheet" footer={<SheetActions {...actions} />}>
       <SheetHeader title={t('weekPlan.fill')} {...actions} />
       <View style={styles.body}>
         <Stack gap="sm">
@@ -76,8 +77,7 @@ function PlanFillSheetContent() {
           )}
         </Stack>
       </View>
-      <SheetActions {...actions} />
-    </View>
+    </SheetScrollView>
   );
 }
 

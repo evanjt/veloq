@@ -10,8 +10,18 @@ import org.json.JSONObject
 
 /** Decisions the background Garmin check's schedule and its worker share. */
 internal object GarminCheckDecision {
-  /** One entry the engine owes the athlete: posted, then confirmed. */
-  data class Owed(val key: String, val title: String, val body: String)
+  /**
+   * One entry the engine owes the athlete: posted, then confirmed. [type] is the registry kind that
+   * names its channel, null for an entry from before the engine said, which reads as recorded.
+   * [replace] is an update of an entry the platform already confirmed, shown only while that entry
+   * is still in the tray.
+   */
+  data class Owed(
+    val key: String,
+    val title: String,
+    val body: String,
+    val type: String? = null,
+    val replace: Boolean = false)
 
   /** The one notice the engine owes for a key Garmin refused, said once per key. */
   data class Notice(val key: String, val title: String, val body: String)
@@ -70,7 +80,10 @@ internal object GarminCheckDecision {
         val key = entry.optString("key")
         val title = entry.optString("title")
         if (key.isEmpty() || title.isEmpty()) null
-        else Owed(key, title, entry.optString("body"))
+        else Owed(
+          key, title, entry.optString("body"),
+          entry.optString("type").ifEmpty { null },
+          entry.optBoolean("replace", false))
       }
       val token = if (answer.isNull("token")) null else answer.optString("token").ifEmpty { null }
       val noticeJson = answer.optJSONObject("notice")

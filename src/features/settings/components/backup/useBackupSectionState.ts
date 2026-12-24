@@ -376,14 +376,16 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
       }),
     [readBackupState]
   );
+  const icloudListed = isIcloudSupported();
   const destinationStamps = useMemo(() => {
     const at = (id: string) => backupStatus?.destinations?.find((d) => d.id === id)?.lastAt ?? null;
     return {
       webdav: webdavSet ? at('webdav') : null,
       folder: folderName ? at('folder') : null,
       googleDrive: driveAccount ? at('googleDrive') : null,
+      icloud: icloudListed ? at('icloud') : null,
     };
-  }, [backupStatus, webdavSet, folderName, driveAccount]);
+  }, [backupStatus, webdavSet, folderName, driveAccount, icloudListed]);
 
   const scopes = useMemo(
     () => ({
@@ -398,8 +400,9 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   // also lists it while a file or a profile value holds wellness a backup would carry.
   const wellnessListed =
     hasWellnessSource || scopes.wellness || (backupStatus?.wellnessHeld ?? false);
-  const icloudListed = isIcloudSupported();
   const metadataOnly = !scopes.activity && !scopes.wellness;
+  // iCloud Drive takes a backup only while the switch is on and nothing but metadata is backed up.
+  const icloudActive = icloudListed && icloudOn && metadataOnly;
 
   // The catch-up's pace is the engine's; the page asks for the faster one and reads the figures again.
   const handleCatchUpFaster = useCallback(() => {
@@ -453,6 +456,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
     wellnessListed,
     icloudListed,
     icloudOn,
+    icloudActive,
     onScopeChange: handleScopeChange,
     onIcloudChange: handleIcloudChange,
     driveSupported,

@@ -261,6 +261,73 @@ fn the_order_and_choice_survive_a_restore_onto_a_seeded_library() {
     assert_eq!(steps_on(&to, "2025-03-04"), Some(2.0));
 }
 
+fn file_steps(engine: &PersistentEngine, date: &str, steps: f64) {
+    use crate::persistence::wellness_store::{UpstreamDay, write_file_days};
+    write_file_days(
+        &engine.db,
+        &[UpstreamDay {
+            date: date.to_string(),
+            steps: Some(steps),
+            ..UpstreamDay::default()
+        }],
+    )
+    .unwrap();
+}
+
+/// Scenario: an account export holds 12,400 steps for a day. A week later a
+/// folder copied from the watch holds only the morning's monitoring file for
+/// the same day, which counts 3,100 steps so far.
+///
+/// Expected behaviour: both files count up from the same midnight, so the day
+/// keeps the higher count and a later import of files that end earlier in the
+/// day does not lower the total.
+#[test]
+fn a_later_files_import_does_not_lower_a_days_steps() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    connect(&engine, FfiSourceKind::Files);
+    file_steps(&engine, "2025-03-04", 12_400.0);
+    file_steps(&engine, "2025-03-04", 3_100.0);
+
+    assert_eq!(steps_on(&engine, "2025-03-04"), Some(12_400.0));
+}
+
+/// Scenario: a first files import holds 3,100 steps for a day, and a later
+/// fuller export holds 12,400 for the same day.
+///
+/// Expected behaviour: the day takes the higher count, so the rule that keeps
+/// the higher figure is not a rule that keeps the first one.
+#[test]
+fn a_later_fuller_files_import_raises_a_days_steps() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    connect(&engine, FfiSourceKind::Files);
+    file_steps(&engine, "2025-03-04", 3_100.0);
+    file_steps(&engine, "2025-03-04", 12_400.0);
+
+    assert_eq!(steps_on(&engine, "2025-03-04"), Some(12_400.0));
+}
+
+/// Scenario: a health platform gives a day's steps on a first read, then a
+/// second read of the same day gives a lower figure, as a correction does.
+///
+/// Expected behaviour: the platform's later figure replaces the earlier one.
+/// The rule that keeps the higher count is for files only.
+#[test]
+fn a_health_platform_correction_still_takes_a_lower_step_count() {
+    use crate::persistence::wellness_resolve::Source;
+    use crate::persistence::wellness_store::{UpstreamDay, write_merged_days};
+    let engine = PersistentEngine::in_memory().unwrap();
+    connect(&engine, FfiSourceKind::HealthConnect);
+    let read = |steps: f64| UpstreamDay {
+        date: "2025-03-04".to_string(),
+        steps: Some(steps),
+        ..UpstreamDay::default()
+    };
+    write_merged_days(&engine.db, Source::HEALTH_CONNECT, &[read(12_400.0)]).unwrap();
+    write_merged_days(&engine.db, Source::HEALTH_CONNECT, &[read(3_100.0)]).unwrap();
+
+    assert_eq!(steps_on(&engine, "2025-03-04"), Some(3_100.0));
+}
+
 /// Scenario: the athlete never reordered, so no order is stored. They remove
 /// intervals.icu, then move files above the rest.
 ///

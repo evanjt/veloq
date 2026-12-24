@@ -53,6 +53,8 @@ export function MapLayersPanel(props: {
   colour?: ReactNode;
   /** The page's own actions below the groups. */
   after?: ReactNode;
+  /** What the reset returns the map to; the kept choice is forgotten when a page gives none. */
+  onReset?: () => void;
 }) {
   const { t } = useTranslation();
   const [open, setOpen] = useState(false);
@@ -135,7 +137,7 @@ export function MapLayersPanel(props: {
               </div>
             )}
             {kept ? (
-              <Button size="sm" variant="ghost" onClick={clearMapChoice}>
+              <Button size="sm" variant="ghost" onClick={props.onReset ?? clearMapChoice}>
                 {t('maps.resetStyle')}
               </Button>
             ) : null}

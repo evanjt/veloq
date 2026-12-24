@@ -18,6 +18,7 @@ import {
   terrainHillshadePaint,
   terrainSky,
 } from '@/features/maps/lib/terrain3DPaint';
+import type { TerrainPoseWindowClass } from '@/shared/app/screenHeaders';
 
 /**
  * JPEG quality for a captured preview.
@@ -100,6 +101,11 @@ export interface SnapshotRequest {
    * downgrade asks again every time it mounts.
    */
   upgrade?: boolean;
+  /**
+   * The window class whose engine angle the camera carries, absent when the camera is at the
+   * request angle. Saved with the picture, so a later read knows which angle it was drawn at.
+   */
+  windowClass?: TerrainPoseWindowClass | undefined;
   // A deliberate stand-in whose successful save queues the terrain render.
   firstPaint?: boolean;
   /**
@@ -188,6 +194,8 @@ export function snapshotRenderScript(): string {
               var activityId = request.activityId;
               var mapStyle = request.mapStyle;
               var myGen = request.gen;
+              // A fit armed for an earlier request must not move this one's camera.
+              if (window._veloqCancelRefit) window._veloqCancelRefit();
               var terrainSource = request.terrainSource;
               var skyConfig = request.skyConfig;
               var hillshadePaint = request.hillshadePaint;

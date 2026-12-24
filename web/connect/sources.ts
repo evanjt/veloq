@@ -44,6 +44,7 @@ export const ACCOUNT_SOURCES: ReadonlySet<FfiSourceKind> = new Set(['intervals',
  * rides were imported.
  */
 export type SourceState =
+  | { kind: 'loading' }
   | { kind: 'removed' }
   | { kind: 'accessNeeded' }
   | { kind: 'running' }
@@ -55,7 +56,8 @@ export type SourceState =
 
 /**
  * One row of the table. `state` is null for an account the athlete has never connected, and
- * `account` is set only while the source is enabled.
+ * `loading` while the read it is worked out from has not answered. `account` is set only while
+ * the source is enabled.
  */
 export type SourceRow = {
   id: FfiSourceKind;
@@ -72,9 +74,12 @@ const IMPORTED_SOURCES: ReadonlySet<FfiSourceKind> = new Set(['files', 'phone'])
 function sourceState(
   id: FfiSourceKind,
   entry: FfiLibrarySourceEntry | undefined,
+  libraryAnswered: boolean,
   garminStatus: string | undefined
 ): SourceState | null {
   const account = ACCOUNT_SOURCES.has(id);
+  // Until the library answers, an absent entry means nothing yet, not never connected.
+  if (id === 'intervals' && !libraryAnswered) return { kind: 'loading' };
   if (!account && (IMPORTED_SOURCES.has(id) || !entry)) return { kind: 'imported' };
   if (entry && !entry.enabled) return { kind: 'removed' };
   if (!account && entry?.needsAccess) return { kind: 'accessNeeded' };
@@ -84,6 +89,7 @@ function sourceState(
     return { kind: 'paused', resumesAtMs: live.run.paused.resumesAtMs };
   }
   if (live?.lastErrorReason) return { kind: 'reason', reason: live.lastErrorReason };
+  if (id === 'garmin' && garminStatus === undefined) return { kind: 'loading' };
   if (id === 'garmin' && garminStatus) return { kind: 'connector', status: garminStatus };
   return live ? { kind: 'connected' } : null;
 }
@@ -91,7 +97,9 @@ function sourceState(
 /**
  * The table's rows: the engine's sources in the order it answers them, then a
  * kind that holds rides and has no source, then the account sources not
- * connected, which are offered whether or not they hold rides.
+ * connected, which are offered whether or not they hold rides. An undefined
+ * `library` or `garmin` is a read that has not answered, and its rows are
+ * loading rather than not connected.
  */
 export function sourceRows(reads: {
   library: Pick<FfiLibraryStatus, 'bySource' | 'sources'> | undefined;
@@ -113,7 +121,7 @@ export function sourceRows(reads: {
     const activities = total?.activities ?? 0;
     return {
       id,
-      state: sourceState(id, entries.get(id), reads.garmin?.status),
+      state: sourceState(id, entries.get(id), reads.library !== undefined, reads.garmin?.status),
       account: !enabled(id)
         ? null
         : id === 'garmin'

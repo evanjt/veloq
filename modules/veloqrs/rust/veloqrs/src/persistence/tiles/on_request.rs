@@ -41,6 +41,12 @@ pub fn heatmap_tile_bytes(z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
         return Some(served_tile(drawn.as_deref()));
     }
     if !deep {
+        // A PNG left empty by a power loss is a hole only a pass fills, and a
+        // pass plans only marked ground, so mark this tile for the next one.
+        let png = base.join(z.to_string()).join(x.to_string()).join(format!("{y}.png"));
+        if std::fs::metadata(png).is_ok_and(|meta| meta.is_file() && meta.len() == 0) {
+            mark_tiles_swept(&source.dir, &[crate::heatmap::raster::TileSpan::tile(z, x, y)]);
+        }
         return None;
     }
     count_on_request(|c| c.misses += 1);
@@ -76,8 +82,11 @@ pub(super) fn read_drawn_tile(base: &Path, z: u8, x: u32, y: u32) -> Option<Opti
         .join(z.to_string())
         .join(x.to_string())
         .join(format!("{}.png", y));
-    if let Ok(bytes) = std::fs::read(path) {
-        return Some((!bytes.is_empty()).then_some(bytes));
+    // Only the empty marker means bare. A PNG with no bytes is what a power
+    // loss leaves of a tile, so it is never drawn, and a deep tile is drawn
+    // again on this request.
+    if let Some(bytes) = std::fs::read(path).ok().filter(|bytes| !bytes.is_empty()) {
+        return Some(Some(bytes));
     }
     crate::heatmap::raster::tile_exists(base, z, x, y).then_some(None)
 }
@@ -97,7 +106,7 @@ pub(super) fn draw_tile_on_request(
         LoadedTracksById::new()
     } else {
         with_track_reader(&source.db_path, |conn| {
-            bulk_load_tracks(conn, &reaching).map(|loaded| loaded.tracks)
+            bulk_load_tracks(conn, &reaching, FailedChunk::Abort).map(|loaded| loaded.tracks)
         })??
     };
     // The pass gives a tile the tracks whose walk at its zoom holds it, and

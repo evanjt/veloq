@@ -1,6 +1,8 @@
 // How the page writes a measurement.
 
+import { distanceParts } from '@/shared/format/format';
 import type { FfiCadenceUnit } from './schema';
+import { SPORT_FAMILIES } from '../../src/shared/native/sportTaxonomy.generated';
 
 let locale = 'en-GB';
 let units: 'metric' | 'imperial' = 'metric';
@@ -25,7 +27,7 @@ export function setNumberLocale(tag: string) {
   locale = tag;
 }
 
-const oneDecimal = (value: number) =>
+export const oneDecimal = (value: number) =>
   new Intl.NumberFormat(locale, { minimumFractionDigits: 1, maximumFractionDigits: 1 }).format(
     value
   );
@@ -58,7 +60,22 @@ export function signedDuration(seconds: number): string {
   return `${sign}${Math.floor(minutes / 60)} h ${String(minutes % 60).padStart(2, '0')} min`;
 }
 
-export const km = (metres: number | null | undefined) =>
+/**
+ * A distance as the phone writes it: whole metres under a kilometre, feet under
+ * a quarter mile, one decimal of kilometres or miles from there. For a total, a
+ * lap, a section or a distance in a table; an axis keeps one unit with `longKm`.
+ */
+export const km = (metres: number | null | undefined) => {
+  if (metres == null) return null;
+  const parts = distanceParts(metres, units !== 'imperial');
+  if (!parts) return longKm(metres);
+  return parts.decimals === 0
+    ? `${groupedNumber(parts.value)} ${parts.unit}`
+    : `${oneDecimal(parts.value)} ${parts.unit}`;
+};
+
+/** A distance always in kilometres or miles to one decimal, for ticks and differences that must share one unit. */
+export const longKm = (metres: number | null | undefined) =>
   metres == null
     ? null
     : units === 'imperial'
@@ -80,6 +97,14 @@ const KG_PER_POUND = 0.45359237;
 export const climbValue = (metres: number) =>
   groupedNumber(units === 'imperial' ? metres * FEET_PER_METRE : metres);
 
+/** A climb or height in metres as an ungrouped, unrounded number in the unit `climbUnit` names. */
+export const climbAmount = (metres: number) =>
+  units === 'imperial' ? metres * FEET_PER_METRE : metres;
+
+/** Metres for a climb or height typed in the unit `climbUnit` names. */
+export const metresOfClimb = (value: number) =>
+  units === 'imperial' ? value / FEET_PER_METRE : value;
+
 /** The unit a climb is written in: feet for an imperial athlete, metres otherwise. */
 export const climbUnit = () => (units === 'imperial' ? 'ft' : 'm');
 
@@ -90,6 +115,10 @@ export const climb = (metres: number | null | undefined) =>
 /** A temperature in Celsius as a number in the unit `temperatureUnit` names. */
 export const temperatureValue = (celsius: number) =>
   units === 'imperial' ? (celsius * 9) / 5 + 32 : celsius;
+
+/** Celsius for a temperature typed in the unit `temperatureUnit` names. */
+export const celsiusOfTemperature = (value: number) =>
+  units === 'imperial' ? ((value - 32) * 5) / 9 : value;
 
 /** The unit a temperature is written in. */
 export const temperatureUnit = () => (units === 'imperial' ? '°F' : '°C');
@@ -159,8 +188,27 @@ export const kmh = (speed: number | null | undefined) =>
       ? `${oneDecimal((speed * 3600) / METRES_PER_MILE)} mph`
       : `${oneDecimal(speed * 3.6)} km/h`;
 
-/** A live clock: `m:ss`, or `h:mm:ss` past an hour. Under zero reads as zero. */
-export function elapsed(milliseconds: number) {
+/**
+ * A speed as the athlete reads the sport: the engine's pace text with its unit
+ * when the sport reads as a pace (it gives no text for any other), else the
+ * speed. A swim's pace is over 100 m or 100 yd, any other over a kilometre or
+ * a mile.
+ */
+export function speedOf(
+  sport: string | null | undefined,
+  speed: number | null | undefined,
+  metricText: string | null | undefined,
+  imperialText: string | null | undefined
+) {
+  const text = units === 'imperial' ? imperialText : metricText;
+  if (!text) return kmh(speed);
+  const swim = !!sport && (SPORT_FAMILIES.swimming as readonly string[]).includes(sport);
+  const over = swim ? (units === 'imperial' ? '100 yd' : '100 m') : units === 'imperial' ? 'mi' : 'km';
+  return `${text} /${over}`;
+}
+
+/** A running clock, floored as a clock reads, never for a stored time (that is `attemptTime`): `m:ss`, or `h:mm:ss` past an hour. Under zero reads as zero. */
+export function runningClock(milliseconds: number) {
   const total = Math.max(0, Math.floor(milliseconds / 1000));
   const h = Math.floor(total / 3600);
   const m = Math.floor((total % 3600) / 60);

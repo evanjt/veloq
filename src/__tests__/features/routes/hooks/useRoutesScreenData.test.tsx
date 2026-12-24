@@ -74,7 +74,9 @@ jest.mock('@/features/routes/hooks/useCustomSections', () =>
 
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
-  useFocusEffect: (_callback: () => void) => {},
+  useFocusEffect: (callback: () => void) => {
+    mockFocus = callback;
+  },
 }));
 
 jest.mock('@/shared/async/runWhenIdle', () =>
@@ -127,6 +129,7 @@ const PAGERoutesSportQuery = {
 };
 
 let mockTrigger = 0;
+let mockFocus: () => void = () => {};
 
 const mockIdle: (() => void)[] = [];
 
@@ -413,6 +416,87 @@ describe('routesPageReads', () => {
     });
   });
 
+  describe('an announcement after paging', () => {
+    it('keeps the rows already loaded', async () => {
+      const read = library(200, 3);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+      const { result, rerender } = await renderHook(() =>
+        useRoutesScreenData({ groupLimit: 50, sectionLimit: 50 })
+      );
+      await flushIdle();
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+      expect(result.current.data?.groups).toHaveLength(100);
+
+      mockTrigger = 1;
+      await rerender({});
+      await flushIdle();
+
+      expect(result.current.data?.groups).toHaveLength(100);
+      expect(read.mock.calls.at(-1)![0]).toMatchObject({ groupOffset: 0, groupLimit: 100 });
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+      expect(result.current.data?.groups).toHaveLength(150);
+    });
+
+    it('does not reset on the next focus once a read answered it', async () => {
+      const read = library(200, 3);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+      const { result, rerender } = await renderHook(() =>
+        useRoutesScreenData({ groupLimit: 50, sectionLimit: 50 })
+      );
+      await flushIdle();
+
+      mockTrigger = 1;
+      await rerender({});
+      await flushIdle();
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+      expect(result.current.data?.groups).toHaveLength(100);
+      const reads = read.mock.calls.length;
+
+      await act(() => mockFocus());
+      await flushIdle();
+
+      expect(read).toHaveBeenCalledTimes(reads);
+      expect(result.current.data?.groups).toHaveLength(100);
+    });
+
+    it('reads a load-more that overtakes the re-read', async () => {
+      const read = library(200, 3);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+      const { result, rerender } = await renderHook(() =>
+        useRoutesScreenData({ groupLimit: 50, sectionLimit: 50 })
+      );
+      await flushIdle();
+
+      mockTrigger = 1;
+      await rerender({});
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+
+      expect(result.current.data?.groups).toHaveLength(100);
+    });
+
+    it('still resets to the first page for a change of query', async () => {
+      const read = library(200, 3);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+      let groupSearch = '';
+      const { result, rerender } = await renderHook(() =>
+        useRoutesScreenData({ groupLimit: 50, sectionLimit: 50, groupSearch })
+      );
+      await flushIdle();
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+
+      groupSearch = 'x';
+      await rerender({});
+      await flushIdle();
+
+      expect(result.current.data?.groups).toHaveLength(50);
+    });
+  });
+
   describe('a load-more of each list before the read lands', () => {
     it('reads both pages in one read and loses neither', async () => {
       const read = library(5, 5);
@@ -436,6 +520,87 @@ describe('routesPageReads', () => {
       });
       expect(result.current.data?.groups.map((g) => g.groupId)).toEqual(['g0', 'g1', 'g2', 'g3']);
       expect(result.current.data?.sections.map((s) => s.id)).toEqual(['s0', 's1', 's2', 's3']);
+    });
+  });
+
+  describe('a load-more before the head of a reset list is read', () => {
+    /**
+     * Scenario: a sync announces while the list is on screen, and the athlete
+     * reaches the end before the idle head read lands.
+     *
+     * Expected behaviour: the load-more is refused until the head is read again,
+     * so the list keeps its first page and the other list keeps its rows. Once the
+     * head lands, paging works as it did.
+     */
+
+    it('refuses a group load-more after an announcement and keeps the first page', async () => {
+      const read = library(120, 120);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+
+      const { result, rerender } = await renderHook(() => useRoutesScreenData());
+      await flushIdle();
+      expect(result.current.data?.groups).toHaveLength(50);
+
+      mockTrigger = 1;
+      await rerender({});
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+
+      expect(result.current.data?.groups[0]?.groupId).toBe('g0');
+      expect(result.current.data?.groups).toHaveLength(50);
+      expect(result.current.data?.sections).toHaveLength(50);
+    });
+
+    it('refuses a section load-more after an announcement and keeps the first page', async () => {
+      const read = library(120, 120);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+
+      const { result, rerender } = await renderHook(() => useRoutesScreenData());
+      await flushIdle();
+      expect(result.current.data?.sections).toHaveLength(50);
+
+      mockTrigger = 1;
+      await rerender({});
+      await act(() => result.current.loadMoreSections());
+      await flushIdle();
+
+      expect(result.current.data?.sections[0]?.id).toBe('s0');
+      expect(result.current.data?.sections).toHaveLength(50);
+      expect(result.current.data?.groups).toHaveLength(50);
+    });
+
+    it('refuses a group load-more after a retry and keeps the first page', async () => {
+      const read = library(120, 120);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+
+      const { result } = await renderHook(() => useRoutesScreenData());
+      await flushIdle();
+
+      await act(() => result.current.retry());
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+
+      expect(result.current.data?.groups[0]?.groupId).toBe('g0');
+      expect(result.current.data?.groups).toHaveLength(50);
+      expect(result.current.data?.sections).toHaveLength(50);
+    });
+
+    it('pages on once the head has been read again', async () => {
+      const read = library(120, 120);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+
+      const { result, rerender } = await renderHook(() => useRoutesScreenData());
+      await flushIdle();
+
+      mockTrigger = 1;
+      await rerender({});
+      await flushIdle();
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+
+      expect(result.current.data?.groups).toHaveLength(100);
+      expect(result.current.data?.groups[99]?.groupId).toBe('g99');
+      expect(result.current.data?.sections).toHaveLength(50);
     });
   });
 });

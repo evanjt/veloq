@@ -1,5 +1,5 @@
 import { PermissionsAndroid, Platform, TurboModuleRegistry, type Permission } from 'react-native';
-import { activities, FfiSourceKind, fitness } from 'veloqrs';
+import { activities, FfiSourceKind, fitness, settings } from 'veloqrs';
 
 import { formatLocalDate } from '@/shared/time/localDay';
 import {
@@ -9,8 +9,12 @@ import {
   requestHealthConnectPermissions,
 } from './healthConnectPlatform';
 import type { HealthConnectApi } from './healthConnectPlatform';
-import { healthConnectSyncSettings, healthConnectWellnessStore } from './healthConnectSyncState';
-import { guarded, runHealthRead, type HealthReadTicket } from './healthReadGate';
+import {
+  forgetHealthConnectSyncState,
+  healthConnectSyncSettings,
+  healthConnectWellnessStore,
+} from './healthConnectSyncState';
+import { cancelHealthReads, guarded, runHealthRead, type HealthReadTicket } from './healthReadGate';
 import { HealthPermissionWithdrawn } from './healthSourceStamp';
 import type { PlatformWellnessEngine } from './platformWellness';
 import {
@@ -73,8 +77,8 @@ const engine: HealthConnectEngine = {
 };
 
 const wellnessEngine: PlatformWellnessEngine = {
-  upsertHealthPlatformWellness: (days) =>
-    fitness.upsertHealthPlatformWellness(FfiSourceKind.HealthConnect, days),
+  storeHealthPlatformReadings: (read) =>
+    fitness.storeHealthPlatformReadings(FfiSourceKind.HealthConnect, read),
 };
 
 /** Health Connect exists on Android only. */
@@ -168,9 +172,20 @@ async function readUnderTicket(
   ticket.check();
   await syncHealthConnectWellness(
     api(),
-    guarded(wellnessEngine, ticket, ['upsertHealthPlatformWellness']),
+    guarded(wellnessEngine, ticket, ['storeHealthPlatformReadings']),
     guarded(healthConnectWellnessStore, ticket, ['save', 'saveKinds', 'saveOldest']),
     formatLocalDate(new Date())
   );
   return withheld;
+}
+
+/**
+ * Disconnect the Health Connect source and forget its sync state, so a re-add
+ * reads the whole history. The reads stop first: one that is still running
+ * would otherwise store its remaining pages into a source that is gone.
+ */
+export async function removeHealthConnect(): Promise<void> {
+  await cancelHealthReads();
+  await settings.removeLibrarySource(FfiSourceKind.HealthConnect);
+  await forgetHealthConnectSyncState();
 }

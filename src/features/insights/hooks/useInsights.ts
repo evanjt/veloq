@@ -217,11 +217,21 @@ export function useInsights(): {
     }
   }, [annotated, lastSeenFingerprint, setNewInsights]);
 
-  // markAsSeen stores the current fingerprint
-  const markAsSeen = useMemo(
-    () => () => markSeenStore(annotatedInsights),
-    [markSeenStore, annotatedInsights]
-  );
+  // The list the tab shows, read by markAsSeen through a ref. markAsSeen keeps
+  // one identity while the list changes, so a focus effect keyed on it runs once
+  // per visit rather than on every recompute while the tab is still focused.
+  const shownRef = useRef(annotatedInsights);
+  useEffect(() => {
+    shownRef.current = annotatedInsights;
+  }, [annotatedInsights]);
+
+  // Stores the fingerprint of the list the tab shows. Nothing is stored before
+  // the first compute: an empty list then is not an empty library, and its
+  // fingerprint would replace the one the athlete last saw.
+  const markAsSeen = useCallback(() => {
+    if (!hasComputedRef.current) return;
+    markSeenStore(shownRef.current);
+  }, [markSeenStore]);
 
   return {
     insights: annotatedInsights,

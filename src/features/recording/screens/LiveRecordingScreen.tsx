@@ -318,8 +318,9 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
           onUseApiKey={offersApiKey ? apiKey.switchToApiKey : undefined}
           onContinue={continueWithoutScope}
           isUpgrading={isUpgrading}
-          error={upgradeError ?? apiKey.error}
+          error={upgradeError}
         />
+        {apiKey.keySheet}
         <RecordingCloseButton />
       </View>
     );

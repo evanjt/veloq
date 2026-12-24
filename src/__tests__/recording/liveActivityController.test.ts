@@ -159,6 +159,55 @@ describe('liveActivityController', () => {
       expect(JSON.parse(state).status).toBe('recording');
     });
 
+    it('starts a lift card with no stopped line, since the engine holds the lift', () => {
+      jest
+        .spyOn(i18n, 't')
+        .mockImplementation(((key: string) => `translated:${key}`) as unknown as typeof i18n.t);
+      pushStrengthLiveActivity(
+        {
+          kind: 'strength',
+          phase: 'rest',
+          exercise: 'Row',
+          nextSet: 'Row · 8 reps',
+          restEndsAt: 1_700_000_090_000,
+          staleAt: 1_700_000_390_000,
+        },
+        'WeightTraining'
+      );
+
+      const [attributes, state] = mockNative.start.mock.calls[0] as unknown as [string, string];
+      expect(JSON.parse(attributes).stoppedLabel).toBeNull();
+      expect(JSON.parse(state).staleAt).toBe(1_700_000_390_000);
+    });
+
+    it('starts an indoor card with the paused-updates line and keeps its stale date', () => {
+      jest
+        .spyOn(i18n, 't')
+        .mockImplementation(((key: string) => `translated:${key}`) as unknown as typeof i18n.t);
+      useRecordingStore.getState().startRecording('VirtualRide', 'indoor');
+      useRecordingStore.setState({ startTime: Date.now() - 300_000 });
+      beginLiveActivity();
+
+      const [attributes, state] = mockNative.start.mock.calls[0] as unknown as [string, string];
+      expect(JSON.parse(attributes).stoppedLabel).toBe(
+        'translated:recording.interruptedNotice.cardPaused'
+      );
+      expect(typeof JSON.parse(state).staleAt).toBe('number');
+    });
+
+    it('starts a GPS card with the stopped line', () => {
+      jest
+        .spyOn(i18n, 't')
+        .mockImplementation(((key: string) => `translated:${key}`) as unknown as typeof i18n.t);
+      startRide();
+      beginLiveActivity();
+
+      const [attributes] = mockNative.start.mock.calls[0] as unknown as [string];
+      expect(JSON.parse(attributes).stoppedLabel).toBe(
+        'translated:recording.interruptedNotice.card'
+      );
+    });
+
     it('starts no strength card while the recording card runs', () => {
       startRide();
       beginLiveActivity();

@@ -92,6 +92,64 @@ fn the_fastest_stretch_of_a_run_sets_its_best_time() {
     assert_eq!(times, vec![200.0]);
 }
 
+/// A steady 3 m/s over 1,200 s whose distance jumps 600 m out and 600 m back at
+/// the 600th second.
+fn run_with_one_bad_fix() -> (Vec<f64>, Vec<f64>) {
+    let time: Vec<f64> = (0..=1200).map(f64::from).collect();
+    let mut covered = 0.0;
+    let distance = time
+        .iter()
+        .map(|&t| {
+            covered += 3.0;
+            if t == 600.0 || t == 601.0 {
+                covered += 600.0;
+            }
+            covered
+        })
+        .collect();
+    (time, distance)
+}
+
+#[test]
+fn one_bad_gps_jump_does_not_set_a_pace_best() {
+    let (time, distance) = run_with_one_bad_fix();
+    let times = best_times_below(&time, &distance, &[400, 1000], pace_speed_ceiling("Run"));
+    assert!(
+        (times[0] - 400.0 / 3.0).abs() < 0.5,
+        "400 m took {}",
+        times[0]
+    );
+    assert!(
+        (times[1] - 1000.0 / 3.0).abs() < 0.5,
+        "1 km took {}",
+        times[1]
+    );
+    assert!(
+        best_times(&time, &distance, &[400])[0] < 1.0,
+        "the unbroken series takes the jump as the record"
+    );
+}
+
+#[test]
+fn a_pace_best_stored_for_a_run_leaves_out_a_bad_fix() {
+    let engine = engine();
+    let (time, distance) = run_with_one_bad_fix();
+    add_activity(
+        &engine,
+        "src-fix",
+        "Run",
+        RIDE_AT,
+        &[stream("time", time), stream("distance", distance)],
+    );
+    let at = PACE_DISTANCES.iter().position(|d| *d == 400).unwrap();
+    let engine_best = figures_of(&engine, "src-fix").expect("figures kept");
+    assert!(
+        engine_best[at] > 100.0,
+        "400 m took {} s, not a jump's worth",
+        engine_best[at]
+    );
+}
+
 fn window(days: i64) -> Window {
     Window {
         days,
@@ -537,6 +595,25 @@ fn a_power_stream_read_every_few_seconds_holds_its_watts_across_the_gaps() {
             let at = curve.secs.iter().position(|s| *s == secs).unwrap();
             assert_eq!(curve.watts[at], 200.0, "{secs} s at {step} s spacing");
         }
+    }
+}
+
+#[test]
+fn a_power_stream_with_uneven_steps_holds_its_watts_across_the_usual_gaps() {
+    let pattern = [1.0, 1.0, 1.0, 1.0, 1.0, 4.0];
+    let mut time = vec![0.0];
+    for step in pattern.iter().cycle() {
+        let next = time.last().unwrap() + step;
+        if next > 3600.0 {
+            break;
+        }
+        time.push(next);
+    }
+    let watts = vec![200.0; time.len()];
+    let curve = stored_power_curve(time, watts);
+    for secs in [300.0, 1200.0] {
+        let at = curve.secs.iter().position(|s| *s == secs).unwrap();
+        assert_eq!(curve.watts[at], 200.0, "{secs} s");
     }
 }
 

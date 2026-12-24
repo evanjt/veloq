@@ -10,7 +10,7 @@ import { useTheme } from '@/shared/app';
 import { goBack } from '@/shared/app/navigation';
 import { hideAppPicture, holdAppSecure, onAbsence, withoutLocking } from '@/shared/app/appLock';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
-import { chooseAction } from '@/shared/ui/dialog';
+import { chooseAction, inform } from '@/shared/ui/dialog';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { SettingsCard } from './SettingsCard';
 import { informShareFailed } from '@/shared/ui/shareFailure';
@@ -180,8 +180,22 @@ export function RecoveryKeyScreen() {
     setAttempt((n) => n + 1);
   };
 
+  // A write the keychain refused is not a refused device prompt: the first answers nothing and
+  // the athlete must be told, the second is their own choice and needs no word.
+  const informNotStored = () =>
+    inform({
+      title: t('backup.recoveryKeyNotStoredTitle'),
+      message: t('backup.recoveryKeyNotStoredMessage'),
+    });
+
   const makeNew = async () => {
-    const key = await backupKey.makeNewKeyForUnreadable().catch(() => null);
+    let key: ShownRecoveryKey | null;
+    try {
+      key = await backupKey.makeNewKeyForUnreadable();
+    } catch {
+      informNotStored();
+      return;
+    }
     if (!key) return;
     setTyped([]);
     setWrong(false);
@@ -195,7 +209,13 @@ export function RecoveryKeyScreen() {
   // A key that is no longer the one held marks nothing, and the held key is read again. With the
   // key off the screen, saving it leaves the screen at Unlock, where the athlete reads it again.
   const markSaved = async (keyId: string, shown: ShownRecoveryKey | null): Promise<boolean> => {
-    const next = await backupKey.markRecoverySaved(keyId).catch(() => null);
+    let next: Awaited<ReturnType<typeof backupKey.markRecoverySaved>>;
+    try {
+      next = await backupKey.markRecoverySaved(keyId);
+    } catch {
+      informNotStored();
+      return false;
+    }
     if (!next) {
       unlock();
       return false;
@@ -349,12 +369,17 @@ export function RecoveryKeyScreen() {
   if (phase.kind === 'confirming') {
     const { asked, keyId, key } = phase;
     const confirm = async () => {
-      const ok = await backupKey
-        .confirmRecoverySaved(
+      let ok: boolean;
+      try {
+        ok = await backupKey.confirmRecoverySaved(
           asked.map((index, at) => ({ index, text: typed[at] ?? '' })),
           keyId
-        )
-        .catch(() => false);
+        );
+      } catch {
+        // The groups may be right: the key could not be read or written, so they are kept.
+        informNotStored();
+        return;
+      }
       if (ok) {
         releaseWaitingBackup();
         setPending(false);

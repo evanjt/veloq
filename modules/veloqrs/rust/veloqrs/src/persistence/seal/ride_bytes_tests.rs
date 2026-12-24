@@ -277,6 +277,57 @@ fn a_ride_with_no_points_and_no_time_packs_no_standard_file() {
     assert_eq!(kinds(&entries), vec![EntryKind::StreamsBin]);
 }
 
+/// Scenario: a ride's track is downloaded but its time stream and sample series were never
+/// fetched, which the sync does in a later step. Expected behaviour: no standard file is
+/// written, because the times it would carry are not known, and the pack holds the rows alone.
+#[test]
+fn a_track_with_no_times_packs_no_standard_file() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    drop_times(&engine, "i100");
+
+    let entries = packed_entries(&engine.db, "i100").unwrap();
+
+    assert_eq!(kinds(&entries), vec![EntryKind::StreamsBin]);
+    assert!(
+        crate::persistence::seal::ride_bytes::activity_recording_of(&engine.db, "i100")
+            .unwrap()
+            .is_none()
+    );
+}
+
+/// Scenario: a ride's track has no stored time stream, but its activity series holds a time
+/// series of one entry per point. Expected behaviour: the recording takes the times the series
+/// holds, and does not number the points one second apart.
+#[test]
+fn a_track_with_no_time_stream_takes_the_time_series_when_it_matches() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    engine
+        .db
+        .execute(
+            "DELETE FROM time_streams WHERE activity_id = ?1",
+            params!["i100"],
+        )
+        .unwrap();
+    let times: Vec<Option<f64>> = (0..50).map(|i| Some(f64::from(i) * 2.0)).collect();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+             VALUES (?1, 'time', ?2, 50)",
+            params!["i100", codec::encode_series(&times, 1.0)],
+        )
+        .unwrap();
+
+    let recording = crate::persistence::seal::ride_bytes::activity_recording_of(&engine.db, "i100")
+        .unwrap()
+        .expect("the time series gives the recording its times");
+
+    let expected: Vec<f64> = times.iter().map(|t| t.unwrap()).collect();
+    assert_eq!(recording.streams.time, expected);
+}
+
 #[test]
 fn the_rows_read_back_exactly_as_they_were_stored() {
     let engine = engine();
@@ -549,6 +600,95 @@ fn exported_pair(
     (crate::fit::parse_fit_activity(&file.content).unwrap(), gpx)
 }
 
+/// Gives a seeded ride a body that names its moving time and a distance series
+/// that stands still from the twentieth to the thirtieth second.
+fn seed_stopped_ride(engine: &PersistentEngine, key: &str, moving_time: f64) {
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?2 WHERE activity_id = ?1",
+            params![
+                key,
+                format!("{{\"type\":\"Ride\",\"moving_time\":{moving_time}}}")
+            ],
+        )
+        .unwrap();
+    let distance: Vec<Option<f64>> = (0..50u32)
+        .map(|i| {
+            Some(match i {
+                0..=20 => f64::from(i) * 5.0,
+                21..=30 => 100.0,
+                _ => 100.0 + f64::from(i - 30) * 5.0,
+            })
+        })
+        .collect();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+             VALUES (?1, 'distance', ?2, 50)",
+            params![key, codec::encode_series(&distance, 1.0)],
+        )
+        .unwrap();
+}
+
+fn exported_activity(engine: &PersistentEngine, key: &str) -> veloq_import::fit::FitActivity {
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(engine, key) else {
+        panic!("the ride exports a file");
+    };
+    crate::fit::parse_fit_activity(&file.content).unwrap()
+}
+
+#[test]
+fn a_rebuilt_file_times_the_ride_by_the_moving_time_its_body_holds() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    seed_stopped_ride(&engine, "i100", 40.0);
+
+    let activity = exported_activity(&engine, "i100");
+
+    assert_eq!(activity.totals.moving_secs, Some(40.0));
+    assert_eq!(activity.totals.elapsed_secs, Some(49.0));
+}
+
+#[test]
+fn a_moving_time_longer_than_the_clock_is_held_to_the_clock() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    seed_stopped_ride(&engine, "i100", 500.0);
+
+    let activity = exported_activity(&engine, "i100");
+
+    assert_eq!(activity.totals.moving_secs, Some(49.0));
+}
+
+#[test]
+fn a_cut_file_times_the_samples_it_keeps_and_not_the_whole_ride() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    seed_stopped_ride(&engine, "i100", 40.0);
+    export_privacy(&engine, 46.2, 7.35, 150.0);
+    export_zone_seed(&engine, 1);
+
+    let activity = exported_activity(&engine, "i100");
+
+    // 47 s kept, of which the ten-second stop is not moving.
+    assert_eq!(activity.totals.elapsed_secs, Some(47.0));
+    assert_eq!(activity.totals.moving_secs, Some(37.0));
+}
+
+#[test]
+fn a_cut_file_with_nothing_to_measure_writes_no_timer() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    export_privacy(&engine, 46.2, 7.35, 150.0);
+    export_zone_seed(&engine, 1);
+
+    let activity = exported_activity(&engine, "i100");
+
+    assert_eq!(activity.totals.moving_secs, None);
+}
+
 #[test]
 fn the_exported_file_is_cut_where_the_gpx_is_cut_by_the_privacy_trim() {
     let engine = engine();
@@ -630,6 +770,82 @@ fn a_privacy_zone_over_the_track_exports_the_trimmed_rebuilt_file_not_the_origin
             crate::persistence::haversine_distance_meters(sample.0, sample.1, 46.2, 7.35) > 150.0
         );
     }
+}
+
+/// A FIT file that follows the seeded ride north and then runs on for a further 5 km to
+/// 46.2545, which is where the tests put home.
+fn original_running_on_to_home() -> Vec<u8> {
+    let points = 55usize;
+    crate::fit::recording::FfiRecordingFit {
+        activity_type: "Ride".to_string(),
+        start_unix_millis: 1_699_950_000_000.0,
+        streams: crate::fit::recording::FfiRecordingStreams {
+            time: (0..points).map(|i| i as f64).collect(),
+            latitude: (0..points).map(|i| 46.2 + i as f64 * 0.001).collect(),
+            longitude: vec![7.35; points],
+            ..Default::default()
+        },
+        laps: Vec::new(),
+        paused_seconds: 0.0,
+    }
+    .to_fit()
+}
+
+fn positions_within(file: &[u8], home: (f64, f64), metres: f64) -> usize {
+    crate::fit::parse_fit_activity(file)
+        .unwrap()
+        .samples
+        .iter()
+        .filter_map(|s| s.position)
+        .filter(|p| {
+            crate::persistence::haversine_distance_meters(p.0, p.1, home.0, home.1) <= metres
+        })
+        .count()
+}
+
+/// Scenario: home is set with a 150 m radius, the stored track stops short of it, and the kept
+/// original from another source runs on to the door. Expected behaviour: the stored rows are
+/// not cut, yet the exported file holds no position inside the radius.
+#[test]
+fn a_kept_original_that_runs_further_than_the_stored_track_is_not_handed_out_into_the_zone() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    let original = original_running_on_to_home();
+    seed_kept_original(&engine, "i100", "fit", &original);
+    export_privacy(&engine, 46.2545, 7.35, 150.0);
+    export_zone_seed(&engine, 1);
+    assert!(positions_within(&original, (46.2545, 7.35), 150.0) > 0);
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("the stored rows leave a track");
+    };
+
+    assert_ne!(file.content, original);
+    assert_eq!(positions_within(&file.content, (46.2545, 7.35), 150.0), 0);
+}
+
+/// Scenario: the same original beside rows that hold times and no position at all.
+/// Expected behaviour: the original is judged on its own positions, so the file handed out is
+/// the rebuilt one and holds none inside the radius.
+#[test]
+fn a_kept_original_beside_rows_with_no_position_is_judged_on_its_own() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    engine
+        .db
+        .execute("DELETE FROM gps_tracks WHERE activity_id = 'i100'", [])
+        .unwrap();
+    let original = original_running_on_to_home();
+    seed_kept_original(&engine, "i100", "fit", &original);
+    export_privacy(&engine, 46.2545, 7.35, 150.0);
+    export_zone_seed(&engine, 1);
+
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i100") else {
+        panic!("the rows still make a file");
+    };
+
+    assert_ne!(file.content, original);
+    assert_eq!(positions_within(&file.content, (46.2545, 7.35), 150.0), 0);
 }
 
 /// Scenario: a kept original holds a user profile, zones and the watch's serial number, and no
@@ -754,25 +970,107 @@ fn a_ride_with_no_rows_exports_no_file() {
     ));
 }
 
-fn drop_track(engine: &PersistentEngine, key: &str) {
-    engine
-        .db
-        .execute(
-            "DELETE FROM gps_tracks WHERE activity_id = ?1",
-            params![key],
-        )
-        .unwrap();
+/// Removes a ride's stored time stream and sample series, and keeps its track.
+fn drop_times(engine: &PersistentEngine, key: &str) {
+    for table in ["time_streams", "activity_streams"] {
+        engine
+            .db
+            .execute(
+                &format!("DELETE FROM {table} WHERE activity_id = ?1"),
+                params![key],
+            )
+            .unwrap();
+    }
 }
 
-/// Scenario: a swim or trainer ride holds a time index and series and no track.
+/// Scenario: a ride's track has no stored times and it keeps no original. Expected behaviour: no
+/// file, and the outcome says the times are not downloaded yet rather than that there are no
+/// samples.
+#[test]
+fn a_track_with_no_times_exports_no_file_and_says_why() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    drop_times(&engine, "i100");
+
+    assert!(matches!(
+        exported_fit(&engine, "i100"),
+        crate::persistence::export::ActivityFit::NoTimes
+    ));
+}
+
+/// Scenario: a ride's track has no stored times and the device's own FIT file is kept. Expected
+/// behaviour: the kept file is still what the export hands out, since it carries its own times.
+#[test]
+fn a_kept_fit_file_is_offered_when_the_track_has_no_times() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    drop_times(&engine, "i100");
+    seed_kept_original(&engine, "i100", "fit", &crate::fit::recorded_ride_fit());
+
+    assert!(matches!(
+        exported_fit(&engine, "i100"),
+        crate::persistence::export::ActivityFit::Ready(_)
+    ));
+    assert_eq!(fit_source(&engine, "i100"), Some(FitSource::Kept));
+}
+
+/// Scenario: as above, and the athlete has a privacy zone around the start of the track. Expected
+/// behaviour: the trim cannot be judged without the times, so the kept file is withheld rather
+/// than handed out untrimmed, and the outcome says the times are not downloaded yet.
+#[test]
+fn a_kept_fit_file_is_withheld_under_a_privacy_zone_when_the_track_has_no_times() {
+    let engine = engine();
+    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
+    drop_times(&engine, "i100");
+    seed_kept_original(&engine, "i100", "fit", &crate::fit::recorded_ride_fit());
+    export_privacy(&engine, 46.2, 7.35, 250.0);
+
+    assert!(matches!(
+        exported_fit(&engine, "i100"),
+        crate::persistence::export::ActivityFit::NoTimes
+    ));
+    assert_eq!(fit_source(&engine, "i100"), None);
+}
+
+/// The body of a trainer ride with no track, as the library saves one: a VirtualRide with
+/// its wall-clock start two hours after its UTC start.
+fn untracked_body(key: &str) -> crate::FfiActivityBody {
+    crate::FfiActivityBody {
+        activity_id: key.into(),
+        date: 1_699_950_000.0,
+        raw: r#"{"type":"VirtualRide","start_date":"2023-11-14T06:00:00Z","start_date_local":"2023-11-14T08:00:00"}"#.into(),
+    }
+}
+
+/// A trainer ride with no track, as the library stores one: its body and metrics and its series
+/// in the activity streams, and no `activities` row, which is written only with a track.
+fn seed_untracked_ride(engine: &mut PersistentEngine, key: &str) {
+    engine
+        .save_provisional_activity(key, Vec::new(), &untracked_body(key))
+        .unwrap();
+    let time: Vec<Option<f64>> = (0..50).map(|i| Some(f64::from(i))).collect();
+    let heart_rate: Vec<Option<f64>> = (0..50).map(|i| Some(100.0 + f64::from(i))).collect();
+    let watts: Vec<Option<f64>> = (0..50).map(|i| Some(200.0 + f64::from(i))).collect();
+    for (kind, samples) in [("time", time), ("heartrate", heart_rate), ("watts", watts)] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
+                 VALUES (?1, ?2, ?3, 50)",
+                params![key, kind, codec::encode_series(&samples, 1.0)],
+            )
+            .unwrap();
+    }
+}
+
+/// Scenario: a trainer ride with samples and no track, as the library stores one.
 ///
 /// Expected behaviour: the export sources and the activity screen read say FIT is writable and
 /// GPX is not, and the FIT export agrees by answering a file.
 #[test]
 fn a_ride_with_samples_and_no_track_offers_fit_and_not_gpx() {
-    let engine = engine();
-    seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
-    drop_track(&engine, "i100");
+    let mut engine = engine();
+    seed_untracked_ride(&mut engine, "i100");
 
     let sources = crate::persistence::export::activity_export_sources(&engine.db, "i100");
     assert!(!sources.has_gps_track);
@@ -783,6 +1081,72 @@ fn a_ride_with_samples_and_no_track_offers_fit_and_not_gpx() {
         exported_fit(&engine, "i100"),
         crate::persistence::export::ActivityFit::Ready(_)
     ));
+}
+
+/// Scenario: a trainer ride with samples and no track, as the library stores one.
+///
+/// Expected behaviour: the pack's standard file is a VirtualRide that starts at the UTC instant
+/// the body names, not at its wall-clock start, and carries the stored heart rate and power.
+#[test]
+fn an_untracked_ride_packs_a_standard_file_from_its_body_and_series() {
+    let mut engine = engine();
+    seed_untracked_ride(&mut engine, "i100");
+
+    let entries = packed_entries(&engine.db, "i100").unwrap();
+    let activity = crate::fit::parse_fit_activity(fit_entry(&entries)).unwrap();
+
+    assert_eq!(
+        activity_recording_of(&engine.db, "i100")
+            .unwrap()
+            .unwrap()
+            .activity_type,
+        "VirtualRide"
+    );
+    assert_eq!(activity.start_unix, 1_699_950_000 - 7_200);
+    assert_eq!(activity.samples.len(), 50);
+    assert_eq!(activity.samples[1].heart_rate, Some(101.0));
+    assert_eq!(activity.samples[1].power, Some(201.0));
+}
+
+/// Scenario: a ride with no track and no series, whose FIT original is kept.
+///
+/// Expected behaviour: the export names the kept original and hands it out, and the pack
+/// carries it as the original rather than writing a standard file beside it.
+#[test]
+fn a_kept_fit_original_on_an_untracked_ride_is_exported_as_kept() {
+    let mut engine = engine();
+    engine
+        .save_provisional_activity("i200", Vec::new(), &untracked_body("i200"))
+        .unwrap();
+    seed_kept_original(&engine, "i200", "fit", &crate::fit::recorded_ride_fit());
+
+    assert_eq!(fit_source(&engine, "i200"), Some(FitSource::Kept));
+    let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i200") else {
+        panic!("a kept original is handed out");
+    };
+    assert!(crate::fit::parse_fit_activity(&file.content).is_ok());
+    let entries = packed_entries(&engine.db, "i200").unwrap();
+    assert!(!kinds(&entries).contains(&EntryKind::ActivityFit));
+}
+
+/// Scenario: a ride with a body and no series and no kept original.
+///
+/// Expected behaviour: no FIT file is offered and none is packed, so the screen does not offer
+/// an export that would answer nothing.
+#[test]
+fn an_untracked_ride_with_no_samples_or_original_exports_no_file() {
+    let mut engine = engine();
+    engine
+        .save_provisional_activity("i300", Vec::new(), &untracked_body("i300"))
+        .unwrap();
+
+    assert!(!crate::persistence::export::activity_export_sources(&engine.db, "i300").has_samples);
+    assert!(matches!(
+        exported_fit(&engine, "i300"),
+        crate::persistence::export::ActivityFit::NoRows
+    ));
+    let entries = packed_entries(&engine.db, "i300").unwrap();
+    assert!(!kinds(&entries).contains(&EntryKind::ActivityFit));
 }
 
 /// Scenario: a ride has a kept original FIT file. Expected behaviour: the export read names the
@@ -967,6 +1331,56 @@ fn rows_written_before_sources_were_carried_still_unpack_with_none() {
     assert_eq!(unpacked.census, ride.census);
 }
 
+#[test]
+fn a_series_filled_from_a_second_recording_keeps_its_source_through_a_restore() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    source
+        .db
+        .execute(
+            "INSERT OR REPLACE INTO activity_streams
+                (activity_id, kind, data, sample_count, filled_from, filled_lag)
+             VALUES ('i100', 'heartrate', x'0102', 2, 'garmin', -4)",
+            [],
+        )
+        .unwrap();
+    let ride = collect_ride(&source.db, "i100").unwrap().unwrap();
+    let packed = unpack_rows(&pack_rows(&ride).unwrap()).unwrap();
+    let hr = packed.streams.iter().find(|s| s.kind == "heartrate").unwrap();
+    assert_eq!(hr.filled_from.as_deref(), Some("garmin"));
+    assert_eq!(hr.filled_lag, Some(-4));
+
+    let target = engine();
+    assert!(store_packed_ride(&target.db, &packed).unwrap());
+    let restored: (Option<String>, Option<i64>) = target
+        .db
+        .query_row(
+            "SELECT filled_from, filled_lag FROM activity_streams
+             WHERE activity_id = 'i100' AND kind = 'heartrate'",
+            [],
+            |r| Ok((r.get(0)?, r.get(1)?)),
+        )
+        .unwrap();
+    assert_eq!(restored, (Some("garmin".to_string()), Some(-4)));
+}
+
+#[test]
+fn rows_written_before_series_named_what_filled_them_restore_with_none() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    let ride = collect_ride(&source.db, "i100").unwrap().unwrap();
+    let body = postcard::to_extend(&PackedRideV5::from(&ride), vec![5u8]).unwrap();
+    let unpacked = unpack_rows(&deflate_rows(&body).unwrap()).unwrap();
+    assert_eq!(unpacked.key, "i100");
+    assert_eq!(unpacked.streams.len(), ride.streams.len());
+    assert!(
+        unpacked
+            .streams
+            .iter()
+            .all(|s| s.filled_from.is_none() && s.filled_lag.is_none())
+    );
+}
+
 /// Two swim lengths (one with a fractional speed, one with no strokes), a pool
 /// length, two strength sets and an eFTP change on one ride.
 fn seed_swim_and_strength_rows(engine: &PersistentEngine, key: &str) {
@@ -1048,6 +1462,115 @@ fn a_swim_a_strength_set_and_an_eftp_change_come_back_with_the_ride() {
     }
     let restored = packed_entries(&target.db, "i100").unwrap();
     assert_eq!(rows_entry(&restored), rows_entry(&entries));
+}
+
+/// Scenario: the library holds a ride from a health store with no sets or
+/// lengths, then a pack carrying the same ride's strength sets, pool lengths and
+/// fitness change is restored over it.
+///
+/// Expected behaviour: the row gains the rows it held none of, under its own
+/// key, and a table it already holds rows in is left as it is.
+#[test]
+fn a_restore_over_a_held_ride_gives_it_the_sets_and_lengths_it_lacks() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    seed_swim_and_strength_rows(&source, "i100");
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    seed_synced_ride(&target, "i100", "2023-11-14T10:05:00Z");
+    assert_eq!(
+        restore_packed_ride(&target.db, &ride).unwrap(),
+        Restored::Joined("i100".to_string())
+    );
+
+    for table in CARRIED_RIDE_TABLES {
+        let expected = dump(&source, table, "i100");
+        assert!(!expected.is_empty(), "{table} is seeded");
+        assert_eq!(dump(&target, table, "i100"), expected, "{table}");
+    }
+}
+
+#[test]
+fn a_restore_over_a_held_ride_keeps_the_sets_it_already_holds() {
+    let source = engine();
+    seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+    seed_swim_and_strength_rows(&source, "i100");
+    let entries = packed_entries(&source.db, "i100").unwrap();
+    let ride = unpack_rows(rows_entry(&entries)).unwrap();
+
+    let target = engine();
+    seed_synced_ride(&target, "i100", "2023-11-14T10:05:00Z");
+    target
+        .db
+        .execute(
+            "INSERT INTO exercise_sets
+                (activity_id, set_order, exercise_category, set_type, repetitions, weight_kg)
+             VALUES ('i100', 0, 9, 1, 12, 20.0)",
+            [],
+        )
+        .unwrap();
+    let own = dump(&target, "exercise_sets", "i100");
+
+    restore_packed_ride(&target.db, &ride).unwrap();
+
+    assert_eq!(dump(&target, "exercise_sets", "i100"), own);
+    assert_eq!(
+        dump(&target, "swim_lengths", "i100"),
+        dump(&source, "swim_lengths", "i100")
+    );
+}
+
+/// Scenario: a sync page is storing an activity inside its write transaction
+/// when the restore of a pack carrying the same activity begins.
+///
+/// Expected behaviour: the restore waits for the page, then finds the activity
+/// held. A pack under the server's id joins with no error, and one under
+/// another key leaves one activity row with both holders.
+#[test]
+fn a_restore_decides_where_a_ride_lives_after_a_sync_in_flight_has_committed() {
+    for packed_key in ["i100", "local-phone"] {
+        let source = engine();
+        seed_synced_ride(&source, "i100", "2023-11-14T10:05:00Z");
+        let entries = packed_entries(&source.db, "i100").unwrap();
+        let mut ride = unpack_rows(rows_entry(&entries)).unwrap();
+        ride.key = packed_key.to_string();
+
+        let dir = tempfile::tempdir().unwrap();
+        let path = dir.path().join("routes.db").to_string_lossy().to_string();
+        let sync = PersistentEngine::new(&path).unwrap();
+        let (ready, opened) = std::sync::mpsc::channel();
+        let (go, wait_for_go) = std::sync::mpsc::channel::<()>();
+        let restoring = {
+            let path = path.clone();
+            std::thread::spawn(move || {
+                let restore = PersistentEngine::new(&path).unwrap();
+                ready.send(()).unwrap();
+                wait_for_go.recv().unwrap();
+                restore_packed_ride(&restore.db, &ride).map_err(|e| e.to_string())
+            })
+        };
+        opened.recv().unwrap();
+        sync.db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        go.send(()).unwrap();
+        std::thread::sleep(std::time::Duration::from_millis(400));
+        seed_synced_ride(&sync, "i100", "2023-11-14T10:05:00Z");
+        sync.db.execute_batch("COMMIT").unwrap();
+
+        let restored = restoring.join().unwrap().unwrap();
+
+        assert_eq!(
+            restored,
+            Restored::Joined("i100".to_string()),
+            "{packed_key}"
+        );
+        let rows: i64 = sync
+            .db
+            .query_row("SELECT COUNT(*) FROM activities", [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 1, "{packed_key}");
+    }
 }
 
 #[test]

@@ -10,7 +10,7 @@ use ratatui::text::Line;
 use serde_json::Value;
 use veloq_link::window::day_of;
 
-use super::{Act, Scroll, View, insights_data, insights_key, summary};
+use super::{Act, Scroll, View, fitness, insights_data, insights_key, summary};
 use crate::dash::app::{Ask, Desk, Hit};
 use crate::dash::figures::{
     Read, Units, clock, count, hours, many, month_name, short_day, signed, spelled, with_unit,
@@ -202,7 +202,10 @@ fn recut(data: &Value, today: &str) -> Vec<String> {
 
 impl View for Insights {
     fn asks(&self, desk: &Desk) -> Vec<Ask> {
-        insights_data(desk).into_iter().collect()
+        insights_data(desk)
+            .into_iter()
+            .chain([fitness::wellness(summary::DAYS, desk)])
+            .collect()
     }
 
     fn hint(&self) -> &'static str {
@@ -226,7 +229,7 @@ impl View for Insights {
             week(&data["weekAgainstChronic"], "in an average week"),
         ];
         let hrv = &data["hrvTrend"];
-        let body = summary::form_line(&data["form"])
+        let body = summary::form_line(desk.at(&fitness::wellness(summary::DAYS, desk).key))
             .into_iter()
             .chain(hrv.num("latest").map(|latest| {
                 format!(

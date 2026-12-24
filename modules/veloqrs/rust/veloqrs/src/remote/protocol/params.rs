@@ -464,6 +464,7 @@ pub struct FfiLinkLeanRow {
     pub max_power: Option<f64>,
     /// Unit: watt.
     pub normalised_power: Option<f64>,
+    /// Unit: percent.
     pub intensity: Option<f64>,
     pub cadence: Option<f64>,
     /// `spm` or `rpm`; None when there is no cadence.
@@ -1709,11 +1710,13 @@ pub enum FfiLinkExportForm {
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase", deny_unknown_fields)]
 pub struct FfiLinkExportBeginAsk {
-    /// Keep the rides that start at this Unix time or later; the record and the
+    /// Keep the rides that start at this local wall-clock time or later, in
+    /// seconds as if that clock read UTC, the space activity dates are stored in; the record and the
     /// library tables are written whole whatever this says.
     /// Unit: second.
     pub since: Option<f64>,
-    /// Keep the rides that start at this Unix time or earlier; the record and the
+    /// Keep the rides that start at this local wall-clock time or earlier, in
+    /// seconds as if that clock read UTC, the space activity dates are stored in; the record and the
     /// library tables are written whole whatever this says.
     /// Unit: second.
     pub until: Option<f64>,

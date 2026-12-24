@@ -69,6 +69,9 @@ pub(crate) fn record_run_outcome(slot: &crate::persistence::CheckpointSlot, outc
 pub(crate) struct FailedRun {
     pub(crate) started_at: Option<i64>,
     pub(crate) pool: (u32, u32),
+    /// Set when the athlete stopped the run: the clusters it left undone, or
+    /// `Some(None)` when it stopped before it counted any.
+    pub(crate) stopped: Option<Option<u32>>,
 }
 
 impl FailedRun {
@@ -79,11 +82,27 @@ impl FailedRun {
             Some(handle) => Self {
                 started_at: Some(handle.progress.started_at),
                 pool: handle.progress.pool(),
+                stopped: None,
             },
             None => Self {
                 started_at: None,
                 pool: (0, 0),
+                stopped: None,
             },
+        }
+    }
+
+    /// The run the athlete stopped. A stop during the fold knows how many of
+    /// the clusters were done, and what is left is the rest. The earlier
+    /// checks stop before any cluster is counted, so what is left is not known.
+    pub(crate) fn stopped_of(handle: Option<&crate::persistence::SectionDetectionHandle>) -> Self {
+        let left = handle.and_then(|handle| {
+            let (_, done, total) = handle.get_progress();
+            (total > 0).then(|| total.saturating_sub(done))
+        });
+        Self {
+            stopped: Some(left),
+            ..Self::of(handle)
         }
     }
 }
@@ -96,6 +115,7 @@ pub(crate) fn write_failed_run(slot: &crate::persistence::CheckpointSlot, run: F
         run.started_at,
         run.pool.0,
         run.pool.1,
+        run.stopped,
     );
 }
 
@@ -466,7 +486,9 @@ pub(crate) fn settle_finished_worker_with(
     } else {
         OUTCOME_ERROR
     };
-    let (failed_run, release) = if cancelled || applied {
+    let (failed_run, release) = if cancelled {
+        (Some(FailedRun::stopped_of(Some(handle))), Release::Done)
+    } else if applied {
         (None, Release::Done)
     } else {
         (

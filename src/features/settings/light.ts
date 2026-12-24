@@ -16,9 +16,13 @@ export {
   useDashboardPreferences,
   type SummaryCardPreferences,
 } from './stores/summaryCardPreferences';
-export { presentActivityNotification } from './lib/notifications/notificationService';
+export {
+  presentActivityNotification,
+  isActivityInTray,
+} from './lib/notifications/notificationService';
 export { refreshPushTokenRegistration } from './lib/notifications/pushTokenRegistration';
 export { shareText, type ShareAnchor } from '@/shared/native/shareFile';
+export { awaitExportPrivacyAnswer } from './lib/exportPrivacyAnswer';
 export {
   parseNotificationPreferences,
   NOTIFICATION_PREFERENCES_KEY,
@@ -27,3 +31,4 @@ export {
 export { runLinkWakeDeferred } from './lib/deviceLink/runLinkWakeDeferred';
 export { useFormDisplay, type FormDisplay } from './hooks/useFormDisplay';
 export { askThenRequestHealth } from './lib/autobackup/healthNotice';
+export { sourceFailureNotice } from './lib/sourceFailure';

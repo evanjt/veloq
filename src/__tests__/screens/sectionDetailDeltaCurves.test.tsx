@@ -177,7 +177,7 @@ const mockEngine = {
     activityRows: [],
     mapSignatures: [],
     missingTimeStreamIds: [],
-    history: [],
+    historyCount: 0,
     geometryVersions: [],
   })),
   getSectionDetailPerformance: jest.fn((_id: string, _days: number, sport?: string) =>

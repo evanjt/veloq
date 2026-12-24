@@ -709,8 +709,8 @@ pub struct FfiFeedCard {
     /// Watts.
     /// Unit: watt.
     pub normalised_power: Option<f64>,
-    /// Intensity factor, 1.0 at threshold.
-    /// Unit: ratio.
+    /// Intensity factor as a percentage.
+    /// Unit: percent.
     pub intensity: Option<f64>,
     /// The average cadence, in `cadence_unit`.
     /// Unit: varies.

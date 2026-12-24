@@ -4,6 +4,7 @@
 #include <fbjni/fbjni.h>
 #include <ReactCommon/CallInvokerHolder.h>
 #include "veloqrs.hpp"
+#include "veloqrs.h"
 
 namespace jsi = facebook::jsi;
 namespace react = facebook::react;
@@ -26,6 +27,7 @@ Java_com_veloq_VeloqrsModule_nativeInstallRustCrate(
 
     auto runtime = reinterpret_cast<jsi::Runtime *>(rtPtr);
     NativeVeloqrs::registerModule(*runtime, jsCallInvoker);
+    veloqrs::installTimezoneReset(*runtime);
     return true;
 }
 

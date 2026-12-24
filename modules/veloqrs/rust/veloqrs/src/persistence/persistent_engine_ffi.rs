@@ -516,6 +516,7 @@ pub(crate) fn reopen_after_quarantine_with(
                 // file's names while the damaged one goes back.
                 drop(engine);
                 restore_moved(db_path, &moved);
+                drop_read_sidecars(db_path, ts);
                 return Rebuilt::NoRoom(pre_upgrade_copy::rebuild_ran_short(db_path, &free));
             }
             log::warn!(
@@ -533,7 +534,7 @@ pub(crate) fn reopen_after_quarantine_with(
             // A catalogue copy still to come reads the generation just made,
             // so the prune waits for the copy's end.
             if !crate::persistence::library::carry::is_owed(&engine.db) {
-                prune_quarantine_generations(db_path);
+                prune_quarantine_generations(db_path, ts, salvaged.carried_whole());
             }
             Rebuilt::Opened(engine)
         }
@@ -588,8 +589,10 @@ fn finish_owed_salvage(engine: &PersistentEngine, db_path: &str) {
     );
     let salvaged = salvage_quarantined(engine, &quarantined);
     let _ = library_rebuild::record(&engine.db, &facts, &quarantined, &salvaged);
-    if !crate::persistence::library::carry::is_owed(&engine.db) {
-        prune_quarantine_generations(db_path);
+    if !crate::persistence::library::carry::is_owed(&engine.db)
+        && let Some(made) = generation_of(&quarantined)
+    {
+        prune_quarantine_generations(db_path, made, salvaged.carried_whole());
     }
 }
 
@@ -674,6 +677,15 @@ fn restore_moved(db_path: &str, moved: &[(String, String)]) {
     put_back(moved);
 }
 
+/// Remove the sidecars reading the generation `ts` made beside it once its
+/// main file is back under the library's name. Opening a WAL file even for
+/// reading makes them, and nothing else would ever name or prune them.
+fn drop_read_sidecars(db_path: &str, ts: u64) {
+    for suffix in QUARANTINE_SUFFIXES.iter().filter(|suffix| !suffix.is_empty()) {
+        let _ = std::fs::remove_file(format!("{}.corrupt-{}{}", db_path, ts, suffix));
+    }
+}
+
 /// Rename each moved file back to its original name, newest first.
 fn put_back(moved: &[(String, String)]) {
     for (src, dst) in moved.iter().rev() {
@@ -696,19 +708,31 @@ const QUARANTINE_SUFFIXES: [&str; 4] = ["", "-wal", "-shm", "-journal"];
 /// generation holds before it gives up.
 const QUARANTINE_NAME_ATTEMPTS: u64 = 64;
 
-/// Remove every quarantined generation beside `db_path` but the oldest.
+/// The generation number in a quarantined file's name, `routes.db.corrupt-17`
+/// giving 17.
+pub(crate) fn generation_of(quarantined: &str) -> Option<u64> {
+    let (_, rest) = quarantined.rsplit_once(".corrupt-")?;
+    let digits = rest
+        .find(|c: char| !c.is_ascii_digit())
+        .unwrap_or(rest.len());
+    rest[..digits].parse().ok()
+}
+
+/// Remove the quarantined generations beside `db_path` that the rebuild which
+/// made generation `made` has replaced.
 ///
-/// The oldest holds the athlete's library as it was before the first
-/// failure; a later one holds only what a fresh file gathered since. Run
-/// only once a quarantine has fully succeeded, so a failed one deletes
-/// nothing.
-pub(crate) fn prune_quarantine_generations(db_path: &str) {
-    let generations = quarantine_generations(db_path);
-    let Some(oldest) = generations.iter().map(|(ts, _)| *ts).min() else {
+/// A rebuild at this build's version carries the whole library into the fresh
+/// file, so once it has carried every row its source held, the generations
+/// before it hold nothing it lacks. When the read brought nothing, left keys
+/// unread or lost rides, the generation just made may be the only copy of what
+/// is missing, and every generation stays for a manual recovery. Run only once
+/// a quarantine has fully succeeded, so a failed one deletes nothing.
+pub(crate) fn prune_quarantine_generations(db_path: &str, made: u64, carried_whole: bool) {
+    if !carried_whole {
         return;
-    };
-    for (ts, file) in generations {
-        if ts != oldest {
+    }
+    for (ts, file) in quarantine_generations(db_path) {
+        if ts < made {
             let _ = std::fs::remove_file(file);
         }
     }
@@ -815,6 +839,19 @@ mod tests {
             .collect()
     }
 
+    /// The generations kept: the main file of each, without the sidecars that
+    /// reading it leaves beside it.
+    fn quarantined_generations(dir: &TempDir) -> Vec<String> {
+        quarantined_files(dir)
+            .into_iter()
+            .filter(|name| {
+                name.rsplit(".corrupt-")
+                    .next()
+                    .is_some_and(|rest| rest.bytes().all(|byte| byte.is_ascii_digit()))
+            })
+            .collect()
+    }
+
     fn rebuild(
         path: &str,
         open: impl FnOnce(&str) -> rusqlite::Result<PersistentEngine>,
@@ -903,6 +940,6 @@ mod tests {
         drop(engine);
 
         assert_eq!(edits_in(&path), EDITS);
-        assert_eq!(quarantined_files(&dir).len(), 1);
+        assert_eq!(quarantined_generations(&dir).len(), 1);
     }
 }

@@ -6,6 +6,7 @@ import {
   fetchInsightsDataFromEngine,
 } from '@/features/insights/lib/computeInsightsData';
 import type { Insight } from '@/features/insights/types';
+import { computeInsightFingerprint, useInsightsStore } from '@/features/insights/store';
 import { getEngine } from '@/shared/native/engine';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -358,6 +359,111 @@ describe('useInsights', () => {
       await act(() => runInteractions());
 
       expect(mockFetch).toHaveBeenCalledTimes(2);
+    });
+  });
+
+  describe('the seen mark on the Insights tab', () => {
+    const hrvCard = { id: 'hrv_trend', line: 'HRV steady' } as unknown as Insight;
+    const recordCard = { id: 'section_pr-sec-1', line: 'Record' } as unknown as Insight;
+    let cards: Insight[] = [];
+
+    beforeEach(() => {
+      jest.useFakeTimers();
+      jest.clearAllMocks();
+      announce = [];
+      mockIsMetric = true;
+      mockWellnessRows = [];
+      useInsightsStore.setState({ lastSeenFingerprint: '', hasNewInsights: false });
+      mockGetEngine.mockReturnValue(
+        engineInsightsSingleCompute as unknown as ReturnType<typeof getEngine>
+      );
+      mockFetch.mockReturnValue({
+        insightsData: { sportTypes: [] },
+      } as unknown as ReturnType<typeof fetchInsightsDataFromEngine>);
+      mockCompute.mockImplementation(
+        () => ({ insights: cards, failed: false }) as ReturnType<typeof computeInsightsFromData>
+      );
+      idle = stubIdleScheduler('queued');
+    });
+
+    afterEach(() => {
+      idle.restore();
+      jest.useRealTimers();
+      mockCompute.mockImplementation(() => ({ insights: [], failed: false }));
+    });
+
+    /**
+     * Scenario: the Insights screen's focus effect marks the list seen. It
+     * depended on the mark, and the mark changed with every list, so the effect
+     * ran again on each recompute while the tab was still focused.
+     * Expected behaviour: the mark keeps one identity while the list changes.
+     */
+    it('keeps one markAsSeen while the list changes, so a focus effect on it runs once', async () => {
+      cards = [hrvCard];
+      const hook = await renderHook(() => useInsights());
+      await act(() => runInteractions());
+      const first = hook.result.current.markAsSeen;
+
+      cards = [hrvCard, recordCard];
+      await act(() => {
+        announce[0]?.();
+      });
+      await act(() => {
+        jest.advanceTimersByTime(2000);
+      });
+      await act(() => runInteractions());
+
+      expect(hook.result.current.insights).toHaveLength(2);
+      expect(hook.result.current.markAsSeen).toBe(first);
+    });
+
+    /**
+     * Scenario: the tab is opened before its first compute has landed, so the
+     * list is still empty and no library has been read.
+     * Expected behaviour: the mark writes nothing, so the stored fingerprint
+     * stays as the athlete left it and no card turns new.
+     */
+    it('writes no fingerprint for a list that has not been computed', async () => {
+      useInsightsStore.setState({ lastSeenFingerprint: 'hrv_trend' });
+      cards = [hrvCard];
+      const hook = await renderHook(() => useInsights());
+
+      await act(() => {
+        hook.result.current.markAsSeen();
+      });
+
+      expect(useInsightsStore.getState().lastSeenFingerprint).toBe('hrv_trend');
+    });
+
+    /**
+     * Scenario: the athlete last saw the HRV card. A sync adds a section record
+     * card and they open the tab, so the record row is drawn as new.
+     * Expected behaviour: the record row stays new while the tab shows it, and
+     * marking the list seen stores the list the tab shows, the record included.
+     */
+    it('keeps the record row new until the list is marked seen, then stores the list shown', async () => {
+      useInsightsStore.setState({
+        lastSeenFingerprint: computeInsightFingerprint([hrvCard]),
+      });
+      cards = [hrvCard, recordCard];
+      const hook = await renderHook(() => useInsights());
+      await act(() => runInteractions());
+      const isNewRecord = () =>
+        hook.result.current.insights.find((i) => i.id === recordCard.id)?.isNew;
+
+      expect(isNewRecord()).toBe(true);
+      await act(() => hook.rerender({}));
+      expect(isNewRecord()).toBe(true);
+
+      await act(() => {
+        hook.result.current.markAsSeen();
+      });
+      await act(() => hook.rerender({}));
+
+      expect(useInsightsStore.getState().lastSeenFingerprint).toBe(
+        computeInsightFingerprint([hrvCard, recordCard])
+      );
+      expect(isNewRecord()).toBe(false);
     });
   });
 });

@@ -8,12 +8,16 @@ import type { Env } from './env';
 import { sendPush } from './expoPush';
 import { errorName, reportFault, reportWebhookShape } from './faults';
 import { jsonResponse } from './http';
-import { athleteKey, dedupeKey, receiptKey } from './keys';
+import { athleteKey, dedupeKey } from './keys';
 import { buildPushMessages, pushDataFor } from './pushMessages';
+import { pushLedger } from './pushLedger';
 import { sealedCollapseId, sealPushData } from './pushSeal';
 import { RECEIPT_TTL_SECONDS, type SentPush } from './pushReceipts';
 import { secretsMatch } from './secrets';
 import { webhookShapeLine } from './webhookShape';
+
+/** How long a delivered event is remembered, so a redelivery inside it is not pushed again. */
+const DEDUPE_TTL_SECONDS = 300;
 
 /** Webhook events we process (others are ignored) */
 const PROCESSED_EVENTS = new Set([
@@ -171,8 +175,7 @@ async function startEventPushes(
   // since the record that would have suppressed it was not written.
   if (seen) {
     try {
-      if (await env.OAUTH_STATES.get(seen)) return null;
-      await env.OAUTH_STATES.put(seen, '1', { expirationTtl: 300 });
+      if (!(await pushLedger(env).claim(seen, DEDUPE_TTL_SECONDS))) return null;
     } catch (err) {
       reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
     }
@@ -215,7 +218,7 @@ async function startEventPushes(
     if (!results.some((r) => r.reached)) {
       if (seen) {
         try {
-          await env.OAUTH_STATES.delete(seen);
+          await pushLedger(env).release(seen);
         } catch (err) {
           reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
         }
@@ -289,16 +292,13 @@ async function sendExpoPush(
 }
 
 /**
- * Keep an accepted push until its receipt is read. The token and athlete ride
- * in the key's metadata, which a list returns, so a receipt naming an
- * unregistered device can be pruned. A failed write loses one receipt only.
+ * Keep an accepted push until its receipt is read, with its token and athlete,
+ * so a receipt naming an unregistered device can be pruned. A failed write
+ * loses one receipt only.
  */
 async function keepForReceipt(env: Env, ticketId: string, device: SentPush): Promise<void> {
   try {
-    await env.DEVICE_TOKENS.put(receiptKey(ticketId), '', {
-      expirationTtl: RECEIPT_TTL_SECONDS,
-      metadata: device,
-    });
+    await pushLedger(env).keep(ticketId, device, RECEIPT_TTL_SECONDS);
   } catch (err) {
     reportFault({ kind: 'upstream_failed', upstream: 'kv', name: errorName(err) });
   }

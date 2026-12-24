@@ -29,7 +29,7 @@ use crate::persistence::curves::{
 use crate::persistence::{bodies::CurveKind, codec};
 
 use super::hr_curve;
-use super::ride_metrics::hold_by_own_spacing;
+use super::ride_metrics::{hold_by_own_spacing, usual_spacing};
 use crate::clock::Clock;
 use crate::persistence::ride_sources::stored_ride_sql;
 
@@ -117,21 +117,14 @@ fn hold_across_cadence(clock: &[f64], per_second: &mut [f64]) {
             (at >= 0.0 && (at as usize) < per_second.len()).then_some(at as usize)
         })
         .collect();
-    let mut steps: Vec<usize> = seconds
-        .windows(2)
-        .filter_map(|pair| pair[1]?.checked_sub(pair[0]?))
-        .filter(|step| *step > 0)
-        .collect();
-    if steps.is_empty() {
+    let Some(cadence) = usual_spacing(clock.iter().copied().filter(|t| t.is_finite())) else {
         return;
-    }
-    steps.sort_unstable();
-    let cadence = steps[steps.len() / 2];
+    };
     for pair in seconds.windows(2) {
         let (Some(from), Some(to)) = (pair[0], pair[1]) else {
             continue;
         };
-        if to > from + 1 && to - from <= cadence {
+        if to > from + 1 && (to - from) as f64 <= cadence.round() {
             let held = per_second[from];
             per_second[from + 1..to].fill(held);
         }
@@ -212,6 +205,59 @@ pub(crate) fn best_times(time: &[f64], distance: &[f64], distances: &[u32]) -> V
             }
         })
         .collect()
+}
+
+/// The fastest a body of this sport covers ground between two readings, in
+/// metres a second. A step faster than this is a bad fix, never an effort: the
+/// recorder refuses the same jumps, and a pace best that took one would hold
+/// the record for good. Swimming is judged by its own, lower ceiling.
+pub(crate) fn pace_speed_ceiling(sport: &str) -> f64 {
+    if crate::sport::is_swimming(sport) {
+        4.0
+    } else if crate::sport::WALKING.contains(&sport) {
+        8.0
+    } else {
+        12.5
+    }
+}
+
+/// [`best_times`] with every effort broken at a step faster than `ceiling`
+/// metres a second: the readings either side of it each begin an effort of
+/// their own, so the rest of the activity still counts.
+pub(crate) fn best_times_below(
+    time: &[f64],
+    distance: &[f64],
+    distances: &[u32],
+    ceiling: f64,
+) -> Vec<f32> {
+    let n = time.len().min(distance.len());
+    let mut top = f64::NEG_INFINITY;
+    let mut cumulative = Vec::with_capacity(n);
+    for d in &distance[..n] {
+        top = top.max(if d.is_finite() { *d } else { top.max(0.0) });
+        cumulative.push(top);
+    }
+    let mut best = vec![0.0_f32; distances.len()];
+    let mut from = 0;
+    for end in 1..=n {
+        let broken = end < n && {
+            let dt = time[end] - time[end - 1];
+            dt > 0.0 && (cumulative[end] - cumulative[end - 1]) / dt > ceiling
+        };
+        if end < n && !broken {
+            continue;
+        }
+        for (slot, taken) in best_times(&time[from..end], &cumulative[from..end], distances)
+            .into_iter()
+            .enumerate()
+        {
+            if taken > 0.0 && (best[slot] == 0.0 || taken < best[slot]) {
+                best[slot] = taken;
+            }
+        }
+        from = end;
+    }
+    best
 }
 
 /// What `best` holds at each width of a library curve and which activity it
@@ -454,6 +500,7 @@ pub(crate) fn finite_clock(streams: &[StreamDto]) -> Option<Vec<f64>> {
 fn ride_curves(
     conn: &Connection,
     id: &str,
+    sport: &str,
     kinds: &[&'static str],
 ) -> Vec<(&'static str, Vec<f32>)> {
     let Some(raw) = crate::persistence::bodies::pooled::reconstruct_stream_body_quietly(
@@ -486,14 +533,14 @@ fn ride_curves(
                 Some(points) => points,
                 None => continue,
             },
-            _ => pace_points(&streams, time_ok.as_deref()),
+            _ => pace_points(&streams, time_ok.as_deref(), pace_speed_ceiling(sport)),
         };
         out.push((kind, points));
     }
     out
 }
 
-fn pace_points(streams: &[StreamDto], time: Option<&[f64]>) -> Vec<f32> {
+fn pace_points(streams: &[StreamDto], time: Option<&[f64]>, ceiling: f64) -> Vec<f32> {
     let distance = stream_values(streams, "distance");
     let speed = stream_values(streams, "velocity_smooth");
     let length = distance
@@ -531,7 +578,7 @@ fn pace_points(streams: &[StreamDto], time: Option<&[f64]>) -> Vec<f32> {
             out
         }
     };
-    best_times(&clock, &cumulative, &PACE_DISTANCES)
+    best_times_below(&clock, &cumulative, &PACE_DISTANCES, ceiling)
 }
 
 pub(crate) fn curve_kinds_for(sport: &str) -> Vec<&'static str> {
@@ -1276,7 +1323,7 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool>
     let mut kinds = curve_kinds_for(&sport);
     kinds.push(hr_curve::KIND);
     let mut stored = false;
-    for (kind, points) in ride_curves(conn, id, &kinds) {
+    for (kind, points) in ride_curves(conn, id, &sport, &kinds) {
         // A heart-rate stream that holds no reading still leaves its row, so
         // the backfill does not owe the activity again.
         if points.iter().any(|v| *v > 0.0) || (kind == hr_curve::KIND && !points.is_empty()) {

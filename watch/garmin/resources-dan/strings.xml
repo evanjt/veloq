@@ -16,8 +16,8 @@
         <string id="AllSets">Alle sæt</string>
         <string id="StartTitle">Start et løft</string>
         <string id="Version">Version</string>
-        <string id="Waiting">Venter på planen</string>
-        <string id="WaitingHint">Start en træning i Veloq</string>
+        <string id="Waiting">Ingen træning endnu</string>
+        <string id="WaitingHint">Start en i Veloq</string>
         <string id="Starting">Starter træningen</string>
         <string id="NoAnswer">Veloq svarede ikke</string>
         <string id="NoAnswerHint">Åbn styrkeskærmen på telefonen</string>
@@ -27,5 +27,31 @@
         <string id="Now">Nu</string>
         <string id="Done">Færdig</string>
         <string id="NoLift">Ingen træning i gang</string>
+        <string id="StartEmpty">Tom</string>
+        <string id="ExercisesOne">$1$ øvelse</string>
+        <string id="ExercisesMany">$1$ øvelser</string>
+        <string id="SetsOne">$1$ sæt</string>
+        <string id="SetsMany">$1$ sæt</string>
+        <string id="TimesOne">$1$ gang</string>
+        <string id="TimesMany">$1$ gange</string>
+        <string id="PhoneAway">Telefon uden for rækkevidde</string>
+        <string id="PhoneAwayHint">Hold den tæt på, Bluetooth til</string>
+        <string id="OpenVeloq">Åbn Veloq på telefonen</string>
+        <string id="PressStart">Tryk START</string>
+        <string id="Paused">Sat på pause</string>
+        <string id="LapEnds">LAP afslutter sættet</string>
+        <string id="StartedAt">Startet $1$</string>
+        <string id="StatusTitle">Status</string>
+        <string id="StatusPhone">Telefon</string>
+        <string id="StatusVeloq">Veloq</string>
+        <string id="StatusHolds">Indeholder</string>
+        <string id="StatusToSend">Skal sendes</string>
+        <string id="InReach">I rækkevidde</string>
+        <string id="NotInReach">Uden for rækkevidde</string>
+        <string id="NotHeard">Intet hørt endnu</string>
+        <string id="AgoSeconds">$1$ s siden</string>
+        <string id="AgoMinutes">$1$ min siden</string>
+        <string id="AgoHours">$1$ t siden</string>
+        <string id="ClearEmpty">Ryd tom træning</string>
     </strings>
 </resources>

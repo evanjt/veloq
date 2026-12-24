@@ -22,7 +22,7 @@ jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
 }));
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
   ...jest.requireActual('@/features/recording/lib/storage/recordingLibrary'),
-  holdsRecordingStartingIn: () => false,
+  holdsRecordedActivity: () => false,
 }));
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), replaceTo: jest.fn() }));
 

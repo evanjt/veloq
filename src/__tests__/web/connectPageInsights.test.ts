@@ -6,7 +6,8 @@
  * Expected behaviour: the reply is put into the form the engine hands the app
  * before the generators read it, so the cards from the reply are the cards from
  * the engine's own record; the settings the cards depend on come from the
- * phone's stored values, and the ask for the bundle follows the route switch.
+ * phone's stored values, the unit system is the one the engine resolved on the profile,
+ * and the ask for the bundle follows the route switch.
  */
 
 import type { InsightsData } from 'veloqrs';
@@ -29,8 +30,10 @@ import {
   engineForm,
   insightsAsk,
   insightsOf,
+  insightsSettings,
   type InsightsReply,
   type InsightsSettings,
+  type SettingValues,
 } from '../../../web/connect/insights';
 
 const t = (key: string) => key;
@@ -250,6 +253,31 @@ describe('the cards from the reply', () => {
   it('are a failure, not an empty list, when a reply cannot be read', () => {
     const broken = { ...reply(), currentWeek: undefined } as unknown as InsightsReply;
     expect(insightsOf(broken, on, t).failed).toBe(true);
+  });
+});
+
+describe('the settings the cards read', () => {
+  const stored = (entries: Record<string, string>) =>
+    ({
+      values: Object.entries(entries).map(([key, value]) => ({ key, value })),
+    }) as unknown as SettingValues;
+
+  it('take the unit system the engine resolved, not the stored choice of auto', () => {
+    const values = stored({ 'veloq-unit-preference': 'auto' });
+    expect(insightsSettings(values, 'imperial').isMetric).toBe(false);
+    expect(insightsSettings(values, 'metric').isMetric).toBe(true);
+  });
+
+  it('are metric until the engine has answered the profile', () => {
+    const auto = stored({ 'veloq-unit-preference': 'auto' });
+    expect(insightsSettings(auto, undefined).isMetric).toBe(true);
+    expect(insightsSettings(undefined, null).isMetric).toBe(true);
+  });
+
+  it('keep route matching on unless the phone turned it off', () => {
+    expect(insightsSettings(undefined, 'metric').routeMatchingOn).toBe(true);
+    const off = stored({ 'veloq-route-settings': '{"enabled":false}' });
+    expect(insightsSettings(off, 'metric').routeMatchingOn).toBe(false);
   });
 });
 

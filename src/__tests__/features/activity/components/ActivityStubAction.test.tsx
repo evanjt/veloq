@@ -66,5 +66,5 @@ it('shows a failed upgrade on the card line, so a failed tap is not silent', asy
   upgradeHook.mockReturnValue({ ...idleUpgrade, error: 'login.oauthUnreachable' });
   await draw(FfiStubVerdict.GarminUpdatable);
   expect(screen.getByText('login.oauthUnreachable')).toBeTruthy();
-  expect(screen.queryByText('recording.signOutForApiKey')).toBeNull();
+  expect(screen.queryByText('recording.useApiKeyButton')).toBeNull();
 });

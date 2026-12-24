@@ -210,18 +210,19 @@ export function removeActivity(host: DelegateHost, activityId: string): RemoveAc
 /**
  * Set the athlete's name, sport, description and effort on one activity, each undefined for the
  * source's value. Only the fields in `changed` are written, over what the activity holds now.
- * Whether the edit was stored.
+ * Whether the edit was stored. A new sport settles the library's curves again, so the write runs on
+ * a worker thread and resolves when it is done.
  */
-export function setActivityEdit(
+export async function setActivityEdit(
   host: DelegateHost,
   activityId: string,
   edit: FfiActivityEdit,
   changed: FfiActivityEditField[]
-): boolean {
+): Promise<boolean> {
   if (!host.ready) return false;
   try {
     validateId(activityId, 'activityId');
-    host.timed('setActivityEdit', () =>
+    await host.timedAsync('setActivityEdit', () =>
       host.engine.activities().setActivityEdit(activityId, edit, changed)
     );
     host.notifyAll('activities');
@@ -413,14 +414,17 @@ export async function storeHealthSessions(
   return outcomes;
 }
 
-/** Take a deleted platform session off the library. Throws while the engine is not open. */
-export function removeHealthSession(
+/**
+ * Take a deleted platform session off the library, on a worker thread. Rejects while the engine is
+ * not open.
+ */
+export async function removeHealthSession(
   host: DelegateHost,
   source: FfiSourceKind,
   recordId: string
-): boolean {
+): Promise<boolean> {
   if (!host.ready) throw new Error('engine not ready');
-  const removed = host.timed('removeHealthSession', () =>
+  const removed = await host.timedAsync('removeHealthSession', () =>
     host.engine.activities().removeHealthSession(source, recordId)
   );
   if (removed) host.notifyAll('activities', 'groups', 'sections');

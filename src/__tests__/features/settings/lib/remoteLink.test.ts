@@ -1150,6 +1150,45 @@ describe('a pairing room after a scan', () => {
     jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS);
     expect(live()).toHaveLength(0);
   });
+
+  it('is joined again when the app comes back to the front', async () => {
+    const { link, live } = harness([]);
+    link.foreground();
+    link.join(ROOM_A, { direct: false, onlyDirect: false });
+    await flush();
+    link.background();
+    await flush();
+    expect(live()).toHaveLength(0);
+    link.foreground();
+    await flush();
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('keeps its wait for the page through a trip to the background', async () => {
+    const { link, live } = await listening();
+    link.join(ROOM_A, DIALLED);
+    await flush();
+    link.background();
+    jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS * 3);
+    expect(live()).toHaveLength(0);
+    link.foreground();
+    await flush();
+    expect(live()).toHaveLength(0);
+    jest.advanceTimersByTime(PAIRING_LOCAL_WAIT_MS);
+    expect(live().map((socket) => socket.url)).toEqual([RELAY + ROOM_A]);
+  });
+
+  it('is not joined again after it was left in the background', async () => {
+    const { link, live } = harness([]);
+    link.foreground();
+    link.join(ROOM_A, { direct: false, onlyDirect: false });
+    await flush();
+    link.background();
+    link.leave(ROOM_A);
+    link.foreground();
+    await flush();
+    expect(live()).toHaveLength(0);
+  });
 });
 
 describe('relay room when local network access is refused', () => {

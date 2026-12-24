@@ -201,6 +201,7 @@ impl PersistentEngine {
             athlete_id: input.athlete_id.map(str::to_string),
             notes: None,
             rpe: input.rpe,
+            name_typed: None,
             uploads: Vec::new(),
         };
         self.save_strength_session(session)?;

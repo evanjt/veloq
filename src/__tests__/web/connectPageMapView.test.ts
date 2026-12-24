@@ -83,7 +83,7 @@ const DEFAULT_MAP: Readonly<MapState> = Object.freeze({
   colour: 'sport',
   base: null,
   since: null,
-  terrain: false,
+  terrain: null,
   until: null,
   panel: true,
 });
@@ -146,6 +146,14 @@ describe('the map in the hash', () => {
     expect(readMapQuery(parse(hash))).toEqual({ ...state, layers: [...state.layers] });
   });
 
+  it('reads an address that names no terrain as none, and writes terrain=0 for off', () => {
+    expect(readMapQuery(parse('#/map')).terrain).toBeNull();
+    expect(readMapQuery(parse('#/map?terrain=1')).terrain).toBe(true);
+    expect(readMapQuery(parse('#/map?terrain=0')).terrain).toBe(false);
+    expect(mapHash({ ...DEFAULT_MAP, terrain: false })).toContain('terrain=0');
+    expect(mapHash({ ...DEFAULT_MAP, terrain: null })).not.toMatch(/terrain=/);
+  });
+
   it('keeps a selection that names an activity, and a point on the heatmap', () => {
     const activity = readMapQuery(parse('#/map?selected=activity:a1'));
     expect(activity.selected).toBe('activity:a1');
@@ -189,6 +197,18 @@ describe('the timeline', () => {
     expect(within(rows, '2026-03-01', null).map((r) => r.activityId)).toEqual(['b', 'c']);
     expect(within(rows, '2026-01-10', '2026-03-01').map((r) => r.activityId)).toEqual(['a', 'b']);
     expect(within(rows, '2026-03-02', '2026-03-01')).toEqual([]);
+  });
+
+  it('keeps a day from its first second to its last, and not the first second of the next', () => {
+    const edges = [
+      { activityId: 'first', date: Date.parse('2026-03-01T00:00:00Z') / 1000 },
+      { activityId: 'last', date: Date.parse('2026-03-01T23:59:59Z') / 1000 },
+      { activityId: 'next', date: Date.parse('2026-03-02T00:00:00Z') / 1000 },
+    ];
+    expect(within(edges, '2026-03-01', '2026-03-01').map((r) => r.activityId)).toEqual([
+      'first',
+      'last',
+    ]);
   });
 
   it('marks each month from the first day to the last, solid where an activity falls', () => {

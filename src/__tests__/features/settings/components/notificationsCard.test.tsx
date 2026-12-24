@@ -66,7 +66,41 @@ beforeEach(() => {
   useNotificationPrompt.setState({ isLoaded: true, dismissed: false });
 });
 
+function refuseGarminKey(): void {
+  const {
+    settings,
+    FfiSourceKind,
+    FfiProviderState,
+    FfiDataKind,
+    FfiAvailability,
+    FfiNotifyTiming,
+  } = require('veloqrs');
+  const { provider } = require('@/__tests__/__shared__/accountScreen');
+  jest.spyOn(settings, 'getLibraryState').mockReturnValue({
+    capabilities: [{ kind: FfiDataKind.LocalNotify, availability: FfiAvailability.Supplied }],
+    failed: [],
+  });
+  jest
+    .spyOn(settings, 'getLibrarySources')
+    .mockReturnValue([{ kind: FfiSourceKind.Garmin, enabled: true }] as never);
+  jest.spyOn(settings, 'getAccountScreenData').mockReturnValue({
+    providers: [provider(FfiSourceKind.Garmin, { state: FfiProviderState.KeyNeeded.new() })],
+    removed: [],
+    addable: [],
+    compare: { now: { rows: [], notify: FfiNotifyTiming.OnOpen }, adding: [] },
+  });
+  const engine = require('@/shared/native/engine');
+  jest.spyOn(engine, 'getEngine').mockReturnValue({ subscribe: () => () => {} });
+  useAuthStore.setState({ authMethod: 'garmin', isDemoMode: false, athleteId: 'g1' });
+}
+
 describe('NotificationsCard', () => {
+  it('is not offered while the only source is a Garmin key Garmin refused', async () => {
+    refuseGarminKey();
+    const tree = await render(<NotificationsCard />);
+    expect(tree.queryByTestId('notifications-card')).toBeNull();
+  });
+
   it('turns notifications on and goes when Enable is granted', async () => {
     const tree = await render(<NotificationsCard />);
     await act(async () => fireEvent.press(tree.getByTestId('notifications-card-enable')));

@@ -49,6 +49,7 @@ pub(crate) use composite::{regional_imagery_covers, regional_imagery_covers_poin
 pub use fetch::{FILL_PACE, TileFetchError, TileFetcher};
 pub(crate) use geo::for_collection;
 pub use geo::geo_answer;
+pub(crate) use geo::publish_marks;
 pub(crate) use geo::route_lines_collection;
 pub(crate) use geo::sections_collection;
 pub(crate) use geo::{

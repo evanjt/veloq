@@ -1,0 +1,65 @@
+---
+title: Séances planifiées et parcours
+description: Démarrer une séance depuis ton calendrier intervals.icu, comment les étapes se déroulent, et suivre un parcours enregistré pendant que tu enregistres.
+sidebar:
+  order: 4
+translatedFrom: e9cad4a1616fbd3b3fb61e1592f8b7b55ffc6266
+claims:
+  - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
+    proof: src/features/recording/components/RecordScreen.tsx
+  - says: The plan is copied when the recording starts, and later changes to the calendar do not alter it.
+    proof: src/features/recording/hooks/useInitRecordingEffect.ts
+  - says: A timed step runs on the moving clock, a distance step on distance, and a step with neither waits for the athlete.
+    proof: src/features/recording/lib/planFollow.ts
+  - says: A target is shown in the plan's own units, with the figure worked out from the athlete's threshold beside it for power and heart rate.
+    proof: src/features/recording/lib/planFollow.ts
+  - says: The record screen also lists the lines of your own week plan for today and the ones on no day, and a line already recorded from is not offered again.
+    proof: src/features/recording/lib/recordEntry.ts
+  - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
+    proof: src/app/sheets/plan-line.tsx
+  - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
+    proof: src/features/recording/lib/saveReviewedRecording.ts
+  - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/plan_line.rs
+  - says: Routes offered to follow are the athlete's own saved routes for the sport that start near the phone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/nearby_routes.rs
+  - says: A section cannot be followed, only a route.
+    proof: src/features/recording/hooks/useNearbyRouteOverlay.ts
+---
+
+Si tu planifies ton entraînement dans intervals.icu, Veloq peut lancer le plan pour toi. Une bibliothèque sans calendrier (fichiers seuls, Garmin, ou bibliothèque de santé) n'a aucune séance planifiée à proposer.
+
+## Partir d'un plan
+
+Ouvre **{{label recording.startActivity}}**. Les séances planifiées du jour y sont listées. Appuie sur **{{label recording.startWithPlan}}** à côté de l'une d'elles : le sport est réglé et le plan est attaché.
+
+{{walk feed-record}}
+
+Veloq copie le plan au démarrage. Si tu modifies la séance dans intervals.icu en cours de route, l'enregistrement garde la copie avec laquelle il a commencé. L'activité terminée est associée à l'événement du calendrier au moment de l'envoi.
+
+## Partir d'une ligne de ton plan de la semaine
+
+Les lignes de ton propre plan de la semaine pour aujourd'hui, et celles qui n'ont aucun jour, sont listées sous les séances du calendrier avec le même **{{label recording.startWithPlan}}**. Une séance de musculation enregistrée ou une séance copiée démarre à partir de ses séries, et toute autre ligne lance un enregistrement simple de son sport. Quand tu enregistres, l'activité est rattachée à la ligne, et une ligne déjà utilisée pour enregistrer n'est plus proposée. Abandonner l'enregistrement laisse la ligne comme elle était. La ligne n'est jamais envoyée à intervals.icu : seule une séance du calendrier est associée à l'envoi.
+
+### Les étapes d'une ligne
+
+Quand les mots d'une ligne se lisent comme des étapes pour son sport, par exemple `4x8min hard, 2min easy`, la feuille liste les étapes avec leurs durées et leurs distances sous le texte, à côté de **Follow these steps**. L'interrupteur est désactivé pour une nouvelle ligne. Une fois activé, un enregistrement lancé depuis la ligne déroule ces étapes comme celles d'une séance du calendrier. Une ligne dont les mots ne se lisent pas comme des étapes, une séance de musculation enregistrée, et un sport sans lecture restent du texte, et n'affichent ni la liste ni l'interrupteur. Modifier les mots pour qu'ils se lisent autrement remet l'interrupteur sur désactivé.
+
+## Comment les étapes se déroulent
+
+- Une étape chronométrée décompte sur l'horloge de déplacement, donc une pause ne la grignote pas.
+- Une étape fixée en distance se termine quand tu l'as parcourue.
+- Une étape sans l'un ni l'autre attend que tu appuies sur **Next step**.
+- Un objectif s'affiche comme le plan l'a écrit, et pour la puissance et la fréquence cardiaque, la valeur réelle tirée de ton seuil est à côté, par exemple `75% FTP (180 W)`. Un objectif d'allure reste tel qu'écrit.
+
+Un changement d'étape s'affiche sur l'écran d'enregistrement. Il n'est ni annoncé à voix haute, ni signalé par une vibration, ni affiché sur l'écran verrouillé, et il ne clôt pas un tour.
+
+## Une séance de musculation planifiée
+
+Une séance de musculation planifiée est lue ligne par ligne. Une ligne comme `Squat 3x10 40 kg rest 90s` devient un exercice de trois séries de dix, à quarante kilogrammes, avec quatre-vingt-dix secondes de repos. Une fourchette comme `3x8-12` planifie le nombre le plus bas. Une ligne que Veloq ne sait pas lire est gardée comme note, donc rien ne se perd. [Séances de musculation](../strength-workouts/) explique comment la séance est enregistrée.
+
+## Suivre un parcours enregistré
+
+Sur l'écran d'enregistrement, appuie sur une ligne de parcours sur la carte, ou choisis **{{label recording.routeOverlay.title}}**. Veloq propose tes propres parcours enregistrés pour ce sport qui partent près de toi, puis **{{label recording.routeOverlay.allRoutes}}**. Rien n'est suivi tant que tu n'en as pas choisi un, et une section ne peut pas être suivie.
+
+Pendant que tu suis, l'écran montre la distance restante. Le prochain virage est annoncé à l'avance, et une sortie de parcours est signalée sur le moment, avec une vibration sur Android. Les indications de virage restent à l'écran. [Suivre un parcours](../../routes-and-sections/following-a-route/) donne les règles pour être sur le parcours, en sortir et y revenir.

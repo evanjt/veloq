@@ -41,10 +41,10 @@ use super::record_backup::{
 use super::seal::activity::read_activity;
 use super::seal::pack::{ENTRY_LIMIT, EntryKind, PackRide, RideEntry, check_key, read_manifest};
 use super::seal::pack_restore::{
-    PackImport, RideFailure, StoreFailure, store_pack_until, store_ride_classified,
+    PackImport, RideFailure, StoreFailure, guarded_piece, store_pack_until, store_ride_guarded,
 };
 use super::seal::table_rows::{library_activity_tables, place_library_rows};
-use super::seal::wellness::{Cell, TableRows, place_wellness, resolve_restored, restore_wellness};
+use super::seal::wellness::{Cell, TableRows, place_wellness, read_wellness, resolve_restored};
 use super::seal::{Kind, PlatformKey, Sealing, header};
 use super::tables::{BackupScope, scope_rows_of};
 
@@ -142,6 +142,21 @@ fn read_head<R: std::io::Read + std::io::Seek>(
     Ok(bytes)
 }
 
+/// The first `limit` bytes of an entry that could be read, whether or not the
+/// entry's checksum held at its end. A damaged entry still has the header its
+/// kind is told from.
+fn read_leading<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    index: usize,
+    limit: u64,
+) -> Vec<u8> {
+    let mut bytes = Vec::new();
+    if let Ok(entry) = archive.by_index(index) {
+        let _ = entry.take(limit).read_to_end(&mut bytes);
+    }
+    bytes
+}
+
 /// The names of the sealed entries and the kind each container says it is.
 fn sealed_entries<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
@@ -155,10 +170,8 @@ fn sealed_entries<R: std::io::Read + std::io::Seek>(
     named
         .into_iter()
         .map(|(index, name)| {
-            let kind = read_head(archive, index, HEAD_BYTES)
-                .ok()
-                .and_then(|head| header(&head).ok())
-                .map(|header| header.kind);
+            let head = read_leading(archive, index, HEAD_BYTES);
+            let kind = header(&head).ok().map(|header| header.kind);
             (index, name, kind)
         })
         .collect()
@@ -228,6 +241,8 @@ pub(crate) struct Prepared {
     /// The library-wide mirror rows of an encrypted export's activity object,
     /// placed once the rides are stored.
     pub library_rows: Vec<TableRows>,
+    /// Objects of the archive that could not be read, counted refused.
+    pub refused: u32,
 }
 
 /// Read what the archive at `path` is and open its record with `key`.
@@ -243,10 +258,12 @@ pub(crate) fn prepare(path: &Path, key: ArchiveKey<'_>) -> Result<Prepared, Stri
             form,
             record: None,
             library_rows: Vec::new(),
+            refused: 0,
         });
     }
     let text = path.to_str().ok_or("The file's path is not readable")?;
     let mut library_rows = Vec::new();
+    let mut refused = 0;
     let mut record = match key {
         ArchiveKey::None => read_record_file(text, None),
         ArchiveKey::Secret(secret) => read_record_file(text, Some(secret)),
@@ -254,18 +271,25 @@ pub(crate) fn prepare(path: &Path, key: ArchiveKey<'_>) -> Result<Prepared, Stri
     }?;
     if form == ArchiveForm::Encrypted
         && let Some(sealing) = &record.sealing
-        && let Some(mut activity) = sealed_activity(path, sealing)?
     {
-        library_rows = std::mem::take(&mut activity.library_rows);
-        // The recorded sessions are placed after the record they go with.
-        record.payload.entries.extend(activity.entries);
-        record.payload.upstream_ids.extend(activity.upstream_ids);
-        record.payload.rides.extend(activity.rides);
+        // A damaged activity object costs its own rows, never the packs.
+        match sealed_activity(path, sealing) {
+            Ok(Some(mut activity)) => {
+                library_rows = std::mem::take(&mut activity.library_rows);
+                // The recorded sessions are placed after the record they go with.
+                record.payload.entries.extend(activity.entries);
+                record.payload.upstream_ids.extend(activity.upstream_ids);
+                record.payload.rides.extend(activity.rides);
+            }
+            Ok(None) => {}
+            Err(_) => refused += 1,
+        }
     }
     Ok(Prepared {
         form,
         record: Some(record),
         library_rows,
+        refused,
     })
 }
 
@@ -334,6 +358,10 @@ struct Listed {
     start: serde_json::Value,
     #[serde(default, rename = "keptAt")]
     kept_at: Option<i64>,
+    /// The entries the ride holds under its folder, which name the files beside its
+    /// original.
+    #[serde(default)]
+    kinds: Vec<String>,
 }
 
 fn read_entry<R: std::io::Read + std::io::Seek>(
@@ -358,6 +386,59 @@ fn read_entry<R: std::io::Read + std::io::Seek>(
     Ok(Some(bytes))
 }
 
+/// A ride's kept original, read under the name each kind writes it under, with
+/// the entry name it came from. Every kind is looked for, so a GPX, TCX or health
+/// original is read as well as a FIT. A health original is also read under
+/// `original.health`, the name archives written before the kinds had one owner
+/// carry. A file over the size limit is no original.
+fn read_original<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    base: &str,
+) -> Option<(String, EntryKind, Vec<u8>)> {
+    [
+        EntryKind::OriginalFit,
+        EntryKind::OriginalGpx,
+        EntryKind::OriginalTcx,
+        EntryKind::OriginalHealth,
+    ]
+    .into_iter()
+    .find_map(|kind| {
+        let name = format!("{base}/{}", kind.file_name());
+        let bytes = read_entry(archive, &name, ENTRY_LIMIT).ok().flatten()?;
+        Some((name, kind, bytes))
+    })
+    .or_else(|| {
+        let name = format!("{base}/original.health");
+        let bytes = read_entry(archive, &name, ENTRY_LIMIT).ok().flatten()?;
+        Some((name, EntryKind::OriginalHealth, bytes))
+    })
+}
+
+/// The files held beside a ride's original, read from the names its listing
+/// gives them, in the order it gives them. A name that is not a file beside an
+/// original, or a file the archive lacks or holds over the size limit, is passed
+/// over, so one missing file does not hide the ones after it.
+fn extra_entries<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    base: &str,
+    kinds: &[String],
+) -> Vec<RideEntry> {
+    kinds
+        .iter()
+        .filter_map(|name| {
+            let kind = EntryKind::extra_named(name)?;
+            let bytes = read_entry(archive, &format!("{base}/{name}"), ENTRY_LIMIT)
+                .ok()
+                .flatten()?;
+            Some(RideEntry {
+                kind,
+                bytes,
+                source: None,
+            })
+        })
+        .collect()
+}
+
 /// Store each ride of a decrypted export: from its rows when it has them, and
 /// from its recording through `fit_only` when it has none.
 fn import_decrypted<R: std::io::Read + std::io::Seek>(
@@ -380,60 +461,25 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
         }
         let base = format!("rides/{}", ride.key);
         let rows = read_entry(archive, &format!("{base}/streams.bin"), ENTRY_LIMIT);
-        let original = read_entry(archive, &format!("{base}/original.fit"), ENTRY_LIMIT);
-        // A GPX, TCX or health original is not a FIT file: it is stored as the ride's
-        // original under its own format when the rows are there, and read as a
-        // recording when they are missing.
-        let other_original = [
-            ("gpx", EntryKind::OriginalGpx),
-            ("tcx", EntryKind::OriginalTcx),
-            ("health.json", EntryKind::OriginalHealth),
-        ]
-        .into_iter()
-        .find_map(|(ext, kind)| {
-            let name = format!("{base}/original.{ext}");
-            match read_entry(archive, &name, ENTRY_LIMIT) {
-                Ok(Some(bytes)) => Some((name, kind, bytes)),
-                _ => None,
-            }
-        });
-        match (rows, original) {
-            (Ok(Some(rows)), original) => {
+        let original = read_original(archive, &base);
+        match rows {
+            Ok(Some(rows)) => {
                 let mut entries = vec![RideEntry {
                     kind: EntryKind::StreamsBin,
                     bytes: rows,
                     source: None,
                 }];
-                if !matches!(original, Ok(Some(_)))
-                    && let Some((_, kind, bytes)) = &other_original
-                {
+                // The ride's original is stored under its own format, whichever it is.
+                if let Some((_, kind, bytes)) = original {
                     entries.push(RideEntry {
-                        kind: *kind,
-                        bytes: bytes.clone(),
-                        source: None,
-                    });
-                } else if let Ok(Some(bytes)) = original {
-                    entries.push(RideEntry {
-                        kind: EntryKind::OriginalFit,
+                        kind,
                         bytes,
                         source: None,
                     });
-                    for n in 1..=u16::MAX {
-                        let found = ["fit", "gpx", "tcx"].into_iter().find_map(|ext| {
-                            let name = format!("{base}/original-{n}.{ext}");
-                            let bytes = read_entry(archive, &name, ENTRY_LIMIT).ok().flatten()?;
-                            Some((EntryKind::extra_of_format(ext, n)?, bytes))
-                        });
-                        let Some((kind, bytes)) = found else {
-                            break;
-                        };
-                        entries.push(RideEntry {
-                            kind,
-                            bytes,
-                            source: None,
-                        });
-                    }
                 }
+                // The files beside it are read whatever the original's format is, from the
+                // names the listing gives, so no number is missed for a gap before it.
+                entries.extend(extra_entries(archive, &base, &ride.kinds));
                 let packed = PackRide {
                     key: ride.key,
                     source: if ride.source.is_empty() {
@@ -445,24 +491,22 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                     kept_at: ride.kept_at,
                     entries,
                 };
-                match store_ride_classified(conn, &packed) {
-                    Ok(true) => done.stored += 1,
-                    Ok(false) => done.skipped += 1,
+                match store_ride_guarded(conn, &packed, stop) {
+                    Ok(Some(true)) => done.stored += 1,
+                    Ok(Some(false)) => done.skipped += 1,
+                    Ok(None) => return Err(STOPPED.to_string()),
                     Err(RideFailure::Refused(_)) => done.refused += 1,
                     Err(RideFailure::Storage(why)) => return Err(storage_error(&why)),
                 }
             }
-            (Ok(None), original) => {
+            Ok(None) => {
                 // The ride's rows are not in the file: its recording, the kept
-                // original or else the one built from the rows, is all there is.
-                let (name, bytes) = match original {
-                    Ok(Some(bytes)) => (format!("{base}/original.fit"), Some(bytes)),
-                    _ if matches!(&other_original, Some((_, kind, _)) if *kind != EntryKind::OriginalHealth) => {
-                        other_original
-                            .map(|(name, _, bytes)| (name, Some(bytes)))
-                            .unwrap_or_default()
-                    }
-                    _ => {
+                // original or else the one built from the rows, is all there is. A
+                // health original is JSON no FIT reader takes, so it is not one.
+                let recording = original.filter(|(_, kind, _)| *kind != EntryKind::OriginalHealth);
+                let (name, bytes) = match recording {
+                    Some((name, _, bytes)) => (name, Some(bytes)),
+                    None => {
                         let name = format!("{base}/activity.fit");
                         let bytes = read_entry(archive, &name, ENTRY_LIMIT).ok().flatten();
                         (name, bytes)
@@ -474,7 +518,7 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                     Some(FitOutcome::Refused) | None => done.refused += 1,
                 }
             }
-            (Err(_), _) => done.refused += 1,
+            Err(_) => done.refused += 1,
         }
     }
     let mut wellness: Vec<&str> = scope_rows_of(BackupScope::Wellness)
@@ -482,57 +526,75 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
         .map(|(name, _, _)| name)
         .collect();
     wellness.dedup();
-    place_wellness(conn, &table_files(archive, &wellness)?)?;
+    let (tables, unreadable) = table_files(archive, &wellness);
+    done.refused += unreadable;
+    placed(conn, stop, || place_wellness(conn, &tables))?;
     let library: Vec<&str> = library_activity_tables(conn)?
         .into_iter()
         .map(|(name, _, _)| name)
         .collect();
-    place_library_rows(conn, &table_files(archive, &library)?)?;
+    let (tables, unreadable) = table_files(archive, &library);
+    done.refused += unreadable;
+    placed(conn, stop, || place_library_rows(conn, &tables))?;
     Ok(done)
 }
 
 /// The rows of each of `names` a decrypted export holds as a table file,
-/// `tables/<name>.jsonl` with its blob columns in `tables/<name>.bin`.
+/// `tables/<name>.jsonl` with its blob columns in `tables/<name>.bin`, and how
+/// many of those files could not be read. A table file that does not read is
+/// left out whole and counted, so one bad line costs its table and no other.
 fn table_files<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     names: &[&str],
-) -> Result<Vec<TableRows>, String> {
+) -> (Vec<TableRows>, u32) {
     let mut tables = Vec::new();
+    let mut unreadable = 0;
     for &name in names {
-        let Some(lines) = read_entry(archive, &format!("tables/{name}.jsonl"), ENTRY_LIMIT)? else {
-            continue;
-        };
-        let blobs =
-            read_entry(archive, &format!("tables/{name}.bin"), ENTRY_LIMIT)?.unwrap_or_default();
-        let mut table = TableRows {
-            name: name.to_string(),
-            columns: Vec::new(),
-            rows: Vec::new(),
-        };
-        for line in lines.split(|b| *b == b'\n').filter(|line| !line.is_empty()) {
-            let row: serde_json::Map<String, serde_json::Value> =
-                serde_json::from_slice(line).map_err(|e| format!("tables/{name}.jsonl: {e}"))?;
-            for column in row.keys() {
-                if !table.columns.contains(column) {
-                    table.columns.push(column.clone());
-                    for earlier in &mut table.rows {
-                        earlier.push(None);
-                    }
+        match table_file(archive, name) {
+            Ok(Some(table)) => tables.push(table),
+            Ok(None) => {}
+            Err(_) => unreadable += 1,
+        }
+    }
+    (tables, unreadable)
+}
+
+fn table_file<R: std::io::Read + std::io::Seek>(
+    archive: &mut zip::ZipArchive<R>,
+    name: &str,
+) -> Result<Option<TableRows>, String> {
+    let Some(lines) = read_entry(archive, &format!("tables/{name}.jsonl"), ENTRY_LIMIT)? else {
+        return Ok(None);
+    };
+    let blobs =
+        read_entry(archive, &format!("tables/{name}.bin"), ENTRY_LIMIT)?.unwrap_or_default();
+    let mut table = TableRows {
+        name: name.to_string(),
+        columns: Vec::new(),
+        rows: Vec::new(),
+    };
+    for line in lines.split(|b| *b == b'\n').filter(|line| !line.is_empty()) {
+        let row: serde_json::Map<String, serde_json::Value> =
+            serde_json::from_slice(line).map_err(|e| format!("tables/{name}.jsonl: {e}"))?;
+        for column in row.keys() {
+            if !table.columns.contains(column) {
+                table.columns.push(column.clone());
+                for earlier in &mut table.rows {
+                    earlier.push(None);
                 }
             }
-            let cells = table
-                .columns
-                .iter()
-                .map(|column| {
-                    row.get(column)
-                        .map_or(Ok(None), |v| cell_of_json(v, &blobs))
-                })
-                .collect::<Result<Vec<_>, String>>()?;
-            table.rows.push(cells);
         }
-        tables.push(table);
+        let cells = table
+            .columns
+            .iter()
+            .map(|column| {
+                row.get(column)
+                    .map_or(Ok(None), |v| cell_of_json(v, &blobs))
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        table.rows.push(cells);
     }
-    Ok(tables)
+    Ok(Some(table))
 }
 
 /// A value of a table file as the cell it was stored as: a whole number as an
@@ -570,7 +632,9 @@ fn cell_of_json(value: &serde_json::Value, blobs: &[u8]) -> Result<Option<Cell>,
 
 /// Store each pack of an encrypted export under its data key. A pack the
 /// manifest lists and the zip lacks, or one that does not open, counts every
-/// ride the manifest names for it as refused.
+/// ride the manifest names for it as refused, and a manifest or wellness object
+/// that does not read or open counts one. The packs come first, then the
+/// wellness object, so a damaged object costs only itself.
 fn import_encrypted<R: std::io::Read + std::io::Seek>(
     conn: &Connection,
     archive: &mut zip::ZipArchive<R>,
@@ -580,44 +644,64 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
 ) -> Result<RideImport, String> {
     let entries = sealed_entries(archive);
     let mut expected: Vec<(String, u32)> = Vec::new();
+    let mut unlisted = 0;
     if let Some((index, _, _)) = entries
         .iter()
         .find(|(_, _, kind)| *kind == Some(Kind::Manifest))
     {
-        let bytes = read_head(archive, *index, ENTRY_LIMIT)?;
-        let manifest = read_manifest(&bytes, &sealing.dek).map_err(|e| e.to_string())?;
-        expected = manifest
-            .packs
-            .into_iter()
-            .map(|pack| (pack.name, pack.rides))
-            .collect();
-    }
-    let mut done = RideImport::default();
-    let mut seen: Vec<&str> = Vec::new();
-    for (index, _, kind) in &entries {
-        if *kind == Some(Kind::Wellness) {
-            let bytes = read_head(archive, *index, ENTRY_LIMIT)?;
-            restore_wellness(conn, &bytes, &sealing.dek)?;
+        match read_head(archive, *index, ENTRY_LIMIT)
+            .and_then(|bytes| read_manifest(&bytes, &sealing.dek).map_err(|e| e.to_string()))
+        {
+            Ok(manifest) => {
+                expected = manifest
+                    .packs
+                    .into_iter()
+                    .map(|pack| (pack.name, pack.rides))
+                    .collect();
+            }
+            Err(_) => unlisted += 1,
         }
     }
+    let mut done = RideImport {
+        refused: unlisted,
+        ..RideImport::default()
+    };
+    let mut seen: Vec<&str> = Vec::new();
     for (index, name, kind) in &entries {
         if *kind != Some(Kind::Pack) {
             continue;
         }
         seen.push(name);
-        let bytes = read_head(archive, *index, ENTRY_LIMIT)?;
+        let listed = || {
+            expected
+                .iter()
+                .find_map(|(listed, rides)| (listed == name).then_some(*rides))
+                .unwrap_or(1)
+        };
+        let Ok(bytes) = read_head(archive, *index, ENTRY_LIMIT) else {
+            done.refused += listed();
+            continue;
+        };
         if stop() {
             return Err(STOPPED.to_string());
         }
         match store_pack_until(conn, &bytes, &sealing.dek, stop) {
             Ok(pack) => done.add(pack.into()),
             Err(StoreFailure::Storage(why)) => return Err(storage_error(&why)),
-            Err(StoreFailure::Unreadable(_)) => {
-                let listed = expected
-                    .iter()
-                    .find_map(|(listed, rides)| (listed == name).then_some(*rides));
-                done.refused += listed.unwrap_or(1);
+            Err(StoreFailure::Unreadable(_)) => done.refused += listed(),
+        }
+    }
+    for (index, _, kind) in &entries {
+        if *kind != Some(Kind::Wellness) {
+            continue;
+        }
+        let tables = read_head(archive, *index, ENTRY_LIMIT)
+            .and_then(|bytes| read_wellness(&bytes, &sealing.dek).map_err(|e| e.to_string()));
+        match tables {
+            Ok(tables) => {
+                placed(conn, stop, || place_wellness(conn, &tables))?;
             }
+            Err(_) => done.refused += 1,
         }
     }
     for (name, rides) in &expected {
@@ -625,7 +709,7 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
             done.refused += rides;
         }
     }
-    place_library_rows(conn, library_rows)?;
+    placed(conn, stop, || place_library_rows(conn, library_rows))?;
     Ok(done)
 }
 
@@ -642,6 +726,20 @@ pub(crate) fn import_rides(
     fit_only: &mut dyn FnMut(&str, &[u8]) -> FitOutcome,
 ) -> Result<RideImport, String> {
     import_rides_until(conn, path, prepared, fit_only, &|| false)
+}
+
+/// One placement of restored rows as a guarded write, which fails with
+/// [`STOPPED`] when the library moved first.
+fn placed<T>(
+    conn: &Connection,
+    stop: &dyn Fn() -> bool,
+    write: impl FnOnce() -> Result<T, String>,
+) -> Result<(), String> {
+    if guarded_piece(conn, stop, || write().map(|_| ()))? {
+        Ok(())
+    } else {
+        Err(STOPPED.to_string())
+    }
 }
 
 /// What an import that `stop` ended fails with.
@@ -664,7 +762,7 @@ pub(crate) fn import_rides_until(
         let file = File::open(path).map_err(|e| e.to_string())?;
         zip::ZipArchive::new(file).map_err(|e| e.to_string())
     };
-    let stored = match prepared.form {
+    let result = match prepared.form {
         ArchiveForm::Files | ArchiveForm::Record => Ok(RideImport::default()),
         ArchiveForm::Decrypted => import_decrypted(conn, &mut open()?, fit_only, stop),
         ArchiveForm::Encrypted => {
@@ -675,13 +773,29 @@ pub(crate) fn import_rides_until(
                 .ok_or("The sealed record holds no key for the packs")?;
             import_encrypted(conn, &mut open()?, sealing, &prepared.library_rows, stop)
         }
-    }?;
+    };
+    let mut stored = match result {
+        Ok(stored) => stored,
+        Err(error) => {
+            // Rides stored before a failure that is not a stop or the phone's storage
+            // are derived all the same, best effort, and the failure is the answer.
+            if error != STOPPED
+                && !is_storage_error(&error)
+                && !matches!(prepared.form, ArchiveForm::Files | ArchiveForm::Record)
+            {
+                let _ = super::seal::pack_restore::derive_restored(conn, 1, stop);
+                let _ = placed(conn, stop, || resolve_restored(conn));
+            }
+            return Err(error);
+        }
+    };
+    stored.refused += prepared.refused;
     // An interrupted import that stored nothing this time may have left bodies
     // from the last one without their rows, so the fill does not wait on a
     // count.
     if !matches!(prepared.form, ArchiveForm::Files | ArchiveForm::Record) {
-        super::seal::pack_restore::derive_restored(conn, stored.stored)?;
-        resolve_restored(conn)?;
+        super::seal::pack_restore::derive_restored(conn, stored.stored, stop)?;
+        placed(conn, stop, || resolve_restored(conn))?;
     }
     Ok(stored)
 }

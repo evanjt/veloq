@@ -20,6 +20,7 @@ import { errorMessage } from '@/shared/format/errorMessage';
 
 import { safeGetTime } from '@/shared/format/format';
 import { fileUri } from '@/shared/native/plainPath';
+import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import {
   backupFolderTarget,
   deleteFromBookmarkedFolder,
@@ -31,6 +32,8 @@ import {
   isFolderUnavailableError,
   isHeldFolderInICloud,
   isPickedFolderInICloud,
+  isPickedFolderOnPhone,
+  judgeHeldFolderOnPhone,
   isBackupFolderOnPhone,
   isSharedBackupFolder,
   listBookmarkedFolder,
@@ -169,7 +172,8 @@ export async function pickBackupFolder(): Promise<string | null> {
   if (!metadataOnly(readBackupScopes()) && (await isPickedFolderInICloud(picked.uri))) {
     throw iCloudScopeFailure('Choose backup folder');
   }
-  if (holdBackupFolder(picked.uri, picked.name) === false) return null;
+  const onPhone = await isPickedFolderOnPhone(picked.uri);
+  if (holdBackupFolder(picked.uri, picked.name, onPhone) === false) return null;
   return heldBackupFolderName();
 }
 
@@ -229,27 +233,32 @@ function iCloudScopeFailure(operation: string): BackupTransferError {
   );
 }
 
-/** A scratch file for one sidecar, in the cache, named by its own name so two never meet. */
-function sidecarScratch(name: string): string {
-  return `${FileSystem.cacheDirectory ?? ''}folder-sidecar-${name}`;
+/**
+ * A scratch file for one sidecar, named by its own name so two never meet. It sits among the
+ * read-back copies, which the launch sweep ages out and the wipe deletes whole, so one a kill
+ * leaves behind does not outlive them.
+ */
+function sidecarScratch(name: string): Promise<string> {
+  return readBackCopyUri(`folder-sidecar-${name}`);
 }
 
 /** The sidecar beside a record, or null when unreadable: a label is not worth a failed listing. */
 async function readSidecar(name: string): Promise<BackupEntry | null> {
-  const scratch = sidecarScratch(sidecarName(name));
+  let scratch: string | null = null;
   try {
+    scratch = await sidecarScratch(sidecarName(name));
     await copyFolderFile('Read backup details', sidecarName(name), scratch);
     return backupEntryFromSidecar(JSON.parse(await FileSystem.readAsStringAsync(fileUri(scratch))));
   } catch {
     return null;
   } finally {
-    await FileSystem.deleteAsync(fileUri(scratch), { idempotent: true }).catch(() => {});
+    if (scratch) await FileSystem.deleteAsync(fileUri(scratch), { idempotent: true }).catch(() => {});
   }
 }
 
 /** Write the sidecar beside the record `name`, replacing one of that name. */
 async function writeSidecar(name: string, entry: BackupEntry): Promise<void> {
-  const scratch = sidecarScratch(sidecarName(name));
+  const scratch = await sidecarScratch(sidecarName(name));
   try {
     await FileSystem.writeAsStringAsync(fileUri(scratch), JSON.stringify(entry, null, 2));
     await folderBackend.putObject?.(sidecarName(name), scratch);
@@ -316,6 +325,8 @@ export const folderBackend: BackupBackend = {
     } catch {
       heldFolderInICloud = false;
     }
+    // A folder held before the answer was kept is judged here, on its next run.
+    await judgeHeldFolderOnPhone();
   },
 
   scopeRefusal: (scopes) =>

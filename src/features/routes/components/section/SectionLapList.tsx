@@ -19,6 +19,7 @@ import {
   Card,
   CardHeader,
   composeAccessibilityLabel,
+  GoldTrophy,
   PressTarget,
   textStyle,
   Txt,
@@ -82,18 +83,6 @@ function lapKey(lap: SectionLap): string {
 /** An activity that rode the section more than once, the only kind the list shows. */
 export function isLapped(record: SectionPerformanceRecord): boolean {
   return record.laps.length > 1;
-}
-
-function RecordMark({ testID, isDark, label }: { testID: string; isDark: boolean; label: string }) {
-  return (
-    <View testID={testID} accessible accessibilityRole="image" accessibilityLabel={label}>
-      <Icon
-        name="trophy"
-        size={iconSize.xs}
-        color={isDark ? darkColors.achievement : colors.achievement}
-      />
-    </View>
-  );
 }
 
 /** Beside a time the engine projected to a gate, so it does not read as measured. */
@@ -280,9 +269,10 @@ export function SectionLapList({
                       {lap.direction === 'reverse' ? ` · ${t('sections.reverse')}` : ''}
                     </Text>
                     {lap.isRecord ? (
-                      <RecordMark
+                      <GoldTrophy
                         testID={`section-lap-record-${id}`}
-                        isDark={isDark}
+                        size={iconSize.xs}
+                        shine={false}
                         label={t('a11y.recordLap')}
                       />
                     ) : null}

@@ -9,17 +9,25 @@
  */
 
 import React, { useEffect } from 'react';
-import { Platform, Pressable, StyleSheet, View } from 'react-native';
+import {
+  Platform,
+  Pressable,
+  ScrollView,
+  StyleSheet,
+  View,
+  useWindowDimensions,
+} from 'react-native';
 import { FullWindowOverlay } from 'react-native-screens';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
-import { WindowInsets } from '@/shared/app/TopSafeAreaContext';
+import { WindowInsets, useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { useTheme } from '@/shared/app/useTheme';
 import { layout, opacity, spacing, themePalette, typography } from '@/theme';
 
 import { Button, type ButtonVariant } from './Button';
 import { FullWindowModal } from './FullWindowModal';
+import { popupMaxHeight } from './popupMaxHeight';
 import {
   dismissDialog,
   reportDialogShown,
@@ -39,8 +47,10 @@ const VARIANT: Record<DialogButton['role'], ButtonVariant> = {
 function OverlayWindow({ spec, children }: { spec: DialogSpec; children: React.ReactNode }) {
   useEffect(() => reportDialogShown(spec), [spec]);
   return (
-    <FullWindowOverlay style={StyleSheet.absoluteFill}>
-      <WindowInsets>{children}</WindowInsets>
+    <FullWindowOverlay>
+      <View style={StyleSheet.absoluteFill}>
+        <WindowInsets>{children}</WindowInsets>
+      </View>
     </FullWindowOverlay>
   );
 }
@@ -49,6 +59,8 @@ export function DialogHost() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
+  const window = useWindowDimensions();
+  const insets = useWindowInsets();
   const spec = useDialogs((s) => s.current);
   if (!spec) return null;
 
@@ -74,14 +86,28 @@ export function DialogHost() {
       />
       <View
         accessibilityViewIsModal
-        style={[styles.card, { backgroundColor: palette.surfaceRaised }]}
+        testID="dialog-card"
+        style={[
+          styles.card,
+          {
+            backgroundColor: palette.surfaceRaised,
+            maxHeight: popupMaxHeight(window.height, insets.top, insets.bottom),
+          },
+        ]}
       >
-        <Text accessibilityRole="header" style={[styles.title, { color: palette.textPrimary }]}>
-          {spec.title}
-        </Text>
-        {spec.message ? (
-          <Text style={[styles.message, { color: palette.textSecondary }]}>{spec.message}</Text>
-        ) : null}
+        {/* A long message scrolls, so the buttons below it stay on screen at any text size. */}
+        <ScrollView
+          testID="dialog-scroll"
+          style={styles.scroll}
+          contentContainerStyle={styles.body}
+        >
+          <Text accessibilityRole="header" style={[styles.title, { color: palette.textPrimary }]}>
+            {spec.title}
+          </Text>
+          {spec.message ? (
+            <Text style={[styles.message, { color: palette.textSecondary }]}>{spec.message}</Text>
+          ) : null}
+        </ScrollView>
         <View style={styles.actions}>
           {ordered.map((button, index) => (
             <Button
@@ -119,13 +145,23 @@ const styles = StyleSheet.create({
     flex: 1,
     alignItems: 'center',
     justifyContent: 'center',
-    padding: spacing.lg,
+    // The card's cap leaves a margin of `spacing.md` at each end, so the root matches it.
+    paddingHorizontal: spacing.lg,
+    paddingVertical: spacing.md,
   },
   card: {
-    alignSelf: 'stretch',
+    // A width of its own, not a stretch: a stretched card with a maximum width sits at the
+    // left edge of a wide window instead of centred.
+    width: '100%',
     maxWidth: layout.maxContentWidth,
     borderRadius: layout.borderRadiusXl,
     padding: spacing.lg,
+    gap: spacing.sm,
+  },
+  scroll: {
+    flexShrink: 1,
+  },
+  body: {
     gap: spacing.sm,
   },
   title: {

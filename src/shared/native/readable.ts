@@ -7,7 +7,7 @@
 import rows from './readable.generated.json';
 
 /** One name the walk reads, with the types a platform gives a file of it. */
-export interface ReadableRow {
+interface ReadableRow {
   /** The lowercase end of a file name, with its dot. */
   suffix: string;
   /** What the walk reads it as. */

@@ -237,3 +237,131 @@ fn a_preview_over_a_component_matches_the_cold_batch_over_its_activities() {
         "the preview pairs 1:1 with the component's live sections"
     );
 }
+
+/// Detection pools every sport by default, so a preview over one spot reads
+/// the activities of every sport that chains with it, not the spot's own sport
+/// alone. Two towns 60 km apart do not chain through their runs, but rides
+/// along the road between them bridge both, so the pool is the whole library
+/// and keeping the settings removes nothing.
+#[test]
+fn a_preview_pools_every_sport_so_unchanged_settings_remove_nothing() {
+    const TOWN_A: f64 = 5.0;
+    const TOWN_B: f64 = 5.54;
+    const RUN_LNG: f64 = 10.02;
+
+    let _serial_state = super::serial_state();
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    assert!(persistent_engine_init(
+        path.to_str().expect("utf-8 path").to_string()
+    ));
+
+    // Rides along one road from town A to town B, ~55 m between points.
+    let ride = |jitter: f64| -> Vec<GpsPoint> {
+        (0..1120)
+            .map(|i| GpsPoint {
+                latitude: TOWN_A + f64::from(i) * 0.0005,
+                longitude: 10.0 + jitter,
+                elevation: None,
+            })
+            .collect()
+    };
+    let mut pool: Vec<(String, Vec<GpsPoint>, i64, &str)> = Vec::new();
+    let mut n = 0i64;
+    for i in 0..PER_SPOT {
+        n += 1;
+        pool.push((
+            format!("ride_{i}"),
+            ride(i as f64 * 0.00002),
+            1_700_000_000 - n * 14 * 86_400,
+            "Ride",
+        ));
+    }
+    for (town, base_lat) in [("a", TOWN_A), ("b", TOWN_B)] {
+        for i in 0..PER_SPOT {
+            n += 1;
+            pool.push((
+                format!("run_{town}_{i}"),
+                line_track(base_lat, RUN_LNG, i as f64 * 0.00002),
+                1_700_000_000 - n * 14 * 86_400,
+                "Run",
+            ));
+        }
+    }
+
+    with_persistent_engine(|engine| {
+        let mut cfg = engine.get_section_config();
+        cfg.min_activities = 3;
+        engine
+            .set_section_config(cfg)
+            .expect("set the section config");
+        for (id, track, epoch, sport) in &pool {
+            engine
+                .add_activity(id.clone(), track.clone(), (*sport).into())
+                .expect("add activity");
+            engine
+                .update_activity_metadata(id, Some(*epoch), None, None, None)
+                .expect("metadata");
+        }
+    })
+    .expect("engine installed");
+
+    with_persistent_engine(|engine| {
+        let handle = engine.detect_sections_background();
+        let (main, cache_update) = handle.recv_with_cache();
+        let (sections, processed_ids) = main.expect("real detect result");
+        engine
+            .apply_sections_with_cache(sections, cache_update)
+            .expect("apply sections");
+        engine
+            .save_processed_activity_ids(&processed_ids)
+            .expect("save processed ids");
+    })
+    .expect("engine installed");
+
+    let (cfg, runs_at_b) = with_persistent_engine(|engine| {
+        let at_b = engine
+            .get_sections()
+            .iter()
+            .filter(|s| !s.is_user_defined)
+            .filter(|s| {
+                s.polyline
+                    .first()
+                    .is_some_and(|p| p.latitude > 5.3 && p.longitude > 10.01)
+            })
+            .count();
+        (engine.get_section_config(), at_b)
+    })
+    .expect("engine installed");
+    assert!(cfg.pool_sports, "pooling is the default");
+    assert!(runs_at_b > 0, "the runs at town B must cut a live section");
+
+    let preview = SectionPreview::new();
+    assert_eq!(
+        preview
+            .start(TOWN_A + 0.01, RUN_LNG, FfiSectionConfig::from(&cfg))
+            .expect("start call"),
+        Started
+    );
+    let deadline = Instant::now() + Duration::from_secs(120);
+    loop {
+        let status = preview.progress().state;
+        if status == FfiRunState::Complete {
+            break;
+        }
+        assert!(
+            status == FfiRunState::Running,
+            "preview ended in {status:?} instead of completing"
+        );
+        assert!(Instant::now() < deadline, "preview never completed");
+        std::thread::sleep(Duration::from_millis(50));
+    }
+    let payload = preview.take().expect("a completed preview yields a payload");
+
+    assert_eq!(
+        payload.pool.activities as usize,
+        pool.len(),
+        "the preview pool is not the whole library"
+    );
+    assert_eq!(payload.counts.gone, 0, "settings kept, yet sections gone");
+}

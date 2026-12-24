@@ -2,10 +2,10 @@ import React from 'react';
 import { View, AccessibilityInfo, I18nManager, StyleSheet, Text } from 'react-native';
 import { render, act, fireEvent } from '@testing-library/react-native';
 import { ChartSurface } from '@/shared/charts/ChartSurface';
+import { useChartGestures } from '@/shared/charts/useChartGestures';
 import type { ReactTestInstance } from 'react-test-renderer';
 import { Canvas } from '@shopify/react-native-skia';
 import { SummaryCard } from '@/features/home/components/SummaryCard';
-import { SummaryCardSparkline } from '@/features/home/components/SummaryCardSparkline';
 import { SummaryCardHRVSparkline } from '@/features/home/components/SummaryCardHRVSparkline';
 import { InsightRowTrend } from '@/features/insights/components/InsightRowTrend';
 import { PeriodComparisonContent } from '@/features/insights/components/content/PeriodComparisonContent';
@@ -212,6 +212,79 @@ describe('chartSurface', () => {
       );
       expect(empty.queryByTestId('none-show-data')).toBeNull();
     });
+  });
+});
+
+describe('chartSurfaceAdjustablePlot', () => {
+  /**
+   * Scenario: a power curve's plot is one adjustable element that steps through its samples, and
+   * sits inside a surface that is one image with the spoken summary. iOS does not expose what sits
+   * inside an accessibility element, so VoiceOver reads the summary and cannot step.
+   *
+   * Expected behaviour: no accessible element sits over the adjustable plot, and the plot speaks
+   * the summary and offers Show data and the steps itself.
+   */
+
+  const POINTS = [{ x: 0 }, { x: 1 }, { x: 2 }];
+
+  function Plot() {
+    const { accessibilityProps } = useChartGestures({
+      data: POINTS,
+      accessibilityLabel: 'Power curve',
+      describePoint: (point) => `point ${point.x}`,
+    });
+    return <View testID="adjustable" {...accessibilityProps} />;
+  }
+
+  function accessibleAncestors(node: ReactTestInstance): ReactTestInstance[] {
+    const found: ReactTestInstance[] = [];
+    for (let at = node.parent; at; at = at.parent) {
+      if (typeof at.type === 'string' && at.props.accessible === true) found.push(at);
+    }
+    return found;
+  }
+
+  it('leaves the adjustable plot no accessible ancestor and gives it Show data', async () => {
+    jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false);
+    const tree = await render(
+      <ChartSurface summary="Power peaked at 900 watts." table={table} testID="plot">
+        <Plot />
+      </ChartSurface>
+    );
+    await act(async () => {});
+    const plot = tree.getByTestId('adjustable');
+    expect(plot.props.accessibilityRole).toBe('adjustable');
+    expect(accessibleAncestors(plot)).toHaveLength(0);
+    expect(plot.props.accessibilityLabel).toBe('Power curve, Power peaked at 900 watts');
+    const names = plot.props.accessibilityActions.map((a: { name: string }) => a.name);
+    expect(names).toEqual(
+      expect.arrayContaining(['increment', 'decrement', 'pageForward', 'pageBack', 'showData'])
+    );
+    mockOpenSheet.mockClear();
+    act(() => {
+      plot.props.onAccessibilityAction({ nativeEvent: { actionName: 'showData' } });
+    });
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/chart-data', table);
+  });
+
+  it('is an image with Show data again once the adjustable plot leaves', async () => {
+    jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(false);
+    const tree = await render(
+      <ChartSurface summary="Power peaked at 900 watts." table={table} testID="plot">
+        <Plot />
+      </ChartSurface>
+    );
+    await act(async () => {});
+    expect(tree.getByTestId('plot').props.accessible).toBeUndefined();
+    await tree.rerender(
+      <ChartSurface summary="Power peaked at 900 watts." table={table} testID="plot">
+        <View />
+      </ChartSurface>
+    );
+    await act(async () => {});
+    const surface = tree.getByTestId('plot');
+    expect(surface.props.accessible).toBe(true);
+    expect(surface.props.accessibilityRole).toBe('image');
   });
 });
 

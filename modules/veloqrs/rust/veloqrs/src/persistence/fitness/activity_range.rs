@@ -8,7 +8,7 @@ use rusqlite::{Connection, OptionalExtension, params};
 use serde::Serialize;
 use veloq_import::fit::FitSample;
 
-use super::ride_metrics::{range_normalised_power, time_axis};
+use super::ride_metrics::{range_means, range_normalised_power, time_axis};
 use crate::net::types::StreamDto;
 use crate::{FfiCadenceUnit, GpsPoint};
 
@@ -50,11 +50,6 @@ pub struct FfiActivityRange {
     pub average_cadence: Option<f64>,
     /// The unit `average_cadence` is written in.
     pub cadence_unit: FfiCadenceUnit,
-}
-
-fn mean(values: &[Option<f64>]) -> Option<f64> {
-    let present: Vec<f64> = values.iter().flatten().copied().collect();
-    (!present.is_empty()).then(|| present.iter().sum::<f64>() / present.len() as f64)
 }
 
 fn max(values: &[Option<f64>]) -> Option<f64> {
@@ -128,6 +123,7 @@ pub(crate) fn activity_range(
     let distance = aligned(&streams, "distance", covered);
     let altitude = part(recorded_altitude(conn, id, &streams, covered));
     let time = &time[from..=to];
+    let means = range_means(time, &watts, &heart_rate, &cadence);
 
     let covered_by = |series: &[Option<f64>]| series.iter().any(Option::is_some);
     let elapsed = time[time.len() - 1] - time[0];
@@ -204,14 +200,15 @@ pub(crate) fn activity_range(
         climb,
         descent,
         average_grade,
-        average_heart_rate: mean(&heart_rate),
+        average_heart_rate: means.heart_rate,
         max_heart_rate: max(&heart_rate),
-        average_watts: mean(&watts),
+        average_watts: means.watts,
         max_watts: max(&watts),
         normalised_power,
         average_speed,
         pace,
-        average_cadence: mean(&cadence)
+        average_cadence: means
+            .cadence
             .map(|stored| crate::sport::cadence_per_minute(cadence_sport, stored)),
         cadence_unit: crate::sport::cadence_unit(cadence_sport),
     })

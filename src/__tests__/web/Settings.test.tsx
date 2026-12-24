@@ -9,7 +9,8 @@ import { deviceRows } from '../../../web/connect/linkedDevices';
 import { installWindowStandIn, removeWindowStandIn } from '../__shared__/connectWindowStandIn';
 import { fakePhone } from '../__shared__/connectPhone';
 import { createWithKit as create } from '../__shared__/connectKit';
-import { ConfirmDialog } from '../../../web/connect/ui';
+import { Chip, ConfirmDialog } from '../../../web/connect/ui';
+import { THRESHOLD_SPORT_KEYS } from '../../../web/connect/thresholdSettings';
 import { Chart } from '../../../web/connect/charts/Chart';
 import { Lanes } from '../../../web/connect/charts/Lanes';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
@@ -479,6 +480,32 @@ describe('connectPageSettingsPage', () => {
           expect(shown[0]).toContain('4:10');
           const steps = root.root.findAllByType(Chart).map((chart) => chart.props.steps);
           expect(steps.some((entry) => entry?.points.length === 2)).toBe(true);
+          root.unmount();
+        });
+
+        it('draws no watts chart and no eFTP line under Run, which has no eFTP', async () => {
+          const { root } = await render('thresholds-settings', (method) =>
+            method === 'settings.thresholdHistory'
+              ? {
+                  ...RUN_HISTORY,
+                  sports: [HISTORY.sports[0], { sport: 'Run', lanes: [] }],
+                  eftp: {
+                    history: [{ date: 1_767_225_600, value: 250 }],
+                    historyDays: ['2026-01-01'],
+                    changes: [],
+                    coverage: 'loaded',
+                  },
+                }
+              : answer(method)
+          );
+          const runChip = root.root
+            .findAllByType(Chip)
+            .find((chip) => chip.props.children === THRESHOLD_SPORT_KEYS.Run);
+          act(() => runChip!.props.onToggle());
+          const charts = root.root.findAllByType(Chart);
+          expect(charts.map((chart) => chart.props.series[0].name)).toEqual([
+            'connectPage.settings.thresholds.fields.thresholdPace',
+          ]);
           root.unmount();
         });
 

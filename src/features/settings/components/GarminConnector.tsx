@@ -206,9 +206,7 @@ export function GarminConnector() {
     : status !== null && status !== GarminKeyStatus.Connected
       ? STATUS_KEY[status]
       : null;
-  // The sign-out's own failure comes first, so a failed attempt to use an API key
-  // is shown rather than the upgrade failure that was already on the card.
-  const permissionFailure = apiKey.error ?? upgradeError;
+  const permissionFailure = upgradeError;
 
   return (
     <SettingsCard>
@@ -347,6 +345,7 @@ export function GarminConnector() {
                       testID="garmin-use-api-key"
                     />
                   ) : null}
+                  {apiKey.keySheet}
                 </View>
               ) : null}
             </>

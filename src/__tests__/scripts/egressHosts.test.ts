@@ -25,6 +25,13 @@ const namesFromTcpdump = (text: string) => run<string[]>('namesFromTcpdump', tex
 const compareEgress = (observed: object, allowed: object) =>
   run<{ stage: string; name: string }[]>('compareEgress', observed, allowed);
 
+const missingEgress = (observed: object, allowed: object) =>
+  run<{ stage: string; reason: string }[]>('missingEgress', observed, allowed);
+
+const baseline = JSON.parse(
+  fs.readFileSync(path.resolve(__dirname, '../../../scripts/baselines/egress-hosts.json'), 'utf8')
+);
+
 const capture = [
   '10:00:01.000 IP 192.0.2.15.5353 > 192.0.2.3.53: 1+ A? exp.host. (26)',
   '10:00:01.001 IP 192.0.2.15.5354 > 192.0.2.3.53: 2+ AAAA? Auth.Veloq.fit. (30)',
@@ -65,6 +72,33 @@ describe('compareEgress', () => {
   it('does not match a suffix wildcard against its bare parent or a lookalike', () => {
     const found = compareEgress({ first: ['google.com', 'evilgoogle.com'] }, allowed);
     expect(found.map((f) => f.name)).toEqual(['google.com', 'evilgoogle.com']);
+  });
+});
+
+describe('the committed baseline', () => {
+  it('reports a Google host it does not list by name, in the scanner stage', () => {
+    const found = compareEgress({ scanner: ['firebaselogging.googleapis.com'] }, baseline);
+    expect(found).toEqual([{ stage: 'scanner', name: 'firebaselogging.googleapis.com' }]);
+  });
+
+  it('lists no wildcard among the names every stage may ask for', () => {
+    expect(baseline.shared.filter((p: string) => p.startsWith('*'))).toEqual([]);
+  });
+});
+
+describe('missingEgress', () => {
+  it('fails when the map stage saw none of its own hosts', () => {
+    const missing = missingEgress({ 'first-launch': ['time.android.com'], map: [] }, baseline);
+    expect(missing.map((m) => m.stage)).toEqual(['map']);
+  });
+
+  it('fails when the whole capture holds no lookup', () => {
+    const missing = missingEgress({ 'first-launch': [], map: [], scanner: [] }, baseline);
+    expect(missing.map((m) => m.stage)).toEqual(['*', 'map']);
+  });
+
+  it('passes when the map stage saw one of its hosts', () => {
+    expect(missingEgress({ map: ['tiles.maptiler.com'] }, baseline)).toEqual([]);
   });
 });
 

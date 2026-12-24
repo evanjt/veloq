@@ -331,12 +331,8 @@ pub(super) async fn fetch_one_interval_body(
 ) -> Result<(), NetError> {
     let body = match source.intervals_body(upstream, lane.into()).await {
         Ok(body) => body,
-        Err(NetError::Http { status, .. }) if matches!(status, 404 | 410 | 422) => {
-            log::info!(
-                "[Sync] intervals for {} refused with {}; recorded as none",
-                activity_id,
-                status
-            );
+        Err(e) if e.is_absent_answer() => {
+            log::info!("[Sync] intervals for {activity_id} not found upstream; recorded as none");
             NO_INTERVALS_BODY.to_string()
         }
         Err(e) => return Err(e),

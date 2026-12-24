@@ -55,6 +55,7 @@ import {
 import { periodAsks } from '../../../web/connect/fitness';
 import { canRetry, isLinking, waitingKey } from '../../../web/connect/connection';
 import * as copyModule from '../../../web/connect/copy';
+import type { CopyStore, SealedRecord } from '../../../web/connect/copyStore';
 import { createSession, type Environment } from '../../../web/connect/session';
 import * as syncModule from '../../../web/connect/sync';
 import { createClient, type Channel } from '../../../web/connect/client';
@@ -152,7 +153,14 @@ function standInSession(
     expires = 1e12,
     certificate = true,
     relayOnly = false,
-  }: { expires?: number; certificate?: boolean; relayOnly?: boolean } = {}
+    store,
+  }: {
+    expires?: number;
+    certificate?: boolean;
+    relayOnly?: boolean;
+    /** The copy's store, where the test has put a kept place. */
+    store?: CopyStore;
+  } = {}
 ) {
   const kept = new Map<string, unknown>([
     ...(relayOnly ? [['direct', false] as const] : []),
@@ -259,7 +267,7 @@ function standInSession(
         kept.delete(key);
       },
     },
-    copy: {
+    copy: store ?? {
       get: async () => undefined,
       put: async () => {},
       drop: async () => {},
@@ -366,8 +374,8 @@ async function settle(condition: () => boolean) {
   }
 }
 
-async function linkedSession() {
-  const stand = standInSession(PHONE, true, { relayOnly: true });
+async function linkedSession(store?: CopyStore) {
+  const stand = standInSession(PHONE, true, { relayOnly: true, ...(store ? { store } : {}) });
   await stand.session.start();
   await settle(() => stand.sockets.length === 1);
   const [relay] = stand.sockets;
@@ -1002,6 +1010,45 @@ describe('connectPageLink', () => {
       await settle(() => session.get().state.name !== 'unpaired');
       expect(session.get().state.name).toBe('inviting');
       expect(kept.has('phone')).toBe(false);
+    });
+
+    describe('with a copy held and the sync loaded', () => {
+      /** The secret `standInSession` keeps for the pairing. */
+      const SECRET_KEPT = new Uint8Array(32).fill(9);
+
+      async function linkedWithCopy() {
+        const records = new Map<string, SealedRecord>();
+        const store: CopyStore = {
+          get: async (name) => records.get(name),
+          put: async (name, record) => void records.set(name, record),
+          drop: async (name) => void records.delete(name),
+          clear: async () => records.clear(),
+          count: async () => records.size,
+          names: async () => [...records.keys()],
+        };
+        const copy = await copyModule.openCopy(store, SECRET_KEPT, () => 1_000);
+        await copy.setPlace({ epoch: 'e1', revision: 4, owed: [], asOf: 1_000 });
+        const stand = await linkedSession(store);
+        await settle(() => stand.session.sync.get().asOf === 1_000);
+        expect(stand.session.get().state.name).toBe('connected');
+        expect(stand.session.sync.get().asOf).toBe(1_000);
+        return stand;
+      }
+
+      it('shows no age or size after unlinking', async () => {
+        const { session } = await linkedWithCopy();
+        session.unlink();
+        await settle(() => session.sync.get().asOf === null);
+        expect(session.sync.get().asOf).toBeNull();
+        expect(session.sync.get().bytes).toBeNull();
+      });
+
+      it('shows no age or size after the keep-a-copy switch is turned off', async () => {
+        const { session } = await linkedWithCopy();
+        await session.setKeepsCopy(false);
+        expect(session.sync.get().asOf).toBeNull();
+        expect(session.sync.get().bytes).toBeNull();
+      });
     });
 
     it('holds from connected, through a drop and its retry, and releases on forget', async () => {
@@ -1983,6 +2030,43 @@ describe('connectPageLink', () => {
       expect(kept.has('certificate')).toBe(false);
       expect(kept.has('renewedAt')).toBe(false);
       expect([...kept.keys()]).toEqual(['direct', 'phoneAddresses']);
+    });
+
+    it('says no copy is kept for a sitting, and its copy switch keeps none', async () => {
+      const stand = await unpairedAtAddress();
+      const { session, peers, clock, secret } = stand;
+      peers[0].channel.onopen?.();
+      await answer(peers[0], 'pair.prove', {
+        phoneProof: await proof(secret, 'phone', BROWSER, OWN),
+        phone: OWN,
+      });
+      await settle(() => session.get().state.name === 'confirming');
+      clock.advance(1_000);
+      await answer(peers[0], 'pair.status', 'confirmed-once');
+      await settle(() => session.get().state.name === 'connected');
+
+      expect(await session.keepsCopy()).toBe(false);
+      await session.setKeepsCopy(true);
+      expect(await session.keepsCopy()).toBe(false);
+    });
+
+    it('tells the phone in its first hello that a first link keeps a copy', async () => {
+      const stand = await unpairedAtAddress();
+      const { session, peers, clock, secret } = stand;
+      peers[0].channel.onopen?.();
+      await answer(peers[0], 'pair.prove', {
+        phoneProof: await proof(secret, 'phone', BROWSER, OWN),
+        phone: OWN,
+      });
+      await settle(() => session.get().state.name === 'confirming');
+      clock.advance(1_000);
+      await answer(peers[0], 'pair.status', 'confirmed');
+      await settle(() => session.get().state.name === 'connected');
+      await settle(() => peers[0].channel.sent.some((t) => JSON.parse(t).method === 'link.hello'));
+      const hello = peers[0].channel.sent
+        .map((t) => JSON.parse(t) as { method: string; params: { keepsCopy: boolean } })
+        .find((ask) => ask.method === 'link.hello');
+      expect(hello?.params.keepsCopy).toBe(true);
     });
 
     it('keeps the link as usual when the phone confirms it for good', async () => {

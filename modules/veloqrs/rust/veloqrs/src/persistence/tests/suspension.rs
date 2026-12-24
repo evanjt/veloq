@@ -17,7 +17,7 @@ use rusqlite::Connection;
 
 use super::{
     begin_write, entered_background, is_suspended, prepare_for_suspension, resume_after_suspension,
-    resume_for_wake, write_or_defer,
+    release_wake, resume_for_wake, stop_unless_held, write_or_defer,
 };
 use crate::error::{VeloqError, with_engine};
 use crate::persistence::sections::conditioning::detection_suspended;
@@ -362,6 +362,82 @@ fn a_wake_in_front_leaves_the_engine_as_it_is() {
         "a wake in front leaves no stop to make"
     );
     assert!(!is_suspended());
+}
+
+#[test]
+fn the_end_of_one_wake_leaves_the_engine_open_while_another_holds_it() {
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("suspension-two-wakes.db");
+    entered_background();
+    assert!(prepare_for_suspension(CEILING));
+
+    assert!(resume_for_wake(), "the first wake opens the engine");
+    assert!(resume_for_wake(), "the second wake finds it open");
+
+    assert!(release_wake(CEILING, false), "the first end is not a stop");
+    assert!(
+        !is_suspended(),
+        "the engine stays open under the wake still serving"
+    );
+    with_engine(|engine| engine.set_setting("second_wake", "written").unwrap())
+        .expect("the second wake still writes");
+
+    assert!(release_wake(CEILING, false));
+    assert!(is_suspended(), "the last end stops the engine");
+}
+
+#[test]
+fn an_expired_wake_stops_the_engine_whatever_else_holds_it() {
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("suspension-expired-wake.db");
+    entered_background();
+    assert!(prepare_for_suspension(CEILING));
+    assert!(resume_for_wake());
+    assert!(resume_for_wake());
+
+    assert!(release_wake(CEILING, true));
+    assert!(is_suspended(), "an expiry stops the engine at once");
+
+    // The expired wake gave its hold back, so the other's end drains the
+    // count and a later wake is not kept open by a stale one.
+    assert!(release_wake(CEILING, false));
+    assert!(resume_for_wake());
+    assert!(!is_suspended());
+    assert!(release_wake(CEILING, false));
+    assert!(is_suspended(), "no hold is left over from the expired wake");
+}
+
+#[test]
+fn a_stop_for_the_background_waits_for_the_wake_that_holds_the_engine() {
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("suspension-held-stop.db");
+    entered_background();
+    assert!(prepare_for_suspension(CEILING));
+    assert!(resume_for_wake());
+
+    assert!(stop_unless_held(CEILING));
+    assert!(!is_suspended(), "the holder stops it when it ends");
+
+    assert!(release_wake(CEILING, false));
+    assert!(is_suspended());
+}
+
+#[test]
+fn the_front_clears_every_hold() {
+    let _guard = serial_global_state();
+    let _tmp = init_global_engine("suspension-front-clears-holds.db");
+    entered_background();
+    assert!(prepare_for_suspension(CEILING));
+    assert!(resume_for_wake());
+    assert!(resume_for_wake());
+
+    resume_after_suspension();
+    entered_background();
+    assert!(
+        stop_unless_held(CEILING),
+        "no hold from before the front is left to keep the engine open"
+    );
+    assert!(is_suspended());
 }
 
 #[test]
@@ -803,6 +879,105 @@ fn the_retired_ground_level_waits_out_a_suspension() {
         crate::persistence::sections::retired_map::level_at(install, &path)
     });
     assert!(passes.is_ok());
+}
+
+fn track_pool_engine(name: &str) -> (tempfile::TempDir, crate::PersistentEngine) {
+    let tmp = tempfile::TempDir::new().unwrap();
+    let path = tmp.path().join(name);
+    let mut engine = crate::PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    let points = (0..5)
+        .map(|i| crate::GpsPoint::new(40.0 + i as f64 * 0.0001, 10.0))
+        .collect();
+    engine
+        .add_activity("pool-a".to_string(), points, "Ride".to_string())
+        .unwrap();
+    (tmp, engine)
+}
+
+#[test]
+fn a_detection_track_load_waits_out_a_suspension() {
+    let _guard = serial_global_state();
+    let _global = init_global_engine("suspension-pool-global.db");
+    let (tmp, engine) = track_pool_engine("suspension-pool.db");
+    let path = tmp.path().join("suspension-pool.db");
+
+    let loaded = assert_read_waits_for_the_resume(move || {
+        let conn = Connection::open(path).unwrap();
+        let progress = crate::persistence::SectionDetectionProgress::default();
+        let cancel = std::sync::atomic::AtomicBool::new(false);
+        crate::persistence::sections::track_pool::load_tracks_chunked(
+            &conn,
+            &["pool-a".to_string()],
+            &progress,
+            &cancel,
+        )
+        .map(|pool| pool.tracks.len())
+    });
+    assert_eq!(loaded, Ok(1));
+    drop(engine);
+}
+
+#[test]
+fn a_track_load_refused_by_a_suspension_is_cancelled_not_empty() {
+    let _guard = serial_global_state();
+    let _global = init_global_engine("suspension-pool-refused-global.db");
+    let (tmp, engine) = track_pool_engine("suspension-pool-refused.db");
+    let path = tmp.path().join("suspension-pool-refused.db");
+
+    entered_background();
+    assert!(prepare_for_suspension(CEILING));
+    // This thread is not one of the engine's own, so it is refused at once.
+    let conn = Connection::open(path).unwrap();
+    let progress = crate::persistence::SectionDetectionProgress::default();
+    let cancel = std::sync::atomic::AtomicBool::new(false);
+    let loaded = crate::persistence::sections::track_pool::load_tracks_chunked(
+        &conn,
+        &["pool-a".to_string()],
+        &progress,
+        &cancel,
+    );
+    resume_after_suspension();
+    assert_eq!(
+        loaded.err(),
+        Some(crate::persistence::sections::track_pool::TrackLoadError::Cancelled)
+    );
+    drop(engine);
+}
+
+#[test]
+fn a_time_stream_load_waits_out_a_suspension() {
+    let _guard = serial_global_state();
+    let _global = init_global_engine("suspension-streams-global.db");
+    let (tmp, engine) = track_pool_engine("suspension-streams.db");
+    let path = tmp.path().join("suspension-streams.db");
+
+    let loaded = assert_read_waits_for_the_resume(move || {
+        let conn = Connection::open(path).unwrap();
+        crate::persistence::sections::track_pool::load_time_streams_chunked(&conn, &["pool-a"])
+            .map(|streams| streams.len())
+    });
+    assert_eq!(loaded, Ok(0));
+    drop(engine);
+}
+
+#[test]
+fn a_time_stream_load_refused_by_a_suspension_is_an_error_not_an_empty_map() {
+    let _guard = serial_global_state();
+    let _global = init_global_engine("suspension-streams-refused-global.db");
+    let (tmp, engine) = track_pool_engine("suspension-streams-refused.db");
+    let path = tmp.path().join("suspension-streams-refused.db");
+
+    entered_background();
+    assert!(prepare_for_suspension(CEILING));
+    let conn = Connection::open(path).unwrap();
+    let loaded =
+        crate::persistence::sections::track_pool::load_time_streams_chunked(&conn, &["pool-a"]);
+    resume_after_suspension();
+    assert_eq!(
+        loaded.err(),
+        Some(crate::persistence::sections::track_pool::ReadRefused)
+    );
+    drop(engine);
 }
 
 #[test]

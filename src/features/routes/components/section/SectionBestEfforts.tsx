@@ -9,15 +9,18 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
-import { useMetricSystem, useTheme } from '@/shared/app';
-import { formatAttemptHeadline, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
+import { useMetricSystem } from '@/shared/app';
+import {
+  formatAttemptHeadline,
+  markEstimated,
+  type AttemptBasis,
+} from '@/features/routes/lib/attemptBasis';
 import type { BestEffortRow } from '@/features/routes/lib/sectionBestEfforts';
 import { formatHeartRate, formatPower, formatShortDateWithYear } from '@/shared/format/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import { Row, Txt } from '@/shared/ui';
+import { GoldTrophy, Row, Txt } from '@/shared/ui';
 import { RowGroup } from '@/shared/ui/RowGroup';
-import { Icon } from '@/shared/ui/Icon';
-import { iconSize, spacing, themePalette } from '@/theme';
+import { iconSize, spacing } from '@/theme';
 
 interface SectionBestEffortsProps {
   rows: readonly BestEffortRow[];
@@ -40,9 +43,7 @@ export function SectionBestEfforts({
   onOpenAll,
 }: SectionBestEffortsProps) {
   const { t } = useTranslation();
-  const { isDark } = useTheme();
   const isMetric = useMetricSystem();
-  const recordGold = themePalette(isDark).achievement;
   if (rows.length === 0) return null;
 
   return (
@@ -50,12 +51,10 @@ export function SectionBestEfforts({
       <Txt role="bodyBold">{t('sections.bestEfforts')}</Txt>
       <RowGroup>
         {rows.map(({ effort }) => {
-          const figure = formatAttemptHeadline(
-            basis,
-            effort.timeSecs,
-            effort.speed,
-            isMetric,
-            effort.paceText
+          const figure = markEstimated(
+            formatAttemptHeadline(basis, effort.timeSecs, effort.speed, isMetric, effort.paceText),
+            effort.estimated,
+            t
           );
           const recorded = [
             effort.avgHr != null ? formatHeartRate(effort.avgHr) : null,
@@ -85,9 +84,12 @@ export function SectionBestEfforts({
                 </Txt>
               </View>
               {effort.isRecord ? (
-                <View testID="section-best-effort-record">
-                  <Icon name="trophy" size={iconSize.sm} color={recordGold} />
-                </View>
+                <GoldTrophy
+                  testID="section-best-effort-record"
+                  size={iconSize.sm}
+                  shine={false}
+                  label={t('a11y.personalRecord')}
+                />
               ) : null}
             </Row>
           );

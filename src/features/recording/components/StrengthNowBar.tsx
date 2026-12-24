@@ -238,7 +238,7 @@ function Phase({
   const timed = current.durationSecs != null && current.reps == null;
   const weight =
     exercise.weighted && current.displayWeight != null
-      ? t(unitKey, { value: formatDecimalTrimmed(current.displayWeight, 1) })
+      ? t(unitKey, { value: formatDecimalTrimmed(current.displayWeight, session.weightUnit === FfiWeightUnit.Pound ? 1 : 2) })
       : null;
   const value = timed
     ? holdClock(current.durationSecs ?? 0)

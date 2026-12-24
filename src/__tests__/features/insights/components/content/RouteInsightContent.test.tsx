@@ -4,6 +4,7 @@ import { RouteInsightContent } from '@/features/insights/components/content/Rout
 import { HISTORY_MIN_POINTS } from '@/features/insights/light';
 import { testRoutePath } from '../../../../__shared__/testRoute';
 import type { Insight, SupportingRoute } from '@/types';
+import { trophyMetal } from '@/theme';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
@@ -45,5 +46,24 @@ describe('route rows draw a strip only from a history long enough to have a shap
   it('draws the strip at the minimum point count', () => {
     render(<RouteInsightContent insight={insightWith(routeWith(HISTORY_MIN_POINTS))} />);
     expect(screen.getByTestId('route-insight-sparkline-hill-run-forward')).toBeTruthy();
+  });
+});
+
+describe('a recent route record is the gold mark, spoken as a personal record', () => {
+  beforeAll(async () => {
+    await initialiseI18n();
+  });
+
+  it('draws the record mark in the trophy metal, with no canvas', () => {
+    render(
+      <RouteInsightContent
+        insight={insightWith({ ...routeWith(0), isRecentRecord: true } as SupportingRoute)}
+      />
+    );
+    expect(screen.queryByTestId('route-insight-record-hill-run-forward-canvas')).toBeNull();
+    expect(screen.getByTestId('route-insight-record-hill-run-forward-glyph')).toHaveStyle({
+      color: trophyMetal(false).top,
+    });
+    expect(screen.getByRole('image', { name: 'Personal record' })).toBeTruthy();
   });
 });

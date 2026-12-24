@@ -2,6 +2,7 @@ import { TESTS } from './shared.mjs';
 
 const CONFIG = 'config/egress-hosts.json';
 const PRIVACY_PAGE = 'site/static/privacy/index.html';
+const TRANSPORT_PLUGIN = 'src/plugins/with-plain-http-transport.js';
 const LANGUAGES = ['en', 'es', 'fr'];
 
 // A host literal sits in a string: a scheme, then the host. Names with a placeholder in them
@@ -21,6 +22,15 @@ const isSource = (file) =>
 const covers = (pattern, host) =>
   pattern === host || (pattern.startsWith('*.') && host.endsWith(pattern.slice(1)));
 
+// The domains the platform's network stack calls and the transport plugin pins to https, which a
+// library reaches without a host literal in our own source.
+function pinnedDomains(plugin) {
+  const list = plugin?.match(/FIXED_DOMAINS\s*=\s*\[([^\]]*)\]/);
+  return list ? [...list[1].matchAll(/['"]([^'"]+)['"]/g)].map((m) => m[1]) : [];
+}
+
+const underDomain = (host, domain) => host === domain || host.endsWith(`.${domain}`);
+
 function languageTables(page) {
   const starts = LANGUAGES.map((key) => [key, page.search(new RegExp(`^[ \\t]*${key}: \\{`, 'm'))]);
   return Object.fromEntries(
@@ -35,7 +45,8 @@ function languageTables(page) {
 // owns it, what it reveals, the switch that turns it on and the words the privacy page uses.
 // A host a source file names as a request target and the file does not list is refused, so is
 // a listed host nothing uses, and so is a listed host a language table of the privacy page
-// leaves out. Hosts only shown or opened as links are listed apart, and a source table (the
+// leaves out. A host the transport plugin pins counts as used, and every pinned domain has to be
+// covered by a listed host or link, since a library calls it with no literal in our source. Hosts only shown or opened as links are listed apart, and a source table (the
 // satellite imagery list) is the one list of its own hosts.
 export default {
   catches:
@@ -47,6 +58,7 @@ export default {
     'modules/veloqrs/rust/veloq-link-client',
     CONFIG,
     PRIVACY_PAGE,
+    TRANSPORT_PLUGIN,
   ],
   check(sources) {
     const raw = sources.get(CONFIG);
@@ -56,6 +68,15 @@ export default {
     const links = config.links ?? [];
     const tables = new Set(config.sourceTables ?? []);
     const out = [];
+
+    const pinned = pinnedDomains(sources.get(TRANSPORT_PLUGIN));
+    const listed = [...hosts, ...links].map((entry) => entry.host);
+    for (const domain of pinned) {
+      if (!listed.some((host) => underDomain(host, domain)))
+        out.push(
+          `${TRANSPORT_PLUGIN}  pins ${domain}, which neither the hosts nor the links of ${CONFIG} cover`
+        );
+    }
 
     const code = [...sources].filter(([file]) => isSource(file));
     const text = code.map(([, body]) => body).join('\n');
@@ -73,7 +94,11 @@ export default {
     }
 
     for (const entry of hosts) {
-      if (!text.includes(entry.host) && !entry.host.startsWith('*.'))
+      if (
+        !text.includes(entry.host) &&
+        !entry.host.startsWith('*.') &&
+        !pinned.some((domain) => underDomain(entry.host, domain))
+      )
         out.push(`${CONFIG}  lists ${entry.host}, which no source file uses`);
     }
     for (const entry of links) {

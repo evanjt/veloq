@@ -1,5 +1,5 @@
 //! `veloq-unseal INPUT OUTPUT_DIR`: write the rides of a sealed Veloq backup out
-//! as FIT files.
+//! as the files they were recorded in.
 //!
 //! INPUT is a backup carrier's folder, the encrypted export zip or one sealed
 //! file. The recovery key is read from the `VELOQ_RECOVERY_KEY` variable, from
@@ -112,7 +112,7 @@ fn main() -> ExitCode {
             }
             if !report.rides_without_fit.is_empty() {
                 println!(
-                    "{} rides hold no FIT file: {}",
+                    "{} rides are held only as Veloq's own rows, with no file written: {}",
                     report.rides_without_fit.len(),
                     report.rides_without_fit.join(", ")
                 );

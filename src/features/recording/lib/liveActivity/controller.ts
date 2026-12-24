@@ -5,6 +5,7 @@ import { getIsMetric } from '@/shared/app/UnitPreferenceStore';
 import { liveFigures } from '@/features/recording/lib/recordingClock';
 import { movingMsAt, useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { getSportCategory } from '@/features/recording/lib/sportCategoryDetector';
+import { getRecordingMode } from '@/features/recording/lib/recordingModes';
 import { formatRecordingSpeed } from '@/features/recording/lib/formatRecordingSpeed';
 import {
   pauseRecordingManually,
@@ -29,8 +30,12 @@ interface LiveActivityAttributes {
   /** The name the card shows, translated here because the extension holds no catalogue. */
   activityLabel: string;
   sportCategory: string;
-  /** The line a stale card shows once the process has stopped pushing, translated here too. */
-  stoppedLabel: string;
+  /**
+   * The line a stale card shows once the process has stopped pushing, translated here too. Null
+   * on a card that must not claim anything about the recording, which is a lift: the engine
+   * holds it while the app is suspended.
+   */
+  stoppedLabel: string | null;
 }
 
 /** The session holding the one card on screen. A second would take its updates. */
@@ -71,6 +76,24 @@ function activityLabel(type: string): string {
 }
 
 /**
+ * What a stale recording card says. A GPS activity keeps the app awake through its location
+ * updates, so a stale card means the process died. An indoor activity has no such guarantee:
+ * the app is suspended on a locked phone with no sensor connected, so a stale card proves only
+ * that its updates paused, and the recording may be running.
+ */
+function recordingStoppedLabel(type: ActivityType): string {
+  return getRecordingMode(type) === 'gps'
+    ? translated(
+        'recording.interruptedNotice.card',
+        'Recording stopped. Open Veloq to resume.'
+      )
+    : translated(
+        'recording.interruptedNotice.cardPaused',
+        'Card updates paused. Open Veloq for the recording.'
+      );
+}
+
+/**
  * Start the card for the session in flight. A second call is a no-op, not a second card.
  * A strength card on screen is replaced: the native start ends it before it requests this one.
  */
@@ -84,10 +107,7 @@ export function beginLiveActivity(): void {
     activityType: activityType ?? 'Ride',
     activityLabel: activityLabel(activityType ?? 'Ride'),
     sportCategory: getSportCategory(activityType ?? 'Ride'),
-    stoppedLabel: translated(
-      'recording.interruptedNotice.card',
-      'Recording stopped. Open Veloq to resume.'
-    ),
+    stoppedLabel: recordingStoppedLabel(activityType ?? 'Ride'),
   };
   startNativeLiveActivity(JSON.stringify(attributes), JSON.stringify(state));
   cardOwner = 'recording';
@@ -174,10 +194,7 @@ export function pushStrengthLiveActivity(
     activityType,
     activityLabel: activityLabel(activityType),
     sportCategory: getSportCategory(activityType),
-    stoppedLabel: translated(
-      'recording.interruptedNotice.card',
-      'Recording stopped. Open Veloq to resume.'
-    ),
+    stoppedLabel: null,
   };
   startNativeLiveActivity(JSON.stringify(attributes), JSON.stringify(state));
   cardOwner = 'strength';

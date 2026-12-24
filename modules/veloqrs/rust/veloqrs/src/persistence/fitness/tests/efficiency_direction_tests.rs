@@ -1,4 +1,4 @@
-use super::{Effort, efficiency_trend};
+use super::{Effort, efficiency_trend, section_traversals_trend};
 use crate::EfficiencyDirection;
 
 const DAY: i64 = 86_400;
@@ -284,4 +284,34 @@ fn efforts_past_the_outer_limit_are_not_compared() {
     traversals.extend(block("new", THIS_DECEMBER, 5, 1, 150.0));
     let trend = claim(&traversals, TODAY).expect("ten within the limit");
     assert_eq!(trend.effort_count, 10);
+}
+
+/// Scenario: three activities of four laps each, heart rate moving between
+/// days and by one beat between laps.
+///
+/// Expected behaviour: the laps pool to one effort per activity, so the trend
+/// counts three, still needs five, and calls no direction.
+#[test]
+fn laps_of_one_activity_are_one_effort_in_a_section_trend() {
+    let bpm = [150.0, 156.0, 162.0];
+    let traversals: Vec<Traversal> = bpm
+        .iter()
+        .enumerate()
+        .flat_map(|(a, base)| {
+            (0..4).map(move |l| {
+                paced_lap(
+                    &format!("a{a}"),
+                    a as i64 * 30 * DAY,
+                    base + l as f64,
+                    300.0,
+                )
+            })
+        })
+        .collect();
+    let trend = section_traversals_trend("s1", "Run", "Hill", SECTION_METRES, &traversals)
+        .expect("three activities make a trend");
+    assert_eq!(trend.effort_count, 3);
+    assert_eq!(trend.efforts_needed, 5);
+    assert_eq!(trend.direction, EfficiencyDirection::Flat);
+    assert_eq!(trend.points.len(), 3);
 }

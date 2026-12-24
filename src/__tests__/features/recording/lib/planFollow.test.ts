@@ -189,6 +189,28 @@ describe('liveWorkoutGuidance', () => {
     expect(store().workout?.follow.index).toBe(2);
   });
 
+  it('finishes an indoor distance step on the metres a foot pod recorded', () => {
+    start('VirtualRun', 'indoor', plan);
+    // One sample a second at the pod's 4 m/s: distance is 4 m for each second after the first.
+    const podRun = (from: number, to: number) => {
+      for (let s = from; s <= to; s++) {
+        jest.setSystemTime(T0 + s * SEC);
+        store().setSensorSample('speed', 4);
+        store().addIndoorSample();
+      }
+    };
+    // The warm-up runs out at 120 s with 476 m behind it, so the kilometre ends at 1476 m, 370 s in.
+    podRun(1, 120);
+    expect(store().workout?.follow.index).toBe(1);
+    podRun(121, 250);
+    expect(store().workout?.follow.index).toBe(1);
+    const left = workoutAt(store(), Date.now())?.remainingMetres;
+    expect(left).toBeGreaterThan(0);
+    expect(left).toBeLessThan(1000);
+    podRun(251, 400);
+    expect(store().workout?.follow.index).toBe(2);
+  });
+
   it('keeps recording once the last step is done', () => {
     start('Run', 'gps', plan);
     store().advanceWorkout();

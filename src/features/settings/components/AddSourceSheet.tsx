@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 import { sourceFailureNotice } from '@/features/settings/lib/sourceFailure';
 import { FfiDataKind, FfiPullTrigger, FfiSourceKind, FfiSourceScheme, settings } from 'veloqrs';
 
-import { useOAuthLogin } from '@/features/auth';
+import { useIntervalsKeySwitch, useOAuthLogin } from '@/features/auth';
 import { connectAppleHealth, requestHealthConnectAccess } from '@/features/health';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { pullSources } from '@/shared/native/pullSources';
@@ -15,7 +15,6 @@ import { RowGroup } from '@/shared/ui/RowGroup';
 import { SheetHeader } from '@/shared/ui/SheetHeader';
 import { layout, spacing } from '@/theme';
 import { useAccountScreen } from '../hooks/useAccountScreen';
-import { useIntervalsKeySwitch } from '../hooks/useIntervalsKeySwitch';
 import { askThenRequestHealth } from '../lib/autobackup/healthNotice';
 import { openGarminConnector } from '../lib/openGarminConnector';
 import { SOURCE_KIND_ICON } from '../lib/sourceKindIcon';

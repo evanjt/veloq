@@ -11,7 +11,7 @@
 # names are read, so the capture holds Play services' own lookups too: those are the `shared`
 # list, and anything else in a stage is the app's. Stages: first-launch (no account, left idle),
 # demo with the map shown (the smoke flow, compared under the `map` list), then scanner (the QR scanner opened from Linked devices,
-# which starts ML Kit, and left open). The push on and off stage is not driven yet.
+# and left open). The push on and off stage is not driven yet.
 #
 # The emulator it boots is dedicated to this image, so the lanes after it find the host's shared
 # emulator as the smoke left it.

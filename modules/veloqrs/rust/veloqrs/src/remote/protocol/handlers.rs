@@ -402,6 +402,7 @@ pub(super) fn export_activity_fit(conn: &Connection, ask: Value) -> Result<Value
     let (outcome, file) = match activity_fit_file_from(conn, &ask.id)? {
         ActivityFit::Ready(file) => ("ready", Some(file)),
         ActivityFit::NoRows => ("noRows", None),
+        ActivityFit::NoTimes => ("noTimes", None),
         ActivityFit::TrimmedAway => ("trimmedAway", None),
     };
     to_result(&FfiLinkActivityFit {
@@ -1313,9 +1314,9 @@ pub(super) fn section_history(conn: &Connection, ask: Value) -> Result<Value, St
     if detail.section.is_none() && detail.retirement.is_none() {
         return Err(format!("unknown section: {}", ask.id));
     }
+    let history = crate::persistence::screens::pooled::section_history_events(conn, &ask.id);
     let mut seen = std::collections::HashSet::new();
-    let ids: Vec<String> = detail
-        .history
+    let ids: Vec<String> = history
         .iter()
         .filter_map(|event| event.details.as_ref())
         .flat_map(|details| details.around.iter().take(LEDGER_CHIPS_PER_ROW))
@@ -1336,7 +1337,7 @@ pub(super) fn section_history(conn: &Connection, ask: Value) -> Result<Value, St
         })
         .collect();
     to_result(&FfiLinkSectionHistory {
-        history: detail.history,
+        history,
         geometry_versions: detail.geometry_versions,
         pinned_version: detail.pinned_version,
         names,
@@ -1414,7 +1415,8 @@ fn week_plan_write(
     summary: String,
 ) -> Result<Written, String> {
     let now = crate::clock::Clock::now().now_seconds;
-    let change = crate::persistence::week_plan::apply(&engine.db, command, now)?;
+    let change = crate::persistence::week_plan::apply(&engine.db, command, now)
+        .map_err(|refusal| refusal.to_string())?;
     let target_id = target
         .map(str::to_owned)
         .or_else(|| change.after.first().map(|line| line.id.clone()))
@@ -1808,9 +1810,11 @@ pub(super) fn fitness_best_efforts(conn: &Connection, ask: Value) -> Result<Valu
 
 pub(super) fn strength_screen(conn: &Connection, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkStrengthAsk = params(ask)?;
+    let end_wall = window_end(ask.end_ts)?;
     let (start, end, weeks) = crate::objects::strength::screen_windows(
         crate::ffi_types::int_from_wire(ask.now_wall_seconds),
         ask.period_days,
+        end_wall,
         STRENGTH_WEEKS,
     );
     let screen = crate::objects::strength::strength_screen_from(conn, start, end, weeks)
@@ -2330,7 +2334,14 @@ pub(super) fn import_begin(browser: &str, ask: Value) -> Result<Value, String> {
 
 pub(super) fn import_commit(browser: &str, ask: Value) -> Result<Value, String> {
     let ask: FfiLinkImportRef = params(ask)?;
-    crate::remote::import::commit(browser, ask.import_id)?;
+    if crate::remote::import::commit(browser, ask.import_id)? {
+        log_line(
+            browser,
+            "import.commit",
+            "library",
+            "Restored a library export",
+        );
+    }
     to_result(&FfiLinkImportCommitted {
         job_id: ask.import_id,
     })
@@ -2550,12 +2561,17 @@ pub fn log_call(browser: &str, name: &str, ask: &Value) {
     else {
         return;
     };
+    log_line(browser, name, &target, summary);
+}
+
+/// Write one line under `browser` and tell the phone's screens a change was made.
+pub fn log_line(browser: &str, name: &str, target: &str, summary: &str) {
     let logged = crate::persistence::settings_conn::with_settings_conn(|conn| {
         crate::persistence::linked_devices::record_write(
             conn,
             browser,
             name,
-            &target,
+            target,
             summary,
             crate::remote::service::now(),
         )
@@ -2689,6 +2705,7 @@ pub(super) fn export_begin(browser: &str, ask: Value) -> Result<Value, String> {
 
 pub(super) fn export_estimate(conn: &Connection, ask: Value) -> Result<Value, String> {
     let (options, narrowing) = export_options(ask)?;
+    crate::remote::export::refuse_unsealed(options.form)?;
     let estimate =
         crate::persistence::library_export::estimate_library_export(conn, options, &narrowing)?;
     to_result(&FfiLinkExportEstimate {

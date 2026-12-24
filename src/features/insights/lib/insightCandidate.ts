@@ -5,9 +5,12 @@
  * sentence. What qualifies, its order and its figures are the engine's; this
  * side only reads them back.
  */
-import type { FfiInsightCandidate } from 'veloqrs';
+import type { FfiInsightCandidate, FfiRouteInsight } from 'veloqrs';
 
-import type { SectionTrendData, TFunc } from '../types';
+import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
+
+import type { SectionChangeInput } from '../generators/sectionChanged';
+import type { SectionTrendData, SupportingTrend, TFunc } from '../types';
 
 export type InsightCandidate = FfiInsightCandidate;
 
@@ -18,6 +21,16 @@ export interface WordingContext {
   now: number;
   /** The section trend rows the bundle carries, which a section card's sheet lists. */
   sectionTrends: readonly SectionTrendData[];
+  /**
+   * The route rows the bundle carries, which a route card lists. None when
+   * route matching is off, so no route card is worded.
+   */
+  routeInsights?: readonly FfiRouteInsight[] | undefined;
+  /**
+   * The ledger's changes the bundle carries, named and with their lines. None
+   * while the library holds no sections, so no changed-section card is worded.
+   */
+  sectionChanges?: readonly SectionChangeInput[] | undefined;
 }
 
 /**
@@ -31,5 +44,35 @@ export interface LocaleKey {
 
 /** A candidate's numeric argument, or zero when it carries none by that name. */
 export function numberArg(candidate: InsightCandidate, name: string): number {
-  return candidate.args.find((arg) => arg.name === name)?.number ?? 0;
+  return optionalNumberArg(candidate, name) ?? 0;
+}
+
+/** A candidate's numeric argument, or nothing when it carries none by that name. */
+export function optionalNumberArg(candidate: InsightCandidate, name: string): number | undefined {
+  const value = candidate.args.find((arg) => arg.name === name)?.number;
+  return value != null && Number.isFinite(value) ? value : undefined;
+}
+
+/** A candidate's text argument, or an empty string when it carries none by that name. */
+export function textArg(candidate: InsightCandidate, name: string): string {
+  return candidate.args.find((arg) => arg.name === name)?.text ?? '';
+}
+
+const DIRECTIONS: readonly string[] = ['up', 'down', 'flat'] satisfies TrendDirection[];
+const VERDICTS: readonly string[] = [
+  'improved',
+  'declined',
+  'flat',
+  'moved',
+] satisfies TrendVerdict[];
+
+/**
+ * The move a candidate reports, or none when it reports none or one this side
+ * has no drawing for.
+ */
+export function candidateTrend(candidate: InsightCandidate): SupportingTrend | undefined {
+  const { direction, verdict } = candidate;
+  if (direction == null || verdict == null) return undefined;
+  if (!DIRECTIONS.includes(direction) || !VERDICTS.includes(verdict)) return undefined;
+  return { direction: direction as TrendDirection, verdict: verdict as TrendVerdict };
 }

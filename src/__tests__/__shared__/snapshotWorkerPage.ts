@@ -32,7 +32,7 @@ export interface FakeMap {
   queryTerrainElevation?: jest.Mock;
   /** Fire a map event the way MapLibre would, to every listener on it. */
   emit: (name: string, event?: Record<string, unknown>) => void;
-  /** The tile states MapLibre holds per source, `style.sourceCaches` shaped. Empty unless a test fills it. */
+  /** The tile states MapLibre holds per source, `style.tileManagers` shaped. Empty unless a test fills it. */
   sourceTiles: Record<string, string[]>;
 }
 
@@ -98,7 +98,7 @@ export function bootWorkerPage(
   // Longitude and latitude on a flat ground: 512 px a tile at zoom 12 is 4096 tiles round.
   const {
     queryTerrainElevation: _flatTerrain,
-    getFreeCameraOptions: _flatEye,
+    transform: _flatTransform,
     ...camera
   } = makePerspectiveMap({ pitch: 0, unit: (512 * 4096) / 360 }).map;
   const map = {
@@ -141,7 +141,7 @@ export function bootWorkerPage(
   // What MapLibre keeps per source: every tile in view, errored ones included.
   Object.defineProperty(map, 'style', {
     get: () => ({
-      sourceCaches: Object.fromEntries(
+      tileManagers: Object.fromEntries(
         Object.entries(map.sourceTiles).map(([id, states]) => [
           id,
           {

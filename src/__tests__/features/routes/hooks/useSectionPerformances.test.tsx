@@ -605,6 +605,71 @@ describe('useSectionTimeStreamSync', () => {
     });
   });
 
+  /// Scenario: a section read brings the same activities back as new arrays,
+  /// as it does on every re-read of the section. One stream never lands, so
+  /// the wait settles at the deadline with one outstanding.
+  ///
+  /// Expected behaviour: a re-read with the same ids and the same missing ids
+  /// keeps the settled state and asks Rust for nothing again. A re-read whose
+  /// missing ids changed waits on the ones now missing.
+  describe('a re-read of the same section', () => {
+    beforeEach(() => {
+      jest.clearAllMocks();
+      mockListeners.clear();
+      missing.mockReturnValue([]);
+      startsWith(FfiStartOutcome.Started);
+      mockIsOnline = true;
+    });
+
+    afterEach(() => {
+      jest.useRealTimers();
+    });
+
+    it('stays ready when the same ids and missing ids come back as new arrays', async () => {
+      jest.useFakeTimers();
+      const { result, rerender } = renderHook(
+        ({ ids, known }: { ids: string[]; known: string[] }) =>
+          useSectionTimeStreamSync(ids, known),
+        { initialProps: { ids: ['a1', 'a2'], known: ['a1', 'a2'] } }
+      );
+      await act(async () => {});
+      await announce(['a1']);
+      await act(async () => {
+        jest.advanceTimersByTime(30_000);
+      });
+      expect(result.current).toMatchObject({ ready: true, outstanding: 1 });
+
+      await rerender({ ids: ['a1', 'a2'], known: ['a1', 'a2'] });
+      await act(async () => {});
+
+      expect(result.current).toMatchObject({ ready: true, outstanding: 1 });
+      expect(syncTimeStreams).toHaveBeenCalledTimes(1);
+    });
+
+    it('waits again when the missing ids change under the same activities', async () => {
+      jest.useFakeTimers();
+      const { result, rerender } = renderHook(
+        ({ ids, known }: { ids: string[]; known: string[] }) =>
+          useSectionTimeStreamSync(ids, known),
+        { initialProps: { ids: ['a1', 'a2'], known: ['a1', 'a2'] } }
+      );
+      await act(async () => {});
+      await announce(['a1']);
+      await act(async () => {
+        jest.advanceTimersByTime(30_000);
+      });
+
+      await rerender({ ids: ['a1', 'a2'], known: ['a2'] });
+      await act(async () => {});
+      expect(syncTimeStreams).toHaveBeenLastCalledWith(['a2']);
+      expect(result.current.ready).toBe(false);
+
+      await announce(['a2']);
+      await act(async () => {});
+      expect(result.current).toMatchObject({ ready: true, outstanding: 0 });
+    });
+  });
+
   describe('a wait the caller has moved on from', () => {
     beforeEach(() => {
       jest.clearAllMocks();

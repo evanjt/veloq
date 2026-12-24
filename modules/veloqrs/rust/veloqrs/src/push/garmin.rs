@@ -162,9 +162,21 @@ pub(super) fn complete(
     } else {
         None
     };
-    Step::Completed {
-        key: original_key,
-        settled,
+    // The ingest answer owns the key: a file that names a ride the library
+    // already holds stores no row under the Garmin key, only a link to that
+    // ride's own row, and the alert and its tap belong to that row.
+    let key = completed_key(ingested, original_key);
+    Step::Completed { key, settled }
+}
+
+/// The row a push completes on: the ride a file joined, else the original's own.
+pub(super) fn completed_key(
+    ingested: crate::net::garmin::ingest::Ingested,
+    original_key: String,
+) -> String {
+    match ingested {
+        crate::net::garmin::ingest::Ingested::Linked { to } => to,
+        _ => original_key,
     }
 }
 

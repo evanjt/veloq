@@ -31,7 +31,9 @@ interface ChartPoint {
 
 /**
  * The chart point that is chosen. Over a map the host's effort selection is the pick, so it
- * outlives the chart and survives opening another card; with no map the local pick stands.
+ * outlives the chart and survives opening another card, and names the lap when the activity passed
+ * the section more than once, else the first shown point of the activity stands; with no map the
+ * local pick stands.
  */
 export function chosenAttemptPoint<P extends ChartPoint>(
   shown: readonly P[],
@@ -40,14 +42,14 @@ export function chosenAttemptPoint<P extends ChartPoint>(
   overMap: boolean
 ): P | undefined {
   if (overMap) {
-    return selection?.kind === 'effort'
-      ? shown.find((point) => point.activityId === selection.id)
-      : undefined;
+    if (selection?.kind !== 'effort') return undefined;
+    const ofActivity = shown.filter((point) => point.activityId === selection.id);
+    return ofActivity.find((point) => point.id === selection.lapId) ?? ofActivity[0];
   }
   return localPickId === null ? undefined : shown.find((point) => point.id === localPickId);
 }
 
 /** The selection that marks the attempt of `point` on the map and on the chart. */
 export function effortSelection(point: ChartPoint): MapSelection {
-  return { kind: 'effort', id: point.activityId };
+  return { kind: 'effort', id: point.activityId, lapId: point.id };
 }

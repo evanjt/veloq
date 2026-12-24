@@ -40,8 +40,8 @@ interface RecordingMetrics {
   avgSpeed: number;
   distance: number;
   heartrate: number;
-  power: number;
-  cadence: number;
+  power: number | null;
+  cadence: number | null;
   elevation: number | null;
   elevationGain: number;
   calories: number;
@@ -131,13 +131,15 @@ function formatFieldValue(
       return Number.isFinite(bpm) && bpm > 0 ? formatHeartRate(bpm) : ABSENT;
     }
     case 'power': {
+      if (metrics.power == null) return ABSENT;
       const w = Math.round(metrics.power);
-      return Number.isFinite(w) && w > 0 ? formatPower(w) : ABSENT;
+      return Number.isFinite(w) && w >= 0 ? formatPower(w) : ABSENT;
     }
     case 'cadence': {
+      if (metrics.cadence == null) return ABSENT;
       const cadence = Math.round(metrics.cadence);
       const unit = activityType != null && countsCadenceInSteps(activityType) ? 'spm' : 'rpm';
-      return Number.isFinite(cadence) && cadence > 0 ? formatCadence(cadence, unit) : ABSENT;
+      return Number.isFinite(cadence) && cadence >= 0 ? formatCadence(cadence, unit) : ABSENT;
     }
     case 'elevation':
       return formatElevation(metrics.elevation, isMetric);
@@ -310,8 +312,9 @@ function DataFieldGridInner({
             : field === 'power'
               ? metrics.power
               : metrics.cadence;
-        const emptyKind =
-          onEmptySensorTap && sensorKind && !(Math.round(metricValue) > 0) ? sensorKind : undefined;
+        const hasReading =
+          field === 'heartrate' ? Math.round(metricValue ?? 0) > 0 : metricValue != null;
+        const emptyKind = onEmptySensorTap && sensorKind && !hasReading ? sensorKind : undefined;
         const zone = field === 'heartrate' ? hrZone?.zone : undefined;
         const borders = tileBorders(index, fields.length, columns);
         return (

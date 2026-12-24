@@ -59,6 +59,43 @@ beforeEach(() => {
   useWhatsNewStore.setState({ tourOffer: NO_TOUR_OFFER });
 });
 
+function refuseGarminKey(): void {
+  const {
+    settings,
+    FfiSourceKind,
+    FfiProviderState,
+    FfiDataKind,
+    FfiAvailability,
+    FfiNotifyTiming,
+  } = require('veloqrs');
+  const { provider } = require('@/__tests__/__shared__/accountScreen');
+  jest.spyOn(settings, 'getLibraryState').mockReturnValue({
+    capabilities: [{ kind: FfiDataKind.LocalNotify, availability: FfiAvailability.Supplied }],
+    failed: [],
+  });
+  jest
+    .spyOn(settings, 'getLibrarySources')
+    .mockReturnValue([{ kind: FfiSourceKind.Garmin, enabled: true }] as never);
+  jest.spyOn(settings, 'getAccountScreenData').mockReturnValue({
+    providers: [provider(FfiSourceKind.Garmin, { state: FfiProviderState.KeyNeeded.new() })],
+    removed: [],
+    addable: [],
+    compare: { now: { rows: [], notify: FfiNotifyTiming.OnOpen }, adding: [] },
+  });
+  const engine = require('@/shared/native/engine');
+  jest.spyOn(engine, 'getEngine').mockReturnValue({ subscribe: () => () => {} });
+  useAuthStore.setState({ authMethod: 'garmin', isDemoMode: false, athleteId: 'g1' });
+}
+
+describe('a refused Garmin key', () => {
+  it('shows the lost-key line and no Turn on button', async () => {
+    refuseGarminKey();
+    await render(<NotificationsSlide />);
+    expect(screen.getByText('notifications.settings.requiresGarminKey')).toBeTruthy();
+    expect(screen.queryByTestId('tour-notifications-turn-on')).toBeNull();
+  });
+});
+
 describe('Turn on', () => {
   it('raises the system prompt once and stores consent, the preference and the answer', async () => {
     await render(<NotificationsSlide />);

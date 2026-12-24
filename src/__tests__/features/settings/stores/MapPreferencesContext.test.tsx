@@ -292,6 +292,7 @@ describe('MapPreferencesContext', () => {
     beforeEach(() => {
       mockStore.clear();
       mockNavigate.mockClear();
+      mockClearTerrainPreviews.mockClear();
     });
 
     describe('the Explore Map style override', () => {
@@ -335,6 +336,17 @@ describe('MapPreferencesContext', () => {
 
         expect(saved().globalMapStyle).toBe('light');
         expect(view.getByTestId('explore-style')).toHaveTextContent('light');
+      });
+
+      it('leaves terrain previews alone when the Explore Map style changes, since they are keyed by style', async () => {
+        seed({});
+        const view = await render(screenExploreMapStyleChoices());
+        await waitFor(() => expect(view.getByTestId('explore-map-style-light')).toBeTruthy());
+
+        await pressTestId(view, 'explore-map-style-light');
+
+        expect(saved().globalMapStyle).toBe('light');
+        expect(mockClearTerrainPreviews).not.toHaveBeenCalled();
       });
     });
   });
@@ -388,7 +400,7 @@ describe('MapPreferencesContext', () => {
         const rows = await render(screenMapOverridesMixedRows());
         await waitFor(() => expect(rows.getByTestId('map-override-row-Foot')).toBeTruthy());
         expect(rows.getByTestId('map-override-row-Foot')).toHaveTextContent(
-          /settings.sameAsExploreMap\|settings.mixed/
+          /settings.sameAsDefaultStyle\|settings.mixed/
         );
         expect(rows.getByTestId('map-override-row-Strength')).toHaveTextContent(
           /settings.mixed\|settings.terrain3DSmart/
@@ -441,7 +453,7 @@ describe('mapOverrideSportRows', () => {
     const view = await render(screenMapOverridesMixedRows());
     await waitFor(() => expect(view.getByTestId('map-override-row-Ride')).toBeTruthy());
     expect(view.getByTestId('map-override-row-Ride')).toHaveTextContent(
-      /settings.sameAsExploreMap\|settings.terrain3DSmart/
+      /settings.sameAsDefaultStyle\|settings.terrain3DSmart/
     );
 
     await pressTestId(view, 'map-override-row-Ride');
@@ -464,7 +476,17 @@ describe('mapOverrideSportRows', () => {
     expect(mockClearTerrainPreviews).toHaveBeenCalled();
   });
 
-  it('clears the sport style when Same as explore map is chosen', async () => {
+  it('names the default style, which Cycling draws, while the Explore map has its own style', async () => {
+    seed({ defaultStyle: 'light', globalMapStyle: 'satellite' });
+    const view = await render(screenMapOverrideChoices('Ride'));
+    await waitFor(() => expect(view.getByTestId('map-override-style-default')).toBeTruthy());
+
+    expect(view.getByTestId('map-override-style-default')).toHaveTextContent(
+      'settings.sameAsDefaultStyle'
+    );
+  });
+
+  it('clears the sport style when Same as default style is chosen', async () => {
     seed({ activityTypeStyles: { Ride: 'dark' } });
     const view = await render(screenMapOverrideChoices('Ride'));
     await waitFor(() => expect(view.getByTestId('map-override-style-default')).toBeTruthy());
@@ -472,7 +494,7 @@ describe('mapOverrideSportRows', () => {
     await pressTestId(view, 'map-override-style-default');
 
     expect(saved().activityTypeStyles.Ride).toBeUndefined();
-    expect(view.getByText('settings.sameAsExploreMap')).toBeTruthy();
+    expect(view.getByText('settings.sameAsDefaultStyle')).toBeTruthy();
     expect(mockClearTerrainPreviews).toHaveBeenCalled();
   });
 });

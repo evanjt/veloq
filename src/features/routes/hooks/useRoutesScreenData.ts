@@ -4,7 +4,8 @@
  * counts, date range) from one Rust call instead of 50+.
  *
  * Supports infinite scroll: call loadMoreGroups/loadMoreSections to fetch the next page.
- * On engine refresh events, resets to the first page.
+ * On engine refresh events, re-reads the rows already loaded in one read from the head, so a
+ * list scrolled past its first page keeps its length; only a change of query resets to the first.
  */
 
 import { useState, useCallback, useRef, useEffect, useMemo } from 'react';
@@ -212,8 +213,8 @@ export function useRoutesScreenData(opts?: {
   const isLoadingGroupsRef = useRef(false);
   const isLoadingSectionsRef = useRef(false);
 
-  // Track the trigger value that last reset the refs
-  const lastTriggerRef = useRef(trigger);
+  // The trigger value a landed read answered, and the query that last reset the refs.
+  const answeredTriggerRef = useRef(trigger);
   const lastQueryConfigRef = useRef('');
 
   // Track last successful result for error recovery
@@ -224,9 +225,9 @@ export function useRoutesScreenData(opts?: {
 
   // Every part of the query that changes what a page holds resets the paging,
   // because an accumulated page taken under a different order or search is
-  // not the head of this one.
+  // not the head of this one. The trigger is not part of it: a move of the
+  // trigger alone re-reads the rows already loaded and resets nothing.
   const queryConfig = [
-    combinedTrigger,
     groupLimit,
     sectionLimit,
     groupSort,
@@ -241,19 +242,22 @@ export function useRoutesScreenData(opts?: {
     Number.isFinite(userLng) ? userLng.toFixed(6) : 'nan',
   ].join(':');
 
-  // Reset pagination on engine events (new sync, etc.)
+  // Reset pagination when the query changes
   useEffect(() => {
-    if (combinedTrigger !== lastTriggerRef.current || queryConfig !== lastQueryConfigRef.current) {
-      lastTriggerRef.current = combinedTrigger;
+    if (queryConfig !== lastQueryConfigRef.current) {
       lastQueryConfigRef.current = queryConfig;
       groupsRef.current = [];
       sectionsRef.current = [];
+      // Whether a list has more is the head read's answer, so a load-more waits
+      // for that read rather than paging an empty list from the last page's answer.
+      hasMoreGroupsRef.current = false;
+      hasMoreSectionsRef.current = false;
       isLoadingGroupsRef.current = false;
       isLoadingSectionsRef.current = false;
       setGroupOffset(0);
       setSectionOffset(0);
     }
-  }, [combinedTrigger, queryConfig]);
+  }, [queryConfig]);
 
   // Compute data from engine, accumulating the page onto the ones before it. Runs
   // when the thread is idle for every page after the first, which arrives while
@@ -265,14 +269,35 @@ export function useRoutesScreenData(opts?: {
 
       // A load-more raises its list's guard, so a read with one guard up pages
       // that list alone; the head, a reset or both at once reads both.
-      const kind: RoutesPageKind =
-        isLoadingGroupsRef.current === isLoadingSectionsRef.current
+      // A trigger no read has answered yet re-reads the head with each limit set to the
+      // rows already loaded, plus the page a load-more has raised and not yet read, so a
+      // list keeps its length and a load-more that overtakes the re-read is not lost.
+      const refresh = combinedTrigger !== answeredTriggerRef.current;
+      const kind: RoutesPageKind = refresh
+        ? 'both'
+        : isLoadingGroupsRef.current === isLoadingSectionsRef.current
           ? 'both'
           : isLoadingGroupsRef.current
             ? 'groups'
             : 'sections';
+      const paging = refresh
+        ? {
+            groupOffset: 0,
+            sectionOffset: 0,
+            groupLimit: Math.max(
+              groupLimit,
+              groupsRef.current.length,
+              isLoadingGroupsRef.current ? groupOffset + groupLimit : 0
+            ),
+            sectionLimit: Math.max(
+              sectionLimit,
+              sectionsRef.current.length,
+              isLoadingSectionsRef.current ? sectionOffset + sectionLimit : 0
+            ),
+          }
+        : { groupOffset, groupLimit, sectionOffset, sectionLimit };
       const result = routes.getRoutesScreenData({
-        ...routesPageQuery(kind, { groupOffset, groupLimit, sectionOffset, sectionLimit }),
+        ...routesPageQuery(kind, paging),
         minGroupActivityCount: 2,
         groupSort,
         groupSearch,
@@ -290,7 +315,7 @@ export function useRoutesScreenData(opts?: {
       // Accumulate the list that was read; the other one was asked for no rows.
       if (kind === 'sections') {
         // Groups unchanged.
-      } else if (groupOffset === 0) {
+      } else if (refresh || groupOffset === 0) {
         groupsRef.current = result.groups;
       } else {
         const existingGroupIds = new Set(groupsRef.current.map((g) => g.groupId));
@@ -303,7 +328,7 @@ export function useRoutesScreenData(opts?: {
 
       if (kind === 'groups') {
         // Sections unchanged.
-      } else if (sectionOffset === 0) {
+      } else if (refresh || sectionOffset === 0) {
         sectionsRef.current = result.sections;
       } else {
         const existingSectionIds = new Set(sectionsRef.current.map((s) => s.id));
@@ -321,7 +346,7 @@ export function useRoutesScreenData(opts?: {
       hasMoreGroupsRef.current = hasMore.hasMoreGroups;
       hasMoreSectionsRef.current = hasMore.hasMoreSections;
 
-      const isHead = groupOffset === 0 && sectionOffset === 0;
+      const isHead = refresh || (groupOffset === 0 && sectionOffset === 0);
       const data: PaginatedRoutesData = pageData(
         result,
         {
@@ -334,6 +359,10 @@ export function useRoutesScreenData(opts?: {
       );
 
       lastResultRef.current = data;
+      // A read that carries the engine's current trigger answers the announcement, so
+      // the next focus has nothing owed to re-read.
+      answeredTriggerRef.current = combinedTrigger;
+      if (trigger === lastSeenTriggerRef.current) dirtyRef.current = false;
       return { data, error: null };
     } catch (e) {
       // On error, stop pagination to prevent infinite loops
@@ -346,6 +375,8 @@ export function useRoutesScreenData(opts?: {
       isLoadingSectionsRef.current = false;
     }
   }, [
+    combinedTrigger,
+    trigger,
     groupOffset,
     sectionOffset,
     groupLimit,
@@ -367,7 +398,7 @@ export function useRoutesScreenData(opts?: {
   // is the mount after the first page read while rendering. The key goes on the
   // page when the read runs rather than when it is scheduled, so a cancelled
   // read is not taken for a finished one.
-  const readKey = `${queryConfig}|${groupOffset}|${sectionOffset}|${retryTick}`;
+  const readKey = `${queryConfig}|${combinedTrigger}|${groupOffset}|${sectionOffset}|${retryTick}`;
 
   // The first page is read while rendering, so frame one already has it rather
   // than a skeleton the list used to fill from a summary read of its own. It
@@ -434,6 +465,8 @@ export function useRoutesScreenData(opts?: {
   const retry = useCallback(() => {
     groupsRef.current = [];
     sectionsRef.current = [];
+    hasMoreGroupsRef.current = false;
+    hasMoreSectionsRef.current = false;
     isLoadingGroupsRef.current = false;
     isLoadingSectionsRef.current = false;
     setGroupOffset(0);

@@ -9,7 +9,9 @@
 use super::*;
 use crate::net::stream_backfill::series_permission;
 use crate::persistence::PersistentEngine;
-use crate::persistence::originals::{original_of, stored_original_of};
+use crate::persistence::originals::{
+    OwedGarminOriginal, garmin_originals_owed, original_of, stored_original_of,
+};
 use httpmock::prelude::*;
 
 fn fit_body() -> Vec<u8> {
@@ -42,6 +44,146 @@ fn add(engine: &PersistentEngine, id: &str, upstream: &str, date: i64) {
     }
 }
 
+/// Connect intervals.icu under `account`, as signing in to it does. Replacing
+/// a connected account stamps the rides of the one before gone.
+fn connect_intervals(engine: &PersistentEngine, account: &str) {
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        None,
+        Some(account),
+        1,
+    )
+    .unwrap();
+}
+
+/// Note that intervals.icu holds the ride `id` under `account`, with the id
+/// `id` as the server names it.
+fn held_under(engine: &PersistentEngine, id: &str, account: &str) {
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        id,
+        crate::persistence::SourceKind::Intervals,
+        account,
+        id,
+        300,
+    )
+    .unwrap();
+}
+
+/// Scenario: an activity intervals.icu holds under account A is stored, and the
+/// athlete signs in as account B. The activity has no original, and its
+/// corrected climb waits on a file.
+///
+/// Expected behaviour: B does not hold A's ride, so neither the owed queue, its
+/// count nor the climb queue asks B for A's file.
+#[test]
+fn a_ride_held_under_a_replaced_account_is_not_owed_to_the_new_one() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    add(&engine, "i1", "", 300);
+    connect_intervals(&engine, "a1");
+    held_under(&engine, "i1", "a1");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw)
+             VALUES ('i1', 300, '{\"use_elevation_correction\": true}')",
+            [],
+        )
+        .unwrap();
+    connect_intervals(&engine, "b2");
+
+    assert!(originals_owed(&engine.db).unwrap().is_empty());
+    assert_eq!(originals_owed_count(&engine.db).unwrap(), 0);
+    let climbs = recorded_climbs::owed(&engine.db).unwrap();
+    assert!(
+        climbs.iter().all(|climb| climb.upstream_id.is_none()),
+        "{climbs:?}"
+    );
+}
+
+/// Scenario: the connected account A holds a ride, and the athlete has signed
+/// in as B and back again to A. The ride is held live under A again.
+///
+/// Expected behaviour: the ride is owed a file again, and the owed count
+/// reads it.
+#[test]
+fn a_ride_held_under_the_connected_account_is_still_owed() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    add(&engine, "i1", "", 300);
+    connect_intervals(&engine, "a1");
+    held_under(&engine, "i1", "a1");
+    connect_intervals(&engine, "b2");
+    connect_intervals(&engine, "a1");
+
+    let owed = originals_owed(&engine.db).unwrap();
+
+    assert_eq!(
+        owed,
+        vec![OwedOriginal {
+            activity_id: "i1".into(),
+            upstream_id: "i1".into(),
+        }]
+    );
+    assert_eq!(originals_owed_count(&engine.db).unwrap(), 1);
+}
+
+/// Scenario: intervals.icu answered that it holds no file for a ride under
+/// account A, and the athlete signs in as B and then back to A.
+///
+/// Expected behaviour: A's ride is held live again, so the no-file mark that
+/// the earlier answer left is cleared and the file is asked for once more.
+#[test]
+fn a_holder_coming_back_is_asked_again_for_the_file_it_was_marked_without() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    add(&engine, "i1", "", 300);
+    connect_intervals(&engine, "a1");
+    held_under(&engine, "i1", "a1");
+    crate::persistence::originals::mark_original_absent(&engine.db, "i1", 5).unwrap();
+    assert!(originals_owed(&engine.db).unwrap().is_empty());
+
+    connect_intervals(&engine, "b2");
+    connect_intervals(&engine, "a1");
+
+    let owed: Vec<String> = originals_owed(&engine.db)
+        .unwrap()
+        .into_iter()
+        .map(|o| o.activity_id)
+        .collect();
+    assert_eq!(owed, vec!["i1".to_string()]);
+}
+
+/// Scenario: Garmin holds a ride that intervals.icu held under account A, and
+/// the athlete has since replaced A with B.
+///
+/// Expected behaviour: intervals.icu cannot be asked for the ride under B, so
+/// the Garmin queue lists it and it is asked of Garmin.
+#[test]
+fn a_ride_held_only_under_a_departed_account_is_owed_to_garmin() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    add(&engine, "g1", "", 300);
+    connect_intervals(&engine, "a1");
+    held_under(&engine, "g1", "a1");
+    connect_intervals(&engine, "b2");
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "g1",
+        crate::persistence::SourceKind::Garmin,
+        "",
+        "4242",
+        300,
+    )
+    .unwrap();
+
+    assert_eq!(
+        garmin_originals_owed(&engine.db).unwrap(),
+        vec![OwedGarminOriginal {
+            activity_id: "g1".into(),
+            garmin_id: 4242,
+        }]
+    );
+}
+
 fn transport(base: String) -> crate::net::transport::Transport {
     let gov = std::sync::Arc::new(crate::net::governor::Governor::new(
         1000,
@@ -65,6 +207,7 @@ fn pass(server: &MockServer, engine: &PersistentEngine) -> Applied {
 #[test]
 fn a_served_file_is_kept_exactly_and_an_absent_one_is_not_asked_again() {
     let engine = PersistentEngine::in_memory().unwrap();
+    connect_intervals(&engine, "a1");
     add(&engine, "i1", "i1", 300);
     add(&engine, "i2", "i2", 200);
     add(&engine, "i3", "i3", 100);
@@ -224,7 +367,11 @@ fn a_spent_tenth_with_files_owed_asks_for_a_wake_at_the_reset() {
     let _serial = crate::test_globals::serial_global_state();
     let _tmp = crate::test_globals::init_global_engine("originals_wake.db");
     let _live = GOVERNOR.live_budget();
-    crate::persistence::with_persistent_engine(|engine| add(engine, "a1", "i1", 1_000)).unwrap();
+    crate::persistence::with_persistent_engine(|engine| {
+        connect_intervals(engine, "a1");
+        add(engine, "a1", "i1", 1_000);
+    })
+    .unwrap();
     let now = chrono::Utc::now();
     for _ in 0..200 {
         let _ = GOVERNOR.admit(Intent::OriginalFile, now);
@@ -236,4 +383,101 @@ fn a_spent_tenth_with_files_owed_asks_for_a_wake_at_the_reset() {
 
     assert!(!autostart_original_backfill());
     assert_eq!(crate::net::resume::pending_wake(), Some(reset));
+}
+
+/// Signs a second athlete in on the first request the governor paces. That is
+/// the first request of the first batch, so the sign-in changes while the pass
+/// is still on its first batch.
+struct SignedInElsewhere(std::sync::atomic::AtomicBool);
+
+impl crate::net::governor::Policy for SignedInElsewhere {
+    fn pace(&self, _lane: crate::net::governor::Lane) -> std::time::Duration {
+        if !self.0.swap(true, std::sync::atomic::Ordering::SeqCst) {
+            crate::net::sync::set_credentials_from_native("api_key", "test-secret", "2")
+                .expect("api_key is a known method");
+        }
+        std::time::Duration::ZERO
+    }
+}
+
+/// Scenario: the athlete who started an originals pass signs out, or another
+/// athlete signs in, while the pass is between batches.
+///
+/// Expected behaviour: the pass reads the held sign-in before each batch. The
+/// first batch goes out and is stored, the second is not asked for at all, and
+/// the pass ends as signed out.
+#[test]
+fn a_sign_in_change_mid_pass_stops_it_before_the_next_batch() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("originals_signed_out.db");
+    crate::net::connectivity::reset();
+    let _creds = crate::net::sync::test_credentials();
+    let install = crate::persistence::engine_install();
+    let ids: Vec<String> = (0..2 * BATCH).map(|i| format!("ride-{i}")).collect();
+    crate::persistence::with_persistent_engine(|engine| {
+        connect_intervals(engine, "1");
+        for id in &ids {
+            add(engine, id, id, 100);
+        }
+    })
+    .unwrap();
+
+    let server = MockServer::start();
+    let first: Vec<_> = ids[..BATCH]
+        .iter()
+        .map(|id| {
+            server.mock(|when, then| {
+                when.method(GET).path(format!("/activity/{id}/file"));
+                then.status(404);
+            })
+        })
+        .collect();
+    let second: Vec<_> = ids[BATCH..]
+        .iter()
+        .map(|id| {
+            server.mock(|when, then| {
+                when.method(GET).path(format!("/activity/{id}/file"));
+                then.status(200).body(fit_body());
+            })
+        })
+        .collect();
+
+    let queue: Vec<OwedOriginal> = ids
+        .iter()
+        .map(|id| OwedOriginal {
+            activity_id: id.clone(),
+            upstream_id: id.clone(),
+        })
+        .collect();
+    let gov = std::sync::Arc::new(crate::net::governor::Governor::new(
+        1000,
+        Box::new(SignedInElsewhere(std::sync::atomic::AtomicBool::new(false))),
+    ));
+    let transport = crate::net::transport::Transport::with_governor(
+        server.base_url(),
+        crate::net::governor::AuthMethod::ApiKey("k"),
+        gov,
+    )
+    .unwrap();
+    let session = crate::net::live_source(transport, "1".to_string());
+
+    let (applied, stopped) = crate::runtime::block_on(drain(&session, install, &queue));
+
+    assert_eq!(
+        applied,
+        Applied {
+            kept: 0,
+            absent: BATCH as u32
+        }
+    );
+    assert!(
+        matches!(stopped, Some(Stopped::SignedOut)),
+        "the pass should end as signed out, not {stopped:?}"
+    );
+    for mock in &first {
+        mock.assert_calls(1);
+    }
+    for mock in &second {
+        mock.assert_calls(0);
+    }
 }

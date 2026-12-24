@@ -56,7 +56,7 @@ pub enum LiveError {
     SetDone,
     /// A weight or duration is negative or not finite, or a reps count is zero.
     InvalidValue,
-    /// A set with neither reps nor a duration has nothing to record as done.
+    /// A set already done only takes the count, and nothing else moves. A set with neither reps nor a duration has nothing to record as done.
     NothingToRecord,
     /// The workout is stopped. Resume it first.
     Stopped,
@@ -476,13 +476,20 @@ pub(crate) fn merged_lifts(rows: &[FitExerciseSet]) -> (Vec<SessionExercise>, Ve
     for &i in &active {
         let row = &rows[i];
         let reps = row.repetitions.map(u32::from);
+        let duration = carried_duration(
+            row.exercise_category,
+            row.exercise_name,
+            reps,
+            row.duration_secs,
+            false,
+        );
         let set = SessionSet {
             reps,
             weight_kg: row.weight_kg,
-            duration_secs: row.duration_secs,
+            duration_secs: duration,
             planned_reps: reps,
             planned_weight_kg: row.weight_kg,
-            planned_duration_secs: row.duration_secs,
+            planned_duration_secs: duration,
             ..SessionSet::default()
         };
         let at = active
@@ -663,26 +670,20 @@ impl StrengthSession {
         }
     }
 
-    /// The set to go to once `(exercise, set)` is done.
+    /// The set to go to once `(exercise, set)` is done: the next set still to do after it in
+    /// the order the workout is done, else the earliest one still to do.
     pub(crate) fn position_after(&self, exercise: u32, set: u32) -> Option<(u32, u32)> {
-        let here = exercise as usize;
-        let count = self.exercises.len();
-        if let Some(group) = self.exercises[here].group_no {
-            let members: Vec<usize> = (0..count)
-                .filter(|&e| self.exercises[e].group_no == Some(group))
-                .collect();
-            let order = members
-                .iter()
-                .filter(|&&e| e > here)
-                .chain(members.iter().filter(|&&e| e < here))
-                .chain(members.iter().filter(|&&e| e == here));
-            if let Some(found) = order.into_iter().find_map(|&e| self.first_undone(e, 0)) {
-                return Some(found);
-            }
-        }
-        self.first_undone(here, set as usize + 1)
-            .or_else(|| (here + 1..count).find_map(|e| self.first_undone(e, 0)))
-            .or_else(|| self.earliest_undone())
+        let order = self.done_order();
+        let undone = |&(e, s): &(u32, u32)| !self.exercises[e as usize].sets[s as usize].done;
+        let after = order
+            .iter()
+            .position(|&p| p == (exercise, set))
+            .map_or(0, |at| at + 1);
+        order[after..]
+            .iter()
+            .find(|p| undone(p))
+            .or_else(|| order.iter().find(|p| undone(p)))
+            .copied()
     }
 
     /// Every set in the order the workout is done: an exercise's sets in turn,
@@ -1214,7 +1215,7 @@ impl StrengthSession {
     /// Mark a set done at `now`. A rest in progress ends, and a session still
     /// being prepared begins. When a set is left and the round is over, a rest
     /// starts: timed when a rest is planned, else open-ended and counting up.
-    /// A set with neither reps nor a duration has nothing to record unless
+    /// A set already done only takes the count, and nothing else moves. A set with neither reps nor a duration has nothing to record unless
     /// `done` gives the count, and a stopped workout takes no tick. `done` is
     /// what was really done on this set: it is written to this set alone, to
     /// its duration for a timed set and to its reps otherwise, so the sets
@@ -1252,8 +1253,11 @@ impl StrengthSession {
         if !uncounted && found.reps.is_none() && found.duration_secs.is_none() && done.is_none() {
             return Err(LiveError::NothingToRecord);
         }
-        self.end_rest(now);
-        self.started_at.get_or_insert(now);
+        let already_done = found.done;
+        if !already_done {
+            self.end_rest(now);
+            self.started_at.get_or_insert(now);
+        }
         let row = &mut self.exercises[exercise as usize].sets[set as usize];
         if let Some(done) = done {
             if timed {
@@ -1261,6 +1265,9 @@ impl StrengthSession {
             } else {
                 row.reps = Some(done);
             }
+        }
+        if already_done {
+            return Ok(());
         }
         row.done = true;
         row.done_at = Some(now);
@@ -1557,19 +1564,40 @@ impl StrengthSession {
     }
 }
 
+/// The length of a set that is carried to a later session: only a timed set's, one with no
+/// reps on a hold or planned by time. A rep set's length is how long it took, which the next
+/// session measures for itself.
+pub(crate) fn carried_duration(
+    category: u16,
+    name: Option<u16>,
+    reps: Option<u32>,
+    duration: Option<f64>,
+    planned_by_time: bool,
+) -> Option<f64> {
+    duration.filter(|_| reps.is_none() && (planned_by_time || catalogue::is_hold(category, name)))
+}
+
 /// The sets of an exercise added from an earlier session, as planned sets when
 /// the session is still being prepared.
-pub(crate) fn prefilled_sets(last: &LastTime, preparing: bool) -> Vec<SessionSet> {
+pub(crate) fn prefilled_sets(
+    category: u16,
+    name: Option<u16>,
+    last: &LastTime,
+    preparing: bool,
+) -> Vec<SessionSet> {
     last.sets
         .iter()
-        .map(|set| SessionSet {
-            reps: set.reps,
-            weight_kg: set.weight_kg,
-            duration_secs: set.duration_secs,
-            planned_reps: set.reps.filter(|_| preparing),
-            planned_weight_kg: set.weight_kg.filter(|_| preparing),
-            planned_duration_secs: set.duration_secs.filter(|_| preparing),
-            ..SessionSet::default()
+        .map(|set| {
+            let duration = carried_duration(category, name, set.reps, set.duration_secs, false);
+            SessionSet {
+                reps: set.reps,
+                weight_kg: set.weight_kg,
+                duration_secs: duration,
+                planned_reps: set.reps.filter(|_| preparing),
+                planned_weight_kg: set.weight_kg.filter(|_| preparing),
+                planned_duration_secs: duration.filter(|_| preparing),
+                ..SessionSet::default()
+            }
         })
         .collect()
 }
@@ -1587,7 +1615,13 @@ pub(crate) fn prepared_from(source: &StrengthSession, id: String, now: i64) -> S
                 .map(|set| {
                     let reps = set.reps.or(set.planned_reps);
                     let weight = set.weight_kg.or(set.planned_weight_kg);
-                    let duration = set.duration_secs.or(set.planned_duration_secs);
+                    let duration = carried_duration(
+                        exercise.exercise_category,
+                        exercise.exercise_name,
+                        reps,
+                        set.duration_secs.or(set.planned_duration_secs),
+                        set.planned_duration_secs.is_some(),
+                    );
                     SessionSet {
                         reps,
                         weight_kg: weight,

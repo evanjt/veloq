@@ -21,6 +21,8 @@ pub use calendar::*;
 mod feed_bounds;
 pub use feed_bounds::*;
 
+mod map_frame;
+
 /// The days the fitness chart draws; its eFTP step uses the shared comparison window.
 pub const FITNESS_FTP_LOOKBACK_DAYS: i64 = 90;
 
@@ -148,14 +150,13 @@ pub fn fitness_screen_data(
 fn threshold_paces(conn: &Connection, span_days: &[u32]) -> Vec<crate::FfiSpanThresholdPaces> {
     use crate::persistence::curves::pooled::pace_curve;
     use crate::persistence::fitness::derivations::pooled::pace_trend;
-    use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_for};
+    use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_now};
     use crate::units::{format_pace_compact, format_swim_pace};
 
     let positive = |speed: Option<f64>| speed.filter(|s| s.is_finite() && *s > 0.0);
-    let now = chrono::Utc::now().timestamp();
     // The set and stored speeds do not depend on the span, so each is read once.
     let fixed = |sport: &str| {
-        let set = thresholds_for(conn, sport, now).get(ThresholdField::ThresholdPace);
+        let set = thresholds_now(conn, sport).get(ThresholdField::ThresholdPace);
         let stored = pace_trend(conn, sport).latest_pace;
         (positive(set.map(|set| set.value)), positive(stored))
     };
@@ -1328,10 +1329,8 @@ pub(crate) fn activity_detail_data_with_key(
                 });
             super::activity_load_impact(metrics.training_load, &metrics.sport_type, days)
         }),
-        // The power card states the eFTP step; a run's or swim's critical
-        // speed step is not a power figure.
-        fitness_step: derivations::activity_fitness_step(conn, activity_id)
-            .filter(|step| step.unit == "W"),
+        // Each card takes the step in its own unit, so the step passes whole.
+        fitness_step: derivations::activity_fitness_step(conn, activity_id),
         notification_claim: crate::push::claims::delivered_claim(conn, activity_id)
             .ok()
             .flatten()
@@ -1394,7 +1393,6 @@ pub(crate) fn activity_detail_data_with_key(
         ),
         pool_swim: crate::persistence::strength::pooled::pool_swim(conn, activity_id)
             .unwrap_or_default(),
-        hrv_beat_intervals: beat_intervals(conn, activity_id),
         sync_failure: crate::persistence::activity_sync_failures::of(conn, activity_id)
             .unwrap_or_default(),
         held_back: crate::persistence::activity_held_back::of(conn, activity_id)
@@ -1453,6 +1451,15 @@ pub(crate) fn activity_detail_data_with_key(
                 source,
             })
             .collect(),
+        filled_series: crate::persistence::ride_supply::filled_series(conn, activity_id)
+            .unwrap_or_default()
+            .into_iter()
+            .map(|(kind, source, lag_secs)| crate::FfiFilledSeries {
+                kind,
+                source,
+                lag_secs,
+            })
+            .collect(),
     }
 }
 
@@ -1463,22 +1470,6 @@ fn split_origin(origin: Option<Origin>) -> (Option<SourceKind>, bool) {
         Some(Origin::Veloq) => (None, true),
         None => (None, false),
     }
-}
-
-/// The beat intervals of the activity's stored original, in seconds. Empty when
-/// no original is kept, it is not a FIT file or it does not read.
-fn beat_intervals(conn: &Connection, activity_id: &str) -> Vec<Option<f64>> {
-    let Ok(Some((format, bytes))) =
-        crate::persistence::originals::original_with_format_of(conn, activity_id)
-    else {
-        return Vec::new();
-    };
-    if format != "fit" {
-        return Vec::new();
-    }
-    let container =
-        crate::persistence::fit_columns::encode(&veloq_import::fit_raw::RawFit::tokenise(&bytes));
-    crate::persistence::fit_columns::hrv_beat_intervals(&container).unwrap_or_default()
 }
 
 /// Everything the insights tab is computed from.
@@ -1566,6 +1557,7 @@ pub(super) fn insights_data_at(
                 // carrying the time over on its own would mix records.
                 Some(held) if days_ago < held.days_ago => {
                     held.best_time = record.best_time;
+                    held.best_estimated = record.best_estimated;
                     held.days_ago = days_ago;
                     held.achieved_date = record.activity_date.0 as f64;
                     held.traversal_count = super::section_traversals(&perf.records);
@@ -1589,6 +1581,7 @@ pub(super) fn insights_data_at(
                     section_id: s.id.clone(),
                     section_name: s.name.clone().unwrap_or_else(|| "Section".to_string()),
                     best_time: record.best_time,
+                    best_estimated: record.best_estimated,
                     days_ago,
                     achieved_date: record.activity_date.0 as f64,
                     sport_type: sport.clone(),
@@ -1622,6 +1615,11 @@ pub(super) fn insights_data_at(
             }
         },
     );
+
+    // The loop meets the most visited sections first, and the insights screen
+    // cuts this list at its cap, so the newest records go first. The stable
+    // sort keeps the visit order between records set at the same moment.
+    recent_prs.sort_by(|a, b| b.achieved_date.total_cmp(&a.achieved_date));
 
     // The card draws the section it names, so each row carries the line.
     // One query over the sections that earned a slot, after the loop,
@@ -1853,6 +1851,15 @@ pub(super) fn insights_data_at(
         },
         |sport| ranking::stale_scored_sections(conn, sport, p.stale_threshold_days, &names),
         |sport, at| crate::persistence::fitness::derivations::pooled::fitness_on(conn, sport, at),
+        |section_id, sport, time| {
+            let perf =
+                crate::persistence::fitness::performances::pooled::cached_section_performances(
+                    conn,
+                    section_id,
+                    Some(sport),
+                );
+            crate::persistence::records::standing_record_outings(&perf, time)
+        },
     );
     let mut stale_pr_opportunities = stale_pr_opportunities;
     for sport in &sport_types {
@@ -2013,6 +2020,13 @@ pub(super) fn insights_data_at(
             trend_sections: &full_ranked_sections,
             trend_faster_count,
             trend_slower_count,
+            route_insights: &route_insights,
+            route_counts: crate::persistence::insights::route::Counts {
+                records: route_record_count,
+                faster: route_faster_count,
+                slower: route_slower_count,
+            },
+            section_changes: &recent_section_changes,
             now: now_secs,
         });
 
@@ -2667,6 +2681,14 @@ pub(crate) fn screen_data(
             .map(|activity| activity.activity_id.clone()),
         layers.heatmap_follows_filter,
     );
+    // The window holds every activity the library counts and the filters
+    // drop none of its tracks, so the marks are the whole library's.
+    let library = activity_count(conn);
+    let whole_library = readable
+        && mapped + trackless.len() as u32 == library
+        && activities.len() == mapped as usize;
+    let marks_key = crate::basemap::publish_marks(&activities, whole_library);
+    let opening_frame = map_frame::opening_frame(&activities);
     // The cause is read off the whole window, before the filters, since
     // a filter is the first cause it names.
     let empty_reason = if activities.is_empty() && readable {
@@ -2687,7 +2709,7 @@ pub(crate) fn screen_data(
         ),
     };
     crate::FfiMapScreenData {
-        activity_count: activity_count(conn),
+        activity_count: library,
         available_sport_types,
         category_counts,
         activities,
@@ -2700,6 +2722,8 @@ pub(crate) fn screen_data(
         empty_reason,
         unmapped,
         heatmap_token,
+        marks_key,
+        opening_frame,
     }
 }
 

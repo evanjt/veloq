@@ -33,7 +33,7 @@ export function thisDeviceName(): string | null {
 }
 
 /** The engine setting that holds this install's id. A `__` key stays out of every backup, so a restore never hands one phone another's id. */
-export const SETTING_INSTALL_ID = '__install_id';
+const SETTING_INSTALL_ID = '__install_id';
 
 const INSTALL_ID_BYTES = 6;
 

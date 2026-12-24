@@ -183,6 +183,8 @@ For a complete list, run: `cargo tree --format "{p} {l}"` in the tracematch dire
 | @mantine/hooks | MIT | https://github.com/mantinedev/mantine |
 | @mantine/notifications | MIT | https://github.com/mantinedev/mantine |
 | intl-pluralrules | ISC | https://github.com/nicolo-ribaudo/intl-pluralrules |
+| jpeg-js | BSD-3-Clause | https://github.com/jpeg-js/jpeg-js |
+| jsqr | Apache-2.0 | https://github.com/cozmo/jsQR |
 
 ---
 
@@ -384,6 +386,8 @@ This register lists every direct app and engine dependency. The in-app Third-par
 | @mantine/hooks | MIT | https://github.com/mantinedev/mantine |
 | @mantine/notifications | MIT | https://github.com/mantinedev/mantine |
 | intl-pluralrules | ISC | https://github.com/eemeli/intl-pluralrules |
+| jpeg-js | BSD-3-Clause | https://github.com/jpeg-js/jpeg-js |
+| jsqr | Apache-2.0 | https://github.com/cozmo/jsQR |
 | react | MIT | https://github.com/facebook/react |
 | react-i18next | MIT | https://github.com/i18next/react-i18next |
 | react-native | MIT | https://github.com/facebook/react-native |

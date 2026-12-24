@@ -21,7 +21,7 @@ import {
 import { PATH_KEY, SET_UP_KEY } from '../../src/shared/link/linkPath';
 import { HeldCopyDetails, SyncLabel } from './syncLabelChunk';
 import { Sparkline, SPARK_HEIGHT } from './charts/Sparkline';
-import { elapsed, localDateTime, rate } from './format';
+import { runningClock, localDateTime, rate } from './format';
 import type { State } from './link';
 import type { Session } from './session';
 import type { SyncView } from './sync';
@@ -135,6 +135,7 @@ export function ConnectionChip({
               t={t}
               language={i18n.language}
               now={now}
+              {...(state.name === 'waiting' ? { onNotify: session.wakePhone } : {})}
             />
           </Suspense>
         ) : since !== null && live ? (
@@ -200,7 +201,7 @@ function ConnectionDetails({
       <h3 id="connection-phone">{phone}</h3>
       <dl>
         <dt>{t('connectPage.connection.connectedFor')}</dt>
-        <dd>{elapsed(now - since)}</dd>
+        <dd>{runningClock(now - since)}</dd>
         <dt>{t('connectPage.connection.path')}</dt>
         <dd>{facts ? t(PATH_KEY[facts.path]) : t('connectPage.connection.checking')}</dd>
         <dt>{t('connectPage.connection.setUp')}</dt>

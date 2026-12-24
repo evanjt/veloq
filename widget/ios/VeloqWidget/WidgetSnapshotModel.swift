@@ -80,7 +80,13 @@ struct WidgetLatest: Codable {
   let sportType: String
   let distanceLabel: String
   let durationLabel: String
+  /// The day word as of when the snapshot was written; the fallback for an older snapshot.
   let dateLabel: String
+  /// The activity's own day, whole days since 1970-01-01 on the wall clock. Nil in an older snapshot.
+  let dateDay: Int?
+  /// The day word on each day from the activity's own, the last one the plain date every later
+  /// day keeps. Nil in an older snapshot.
+  let dateLabels: [String]?
   let trainingLoad: Double?
   let tintHex: String
   let isPr: Bool?
@@ -95,6 +101,26 @@ struct WidgetLatest: Codable {
   let routeLabel: String?
   /// What the record mark beside the name says. Nil when no record was set.
   let prLabel: String?
+}
+
+extension WidgetLatest {
+  /// The day word for the phone's local day `now`: the stored word for that many days after the
+  /// activity, so the snapshot's own wording stays right as days pass without a rewrite.
+  func dayWord(on now: Date, calendar: Calendar = .current) -> String {
+    guard let day = dateDay, let words = dateLabels, !words.isEmpty else { return dateLabel }
+    let age = max(0, localDayNumber(now, calendar: calendar) - day)
+    return words[min(age, words.count - 1)]
+  }
+}
+
+/// Whole days since 1970-01-01 of the calendar day `date` falls on in `calendar`, the same
+/// count the engine keeps for an activity's wall-clock day.
+func localDayNumber(_ date: Date, calendar: Calendar = .current) -> Int {
+  let parts = calendar.dateComponents([.year, .month, .day], from: date)
+  var utc = Calendar(identifier: .gregorian)
+  utc.timeZone = TimeZone(identifier: "UTC") ?? .current
+  let wall = utc.date(from: parts) ?? date
+  return Int((wall.timeIntervalSince1970 / 86_400).rounded(.down))
 }
 
 struct WidgetImpact: Codable {
@@ -228,6 +254,9 @@ struct WidgetPlotChange: Codable, Equatable {
 /// and the change across them.
 struct WidgetPlotWindow: Codable {
   let days: Int?
+  /// What the window covers, as the engine words it: the period's long name where the library
+  /// covers it, else the days held. Absent on a snapshot written before it.
+  let span: String?
   let scale: WidgetPlotScale?
   let change: WidgetPlotChange?
 }

@@ -11,18 +11,18 @@ claims:
   - says: The things that can stop are planned workouts, search, uploads, alerts, how you felt, and weather and other activity figures.
     proof: src/features/settings/lib/sourceRemoval.ts#stoppedWords
   - says: Recordings waiting to upload are refused when intervals.icu is removed.
-    proof: src/features/settings/lib/sourceRemoval.ts#removeWaitingUploads
+    proof: src/features/settings/lib/sourceRemoval.ts
   - says: Removing the Garmin source deletes the Garmin key from the phone, and removing the intervals.icu OAuth source also ends Veloq's access at intervals.icu.
     proof: src/features/settings/lib/sourceRemoval.ts#withRemovalEffects
   - says: A removed source stays in the list with its activities kept, and adding it back goes through the add sheet.
-    proof: src/features/settings/components/SourcesList.tsx#removedKeeps
+    proof: src/i18n/locales/en-GB.json#removedKeeps
 ---
 
 You can take a source off at any time, one at a time. The library is on your phone, so removal changes what the library keeps receiving, not what it already holds.
 
 ## What stays
 
-Every activity and figure the source brought stays and still counts in your sections, records and heatmap. Removing intervals.icu does not take your rides off the phone, and removing Garmin does not take your Garmin rides off it.
+Every activity and figure the source brought stays and still counts in your sections, records and heatmap. Removing intervals.icu does not take your activities off the phone, and removing Garmin does not take your Garmin activities off it.
 
 ## What the confirmation tells you
 

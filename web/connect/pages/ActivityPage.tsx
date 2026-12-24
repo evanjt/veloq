@@ -56,7 +56,7 @@ import { activityExportItems } from '../activityExportItems';
 import { useSingleExport } from '../useSingleExport';
 import { SportGlyph } from '../SportGlyph';
 import { sportMark } from '../preview';
-import { elapsed, unitSystemNow, weight } from '../format';
+import { attemptTime, unitSystemNow, weight } from '../format';
 import { PACKED_STREAMS_FROM } from '../link';
 import type { Detail } from '../feedReads';
 import type { QueryClient, ReadError } from '../query';
@@ -618,7 +618,7 @@ function HeaderBody(props: HeaderProps) {
   const { t } = useTranslation();
   const { run } = useSingleExport();
   const mark = sportMark(record?.sportType);
-  const source = sourceTextOf(detailData?.provenance, detailData?.suppliedParts, t);
+  const source = sourceTextOf(detailData?.provenance, detailData?.suppliedParts, t, detailData?.filledSeries);
   const intervalsId = detailData?.intervalsId;
   const exportItems = activityExportItems({
     t,
@@ -1474,7 +1474,7 @@ function ExerciseChange({
 function PoolLengths({ swim }: { swim: FfiPoolSwim }) {
   const { t } = useTranslation();
   type Row = FfiPoolSwim['lengths'][number];
-  const seconds = (value: number | null) => (value === null ? '' : elapsed(value * 1000));
+  const seconds = (value: number | null) => (value === null ? '' : attemptTime(value));
   const columns: Column<Row>[] = [
     {
       key: 'number',
@@ -1812,7 +1812,7 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
         id,
         summary.data?.movingTime,
         unitSystemNow() === 'imperial',
-        sourceTextOf(detail?.provenance, detail?.suppliedParts, t)
+        sourceTextOf(detail?.provenance, detail?.suppliedParts, t, detail?.filledSeries)
       )}
       exercises={sets.data}
       neighbours={neighbours.data}

@@ -74,13 +74,16 @@ function translations(root: string): { page: DocPage; language: string; english:
   return out;
 }
 
-/** The English pages outside `advanced` folders that a language has no page for. */
-export function missingTranslations(root: string, language: string): string[] {
+/**
+ * The English pages that a language has no page for: the basic pages, outside `advanced` folders,
+ * or with `advanced` the pages inside them.
+ */
+export function missingTranslations(root: string, language: string, advanced = false): string[] {
   const pages = readPages(root);
   const have = new Set(pages.map((page) => page.path));
   return pages
     .filter((page) => split(page.path) === undefined)
-    .filter((page) => !page.path.includes('/advanced/'))
+    .filter((page) => page.path.includes('/advanced/') === advanced)
     .map((page) => page.path)
     .filter((path) => !have.has(path.replace(`${PAGES_DIR}/`, `${PAGES_DIR}/${language}/`)));
 }

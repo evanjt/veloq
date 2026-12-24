@@ -8,7 +8,7 @@
  * source holds one point per end, its `position` property `start` or `end`.
  */
 import type { MapPalette } from '@/theme';
-import type { MapImageSpec, MapLayerSpec } from '@/features/maps/lib/htmlBuilders';
+import type { MapLayerSpec, MapUriImageSpec } from '@/features/maps/lib/htmlBuilders';
 import {
   SECTION_END_ICON,
   SECTION_END_ICON_ID,
@@ -17,7 +17,7 @@ import {
 } from '@/features/maps/lib/mapIcons';
 
 /** The images the endpoint glyph layer draws; a surface that shows endpoints registers them. */
-export const ENDPOINT_IMAGES: MapImageSpec[] = [SECTION_START_ICON, SECTION_END_ICON];
+export const ENDPOINT_IMAGES: MapUriImageSpec[] = [SECTION_START_ICON, SECTION_END_ICON];
 
 const ENDPOINT_DOT_HALF_WIDTH = 7;
 const ENDPOINT_RING_HALF_WIDTH = 8.5;

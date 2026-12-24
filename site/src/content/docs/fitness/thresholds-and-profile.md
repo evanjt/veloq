@@ -12,6 +12,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/zone_settings.rs#zone_bounds
   - says: The Thresholds and profile screen is a row in Settings.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
+  - says: An activity's time in each zone is counted against the zones cut from the thresholds.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs#settle_zone_times
 ---
 
 Your activities are scored against your thresholds: the power, heart rate or pace you could hold for about an hour. Get them roughly right and your load, zones and form mean something.
@@ -44,7 +46,9 @@ For an activity on a given day, Veloq takes the first of these it has:
 
 ## When no one has given one
 
-With none of these, the figure is blank. Veloq does not estimate a threshold from your activities. A row with no figure shows no value and no source line. An activity that needs the figure shows no load, not a guessed one.
+With none of these, the figure is blank. Veloq does not estimate a threshold from your activities. A row with no figure shows no value and no source line.
+
+What a threshold does give is time in zones: an activity's time in each zone is counted against the zones cut from it. Load does not come from a threshold. It is intervals.icu's, so an activity intervals.icu does not hold shows no load, not a guessed one.
 
 ## Zones
 

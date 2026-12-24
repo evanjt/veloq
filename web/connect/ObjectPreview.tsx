@@ -11,7 +11,7 @@ import { Sparkline, SPARK_HEIGHT } from './charts/Sparkline';
 import { activityExportItems } from './activityExportItems';
 import { courseMenu } from './pages/CourseExports';
 import { useSingleExport } from './useSingleExport';
-import { dayText, elapsed, km, climb as climbText } from './format';
+import { attemptTime, dayText, km, climb as climbText } from './format';
 import { useSportName } from './names';
 import { Trend } from './pages/SectionParts';
 import { TraceMap } from './map/TraceMap';
@@ -110,7 +110,7 @@ function ActivityBody({ data, compact }: { data: FfiLinkActivityPreview; compact
         <Fact label={t('connectPage.facts.distance')} value={km(data.distanceMeters)} />
         <Fact
           label={t('connectPage.facts.movingTime')}
-          value={elapsed(data.movingTimeSecs * 1000)}
+          value={attemptTime(data.movingTimeSecs)}
         />
         <Fact label={t('connectPage.facts.climbing')} value={climbText(data.elevationGainM)} />
         {compact ? null : (
@@ -169,7 +169,7 @@ function MatchedSections({ sections }: { sections: FfiLinkActivityPreview['secti
         <li key={`${section.id}:${section.direction}`}>
           <a href={`#/section/${encodeURIComponent(section.id)}`}>{section.name}</a>{' '}
           <span className="meta">
-            {elapsed(section.lapTimeSecs * 1000)}
+            {attemptTime(section.lapTimeSecs)}
             {section.direction === 'reverse' ? ` · ${t('connectPage.preview.reverse')}` : ''}
           </span>
           {section.isRecord ? <Badge tone="record">{t('connectPage.preview.record')}</Badge> : null}
@@ -312,7 +312,7 @@ function StandingBody({
           <>
             <dt>{t('connectPage.preview.trend')}</dt>
             <dd>
-              {`${elapsed(start * 1000)} → ${elapsed(end * 1000)} `}
+              {`${attemptTime(start)} → ${attemptTime(end)} `}
               <Trend value={change} />
             </dd>
           </>
@@ -322,7 +322,7 @@ function StandingBody({
             <dt>{t('connectPage.preview.lastAttempt')}</dt>
             <dd>
               <a href={`#/activity/${encodeURIComponent(newest.activityId)}`}>
-                {`${dayText(newest.date)} · ${elapsed(newest.timeSecs * 1000)}`}
+                {`${dayText(newest.date)} · ${attemptTime(newest.timeSecs)}`}
               </a>
             </dd>
           </>
@@ -356,7 +356,7 @@ function AttemptsChart({ recent }: { recent: readonly FfiLinkSectionAttempt[] })
 
 function BestTime({ label, best }: { label: string; best: FfiLinkSectionBest | null }) {
   if (!best) return null;
-  return <Fact label={label} value={`${elapsed(best.timeSecs * 1000)} · ${dayText(best.date)}`} />;
+  return <Fact label={label} value={`${attemptTime(best.timeSecs)} · ${dayText(best.date)}`} />;
 }
 
 function StandingActions({

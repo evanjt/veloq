@@ -15,7 +15,15 @@ import { Sparkline, SPARK_HEIGHT } from '../charts/Sparkline';
 import { compareAction } from '../compareAction';
 import { exerciseCompareHref, MAX_EXERCISES } from '../exerciseCompare';
 import { settledNow, wallSeconds } from '../fitness';
-import { periodChanges, periodSlug, preset, rangeDays, readPeriod, type Period } from '../period';
+import {
+  periodChanges,
+  periodSlug,
+  preset,
+  rangeDays,
+  readPeriod,
+  windowOf,
+  type Period,
+} from '../period';
 import { go, queryValue, replaceRoute, withQuery, write, type Route } from '../router';
 import type { Methods } from '../schema';
 import { Reading } from '../shell/StatePanes';
@@ -543,8 +551,17 @@ function StrengthPane({
 
 export function StrengthPage({ route }: PageProps) {
   const nowWallSeconds = useMemo(() => wallSeconds(settledNow()), []);
-  const periodDays = rangeDays(periodOf(route), new Date());
-  const read = useRead('strength.screen', { nowWallSeconds, periodDays });
+  const today = new Date();
+  const period = periodOf(route);
+  // A period that closed before today names its last day, so the engine ends there; one that
+  // reaches today asks for the days back from today, all time for a library's worth.
+  const { days, endTs } = windowOf(period, today);
+  const read = useRead(
+    'strength.screen',
+    endTs === null
+      ? { nowWallSeconds, periodDays: rangeDays(period, today) }
+      : { nowWallSeconds, periodDays: days, endTs }
+  );
   const sex = useRead('settings.profile', { unused: null }).data?.sex;
   return (
     // Until the first answer the pane draws its own empty figures inside the box the answer

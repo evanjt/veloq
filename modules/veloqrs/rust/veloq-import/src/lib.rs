@@ -61,7 +61,8 @@ pub fn read_text_ride(bytes: &[u8]) -> Option<Result<(FitActivity, &'static str)
     if !walk::has_xml_ride_root(bytes) {
         return None;
     }
-    let head = &bytes[..bytes.len().min(2048)];
+    let text = xml_ride::utf8_text(bytes);
+    let head = &text[..text.len().min(2048)];
     let (decoded, format) = if head.windows(4).any(|w| w == b"<gpx") {
         (gpx::parse(bytes), "gpx")
     } else {

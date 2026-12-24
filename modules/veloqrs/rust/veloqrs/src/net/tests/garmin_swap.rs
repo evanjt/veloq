@@ -91,6 +91,10 @@ struct Fake {
     remembered: RefCell<std::collections::HashMap<String, String>>,
     /// The Garmin id the ride's linked Garmin holder names.
     linked: Option<i64>,
+    /// The local key the ride is stored under and the intervals.icu id that names it.
+    named: Option<(String, String)>,
+    /// Every id intervals.icu was asked for, in order.
+    asked: RefCell<Vec<String>>,
 }
 
 impl Fake {
@@ -118,6 +122,8 @@ impl Fake {
             rereads: RefCell::new(0),
             remembered: RefCell::new(Default::default()),
             linked: None,
+            named: None,
+            asked: RefCell::new(Vec::new()),
         }
     }
 
@@ -138,7 +144,15 @@ impl SwapLink for Fake {
         self.key
     }
 
-    fn activity_json(&self, _id: &str) -> Result<String, FfiCallOutcome> {
+    fn upstream(&self, id: &str) -> String {
+        match &self.named {
+            Some((local, upstream)) if local == id => upstream.clone(),
+            _ => id.to_string(),
+        }
+    }
+
+    fn activity_json(&self, id: &str) -> Result<String, FfiCallOutcome> {
+        self.asked.borrow_mut().push(id.to_string());
         *self.json_reads.borrow_mut() += 1;
         if self.json_refused {
             return Err(http(503));
@@ -164,7 +178,8 @@ impl SwapLink for Fake {
             .insert(id.to_string(), value.to_string());
     }
 
-    fn activity_file(&self, _id: &str) -> Result<Vec<u8>, FfiCallOutcome> {
+    fn activity_file(&self, id: &str) -> Result<Vec<u8>, FfiCallOutcome> {
+        self.asked.borrow_mut().push(id.to_string());
         *self.file_reads.borrow_mut() += 1;
         if let Some(failure) = &self.file_failure {
             return Err(failure.clone());
@@ -185,6 +200,7 @@ impl SwapLink for Fake {
     }
 
     fn replace(&self, id: &str, path: &Path, _name: &str, keep: bool) -> FfiCallOutcome {
+        self.asked.borrow_mut().push(id.to_string());
         self.kept_when_sent
             .borrow_mut()
             .push(self.kept_path(id).is_file());
@@ -402,6 +418,20 @@ fn an_undo_keeps_the_athletes_edited_intervals() {
 
     assert_eq!(undo(&link, "i500").outcome, FfiSwapOutcome::Restored);
     assert_eq!(*link.sent.borrow().last().unwrap(), (thin(), true));
+}
+
+#[test]
+fn a_ride_stored_under_a_local_key_is_asked_for_by_its_intervals_id() {
+    let mut link = Fake::new(full(), thin());
+    link.named = Some(("src-garmin-7".to_string(), "i1".to_string()));
+
+    check(&link, "src-garmin-7");
+    replace(&link, "src-garmin-7");
+    undo(&link, "src-garmin-7");
+
+    let asked = link.asked.borrow();
+    assert!(!asked.is_empty());
+    assert!(asked.iter().all(|id| id == "i1"), "asked for {asked:?}");
 }
 
 #[test]

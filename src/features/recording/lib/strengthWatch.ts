@@ -100,6 +100,8 @@ const TEST_REPLY_WAIT_MS = 5_000;
 interface WatchFields {
   installed: Record<string, boolean>;
   versions: Record<string, number | null>;
+  /** The ids the watch did not answer on the last read, whose `installed` entry is no fact. */
+  unknown: string[];
 }
 
 export interface StrengthWatchView {
@@ -492,13 +494,16 @@ async function pump(): Promise<void> {
   }
 }
 
-// The watch's name and whether it has the lift field, read once each time the link connects.
+// The watch's name and whether it has the lift field, read once each time the link connects. A
+// read the watch never answered keeps the earlier answer: a miss is not a missing field.
 async function readWatch(): Promise<void> {
   const info = await readWatchInfo([LIFT_FIELD_APP_ID]);
   if (!following || state !== 'connected' || !info) return;
   watchName = info.watchName;
-  liftFieldInstalled = info.installed[LIFT_FIELD_APP_ID] ?? null;
-  fields = { installed: info.installed, versions: info.versions };
+  if (!info.unknown.includes(LIFT_FIELD_APP_ID)) {
+    liftFieldInstalled = info.installed[LIFT_FIELD_APP_ID] ?? null;
+  }
+  fields = { installed: info.installed, versions: info.versions, unknown: info.unknown };
   publish();
 }
 
@@ -618,6 +623,7 @@ function readLiveLift() {
   try {
     return strength.getLiveStrengthSession();
   } catch {
+    // empty-on-error: the live lift only names the session the link starts under, and a link with no session mark is the honest start.
     return null;
   }
 }

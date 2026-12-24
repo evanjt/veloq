@@ -11,6 +11,12 @@ export interface KnownSensor {
   kinds: SensorKind[];
   /** The metrics the athlete chose this sensor to supply over any other paired sensor. */
   preferredFor?: SensorMetric[];
+  /**
+   * The phone the id was made on: `android`, or `ios:` and this install's own
+   * token. An iPhone's id is one it gave the sensor, so no other phone knows it.
+   * An entry an earlier release wrote has none and is taken as made here.
+   */
+  pairedOn?: string;
 }
 
 /** A device found during a scan, before pairing. */

@@ -25,29 +25,6 @@ function engineWith() {
 
 function bundleWith(pinned: number | null): BundledLedger {
   return {
-    history: [
-      {
-        id: 1n,
-        at: '2026-08-01 00:00:00',
-        kind: 'formed',
-        details: null,
-        geometryVersion: 1n,
-      },
-      {
-        id: 2n,
-        at: '2026-08-20 00:00:00',
-        kind: 'recut',
-        details: {
-          around: [],
-          forkAround: [],
-          prs: [],
-          siblings: [],
-          splitInto: [],
-          boundaries: [],
-        },
-        geometryVersion: 2n,
-      },
-    ],
     geometryVersions: [
       { version: 1n, createdAt: '2026-08-01', milestone: true, pinned: pinned === 1 },
       { version: 2n, createdAt: '2026-08-20', milestone: false, pinned: pinned === 2 },
@@ -57,7 +34,7 @@ function bundleWith(pinned: number | null): BundledLedger {
 }
 
 describe('useSectionLedger', () => {
-  it('shows the bundle newest first with numbers, and follows the next bundle after a write', async () => {
+  it('shows the stored versions newest first with numbers, and follows the next bundle after a write', async () => {
     const engine = engineWith();
     (getEngine as jest.Mock).mockReturnValue(engine);
     const { result, rerender } = await renderHook(
@@ -65,9 +42,6 @@ describe('useSectionLedger', () => {
       { initialProps: { bundle: bundleWith(null) } }
     );
 
-    expect(result.current.history.map((e) => e.kind)).toEqual(['recut', 'formed']);
-    expect(result.current.history[0].id).toBe(2);
-    expect(result.current.history[0].geometryVersion).toBe(2);
     expect(result.current.versions.map((v) => v.version)).toEqual([2, 1]);
     expect(result.current.pinnedVersion).toBeNull();
     expect(result.current.versionPolyline(1)).toEqual([{ lat: 46, lng: 7 }]);
@@ -102,7 +76,6 @@ describe('useSectionLedger', () => {
 
     const { result } = await renderHook(() => useSectionLedger('sec1', bundleWith(null)));
 
-    expect(result.current.history).toHaveLength(2);
     expect(result.current.versionPolyline(1)).toEqual([]);
   });
 });

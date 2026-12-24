@@ -5,7 +5,7 @@ edition.workspace = true
 authors = ["Evan Thomas <evan@evanjt.com>"]
 license.workspace = true
 publish = false
-description = "Writes the rides of a sealed Veloq backup out as FIT files, given the recovery key"
+description = "Writes the rides of a sealed Veloq backup out as their original files, given the recovery key"
 
 [lib]
 name = "veloq_unseal"

@@ -21,7 +21,6 @@ export { recordGrantedScope } from './lib/grantedScope';
 
 export {
   endSession,
-  switchToApiKeySignIn,
   SessionEndError,
   type SessionEndStage,
 } from './lib/signOut';
@@ -36,6 +35,7 @@ export {
   useOAuthLogin,
   useApiKeyPrefill,
   useSessionExpiryNotice,
+  useIntervalsKeySwitch,
 } from './hooks';
 
 export {

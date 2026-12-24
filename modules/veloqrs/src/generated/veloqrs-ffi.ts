@@ -622,8 +622,7 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     source: Uint8Array,
     recordId: Uint8Array,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): number;
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_remove_label(
     uniffiSelf: bigint,
     label: Uint8Array,
@@ -658,8 +657,7 @@ interface NativeModuleInterface {
     activityId: Uint8Array,
     edit: Uint8Array,
     changed: Uint8Array,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): void;
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_activitymanager_set_activity_labels(
     uniffiSelf: bigint,
     activityIds: Uint8Array,
@@ -872,6 +870,12 @@ interface NativeModuleInterface {
     activityIds: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): void;
+  ubrn_uniffi_veloqrs_fn_method_engineobserver_activities_removed(
+    uniffiSelf: bigint,
+    activityIds: Uint8Array,
+    activityGone: number,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): void;
   ubrn_uniffi_veloqrs_fn_method_engineobserver_fit_parsed(
     uniffiSelf: bigint,
     activityId: Uint8Array,
@@ -1042,12 +1046,11 @@ interface NativeModuleInterface {
     ctx: Uint8Array,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
-  ubrn_uniffi_veloqrs_fn_method_fitnessmanager_upsert_health_platform_wellness(
+  ubrn_uniffi_veloqrs_fn_method_fitnessmanager_store_health_platform_readings(
     uniffiSelf: bigint,
     source: Uint8Array,
-    days: Uint8Array,
-    uniffi_out_err: UniffiRustCallStatus,
-  ): void;
+    readings: Uint8Array,
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_fitnessmanager_upsert_wellness(
     uniffiSelf: bigint,
     rows: Uint8Array,
@@ -1620,6 +1623,11 @@ interface NativeModuleInterface {
     version: number,
     uniffi_out_err: UniffiRustCallStatus,
   ): Uint8Array;
+  ubrn_uniffi_veloqrs_fn_method_sectionmanager_get_history(
+    uniffiSelf: bigint,
+    sectionId: Uint8Array,
+    uniffi_out_err: UniffiRustCallStatus,
+  ): Uint8Array;
   ubrn_uniffi_veloqrs_fn_method_sectionmanager_get_line_version(
     uniffiSelf: bigint,
     sectionId: Uint8Array,
@@ -2074,6 +2082,9 @@ interface NativeModuleInterface {
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
   ): number;
+  ubrn_uniffi_veloqrs_fn_method_settingsmanager_threshold_history(
+    uniffiSelf: bigint,
+  ): bigint;
   ubrn_uniffi_veloqrs_fn_method_settingsmanager_thresholds_screen_data(
     uniffiSelf: bigint,
     uniffi_out_err: UniffiRustCallStatus,
@@ -2902,6 +2913,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_time_streams_stored(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_gps_track_stored(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_gps_tracks_mutated(): number;
+  ubrn_uniffi_veloqrs_checksum_method_engineobserver_activities_removed(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_fit_parsed(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_detection_applied(): number;
   ubrn_uniffi_veloqrs_checksum_method_engineobserver_groups_changed(): number;
@@ -2935,7 +2947,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_zone_distribution(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_read_week_plan_steps(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_set_widget_context(): number;
-  ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_upsert_health_platform_wellness(): number;
+  ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_store_health_platform_readings(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_upsert_wellness(): number;
   ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_week_plan_fill(): number;
   ubrn_uniffi_veloqrs_checksum_method_heatmapmanager_cancel(): number;
@@ -3044,6 +3056,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_get_excluded_activities(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_get_extension_track(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_get_geometry_version_coords(): number;
+  ubrn_uniffi_veloqrs_checksum_method_sectionmanager_get_history(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_get_line_version(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_get_named_corridors(): number;
   ubrn_uniffi_veloqrs_checksum_method_sectionmanager_get_retired_map(): number;
@@ -3134,6 +3147,7 @@ interface NativeModuleInterface {
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_stamp_source(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_summary_card_choice(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_summary_card_supporting_max(): number;
+  ubrn_uniffi_veloqrs_checksum_method_settingsmanager_threshold_history(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_thresholds_screen_data(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_wellness_connectors(): number;
   ubrn_uniffi_veloqrs_checksum_method_settingsmanager_wellness_source(): number;
@@ -3408,10 +3422,12 @@ type UniffiCallbackInterfaceVeloqrsEngineObserverMethod6 = (
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod7 = (
   uniffiHandle: bigint,
-  activityId: Uint8Array,
+  activityIds: Uint8Array,
+  activityGone: number,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod8 = (
   uniffiHandle: bigint,
+  activityId: Uint8Array,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod9 = (
   uniffiHandle: bigint,
@@ -3421,7 +3437,6 @@ type UniffiCallbackInterfaceVeloqrsEngineObserverMethod10 = (
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod11 = (
   uniffiHandle: bigint,
-  phase: Uint8Array,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod12 = (
   uniffiHandle: bigint,
@@ -3429,13 +3444,14 @@ type UniffiCallbackInterfaceVeloqrsEngineObserverMethod12 = (
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod13 = (
   uniffiHandle: bigint,
+  phase: Uint8Array,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod14 = (
   uniffiHandle: bigint,
-  phase: Uint8Array,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod15 = (
   uniffiHandle: bigint,
+  phase: Uint8Array,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod16 = (
   uniffiHandle: bigint,
@@ -3448,9 +3464,12 @@ type UniffiCallbackInterfaceVeloqrsEngineObserverMethod18 = (
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod19 = (
   uniffiHandle: bigint,
-  kind: Uint8Array,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceVeloqrsEngineObserverMethod20 = (
+  uniffiHandle: bigint,
+  kind: Uint8Array,
+) => UniffiResult<void>;
+type UniffiCallbackInterfaceVeloqrsEngineObserverMethod21 = (
   uniffiHandle: bigint,
 ) => UniffiResult<void>;
 type UniffiCallbackInterfaceCloneVeloqrsEngineObserver = (
@@ -3469,20 +3488,21 @@ export type UniffiVTableCallbackInterfaceVeloqrsEngineObserver = {
   time_streams_stored: UniffiCallbackInterfaceVeloqrsEngineObserverMethod4;
   gps_track_stored: UniffiCallbackInterfaceVeloqrsEngineObserverMethod5;
   gps_tracks_mutated: UniffiCallbackInterfaceVeloqrsEngineObserverMethod6;
-  fit_parsed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod7;
-  detection_applied: UniffiCallbackInterfaceVeloqrsEngineObserverMethod8;
-  groups_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod9;
-  tiles_generated: UniffiCallbackInterfaceVeloqrsEngineObserverMethod10;
-  backfill_phase: UniffiCallbackInterfaceVeloqrsEngineObserverMethod11;
-  stream_backfill_phase: UniffiCallbackInterfaceVeloqrsEngineObserverMethod12;
-  cutover_settled: UniffiCallbackInterfaceVeloqrsEngineObserverMethod13;
-  preview_phase: UniffiCallbackInterfaceVeloqrsEngineObserverMethod14;
-  preview_finished: UniffiCallbackInterfaceVeloqrsEngineObserverMethod15;
-  recordings_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod16;
-  upload_permission_refused: UniffiCallbackInterfaceVeloqrsEngineObserverMethod17;
-  request_budget_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod18;
-  remote_wrote: UniffiCallbackInterfaceVeloqrsEngineObserverMethod19;
-  remote_connections_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod20;
+  activities_removed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod7;
+  fit_parsed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod8;
+  detection_applied: UniffiCallbackInterfaceVeloqrsEngineObserverMethod9;
+  groups_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod10;
+  tiles_generated: UniffiCallbackInterfaceVeloqrsEngineObserverMethod11;
+  backfill_phase: UniffiCallbackInterfaceVeloqrsEngineObserverMethod12;
+  stream_backfill_phase: UniffiCallbackInterfaceVeloqrsEngineObserverMethod13;
+  cutover_settled: UniffiCallbackInterfaceVeloqrsEngineObserverMethod14;
+  preview_phase: UniffiCallbackInterfaceVeloqrsEngineObserverMethod15;
+  preview_finished: UniffiCallbackInterfaceVeloqrsEngineObserverMethod16;
+  recordings_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod17;
+  upload_permission_refused: UniffiCallbackInterfaceVeloqrsEngineObserverMethod18;
+  request_budget_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod19;
+  remote_wrote: UniffiCallbackInterfaceVeloqrsEngineObserverMethod20;
+  remote_connections_changed: UniffiCallbackInterfaceVeloqrsEngineObserverMethod21;
 };
 
 // UniffiRustFutureContinuationCallback is generated as part of the component interface's

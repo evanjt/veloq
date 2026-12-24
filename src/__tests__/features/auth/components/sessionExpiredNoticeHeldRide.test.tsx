@@ -48,7 +48,7 @@ jest.mock('@/features/recording', () =>
   })
 );
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
-  holdsRecordingStartingIn: jest.fn(() => false),
+  holdsRecordedActivity: jest.fn(() => false),
   holdRecordingsOfOtherAthletes: jest.fn(async () => undefined),
 }));
 

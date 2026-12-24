@@ -182,7 +182,8 @@ async function answerAsk(
     if (ask.kind === 'disconnect') return await disconnect(deps);
     return await standing(deps);
   } catch {
-    return said('off');
+    // Not `off`: that says no key is held, and a failed read says nothing of the kind.
+    return said('unread');
   }
 }
 

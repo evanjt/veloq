@@ -131,3 +131,42 @@ fn a_section_anchor_that_differs_from_its_representative_refuses_deletion() {
         other => panic!("the source anchor was not refused: {other:?}"),
     }
 }
+
+/// Scenario: a section was re-cut onto another ride, so an exact version of
+/// it is still cut from `rep` but no section draws from `rep` now.
+/// Expected behaviour: the athlete can delete `rep`, and the old version still
+/// reads its line.
+#[test]
+fn an_activity_only_an_old_version_names_deletes_and_the_version_still_reads() {
+    let _serial_state = crate::serial_state();
+    let _g = serial();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("old_version.db");
+    let section_id = seed(&path);
+
+    let version = with_persistent_engine(|engine| {
+        let line = track()[0..30].to_vec();
+        engine
+            .record_section_geometry(&section_id, &line, true, Some(("rep", 0, 30, false)))
+            .expect("an exact version cut from rep")
+    })
+    .expect("engine");
+    let db = rusqlite::Connection::open(&path).expect("raw open");
+    db.execute(
+        "UPDATE sections SET source_activity_id = 'plain', representative_activity_id = 'plain'
+         WHERE id = ?1",
+        [&section_id],
+    )
+    .expect("anchor the section to another ride");
+    drop(db);
+
+    let manager = ActivityManager::new();
+    manager
+        .remove("rep".to_string())
+        .expect("only an old version names the ride");
+
+    let line =
+        with_persistent_engine(|engine| engine.section_geometry_polyline(&section_id, version))
+            .expect("engine");
+    assert_eq!(line, Some(track()[0..30].to_vec()));
+}

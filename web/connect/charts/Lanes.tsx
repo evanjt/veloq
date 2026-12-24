@@ -21,7 +21,7 @@ import {
   tickWriter,
   valueAxis,
   type AxisUnit,
-  visibleIndexes,
+  thinnedIndexes,
   xAxisTicks,
   yOf,
   type Box,
@@ -157,7 +157,7 @@ export function Lanes(props: LanesProps) {
   const [tabled, setTabled] = useState(false);
   const [own, setOwn] = useState<number | null>(null);
   const shared = props.at !== undefined;
-  const at = shared ? (props.at ?? null) : own;
+  const heldAt = shared ? (props.at ?? null) : own;
   const setAt = (next: number | null) => {
     if (!shared) setOwn(next);
     props.onAt?.(next);
@@ -171,11 +171,20 @@ export function Lanes(props: LanesProps) {
       ? [xs[props.focus.from] as number, xs[props.focus.to] as number]
       : null;
   const domain = focused ?? zoom ?? full;
-  const picks = visibleIndexes(xs, domain[0], domain[1], props.maxPoints ?? DEFAULT_MAX_POINTS);
+  const inRange = xs.flatMap((x, i) => (x >= domain[0] && x <= domain[1] ? [i] : []));
+  // A cursor outside the zoom, such as a position shared from the map, draws nothing.
+  const at = heldAt !== null && inRange.includes(heldAt) ? heldAt : null;
+  const picks = thinnedIndexes(
+    xs,
+    lanes.flatMap((lane) => linesOf(lane).map((line) => line.values)),
+    domain[0],
+    domain[1],
+    props.maxPoints ?? DEFAULT_MAX_POINTS
+  );
 
   const axes: ValueAxis[] = lanes.map((lane) =>
     valueAxis(
-      linesOf(lane).flatMap((line) => finiteIn(line.values, picks)),
+      linesOf(lane).flatMap((line) => finiteIn(line.values, inRange)),
       lane.zero ?? false,
       3,
       lane.axisUnit
@@ -217,16 +226,15 @@ export function Lanes(props: LanesProps) {
     props.onRange?.(indexRange(xs, next[0], next[1]));
   };
   const keys = useChartKeys({
-    at,
-    setAt,
-    count: xs.length,
+    at: at === null ? null : inRange.indexOf(at),
+    setAt: (next) => setAt(next === null ? null : (inRange[next] ?? null)),
+    count: inRange.length,
     onReset: reset,
     onZoomIn: () => zoomTo(zoomIn(domain)),
     onZoomOut: () => zoomTo(zoomOut(domain, full)),
-    onZoom: (r) => zoomTo([xs[r.from] ?? NaN, xs[r.to] ?? NaN]),
+    onZoom: (r) => zoomTo([xs[inRange[r.from] ?? NaN] ?? NaN, xs[inRange[r.to] ?? NaN] ?? NaN]),
   });
 
-  const inRange = xs.flatMap((x, i) => (x >= domain[0] && x <= domain[1] ? [i] : []));
   const table = chartTable(
     [
       props.xTitle,
@@ -442,11 +450,11 @@ export function Lanes(props: LanesProps) {
             {keys.range ? (
               <rect
                 className="brush"
-                x={xScale.position(xs[keys.range.from] ?? NaN)}
+                x={xScale.position(xs[inRange[keys.range.from] ?? NaN] ?? NaN)}
                 y={top}
                 width={
-                  xScale.position(xs[keys.range.to] ?? NaN) -
-                  xScale.position(xs[keys.range.from] ?? NaN)
+                  xScale.position(xs[inRange[keys.range.to] ?? NaN] ?? NaN) -
+                  xScale.position(xs[inRange[keys.range.from] ?? NaN] ?? NaN)
                 }
                 height={bottom - top}
               />

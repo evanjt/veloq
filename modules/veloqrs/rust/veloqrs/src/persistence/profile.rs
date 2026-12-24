@@ -12,7 +12,7 @@
 use chrono::Datelike;
 use rusqlite::{Connection, params};
 
-use super::fitness::sport_settings::{ThresholdSource, thresholds_for};
+use super::fitness::sport_settings::{ThresholdSource, thresholds_now};
 use super::library_sources::{self, FfiSourceKind};
 use super::settings::{AthleteProfile, intervals_profile};
 
@@ -231,7 +231,7 @@ pub fn athlete_profile(conn: &Connection) -> Option<AthleteProfile> {
 pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option<AthleteProfile> {
     let body = intervals_profile(conn);
     let entries = entries(conn, body.as_ref());
-    let held = thresholds_for(conn, "Ride", chrono::Utc::now().timestamp());
+    let held = thresholds_now(conn, "Ride");
     let weight = held.weight_kg;
     let weight_kg = weight.map(|f| f.value);
     let resting_hr = held.resting_hr.map(|f| f.value);

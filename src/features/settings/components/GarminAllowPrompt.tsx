@@ -1,8 +1,9 @@
 import React from 'react';
 import { useTranslation } from 'react-i18next';
-import { Button, Dialog, Portal, Text } from 'react-native-paper';
+import { Dialog, Portal, Text } from 'react-native-paper';
 
 import { useLockCovered } from '@/shared/app/appLock';
+import { Button } from '@/shared/ui';
 
 import { useGarminAllowPrompt } from '../lib/garmin/garminAllowPrompt';
 
@@ -24,8 +25,12 @@ export function GarminAllowPrompt() {
           <Text variant="bodyMedium">{t('remoteLink.garminAllowMessage')}</Text>
         </Dialog.Content>
         <Dialog.Actions>
-          <Button onPress={() => settle(false)}>{t('remoteLink.garminRefuse')}</Button>
-          <Button onPress={() => settle(true)}>{t('remoteLink.garminAllow')}</Button>
+          <Button
+            variant="ghost"
+            label={t('remoteLink.garminRefuse')}
+            onPress={() => settle(false)}
+          />
+          <Button variant="ghost" label={t('remoteLink.garminAllow')} onPress={() => settle(true)} />
         </Dialog.Actions>
       </Dialog>
     </Portal>

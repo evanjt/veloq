@@ -55,6 +55,7 @@ fn manual_entry(id: &str) -> FfiRecordingEntry {
         athlete_id: Some("i296629".to_string()),
         notes: None,
         rpe: None,
+        name_typed: None,
         uploads: Vec::new(),
     }
 }

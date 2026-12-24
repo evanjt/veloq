@@ -441,7 +441,7 @@ fn test_feed_card_carries_the_further_figures() {
                 NOW,
                 r#"{"id":"r","type":"Run","average_speed":3.4,"max_speed":5.1,
                     "max_heartrate":181.0,"icu_pm_p_max":900.0,"icu_weighted_avg_watts":250.0,
-                    "icu_intensity":0.81,"average_cadence":88.0,"elapsed_time":3700,
+                    "icu_intensity":81.4,"average_cadence":88.0,"elapsed_time":3700,
                     "icu_rpe":6,"feel":2,"device_name":"Watch X"}"#,
             ),
             (
@@ -461,7 +461,7 @@ fn test_feed_card_carries_the_further_figures() {
     assert_eq!(run.max_hr, Some(181.0));
     assert_eq!(run.max_power, Some(900.0));
     assert_eq!(run.normalised_power, Some(250.0));
-    assert_eq!(run.intensity, Some(0.81));
+    assert_eq!(run.intensity, Some(81.4));
     assert_eq!(run.cadence, Some(176.0));
     assert_eq!(run.cadence_unit.as_deref(), Some("spm"));
     assert_eq!(run.elapsed_time, Some(3700.0));
@@ -846,4 +846,54 @@ fn test_feed_dates_read_no_body_and_the_bounds_read_them_once() {
             "{families:?}"
         );
     }
+}
+
+/// Scenario: a sport search with a page of 30 over 300 stored activities.
+///
+/// Expected behaviour: the scan over the library selects no body, and only
+/// the page's own 30 bodies are read, by key, so a later page does not copy
+/// the earlier pages' bodies out again. The matches and count are unchanged.
+#[test]
+fn test_feed_sport_search_reads_only_the_pages_bodies() {
+    use crate::poison::Recover;
+    use std::sync::Mutex;
+    static SCANS_WITH_BODY: Mutex<usize> = Mutex::new(0);
+    static BODY_BY_KEY: Mutex<usize> = Mutex::new(0);
+    fn count(sql: &str) {
+        if sql.contains("SELECT b.raw") {
+            *SCANS_WITH_BODY.lock_recover() += 1;
+        }
+        if sql.contains("SELECT raw FROM activity_bodies WHERE activity_id") {
+            *BODY_BY_KEY.lock_recover() += 1;
+        }
+    }
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let rows: Vec<(String, i64, String)> = (0..300)
+        .map(|n| {
+            (
+                format!("r{n}"),
+                NOW - n * DAY,
+                format!(r#"{{"id":"r{n}","type":"Ride","name":"Ride {n}"}}"#),
+            )
+        })
+        .collect();
+    let rows: Vec<(&str, i64, &str)> = rows
+        .iter()
+        .map(|(k, d, r)| (k.as_str(), *d, r.as_str()))
+        .collect();
+    store(&mut engine, &rows);
+
+    let mut q = query("", 30, Some(30));
+    q.sport_families = vec![crate::FfiSportFamily::Ride];
+    *SCANS_WITH_BODY.lock_recover() = 0;
+    *BODY_BY_KEY.lock_recover() = 0;
+    crate::test_trace::trace_statements!(engine.db, count);
+    let page = pooled::feed_card_page_with_key(&engine.db, &q, false).expect("page");
+    crate::test_trace::untrace(&mut engine.db);
+
+    assert_eq!(page.cards.len(), 30);
+    assert_eq!(page.matched_count, 300);
+    assert_eq!(*SCANS_WITH_BODY.lock_recover(), 0, "the scan selected bodies");
+    assert_eq!(*BODY_BY_KEY.lock_recover(), 30);
 }

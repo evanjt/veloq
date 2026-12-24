@@ -107,8 +107,7 @@ export function QrScanner({
     return () => {
       live = false;
     };
-    // handleCode closes over `read`, which a parent may remake each render.
-    // eslint-disable-next-line react-hooks/exhaustive-deps
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- handleCode closes over `read`, which a parent may remake each render.
   }, [reading]);
 
   // Coming back from system settings is where a blocked camera gets allowed,

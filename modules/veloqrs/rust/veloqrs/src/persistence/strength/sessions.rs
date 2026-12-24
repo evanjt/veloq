@@ -384,11 +384,13 @@ pub(crate) fn projected_sets(session: &StrengthSession) -> Vec<FitExerciseSet> {
 /// rows carry.
 #[derive(Debug, Clone, PartialEq)]
 pub enum RecordedSetEdit {
-    /// The reps, weight in kilograms and side of one set.
+    /// The reps, weight in kilograms and side of one set, and its time in
+    /// seconds when it has one to correct: `None` leaves the time as it is.
     Values {
         set_order: u32,
         reps: Option<u32>,
         weight_kg: Option<f64>,
+        duration_secs: Option<f64>,
         side: Option<String>,
     },
     /// The exercise of the given sets. Every working set of an exercise
@@ -488,16 +490,22 @@ pub(crate) fn apply_recorded_edit(
             set_order,
             reps,
             weight_kg,
+            duration_secs,
             side,
         } => {
             let (e, i) = at(*set_order)?;
-            if reps.is_some_and(|r| r == 0) || weight_kg.is_some_and(|w| !w.is_finite() || w < 0.0)
+            if reps.is_some_and(|r| r == 0)
+                || weight_kg.is_some_and(|w| !StrengthSession::recordable_measure(&w))
+                || duration_secs.is_some_and(|d| !StrengthSession::recordable_measure(&d))
             {
                 return Err(RecordedEditError::InvalidValue);
             }
             let set = &mut session.exercises[e].sets[i];
             set.reps = *reps;
             set.weight_kg = *weight_kg;
+            if duration_secs.is_some() {
+                set.duration_secs = *duration_secs;
+            }
             set.side.clone_from(side);
         }
         RecordedSetEdit::Remove { set_order } => {
@@ -1076,6 +1084,35 @@ impl PersistentEngine {
         })
     }
 
+    /// Write a changed finished session everywhere the phone keeps it: the
+    /// recording's file under `files_root` when one is known and still held,
+    /// the session and its library rows, and the kept phone original. `written`
+    /// takes the file as it was, so a caller whose transaction fails can put
+    /// it back. A failed write of the file changes nothing.
+    fn rewrite_recorded_files(
+        &self,
+        session: &StrengthSession,
+        files_root: Option<&std::path::Path>,
+        written: &mut Option<(std::path::PathBuf, Option<Vec<u8>>)>,
+    ) -> SqlResult<Result<(), RecordedEditError>> {
+        let fit = session.fit_session(self.athlete_weight_unit()?).to_fit();
+        if let Some(root) = files_root
+            && let Some(path) = recording_fit_path(&self.db, session, root)?
+        {
+            let before = std::fs::read(&path).ok();
+            if let Err(error) = crate::strength::recording::write_file(&path, &fit) {
+                restore_file(&path, before.as_deref());
+                return Ok(Err(RecordedEditError::Io(error.to_string())));
+            }
+            *written = Some((path, before));
+        }
+        self.save_strength_session(session)?;
+        if let Some(key) = session.activity_key.as_deref() {
+            keep_phone_file(&self.db, key, &fit)?;
+        }
+        Ok(Ok(()))
+    }
+
     /// Correct a lift finished on the phone, held under `activity_id`, in one
     /// transaction: its session, the library rows projected from it, the kept
     /// original and the recording's file under `files_root` all take the
@@ -1097,18 +1134,10 @@ impl PersistentEngine {
             if let Err(refused) = apply_recorded_edit(&mut session, edit) {
                 return Ok(Err(refused));
             }
-            let fit = session.fit_session(self.athlete_weight_unit()?).to_fit();
-            if let Some(path) = recording_fit_path(&self.db, &session, files_root)? {
-                let before = std::fs::read(&path).ok();
-                if let Err(error) = crate::strength::recording::write_file(&path, &fit) {
-                    restore_file(&path, before.as_deref());
-                    return Ok(Err(RecordedEditError::Io(error.to_string())));
-                }
-                written = Some((path, before));
-            }
-            self.save_strength_session(&session)?;
-            if let Some(key) = session.activity_key.as_deref() {
-                keep_phone_file(&self.db, key, &fit)?;
+            if let Err(refused) =
+                self.rewrite_recorded_files(&session, Some(files_root), &mut written)?
+            {
+                return Ok(Err(refused));
             }
             // A correction also owes the file while an upload that may have
             // landed is in doubt: whichever way the next attempt settles, it
@@ -1368,7 +1397,8 @@ impl PersistentEngine {
         row: &str,
         lift: &crate::fit::FitWatchLift,
     ) -> SqlResult<usize> {
-        in_connection_write_txn(&self.db, |_| {
+        let mut written: Option<(std::path::PathBuf, Option<Vec<u8>>)> = None;
+        let outcome = in_connection_write_txn(&self.db, |_| {
             let Some(mut session) = read_session(&self.db, &lift.session_id)? else {
                 return Ok(0);
             };
@@ -1379,10 +1409,25 @@ impl PersistentEngine {
             let filled =
                 crate::strength::watch_link::fill_from_watch_file(&mut session, &lift.active_sets);
             if filled > 0 {
-                self.save_strength_session(&session)?;
+                // The sets a fill gives are the athlete's own lift, so the file the
+                // phone holds says so too. Whether intervals.icu is sent the new file
+                // is not decided here: only a correction the athlete makes owes it.
+                let root = crate::net::upload_recording::files_root();
+                if let Err(refused) =
+                    self.rewrite_recorded_files(&session, root.as_deref(), &mut written)?
+                {
+                    log::warn!("veloqrs: [strength] file of {row} not rewritten: {refused}");
+                    self.save_strength_session(&session)?;
+                }
             }
             Ok(filled)
-        })
+        });
+        if outcome.is_err()
+            && let Some((path, before)) = written
+        {
+            restore_file(&path, before.as_deref());
+        }
+        outcome
     }
 
     /// A session with everything it holds, or `None` for an id nothing holds.
@@ -1832,6 +1877,34 @@ mod tests {
     /// Expected behaviour: the first set lasts 40 s, the rest 90 s, the second set
     /// 40 s, in the projected rows and in the FIT messages.
     #[test]
+    fn a_repeated_lift_measures_its_sets_and_does_not_copy_last_times_lengths() {
+        use crate::persistence::exercise_usage::{LastTime, LastTimeSet};
+        let last = LastTime {
+            days_ago: 7,
+            sets: vec![LastTimeSet {
+                reps: Some(8),
+                weight_kg: Some(60.0),
+                duration_secs: Some(35.0),
+            }],
+        };
+        let mut s = session("k");
+        s.started_at = Some(0);
+        s.exercises[0].sets = crate::strength::live_edit::prefilled_sets(0, Some(1), &last, false);
+        assert_eq!(s.exercises[0].sets[0].duration_secs, None);
+        s.exercises[0].sets[0].done = true;
+        s.exercises[0].sets[0].done_at = Some(150);
+        s.rests = vec![SessionRest {
+            started_at: Some(0),
+            duration_secs: Some(90.0),
+        }];
+        let rows = projected_sets(&s);
+        assert_eq!(
+            (rows[0].start_time, rows[0].duration_secs),
+            (Some(90), Some(60.0))
+        );
+    }
+
+    #[test]
     fn a_set_starts_when_the_rest_before_it_ended() {
         let mut s = session("k");
         s.started_at = Some(0);
@@ -1969,6 +2042,7 @@ mod tests {
             set_order,
             reps: Some(reps),
             weight_kg: Some(weight_kg),
+            duration_secs: None,
             side: None,
         }
     }
@@ -1999,6 +2073,91 @@ mod tests {
         assert_eq!(file_sets(&dir), expected);
     }
 
+    /// Scenario: a 60 s plank is ended at the planned time and was really held
+    /// for 40 s, noticed after Finish.
+    ///
+    /// Expected behaviour: the library row and the rebuilt file read 40 s; an
+    /// edit that names no time leaves it; a negative time is refused.
+    #[test]
+    fn a_finished_lift_takes_a_corrected_hold_time_into_its_row_and_file() {
+        use crate::strength::live_edit::{LiveEdit, StartFrom};
+        use crate::strength::recording::{FinishRecording, StrengthFinish};
+        let dir = TempDir::new().unwrap();
+        let engine = PersistentEngine::new(dir.path().join("hold.db").to_str().unwrap()).unwrap();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, LIFT_START)
+            .unwrap();
+        for (i, edit) in [
+            LiveEdit::AddExercise {
+                category: 19,
+                name: Some(43),
+            },
+            LiveEdit::SetDuration {
+                exercise: 0,
+                set: 0,
+                value: Some(60.0),
+            },
+            LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+                done: None,
+            },
+        ]
+        .iter()
+        .enumerate()
+        {
+            engine
+                .edit_live_strength_session(edit, LIFT_START + 30 * (i as i64 + 1))
+                .unwrap();
+        }
+        let finished = engine
+            .finish_strength_recording(&FinishRecording {
+                recording_id: "r1",
+                name: "Plank",
+                athlete_id: None,
+                now: LIFT_START + 200,
+                rpe: None,
+                keep_on_device: true,
+                files_root: dir.path(),
+                save_as_workout: false,
+            })
+            .unwrap();
+        assert!(matches!(finished, StrengthFinish::Finished(_)));
+        let hold = |engine: &PersistentEngine| {
+            let row = engine.get_exercise_sets(LIFT_KEY).unwrap()[0].duration_secs;
+            let bytes = std::fs::read(dir.path().join("recordings/r1.fit")).unwrap();
+            let file = crate::fit::parse::parse_fit_strength_sets(&bytes)
+                .unwrap()
+                .iter()
+                .find(|s| s.set_type == 0)
+                .and_then(|s| s.duration_secs);
+            (row, file)
+        };
+        assert_eq!(hold(&engine), (Some(60.0), Some(60.0)));
+        let edit = |duration_secs| RecordedSetEdit::Values {
+            set_order: 0,
+            reps: None,
+            weight_kg: None,
+            duration_secs,
+            side: None,
+        };
+
+        engine
+            .edit_recorded_strength_set(LIFT_KEY, &edit(None), dir.path())
+            .unwrap();
+        assert_eq!(hold(&engine), (Some(60.0), Some(60.0)));
+
+        let refused =
+            engine.edit_recorded_strength_set(LIFT_KEY, &edit(Some(-1.0)), dir.path());
+        assert!(matches!(refused, Err(RecordedEditError::InvalidValue)));
+        assert_eq!(hold(&engine), (Some(60.0), Some(60.0)));
+
+        engine
+            .edit_recorded_strength_set(LIFT_KEY, &edit(Some(40.0)), dir.path())
+            .unwrap();
+        assert_eq!(hold(&engine), (Some(40.0), Some(40.0)));
+    }
+
     /// Expected behaviour: the side of a set is kept on the session, which
     /// the file has no field for.
     #[test]
@@ -2013,6 +2172,7 @@ mod tests {
                     set_order: 2,
                     reps: Some(10),
                     weight_kg: Some(30.0),
+                    duration_secs: None,
                     side: Some("left".to_string()),
                 },
                 dir.path(),
@@ -2294,6 +2454,58 @@ mod tests {
                 .unwrap()
                 .is_empty()
         );
+    }
+
+    /// A set the phone missed that the watch's file supplies is in the
+    /// recording's file and the kept original once it is filled, and filling
+    /// sends nothing upstream on its own.
+    #[test]
+    fn a_fill_from_the_watch_rewrites_the_recording_file_and_kept_original() {
+        let dir = TempDir::new().unwrap();
+        let engine = finished_lift(&dir);
+        crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
+        let mut session = engine.finished_strength_session_for(LIFT_KEY).unwrap().unwrap();
+        let last = session.exercises.last_mut().unwrap().sets.last_mut().unwrap();
+        last.done = false;
+        last.done_at = None;
+        let unit = engine.athlete_weight_unit().unwrap();
+        let short = session.fit_session(unit).to_fit();
+        std::fs::write(dir.path().join("recordings/r1.fit"), &short).unwrap();
+        engine.save_strength_session(&session).unwrap();
+        keep_phone_file(&engine.db, LIFT_KEY, &short).unwrap();
+        assert_eq!(file_sets(&dir).len(), 2);
+
+        let lift = crate::fit::FitWatchLift {
+            session_id: session.id.clone(),
+            active_sets: vec![crate::fit::FitExerciseSet {
+                set_order: 0,
+                exercise_category: 99,
+                exercise_name: None,
+                set_type: crate::fit::STORED_ACTIVE,
+                repetitions: Some(15),
+                weight_kg: Some(99.0),
+                duration_secs: Some(30.0),
+                start_time: Some(LIFT_START + 900),
+                corrected_from: None,
+                side: None,
+            }],
+        };
+        assert_eq!(engine.fill_from_watch_file(LIFT_KEY, &lift).unwrap(), 1);
+
+        assert_eq!(file_sets(&dir).len(), 3);
+        let kept = crate::persistence::originals::original_of(&engine.db, LIFT_KEY)
+            .unwrap()
+            .unwrap();
+        assert_eq!(parse_sets(&kept).len(), 3);
+        let owed: i64 = engine
+            .db
+            .query_row(
+                "SELECT file_replace_owed FROM strength_sessions WHERE id = ?1",
+                [&session.id],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(owed, 0);
     }
 
     fn parse_sets(bytes: &[u8]) -> Vec<(u16, Option<u16>, Option<f64>)> {

@@ -72,6 +72,8 @@ function ActivityEditSheetContent() {
   // Done stores the edit and then leaves. The hold comes off first, because leaving is a go-back
   // and a held one would ask about changes that were just kept.
   const [stored, setStored] = useState(false);
+  // The save runs off the JS thread, so Done waits on it rather than freezing the sheet.
+  const [saving, setSaving] = useState(false);
   const typed =
     !!input && !!form && changedActivityEditFields(form, activityEditForm(input.edits)).length > 0;
   useDiscardGuard(typed && !stored);
@@ -83,11 +85,13 @@ function ActivityEditSheetContent() {
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const store = (edit: Parameters<typeof saveActivityEdit>[1]) => {
     const changed = changedActivityEditFields(form, activityEditForm(input.edits));
-    if (saveActivityEdit(input.activityId, edit, changed)) {
-      setStored(true);
-      return;
-    }
-    setError(t('activityDetail.edit.failed'));
+    if (saving) return;
+    setSaving(true);
+    void saveActivityEdit(input.activityId, edit, changed).then((ok) => {
+      setSaving(false);
+      if (ok) setStored(true);
+      else setError(t('activityDetail.edit.failed'));
+    });
   };
 
   const sourceName = t(SOURCE_NAME_KEY[input.sourceKind ?? FfiSourceKind.Intervals]);
@@ -112,6 +116,7 @@ function ActivityEditSheetContent() {
       label: t('common.done'),
       onPress: () => store(activityEditOf(form, input.edits.source)),
       testID: 'activity-edit-save',
+      disabled: saving,
     },
   };
 

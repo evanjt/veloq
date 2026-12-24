@@ -385,8 +385,16 @@ export const webdavBackend: BackupBackend = {
     const entries: BackupEntry[] = [];
 
     const hrefs = extractHrefs(xml);
+    // A sidecar whose backup file is not in the same reply describes a backup
+    // that is gone, left behind when files were removed by hand.
+    const present = new Set(hrefs.map(hrefName));
+    const sidecarSuffix = '.meta.json';
+    const sidecarHrefs = hrefs.filter((href) => {
+      if (!href.endsWith(sidecarSuffix)) return false;
+      return present.has(hrefName(href).slice(0, -sidecarSuffix.length));
+    });
     const sidecars = await mapBounded(
-      hrefs.filter((href) => href.endsWith('.meta.json')),
+      sidecarHrefs,
       SIDECAR_CONCURRENCY,
       async (metaHref) => {
         try {
@@ -413,7 +421,7 @@ export const webdavBackend: BackupBackend = {
     const listed = new Set(entries.map((entry) => entry.id));
     for (const href of hrefs) {
       if (!resolveHref(config.url, href)) continue;
-      const name = href.replace(/\/+$/, '').split('/').pop() ?? '';
+      const name = hrefName(href);
       const timestamp = backupNameTimestamp(name);
       if (!timestamp || listed.has(name)) continue;
       listed.add(name);
@@ -581,6 +589,11 @@ function extractHrefs(xml: string): string[] {
     }
   }
   return hrefs;
+}
+
+/** The file name an href ends in, without a trailing slash. */
+function hrefName(href: string): string {
+  return href.replace(/\/+$/, '').split('/').pop() ?? '';
 }
 
 /**

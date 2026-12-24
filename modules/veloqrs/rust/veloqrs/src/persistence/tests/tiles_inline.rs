@@ -56,6 +56,60 @@ fn a_mark_that_could_not_be_removed_does_not_owe_a_pass() {
     assert!(!follow_up_pass_owed(&path, &started_on, false, false));
 }
 
+/// Scenario: two rides cross a street-level tile and the track query fails
+/// the first time the map asks for it.
+///
+/// Expected behaviour: the ask answers no tile and keeps neither a PNG nor an
+/// empty marker, so the next ask, with the query working, draws both rides.
+#[test]
+fn a_deep_tile_whose_tracks_could_not_be_read_keeps_nothing_and_is_drawn_next_ask() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::tempdir().expect("tempdir");
+    let tiles = dir.path().join("tiles");
+    std::fs::create_dir_all(&tiles).expect("tiles dir");
+    std::fs::write(tiles.join("version.txt"), TILE_FORMAT_VERSION).expect("version");
+    let mut engine =
+        PersistentEngine::new(dir.path().join("lib.db").to_str().unwrap()).expect("engine");
+    for (id, lat) in [("near", 45.0), ("nearer", 45.0003)] {
+        let track = (0..200)
+            .map(|k| GpsPoint::new(lat, 6.0 + f64::from(k) * 0.0001))
+            .collect();
+        engine
+            .add_activity(id.to_string(), track, "Ride".to_string())
+            .expect("stored");
+    }
+    engine.set_heatmap_tiles_path(tiles.to_string_lossy().into_owned());
+    let z = 16;
+    let x = crate::heatmap::raster::lon_to_tile_x(6.005, z).floor() as u32;
+    let y = crate::heatmap::raster::lat_to_tile_y(45.0001, z).floor() as u32;
+    let tile = |ext: &str| {
+        tiles
+            .join(z.to_string())
+            .join(x.to_string())
+            .join(format!("{y}.{ext}"))
+    };
+
+    engine
+        .db
+        .execute_batch("ALTER TABLE gps_tracks RENAME TO gps_tracks_away")
+        .expect("tracks put away");
+    let refused = heatmap_tile_bytes(z, x, y);
+    engine
+        .db
+        .execute_batch("ALTER TABLE gps_tracks_away RENAME TO gps_tracks")
+        .expect("tracks back");
+    let drawn = heatmap_tile_bytes(z, x, y);
+    engine.clear_heatmap_tiles_path();
+
+    assert_eq!(refused, None, "a tile short of its tracks was answered");
+    assert!(tile("png").exists(), "the second ask kept no tile");
+    let blank = super::on_request::served_tile(None);
+    assert!(
+        drawn.is_some_and(|bytes| bytes != blank),
+        "the second ask did not draw the rides"
+    );
+}
+
 #[cfg(unix)]
 #[test]
 fn a_wipe_reports_a_failed_dirty_mark_after_removing_tiles() {

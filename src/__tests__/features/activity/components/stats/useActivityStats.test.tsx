@@ -3,6 +3,7 @@ import { useActivityStats } from '@/features/activity/components/stats/useActivi
 import { initialiseI18n, i18n } from '@/i18n';
 import {
   FfiCadenceUnit,
+  ActivityFitnessStep,
   ActivityRecord,
   ActivitySummary,
   FfiMaxHrSource,
@@ -425,9 +426,12 @@ const rideSummary: ActivitySummary = {
 function statsActivityStatsStoredSummary(
   activity: ActivityRecord,
   summary: ActivitySummary | undefined,
-  isMetric = true
+  isMetric = true,
+  fitnessStep?: ActivityFitnessStep
 ) {
-  const { result } = renderHook(() => useActivityStats({ activity, isMetric, summary }));
+  const { result } = renderHook(() =>
+    useActivityStats({ activity, isMetric, summary, fitnessStep })
+  );
   return result.current.stats;
 }
 
@@ -1195,6 +1199,92 @@ describe('useActivityStats', () => {
           }
         });
 
+        it('states a run critical speed step on the pace card in place of the maximum', () => {
+          const run = activityRecord({ ...rideActivityStatsStoredSummary, sportType: 'Run' });
+          const summary: ActivitySummary = {
+            ...rideSummary,
+            shownAverageSpeed: 3,
+            shownAveragePaceMetricText: '5:34',
+            shownAveragePaceImperialText: '8:57',
+            maxSpeed: 4,
+            maxPaceMetricText: '4:11',
+            maxPaceImperialText: '6:43',
+          };
+          const step: ActivityFitnessStep = {
+            before: 3.7,
+            after: 3.8,
+            unit: 'm/s',
+            paceMetricText: '4:23',
+            paceImperialText: '7:04',
+            secondsMetric: 7,
+            secondsImperial: 11,
+          };
+          const metric = statsActivityStatsStoredSummary(run, summary, true, step);
+          expect(cardActivityStatsStoredSummary(metric, 'Pace').context).toBe(
+            'Critical speed 4:23 /km (7 s faster)'
+          );
+          expect(rowActivityStatsStoredSummary(metric, 'Pace', 'Max')).toBe('4:11 /km');
+
+          const imperial = statsActivityStatsStoredSummary(run, summary, false, step);
+          expect(cardActivityStatsStoredSummary(imperial, 'Pace').context).toBe(
+            'Critical speed 7:04 /mi (11 s faster)'
+          );
+        });
+
+        it('states a fall in a run critical speed step with its seconds lost', () => {
+          const run = activityRecord({ ...rideActivityStatsStoredSummary, sportType: 'Run' });
+          const list = statsActivityStatsStoredSummary(run, rideSummary, true, {
+            before: 3.8,
+            after: 3.7,
+            unit: 'm/s',
+            paceMetricText: '4:30',
+            paceImperialText: '7:15',
+            secondsMetric: -7,
+            secondsImperial: -11,
+          });
+          expect(cardActivityStatsStoredSummary(list, 'Pace').context).toBe(
+            'Critical speed 4:30 /km (7 s slower)'
+          );
+        });
+
+        it('keeps the maximum on a pace card whose step moved no printed pace', () => {
+          const run = activityRecord({ ...rideActivityStatsStoredSummary, sportType: 'Run' });
+          const summary: ActivitySummary = {
+            ...rideSummary,
+            shownAverageSpeed: 3,
+            shownAveragePaceMetricText: '5:34',
+            maxSpeed: 4,
+            maxPaceMetricText: '4:11',
+          };
+          const list = statsActivityStatsStoredSummary(run, summary, true, {
+            before: 3.8,
+            after: 3.801,
+            unit: 'm/s',
+          });
+          expect(cardActivityStatsStoredSummary(list, 'Pace').context).toBe('Max 4:11 /km');
+        });
+
+        it('does not state a run critical speed step on the power card', () => {
+          const { result } = renderHook(() =>
+            useActivityStats({
+              activity: activityRecord(ride),
+              isMetric: true,
+              maxHR: 190,
+              fitnessStep: {
+                before: 3.7,
+                after: 3.8,
+                unit: 'm/s',
+                paceMetricText: '4:23',
+                paceImperialText: '7:04',
+                secondsMetric: 7,
+                secondsImperial: 11,
+              },
+            })
+          );
+          const power = result.current.stats.find((s) => s.title === 'Power');
+          expect(power?.context).toBe('Max 812 W');
+        });
+
         it('leaves out what the activity did not measure', () => {
           const list = statsActivityStatsStoredSummary(rideActivityStatsStoredSummary, {
             movingTime: 1800,
@@ -1548,7 +1638,6 @@ describe('useActivityStats', () => {
           expect(details['activity.stats.fitnessThatDay']).toBe(`${fitness}`);
           expect(details['activity.stats.fatigueThatDay']).toBe(`${fatigue}`);
         });
-
       });
 
       describe.each([

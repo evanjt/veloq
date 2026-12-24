@@ -187,7 +187,22 @@ interface RecordingState {
    */
   reopenStoppedRecording: () => void;
   changeActivityType: (type: ActivityType) => void;
-  addGpsPoint: (point: RecordingGpsPoint, options?: { batch?: boolean }) => void;
+  /**
+   * `batch` places the fix by the standing offset and does not read it. `clockRead` says the fix's
+   * clock was already read by `placeFix`, so it is placed the same way.
+   */
+  addGpsPoint: (
+    point: RecordingGpsPoint,
+    options?: { batch?: boolean; clockRead?: boolean }
+  ) => void;
+  /**
+   * Reads one fix against the fix clock and gives its time on the phone's clock, the one the
+   * start, the pauses and the plan are on. A fix is read once, since a new offset stands only on
+   * two agreeing reads and a second read of one fix would confirm itself. `accept` is false for a
+   * fix that disagrees with the offset and is not yet confirmed. A batch fix is placed by the
+   * standing offset, which its caller read.
+   */
+  placeFix: (timestamp: number, options?: { batch?: boolean }) => { at: number; accept: boolean };
   /**
    * Looks at the phone clock against the boot clock and, when the phone clock was set since the
    * last look, shifts the session's stamps by the step so every reading stays continuous.
@@ -195,7 +210,7 @@ interface RecordingState {
   observeClock: () => void;
   /** Reads a background batch's newest fix against the session's fix clock, ahead of its points. */
   observeFixClock: (newestFixTime: number) => void;
-  setRawLocationFix: (fix: RecordingGpsPoint) => void;
+  setRawLocationFix: (fix: RecordingGpsPoint, placedAt?: number) => void;
   setSensorSample: (kind: SensorStreamKind, value: number) => void;
   /** Indoor mode has no GPS points; a 1 Hz tick appends aligned sensor samples instead. */
   addIndoorSample: () => void;
@@ -399,7 +414,9 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       status: 'recording',
       ...withPauseClosed(state, _pauseStart, now),
       _pauseStart: null,
-      _anchorNextFix: !options?.continuous,
+      // A stretch already marked as new, by a restore or an earlier resume with no fix since, stays
+      // marked when a continuous resume follows it.
+      _anchorNextFix: state._anchorNextFix || !options?.continuous,
     });
   },
 
@@ -461,6 +478,17 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     set({ fixClock: reading.clock });
   },
 
+  placeFix: (timestamp, options) => {
+    get().observeClock();
+    const { status } = get();
+    if (!options?.batch && (status === 'recording' || status === 'paused')) {
+      const reading = readFixClock(get().fixClock, timestamp, Date.now());
+      set({ fixClock: reading.clock });
+      return { at: timestamp - reading.clock.offset, accept: reading.accept };
+    }
+    return { at: timestamp - get().fixClock.offset, accept: true };
+  },
+
   addGpsPoint: (point, options) => {
     get().observeClock();
     const { status, startTime, streams, activityType, _anchorNextFix } = get();
@@ -468,7 +496,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
 
     // The fix is read on the phone's clock from here on: the rules below compare it with the
     // start and the last sample, which are the phone's.
-    if (!options?.batch) {
+    if (!options?.batch && !options?.clockRead) {
       const reading = readFixClock(get().fixClock, point.timestamp, Date.now());
       set({ fixClock: reading.clock });
       if (!reading.accept) return;
@@ -559,11 +587,13 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
       totals: accumulate(totals, altitude, heartrate),
       // Each fix moves the plan on at its own time, so a distance step ends on
       // the fix that covered it, in the foreground or in a background batch.
-      workout: syncedWorkout(get(), point.timestamp),
+      workout: syncedWorkout(get(), fixTime),
     });
   },
 
-  setRawLocationFix: (fix) => {
+  // `placedAt` is the fix's time on the phone's clock, which the stop timer and the pause stamps
+  // share. The interval between two fixes is read from the receiver's own times.
+  setRawLocationFix: (fix, placedAt = fix.timestamp) => {
     const { _lastRawFix } = get();
     let speed = reportedSpeed(fix.speed);
     if (speed == null && _lastRawFix) {
@@ -583,7 +613,7 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
         longitude: fix.longitude,
         timestamp: fix.timestamp,
       },
-      rawSpeed: speed == null ? get().rawSpeed : { value: Math.max(speed, 0), at: fix.timestamp },
+      rawSpeed: speed == null ? get().rawSpeed : { value: Math.max(speed, 0), at: placedAt },
     });
   },
 

@@ -2,7 +2,8 @@ import { strength } from 'veloqrs';
 
 import { settleStrengthSurfaces } from '@/features/recording/lib/strengthSurfaces';
 import { strengthWatchChanged } from '@/features/recording/lib/strengthWatch';
-import { navigateTo } from '@/shared/app/navigation';
+import { announceLiveStrengthStopped } from '@/features/recording/lib/liveStrengthStopped';
+import { returnToLiveSession } from '@/shared/app/navigation';
 import { debug } from '@/shared/debug/debug';
 
 const log = debug.create('StrengthSession');
@@ -29,13 +30,14 @@ export function endStrengthSession(session?: number, pressedAt?: number): void {
     const outcome = strength.editLiveStrengthSession({ kind: 'Stop' }, at);
     if (!outcome) return;
     settleStrengthSurfaces(outcome.session);
+    announceLiveStrengthStopped(outcome);
     strengthWatchChanged();
   } catch (error) {
     log.warn('could not stop the lift from its notification', error);
     return;
   }
   try {
-    navigateTo('/recording/WeightTraining');
+    returnToLiveSession('/recording/WeightTraining');
   } catch (error) {
     log.warn('lift stopped, but could not open its review', error);
   }

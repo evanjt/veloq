@@ -27,6 +27,7 @@ import decorativeIcons from './decorative-icons.mjs';
 import invertColorsOptOut from './invert-colors-opt-out.mjs';
 import noGeocoding from './no-geocoding.mjs';
 import egressHosts from './egress-hosts.mjs';
+import keptBackupKey from './kept-backup-key.mjs';
 import unusedI18nKeys from './unused-i18n-keys.mjs';
 import connectToggleControls from './connect-toggle-controls.mjs';
 import connectNewTab from './connect-new-tab.mjs';
@@ -70,6 +71,7 @@ export const RULES = {
   'invert-colors-opt-out': invertColorsOptOut,
   'no-geocoding': noGeocoding,
   'egress-hosts': egressHosts,
+  'kept-backup-key': keptBackupKey,
   'unused-i18n-keys': unusedI18nKeys,
   'connect-toggle-controls': connectToggleControls,
   'connect-new-tab': connectNewTab,

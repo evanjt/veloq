@@ -258,3 +258,89 @@ describe('serve-tree-js.sh', () => {
     expect(result.npx).toContain('--port 9000');
   });
 });
+
+/**
+ * Scenario: a long run starts a collector and an emulator that must outlive the
+ * job that started them, on a host that kills a whole job scope when the kernel
+ * kills one process in it.
+ *
+ * Expected behaviour: each is launched through `systemd-run --user` as a unit of
+ * its own, which a kill of the other leaves running. `setsid nohup` leaves the
+ * session and not the cgroup, so it is only the fallback for a host with no
+ * systemd-run.
+ */
+describe('detached-unit.sh', () => {
+  const detach = (withSystemd: boolean) => {
+    const dir = fakes([EMULATOR]);
+    const bin = path.join(dir, 'bin');
+    if (withSystemd) {
+      fs.writeFileSync(
+        path.join(bin, 'systemd-run'),
+        `#!/usr/bin/env bash\necho "$*" >> "${dir}/systemd-run.log"\nexit 0\n`,
+        { mode: 0o755 }
+      );
+      fs.writeFileSync(path.join(bin, 'systemctl'), '#!/bin/sh\nexit 0\n', { mode: 0o755 });
+    }
+    fs.writeFileSync(
+      path.join(bin, 'setsid'),
+      `#!/usr/bin/env bash\necho "$*" >> "${dir}/setsid.log"\nexit 0\n`,
+      { mode: 0o755 }
+    );
+    const script = `. ${path.join(REPO, 'scripts/lib/detached-unit.sh')}
+veloq_detach veloq-test-unit ${dir}/out.log true one two
+wait
+echo "$VELOQ_DETACH_MODE" > ${dir}/mode`;
+    spawnSync('bash', ['-c', script], {
+      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+      encoding: 'utf8',
+    });
+    return dir;
+  };
+
+  it('launches the process as a user unit of its own', () => {
+    const dir = detach(true);
+
+    expect(lines(dir, 'systemd-run.log')).toHaveLength(1);
+    expect(lines(dir, 'systemd-run.log')[0]).toContain('--user');
+    expect(lines(dir, 'systemd-run.log')[0]).toContain('--unit=veloq-test-unit');
+    expect(lines(dir, 'systemd-run.log')[0]).toContain('true one two');
+    expect(lines(dir, 'setsid.log')).toEqual([]);
+    expect(lines(dir, 'mode')).toEqual(['unit']);
+  });
+
+  it('falls back to its own session when the host has no systemd-run', () => {
+    const dir = detach(false);
+
+    expect(lines(dir, 'setsid.log')).toEqual(['nohup true one two']);
+    expect(lines(dir, 'mode')).toEqual(['session']);
+  });
+});
+
+describe('measure-garmin-background.sh', () => {
+  it('starts its collector and emulator through the unit launcher, not a bare setsid', () => {
+    const source = fs.readFileSync(path.join(REPO, 'scripts/measure-garmin-background.sh'), 'utf8');
+    const boot = fs.readFileSync(path.join(REPO, 'scripts/boot-emulator.sh'), 'utf8');
+
+    expect(source).toContain('veloq_detach');
+    expect(source).not.toMatch(/setsid nohup/);
+    expect(boot).toContain('veloq_detach');
+    expect(boot).not.toMatch(/nohup \$detach/);
+  });
+
+  it('records a heartbeat at each wake so status names when the collector stopped', () => {
+    const dir = fakes([EMULATOR]);
+    const state = path.join(dir, 'state');
+    fs.mkdirSync(state);
+    fs.writeFileSync(
+      path.join(state, 'run.env'),
+      `start_ms=${Date.now() - 1000}\ndue_ms=${Date.now() + 1000}\nserial=${EMULATOR}\ncollector_pid=1\nemulator_pid=1\n`
+    );
+    fs.writeFileSync(path.join(state, 'heartbeat'), `${Date.UTC(2026, 11, 21, 2, 0, 0)}\n`);
+
+    const result = run(dir, 'scripts/measure-garmin-background.sh', ['status'], {
+      GARMIN_BG_DIR: state,
+    });
+
+    expect(result.stdout).toContain('collector last woke 2026-12-21T02:00:00Z');
+  });
+});

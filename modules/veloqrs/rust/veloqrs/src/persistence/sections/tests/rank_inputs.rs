@@ -537,7 +537,7 @@ fn five_outings_have_no_stored_arrow() {
 /// The virtual machine steps one refresh takes after a single traversal of
 /// section `s0` changes, in a library of `sections` sections.
 fn refresh_steps_after_one_change(sections: usize) -> u64 {
-    let engine = library(sections, 8);
+    let mut engine = library(sections, 8);
     refresh_rank_inputs(&engine.db).unwrap();
     engine
         .db
@@ -548,21 +548,21 @@ fn refresh_steps_after_one_change(sections: usize) -> u64 {
         )
         .expect("mark s0");
     assert_eq!(dirty(&engine), 1);
-    let steps = std::rc::Rc::new(std::cell::Cell::new(0u64));
+    let steps = std::sync::Arc::new(std::sync::atomic::AtomicU64::new(0));
     let counter = steps.clone();
     engine
         .db
         .progress_handler(
             1,
             Some(move || {
-                counter.set(counter.get() + 1);
+                counter.fetch_add(1, std::sync::atomic::Ordering::SeqCst);
                 false
             }),
         )
         .unwrap();
     refresh_rank_inputs(&engine.db).unwrap();
     engine.db.progress_handler(1, None::<fn() -> bool>).unwrap();
-    steps.get()
+    steps.load(std::sync::atomic::Ordering::SeqCst)
 }
 
 /// Scenario: one section's traversal changes in a small library and in one

@@ -147,6 +147,42 @@ impl Outcome {
     }
 }
 
+/// The outcome a digest's record settles its file to, when the record holds
+/// and the file is refused without being read again. Only the refusals that
+/// follow from the file's bytes hold, since its type is a function of them.
+/// Whether a file decodes is a function of the build that read it, so a
+/// `did_not_decode` record holds for the build that wrote it and no other, and
+/// a `not_stored` record holds for none: the store may have been full, and a
+/// later build may have fixed the decoder. The scan and a direct import both
+/// take their refusals from here, so one place owns which refusals last.
+pub fn settled_refusal(seen: &Seen) -> Option<Outcome> {
+    match Outcome::from_token(&seen.outcome)? {
+        Outcome::NotActivity => Some(Outcome::NotActivity),
+        Outcome::Unsupported => Some(Outcome::Unsupported),
+        Outcome::Unreadable => {
+            let did_not_decode =
+                seen.reason.as_ref().map(|r| r.reason) == Some(FfiImportReason::DidNotDecode);
+            let same_build = seen.build.as_deref() == Some(env!("CARGO_PKG_VERSION"));
+            (did_not_decode && same_build).then_some(Outcome::Unreadable)
+        }
+        Outcome::Stored | Outcome::Ambiguous | Outcome::Linked | Outcome::Held => None,
+    }
+}
+
+/// The engine build a record's `meta_json` names, if it names one.
+fn build_of(meta: &str) -> Option<String> {
+    serde_json::from_str::<serde_json::Value>(meta)
+        .ok()?
+        .get("build")?
+        .as_str()
+        .map(str::to_owned)
+}
+
+/// The `meta_json` a record is written with: the engine build writing it.
+fn written_by_this_build() -> String {
+    serde_json::json!({ "build": env!("CARGO_PKG_VERSION") }).to_string()
+}
+
 /// Why a file did not become a ride. The import records the token, and every
 /// screen words it in the athlete's language.
 #[derive(
@@ -396,6 +432,9 @@ pub struct Seen {
     pub facts: FileFacts,
     pub run_id: Option<i64>,
     pub seen_at: i64,
+    /// The engine build that wrote the record, `None` for one written before
+    /// builds were kept.
+    pub build: Option<String>,
 }
 
 fn count(value: i64) -> u32 {
@@ -566,14 +605,16 @@ fn note_seen(
          created_unix = coalesce(excluded.created_unix, created_unix),
          reason_kind = excluded.reason_kind,
          reason = excluded.reason,
+         meta_json = excluded.meta_json,
          run_id = excluded.run_id,
          seen_at = excluded.seen_at"
     };
     conn.prepare_cached(&format!(
         "INSERT INTO import_seen
              (sha256, outcome, activity_id, file_type, start_utc, start_local, sport,
-              elapsed_s, device_serial, created_unix, reason_kind, reason, run_id, seen_at)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)
+              elapsed_s, device_serial, created_unix, reason_kind, reason, run_id, seen_at,
+              meta_json)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15)
          ON CONFLICT (sha256) DO UPDATE SET {refresh}"
     ))?
     .execute(params![
@@ -591,6 +632,7 @@ fn note_seen(
         Refusal::detail_of(entry.reason.as_ref()),
         run_id,
         now,
+        written_by_this_build(),
     ])?;
     Ok(())
 }
@@ -811,7 +853,8 @@ pub fn last_entry(conn: &Connection, run_id: i64) -> SqlResult<Option<ListedEntr
 pub fn seen(conn: &Connection, sha256: &str) -> SqlResult<Option<Seen>> {
     conn.query_row(
         "SELECT sha256, outcome, activity_id, reason, file_type, start_utc, start_local,
-                sport, elapsed_s, device_serial, created_unix, run_id, seen_at, reason_kind
+                sport, elapsed_s, device_serial, created_unix, run_id, seen_at, reason_kind,
+                meta_json
          FROM import_seen WHERE sha256 = ?1",
         [sha256],
         |row| {
@@ -834,6 +877,9 @@ pub fn seen(conn: &Connection, sha256: &str) -> SqlResult<Option<Seen>> {
                 },
                 run_id: row.get(11)?,
                 seen_at: row.get(12)?,
+                build: row
+                    .get::<_, Option<String>>(14)?
+                    .and_then(|meta| build_of(&meta)),
             })
         },
     )

@@ -139,6 +139,25 @@ describe('yAxisLayout', () => {
     // The top line is 6 px from the box's top, too near for a label above it.
     expect(layout.labelTops[0]).toBe(6);
   });
+
+  it('keeps two labels that would overlap apart, the lower moving down and the upper into the room above', () => {
+    // A lane with a caption line above it, at the dense text size: the two lines sit 18 apart,
+    // and a 21 label above each would overlap by 3.
+    for (const labelHeight of [16, 21]) {
+      const layout = yAxisLayout({
+        width: 300,
+        height: 43,
+        padding: { top: 23, bottom: 2 },
+        values: [65, 15],
+        domain: [15, 65],
+        labelHeight,
+      });
+      const [high, low] = layout.labelTops as [number, number];
+      expect(high).toBeGreaterThanOrEqual(0);
+      expect(low + labelHeight).toBeLessThanOrEqual(43);
+      expect(low - high).toBeGreaterThanOrEqual(labelHeight);
+    }
+  });
 });
 
 describe('yLabelBoxHeight', () => {

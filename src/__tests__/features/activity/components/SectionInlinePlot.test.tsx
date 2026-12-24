@@ -8,7 +8,7 @@ import {
   type SectionEncounterGroup,
 } from '@/features/activity/lib/groupSectionEncounters';
 import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
-import { colors, darkColors, sectionPaletteIndex, stroke } from '@/theme';
+import { colors, darkColors, sectionPaletteIndex, stroke, trophyMetal } from '@/theme';
 import type { SectionEncounter } from 'veloqrs';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -245,6 +245,17 @@ describe('sectionInlinePlot', () => {
 
       expect(queryByTestId('section-inline-trophy-0')).toBeTruthy();
       expect(queryByTestId('section-inline-trophy-0-1')).toBeNull();
+    });
+
+    it('draws the PR trophy as the gold mark, with no canvas, in the trophy metal', async () => {
+      const { getByTestId, queryByTestId } = await renderGroup([
+        encounter({ sectionId: 'sec-63', direction: 'same', isPr: true }),
+      ]);
+
+      expect(queryByTestId('section-inline-trophy-0-canvas')).toBeNull();
+      expect(getByTestId('section-inline-trophy-0-glyph')).toHaveStyle({
+        color: trophyMetal(false).top,
+      });
     });
 
     it('labels an under-coverage pass without a trophy', async () => {

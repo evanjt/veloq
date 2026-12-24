@@ -11,6 +11,10 @@ import { OAUTH } from '@/features/auth/light';
 import { TIME } from '@/shared/app/time';
 import { ensurePushKey } from '@/shared/app/pushKey';
 import { ensurePushReleaseKey, readPushReleaseKey } from './pushReleaseKey';
+import {
+  getNotificationPreferences,
+  useNotificationPreferences,
+} from '../../stores/NotificationPreferencesStore';
 
 const log = debug.create('PushToken');
 
@@ -267,6 +271,12 @@ export async function registerPushToken(athleteId: string): Promise<boolean> {
 
     if (response.ok) {
       log.log('Push token registered');
+      // The server moved the row to this athlete, so a release left for another one has nothing
+      // to remove.
+      const { pendingUnregisterAthleteId } = getNotificationPreferences();
+      if (pendingUnregisterAthleteId !== null && pendingUnregisterAthleteId !== athleteId) {
+        useNotificationPreferences.getState().clearPendingUnregister();
+      }
       await AsyncStorage.multiSet([
         [TOKEN_REGISTERED_KEY, token],
         [TOKEN_REFRESHED_AT_KEY, `${Date.now()}:${athleteId}`],

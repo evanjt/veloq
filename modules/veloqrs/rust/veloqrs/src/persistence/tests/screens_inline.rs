@@ -902,6 +902,144 @@ fn test_insights_recent_section_record_reaches_the_screen() {
     assert_eq!(bundle.recent_prs[0].delta_seconds, Some(20.0));
 }
 
+/// Scenario: a section whose every lap in the record's direction was projected
+/// to its gates, and whose newest lap set the record. A control has the same
+/// laps timed between the gates.
+/// Expected behaviour: the recent record row says its best is estimated, and
+/// the measured one does not.
+#[test]
+fn test_insights_recent_record_on_estimated_laps_is_marked_estimated() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("directory");
+    let params = coverage_params();
+
+    let measured_path = dir.path().join("recent_measured.db");
+    let measured = engine_with_a_recent_section_record(measured_path.to_str().unwrap());
+    let rows = pooled_insights_data(&measured, &params).recent_prs;
+    assert_eq!(rows.len(), 1);
+    assert!(!rows[0].best_estimated);
+
+    let path = dir.path().join("recent_estimated.db");
+    let engine = engine_with_a_recent_section_record(path.to_str().unwrap());
+    engine
+        .db
+        .execute("UPDATE section_activities SET projected_m = 25.0", [])
+        .expect("projection");
+    let rows = pooled_insights_data(&engine, &params).recent_prs;
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].best_time, 180.0);
+    assert!(rows[0].best_estimated);
+}
+
+/// Adds a section ridden on each outing, given as (activity, date, lap time),
+/// with the traversal rows the detector writes for each one.
+fn add_ridden_section(
+    engine: &mut crate::persistence::PersistentEngine,
+    section_id: &str,
+    outings: &[(&str, i64, f64)],
+) {
+    for &(activity_id, date, _) in outings {
+        engine
+            .add_activity(activity_id.into(), track(60), "Ride".into())
+            .expect("add");
+        engine
+            .set_activity_metrics(vec![crate::types::ActivityMetrics {
+                activity_id: activity_id.into(),
+                name: format!("Fixture {activity_id}"),
+                date,
+                distance: 1000.0,
+                moving_time: 300,
+                elapsed_time: 300,
+                elevation_gain: 0.0,
+                avg_hr: None,
+                avg_power: None,
+                sport_type: "Ride".into(),
+                training_load: None,
+                ftp: None,
+                power_zone_times: None,
+                hr_zone_times: None,
+            }])
+            .expect("metrics");
+    }
+    let polyline = serde_json::to_string(&track(30)).expect("polyline");
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                                   distance_meters, disabled, version, source_activity_id)
+             VALUES (?1, 'auto', ?1, 'Ride', ?2, 800.0, 0, 1, NULL)",
+            rusqlite::params![section_id, polyline],
+        )
+        .expect("section");
+    for &(activity_id, _, lap_time) in outings {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, direction,
+                     start_index, end_index, distance_meters, lap_time, lap_pace, excluded)
+                 VALUES (?1, ?2, 'same', 0, 40, 800.0, ?3, ?4, 0)",
+                rusqlite::params![section_id, activity_id, lap_time, 800.0 / lap_time],
+            )
+            .expect("traversal");
+    }
+}
+
+#[test]
+fn test_insights_recent_prs_newest_first_with_visits_breaking_ties() {
+    // Scenario: `often` is ridden five times with a record set 13 days ago, `fresh` is ridden
+    // three times with a record set an hour ago, and `tied` is ridden four times with a record
+    // set at the same moment as `fresh`.
+    // Expected behaviour: the newest record leads, and between records set at the same moment
+    // the more visited section leads, so the insights cap keeps the newest records.
+    const DAY: i64 = 86_400;
+    let _serial = crate::test_globals::serial_global_state();
+    crate::persistence::read_cache::clear();
+    let dir = tempfile::TempDir::new().expect("directory");
+    let path = dir.path().join("recent_prs_order.db");
+    let mut engine =
+        crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+    let now = coverage_params().current_end as i64;
+    let hour_ago = now - 3_600;
+    add_ridden_section(
+        &mut engine,
+        "often",
+        &[
+            ("often-1", now - 20 * DAY, 250.0),
+            ("often-2", now - 16 * DAY, 245.0),
+            ("often-record", now - 13 * DAY, 180.0),
+            ("often-4", now - 9 * DAY, 230.0),
+            ("often-5", now - 5 * DAY, 240.0),
+        ],
+    );
+    add_ridden_section(
+        &mut engine,
+        "fresh",
+        &[
+            ("fresh-record", hour_ago, 200.0),
+            ("fresh-2", now - 2 * DAY, 230.0),
+            ("fresh-3", now - 4 * DAY, 240.0),
+        ],
+    );
+    add_ridden_section(
+        &mut engine,
+        "tied",
+        &[
+            ("tied-record", hour_ago, 210.0),
+            ("tied-2", now - 2 * DAY, 220.0),
+            ("tied-3", now - 4 * DAY, 230.0),
+            ("tied-4", now - 6 * DAY, 240.0),
+        ],
+    );
+    let mut params = coverage_params();
+    params.recent_pr_window_days = 14;
+    let order: Vec<String> = pooled_insights_data(&engine, &params)
+        .recent_prs
+        .into_iter()
+        .map(|pr| pr.section_id)
+        .collect();
+    assert_eq!(order, ["tied", "fresh", "often"]);
+}
+
 /// The fixture's newest record is 1_700_172_800, set on its third outing.
 fn params_a_fortnight_after_the_record() -> crate::FfiInsightsParams {
     let mut params = coverage_params();
@@ -2825,8 +2963,10 @@ fn the_widget_read_takes_the_typical_load_from_the_same_sport_in_the_four_weeks_
 /// snapshot naming it as the run that raised it.
 ///
 /// Expected behaviour: the ride's detail read carries the recorded step
-/// (256 W before, 262 W after); the ride with no step and the run carry none,
-/// since the power card states only a ride's eFTP step.
+/// (256 W before, 262 W after); the ride with no step carries none. The run
+/// carries its critical speed step in m/s, with the pace it reached and the
+/// seconds it gained in both unit systems. The power card states only a
+/// ride's step, so it is the card that filters by unit.
 #[test]
 fn activity_detail_reads_the_fitness_step_the_push_states() {
     let _serial = crate::test_globals::serial_global_state();
@@ -2879,7 +3019,18 @@ fn activity_detail_reads_the_fitness_step_the_push_states() {
             .fitness_step
             .is_none()
     );
-    assert!(engine.activity_detail_data("run", 1).fitness_step.is_none());
+    let run_step = engine
+        .activity_detail_data("run", 1)
+        .fitness_step
+        .expect("the run's critical speed step");
+    assert_eq!(
+        (run_step.before, run_step.after, run_step.unit.as_str()),
+        (3.70, 3.80, "m/s")
+    );
+    assert_eq!(run_step.pace_metric_text.as_deref(), Some("4:23"));
+    assert_eq!(run_step.pace_imperial_text.as_deref(), Some("7:04"));
+    assert_eq!(run_step.seconds_metric, Some(7));
+    assert_eq!(run_step.seconds_imperial, Some(11));
     crate::persistence::read_cache::close();
 }
 
@@ -3630,4 +3781,237 @@ fn an_athletes_stored_figure_is_neither_read_nor_listed() {
             .collect::<Vec<_>>(),
         vec![(250.0, crate::FfiThresholdSource::Garmin)]
     );
+}
+
+/// Scenario: an activity sits in the ledger of a section that merged away, in
+/// the record move that handed another activity its record, in a reference
+/// anchor and in a re-cut that also carries a record move.
+///
+/// Expected behaviour: the activity read keeps the rows of the section that
+/// is gone, under the name the ledger kept and with the live section that took
+/// its ground, lists the record it gained or lost and the reference it was
+/// anchored as, and shows a record move folded into a re-cut once, on the
+/// re-cut.
+#[test]
+fn the_activity_read_keeps_the_changes_of_a_gone_section_and_lists_records_and_references() {
+    let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                distance_meters, is_user_defined, version, created_at)
+             VALUES ('s2', 'auto', 'Survivor', 'Ride', '[]', 1000.0, 0, 1, '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .expect("live section");
+    let row = |section: &str, at: &str, kind: &str, details: &str| {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_history (section_id, at, kind, details)
+                 VALUES (?1, ?2, ?3, ?4)",
+                rusqlite::params![section, at, kind, details],
+            )
+            .expect("history");
+    };
+    row(
+        "s1",
+        "2026-02-01T00:00:00Z",
+        "recut",
+        r#"{"around":["a1"],"around_judged":true}"#,
+    );
+    row(
+        "s1",
+        "2026-02-02T00:00:00Z",
+        "merged",
+        r#"{"into":"s2","name":"Old climb","around":["a1"],"around_judged":true}"#,
+    );
+    row(
+        "s2",
+        "2026-03-01T00:00:00Z",
+        "pr_rebased",
+        r#"{"sport":"Ride","direction":"same","from_activity_id":"a1","from_time":100.0,"to_activity_id":"a2","to_time":90.0}"#,
+    );
+    row(
+        "s2",
+        "2026-04-01T00:00:00Z",
+        "reference_anchored",
+        r#"{"activity":"a1","start_index":0,"end_index":4}"#,
+    );
+    row(
+        "s2",
+        "2026-05-01T00:00:00Z",
+        "recut",
+        r#"{"around":["a1"],"around_judged":true}"#,
+    );
+    row(
+        "s2",
+        "2026-05-01T00:00:00Z",
+        "pr_rebased",
+        r#"{"sport":"Ride","direction":"same","from_activity_id":"a1","from_time":90.0,"to_activity_id":"a3","to_time":80.0}"#,
+    );
+
+    let read = |activity: &str| {
+        let mut changes = engine.activity_detail_data(activity, 1).ledger_changes;
+        changes.sort_by(|a, b| a.at.cmp(&b.at).then(a.relation.cmp(&b.relation)));
+        changes
+    };
+    let summary = |activity: &str| -> Vec<(String, String, String, bool, Option<String>)> {
+        read(activity)
+            .into_iter()
+            .map(|c| {
+                (
+                    c.section_id,
+                    c.kind,
+                    c.relation,
+                    c.available,
+                    c.survivor.map(|s| s.id),
+                )
+            })
+            .collect()
+    };
+    let row_of = |s: &str, k: &str, r: &str, available: bool, survivor: Option<&str>| {
+        (
+            s.to_string(),
+            k.to_string(),
+            r.to_string(),
+            available,
+            survivor.map(str::to_string),
+        )
+    };
+
+    assert_eq!(
+        summary("a1"),
+        vec![
+            row_of("s1", "recut", "around", false, Some("s2")),
+            row_of("s1", "merged", "around", false, Some("s2")),
+            row_of("s2", "pr_rebased", "record_lost", true, None),
+            row_of("s2", "reference_anchored", "reference", true, None),
+            row_of("s2", "recut", "around", true, None),
+        ],
+        "the recut's own record move is not listed a second time"
+    );
+    let gone = read("a1");
+    assert_eq!(gone[0].section_name.as_deref(), Some("Old climb"));
+    assert_eq!(
+        gone[0].survivor.as_ref().and_then(|s| s.name.as_deref()),
+        Some("Survivor")
+    );
+    assert_eq!(gone[2].section_name.as_deref(), Some("Survivor"));
+
+    assert_eq!(
+        summary("a2"),
+        vec![row_of("s2", "pr_rebased", "record_gained", true, None)]
+    );
+    assert_eq!(
+        summary("a3"),
+        vec![row_of("s2", "pr_rebased", "record_gained", true, None)],
+        "a record move folded into a re-cut that names another ride is still its own row"
+    );
+}
+
+/// Scenario: a re-cut names one copy of a ride, and that copy then joins a
+/// second copy which joins the copy that stays. A later re-cut names two of
+/// the copies at once.
+///
+/// Expected behaviour: each copy of the ride, the one that stays and the ones
+/// that joined it, lists each change once, whichever key the activity read is
+/// opened under.
+#[test]
+fn every_copy_of_a_joined_ride_lists_each_change_that_named_one_of_them_once() {
+    let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                distance_meters, is_user_defined, version, created_at)
+             VALUES ('s1', 'auto', 'Line', 'Ride', '[]', 1000.0, 0, 1, '2026-01-01T00:00:00Z')",
+            [],
+        )
+        .expect("section");
+    for (at, details) in [
+        (
+            "2026-02-01T00:00:00Z",
+            r#"{"around":["phone"],"around_judged":true}"#,
+        ),
+        (
+            "2026-03-01T00:00:00Z",
+            r#"{"around":["phone","watch"],"around_judged":true}"#,
+        ),
+    ] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_history (section_id, at, kind, details)
+                 VALUES ('s1', ?1, 'recut', ?2)",
+                rusqlite::params![at, details],
+            )
+            .expect("recut");
+    }
+    crate::persistence::ride_sources::record_merge(&engine.db, "phone", "watch")
+        .expect("phone joins watch");
+    crate::persistence::ride_sources::record_merge(&engine.db, "watch", "intervals")
+        .expect("watch joins intervals");
+
+    for id in ["intervals", "watch", "phone"] {
+        let listed: Vec<(String, String)> = engine
+            .activity_detail_data(id, 1)
+            .ledger_changes
+            .into_iter()
+            .map(|change| (change.at, change.relation))
+            .collect();
+        assert_eq!(
+            listed,
+            [
+                ("2026-03-01T00:00:00Z".to_string(), "around".to_string()),
+                ("2026-02-01T00:00:00Z".to_string(), "around".to_string()),
+            ],
+            "opened as {id}: each change lists once, newest first"
+        );
+    }
+}
+
+/// Scenario: an athlete east of Greenwich raised FTP from 240 to 255 in the sport
+/// settings this morning, after the last ride intervals.icu scored. It is 08:00
+/// on the wall clock and ten hours earlier by the true instant.
+///
+/// Expected behaviour: the Thresholds page answers 255, since activity dates are
+/// wall-clock seconds and "now" is the wall clock.
+#[test]
+fn the_thresholds_page_reads_the_wall_clock_for_a_figure_from_this_morning() {
+    let (_dir, engine) = days_engine();
+    let today = 20_000 * 86_400_i64;
+    for (id, date) in [("i1", today - 86_400), ("i2", today + 7 * 3_600 + 1_800)] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO served_thresholds (activity_id, field, sport, date, value)
+                 VALUES (?1, 'icu_ftp', 'Ride', ?2, 240)",
+                rusqlite::params![id, date],
+            )
+            .unwrap();
+    }
+    engine
+        .db
+        .execute(
+            "INSERT INTO sport_settings (id, data, updated_at) VALUES ('current', ?, 0)",
+            [r#"[{"types":["Ride"],"ftp":255}]"#],
+        )
+        .unwrap();
+    let wall = today + 8 * 3_600;
+    let clock = crate::clock::Clock {
+        now_seconds: wall - 10 * 3_600,
+        now_wall_seconds: wall,
+    };
+
+    let screen = super::thresholds_screen_on(&engine.db, clock);
+
+    assert_eq!(
+        ride_figure(&screen, crate::FfiThresholdField::Ftp).value,
+        Some(255.0)
+    );
+    let held = crate::persistence::fitness::sport_settings::thresholds_now_on(
+        &engine.db, "Ride", clock,
+    );
+    assert_eq!(held.ftp.map(|figure| figure.value), Some(255.0));
 }

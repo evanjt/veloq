@@ -5,6 +5,7 @@
 // come from the app's shared chart modules.
 
 import { finiteExtent } from '@/shared/charts/extent';
+import { minMaxBuckets } from '@/shared/charts/minMaxBuckets';
 import {
   durationTicks,
   niceScale,
@@ -483,11 +484,13 @@ export function indexRange(xs: readonly number[], low: number, high: number): In
 }
 
 /**
- * The sample indexes a zoomed lane draws: those from `low` to `high`, thinned
- * evenly to at most `limit` with both ends kept.
+ * The sample indexes a zoomed lane draws when it holds several series: every
+ * sample of the range up to `limit`, else the first, lowest, highest and last
+ * sample of each of `limit` spans of every series, so a short peak survives.
  */
-export function visibleIndexes(
+export function thinnedIndexes(
   xs: readonly number[],
+  series: readonly (readonly number[])[],
   low: number,
   high: number,
   limit: number
@@ -496,11 +499,14 @@ export function visibleIndexes(
   if (!range) return [];
   const count = range.to - range.from + 1;
   if (count <= limit) return Array.from({ length: count }, (_, i) => range.from + i);
-  const picked = new Set<number>();
-  for (let i = 0; i < limit; i++) {
-    picked.add(range.from + Math.round((i * (count - 1)) / (limit - 1)));
+  const shownXs = xs.slice(range.from, range.to + 1);
+  const picked = new Set<number>([0, count - 1]);
+  for (const values of series) {
+    for (const i of minMaxBuckets(shownXs, values.slice(range.from, range.to + 1), limit)) {
+      picked.add(i);
+    }
   }
-  return [...picked];
+  return [...picked].sort((a, b) => a - b).map((i) => range.from + i);
 }
 
 // --- Sparklines ------------------------------------------------------------

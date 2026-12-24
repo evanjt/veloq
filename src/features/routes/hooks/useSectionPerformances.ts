@@ -269,16 +269,24 @@ export function useSectionTimeStreamSync(
     [allActivityIds, knownMissingIds]
   );
 
+  // The effect is keyed by what the lists hold, not by their identity. A section
+  // re-read builds new arrays with the same activities, and an identity key
+  // restarted the wait on each one, so a settled section went back to a
+  // shimmer for the full timeout. `null` and `[]` differ: the first asks the
+  // engine for the gap, the second says there is none.
+  const idsKey = JSON.stringify(allActivityIds);
+  const knownKey = JSON.stringify(knownMissingIds ?? null);
+
   // The activity set and fetch key of the run before, so a run on the same
   // set under a new key is known to be a retry.
-  const lastRun = useRef<{ ids: string[]; key: number } | null>(null);
+  const lastRun = useRef<{ idsKey: string; key: number } | null>(null);
 
-  // Fetch missing streams when the activity set changes or refetch is triggered
+  // Fetch missing streams when the set or its gap changes, or a refetch is asked for
   useEffect(() => {
     setFetchComplete(false);
     setOutstanding(0);
-    const isRetry = lastRun.current?.ids === allActivityIds && lastRun.current.key !== fetchKey;
-    lastRun.current = { ids: allActivityIds, key: fetchKey };
+    const isRetry = lastRun.current?.idsKey === idsKey && lastRun.current.key !== fetchKey;
+    lastRun.current = { idsKey, key: fetchKey };
     const run = new AbortController();
     // An empty list settles inside, so there is one exit and one cleanup.
     fetchMissingStreams(run.signal, isRetry).catch(() => {
@@ -287,8 +295,8 @@ export function useSectionTimeStreamSync(
       setFetchComplete(true);
     });
     return () => run.abort();
-    // eslint-disable-next-line react-hooks/exhaustive-deps -- The fetch key retries the current activity set.
-  }, [allActivityIds, fetchKey]);
+    // eslint-disable-next-line react-hooks/exhaustive-deps -- The keys stand for the arrays.
+  }, [idsKey, knownKey, fetchKey]);
 
   const refetch = useCallback(() => {
     setFetchKey((k) => k + 1);

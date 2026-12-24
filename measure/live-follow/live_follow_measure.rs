@@ -3,9 +3,10 @@
 //!
 //! Each corpus is folded cold. Every pass is timed by the engine's own
 //! `time_pass`, which is the figure the follower is judged against. An
-//! activity is then replayed at 1 Hz against 1, 4 and 8 of the lines it
-//! passes over, each in the direction it was passed, beside the same number
-//! of lines it only goes near. A line is what a small device would hold: at
+//! activity is then replayed at 1 Hz against 8, 16, 24, 40 and all of the
+//! lines it passes over that an earlier activity had passed in the same
+//! direction, most recent first, beside the same number of lines it only goes
+//! near. A line is what a small device would hold: at
 //! most `LINE_POINTS` points, with the best other pass's elapsed time at each.
 //!
 //! Nothing here prints a coordinate, an activity id, a section name or a
@@ -550,6 +551,13 @@ struct Rules {
     heading_base_m: f64,
     /// How far ahead the search reaches for each metre moved with no progress.
     reach_factor: f64,
+    /// Seconds a following that has gone off the line is hidden and kept,
+    /// waiting for the run to come back to it. Zero abandons it at once.
+    keep_s: f64,
+    /// How far before the place it left a returning fix may sit and still resume.
+    return_back_m: f64,
+    /// How far ahead a return is searched for each metre covered while hidden.
+    return_reach: f64,
 }
 
 impl Rules {
@@ -568,6 +576,17 @@ impl Rules {
         confirm_m: 100.0,
         heading_base_m: 0.0,
         reach_factor: 0.0,
+        keep_s: 0.0,
+        return_back_m: 50.0,
+        return_reach: 1.5,
+    };
+
+    /// The rules a device would run: a following that leaves the line is hidden
+    /// and kept for five minutes, and a stall is 300 m.
+    const DEVICE: Self = Self {
+        stall_m: 300.0,
+        keep_s: 300.0,
+        ..Self::DEFAULT
     };
 }
 
@@ -582,6 +601,8 @@ struct On {
     since_progress_m: f64,
     mid_gap: Option<f64>,
     shown: bool,
+    /// When the following went off the line and is being kept.
+    hidden_since: Option<f64>,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -668,34 +689,65 @@ impl Follower {
                     since_progress_m: 0.0,
                     mid_gap: None,
                     shown: along >= cfg.confirm_m.min(line.len / 2.0),
+                    hidden_since: None,
                 });
                 None
             }
             Some(mut on) => {
                 on.since_progress_m += step;
-                // Ground covered off the line widens the search ahead by as much again.
-                let forward = cfg
-                    .forward_window_m
-                    .max(cfg.reach_factor * on.since_progress_m);
-                let (away, along, seg) =
-                    line.locate_within(p, on.seg, on.progress, cfg.back_window_m, forward);
-                if away > cfg.corridor_m {
-                    on.off += 1;
+                if let Some(since) = on.hidden_since {
+                    // Kept while hidden: the search ahead widens with the ground
+                    // covered, and a fix back on the line, not far behind where it
+                    // left, brings the following back.
+                    if t - since > cfg.keep_s {
+                        self.on = None;
+                        return Some(Event::Abandon {
+                            enter_t: on.enter_t,
+                            t,
+                            stalled: false,
+                            shown: on.shown,
+                        });
+                    }
+                    let forward = cfg
+                        .forward_window_m
+                        .max(cfg.return_reach * on.since_progress_m);
+                    let (away, along, seg) =
+                        line.locate_within(p, on.seg, on.progress, cfg.return_back_m, forward);
+                    if away <= cfg.corridor_m && along >= on.progress - cfg.return_back_m {
+                        on.hidden_since = None;
+                        on.off = 0;
+                        if along > on.progress {
+                            on.progress = along;
+                            on.seg = seg;
+                            on.since_progress_m = 0.0;
+                            on.last_progress_t = t;
+                        }
+                    }
                 } else {
-                    on.off = 0;
-                    if along > on.progress {
-                        on.progress = along;
-                        on.seg = seg;
-                        on.since_progress_m = 0.0;
-                        on.last_progress_t = t;
-                        on.speed = 0.7 * on.speed + 0.3 * (step / dt);
-                        on.shown |= on.progress >= cfg.confirm_m.min(line.len / 2.0);
-                        if on.mid_gap.is_none()
-                            && on.progress >= line.len / 2.0
-                            && let Some(best) = best
-                        {
-                            on.mid_gap =
-                                Some((t - on.enter_t) - line.time_at(best, on.progress));
+                    // Ground covered off the line widens the search ahead by as much again.
+                    let forward = cfg
+                        .forward_window_m
+                        .max(cfg.reach_factor * on.since_progress_m);
+                    let (away, along, seg) =
+                        line.locate_within(p, on.seg, on.progress, cfg.back_window_m, forward);
+                    if away > cfg.corridor_m {
+                        on.off += 1;
+                    } else {
+                        on.off = 0;
+                        if along > on.progress {
+                            on.progress = along;
+                            on.seg = seg;
+                            on.since_progress_m = 0.0;
+                            on.last_progress_t = t;
+                            on.speed = 0.7 * on.speed + 0.3 * (step / dt);
+                            on.shown |= on.progress >= cfg.confirm_m.min(line.len / 2.0);
+                            if on.mid_gap.is_none()
+                                && on.progress >= line.len / 2.0
+                                && let Some(best) = best
+                            {
+                                on.mid_gap =
+                                    Some((t - on.enter_t) - line.time_at(best, on.progress));
+                            }
                         }
                     }
                 }
@@ -718,7 +770,20 @@ impl Follower {
                         mid_gap: on.mid_gap,
                     });
                 }
-                if on.off >= cfg.off_fixes || on.since_progress_m > cfg.stall_m {
+                let hiding = on.hidden_since.is_some();
+                let leaves = on.off >= cfg.off_fixes || (!hiding && on.since_progress_m > cfg.stall_m);
+                if leaves && !hiding && cfg.keep_s > 0.0 && on.off >= cfg.off_fixes {
+                    let short = line.len - on.progress;
+                    let finished = short <= cfg.short_m
+                        && on.progress >= cfg.min_progress * line.len
+                        && on.speed >= 0.5;
+                    if !finished {
+                        on.hidden_since = Some(t);
+                        self.on = Some(on);
+                        return None;
+                    }
+                }
+                if leaves && !hiding {
                     self.on = None;
                     let short = line.len - on.progress;
                     if short <= cfg.short_m
@@ -772,6 +837,37 @@ static DEBUG_LEFT: std::sync::atomic::AtomicI64 = std::sync::atomic::AtomicI64::
 
 const CELL_M: f64 = 200.0;
 
+/// The lines a run may be offered: those a different, earlier run passed in
+/// the same direction. A section first passed by a later run is not offered to
+/// an earlier one, since nobody held it then. Most recent earlier pass first,
+/// then the more often passed.
+fn lines_known_before(
+    sections: &[Section],
+    order: &[Option<i64>],
+    a: usize,
+) -> Vec<(usize, bool)> {
+    let Some(now) = order[a] else {
+        return Vec::new();
+    };
+    let mut known: Vec<((i64, usize), (usize, bool))> = Vec::new();
+    for (si, s) in sections.iter().enumerate() {
+        for reverse in [false, true] {
+            let earlier: Vec<i64> = s
+                .passes
+                .iter()
+                .filter(|p| p.reverse == reverse && p.activity != a)
+                .filter_map(|p| order[p.activity])
+                .filter(|d| *d < now)
+                .collect();
+            if let Some(latest) = earlier.iter().max() {
+                known.push(((*latest, earlier.len()), (si, reverse)));
+            }
+        }
+    }
+    known.sort_by(|x, y| y.0.cmp(&x.0).then(x.1.cmp(&y.1)));
+    known.into_iter().map(|(_, line)| line).collect()
+}
+
 fn cell_of(p: &GpsPoint) -> (i64, i64) {
     let lat_step = CELL_M / METRES_PER_DEGREE;
     let lng_step = CELL_M / (METRES_PER_DEGREE * p.latitude.to_radians().cos().max(0.1));
@@ -779,15 +875,6 @@ fn cell_of(p: &GpsPoint) -> (i64, i64) {
         (p.latitude / lat_step).floor() as i64,
         (p.longitude / lng_step).floor() as i64,
     )
-}
-
-fn hash(text: &str, salt: u64) -> u64 {
-    let mut h = 0xcbf2_9ce4_8422_2325u64 ^ salt.wrapping_mul(0x9e37_79b9_7f4a_7c15);
-    for b in text.bytes() {
-        h ^= u64::from(b);
-        h = h.wrapping_mul(0x0000_0100_0000_01b3);
-    }
-    h
 }
 
 /// One fix a second, each placed between the two samples either side of it.
@@ -1086,6 +1173,11 @@ fn measure(c: &Corpus, cfg: &Rules) -> BTreeMap<(usize, Variant), Tally> {
         }
     }
 
+    let order: Vec<Option<i64>> = c
+        .tracks
+        .iter()
+        .map(|(id, _)| c.starts.get(id).copied())
+        .collect();
     let mut out: BTreeMap<(usize, Variant), Tally> = BTreeMap::new();
     for (a, (id, track)) in c.tracks.iter().enumerate() {
         let Some(seconds) = c.seconds.get(id) else {
@@ -1118,9 +1210,14 @@ fn measure(c: &Corpus, cfg: &Rules) -> BTreeMap<(usize, Variant), Tally> {
             .collect();
         near.sort_by(|x, y| y.cmp(x));
 
-        for want in [1usize, 4, 8] {
-            let mut chosen = by_activity[a].clone();
-            chosen.sort_by_key(|(si, rev)| hash(id, (*si as u64) << 8 | u64::from(*rev) | (want as u64) << 40));
+        // Lines this run passes and an earlier run passed before it, ranked.
+        let held: Vec<(usize, bool)> = lines_known_before(&sections, &order, a)
+            .into_iter()
+            .filter(|line| by_activity[a].contains(line))
+            .collect();
+        // 100_000 is every held line.
+        for want in [8usize, 16, 24, 40, 100_000] {
+            let mut chosen = held.clone();
             chosen.truncate(want);
             let decoys: Vec<(usize, bool)> = near
                 .iter()
@@ -1152,11 +1249,16 @@ fn measure(c: &Corpus, cfg: &Rules) -> BTreeMap<(usize, Variant), Tally> {
                     let Some(line) = line.as_ref() else {
                         continue;
                     };
-                    // The best timed pass in this direction by another activity.
+                    // The best timed pass in this direction from an earlier activity.
                     let best_pass = section
                         .passes
                         .iter()
-                        .filter(|p| p.activity != a && p.reverse == *reverse && p.time.is_some())
+                        .filter(|p| {
+                            p.activity != a
+                                && p.reverse == *reverse
+                                && p.time.is_some()
+                                && order[p.activity].zip(order[a]).is_some_and(|(b, n)| b < n)
+                        })
                         .min_by(|x, y| x.time.unwrap().total_cmp(&y.time.unwrap()));
                     let best = best_pass.and_then(|p| {
                         let (bid, btrack) = &c.tracks[p.activity];
@@ -1293,7 +1395,7 @@ fn measure(c: &Corpus, cfg: &Rules) -> BTreeMap<(usize, Variant), Tally> {
                                     }
                                 }
                                 if geometry
-                                    && want == 4
+                                    && want == 8
                                     && variant == VARIANTS[2]
                                     && DEBUG_LEFT.fetch_sub(1, std::sync::atomic::Ordering::Relaxed) > 0
                                 {
@@ -1514,7 +1616,11 @@ fn env_f64(key: &str, default: f64) -> f64 {
 #[test]
 #[ignore = "a measurement over the corpora, minutes long"]
 fn live_follow_measure() {
-    let d = Rules::DEFAULT;
+    let d = if std::env::var("LF_DEVICE").is_ok_and(|v| v == "1") {
+        Rules::DEVICE
+    } else {
+        Rules::DEFAULT
+    };
     let cfg = Rules {
         join_m: env_f64("LF_JOIN_M", d.join_m),
         entry_across_m: env_f64("LF_ENTRY_ACROSS_M", d.entry_across_m),
@@ -1530,6 +1636,9 @@ fn live_follow_measure() {
         confirm_m: env_f64("LF_CONFIRM_M", d.confirm_m),
         heading_base_m: env_f64("LF_HEADING_BASE_M", d.heading_base_m),
         reach_factor: env_f64("LF_REACH_FACTOR", d.reach_factor),
+        keep_s: env_f64("LF_KEEP_S", d.keep_s),
+        return_back_m: env_f64("LF_RETURN_BACK_M", d.return_back_m),
+        return_reach: env_f64("LF_RETURN_REACH", d.return_reach),
     };
     DEBUG_LEFT.store(
         env_f64("LF_DEBUG", 0.0) as i64,
@@ -1557,5 +1666,119 @@ fn live_follow_measure() {
         }
         print_table("Public corpus, the busiest loggers pooled", &total);
         print_misses(&total);
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn gp(x_m: f64, y_m: f64) -> GpsPoint {
+        GpsPoint::new(y_m / METRES_PER_DEGREE, x_m / METRES_PER_DEGREE)
+    }
+
+    /// A straight line east, 1000 m, a point every 10 m.
+    fn east_line() -> FieldLine {
+        let pts: Vec<GpsPoint> = (0..=100).map(|i| gp(f64::from(i) * 10.0, 0.0)).collect();
+        FieldLine::new(&pts, Thin::Whole, GateFrom::Line).unwrap()
+    }
+
+    /// A run at 5 m/s along the line that is 200 m north of it from 60 s to 180 s.
+    fn run_with_detour(line: &FieldLine, cfg: &Rules) -> Vec<Event> {
+        let mut follower = Follower::default();
+        let mut events = Vec::new();
+        for t in 0..=210 {
+            let x = (f64::from(t) * 5.0).min(1000.0);
+            let y = if (60..180).contains(&t) { 200.0 } else { 0.0 };
+            let p = line.frame.to(&gp(x, y));
+            events.extend(follower.push(line, cfg, p, f64::from(t), None));
+        }
+        events
+    }
+
+    fn abandoned(events: &[Event]) -> bool {
+        events.iter().any(|e| matches!(e, Event::Abandon { .. }))
+    }
+
+    #[test]
+    fn a_run_that_leaves_for_two_minutes_and_returns_ahead_finishes() {
+        let line = east_line();
+        let events = run_with_detour(&line, &Rules::DEVICE);
+        assert_eq!(events.len(), 1, "{events:?}");
+        match events[0] {
+            Event::Finish {
+                enter_t, exit_t, ..
+            } => {
+                assert!(enter_t.abs() < 2.0, "{enter_t}");
+                assert!((exit_t - 200.0).abs() < 2.0, "{exit_t}");
+            }
+            Event::Abandon { .. } => panic!("abandoned: {events:?}"),
+        }
+    }
+
+    #[test]
+    fn without_keeping_the_same_run_is_abandoned() {
+        let line = east_line();
+        let events = run_with_detour(&line, &Rules::DEFAULT);
+        assert!(abandoned(&events));
+        assert!(!events.iter().any(|e| matches!(e, Event::Finish { .. })));
+    }
+
+    #[test]
+    fn a_run_gone_for_longer_than_the_keep_is_abandoned() {
+        let line = east_line();
+        let cfg = Rules {
+            keep_s: 60.0,
+            ..Rules::DEVICE
+        };
+        let events = run_with_detour(&line, &cfg);
+        assert!(abandoned(&events));
+        assert!(!events.iter().any(|e| matches!(e, Event::Finish { .. })));
+    }
+
+    fn section_with(passes: &[(usize, bool)]) -> Section {
+        Section {
+            polyline: Vec::new(),
+            passes: passes
+                .iter()
+                .map(|(activity, reverse)| Pass {
+                    activity: *activity,
+                    reverse: *reverse,
+                    start_index: 0,
+                    end_index: 2,
+                    time: Some(60.0),
+                    estimated: false,
+                })
+                .collect(),
+            touched: HashSet::new(),
+            partials: Vec::new(),
+            cells: HashSet::new(),
+        }
+    }
+
+    #[test]
+    fn a_section_first_passed_by_a_later_run_is_not_offered_to_an_earlier_one() {
+        // Activity 0 is dated before 1. Section 0 was passed by both, section 1 only by 1.
+        let sections = [
+            section_with(&[(0, false), (1, false)]),
+            section_with(&[(1, false)]),
+        ];
+        let order = [Some(100), Some(200)];
+        assert!(lines_known_before(&sections, &order, 0).is_empty());
+        assert_eq!(lines_known_before(&sections, &order, 1), vec![(0, false)]);
+    }
+
+    #[test]
+    fn only_directions_already_run_are_offered_and_undated_runs_offer_nothing() {
+        let sections = [section_with(&[(0, false), (1, true), (2, false)])];
+        let order = [Some(100), Some(200), Some(300)];
+        assert_eq!(lines_known_before(&sections, &order, 1), vec![(0, false)]);
+        assert_eq!(
+            lines_known_before(&sections, &order, 2),
+            vec![(0, true), (0, false)]
+        );
+        let undated = [Some(100), None, Some(300)];
+        assert!(lines_known_before(&sections, &undated, 1).is_empty());
+        assert_eq!(lines_known_before(&sections, &undated, 2), vec![(0, false)]);
     }
 }

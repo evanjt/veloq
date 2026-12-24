@@ -354,7 +354,7 @@ jest.mock('@/shared/native/garminWatch', () => ({
   },
   watchStateDetail: () => ({ reason: null, knownWatches: mockWatch.known }),
   readWatchInfo: () =>
-    Promise.resolve({ watchName: mockWatch.watchName, installed: {}, versions: {} }),
+    Promise.resolve({ watchName: mockWatch.watchName, installed: {}, versions: {}, unknown: [] }),
 }));
 
 const { strength } = jest.requireMock('veloqrs') as {
@@ -370,6 +370,7 @@ interface TestSet {
   done: boolean;
   needsValue?: boolean;
   workingNo?: number;
+  side?: string;
 }
 
 function set(reps: number, weightKg: number, done = false): TestSet {
@@ -941,6 +942,97 @@ describe('the session screen', () => {
       'editReps',
       'setOptions',
     ]);
+  });
+
+  it('ticks a set from a VoiceOver double tap on the row, where iOS delivers it', async () => {
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40)])])
+    );
+    renderRecorder();
+    mockOpenSheet.mockResolvedValueOnce(true);
+
+    await act(async () => {
+      await fireEvent(screen.getByTestId('strength-set-0-0'), 'accessibilityTap');
+    });
+
+    expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+      exercise: 0,
+      set: 0,
+      field: 'reps',
+      ending: true,
+    });
+    expect(editsSent()).toEqual([]);
+  });
+
+  it('declares activate on Android, and it runs the same tick', async () => {
+    const original = Platform.OS;
+    Object.defineProperty(Platform, 'OS', { value: 'android', configurable: true });
+    try {
+      strength.getLiveStrengthSession.mockReturnValue(
+        session([exercise('Bench Press', [set(20, 40)])])
+      );
+      renderRecorder();
+      mockOpenSheet.mockResolvedValueOnce(true);
+      const row = screen.getByTestId('strength-set-0-0');
+      expect(row.props.accessibilityActions.map((a: { name: string }) => a.name)).toEqual([
+        'editWeight',
+        'editReps',
+        'setOptions',
+        'activate',
+      ]);
+
+      await act(async () => {
+        row.props.onAccessibilityAction({ nativeEvent: { actionName: 'activate' } });
+      });
+
+      expect(mockOpenSheet).toHaveBeenCalledWith('sheets/strength-set', {
+        exercise: 0,
+        set: 0,
+        field: 'reps',
+        ending: true,
+      });
+    } finally {
+      Object.defineProperty(Platform, 'OS', { value: original, configurable: true });
+    }
+  });
+
+  it('names a warm-up as a warm-up and a working set by its own number, on the row, menu and tick', () => {
+    const warmUp = { ...set(10, 20), warmUp: true };
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [warmUp, set(20, 40)])])
+    );
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-set-0-0').props.accessibilityLabel).toContain(
+      'strength.recorder.warmUpSet'
+    );
+    expect(screen.getByTestId('strength-set-0-1').props.accessibilityLabel).toContain(
+      'strength.recorder.setNumber:1'
+    );
+    expect(screen.getByTestId('strength-set-0-1').props.accessibilityLabel).not.toContain(
+      'strength.recorder.setNumber:2'
+    );
+    expect(screen.getByTestId('strength-set-0-1-done').props.accessibilityLabel).toBe(
+      'strength.recorder.markDone:strength.recorder.setNumber:1'
+    );
+
+    fireEvent.press(screen.getByTestId('strength-set-0-1-chip'));
+
+    expect(
+      screen.getByText('strength.recorder.moreOnSet:strength.recorder.setNumber:1')
+    ).toBeTruthy();
+  });
+
+  it('names a one-sided set with its side', () => {
+    const oneArm = session([
+      exercise('Single Arm Row', [{ ...set(10, 20), side: 'left' }], { oneSided: true }),
+    ]);
+    strength.getLiveStrengthSession.mockReturnValue(oneArm);
+    renderRecorder();
+
+    expect(screen.getByTestId('strength-set-0-0').props.accessibilityLabel).toContain(
+      'strength.recorder.setNameSide:strength.recorder.setNumber:1,strength.recorder.sideLeft'
+    );
   });
 
   it('shows the exercises grouped when the engine answers with a group', () => {

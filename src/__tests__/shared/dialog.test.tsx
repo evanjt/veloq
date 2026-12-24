@@ -9,10 +9,11 @@
  * recorder is never covered, so a dialog there shows at once.
  */
 import React from 'react';
-import { Alert, Modal, Platform } from 'react-native';
-import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { Alert, Dimensions, Modal, Platform, StyleSheet } from 'react-native';
+import { act, fireEvent, render, screen, within } from '@testing-library/react-native';
 
 import { uninstallDialogPresenter } from '../__shared__/dialogPresenter';
+import { layout } from '@/theme';
 import * as haptics from '@/shared/ui/haptics';
 import { DialogHost } from '@/shared/ui/DialogHost';
 import * as dialog from '@/shared/ui/dialog';
@@ -26,6 +27,7 @@ import {
 
 jest.mock('@/shared/ui/haptics', () => ({ medium: jest.fn() }));
 jest.mock('react-native-screens', () => ({
+  ...jest.requireActual('react-native-screens'),
   FullWindowOverlay: ({ children }: { children: React.ReactNode }) => children,
 }));
 
@@ -266,5 +268,36 @@ describe('on iOS', () => {
 
     expect(screen.getByText('Over a sheet')).toBeTruthy();
     jest.useRealTimers();
+  });
+});
+
+describe('a message taller than the window', () => {
+  const tall = Array.from({ length: 60 }, (_, index) => `Line ${index + 1}`).join('\n');
+
+  it('scrolls the title and message, and keeps the buttons below the scroll', () => {
+    inform({ title: 'Long notice', message: tall, dismissLabel: 'Got it' });
+
+    const scroll = screen.getByTestId('dialog-scroll');
+    expect(within(scroll).getByText('Long notice')).toBeTruthy();
+    expect(within(scroll).getByText(tall)).toBeTruthy();
+    expect(within(scroll).queryByText('Got it')).toBeNull();
+    expect(screen.getByText('Got it')).toBeTruthy();
+  });
+
+  it('caps the card under the window height', () => {
+    inform({ title: 'Long notice', message: tall, dismissLabel: 'Got it' });
+
+    const card = StyleSheet.flatten(screen.getByTestId('dialog-card').props.style);
+    expect(card.maxHeight).toBeGreaterThan(0);
+    expect(card.maxHeight).toBeLessThan(Dimensions.get('window').height);
+  });
+
+  it('does not stretch the card across a wide window', () => {
+    inform({ title: 'Short notice', dismissLabel: 'Got it' });
+
+    const card = StyleSheet.flatten(screen.getByTestId('dialog-card').props.style);
+    expect(card.alignSelf).not.toBe('stretch');
+    expect(card.width).toBe('100%');
+    expect(card.maxWidth).toBe(layout.maxContentWidth);
   });
 });

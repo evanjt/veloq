@@ -4,19 +4,14 @@
  * is; this is the only interactive element in the locked state.
  *
  * A screen reader, a switch or a keyboard produces no drag, so the track is
- * also one accessible button whose activate action unlocks. An assistive
- * activation is deliberate, which a stray touch is not, so pocket and rain
- * touches are still filtered by the slide.
+ * also one accessible button whose default action, a double tap on iOS and
+ * activate on Android, unlocks. An assistive activation is deliberate, which a
+ * stray touch is not, so pocket and rain touches are still filtered by the
+ * slide.
  */
 
 import React, { useRef, useCallback, useEffect } from 'react';
-import {
-  View,
-  StyleSheet,
-  Animated,
-  PanResponder,
-  type AccessibilityActionEvent,
-} from 'react-native';
+import { View, StyleSheet, Animated, PanResponder } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import * as haptics from '@/shared/ui/haptics';
 
@@ -37,10 +32,10 @@ import {
 import { motionSpring, motionTiming } from '@/shared/ui/reduceMotion';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { Icon } from '@/shared/ui/Icon';
+import { accessibleActions } from '@/shared/ui/accessibleActions';
 
 const HANDLE_SIZE = 48;
 const TRACK_HEIGHT = 56;
-const ACCESSIBILITY_ACTIONS = [{ name: 'activate' }];
 // How far the handle starts along the track when a back press meets the lock.
 const HINT_TRAVEL = HANDLE_SIZE / 2;
 
@@ -67,13 +62,6 @@ export function UnlockTrack({ onUnlock, hint = 0 }: { onUnlock: () => void; hint
       hasTriggeredRef.current = false;
     }, 300);
   }, [onUnlock, translateX]);
-
-  const onAccessibilityAction = useCallback(
-    (event: AccessibilityActionEvent) => {
-      if (event.nativeEvent.actionName === 'activate') handleUnlock();
-    },
-    [handleUnlock]
-  );
 
   useEffect(() => {
     if (hint === 0) return;
@@ -138,8 +126,7 @@ export function UnlockTrack({ onUnlock, hint = 0 }: { onUnlock: () => void; hint
       accessibilityRole="button"
       accessibilityLabel={t('recording.unlockControls')}
       accessibilityHint={t('recording.slideToUnlock')}
-      accessibilityActions={ACCESSIBILITY_ACTIONS}
-      onAccessibilityAction={onAccessibilityAction}
+      {...accessibleActions([], handleUnlock)}
       style={[styles.track, isDark && styles.trackDark]}
       onLayout={(e) => {
         trackWidthRef.current = e.nativeEvent.layout.width;

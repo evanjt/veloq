@@ -104,18 +104,41 @@ impl FirstBandDrawn {
 struct LoadedTracks<T = crate::heatmap::raster::ProjectedTrack> {
     tracks: HashMap<String, Arc<T>>,
     corrupt: Vec<(String, String)>,
+    /// Activities whose chunk could not be queried, so nothing says whether
+    /// they hold a track. Unlike `corrupt`, a later read may well resolve them.
+    unresolved: usize,
 }
 
 /// What one background tile run produced. `corrupt` is the number of
 /// activities whose stored track did not decode, so the caller can tell a
 /// complete tile set from one drawn over part of the library.
+///
+/// This is the one owner of whether the run's dirty marker may clear: see
+/// [`TileGeneration::leaves_set_dirty`].
 #[derive(Debug, Default, Clone, Copy)]
 struct TileGeneration {
     generated: u32,
     corrupt: usize,
+    /// Activities whose tracks could not be read this time, through no fault
+    /// of the track itself.
+    unresolved: usize,
+    /// The database could not be opened, so nothing was read or drawn.
+    database_failed: bool,
+    /// Tiles the pass drew but could not save or mark.
+    undrawn: u32,
     /// The athlete stopped it. The counts are what it managed, not what it
     /// owed, so nothing downstream may read a cancelled run as a finished one.
     cancelled: bool,
+}
+
+impl TileGeneration {
+    /// A run that could not save a tile, open the database or read a chunk of
+    /// tracks left ground undrawn that no later sweep will name, so the set
+    /// stays dirty and the swept record stays with it. A cancelled run is
+    /// the other reason, and an undecodable track is not one.
+    fn leaves_set_dirty(&self) -> bool {
+        self.cancelled || self.undrawn > 0 || self.unresolved > 0 || self.database_failed
+    }
 }
 
 /// What the map's tile reader needs, readable without the engine lock.
@@ -437,6 +460,8 @@ impl PersistentEngine {
             let mut remarked = false;
             let cancelled;
             let corrupt;
+            let unreadable_now;
+            let undrawn;
             let ran_from = started_on.clone();
             let generated = {
                 // The slot is held for the generation itself, and released
@@ -460,12 +485,23 @@ impl PersistentEngine {
                 // A cancelled pass is the exception, and it must be: it left
                 // ground undrawn on purpose, so clearing the marker would make
                 // the heatmap permanently half-drawn.
+                // Nor does a run that could not save a tile, open the database or
+                // read a chunk of tracks: the tiles it owes are on no record
+                // another pass would plan from.
                 cancelled = run.cancelled;
                 corrupt = run.corrupt;
+                unreadable_now = run.corrupt + run.unresolved;
+                undrawn = run.undrawn;
                 if run.cancelled {
                     info!(
                         "[heatmap] Pass cancelled after {} tiles, the set stays dirty",
                         run.generated
+                    );
+                } else if run.leaves_set_dirty() {
+                    log::error!(
+                        "[heatmap] Pass left {} tiles unsaved and {} activities unresolved, the set stays dirty",
+                        run.undrawn,
+                        run.unresolved
                     );
                 } else {
                     remarked = clear_dirty_marker(&tiles_path, started_on);
@@ -485,7 +521,8 @@ impl PersistentEngine {
                     pass::TileRun {
                         planned: total_clone.load(Ordering::SeqCst),
                         drawn: generated,
-                        unreadable: u32::try_from(corrupt).unwrap_or(u32::MAX),
+                        unreadable: u32::try_from(unreadable_now).unwrap_or(u32::MAX),
+                        undrawn,
                         cancelled,
                     },
                 );
@@ -793,7 +830,10 @@ fn background_generate_tiles(
         }
         Err(e) => {
             log::error!("[heatmap] Failed to open database: {}", e);
-            return TileGeneration::default();
+            return TileGeneration {
+                database_failed: true,
+                ..TileGeneration::default()
+            };
         }
     };
 
@@ -803,7 +843,8 @@ fn background_generate_tiles(
     let Some(LoadedTracks {
         tracks: tracks_by_id,
         corrupt,
-    }) = bulk_load_tracks(&conn, activities)
+        unresolved,
+    }) = bulk_load_tracks(&conn, activities, FailedChunk::Mark)
     else {
         // Refused while the engine is suspended: nothing is written, so the
         // set stays dirty for the next pass.
@@ -923,9 +964,9 @@ fn background_generate_tiles(
             load_ms, plan_ms
         );
         return TileGeneration {
-            generated: 0,
             corrupt: corrupt.len(),
-            cancelled: false,
+            unresolved,
+            ..TileGeneration::default()
         };
     }
 
@@ -951,6 +992,7 @@ fn background_generate_tiles(
     // Each run of tiles a worker takes is drawn in one canvas, so its buffers are
     // made per run rather than per tile, and freed when the pass ends.
     let generated = AtomicU32::new(0);
+    let undrawn = AtomicU32::new(0);
     let processed = AtomicU32::new(0);
 
     pending.par_iter().enumerate().for_each_init(
@@ -987,6 +1029,8 @@ fn background_generate_tiles(
                         .is_ok()
                     {
                         generated.fetch_add(1, Ordering::Relaxed);
+                    } else {
+                        undrawn.fetch_add(1, Ordering::Relaxed);
                     }
                 }
                 // Nothing reached this tile. Say so on disk, or the existence
@@ -994,8 +1038,11 @@ fn background_generate_tiles(
                 // schedules it again on every pass for as long as the library
                 // exists. It is not counted as generated: nothing was drawn.
                 None => {
-                    let _ =
-                        crate::heatmap::raster::mark_tile_empty(base, coord.0, coord.1, coord.2);
+                    if crate::heatmap::raster::mark_tile_empty(base, coord.0, coord.1, coord.2)
+                        .is_err()
+                    {
+                        undrawn.fetch_add(1, Ordering::Relaxed);
+                    }
                 }
             }
             let done = processed.fetch_add(1, Ordering::Relaxed) + 1;
@@ -1023,7 +1070,9 @@ fn background_generate_tiles(
         return TileGeneration {
             generated,
             corrupt: corrupt.len(),
+            unresolved,
             cancelled: true,
+            ..TileGeneration::default()
         };
     }
 
@@ -1044,7 +1093,9 @@ fn background_generate_tiles(
     TileGeneration {
         generated,
         corrupt: corrupt.len(),
-        cancelled: false,
+        unresolved,
+        undrawn: undrawn.load(Ordering::SeqCst),
+        ..TileGeneration::default()
     }
 }
 
@@ -1054,12 +1105,16 @@ fn background_generate_tiles(
 /// the decoded points held at once are one chunk's rather than the library's. An unreadable track is omitted rather than
 /// mapped to an empty one: the map must not claim to hold a track it could
 /// not read.
-fn bulk_load_tracks(conn: &Connection, activities: &[(String, Bounds)]) -> Option<LoadedTracks> {
+fn bulk_load_tracks(
+    conn: &Connection,
+    activities: &[(String, Bounds)],
+    failure: FailedChunk,
+) -> Option<LoadedTracks> {
     load_tracks_in_chunks(
         conn,
         activities,
         IN_LIST_CHUNK,
-        FailedChunk::Skip,
+        failure,
         crate::heatmap::raster::ProjectedTrack::new,
     )
 }
@@ -1092,7 +1147,15 @@ fn load_tracks_in_chunks<T: Send + Sync>(
         |event| {
             match event {
                 TrackChunkEvent::Row { activity_id, blob } => {
-                    let Ok(blob) = blob else { return Ok(()) };
+                    // A blob of the wrong type is this row's own and lasting
+                    // fault, so it is a corrupt track and not a failed read.
+                    let blob = match blob {
+                        Ok(blob) => blob,
+                        Err(e) => {
+                            corrupt.push((activity_id, format!("track blob unreadable: {e}")));
+                            return Ok(());
+                        }
+                    };
                     match TrackRead::of_row(conn, &activity_id, &blob) {
                         TrackRead::Present(track) => decoded.push((activity_id, track)),
                         TrackRead::Missing => {}
@@ -1118,8 +1181,13 @@ fn load_tracks_in_chunks<T: Send + Sync>(
             Ok(())
         },
     );
-    read.ok()?;
-    Some(LoadedTracks { tracks, corrupt })
+    let marked = read.ok()?;
+    let unresolved = marked.iter().map(|chunk| chunk.ids.len()).sum();
+    Some(LoadedTracks {
+        tracks,
+        corrupt,
+        unresolved,
+    })
 }
 
 #[cfg(test)]

@@ -22,7 +22,7 @@ use rusqlite::{Connection, OpenFlags, Result as SqlResult};
 
 use crate::persistence::job_failures::FfiJobFailureReason;
 use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
-use crate::persistence::open_failure::{is_corruption_error, is_disk_full};
+use crate::persistence::open_failure::{is_corruption_error, is_disk_full, transient_open_failure};
 use crate::persistence::schema_info;
 
 /// A check younger than this is not run again.
@@ -201,8 +201,19 @@ fn check_and_repair(
     };
     let _write = crate::persistence::suspension::begin_write()?;
     match reindex(conn, &names) {
-        Ok(()) if integrity_check(path, busy) == Verdict::Clean => Some((Verdict::Clean, names)),
-        Ok(()) => Some((verdict, Vec::new())),
+        Ok(()) => match integrity_check(path, busy) {
+            Verdict::Clean => Some((Verdict::Clean, names)),
+            // A second look that could not run says nothing of the repair, so
+            // the check stays owed rather than marking a mended file damaged.
+            not_run @ Verdict::NotRun { .. } => Some((not_run, Vec::new())),
+            _ => Some((verdict, Vec::new())),
+        },
+        // A repair a busy, full or failing phone refused says nothing of the
+        // indexes. Corruption and a constraint failure go to the rebuild.
+        Err(e) if transient_open_failure(&e).is_some() => {
+            log::warn!("veloqrs: [library check] REINDEX could not run, check owed again: {e}");
+            Some((verdict_of_error(&e), Vec::new()))
+        }
         Err(e) => {
             log::warn!("veloqrs: [library check] REINDEX failed, leaving it to the rebuild: {e}");
             Some((verdict, Vec::new()))

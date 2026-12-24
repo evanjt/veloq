@@ -280,6 +280,22 @@ export type ImportHost = TransferHost & {
   hold: (controls: { stop: () => void; confirm: () => void } | null) => void;
 };
 
+/**
+ * The phases a transfer holds from its first byte until its import ends or the athlete leaves it:
+ * while one is in them, its controls are held and a second transfer may not begin.
+ */
+export const RUNNING_PHASES: readonly Upload['phase'][] = [
+  'hashing',
+  'sending',
+  'waiting',
+  'scanning',
+  'previewed',
+  'importing',
+];
+
+/** Raised when a transfer is begun while another is in a running phase, so nothing is sent. */
+export class TransferBusy extends Error {}
+
 /** Resolves once the link is connected, at once when it is. */
 export function whenConnected(host: Pick<TransferHost, 'connected' | 'subscribe'>): Promise<void> {
   return new Promise<void>((resolve) => {
@@ -328,6 +344,12 @@ function importEndPhase(job: Methods['import.status']['result']): Upload['phase'
  * A dropped link is waited out and the transfer goes on from the step it stopped at.
  */
 export async function importArchive(host: ImportHost, file: File): Promise<void> {
+  // One transfer at a time: a second begin would replace the first's controls and upload, and the
+  // phone would drop the first import for the second. The caller keeps its files to send again.
+  const current = host.upload();
+  if (current && RUNNING_PHASES.includes(current.phase)) {
+    throw new TransferBusy('another import is already running');
+  }
   let cancelled = false;
   /** The pairing the import began under: a phone linked after it ends is never sent this archive. */
   const paired = host.pairing();
@@ -340,24 +362,56 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
   let decide: ((confirm: boolean) => void) | null = null;
   const control = new AbortController();
   const asked = () => host.client();
-  // Before the athlete confirms, a stop discards the import on the phone; after, it stops the
-  // job, which keeps what it stored.
-  const discard = () => {
-    if (importId === null) return;
-    void asked()
-      ?.ask('import.cancel', { importId })
-      .catch(() => undefined);
+  /**
+   * The ask the phone is owed after a stop: before the athlete confirms, a stop discards the
+   * import on the phone, after it, the stop ends the job and keeps what it stored. It stays set
+   * until the phone has been told, so a stop made while the link is down is sent on the next
+   * connection to the same pairing.
+   */
+  let owed: 'import.cancel' | 'import.stop' | null = null;
+  /** Whether the controls were handed back already, so a later end does not take a newer import's. */
+  let released = false;
+  const tellPhone = async () => {
+    const ask = owed;
+    const client = asked();
+    if (!ask || !client) return;
+    try {
+      if (ask === 'import.cancel') {
+        if (importId === null) return;
+        await client.ask('import.cancel', { importId });
+      } else {
+        await client.ask('import.stop', {} as never);
+      }
+      if (owed === ask) owed = null;
+    } catch {
+      // A dropped link leaves it owed; a refusal is the phone's own answer and ends it.
+      if (host.connected()) owed = null;
+    }
+  };
+  const settleOwed = async () => {
+    while (owed && host.pairing() === paired) {
+      await whenConnected(host);
+      if (host.pairing() !== paired) return;
+      if (!asked()) {
+        await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
+        continue;
+      }
+      await tellPhone();
+    }
   };
   host.hold({
     stop: () => {
       cancelled = true;
       control.abort();
-      if (decision === true) {
-        void asked()
-          ?.ask('import.stop', {} as never)
-          .catch(() => undefined);
-      } else {
-        discard();
+      // Before the phone has given the import an id there is nothing to discard yet.
+      owed = decision === true ? 'import.stop' : importId === null ? null : 'import.cancel';
+      void tellPhone();
+      if (!asked()) {
+        // The phone is out of reach: the page shows the import as cancelled at once and
+        // owes the phone the ask.
+        show({ phase: 'cancelled' });
+        released = true;
+        host.hold(null);
       }
       decide?.(false);
     },
@@ -453,7 +507,10 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
             onProgress: (done) => show({ done }),
             onBegun: (begun) => {
               importId = begun;
-              if (cancelled) discard();
+              if (cancelled) {
+                owed = 'import.cancel';
+                void tellPhone();
+              }
             },
             signal: stop.signal,
           });
@@ -540,6 +597,7 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
       }
     }
   } finally {
-    if (host.pairing() === paired) host.hold(null);
+    if (host.pairing() === paired && !released) host.hold(null);
+    await settleOwed();
   }
 }

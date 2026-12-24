@@ -25,9 +25,15 @@ class LiftApp extends Application.AppBase {
             var empty = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.AppName) });
             empty.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.NoLift) as String,
                 WatchUi.loadResource(Rez.Strings.WaitingHint) as String, :none, null));
+            if (field == null) {
+                empty.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.Version) as String,
+                    FieldVersion.VALUE, :version, null));
+                return [empty, new WatchUi.Menu2InputDelegate()];
+            }
+            empty.addItem(LiftMenu.statusItem());
             empty.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.Version) as String,
                 FieldVersion.VALUE, :version, null));
-            return [empty, new WatchUi.Menu2InputDelegate()];
+            return [empty, new NoLiftMenu(field as LiftField)];
         }
         return [LiftMenu.main(field), new MainMenu(field)];
     }

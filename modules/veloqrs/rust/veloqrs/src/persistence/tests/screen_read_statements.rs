@@ -541,3 +541,159 @@ fn the_ledger_index_follows_inserts_edits_deletes_and_a_backfill() {
     engine.db.execute_batch(&backfill).unwrap();
     assert_eq!(listed("other0"), [1]);
 }
+
+/// `ledger_of`, with every row's `around` list marked as judged by the writer,
+/// so the activity read narrates the row that names `target`.
+fn judged_ledger_of(rows: usize) -> PersistentEngine {
+    let engine = ledger_of(rows);
+    engine
+        .db
+        .execute(
+            "UPDATE section_history
+             SET details = json_set(details, '$.around_judged', json('true'))",
+            [],
+        )
+        .expect("judged");
+    engine
+}
+
+fn naming_target(
+    engine: &mut PersistentEngine,
+) -> (usize, Vec<crate::persistence::sections::history::ActivityLedgerChange>) {
+    let mut found = Vec::new();
+    let statements = statements_in(engine, |e| {
+        found = crate::persistence::sections::history::pooled::ledger_changes_naming_activity(
+            &e.db,
+            "target",
+            &std::collections::BTreeMap::new(),
+        );
+    });
+    (statements, found)
+}
+
+#[test]
+fn the_activity_read_of_a_ledger_costs_the_same_on_a_long_ledger() {
+    let mut few = judged_ledger_of(5);
+    let mut many = judged_ledger_of(50);
+    let (few_statements, few_found) = naming_target(&mut few);
+    let (many_statements, many_found) = naming_target(&mut many);
+    assert_eq!((few_found.len(), many_found.len()), (1, 1));
+    assert!(many_found[0].summary.is_some(), "the row keeps its summary");
+    assert_eq!(
+        many_statements, few_statements,
+        "the activity read builds the history of every row on the section"
+    );
+}
+
+#[test]
+fn the_activity_read_gives_the_summary_the_whole_history_gives_the_row() {
+    let mut engine = judged_ledger_of(4);
+    let at = "2026-02-01T00:00:00Z";
+    let recut = engine
+        .append_section_history_at(
+            "s1",
+            "recut",
+            Some("{\"around\":[\"target\"],\"around_judged\":true}"),
+            None,
+            at,
+        )
+        .expect("recut");
+    for to in [90.0, 80.0] {
+        engine
+            .append_section_history_at(
+                "s1",
+                "pr_rebased",
+                Some(&format!(
+                    "{{\"sport\":\"Ride\",\"direction\":\"same\",\"from_time\":100.0,\"to_time\":{to}}}"
+                )),
+                None,
+                at,
+            )
+            .expect("rebased");
+    }
+    let (_, found) = naming_target(&mut engine);
+    let whole = engine.linked_section_history("s1");
+    assert_eq!(found.len(), 2);
+    for change in &found {
+        let event = whole
+            .iter()
+            .find(|e| e.id == change.event_id.0 as f64)
+            .expect("the row is in the history");
+        assert_eq!(
+            change.summary,
+            event.details.as_ref().and_then(|d| d.summary.clone()),
+            "{}",
+            change.kind
+        );
+    }
+    let recut_change = found
+        .iter()
+        .find(|c| c.event_id.0 == recut)
+        .expect("the re-cut row");
+    assert_eq!(
+        recut_change.summary.as_ref().map(|s| s.records.len()),
+        Some(2),
+        "the record moves of the same instant fold into the re-cut"
+    );
+}
+
+fn detail_statements(engine: &mut PersistentEngine) -> (usize, u32) {
+    let mut count = 0;
+    let statements = statements_in(engine, |e| {
+        count = e.section_detail_data("s1").history_count;
+    });
+    (statements, count)
+}
+
+#[test]
+fn section_detail_data_runs_the_same_statements_for_5_ledger_rows_and_100() {
+    let mut few = ledger_of(5);
+    let mut many = ledger_of(100);
+    let (few_statements, few_count) = detail_statements(&mut few);
+    let (many_statements, many_count) = detail_statements(&mut many);
+    assert_eq!((few_count, many_count), (5, 100));
+    assert_eq!(
+        many_statements, few_statements,
+        "the detail read builds every ledger row for a count"
+    );
+}
+
+#[test]
+fn the_detail_count_is_the_length_of_the_list_the_history_card_reads() {
+    let mut engine = judged_ledger_of(4);
+    let at = "2026-02-01T00:00:00Z";
+    engine
+        .append_section_history_at("s1", "recut", Some("{\"around_judged\":true}"), None, at)
+        .expect("recut");
+    for to in [90.0, 80.0] {
+        engine
+            .append_section_history_at(
+                "s1",
+                "pr_rebased",
+                Some(&format!(
+                    "{{\"sport\":\"Ride\",\"direction\":\"same\",\"from_time\":100.0,\"to_time\":{to}}}"
+                )),
+                None,
+                at,
+            )
+            .expect("rebased");
+    }
+    engine
+        .db
+        .execute(
+            "INSERT INTO section_history (section_id, at, kind, details)
+             VALUES ('s1', '2026-03-01T00:00:00Z', 'archived', '{}')",
+            [],
+        )
+        .expect("archived");
+    let listed = engine.linked_section_history("s1");
+    assert_eq!(listed.len(), 7, "the archived state is not listed");
+    assert_eq!(
+        engine.section_detail_data("s1").history_count,
+        listed.len() as u32
+    );
+    assert_eq!(
+        crate::persistence::screens::pooled::section_history_events(&engine.db, "s1").len(),
+        listed.len()
+    );
+}

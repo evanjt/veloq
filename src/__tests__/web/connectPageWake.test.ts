@@ -426,6 +426,30 @@ describe('the page asks the helper server to wake the phone when it finds none i
     expect(page.posts[1]!.body.proof).toBe(outputs.wake.visibleProofHex);
   });
 
+  it('joins the room and sends one visible wake when pressed after a disconnect', async () => {
+    const page = await standIn();
+    await page.open();
+    page.session.dispatch({ type: 'farewell', reason: 'disconnected' });
+    await settle();
+    const before = page.sockets.length;
+    page.session.wakePhone();
+    await settle();
+    expect(page.sockets).toHaveLength(before + 1);
+    expect(page.posts).toHaveLength(0);
+    await page.open();
+    expect(page.posts.map((post) => post.body.kind)).toEqual(['visible']);
+    expect(page.posts[0]!.body.proof).toBe(outputs.wake.visibleProofHex);
+  });
+
+  it('says so when the helper server refuses a visible wake', async () => {
+    const page = await standIn();
+    await page.open();
+    page.answerWith(429);
+    page.session.wakePhone();
+    await settle();
+    expect(page.session.get().woken?.answer).toBe('refused');
+  });
+
   it('erases the copy and unpairs when the wake is answered gone, and not for another refusal', async () => {
     const refused = await standIn();
     await (

@@ -5,6 +5,7 @@ import {
   beginBackgroundTask,
   endBackgroundTask,
   prepareEngineForSuspension,
+  releaseEngineWake,
   resumeEngineForWake,
 } from '@/shared/native/appGroup';
 
@@ -30,15 +31,11 @@ const SUSPENSION_DEADLINE_MS = 8_000;
  */
 export const WAKE_SERVE_MS = BACKGROUND_WORK_ALLOWANCE_MS;
 
-/** Wakes out of front holding the engine open now; the last one to end stops it. */
-let wakesServing = 0;
-
-/** Stop the engine, unless a wake out of front still holds it and will stop it when it ends. */
+/**
+ * Stop the engine, unless a wake out of front holds it. The engine counts the
+ * holders and the last wake to end stops it.
+ */
 async function stopEngine(): Promise<void> {
-  if (wakesServing > 0) {
-    log.log('a wake out of front holds the engine, and stops it when it ends');
-    return;
-  }
   const quiet = await prepareEngineForSuspension(SUSPENSION_DEADLINE_MS);
   if (quiet === false) log.warn('the engine was not quiet when the app was suspended');
 }
@@ -101,23 +98,30 @@ export async function withEngineForWake<T>(
     endBackgroundTask(task);
     return null;
   }
-  wakesServing += 1;
   let answer: T | null = null;
+  let cutShort = false;
   try {
     const served = await Promise.race([
       serve(Date.now() + WAKE_SERVE_MS).then((value) => ({ value })),
       expired,
     ]);
-    if (served === null) closeWindow();
-    else answer = served.value;
+    if (served === null) {
+      cutShort = true;
+      closeWindow();
+    } else {
+      answer = served.value;
+    }
   } catch (e) {
     log.warn('a wake out of front failed:', e);
   } finally {
-    wakesServing -= 1;
     try {
       // The engine refuses a stop once the app has come back anyway; this
-      // only saves the call.
-      if (AppState.currentState !== 'active') await stopEngine();
+      // only saves the call. It stops only if no other wake holds it, unless
+      // the system cut this one short.
+      if (AppState.currentState !== 'active') {
+        const quiet = await releaseEngineWake(SUSPENSION_DEADLINE_MS, cutShort);
+        if (quiet === false) log.warn('the engine was not quiet when the wake ended');
+      }
     } catch (e) {
       log.warn('could not stop the engine after a wake:', e);
     }

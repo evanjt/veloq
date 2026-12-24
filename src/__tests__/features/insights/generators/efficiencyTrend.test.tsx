@@ -603,6 +603,20 @@ describe('heartRateAtMatchedPace', () => {
     expect(resolvedLocale('en-GB')).not.toHaveProperty('units.bpmSecondsPerKm');
   });
 
+  it('names cycling, not activities, wherever power is the matched measure', () => {
+    // The engine matches on power only for cycling, so the words that say
+    // power name the sport they hold for.
+    const insight = card(matchedTrend({ sportType: 'Ride' }));
+    const sheetBody = mockT('insights.efficiencyTrend.sheetBody');
+
+    expect(insight.body).toContain('power for cycling');
+    expect(insight.body).not.toContain('power on activities');
+    expect(insight.methodology?.description).toContain('on power for cycling');
+    expect(insight.methodology?.description).not.toContain('power for activities');
+    expect(sheetBody).toContain('the same power for cycling');
+    expect(sheetBody).not.toContain('power on activities');
+  });
+
   it('says which activities it compared and how far back the earlier ones reach', () => {
     const insight = card(matchedTrend());
 

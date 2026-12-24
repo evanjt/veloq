@@ -7,6 +7,7 @@ use tracematch::GpsPoint;
 use tracematch::sections::{NamedCandidate, score_named_candidate, select_candidate, trim_core};
 
 use crate::net::upload_recording::RECORDINGS_DIR;
+use crate::sections::{LapCarry, carried_lap_targets};
 
 use super::library::identity::{self, Accounts};
 use super::origin::{garmin_id_of_source_key, names_upstream_activity};
@@ -146,6 +147,57 @@ thread_local! {
 #[cfg(test)]
 pub(crate) fn door_asks() -> u32 {
     DOOR_ASKS.with(std::cell::Cell::get)
+}
+
+/// The farthest a lap of a record written before the kept laps were carried
+/// may sit from the rebuilt lap it meant and still land on it. Such a record
+/// does not say whether the activity had other laps, so the limit is fixed
+/// rather than read from the spacing of the laps.
+const LEGACY_LAP_LIMIT: u32 = 16;
+
+/// The `start_index` list a record's exclusion row names under `key`, or
+/// `None` when the record does not carry it.
+fn lap_starts(row: &RecordRow, key: &str) -> Option<Vec<u32>> {
+    row.values
+        .get(key)?
+        .as_array()?
+        .iter()
+        .map(|lap| lap.as_u64().and_then(|lap| u32::try_from(lap).ok()))
+        .collect()
+}
+
+/// The rebuilt laps a restored exclusion row lands on, or `None` when it
+/// waits. A row that names every lap its activity had, excluded and kept,
+/// places through the junction rebuild's own matching, so a lap the re-cut
+/// moved still lands on the lap the athlete excluded and a lap the athlete
+/// kept is never chosen. A row that names every lap as excluded flags every
+/// rebuilt lap, as the other paths do. A record from before the kept laps
+/// were written places its lap only when a rebuilt lap lies within
+/// `LEGACY_LAP_LIMIT`.
+fn exclusion_landing(row: &RecordRow, start: u32, rebuilt: &[u32]) -> Option<Vec<u32>> {
+    if rebuilt.is_empty() {
+        return None;
+    }
+    let (Some(excluded), Some(included)) = (
+        lap_starts(row, "laps_excluded"),
+        lap_starts(row, "laps_included"),
+    ) else {
+        let nearest = rebuilt
+            .iter()
+            .copied()
+            .min_by_key(|lap| lap.abs_diff(start))?;
+        return (nearest.abs_diff(start) <= LEGACY_LAP_LIMIT).then_some(vec![nearest]);
+    };
+    if included.is_empty() {
+        return Some(rebuilt.to_vec());
+    }
+    let carried = LapCarry { excluded, included };
+    let index = carried.excluded.iter().position(|lap| *lap == start)?;
+    let landed = carried_lap_targets(&carried, rebuilt)
+        .get(index)
+        .copied()
+        .flatten()?;
+    Some(vec![landed])
 }
 
 impl PersistentEngine {
@@ -1190,6 +1242,14 @@ impl PersistentEngine {
                 if points.len() < 2 && !(suppresses && points.is_empty()) {
                     return Ok(false);
                 }
+                // A removed or not-a-lift intent is keyed by its section's id,
+                // which the section is placed under, so it keeps that id. Only
+                // a name is told from a typed one by its prefix.
+                let stored_id = if matches!(kind, "disabled" | "deleted" | "lift") {
+                    id.to_string()
+                } else {
+                    format!("{RESTORED_INTENT_PREFIX}{id}")
+                };
                 self.db
                     .execute(
                         "INSERT INTO section_intents (id, kind, polyline_blob, name, sport_type, created_at)
@@ -1198,7 +1258,7 @@ impl PersistentEngine {
                          polyline_json = NULL,
                          name = excluded.name, sport_type = excluded.sport_type",
                         params![
-                            format!("{RESTORED_INTENT_PREFIX}{id}"),
+                            stored_id,
                             kind,
                             codec::serialize_track_points(&points),
                             string(&row.values, "name"),
@@ -1794,7 +1854,20 @@ impl PersistentEngine {
         else {
             return Ok(false);
         };
-        if matching_section(&self.db, &points, MatchScope::Custom)?.is_some() {
+        let original = original_line(row)?;
+        if original.as_ref().is_some_and(|undo| undo.len() < 2) {
+            return Ok(false);
+        }
+        if let Some(held) = matching_section(&self.db, &points, MatchScope::Custom)? {
+            if let Some(undo) = original.as_deref() {
+                self.db
+                    .execute(
+                        "UPDATE sections SET original_polyline_blob = ?1
+                         WHERE id = ?2 AND original_polyline_blob IS NULL",
+                        params![codec::serialize_track_points(undo), held],
+                    )
+                    .map_err(|e| e.to_string())?;
+            }
             return Ok(true);
         }
         let Some(sport_type) = string(&row.values, "sport_type") else {
@@ -1814,7 +1887,15 @@ impl PersistentEngine {
             start_index: range.map(|(start, _)| start),
             end_index: range.map(|(_, end)| end - 1),
         };
-        self.create_section(params)?;
+        let id = self.create_section(params)?;
+        if let Some(undo) = original.as_deref() {
+            self.db
+                .execute(
+                    "UPDATE sections SET original_polyline_blob = ?1 WHERE id = ?2",
+                    params![codec::serialize_track_points(undo), id],
+                )
+                .map_err(|e| e.to_string())?;
+        }
         Ok(true)
     }
 
@@ -1951,13 +2032,15 @@ impl PersistentEngine {
             )
             .map_err(|e| e.to_string())?;
         if !placed {
-            sections::history::append_history_on(
+            sections::changes::place_carried_on(
                 &self.db,
-                section_id,
-                kind,
-                details,
-                version,
-                Some(at),
+                &sections::changes::CarriedRow::from_values(
+                    &row.values,
+                    section_id,
+                    at,
+                    kind,
+                    version,
+                ),
             )
             .map_err(|e| e.to_string())?;
         }
@@ -2170,13 +2253,37 @@ impl PersistentEngine {
         let Some(activity_id) = string(&row.values, "activity_id") else {
             return Ok(false);
         };
-        let Some(start) = integer(&row.values, "start_index") else {
+        let Some(start) = integer(&row.values, "start_index").and_then(|s| u32::try_from(s).ok())
+        else {
             return Ok(false);
         };
-        let changed = self.db.execute(
-            "UPDATE section_activities SET excluded = 1 WHERE section_id = ?1 AND activity_id = ?2 AND start_index = ?3",
-            params![section_id, activity_id, start],
-        ).map_err(|e| e.to_string())?;
+        let rebuilt: Vec<u32> = {
+            let mut statement = self
+                .db
+                .prepare(
+                    "SELECT start_index FROM section_activities
+                     WHERE section_id = ?1 AND activity_id = ?2 ORDER BY start_index",
+                )
+                .map_err(|e| e.to_string())?;
+            statement
+                .query_map(params![section_id, activity_id], |row| row.get(0))
+                .map_err(|e| e.to_string())?
+                .collect::<rusqlite::Result<Vec<u32>>>()
+                .map_err(|e| e.to_string())?
+        };
+        let Some(landing) = exclusion_landing(row, start, &rebuilt) else {
+            return Ok(false);
+        };
+        let mut changed = 0usize;
+        for lap in landing {
+            changed += self
+                .db
+                .execute(
+                    "UPDATE section_activities SET excluded = 1 WHERE section_id = ?1 AND activity_id = ?2 AND start_index = ?3",
+                    params![section_id, activity_id, lap],
+                )
+                .map_err(|e| e.to_string())?;
+        }
         Ok(changed > 0)
     }
 
@@ -2499,35 +2606,18 @@ impl PersistentEngine {
         if placed {
             return Ok(true);
         }
+        let carried =
+            sections::changes::CarriedRow::from_values(&row.values, &section_id, at, kind, version);
         // A section forms once. The forming this library's detect wrote when
         // the restored rides cut the ground again is the record's, so the
-        // record's row takes its place and the ledger reads as it was. It is
-        // no run of this library's now, and the record carries no run, so it
-        // names none.
+        // record's row takes its place and the ledger reads as it was.
         let reformed = if kind == sections::history::KIND_FORMED {
-            self.db
-                .execute(
-                    "UPDATE section_history SET at = ?2, details = ?3, geometry_version = ?4,
-                         run_key = NULL
-                     WHERE id = (SELECT id FROM section_history
-                                 WHERE section_id = ?1 AND kind = ?5 AND at > ?2
-                                 ORDER BY id LIMIT 1)",
-                    params![section_id, at, details, version, kind],
-                )
-                .map_err(|e| e.to_string())?
+            sections::changes::reform_carried_on(&self.db, &carried).map_err(|e| e.to_string())?
         } else {
             0
         };
         if reformed == 0 {
-            sections::history::append_history_on(
-                &self.db,
-                &section_id,
-                kind,
-                details,
-                version,
-                Some(at),
-            )
-            .map_err(|e| e.to_string())?;
+            sections::changes::place_carried_on(&self.db, &carried).map_err(|e| e.to_string())?;
         }
         Ok(true)
     }

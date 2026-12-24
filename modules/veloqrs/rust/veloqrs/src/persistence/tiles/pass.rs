@@ -72,6 +72,8 @@ pub(crate) struct TileRun {
     pub(crate) drawn: u32,
     /// Activities whose track did not read, whose tiles the next pass redraws.
     pub(crate) unreadable: u32,
+    /// Tiles it drew or marked but could not save, which stay owed.
+    pub(crate) undrawn: u32,
     /// Whether it was stopped before its plan ended.
     pub(crate) cancelled: bool,
 }
@@ -88,8 +90,8 @@ pub(crate) fn record_tile_run(conn: &Connection, started_at: i64, run: TileRun) 
             FfiRunEnd::Stopped,
             run.planned.saturating_sub(run.drawn),
         )
-    } else if run.unreadable > 0 {
-        (RunOutcome::Partial, FfiRunEnd::OutOfReach, 0)
+    } else if run.unreadable > 0 || run.undrawn > 0 {
+        (RunOutcome::Partial, FfiRunEnd::OutOfReach, run.undrawn)
     } else {
         (RunOutcome::Complete, FfiRunEnd::Finished, 0)
     };

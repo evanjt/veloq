@@ -25,17 +25,29 @@ import { focusOnMap } from '@/shared/app/mapSelection';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { formatDuration, formatPower, formatShortDateWithYear } from '@/shared/format/format';
 import { ChartMarkKey } from '@/shared/charts';
-import { formatAttemptHeadline, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
+import {
+  formatAttemptHeadline,
+  markEstimated,
+  type AttemptBasis,
+} from '@/features/routes/lib/attemptBasis';
 import { directionColour } from '@/features/routes/lib/directionColour';
 import { formatEffortRank } from '@/features/routes/lib/sectionProgress';
 import { scatterStanding, scatterStandingText } from '@/features/routes/lib/scatterMarks';
 import { iconSize, layout, type Palette, spacing, themedStyles, typography } from '@/theme';
 import type { ActivityType, PerformanceDataPoint } from '@/types';
 import type { FfiRecordStep } from 'veloqrs';
-import { Badge, Button, Divider, IconButton, Row, Stack, Txt } from '@/shared/ui';
+import {
+  Badge,
+  Button,
+  Divider,
+  GoldTrophy,
+  IconButton,
+  Row,
+  Stack,
+  Txt,
+} from '@/shared/ui';
 import { accessibleActions } from '@/shared/ui/accessibleActions';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
-import { Icon } from '@/shared/ui/Icon';
 import { NameText } from '@/shared/ui/NameText';
 
 interface SelectedAttemptCardProps {
@@ -113,12 +125,10 @@ export function SelectedAttemptCard({
             t
           )
         : null;
-  const headline = formatAttemptHeadline(
-    basis,
-    attempt.sectionTime,
-    attempt.speed,
-    isMetric,
-    attempt.speedPace
+  const headline = markEstimated(
+    formatAttemptHeadline(basis, attempt.sectionTime, attempt.speed, isMetric, attempt.speedPace),
+    attempt.estimated,
+    t
   );
   const avgPower = attempt.avgPower;
   const power =
@@ -129,7 +139,9 @@ export function SelectedAttemptCard({
     formatShortDateWithYear(attempt.date),
     t(direction === 'reverse' ? 'sections.reverse' : 'sections.forward'),
     rankText,
-    basis !== 'time' && attempt.sectionTime != null ? formatDuration(attempt.sectionTime) : null,
+    basis !== 'time' && attempt.sectionTime != null
+      ? markEstimated(formatDuration(attempt.sectionTime), attempt.estimated, t)
+      : null,
     power,
   ].filter((part): part is string => !!part);
   const adjustedLine = adjusted
@@ -208,7 +220,9 @@ export function SelectedAttemptCard({
           {isThisActivity ? (
             <ChartMarkKey mark="reticle" testID="selected-attempt-this-activity" />
           ) : null}
-          {isRecord ? <Icon name="trophy" size={iconSize.xs} color={styles.record.color} /> : null}
+          {isRecord ? (
+            <GoldTrophy testID="selected-attempt-record" size={iconSize.xs} shine={false} />
+          ) : null}
           <NameText style={styles.name}>{attempt.activityName}</NameText>
         </View>
         <Txt role="caption" tone="secondary">

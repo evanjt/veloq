@@ -273,7 +273,7 @@ const mockDetail = {
   activityMetrics: [],
   mapSignatures: [],
   excludedActivityIds: ['a2'],
-  history: [],
+  historyCount: 0,
   geometryVersions: [],
   pinnedVersion: null,
   mergeCandidates: [],
@@ -287,11 +287,10 @@ const mockDetail = {
 };
 
 // One ledger slice for the life of the test, as the engine read hands the same one back.
-const mockLedgerBundle = { history: [], geometryVersions: [], pinnedVersion: null };
+const mockLedgerBundle = { geometryVersions: [], pinnedVersion: null };
 
 const mockUseSectionLedger = jest.fn((..._args: unknown[]) => ({
   pinnedVersion: null,
-  history: [],
   versionPolyline: () => [],
 }));
 

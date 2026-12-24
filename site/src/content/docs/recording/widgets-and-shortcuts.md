@@ -24,12 +24,26 @@ Veloq has four Home Screen widgets and a few ways to open the app ready to recor
 
 ## The widgets
 
-- **Summary**: a headline figure, a sparkline and supporting figures. On a medium or larger size it has a record button.
+- **Summary**: a headline figure, how it changed over the plot's days, and a plot of the headline alone with its two limits printed. Larger sizes add form, your supporting figures and a record button. See below.
 - **Latest activity**: the last activity, how it compared on its route, and any records.
 - **Insights**: your top insights, and you choose which kinds.
 - **Strength**: a body diagram of the last thirty days.
 
-On Android every widget resizes, and Summary and Insights have a setup screen where you pick up to four supporting figures. On an iPhone widgets sit on the Home Screen only, not the Lock Screen. Choosing the figures, or the kinds of insight, needs iOS 17, and an older iPhone shows a fixed set.
+On Android every widget resizes, and Summary and Insights have a setup screen where you pick up to four supporting figures. The Summary setup screen also has the fatigue line choice. On an iPhone widgets sit on the Home Screen only, not the Lock Screen. Choosing the figures, or the kinds of insight, needs iOS 17, and an older iPhone shows a fixed set.
+
+### What Summary shows
+
+Every size reads in the same order: the name, one big number, its change in words, then the plot.
+
+- **Small**: the headline and its change, such as "+6" over "30 days", then a plot of the headline. Where the box is wide enough, form and its zone sit beside the headline.
+- **Medium**: the headline, its change and its plot on the left. On the right are fatigue's number, form with its zone, and your supporting figures. Short boxes and large text drop the last figures first.
+- **Large**: the same, with six weeks of form over its zones. From 300 dp tall, fatigue also gets a plot under the headline.
+
+The change covers the days the plot shows, and the caption says how many. With less history it says the real number of days.
+
+The plot draws the headline alone. Fatigue's line is off by default, so it no longer shares the plot. To turn it on, use **Show fatigue line** in the summary card settings in the app, or the choice on the widget's own setup screen on Android and in its edit screen on iPhone. Fatigue then gets a plot of its own, with its name, number and limits. On a small or medium widget it takes room from the last supporting figures. When the box is too small for both, fatigue stays a number.
+
+The plot's scale does not start at zero. It runs from the lowest to the highest value of the days shown, rounded out, and is never narrower than 10 points. Both limits are printed, and there is no fill under the line. A steady month can therefore look steep, so read the limits and the change in words.
 
 Widgets refresh after every sync. Android also refreshes them every six hours when it has network and battery to spare, and where you have turned on the background Garmin check, that runs first in the same pass. An iPhone reloads about every four hours, but iOS decides when. Past a day without a refresh, the age line turns amber on both. Signed out or in the demo, a widget shows sample figures marked as the demo.
 

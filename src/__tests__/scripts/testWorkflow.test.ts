@@ -766,3 +766,55 @@ describe('dependencies install with no script and a release age', () => {
     expect(refused(rest)).toContain('oauth-proxy/.npmrc');
   });
 });
+
+/**
+ * Scenario: the local push gate runs a command a workflow step runs with a variable set, as the
+ * vault Jest leg runs with the vault switch on. Run without it, the vault cases skip and the gate
+ * prints green where the workflow goes red.
+ *
+ * Expected behaviour: a gate line must carry the step's variables, less the worker counts and the
+ * timezone, and one that runs the command bare is refused.
+ */
+describe('push gate steps carry the env of the step they copy', () => {
+  const VAULT_YML = `name: Vault
+on:
+  push:
+    branches: [main]
+concurrency:
+  group: \${{ github.workflow }}-\${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  jest:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@v7
+      - uses: ./.github/actions/npm-ci
+      - name: Run the vault tests
+        run: npx jest --selectProjects vault
+        env:
+          JEST_WORKERS: 2
+          VELOQ_VAULT: 1
+`;
+  const withGate = (command: string): Record<string, string> => ({
+    ...CLEAN,
+    '.github/workflows/vault.yml': VAULT_YML,
+    'scripts/lib/push-gate-steps.txt': `vault-jest\t.\t${command}\n`,
+  });
+
+  it('refuses a gate line that runs the command without the step’s switch', () => {
+    const output = refused(withGate('npx jest --selectProjects vault'));
+    expect(output).toContain('scripts/lib/push-gate-steps.txt');
+    expect(output).toContain('VELOQ_VAULT=1');
+  });
+
+  it('passes the same line carrying the switch', () => {
+    const { status } = runGuard(fixture(withGate('VELOQ_VAULT=1 npx jest --selectProjects vault')));
+    expect(status).toBe(0);
+  });
+
+  it('refuses a switch the step does not set', () => {
+    const output = refused(withGate('VELOQ_VAULT=1 VELOQ_EXTRA=1 npx jest --selectProjects vault'));
+    expect(output).toContain('VELOQ_EXTRA=1');
+  });
+});

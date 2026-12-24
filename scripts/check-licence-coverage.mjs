@@ -9,6 +9,9 @@ import {
   snapshotLicence,
 } from './lib/countrySource.mjs';
 import { trackedText, treeSources } from './lib/indexedSources.mjs';
+import { displayNames, parseLicenceEntries } from './lib/licenceSources.mjs';
+
+const GENERATED_MODULE = 'src/features/settings/lib/licenceTexts.generated.ts';
 
 const root = resolve(process.argv.slice(2).find((arg) => !arg.startsWith('--')) ?? '.');
 const require = createRequire(join(root, 'package.json'));
@@ -19,27 +22,7 @@ const read = (file) => {
   return text;
 };
 
-const aliases = {
-  react: 'React',
-  'react-native': 'React Native',
-  expo: 'Expo',
-  '@shopify/react-native-skia': 'React Native Skia',
-  'react-native-svg': 'React Native SVG',
-  '@tanstack/react-query': 'TanStack Query',
-  '@react-native-async-storage/async-storage': 'AsyncStorage',
-  zustand: 'Zustand',
-  zod: 'Zod',
-  geo: 'geo / geo-types',
-  'react-native-paper': 'React Native Paper',
-  'react-native-gesture-handler': 'React Native Gesture Handler',
-  'react-native-reanimated': 'React Native Reanimated',
-  'react-native-screens': 'React Native Screens',
-  'react-native-webview': 'React Native WebView',
-  'react-native-safe-area-context': 'React Native Safe Area Context',
-  'react-native-body-highlighter': 'React Native Body Highlighter',
-  'react-native-worklets': 'React Native Worklets',
-  uniffi: 'UniFFI',
-};
+const aliases = displayNames;
 const firstParty = new Set([
   'veloqrs',
   'tracematch',
@@ -62,31 +45,18 @@ const releasedBinaries = [
 const BINARY_SECTION = '### Released binary direct dependencies';
 
 function licenceEntries() {
-  const file = read('src/features/settings/lib/licences.ts');
-  const ast = ts.createSourceFile(
-    'licences.ts',
-    file,
-    ts.ScriptTarget.Latest,
-    true,
-    ts.ScriptKind.TS
-  );
-  const entries = new Map();
-  function visit(node) {
-    if (ts.isObjectLiteralExpression(node)) {
-      const fields = Object.fromEntries(
-        node.properties
-          .filter(ts.isPropertyAssignment)
-          .filter(
-            (property) => ts.isIdentifier(property.name) && ts.isStringLiteral(property.initializer)
-          )
-          .map((property) => [property.name.text, property.initializer.text])
-      );
-      if (fields.name) entries.set(fields.name, fields);
-    }
-    ts.forEachChild(node, visit);
-  }
-  visit(ast);
-  return entries;
+  return parseLicenceEntries(ts, read('src/features/settings/lib/licences.ts'));
+}
+
+// The generated module, evaluated: the full texts and each entry's notice.
+function generatedNotices() {
+  const source = read(GENERATED_MODULE);
+  const js = ts.transpileModule(source, {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2020 },
+  }).outputText;
+  const module = { exports: {} };
+  new Function('module', 'exports', js)(module, module.exports);
+  return module.exports;
 }
 
 // The dependencies of a manifest, its own and its target tables, each with what its line says,
@@ -222,6 +192,39 @@ for (const name of [...packages, ...rust]) {
   if (!entry?.license || !entry?.repository) missing.push(`${name}: screen licence or repository`);
   if (!notice.includes(`| ${name} |`)) missing.push(`${name}: notice`);
 }
+
+// An entry that expands has to open on a full text, and a permissive licence on its copyright
+// line. A listed crate has to be in the lock file, or the screen names software that is not shipped.
+const { LICENCE_TEXTS, LICENCE_NOTICES } = generatedNotices();
+const lock = read('modules/veloqrs/rust/Cargo.lock');
+const lockedCrates = new Set([...lock.matchAll(/^name = "([^"]+)"/gm)].map((match) => match[1]));
+const npmPackages = new Set(packages.map((name) => aliases[name] ?? name));
+const notCrates = new Set([
+  'Regional internet registry statistics',
+  'MapLibre GL JS',
+  'Manrope',
+  'ICU4X (icu_* crates)',
+  'geo / geo-types',
+  'UniFFI',
+]);
+for (const [name, entry] of entries) {
+  const notice = LICENCE_NOTICES[name];
+  if (notice && !LICENCE_TEXTS[notice.text]) missing.push(`${name}: expands with no licence text`);
+  if (notice && /^(MIT|ISC|BSD)/.test(entry.license) && notice.copyright.length === 0)
+    missing.push(`${name}: expands with no copyright line`);
+  if (!notice && /^(MIT|ISC|BSD)/.test(entry.license) && npmPackages.has(name))
+    missing.push(`${name}: no licence text generated`);
+  if (
+    entry.repository &&
+    !notCrates.has(name) &&
+    !npmPackages.has(name) &&
+    /^[a-z0-9_-]+$/.test(name) &&
+    !lockedCrates.has(name)
+  )
+    missing.push(`${name}: listed crate is not in Cargo.lock`);
+}
+for (const name of Object.keys(LICENCE_NOTICES))
+  if (!entries.has(name)) missing.push(`${name}: generated notice has no entry`);
 
 const binarySection = sectionOf(notice, BINARY_SECTION);
 if (binarySection === undefined) missing.push(`THIRD_PARTY_LICENSES.md: no ${BINARY_SECTION}`);

@@ -8,13 +8,13 @@ claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
   - says: Health Connect shares the last 30 days with Veloq unless past data is allowed, and the source's page says so.
-    proof: src/features/settings/components/SourcesList.tsx#historyLimit
+    proof: src/i18n/locales/en-GB.json#historyLimit
   - says: The history grant is changed in the phone's settings, and Veloq reads it again when you return to the app.
     proof: src/features/settings/components/SourcesList.tsx#healthConnectHistoryHeld
   - says: Veloq declares read permissions for Health Connect and no write.
     proof: src/features/health/index.ts
   - says: Deleting a workout in the health app removes it from Veloq unless you have added to it.
-    proof: src/features/settings/components/SourcesList.tsx#healthDeleteRemoves
+    proof: src/i18n/locales/en-GB.json#healthDeleteRemoves
   - says: Health Connect is ranked among the wellness sources after intervals.icu and Garmin, and before Apple Health.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#PRECEDENCE
 ---

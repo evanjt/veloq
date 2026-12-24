@@ -422,6 +422,27 @@ describe('engineBackedActivities', () => {
       await waitFor(() => expect(result.current.hasNextPage).toBe(false));
     });
 
+    it('keeps paging past the census date to a stored activity older than it', async () => {
+      // An intervals.icu account starting in 2023, with a file from 2015 stored beside it.
+      (activities.getFeedDateSpan as jest.Mock).mockReturnValue({
+        oldestTs: Date.parse('2015-03-01T12:00:00Z') / 1000,
+        newestTs: Date.parse('2023-01-10T12:00:00Z') / 1000,
+      });
+      const { result } = await renderHook(() => useInfiniteActivities(), { wrapper });
+      await waitFor(() => expect(result.current.data?.pageParams).toHaveLength(1));
+      await act(() =>
+        client.setQueryData(queryKeys.calendar.oldestDate, new Date('2023-01-10T12:00:00Z'))
+      );
+
+      await waitFor(() => expect(result.current.hasNextPage).toBe(true));
+      for (let n = 0; n < 120 && result.current.hasNextPage; n += 1) {
+        await act(async () => {
+          await result.current.fetchNextPage();
+        });
+      }
+      expect(result.current.hasNextPage).toBe(false);
+    });
+
     it('keeps paging when neither a census date nor a stored activity is known', async () => {
       (activities.getFeedDateSpan as jest.Mock).mockReturnValue(null);
       const { result } = await renderHook(() => useInfiniteActivities(), { wrapper });

@@ -392,6 +392,7 @@ fn record_ride(engine: &mut PersistentEngine) {
             athlete_id: Some(ATHLETE.to_string()),
             notes: Some("Felt fresh".to_string()),
             rpe: Some(4),
+            name_typed: None,
             uploads: Vec::new(),
         })
         .unwrap();
@@ -722,6 +723,16 @@ const GONE_WITH_THE_RIDES: &[Allowed] = &[
         "route_counted_sports",
         ROWS,
         "the sports of a route which only the rides intervals.icu does not hold formed",
+    ),
+    (
+        "sport_activity_counts",
+        ROWS,
+        "the count of a sport whose only rides are ones intervals.icu does not hold",
+    ),
+    (
+        "sport_activity_counts",
+        "n",
+        "the count of a sport some of whose rides are ones intervals.icu does not hold",
     ),
 ];
 

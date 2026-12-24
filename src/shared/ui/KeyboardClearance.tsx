@@ -54,7 +54,7 @@ export function useKeyboardUp(): boolean {
 }
 
 /** The height of the keyboard while it is up, on either platform, and 0 otherwise. */
-export function useKeyboardHeight(): number {
+function useKeyboardHeight(): number {
   const [height, setHeight] = useState(0);
   useEffect(() => {
     const shown = Keyboard.addListener('keyboardDidShow', (event) =>

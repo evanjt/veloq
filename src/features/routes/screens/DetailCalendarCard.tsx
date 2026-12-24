@@ -17,6 +17,7 @@ import { DataRangeFooter, DetailFallback } from '../components';
 import {
   SectionCorrelationCard,
   SectionEfficiencyCard,
+  SectionReadFailures,
   SectionStatsCards,
 } from '../components/section';
 import { RANGE_DAYS, type SectionTimeRange } from '../constants';
@@ -55,6 +56,8 @@ interface CalendarBodyProps {
   days: number;
   /** The attempt the subject takes its line from, marked in the calendar. */
   referenceActivityId?: string | undefined;
+  /** The reads that failed, each drawn with its own Retry beside the figures. */
+  readFailures?: React.ReactNode;
   Scroll: React.ComponentType<CardScrollProps>;
 }
 
@@ -66,6 +69,7 @@ export function CalendarBody({
   recordsSettled,
   days,
   referenceActivityId,
+  readFailures,
   Scroll,
 }: CalendarBodyProps) {
   const { t } = useTranslation();
@@ -95,6 +99,7 @@ export function CalendarBody({
             {scope.join(' · ')}
           </Txt>
         ) : null}
+        {readFailures}
         {performance?.calendarSummary ? (
           <SectionStatsCards
             calendarSummary={performance.calendarSummary}
@@ -138,7 +143,7 @@ export function SectionCalendarCard({
   const [refreshTick, setRefreshTick] = useState(0);
   const refresh = useCallback(() => setRefreshTick((tick) => tick + 1), []);
   const timeRange = rangeOf(range);
-  const { detail, status, streamSync, performance } = useSectionCardReads(
+  const { detail, status, streamSync, performance, performanceError } = useSectionCardReads(
     id,
     timeRange,
     sport || undefined,
@@ -165,6 +170,13 @@ export function SectionCalendarCard({
       recordsSettled={streamSync.outstanding === 0}
       days={days}
       referenceActivityId={detail.section.representativeActivityId ?? undefined}
+      readFailures={
+        <SectionReadFailures
+          testIDPrefix="section-calendar"
+          streams={{ error: streamSync.error, retry: streamSync.refetch }}
+          performance={{ error: performanceError, retry: refresh }}
+        />
+      }
       Scroll={Scroll}
     />
   );
@@ -182,7 +194,7 @@ export function RouteCalendarCard({
   const refreshKey = useDetailRefreshKey(id);
   const { data: detail, status } = useRouteDetailData(id);
   const timeRange = rangeOf(range);
-  const { data: performance } = useRouteDetailPerformance(
+  const { data: performance, error: performanceError } = useRouteDetailPerformance(
     id,
     RANGE_DAYS[timeRange],
     sport || undefined,
@@ -209,6 +221,12 @@ export function RouteCalendarCard({
       recordsSettled
       days={days}
       referenceActivityId={detail.group.representativeId ?? undefined}
+      readFailures={
+        <SectionReadFailures
+          testIDPrefix="route-calendar"
+          performance={{ error: performanceError, retry: () => bumpDetailRefresh(id) }}
+        />
+      }
       Scroll={Scroll}
     />
   );

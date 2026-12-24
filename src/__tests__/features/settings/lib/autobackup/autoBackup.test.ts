@@ -24,6 +24,7 @@ import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/health
 import {
   DEVICE_FAILURE_ID,
   backupRowDate,
+  forgetBackupAttempt,
   carryWebdavStamp,
   hasOffPhoneBackup,
   offPhonePlacesHoldingBackups,
@@ -35,6 +36,7 @@ import {
   forgetOwedObjectsOutside,
   holdsObjects,
   readRetirementHolds,
+  supersededOwed,
 } from '@/features/settings/lib/autobackup/ridePacks';
 import {
   transferFailure,
@@ -1358,6 +1360,60 @@ describe('autoBackupCarriers', () => {
       expect(mockSettings.get('__last_auto_backup')).toBeUndefined();
     });
 
+    /**
+     * Scenario: the only destination refuses the copy for good, as a full server does.
+     * Expected behaviour: the schedule waits for the next daily slot, so a second trigger writes no
+     * archive and sends nothing; the last-backup date stays unset, a passing failure keeps its
+     * retry, Back Up Now still goes, and the next day goes again.
+     */
+    describe('a destination that refuses the copy for good', () => {
+      const day = 86_400_000;
+
+      beforeEach(() => {
+        mockCarriers.length = 0;
+        mockCarriers.push(carrier('webdav', webdavUpload));
+      });
+
+      it('waits for the next daily slot and keeps the last-backup date unset', async () => {
+        webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'quota', 'full', 507));
+        const now = jest.spyOn(Date, 'now').mockReturnValue(1_800_000_000_000);
+
+        await performBackup();
+        await performBackup();
+
+        expect(webdavUpload).toHaveBeenCalledTimes(1);
+        expect(mockRunRecordBackup).toHaveBeenCalledTimes(1);
+        expect(getLastBackupTimestamp()).toBeNull();
+
+        await performBackup(true);
+        expect(webdavUpload).toHaveBeenCalledTimes(2);
+
+        now.mockReturnValue(1_800_000_000_000 + day + 1);
+        await performBackup();
+        expect(webdavUpload).toHaveBeenCalledTimes(3);
+        now.mockRestore();
+      });
+
+      it('retries a failure that passes on every trigger', async () => {
+        webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'server', 'timed out', 503));
+
+        await performBackup();
+        await performBackup();
+
+        expect(webdavUpload).toHaveBeenCalledTimes(2);
+      });
+
+      it('runs again once the destination is set up again', async () => {
+        webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'quota', 'full', 507));
+
+        await performBackup();
+        forgetBackupAttempt();
+        await performBackup();
+
+        expect(webdavUpload).toHaveBeenCalledTimes(2);
+      });
+    });
+
     it('clears a carrier failure once that carrier writes again', async () => {
       webdavUpload.mockRejectedValueOnce(
         new BackupTransferError('upload', 'auth', 'rejected', 401)
@@ -1661,6 +1717,36 @@ describe('autoBackupDestinationStamps', () => {
       await performBackup(true);
 
       expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+      expect(backupRowDate()).toEqual({ kind: 'phoneOnly' });
+    });
+
+    it('shows the phone alone for an iPhone folder the phone judged to be on its own storage', async () => {
+      mockWebdavUrl = null;
+      mockFolderUri = 'Ym9va21hcmstb24tbXktaXBob25l';
+      mockSettings.set('__backup_folder_on_phone', '1');
+
+      await performBackup(true);
+
+      expect(getDestinationLastBackup('folder')).toBe(RUN_AT);
+      expect(backupRowDate()).toEqual({ kind: 'phoneOnly' });
+    });
+
+    it('shows a date for an iPhone folder the phone judged to be in another provider', async () => {
+      mockWebdavUrl = null;
+      mockFolderUri = 'Ym9va21hcmstb3RoZXItcHJvdmlkZXI=';
+      mockSettings.set('__backup_folder_on_phone', '0');
+
+      await performBackup(true);
+
+      expect(backupRowDate()).toEqual({ kind: 'date', at: RUN_AT });
+    });
+
+    it('treats an iPhone folder not yet judged as on the phone, never as safe', async () => {
+      mockWebdavUrl = null;
+      mockFolderUri = 'Ym9va21hcmstdW5qdWRnZWQ=';
+
+      await performBackup(true);
+
       expect(backupRowDate()).toEqual({ kind: 'phoneOnly' });
     });
 
@@ -2550,7 +2636,7 @@ describe('autoBackupRecordArchive', () => {
       expect(seen).toEqual([expect.stringMatching(/^[0-9a-f]+$/)]);
     });
 
-    it('deletes the plain zips a carrier holds once the sealed copy is verified', async () => {
+    it('leaves the plain zips a carrier holds alone once the sealed copy is verified', async () => {
       const deleteBackup = jest.fn(async (_id: string) => {});
       const holder: BackupBackend = {
         ...remoteBackend,
@@ -2574,14 +2660,10 @@ describe('autoBackupRecordArchive', () => {
       };
       mockCarriers.length = 0;
       mockCarriers.push(holder);
-      mockSettings.set(
-        '__backup_uploaded_plain',
-        JSON.stringify({ [holder.id]: ['veloq-backup-2026-03-13-073005.zip'] })
-      );
 
       await performBackup(true);
 
-      expect(deleteBackup.mock.calls).toEqual([['veloq-backup-2026-03-13-073005.zip']]);
+      expect(deleteBackup).not.toHaveBeenCalled();
     });
 
     it('keeps the plain zips when the sealed upload fails', async () => {
@@ -2840,6 +2922,30 @@ describe('autoBackupRidePacks', () => {
       expect(readRetirementHolds()).toEqual([
         { keyId: OLD, destination: 'alpha', reason: 'missing', count: 2 },
       ]);
+      remover.mockRestore();
+    });
+  });
+
+  describe('a name the engine supersedes', () => {
+    /**
+     * Scenario: a pack run reports a month it no longer holds, and the removal pass does not reach
+     * the destination, as when it is offline.
+     * Expected behaviour: the name stays on record for each destination that holds objects, so a
+     * later run deletes it though the engine reports it only once.
+     */
+    it('is kept on record for each destination until a removal confirms it', async () => {
+      mockRunPackBackup.mockImplementation(async () => ({
+        ...staged('2025-02.pack', 'manifest.bin'),
+        removed: ['2025-01.pack'],
+      }));
+      const remover = jest
+        .spyOn(keyRetirement, 'removeRetiredKeySets')
+        .mockResolvedValue({ holds: [] });
+
+      await performBackup(true);
+
+      expect(supersededOwed('alpha')).toEqual(['2025-01.pack']);
+      expect(supersededOwed('beta')).toEqual(['2025-01.pack']);
       remover.mockRestore();
     });
   });
@@ -3257,6 +3363,31 @@ describe('autoBackupRidePacks', () => {
         entryId: 'record-new',
         consented: false,
       });
+    });
+
+    /**
+     * Scenario: the engine holds the activity packs for rides a carrier lists, and the wellness
+     * object is also in the backup and uploads cleanly.
+     * Expected behaviour: the carrier's objects slot still words the hold, since the wellness step
+     * records and clears only its own failures.
+     */
+    it('keeps the hold on the row when the wellness object uploads cleanly in the same run', async () => {
+      mockWellnessChosen.value = true;
+      mockHeldObjects.set('alpha', [CARRIED_MANIFEST]);
+      mockManifestRides.set('alpha', ['ride-a', 'ride-b']);
+      mockBackupEntries.set('alpha', [
+        { id: 'record-new', timestamp: '', sizeBytes: 1, appVersion: '0.5.0' },
+      ]);
+      mockRunPackBackup.mockRejectedValue(
+        new Error(
+          'The backup holds 2 activities this library does not, so its packs are left as they are until they are restored'
+        )
+      );
+
+      await performBackup(true);
+
+      expect(mockRunWellnessBackup).toHaveBeenCalled();
+      expect(getBackupFailures()['alpha:objects']).toMatchObject({ kind: 'packs_held' });
     });
 
     it('records a device failure when staging the packs fails', async () => {
@@ -3696,33 +3827,6 @@ describe('icloudBackupCarrier', () => {
       await icloudBackend.deleteBackup?.(OLDER);
 
       expect(mockCloud.unlinks).toEqual([`/Veloq/${OLDER}`]);
-    });
-
-    it('deletes only the older build snapshots this install owns that name this athlete, once', async () => {
-      const text = (value: unknown) => new TextEncoder().encode(JSON.stringify(value));
-      const own = 'veloq-2026-03-01T06-30-00-000Z.veloqdb';
-      const other = 'veloq-2026-03-02T06-30-00-000Z.veloqdb';
-      const bare = 'veloq-2026-03-03T06-30-00-000Z.veloqdb';
-      mockCloud.dirs.add('/Veloq');
-      for (const [name, athleteId] of [
-        [own, 'i123'],
-        [other, 'i999'],
-      ] as const) {
-        mockCloud.files.set(`/Veloq/${name}`, new Uint8Array([1]));
-        mockCloud.files.set(
-          `/Veloq/${name}.meta.json`,
-          text({ id: name, timestamp: '2026-03-01T06:30:00.000Z', athleteId })
-        );
-      }
-      mockCloud.files.set(`/Veloq/${bare}`, new Uint8Array([1]));
-
-      await icloudBackend.removeOlderBuildCopies?.('i123', []);
-      expect(mockCloud.unlinks).toEqual([]);
-
-      await icloudBackend.removeOlderBuildCopies?.('i123', [own, other]);
-      await icloudBackend.removeOlderBuildCopies?.('i123', [own, other]);
-
-      expect(mockCloud.unlinks.sort()).toEqual([`/Veloq/${own}`, `/Veloq/${own}.meta.json`]);
     });
 
     it('lists and fetches the sealed pack objects an earlier build left beside the record', async () => {

@@ -17,7 +17,7 @@ crons = ["*/15 * * * *"]
 # Create via Dashboard: Workers & Pages > KV > Create namespace
 # Then bind here or via Dashboard > Settings > Bindings
 
-# Required: Stores webhook dedupe keys. Sign-in records live in OAUTH_RECORDS;
+# Required: Holds what an earlier build left of the sign-in records. Sign-in records live in OAUTH_RECORDS;
 # the callback and the redemption still read this namespace after the object,
 # for records written before the object existed. Remove that read after one release.
 [[kv_namespaces]]
@@ -90,6 +90,12 @@ class_name = "LegacyBudget"
 name = "OAUTH_RECORDS"
 class_name = "OAuthRecords"
 
+# One object holds the webhook's seen events and the pushes waiting for their
+# receipt, and an alarm sweeps the expired rows.
+[[durable_objects.bindings]]
+name = "PUSH_LEDGER"
+class_name = "PushLedger"
+
 [[migrations]]
 tag = "v1"
 new_sqlite_classes = ["LinkRoom", "LinkWake"]
@@ -101,6 +107,10 @@ new_sqlite_classes = ["LegacyBudget"]
 [[migrations]]
 tag = "v3"
 new_sqlite_classes = ["OAuthRecords"]
+
+[[migrations]]
+tag = "v4"
+new_sqlite_classes = ["PushLedger"]
 
 # Secrets (set via Dashboard or `wrangler secret put`)
 # - INTERVALS_CLIENT_ID

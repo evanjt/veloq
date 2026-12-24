@@ -8,7 +8,11 @@
  */
 
 import { MAP_CONTROL_GAP, MAP_CONTROL_SIZE } from '@/features/maps/components/MapControlButton';
-import { mapControlColumnLayout } from '@/features/maps/lib/mapControlColumnLayout';
+import {
+  activityFitColumn,
+  activityMapControlCount,
+  mapControlColumnLayout,
+} from '@/features/maps/lib/mapControlColumnLayout';
 import { detailMapLayerRows } from '@/features/maps/components/DetailMapLayers';
 
 /** The most buttons the activity hero's column draws: the scenario's six. */
@@ -25,6 +29,48 @@ describe('mapControlColumnLayout', () => {
     expect(TOP + result.maxHeight).toBeLessThanOrEqual(SMALLEST_HERO);
     const perColumn = Math.floor((result.maxHeight + GAP) / (BUTTON + GAP));
     expect(perColumn * result.columns).toBeGreaterThanOrEqual(MAX_CONTROLS);
+  });
+
+  it('reports the bottom edge of its lowest button, from the top of the map', () => {
+    expect(mapControlColumnLayout(3, SMALLEST_HERO, TOP).bottom).toBe(TOP + 3 * BUTTON + 2 * GAP);
+    expect(mapControlColumnLayout(0, SMALLEST_HERO, TOP).bottom).toBe(TOP);
+  });
+});
+
+describe('activity fit column', () => {
+  const HERO = 800;
+  const fullscreen = { shown: true, enableFullscreen: true };
+
+  it('lays the fit out for the compass slot, whether or not the compass is drawn', () => {
+    // The layers button, full screen and the compass: the column the fit reserves.
+    expect(activityFitColumn(fullscreen, HERO, TOP)).toEqual(
+      mapControlColumnLayout(
+        activityMapControlCount({ ...fullscreen, compassShown: true }),
+        HERO,
+        TOP
+      )
+    );
+  });
+
+  it('reads the taller column while the compass is hidden, so its arrival moves nothing', () => {
+    // Without the compass this map draws two buttons and with it three: one more row at this size.
+    const drawnWithout = mapControlColumnLayout(
+      activityMapControlCount({ ...fullscreen, compassShown: false }),
+      HERO,
+      TOP
+    );
+    const drawnWith = mapControlColumnLayout(
+      activityMapControlCount({ ...fullscreen, compassShown: true }),
+      HERO,
+      TOP
+    );
+    expect(drawnWith.bottom).toBeGreaterThan(drawnWithout.bottom);
+    expect(activityFitColumn(fullscreen, HERO, TOP)).toEqual(drawnWith);
+  });
+
+  it('reserves nothing when the column is not drawn', () => {
+    const fit = activityFitColumn({ shown: false, enableFullscreen: true }, HERO, TOP);
+    expect(fit).toEqual({ columns: 0, maxHeight: 0, width: 0, footprint: 0, bottom: TOP });
   });
 });
 

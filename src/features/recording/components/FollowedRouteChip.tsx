@@ -31,7 +31,7 @@ interface FollowedRouteChipProps {
 
 interface FollowedRouteViewProps extends FollowedRouteChipProps {
   guidance: FfiRouteFollow | null;
-  /** Compass heading of the last fix, null when the device gave none. */
+  /** Course the athlete is moving on, null when none is held. */
   heading: number | null;
 }
 
@@ -98,7 +98,9 @@ export function FollowedRouteView({ route, onStop, guidance, heading }: Followed
     });
     lengthPart = [];
     warningTitle = true;
-    arrowDeg = (((guidance.bearingToRouteDeg - (heading ?? 0)) % 360) + 360) % 360;
+    // Without a heading there is no direction to turn the arrow from, so none is drawn.
+    arrowDeg =
+      heading === null ? null : (((guidance.bearingToRouteDeg - heading) % 360) + 360) % 360;
   }
 
   const detail = [...turnPart, ...lengthPart, ...pr].join(' · ');

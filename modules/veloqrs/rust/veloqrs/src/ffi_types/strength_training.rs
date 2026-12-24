@@ -475,11 +475,13 @@ pub enum FfiLiveEditKind {
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum FfiRecordedSetEdit {
     /// The reps, weight and side of one set. `weight_kg` is in kilograms and
-    /// `side` is `left`, `right` or empty.
+    /// `side` is `left`, `right` or empty. `duration_secs` corrects a set's time
+    /// and empty leaves it as it is.
     Values {
         set_order: u32,
         reps: Option<u32>,
         weight_kg: Option<f64>,
+        duration_secs: Option<f64>,
         side: Option<String>,
     },
     /// The exercise of the given sets.
@@ -504,11 +506,13 @@ impl From<FfiRecordedSetEdit> for crate::persistence::strength_sessions::Recorde
                 set_order,
                 reps,
                 weight_kg,
+                duration_secs,
                 side,
             } => Self::Values {
                 set_order,
                 reps,
                 weight_kg,
+                duration_secs,
                 side,
             },
             FfiRecordedSetEdit::Exercise {

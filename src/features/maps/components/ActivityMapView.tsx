@@ -72,11 +72,15 @@ import { ActivityMapKey } from './ActivityMapKey';
 import { activityKeyRows } from '../lib/activityMapKey';
 import { withContextLayers } from '../lib/contextLayerSpecs';
 import { useDetailLayers } from './DetailMapLayers';
-import { activityMapControlCount, useMapControlColumn } from '../lib/mapControlColumnLayout';
-import { MAP_CONTROL_EDGE, MAP_CONTROL_GAP, MAP_CONTROL_SIZE } from './MapControlButton';
+import {
+  activityFitColumn,
+  activityMapControlCount,
+  useMapControlColumn,
+} from '../lib/mapControlColumnLayout';
+import { MAP_CONTROL_EDGE, MAP_CONTROL_SIZE } from './MapControlButton';
 import { mapTapTarget, type MapTapTarget } from '../lib/mapTapTarget';
 import {
-  ACTIVITY_MAP_IMAGES,
+  FULLSCREEN_MAP_IMAGES,
   activityMapSpecs,
   type ActivityLayerInput,
   type ActivitySourceInput,
@@ -623,57 +627,48 @@ export const ActivityMapView = memo(function ActivityMapView({
   const detailLayers = useDetailLayers('activity', mapStyle, isDark, { terrain: terrainOn });
   // The fullscreen modal covers the hero, so its hidden column keeps its reserve and the hero text
   // does not reflow on the way back.
+  const controlsShown = showStyleToggle && bounds != null && validCoordinates.length > 0;
   const controlCount = activityMapControlCount({
-    shown: showStyleToggle && bounds != null && validCoordinates.length > 0,
+    shown: controlsShown,
     enableFullscreen,
     compassShown,
   });
   // The key sits opposite the control column, at the same height.
-  const {
-    top: keyTop,
-    footprint: controlFootprint,
-    columns: controlColumns,
-  } = useMapControlColumn(height, controlCount);
+  const { top: keyTop } = useMapControlColumn(height, controlCount);
+  // The fit reads the column with the compass slot always counted, so the compass coming or going
+  // never moves the track's fit or the surface beneath it.
+  const fitColumn = useMemo(
+    () => activityFitColumn({ shown: controlsShown, enableFullscreen }, height, keyTop),
+    [controlsShown, enableFullscreen, height, keyTop]
+  );
   // The track is fitted to what the header, the column and the hero's overlay leave visible.
   const { width: mapWidth } = useWindowDimensions();
   const sideCover = useMemo(
     (): MapSideCover => ({
       top: keyTop,
       left: coveredLeft,
-      right: coveredRight + controlFootprint,
+      right: coveredRight + fitColumn.footprint,
     }),
-    [keyTop, coveredLeft, coveredRight, controlFootprint]
+    [keyTop, coveredLeft, coveredRight, fitColumn.footprint]
   );
   // The route is fitted into whichever clear rectangle draws it larger: below the controls at full
   // width, or between the side controls up to the status bar.
   const statusBarTop = useSafeAreaInsets().top;
   const fitOptions = useMemo(() => {
-    const rows = controlColumns > 0 ? Math.ceil(controlCount / controlColumns) : 0;
-    const step = MAP_CONTROL_SIZE + MAP_CONTROL_GAP;
     const headerButton = MAP_CONTROL_EDGE + MAP_CONTROL_SIZE;
+    const sideWidth = Math.max(headerButton, fitColumn.footprint);
     return fitInsetOptions({
       width: mapWidth,
       height,
       statusBarTop,
-      controlsBottom: rows > 0 ? keyTop + rows * step - MAP_CONTROL_GAP : keyTop,
-      sideLeft: Math.max(headerButton, controlFootprint),
-      sideRight: Math.max(headerButton, controlFootprint),
+      controlsBottom: fitColumn.bottom,
+      sideLeft: sideWidth,
+      sideRight: sideWidth,
       coveredBottom,
       coveredLeft: sideCover.left,
       coveredRight,
     });
-  }, [
-    mapWidth,
-    height,
-    statusBarTop,
-    keyTop,
-    controlColumns,
-    controlCount,
-    controlFootprint,
-    coveredBottom,
-    coveredRight,
-    sideCover.left,
-  ]);
+  }, [mapWidth, height, statusBarTop, fitColumn, coveredBottom, coveredRight, sideCover.left]);
   const fitPadding = useMemo(
     () =>
       bounds
@@ -1105,7 +1100,7 @@ export const ActivityMapView = memo(function ActivityMapView({
           overlaySources={fullscreenSources}
           overlayLayers={fullscreenLayers}
           underRouteLayers={fullscreenMatchedRouteLayers}
-          overlayImages={ACTIVITY_MAP_IMAGES}
+          overlayImages={FULLSCREEN_MAP_IMAGES}
           interactiveLayers={FULLSCREEN_INTERACTIVE_LAYER_IDS}
           onPress={handleFullscreenPress}
         />

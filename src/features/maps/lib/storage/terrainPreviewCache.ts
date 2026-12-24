@@ -60,6 +60,7 @@ import AsyncStorage from '@react-native-async-storage/async-storage';
 import { excludeFromBackup } from '@/shared/native/backupExclusion';
 import { TERRAIN_PREVIEW_DIR } from '@/shared/storage/terrainPreviewRoot';
 import { plainPath } from '@/shared/native/plainPath';
+import type { TerrainPoseWindowClass } from '@/shared/app/screenHeaders';
 
 const TERRAIN_DIR = TERRAIN_PREVIEW_DIR;
 
@@ -108,6 +109,11 @@ export type PreviewDowngrade = 'flat';
 export interface PreviewPose {
   bearing: number;
   pitch: number;
+  /**
+   * The window class whose engine angle the picture was drawn at. Absent when it was drawn at the
+   * request angle because the engine had none, or saved before this was recorded.
+   */
+  windowClass?: TerrainPoseWindowClass | undefined;
 }
 
 /**

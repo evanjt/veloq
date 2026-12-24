@@ -11,10 +11,16 @@ import { useTranslation } from 'react-i18next';
 import type { FfiPaceText } from 'veloqrs';
 import { getIntlLocale } from '@/shared/format/format';
 import { formatAttemptFigure, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
-import { colors, darkColors, iconSize, layout, spacing, themePalette, typography } from '@/theme';
+import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { markedRowStyle } from '@/shared/ui/Card';
-import { Card, CardHeader, CollapsibleSection, PressTarget, Stack } from '@/shared/ui';
-import { Icon } from '@/shared/ui/Icon';
+import {
+  Card,
+  CardHeader,
+  CollapsibleSection,
+  GoldTrophy,
+  PressTarget,
+  Stack,
+} from '@/shared/ui';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { rowIsMarked, rowPressAction, useRowPress } from '@/shared/app/rowFocus';
 import type { MapSelection } from '@/shared/app/mapSelection';
@@ -194,7 +200,6 @@ export function SectionStatsCards({
   const reversePr = recordsSettled ? calendarSummary.reversePr : undefined;
   // The trophy marks the record and nothing else, in the one gold on every
   // row. A year's best that is not the record is told by its bold time.
-  const recordGold = themePalette(isDark).achievement;
   const forwardColour = directionColour('forward', isDark);
   const reverseColour = directionColour('reverse', isDark);
   // A lone year holding every attempt the Peek counts states the Peek's count and best again.
@@ -269,7 +274,11 @@ export function SectionStatsCards({
                     )}
                     {isYearFwdPr ? (
                       <View style={styles.calendarTrophy}>
-                        <Icon name="trophy" size={iconSize.sm} color={recordGold} />
+                        <GoldTrophy
+                          size={iconSize.sm}
+                          shine={false}
+                          label={t('a11y.personalRecord')}
+                        />
                         {yearRev ? (
                           <DirectionArrow
                             direction="forward"
@@ -281,7 +290,11 @@ export function SectionStatsCards({
                     ) : null}
                     {isYearRevPr ? (
                       <View style={styles.calendarTrophy}>
-                        <Icon name="trophy" size={iconSize.sm} color={recordGold} />
+                        <GoldTrophy
+                          size={iconSize.sm}
+                          shine={false}
+                          label={t('a11y.personalRecord')}
+                        />
                         {yearFwd ? (
                           <DirectionArrow
                             direction="reverse"
@@ -370,7 +383,11 @@ export function SectionStatsCards({
                                 {formatBest(fwd)}
                               </Text>
                               {isMonthFwdOverallPr ? (
-                                <Icon name="trophy" size={iconSize.xs} color={recordGold} />
+                                <GoldTrophy
+                                  size={iconSize.xs}
+                                  shine={false}
+                                  label={t('a11y.personalRecord')}
+                                />
                               ) : null}
                               {isMonthFwdOverallPr ? (
                                 <Text style={[styles.prTag, isDark && styles.prTagDark]}>
@@ -429,7 +446,11 @@ export function SectionStatsCards({
                                 {formatBest(rev)}
                               </Text>
                               {isMonthRevOverallPr ? (
-                                <Icon name="trophy" size={iconSize.xs} color={recordGold} />
+                                <GoldTrophy
+                                  size={iconSize.xs}
+                                  shine={false}
+                                  label={t('a11y.personalRecord')}
+                                />
                               ) : null}
                               {isMonthRevOverallPr ? (
                                 <Text style={[styles.prTag, isDark && styles.prTagDark]}>

@@ -60,6 +60,20 @@ impl FfiRebuildCause {
     }
 }
 
+/// An activity a rebuild lost that no source sends again: where it came from,
+/// when it started on the athlete's wall clock and its sport, which is all the
+/// library kept of it once its rows went.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LostRide {
+    /// The key the library knew it by.
+    pub key: String,
+    /// The word of the source it came from, as `SourceKind::as_str` spells it.
+    pub source_kind: String,
+    /// The start as `ride_identity` holds it, when that row survived.
+    pub start_local: Option<i64>,
+    pub sport: Option<String>,
+}
+
 /// What the caller of a rebuild knows of why it is happening.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct RebuildFacts {
@@ -171,12 +185,12 @@ fn old_versions(path: &str) -> (Option<i32>, Option<i32>) {
 }
 
 /// Put the rides a catalogue copy settled on the rebuild of `quarantined`,
-/// once the copy that rebuild owed has ended.
+/// once the copy that rebuild owed has ended, with the list of those it lost.
 pub(crate) fn settle_rides(
     fresh: &Connection,
     quarantined: &str,
     carried: usize,
-    lost: usize,
+    lost: &[LostRide],
 ) -> SqlResult<()> {
     let file = std::path::Path::new(quarantined)
         .file_name()
@@ -185,22 +199,73 @@ pub(crate) fn settle_rides(
     fresh.execute(
         "UPDATE library_rebuilds SET rides_carried = ?1, rides_lost = ?2 \
          WHERE quarantined_file = ?3",
-        params![carried as i64, lost as i64, file],
+        params![carried as i64, lost.len() as i64, file],
     )?;
+    let rebuild: Option<i64> = fresh
+        .query_row(
+            "SELECT id FROM library_rebuilds WHERE quarantined_file = ?1 ORDER BY id DESC LIMIT 1",
+            params![file],
+            |row| row.get(0),
+        )
+        .ok();
+    if let Some(rebuild) = rebuild {
+        fresh.execute(
+            "DELETE FROM library_rebuild_losses WHERE rebuild_id = ?1",
+            params![rebuild],
+        )?;
+        write_losses(fresh, rebuild, lost)?;
+    }
     Ok(())
+}
+
+/// Put the lost rides under their rebuild.
+fn write_losses(fresh: &Connection, rebuild: i64, lost: &[LostRide]) -> SqlResult<()> {
+    let mut insert = fresh.prepare(
+        "INSERT OR REPLACE INTO library_rebuild_losses \
+         (rebuild_id, activity_key, source_kind, start_local, sport) \
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+    )?;
+    for ride in lost {
+        insert.execute(params![
+            rebuild,
+            ride.key,
+            ride.source_kind,
+            ride.start_local,
+            ride.sport
+        ])?;
+    }
+    Ok(())
+}
+
+/// The rides one kept rebuild lost, newest first.
+pub(crate) fn losses_of(conn: &Connection, rebuild: i64) -> SqlResult<Vec<LostRide>> {
+    let mut read = conn.prepare(
+        "SELECT activity_key, source_kind, start_local, sport FROM library_rebuild_losses \
+         WHERE rebuild_id = ?1 ORDER BY start_local DESC, activity_key",
+    )?;
+    read.query_map(params![rebuild], |row| {
+        Ok(LostRide {
+            key: row.get(0)?,
+            source_kind: row.get(1)?,
+            start_local: row.get(2)?,
+            sport: row.get(3)?,
+        })
+    })?
+    .collect()
 }
 
 /// The columns of a report, in the order `report_of` reads them.
 const REPORT_COLUMNS: &str = "history, geometry, pins, sections, intents, recordings, \
      route_names, rides_carried, rides_lost, settings, settings_unread, history_unread, \
      geometry_unread, pins_unread, sections_unread, intents_unread, recordings_unread, \
-     route_names_unread";
+     route_names_unread, details_unread, lifts_unread, files_unread, others_unread";
 
 const COLUMNS: &str = "at_ms, cause, sqlite_code, message, migration, old_schema_version, \
      old_user_version, build, quarantined_file, history, geometry, pins, sections, intents, \
      recordings, route_names, rides_carried, rides_lost, settings, settings_unread, taken, \
      history_unread, geometry_unread, pins_unread, sections_unread, intents_unread, \
-     recordings_unread, route_names_unread";
+     recordings_unread, route_names_unread, details_unread, lifts_unread, files_unread, \
+     others_unread";
 
 /// Bring the rebuilds the quarantined file held into the fresh one, so the
 /// last five survive a second rebuild. A file that cannot be read carries none.
@@ -229,22 +294,31 @@ fn carry_earlier(fresh: &Connection, quarantined: &str) {
         let list = shared.join(", ");
         let width = shared.len();
         let mut read = old.prepare(&format!(
-            "SELECT {list} FROM library_rebuilds ORDER BY id DESC LIMIT {KEPT}"
+            "SELECT id, {list} FROM library_rebuilds ORDER BY id DESC LIMIT {KEPT}"
         ))?;
         let rows = read
             .query_map([], |row| {
-                (0..width)
-                    .map(|i| row.get::<_, rusqlite::types::Value>(i))
-                    .collect::<SqlResult<Vec<_>>>()
+                Ok((
+                    row.get::<_, i64>(0)?,
+                    (0..width)
+                        .map(|i| row.get::<_, rusqlite::types::Value>(i + 1))
+                        .collect::<SqlResult<Vec<_>>>()?,
+                ))
             })?
             .collect::<SqlResult<Vec<_>>>()?;
         let marks = vec!["?"; width].join(", ");
         // Oldest first, so ids keep their order.
-        for values in rows.iter().rev() {
+        for (earlier, values) in rows.iter().rev() {
             fresh.execute(
                 &format!("INSERT INTO library_rebuilds ({list}) VALUES ({marks})"),
                 rusqlite::params_from_iter(values.iter()),
             )?;
+            // The ids of the new file are its own, so the lost rides follow
+            // their rebuild to the id it was given here. An earlier build's
+            // file holds no such table, and then there is nothing to carry.
+            if let Ok(lost) = losses_of(&old, *earlier) {
+                write_losses(fresh, fresh.last_insert_rowid(), &lost)?;
+            }
         }
         Ok(rows.len())
     })();
@@ -336,7 +410,7 @@ pub(crate) fn record(
         &format!(
             "INSERT INTO library_rebuilds ({COLUMNS}) VALUES \
              (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 0, \
-             ?21, ?22, ?23, ?24, ?25, ?26, ?27)"
+             ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)"
         ),
         params![
             crate::persistence::attempts::now_ms(),
@@ -366,15 +440,28 @@ pub(crate) fn record(
             salvaged.unread.intents as i64,
             salvaged.unread.recordings as i64,
             salvaged.unread.route_names as i64,
+            salvaged.unread.details as i64,
+            salvaged.unread.lifts as i64,
+            salvaged.unread.files as i64,
+            salvaged.unread.others as i64,
         ],
     );
-    let kept = written.and_then(|_| {
-        fresh.execute(
-            "DELETE FROM library_rebuilds WHERE id NOT IN \
-             (SELECT id FROM library_rebuilds ORDER BY id DESC LIMIT ?1)",
-            [KEPT],
-        )
-    });
+    let kept = written
+        .and_then(|_| write_losses(fresh, fresh.last_insert_rowid(), &salvaged.losses))
+        .and_then(|_| {
+            fresh.execute(
+                "DELETE FROM library_rebuilds WHERE id NOT IN \
+                 (SELECT id FROM library_rebuilds ORDER BY id DESC LIMIT ?1)",
+                [KEPT],
+            )
+        })
+        .and_then(|_| {
+            fresh.execute(
+                "DELETE FROM library_rebuild_losses WHERE rebuild_id NOT IN \
+                 (SELECT id FROM library_rebuilds)",
+                [],
+            )
+        });
     let kept = kept
         .and_then(|_| schema_info::delete(fresh, SALVAGE_OWED_KEY))
         .and_then(|_| tx.commit());
@@ -405,6 +492,10 @@ fn report_of(row: &rusqlite::Row<'_>, from: usize) -> SqlResult<FfiQuarantineRep
         intents_unread: count(15)?,
         recordings_unread: count(16)?,
         route_names_unread: count(17)?,
+        activity_details_unread: count(18)?,
+        lifts_unread: count(19)?,
+        files_unread: count(20)?,
+        others_unread: count(21)?,
         anything_lost: false,
     };
     report.anything_lost = report.lost_anything();

@@ -1,5 +1,11 @@
 import React from 'react';
-import { StyleSheet, View, type LayoutChangeEvent } from 'react-native';
+import {
+  StyleSheet,
+  View,
+  type LayoutChangeEvent,
+  type StyleProp,
+  type ViewStyle,
+} from 'react-native';
 import { Group, LinearGradient, Path, vec } from '@shopify/react-native-skia';
 import { useIsFocused } from 'expo-router';
 import {
@@ -38,6 +44,8 @@ interface GoldTrophyProps {
   /** What the mark says. Without it the mark is hidden from the reader, for a caller that speaks for it. */
   label?: string | undefined;
   testID?: string;
+  /** Spacing around the mark. The mark keeps its own size whatever the style gives it. */
+  style?: StyleProp<ViewStyle>;
 }
 
 /**
@@ -48,13 +56,13 @@ interface GoldTrophyProps {
  * gold glyph shows until the canvas has measured, so nothing blinks in. The light stops while
  * another tab is in front.
  */
-export function GoldTrophy({ size, shine = true, label, testID }: GoldTrophyProps) {
+export function GoldTrophy({ size, shine = true, label, testID, style }: GoldTrophyProps) {
   const speech =
     label === undefined
       ? hiddenFromScreenReader
       : ({ accessible: true, accessibilityRole: 'image', accessibilityLabel: label } as const);
   return (
-    <View style={{ width: size, height: size }} testID={testID} {...speech}>
+    <View style={[{ width: size, height: size }, style]} testID={testID} {...speech}>
       {shine ? (
         <ShiningTrophy size={size} testID={testID} />
       ) : (

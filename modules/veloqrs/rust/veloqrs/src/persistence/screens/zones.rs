@@ -202,14 +202,16 @@ pub(super) fn hr_zone_index(bounds: &[f64], bpm: f64) -> Option<u32> {
 }
 
 /// The max HR the athlete's thresholds hold for `sport_type` on `at` (epoch
-/// seconds), as [`thresholds_for`] answers it from the sources.
+/// seconds), as [`thresholds_for`] answers it from the sources, with no other
+/// figure read.
 pub(crate) fn threshold_max_hr(
     conn: &rusqlite::Connection,
     sport_type: &str,
     at: i64,
 ) -> Option<f64> {
-    crate::persistence::fitness::sport_settings::thresholds_for(conn, sport_type, at)
-        .max_hr
+    use crate::persistence::fitness::sport_settings::{SourceReads, ThresholdField};
+    SourceReads::new(conn, sport_type, at)
+        .figure(ThresholdField::MaxHr)
         .map(|sourced| sourced.value)
 }
 
@@ -232,7 +234,12 @@ pub(crate) fn hr_zone_for_sport(
     sport_type: &str,
     bpm: f64,
 ) -> Option<u32> {
-    hr_zone_at(conn, sport_type, bpm, chrono::Utc::now().timestamp())
+    hr_zone_at(
+        conn,
+        sport_type,
+        bpm,
+        crate::clock::Clock::now().now_wall_seconds,
+    )
 }
 
 /// The `type` a stored activity body names, `None` when it names none.

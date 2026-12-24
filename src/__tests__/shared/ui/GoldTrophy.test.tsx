@@ -18,7 +18,10 @@ jest.mock('@/shared/ui/reduceMotion', () => ({
   useReduceMotion: () => mockReduceMotion,
 }));
 
-jest.mock('expo-router', () => ({ useIsFocused: () => true }));
+jest.mock('expo-router', () => ({
+  ...jest.requireActual('expo-router'),
+  useIsFocused: () => true,
+}));
 
 jest.mock('@shopify/react-native-skia', () => {
   const ReactLib = require('react');
@@ -104,5 +107,14 @@ describe('GoldTrophy', () => {
     await mount({ shine });
     expect(screen.queryByRole('image')).toBeNull();
     expect(screen.getByTestId('mark').props.accessibilityElementsHidden).toBe(true);
+  });
+
+  it('takes the caller style on its box and keeps its own size', async () => {
+    await mount({ shine: false, style: { marginLeft: 4 } });
+    expect(screen.getByTestId('mark')).toHaveStyle({
+      marginLeft: 4,
+      width: iconSize.md,
+      height: iconSize.md,
+    });
   });
 });

@@ -40,6 +40,7 @@ import { Icon } from './Icon';
 import { SlotIcon, type SlotGlyph } from '@/shared/activity/SportIcon';
 import * as haptics from './haptics';
 import { PressTarget } from './PressTarget';
+import { popupMaxHeight } from './popupMaxHeight';
 
 type SystemSymbol = NonNullable<ComponentProps<typeof Link.MenuAction>['icon']>;
 type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
@@ -116,14 +117,6 @@ function isGroup(entry: ContextMenuEntry): entry is ContextMenuGroup;
 function isGroup(entry: MenuPopupEntry): entry is Extract<MenuPopupEntry, { items: unknown }>;
 function isGroup(entry: ContextMenuEntry | MenuPopupEntry) {
   return 'items' in entry;
-}
-
-/**
- * The tallest the popup draws before it scrolls: the window less its safe-area
- * insets and a margin at each end.
- */
-export function contextMenuMaxHeight(windowHeight: number, top: number, bottom: number): number {
-  return Math.max(0, windowHeight - top - bottom - 2 * spacing.md);
 }
 
 /**
@@ -270,7 +263,7 @@ export function MenuPopup({
     >
       <ScrollView
         testID="context-menu-scroll"
-        style={{ maxHeight: contextMenuMaxHeight(window.height, insets.top, insets.bottom) }}
+        style={{ maxHeight: popupMaxHeight(window.height, insets.top, insets.bottom) }}
       >
         <Text accessibilityRole="header" style={[styles.title, { color: mutedColor }]}>
           {title}

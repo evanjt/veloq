@@ -42,7 +42,10 @@ jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
 }));
 
 // A headless stop has no screen to navigate to.
-jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
+jest.mock('@/shared/app/navigation', () => ({
+  navigateTo: jest.fn(),
+  returnToLiveSession: jest.fn(),
+}));
 
 jest.mock('expo-location', () => ({
   ...jest.requireActual('expo-location'),

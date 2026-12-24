@@ -1,8 +1,13 @@
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { settings } from 'veloqrs';
+import { settings, type FfiLayoutBlock } from 'veloqrs';
 
-import { activityLaneLabels, CHART_CONFIGS } from '@/features/activity';
+import {
+  ACTIVITY_LAYOUT_SCREEN,
+  activityLaneLabels,
+  CHART_CONFIGS,
+  editableActivityBlocks,
+} from '@/features/activity';
 import { editableFitnessBlocks, useHasFitnessSource } from '@/features/fitness';
 import { useHasWellnessSource } from '@/features/wellness';
 import {
@@ -13,6 +18,20 @@ import {
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { NavRow } from '@/shared/ui/NavRow';
+
+/**
+ * The blocks the editor offers for `screen`: the engine's list less the cards and lanes its screen
+ * cannot draw, so a switch is never offered for nothing.
+ */
+function editableBlocks(
+  screen: string,
+  blocks: readonly FfiLayoutBlock[],
+  sources: { wellness: boolean; fitness: boolean }
+): FfiLayoutBlock[] {
+  if (screen === 'fitness') return editableFitnessBlocks(blocks, sources);
+  if (screen === ACTIVITY_LAYOUT_SCREEN) return editableActivityBlocks(blocks);
+  return [...blocks];
+}
 
 /**
  * The Settings row that arranges any screen's blocks. It lists the screens the engine's layout
@@ -29,14 +48,11 @@ export function EditScreensRow() {
     void openLayoutSheet({
       screen,
       title: t('layout.editTitle'),
-      blocks:
-        screen === 'fitness'
-          ? editableFitnessBlocks(settings.screenLayout(screen), {
-              wellness: hasWellnessSource,
-              fitness: hasFitnessSource,
-            })
-          : settings.screenLayout(screen),
-      labels: layoutBlockLabels(screen, t, activityLaneLabels(CHART_CONFIGS)),
+      blocks: editableBlocks(screen, settings.screenLayout(screen), {
+        wellness: hasWellnessSource,
+        fitness: hasFitnessSource,
+      }),
+      labels: layoutBlockLabels(screen, t, activityLaneLabels(CHART_CONFIGS, t)),
       reorder: layoutReorders(screen),
     });
   };

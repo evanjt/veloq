@@ -8,15 +8,10 @@ import { generateHrvTrendInsight } from '../generators/hrvTrend';
 import type { WellnessSourceKind } from '@/features/wellness';
 import { generatePeriodComparisonInsights } from '../generators/periodComparison';
 import { generateFitnessMilestoneInsights } from '../generators/fitnessMilestone';
-import { generateRouteInsights } from '../generators/routeInsights';
-import type { RouteInsightCounts } from '../generators/routeInsights';
 import { sectionPairKey } from './sectionIdentity';
 import { wordCandidates } from './candidateWords';
 import type { InsightCandidate } from './insightCandidate';
-import {
-  generateSectionChangedInsights,
-  type SectionChangeInput,
-} from '../generators/sectionChanged';
+import type { SectionChangeInput } from '../generators/sectionChanged';
 import type {
   Insight,
   PeriodComparison,
@@ -24,7 +19,7 @@ import type {
   FtpTrend,
   PaceTrend,
   SectionPR,
-  SectionRankingScores,
+  SectionRankingEntry,
   SectionTrendData,
   TFunc,
   WeeklyTotal,
@@ -59,13 +54,17 @@ export interface InsightInputData {
   recentPRs: SectionPR[];
   /** Every eligible section trend per sport, which a section card's sheet lists. */
   sectionTrends: SectionTrendData[];
+  /**
+   * The engine's ranking per (section, sport), joined onto each card that names
+   * a pair. It carries the pairs the trend batch leaves out, such as a record's.
+   */
+  sectionRankings?: readonly SectionRankingEntry[];
   /** The insights the engine decided, each with a message key and no words yet. */
   engineCandidates?: readonly InsightCandidate[] | undefined;
+  /** The ledger's changes, named and with their lines, which a changed-section card draws. */
   sectionChanges?: SectionChangeInput[];
-  /** Every route bucket with a recent record or a trend, as the engine read them. */
+  /** Every route bucket with a recent record or a trend, which a route card lists. */
   routeInsights?: readonly FfiRouteInsight[] | undefined;
-  /** The engine's counts over those rows. */
-  routeInsightCounts?: RouteInsightCounts | undefined;
   /** The HRV verdict, as the engine read it over the bundle's window. */
   hrvTrend?: HrvTrend | null;
   /** The source that serves the library's wellness, which the HRV card names. */
@@ -252,27 +251,18 @@ export function generateInsights(
   );
 
   // The categories the engine decides arrive as candidates and are only worded
-  // here. Their place in this list is the one their generators held, since the
-  // ranking breaks ties in candidate order.
+  // here: the section trend, the routes and the changed sections, in that
+  // order. Their place in this list is the one their generators held, since
+  // the ranking breaks ties in candidate order.
   candidates.push(
     ...safeRun('engineCandidates', () =>
       wordCandidates(data.engineCandidates ?? [], {
         t,
         now,
         sectionTrends: data.sectionTrends,
+        routeInsights: data.routeInsights,
+        sectionChanges: data.sectionChanges,
       })
-    )
-  );
-
-  candidates.push(
-    ...safeRun('routeInsights', () =>
-      generateRouteInsights(data.routeInsights, data.routeInsightCounts, now, t)
-    )
-  );
-
-  candidates.push(
-    ...safeRun('sectionChanged', () =>
-      generateSectionChangedInsights(data.sectionChanges ?? [], now, t)
     )
   );
 
@@ -319,21 +309,21 @@ export function generateInsights(
   }
 
   // R9 wants the engine's read on the section behind each insight, and the
-  // ranked list the bundle already carries is where it is. Joined here rather
-  // than threaded through five generators: only `sectionTrend` is built from
-  // the ranked rows, and the other four know a section id and nothing else.
-  // A ranking is one sport's, so the join is on the (section, sport) pair: the
-  // card's sport is the one its own supporting section names.
-  const rankingBySection = new Map(
-    (data.sectionTrends ?? [])
-      .filter((s) => s.ranking)
-      .map((s) => [sectionPairKey(s.sectionId, s.sportType), s.ranking as SectionRankingScores])
+  // ranked read the bundle carries is where it is. Joined here rather than
+  // threaded through five generators: the other four know a section id and
+  // nothing else. A ranking is one sport's, so the join is on the (section,
+  // sport) pair: the card's sport is the one its own supporting section names.
+  const rankingByPair = new Map(
+    (data.sectionRankings ?? []).map((entry) => [
+      sectionPairKey(entry.sectionId, entry.sportType),
+      entry.ranking,
+    ])
   );
   for (const insight of passed) {
     const id = insight.meta?.sectionId;
     if (!id || insight.meta?.ranking) continue;
     const sport = insight.supportingData?.sections?.find((s) => s.sectionId === id)?.sportType;
-    const ranking = rankingBySection.get(sectionPairKey(id, sport));
+    const ranking = rankingByPair.get(sectionPairKey(id, sport));
     if (ranking && insight.meta) insight.meta.ranking = ranking;
   }
 

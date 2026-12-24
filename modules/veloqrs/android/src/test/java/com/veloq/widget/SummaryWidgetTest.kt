@@ -688,6 +688,7 @@ class SummaryWidgetTest {
         id,
         JSONObject()
           .put("days", days)
+          .put("span", periodWords[id])
           .put("scale", JSONObject().put("low", days).put("high", days + 10))
           .put("change", JSONObject().put("short", "+$days").put("words", "+$days in ${periodWords[id]}")),
       )
@@ -744,6 +745,72 @@ class SummaryWidgetTest {
     val button = SummaryWidget.periodButton(snap, card)!!
     assertEquals("3M", button.label)
     assertEquals("3 months", button.spoken)
+  }
+
+  /** A snapshot on three months whose [measure] plot holds [held] days, worded [span], beside a 30 day chart span. */
+  private fun shortSnapshot(hero: String, measure: String, held: Int, span: String): WidgetSnapshot {
+    val window =
+      JSONObject()
+        .put("days", held)
+        .put("span", span)
+        .put("scale", JSONObject().put("low", 1).put("high", 99))
+        .put("change", JSONObject().put("short", "+6").put("words", "+6 in $span"))
+    val plot = JSONObject().put("periods", JSONObject().put("3m", window))
+    // Form carries its days in values and no line; the others carry a line.
+    if (measure == "form") plot.put("values", JSONArray((0 until held).map { it })) else plot.put("line", JSONArray((0 until held).map { 20.0 + it }))
+    return snapshot(card(hero)) {
+      put("summaryPeriod", "3m")
+      put("plots", JSONObject().put(measure, plot).put("fatigue", JSONObject(plot.toString())))
+      getJSONObject("display")
+        .put("chartSpans", JSONObject().put("fitness", "30 days").put("hrv", "30 days"))
+        .put(
+          "periodLabels",
+          JSONArray(listOf(JSONObject().put("id", "3m").put("short", "3M").put("long", "3 months"))),
+        )
+    }
+  }
+
+  /**
+   * Scenario: an athlete with 60 days of fitness sets the widget to three months, beside a chart
+   * span the engine words over the 30 day sparkline tail.
+   *
+   * Expected behaviour: the line under the change names the 60 days the window covers, and a form
+   * headline, whose plot has no line, names its window the same way.
+   */
+  @Test
+  fun the_period_under_the_change_is_the_windows_own_span_not_the_sparkline_tail() {
+    val fitness = shortSnapshot("fitness", "fitness", 60, "60 days")
+    assertEquals("60 days", SummaryWidget.hero(fitness, SummaryWidget.card(fitness, followCard)).period)
+    val form = shortSnapshot("form", "form", 90, "3 months")
+    assertEquals("3 months", SummaryWidget.hero(form, SummaryWidget.card(form, followCard)).period)
+  }
+
+  /**
+   * Scenario: the large widget draws fatigue's plot over the card's period.
+   *
+   * Expected behaviour: its caption is that window's own span, and a snapshot naming no period
+   * keeps the sparkline tail's words.
+   */
+  @Test
+  fun fatigues_caption_is_its_windows_own_span() {
+    val snap = shortSnapshot("fitness", "fitness", 90, "3 months")
+    assertEquals("3 months", SummaryWidget.fatigueSpan(snap, SummaryWidget.card(snap, followCard)))
+    val bare = snapshot(card("fitness"), withPlots())
+    assertEquals("30 days", SummaryWidget.fatigueSpan(bare, SummaryWidget.card(bare, followCard)))
+  }
+
+  /**
+   * Scenario: a large widget with a form headline and fitness among the chosen figures.
+   *
+   * Expected behaviour: the large size leads with fatigue and form's own rows, so fitness is drawn
+   * as a figure, and form is not drawn twice.
+   */
+  @Test
+  fun the_large_size_keeps_fitness_as_a_figure_under_a_form_headline() {
+    val snap = snapshot(card("form", "fitness" to "Fitness", "hrv" to "HRV", "form" to "Form", "fatigue" to "Fatigue"))
+    val drawn = SummaryWidget.card(snap, SummaryPlacement(hero = "form"))
+    assertEquals(listOf("Fitness", "HRV"), SummaryWidget.figures(drawn, SummarySize.LARGE).map { it.label })
+    assertEquals(listOf("HRV"), SummaryWidget.figures(drawn).map { it.label })
   }
 
   /**

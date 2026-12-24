@@ -133,6 +133,9 @@ struct VeloqSentence {
   /// id: an uploaded recording, a health session or a Garmin original the
   /// intervals.icu activity was given to. A tap opens this.
   let key: String?
+  /// A ride too old to be news: the engine stored it and asks for a passive,
+  /// silent entry in the athlete's language rather than an alert.
+  let quiet: Bool
 
   /// The crate writes the JSON by hand, flat and nothing nested. An
   /// answer that will not parse, or has no title, is no answer: the caller
@@ -150,10 +153,12 @@ struct VeloqSentence {
     self.title = title
     self.body = body
     self.key = (fields["key"] as? String).flatMap { $0.isEmpty ? nil : $0 }
+    self.quiet = fields["quiet"] as? Bool == true
   }
 
   /// Whether the answer is the engine's own refusal, notifications off or an
-  /// athlete who differs, which leaves the server's line standing.
+  /// athlete who differs, which leaves the server's line standing. A ride too
+  /// old to be news is not one: it has an answer of its own, marked quiet.
   static func skips(_ json: String) -> Bool {
     guard
       let data = json.data(using: .utf8),

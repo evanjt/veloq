@@ -5,7 +5,6 @@ import {
   pushCredentialsToEngine,
   useAuthStore,
 } from '@/shared/app/AuthStore';
-import { setLoginEntrySection } from '@/shared/app/loginEntrySection';
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
 
 /** The state a session end resets alongside its credentials. */
@@ -89,20 +88,4 @@ async function tearDown(
   // The range resets once the athlete is gone: while still signed in, a
   // changed range starts a window sync.
   deps.resetSyncDateRange();
-}
-
-/**
- * Signs out keeping the library, so the athlete can sign in with an API key
- * instead. The login screen is only reachable signed out, so the switch is a
- * plain sign-out with the API key form opened on arrival. A failed sign-out
- * leaves the session as it was and opens nothing.
- */
-export async function switchToApiKeySignIn(deps: SessionEndDeps): Promise<void> {
-  setLoginEntrySection('apiKey');
-  try {
-    await endSessionAtLogin(deps);
-  } catch (error) {
-    setLoginEntrySection(null);
-    throw error;
-  }
 }

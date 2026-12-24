@@ -8,7 +8,7 @@
 // composes, with the widget face the extension's Info.plist lists, which the
 // tests register since a package has no Info.plist of its own.
 // `scripts/widget-captures-ios.sh` runs it, and every other test under
-// `widget/ios/tests/` with it.
+// `widget/ios/tests/` and `push/ios/tests/` with it.
 
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -27,18 +27,26 @@ let package = Package(
   platforms: [.iOS("16.4")],
   targets: [
     .target(name: "VeloqWidget", path: "Sources/VeloqWidget"),
+    .target(name: "VeloqPushExtension", path: "Sources/VeloqPushExtension"),
     .testTarget(
       name: "WidgetCaptureTests",
-      dependencies: ["VeloqWidget"],
+      dependencies: ["VeloqWidget", "VeloqPushExtension"],
       path: "Tests/WidgetCaptureTests",
       resources: [.copy("fixtures"), .copy("fonts")]),
   ]
 )
 `;
 
+// The push extension's sources that import Foundation and Security alone, so a package builds them
+// without the engine: the tray replacement, the payload and the credential reader.
+const PUSH_SOURCES = ['TrayReplacement.swift', 'VeloqPushPayload.swift', 'VeloqCredentials.swift'];
+
 const FIXTURES = ['demo.json', 'empty.json', 'long-text.json', 'no-wellness.json'];
 
-const BRIDGE_SOURCES = ['RecordQuickActions.swift'];
+// The bridge module's sources that compile without the engine: the quick actions, whose builder
+// imports UIKit alone, and the import stage, which takes the system's background time as a closure
+// pair the test stands in for.
+const BRIDGE_SOURCES = ['RecordQuickActions.swift', 'VeloqImportStage.swift'];
 
 export function writeWidgetCapturePackage(out) {
   const plugin = require(join(root, 'src', 'plugins', 'with-ios-widget.js'));
@@ -63,17 +71,25 @@ export function writeWidgetCapturePackage(out) {
   }
   writeFileSync(launcher, swift.replace(/^@main\n/m, ''));
 
-  // The quick actions are the bridge module's, which the package cannot build, and
-  // their builder imports UIKit alone, so it compiles beside the widget for its test.
+  // The bridge module's sources the package cannot build as a whole are copied beside the
+  // widget for their tests, each one importing nothing the package lacks.
   for (const name of BRIDGE_SOURCES) {
     copyFileSync(join(root, 'modules', 'veloq-widget', 'ios', name), join(widget, name));
   }
 
+  const push = join(sources, 'VeloqPushExtension');
+  mkdirSync(push, { recursive: true });
+  for (const name of PUSH_SOURCES) {
+    copyFileSync(join(root, 'push', 'ios', 'VeloqPushExtension', name), join(push, name));
+  }
+
   const tests = join(out, 'Tests', 'WidgetCaptureTests');
   mkdirSync(join(tests, 'fixtures'), { recursive: true });
-  const testSources = join(root, 'widget', 'ios', 'tests');
-  for (const name of readdirSync(testSources).filter((file) => file.endsWith('.swift'))) {
-    copyFileSync(join(testSources, name), join(tests, name));
+  for (const dir of [join('widget', 'ios', 'tests'), join('push', 'ios', 'tests')]) {
+    const testSources = join(root, dir);
+    for (const name of readdirSync(testSources).filter((file) => file.endsWith('.swift'))) {
+      copyFileSync(join(testSources, name), join(tests, name));
+    }
   }
   for (const name of FIXTURES) {
     copyFileSync(join(root, 'widget', 'fixtures', name), join(tests, 'fixtures', name));

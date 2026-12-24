@@ -10,6 +10,7 @@
 import React from 'react';
 import { PaperProvider } from 'react-native-paper';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
+import { trophyMetal } from '@/theme';
 
 import { SelectedAttemptCard } from '@/features/routes/components/section/SelectedAttemptCard';
 import { formatShortDateWithYear } from '@/shared/format/format';
@@ -81,6 +82,19 @@ describe('the selected-attempt card facts', () => {
     expect(label).toContain('3:20');
   });
 
+  it('marks the added time as estimated for a projected attempt', async () => {
+    await card({ attempt: { ...ATTEMPT, estimated: true } });
+
+    expect(summary()).toContain('sections.estimatedValue:{"value":"3:20"}');
+    expect(summary().match(/sections\.estimatedValue/g)).toHaveLength(2);
+  });
+
+  it('marks nothing as estimated for a measured attempt', async () => {
+    await card({ attempt: { ...ATTEMPT, estimated: false } });
+
+    expect(summary()).not.toContain('sections.estimatedValue');
+  });
+
   it('reads the engine gap as the standing, in the units the athlete chose', async () => {
     await card({
       attempt: { ...ATTEMPT, recordGapSpeed: 1, recordGapPace, speedPace },
@@ -134,6 +148,17 @@ describe('the selected-attempt card facts', () => {
     await card({ attempt: record, recordsSettled: false });
     expect(summary()).not.toContain('sections.legendRecord');
     expect(screen.queryByTestId('selected-attempt-standing')).toBeNull();
+  });
+
+  it('hides the record mark when the summary already says record', async () => {
+    await card({ attempt: { ...ATTEMPT, isBest: true, recordGapSpeed: 0 } });
+    expect(summary()).toContain('sections.legendRecord');
+    expect(screen.getByTestId('selected-attempt-record-glyph')).toHaveStyle({
+      color: trophyMetal(false).top,
+    });
+    expect(screen.getByTestId('selected-attempt-record').props.accessibilityElementsHidden).toBe(
+      true
+    );
   });
 
   it('shows the rank the engine gave the attempt among its direction, and none when it gave none', async () => {

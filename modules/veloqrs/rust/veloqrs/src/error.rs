@@ -37,6 +37,10 @@ pub enum VeloqError {
     /// was written, and a caller says it was cancelled.
     #[error("Cancelled")]
     Cancelled,
+    /// A week plan change into a week already holding its most lines. The
+    /// athlete moves or removes a line first, so a caller says the week is full.
+    #[error("The week plan is full")]
+    WeekPlanFull,
 }
 
 impl VeloqError {

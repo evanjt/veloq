@@ -2252,11 +2252,12 @@ fn store_wide_answers(
                         let sport =
                             crate::sport::sport_or_unknown(sports.get(id.as_str()).copied());
                         engine.drop_activity_streams(id)?;
-                        mutated.extend(engine.add_activities_batch(vec![(
+                        // The pass that calls this settles the judgement once it ends.
+                        mutated.extend(engine.add_activity(
                             id.clone(),
                             points,
                             sport.to_string(),
-                        )])?);
+                        )?);
                         let clock = engine.store_track_series(
                             id,
                             &answer.streams,

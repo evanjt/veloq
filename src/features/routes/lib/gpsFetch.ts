@@ -16,7 +16,7 @@ import { i18n } from '@/i18n';
 import { getNativeModule } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { activities, engine, FfiStartOutcome, type ActivitySportMapping, detection } from 'veloqrs';
-import { getSyncGeneration, useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
+import { getSyncGeneration, trackPassRange, useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { isRouteMatchingEnabled } from '@/features/routes/stores/RouteSettingsStore';
 import type { SyncProgress } from '@/features/routes/hooks/useRouteSyncProgress';
 import { backfillTimeStreams, timeStreamsProgress } from '@/features/routes/lib/timeStreamBackfill';
@@ -401,7 +401,7 @@ export async function fetchApiGps(
     // starts itself, so a refusal here is the end of this run and nothing
     // asks again. The run id is what makes the result ours: a silent push
     // arriving mid-sync starts its own run.
-    const { oldest, newest } = useSyncDateRange.getState();
+    const { oldest, newest } = trackPassRange();
     const pass = engine.startGpsPass(oldest, newest, ids);
     if (pass.outcome !== FfiStartOutcome.Started) return pass.outcome;
     const run = pass.run;

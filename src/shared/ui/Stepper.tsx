@@ -9,14 +9,15 @@
  * and VoiceOver's own navigation still reach each one.
  */
 
-import React, { useCallback } from 'react';
-import { StyleSheet, View, type AccessibilityActionEvent } from 'react-native';
+import React from 'react';
+import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 
 import { Button } from './Button';
+import { accessibleActions, type AccessibleAction } from './accessibleActions';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 import { Stack } from './Stack';
@@ -70,9 +71,6 @@ export interface StepperProps extends StepperBounds {
   testID?: string;
 }
 
-const STEP_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }];
-const TYPED_STEP_ACTIONS = [...STEP_ACTIONS, { name: 'activate' }];
-
 export interface StepperControlProps {
   /** The setting's name, which the adjustable element announces. */
   accessibilityLabel: string;
@@ -122,14 +120,10 @@ export function StepperControl({
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const id = (part: string) => (testID ? { testID: `${testID}-${part}` } : {});
 
-  const onAccessibilityAction = useCallback(
-    (event: AccessibilityActionEvent) => {
-      if (event.nativeEvent.actionName === 'increment') onStep(1);
-      else if (event.nativeEvent.actionName === 'decrement') onStep(-1);
-      else if (event.nativeEvent.actionName === 'activate') onReadingPress?.();
-    },
-    [onStep, onReadingPress]
-  );
+  const stepActions: AccessibleAction[] = [
+    { name: 'increment', run: () => onStep(1) },
+    { name: 'decrement', run: () => onStep(-1) },
+  ];
 
   const round = large ? { round: layout.largeControl } : {};
   const glyph = large ? iconSize.md : iconSize.sm;
@@ -153,8 +147,7 @@ export function StepperControl({
         accessibilityRole="adjustable"
         accessibilityLabel={accessibilityLabel}
         accessibilityValue={{ text: reading }}
-        accessibilityActions={onReadingPress ? TYPED_STEP_ACTIONS : STEP_ACTIONS}
-        onAccessibilityAction={onAccessibilityAction}
+        {...accessibleActions(stepActions, onReadingPress)}
         accessibilityLiveRegion="polite"
         style={compact ? styles.compactValue : undefined}
       >

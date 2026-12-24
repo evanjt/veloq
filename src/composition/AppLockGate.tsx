@@ -31,7 +31,7 @@ import {
   requestUnlock,
   useAppLock,
 } from '@/shared/app/appLock';
-import { navigateTo } from '@/shared/app/navigation';
+import { returnToLiveSession } from '@/shared/app/navigation';
 import { releaseSplash } from '@/shared/app/splash';
 import { useTheme } from '@/shared/app/useTheme';
 import { Button } from '@/shared/ui/Button';
@@ -171,7 +171,7 @@ export function AppLockGate({
               testID="app-lock-return"
               variant="secondary"
               label={t('recording.returnToRecording')}
-              onPress={() => navigateTo(returnRoute)}
+              onPress={() => returnToLiveSession(returnRoute)}
             />
           ) : null}
         </View>

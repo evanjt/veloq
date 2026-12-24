@@ -15,7 +15,7 @@ claims:
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
-    proof: src/features/settings/components/SourcesList.tsx#overlapTitle
+    proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
     proof: src/features/settings/lib/sourceRemoval.ts#withRemovalEffects
   - says: An activity deleted on Garmin stays in the library.

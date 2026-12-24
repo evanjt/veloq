@@ -46,6 +46,11 @@ export interface AppleNativePlatform {
   readWorkouts(uuids: string[]): Promise<string[]>;
   /** The start, in unix seconds, of the oldest workout the store lets us read; null when it holds none. */
   oldestWorkoutUnix?(): Promise<number | null>;
+  /**
+   * Whether the read would query a type the athlete was never asked about, as after the phone
+   * moves to a system whose workouts carry more series. Absent where the platform cannot say.
+   */
+  accessNeeded?(): Promise<boolean>;
 }
 
 export interface AppleAnchorStore {

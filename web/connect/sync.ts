@@ -127,6 +127,11 @@ export interface Sync {
   revision: () => number | null;
   get: () => SyncView;
   subscribe: (listener: () => void) => () => void;
+  /**
+   * The copy it works on closed or another opened: stop any pass, forget the
+   * place, the revision and the owed count, and show an empty copy.
+   */
+  reset: () => void;
   /** Give the lock back and stop for good. */
   close: () => void;
 }
@@ -259,6 +264,8 @@ export function createSync(deps: SyncDeps): Sync {
       } finally {
         running = false;
         show({ running: false });
+        // A reset ended this pass while the phone stayed: the copy now open is taken up afresh.
+        if (isConnected && mine !== generation) schedule();
       }
     })();
   }
@@ -542,6 +549,12 @@ export function createSync(deps: SyncDeps): Sync {
     subscribe(listener) {
       listeners.add(listener);
       return () => void listeners.delete(listener);
+    },
+    reset() {
+      generation++;
+      again = false;
+      revision = null;
+      show({ owed: 0, fill: null, asOf: null, bytes: null });
     },
     close() {
       isConnected = false;

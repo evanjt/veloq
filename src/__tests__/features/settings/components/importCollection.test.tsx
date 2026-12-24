@@ -1750,6 +1750,69 @@ describe('ImportCollectionHistory', () => {
     expect(screen.getByTestId('import-collection-history')).toBeTruthy();
   });
 
+  /**
+   * Scenario: the athlete imported 'older' in March and 'newest' today, and opens the older run
+   * from the history.
+   * Expected behaviour: the result is headed with the name of the run it shows, 'older', and not
+   * the newest run's name.
+   */
+  it('heads the result of an older run pressed in the history with its own name', () => {
+    const newest = { ...confirmed, runId: 1, label: 'newest', startedAt: 1_700_200_000 };
+    const older = { ...confirmed, runId: 2, label: 'older', startedAt: 1_700_000_000 };
+    history.mockReturnValue([newest, older]);
+    (readImportResult as jest.Mock).mockReturnValue({
+      runId: 2,
+      state: FfiImportRunState.Done,
+      stored: 3,
+      distance: 0,
+      elapsed: 0,
+      sports: [],
+      linked: 0,
+      held: 1,
+      possibleDuplicates: 0,
+      failed: 0,
+      failures: [],
+      skipped: 0,
+    });
+    render(<ImportCollection isDark={false} />);
+
+    fireEvent.press(screen.getByTestId('import-collection-history-2'));
+    expect(readImportResult).toHaveBeenCalledWith(2);
+    expect(screen.getByTestId('import-collection-header')).toHaveTextContent(/^older$/);
+  });
+
+  /**
+   * Scenario: the athlete presses a confirmed run the engine holds with no name, above a named one.
+   * Expected behaviour: the result is headed as the history row names that run, with the same
+   * fallback text, and not left empty.
+   */
+  it('heads the result of an unnamed run pressed in the history as the history row names it', () => {
+    const unnamed: FfiImportHistoryRun = { ...confirmed, runId: 1, startedAt: 1_700_200_000 };
+    delete unnamed.label;
+    const older = { ...confirmed, runId: 2, label: 'older', startedAt: 1_700_000_000 };
+    history.mockReturnValue([unnamed, older]);
+    (readImportResult as jest.Mock).mockReturnValue({
+      runId: 1,
+      state: FfiImportRunState.Done,
+      stored: 3,
+      distance: 0,
+      elapsed: 0,
+      sports: [],
+      linked: 0,
+      held: 1,
+      possibleDuplicates: 0,
+      failed: 0,
+      failures: [],
+      skipped: 0,
+    });
+    render(<ImportCollection isDark={false} />);
+
+    fireEvent.press(screen.getByTestId('import-collection-history-1'));
+    expect(screen.getByTestId('import-collection-header')).toHaveTextContent(
+      /^importCollection\.historyUnnamed$/
+    );
+  });
+
   it('shows no history list when no run was made', () => {
     history.mockReturnValue([]);
     render(<ImportCollection isDark={false} />);

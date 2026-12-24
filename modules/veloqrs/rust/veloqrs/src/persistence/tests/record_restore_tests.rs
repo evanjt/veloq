@@ -591,7 +591,7 @@ fn test_restore_named_intent_reports_dormancy_until_ground_exists() {
 
 /// Scenario: a disabled or removed corridor was recorded while its section's
 /// line would not decode, so the backup carries the intent with an empty line.
-/// Expected behaviour: the intent restores and keeps suppressing by id; a
+/// Expected behaviour: the intent restores under its section's own id and keeps suppressing; a
 /// named intent with no line stays dropped, since it is matched by ground.
 #[test]
 fn test_restore_keeps_a_suppression_intent_recorded_with_an_empty_line() {
@@ -619,10 +619,97 @@ fn test_restore_keeps_a_suppression_intent_recorded_with_an_empty_line() {
     assert_eq!(
         held,
         vec![
-            ("ri_s-deleted".to_string(), "deleted".to_string()),
-            ("ri_s-disabled".to_string(), "disabled".to_string()),
+            ("s-deleted".to_string(), "deleted".to_string()),
+            ("s-disabled".to_string(), "disabled".to_string()),
         ]
     );
+}
+
+/// Scenario: a backup holding removed, deleted and not-a-lift intents is
+/// restored, then restored again from a backup the restore itself wrote.
+/// Expected behaviour: each intent keeps the section id it names, one row per
+/// id and kind however often it is restored, and a name stays prefixed.
+#[test]
+fn test_restore_keeps_section_keyed_intents_under_the_section_id() {
+    let dir = TempDir::new().unwrap();
+    let mut engine = PersistentEngine::new(dir.path().join("keyed.db").to_str().unwrap()).unwrap();
+    let line = serde_json::to_string(&ride()[10..40]).unwrap();
+    let payload = json!({"version": 1, "entries": [
+        {"table": "section_intents",
+         "values": {"id": "s-1", "kind": "disabled", "polyline_json": line}},
+        {"table": "section_intents",
+         "values": {"id": "s-1", "kind": "deleted", "polyline_json": line}},
+        {"table": "section_intents",
+         "values": {"id": "s-1", "kind": "lift", "polyline_json": line}},
+        {"table": "section_intents",
+         "values": {"id": "s-1", "kind": "named", "name": "Hill", "polyline_json": line}}
+    ]})
+    .to_string();
+    engine.restore_record_json(&payload).unwrap();
+    engine.restore_record_json(&payload).unwrap();
+    let mut held: Vec<(String, String)> = engine
+        .db
+        .prepare("SELECT id, kind FROM section_intents")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    held.sort();
+    assert_eq!(
+        held,
+        vec![
+            ("ri_s-1".to_string(), "named".to_string()),
+            ("s-1".to_string(), "deleted".to_string()),
+            ("s-1".to_string(), "disabled".to_string()),
+            ("s-1".to_string(), "lift".to_string()),
+        ]
+    );
+}
+
+/// Scenario: a hand-drawn section that was trimmed is restored, twice.
+/// Expected behaviour: the undo line comes back with the section, so Reset
+/// bounds is offered, and a second restore over the held section adds it too.
+#[test]
+fn test_restore_trimmed_custom_section_keeps_undo_geometry() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("custom-undo.db").to_str().unwrap()).unwrap();
+    let original = serde_json::to_string(&ride()[10..40]).unwrap();
+    let trimmed = ride()[15..35].to_vec();
+    let payload = json!({"version": 1, "entries": [{
+        "table": "sections",
+        "values": {"id": "foreign-cut", "section_type": "custom", "sport_type": "Ride",
+            "name": "My climb", "distance_meters": 1000, "original_polyline_json": original},
+        "ground": {"rep_activity_id": "gone-ride", "rep_start_index": 15,
+            "rep_end_index": 35, "point_count": 20,
+            "polyline_json": serde_json::to_string(&trimmed).unwrap()}
+    }]})
+    .to_string();
+    engine.restore_record_json(&payload).unwrap();
+    engine
+        .mark_record_activity_unavailable("gone-ride")
+        .unwrap();
+    engine.retry_record_restore().unwrap();
+    let id: String = engine
+        .db
+        .query_row(
+            "SELECT id FROM sections WHERE section_type = 'custom'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(engine.has_original_bounds(&id));
+
+    engine
+        .db
+        .execute(
+            "UPDATE sections SET original_polyline_blob = NULL WHERE id = ?",
+            [&id],
+        )
+        .unwrap();
+    engine.restore_record_json(&payload).unwrap();
+    assert!(engine.has_original_bounds(&id), "a second restore fills it");
 }
 
 #[test]
@@ -1405,8 +1492,9 @@ fn test_ledger_row_of_a_pruned_version_is_flagged_and_stores_no_line_on_restore(
             |r| r.get(0),
         )
         .unwrap();
-    let next = crate::persistence::sections::history::next_geometry_version(&restored.db, &section_id)
-        .unwrap();
+    let next =
+        crate::persistence::sections::history::next_geometry_version(&restored.db, &section_id)
+            .unwrap();
     assert!(next > 3, "a new version is minted past every number named");
 }
 
@@ -1419,7 +1507,11 @@ fn test_a_record_without_the_flag_reads_a_row_as_a_stored_version() {
     let ground: crate::persistence::record_backup::RecordGround =
         serde_json::from_value(row).unwrap();
     assert!(!ground.version_missing);
-    assert!(!serde_json::to_string(&ground).unwrap().contains("version_missing"));
+    assert!(
+        !serde_json::to_string(&ground)
+            .unwrap()
+            .contains("version_missing")
+    );
 }
 
 /// Scenario: the athlete hid a flight from the heatmap, backed up and
@@ -1624,15 +1716,15 @@ fn archived_state_payload(dir: &TempDir) -> serde_json::Value {
         Some(("ride-1", 10, 40, false)),
     )
     .unwrap();
-    crate::persistence::sections::history::append_history_on(
-        &source.db,
-        "old-climb",
-        crate::persistence::sections::KIND_ARCHIVED,
-        Some("{\"token\":\"cutover-1\",\"name\":\"Old climb\",\"sport_type\":\"Ride\"}"),
-        version,
-        Some("2025-03-01 00:00:00"),
-    )
-    .unwrap();
+    source
+        .append_section_history_at(
+            "old-climb",
+            crate::persistence::sections::KIND_ARCHIVED,
+            Some("{\"token\":\"cutover-1\",\"name\":\"Old climb\",\"sport_type\":\"Ride\"}"),
+            version,
+            "2025-03-01 00:00:00",
+        )
+        .unwrap();
     source
         .db
         .execute(
@@ -1949,6 +2041,152 @@ fn test_route_name_and_exclusion_land_on_a_group_with_another_representative() {
         )
         .unwrap();
     assert_eq!(excluded, 1);
+}
+
+/// One lap exclusion row of a record, on the section a restored line draws
+/// as `ride()[10..40]`. `kept` names the laps the activity kept on the old
+/// phone, or is `None` for a record from before it named them.
+fn lap_exclusion_row(start: u32, excluded: &[u32], kept: Option<&[u32]>) -> serde_json::Value {
+    let mut values = json!({
+        "section_id": "foreign-id", "activity_id": "ride-a",
+        "start_index": start, "end_index": start + 20, "excluded": 1
+    });
+    if let Some(kept) = kept {
+        values["laps_excluded"] = json!(excluded);
+        values["laps_included"] = json!(kept);
+    }
+    json!({
+        "table": "section_activities",
+        "values": values,
+        "ground": {
+            "rep_activity_id": "ride-a", "rep_start_index": 10, "rep_end_index": 40,
+            "point_count": 80,
+            "polyline_json": serde_json::to_string(&ride()[10..40]).unwrap()
+        }
+    })
+}
+
+/// Give the restored library the record's ride, the section on its line and
+/// one lap row per start, none excluded yet.
+fn restored_laps(engine: &mut PersistentEngine, starts: &[u32]) {
+    engine
+        .add_activity("ride-a".to_string(), ride(), "Ride".to_string())
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO sections (id, section_type, sport_type, polyline_json, distance_meters)
+             VALUES ('local-id', 'auto', 'Ride', ?1, 1000)",
+            [serde_json::to_string(&ride()[10..40]).unwrap()],
+        )
+        .unwrap();
+    for &start in starts {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_activities (section_id, activity_id, start_index, end_index, excluded)
+                 VALUES ('local-id', 'ride-a', ?1, ?2, 0)",
+                rusqlite::params![start, start + 20],
+            )
+            .unwrap();
+    }
+}
+
+/// The laps of the restored activity as `(start_index, excluded)`.
+fn restored_lap_states(engine: &PersistentEngine) -> Vec<(i64, i64)> {
+    let mut statement = engine
+        .db
+        .prepare(
+            "SELECT start_index, excluded FROM section_activities
+             WHERE section_id = 'local-id' AND activity_id = 'ride-a' ORDER BY start_index",
+        )
+        .unwrap();
+    statement
+        .query_map([], |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)))
+        .unwrap()
+        .map(|lap| lap.unwrap())
+        .collect()
+}
+
+/// An excluded lap that a re-cut moved a few samples lands on the lap it was,
+/// as a junction rebuild carries it, rather than waiting on the backup screen.
+#[test]
+fn test_restored_lap_exclusion_lands_on_the_lap_a_redraw_moved() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("restore.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
+    let payload = json!({
+        "version": 1,
+        "entries": [lap_exclusion_row(410, &[410], Some(&[2000]))]
+    });
+    let result = engine.restore_record_json(&payload.to_string()).unwrap();
+    assert_eq!(result.unplaced, 1);
+
+    restored_laps(&mut engine, &[412, 2000]);
+    let result = engine.retry_record_restore().unwrap();
+    assert_eq!((result.placed, result.unplaced), (1, 0));
+    assert_eq!(restored_lap_states(&engine), [(412, 1), (2000, 0)]);
+}
+
+/// A lone excluded lap is not carried onto the lap the athlete kept, however
+/// far the lap it meant has moved.
+#[test]
+fn test_restored_lap_exclusion_does_not_land_on_a_lap_the_athlete_kept() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("restore.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
+    let payload = json!({
+        "version": 1,
+        "entries": [lap_exclusion_row(9000, &[9000], Some(&[3]))]
+    });
+    engine.restore_record_json(&payload.to_string()).unwrap();
+
+    restored_laps(&mut engine, &[3]);
+    let result = engine.retry_record_restore().unwrap();
+    assert_eq!((result.placed, result.unplaced), (0, 1));
+    assert_eq!(restored_lap_states(&engine), [(3, 0)]);
+}
+
+/// An activity every lap of which was excluded flags every lap it has on the
+/// restored section, as the junction rebuild does.
+#[test]
+fn test_restored_exclusion_of_a_fully_excluded_activity_flags_every_lap() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("restore.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
+    let payload = json!({
+        "version": 1,
+        "entries": [lap_exclusion_row(410, &[410, 2000], Some(&[] as &[u32]))]
+    });
+    engine.restore_record_json(&payload.to_string()).unwrap();
+
+    restored_laps(&mut engine, &[412, 2000]);
+    let result = engine.retry_record_restore().unwrap();
+    assert_eq!((result.placed, result.unplaced), (1, 0));
+    assert_eq!(restored_lap_states(&engine), [(412, 1), (2000, 1)]);
+}
+
+/// A record from before it named the laps an activity kept places its lone
+/// exclusion only within the fixed distance, and waits past it.
+#[test]
+fn test_restored_lap_exclusion_from_an_older_record_waits_past_the_limit() {
+    let dir = TempDir::new().unwrap();
+    let mut engine =
+        PersistentEngine::new(dir.path().join("restore.db").to_str().unwrap()).unwrap();
+    connect_source(&engine, "intervals", "");
+    let payload = json!({
+        "version": 1,
+        "entries": [lap_exclusion_row(410, &[], None)]
+    });
+    engine.restore_record_json(&payload.to_string()).unwrap();
+
+    restored_laps(&mut engine, &[2000]);
+    let result = engine.retry_record_restore().unwrap();
+    assert_eq!((result.placed, result.unplaced), (0, 1));
+    assert_eq!(restored_lap_states(&engine), [(2000, 0)]);
 }
 
 #[test]
@@ -3505,6 +3743,7 @@ fn measured_recordings(dir: &TempDir) -> PersistentEngine {
                 athlete_id: Some("athlete-1".to_string()),
                 notes: Some(notes.to_string()),
                 rpe: Some(6),
+                name_typed: None,
                 uploads: Vec::new(),
             })
             .unwrap();
@@ -3684,4 +3923,172 @@ fn test_restoring_over_an_edited_saved_workout_keeps_one_whole_version() {
         )
         .unwrap();
     assert_eq!(exercises, 2);
+}
+
+/// Each ledger row of `section_id` dated before this year, oldest first: its
+/// kind, quiet mark, actor, batch, version and the version before it.
+type LedgerMarks = (
+    String,
+    bool,
+    Option<String>,
+    Option<String>,
+    Option<i64>,
+    Option<i64>,
+);
+
+fn ledger_marks(engine: &PersistentEngine) -> Vec<LedgerMarks> {
+    engine
+        .db
+        .prepare(
+            "SELECT kind, quiet, actor, batch, geometry_version, before_version
+             FROM section_history WHERE at < '2026' ORDER BY at, id",
+        )
+        .unwrap()
+        .query_map([], |r| {
+            Ok((
+                r.get(0)?,
+                r.get(1)?,
+                r.get(2)?,
+                r.get(3)?,
+                r.get(4)?,
+                r.get(5)?,
+            ))
+        })
+        .unwrap()
+        .collect::<rusqlite::Result<_>>()
+        .unwrap()
+}
+
+/// Scenario: a library holds a told re-cut, a quiet re-cut after it and an
+/// athlete's rename, and is backed up and restored twice into a library that
+/// numbers the section's versions its own way.
+/// Expected behaviour: every row reads with its quiet mark, actor and batch,
+/// the quiet row names the restored told row's version as the one before it,
+/// and the second restore adds nothing.
+#[test]
+fn test_quiet_rows_and_athlete_edits_read_the_same_after_a_restore() {
+    let dir = TempDir::new().unwrap();
+    let mut source = PersistentEngine::new(dir.path().join("marks.db").to_str().unwrap()).unwrap();
+    source
+        .add_activity("ride-1".to_string(), ride(), "Ride".to_string())
+        .unwrap();
+    let track = source.get_gps_track("ride-1").unwrap();
+    let id = source
+        .create_section(crate::sections::CreateSectionParams {
+            sport_type: "Ride".to_string(),
+            polyline: track[10..41].to_vec(),
+            distance_meters: 1000.0,
+            name: Some("Marked climb".to_string()),
+            source_activity_id: Some("ride-1".to_string()),
+            start_index: Some(10),
+            end_index: Some(40),
+        })
+        .unwrap();
+    for (version, range) in [(7, 20..60), (8, 15..50)] {
+        source
+            .db
+            .execute(
+                "INSERT INTO section_geometry (section_id, version, encoding, blob, milestone)
+                 VALUES (?1, ?2, 1, ?3, 1)",
+                rusqlite::params![
+                    &id,
+                    version,
+                    crate::persistence::codec::encode_polyline(&track[range])
+                ],
+            )
+            .unwrap();
+    }
+    for (at, kind, details, version, quiet, actor, batch, before) in [
+        (
+            "2025-01-01 00:00:00",
+            "recut",
+            "{}",
+            Some(7),
+            false,
+            "detector",
+            Some("arrival"),
+            None,
+        ),
+        (
+            "2025-01-02 00:00:00",
+            "recut",
+            "{\"q\":1}",
+            Some(8),
+            true,
+            "detector",
+            Some("arrival"),
+            Some(7),
+        ),
+        (
+            "2025-01-03 00:00:00",
+            "renamed",
+            "{\"from\":\"a\",\"to\":\"b\"}",
+            None,
+            false,
+            "athlete",
+            None,
+            None,
+        ),
+    ] {
+        source
+            .db
+            .execute(
+                "INSERT INTO section_history
+                     (section_id, at, kind, details, geometry_version, quiet, actor, batch,
+                      before_version)
+                 VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9)",
+                rusqlite::params![&id, at, kind, details, version, quiet, actor, batch, before],
+            )
+            .unwrap();
+    }
+    let payload = serde_json::to_string(
+        &crate::persistence::record_backup::collect_record_payload(&source.db).unwrap(),
+    )
+    .unwrap();
+
+    let mut restored =
+        PersistentEngine::new(dir.path().join("marks-restored.db").to_str().unwrap()).unwrap();
+    restored
+        .add_activity("ride-1".to_string(), ride(), "Ride".to_string())
+        .unwrap();
+    restored.restore_record_json(&payload).unwrap();
+    let marks = ledger_marks(&restored);
+    let told_version = marks[0].4;
+    assert!(
+        told_version.is_some(),
+        "the told row keeps a version: {marks:?}"
+    );
+    let read: Vec<_> = marks
+        .iter()
+        .map(|(kind, quiet, actor, batch, _, before)| {
+            (
+                kind.as_str(),
+                *quiet,
+                actor.as_deref(),
+                batch.as_deref(),
+                *before,
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("recut", false, Some("detector"), Some("arrival"), None),
+            (
+                "recut",
+                true,
+                Some("detector"),
+                Some("arrival"),
+                told_version
+            ),
+            ("renamed", false, Some("athlete"), None, None),
+        ]
+    );
+
+    restored.restore_record_json(&payload).unwrap();
+    assert_eq!(
+        ledger_marks(&restored),
+        marks,
+        "a second restore adds nothing"
+    );
 }

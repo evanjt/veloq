@@ -15,7 +15,6 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
-import { useCanNotify } from '@/shared/app/source/sessionNotify';
 import { openExternal } from '@/shared/app/openExternal';
 import { VELOQ_PRIVACY_URL } from '@/shared/app/supportLinks';
 import { Card, PermissionNotice, TextLink } from '@/shared/ui';
@@ -28,7 +27,7 @@ import {
   timingFor,
 } from '../../lib/notifications/notificationAvailability';
 import { requestNotificationPermission } from '../../lib/notifications/notificationService';
-import { useNotifyTiming } from '../../hooks/useNotifyTiming';
+import { useNotifyAnswer } from '../../hooks/useNotifyAnswer';
 import { useNotificationPreferences } from '../../stores/NotificationPreferencesStore';
 import { useWhatsNewStore } from '../../stores/WhatsNewStore';
 
@@ -89,11 +88,13 @@ export function NotificationsSlide() {
   const [expanded, setExpanded] = useState(false);
 
   const source = sourceFor({ authMethod, isDemoMode });
-  const canNotify = useCanNotify(source);
+  const { canEnable: canNotify, garminKeyLost, garminSupplies, timing } = useNotifyAnswer(source);
   const line = notificationLine({
     source,
     canNotify,
-    timing: timingFor(source, useNotifyTiming()),
+    timing: timingFor(source, timing),
+    garminSupplies,
+    garminKeyLost,
   });
   const palette = isDark ? darkColors : colors;
 

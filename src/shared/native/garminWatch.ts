@@ -234,12 +234,15 @@ export function watchStateDetail(): WatchStateDetail {
 
 /**
  * The connected watch's name and, for each of `appIds`, whether it has that app. Reads the link
- * that is already open, so a lift may ask it. Null with no module or when it could not be read.
+ * that is already open, so a lift may ask it. `unknown` names the ids the watch never answered, a
+ * drop, a close or the time limit, whose `installed` entry is no fact. Null with no module or when
+ * it could not be read.
  */
 export async function readWatchInfo(appIds: readonly string[]): Promise<{
   watchName: string | null;
   installed: Record<string, boolean>;
   versions: Record<string, number | null>;
+  unknown: string[];
 } | null> {
   const module = veloqWatch();
   if (!module) return null;
@@ -249,6 +252,7 @@ export async function readWatchInfo(appIds: readonly string[]): Promise<{
       watchName: info.watchName ?? null,
       installed: info.installed,
       versions: info.versions ?? {},
+      unknown: info.unknown ?? [],
     };
   } catch (e) {
     log.warn('watch info failed:', e);

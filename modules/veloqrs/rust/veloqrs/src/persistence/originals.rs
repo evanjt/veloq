@@ -36,6 +36,14 @@ const EXPORT_LEVEL: u32 = 6;
 #[cfg(test)]
 thread_local! {
     static DEFLATE_CALLS: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+    static VERIFIED_BODIES: std::cell::Cell<u64> = const { std::cell::Cell::new(0) };
+}
+
+/// Count one deflate pass on this thread. Every writer of a deflate stream in
+/// the persistence layer calls it, so a test can pin the compression a read does.
+#[cfg(test)]
+pub(super) fn count_deflate() {
+    DEFLATE_CALLS.with(|calls| calls.set(calls.get() + 1));
 }
 
 pub(crate) fn deflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
@@ -44,7 +52,7 @@ pub(crate) fn deflate(bytes: &[u8]) -> std::io::Result<Vec<u8>> {
 
 fn deflate_at(bytes: &[u8], level: u32) -> std::io::Result<Vec<u8>> {
     #[cfg(test)]
-    DEFLATE_CALLS.with(|calls| calls.set(calls.get() + 1));
+    count_deflate();
     let mut encoder = DeflateEncoder::new(Vec::new(), Compression::new(level));
     encoder.write_all(bytes)?;
     encoder.finish()
@@ -477,6 +485,8 @@ pub struct StoredOriginal {
 
 /// Read `body` under `codec` and hold it to the length and digest kept beside it.
 fn verified(key: &str, raw_len: i64, digest: &[u8], body: &[u8], codec: &str) -> Option<Vec<u8>> {
+    #[cfg(test)]
+    VERIFIED_BODIES.with(|calls| calls.set(calls.get() + 1));
     let Some(bytes) = decode_body(codec, body, raw_len).filter(|bytes| {
         bytes.len() as i64 == raw_len && sha256(&[bytes.as_slice()]).as_slice() == digest
     }) else {
@@ -628,6 +638,42 @@ pub fn original_unreadable(conn: &Connection, key: &str) -> bool {
         note_damaged(conn, key);
     }
     !intact
+}
+
+/// The beat intervals of the `hrv` messages of the kept original of `key`, in
+/// seconds, `None` for a slot the device left unset. Empty when no original is
+/// kept, it is not a FIT file or its body does not read, and then the ride owes
+/// its original a repair.
+///
+/// A columnar body is read in place, its frame's checksum being the check. A
+/// deflate body is inflated once and checked against its digest, then read from
+/// its tokens. Neither is compressed again to answer.
+pub fn hrv_beat_intervals_of(conn: &Connection, key: &str) -> SqlResult<Vec<Option<f64>>> {
+    let Some(row) = kept_row(conn, key)? else {
+        return Ok(Vec::new());
+    };
+    if row.format != "fit" {
+        return Ok(Vec::new());
+    }
+    match row.codec.as_str() {
+        CODEC_COLUMNS => Ok(match super::fit_columns::hrv_beat_intervals(&row.body) {
+            Ok(beats) => beats,
+            Err(_) => {
+                note_damaged(conn, key);
+                Vec::new()
+            }
+        }),
+        CODEC_DEFLATE => match row.verified(key) {
+            Some(bytes) => Ok(super::fit_columns::hrv_beat_intervals_of_tokens(
+                &veloq_import::fit_raw::RawFit::tokenise(&bytes),
+            )),
+            None => {
+                note_damaged(conn, key);
+                Ok(Vec::new())
+            }
+        },
+        _ => Ok(Vec::new()),
+    }
 }
 
 /// What the kept original of a ride reads as.
@@ -888,15 +934,16 @@ pub struct OwedOriginal {
     pub upstream_id: String,
 }
 
-/// The activities that can owe an original: linked to intervals.icu and not a
-/// demo ride. The owed queue and the count of what it is measured against both
-/// read these rows.
+/// The activities that can owe an original: named by a connected intervals.icu
+/// holder and not a demo ride. The owed queue and the count of what it is
+/// measured against both read these rows. A holder under an account the library
+/// has replaced is departed, so its ride is not asked of the new account.
 macro_rules! linked_from_sql {
     () => {
         concat!(
             " FROM activities a
           WHERE ",
-            crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
+            crate::persistence::ride_sources::named_upstream_exists_sql!("a.id"),
             "
             AND a.id NOT LIKE 'demo-%'"
         )
@@ -916,14 +963,14 @@ macro_rules! owed_from_sql {
     };
 }
 
-/// The activities linked to intervals.icu that hold no original and have not
-/// been found to have none upstream, newest first. A demo ride has no upstream
-/// copy, and a ride whose file a connector or an import already kept is not
-/// asked for again.
+/// The activities a connected intervals.icu holder names that hold no original
+/// and have not been found to have none upstream, newest first. A demo ride has
+/// no upstream copy, and a ride whose file a connector or an import already kept
+/// is not asked for again.
 pub fn originals_owed(conn: &Connection) -> SqlResult<Vec<OwedOriginal>> {
     let mut statement = conn.prepare_cached(concat!(
         "SELECT a.id, ",
-        crate::persistence::ride_sources::intervals_ref_sql!("a.id"),
+        crate::persistence::ride_sources::named_upstream_sql!("a.id"),
         owed_from_sql!(),
         " ORDER BY a.start_date DESC, a.id"
     ))?;
@@ -946,8 +993,8 @@ pub fn originals_owed_count(conn: &Connection) -> SqlResult<u64> {
     Ok(count.max(0) as u64)
 }
 
-/// How many activities could owe an original: every one linked to intervals.icu
-/// that is not a demo ride, whether or not its file has arrived.
+/// How many activities could owe an original: every one a connected intervals.icu
+/// holder names that is not a demo ride, whether or not its file has arrived.
 pub fn originals_linked_count(conn: &Connection) -> SqlResult<u64> {
     let count: i64 = conn
         .prepare_cached(concat!("SELECT COUNT(*)", linked_from_sql!()))?
@@ -964,12 +1011,13 @@ pub struct OwedGarminOriginal {
 }
 
 /// The `FROM` and `WHERE` of the Garmin queue, shared by
-/// [`garmin_originals_owed`] and [`garmin_originals_owed_count`]. A ride
-/// intervals.icu also holds is that pass's to ask for first, and is Garmin's
-/// once intervals.icu has answered it holds no file, so neither source is asked
-/// twice for one ride and the watch's file is kept when the other has none.
-/// Garmin's own refusal is its own mark, so it never hides the ride from the
-/// intervals.icu queue.
+/// [`garmin_originals_owed`] and [`garmin_originals_owed_count`]. A ride a
+/// connected intervals.icu holder names is that pass's to ask for first, and is
+/// Garmin's once intervals.icu has answered it holds no file, so neither source
+/// is asked twice for one ride and the watch's file is kept when the other has
+/// none. A ride held only under a departed account is Garmin's at once, because
+/// intervals.icu cannot be asked for it. Garmin's own refusal is its own mark,
+/// so it never hides the ride from the intervals.icu queue.
 macro_rules! garmin_owed_from_sql {
     () => {
         concat!(
@@ -978,7 +1026,7 @@ macro_rules! garmin_owed_from_sql {
               WHERE g.kind = 'garmin' AND g.gone_at IS NULL
                 AND g.upstream_ref GLOB '[1-9]*' AND g.upstream_ref NOT GLOB '*[^0-9]*'
                 AND (NOT ",
-            crate::persistence::ride_sources::intervals_linked_sql!("a.id"),
+            crate::persistence::ride_sources::named_upstream_exists_sql!("a.id"),
             "
                      OR EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id))
                 AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
@@ -1018,14 +1066,10 @@ pub fn garmin_originals_owed_count(conn: &Connection) -> SqlResult<u64> {
 }
 
 /// Record that Garmin holds no file for `key`, so it is not asked again. A ride
-/// intervals.icu does not hold also gets the shared mark, which says no source
-/// has a file for it; a ride intervals.icu holds keeps only Garmin's own mark,
-/// so the intervals.icu pass is still owed its answer.
-pub fn mark_garmin_original_absent(
-    conn: &Connection,
-    key: &str,
-    checked_at: i64,
-) -> SqlResult<()> {
+/// no connected intervals.icu holder names also gets the shared mark, which says
+/// no source has a file for it; a ride intervals.icu names keeps only Garmin's
+/// own mark, so the intervals.icu pass is still owed its answer.
+pub fn mark_garmin_original_absent(conn: &Connection, key: &str, checked_at: i64) -> SqlResult<()> {
     conn.execute(
         "INSERT OR REPLACE INTO garmin_original_absent (activity_id, checked_at) VALUES (?1, ?2)",
         params![key, checked_at],
@@ -1034,7 +1078,7 @@ pub fn mark_garmin_original_absent(
         concat!(
             "INSERT OR IGNORE INTO original_absent (activity_id, checked_at)
              SELECT ?1, ?2 WHERE NOT ",
-            crate::persistence::ride_sources::intervals_linked_sql!("?1")
+            crate::persistence::ride_sources::named_upstream_exists_sql!("?1")
         ),
         params![key, checked_at],
     )?;
@@ -1046,6 +1090,32 @@ pub fn mark_original_absent(conn: &Connection, key: &str, checked_at: i64) -> Sq
     conn.execute(
         "INSERT OR REPLACE INTO original_absent (activity_id, checked_at) VALUES (?1, ?2)",
         params![key, checked_at],
+    )?;
+    Ok(())
+}
+
+/// Forget that intervals.icu holds no file for `key`, because a live intervals.icu
+/// holder has named the ride again and that holder is to be asked afresh. Called
+/// when a holder is written or revived; the mark's other removals are the ride's
+/// own removal and the library wipe.
+pub fn clear_original_absent(conn: &Connection, key: &str) -> SqlResult<()> {
+    conn.execute(
+        "DELETE FROM original_absent WHERE activity_id = ?1",
+        params![key],
+    )?;
+    Ok(())
+}
+
+/// Forget the intervals.icu no-file marks of every ride whose holder under
+/// `account` the library stamped gone, for when that account is connected again
+/// and those holders are live. A mark written before the ride left the account
+/// says nothing about the ride under the account it returns to.
+pub(crate) fn clear_original_absent_of_departed(conn: &Connection, account: &str) -> SqlResult<()> {
+    conn.execute(
+        "DELETE FROM original_absent WHERE activity_id IN (
+             SELECT activity_id FROM ride_sources
+              WHERE kind = 'intervals' AND account_ref = ?1 AND gone_at IS NOT NULL)",
+        params![account],
     )?;
     Ok(())
 }

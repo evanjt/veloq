@@ -17,7 +17,6 @@ import type { SharedValue } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
-  themePalette,
   colors,
   darkColors,
   iconSize,
@@ -39,6 +38,7 @@ import {
   accessibleActions,
   type AccessibleAction,
   composeAccessibilityLabel,
+  GoldTrophy,
   PressTarget,
   Row,
   textStyle,
@@ -46,7 +46,6 @@ import {
 } from '@/shared/ui';
 import { markedRowStyle } from '@/shared/ui/Card';
 import { Divider } from '@/shared/ui/Divider';
-import { Icon } from '@/shared/ui/Icon';
 import { RankRing } from '@/shared/charts/RankRing';
 import { seriesSummary, type SparklinePoint } from '@/shared/charts';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
@@ -84,9 +83,9 @@ interface SectionInlinePlotProps {
   /** Opens the section's card, from the chevron whether or not the row is marked. */
   onOpen?: ((sectionId: string) => void) | undefined;
   onSwipeableOpen: (sectionId: string) => void;
-  /** Report the outer row's measured height so the parent can compute
+  /** Report the outer row's measured height, keyed by its section, so the parent can compute
    *  finger-Y → row-index arithmetically instead of querying per-row layouts. */
-  onRowHeight?: ((index: number, height: number) => void) | undefined;
+  onRowHeight?: ((sectionId: string, height: number) => void) | undefined;
   /** Expose the first row's outer View ref to the parent. Only row 0 needs
    *  to be measured - subsequent rows' positions are pure arithmetic. */
   firstRowRef?: ((ref: ViewInstance | null) => void) | undefined;
@@ -381,9 +380,9 @@ export const SectionInlinePlot = memo(
 
     const handleLayout = useCallback(
       (e: LayoutChangeEvent) => {
-        onRowHeight?.(index, e.nativeEvent.layout.height);
+        onRowHeight?.(group.sectionId, e.nativeEvent.layout.height);
       },
-      [onRowHeight, index]
+      [onRowHeight, group.sectionId]
     );
 
     // Every direction row is as wide as the first, so one measurement decides
@@ -549,18 +548,12 @@ export const SectionInlinePlot = memo(
                       </Txt>
                     )}
                     {encounter.isComplete && encounter.isPr ? (
-                      <View
+                      <GoldTrophy
                         testID={`section-inline-trophy-${suffix}`}
-                        accessible
-                        accessibilityRole="image"
-                        accessibilityLabel={t('a11y.personalRecord')}
-                      >
-                        <Icon
-                          name="trophy"
-                          size={iconSize.xs}
-                          color={themePalette(isDark).achievement}
-                        />
-                      </View>
+                        size={iconSize.xs}
+                        shine={false}
+                        label={t('a11y.personalRecord')}
+                      />
                     ) : null}
                     {encounter.isComplete && (encounter.rank === 2 || encounter.rank === 3) ? (
                       <RankRing

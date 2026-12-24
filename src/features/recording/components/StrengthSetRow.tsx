@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { StyleSheet, View } from 'react-native';
+import { Platform, StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FfiWeightUnit } from 'veloqrs';
 import type { LiveStrengthEdit, FfiLiveStrengthExercise, FfiLiveStrengthSet } from 'veloqrs';
@@ -9,6 +9,7 @@ import { ABSENT } from '@/shared/format/absent';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
 import { markedRowStyle } from '@/shared/ui/Card';
+import { accessibleActions, type AccessibleAction } from '@/shared/ui/accessibleActions';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
@@ -79,7 +80,6 @@ export function StrengthSetRow({
   const [menuOpen, setMenuOpen] = useState(false);
   const id = `strength-set-${exerciseIndex}-${setIndex}`;
   const where = { exercise: exerciseIndex, set: setIndex };
-  const n = setIndex + 1;
   const timed = isTimed(set);
   const valueField: Field = timed ? 'time' : 'reps';
   const width = (key: StrengthSetColumnKey) =>
@@ -110,15 +110,50 @@ export function StrengthSetRow({
   // A set marked done with nothing counted is drawn as one to count, never as a finished one.
   const needsCount = set.done && !timed && set.reps == null;
   const valueLabel = t(timed ? 'strength.recorder.setFieldTime' : 'strength.recorder.setFieldReps');
+  // The spoken name of a side: left, right or both.
+  const sideLabel = (side: string) =>
+    t(
+      side === 'left'
+        ? 'strength.recorder.sideLeft'
+        : side === 'right'
+          ? 'strength.recorder.sideRight'
+          : 'strength.recorder.sideBoth'
+    );
+  // The set's name in words, as the chip draws it: its working number, or warm-up, and its side.
+  // The number comes from workingNo, since counting rows would number the warm-ups as well.
+  const base =
+    set.workingNo == null
+      ? t('strength.recorder.warmUpSet')
+      : t('strength.recorder.setNumber', { n: set.workingNo });
+  const setName = set.side
+    ? t('strength.recorder.setNameSide', { name: base, side: sideLabel(set.side) })
+    : base;
   const rowLabel = t('strength.recorder.setRowLabel', {
     exercise: exercise.displayName,
-    n,
+    set: setName,
     weight: `${t('strength.recorder.setFieldWeight')} ${weightSpoken}`,
     reading: `${valueLabel} ${valueText}`,
     state: t(set.done ? 'strength.recorder.stateDone' : 'strength.recorder.stateNotDone'),
   });
 
   const tick = toggleDone;
+  const rowActions: AccessibleAction[] = [
+    {
+      name: 'editWeight',
+      label: t('strength.recorder.editWeight'),
+      run: () => editValue('weight'),
+    },
+    {
+      name: 'editReps',
+      label: t(timed ? 'strength.recorder.editTime' : 'strength.recorder.editReps'),
+      run: () => editValue(valueField),
+    },
+    {
+      name: 'setOptions',
+      label: t('strength.recorder.setOptions'),
+      run: () => setMenuOpen(true),
+    },
+  ];
 
   const entries: MenuPopupAction[] = [
     {
@@ -132,13 +167,7 @@ export function StrengthSetRow({
       ? SIDES.map((side) => ({
           key: side,
           testID: `${id}-side-${side}`,
-          label: t(
-            side === 'left'
-              ? 'strength.recorder.sideLeft'
-              : side === 'right'
-                ? 'strength.recorder.sideRight'
-                : 'strength.recorder.sideBoth'
-          ),
+          label: sideLabel(side),
           checked: set.side === side,
           onPress: () =>
             edit({ kind: 'SetSide', ...where, ...(set.side === side ? {} : { text: side }) }),
@@ -150,14 +179,14 @@ export function StrengthSetRow({
           {
             key: 'select',
             testID: `${id}-select`,
-            label: t('strength.recorder.doNext', { n }),
+            label: t('strength.recorder.doNext', { set: setName }),
             onPress: () => edit({ kind: 'SelectSet', ...where }),
           },
         ]),
     {
       key: 'add',
       testID: `${id}-add`,
-      label: t('strength.recorder.addSet', { n }),
+      label: t('strength.recorder.addSet', { set: setName }),
       onPress: () => edit({ kind: 'AddSet', exercise: exerciseIndex, set: setIndex }),
     },
     {
@@ -184,21 +213,7 @@ export function StrengthSetRow({
       accessibilityRole="checkbox"
       accessibilityLabel={rowLabel}
       accessibilityState={{ checked: set.done }}
-      accessibilityActions={[
-        { name: 'editWeight', label: t('strength.recorder.editWeight') },
-        {
-          name: 'editReps',
-          label: t(timed ? 'strength.recorder.editTime' : 'strength.recorder.editReps'),
-        },
-        { name: 'setOptions', label: t('strength.recorder.setOptions') },
-      ]}
-      onAccessibilityAction={(event) => {
-        const name = event.nativeEvent.actionName;
-        if (name === 'editWeight') editValue('weight');
-        else if (name === 'editReps') editValue(valueField);
-        else if (name === 'setOptions') setMenuOpen(true);
-        else if (name === 'activate') tick();
-      }}
+      {...accessibleActions(rowActions, tick)}
       style={[
         styles.row,
         current && !set.done && markedRowStyle,
@@ -207,7 +222,7 @@ export function StrengthSetRow({
     >
       <View style={[styles.column, { width: width('set') }]}>
         <MenuPopup
-          title={t('strength.recorder.moreOnSet', { n })}
+          title={t('strength.recorder.moreOnSet', { set: setName })}
           entries={entries}
           visible={menuOpen}
           onDismiss={() => setMenuOpen(false)}
@@ -253,7 +268,11 @@ export function StrengthSetRow({
         onPress={() => editValue(valueField)}
       />
 
-      <View style={[styles.column, { width: width('done') }]}>
+      {/* On Android the row is the one stop and its activate ticks the set: hide the tick. */}
+      <View
+        style={[styles.column, { width: width('done') }]}
+        importantForAccessibility={Platform.OS === 'android' ? 'no-hide-descendants' : 'auto'}
+      >
         <IconButton
           testID={`${id}-done`}
           round={TICK_SIZE}
@@ -262,7 +281,7 @@ export function StrengthSetRow({
           style={tickStyle}
           accessibilityLabel={t(
             set.done ? 'strength.recorder.markNotDone' : 'strength.recorder.markDone',
-            { n }
+            { set: setName }
           )}
           accessibilityState={{ checked: set.done }}
           onPress={tick}

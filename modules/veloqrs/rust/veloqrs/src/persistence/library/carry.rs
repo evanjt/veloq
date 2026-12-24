@@ -73,6 +73,13 @@ fn store(conn: &Connection, copy: &CatalogueCopy) -> rusqlite::Result<()> {
     schema_info::set(conn, OWED_KEY, &value)
 }
 
+/// Forget the copy `conn` owes. A library wipe calls it inside its
+/// transaction: the rows the copy was bringing belong to the library that
+/// went, and a debt left behind would bring them back at the next open.
+pub(crate) fn forget(conn: &Connection) -> rusqlite::Result<()> {
+    schema_info::delete(conn, OWED_KEY)
+}
+
 /// The copy `conn` owes, if any. One whose record cannot be read is owed
 /// from no file, and ends as a copy with no source does.
 fn owed(conn: &Connection) -> Option<CatalogueCopy> {
@@ -201,6 +208,8 @@ fn run_for(install: u64) -> bool {
             std::thread::yield_now();
         }
     }
+    let had_source = src.is_some();
+    let mut lost = 0;
     let ended = crate::persistence::with_persistent_engine_for(install, |engine| {
         let finished = crate::persistence::in_write_txn(&engine.db, || {
             let rides = match (src.as_ref(), copy.as_mut()) {
@@ -226,11 +235,12 @@ fn run_for(install: u64) -> bool {
                 rides
             }
         };
+        lost = rides.lost.len();
         if let Err(error) = crate::persistence::library_rebuild::settle_rides(
             &engine.db,
             &copy_from,
             rides.carried,
-            rides.lost,
+            &rides.lost,
         ) {
             log::warn!("veloqrs: [carry] could not record the rides the copy settled: {error}");
         }
@@ -240,7 +250,7 @@ fn run_for(install: u64) -> bool {
         log::info!(
             "veloqrs: [carry] catalogue copy ended, {} rides carried, {} read from files lost",
             rides.carried,
-            rides.lost
+            rides.lost.len()
         );
     });
     if ended.is_none() {
@@ -248,8 +258,17 @@ fn run_for(install: u64) -> bool {
     }
     drop(src);
     release(install);
-    if let Some((db_path, _)) = copy_from.rsplit_once(".corrupt-") {
-        crate::persistence::persistent_engine_ffi::prune_quarantine_generations(db_path);
+    // The copy carried the file whole when it opened, ran every piece and lost
+    // no ride read from a file.
+    if let Some((db_path, _)) = copy_from.rsplit_once(".corrupt-")
+        && let Some(made) = crate::persistence::persistent_engine_ffi::generation_of(&copy_from)
+    {
+        let carried_whole = had_source && !failed && lost == 0;
+        crate::persistence::persistent_engine_ffi::prune_quarantine_generations(
+            db_path,
+            made,
+            carried_whole,
+        );
     }
     true
 }

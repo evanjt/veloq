@@ -652,7 +652,7 @@ const mockEngine = {
     activityRows: [],
     mapSignatures: [],
     missingTimeStreamIds: [],
-    history: [{ id: 1, at: '2026-01-01T00:00:00Z', kind: 'created' }],
+    historyCount: 1,
     geometryVersions: [],
     blocks: DEFAULT_BLOCKS,
   })),
@@ -1058,6 +1058,28 @@ describe('sectionAndRoutePagesShareElements', () => {
         expect(view.queryByTestId('section-efficiency-card') !== null).toBe(page === 'route');
       }
     );
+
+    it('draws the section calendar failure with a Retry when the read throws', async () => {
+      mockEngine.getSectionDetailPerformance.mockImplementationOnce(() => {
+        throw new Error('engine down');
+      });
+      const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+      const view = await render(
+        <QueryClientProvider client={client}>
+          <SectionCalendarCard id={SECTION_ID} />
+        </QueryClientProvider>
+      );
+      await act(async () => {});
+
+      expect(view.queryByTestId('section-calendar')).toBeNull();
+      expect(view.getByTestId('section-calendar-performance-failure')).toBeTruthy();
+      expect(view.getByTestId('section-calendar-performance-failure-retry')).toBeTruthy();
+
+      await fireEvent.press(view.getByTestId('section-calendar-performance-failure-retry'));
+
+      expect(view.queryByTestId('section-calendar-performance-failure')).toBeNull();
+      expect(view.getByTestId('section-calendar')).toBeTruthy();
+    });
 
     it('draws no Summary card on either page', async () => {
       const sectionPage = await openPage('section');

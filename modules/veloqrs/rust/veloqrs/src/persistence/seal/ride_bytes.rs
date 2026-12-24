@@ -15,14 +15,14 @@
 //! The body is one version byte, then one postcard value, deflated:
 //!
 //! ```text
-//! deflate( version u8 = 5 | postcard(PackedRide) )
+//! deflate( version u8 = 6 | postcard(PackedRide) )
 //! ```
 //!
 //! A reader refuses a version it does not know by name. Version 1, which
 //! carries no sources, and version 2, which carries no ride-keyed tables
 //! beyond the fixed fields, and version 3, whose body carries no stored time,
-//! and version 4, whose sources carry no account and no departure, stay
-//! readable for good.
+//! and version 4, whose sources carry no account and no departure, and version 5,
+//! whose series carry no record of what filled them, stay readable for good.
 
 use std::io::Read;
 
@@ -39,7 +39,7 @@ use crate::persistence::ride_parts::{self, Part, Stamped};
 use crate::persistence::{Origin, SourceKind, ride_sources};
 
 /// The version of the rows body this build writes.
-pub const ROWS_FORMAT_VERSION: u8 = 5;
+pub const ROWS_FORMAT_VERSION: u8 = 6;
 
 /// The first version of the rows body, written before a ride carried its sources.
 const ROWS_FORMAT_V1: u8 = 1;
@@ -55,6 +55,10 @@ const ROWS_FORMAT_V3: u8 = 3;
 /// The fourth version of the rows body, written before a ride's sources
 /// carried their account and when they left.
 const ROWS_FORMAT_V4: u8 = 4;
+
+/// The fifth version of the rows body, written before a series carried what
+/// filled it.
+const ROWS_FORMAT_V5: u8 = 5;
 
 #[derive(Debug, Clone, PartialEq, Eq, thiserror::Error)]
 pub enum RowsError {
@@ -153,6 +157,43 @@ pub struct StreamRow {
     pub kind: String,
     pub data: Vec<u8>,
     pub sample_count: i64,
+    /// The source a second recording filled this series from, `None` for a
+    /// series the ride's own source gave.
+    pub filled_from: Option<String>,
+    /// The seconds the filling recording was shifted to line up.
+    pub filled_lag: Option<i64>,
+}
+
+/// A [`StreamRow`] as bodies before version 6 carried it, with no record of
+/// what filled it.
+#[derive(Debug, Clone, PartialEq, Eq, Serialize, Deserialize)]
+struct LegacyStreamRow {
+    kind: String,
+    data: Vec<u8>,
+    sample_count: i64,
+}
+
+impl From<LegacyStreamRow> for StreamRow {
+    fn from(row: LegacyStreamRow) -> Self {
+        StreamRow {
+            kind: row.kind,
+            data: row.data,
+            sample_count: row.sample_count,
+            filled_from: None,
+            filled_lag: None,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<&StreamRow> for LegacyStreamRow {
+    fn from(row: &StreamRow) -> Self {
+        LegacyStreamRow {
+            kind: row.kind.clone(),
+            data: row.data.clone(),
+            sample_count: row.sample_count,
+        }
+    }
 }
 
 /// What a row made from a file is compared by, beyond the start and the sport
@@ -277,7 +318,7 @@ struct PackedRideV1 {
     body: Option<LegacyBodyRow>,
     track: Option<TrackRow>,
     time_stream: Option<TimeStreamRow>,
-    streams: Vec<StreamRow>,
+    streams: Vec<LegacyStreamRow>,
     interval_body: Option<String>,
     identity: Option<IdentityRow>,
     census: Option<CensusRow>,
@@ -291,7 +332,7 @@ impl From<PackedRideV1> for PackedRide {
             body: v1.body.map(BodyRow::from),
             track: v1.track,
             time_stream: v1.time_stream,
-            streams: v1.streams,
+            streams: v1.streams.into_iter().map(StreamRow::from).collect(),
             interval_body: v1.interval_body,
             identity: v1.identity,
             census: v1.census,
@@ -309,7 +350,7 @@ struct PackedRideV2 {
     body: Option<LegacyBodyRow>,
     track: Option<TrackRow>,
     time_stream: Option<TimeStreamRow>,
-    streams: Vec<StreamRow>,
+    streams: Vec<LegacyStreamRow>,
     interval_body: Option<String>,
     identity: Option<IdentityRow>,
     census: Option<CensusRow>,
@@ -324,7 +365,7 @@ impl From<PackedRideV2> for PackedRide {
             body: v2.body.map(BodyRow::from),
             track: v2.track,
             time_stream: v2.time_stream,
-            streams: v2.streams,
+            streams: v2.streams.into_iter().map(StreamRow::from).collect(),
             interval_body: v2.interval_body,
             identity: v2.identity,
             census: v2.census,
@@ -342,7 +383,7 @@ struct PackedRideV3 {
     body: Option<LegacyBodyRow>,
     track: Option<TrackRow>,
     time_stream: Option<TimeStreamRow>,
-    streams: Vec<StreamRow>,
+    streams: Vec<LegacyStreamRow>,
     interval_body: Option<String>,
     identity: Option<IdentityRow>,
     census: Option<CensusRow>,
@@ -358,7 +399,7 @@ impl From<PackedRideV3> for PackedRide {
             body: v3.body.map(BodyRow::from),
             track: v3.track,
             time_stream: v3.time_stream,
-            streams: v3.streams,
+            streams: v3.streams.into_iter().map(StreamRow::from).collect(),
             interval_body: v3.interval_body,
             identity: v3.identity,
             census: v3.census,
@@ -378,7 +419,7 @@ impl From<&PackedRide> for PackedRideV3 {
             body: ride.body.as_ref().map(LegacyBodyRow::from),
             track: ride.track,
             time_stream: ride.time_stream,
-            streams: ride.streams,
+            streams: ride.streams.iter().map(LegacyStreamRow::from).collect(),
             interval_body: ride.interval_body,
             identity: ride.identity,
             census: ride.census,
@@ -397,7 +438,7 @@ struct PackedRideV4 {
     body: Option<BodyRow>,
     track: Option<TrackRow>,
     time_stream: Option<TimeStreamRow>,
-    streams: Vec<StreamRow>,
+    streams: Vec<LegacyStreamRow>,
     interval_body: Option<String>,
     identity: Option<IdentityRow>,
     census: Option<CensusRow>,
@@ -413,7 +454,7 @@ impl From<PackedRideV4> for PackedRide {
             body: v4.body,
             track: v4.track,
             time_stream: v4.time_stream,
-            streams: v4.streams,
+            streams: v4.streams.into_iter().map(StreamRow::from).collect(),
             interval_body: v4.interval_body,
             identity: v4.identity,
             census: v4.census,
@@ -433,11 +474,66 @@ impl From<&PackedRide> for PackedRideV4 {
             body: ride.body,
             track: ride.track,
             time_stream: ride.time_stream,
-            streams: ride.streams,
+            streams: ride.streams.iter().map(LegacyStreamRow::from).collect(),
             interval_body: ride.interval_body,
             identity: ride.identity,
             census: ride.census,
             sources: to_legacy_sources(&ride.sources),
+            tables: ride.tables,
+        }
+    }
+}
+
+/// The body version 5 wrote: a [`PackedRide`] whose series carry no record of
+/// what filled them.
+#[derive(Debug, Clone, PartialEq, Serialize, Deserialize)]
+struct PackedRideV5 {
+    key: String,
+    activity: Option<ActivityRow>,
+    body: Option<BodyRow>,
+    track: Option<TrackRow>,
+    time_stream: Option<TimeStreamRow>,
+    streams: Vec<LegacyStreamRow>,
+    interval_body: Option<String>,
+    identity: Option<IdentityRow>,
+    census: Option<CensusRow>,
+    sources: Vec<SourceRow>,
+    tables: Vec<PackedTable>,
+}
+
+impl From<PackedRideV5> for PackedRide {
+    fn from(v5: PackedRideV5) -> Self {
+        PackedRide {
+            key: v5.key,
+            activity: v5.activity,
+            body: v5.body,
+            track: v5.track,
+            time_stream: v5.time_stream,
+            streams: v5.streams.into_iter().map(StreamRow::from).collect(),
+            interval_body: v5.interval_body,
+            identity: v5.identity,
+            census: v5.census,
+            sources: v5.sources,
+            tables: v5.tables,
+        }
+    }
+}
+
+#[cfg(test)]
+impl From<&PackedRide> for PackedRideV5 {
+    fn from(ride: &PackedRide) -> Self {
+        let ride = ride.clone();
+        PackedRideV5 {
+            key: ride.key,
+            activity: ride.activity,
+            body: ride.body,
+            track: ride.track,
+            time_stream: ride.time_stream,
+            streams: ride.streams.iter().map(LegacyStreamRow::from).collect(),
+            interval_body: ride.interval_body,
+            identity: ride.identity,
+            census: ride.census,
+            sources: ride.sources,
             tables: ride.tables,
         }
     }
@@ -464,7 +560,7 @@ impl From<&PackedRide> for PackedRideV1 {
             body: ride.body.as_ref().map(LegacyBodyRow::from),
             track: ride.track,
             time_stream: ride.time_stream,
-            streams: ride.streams,
+            streams: ride.streams.iter().map(LegacyStreamRow::from).collect(),
             interval_body: ride.interval_body,
             identity: ride.identity,
             census: ride.census,
@@ -482,7 +578,7 @@ impl From<&PackedRide> for PackedRideV2 {
             body: ride.body.as_ref().map(LegacyBodyRow::from),
             track: ride.track,
             time_stream: ride.time_stream,
-            streams: ride.streams,
+            streams: ride.streams.iter().map(LegacyStreamRow::from).collect(),
             interval_body: ride.interval_body,
             identity: ride.identity,
             census: ride.census,
@@ -780,7 +876,7 @@ fn read_time_stream(conn: &Connection, key: &str) -> Result<Option<TimeStreamRow
 fn read_streams(conn: &Connection, key: &str) -> Result<Vec<StreamRow>, RowsError> {
     Ok(conn
         .prepare_cached(
-            "SELECT kind, data, sample_count FROM activity_streams
+            "SELECT kind, data, sample_count, filled_from, filled_lag FROM activity_streams
              WHERE activity_id = ?1 ORDER BY kind",
         )?
         .query_map(params![key], |r| {
@@ -788,6 +884,8 @@ fn read_streams(conn: &Connection, key: &str) -> Result<Vec<StreamRow>, RowsErro
                 kind: r.get(0)?,
                 data: r.get(1)?,
                 sample_count: r.get(2)?,
+                filled_from: r.get(3)?,
+                filled_lag: r.get(4)?,
             })
         })?
         .collect::<Result<Vec<_>, _>>()?)
@@ -972,8 +1070,14 @@ pub fn packed_entries_with_sources(
             extra_files_by_source_of(conn, key)?.into_iter().enumerate()
         {
             let n = u16::try_from(n + 1).unwrap_or(u16::MAX);
-            let kind =
-                EntryKind::extra_of_format(&format, n).unwrap_or(EntryKind::ExtraOriginalFit(n));
+            // A file of a format the pack names no entry for is left out, never
+            // filed as a FIT: a restore reads the format from the entry's name.
+            let Some(kind) = EntryKind::extra_of_format(&format, n) else {
+                log::warn!(
+                    "veloqrs: [pack] a {format} file beside {key} has no entry kind, left out"
+                );
+                continue;
+            };
             entries.push((kind, extra, Some(source)));
         }
     }
@@ -1017,6 +1121,18 @@ pub fn activity_recording_of(
         .and_then(super::ride_fit::activity_recording))
 }
 
+/// Whether the library's rows for `key` hold a track with no times to write it with, so no
+/// recording can be made of it. `false` for a key the library holds nothing for.
+///
+/// # Errors
+///
+/// Fails when a table cannot be read.
+pub(crate) fn track_without_times_of(conn: &Connection, key: &str) -> Result<bool, RowsError> {
+    Ok(collect_ride(conn, key)?
+        .as_ref()
+        .is_some_and(super::ride_fit::track_without_times))
+}
+
 /// Read a rows entry back into the ride it was packed from.
 ///
 /// # Errors
@@ -1045,6 +1161,10 @@ pub fn unpack_rows(bytes: &[u8]) -> Result<PackedRide, RowsError> {
         }
         ROWS_FORMAT_V4 => {
             let (ride, left) = postcard::take_from_bytes::<PackedRideV4>(rest).map_err(damaged)?;
+            (PackedRide::from(ride), left)
+        }
+        ROWS_FORMAT_V5 => {
+            let (ride, left) = postcard::take_from_bytes::<PackedRideV5>(rest).map_err(damaged)?;
             (PackedRide::from(ride), left)
         }
         ROWS_FORMAT_VERSION => postcard::take_from_bytes::<PackedRide>(rest).map_err(damaged)?,
@@ -1221,9 +1341,17 @@ fn write_ride(conn: &Connection, ride: &PackedRide) -> Result<(), RowsError> {
     }
     for s in &ride.streams {
         conn.execute(
-            "INSERT INTO activity_streams (activity_id, kind, data, sample_count)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![key, s.kind, s.data, s.sample_count],
+            "INSERT INTO activity_streams
+                (activity_id, kind, data, sample_count, filled_from, filled_lag)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                key,
+                s.kind,
+                s.data,
+                s.sample_count,
+                s.filled_from,
+                s.filled_lag
+            ],
         )?;
     }
     if let Some(raw) = &ride.interval_body {
@@ -1333,6 +1461,60 @@ impl Restored {
     }
 }
 
+/// The tables a file gives a ride that no other source can fill: a strength
+/// workout's sets, a pool swim's lengths and pool length, and the fitness
+/// estimate the ride moved.
+const FILE_TABLES: [&str; 4] = [
+    "exercise_sets",
+    "swim_lengths",
+    "pool_swims",
+    "eftp_changes",
+];
+
+/// Give `target` each of [`FILE_TABLES`] it holds no row in, from the packed
+/// ride, and with them the verdict the file was read under. A ride a finished
+/// phone session claims keeps no packed sets. Whether the packed sets were
+/// written, for the strength part's stamp.
+fn join_file_tables(conn: &Connection, ride: &PackedRide, target: &str) -> Result<bool, RowsError> {
+    let claimed = crate::persistence::strength::sessions::claims(conn, target)?;
+    let mut read_from_file = false;
+    let mut sets = false;
+    for table in ride
+        .tables
+        .iter()
+        .filter(|t| FILE_TABLES.contains(&t.table.as_str()) && !t.rows.is_empty())
+    {
+        if table.table == "exercise_sets" && claimed {
+            continue;
+        }
+        if holds_rows(conn, &table.table, target)? {
+            continue;
+        }
+        write_table(conn, target, table)?;
+        if table.table != "eftp_changes" {
+            read_from_file = true;
+        }
+        sets |= table.table == "exercise_sets";
+    }
+    if read_from_file
+        && let Some(verdict) = ride.tables.iter().find(|t| t.table == "fit_file_status")
+        && !holds_rows(conn, "fit_file_status", target)?
+    {
+        write_table(conn, target, verdict)?;
+    }
+    Ok(sets)
+}
+
+/// Whether `table` holds a row for `key`. `table` is one of this module's own
+/// names, never a packed one.
+fn holds_rows(conn: &Connection, table: &str, key: &str) -> Result<bool, RowsError> {
+    Ok(conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE activity_id = ?1)"),
+        params![key],
+        |r| r.get(0),
+    )?)
+}
+
 /// Give the row `target`, which already holds the packed ride, what it lacks of
 /// it: the sources, the intervals.icu id, and each part the row holds none of.
 /// A part the row holds is never overwritten.
@@ -1398,9 +1580,17 @@ fn join_ride(conn: &Connection, ride: &PackedRide, target: &str) -> Result<(), R
     }
     for s in &ride.streams {
         conn.execute(
-            "INSERT OR IGNORE INTO activity_streams (activity_id, kind, data, sample_count)
-             VALUES (?1, ?2, ?3, ?4)",
-            params![target, s.kind, s.data, s.sample_count],
+            "INSERT OR IGNORE INTO activity_streams
+                (activity_id, kind, data, sample_count, filled_from, filled_lag)
+             VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+            params![
+                target,
+                s.kind,
+                s.data,
+                s.sample_count,
+                s.filled_from,
+                s.filled_lag
+            ],
         )?;
     }
     if let Some(raw) = &ride.interval_body {
@@ -1416,16 +1606,16 @@ fn join_ride(conn: &Connection, ride: &PackedRide, target: &str) -> Result<(), R
             params![target, i.device_serial, i.created_unix],
         )?;
     }
+    let strength_joined = join_file_tables(conn, ride, target)?;
     // The other parts are never joined, and a part the row held before this
     // keeps the source it names.
     for stamped in packed_parts(ride)? {
         let joined = match stamped.part {
+            Part::Strength => strength_joined,
             Part::Track => has_activity && ride.track.is_some(),
             Part::Series => !ride.streams.is_empty(),
             Part::Laps => ride.interval_body.is_some(),
-            Part::Figures | Part::Zones | Part::ServerFigures | Part::Strength | Part::Body => {
-                false
-            }
+            Part::Figures | Part::Zones | Part::ServerFigures | Part::Body => false,
         };
         if joined {
             ride_parts::restore(conn, target, &stamped)?;
@@ -1448,19 +1638,25 @@ fn join_ride(conn: &Connection, ride: &PackedRide, target: &str) -> Result<(), R
 ///
 /// Fails when a row cannot be written, in which case none of the ride is.
 pub fn restore_packed_ride(conn: &Connection, ride: &PackedRide) -> Result<Restored, RowsError> {
-    let held = held_as(conn, ride)?;
-    conn.execute_batch("SAVEPOINT store_packed_ride")?;
-    let written = match &held {
-        Some(row) => join_ride(conn, ride, row),
-        None => write_ride(conn, ride),
-    };
-    match written {
-        Ok(()) => {
-            conn.execute_batch("RELEASE store_packed_ride")?;
+    // The write transaction opens before the placement is decided, so a sync
+    // page that stores the same activity is either seen by the placement or
+    // waits behind it, and the insert never meets a row the placement missed.
+    // Inside a transaction already open it is a savepoint.
+    crate::persistence::begin_write_txn(conn)?;
+    let placed = held_as(conn, ride).and_then(|held| {
+        let written = match &held {
+            Some(row) => join_ride(conn, ride, row),
+            None => write_ride(conn, ride),
+        };
+        written.map(|()| held)
+    });
+    match placed {
+        Ok(held) => {
+            crate::persistence::commit_write_txn(conn)?;
             Ok(held.map_or(Restored::Stored, Restored::Joined))
         }
         Err(e) => {
-            conn.execute_batch("ROLLBACK TO store_packed_ride; RELEASE store_packed_ride")?;
+            crate::persistence::rollback_write_txn(conn);
             Err(e)
         }
     }

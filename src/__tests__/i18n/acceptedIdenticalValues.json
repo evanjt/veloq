@@ -1,5 +1,7 @@
 {
   "da": {
+    "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
@@ -553,6 +555,8 @@
     "systemSurfaces.spoken.changeIn": "Two placeholders joined by a space, the same in this language."
   },
   "de-DE": {
+    "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
@@ -1143,6 +1147,8 @@
     "stats.vsSpan": "The abbreviation vs and a placeholder, the same in this language."
   },
   "es": {
+    "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
@@ -1315,6 +1321,8 @@
     "systemSurfaces.spoken.changeIn": "Two placeholders joined by a space, the same in this language."
   },
   "fr": {
+    "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
@@ -1658,6 +1666,8 @@
     "systemSurfaces.spoken.changeIn": "Two placeholders joined by a space, the same in this language."
   },
   "it": {
+    "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
@@ -2035,6 +2045,8 @@
     "systemSurfaces.spoken.changeIn": "Two placeholders joined by a space, the same in this language."
   },
   "nl": {
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
+    "strength.recorder.setNumber": "The Dutch word for set is spelled the same.",
     "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
@@ -2533,6 +2545,8 @@
     "summaryCardChange.period.7d": "Dutch word or phrase with the same spelling."
   },
   "pl": {
+    "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",
@@ -2734,6 +2748,8 @@
     "systemSurfaces.spoken.changeIn": "Two placeholders joined by a space, the same in this language."
   },
   "pt-BR": {
+    "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "notice.offline": "Offline is the same word in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
@@ -2929,6 +2945,8 @@
     "systemSurfaces.spoken.changeIn": "Two placeholders joined by a space, the same in this language."
   },
   "pt": {
+    "strength.recorder.setRowLabel": "Placeholders joined by commas, the list form this language uses.",
+    "strength.recorder.setNameSide": "Two placeholders joined by a comma, the same in this language.",
     "strength.focus.onBar": "Two placeholders joined by a comma, the same in this language.",
     "strength.recorder.shareWorkoutJson": "JSON is a file format name, the same in this language.",
     "connectPage.sourcesTable.names.healthConnect": "Brand name with the same spelling.",

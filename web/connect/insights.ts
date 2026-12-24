@@ -29,15 +29,12 @@ import type { Methods } from './schema';
 
 export type InsightsReply = Methods['insights.data']['result'];
 export type SettingValues = Methods['settings.get']['result'];
+export type ProfileReply = Methods['settings.profile']['result'];
 
-/** The settings the cards depend on: the route switch, the experimental switches and the units. */
-export const INSIGHT_SETTING_KEYS = [
-  'veloq-route-settings',
-  'veloq-experimental',
-  'veloq-unit-preference',
-];
+/** The settings the cards depend on: the route switch and the experimental switches. */
+export const INSIGHT_SETTING_KEYS = ['veloq-route-settings', 'veloq-experimental'];
 
-/** What the cards read besides the reply, taken from the phone's settings. */
+/** What the cards read besides the reply: the route switch and the engine's unit system. */
 export type InsightsSettings = {
   routeMatchingOn: boolean;
   isMetric: boolean;
@@ -46,6 +43,7 @@ export type InsightsSettings = {
 /** The reads of the insights page, each kept as it answers. */
 export type InsightsParts = {
   settings?: SettingValues | undefined;
+  profile?: ProfileReply | undefined;
   data?: InsightsReply | undefined;
 };
 
@@ -59,27 +57,21 @@ function parsed(text: string | null | undefined): Record<string, unknown> {
   }
 }
 
-/** Regions that print imperial units when the athlete leaves the choice to the device. */
-const IMPERIAL_REGIONS = new Set(['US', 'LR', 'MM']);
-
 /**
- * The cards' settings from the phone's stored values. Route matching is on
- * unless the phone turned it off,
- * and a unit choice of `auto` follows the browser's region as the phone's
- * follows its own.
+ * The cards' settings. Route matching is on unless the phone turned it off.
+ * The unit system is the one the engine resolved on the athlete's profile, from
+ * the choice, the intervals.icu preference and the device; the page's language
+ * and the stored choice do not decide it here. Metric until the profile answers.
  */
 export function insightsSettings(
   values: SettingValues | undefined,
-  language: string
+  unitSystem: string | null | undefined
 ): InsightsSettings {
   const held = new Map((values?.values ?? []).map((entry) => [entry.key, entry.value]));
   const routes = parsed(held.get('veloq-route-settings'));
-  const units = held.get('veloq-unit-preference');
-  const region = language.split('-')[1]?.toUpperCase() ?? '';
   return {
     routeMatchingOn: routes.enabled !== false,
-    isMetric:
-      units === 'imperial' ? false : units === 'metric' ? true : !IMPERIAL_REGIONS.has(region),
+    isMetric: unitSystem !== 'imperial',
   };
 }
 

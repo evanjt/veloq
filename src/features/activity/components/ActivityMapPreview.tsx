@@ -8,6 +8,7 @@ import { getMapLibreBounds } from '@/shared/geo/polyline';
 import { useMapPreferences } from '@/features/settings';
 import {
   atTerrainPose,
+  terrainPoseRedrawOwed,
   calculateFlatCamera,
   deleteSupersededTerrainPreviews,
   deleteTerrainPreview,
@@ -154,6 +155,11 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     hasTerrainPreview(activity.id, mapStyle, true) &&
     !isTerrainPreviewDowngraded(activity.id, mapStyle, true);
   const windowClass = terrainPoseWindowClass(useSheetWindow());
+  // The angle the held drape was drawn at. One drawn with no engine angle records no window
+  // class, so the card asks the engine again once for this mount, which the engine's own backoff
+  // bounds.
+  const drawnPose = holdsDrape ? getTerrainPreviewPose(activity.id, mapStyle, true) : null;
+  const drawnAtFallback = holdsDrape && drawnPose !== null && drawnPose.windowClass === undefined;
   const { pose, settled: poseSettled } = useTerrainPose(activity.id, {
     windowClass,
     stored: windowClass === 'panel' ? activity.terrainPosePanel : activity.terrainPose,
@@ -163,8 +169,15 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
       screenFocused &&
       inRange &&
       validCoordinates.length >= 2 &&
-      !holdsDrape,
+      (!holdsDrape || drawnAtFallback),
   });
+  // The held drape is at an angle that is not the activity's stored one: redraw it in the
+  // background and keep it on screen meanwhile.
+  const poseRedrawOwed =
+    holdsDrape && !flat && !cameraPinned && terrainPoseRedrawOwed(drawnPose, pose, windowClass);
+  // The angle a redraw was asked at, so one that comes back at another angle is not asked for
+  // again in a loop.
+  const redrawnAtRef = useRef<string | null>(null);
   const terrainCamera = useMemo(() => atTerrainPose(verdict, pose).camera, [verdict, pose]);
 
   // The camera the snapshot is taken with, and the one the credit line is
@@ -267,9 +280,11 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     // it is not the render that was asked for, so the card asks again. The pool
     // caps how often.
     const downgraded = isTerrainPreviewDowngraded(activity.id, mapStyle, !flat);
+    const redrawKey = pose ? `${windowClass}:${pose.bearing}:${pose.pitch}` : null;
+    const redraw = poseRedrawOwed && !downgraded && redrawKey !== redrawnAtRef.current;
     if (hasTerrainPreview(activity.id, mapStyle, !flat)) {
       setTerrainImageUri(getTerrainPreviewUri(activity.id, mapStyle, !flat));
-      if (!downgraded) return;
+      if (!downgraded && !redraw) return;
     }
 
     // If WebView workers aren't available yet, skip - they'll mount shortly (500ms deferred)
@@ -282,6 +297,7 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
       camera: snapshotCamera,
       fitInset,
       cameraPinned,
+      windowClass: pose ? windowClass : undefined,
       mapStyle,
       // The athlete changed this one card's map, so it does not wait behind
       // every card the feed has mounted.
@@ -314,8 +330,9 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
       });
       return;
     }
-    if (standInAtRequestAngleRef.current) {
+    if (standInAtRequestAngleRef.current || redraw) {
       log.log(`Requesting 3D snapshot for ${activity.id} at its chosen angle`);
+      if (redraw) redrawnAtRef.current = redrawKey;
       snapshotRef.current.requestSnapshot({
         ...request,
         flat: false,
@@ -352,6 +369,9 @@ export const ActivityMapPreview = React.memo(function ActivityMapPreview({
     brokenImages,
     reconnects,
     fitInset,
+    poseRedrawOwed,
+    pose,
+    windowClass,
   ]);
 
   if (__DEV__ && mapPreviewStart && index < 3) {

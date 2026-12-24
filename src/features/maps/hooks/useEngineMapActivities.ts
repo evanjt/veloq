@@ -8,6 +8,7 @@ import type { RouteLineLayerInput } from '@/features/maps/lib/routeLineCollectio
 import { createLayerHold } from '@/features/maps/lib/mapLayerHold';
 import { createSectionLineCache, type MapSection } from '@/features/maps/lib/sectionLineCollection';
 import { fromEngineSportFamily, toEngineSportFamily } from '@/shared/activity/engineSportFamily';
+import { fromEngineOpeningFrame, type OpeningFrame } from '@/features/maps/lib/openingFrame';
 import type { SportFamily } from '@/shared/activity/sportCategories';
 import type { NumericRange } from '@/features/activity';
 
@@ -73,6 +74,10 @@ interface UseEngineMapActivitiesReturn {
   unmapped: FfiMapUnmapped;
   /** Names the filter in the heatmap's tile source; undefined while the heat is the whole library's */
   heatmapToken: string | undefined;
+  /** The engine's key for the kept activities' marks, which the page fetches by URL */
+  marksKey: string | undefined;
+  /** Where the map opens over the kept activities, null while there are none */
+  openingFrame: OpeningFrame | null;
   /** The screen read threw, so nothing above describes the library */
   isError: boolean;
   /** What the screen read threw, when it did */
@@ -126,6 +131,8 @@ export function useEngineMapActivities({
     emptyReason,
     unmapped,
     heatmapToken,
+    marksKey,
+    openingFrame,
     isError,
     error,
   } = useMemo(() => {
@@ -145,6 +152,8 @@ export function useEngineMapActivities({
       emptyReason: undefined as FfiMapEmptyReason | undefined,
       unmapped: NO_UNMAPPED,
       heatmapToken: undefined as string | undefined,
+      marksKey: undefined as string | undefined,
+      openingFrame: null as OpeningFrame | null,
     });
     if (!enabled) return empty();
 
@@ -184,7 +193,8 @@ export function useEngineMapActivities({
     }
     if (!data) return empty();
 
-    // Convert to ActivityBoundsItem format
+    // The list the search, the popup and Fit all read. The marks and the opening frame are
+    // the engine's, so nothing here walks the activities for them.
     const items: ActivityBoundsItem[] = data.activities.map((a) => ({
       id: a.activityId,
       bounds: a.bounds,
@@ -195,13 +205,6 @@ export function useEngineMapActivities({
       date: a.date,
       distance: a.distance,
       duration: a.duration,
-      startPoint:
-        a.startLat !== null &&
-        a.startLat !== undefined &&
-        a.startLng !== null &&
-        a.startLng !== undefined
-          ? ([a.startLat, a.startLng] as [number, number])
-          : undefined,
     }));
 
     return {
@@ -221,6 +224,8 @@ export function useEngineMapActivities({
       emptyReason: data.emptyReason,
       unmapped: data.unmapped,
       heatmapToken: data.heatmapToken,
+      marksKey: data.marksKey,
+      openingFrame: data.openingFrame ? fromEngineOpeningFrame(data.openingFrame) : null,
     };
   }, [
     enabled,
@@ -256,6 +261,8 @@ export function useEngineMapActivities({
     emptyReason,
     unmapped,
     heatmapToken,
+    marksKey,
+    openingFrame,
     isError,
     error,
     refetch,

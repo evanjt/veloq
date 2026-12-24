@@ -42,11 +42,19 @@ function useSessionRows() {
   const activeSources = useSensorStore((s) => s.activeSources);
   const suppliedKinds = useSensorStore((s) => s.suppliedKinds);
   const latestSensor = useRecordingStore((s) => s.latestSensor);
+  const pairedOn = useSensorStore((s) => s.pairedOn);
 
   return useMemo(
     () =>
-      sessionSensorRows({ knownSensors, connections, activeSources, suppliedKinds, latestSensor }),
-    [knownSensors, connections, activeSources, suppliedKinds, latestSensor]
+      sessionSensorRows({
+        knownSensors,
+        connections,
+        activeSources,
+        suppliedKinds,
+        latestSensor,
+        pairedOn,
+      }),
+    [knownSensors, connections, activeSources, suppliedKinds, latestSensor, pairedOn]
   );
 }
 
@@ -96,7 +104,11 @@ export function SessionSensorList() {
           row.state === 'noData'
             ? null
             : row.sensor.kinds.map((kind) => t(`sensors.kinds.${kind}`)).join(', '),
-          row.state === 'off' ? t('sensors.status.disconnected') : null,
+          row.needsPairing
+            ? t('sensors.status.needsPairing')
+            : row.state === 'off'
+              ? t('sensors.status.disconnected')
+              : null,
           row.state === 'noData'
             ? row.stuck
               ? t('sensors.stuck')

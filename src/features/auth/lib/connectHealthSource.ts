@@ -2,8 +2,7 @@ import type { TFunction } from 'i18next';
 import { FfiPullTrigger, FfiSourceKind, engine, settings } from 'veloqrs';
 
 import { connectAppleHealth, requestHealthConnectAccess } from '@/features/health';
-import { askThenRequestHealth } from '@/features/settings/light';
-import { sourceFailureNotice } from '@/features/settings/lib/sourceFailure';
+import { askThenRequestHealth, sourceFailureNotice } from '@/features/settings/light';
 import { inform } from '@/shared/ui/dialog';
 import { pullSources } from '@/shared/native/pullSources';
 import { useEngineStatus } from '@/shared/native/engineStatus';

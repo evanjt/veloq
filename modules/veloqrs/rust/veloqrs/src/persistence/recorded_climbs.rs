@@ -64,14 +64,16 @@ pub struct OwedClimb {
     pub local: bool,
 }
 
-/// The corrected activities that owe their recorded total, newest first.
+/// The corrected activities that owe their recorded total, newest first. The
+/// id a climb is asked by is the connected intervals.icu holder's, so a ride
+/// held only under a departed account has none and is not asked of it.
 pub fn owed(conn: &Connection) -> SqlResult<Vec<OwedClimb>> {
     conn.prepare_cached(concat!(
         "SELECT b.activity_id,
                 iif(b.activity_id NOT LIKE 'demo-%' AND ",
-        crate::persistence::ride_sources::intervals_linked_sql!("b.activity_id"),
+        crate::persistence::ride_sources::named_upstream_exists_sql!("b.activity_id"),
         ", ",
-        crate::persistence::ride_sources::intervals_ref_sql!("b.activity_id"),
+        crate::persistence::ride_sources::named_upstream_sql!("b.activity_id"),
         ", NULL),
                 NOT ",
         moved_sql!(),

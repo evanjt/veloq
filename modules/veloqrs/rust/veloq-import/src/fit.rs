@@ -53,13 +53,52 @@ pub const MAX_MESSAGES: usize = 2_000_000;
 /// The most `record` samples one activity may keep.
 pub const MAX_SAMPLES: usize = 1_000_000;
 
+/// Decode one data message with its developer fields dropped, so the readers
+/// see the native fields only.
+///
+/// A developer field takes the name its `field_description` gives it, and an app
+/// can give it the name of a native field: `heart_rate`, `cadence`, `power`,
+/// `distance`. The decoder appends developer fields after the native ones, so a
+/// reader that keys on names would take the app's figure, in the app's unit,
+/// over the device's. Every reader here keys on native names, so the developer
+/// fields are dropped before the message is decoded. [`decode`] keeps them,
+/// since it returns every field of the file.
+fn decode_native(
+    processor: &mut fitparser::de::FitStreamProcessor,
+    mut message: fitparser::de::FitDataMessage,
+) -> fitparser::Result<fitparser::FitDataRecord> {
+    message.developer_fields.clear();
+    processor.decode_message(message)
+}
+
 /// Decode a FIT file one message at a time, handing each message of a named
 /// type to `each` and dropping it before the next is read, so memory does not
 /// grow with the number of messages. Enum fields stay numbers, and fields and
-/// messages the profile does not name are left out. A file with more than
-/// [`MAX_MESSAGES`] messages is refused. The same refusals as [`decode`] apply.
+/// messages the profile does not name are left out, developer fields among
+/// them. A file with more than [`MAX_MESSAGES`] messages is refused. The same
+/// refusals as [`decode`] apply.
 pub fn for_each_record(
     data: &[u8],
+    each: impl FnMut(&fitparser::FitDataRecord) -> Result<(), FitParseError>,
+) -> Result<(), FitParseError> {
+    walk_records(data, &[], each)
+}
+
+/// [`for_each_record`] with the developer fields kept on the messages of the `keep` types, for
+/// a reader that looks a developer field up by the name an app gave it. The reader must key
+/// on a name no native field of that message has, since the decoder lists developer fields
+/// after the native ones.
+pub fn for_each_record_keeping_developer(
+    data: &[u8],
+    keep: &[fitparser::profile::MesgNum],
+    each: impl FnMut(&fitparser::FitDataRecord) -> Result<(), FitParseError>,
+) -> Result<(), FitParseError> {
+    walk_records(data, keep, each)
+}
+
+fn walk_records(
+    data: &[u8],
+    keep: &[fitparser::profile::MesgNum],
     mut each: impl FnMut(&fitparser::FitDataRecord) -> Result<(), FitParseError>,
 ) -> Result<(), FitParseError> {
     use fitparser::de::{DecodeOption, FitObject, FitStreamProcessor};
@@ -86,7 +125,13 @@ pub fn for_each_record(
                     }
                     // An unnamed message is still decoded: a compressed
                     // header's time offset reads against the last full time.
-                    let record = processor.decode_message(message).map_err(failed)?;
+                    let kind = fitparser::profile::MesgNum::from(message.global_message_number());
+                    let record = if keep.contains(&kind) {
+                        processor.decode_message(message)
+                    } else {
+                        decode_native(&mut processor, message)
+                    }
+                    .map_err(failed)?;
                     if fitparser::profile::MesgNum::is_named_variant(record.kind().as_i64()) {
                         each(&record)?;
                     }
@@ -315,15 +360,15 @@ fn peek_stream(mut input: &[u8]) -> Result<FitPeek, FitParseError> {
             }
             MesgNum::FileId => read_file_id(
                 &mut file,
-                &processor.decode_message(message).map_err(failed)?,
+                &decode_native(&mut processor, message).map_err(failed)?,
             ),
             MesgNum::Session => {
                 sessions.push(read_session(
-                    &processor.decode_message(message).map_err(failed)?,
+                    &decode_native(&mut processor, message).map_err(failed)?,
                 ));
             }
             MesgNum::Activity => {
-                let record = processor.decode_message(message).map_err(failed)?;
+                let record = decode_native(&mut processor, message).map_err(failed)?;
                 for field in record.fields() {
                     if let fitparser::Value::Timestamp(at) = field.value() {
                         match field.name() {
@@ -336,7 +381,7 @@ fn peek_stream(mut input: &[u8]) -> Result<FitPeek, FitParseError> {
             }
             // A developer field's description is what reads its values later.
             MesgNum::FieldDescription | MesgNum::DeveloperDataId => {
-                processor.decode_message(message).map_err(failed)?;
+                decode_native(&mut processor, message).map_err(failed)?;
             }
             _ => {}
         }
@@ -547,6 +592,10 @@ pub struct FitActivity {
     pub thresholds: Option<FitThresholds>,
     /// The `lap` messages, in file order.
     pub laps: Vec<FitLap>,
+    /// The sport a GPX track names in its `type`, as the file wrote it. The
+    /// engine resolves it to a sport through the one table every label is read
+    /// by, since this crate does not own that table.
+    pub track_type: Option<String>,
 }
 
 /// One `lap` message: a stretch of the recording the device closed, by the
@@ -748,7 +797,10 @@ fn position_of(record: &fitparser::FitDataRecord) -> Option<Option<(f64, f64)>> 
         }
     }
     timestamp?;
-    Some(lat.zip(lng))
+    Some(
+        lat.zip(lng)
+            .filter(|&(lat, lng)| !is_placeholder_fix(lat, lng)),
+    )
 }
 
 /// What the first `file_id` message says about the device and the file. A
@@ -820,6 +872,18 @@ pub fn ascent(samples: &[FitSample]) -> Option<f64> {
         return None;
     }
     Some(tracematch::geo_utils::elevation_stats(&points).map_or(0.0, |(gain, _, _)| gain))
+}
+
+/// The mean cadence of the samples that read above zero. A cadence of zero is
+/// a rider coasting, not a reading of zero, so it is left out of the average
+/// as a sample with no reading is. `None` when no sample reads above zero, so
+/// a ride that only coasted has no average cadence.
+pub fn average_cadence(samples: &[FitSample]) -> Option<f64> {
+    mean(
+        samples
+            .iter()
+            .filter_map(|s| s.cadence.filter(|c| c.is_finite() && *c > 0.0)),
+    )
 }
 
 /// The seconds a recording spent moving, at the sport's [`moving_speed_floor`].
@@ -904,7 +968,9 @@ fn sample_of(record: &fitparser::FitDataRecord) -> Option<FitSample> {
         }
     }
     sample.timestamp = timestamp?;
-    sample.position = lat.zip(lng);
+    sample.position = lat
+        .zip(lng)
+        .filter(|&(lat, lng)| !is_placeholder_fix(lat, lng));
     // The decoder widens a 16-bit reading into its enhanced field, so the
     // enhanced one is the reading when both are present.
     sample.altitude = enhanced_altitude.or(altitude);
@@ -1110,6 +1176,14 @@ pub fn finite_number(value: &fitparser::Value) -> Option<f64> {
     (number.is_finite() && number >= 0.0).then_some(number)
 }
 
+/// Whether a coordinate is the `0, 0` a logger writes while it has no fix. No
+/// ride is recorded at that point in the Gulf of Guinea, so every reader of a
+/// file drops it rather than keep it as a position.
+#[must_use]
+pub fn is_placeholder_fix(lat: f64, lng: f64) -> bool {
+    lat == 0.0 && lng == 0.0
+}
+
 /// A FIT position is a signed 32-bit count of 2^-31 half turns.
 pub fn semicircles_to_degrees(value: &fitparser::Value) -> Option<f64> {
     let semicircles = match value {
@@ -1204,5 +1278,40 @@ mod tests {
     #[test]
     fn nothing_to_measure_from_is_unknown() {
         assert_eq!(moving_seconds(&[], HIKING), None);
+    }
+
+    fn cadences(values: &[Option<f64>]) -> Vec<FitSample> {
+        values
+            .iter()
+            .map(|&cadence| FitSample {
+                cadence,
+                ..FitSample::default()
+            })
+            .collect()
+    }
+
+    #[test]
+    fn average_cadence_leaves_out_the_coasting_zeros() {
+        let samples = cadences(&[Some(90.0), Some(90.0), Some(0.0), Some(90.0)]);
+        assert_eq!(average_cadence(&samples), Some(90.0));
+    }
+
+    #[test]
+    fn average_cadence_leaves_out_a_sample_with_no_reading() {
+        let samples = cadences(&[Some(80.0), None, Some(0.0), Some(100.0)]);
+        assert_eq!(average_cadence(&samples), Some(90.0));
+    }
+
+    #[test]
+    fn average_cadence_leaves_out_a_reading_that_is_not_finite() {
+        let samples = cadences(&[Some(80.0), Some(f64::NAN), Some(f64::INFINITY), Some(100.0)]);
+        assert_eq!(average_cadence(&samples), Some(90.0));
+    }
+
+    #[test]
+    fn average_cadence_of_only_coasting_or_nothing_is_none() {
+        assert_eq!(average_cadence(&cadences(&[Some(0.0), Some(0.0)])), None);
+        assert_eq!(average_cadence(&cadences(&[None, None])), None);
+        assert_eq!(average_cadence(&[]), None);
     }
 }

@@ -3,7 +3,7 @@ title: Hintergrundaufgaben
 description: Was der Bildschirm für Hintergrundaufgaben auflistet, was die Seite einer Aufgabe zeigt und was die Details eines Laufs über sein Ende sagen.
 sidebar:
   order: 1
-translatedFrom: a7bef79518c3790b2963f73bb5602565fea956f7
+translatedFrom: d7b3eb4fcae24b38a854fd99715ca89711f673b6
 claims:
   - says: The screen lists every background job in rows of one shape, grouped, each with its state, a progress bar and what it waits for.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx
@@ -18,7 +18,7 @@ claims:
   - says: A run's detail shows why it ended, when it started and finished, how long it took, the counts of what it did, and its errors.
     proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run ends because it finished, the day's share was used up, the server asked it to wait, the connection was lost, it was stopped, the app closed, some items were out of reach, or it failed with a reason.
-    proof: src/features/settings/lib/runEnd.ts#backgroundJobs.run.end
+    proof: src/features/settings/lib/runEnd.ts
   - says: A run's detail says how many items it left for a later run, or that it left none.
     proof: src/features/settings/lib/runEnd.ts#runLeftLine
   - says: A run recorded before the end was kept says the end was not recorded.

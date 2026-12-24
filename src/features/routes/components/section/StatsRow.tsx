@@ -10,9 +10,8 @@ import { useTranslation } from 'react-i18next';
 
 import { directionColour } from '@/features/routes/lib/directionColour';
 import { DirectionArrow, directionWord } from './DirectionCue';
-import { colors, darkColors, iconSize, spacing } from '@/theme';
-import { Icon } from '@/shared/ui/Icon';
-import { Stack, Txt } from '@/shared/ui';
+import { iconSize, spacing } from '@/theme';
+import { GoldTrophy, Stack, Txt } from '@/shared/ui';
 
 interface StatsRowProps {
   direction: 'forward' | 'reverse';
@@ -36,17 +35,12 @@ export function StatsRow({ direction, bestIsRecord, pointCount, isDark }: StatsR
         </Stack>
         {/* The mark sits beside the word it qualifies: with the best gone, a trophy at the far edge reads as nothing's. */}
         {bestIsRecord ? (
-          <View
+          <GoldTrophy
             testID={`stats-row-trophy-${direction}`}
-            accessible
-            accessibilityLabel={t('sections.legendPr')}
-          >
-            <Icon
-              name="trophy"
-              size={iconSize.xs}
-              color={isDark ? darkColors.achievement : colors.achievement}
-            />
-          </View>
+            size={iconSize.xs}
+            shine={false}
+            label={t('sections.legendPr')}
+          />
         ) : null}
       </View>
     </View>

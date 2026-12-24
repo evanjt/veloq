@@ -29,6 +29,7 @@ import {
   liveEdit,
   reopenSet,
   restSeconds,
+  setCount,
   typedSet,
   typedValue,
   type LiveEdit,
@@ -68,23 +69,37 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     [queries, t]
   );
 
-  // Each cell's last text sent or shown, so Enter then the blur it causes sends once.
-  const settled = useRef(new Map<string, string>());
+  // The text of each cell's write still in flight, with the value shown when it was sent, so Enter
+  // then the blur it causes sends once. An entry is dropped when the write is answered or refused,
+  // and ignored once the cell shows another value.
+  const inflight = useRef(new Map<string, { text: string; shown: string }>());
   const cells = useRef(new Map<string, HTMLInputElement>());
+  // The cell left with text that does not read as a number. It is marked until it reads or Escape.
+  const [unread, setUnread] = useState<string | null>(null);
 
   const typed = (
     at: number,
     index: number,
-    field: 'reps' | 'weight',
+    column: 'reps' | 'weight',
+    field: 'reps' | 'duration' | 'weight',
     text: string,
     shown: string
   ) => {
-    const id = `${at}:${index}:${field}`;
-    if (text === (settled.current.get(id) ?? shown)) return;
+    const id = `${at}:${index}:${column}`;
+    if (text === shown) return;
+    const sent = inflight.current.get(id);
+    if (sent && sent.shown === shown && sent.text === text) return;
     const value = typedValue(text);
-    if (value === undefined) return;
-    settled.current.set(id, text);
-    void edit(typedSet(at, index, field, value));
+    if (value === undefined) {
+      setUnread(id);
+      return;
+    }
+    setUnread(null);
+    const mine = { text, shown };
+    inflight.current.set(id, mine);
+    void edit(typedSet(at, index, field, value)).finally(() => {
+      if (inflight.current.get(id) === mine) inflight.current.delete(id);
+    });
   };
 
   // The set being ended and the count the athlete confirms or changes before it is sent.
@@ -97,6 +112,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
   const symbol = answer?.weightSymbol ?? '';
   const left = restSeconds(focus, now);
   const current = focus?.current ?? null;
+  const currentCount = current ? setCount(current) : { timed: false, value: null };
   const here =
     live && live.currentExercise !== null && live.currentSet !== null
       ? { exercise: live.currentExercise, set: live.currentSet }
@@ -125,23 +141,28 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     }))
   );
 
-  const cell = (row: SetRow, field: 'reps' | 'weight') => {
-    const shown = String((field === 'reps' ? row.set.reps : row.set.displayWeight) ?? '');
-    const id = `${row.at}:${row.index}:${field}`;
+  const cell = (row: SetRow, column: 'reps' | 'weight') => {
+    const count = setCount(row.set);
+    const field = column === 'weight' ? 'weight' : count.timed ? 'duration' : 'reps';
+    const shown = String((column === 'reps' ? count.value : row.set.displayWeight) ?? '');
+    const id = `${row.at}:${row.index}:${column}`;
+    const refusal =
+      column === 'reps' ? 'strength.editSet.invalidReps' : 'strength.editSet.invalidWeight';
     const move = (event: KeyboardEvent<HTMLInputElement>) => {
       const input = event.currentTarget;
       if (event.key === 'Escape') {
         event.preventDefault();
         input.value = shown;
-        settled.current.delete(id);
+        inflight.current.delete(id);
+        setUnread((current) => (current === id ? null : current));
         input.blur();
       } else if (event.key === 'Enter') {
         event.preventDefault();
-        typed(row.at, row.index, field, input.value, shown);
+        typed(row.at, row.index, column, field, input.value, shown);
         const at = rows.findIndex((each) => each.key === row.key);
         const next = rows[at + 1];
         if (next) {
-          const target = cells.current.get(`${next.at}:${next.index}:${field}`);
+          const target = cells.current.get(`${next.at}:${next.index}:${column}`);
           target?.focus();
           target?.select?.();
         }
@@ -150,29 +171,33 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     return (
       <TextField
         hideLabel
-        data-cell={field}
+        data-cell={column}
         label={
-          field === 'reps'
+          column === 'reps'
             ? t('connectPage.workouts.reps')
             : t('connectPage.live.weight', { unit: symbol })
         }
         inputMode="decimal"
         defaultValue={shown}
-        style={{ width: field === 'reps' ? '6ch' : '8ch' }}
-        key={`${field}${shown}`}
+        error={unread === id ? t(refusal) : null}
+        style={{ width: column === 'reps' ? '6ch' : '8ch' }}
+        key={`${column}${shown}`}
         inputRef={(element) => {
           if (element) cells.current.set(id, element);
           else cells.current.delete(id);
         }}
         onKeyDown={move}
-        onBlur={(event) => typed(row.at, row.index, field, event.currentTarget.value, shown)}
+        onBlur={(event) =>
+          typed(row.at, row.index, column, field, event.currentTarget.value, shown)
+        }
       />
     );
   };
 
+  const endingSet = ending ? live?.exercises[ending.exercise]?.sets[ending.set] : undefined;
   const startEnding = (exercise: number, index: number) => {
     const planned = live?.exercises[exercise]?.sets[index];
-    const count = planned ? (planned.reps ?? planned.durationSecs) : null;
+    const count = planned ? setCount(planned).value : null;
     const text = count === null || count === undefined ? '' : String(count);
     setEnding({ exercise, set: index, text });
   };
@@ -256,7 +281,7 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
           <TextField
             data-cell="confirm"
             label={
-              live?.exercises[ending.exercise]?.sets[ending.set]?.reps === null
+              endingSet && setCount(endingSet).timed
                 ? t('connectPage.live.countSeconds')
                 : t('connectPage.live.countReps')
             }
@@ -308,7 +333,10 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
                     })}
                   </p>
                   <p id="live-values">
-                    {current.reps ?? '–'} × {current.displayWeight ?? '–'} {symbol}
+                    {currentCount.timed && currentCount.value !== null
+                      ? attemptTime(currentCount.value)
+                      : (currentCount.value ?? '–')}{' '}
+                    × {current.displayWeight ?? '–'} {symbol}
                   </p>
                   <Button
                     id="live-tick"

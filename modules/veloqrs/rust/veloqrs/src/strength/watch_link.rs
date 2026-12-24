@@ -14,9 +14,12 @@
 //! place number, which counts the phone's moves.
 //!
 //! - **plan**, phone to watch: `{"k":"plan","v":1,"id","rev","at","q","p",
-//!   "part","parts","sets"}`. `sets` lists the sets still to do in the order
+//!   "part","parts","done","sets"}`. `done` is how many sets of the session
+//!   are done outside `sets`, which a watch adds to its own count; a field
+//!   that predates it reads none. `sets` lists the sets still to do in the order
 //!   the session walks them, each one array `[exercise, set, name, side,
-//!   target, rest secs, place, of, last time, weights]`. `exercise` and `set` are the
+//!   target, rest secs, place, of, last time, weights, count, timed]`. `count` is
+//!   the set's reps, or a hold's seconds when `timed` is 1, and 0 for neither. `exercise` and `set` are the
 //!   set's address, which events and places name it by. `side` is `left`,
 //!   `right` or empty, `target` the reps, weight or hold with the unit, `rest
 //!   secs` the rest after the set (0 for none, and for the next set of the same
@@ -142,6 +145,12 @@ pub struct WatchSet {
     /// The weights the athlete can load near the target, in their unit,
     /// lightest first. Empty for a set with no weight.
     pub weights: Vec<f64>,
+    /// What the set asks for as a number: its reps, or the seconds of a hold,
+    /// 0 when it names neither. A watch lists corrections around it and does
+    /// not read it out of `target`.
+    pub count: u32,
+    /// The count is seconds, for a hold, and not reps.
+    pub timed: bool,
 }
 
 /// How many weights the list holds on each side of the target.
@@ -187,6 +196,15 @@ fn weight_choices(
         .collect()
 }
 
+/// The reps of a set, or the seconds of a hold with none, else 0.
+fn set_count(row: &SessionSet) -> u32 {
+    match (row.reps, row.duration_secs) {
+        (Some(reps), _) => reps,
+        (None, Some(secs)) => secs.max(0.0).round() as u32,
+        (None, None) => 0,
+    }
+}
+
 impl WatchSet {
     fn wire(&self) -> Value {
         json!([
@@ -199,7 +217,9 @@ impl WatchSet {
             self.place,
             self.of,
             self.last.as_deref().unwrap_or(""),
-            self.weights
+            self.weights,
+            self.count,
+            u32::from(self.timed)
         ])
     }
 }
@@ -770,7 +790,12 @@ pub struct StartEntry {
     /// The saved workout or library activity, empty for a blank lift.
     pub id: String,
     pub name: String,
+    /// The text for a field that does not write its own words.
     pub detail: String,
+    /// The numbers the detail is made of, which a field words in its own
+    /// language: a workout's exercises then sets, an activity's times, none
+    /// for a blank lift.
+    pub counts: Vec<u32>,
 }
 
 /// The start list as a message, cut to the entries that fit [`PART_BYTES`]
@@ -779,7 +804,14 @@ pub fn start_list_message(entries: &[StartEntry], made_at: i64) -> Value {
     let mut size = 0;
     let mut wire = Vec::new();
     for entry in entries {
-        let one = json!([entry.kind.word(), entry.id, entry.name, entry.detail]);
+        let mut one = vec![
+            json!(entry.kind.word()),
+            json!(entry.id),
+            json!(entry.name),
+            json!(entry.detail),
+        ];
+        one.extend(entry.counts.iter().map(|count| json!(count)));
+        let one = Value::Array(one);
         let length = one.to_string().len() + 1;
         if !wire.is_empty() && size + length > PART_BYTES {
             break;
@@ -883,6 +915,8 @@ pub fn plan_sets(
                 .weight_kg
                 .map(|kg| weight_choices(found, kg, unit, setup))
                 .unwrap_or_default(),
+            count: set_count(row),
+            timed: row.reps.is_none() && row.duration_secs.is_some(),
         };
         walk.exercises[exercise as usize].sets[set as usize].done = true;
         let next = walk.position_after(exercise, set);
@@ -1007,7 +1041,12 @@ pub fn follows(held: &[Value], now: &[Value]) -> bool {
 
 /// The plan as the messages that carry it, each at most [`PART_BYTES`] of
 /// sets and never empty of sets unless the plan is.
-pub fn plan_messages(session_id: &str, made_at: i64, link: &LinkState) -> Vec<Value> {
+pub fn plan_messages(
+    session_id: &str,
+    made_at: i64,
+    done: u32,
+    link: &LinkState,
+) -> Vec<Value> {
     let mut parts: Vec<Vec<Value>> = vec![Vec::new()];
     let mut size = 0;
     for wire in &link.plan {
@@ -1038,6 +1077,7 @@ pub fn plan_messages(session_id: &str, made_at: i64, link: &LinkState) -> Vec<Va
                 "p": link.place_no,
                 "part": part,
                 "parts": count,
+                "done": done,
                 "sets": sets,
             })
         })
@@ -1278,7 +1318,13 @@ impl LinkState {
         let owed = std::mem::take(&mut self.owed);
         let mut messages = Vec::new();
         if owed == Owed::Plan {
-            messages.extend(plan_messages(&session.id, now, self));
+            let done = session
+                .exercises
+                .iter()
+                .flat_map(|found| found.sets.iter())
+                .filter(|row| row.done)
+                .count() as u32;
+            messages.extend(plan_messages(&session.id, now, done, self));
         }
         if owed >= Owed::Place {
             messages.push(place_message(session, self, now));

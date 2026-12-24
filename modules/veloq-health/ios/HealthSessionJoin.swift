@@ -1,4 +1,5 @@
 import Foundation
+import HealthKit
 
 /// A session in the shape the engine's health session reader takes: camelCase
 /// keys, every series as the store holds it with times in Unix milliseconds, and
@@ -147,6 +148,14 @@ enum HealthJoin {
       startMs: milliseconds(span.start),
       endMs: milliseconds(span.end)
     )
+  }
+
+  /// Whether a series query's error means the series holds nothing for the
+  /// workouts: no data, or a type the athlete was never asked about, which a
+  /// system newer than the one that showed the sheet adds. Any other error fails
+  /// the page.
+  static func isEmptySeries(_ code: HKError.Code?) -> Bool {
+    code == .errorNoData || code == .errorAuthorizationNotDetermined
   }
 
   /// Unix seconds as whole milliseconds, floored.

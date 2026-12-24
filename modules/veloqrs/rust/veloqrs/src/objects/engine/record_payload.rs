@@ -4,7 +4,11 @@ use super::*;
 
 /// Apply a parsed record payload off the JS thread, for both the JSON and the
 /// zip path, refusing a record or a paused import of another signed-in athlete.
+///
+/// The write is refused when the library is no longer the one open at
+/// `install`, which the caller took when the call arrived.
 pub(super) async fn restore_record_payload(
+    install: u64,
     payload: crate::persistence::record_backup::RecordPayload,
 ) -> Result<FfiRecordRestoreResult, VeloqError> {
     let named = record_accounts(payload.athlete_id.as_deref(), &payload.entries);
@@ -20,7 +24,7 @@ pub(super) async fn restore_record_payload(
         .await
         .map_err(|e| VeloqError::database(e.to_string()))??;
     let (result, not_restored, names_not_restored) =
-        crate::persistence::with_persistent_engine_blocking(move |engine| {
+        crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
             let result = engine.restore_record_payload(payload)?;
             Ok::<_, String>((
                 result,
@@ -29,7 +33,7 @@ pub(super) async fn restore_record_payload(
             ))
         })
         .await
-        .ok_or(VeloqError::NotInitialized)??;
+        .ok_or_else(|| library_gone(install))??;
     crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     crate::observer::notify(crate::observer::Announcement::GroupsChanged);
     crate::observer::notify(crate::observer::Announcement::DetectionApplied);

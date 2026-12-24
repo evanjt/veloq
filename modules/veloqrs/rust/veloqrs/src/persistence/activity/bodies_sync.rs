@@ -10,7 +10,11 @@ pub(super) fn stamp_served(conn: &rusqlite::Connection, id: &str) -> SqlResult<(
 
 /// `raw`, a body intervals.icu served for `id`, with the figures a file gave
 /// the stored body and the served one lacks kept.
-fn with_file_figures(conn: &rusqlite::Connection, id: &str, raw: &str) -> SqlResult<String> {
+pub(super) fn with_file_figures(
+    conn: &rusqlite::Connection,
+    id: &str,
+    raw: &str,
+) -> SqlResult<String> {
     let stored: Option<String> = conn
         .query_row(
             "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
@@ -481,14 +485,26 @@ impl PersistentEngine {
                 keeps_body[index] = keeps || other_copy;
                 if !keeps && !other_copy {
                     let before = stored_raw(&self.db, local_id)?;
-                    body.execute(params![local_id, date, raw, athlete_id, upstream_id])?;
+                    // The figures a joined file gave the stored body ride onto
+                    // the served one, as every other served write carries them.
+                    let carried = with_file_figures(&self.db, local_id, raw)?;
+                    body.execute(params![local_id, date, carried, athlete_id, upstream_id])?;
+                    let after = stored_raw(&self.db, local_id)?;
                     if let Some(before) = before
-                        && stored_raw(&self.db, local_id)?.is_some_and(|after| after != before)
+                        && after.as_ref().is_some_and(|after| *after != before)
                     {
                         changed += 1;
                     }
+                    // The row's figures are those of the body now stored, which
+                    // is the kept detail or the served one with the file's
+                    // figures, and not the list record's alone.
+                    if let Some(after) = after.as_deref().filter(|after| *after != raw.as_str())
+                        && let Ok(own) = metrics_from_body(after, *date, local_id)
+                    {
+                        metrics[index] = own;
+                    }
                     super::super::body_check::stamp(&self.db, local_id)?;
-                    stamp_body_served(&self.db, local_id, raw)?;
+                    stamp_body_served(&self.db, local_id, &carried)?;
                     ride_metrics::take_served_figures(&self.db, local_id)?;
                     if super::super::activity_held_back::sync_from_body(&self.db, local_id, raw)? {
                         newly_held_back += 1;

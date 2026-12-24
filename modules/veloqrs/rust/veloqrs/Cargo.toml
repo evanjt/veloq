@@ -525,6 +525,13 @@ name = "cold_detect_timing"
 path = "examples/cold_detect_timing.rs"
 required-features = ["measure"]
 
+# Rows, re-cuts and route changes per 100 arrivals on a private or public library,
+# replayed in date order. Counts only, on demand, never in a gate.
+[[example]]
+name = "change_rate_replay"
+path = "examples/change_rate_replay.rs"
+required-features = ["measure"]
+
 [[example]]
 name = "collection_read_cost"
 path = "examples/collection_read_cost.rs"

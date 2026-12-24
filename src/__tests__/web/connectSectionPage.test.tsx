@@ -82,12 +82,15 @@ const ACCEPTED_BY_ALL = ['section-3', 'section-5'];
 function demoPhone(
   over: Record<string, unknown> = {},
   refuse = false,
-  methods?: readonly string[]
+  methods?: readonly string[],
+  /** The write, counting from zero, the phone refuses. */
+  refuseAt: number | null = null
 ) {
   const writes: [string, unknown][] = [];
   const phone = fakePhone((method, params) => {
     if (WRITES.has(method)) {
       writes.push([method, params]);
+      if (writes.length - 1 === refuseAt) return { ok: false };
       if (method === 'section.merge') return { sectionId: 'section-0', departed: [] };
       if (method === 'section.editBounds') return { ok: !refuse, departed: [] };
       return method === 'section.acceptAll'
@@ -284,6 +287,48 @@ describe('the section page laps', () => {
     await settle();
     const back = writes.filter(([method]) => method === 'section.includeLap');
     expect(back.map(([, params]) => params)).toEqual(laps.map(([, params]) => params).reverse());
+    await unmount(root);
+  });
+
+  it('undoes a part-refused exclusion with the include of the accepted lap, not of one never sent', async () => {
+    const { phone, writes } = demoPhone({}, false, undefined, 1);
+    const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
+
+    await click(rows(root)[0]);
+    await click(rows(root)[2], { shiftKey: true });
+    await act(async () => {
+      button(root, 'connectPage.sections.excludeLaps').props.onClick({});
+    });
+    await settle();
+    const sent = writes.filter(([method]) => method === 'section.excludeLap');
+    expect(sent).toHaveLength(2);
+
+    await act(async () => {
+      button(root, 'connectPage.sections.undo').props.onClick({});
+    });
+    await settle();
+    const back = writes.filter(([method]) => method === 'section.includeLap');
+    expect(back.map(([, params]) => params)).toEqual([sent[0]![1]]);
+    await unmount(root);
+  });
+
+  it('writes a best time of 409.6 seconds as 6:50 in the stats table, as the phone and the chart do', async () => {
+    const performance = SCRIPT.byActivity?.['section.performance']?.['section-0'] as {
+      performances: { bestForwardRecord?: Record<string, unknown> | null };
+    };
+    const { phone } = demoPhone({
+      'section.performance': {
+        ...performance,
+        performances: {
+          ...performance.performances,
+          bestForwardRecord: { ...performance.performances.bestForwardRecord, bestForwardTime: 409.6 },
+        },
+      },
+    });
+    const root = await mount(phone.wrap(<SectionDetailPage route={lapsRoute} />));
+    const stats = hosts(root, 'table').find((node) => node.props.className === 'section-stats');
+    expect(nodeText(stats!)).toContain('6:50');
+    expect(nodeText(stats!)).not.toContain('6:49');
     await unmount(root);
   });
 

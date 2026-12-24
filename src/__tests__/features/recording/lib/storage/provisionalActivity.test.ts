@@ -133,6 +133,34 @@ describe('writeProvisionalActivity', () => {
     expect(row.date).toBe(Date.UTC(2026, 2, 8, 18, 30, 0) / 1000);
   });
 
+  it('sends a suggestion the athlete left alone as not typed', async () => {
+    await writeProvisionalActivity({ ...ENTRY, nameTyped: false });
+
+    const body = JSON.parse(saveProvisional.mock.calls[0][2].raw);
+    expect(body.name).toBe('Evening Ride');
+    expect(body.name_typed).toBe(false);
+  });
+
+  it('sends a name the athlete changed as typed, even one equal to the suggestion', async () => {
+    await writeProvisionalActivity({ ...ENTRY, nameTyped: true });
+
+    const body = JSON.parse(saveProvisional.mock.calls[0][2].raw);
+    expect(body.name_typed).toBe(true);
+  });
+
+  it('reads an entry saved before the flag as typed unless its name is the suggestion', async () => {
+    await writeProvisionalActivity({ ...ENTRY, name: 'Club intervals' });
+    await writeProvisionalActivity(ENTRY);
+    await writeProvisionalActivity({
+      ...ENTRY,
+      activityType: 'WeightTraining',
+      name: 'Strength session',
+    });
+
+    const typed = saveProvisional.mock.calls.map((call) => JSON.parse(call[2].raw).name_typed);
+    expect(typed).toEqual([true, false, false]);
+  });
+
   it('writes a row with no file for a manual entry', async () => {
     const key = await writeProvisionalActivity(MANUAL);
 

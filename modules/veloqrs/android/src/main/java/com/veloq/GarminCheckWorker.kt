@@ -109,7 +109,12 @@ class GarminCheckWorker(context: Context, params: WorkerParameters) : Worker(con
       answer.token?.let { GarminTokenStore.write(app, key, it) }
       val posted = GarminCheckDecision.postOwed(
         answer.owed,
-        post = { owed -> ActivityNotificationPoster.post(app, owed.key, null, owed.title, owed.body) },
+        post = { owed ->
+          // An update of a confirmed entry changes it only while it is still in the tray: one the
+          // athlete dismissed is not brought back, and the update is settled as not shown.
+          if (owed.replace && !ActivityNotificationPoster.isInTray(app, owed.key)) true
+          else ActivityNotificationPoster.post(app, owed.key, null, owed.title, owed.body, owed.type)
+        },
         confirm = { owed -> PushBridge.confirmPulledRide(owed.key, owed.title, owed.body) })
       answer.notice?.let { notice ->
         val shown = ActivityNotificationPoster.post(

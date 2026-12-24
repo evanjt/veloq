@@ -37,16 +37,30 @@ async function releasePushToken(request: PushReleaseRequest): Promise<void> {
     await endPushRegistrationUnlessNeeded({ pushOn: false });
     return;
   }
-  const releasing = pendingFor ?? request.athleteId;
-  const unregistered = await (
-    request.credentialRejected
-      ? unregisterPushToken(releasing, { credential: false })
-      : unregisterPushToken(releasing)
-  ).catch(() => false);
-  if (unregistered) {
+  // The athlete signing out is always released: a request left by an earlier athlete is a
+  // second release beside it, never a replacement, since the server holds this phone's token
+  // under whoever registered it last.
+  const releases = [
+    ...new Set(
+      [getNotificationPreferences().enabled ? request.athleteId : null, pendingFor].filter(
+        (id): id is string => !!id
+      )
+    ),
+  ];
+  const failed: string[] = [];
+  for (const id of releases) {
+    const released = await (
+      request.credentialRejected
+        ? unregisterPushToken(id, { credential: false })
+        : unregisterPushToken(id)
+    ).catch(() => false);
+    if (!released) failed.push(id);
+  }
+  if (failed.length === 0) {
     useNotificationPreferences.getState().clearPendingUnregister();
     return;
   }
+  const releasing = failed.includes(request.athleteId) ? request.athleteId : failed[0];
   const retryable =
     (!request.credentialEnds && !request.credentialRejected) ||
     (await readPushReleaseKey()) !== null;

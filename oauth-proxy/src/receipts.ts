@@ -4,10 +4,9 @@ import { pruneDeadTokens } from './devices';
 import type { Env } from './env';
 import { expoHeaders } from './expoPush';
 import { errorName, reportFault } from './faults';
-import { RECEIPT_PREFIX, receiptKey } from './keys';
+import { pushLedger } from './pushLedger';
 import {
   type ExpoOutcome,
-  isSentPush,
   isUnregistered,
   pushRefusal,
   RECEIPT_BATCH,
@@ -21,21 +20,8 @@ import {
  * read is let go.
  */
 export async function checkPushReceipts(env: Env): Promise<void> {
-  const waiting = new Map<string, SentPush>();
-  let cursor: string | undefined;
-  do {
-    const page = await env.DEVICE_TOKENS.list<unknown>({ prefix: RECEIPT_PREFIX, cursor });
-    for (const entry of page.keys) {
-      if (isSentPush(entry.metadata)) {
-        waiting.set(entry.name.slice(RECEIPT_PREFIX.length), entry.metadata);
-      } else {
-        await env.DEVICE_TOKENS.delete(entry.name);
-      }
-    }
-    cursor = page.list_complete ? undefined : page.cursor;
-  } while (cursor);
-
-  const pending = [...waiting.entries()];
+  const ledger = pushLedger(env);
+  const pending = (await ledger.waiting()).map(({ id, sent }): [string, SentPush] => [id, sent]);
   const dead = new Map<string, string[]>();
   for (let start = 0; start < pending.length; start += RECEIPT_BATCH) {
     const batch = pending.slice(start, start + RECEIPT_BATCH);
@@ -60,7 +46,7 @@ export async function checkPushReceipts(env: Env): Promise<void> {
       if (isUnregistered(receipt)) {
         dead.set(sent.athleteId, [...(dead.get(sent.athleteId) ?? []), sent.token]);
       }
-      await env.DEVICE_TOKENS.delete(receiptKey(id));
+      await ledger.drop([id]);
     }
   }
 

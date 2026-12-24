@@ -66,6 +66,7 @@ import { fileURLToPath } from 'node:url';
 import { build, transform } from 'esbuild';
 
 import { gitFreeEnv } from './lib/indexedSources.mjs';
+import { licenceNotices } from './lib/licenceNotices.mjs';
 import { kitClasses, narrowKitSheet } from './lib/kitSheet.mjs';
 import { ttfToWoff2 } from './lib/woff2.mjs';
 
@@ -89,6 +90,8 @@ const TEMPLATE = 'index.html';
 const SCHEMA_DOCUMENT = 'schema.json';
 /** Copied beside the output unchanged: the vendored encoder's licence. */
 const NOTICES = ['qr.LICENSE.txt'];
+/** The licences of the `node_modules` packages the bundle was built from, written beside the page. */
+const PACKAGE_NOTICES = 'THIRD_PARTY_NOTICES.txt';
 /**
  * The faces the stylesheet names as WOFF2. Each is the app's TrueType file in `assets/fonts/`,
  * encoded when the bundler reaches it, so the source tree keeps only the TrueType files.
@@ -587,6 +590,7 @@ export async function buildConnectPage({ root, out, plain = false, relay }) {
   for (const [name, bytes] of locales.files) writeFileSync(join(out, 'locales', name), bytes);
   writeFileSync(join(out, TEMPLATE), page);
   for (const notice of NOTICES) cpSync(join(source, notice), join(out, notice));
+  writeFileSync(join(out, PACKAGE_NOTICES), licenceNotices(result.metafile, root));
   cpSync(join(root, FONT_LICENCE.source), join(out, FONT_LICENCE.name));
   cpSync(join(root, BODY_LICENCE.source), join(out, BODY_LICENCE.name));
   for (const file of renderer) writeFileSync(join(out, file.name), file.bytes);

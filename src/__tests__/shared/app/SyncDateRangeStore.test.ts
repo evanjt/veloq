@@ -9,7 +9,7 @@ import { IDLE_EXTENDED_FETCH, isExtendedFetchRunning } from '@/shared/app/extend
  */
 
 import { formatLocalDate } from '@/shared/time/localDay';
-import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
+import { useSyncDateRange, trackPassRange } from '@/shared/app/SyncDateRangeStore';
 
 // Helper to get a date string N days from today
 function daysFromToday(days: number): string {
@@ -81,6 +81,41 @@ describe('SyncDateRangeStore', () => {
       // Range should NOT have changed
       expect(useSyncDateRange.getState().oldest).toBe(stateBefore.oldest);
       expect(useSyncDateRange.getState().hasExpanded).toBe(false);
+    });
+  });
+
+  describe('initialiseRange()', () => {
+    it('widens the oldest end and keeps newest at today when the last stored day is older', () => {
+      jest.setSystemTime(new Date('2026-10-08T12:00:00Z'));
+      useSyncDateRange.getState().reset();
+
+      useSyncDateRange.getState().initialiseRange('2025-10-08', '2026-10-05');
+
+      const state = useSyncDateRange.getState();
+      expect(state.oldest).toBe('2025-10-08');
+      expect(state.newest).toBe('2026-10-08');
+    });
+
+    it('widens each end on its own', () => {
+      jest.setSystemTime(new Date('2026-10-08T12:00:00Z'));
+      useSyncDateRange.getState().reset();
+
+      useSyncDateRange.getState().initialiseRange('2026-09-30', '2026-10-20');
+
+      const state = useSyncDateRange.getState();
+      expect(state.oldest).toBe(daysFromToday(-90));
+      expect(state.newest).toBe('2026-10-20');
+    });
+  });
+
+  describe('trackPassRange()', () => {
+    it('reaches the current day when the app has stayed open past midnight', () => {
+      jest.setSystemTime(new Date('2026-10-08T12:00:00Z'));
+      useSyncDateRange.getState().reset();
+      jest.setSystemTime(new Date('2026-10-09T12:00:00Z'));
+
+      expect(trackPassRange().newest).toBe(daysFromToday(0));
+      expect(trackPassRange().oldest).toBe(useSyncDateRange.getState().oldest);
     });
   });
 

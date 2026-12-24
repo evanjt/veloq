@@ -111,6 +111,12 @@ macro_rules! named_upstream_exists_sql {
 /// format it into a statement.
 pub(crate) const NAMED_UPSTREAM_SQL: &str = named_upstream_exists_sql!("m.activity_id");
 
+/// Every ride the library stores, one `activity_id` column. A ride with no GPS
+/// track (indoor, a pool swim, a strength session) has a body and no
+/// `activities` row, so a count over `activities` alone leaves it out.
+pub(crate) const STORED_RIDES_SQL: &str = "SELECT id AS activity_id FROM activities
+     UNION SELECT activity_id FROM activity_bodies";
+
 /// The same test over a row `m` keyed by `activity_id`: a connected holder of
 /// intervals.icu, Garmin or the phone's health store names the ride, so a sync
 /// or a health read sends it again. The health store sends it only as far back
@@ -249,7 +255,9 @@ fn refused(activity_id: &str, kind: SourceKind, upstream_ref: &str) -> bool {
 /// Note that `activity_id` holds the source `kind` calls `upstream_ref` under
 /// `account_ref`. A source already held keeps the row it first named, and one
 /// stamped gone holds the ride again. An intervals.icu reference that is a key
-/// this library minted is refused and nothing is written.
+/// this library minted is refused and nothing is written. A new or revived
+/// intervals.icu holder clears the no-file mark the ride may carry, so the
+/// holder is asked for the file.
 pub fn record(
     conn: &Connection,
     activity_id: &str,
@@ -261,13 +269,16 @@ pub fn record(
     if refused(activity_id, kind, upstream_ref) {
         return Ok(());
     }
-    conn.execute(
+    let written = conn.execute(
         "INSERT INTO ride_sources (activity_id, kind, account_ref, upstream_ref, first_seen)
          VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (kind, account_ref, upstream_ref) DO UPDATE SET gone_at = NULL
          WHERE gone_at IS NOT NULL",
         params![activity_id, kind, account_ref, upstream_ref, now],
     )?;
+    if written > 0 && kind == SourceKind::Intervals {
+        crate::persistence::originals::clear_original_absent(conn, activity_id)?;
+    }
     Ok(())
 }
 
@@ -569,6 +580,22 @@ pub fn merged_into(conn: &Connection, key: &str) -> SqlResult<Option<String>> {
         .optional()
 }
 
+/// Every key the ride `key` is held under: `key` itself, then each key that
+/// joined it. `record_merge` points every key at the newest one, so a single
+/// lookup reaches the whole join. A row written before a join names the key
+/// the ride had then, which is why the reads that list a ride's history take
+/// this set and not `key` alone.
+pub fn keys_of_ride(conn: &Connection, key: &str) -> SqlResult<Vec<String>> {
+    let mut keys = vec![key.to_string()];
+    let mut joined = conn.prepare_cached(
+        "SELECT gone_key FROM merged_rides WHERE kept_key = ?1 ORDER BY gone_key",
+    )?;
+    for gone in joined.query_map([key], |row| row.get::<_, String>(0))? {
+        keys.push(gone?);
+    }
+    Ok(keys)
+}
+
 /// Write that the ride `from` joined the ride `to`, inside the caller's
 /// transaction. A key that had joined `from` now reads as joined to `to`.
 pub(crate) fn record_merge(conn: &Connection, from: &str, to: &str) -> SqlResult<()> {
@@ -646,6 +673,53 @@ pub(crate) const CLEAR_DROPPABLE_SQL: &str = concat!(
                        WHERE o.activity_id = a.id AND o.source IN ('files', 'phone')))"
 );
 
+/// SQL over the holder row `a`: true when the holder still counts as holding
+/// its ride. A holder not stamped gone counts, and so does an intervals.icu
+/// holder stamped gone because another account replaced its own, since that
+/// ride is still upstream under the other account. One holder stamped gone by
+/// a census or an unlink does not. Every count of the other holders of a ride
+/// reads this, so they agree on who is left.
+macro_rules! live_holder_sql {
+    ($a:literal) => {
+        concat!(
+            "(",
+            $a,
+            ".gone_at IS NULL OR (",
+            $a,
+            ".kind = 'intervals' AND ",
+            $a,
+            ".account_ref <> ''
+              AND EXISTS (SELECT 1 FROM library_sources ls
+                          WHERE ls.kind = 'intervals'
+                            AND ls.account_ref IS NOT NULL AND ls.account_ref <> ''
+                            AND ls.account_ref <> ",
+            $a,
+            ".account_ref)))"
+        )
+    };
+}
+
+/// Whether a live holder other than the one of `kind` under `upstream_ref`
+/// holds the ride `activity_id`.
+pub fn held_live_by_other(
+    conn: &Connection,
+    activity_id: &str,
+    kind: SourceKind,
+    upstream_ref: &str,
+) -> SqlResult<bool> {
+    conn.query_row(
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM ride_sources hs
+                             WHERE hs.activity_id = ?1 AND NOT (hs.kind = ?2 AND hs.upstream_ref = ?3)
+                               AND ",
+            live_holder_sql!("hs"),
+            ")"
+        ),
+        params![activity_id, kind, upstream_ref],
+        |row| row.get(0),
+    )
+}
+
 /// Whether the ride `activity_id` is held by something other than a holder of
 /// `kind`: a live holder of another kind, or a kept original another source
 /// gave. An original of a source this build does not know counts as another's.
@@ -653,10 +727,14 @@ pub(crate) const CLEAR_DROPPABLE_SQL: &str = concat!(
 /// `kind` is a copy only that source held, so it goes with the source's ride.
 pub fn held_by_another(conn: &Connection, activity_id: &str, kind: SourceKind) -> SqlResult<bool> {
     conn.query_row(
-        "SELECT EXISTS (SELECT 1 FROM ride_sources hs
-                         WHERE hs.activity_id = ?1 AND hs.kind <> ?2 AND hs.gone_at IS NULL)
-             OR EXISTS (SELECT 1 FROM ride_originals ho
-                         WHERE ho.activity_id = ?1 AND ho.source <> ?2)",
+        concat!(
+            "SELECT EXISTS (SELECT 1 FROM ride_sources hs
+                             WHERE hs.activity_id = ?1 AND hs.kind <> ?2 AND ",
+            live_holder_sql!("hs"),
+            ")
+                 OR EXISTS (SELECT 1 FROM ride_originals ho
+                             WHERE ho.activity_id = ?1 AND ho.source <> ?2)"
+        ),
         params![activity_id, kind],
         |row| row.get(0),
     )
@@ -741,6 +819,19 @@ pub fn refs_of(conn: &Connection, kind: SourceKind) -> SqlResult<HashSet<String>
     conn.prepare_cached("SELECT upstream_ref FROM ride_sources WHERE kind = ?1")?
         .query_map(params![kind], |row| row.get(0))?
         .collect()
+}
+
+/// The Garmin activity ids of the rides merged away into another, read from
+/// the keys they held before the merge.
+pub fn merged_garmin_ids(conn: &Connection) -> SqlResult<Vec<i64>> {
+    let gone = conn
+        .prepare_cached("SELECT gone_key FROM merged_rides")?
+        .query_map([], |row| row.get::<_, String>(0))?
+        .collect::<SqlResult<Vec<_>>>()?;
+    Ok(gone
+        .iter()
+        .filter_map(|key| super::origin::garmin_id_of_source_key(key))
+        .collect())
 }
 
 /// Whether a file of this digest need not be read again: its source is held and

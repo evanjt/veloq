@@ -9,6 +9,7 @@ import {
   type InsightsData,
   type EfficiencyTrend,
   type FfiSectionCorrelation,
+  type FfiRouteInsight,
 } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
 import { isRouteMatchingEnabled } from '@/features/routes/stores/RouteSettingsStore';
@@ -23,6 +24,8 @@ import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { sectionTrendCandidate } from '@/__tests__/__shared__/sectionTrendCandidate';
+import { routeCandidate } from '@/__tests__/__shared__/routeCandidate';
+import { sectionChangedCandidate } from '@/__tests__/__shared__/sectionChangedCandidate';
 
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
@@ -209,6 +212,7 @@ function buildFfiData(): InsightsData {
         sectionId: 'sec-ride-climb-A',
         sectionName: 'Sunday Climb',
         bestTime: 690,
+        bestEstimated: false,
         daysAgo: 3,
         achievedDate: localWallClockToEpochSeconds(new Date(Date.now() - 3 * 86_400_000)),
         sportType: 'Ride',
@@ -555,16 +559,20 @@ describe('computeInsightsData', () => {
           recentEfforts: [],
           ...over,
         });
+        const routeInsights = [
+          routeRow('route-a', 'Lakeside loop', { isRecentRecord: true }),
+          routeRow('route-b', 'Orchard lane', { trend: 1 }),
+          routeRow('route-c', 'Mill road', { trend: 1 }),
+        ] as unknown as FfiRouteInsight[];
+        const base = buildFfiData();
         const ffiData = {
-          ...buildFfiData(),
-          routeInsights: [
-            routeRow('route-a', 'Lakeside loop', { isRecentRecord: true }),
-            routeRow('route-b', 'Orchard lane', { trend: 1 }),
-            routeRow('route-c', 'Mill road', { trend: 1 }),
-          ],
+          ...base,
+          routeInsights,
           routeRecordCount: 1,
           routeFasterCount: 2,
           routeSlowerCount: 0,
+          // The engine's route card follows its section trend card.
+          candidates: [...base.candidates, routeCandidate(routeInsights)],
         } as InsightsData;
 
         const { insights } = computeInsightsFromData(ffiData, t);
@@ -673,8 +681,9 @@ describe('computeInsightsData', () => {
           getSectionSummaries: getSummaries,
           getAllSectionNames: getSectionNames,
         });
+        const base = buildFfiData();
         const ffiData = {
-          ...buildFfiData(),
+          ...base,
           recentSectionChanges: [
             {
               sectionId: 'sec-moved',
@@ -683,6 +692,15 @@ describe('computeInsightsData', () => {
               at: new Date().toISOString().slice(0, 19).replace('T', ' '),
               encodedPolyline: new Uint8Array(),
             },
+          ],
+          candidates: [
+            ...base.candidates,
+            sectionChangedCandidate({
+              sectionId: 'sec-moved',
+              sectionName: 'Harbour Climb',
+              kind: 'recut',
+              at: Date.now(),
+            }),
           ],
         } as unknown as InsightsData;
 
@@ -751,6 +769,44 @@ describe('computeInsightsData', () => {
               }
             : {}),
         });
+      });
+
+      it('gives a section record the engine ranking, though the trend batch leaves its pair out', () => {
+        // The engine covers Ride climb A with the record, so the trend batch
+        // omits it, but the ranked read still carries its scores. The record
+        // card is scored on that ranking.
+        const { insights } = computeInsightsFromData(buildFfiData(), t);
+        const pr = insights.find((insight) => insight.category === 'section_pr');
+
+        expect(pr?.meta?.ranking).toMatchObject({
+          relevance: 0.9,
+          recency: 0.8,
+          improvement: 0.6,
+          anomaly: 0.1,
+          engagement: 0.7,
+          improvementChange: 0.2,
+          improvementBasis: MEDIAN_OF_THREE,
+        });
+      });
+
+      it('gives a section record no ranking when the ranked read leaves its pair out', () => {
+        // Past the per-sport limit the engine sends no scores for the pair, so
+        // the card has none to score on and its sheet shows no factors.
+        const ffiData = buildFfiData();
+        ffiData.rankedSections = [
+          {
+            sportType: 'Ride',
+            sections: makeRankedSections('Ride').filter(
+              (section) => !section.sectionId.endsWith('climb-A')
+            ),
+          },
+          { sportType: 'Run', sections: makeRankedSections('Run') },
+        ];
+        const { insights } = computeInsightsFromData(ffiData, t);
+        const pr = insights.find((insight) => insight.category === 'section_pr');
+
+        expect(pr).toBeDefined();
+        expect(pr?.meta?.ranking).toBeUndefined();
       });
 
       it('carries the signed change and its basis, and leaves them off when absent', () => {

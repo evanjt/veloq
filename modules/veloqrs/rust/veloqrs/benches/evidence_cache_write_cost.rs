@@ -21,7 +21,7 @@ use tracematch::scenarios::{LifecycleActivity, LifecycleConfig, LifecycleCorpus}
 use veloqrs::PersistentEngine;
 
 /// Pool sizes to measure, the same ladder `evidence_cache_decode_cost` walks.
-const SIZES: &[usize] = &[24, 120, 480];
+const SIZES: &[usize] = &[24, 120, 480, 2_000, 7_000];
 
 fn corpus(bucket_a: usize) -> Vec<LifecycleActivity> {
     LifecycleCorpus::generate(&LifecycleConfig {
@@ -48,10 +48,27 @@ fn cache_bytes(dir: &TempDir) -> usize {
     .unwrap_or(0)
 }
 
+/// Bytes of the cluster and member rows and of the identity registry, the other
+/// two stores an apply writes whole.
+fn sibling_bytes(dir: &TempDir) -> (usize, usize) {
+    let conn = Connection::open(dir.path().join("evidence.db")).expect("open");
+    let sum = |sql: &str| -> usize {
+        conn.query_row(sql, [], |r| r.get::<_, i64>(0))
+            .map_or(0, |n| n as usize)
+    };
+    (
+        sum("SELECT COALESCE((SELECT SUM(length(sport) + 8 + length(activity_id))
+                               FROM evidence_cluster_members), 0)
+                  + COALESCE((SELECT SUM(length(sport) + 16) FROM evidence_clusters), 0)"),
+        sum("SELECT COALESCE(SUM(length(blob)), 0) FROM identity_state
+              WHERE key = 'section_identity'"),
+    )
+}
+
 #[test]
 #[ignore = "detects a whole corpus per size; run it deliberately"]
 fn what_an_apply_pays_to_write_the_evidence_cache() {
-    println!("activities  write_ms  ms/act   bytes  bytes/act");
+    println!("activities  write_ms  ms/act   bytes  bytes/act  member_bytes  registry_bytes");
     for &bucket_a in SIZES {
         let dir = TempDir::new().expect("tempdir");
         let path = dir.path().join("evidence.db");
@@ -97,8 +114,9 @@ fn what_an_apply_pays_to_write_the_evidence_cache() {
 
         // The row each apply rewrites whole, so this is the bytes one apply writes.
         let bytes = cache_bytes(&dir);
+        let (members, registry) = sibling_bytes(&dir);
         println!(
-            "{count:>10}  {write:>8.1}  {:>6.3}  {bytes:>6}  {:>9}",
+            "{count:>10}  {write:>8.1}  {:>6.3}  {bytes:>6}  {:>9}  {members:>12}  {registry:>14}",
             write / count as f64,
             bytes / count
         );

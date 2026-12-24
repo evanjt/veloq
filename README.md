@@ -431,7 +431,11 @@ analytics or crash reporting library in the app. This is everything that leaves 
 |----|------|------|
 | intervals.icu | Your credential and the requests that read your data (and writes for uploads) | Signed in |
 | `auth.veloq.fit` | The OAuth state and code exchange, and your push token with athlete id. To register or remove a push token it also gets your access token, which it passes to intervals.icu to check the athlete and does not keep | Sign in, and notifications on |
-| Expo push service, then Apple or Google | Your device's push token, from the phone. From the server: event type, athlete id and activity id | Notifications on |
+| `exp.host` (Expo push service) | A device id, the app id, the project id and your push token, from the phone, which gets the Expo push token back | Notifications first turned on |
+| Expo push service, then Apple or Google | From the server: a sealed message of event type, athlete id and activity id, and on iPhone the fixed words "Activity Recorded" and "New activity received" in the clear | Notifications on |
+| `personal.connectapi.garmin.com` | Your Garmin key and the requests that read your activities and days | A Garmin key added in settings |
+| A linked browser, through the `auth.veloq.fit` relay | The offer, answer and candidate messages that connect the phone and the browser, and a wake record on the server (a key, your push token and platform, wake times) | A browser linked under Linked devices |
+| `stun.cloudflare.com` | The phone's public address, and no data | A linked browser connecting through the relay |
 | Map tile hosts | Tile coordinates (and your IP). The ground pre-fetch after a sync is derived from your activity bounds | Using maps |
 | WebDAV, Google Drive (Android), iCloud Drive (iPhone) | Your backup zip: the metadata, and activity data and wellness when you pick them. iCloud Drive takes the metadata alone | Automatic backup on. WebDAV and Google Drive need setting up, iCloud Drive is on unless you turn it off |
 | Apple or Google billing | A tip purchase | If you tip |

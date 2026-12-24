@@ -385,6 +385,80 @@ mod tests {
     }
 
     #[test]
+    fn a_track_waiting_for_elevation_owes_no_detection_and_starts_no_run() {
+        let _serial = serial();
+        let _tmp = seeded_global_engine();
+        clear_detection_handle();
+        CONDITIONER.lock_recover().adds_pending = 0;
+        assert!(condition_pending(), "the seeded library is owed a first run");
+        drain_detection();
+        assert!(
+            !with_persistent_engine(|engine| engine.detection_owed()).expect("engine"),
+            "a processed library owes nothing"
+        );
+
+        // One track back to unprocessed with its elevation unknown, a
+        // credential held: the download owns it, the detect leaves it out.
+        crate::net::sync::set_credentials_from_native("api_key", "test-secret", "athlete-1")
+            .unwrap();
+        struct Released;
+        impl Drop for Released {
+            fn drop(&mut self) {
+                crate::net::sync::clear_test_credentials();
+            }
+        }
+        let _released = Released;
+        fn rows(conn: &rusqlite::Connection) -> i64 {
+            conn.query_row(
+                "SELECT COUNT(*) FROM job_run_log WHERE job = 'detection'",
+                [],
+                |r| r.get(0),
+            )
+            .unwrap()
+        }
+        let before = with_persistent_engine(|engine| {
+            engine
+                .db
+                .execute(
+                    "UPDATE gps_tracks SET elevation_state = ?1 WHERE activity_id = 'a1'",
+                    [i64::from(crate::persistence::ELEVATION_STATE_UNKNOWN)],
+                )
+                .unwrap();
+            engine.evict_processed_activity_ids(&["a1".to_string()]);
+            rows(&engine.db)
+        })
+        .expect("engine");
+
+        assert!(
+            !with_persistent_engine(|engine| engine.detection_owed()).expect("engine"),
+            "the held-out track is not owed a detection"
+        );
+        assert!(!condition_pending(), "no run starts for it");
+        drain_detection();
+        assert_eq!(
+            with_persistent_engine(|engine| rows(&engine.db)).expect("engine"),
+            before,
+            "and no history row is written"
+        );
+
+        with_persistent_engine(|engine| {
+            engine
+                .db
+                .execute(
+                    "UPDATE gps_tracks SET elevation_state = ?1 WHERE activity_id = 'a1'",
+                    [i64::from(crate::persistence::ELEVATION_STATE_FETCHED)],
+                )
+                .unwrap();
+        })
+        .expect("engine");
+        assert!(
+            with_persistent_engine(|engine| engine.detection_owed()).expect("engine"),
+            "its elevation landing joins it to the pool"
+        );
+        drain_detection();
+    }
+
+    #[test]
     fn a_sync_without_new_stores_starts_durable_owed_detection() {
         let _serial = serial();
         let tmp = seeded_global_engine();

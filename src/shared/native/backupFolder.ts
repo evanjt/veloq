@@ -18,6 +18,12 @@ const log = debug.create('BackupFolder');
 const SETTING_FOLDER = '__backup_folder';
 const SETTING_FOLDER_NAME = '__backup_folder_name';
 /**
+ * Whether the held iOS folder is on the phone's own storage: '1' when the system said so
+ * when it was picked, '0' when it said another provider holds it. Absent for a folder held
+ * before the answer was kept, which is judged on its next run.
+ */
+const SETTING_FOLDER_ON_PHONE = '__backup_folder_on_phone';
+/**
  * Set to '1' while the athlete has stopped the device copy on Android; absent,
  * a run with no folder picked writes to the shared `Documents/Veloq`.
  */
@@ -91,9 +97,15 @@ export function isSharedBackupFolder(): boolean {
  * external storage provider under the primary volume is the phone's internal
  * storage, so a copy there goes with the phone. A removable card or another
  * provider is not. A null reference is the shared Documents/Veloq, which is on the phone.
+ * An iOS bookmark says nothing in itself: the answer the system gave when the folder was
+ * picked is kept beside it, and a folder with no answer yet is counted as on the phone,
+ * since claiming a copy is safe elsewhere is the mistake to avoid.
  */
 export function isFolderReferenceOnPhone(reference: string | null): boolean {
   if (reference === null) return true;
+  if (!/^content:\/\//i.test(reference)) {
+    return settings.getSetting(SETTING_FOLDER_ON_PHONE) !== '0';
+  }
   return /^content:\/\/com\.android\.externalstorage\.documents\/tree\/primary(%3A|:|$)/i.test(
     reference
   );
@@ -131,12 +143,16 @@ function endOfAddress(uri: string): string {
  * so a run on a later launch reaches the folder only through the bookmark. A
  * folder held before gives back its Android grant.
  */
-export function holdBackupFolder(uri: string, name: string): boolean {
+export function holdBackupFolder(uri: string, name: string, onPhone?: boolean): boolean {
   const reference = Platform.OS === 'ios' ? folderModule().bookmarkFolder(uri) : uri;
   const previous = heldBackupFolder();
   const shown = name || endOfAddress(uri);
-  if (!writeSettingsNow({ [SETTING_FOLDER]: reference, [SETTING_FOLDER_NAME]: shown }))
+  const judged = onPhone === undefined ? {} : { [SETTING_FOLDER_ON_PHONE]: onPhone ? '1' : '0' };
+  if (
+    !writeSettingsNow({ [SETTING_FOLDER]: reference, [SETTING_FOLDER_NAME]: shown, ...judged })
+  )
     return false;
+  if (onPhone === undefined) settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
   settings.deleteSetting(SETTING_FOLDER_OFF);
   if (previous && previous !== reference) releaseFolderGrant(previous);
   return true;
@@ -151,6 +167,7 @@ export function forgetBackupFolder(): void {
   const folder = heldBackupFolder();
   settings.deleteSetting(SETTING_FOLDER);
   settings.deleteSetting(SETTING_FOLDER_NAME);
+  settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
   settings.deleteSetting(SETTING_FOLDER_OFF);
   if (folder) releaseFolderGrant(folder);
 }
@@ -166,6 +183,7 @@ export function stopBackupFolder(): boolean {
   const folder = heldBackupFolder();
   settings.deleteSetting(SETTING_FOLDER);
   settings.deleteSetting(SETTING_FOLDER_NAME);
+  settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
   if (folder) releaseFolderGrant(folder);
   return true;
 }
@@ -272,6 +290,35 @@ export async function isHeldFolderInICloud(): Promise<boolean> {
     async (bookmark) => await folderModule().isFolderUbiquitous(bookmark)
   );
   return result.ubiquitous;
+}
+
+/**
+ * Whether the held iOS folder is on the phone's own storage, judged by the system and kept
+ * beside the folder. Answers null on Android, with no folder held, or when the folder cannot
+ * be opened: that failure is the run's to report, and the folder stays counted as on the phone.
+ */
+export async function judgeHeldFolderOnPhone(): Promise<boolean | null> {
+  if (Platform.OS !== 'ios' || !heldBackupFolder()) return null;
+  try {
+    const result = await throughBookmark(
+      async (bookmark) => await folderModule().isFolderOnPhone(bookmark)
+    );
+    writeSettingNow(SETTING_FOLDER_ON_PHONE, result.onPhone ? '1' : '0');
+    return result.onPhone;
+  } catch {
+    return null;
+  }
+}
+
+/** Whether the iOS folder the picker just returned is on the phone's own storage, read before it is held. */
+export async function isPickedFolderOnPhone(uri: string): Promise<boolean | undefined> {
+  if (Platform.OS !== 'ios') return undefined;
+  try {
+    const module = folderModule();
+    return (await module.isFolderOnPhone(module.bookmarkFolder(uri))).onPhone;
+  } catch {
+    return undefined;
+  }
 }
 
 /** Whether the iOS folder the picker just returned is in iCloud Drive, read before it is held. */

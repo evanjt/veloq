@@ -30,6 +30,19 @@ fn held_by_garmin(engine: &PersistentEngine, key: &str, garmin_id: &str) {
     .unwrap();
 }
 
+/// Connect intervals.icu under account `a1`, so a ride it holds under no
+/// account is one the connected source names and its own pass asks for.
+fn connect_intervals(engine: &PersistentEngine) {
+    crate::persistence::library_sources::add(
+        &engine.db,
+        crate::persistence::library_sources::FfiSourceKind::Intervals,
+        None,
+        Some("a1"),
+        1,
+    )
+    .unwrap();
+}
+
 fn damaged(key: &str, fit: &[u8]) -> PersistentEngine {
     let engine = PersistentEngine::in_memory().expect("engine");
     keep_original(
@@ -226,6 +239,7 @@ fn a_download_that_cannot_be_made_stops_the_pass_and_marks_nothing() {
 #[test]
 fn a_ride_intervals_holds_is_left_to_its_own_backfill() {
     let mut engine = PersistentEngine::in_memory().expect("engine");
+    connect_intervals(&engine);
     let key = stored_without_original(&mut engine, 4242);
     crate::persistence::ride_sources::record(
         &engine.db,
@@ -247,6 +261,7 @@ fn a_ride_intervals_holds_is_left_to_its_own_backfill() {
 /// Records the intervals.icu link on a stored ride, and that intervals.icu
 /// answered it holds no file.
 fn linked_and_refused_by_intervals(engine: &PersistentEngine, key: &str) {
+    connect_intervals(engine);
     crate::persistence::ride_sources::record(
         &engine.db,
         key,
@@ -296,6 +311,7 @@ fn a_ride_both_sources_refuse_is_asked_of_garmin_once() {
 #[test]
 fn garmins_refusal_does_not_hide_the_ride_from_the_intervals_pass() {
     let mut engine = PersistentEngine::in_memory().expect("engine");
+    connect_intervals(&engine);
     let key = stored_without_original(&mut engine, 4242);
     crate::persistence::ride_sources::record(
         &engine.db,

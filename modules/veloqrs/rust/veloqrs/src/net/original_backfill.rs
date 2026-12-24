@@ -131,8 +131,14 @@ fn effective_permission(conn: &rusqlite::Connection) -> rusqlite::Result<SeriesP
 /// [`BATCH`], and no launch or sync starts another until [`resume_originals`].
 pub fn pause_originals() {
     PAUSE_REQUESTED.store(true, Ordering::SeqCst);
-    let recorded = crate::error::with_engine(|e| e.set_setting(ORIGINALS_HOLD_KEY, "held"));
-    if !matches!(recorded, Ok(Ok(()))) {
+    crate::net::backfill_pass::store_hold_in_engine(ORIGINALS_HOLD_KEY, "Originals");
+}
+
+/// The pause, recorded on `conn`, for a caller that already holds the
+/// library's connection.
+pub(crate) fn pause_originals_on(conn: &rusqlite::Connection) {
+    PAUSE_REQUESTED.store(true, Ordering::SeqCst);
+    if crate::net::backfill_pass::store_hold(conn, ORIGINALS_HOLD_KEY).is_err() {
         log::warn!(
             "[Originals] the pause could not be recorded, so the next launch may start again"
         );
@@ -202,7 +208,7 @@ pub(crate) enum Fetched {
 /// Whether a status says the server holds no file for the activity, as opposed
 /// to a refusal of the account or a failure of the server.
 fn means_no_file(e: &NetError) -> bool {
-    matches!(e, NetError::Http { status, .. } if matches!(status, 404 | 410 | 422))
+    e.is_absent_answer()
 }
 
 async fn fetch_one(source: &impl Source, upstream: &str) -> Fetched {
@@ -314,6 +320,9 @@ pub(crate) fn refusal_in(results: &[(String, Fetched)]) -> Option<Refusal> {
 #[derive(Debug)]
 pub(crate) enum Stopped {
     Unauthorized,
+    /// The athlete the pass was started for is no longer the one signed in:
+    /// a sign-out, or a second athlete signing in.
+    SignedOut,
     Refused(Refusal),
     Offline,
     StorageFull,
@@ -329,6 +338,7 @@ impl Stopped {
         use crate::persistence::job_failures::FfiJobFailureReason as Reason;
         match self {
             Self::Unauthorized => (RunOutcome::Failed, FfiRunEnd::error(Reason::SignInExpired)),
+            Self::SignedOut => (RunOutcome::Stopped, FfiRunEnd::Stopped),
             Self::Refused(_) => (RunOutcome::Deferred, FfiRunEnd::ServerWait),
             Self::Offline | Self::NothingToWorkWith => (RunOutcome::Deferred, FfiRunEnd::Offline),
             Self::StorageFull => (RunOutcome::Failed, FfiRunEnd::error(Reason::StorageFull)),
@@ -408,6 +418,11 @@ async fn drain(
         }
         if crate::net::connectivity::is_offline() {
             return (total, Some(Stopped::Offline));
+        }
+        // Read before every batch: the transport was built with the token
+        // already in it, so a sign-out does not stop a fetch on its own.
+        if !crate::net::sync::still_signed_in(source.account()) {
+            return (total, Some(Stopped::SignedOut));
         }
         let results = fetch_batch(source, batch).await;
         if results

@@ -15,7 +15,7 @@ import { saveRecording } from '@/features/recording/lib/storage/recordingLibrary
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { navigateTo, replaceTo } from '@/shared/app/navigation';
+import { navigateTo, replaceTo, returnTo } from '@/shared/app/navigation';
 import { spacing } from '@/theme';
 import { inStack } from '../__shared__/testStack';
 
@@ -51,7 +51,11 @@ jest.mock('@tanstack/react-query', () => ({
   useQueryClient: () => ({ invalidateQueries: jest.fn() }),
 }));
 jest.mock('@/shared/native/engine', () => ({ isEngineReady: () => true, getEngine: () => null }));
-jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), replaceTo: jest.fn() }));
+jest.mock('@/shared/app/navigation', () => ({
+  navigateTo: jest.fn(),
+  replaceTo: jest.fn(),
+  returnTo: jest.fn(),
+}));
 jest.mock('@/features/recording', () =>
   require('../__shared__/recordingBarrelStub').withRecordingOverrides({
     RecordingMap: jest.requireMock('@/features/recording/components/RecordingMap').RecordingMap,
@@ -200,7 +204,7 @@ it('keeps the new athlete on the picker while the outgoing ride is handed off', 
   const pending = resumeHeldRecordingForAthlete('athlete-b');
 
   await render(<RecordScreen />);
-  expect(replaceTo).not.toHaveBeenCalledWith('/recording/review');
+  expect(returnTo).not.toHaveBeenCalledWith('/recording/review');
 
   await act(async () => {
     finishWrite(false);
@@ -208,7 +212,7 @@ it('keeps the new athlete on the picker while the outgoing ride is handed off', 
   });
   expect(useRecordingStore.getState().status).toBe('idle');
   expect(screen.getByTestId('record-type-Ride')).toBeTruthy();
-  expect(replaceTo).not.toHaveBeenCalledWith('/recording/review');
+  expect(returnTo).not.toHaveBeenCalledWith('/recording/review');
 });
 
 it('leaves review for the picker when another athlete owns the held ride', async () => {
@@ -243,7 +247,7 @@ it('still opens review for the athlete who owns the stopped ride', async () => {
   useRecordingStore.getState().stopRecording();
 
   const picker = await render(<RecordScreen />);
-  expect(replaceTo).toHaveBeenCalledWith('/recording/review');
+  expect(returnTo).toHaveBeenCalledWith('/recording/review');
   await picker.unmount();
 
   await render(inStack(<ReviewScreen />));

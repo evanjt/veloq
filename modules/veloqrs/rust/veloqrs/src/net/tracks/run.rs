@@ -314,7 +314,7 @@ pub(crate) fn start_fetch_and_store_with_fetcher(
 pub(crate) fn start_fetch_and_store_ending_with_fetcher(
     activity_ids: Vec<String>,
     fetcher: ActivityFetcher,
-    on_end: impl FnOnce(PassEnd) + Send + 'static,
+    on_end: impl FnOnce(PassEnd, RunTally) + Send + 'static,
 ) -> f64 {
     start_fetch_and_store_run_ending(
         next_fetch_run(),
@@ -331,7 +331,7 @@ pub(crate) fn start_fetch_and_store_ending_with_fetcher(
 pub(crate) fn start_fetch_and_store_pass(
     activity_ids: Vec<String>,
     sport_types: Vec<ActivitySportMapping>,
-    on_end: impl FnOnce(PassEnd) + Send + 'static,
+    on_end: impl FnOnce(PassEnd, RunTally) + Send + 'static,
 ) -> Option<u64> {
     let Some(Ok(session)) = crate::net::sync::current_session() else {
         return None;
@@ -348,21 +348,22 @@ pub(crate) fn start_fetch_and_store_pass(
     ))
 }
 
-use crate::net::gps_pass::PassEnd;
+use crate::net::gps_pass::{PassEnd, RunTally};
 
-type OnRunEnd = Box<dyn FnOnce(PassEnd) + Send>;
+type OnRunEnd = Box<dyn FnOnce(PassEnd, RunTally) + Send>;
 
 /// Calls the run's end hook when the fetch thread leaves, a panic included, so
 /// a pass that unwinds still frees the pass slot.
 struct RunEnd {
     end: PassEnd,
+    tally: RunTally,
     on_end: Option<OnRunEnd>,
 }
 
 impl Drop for RunEnd {
     fn drop(&mut self) {
         if let Some(on_end) = self.on_end.take() {
-            on_end(self.end);
+            on_end(self.end, self.tally);
         }
     }
 }
@@ -475,7 +476,10 @@ fn start_fetch_and_store_run_ending(
     // Built before the spawn, so a spawn the system refuses drops it with the
     // closure and still tells the pass slot the run is over.
     let ended = RunEnd {
-        end: PassEnd::Settled,
+        // Cancelled until a pass says otherwise: a run dismissed before it
+        // starts, or a panic before any pass ends, settled nothing.
+        end: PassEnd::Cancelled,
+        tally: RunTally::default(),
         on_end,
     };
 
@@ -597,6 +601,11 @@ fn start_fetch_and_store_run_ending(
             // nothing here, so it is not reported as failed.
             owed_ids.extend(backing_off);
             if to_fetch.is_empty() {
+                // Nothing left to ask for is a settled run, unless it was cut
+                // short before the first pass could say so.
+                if pass == 1 && !queue::download_cancelled(run) && signed_in() {
+                    ended.end = PassEnd::Settled;
+                }
                 break 'passes;
             }
 
@@ -797,8 +806,13 @@ fn start_fetch_and_store_run_ending(
                 );
             }
             leases.hand_over();
-            // The last pass says what the run ended on.
-            ended.end = crate::net::tracks::attempts::run_end(&pass_failed);
+            // The last pass says what the run ended on, and a pass cut short
+            // says it was cancelled whatever its last failure read.
+            ended.end = if stopped {
+                PassEnd::Cancelled
+            } else {
+                crate::net::tracks::attempts::run_end(&pass_failed)
+            };
             // A track the budget held back is owed, not failed: it is neither
             // re-offered in this run nor reported as missing.
             offered = Vec::new();
@@ -1045,6 +1059,12 @@ fn start_fetch_and_store_run_ending(
         // After the start and outside the lock: a pass held back during the
         // run is asked for now, and the pass just started refuses it.
         drop(tile_passes);
+
+        ended.tally = RunTally {
+            landed: success_count,
+            failed: failed_ids.len() as u32,
+            owed: owed_ids.len() as u32,
+        };
 
         // File the result under this run, so only the caller that started it
         // can read it back.

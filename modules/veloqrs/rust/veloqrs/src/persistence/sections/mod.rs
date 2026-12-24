@@ -20,6 +20,7 @@ pub(crate) mod detection_slot;
 pub use detection::{ClusterProjectionRead, EvidenceRow, encode_evidence_row};
 pub(crate) mod attempt_histogram;
 mod catalogue;
+pub(crate) mod changes;
 pub(crate) use catalogue::wipe_detected_sections;
 #[cfg(test)]
 #[path = "tests/catalogue_write_lock.rs"]
@@ -349,6 +350,33 @@ fn outgoing_shapes(conn: &rusqlite::Connection) -> SqlResult<HashMap<String, Out
     Ok(shapes)
 }
 
+/// The shape each of `held` had, as [`outgoing_shapes`] reads it from the
+/// rows: every one but a section the athlete has since taken as their own,
+/// whose row a detect leaves alone.
+fn outgoing_shapes_held<'a>(
+    conn: &rusqlite::Connection,
+    held: impl Iterator<Item = &'a FrequentSection>,
+) -> SqlResult<HashMap<String, OutgoingShape>> {
+    let owned: HashSet<String> = conn
+        .prepare(&format!(
+            "SELECT id FROM sections WHERE NOT ({DERIVED_SECTION_PREDICATE})"
+        ))?
+        .query_map([], |row| row.get(0))?
+        .collect::<SqlResult<_>>()?;
+    Ok(held
+        .filter(|section| !owned.contains(&section.id))
+        .map(|section| {
+            let shape = OutgoingShape {
+                line: section.polyline.clone(),
+                reference: section_reference(section)
+                    .map(|(id, start, end, reversed)| (id.to_string(), start, end, reversed)),
+                distance_meters: section.distance_meters,
+            };
+            (section.id.clone(), shape)
+        })
+        .collect())
+}
+
 /// A line cut from one member's track: the member, the range of its stream,
 /// whether the line reads that range backwards, and the points.
 type MemberSlice = (String, (u32, u32), bool, Vec<GpsPoint>);
@@ -377,13 +405,14 @@ fn adoption_moved_extent(section: &FrequentSection, outgoing: &OutgoingShape) ->
     (section.distance_meters - outgoing.distance_meters).abs() / base >= ADOPTED_EXTENT_FRACTION
 }
 
-/// Version the line a detect adopted outright and append the `recut` row that
-/// links it. A section whose outgoing extent has no version yet gets one first,
-/// so the ledger holds both sides of the change.
-fn record_adoption(
+/// Version the line a detect adopted outright and store its `recut` row
+/// through the ledger's writer. A section whose outgoing extent has no version
+/// yet gets one first, so the ledger holds both sides of the change.
+fn write_adoption_on(
     conn: &rusqlite::Connection,
     section: &FrequentSection,
     outgoing: &OutgoingShape,
+    names: Option<&std::collections::BTreeMap<String, String>>,
 ) -> SqlResult<()> {
     if !adoption_moved_extent(section, outgoing) {
         return Ok(());
@@ -405,6 +434,7 @@ fn record_adoption(
                 .map(|(id, start, end, reversed)| (id.as_str(), *start, *end, *reversed)),
         )?;
     }
+    let before = history::pooled::newest_stored_line(conn, &section.id);
     let version = history::record_geometry_on(
         conn,
         &section.id,
@@ -420,13 +450,13 @@ fn record_adoption(
         "to_reference": section_reference(section).map(|r| r.0),
     })
     .to_string();
-    history::append_history_on(
+    changes::write_change_on(
         conn,
-        &section.id,
-        "recut",
-        Some(&details),
-        Some(version),
-        None,
+        changes::ChangeDraft::new(&section.id, "recut", changes::Actor::Detector)
+            .details(Some(details))
+            .version(Some(version))
+            .lines(&before, &section.polyline)
+            .names(names),
     )?;
     Ok(())
 }
@@ -1901,6 +1931,33 @@ mod tests {
         assert!(latest_is_record(&engine, None));
     }
 
+    /// Scenario: an activity stored as a ride is retyped to a run by an edit
+    /// that writes only its metrics row, and it is the only outing on the
+    /// section and holds its record.
+    /// Expected behaviour: filtered to Run the section has its time, its
+    /// last date and its mark; filtered to Ride it has none of them.
+    #[test]
+    fn a_retyped_activity_counts_under_its_metrics_sport() {
+        let engine = record_library(&[("a", "Ride", 1_000, "same", Some(100.0), 1.0)], &["a"]);
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics
+                 (activity_id, name, date, distance, moving_time, elapsed_time,
+                  elevation_gain, sport_type) VALUES ('a', 'a', 1000, 0, 0, 0, 0, 'Run')",
+                [],
+            )
+            .unwrap();
+
+        let run = super::pooled::section_best_and_last(&engine.db, Some(&["s"]), Some("Run"));
+        let ride = super::pooled::section_best_and_last(&engine.db, Some(&["s"]), Some("Ride"));
+
+        assert_eq!(run.get("s"), Some(&(100.0, 1_000)));
+        assert!(ride.is_empty());
+        assert!(latest_is_record(&engine, Some("Run")));
+        assert!(!latest_is_record(&engine, Some("Ride")));
+    }
+
     /// Scenario: the DELETE behind a forced re-detect fails, after the config
     /// that provoked it has already been persisted.
     /// Expected behaviour: the evidence cache goes anyway, the processed set is
@@ -2144,15 +2201,17 @@ pub(crate) mod pooled {
                  SELECT sa.activity_id
                  FROM section_activities sa
                  JOIN activities a ON a.id = sa.activity_id
+                 LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id
                  JOIN sections s ON s.id = sa.section_id
                  WHERE sa.section_id = ai.target_id
                    AND sa.excluded = 0
                    AND sa.lap_time IS NOT NULL
-                   AND (?{sport_param} IS NULL OR a.sport_type IN (SELECT value FROM json_each(?{sport_param})))
+                   AND (?{sport_param} IS NULL OR {activity_sport} IN (SELECT value FROM json_each(?{sport_param})))
                    {complete}
                  ORDER BY a.start_date DESC, sa.activity_id DESC
                  LIMIT 1
                )",
+            activity_sport = crate::persistence::records::activity_sport_sql(),
             complete = crate::persistence::records::complete_traversal_clause("sa", "s"),
         );
         let Ok(mut stmt) = conn.prepare(&query) else {
@@ -2192,13 +2251,15 @@ pub(crate) mod pooled {
             "SELECT sa.section_id, MIN(sa.lap_time), MAX(a.start_date)
              FROM section_activities sa
              JOIN activities a ON a.id = sa.activity_id
+             LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id
              JOIN sections s ON s.id = sa.section_id
              WHERE sa.excluded = 0
                AND sa.lap_time IS NOT NULL
                {scope}
-               AND (?{sport_param} IS NULL OR a.sport_type IN (SELECT value FROM json_each(?{sport_param})))
+               AND (?{sport_param} IS NULL OR {activity_sport} IN (SELECT value FROM json_each(?{sport_param})))
                {complete}
              GROUP BY sa.section_id",
+            activity_sport = crate::persistence::records::activity_sport_sql(),
             complete = crate::persistence::records::complete_traversal_clause("sa", "s"),
         );
         let Ok(mut stmt) = conn.prepare(&query) else {

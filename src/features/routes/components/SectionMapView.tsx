@@ -356,11 +356,18 @@ export const SectionMapView = memo(function SectionMapView({
       : undefined,
     context: detailLayers.rows,
   });
-  const {
-    maxHeight: controlsMaxHeight,
-    width: controlsWidth,
-    footprint: controlsFootprint,
-  } = detailMapControlLayout(controlFlags, height - coveredBottom, overlayTop);
+  const { maxHeight: controlsMaxHeight, width: controlsWidth } = detailMapControlLayout(
+    controlFlags,
+    height - coveredBottom,
+    overlayTop
+  );
+  // The fit reserves the compass slot whether or not the compass is drawn, so a turn that shows it
+  // does not move the section's fit or the surface beneath it.
+  const { footprint: controlsFootprint } = detailMapControlLayout(
+    { ...controlFlags, compassShown: true },
+    height - coveredBottom,
+    overlayTop
+  );
   // The section is fitted to what the header, the sheet or tool below and, when it is drawn, the
   // control column leave visible.
   const { width: mapWidth } = useWindowDimensions();

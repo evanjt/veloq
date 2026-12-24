@@ -16,7 +16,8 @@
  *
  * Every page lists its claims, an empty list when it makes none. `checkDocs` fails when the facts
  * file no longer matches the tree, when a page names a fact that does not exist, when a page lists
- * no claims, when a claim cites a path or symbol that is gone, and when a page types a figure with
+ * no claims, when a claim cites a path that is gone or a symbol its file's code does not use (a
+ * comment or a string does not count), and when a page types a figure with
  * a unit instead of taking it from a fact. `changedCitations` lists the
  * pages whose cited files changed after the page was last committed, for a person to read again.
  *
@@ -207,8 +208,10 @@ export function rustTiers(name: string): TextReader {
     symbol: name,
     read(text) {
       const body = rustFnBody(text, name);
-      const tiers = [...body.matchAll(/\bd\s+if\s+d\s*<\s*([\d_.]+)\s*=>\s*(\d+)/g)];
-      const block = /\bbase\b[^=]*=\s*match[^{]*\{([\s\S]*?)\}\s*;/.exec(body)?.[1] ?? '';
+      // Anchored on `let base`: a comment earlier in the body may name `base` too, and the
+      // length arms are read from this block only, so a block with none of them throws.
+      const block = /\blet\s+base\b[^=]*=\s*match[^{]*\{([\s\S]*?)\}\s*;/.exec(body)?.[1] ?? '';
+      const tiers = [...block.matchAll(/\bd\s+if\s+d\s*<\s*([\d_.]+)\s*=>\s*(\d+)/g)];
       const rest = /\b_\s*=>\s*(\d+)/.exec(block);
       const bonus = /\b\d+\s*\.\.=\s*(\d+)\s*=>\s*0\s*,\s*_\s*=>\s*(\d+)/.exec(body);
       const fallback = rest?.[1];
@@ -1334,6 +1337,32 @@ function escapeRegExp(text: string): string {
   return text.replace(/[.*+?^${}()|[\]\\]/g, '\\$&');
 }
 
+/** Rust comments and strings. A lifetime such as `'a` is no literal, so it stays code. */
+const RUST_NOISE =
+  /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[^'\n]{1,10}|[^'\\\n])'/g;
+
+/** Comments and string literals in the braced languages, TypeScript and its neighbours. */
+const BRACED_NOISE =
+  /\/\*[\s\S]*?\*\/|\/\/[^\n]*|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'|`(?:\\[\s\S]|[^`\\])*`/g;
+
+/** Comments and string literals in Python. */
+const PYTHON_NOISE = /#[^\n]*|"(?:\\[\s\S]|[^"\\\n])*"|'(?:\\[\s\S]|[^'\\\n])*'/g;
+
+/** The braced languages whose comments and strings are blanked. */
+const BRACED_FILE = /\.(ts|tsx|js|jsx|mjs|cjs|kt|swift|java)$/;
+
+/**
+ * A file's text with its comments and string literals blanked, so a symbol is found only where the
+ * code uses it. A symbol said in a comment or a string is not in the code. A data file is read as
+ * it is, since a key of a JSON file is a string.
+ */
+function codeOf(path: string, text: string): string {
+  if (path.endsWith('.rs')) return text.replace(RUST_NOISE, ' ');
+  if (BRACED_FILE.test(path)) return text.replace(BRACED_NOISE, ' ');
+  if (path.endsWith('.py')) return text.replace(PYTHON_NOISE, ' ');
+  return text;
+}
+
 function claimProblems(root: string, page: Page): string[] {
   if (!page.claims) {
     return [`${page.path}: lists no claims (write claims: [] when it makes none)`];
@@ -1351,10 +1380,10 @@ function claimProblems(root: string, page: Page): string[] {
       return;
     }
     if (symbol === undefined) return;
-    const text = statSync(file).isFile() ? readFileSync(file, 'utf8') : '';
+    const text = statSync(file).isFile() ? codeOf(path, readFileSync(file, 'utf8')) : '';
     if (!new RegExp(`(^|[^\\w])${escapeRegExp(symbol)}($|[^\\w])`).test(text)) {
       problems.push(
-        `${page.path}: claim ${index + 1} cites ${claim.proof}, and ${path} no longer has ${symbol}`
+        `${page.path}: claim ${index + 1} cites ${claim.proof}, and ${path} has no ${symbol} outside its comments and strings`
       );
     }
   });

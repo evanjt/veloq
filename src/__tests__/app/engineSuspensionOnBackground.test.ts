@@ -20,6 +20,11 @@ const mockPrepare = jest.fn(async (_deadlineMs: number): Promise<boolean> => {
   mockCalls.push('prepare');
   return true;
 });
+let mockExpiry: ((event: { id: number }) => void) | null = null;
+const mockRelease = jest.fn(async (_deadlineMs: number, _stopNow: boolean) => {
+  mockCalls.push('release');
+  return true;
+});
 const mockNative = {
   containerPath: jest.fn(() => '/group/'),
   beginBackgroundTask: jest.fn((_name: string): number | null => {
@@ -30,11 +35,15 @@ const mockNative = {
     mockCalls.push('end');
   }),
   prepareEngineForSuspension: (deadlineMs: number) => mockPrepare(deadlineMs),
+  releaseEngineWake: (deadlineMs: number, stopNow: boolean) => mockRelease(deadlineMs, stopNow),
   resumeEngineForWake: jest.fn((): boolean => {
     mockCalls.push('resume');
     return true;
   }),
-  addListener: jest.fn(() => ({ remove: jest.fn() })),
+  addListener: jest.fn((_event: string, listener: (event: { id: number }) => void) => {
+    mockExpiry = listener;
+    return { remove: jest.fn() };
+  }),
 };
 jest.mock('expo-modules-core', () => ({
   ...jest.requireActual('expo-modules-core'),
@@ -162,7 +171,7 @@ describe('a wake out of front on iOS', () => {
     expect(mockPrepare).not.toHaveBeenCalled();
   });
 
-  it('leaves the stop to a wake still being served when the background stop comes due', async () => {
+  it('gives the wake its hold back when it ends, and leaves the count to the engine', async () => {
     let finishWake: () => void = () => undefined;
     const wake = withEngineForWake(
       () => new Promise<void>((resolve) => (finishWake = resolve)),
@@ -170,13 +179,27 @@ describe('a wake out of front on iOS', () => {
     );
     await settle();
 
+    // The background stop is asked for; the engine declines it while the wake
+    // holds the engine, so the wake's own end is what releases the hold.
     handleAppBackground();
     await settle();
-    expect(mockPrepare).not.toHaveBeenCalled();
+    expect(mockRelease).not.toHaveBeenCalled();
 
     finishWake();
     await wake;
-    expect(mockPrepare).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith(expect.any(Number), false);
     expect(mockCalls.filter((call) => call === 'end')).toHaveLength(2);
+  });
+
+  it('stops the engine at once when the system cuts the wake short', async () => {
+    const closeWindow = jest.fn();
+    const wake = withEngineForWake(() => new Promise<void>(() => undefined), closeWindow);
+    await settle();
+
+    mockExpiry?.({ id: 7 });
+    expect(await wake).toBeNull();
+    expect(closeWindow).toHaveBeenCalledTimes(1);
+    expect(mockRelease).toHaveBeenCalledWith(expect.any(Number), true);
   });
 });

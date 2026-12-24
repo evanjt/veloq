@@ -14,6 +14,7 @@ import {
   cancelWatchRetry,
   addWatchStateListener,
   openWatchStore,
+  readWatchInfo,
   sendToWatch,
   startWatchLink,
   stopWatchLink,
@@ -202,5 +203,38 @@ describe('opening the store', () => {
     mockModule.openStore.mockReturnValue(true);
     expect(openWatchStore('lift')).toBe(true);
     expect(mockModule.openStore).toHaveBeenCalledWith('lift');
+  });
+});
+
+describe('reading the watch’s fields', () => {
+  const OTHER_ID = '00000000-0000-4000-8000-000000000001';
+
+  it('passes on the ids the watch never answered, apart from the ones it did', async () => {
+    mockModule.info.mockResolvedValue({
+      watchName: 'Fenix 7',
+      installed: { [APP_ID]: false, [OTHER_ID]: true },
+      versions: { [OTHER_ID]: 3 },
+      unknown: [APP_ID],
+    });
+    await expect(readWatchInfo([APP_ID, OTHER_ID])).resolves.toEqual({
+      watchName: 'Fenix 7',
+      installed: { [APP_ID]: false, [OTHER_ID]: true },
+      versions: { [OTHER_ID]: 3 },
+      unknown: [APP_ID],
+    });
+  });
+
+  it('names no unknown id when the module names none', async () => {
+    mockModule.info.mockResolvedValue({
+      watchName: null,
+      installed: { [APP_ID]: true },
+      versions: {},
+    });
+    await expect(readWatchInfo([APP_ID])).resolves.toEqual({
+      watchName: null,
+      installed: { [APP_ID]: true },
+      versions: {},
+      unknown: [],
+    });
   });
 });

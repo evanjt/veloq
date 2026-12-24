@@ -45,10 +45,12 @@ export function BackupSummaryView({
     sharedFolder,
     backupStatus,
     carrierFailures,
+    icloudActive,
   } = destinations;
 
   const destinationNames = [
     t('backupDestinations.device'),
+    ...(icloudActive ? [carrierName(t, 'icloud')] : []),
     ...(folderName ? [carrierName(t, 'folder')] : []),
     ...(driveAccount ? [carrierName(t, 'googleDrive')] : []),
     ...(webdavSet ? [carrierName(t, 'webdav')] : []),

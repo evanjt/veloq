@@ -1027,9 +1027,12 @@ impl PersistentEngine {
                 None => uncached.push(activity_id.as_str()),
             }
         }
-        db_time_streams.extend(
-            super::super::sections::track_pool::load_time_streams_chunked(&self.db, &uncached),
-        );
+        // A refused read hold leaves the pass for the next run rather than
+        // timing laps against streams that were never read.
+        match super::super::sections::track_pool::load_time_streams_chunked(&self.db, &uncached) {
+            Ok(streams) => db_time_streams.extend(streams),
+            Err(_) => return 0,
+        }
 
         // One commit for the pass, not one per lap.
         let tx = if inside_transaction {
@@ -1532,6 +1535,8 @@ where
             match_percentage: match_data.map(|m| m.match_percentage),
             outside_distance_band: false,
             is_record: false,
+            rank: None,
+            gap: None,
         });
         metrics_list.push(metrics);
     }
@@ -1813,6 +1818,8 @@ where
                 match_percentage,
                 outside_distance_band: false,
                 is_record: false,
+                rank: None,
+                gap: None,
             });
 
             // Collect metrics for inline return
@@ -1833,6 +1840,8 @@ where
     }
     let mut outside = vec![false; performances.len()];
     let mut record = vec![false; performances.len()];
+    let mut rank: Vec<Option<u32>> = vec![None; performances.len()];
+    let mut gap: Vec<Option<u32>> = vec![None; performances.len()];
     for ((sport, direction), members) in &buckets {
         let distances: Vec<f64> = members.iter().map(|&i| performances[i].distance).collect();
         let counted = crate::persistence::records::counted_for_route_record(sport, &distances);
@@ -1847,22 +1856,37 @@ where
             .zip(&counted)
             .filter_map(|(&i, &counts)| counts.then_some(i))
             .collect();
+        // The fastest time of each outing, so a copy of an outing is never a rival twice.
+        let mut fastest_of: HashMap<String, u32> = HashMap::new();
         for &i in &counting {
-            let own = outings.key(&performances[i].activity_id);
-            let rival = counting
+            let key = outings.key(&performances[i].activity_id).to_string();
+            let time = performances[i].moving_time;
+            let held = fastest_of.entry(key).or_insert(time);
+            *held = (*held).min(time);
+        }
+        let best = counting.iter().map(|&i| performances[i].moving_time).min();
+        for &i in &counting {
+            let own = outings.key(&performances[i].activity_id).to_string();
+            let rivals: Vec<f64> = fastest_of
                 .iter()
-                .filter(|&&other| outings.key(&performances[other].activity_id) != own)
-                .map(|&other| f64::from(performances[other].moving_time))
-                .reduce(f64::min);
+                .filter(|(key, _)| **key != own)
+                .map(|(_, &time)| f64::from(time))
+                .collect();
+            let time = f64::from(performances[i].moving_time);
             record[i] = crate::persistence::records::is_personal_record(
-                f64::from(performances[i].moving_time),
-                rival,
+                time,
+                rivals.iter().copied().reduce(f64::min),
             );
+            rank[i] = crate::persistence::records::tie_aware_rank(time, &rivals);
+            gap[i] = best.map(|best| performances[i].moving_time - best);
         }
     }
-    for ((p, out), is_record) in performances.iter_mut().zip(outside).zip(record) {
+    for (index, ((p, out), is_record)) in performances.iter_mut().zip(outside).zip(record).enumerate()
+    {
         p.outside_distance_band = out;
         p.is_record = is_record;
+        p.rank = rank[index];
+        p.gap = gap[index];
     }
 
     // Sort by date (oldest first for charting)
@@ -2342,6 +2366,8 @@ mod tests {
             match_percentage: None,
             outside_distance_band: false,
             is_record: false,
+            rank: None,
+            gap: None,
         }
     }
 

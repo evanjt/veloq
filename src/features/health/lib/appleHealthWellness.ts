@@ -1,24 +1,24 @@
 /**
  * Reads the vitals Apple Health holds and hands the engine one record per day.
  *
- * The platform is a port, so the read logic holds no native import. How a day
- * is composed is shared with the other health stores; Apple Health's HRV is
- * SDNN. Sleep score, load and self-report are not Apple Health's to give and
- * are never sent. The engine fills only the fields a day holds none of, so a
- * day another source wrote is kept.
+ * The platform is a port, so the read logic holds no native import. The engine
+ * composes the days, as it does for the other health stores; Apple Health's
+ * HRV is SDNN. Sleep score, load and self-report are not Apple Health's to give
+ * and are never sent. The engine fills only the fields a day holds none of, so
+ * a day another source wrote is kept.
  */
 
 import type { AppleWellnessRead } from '@/shared/native/appleHealthTypes';
 
 import {
   syncPlatformWellness,
-  type PlatformWellnessDay,
   type PlatformWellnessEngine,
+  type PlatformWellnessKind,
   type PlatformWellnessStore,
   type WellnessZoneRun,
 } from './platformWellness';
 
-export type { AppleWellnessRead, PlatformWellnessDay };
+export type { AppleWellnessRead };
 export type AppleWellnessEngine = PlatformWellnessEngine;
 export type AppleWellnessStore = PlatformWellnessStore;
 
@@ -37,6 +37,20 @@ export interface AppleWellnessPlatform {
   }): Promise<AppleWellnessRead>;
   /** The oldest reading, in unix seconds, the store lets us read of each type that holds any. */
   oldestWellness?(): Promise<Record<string, number>>;
+}
+
+// The store never says which types were refused, and a refused type reads as empty, so only
+// a type that holds data now is one the read can say anything about.
+const APPLE_KINDS: Record<string, PlatformWellnessKind> = {
+  restingHr: 'restingHr',
+  sdnn: 'hrv',
+  bodyMass: 'weight',
+  sleep: 'sleep',
+  steps: 'steps',
+};
+
+function coveredKinds(found: Record<string, number>): PlatformWellnessKind[] {
+  return Object.keys(found).flatMap((name) => (APPLE_KINDS[name] ? [APPLE_KINDS[name]] : []));
 }
 
 /** Run one read. A denied grant reads nothing and writes nothing. */
@@ -74,7 +88,9 @@ export async function syncAppleWellness(
     APPLE_HRV_METHOD,
     engine,
     reading,
-    today
+    today,
+    undefined,
+    { kinds: coveredKinds(found) }
   );
   if (widened) {
     const next = { ...kept };

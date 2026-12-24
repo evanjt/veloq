@@ -16,7 +16,6 @@ import {
   attemptTime,
   distanceUnit,
   distanceValue,
-  elapsed,
   km,
   kmh,
   dayText,
@@ -722,12 +721,12 @@ function Stats({ performance }: { performance: Performance }) {
             <th scope="row">{t(`connectPage.sections.${row.direction}`)}</th>
             <td data-numeric>{row.count}</td>
             <td data-numeric>
-              {row.best === null ? null : elapsed(row.best * 1000)}
+              {row.best === null ? null : attemptTime(row.best)}
               {row.record ? (
                 <Badge tone="record">{t('connectPage.sections.statusRecord')}</Badge>
               ) : null}
             </td>
-            <td data-numeric>{row.avgTime === null ? null : elapsed(row.avgTime * 1000)}</td>
+            <td data-numeric>{row.avgTime === null ? null : attemptTime(row.avgTime)}</td>
             <td>{row.last === null ? null : dayText(row.last)}</td>
           </tr>
         ))}
@@ -822,7 +821,7 @@ function OverTime({
       {named ? (
         <p className="meta" role="status">
           <a href={`#/activity/${encodeURIComponent(named.activityId)}`}>{named.name}</a>
-          {` · ${dayText(named.date)} · ${elapsed(named.seconds * 1000)}`}
+          {` · ${dayText(named.date)} · ${attemptTime(named.seconds)}`}
         </p>
       ) : null}
     </div>
@@ -851,7 +850,7 @@ function Spread({
           binned={bins}
           label={t('connectPage.sections.spreadChart')}
           empty={t('connectPage.routes.noAttempts')}
-          format={(seconds) => elapsed(seconds * 1000)}
+          format={attemptTime}
           count={(n) => String(Math.round(n))}
           binText={binText}
           xTitle={t('connectPage.facts.time')}
@@ -1027,7 +1026,8 @@ function Laps({
     batch.run(
       writes as Write[],
       message,
-      undoOf(writes) as Write[],
+      // Only the writes the phone accepted are taken back, from the laps as they stood before.
+      (answers) => undoOf(writes.slice(0, answers.length), built) as Write[],
       t('connectPage.sections.undo')
     );
   const exports = useSelectionExport<LapRow>('activity', (row) => ({
@@ -1164,7 +1164,7 @@ function Laps({
       header: t('connectPage.facts.time'),
       numeric: true,
       sortable: true,
-      cell: (row) => elapsed(row.time * 1000),
+      cell: (row) => attemptTime(row.time),
     },
     {
       key: 'speed',

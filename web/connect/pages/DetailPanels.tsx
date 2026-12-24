@@ -8,7 +8,7 @@ import { formatDecimal, formatSigned } from '@/shared/format';
 import { efficiencyReference } from '@/shared/format/efficiencyReference';
 import { formatDateSpan } from '@/shared/format/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import { elapsed } from '../format';
+import { attemptTime } from '../format';
 import { experimentalPanels, INSIGHT_SETTING_KEYS, insightsSettings } from '../insights';
 import { panelsOf, yearPeriod, type EfficiencyRow, type Performance } from '../routesDetail';
 import type { Direction } from '../sectionDetail';
@@ -59,9 +59,10 @@ export function DetailPanels({
 }) {
   const { t } = useTranslation();
   const settings = useRead('settings.get', { keys: INSIGHT_SETTING_KEYS });
+  const profile = useRead('settings.profile', {});
   const panels = panelsOf(performance, direction, experimentalPanels(settings.data));
-  // The unit choice the phone stored, read as the insights bundle reads it.
-  const isMetric = insightsSettings(settings.data, '').isMetric;
+  // The unit system the engine resolved for the athlete, as the insights cards read it.
+  const isMetric = insightsSettings(settings.data, profile.data?.unitSystem).isMetric;
   const label = (key: string) => t(`connectPage.panels.${key}` as ParseKeys);
   // An interval that spans zero names no change.
   const wallClock = (seconds: number | null) =>
@@ -91,7 +92,7 @@ export function DetailPanels({
                 <td data-numeric>{row.traversals}</td>
                 <td data-numeric>{row.activities}</td>
                 <td data-numeric>
-                  {row.bestTime === null ? null : elapsed(row.bestTime * 1000)}
+                  {row.bestTime === null ? null : attemptTime(row.bestTime)}
                   {row.record ? <Badge tone="record">{label('record')}</Badge> : null}
                 </td>
               </tr>

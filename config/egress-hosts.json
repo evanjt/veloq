@@ -31,6 +31,12 @@
       "switch": "3D terrain being shown"
     },
     {
+      "host": "exp.host",
+      "owner": "src/features/settings/lib/notifications/pushTokenRegistration.ts",
+      "reveals": "a device id, the app id, the project id and the phone's push token, sent by the push library when notifications are first turned on",
+      "switch": "push notifications turned on"
+    },
+    {
       "host": "personal.connectapi.garmin.com",
       "owner": "modules/veloqrs/rust/veloqrs/src/net/garmin/endpoints.rs",
       "reveals": "the athlete's own Garmin key and the activities and days read",

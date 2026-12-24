@@ -12,6 +12,7 @@ use crate::strength::aggregate::aggregate_strength_sets;
 use crate::strength::catalogue::{self, Equipment};
 use crate::strength::loading::{self, BarKind, EquipmentSetup, FixedKind, Loading};
 use crate::strength::muscles::exercise_muscle_groups;
+use crate::strength::watch_link::working_no;
 use crate::strength::weight::{
     WeightUnit, display_plate_weight, display_weight, step_sizes, step_weight_kg,
 };
@@ -156,9 +157,12 @@ pub struct FocusSet {
     pub exercise_category: u16,
     /// Unit: identifier.
     pub exercise_name: Option<u16>,
-    /// One-based, so a screen can say "set 2 of 3".
+    /// The working number, one-based and skipping warm-ups, so a screen says "set 2 of 3" as
+    /// the set's own row does. A warm-up has no working number: it holds its place among the
+    /// warm-ups and `warm_up` says to name it so.
     /// Unit: index.
     pub set_number: u32,
+    /// The working sets of the exercise, warm-ups left out.
     /// Unit: count.
     pub set_count: u32,
     /// Unit: count.
@@ -262,8 +266,13 @@ fn focus_set(
     Some(FocusSet {
         exercise_category: found.exercise_category,
         exercise_name: found.exercise_name,
-        set_number: set + 1,
-        set_count: found.sets.len() as u32,
+        set_number: working_no(&found.sets, set as usize).unwrap_or_else(|| {
+            found.sets[..=set as usize]
+                .iter()
+                .filter(|s| s.warm_up)
+                .count() as u32
+        }),
+        set_count: found.sets.iter().filter(|s| !s.warm_up).count() as u32,
         reps: row.reps,
         weight_kg: row.weight_kg,
         display_weight: row.weight_kg.map(|kg| display_weight(kg, unit)),
@@ -273,7 +282,7 @@ fn focus_set(
         weight_up_kg: step_weight_kg(current_kg, equipment, unit, 1),
         duration_secs: row.duration_secs,
         warm_up: row.warm_up,
-        muscles: exercise_muscle_groups(found.exercise_category)
+        muscles: exercise_muscle_groups(found.exercise_category, found.exercise_name)
             .into_iter()
             .map(|m| crate::FfiMuscleGroup {
                 slug: m.slug,
@@ -490,6 +499,63 @@ mod tests {
             )
             .is_err()
         );
+    }
+
+    #[test]
+    fn a_set_after_a_warm_up_is_numbered_as_its_row_numbers_it() {
+        let mut lift = exercise(0, 4);
+        lift.sets[0].warm_up = true;
+        let mut s = session(vec![lift]);
+        s.complete_set(0, 0, None, NOW).unwrap();
+        let focus = s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default());
+        let current = focus.current.unwrap();
+        assert_eq!((current.set_number, current.set_count), (1, 3));
+        assert!(!current.warm_up);
+    }
+
+    #[test]
+    fn next_set_in_a_superset_walks_the_rounds_and_stays_while_sets_remain() {
+        let mut s = session(vec![exercise(0, 3), exercise(7, 3), exercise(23, 2)]);
+        s.group_exercises(1, 0).unwrap();
+        s.apply(&LiveEdit::NextSet, NOW).unwrap();
+        assert_eq!(position(&s), (1, 0));
+        s.apply(&LiveEdit::NextSet, NOW).unwrap();
+        assert_eq!(position(&s), (0, 1));
+
+        let mut s = session(vec![exercise(0, 3), exercise(7, 3), exercise(23, 2)]);
+        s.group_exercises(1, 0).unwrap();
+        for set in 0..3 {
+            s.complete_set(0, set, None, NOW).unwrap();
+        }
+        s.apply(
+            &LiveEdit::Focus {
+                exercise: 1,
+                set: 0,
+            },
+            NOW,
+        )
+        .unwrap();
+        assert!(
+            s.focus_state(WeightUnit::Kilogram, &EquipmentSetup::default())
+                .can_next_set
+        );
+        s.apply(&LiveEdit::NextSet, NOW).unwrap();
+        assert_eq!(position(&s), (1, 1));
+
+        let mut s = session(vec![exercise(0, 3), exercise(7, 3)]);
+        s.group_exercises(1, 0).unwrap();
+        s.apply(
+            &LiveEdit::Focus {
+                exercise: 1,
+                set: 0,
+            },
+            NOW,
+        )
+        .unwrap();
+        s.complete_set(1, 0, None, NOW).unwrap();
+        assert_eq!(position(&s), (0, 0));
+        s.complete_set(0, 0, None, NOW).unwrap();
+        assert_eq!(position(&s), (0, 1));
     }
 
     #[test]

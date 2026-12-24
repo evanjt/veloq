@@ -8,9 +8,10 @@ import type { Facts } from './pages/ActivityPage';
 import {
   cadenceUnitLabel,
   totalClock,
-  elapsed,
+  attemptTime,
   km,
   kmh,
+  speedOf,
   unitSystemNow,
   climb,
   temperature,
@@ -22,6 +23,7 @@ import type {
   FfiActivityRange,
   FfiActivityRecord,
   FfiSourceKind,
+  FfiFilledSeries,
   FfiSuppliedPart,
   Methods,
 } from './schema';
@@ -190,6 +192,10 @@ function bandOf(value: number | null | undefined, bands: readonly Band[]): numbe
   return band?.zone;
 }
 
+/** A short time with its seconds, `0:45`; null for none. */
+const durationOf = (seconds: number | null | undefined) =>
+  seconds == null ? null : attemptTime(seconds);
+
 const rowOf = (
   section: { id: string; name: string | null; distanceMeters: number },
   portion?: Portion
@@ -275,8 +281,24 @@ export function statGroups(input: {
     [
       'speed',
       [
-        ['averageSpeed', kmh(summary?.shownAverageSpeed ?? summary?.averageSpeed)],
-        ['topSpeed', kmh(summary?.maxSpeed)],
+        [
+          'averageSpeed',
+          speedOf(
+            record.sportType,
+            summary?.shownAverageSpeed ?? summary?.averageSpeed,
+            summary?.shownAveragePaceMetricText,
+            summary?.shownAveragePaceImperialText
+          ),
+        ],
+        [
+          'topSpeed',
+          speedOf(
+            record.sportType,
+            summary?.maxSpeed,
+            summary?.maxPaceMetricText,
+            summary?.maxPaceImperialText
+          ),
+        ],
       ],
     ],
     [
@@ -355,8 +377,8 @@ export function rangeGroups(range: FfiActivityRange | null | undefined): StatGro
       'time',
       [
         ['distance', km(range.distance || null)],
-        ['movingTime', totalClock(range.movingSeconds)],
-        ['elapsedTime', totalClock(range.elapsedSeconds)],
+        ['movingTime', durationOf(range.movingSeconds)],
+        ['elapsedTime', durationOf(range.elapsedSeconds)],
         ['climbing', climb(range.climb)],
         ['descent', climb(range.descent)],
         [
@@ -437,7 +459,12 @@ export function fitToSave(
 const rides = (count: number) => `${count} ${count === 1 ? 'ride' : 'rides'}`;
 const signed = (value: number) => `${value < 0 ? '-' : '+'}${Math.abs(value).toFixed(1)}`;
 
-/** The line a ride names its one source with, as the phone's header does. */
+/**
+ * The line a ride names its one source with, as the phone's header does. The
+ * page reads its own bundle, which carries no `activity` namespace, so each
+ * single-source line here is a copy of the phone's key in every locale. The
+ * locale tests hold each copy equal to the phone's line.
+ */
 const PROVENANCE_KEYS = {
   intervals: 'connectPage.activity.provenance.intervals',
   garmin: 'connectPage.activity.provenance.garminOnPhone',
@@ -478,13 +505,20 @@ const FROM_KEYS = {
 export function sourceTextOf(
   provenance: FfiSourceKind | null | undefined,
   suppliedParts: readonly FfiSuppliedPart[] | null | undefined,
-  t: TFunction
+  t: TFunction,
+  filledSeries?: readonly FfiFilledSeries[] | null
 ): string | null {
-  const parts = (suppliedParts ?? []).flatMap((held) =>
-    Object.hasOwn(PART_KEYS, held.part)
-      ? [{ key: PART_KEYS[held.part as keyof typeof PART_KEYS], source: held.source }]
-      : []
-  );
+  const filledFrom = (filledSeries ?? []).map((filled) => ({ part: 'series', source: filled.source }));
+  const parts = [...(suppliedParts ?? []), ...filledFrom]
+    .flatMap((held) =>
+      Object.hasOwn(PART_KEYS, held.part)
+        ? [{ key: PART_KEYS[held.part as keyof typeof PART_KEYS], source: held.source }]
+        : []
+    )
+    .filter(
+      (held, at, all) =>
+        all.findIndex((other) => other.key === held.key && other.source === held.source) === at
+    );
   if (new Set(parts.map((held) => held.source)).size > 1) {
     return parts
       .map((held) =>
@@ -515,7 +549,7 @@ function passesOf(
         key: `${pass.sectionId}:${pass.direction}:${pass.startIndex}`,
         id: pass.sectionId,
         name: pass.sectionName || pass.sectionId,
-        lapTime: elapsed(pass.lapTime * 1000),
+        lapTime: attemptTime(pass.lapTime),
         rank: pass.rank,
         pr: pass.isPr,
         history: pass.historyTimes,
@@ -533,12 +567,12 @@ function standingOf(
     id: group.groupId,
     name: group.customName ?? group.groupId,
     rides: rides(group.activityIds.length),
-    best: group.bestTime == null ? '' : elapsed(group.bestTime * 1000),
-    average: group.avgTime == null ? '' : elapsed(group.avgTime * 1000),
+    best: group.bestTime == null ? '' : attemptTime(group.bestTime),
+    average: group.avgTime == null ? '' : attemptTime(group.avgTime),
     gap:
       group.bestTime == null || movingTime == null
         ? ''
-        : `${movingTime - group.bestTime < 0 ? '-' : '+'}${elapsed(Math.abs(movingTime - group.bestTime) * 1000)}`,
+        : `${movingTime - group.bestTime < 0 ? '-' : '+'}${attemptTime(Math.abs(movingTime - group.bestTime))}`,
     bestActivityId: group.bestActivityId,
   }));
 }
@@ -646,7 +680,7 @@ export function factsOfDetail(
       const band = bandOf(lap.averageWatts, powerBands) ?? bandOf(lap.averageHeartrate, heartBands);
       return {
         name: lap.label ?? KIND[lap.kind] ?? 'Interval',
-        time: totalClock(lap.movingTime) ?? '',
+        time: durationOf(lap.movingTime) ?? '',
         distance: km(lap.distance) ?? '',
         portion: { from: lap.startIndex, to: lap.endIndex },
         seconds: lap.movingTime ?? null,

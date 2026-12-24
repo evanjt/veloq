@@ -14,7 +14,8 @@ use std::path::{Path, PathBuf};
 use rusqlite::Connection;
 
 use super::library_export_tests::{
-    RECOVERY_KEY, all, export, export_sealed, read, sampled, sealing, seed_ride_tables, seeded,
+    RECOVERY_KEY, all, export, export_sealed, fit_file, read, sampled, sealing, seed_ride_tables,
+    seeded,
 };
 use crate::persistence::PersistentEngine;
 use crate::persistence::archive_import::{
@@ -171,15 +172,102 @@ fn an_import_the_library_moved_under_stores_no_further_ride() {
     let path = export(&seeded(), dir.path(), "all.zip", all());
     let target = fresh();
     let prepared = prepare(&path, ArchiveKey::None).unwrap();
-    let asked = std::cell::Cell::new(0);
 
     let outcome = import_rides_until(&target.db, &path, &prepared, &mut no_fit, &|| {
-        asked.set(asked.get() + 1);
-        asked.get() > 1
+        count(&target.db, "SELECT COUNT(*) FROM activity_bodies") >= 1
     });
 
     assert!(outcome.is_err());
     assert_eq!(count(&target.db, "SELECT COUNT(*) FROM activity_bodies"), 1);
+}
+
+/// Scenario: the athlete chooses Delete library while an import is between
+/// its check for a stop and a ride's write, so the wipe commits first.
+///
+/// Expected behaviour: the stop is asked again inside the write's own
+/// transaction, so nothing lands in the emptied library.
+#[test]
+fn an_import_stores_no_ride_into_a_library_wiped_after_the_stop_check() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = export(&seeded(), dir.path(), "all.zip", all());
+    let target = fresh();
+    let prepared = prepare(&path, ArchiveKey::None).unwrap();
+    let wiped = std::cell::Cell::new(false);
+
+    let outcome = import_rides_until(&target.db, &path, &prepared, &mut no_fit, &|| {
+        wiped.replace(true)
+    });
+
+    assert!(outcome.is_err());
+    assert_eq!(count(&target.db, "SELECT COUNT(*) FROM activity_bodies"), 0);
+    assert_eq!(count(&target.db, "SELECT COUNT(*) FROM activities"), 0);
+}
+
+/// Scenario: the app goes to the background while an import is inside one
+/// ride's write.
+///
+/// Expected behaviour: the suspension is not quiet until that write ends, and
+/// the next ride waits for the resume.
+#[test]
+fn an_import_is_held_by_the_suspension_inside_each_rides_write() {
+    use crate::persistence::suspension::{
+        entered_background, prepare_for_suspension, resume_after_suspension,
+    };
+    use std::sync::mpsc;
+    use std::time::Duration;
+
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::tempdir().unwrap();
+    let path = export(&seeded(), dir.path(), "all.zip", all());
+    let db_path = dir.path().join("target.db");
+    drop(PersistentEngine::new(db_path.to_str().unwrap()).unwrap());
+    let prepared = prepare(&path, ArchiveKey::None).unwrap();
+    let (entered_tx, entered_rx) = mpsc::channel();
+    let (release_tx, release_rx) = mpsc::channel::<()>();
+    let (done_tx, done_rx) = mpsc::channel();
+    let import_path = path.clone();
+    let worker = crate::threads::spawn_named("veloq-test-imp", move || {
+        let conn =
+            crate::persistence::seal::pack_run::open_run_connection(db_path.to_str().unwrap())
+                .unwrap();
+        // The second ask is the one inside the first ride's transaction.
+        let asked = std::cell::Cell::new(0);
+        let stop = || {
+            asked.set(asked.get() + 1);
+            if asked.get() == 2 {
+                entered_tx.send(()).unwrap();
+                release_rx.recv().unwrap();
+            }
+            false
+        };
+        let done = import_rides_until(&conn, &import_path, &prepared, &mut no_fit, &stop).unwrap();
+        done_tx.send(done.stored).unwrap();
+    });
+    entered_rx.recv_timeout(Duration::from_secs(10)).unwrap();
+
+    entered_background();
+    let (quiet_tx, quiet_rx) = mpsc::channel();
+    let suspender = std::thread::spawn(move || {
+        quiet_tx
+            .send(prepare_for_suspension(Duration::from_secs(10)))
+            .unwrap();
+    });
+    assert!(
+        quiet_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the suspension is not quiet while a ride is being written"
+    );
+
+    release_tx.send(()).unwrap();
+    assert_eq!(quiet_rx.recv_timeout(Duration::from_secs(10)), Ok(true));
+    suspender.join().unwrap();
+    assert!(
+        done_rx.recv_timeout(Duration::from_millis(300)).is_err(),
+        "the next ride waits for the resume"
+    );
+
+    resume_after_suspension();
+    assert_eq!(done_rx.recv_timeout(Duration::from_secs(10)), Ok(2));
+    worker.join().unwrap();
 }
 
 /// The kept originals of a library without their keys, which an import
@@ -234,6 +322,78 @@ fn a_gpx_or_tcx_original_survives_the_open_export_and_its_import() {
     import(&mut target, &path, ArchiveKey::None);
 
     assert_eq!(original_rows(&target.db), held);
+}
+
+/// The files held beside the originals of a library without their keys, as
+/// [`original_rows`] names the originals: what each file is, where it came from,
+/// how long it is and its digest.
+fn extra_rows(db: &Connection) -> Vec<(String, String, i64, Vec<u8>)> {
+    db.prepare("SELECT format, source, raw_len, sha256 FROM ride_original_extras ORDER BY sha256")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// Scenario: one ride keeps a health session's text as its original, and another
+/// keeps a GPX original with a FIT file held beside it. The open export of the
+/// library is imported into a fresh one.
+///
+/// Expected behaviour: the health original and the file beside the GPX come back
+/// with the originals, each with its source, length and digest, and nothing is
+/// refused.
+#[test]
+fn a_health_original_and_the_files_beside_a_gpx_survive_the_open_export_and_its_import() {
+    use crate::persistence::SourceKind;
+    use crate::persistence::originals::{keep_original, set_aside};
+    let dir = tempfile::tempdir().unwrap();
+    let source = seeded();
+    keep_original(
+        &source.db,
+        "file-1",
+        SourceKind::HealthConnect,
+        "health",
+        br#"{"sessions":[]}"#,
+        1_700_000_003,
+    )
+    .unwrap();
+    keep_original(
+        &source.db,
+        "i-1001",
+        SourceKind::Files,
+        "gpx",
+        b"<gpx version=\"1.1\"></gpx>",
+        1_700_000_004,
+    )
+    .unwrap();
+    set_aside(
+        &source.db,
+        "i-1001",
+        SourceKind::Garmin,
+        "fit",
+        &fit_file(),
+        1_700_000_005,
+    )
+    .unwrap();
+    let held = original_rows(&source.db);
+    let held_extras = extra_rows(&source.db);
+    assert!(
+        held.iter().any(|row| row.0 == "health"),
+        "the health original was not kept: {held:?}"
+    );
+    assert!(
+        !held_extras.is_empty(),
+        "the GPX ride holds no file beside its original"
+    );
+    let path = export(&source, dir.path(), "all.zip", all());
+    let mut target = fresh();
+
+    let (_, rides) = import(&mut target, &path, ArchiveKey::None);
+
+    assert_eq!(rides.refused, 0);
+    assert_eq!(original_rows(&target.db), held);
+    assert_eq!(extra_rows(&target.db), held_extras);
 }
 
 #[test]
@@ -300,6 +460,72 @@ fn a_pack_the_manifest_lists_and_the_zip_lacks_is_counted_refused() {
 
     assert_eq!(rides.stored, 1);
     assert_eq!(rides.refused, 1);
+}
+
+/// Scenario: an encrypted export has one damaged object, in its sealed bytes or
+/// in its zip entry, and every other object is sound.
+///
+/// Expected behaviour: every sound ride is stored, the damaged object is counted
+/// refused, and the import does not end in an error.
+#[test]
+fn one_damaged_object_does_not_stop_the_sound_rides_coming_back() {
+    use crate::persistence::seal::pack::{manifest_name, pack_name, wellness_name};
+
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = sealing();
+    let whole = export_sealed(&sampled(), dir.path(), "all.sealed.zip", None, &sealing);
+    let december = pack_name(&sealing.key_id, "2023-12".parse().unwrap());
+    // (the object, the rides stored, the refused count)
+    let cases = [
+        (wellness_name(&sealing.key_id), 2, 1),
+        (manifest_name(&sealing.key_id), 2, 1),
+        (december, 1, 1),
+    ];
+    for (object, stored, refused) in cases {
+        for in_zip in [false, true] {
+            let mut kept = entries_of(&whole);
+            let mut raw = None;
+            for (name, bytes) in &mut kept {
+                if *name == object {
+                    if in_zip {
+                        raw = Some(bytes.clone());
+                    } else {
+                        *bytes.last_mut().unwrap() ^= 0xff;
+                    }
+                }
+            }
+            let borrowed: Vec<(&str, &[u8])> = kept
+                .iter()
+                .map(|(name, bytes)| (name.as_str(), bytes.as_slice()))
+                .collect();
+            let path = zip_of(dir.path(), "damaged.sealed.zip", &borrowed);
+            if let Some(raw) = raw {
+                let mut file = std::fs::read(&path).unwrap();
+                let at = file
+                    .windows(raw.len())
+                    .position(|window| window == raw)
+                    .unwrap();
+                file[at + raw.len() - 1] ^= 0xff;
+                std::fs::write(&path, file).unwrap();
+            }
+            let mut target = fresh();
+
+            let (_, rides) = import(
+                &mut target,
+                &path,
+                ArchiveKey::Secret(RECOVERY_KEY.as_bytes()),
+            );
+
+            let case = format!("{object}, damaged in the zip entry: {in_zip}");
+            assert_eq!(rides.stored, stored, "{case}");
+            assert_eq!(rides.refused, refused, "{case}");
+            assert_eq!(
+                count(&target.db, "SELECT COUNT(*) FROM activity_bodies"),
+                i64::from(stored),
+                "{case}"
+            );
+        }
+    }
 }
 
 #[test]
@@ -437,6 +663,7 @@ fn phone_recording(id: &str, status: &str, fit_path: &str) -> FfiRecordingEntry 
         athlete_id: Some("athlete-1".to_string()),
         notes: None,
         rpe: None,
+        name_typed: None,
         uploads: Vec::new(),
     }
 }

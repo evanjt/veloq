@@ -35,6 +35,9 @@ import { sessionGuidanceCue } from '@/features/recording/lib/guidanceCue';
 import { liveMock, settleVariants, useVariant } from '../__shared__/moduleVariants';
 import { saveRecordingBackup } from '@/features/recording/lib/storage/recordingBackup';
 import { BACKUP_INTERVAL_MS } from '@/features/recording/lib/constants';
+import { ingestFix } from '@/features/recording/lib/fixIngestion';
+import { setAutoPauseDetector } from '@/features/recording/lib/manualPause';
+import { createAutoPauseDetector } from '@/features/recording/lib/autoPause';
 
 jest.mock('@/shared/storage', () =>
   require('../__shared__/moduleVariants').variants('@/shared/storage', [
@@ -946,6 +949,66 @@ describe('RecordingStore', () => {
             jest.setSystemTime(T - 600_000 + 40_000);
             useRecordingStore.getState().observeFixClock(T + 10_000);
             expect(useRecordingStore.getState().fixClock.offset).toBe(600_000);
+          });
+
+          it('does not finish a timed step early when the phone clock is behind', () => {
+            jest.setSystemTime(T - 600_000);
+            useRecordingStore.getState().startRecording('Ride', 'gps');
+            useRecordingStore.getState().followWorkout({
+              name: 'Plan',
+              lines: [
+                { kind: 'work', text: 'Warm up', durationSeconds: 600 },
+                { kind: 'work', text: 'Main', durationSeconds: 600 },
+              ],
+            });
+            for (let i = 1; i <= 5; i++) {
+              jest.setSystemTime(T - 600_000 + i * 1000);
+              useRecordingStore
+                .getState()
+                .addGpsPoint(makePoint({ latitude: 45 + i * 0.00005, timestamp: T + i * 1000 }));
+            }
+            expect(useRecordingStore.getState().streams.time.length).toBeGreaterThan(0);
+            expect(useRecordingStore.getState().workout?.follow.index).toBe(0);
+          });
+
+          it('puts an auto-pause at the stop on the phone clock when it is ahead', () => {
+            setAutoPauseDetector(
+              createAutoPauseDetector({
+                enabled: true,
+                speedThreshold: 1,
+                durationThreshold: 5000,
+              })
+            );
+            try {
+              jest.setSystemTime(T + 600_000);
+              useRecordingStore.getState().startRecording('Ride', 'gps');
+              const fixAt = (second: number, speed: number) => {
+                jest.setSystemTime(T + 600_000 + second * 1000);
+                ingestFix(
+                  {
+                    latitude: 45 + second * 0.00005,
+                    longitude: 10,
+                    altitude: 100,
+                    accuracy: 5,
+                    altitudeAccuracy: 5,
+                    heading: 0,
+                    speed,
+                  },
+                  T + second * 1000,
+                  { drivesAutoPause: true }
+                );
+              };
+              for (let s = 1; s <= 120; s++) fixAt(s, 5);
+              for (let s = 121; s <= 180; s++) fixAt(s, 0);
+              for (let s = 181; s <= 190; s++) fixAt(s, 5);
+              const { pauseIntervals, status } = useRecordingStore.getState();
+              expect(status).toBe('recording');
+              expect(pauseIntervals).toHaveLength(1);
+              expect(pauseIntervals[0].start).toBeCloseTo(121, 0);
+              expect(pauseIntervals[0].end - pauseIntervals[0].start).toBeCloseTo(60, 0);
+            } finally {
+              setAutoPauseDetector(null);
+            }
           });
 
           it('resets the offset when a new ride starts', () => {

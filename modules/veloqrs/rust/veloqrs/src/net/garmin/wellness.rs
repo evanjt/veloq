@@ -57,6 +57,16 @@ fn day_of<'a>(
     }))
 }
 
+/// What a wellness request over a range gave: the days folded from the answers
+/// that came back, and the kinds that did not.
+#[derive(Debug, Default)]
+pub struct WellnessAnswer {
+    pub days: Vec<GarminDay>,
+    /// The answers that failed, by kind. The days they would have given are
+    /// still owed.
+    pub failed: Vec<&'static str>,
+}
+
 /// Fold the five answers into one record per day, ordered by date. A day in any
 /// answer appears once, holding each answer's entry for it whole. Garmin's
 /// grams become kilograms here and nowhere else.

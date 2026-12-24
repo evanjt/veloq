@@ -48,7 +48,7 @@ pub struct WellnessRow {
 
 /// One day a health platform measured: the fields it can give, and how its
 /// HRV was measured. A platform writes no load, score or self-report.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiHealthPlatformDay")]
 pub struct HealthPlatformDay {
@@ -64,36 +64,22 @@ pub struct HealthPlatformDay {
     pub steps: Option<f64>,
 }
 
-/// A platform total of zero seconds is the platform saying the day holds no
-/// sleep, which a corrected read of the nights gives a day an earlier read
-/// filed a part of one under. Clears the source's stored total of each such
-/// day and keeps the day only where it gives another figure or held a row, so
-/// a day that held nothing is not made.
-fn clear_zero_sleep(
-    conn: &rusqlite::Connection,
-    source: crate::persistence::wellness_resolve::Source,
-    days: Vec<super::wellness_store::UpstreamDay>,
-) -> SqlResult<Vec<super::wellness_store::UpstreamDay>> {
-    let mut clear = conn.prepare_cached(
-        "UPDATE wellness_upstream SET sleep_secs = NULL
-         WHERE date = ?1 AND source = ?2 AND sleep_secs IS NOT NULL",
-    )?;
-    let mut kept = Vec::with_capacity(days.len());
-    for mut day in days {
-        if day.sleep_secs == Some(0) {
-            day.sleep_secs = None;
-            let cleared = clear.execute(rusqlite::params![day.date, source.as_str()])? > 0;
-            let gives = day.hrv.is_some()
-                || day.resting_hr.is_some()
-                || day.weight.is_some()
-                || day.steps.is_some();
-            if !cleared && !gives {
-                continue;
-            }
-        }
-        kept.push(day);
-    }
-    Ok(kept)
+/// What one health read covered: every day from `from` to `to`, both
+/// included, and the figure types the read asked the store for. A covered
+/// figure the read does not give on a covered day is one the store no longer
+/// holds, so the platform's stored figure of that day is cleared. A type not
+/// listed keeps its stored figures, which is how a withdrawn permission leaves
+/// the history it granted.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiHealthReadCoverage")]
+pub struct HealthReadCoverage {
+    /// ISO-8601 YYYY-MM-DD
+    pub from: String,
+    /// ISO-8601 YYYY-MM-DD
+    pub to: String,
+    /// `hrv`, `restingHr`, `weight`, `sleep` or `steps`.
+    pub kinds: Vec<String>,
 }
 
 /// The HRV methods a day can be stored under. RMSSD and SDNN are on different
@@ -308,6 +294,20 @@ impl PersistentEngine {
         kind: FfiSourceKind,
         days: &[HealthPlatformDay],
     ) -> SqlResult<Vec<String>> {
+        self.write_health_platform_read(kind, days, None)
+    }
+
+    /// One health read: the days it holds, and what it covered. Within the
+    /// coverage, the platform's stored figure of a covered type that the read
+    /// does not give is cleared, then the days merge in. The coverage is
+    /// honoured with no days, since a read that finds nothing is the store
+    /// saying every covered figure is gone.
+    pub fn write_health_platform_read(
+        &mut self,
+        kind: FfiSourceKind,
+        days: &[HealthPlatformDay],
+        coverage: Option<&HealthReadCoverage>,
+    ) -> SqlResult<Vec<String>> {
         use crate::persistence::wellness_resolve::Source;
         let source = match kind {
             FfiSourceKind::HealthConnect => Source::HEALTH_CONNECT,
@@ -319,7 +319,8 @@ impl PersistentEngine {
                 )));
             }
         };
-        if days.is_empty() {
+        let coverage = coverage.filter(|c| !c.kinds.is_empty());
+        if days.is_empty() && coverage.is_none() {
             return Ok(Vec::new());
         }
         let upstream: Vec<_> = days
@@ -336,9 +337,18 @@ impl PersistentEngine {
             })
             .collect();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        let upstream = clear_zero_sleep(&tx, source, upstream)?;
-        let changed = super::wellness_store::write_merged_days(&tx, source, &upstream)?;
+        let mut changed = match coverage {
+            Some(coverage) => {
+                super::wellness_store::clear_uncovered(&tx, source, coverage, &upstream)?
+            }
+            None => Vec::new(),
+        };
+        changed.extend(super::wellness_store::write_merged_days(
+            &tx, source, &upstream,
+        )?);
         tx.commit()?;
+        changed.sort();
+        changed.dedup();
         Ok(changed)
     }
 

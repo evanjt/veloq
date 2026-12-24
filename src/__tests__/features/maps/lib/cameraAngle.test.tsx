@@ -4,6 +4,7 @@ import {
   calculateTerrainCamera,
   calculateFlatCamera,
   isLikelyInterestingTerrain,
+  terrainPoseRedrawOwed,
   resolveTerrain3D,
   SMART_3D_MIN_RELIEF_M,
   type TerrainCamera,
@@ -593,5 +594,40 @@ describe('smart3DHint', () => {
         resolveTerrain3D({ ...base, gain: SMART_3D_MIN_RELIEF_M - 1, distance: 1000 }).show3D
       ).toBe(false);
     });
+  });
+});
+
+describe('terrainPoseRedrawOwed', () => {
+  const stored = { bearing: 150, pitch: 30 };
+
+  it('owes a redraw to a picture drawn at another angle than the stored one', () => {
+    expect(terrainPoseRedrawOwed({ bearing: 96, pitch: 52 }, stored, 'sheet')).toBe(true);
+  });
+
+  it('owes one to a picture that recorded no angle', () => {
+    expect(terrainPoseRedrawOwed(null, stored, 'sheet')).toBe(true);
+  });
+
+  it('owes none when the engine has stored no angle', () => {
+    expect(terrainPoseRedrawOwed({ bearing: 96, pitch: 52 }, null, 'sheet')).toBe(false);
+  });
+
+  it('owes none to a picture at the stored angle, within a small tolerance', () => {
+    expect(terrainPoseRedrawOwed({ bearing: 150.4, pitch: 29.6 }, stored, 'sheet')).toBe(false);
+  });
+
+  it('compares a bearing round the circle: the picture records -40 for a stored 320', () => {
+    const turned = { bearing: 320, pitch: 40 };
+    expect(terrainPoseRedrawOwed({ bearing: -40, pitch: 40 }, turned, 'sheet')).toBe(false);
+    expect(terrainPoseRedrawOwed({ bearing: 320, pitch: 40 }, turned, 'sheet')).toBe(false);
+    const across = { bearing: 182, pitch: 40 };
+    expect(terrainPoseRedrawOwed({ bearing: -178, pitch: 40 }, across, 'sheet')).toBe(false);
+    expect(terrainPoseRedrawOwed({ bearing: -35, pitch: 40 }, turned, 'sheet')).toBe(true);
+  });
+
+  it('leaves a picture drawn for another window class, so a fold never redraws it', () => {
+    const drawn = { bearing: 96, pitch: 52, windowClass: 'panel' };
+    expect(terrainPoseRedrawOwed(drawn, stored, 'sheet')).toBe(false);
+    expect(terrainPoseRedrawOwed(drawn, stored, 'panel')).toBe(true);
   });
 });

@@ -391,7 +391,10 @@ fn repair_one(
         }
     };
     match outcome {
-        Repaired::Lost => part_repairs::mark_lost(&engine.db, id, part, now)?,
+        Repaired::Lost => {
+            part_repairs::mark_lost(&engine.db, id, part, now)?;
+            part_repairs::clear_stamp_of_absent(&engine.db, id, part)?;
+        }
         Repaired::Owed => {}
         _ => part_repairs::settle(&engine.db, id, part)?,
     }

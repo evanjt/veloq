@@ -17,8 +17,9 @@
  * - INTERVALS_CLIENT_ID: OAuth client ID
  * - INTERVALS_CLIENT_SECRET: OAuth client secret
  * - OAUTH_RECORDS: Durable Object holding CSRF state and exchange codes
- * - OAUTH_STATES: KV namespace for webhook dedupe, and the sign-in records a build
- *   before the object left in it
+ * - PUSH_LEDGER: Durable Object holding the webhook's seen events and the pushes
+ *   awaiting a receipt
+ * - OAUTH_STATES: KV namespace holding the sign-in records a build before the object left in it
  * - DEVICE_TOKENS: KV namespace for push token storage
  * - WEBHOOK_SECRET: Shared secret from intervals.icu webhook config
  * - STATE_LIMIT, CALLBACK_LIMIT, TOKEN_LIMIT, REGISTER_LIMIT, UNREGISTER_LIMIT: the per-address
@@ -38,6 +39,7 @@ import { handleIntervalsWebhook } from './webhook';
 export { LinkRoom, LinkWake } from './link/worker';
 export { LegacyBudget } from './legacyBudget';
 export { OAuthRecords } from './oauthRecords';
+export { PushLedger } from './pushLedger';
 
 export default {
   async fetch(request: Request, env: Env): Promise<Response> {

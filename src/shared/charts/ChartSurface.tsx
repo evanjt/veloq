@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useMemo, useRef } from 'react';
+import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { useTranslation } from 'react-i18next';
 
@@ -12,6 +12,7 @@ import { useScreenReaderEnabled } from '@/shared/ui/useScreenReaderEnabled';
 import { chartStyles, spacing } from '@/theme';
 
 import type { ChartTable } from './chartSummary';
+import { ChartSurfaceContext, type ChartSurfaceReading } from './chartSurfaceContext';
 import { showDataPlacement } from './showDataPlacement';
 
 /**
@@ -127,20 +128,39 @@ export function ChartSurface({
     testID
   );
 
+  const [claims, setClaims] = useState(0);
+  const claim = useCallback(() => {
+    setClaims((n) => n + 1);
+    return () => setClaims((n) => n - 1);
+  }, []);
+  const showDataLabel = t('charts.showData');
+  const showDataAction = useMemo(
+    () => (showData ? { name: 'showData', label: showDataLabel, run: showData } : null),
+    [showData, showDataLabel]
+  );
+  const offered = useMemo<ChartSurfaceReading>(
+    () => ({ summary: spoken, showData: showDataAction, claim }),
+    [spoken, showDataAction, claim]
+  );
+  // An adjustable plot inside this surface speaks for it, so the surface is not an element.
+  const asImage = claims === 0;
+
   return (
     <>
       <View
         style={[styles.plot, chartStyles.plotDirection, style, heldProps.style]}
         testID={testID}
-        accessible
-        accessibilityRole="image"
-        accessibilityLabel={composeAccessibilityLabel(spoken)}
-        accessibilityState={heldProps.accessibilityState}
-        {...accessibleActions(
-          showData ? [{ name: 'showData', label: t('charts.showData'), run: showData }] : undefined
-        )}
+        {...(asImage
+          ? {
+              accessible: true,
+              accessibilityRole: 'image' as const,
+              accessibilityLabel: composeAccessibilityLabel(spoken),
+              accessibilityState: heldProps.accessibilityState,
+              ...accessibleActions(showDataAction ? [showDataAction] : undefined),
+            }
+          : {})}
       >
-        {children}
+        <ChartSurfaceContext.Provider value={offered}>{children}</ChartSurfaceContext.Provider>
       </View>
       {placement === 'inline' ? (
         <ChartShowDataButton table={table} reading={reading} testID={testID} flush={inCard} />

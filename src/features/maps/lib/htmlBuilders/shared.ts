@@ -635,23 +635,32 @@ export function visibleInsetScript(): string {
     // it by a quarter of its height over the centre. A map with no terrain query is left alone.
     window._veloqClearTerrain = function() {
       var map = window.map;
-      if (!map.queryTerrainElevation || !map.getFreeCameraOptions) return;
+      var transform = map.transform;
+      if (!map.queryTerrainElevation) return;
+      if (!transform || !transform.getCameraAltitude || !transform.getCameraLngLat) {
+        if (window._rn_log) window._rn_log('Terrain clearance skipped: the renderer has no camera reading');
+        return;
+      }
       for (var step = 0; step < 24; step++) {
-        var eye = map.getFreeCameraOptions().position;
         var below = map.queryTerrainElevation(map.getCenter());
-        var ground = map.queryTerrainElevation(eye.toLngLat());
-        var altitude = eye.toAltitude();
+        var ground = map.queryTerrainElevation(transform.getCameraLngLat());
+        var altitude = transform.getCameraAltitude();
         if (typeof below !== 'number' || typeof ground !== 'number') return;
         if (altitude - ground >= 0.25 * (altitude - below)) return;
         map.jumpTo({ zoom: map.getZoom() - 0.25 });
       }
+    };
+    // The one owner of cancelling a pending refit: an athlete's gesture, a scripted camera move and a
+    // snapshot request each call it, so a refit armed earlier never moves a camera set after it.
+    window._veloqCancelRefit = function() {
+      return window._veloqFitToken = (window._veloqFitToken || 0) + 1;
     };
     // Relief under the subject loads while and after the camera flies there, and a fit worked out
     // before it is off by what it lifts. When the map next goes idle the fit is worked out again
     // from where the camera came to rest, once, unless a later fit has taken over.
     window._veloqRefitOnIdle = function(points, inset, maxZoom) {
       var map = window.map;
-      var token = window._veloqFitToken = (window._veloqFitToken || 0) + 1;
+      var token = window._veloqCancelRefit();
       map.once('idle', function() {
         if (window._veloqFitToken !== token) return;
         var rest = { center: map.getCenter(), zoom: map.getZoom(), bearing: map.getBearing(), pitch: map.getPitch(), padding: window._veloqInset };

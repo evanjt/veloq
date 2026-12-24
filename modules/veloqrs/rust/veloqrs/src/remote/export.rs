@@ -478,9 +478,15 @@ fn sealing_for(form: LibraryExportForm, held: Option<Sealing>) -> Result<Option<
         | LibraryExportForm::Fit
         | LibraryExportForm::Table => Ok(None),
         LibraryExportForm::Encrypted => held.map(Some).ok_or_else(|| {
-            "The recovery key is not saved, so a sealed export cannot be made".to_owned()
+            "The recovery key is not saved, so the `encrypted` export cannot be made".to_owned()
         }),
     }
+}
+
+/// Refuse an export of `form` that no held key can seal, by the rule `export.begin`
+/// applies, so `export.estimate` answers for the sealed form the same way.
+pub fn refuse_unsealed(form: LibraryExportForm) -> Result<(), String> {
+    sealing_for(form, held_seal()).map(|_| ())
 }
 
 /// `export.begin` for `device`: the library writer starts on its own thread

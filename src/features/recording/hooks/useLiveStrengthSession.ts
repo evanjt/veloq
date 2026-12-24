@@ -14,6 +14,7 @@ import {
   discardStrengthSession,
   settleStrengthSurfaces,
 } from '@/features/recording/lib/strengthSurfaces';
+import { onLiveStrengthStopped } from '@/features/recording/lib/liveStrengthStopped';
 import { strengthWatchChanged } from '@/features/recording/lib/strengthWatch';
 import { getEngine } from '@/shared/native/engine';
 
@@ -157,6 +158,12 @@ export function useLiveStrengthSession(): LiveStrengthSessionHandle {
     if (!engine) return undefined;
     return engine.subscribe('strength', refresh);
   }, [refresh]);
+
+  // A stop from outside this screen, such as the notification's Finish, is drawn as it is here.
+  useEffect(
+    () => onLiveStrengthStopped((outcome) => answer(outcome.session, outcome.focus)),
+    [answer]
+  );
 
   return {
     session,

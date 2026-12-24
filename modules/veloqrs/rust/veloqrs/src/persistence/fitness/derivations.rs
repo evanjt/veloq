@@ -147,9 +147,10 @@ const MIN_EFFICIENCY_EFFORT_SECS: f64 = 180.0;
 /// power for rides whose efforts carry it), so the day coefficient is the
 /// change in heart rate at one load rather than a change in how fast the
 /// efforts were ridden or run. Each point's `hr_at_reference_pace` is its
-/// heart rate moved to the mean load by that fit. A section hands in its
-/// complete traversals and a route its counted attempts, so the two pages
-/// draw one series by one rule. Efforts under 180 s are left out, and a
+/// heart rate moved to the mean load by that fit. A section hands in one pooled
+/// effort per activity and a route its counted attempts, so the two pages
+/// draw one series by one rule, a section's laps pooled to one effort per
+/// activity first. Efforts under 180 s are left out, and a
 /// direction needs eight of what remains.
 ///
 /// Buchheit, *Front Physiol* 5:73 (2014); Lamberts and Lambert, *J Strength
@@ -410,6 +411,35 @@ fn activity_efforts(traversals: &[Traversal], section_metres: f64) -> Vec<Activi
             })
         })
         .collect()
+}
+
+/// A section's heart rate trend over its traversals, one effort per activity.
+///
+/// The laps of one activity share the day, the heat and the strap, so they are
+/// pooled by [`activity_efforts`] before the fit: the floor, the degrees of
+/// freedom and the effort count all count activities, as the insight's claim
+/// does.
+pub(crate) fn section_traversals_trend(
+    section_id: &str,
+    sport_type: &str,
+    section_name: &str,
+    section_metres: f64,
+    traversals: &[Traversal],
+) -> Option<crate::FfiEfficiencyTrend> {
+    if section_metres <= 0.0 {
+        return None;
+    }
+    let efforts: Vec<Effort> = activity_efforts(traversals, section_metres)
+        .into_iter()
+        .map(|e| Effort {
+            time_secs: e.pace_secs_per_km * section_metres / 1000.0,
+            avg_hr: e.avg_hr,
+            distance_meters: section_metres,
+            date: e.date,
+            avg_power: e.avg_power,
+        })
+        .collect();
+    efficiency_trend(section_id, sport_type, section_name, &efforts)
 }
 
 /// The comparison as read before `as_of`, an exclusive end.
@@ -683,12 +713,14 @@ pub(crate) mod pooled {
         if section_distance_meters <= 0.0 {
             return None;
         }
-        let efforts: Vec<super::Effort> =
-            section_efficiency_traversals(conn, section_id, sport_type, since, until)
-                .into_iter()
-                .map(|t| t.effort)
-                .collect();
-        super::efficiency_trend(section_id, sport_type, section_name, &efforts)
+        let traversals = section_efficiency_traversals(conn, section_id, sport_type, since, until);
+        super::section_traversals_trend(
+            section_id,
+            sport_type,
+            section_name,
+            section_distance_meters,
+            &traversals,
+        )
     }
 
     /// The insight's claim for one section, its recent activities against
@@ -1213,7 +1245,9 @@ pub(crate) mod pooled {
     /// Count, moving time, distance, climb and load per bucket and sport
     /// family over `start_ts..=end_ts`, stamps in the wall-clock-as-UTC
     /// timebase `activity_metrics.date` holds, with each calendar year's
-    /// running total over the part of it the window holds. `families` empty
+    /// running total from 1 January of the first year the window touches, so
+    /// the first year's line carries what came before the window opened
+    /// rather than starting at zero. `families` empty
     /// counts every family. Every bucket from the one holding the first day to
     /// the one holding the last is answered, a bucket with nothing included,
     /// and a bucket that ends after `today` is `partial`. A `start_ts` of none
@@ -1263,6 +1297,12 @@ pub(crate) mod pooled {
         }
 
         let lower_ts = start_ts.unwrap_or(i64::MIN);
+        let read_from_ts = match first_day.filter(|_| start_ts.is_some()) {
+            Some(day) => chrono::NaiveDate::from_ymd_opt(day.year(), 1, 1)
+                .and_then(|jan_first| jan_first.and_hms_opt(0, 0, 0))
+                .map_or(lower_ts, |at| at.and_utc().timestamp().min(lower_ts)),
+            None => lower_ts,
+        };
         let mut stmt = conn
             .prepare_cached(
                 "SELECT date, sport_type, moving_time, distance, elevation_gain, training_load
@@ -1270,7 +1310,7 @@ pub(crate) mod pooled {
             )
             .map_err(|e| e.to_string())?;
         let rows = stmt
-            .query_map(params![lower_ts, end_ts], |row| {
+            .query_map(params![read_from_ts, end_ts], |row| {
                 Ok((
                     row.get::<_, i64>(0)?,
                     row.get::<_, String>(1)?,
@@ -1298,10 +1338,12 @@ pub(crate) mod pooled {
                 .iter()
                 .position(|f| *f == family)
                 .unwrap_or(0);
-            add_figures(
-                cells.entry((bucket_start(day, bucket), slot)).or_default(),
-                figures,
-            );
+            if *date >= lower_ts {
+                add_figures(
+                    cells.entry((bucket_start(day, bucket), slot)).or_default(),
+                    figures,
+                );
+            }
             add_figures(
                 running
                     .entry(day.year())
@@ -2789,12 +2831,11 @@ pub(crate) mod pooled {
     }
 
     /// Distinct sport types, the one with the most activities first and a tie
-    /// by name, or the error the read failed with.
+    /// by name, or the error the read failed with. Read from the stored count
+    /// of each sport, so it steps once per sport and not once per activity.
     pub(crate) fn try_available_sport_types(conn: &Connection) -> SqlResult<Vec<String>> {
-        let mut stmt = conn.prepare(
-            "SELECT sport_type FROM activity_metrics
-             GROUP BY sport_type ORDER BY COUNT(*) DESC, sport_type",
-        )?;
+        let mut stmt = conn
+            .prepare("SELECT sport_type FROM sport_activity_counts ORDER BY n DESC, sport_type")?;
         let rows = stmt.query_map([], |row| row.get(0))?;
         rows.collect()
     }
@@ -2853,6 +2894,10 @@ pub(crate) mod pooled {
                 before: after - delta,
                 after,
                 unit: "W".to_string(),
+                pace_metric_text: None,
+                pace_imperial_text: None,
+                seconds_metric: None,
+                seconds_imperial: None,
             });
         }
         if crate::sport::is_running(&sport) || crate::sport::is_swimming(&sport) {
@@ -2912,10 +2957,20 @@ pub(crate) mod pooled {
                 |row| row.get(0),
             )
             .ok()?;
-        (others == 0).then_some(super::ActivityFitnessStep {
+        if others != 0 {
+            return None;
+        }
+        let swim = crate::sport::is_swimming(sport);
+        let metric = crate::units::pace_step_change(before, after, swim, true);
+        let imperial = crate::units::pace_step_change(before, after, swim, false);
+        Some(super::ActivityFitnessStep {
             before,
             after,
             unit: "m/s".to_string(),
+            pace_metric_text: metric.as_ref().map(|(pace, _)| pace.clone()),
+            pace_imperial_text: imperial.as_ref().map(|(pace, _)| pace.clone()),
+            seconds_metric: metric.map(|(_, seconds)| seconds),
+            seconds_imperial: imperial.map(|(_, seconds)| seconds),
         })
     }
 
@@ -3447,6 +3502,17 @@ pub struct ActivityFitnessStep {
     /// `"W"` for a ride's eFTP, `"m/s"` for a run's critical speed or a
     /// swim's CSS.
     pub unit: String,
+    /// The pace after the step per kilometre or per 100 m, with no unit. None
+    /// for a ride, and for a step that leaves the printed pace unchanged.
+    pub pace_metric_text: Option<String>,
+    /// The pace after the step per mile or per 100 yd, with no unit.
+    pub pace_imperial_text: Option<String>,
+    /// Whole seconds the printed pace gained per kilometre or per 100 m,
+    /// negative when it lost them.
+    pub seconds_metric: Option<i32>,
+    /// Whole seconds the printed pace gained per mile or per 100 yd, negative
+    /// when it lost them.
+    pub seconds_imperial: Option<i32>,
 }
 
 /// The activity that moved the critical speed snapshot of `sport` dated

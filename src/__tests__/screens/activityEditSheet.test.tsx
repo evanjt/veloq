@@ -7,7 +7,7 @@
  */
 
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, waitFor } from '@testing-library/react-native';
 import { FfiActivityEditField, FfiSourceKind, type FfiActivityEdits } from 'veloqrs';
 
 import ActivityEditSheet from '@/app/sheets/activity-edit';
@@ -146,7 +146,7 @@ describe('activity edit sheet discard guard', () => {
     expect(mockGuard).toHaveBeenLastCalledWith(false);
   });
 
-  it('releases the hold before Done leaves, so the stored edit is not asked about', () => {
+  it('releases the hold before Done leaves, so the stored edit is not asked about', async () => {
     const { getByTestId } = render(<ActivityEditSheet />);
     fireEvent.changeText(getByTestId('activity-edit-name'), 'A new name');
     mockResolve.mockImplementation(() => {
@@ -155,6 +155,31 @@ describe('activity edit sheet discard guard', () => {
 
     fireEvent.press(getByTestId('activity-edit-save'));
 
+    await waitFor(() => expect(mockResolve).toHaveBeenCalledWith(true));
+  });
+
+  it('keeps the sheet open and takes Done again once while the save is running', async () => {
+    let finish: (stored: boolean) => void = () => {};
+    mockSave.mockReturnValue(new Promise<boolean>((done) => (finish = done)));
+    const { getByTestId } = render(<ActivityEditSheet />);
+    fireEvent.press(getByTestId('activity-edit-save'));
+    fireEvent.press(getByTestId('activity-edit-save'));
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    expect(mockResolve).not.toHaveBeenCalled();
+
+    await act(async () => finish(true));
+
     expect(mockResolve).toHaveBeenCalledWith(true);
+  });
+
+  it('shows the failure and lets Done be pressed again when the save is refused', async () => {
+    mockSave.mockResolvedValueOnce(false);
+    const { getByTestId, findByText } = render(<ActivityEditSheet />);
+    fireEvent.press(getByTestId('activity-edit-save'));
+
+    await findByText('activityDetail.edit.failed');
+    expect(mockResolve).not.toHaveBeenCalled();
+    fireEvent.press(getByTestId('activity-edit-save'));
+    expect(mockSave).toHaveBeenCalledTimes(2);
   });
 });

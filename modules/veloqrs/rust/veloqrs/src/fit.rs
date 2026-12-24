@@ -248,13 +248,16 @@ pub trait ActivityStreams {
 /// has a fix. The one place positions become that series, whether the file was
 /// decoded whole or only for its positions.
 pub fn latlng_stream(positions: &[Option<(f64, f64)>]) -> Option<crate::net::types::StreamDto> {
-    positions
+    let kept: Vec<Option<(f64, f64)>> = positions
         .iter()
+        .map(|p| p.filter(|&(lat, lng)| !veloq_import::fit::is_placeholder_fix(lat, lng)))
+        .collect();
+    kept.iter()
         .any(Option::is_some)
         .then(|| crate::net::types::StreamDto {
             kind: "latlng".to_string(),
-            data: positions.iter().map(|p| p.map(|p| p.0)).collect(),
-            data2: Some(positions.iter().map(|p| p.map(|p| p.1)).collect()),
+            data: kept.iter().map(|p| p.map(|p| p.0)).collect(),
+            data2: Some(kept.iter().map(|p| p.map(|p| p.1)).collect()),
             lists: None,
         })
 }

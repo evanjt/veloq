@@ -116,6 +116,21 @@ impl SportSettings {
     }
 }
 
+/// [`thresholds_for`] as they stand now. Activity dates are wall-clock seconds, so
+/// the moment is the device's wall clock, never the UTC instant.
+pub(crate) fn thresholds_now(conn: &rusqlite::Connection, sport: &str) -> AthleteThresholds {
+    thresholds_now_on(conn, sport, crate::clock::Clock::now())
+}
+
+/// [`thresholds_now`] with the clock given.
+pub(crate) fn thresholds_now_on(
+    conn: &rusqlite::Connection,
+    sport: &str,
+    clock: crate::clock::Clock,
+) -> AthleteThresholds {
+    thresholds_for(conn, sport, clock.now_wall_seconds)
+}
+
 /// The cycling FTP the fitness tab shows on `at`, as the Thresholds page
 /// answers it.
 pub(crate) fn cycling_ftp(conn: &rusqlite::Connection, at: i64) -> Option<f64> {
@@ -472,9 +487,12 @@ fn write_sourced(
     Ok(())
 }
 
-/// Keep what `source` says of `field` for `sport` at `at`, when it differs
-/// from that source's figure in force then, so the rows grow by changes rather
-/// than by activities. intervals.icu answers from its stored bodies and is
+/// Keep what `source` says of `field` for `sport` on the day of `at`, one row
+/// per stated day. A figure that agrees with its neighbours is still kept: a
+/// file brought in later may carry another figure for a day between them, and
+/// only the days each file named tell which days that figure then governs, so no
+/// order of arrival gives a different answer. A day already holding the same
+/// figure writes nothing. intervals.icu answers from its stored bodies and is
 /// never a row, and a value that is not a positive number writes nothing.
 /// Reads whether a row was written.
 pub(crate) fn record_source_threshold(
@@ -488,12 +506,21 @@ pub(crate) fn record_source_threshold(
     let Some(value) = positive(Some(value)).filter(|_| source != FfiSourceKind::Intervals) else {
         return Ok(false);
     };
+    use rusqlite::OptionalExtension;
     let key = sport_key(sport);
-    let rows = sourced_rows(conn, Some(source))?;
-    if sourced_figure(&rows, source, Some(&key), field, at) == Some(value) {
+    let day = at.div_euclid(86_400) * 86_400;
+    let held: Option<f64> = conn
+        .query_row(
+            "SELECT value FROM athlete_thresholds
+             WHERE source = ?1 AND sport_key = ?2 AND field = ?3 AND effective_from = ?4",
+            rusqlite::params![source.as_str(), key, field.name(), day],
+            |row| row.get(0),
+        )
+        .optional()?;
+    if held == Some(value) {
         return Ok(false);
     }
-    write_sourced(conn, source, &key, field, value, at)?;
+    write_sourced(conn, source, &key, field, value, day)?;
     Ok(true)
 }
 
@@ -705,39 +732,70 @@ struct ServedSpan {
 /// around `at`, `None` when no such ride carries it. A ride intervals.icu
 /// scored is one whose figures are marked its own, so a ride Veloq binned,
 /// whose body carries the FTP Veloq binned it against, is not read.
+///
+/// Read from `served_thresholds`, which the schema keeps in step with every
+/// body and every mark, as three index seeks per sport of the family, so the
+/// cost does not grow with the rides the library holds.
 fn served_span(
     conn: &rusqlite::Connection,
     sport: &str,
     path: &str,
     at: i64,
 ) -> rusqlite::Result<Option<ServedSpan>> {
-    use crate::persistence::ride_parts::Part;
-    use crate::persistence::source_kind::Origin;
-    let sql = format!(
-        "WITH served AS (
-             SELECT b.date AS date, json_extract(b.raw, '$.{path}') AS value
-             FROM ride_parts p
-             JOIN activity_bodies b ON b.activity_id = p.activity_id
-             WHERE p.part = '{part}' AND p.origin = '{origin}'
-               AND json_extract(b.raw, '$.type') IN ({family})
-               AND json_type(b.raw, '$.{path}') IN ('integer', 'real')
-               AND json_extract(b.raw, '$.{path}') > 0
-         )
-         SELECT (SELECT MAX(date) FROM served),
-                (SELECT value FROM served WHERE date <= ?1 ORDER BY date DESC LIMIT 1),
-                (SELECT value FROM served WHERE date > ?1 ORDER BY date ASC LIMIT 1)",
-        part = Part::Figures.as_str(),
-        origin = Origin::INTERVALS.as_str(),
-        family = crate::sport::sql_list(&crate::sport::family_of(sport)),
-    );
-    let (newest, before, after): (Option<i64>, Option<f64>, Option<f64>) = conn
-        .prepare_cached(&sql)?
-        .query_row([at], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?;
+    let mut newest: Option<i64> = None;
+    let mut before: Option<(i64, f64)> = None;
+    let mut after: Option<(i64, f64)> = None;
+    for kind in crate::sport::family_of(sport) {
+        let latest = served_edge(
+            conn,
+            "SELECT date, value FROM served_thresholds
+             WHERE field = ?1 AND sport = ?2
+             ORDER BY date DESC LIMIT 1",
+            rusqlite::params![path, kind],
+        )?;
+        newest = newest.max(latest.map(|(date, _)| date));
+        let on_or_before = served_edge(
+            conn,
+            "SELECT date, value FROM served_thresholds
+             WHERE field = ?1 AND sport = ?2 AND date <= ?3
+             ORDER BY date DESC LIMIT 1",
+            rusqlite::params![path, kind, at],
+        )?;
+        if let Some(found) = on_or_before
+            && before.is_none_or(|held| found.0 > held.0)
+        {
+            before = Some(found);
+        }
+        let later = served_edge(
+            conn,
+            "SELECT date, value FROM served_thresholds
+             WHERE field = ?1 AND sport = ?2 AND date > ?3
+             ORDER BY date ASC LIMIT 1",
+            rusqlite::params![path, kind, at],
+        )?;
+        if let Some(found) = later
+            && after.is_none_or(|held| found.0 < held.0)
+        {
+            after = Some(found);
+        }
+    }
     Ok(newest.map(|newest| ServedSpan {
         newest,
-        before,
-        after,
+        before: before.map(|(_, value)| value),
+        after: after.map(|(_, value)| value),
     }))
+}
+
+/// The date and figure of the one served row `sql` seeks, if any.
+fn served_edge(
+    conn: &rusqlite::Connection,
+    sql: &str,
+    params: impl rusqlite::Params,
+) -> rusqlite::Result<Option<(i64, f64)>> {
+    use rusqlite::OptionalExtension;
+    conn.prepare_cached(sql)?
+        .query_row(params, |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()
 }
 
 /// intervals.icu's figure for one field on one day.
@@ -763,8 +821,8 @@ pub(crate) struct SourceReads<'a> {
     profile: Option<crate::persistence::settings::AthleteProfile>,
     wellness: (Option<f64>, Option<f64>),
     intervals_removed: bool,
-    /// The scored-rides read per body path, which scans the library, so it is
-    /// taken once however many figures ask.
+    /// The scored-rides read per body path, taken once however many figures
+    /// ask.
     spans: std::cell::RefCell<std::collections::HashMap<&'static str, Option<ServedSpan>>>,
 }
 
@@ -962,18 +1020,21 @@ impl SourceReads<'_> {
         figures
     }
 
+    /// The one figure of [`thresholds_for`] for `field`, read alone.
+    pub(crate) fn figure(&self, field: ThresholdField) -> Option<Sourced> {
+        // A removed intervals.icu keeps its stored bodies, so what it last said
+        // answers only once every connected source and the wellness days have not.
+        self.sources(field)
+            .into_iter()
+            .next()
+            .or_else(|| self.last_read(field))
+    }
+
     /// [`thresholds_for`] over reads already taken.
     pub(crate) fn thresholds(&self) -> AthleteThresholds {
-        let reads = self;
         let mut out = AthleteThresholds::default();
         let put = |field: ThresholdField, slot: &mut Option<Sourced>| {
-            // A removed intervals.icu keeps its stored bodies, so what it last said
-            // answers only once every connected source and the wellness days have not.
-            *slot = reads
-                .sources(field)
-                .into_iter()
-                .next()
-                .or_else(|| reads.last_read(field));
+            *slot = self.figure(field);
         };
         put(ThresholdField::Ftp, &mut out.ftp);
         put(ThresholdField::ThresholdHr, &mut out.threshold_hr);
@@ -1258,6 +1319,83 @@ mod tests {
                         .map(|t| t.value),
                     Some(expected),
                     "{label}"
+                );
+            }
+        }
+    }
+
+    /// Scenario: a backfill stores the newest month first, so a file that agrees
+    /// with a stored one arrives before an older file with another figure.
+    ///
+    /// Expected behaviour: every file's own day answers that file's figure, in
+    /// any order the files arrive.
+    #[test]
+    fn a_figure_that_agrees_with_a_neighbour_survives_an_older_file_that_differs() {
+        let order = |files: &[(i64, f64)]| {
+            let conn = settings_db();
+            for (days, ftp) in files {
+                record_file_thresholds(
+                    &conn,
+                    FfiSourceKind::Files,
+                    "Ride",
+                    days * DAY,
+                    &read(*ftp, 170.0),
+                )
+                .unwrap();
+            }
+            conn
+        };
+        let ftp_on = |conn: &rusqlite::Connection, days: i64| {
+            thresholds_for(conn, "Ride", days * DAY)
+                .ftp
+                .map(|t| t.value)
+        };
+        let conn = order(&[(30, 251.0), (20, 251.0), (10, 240.0)]);
+        assert_eq!(ftp_on(&conn, 20), Some(251.0));
+        assert_eq!(ftp_on(&conn, 30), Some(251.0));
+        assert_eq!(ftp_on(&conn, 10), Some(240.0));
+
+        let conn = order(&[(10, 251.0), (30, 251.0), (20, 240.0)]);
+        assert_eq!(ftp_on(&conn, 30), Some(251.0));
+        assert_eq!(ftp_on(&conn, 20), Some(240.0));
+        assert_eq!(ftp_on(&conn, 10), Some(251.0));
+    }
+
+    /// Scenario: the same files in every order, from a seeded shuffle.
+    ///
+    /// Expected behaviour: each file's own day answers that file's figure.
+    #[test]
+    fn every_order_of_arrival_gives_each_file_its_own_figure() {
+        let files: Vec<(i64, f64)> = (1..=12)
+            .map(|day| (day * 3, if day % 4 < 2 { 251.0 } else { 240.0 }))
+            .collect();
+        let mut seed = 0x2545_f491_4f6c_dd1d_u64;
+        for _ in 0..40 {
+            let mut shuffled = files.clone();
+            for i in (1..shuffled.len()).rev() {
+                seed ^= seed << 13;
+                seed ^= seed >> 7;
+                seed ^= seed << 17;
+                shuffled.swap(i, (seed % (i as u64 + 1)) as usize);
+            }
+            let conn = settings_db();
+            for (days, ftp) in &shuffled {
+                record_file_thresholds(
+                    &conn,
+                    FfiSourceKind::Files,
+                    "Ride",
+                    days * DAY,
+                    &read(*ftp, 170.0),
+                )
+                .unwrap();
+            }
+            for (days, ftp) in &files {
+                assert_eq!(
+                    thresholds_for(&conn, "Ride", days * DAY)
+                        .ftp
+                        .map(|t| t.value),
+                    Some(*ftp),
+                    "day {days} in order {shuffled:?}"
                 );
             }
         }
@@ -1709,5 +1847,114 @@ mod tests {
             }
         }
         assert!(filled.is_empty(), "{filled:#?}");
+    }
+
+    /// Scenario: the figures the rides intervals.icu scored name are read from
+    /// a table the schema keeps beside the bodies and the marks, through every
+    /// write of either, in either order.
+    ///
+    /// Expected behaviour: each read answers what a pass over the bodies
+    /// would: the newest scored ride of the sport's family that names a
+    /// positive figure, and nothing from a ride no longer marked
+    /// intervals.icu's or no longer stored.
+    #[test]
+    fn the_served_figures_follow_every_write_of_a_body_and_of_its_mark() {
+        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+        let db = &engine.db;
+        let at = 1_700_000_000_i64;
+        let body = |id: &str, sport: &str, date: i64, max_hr: serde_json::Value| {
+            let raw = serde_json::json!({
+                "id": id, "type": sport, "icu_training_load": 50, "athlete_max_hr": max_hr,
+            });
+            db.execute(
+                "INSERT OR REPLACE INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+                rusqlite::params![id, date, raw.to_string()],
+            )
+            .unwrap();
+        };
+        let mark = |id: &str, origin: &str| {
+            db.execute(
+                "INSERT INTO ride_parts (activity_id, part, origin, stamped_at)
+                 VALUES (?1, 'figures', ?2, 0)
+                 ON CONFLICT (activity_id, part) DO UPDATE SET origin = excluded.origin",
+                rusqlite::params![id, origin],
+            )
+            .unwrap();
+        };
+        let max_hr = |sport: &str| thresholds_for(db, sport, at).max_hr.map(|s| s.value);
+
+        body("i1", "Ride", at - 10 * DAY, serde_json::json!(181));
+        assert_eq!(max_hr("Ride"), None, "a body with no mark is nobody's");
+        mark("i1", "intervals");
+        assert_eq!(
+            max_hr("Ride"),
+            Some(181.0),
+            "the mark written after the body"
+        );
+
+        mark("i2", "intervals");
+        body("i2", "VirtualRide", at - 5 * DAY, serde_json::json!(184));
+        assert_eq!(
+            max_hr("Ride"),
+            Some(184.0),
+            "the mark written before the body, and the newest ride of the family answers"
+        );
+        assert_eq!(max_hr("Run"), None, "another family's rides say nothing");
+
+        body("i2", "VirtualRide", at - 5 * DAY, serde_json::json!(186));
+        assert_eq!(max_hr("Ride"), Some(186.0), "a body stored again");
+        db.execute(
+            "UPDATE activity_bodies SET raw = json_set(raw, '$.athlete_max_hr', 187)
+             WHERE activity_id = 'i2'",
+            [],
+        )
+        .unwrap();
+        assert_eq!(max_hr("Ride"), Some(187.0), "a body rewritten in place");
+
+        body("i3", "Ride", at - DAY, serde_json::json!(0));
+        mark("i3", "intervals");
+        body("i4", "Ride", at - DAY, serde_json::json!("fast"));
+        mark("i4", "intervals");
+        db.execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES ('i5', ?1, 'not json')",
+            [at - DAY],
+        )
+        .unwrap();
+        mark("i5", "intervals");
+        assert_eq!(
+            max_hr("Ride"),
+            Some(187.0),
+            "a zero, a word and a body that is not JSON name no figure"
+        );
+
+        mark("i2", "veloq");
+        assert_eq!(
+            max_hr("Ride"),
+            Some(181.0),
+            "figures Veloq worked out are not read"
+        );
+        mark("i2", "intervals");
+        assert_eq!(max_hr("Ride"), Some(187.0));
+        db.execute("DELETE FROM activity_bodies WHERE activity_id = 'i2'", [])
+            .unwrap();
+        assert_eq!(
+            max_hr("Ride"),
+            Some(181.0),
+            "a removed body takes its figure"
+        );
+        crate::persistence::ride_parts::clear(
+            db,
+            "i1",
+            crate::persistence::ride_parts::Part::Figures,
+        )
+        .unwrap();
+        assert_eq!(max_hr("Ride"), None, "a cleared mark takes its figure");
+
+        let held: i64 = db
+            .query_row("SELECT count(*) FROM served_thresholds", [], |row| {
+                row.get(0)
+            })
+            .unwrap();
+        assert_eq!(held, 0, "no row outlives the ride it was read from");
     }
 }

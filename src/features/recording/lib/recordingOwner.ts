@@ -49,6 +49,23 @@ export function connectedIntervalsAccount(): string | null {
   }
 }
 
+/**
+ * The intervals.icu account the library was made for, read from its source row
+ * whether or not that row is enabled, since a credential that has gone leaves
+ * the row disabled and the account's own unfinished work still theirs. Null
+ * when the library has no such row or cannot be read.
+ */
+export function libraryIntervalsAccount(): string | null {
+  try {
+    const sources: FfiLibrarySourceEntry[] = settings.getLibrarySources() ?? [];
+    const source = sources.find((entry) => entry.kind === FfiSourceKind.Intervals);
+    return source?.accountRef?.trim() || null;
+  } catch {
+    // empty-on-error: an unreadable library names no account, and nothing is adopted on a guess.
+    return null;
+  }
+}
+
 export function recordingOwnerId(): string | null {
   return recordingOwnerFor(useAuthStore.getState());
 }

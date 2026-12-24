@@ -50,6 +50,7 @@ import type { HealthConnectApi } from './healthConnectPlatform';
 import {
   syncPlatformWellness,
   type PlatformWellnessEngine,
+  type PlatformWellnessKind,
   type PlatformWellnessStore,
   type SleepInterval,
   type WellnessReading,
@@ -303,11 +304,13 @@ export async function syncHealthConnect(
     handled(session, outcome);
   };
   // A page stored together, which works out the library's curves once.
-  const handPage = async (sessions: PlatformSession[]) => {
+  // `changed` is carried by each session of a changes page, as `hand` carries it.
+  const handPage = async (sessions: PlatformSession[], changed?: string[]) => {
+    if (sessions.length === 0) return;
     for (const session of sessions) handed.add(session.id);
     const outcomes = await engine.storeHealthSessions(
       HEALTH_CONNECT_SOURCE,
-      sessions.map((session) => payload(session))
+      sessions.map((session) => payload(session, changed))
     );
     sessions.forEach((session, i) => handled(session, outcomes[i]));
   };
@@ -366,6 +369,7 @@ export async function syncHealthConnect(
   // after they were read. A read that fails here leaves the token as it was.
   const readRecent = async () => {
     const now = Math.floor(Date.now() / 1000); // true-instant: the engine compares it with when a session was first stored
+    const again: PlatformSession[] = [];
     for (const id of await engine.recentHealthSessions(HEALTH_CONNECT_SOURCE, now)) {
       if (handed.has(id)) continue;
       let session: PlatformSession;
@@ -375,8 +379,9 @@ export async function syncHealthConnect(
         if (error instanceof SessionGoneError) continue;
         throw error;
       }
-      await hand(session);
+      again.push(session);
     }
+    await handPage(again);
   };
 
   // Only a read that replaces a token this store issued may settle unseen
@@ -481,7 +486,7 @@ export async function syncHealthConnect(
       );
       return withheld;
     }
-    for (const session of changes.upserted) await hand(session, changes.deletedIds);
+    await handPage(changes.upserted, changes.deletedIds);
     for (const id of changes.deletedIds) {
       // A refused deletion is stepped past: the token has to move on, or the
       // same change repeats on every read and stops the sessions behind it.
@@ -512,6 +517,21 @@ export const WELLNESS_TYPES = [
   'Weight',
   'Steps',
 ] as const;
+
+const WELLNESS_KIND: Record<(typeof WELLNESS_TYPES)[number], PlatformWellnessKind> = {
+  RestingHeartRate: 'restingHr',
+  HeartRateVariabilityRmssd: 'hrv',
+  SleepSession: 'sleep',
+  Weight: 'weight',
+  Steps: 'steps',
+};
+
+/** Without the history grant, Health Connect answers only for this many days back. */
+const HISTORY_FREE_DAYS = 30;
+
+function shiftDays(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
+}
 
 /** A night, or a reading, can start this long before the local day it lands on. */
 const LOOKBACK_SECS = 2 * 86400;
@@ -660,6 +680,7 @@ export async function syncHealthConnectWellness(
       .map((p) => p.recordType)
   );
   if (!WELLNESS_TYPES.some((type) => granted.has(type))) return;
+  const history = await historyHeld(api);
   await syncPlatformWellness(
     (sinceDate) => readWellness(api, granted, sinceDate),
     HRV_METHOD,
@@ -668,9 +689,12 @@ export async function syncHealthConnectWellness(
     today,
     // The history grant beside the types: held for the first time, it reads
     // the whole history rather than the days beside the watermark.
-    [
-      ...WELLNESS_TYPES.filter((type) => granted.has(type)),
-      ...((await historyHeld(api)) ? [HISTORY_GRANT] : []),
-    ]
+    [...WELLNESS_TYPES.filter((type) => granted.has(type)), ...(history ? [HISTORY_GRANT] : [])],
+    {
+      kinds: WELLNESS_TYPES.filter((type) => granted.has(type)).map((type) => WELLNESS_KIND[type]),
+      // Without the history grant the store gives only the last 30 days, so an older day
+      // reads empty without having been deleted.
+      earliest: history ? undefined : shiftDays(today, -HISTORY_FREE_DAYS),
+    }
   );
 }

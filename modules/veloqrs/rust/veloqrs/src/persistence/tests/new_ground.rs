@@ -328,3 +328,212 @@ fn a_stale_partial_measurement_is_refused() {
 
     assert!(!store_measured(&engine.db, &engine.new_ground, before, &stale).unwrap());
 }
+
+#[test]
+fn replacing_a_track_on_other_ground_owes_the_values_it_changes() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_activity(&mut engine, "first", 1_000, row_of_tiles(0, 5));
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+    assert_eq!(stored(&engine, "second"), Some((5, 0)));
+
+    engine
+        .add_activities_batch(vec![(
+            "first".to_string(),
+            row_of_tiles(20, 5),
+            "Ride".to_string(),
+        )])
+        .unwrap();
+
+    assert_eq!(owed_count(&engine.db).unwrap(), 2);
+    refresh_owed(&engine);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "second"), Some((5, 5)));
+}
+
+#[test]
+fn reingesting_an_identical_track_owes_nothing() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_activity(&mut engine, "first", 1_000, row_of_tiles(0, 5));
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+
+    engine
+        .add_activities_batch(vec![(
+            "first".to_string(),
+            row_of_tiles(0, 5),
+            "Ride".to_string(),
+        )])
+        .unwrap();
+
+    assert_eq!(owed_count(&engine.db).unwrap(), 0);
+    assert_eq!(stored(&engine, "second"), Some((5, 0)));
+}
+
+/// A ride with a body, as a phone save writes it.
+fn saved_body(id: &str) -> crate::FfiActivityBody {
+    crate::FfiActivityBody {
+        activity_id: id.into(),
+        date: 1_767_340_800.0,
+        raw: format!(
+            r#"{{"id":"{id}","start_date_local":"2026-01-02T08:00:00","type":"Ride","distance":738.0,"moving_time":578}}"#
+        ),
+    }
+}
+
+fn no_series() -> crate::persistence::activities::FileSeries<'static> {
+    crate::persistence::activities::FileSeries {
+        streams: &[],
+        clock: &[],
+        origin: crate::persistence::Origin::PHONE,
+    }
+}
+
+#[test]
+fn a_provisional_save_over_a_known_track_owes_the_values_it_changes() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_activity(&mut engine, "first", 1_000, row_of_tiles(0, 5));
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+
+    engine
+        .save_provisional_activity("first", row_of_tiles(20, 5), &saved_body("first"))
+        .unwrap();
+
+    assert_eq!(owed_count(&engine.db).unwrap(), 2);
+    refresh_owed(&engine);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "second"), Some((5, 5)));
+}
+
+#[test]
+fn a_file_series_replacement_owes_the_values_it_changes() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .save_provisional_activity("first", row_of_tiles(0, 5), &saved_body("first"))
+        .unwrap();
+    engine
+        .update_activity_metadata("first", Some(1_000), Some("first"), None, None)
+        .unwrap();
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+    assert_eq!(stored(&engine, "second"), Some((5, 0)));
+
+    assert!(
+        engine
+            .replace_file_series_for_row("first", &row_of_tiles(20, 5), &no_series())
+            .unwrap()
+    );
+
+    assert_eq!(owed_count(&engine.db).unwrap(), 2);
+    refresh_owed(&engine);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "second"), Some((5, 5)));
+}
+
+#[test]
+fn a_file_series_with_the_same_track_owes_nothing() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .save_provisional_activity("first", row_of_tiles(0, 5), &saved_body("first"))
+        .unwrap();
+    engine
+        .update_activity_metadata("first", Some(1_000), Some("first"), None, None)
+        .unwrap();
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+
+    assert!(
+        engine
+            .replace_file_series_for_row("first", &row_of_tiles(0, 5), &no_series())
+            .unwrap()
+    );
+
+    assert_eq!(owed_count(&engine.db).unwrap(), 0);
+    assert_eq!(stored(&engine, "second"), Some((5, 0)));
+}
+
+#[test]
+fn a_fuller_refill_owes_the_values_its_longer_track_changes() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .save_provisional_activity("first", row_of_tiles(20, 3), &saved_body("first"))
+        .unwrap();
+    engine
+        .update_activity_metadata("first", Some(1_000), Some("first"), None, None)
+        .unwrap();
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+    assert_eq!(stored(&engine, "second"), Some((5, 5)));
+
+    assert!(
+        engine
+            .refill_row(
+                "first",
+                &row_of_tiles(0, 8),
+                &saved_body("first"),
+                &no_series()
+            )
+            .unwrap()
+    );
+
+    assert_eq!(owed_count(&engine.db).unwrap(), 2);
+    refresh_owed(&engine);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "second"), Some((5, 0)));
+}
+
+#[test]
+fn restoring_an_unreadable_track_owes_the_ground_it_gives_back() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_activity(&mut engine, "first", 1_000, row_of_tiles(0, 5));
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    engine
+        .db
+        .execute(
+            "UPDATE gps_tracks SET track_data = x'070707' WHERE activity_id = 'first'",
+            [],
+        )
+        .unwrap();
+    refresh_owed(&engine);
+    assert_eq!(stored(&engine, "second"), Some((5, 5)));
+
+    engine
+        .restore_stored_track("first", &row_of_tiles(0, 5), None)
+        .unwrap();
+
+    assert_eq!(owed_count(&engine.db).unwrap(), 2);
+    refresh_owed(&engine);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "second"), Some((5, 0)));
+}
+
+#[test]
+fn rederiving_a_track_on_other_ground_owes_the_values_it_changes() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    store_activity(&mut engine, "first", 1_000, row_of_tiles(0, 5));
+    store_activity(&mut engine, "second", 2_000, row_of_tiles(0, 5));
+    refresh_owed(&engine);
+
+    engine
+        .rederive_stored_track(
+            "first",
+            &row_of_tiles(20, 5),
+            &[],
+            crate::persistence::Origin::PHONE,
+        )
+        .unwrap();
+
+    assert_eq!(owed_count(&engine.db).unwrap(), 2);
+    refresh_owed(&engine);
+    assert_eq!(table(&engine), whole_pass(&engine));
+    assert_eq!(stored(&engine, "second"), Some((5, 5)));
+}

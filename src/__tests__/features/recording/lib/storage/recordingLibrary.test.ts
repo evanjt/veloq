@@ -6,7 +6,8 @@ import {
   clearPermissionBlocked,
   deleteRecording,
   getUnuploadedCount,
-  holdsRecordingStartingIn,
+  holdsRecordedActivity,
+  rowsHoldActivity,
   migrateLegacyUploadQueue,
   adoptOwnerlessRecordings,
   recordingFitExists,
@@ -496,28 +497,41 @@ describe('recordingLibrary', () => {
     });
   });
 
-  describe('holdsRecordingStartingIn', () => {
+  describe('holdsRecordedActivity', () => {
     const START = 1_700_000_000_000;
+    const TIMES = Array.from({ length: 1800 }, (_, i) => i);
 
-    it('finds a recorded ride starting inside the window, its ends included', async () => {
-      await saveOne({ startTime: START + 60_000 });
-      expect(holdsRecordingStartingIn(START, START + 3_600_000)).toBe(true);
-      expect(holdsRecordingStartingIn(START + 60_000, START + 60_000)).toBe(true);
+    it('finds the activity by its own start', async () => {
+      await saveOne({ startTime: START });
+      expect(holdsRecordedActivity(START, TIMES)).toBe(true);
     });
 
-    it('finds nothing for a ride starting outside the window', async () => {
-      await saveOne({ startTime: START - 1 });
-      await saveOne({ startTime: START + 3_600_001 });
-      expect(holdsRecordingStartingIn(START, START + 3_600_000)).toBe(false);
+    it('finds the activity a trimmed save started at one of its samples', async () => {
+      await saveOne({ startTime: START + 120_000 });
+      expect(holdsRecordedActivity(START, TIMES)).toBe(true);
     });
 
-    it('does not count a manual entry', async () => {
-      await saveOne({
-        fitBuffer: undefined,
-        manualEntry: MANUAL,
-        startTime: START + 60_000,
-      });
-      expect(holdsRecordingStartingIn(START, START + 3_600_000)).toBe(false);
+    it('does not take another activity starting inside its span', async () => {
+      await saveOne({ startTime: START + 35 * 60_000 });
+      expect(holdsRecordedActivity(START, TIMES)).toBe(false);
+    });
+
+    it('does not count a manual entry at the start', async () => {
+      await saveOne({ fitBuffer: undefined, manualEntry: MANUAL, startTime: START });
+      expect(holdsRecordedActivity(START, TIMES)).toBe(false);
+    });
+
+    it('does not take a Garmin row inside the span', () => {
+      expect(rowsHoldActivity([{ kind: 'garmin', startTime: START + 60_000 }], START, TIMES)).toBe(
+        false
+      );
+      expect(rowsHoldActivity([{ kind: 'garmin', startTime: START }], START, TIMES)).toBe(false);
+    });
+
+    it('allows a millisecond of rounding', () => {
+      expect(rowsHoldActivity([{ kind: 'fit', startTime: START + 60_001 }], START, TIMES)).toBe(
+        true
+      );
     });
   });
 

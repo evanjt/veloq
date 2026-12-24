@@ -5,11 +5,14 @@
  */
 
 import React from 'react';
-import { fireEvent, render } from '@testing-library/react-native';
+import { ScrollView } from 'react-native';
+import { fireEvent, render, within } from '@testing-library/react-native';
 import { fitness, type FfiWeekPlanFill, type FfiWeekPlanLine, type FfiWeekPlanStep } from 'veloqrs';
 
 import PlanFillSheet from '@/app/sheets/plan-fill';
 import PlanLineSheet from '@/app/sheets/plan-line';
+import { SCREEN_SHEETS, sheetFrame } from '@/shared/app/screenHeaders';
+import { formatShortDateWithWeekday } from '@/shared/format/format';
 
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
 
@@ -162,6 +165,21 @@ describe('plan line sheet', () => {
     expect(mockResolve).not.toHaveBeenCalled();
   });
 
+  it('labels the days by the week the line saves to while Next week is on', () => {
+    mockInput = { week: MONDAY, line: null, workouts: [] };
+    const { getByTestId, queryByText } = render(<PlanLineSheet />);
+    const thisWed = formatShortDateWithWeekday('2026-12-23');
+    const nextWed = formatShortDateWithWeekday('2026-12-30');
+    expect(within(getByTestId('plan-line-day-2')).getByText(thisWed)).toBeTruthy();
+    fireEvent.press(getByTestId('plan-line-next-week'));
+    expect(within(getByTestId('plan-line-day-2')).getByText(nextWed)).toBeTruthy();
+    expect(queryByText(thisWed)).toBeNull();
+    fireEvent.press(getByTestId('plan-line-day-2'));
+    fireEvent.changeText(getByTestId('plan-line-text'), 'Hills');
+    fireEvent.press(getByTestId('plan-line-save'));
+    expect(mockResolve.mock.calls[0][0][0].inner.draft.day).toBe('2026-12-30');
+  });
+
   it('limits the text field to the engine limit of 200 characters', () => {
     mockInput = { week: MONDAY, line: null, workouts: [] };
     const { getByTestId } = render(<PlanLineSheet />);
@@ -202,5 +220,38 @@ describe('plan line sheet', () => {
     expect(getByTestId('plan-line-follow').props.accessibilityState.checked).toBe(true);
     fireEvent.changeText(getByTestId('plan-line-text'), '5x8min hard, 2min easy');
     expect(getByTestId('plan-line-follow').props.accessibilityState.checked).toBe(false);
+  });
+});
+
+describe('scrolling', () => {
+  it.each(['sheets/plan-line', 'sheets/plan-fill'])(
+    '%s rests at bounded stops and is its own scroll root',
+    (name) => {
+      expect(SCREEN_SHEETS[name]).toBe('choose');
+      expect(sheetFrame(name, 'ios', 0).wraps).toBe(false);
+    }
+  );
+
+  it('holds all 30 fill lines and the confirm in a scroll view', () => {
+    const lines = Array.from({ length: 30 }, (_, i) => ({
+      week: MONDAY,
+      day: null,
+      sport: 'Run',
+      text: `Run ${i}`,
+    }));
+    mockInput = { week: MONDAY, fill: { ...fill, lines } };
+    const { UNSAFE_getByType, getByTestId } = render(<PlanFillSheet />);
+    const scroll = within(UNSAFE_getByType(ScrollView));
+    expect(scroll.getByTestId('plan-fill-line-29')).toBeTruthy();
+    expect(getByTestId('plan-fill-confirm')).toBeTruthy();
+  });
+
+  it('holds the line sheet with ten saved workouts in a scroll view', () => {
+    const workouts = Array.from({ length: 10 }, (_, i) => ({ id: `w${i}`, name: `Workout ${i}` }));
+    mockInput = { week: MONDAY, line: null, workouts };
+    const { UNSAFE_getByType, getByTestId } = render(<PlanLineSheet />);
+    const scroll = within(UNSAFE_getByType(ScrollView));
+    expect(scroll.getByText('Workout 9')).toBeTruthy();
+    expect(getByTestId('plan-line-save')).toBeTruthy();
   });
 });

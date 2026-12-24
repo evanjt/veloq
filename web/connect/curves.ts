@@ -34,6 +34,10 @@ export const MAX_WINDOWS = 6;
 const DEFAULT_KIND: CurveKind = 'power';
 export const DEFAULT_PERIOD: Period = preset('last90Days');
 
+/** A pace curve's distance as the charts name it: metres under a kilometre, else kilometres. */
+export const distanceText = (metres: number): string =>
+  metres >= 1000 ? `${metres / 1000} km` : `${metres} m`;
+
 /** The sports a kind can be read for, the first being the default. */
 export const KIND_SPORTS: Record<CurveKind, readonly string[]> = {
   power: ['Ride'],

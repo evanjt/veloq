@@ -14,10 +14,10 @@ use crate::persistence::strength_sessions::{
     HEART_RATE_RANGE, LIVE_HEART_RATE_WINDOW_SECS, SessionExercise, SessionKind, StrengthSession,
     read_session,
 };
+use crate::strength::catalogue::is_hold;
 use crate::strength::live_edit::Removal;
 pub use crate::strength::live_edit::{LiveEdit, LiveError, LiveOutcome, PlanStep, StartFrom};
 pub(crate) use crate::strength::live_edit::{prefilled_sets, prepared_from, settle_groups};
-use crate::strength::catalogue::is_hold;
 use crate::strength::plan_line::{PlanLineReading, PlannedSet, read_line};
 
 /// The last removal, the last watch press and what was heard from the watch,
@@ -123,7 +123,7 @@ pub(crate) fn last_times(
     conn: &Connection,
     session: &StrengthSession,
 ) -> SqlResult<Vec<Option<LastTime>>> {
-    let now = session.started_at.unwrap_or(session.created_at);
+    let now = crate::clock::wall_of_instant(session.started_at.unwrap_or(session.created_at));
     let mut seen: HashMap<(u16, Option<u16>), Option<LastTime>> = HashMap::new();
     session
         .exercises
@@ -268,10 +268,15 @@ impl PersistentEngine {
                             &self.db,
                             exercise.exercise_category,
                             exercise.exercise_name,
-                            now,
+                            crate::clock::wall_of_instant(now),
                         )?
                     {
-                        exercise.sets = prefilled_sets(&last, true);
+                        exercise.sets = prefilled_sets(
+                            exercise.exercise_category,
+                            exercise.exercise_name,
+                            &last,
+                            true,
+                        );
                     }
                     exercises.push(exercise);
                 }
@@ -400,8 +405,14 @@ impl PersistentEngine {
             if let LiveEdit::AddExercise { category, name } = edit {
                 let added = session.exercises.len() - 1;
                 take_default_rest(&self.db, &mut session.exercises[added..])?;
-                if let Some(last) = last_time(&self.db, *category, *name, now)? {
-                    session.exercises[added].sets = prefilled_sets(&last, session.preparing());
+                if let Some(last) = last_time(
+                    &self.db,
+                    *category,
+                    *name,
+                    crate::clock::wall_of_instant(now),
+                )? {
+                    session.exercises[added].sets =
+                        prefilled_sets(*category, *name, &last, session.preparing());
                     prefilled_days_ago = Some(last.days_ago);
                 } else {
                     session.exercises[added].sets =
@@ -968,6 +979,23 @@ mod tests {
         );
         session.end_rest(NOW + 100);
         assert_eq!(session.rests.len(), 2);
+    }
+
+    #[test]
+    fn ending_a_set_already_done_changes_only_its_count() {
+        let mut session = live(vec![exercise(BENCH, vec![set(8, 40.0), set(8, 40.0)])]);
+        session.set_exercise_rest(0, Some(90)).unwrap();
+        session.complete_set(0, 0, Some(8), NOW).unwrap();
+        let before = session.clone();
+        session.complete_set(0, 0, Some(8), NOW + 10).unwrap();
+        assert_eq!(session.exercises[0].sets[0].done_at, Some(NOW));
+        assert_eq!(session.rest_started_at, Some(NOW));
+        assert!(session.rests.is_empty());
+        assert_eq!(session.current_set, before.current_set);
+        session.complete_set(0, 0, Some(9), NOW + 20).unwrap();
+        assert_eq!(session.exercises[0].sets[0].reps, Some(9));
+        assert_eq!(session.exercises[0].sets[0].done_at, Some(NOW));
+        assert!(session.rests.is_empty());
     }
 
     fn engine() -> (TempDir, PersistentEngine) {

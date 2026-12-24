@@ -37,7 +37,9 @@ use crate::net::types::StreamDto;
 use crate::persistence::codec;
 use crate::persistence::derivation;
 use crate::persistence::file_track_checks::{FileTrackCheck, server_records_of};
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
+};
 use crate::persistence::ride_parts::{self, Part, Stamped};
 use crate::persistence::{Origin, PersistentEngine};
 use rusqlite::{OptionalExtension, params};
@@ -48,9 +50,9 @@ pub struct Batch {
     /// Rides with a part written again.
     pub changed: Vec<String>,
     /// Rides looked at with nothing to write them from.
-    pub left: u32,
+    pub left: Vec<String>,
     /// Rides a storage error left owed, which the next run meets again.
-    pub failed: u32,
+    pub failed: Vec<String>,
     /// Kept originals read and decoded.
     pub decoded: u32,
     /// Served rides left as they are because the kept file holds another
@@ -66,8 +68,8 @@ pub struct Batch {
 impl Batch {
     fn add(&mut self, other: Batch) {
         self.changed.extend(other.changed);
-        self.left += other.left;
-        self.failed += other.failed;
+        self.left.extend(other.left);
+        self.failed.extend(other.failed);
         self.decoded += other.decoded;
         self.counts_differ += other.counts_differ;
         self.server_series += other.server_series;
@@ -482,7 +484,7 @@ pub(crate) fn rederive_batch(engine: &mut PersistentEngine, after: &str, limit: 
                 if looked.wrote {
                     out.changed.push(key.clone());
                 } else {
-                    out.left += 1;
+                    out.left.push(key.clone());
                 }
                 if looked.settle {
                     settle.push(key.clone());
@@ -490,7 +492,7 @@ pub(crate) fn rederive_batch(engine: &mut PersistentEngine, after: &str, limit: 
             }
             Err(e) => {
                 log::warn!("veloqrs: [rederive] {key} was not written: {e}");
-                out.failed += 1;
+                out.failed.push(key.clone());
                 continue;
             }
         }
@@ -550,18 +552,73 @@ pub(crate) fn paused() -> bool {
     PAUSED.load(std::sync::atomic::Ordering::SeqCst)
 }
 
-/// Stop the pass at its next batch boundary. The rides already looked at are
-/// marked, so a resume lists only what is still owed.
+/// The setting that records the athlete's pause of this pass, so it lasts
+/// across launches until they resume.
+pub const REDERIVE_HOLD_KEY: &str = "__rederive_held";
+
+/// Whether the athlete has paused the pass: the stored hold, or a pause just
+/// asked for in this process.
+pub(crate) fn paused_on(conn: &rusqlite::Connection) -> bool {
+    paused() || crate::net::backfill_pass::hold_stored(conn, REDERIVE_HOLD_KEY).unwrap_or(false)
+}
+
+/// Drop the process flag a pause set, as a relaunch does.
+#[cfg(test)]
+pub(crate) fn clear_pause_flag_for_test() {
+    PAUSED.store(false, std::sync::atomic::Ordering::SeqCst);
+}
+
+/// Stop the pass at its next batch boundary and store the hold. The rides
+/// already looked at are marked, so a resume lists only what is still owed.
 pub fn pause_pass() {
     PAUSED.store(true, std::sync::atomic::Ordering::SeqCst);
-    log::info!("[Rederive] pass paused until resumed or the next launch");
+    crate::net::backfill_pass::store_hold_in_engine(REDERIVE_HOLD_KEY, "Rederive");
+    log::info!("[Rederive] pass paused until resumed");
+}
+
+/// The pause, recorded on `conn`, for a caller that already holds the
+/// library's connection.
+pub(crate) fn pause_pass_on(conn: &rusqlite::Connection) {
+    PAUSED.store(true, std::sync::atomic::Ordering::SeqCst);
+    if crate::net::backfill_pass::store_hold(conn, REDERIVE_HOLD_KEY).is_err() {
+        log::warn!(
+            "[Rederive] the pause could not be recorded, so the next launch may start again"
+        );
+    }
 }
 
 /// Lift the athlete's pause and start the pass again.
 pub fn resume_pass() -> crate::persistence::start::FfiStartOutcome {
+    let _ = crate::error::with_engine(|e| {
+        crate::net::backfill_pass::lift_hold(&e.db, REDERIVE_HOLD_KEY)
+    });
     PAUSED.store(false, std::sync::atomic::Ordering::SeqCst);
     log::info!("[Rederive] pass resumed");
     start_pass()
+}
+
+/// The lift of the pause, on `conn`, then the start.
+pub(crate) fn resume_pass_on(
+    conn: &rusqlite::Connection,
+) -> crate::persistence::start::FfiStartOutcome {
+    let _ = crate::net::backfill_pass::lift_hold(conn, REDERIVE_HOLD_KEY);
+    PAUSED.store(false, std::sync::atomic::Ordering::SeqCst);
+    log::info!("[Rederive] pass resumed");
+    start_pass()
+}
+
+/// Whether a start is answered before it claims the slot: nothing owed, or
+/// the athlete's stored pause.
+pub(crate) fn start_gate(
+    conn: &rusqlite::Connection,
+) -> Option<crate::persistence::start::FfiStartOutcome> {
+    use crate::persistence::start::FfiStartOutcome;
+    match ride_parts::below_current_count(conn) {
+        Ok(0) => Some(FfiStartOutcome::NotOwed),
+        Ok(_) if paused_on(conn) => Some(FfiStartOutcome::Held),
+        Ok(_) => None,
+        Err(_) => Some(FfiStartOutcome::NotReady),
+    }
 }
 
 /// Write again, on a thread of its own and a batch at a time, the parts stored
@@ -572,14 +629,15 @@ pub fn resume_pass() -> crate::persistence::start::FfiStartOutcome {
 pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
     use crate::persistence::start::FfiStartOutcome;
     use std::sync::atomic::Ordering;
+    match crate::error::with_reader(start_gate) {
+        Ok(Some(answer)) => return answer,
+        Ok(None) => {}
+        Err(_) => return FfiStartOutcome::NotReady,
+    }
     let owed = match crate::error::with_reader(ride_parts::below_current_count) {
-        Ok(Ok(0)) => return FfiStartOutcome::NotOwed,
         Ok(Ok(owed)) => owed,
         _ => return FfiStartOutcome::NotReady,
     };
-    if PAUSED.load(Ordering::SeqCst) {
-        return FfiStartOutcome::Held;
-    }
     let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
         return FfiStartOutcome::Busy;
     };
@@ -611,10 +669,10 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
             after = last;
             std::thread::yield_now();
         }
-        let changed = u32::try_from(total.changed.len()).unwrap_or(u32::MAX);
+        let changed = total.changed.len();
         log::info!(
             "veloqrs: [rederive] {changed} rides written, {} left, {} left for a file with another record count, {} rounded series only the server computes",
-            total.left,
+            total.left.len(),
             total.counts_differ,
             total.server_series
         );
@@ -622,9 +680,9 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
             record_run(
                 &engine.db,
                 paused,
-                changed,
-                total.left,
-                total.failed,
+                &total.changed,
+                &total.left,
+                &total.failed,
                 started_at,
             );
         });
@@ -635,17 +693,34 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
     FfiStartOutcome::Started
 }
 
-/// Record a pass that wrote `changed` activities, left `left` for a file it could
-/// not use and failed on `failed`, or that the athlete paused.
+/// Record a pass that wrote the activities `changed`, left those in `left` for
+/// a file it could not use and failed on those in `failed`, or that the athlete
+/// paused, with each activity it named.
 pub(crate) fn record_run(
     conn: &rusqlite::Connection,
     paused: bool,
-    changed: u32,
-    left: u32,
-    failed: u32,
+    changed: &[String],
+    left: &[String],
+    failed: &[String],
     started_at: i64,
 ) {
-    record_job_run(
+    let items: Vec<RunItem> = changed
+        .iter()
+        .map(|key| RunItem::activity(RunItemRole::Changed, key.as_str()))
+        .chain(left.iter().map(|key| {
+            RunItem::activity(RunItemRole::Skipped, key.as_str())
+                .with_reason(FfiRunEnd::OutOfReach.token())
+        }))
+        .chain(failed.iter().map(|key| {
+            RunItem::activity(RunItemRole::Failed, key.as_str()).with_reason(
+                FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
+                    .token(),
+            )
+        }))
+        .collect();
+    let count = |keys: &[String]| u32::try_from(keys.len()).unwrap_or(u32::MAX);
+    let (changed, left, failed) = (count(changed), count(left), count(failed));
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::PartRederive,
@@ -676,5 +751,6 @@ pub(crate) fn record_run(
             left: Some(failed),
         },
         Some(started_at),
+        &items,
     );
 }

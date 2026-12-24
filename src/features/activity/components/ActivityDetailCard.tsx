@@ -673,6 +673,7 @@ export function ActivityDetailCard({
             provenance={detail?.provenance}
             provenanceWriter={detail?.provenanceWriter}
             suppliedParts={detail?.suppliedParts}
+            filledSeries={detail?.filledSeries}
             notificationClaim={detail?.notificationClaim}
             heldBack={detail?.heldBack}
             origins={detail}

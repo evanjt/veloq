@@ -92,7 +92,8 @@ describe('useRecordingMetrics', () => {
     setStoreState({
       status: 'recording',
       activityType: 'Ride',
-      startTime: Date.now() - 60000,
+      // The last sample is at 30 s, so the ride started 30 s ago for that sample to be current.
+      startTime: Date.now() - 30000,
       pausedDuration: 0,
       laps: [],
       latestSensor: liveSensors({ heartrate: 155, power: 250, cadence: 90 }),
@@ -623,10 +624,149 @@ describe('useRecordingMetrics', () => {
   });
 });
 
+describe('useRecordingMetrics shows the speed now, or none', () => {
+  beforeEach(resetStore);
+
+  afterEach(resetStore);
+
+  it('reads no speed while the ride is paused, though its last fix carried one', async () => {
+    const now = Date.now();
+    setStoreState({
+      status: 'paused',
+      activityType: 'Ride',
+      startTime: now - 20_000,
+      _pauseStart: now - 5_000,
+      pausedDuration: 0,
+      pauseIntervals: [],
+      laps: [],
+      streams: makeStreams({
+        time: [0, 10, 20],
+        speed: [0, 9, 9],
+        distance: [0, 90, 180],
+        altitude: [0, 0, 0],
+        latlng: [
+          [0, 0],
+          [0.001, 0],
+          [0.002, 0],
+        ],
+      }),
+    });
+
+    const { result } = await renderHook(() => useRecordingMetrics());
+
+    expect(result.current.speed).toBeNaN();
+  });
+
+  it('reads no speed once the last fix is older than the fix interval allows', async () => {
+    const now = Date.now();
+    setStoreState({
+      status: 'recording',
+      activityType: 'Ride',
+      startTime: now - 70_000,
+      pausedDuration: 0,
+      laps: [],
+      streams: makeStreams({
+        time: [0, 10],
+        speed: [0, 9],
+        distance: [0, 90],
+        altitude: [0, 0],
+        latlng: [
+          [0, 0],
+          [0.001, 0],
+        ],
+      }),
+    });
+
+    const { result } = await renderHook(() => useRecordingMetrics());
+
+    // The last fix was at 10 s of a ride started 70 s ago, so it is 60 s old.
+    expect(result.current.speed).toBeNaN();
+  });
+
+  it('keeps the speed of a fix still within the fix interval', async () => {
+    const now = Date.now();
+    setStoreState({
+      status: 'recording',
+      activityType: 'Ride',
+      startTime: now - 12_000,
+      pausedDuration: 0,
+      laps: [],
+      streams: makeStreams({
+        time: [0, 10],
+        speed: [0, 9],
+        distance: [0, 90],
+        altitude: [0, 0],
+        latlng: [
+          [0, 0],
+          [0.001, 0],
+        ],
+      }),
+    });
+
+    const { result } = await renderHook(() => useRecordingMetrics());
+
+    // The last fix was 2 s ago.
+    expect(result.current.speed).toBe(9);
+  });
+
+  it('reads no speed before the first fix', async () => {
+    setStoreState({
+      status: 'recording',
+      activityType: 'Ride',
+      startTime: Date.now(),
+      pausedDuration: 0,
+      laps: [],
+      streams: EMPTY_STREAMS,
+    });
+
+    const { result } = await renderHook(() => useRecordingMetrics());
+
+    expect(result.current.speed).toBeNaN();
+  });
+
+  it('reads no indoor speed once the sensor has gone a few samples without one', async () => {
+    const now = Date.now();
+    setStoreState({
+      status: 'recording',
+      mode: 'indoor',
+      activityType: 'Run',
+      startTime: now - 20_000,
+      pausedDuration: 0,
+      laps: [],
+      streams: makeStreams({
+        time: [0, 10],
+        speed: [0, 4],
+        distance: [0, 40],
+        altitude: [NaN, NaN],
+        latlng: [],
+      }),
+    });
+
+    const { result } = await renderHook(() => useRecordingMetrics());
+
+    // The last indoor sample was 10 s ago, past the five one-second samples the window allows.
+    expect(result.current.speed).toBeNaN();
+  });
+});
+
 describe("useRecordingMetrics reads the store's running totals", () => {
   beforeEach(resetStore);
 
-  it('reads 0 for power and cadence that have gone stale', async () => {
+  it('reads a fresh zero as 0 and a missing sensor as null', async () => {
+    setStoreState({
+      status: 'recording',
+      activityType: 'Ride',
+      startTime: Date.now(),
+      streams: EMPTY_STREAMS,
+      laps: [],
+      latestSensor: liveSensors({ power: 0 }),
+    });
+    const { result } = await renderHook(() => useRecordingMetrics());
+    expect(result.current.power).toBe(0);
+    expect(result.current.cadence).toBeNull();
+  });
+
+  it('reads null for power and cadence that have gone stale', async () => {
     setStoreState({
       status: 'recording',
       activityType: 'Ride',
@@ -638,8 +778,8 @@ describe("useRecordingMetrics reads the store's running totals", () => {
 
     const { result } = await renderHook(() => useRecordingMetrics());
 
-    expect(result.current.power).toBe(0);
-    expect(result.current.cadence).toBe(0);
+    expect(result.current.power).toBeNull();
+    expect(result.current.cadence).toBeNull();
   });
 
   it('takes the calorie average from the accumulated pulse, not a filter over the stream', async () => {

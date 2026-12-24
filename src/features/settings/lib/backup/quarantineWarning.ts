@@ -12,7 +12,7 @@ import { i18n } from '@/i18n';
 import { postPanelNotice } from '../notifications/panelNotice';
 import { quarantineLossText } from './quarantineNotice';
 
-export const LIBRARY_REBUILT_WARNING_ID = 'library-rebuilt-warning';
+const LIBRARY_REBUILT_WARNING_ID = 'library-rebuilt-warning';
 
 export async function postQuarantineWarning(report: FfiQuarantineReport | null): Promise<void> {
   const lost = quarantineLossText(report);

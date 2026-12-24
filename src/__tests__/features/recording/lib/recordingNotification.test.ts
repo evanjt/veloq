@@ -197,6 +197,19 @@ describe('recordingNotification', () => {
       });
 
       /**
+       * A start Android refuses leaves no service notification to replace, so the payload
+       * names a channel of its own and the clock, Pause and Finish still reach the shade.
+       */
+      it('names a channel of its own for when no service holds a notification', () => {
+        const payload = buildRecordingNotificationPayload(stateWith(), {
+          translate,
+          isMetric: true,
+          now: NOW,
+        });
+        expect(payload!.ownChannel).toBe('recording.backgroundNotificationTitle');
+      });
+
+      /**
        * Android kills a backgrounded ride's process and cannot bring its location
        * service back, and no JavaScript runs at that restart. The native side posts
        * the notice from these words alone, so they travel with every live payload.

@@ -13,6 +13,7 @@ import {
   releasePairingConnections,
   reconnectSensor,
   SCAN_RETRY_BACKOFF_MS,
+  startScan,
 } from '@/features/sensors/lib/sensorManager';
 import { connectPairedSensorsWhenAllowed } from '@/features/sensors/lib/sensorSession';
 import {
@@ -25,6 +26,7 @@ import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariant
 import { SENSOR_NO_DATA_MS, sensorConnectionHealth } from '@/features/sensors/lib/connectionHealth';
 import { Platform } from 'react-native';
 import { BleErrorCode } from 'react-native-ble-plx';
+import { sessionSensorRows } from '@/features/sensors/lib/sensorRows';
 import { sensorLinkEvents, clearSensorLinkTrace } from '@/features/sensors/lib/sensorLinkTrace';
 
 jest.mock('react-native-ble-plx', () => ({
@@ -33,7 +35,10 @@ jest.mock('react-native-ble-plx', () => ({
     connectToDevice: (...args: unknown[]) => mockConnectToDevice(...args),
     cancelDeviceConnection: (id: string) => mockCancelDeviceConnection(id),
     onDeviceDisconnected: (id: string, cb: () => void) => mockOnDeviceDisconnected(id, cb),
-    onStateChange: jest.fn(() => ({ remove: jest.fn() })),
+    onStateChange: jest.fn((cb: (state: string) => void) => {
+      mockAdapterListener = cb;
+      return { remove: jest.fn() };
+    }),
     startDeviceScan: (
       services: unknown,
       options: unknown,
@@ -217,6 +222,8 @@ const STRAPSensorPairingConnection = {
 };
 
 const mockStopDeviceScan = jest.fn();
+
+let mockAdapterListener: ((state: string) => void) | null = null;
 
 const mockDeviceSensorPendingReconnect = {
   discoverAllServicesAndCharacteristics: jest.fn(async () => undefined),
@@ -590,6 +597,144 @@ describe('sensorsStore', () => {
 
         expect(mockConnectToDevice).not.toHaveBeenCalled();
       });
+    });
+  });
+
+  describe('sensorRestoredPairing', () => {
+    beforeAll(() => {
+      useVariant('@/shared/storage', 0);
+      useVariant('@/features/sensors/lib/sensorManager', 0);
+      require('react-native').NativeModules.BlePlx = {};
+    });
+
+    /**
+     * Scenario: a record backup restored onto another iPhone carries the paired
+     * strap with the id the first phone's Bluetooth library gave it, which this
+     * phone does not know. An Android address restored onto Android is still the
+     * sensor's own address.
+     *
+     * Expected behaviour: an entry made on another install reads as needing to be
+     * paired again and no connect is tried with its old id. A strap of the same
+     * name and kinds, paired next, takes the row's place. An entry made here, or
+     * on Android and restored onto Android, connects by its stored id.
+     */
+
+    const OTHER_IPHONE: KnownSensor = {
+      id: 'old-phone-id',
+      name: 'Chest strap',
+      kinds: ['heartRate'],
+      pairedOn: 'ios:first-phone',
+    };
+
+    beforeEach(async () => {
+      await disconnectAllSensors();
+      jest.clearAllMocks();
+      mockConnectToDevice.mockResolvedValue(mockDeviceSensorPairingConnection);
+      useSensorStore.setState({ knownSensors: [], connections: {}, pairedOn: 'ios:this-phone' });
+    });
+
+    afterEach(async () => {
+      await disconnectAllSensors();
+    });
+
+    it('makes no connect for an entry made on another iPhone and asks to pair again', async () => {
+      useSensorStore.setState({ knownSensors: [OTHER_IPHONE] });
+      await startSession();
+
+      expect(mockConnectToDevice).not.toHaveBeenCalled();
+      const [row] = sessionSensorRows({
+        knownSensors: useSensorStore.getState().knownSensors,
+        connections: useSensorStore.getState().connections,
+        activeSources: {},
+        suppliedKinds: {},
+        latestSensor: {},
+        pairedOn: useSensorStore.getState().pairedOn,
+      });
+      expect(row.needsPairing).toBe(true);
+    });
+
+    it('makes no connect for an iPhone entry restored onto Android', async () => {
+      useSensorStore.setState({ knownSensors: [OTHER_IPHONE], pairedOn: 'android' });
+      await startSession();
+
+      expect(mockConnectToDevice).not.toHaveBeenCalled();
+    });
+
+    it('connects by the stored id an entry made on this iPhone', async () => {
+      useSensorStore.setState({ knownSensors: [{ ...OTHER_IPHONE, pairedOn: 'ios:this-phone' }] });
+      await startSession();
+
+      expect(connectedIds()).toEqual(['old-phone-id']);
+    });
+
+    it('connects by the stored id an Android entry restored onto Android', async () => {
+      useSensorStore.setState({
+        knownSensors: [{ ...OTHER_IPHONE, pairedOn: 'android' }],
+        pairedOn: 'android',
+      });
+      await startSession();
+
+      expect(connectedIds()).toEqual(['old-phone-id']);
+    });
+
+    it('connects an entry with no mark, which an earlier release wrote', async () => {
+      const { pairedOn: _mark, ...unmarked } = OTHER_IPHONE;
+      useSensorStore.setState({ knownSensors: [unmarked] });
+      await startSession();
+
+      expect(connectedIds()).toEqual(['old-phone-id']);
+    });
+
+    it('lets a strap of the same name and kinds take the row, keeping its place and choice', () => {
+      const power: KnownSensor = { id: 'meter-9', name: 'Crank meter', kinds: ['power'] };
+      useSensorStore.setState({
+        knownSensors: [{ ...OTHER_IPHONE, preferredFor: ['heartRate'] }, power],
+      });
+      useSensorStore.getState().addKnownSensor({
+        id: 'new-phone-id',
+        name: 'Chest strap',
+        kinds: ['heartRate'],
+      });
+
+      expect(useSensorStore.getState().knownSensors).toEqual([
+        {
+          id: 'new-phone-id',
+          name: 'Chest strap',
+          kinds: ['heartRate'],
+          preferredFor: ['heartRate'],
+          pairedOn: 'ios:this-phone',
+        },
+        power,
+      ]);
+    });
+
+    it('leaves a row alone when the strap paired differs in name, and marks the new one', () => {
+      useSensorStore.setState({ knownSensors: [OTHER_IPHONE] });
+      useSensorStore.getState().addKnownSensor({
+        id: 'other-id',
+        name: 'Other strap',
+        kinds: ['heartRate'],
+      });
+
+      const ids = useSensorStore.getState().knownSensors.map((s) => s.id);
+      expect(ids).toEqual(['old-phone-id', 'other-id']);
+      expect(useSensorStore.getState().knownSensors[1].pairedOn).toBe('ios:this-phone');
+    });
+
+    it('does not replace a row made on this phone that happens to share the name', () => {
+      useSensorStore.setState({
+        knownSensors: [{ ...OTHER_IPHONE, pairedOn: 'ios:this-phone' }],
+      });
+      useSensorStore.getState().addKnownSensor({
+        id: 'second-id',
+        name: 'Chest strap',
+        kinds: ['heartRate'],
+      });
+
+      expect(useSensorStore.getState().knownSensors.map((s) => s.id)).toEqual([
+        'old-phone-id',
+        'second-id',
+      ]);
     });
   });
 
@@ -1601,6 +1746,48 @@ describe('sensorSilentLink', () => {
       expect(
         useSensorStore.getState().connections[SENSORSensorSilentLink.id]?.stuck
       ).toBeUndefined();
+    });
+
+    it('keeps the athlete scan to itself while a linked sensor is silent', async () => {
+      mockStartDeviceScan.mockImplementation((_s, _o, cb) => {
+        advertiseSensorSilentLink = cb;
+      });
+      void connectKnownSensors();
+      await settle();
+      const scan = startScan();
+      await settle();
+      mockAdapterListener?.('PoweredOn');
+      await scan;
+      expect(useSensorStore.getState().scanning).toBe(true);
+      mockStartDeviceScan.mockClear();
+      mockStopDeviceScan.mockClear();
+
+      await silentFor(SENSOR_NO_DATA_MS + 2000);
+      expect(mockStartDeviceScan).not.toHaveBeenCalled();
+
+      advertiseSensorSilentLink?.(null, { id: SENSORSensorSilentLink.id });
+      await silentFor(2000);
+      expect(mockStopDeviceScan).not.toHaveBeenCalled();
+      expect(useSensorStore.getState().scanning).toBe(true);
+    });
+
+    it('stops a running search before the athlete scan starts', async () => {
+      void connectKnownSensors();
+      await settle();
+      await silentFor(SENSOR_NO_DATA_MS + 2000);
+      expect(mockStartDeviceScan).toHaveBeenCalledTimes(1);
+      mockStopDeviceScan.mockClear();
+
+      const scan = startScan();
+      await settle();
+      mockAdapterListener?.('PoweredOn');
+      await scan;
+
+      expect(mockStartDeviceScan).toHaveBeenCalledTimes(2);
+      expect(mockStopDeviceScan).toHaveBeenCalledTimes(1);
+      expect(mockStopDeviceScan.mock.invocationCallOrder[0]).toBeLessThan(
+        mockStartDeviceScan.mock.invocationCallOrder[1] as number
+      );
     });
 
     it('does not restart a failing search scan on every watchdog tick', async () => {

@@ -46,8 +46,9 @@ pub struct FfiActivityDetailData {
     pub lift_pairing: Option<crate::persistence::lift_pairing::FfiLiftPairing>,
     /// This activity's addition to the daily fitness, fatigue and form loads.
     pub fitness_impact: Option<FfiActivityFitnessImpact>,
-    /// The eFTP step this ride caused, the figures the push states. None for
-    /// anything but a ride that moved the accepted eFTP.
+    /// The fitness step this activity caused, in the unit it is stated in: a
+    /// ride's eFTP in watts, a run's or swim's critical speed in metres per
+    /// second. None when it moved nothing.
     pub fitness_step: Option<crate::persistence::fitness::derivations::ActivityFitnessStep>,
     /// What the notification this activity produced claimed and the figures
     /// behind it, as the run recorded them. None when no entry reached the
@@ -144,11 +145,6 @@ pub struct FfiActivityDetailData {
     /// A pool swim's lengths, rests, SWOLF and per-stroke totals. None for
     /// every sport but `Swim`.
     pub pool_swim: Option<FfiPoolSwim>,
-    /// The beat intervals of the stored original's `hrv` messages, in file
-    /// order. A slot the device left unset is None, so a gap stays a gap.
-    /// Empty when the original holds none, is not a FIT file or is not kept.
-    /// Unit: second.
-    pub hrv_beat_intervals: Vec<Option<f64>>,
     /// The fault the last sync met readying this activity, which the screen
     /// marks with a retry. None when its last readying was clean.
     pub sync_failure: Option<crate::persistence::activity_sync_failures::ActivitySyncFailure>,
@@ -216,6 +212,22 @@ pub struct FfiActivityDetailData {
     /// name where each came from when more than one gave something. A part
     /// Veloq worked out is not listed.
     pub supplied_parts: Vec<FfiSuppliedPart>,
+    /// Each series a second recording filled where the ride held none, with
+    /// the source it was read from, so the page can name it beside the source
+    /// of the rest. A series the ride's own source gave is not listed.
+    pub filled_series: Vec<FfiFilledSeries>,
+}
+
+/// One series of a ride that a second recording filled.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiFilledSeries {
+    /// The stream kind: `heartrate`, `watts`, `cadence` and so on.
+    pub kind: String,
+    /// The source that recorded it.
+    pub source: crate::persistence::library_sources::FfiSourceKind,
+    /// The seconds the recording was shifted to line up with the ride.
+    pub lag_secs: i64,
 }
 
 /// One part of a ride and the source that gave it.

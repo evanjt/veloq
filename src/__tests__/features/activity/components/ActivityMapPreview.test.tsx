@@ -1138,4 +1138,91 @@ describe('ActivityMapPreview', () => {
       expect(queryByTestId('activity-map-preview-compass')).toBeNull();
     });
   });
+
+  describe('ActivityMapPreview.cachedDrapeAngle', () => {
+    beforeAll(() => {
+      useVariant('@/shared/native/engine', 0);
+      useVariant('@/features/settings/stores/MapPreferencesContext', 0);
+      useVariant('@/features/maps/lib/storage/terrainPreviewCache', 0);
+      useVariant('@/features/maps/lib/terrainSnapshotEvents', 0);
+      useVariant('@/features/activity/hooks/useMapPreviewCoordinates', 1);
+      useVariant('veloqrs', 0);
+      useVariant('react-native-iap', 0);
+      useVariant('@/shared/storage', 0);
+      useVariant('@/shared/app/NetworkContext', 0);
+    });
+
+    beforeEach(() => {
+      mockMapStyle = 'light';
+      mockTerrain3DMode = 'smart';
+      mockCameraOverride = null;
+      mockHasOverride = false;
+      mockSnapshotLanded = null;
+      mockCached.clear();
+      mockCached.add(mockKey('demo-1', 'light', true));
+      mockGetEngine.mockReturnValue({
+        getSyncStatus: jest.fn(() => ({ state: 0, inFlight: 0, completed: 0, total: 3 })),
+        subscribe: jest.fn(() => () => {}),
+      } as unknown as ReturnType<typeof getEngine>);
+    });
+
+    afterEach(() => {
+      mockPose = null;
+    });
+
+    async function renderWithAngle(
+      stored: { bearing: number; pitch: number },
+      drawn: { bearing: number; pitch: number; windowClass?: string }
+    ) {
+      mockPose = drawn;
+      const requestSnapshot = jest.fn();
+      const snapshotRef = {
+        current: { requestSnapshot, retryFailed: jest.fn(), holdForScroll: jest.fn() },
+      };
+      const tree = await render(
+        <ActivityMapPreview
+          activity={{ ...activity, terrainPose: stored } as FeedCard}
+          snapshotRef={snapshotRef}
+          snapshotReady={true}
+        />
+      );
+      await act(async () => {});
+      return { requestSnapshot, tree };
+    }
+
+    /**
+     * Scenario: a feed card holds a 3D picture drawn at the request angle, 96 and 52, because the
+     * engine had no angle when it was drawn. The activity's row now carries the angle its page uses.
+     *
+     * Expected behaviour: the card keeps the picture on screen and asks for one redraw at the
+     * stored angle, in the background.
+     */
+    it('redraws a picture at another angle than the stored one, keeping it', async () => {
+      const { requestSnapshot, tree } = await renderWithAngle(
+        { bearing: 150, pitch: 30 },
+        { bearing: 96, pitch: 52 }
+      );
+
+      expect(requestSnapshot).toHaveBeenCalledTimes(1);
+      expect(requestSnapshot).toHaveBeenCalledWith(
+        expect.objectContaining({
+          flat: false,
+          standIn: false,
+          backgroundUpgrade: true,
+          camera: expect.objectContaining({ bearing: 150, pitch: 30 }),
+        })
+      );
+      expect(tree.queryByTestId('activity-map-preview-ready-demo-1')).toBeTruthy();
+    });
+
+    /** The picture records the map's -180 to 180 and the engine keeps 0 to 360: 320 is -40. */
+    it('asks for nothing when the picture is at the stored angle, round the circle', async () => {
+      const { requestSnapshot } = await renderWithAngle(
+        { bearing: 320, pitch: 40 },
+        { bearing: -40, pitch: 40 }
+      );
+
+      expect(requestSnapshot).not.toHaveBeenCalled();
+    });
+  });
 });

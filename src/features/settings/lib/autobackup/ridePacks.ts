@@ -38,6 +38,12 @@ const log = debug.create('RidePacks');
 /** The objects each carrier is owed, as JSON keyed by carrier id. */
 const SETTING_OWED_OBJECTS = '__backup_owed_objects';
 
+/**
+ * The object names each destination must still lose, as JSON keyed by carrier id. The engine
+ * reports a superseded name once, so the name is kept here until a delete is confirmed.
+ */
+const SETTING_SUPERSEDED_OBJECTS = '__backup_superseded_objects';
+
 /** The retired key ids, as JSON: each id in hex with the destination ids set up then. */
 const SETTING_RETIRED_KEYS = '__backup_retired_keys';
 
@@ -127,8 +133,54 @@ export function carrierOwesObjects(id: string): boolean {
   return id in readOwed();
 }
 
+function readSuperseded(): Record<string, string[]> {
+  const raw = settings.getSetting(SETTING_SUPERSEDED_OBJECTS);
+  if (!raw) return {};
+  try {
+    const parsed = JSON.parse(raw) as Record<string, unknown>;
+    const kept: Record<string, string[]> = {};
+    for (const [id, names] of Object.entries(parsed ?? {})) {
+      const own = Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [];
+      if (own.length > 0) kept[id] = own;
+    }
+    return kept;
+  } catch {
+    return {};
+  }
+}
+
+function writeSuperseded(all: Record<string, string[]>): void {
+  const value = Object.keys(all).length === 0 ? '' : JSON.stringify(all);
+  if ((settings.getSetting(SETTING_SUPERSEDED_OBJECTS) ?? '') === value) return;
+  writeSettingNow(SETTING_SUPERSEDED_OBJECTS, value);
+}
+
+/** The names a destination must still lose, which no run has yet confirmed deleted there. */
+export function supersededOwed(carrierId: string): string[] {
+  return readSuperseded()[carrierId] ?? [];
+}
+
+/** Put names on record for each destination, before any removal is tried. */
+export function recordSuperseded(carrierIds: readonly string[], names: readonly string[]): void {
+  if (names.length === 0 || carrierIds.length === 0) return;
+  const all = readSuperseded();
+  for (const id of carrierIds) all[id] = [...new Set([...(all[id] ?? []), ...names])];
+  writeSuperseded(all);
+}
+
+/** Strike names from a destination's record once each is confirmed gone or never to be deleted. */
+export function strikeSuperseded(carrierId: string, names: readonly string[]): void {
+  if (names.length === 0) return;
+  const all = readSuperseded();
+  const kept = (all[carrierId] ?? []).filter((name) => !names.includes(name));
+  if (kept.length > 0) all[carrierId] = kept;
+  else delete all[carrierId];
+  writeSuperseded(all);
+}
+
 /** Forget every owed object and retired key id, as the wipe forgets the carriers. */
 export function forgetOwedObjects(): void {
+  settings.deleteSetting(SETTING_SUPERSEDED_OBJECTS);
   settings.deleteSetting(SETTING_OWED_OBJECTS);
   settings.deleteSetting(SETTING_RETIRED_KEYS);
   settings.deleteSetting(SETTING_DELETE_ANYWAY);
@@ -293,7 +345,7 @@ function writeRetired(retired: Retired): void {
 export function strikeRetiredDestination(keyIdHex: string, destination: string): void {
   const retired = parseRetired(settings.getSetting(SETTING_RETIRED_KEYS));
   if (!(keyIdHex in retired)) return;
-  retired[keyIdHex] = retired[keyIdHex].filter((id) => id !== destination);
+  retired[keyIdHex] = (retired[keyIdHex] ?? []).filter((id) => id !== destination);
   writeRetired(retired);
 }
 

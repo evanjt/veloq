@@ -426,6 +426,23 @@ fn lap_clock(axis: &Axis, lap: &Projection, times: &[u32]) -> LapClock {
     }
 }
 
+/// A lap's clock set to zero at the first grid point every chosen lap reaches,
+/// and blank before it. A clock runs from the lap's own first sample, so a lap
+/// that joins the section late would otherwise read zero where a full lap has
+/// already spent its elapsed time, and carry that offset to the end. With no
+/// point all of them reach the whole clock is blank.
+fn rezeroed_at_shared_start(clock: &[f64], all: &[&Vec<f64>]) -> Vec<f64> {
+    let shared = (0..clock.len()).find(|&k| all.iter().all(|other| other[k].is_finite()));
+    clock
+        .iter()
+        .enumerate()
+        .map(|(k, at)| match shared {
+            Some(zero) if k >= zero => at - clock[zero],
+            _ => f64::NAN,
+        })
+        .collect()
+}
+
 /// Why a lap has no projection, or its projection, the stretch of the
 /// activity's samples it was cut from and the clock over that stretch.
 ///
@@ -1148,9 +1165,18 @@ where
         });
     }
     if kinds.contains(&FfiLapSeriesKind::TimeGap) {
+        let held: Vec<&Vec<f64>> = clocks.iter().flatten().collect();
+        let zeroed: Vec<Option<Vec<f64>>> = clocks
+            .iter()
+            .map(|clock| {
+                clock
+                    .as_ref()
+                    .map(|clock| rezeroed_at_shared_start(clock, &held))
+            })
+            .collect();
         let leading: Vec<f64> = (0..axis.grid.len())
             .map(|k| {
-                clocks
+                zeroed
                     .iter()
                     .flatten()
                     .map(|clock| clock[k])
@@ -1158,7 +1184,7 @@ where
                     .fold(f64::NAN, f64::min)
             })
             .collect();
-        for (lap, clock) in laps.iter_mut().zip(&clocks) {
+        for (lap, clock) in laps.iter_mut().zip(&zeroed) {
             lap.time_gap = clock.as_ref().map(|clock| {
                 to_floats(
                     &clock

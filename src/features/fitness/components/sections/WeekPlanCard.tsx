@@ -16,6 +16,7 @@ import { navigateTo } from '@/shared/app/navigation';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { formatShortDateWithWeekday } from '@/shared/format/format';
 import { getEngine } from '@/shared/native/engine';
+import { engineErrorTag } from '@/shared/native/engineError';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
@@ -31,7 +32,7 @@ import {
   Txt,
 } from '@/shared/ui';
 import { showNotice } from '@/shared/ui/Notice';
-import { iconSize, spacing } from '@/theme';
+import { iconSize, layout, spacing } from '@/theme';
 
 import {
   lineName,
@@ -98,8 +99,8 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
   /** Tells the athlete the engine refused a change, which leaves the plan as it was. */
   const refuse = useCallback(
     (error: unknown) => {
-      const reason = error instanceof Error ? error.message : String(error);
-      showNotice({ message: t('weekPlan.notSaved', { reason }) });
+      const full = engineErrorTag(error) === 'WeekPlanFull';
+      showNotice({ message: t(full ? 'weekPlan.weekFull' : 'weekPlan.notSaved') });
     },
     [t]
   );
@@ -202,7 +203,7 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
     <View key={line.id}>
       <Stack row align="center" gap="sm" testID={`week-plan-line-${line.id}`}>
         <PressTarget
-          style={{ flex: 1 }}
+          style={{ flex: 1, minHeight: layout.minTapTarget, justifyContent: 'center' }}
           testID={`week-plan-open-${line.id}`}
           accessibilityRole="button"
           onPress={() => void openLine(line)}

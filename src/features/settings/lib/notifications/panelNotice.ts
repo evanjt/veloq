@@ -17,9 +17,9 @@ import { nativeColours } from '@/theme';
 
 const log = debug.create('Notification');
 
-export const NOTICE_CHANNEL_ID = 'veloq-notices';
+const NOTICE_CHANNEL_ID = 'veloq-notices';
 
-export interface PanelNotice {
+interface PanelNotice {
   id: string;
   title: string;
   body: string;

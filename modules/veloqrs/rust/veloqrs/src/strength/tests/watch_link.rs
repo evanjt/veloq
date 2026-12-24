@@ -542,7 +542,7 @@ fn a_long_plan_goes_in_parts_that_rebuild_it_whole() {
         plan: plan_wire(&plan),
         ..LinkState::default()
     };
-    let messages = plan_messages("lift-1", T0, &link);
+    let messages = plan_messages("lift-1", T0, 0, &link);
 
     assert!(messages.len() > 1);
     let mut addresses = Vec::new();
@@ -750,6 +750,68 @@ fn an_event_made_before_the_phones_move_is_stale() {
 
 fn kinds(messages: &[Value]) -> Vec<&str> {
     messages.iter().map(|m| m["k"].as_str().unwrap()).collect()
+}
+
+/// Scenario: a plan holds a set of 8 reps, a 60 second hold and a set of a
+/// weight alone.
+///
+/// Expected behaviour: each row carries its count and whether it is seconds,
+/// so the watch reads neither out of the target text: 8 reps, 60 seconds, and
+/// none for the weight.
+#[test]
+fn a_plan_row_carries_its_count_and_whether_it_is_seconds() {
+    let hold = SessionSet {
+        duration_secs: Some(60.0),
+        ..SessionSet::default()
+    };
+    let weight = SessionSet {
+        weight_kg: Some(31.0),
+        ..SessionSet::default()
+    };
+    let session = live(vec![exercise(
+        ROW,
+        vec![planned(8, 31.0), hold, weight],
+        60,
+    )]);
+
+    let plan = plan_sets(
+        &session,
+        WeightUnit::Kilogram,
+        &[None],
+        &EquipmentSetup::default(),
+    );
+    let wire = plan_wire(&plan);
+
+    let counts: Vec<(u64, u64)> = wire
+        .iter()
+        .map(|row| (row[10].as_u64().unwrap(), row[11].as_u64().unwrap()))
+        .collect();
+    assert_eq!(counts, vec![(8, 0), (60, 1), (0, 0)]);
+}
+
+/// Scenario: a watch joins a lift of three sets after the athlete did one on
+/// the phone.
+///
+/// Expected behaviour: the plan lists the two sets left and says one is done
+/// outside it, so the watch can count three.
+#[test]
+fn a_plan_says_how_many_sets_are_done_outside_it() {
+    let mut session = three_sets();
+    session.complete_set(0, 0, None, T0 + 40).unwrap();
+    let mut link = LinkState::default();
+    let plan = plan_sets(
+        &session,
+        WeightUnit::Kilogram,
+        &[None],
+        &EquipmentSetup::default(),
+    );
+    link.joined(&session, &plan);
+
+    let owed = link.take_owed(&session, T0 + 50);
+
+    assert_eq!(owed[0]["k"], "plan");
+    assert_eq!(owed[0]["sets"].as_array().unwrap().len(), 2);
+    assert_eq!(owed[0]["done"], 1);
 }
 
 /// Scenario: a watch joins a three-set row, then the athlete works the lift
@@ -1193,7 +1255,22 @@ fn entry(kind: StartKind, id: &str, name: &str) -> StartEntry {
         id: id.to_string(),
         name: name.to_string(),
         detail: "3 lifts".to_string(),
+        counts: Vec::new(),
     }
+}
+
+#[test]
+fn start_list_message_appends_an_entrys_counts_after_the_four_it_always_has() {
+    let mut counted = entry(StartKind::Workout, "w-1", "Pull day");
+    counted.counts = vec![3, 9];
+    let message = start_list_message(&[entry(StartKind::Blank, "", "Empty"), counted], T0);
+    assert_eq!(
+        message["entries"],
+        json!([
+            ["blank", "", "Empty", "3 lifts"],
+            ["workout", "w-1", "Pull day", "3 lifts", 3, 9],
+        ])
+    );
 }
 
 #[test]
@@ -2202,7 +2279,7 @@ fn wire_plan(session: &StrengthSession) -> Vec<Value> {
         )),
         ..wire_link()
     };
-    plan_messages(&session.id, T0, &link)
+    plan_messages(&session.id, T0, 0, &link)
 }
 
 /// Scenario: each message the phone sends the watch, built from a seeded

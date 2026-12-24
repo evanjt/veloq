@@ -16,7 +16,7 @@ export interface ChangeRow {
 }
 
 /** A sport's changes, newest first. */
-export interface ChangeGroup {
+interface ChangeGroup {
   sport: string;
   rows: ChangeRow[];
 }

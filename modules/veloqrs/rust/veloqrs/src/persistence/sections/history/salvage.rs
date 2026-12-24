@@ -104,7 +104,14 @@ fn walk_rows(
         "SELECT {list} FROM {table} WHERE rowid = ?1{narrowed}"
     ));
     let (Ok(mut keyed), Ok(mut one)) = (keyed, one) else {
-        return (scan_rows(src, table, list, columns, condition, each), None);
+        // A table without a rowid is walked by its primary key; one with no
+        // key to walk is read by a scan.
+        let Some(tally) =
+            walk_by_primary_key(src, table, list, columns, condition, &mut each)
+        else {
+            return (scan_rows(src, table, list, columns, condition, each), None);
+        };
+        return (tally, None);
     };
     let mut from = from;
     let mut looked = 0usize;
@@ -144,30 +151,166 @@ fn walk_rows(
 /// The lowest start above `failed` from which the key walk reads again, or
 /// none when nothing above it does.
 fn first_readable_key(keyed: &mut rusqlite::Statement<'_>, failed: i64) -> Option<i64> {
-    let mut low = i128::from(failed);
+    first_readable(failed.into(), i128::from(i64::MAX), |key| {
+        i64::try_from(key).is_ok_and(|key| next_key(keyed, key).is_ok())
+    })
+    .and_then(|key| i64::try_from(key).ok())
+}
+
+/// The lowest position above `failed`, up to `ceiling`, at which `readable`
+/// holds, found by doubling the step and then halving it. Reads are monotone:
+/// a damaged range ends and what lies past it reads.
+fn first_readable(
+    failed: i128,
+    ceiling: i128,
+    mut readable: impl FnMut(i128) -> bool,
+) -> Option<i128> {
+    let mut low = failed;
     let mut step: i128 = 1;
-    let high = loop {
+    let mut high = loop {
         let probe = low + step;
-        let Ok(probe_key) = i64::try_from(probe) else {
+        if probe > ceiling {
             return None;
-        };
-        if next_key(keyed, probe_key).is_ok() {
+        }
+        if readable(probe) {
             break probe;
         }
         low = probe;
         step *= 2;
     };
-    let mut high = high;
     while high - low > 1 {
         let mid = low + (high - low) / 2;
-        let readable = i64::try_from(mid).is_ok_and(|key| next_key(keyed, key).is_ok());
-        if readable {
+        if readable(mid) {
             high = mid;
         } else {
             low = mid;
         }
     }
-    i64::try_from(high).ok()
+    Some(high)
+}
+
+/// The day number of an ISO date, and the date of a day number.
+fn day_number(text: &str) -> Option<i128> {
+    use chrono::Datelike;
+    chrono::NaiveDate::parse_from_str(text, "%Y-%m-%d")
+        .ok()
+        .map(|day| i128::from(day.num_days_from_ce()))
+}
+
+fn day_text(number: i128) -> Option<String> {
+    i32::try_from(number)
+        .ok()
+        .and_then(chrono::NaiveDate::from_num_days_from_ce_opt)
+        .map(|day| day.format("%Y-%m-%d").to_string())
+}
+
+/// The last day number a date key is walked to, 9999-12-31.
+const LAST_DAY: i128 = 3_652_059;
+
+/// The primary key columns of `table`, in key order.
+fn primary_key_of(src: &rusqlite::Connection, table: &str) -> Vec<String> {
+    src.prepare("SELECT name FROM pragma_table_info(?1) WHERE pk > 0 ORDER BY pk")
+        .and_then(|mut stmt| {
+            stmt.query_map([table], |row| row.get::<_, String>(0))
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default()
+}
+
+/// Read a table that has no rowid by its primary key, one row to a statement,
+/// so a damaged page costs the rows on it and not every row after it. A key
+/// walk that fails resumes at the first day above the damage when the first
+/// key column holds ISO dates; any other key stops there, as a scan does.
+/// `None` when the table has no primary key to walk.
+fn walk_by_primary_key(
+    src: &rusqlite::Connection,
+    table: &str,
+    list: &str,
+    columns: usize,
+    condition: &str,
+    each: &mut impl FnMut(Vec<rusqlite::types::Value>),
+) -> Option<Reading> {
+    use rusqlite::types::Value;
+    let keys = primary_key_of(src, table);
+    if keys.is_empty() {
+        return None;
+    }
+    let key_list = keys.join(", ");
+    let narrowed = if condition.is_empty() {
+        String::new()
+    } else {
+        format!(" AND ({condition})")
+    };
+    let select = format!("SELECT {list}, {key_list} FROM {table}");
+    let marks = question_marks(keys.len());
+    let mut first = src
+        .prepare(&format!(
+            "{select} WHERE 1{narrowed} ORDER BY {key_list} LIMIT 1"
+        ))
+        .ok()?;
+    let mut after = src
+        .prepare(&format!(
+            "{select} WHERE ({key_list}) > ({marks}){narrowed} ORDER BY {key_list} LIMIT 1"
+        ))
+        .ok()?;
+    let mut from = src
+        .prepare(&format!(
+            "{select} WHERE {} >= ?1{narrowed} ORDER BY {key_list} LIMIT 1",
+            keys[0]
+        ))
+        .ok()?;
+    let width = keys.len();
+    let read = |stmt: &mut rusqlite::Statement<'_>,
+                params: &[Value]|
+     -> rusqlite::Result<Option<(Vec<Value>, Vec<Value>)>> {
+        let got = stmt.query_row(rusqlite::params_from_iter(params.iter()), |row| {
+            (0..columns + width)
+                .map(|i| row.get::<_, Value>(i))
+                .collect::<Result<Vec<_>, _>>()
+        });
+        match got {
+            Ok(mut all) => {
+                let key = all.split_off(columns);
+                Ok(Some((all, key)))
+            }
+            Err(rusqlite::Error::QueryReturnedNoRows) => Ok(None),
+            Err(error) => Err(error),
+        }
+    };
+    let mut tally = Reading::default();
+    let mut last: Option<Vec<Value>> = None;
+    let mut step = read(&mut first, &[]);
+    loop {
+        match step {
+            Ok(None) => break,
+            Ok(Some((values, key))) => {
+                tally.read += 1;
+                each(values);
+                step = read(&mut after, &key);
+                last = Some(key);
+            }
+            Err(_) => {
+                tally.unread += 1;
+                let anchor = match &last {
+                    Some(key) => match key.first() {
+                        Some(Value::Text(text)) => day_number(text),
+                        _ => None,
+                    },
+                    None => day_number("0001-01-01"),
+                };
+                let Some(anchor) = anchor else { break };
+                let Some(start) = first_readable(anchor, LAST_DAY, |number| {
+                    day_text(number)
+                        .is_some_and(|day| read(&mut from, &[Value::Text(day)]).is_ok())
+                }) else {
+                    break;
+                };
+                let Some(day) = day_text(start) else { break };
+                step = read(&mut from, &[Value::Text(day)]);
+            }
+        }
+    }
+    Some(tally)
 }
 
 fn scan_rows(
@@ -316,22 +459,36 @@ pub(super) fn salvage_declared_records(
     records
 }
 
-/// The settings an athlete chose and nothing else rebuilds: the record's own
-/// internal choices, the export home, and the backup folder, switches and
-/// scopes. Library state (cursors, stamps, caches) is left behind.
-fn chosen_setting_keys() -> Vec<&'static str> {
+/// The settings the backup does not carry by its own rule and a rebuild still
+/// keeps: the export home, the backup folder, switches and scopes, and the
+/// restored records still waiting for their activity, which are library state
+/// to a backup but hold work the rebuild would otherwise forget.
+fn kept_setting_keys() -> Vec<&'static str> {
+    use crate::persistence::record_restore::{
+        OWED_KEY, PAUSED_IMPORT_KEY, PENDING_KEY, RIDES_KEY, UNAVAILABLE_KEY,
+    };
     use crate::persistence::seal::scope_choice::{ACTIVITY_SCOPE_KEY, WELLNESS_SCOPE_KEY};
-    let mut keys: Vec<&'static str> =
-        crate::persistence::record_backup::record_internal_settings().collect();
-    keys.extend(crate::persistence::record_backup::EXPORT_HOME);
+    let mut keys: Vec<&'static str> = crate::persistence::record_backup::EXPORT_HOME.to_vec();
     keys.extend([
         "__backup_folder",
         "__backup_folder_name",
         "__backup_folder_off",
         ACTIVITY_SCOPE_KEY,
         WELLNESS_SCOPE_KEY,
+        PENDING_KEY,
+        OWED_KEY,
+        UNAVAILABLE_KEY,
+        PAUSED_IMPORT_KEY,
+        RIDES_KEY,
     ]);
     keys
+}
+
+/// Whether a rebuild carries the setting under `key`: whatever a backup
+/// carries, so the two share one rule, and the keys the rebuild keeps besides.
+/// Cursors, stamps and the library's own id stay behind.
+fn carried_by_rebuild(key: &str, kept: &[&str]) -> bool {
+    kept.contains(&key) || crate::persistence::record_backup::is_record_setting(key)
 }
 
 /// Carry the athlete's choices out of `settings`. Answers the rows written and
@@ -341,12 +498,28 @@ pub(super) fn salvage_settings(
     src: &rusqlite::Connection,
     dst: &rusqlite::Connection,
 ) -> (usize, bool) {
-    let list = chosen_setting_keys()
-        .iter()
-        .map(|key| format!("'{key}'"))
-        .collect::<Vec<_>>()
-        .join(", ");
-    let (written, reading) = salvage_table_read(src, dst, "settings", &format!("key IN ({list})"));
+    let columns = shared_columns(src, dst, "settings");
+    let Some(key_at) = columns.iter().position(|column| column == "key") else {
+        return (0, false);
+    };
+    let list = columns.join(", ");
+    let insert = format!(
+        "INSERT OR IGNORE INTO settings ({list}) VALUES ({})",
+        question_marks(columns.len())
+    );
+    let kept = kept_setting_keys();
+    let mut written = 0;
+    let reading = read_rows(src, "settings", &list, columns.len(), "", |values| {
+        let Some(rusqlite::types::Value::Text(key)) = values.get(key_at) else {
+            return;
+        };
+        if carried_by_rebuild(key, &kept)
+            && noting_full(dst.execute(&insert, rusqlite::params_from_iter(values.iter())))
+                .is_some()
+        {
+            written += 1;
+        }
+    });
     (written, reading.unread > 0)
 }
 
@@ -361,10 +534,10 @@ pub(super) const UNHELD_RIDE: &str = "activity_id NOT IN (SELECT id FROM activit
      AND activity_id NOT IN (SELECT activity_id FROM ride_originals)";
 
 /// What a quarantine did with the rides no source serves again.
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 pub(crate) struct RideSalvage {
     pub(crate) carried: usize,
-    pub(crate) lost: usize,
+    pub(crate) lost: Vec<LostRide>,
 }
 
 /// Carry across every ride a derived clear keeps, the complement of
@@ -549,19 +722,12 @@ pub(super) fn carry_kept_rides(src: &rusqlite::Connection, dst: &rusqlite::Conne
 
 /// Drop every source, identity and import row naming a ride the fresh database
 /// holds nothing of, so a sync fetches a synced ride again and an import
-/// takes the file of a lost one. Returns the rides read from a file that were
-/// lost this way.
-pub(super) fn release_unheld_rides(dst: &rusqlite::Connection) -> usize {
-    let lost = dst
-        .query_row(
-            &format!(
-                "SELECT COUNT(DISTINCT activity_id) FROM ride_sources
-                  WHERE kind = ?1 AND {UNHELD_RIDE}"
-            ),
-            params![crate::persistence::SourceKind::Files],
-            |row| row.get::<_, i64>(0),
-        )
-        .unwrap_or(0);
+/// takes the file of a lost one. Returns the rides lost this way that no source
+/// sends again, read before their rows go: a ride read from a file, recorded
+/// on this phone or read from a health store, and held by neither intervals.icu
+/// nor Garmin, by start, sport and source.
+pub(super) fn release_unheld_rides(dst: &rusqlite::Connection) -> Vec<LostRide> {
+    let lost = lost_rides(dst).unwrap_or_default();
     for table in ["ride_sources", "ride_identity", "import_seen"] {
         if let Err(error) = dst.execute(
             &format!("DELETE FROM {table} WHERE activity_id IS NOT NULL AND {UNHELD_RIDE}"),
@@ -572,7 +738,67 @@ pub(super) fn release_unheld_rides(dst: &rusqlite::Connection) -> usize {
             );
         }
     }
-    usize::try_from(lost).unwrap_or(0)
+    lost
+}
+
+/// The rides the fresh database holds nothing of, that only this phone's own
+/// sources named, newest first. A ride that names several sources is listed
+/// under the first of file, recording, health store.
+fn lost_rides(dst: &rusqlite::Connection) -> rusqlite::Result<Vec<LostRide>> {
+    use crate::persistence::SourceKind;
+    let mut named = dst.prepare(&format!(
+        "SELECT DISTINCT activity_id, kind FROM ride_sources
+          WHERE kind IN (?1, ?2, ?3, ?4) AND {UNHELD_RIDE}
+            AND NOT EXISTS (SELECT 1 FROM ride_sources upstream
+                             WHERE upstream.activity_id = ride_sources.activity_id
+                               AND upstream.kind IN (?5, ?6))"
+    ))?;
+    let rows = named.query_map(
+        params![
+            SourceKind::Files,
+            SourceKind::Phone,
+            SourceKind::HealthConnect,
+            SourceKind::AppleHealth,
+            SourceKind::Intervals,
+            SourceKind::Garmin,
+        ],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    let mut first: std::collections::BTreeMap<String, SourceKind> = Default::default();
+    for (key, word) in rows.flatten() {
+        let Some(kind) = SourceKind::parse_any(&word) else {
+            continue;
+        };
+        let held = first.entry(key).or_insert(kind);
+        if (kind as u8) < (*held as u8) {
+            *held = kind;
+        }
+    }
+    let mut lost: Vec<LostRide> = first
+        .into_iter()
+        .map(|(key, kind)| {
+            let (start_local, sport) = dst
+                .query_row(
+                    "SELECT start_local, sport FROM ride_identity WHERE activity_id = ?1",
+                    params![key],
+                    |row| {
+                        Ok((
+                            row.get::<_, Option<i64>>(0)?,
+                            row.get::<_, Option<String>>(1)?,
+                        ))
+                    },
+                )
+                .unwrap_or((None, None));
+            LostRide {
+                key,
+                source_kind: kind.as_str().to_string(),
+                start_local,
+                sport,
+            }
+        })
+        .collect();
+    lost.sort_by(|a, b| b.start_local.cmp(&a.start_local).then(a.key.cmp(&b.key)));
+    Ok(lost)
 }
 
 /// What one table's copy got: the rows the fresh file held before the copy
@@ -612,7 +838,13 @@ const PART_HELD_IN: &[(&str, crate::persistence::ride_parts::Part)] = &[
 /// The scheduler's bookkeeping, which the carry leaves behind: a backed-off
 /// attempt at work on rows that did not survive would hold back the fetch
 /// that refills them, and the fresh file's lease generation starts anew.
-const NOT_CARRIED: &[&str] = &["job_attempts", "job_runs", "job_run_log"];
+const NOT_CARRIED: &[&str] = &[
+    "job_attempts",
+    "job_runs",
+    "job_run_log",
+    "job_run_items",
+    "library_rebuild_losses",
+];
 
 /// The rows a ride owes nothing for once its series are dropped: the record
 /// of past asks would keep a dropped series out of the queue.
@@ -970,6 +1202,70 @@ fn ride_keyed_tables(src: &rusqlite::Connection, dst: &rusqlite::Connection) -> 
         .collect()
 }
 
+/// The series kinds of ride `id` the source holds and the fresh file does not.
+/// Read from the source's key index, which does not need the damaged pages;
+/// none when that read fails, since a kind cannot then be named.
+fn lost_series_kinds(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    id: &str,
+) -> Vec<String> {
+    let kinds = |conn: &rusqlite::Connection| -> std::collections::BTreeSet<String> {
+        conn.prepare("SELECT kind FROM activity_streams WHERE activity_id = ?1")
+            .and_then(|mut stmt| {
+                stmt.query_map([id], |row| row.get::<_, String>(0))
+                    .map(|rows| rows.flatten().collect())
+            })
+            .unwrap_or_default()
+    };
+    let held = kinds(dst);
+    kinds(src)
+        .into_iter()
+        .filter(|kind| !held.contains(kind))
+        .collect()
+}
+
+/// A ride no source sends again lost a track or series to a page the read
+/// could not take. Its original was carried and may give the part back, so the
+/// part is owed a repair, marked as lost in a rebuild: a missing row owes
+/// nothing on its own.
+fn owe_lost_parts(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+    table: &str,
+    id: &str,
+) -> rusqlite::Result<()> {
+    use crate::persistence::part_repairs::{self, Part};
+    let listed: bool = dst.query_row(
+        "SELECT EXISTS (SELECT 1 FROM activities WHERE id = ?1)",
+        [id],
+        |row| row.get(0),
+    )?;
+    if !listed {
+        return Ok(());
+    }
+    let now = chrono::Utc::now().timestamp();
+    match table {
+        "gps_tracks" => {
+            let held: bool = dst.query_row(
+                "SELECT EXISTS (SELECT 1 FROM gps_tracks WHERE activity_id = ?1)",
+                [id],
+                |row| row.get(0),
+            )?;
+            if !held {
+                part_repairs::owe_after_rebuild(dst, id, &Part::Track, now)?;
+            }
+        }
+        "activity_streams" => {
+            for kind in lost_series_kinds(src, dst, id) {
+                part_repairs::owe_after_rebuild(dst, id, &Part::Series(kind), now)?;
+            }
+        }
+        _ => {}
+    }
+    Ok(())
+}
+
 /// Leave each gap the read left as the sync or a job sees it.
 ///
 /// - A lost catalogue row: the ride's other synced and derived rows go too,
@@ -1045,7 +1341,11 @@ fn owe_what_was_lost(
             .iter()
             .any(|c| c == "activity_id");
         if !keyed {
-            dst.execute(&format!("DELETE FROM {name}"), [])?;
+            // Rows no sync refills are what the copy brought: emptying the
+            // table would delete the days it read well.
+            if !table.unrefillable {
+                dst.execute(&format!("DELETE FROM {name}"), [])?;
+            }
             continue;
         }
         let rides: Vec<String> = match keys_short(src, dst, name, "activity_id") {
@@ -1065,6 +1365,8 @@ fn owe_what_was_lost(
         for id in rides {
             if !synced || refilled(dst, &id) {
                 clear_ride_rows(dst, name, &id)?;
+            } else {
+                owe_lost_parts(src, dst, name, &id)?;
             }
         }
         log::warn!("veloqrs: [salvage] {name}: rows owed again after a lost read");

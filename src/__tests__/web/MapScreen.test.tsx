@@ -11,6 +11,8 @@ import { fakePhone } from '../__shared__/connectPhone';
 import { installHashWindow } from '../__shared__/connectHashWindow';
 import { createWithKit as createConnectPageMapChosen } from '../__shared__/connectKit';
 import { closeLabelDialog, currentLabelTarget } from '../../../web/connect/labelTarget';
+import { MapPane } from '../../../web/connect/map/MapPane';
+import { keepMapChoice, MAP_CHOICE_KEY } from '../../../web/connect/map/mapChoice';
 import { RoutesMap } from '../../../web/connect/map/RoutesMap';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
@@ -102,9 +104,21 @@ const SCREEN = {
 const mockPane = jest.fn();
 
 type Pane = {
-  spec: { sources: Record<string, { data: unknown }>; layers: { id: string; visible?: boolean }[] };
+  spec: {
+    sources: Record<string, { data: unknown }>;
+    layers: { id: string; visible?: boolean; filter?: unknown }[];
+  };
   onView: (box: [number, number, number, number]) => void;
   onCamera: (view: { center: [number, number]; zoom: number }) => void;
+  onClick: (feature: PickedFeatureTest, toggle: boolean) => void;
+  onOpen: (feature: PickedFeatureTest) => void;
+};
+
+/** A feature as the pane reports it: the layer it lies on and the id the layer gives it. */
+type PickedFeatureTest = {
+  layerId: string;
+  id: string | null;
+  properties: Record<string, unknown>;
 };
 
 const pane = () => mockPane.mock.calls.at(-1)?.[0] as Pane;
@@ -527,31 +541,83 @@ describe('connectPageFullTracks', () => {
 
   installHashWindow('#/map');
 
-  beforeEach(async () => {
+  const open = async (hash: string, screen: typeof SCREEN = SCREEN) => {
     mockPane.mockClear();
-    const hash = '#/map?layers=tracks';
     Object.defineProperty(globalThis, 'location', { value: { hash }, configurable: true });
     Object.defineProperty(globalThis, 'history', {
       value: { replaceState: () => undefined },
       configurable: true,
     });
-    const stand = fakePhone(() => SCREEN, METHODS);
+    const stand = fakePhone(() => screen, METHODS);
     await act(async () => {
       create(
         stand.wrap(<MapScreen queries={stand.queries} methods={METHODS} route={parse(hash)} />)
       );
     });
     await settleConnectPageFullTracks();
-  });
+  };
+
+  const near: [number, number, number, number] = [7.3, 46.1, 7.4, 46.3];
 
   describe('the tracks layer past street zoom', () => {
-    const near: [number, number, number, number] = [7.3, 46.1, 7.4, 46.3];
+    beforeEach(() => open('#/map?layers=tracks'));
 
     it('mounts a full track per ride in view, newest first in the source order, from zoom 15', async () => {
       await move(near, 15);
       expect(fullIds()).toEqual(['tracks-full-new', 'tracks-full-old']);
       expect(pane().spec.sources['tracks-full-new']?.data).toBe('veloq://geo/track/new');
       expect(coarseShown()).toBe(false);
+    });
+
+    it('selects the activity a click on its full track names', async () => {
+      await move(near, 15);
+      await act(async () => {
+        pane().onClick({ layerId: 'tracks-full-new', id: 'new', properties: {} }, false);
+      });
+      expect(queryValue(parse(globalThis.location.hash), 'selected')).toBe('activity:new');
+    });
+
+    it('opens the activity a double click on its full track names', async () => {
+      await move(near, 15);
+      await act(async () => {
+        pane().onOpen({ layerId: 'tracks-full-old', id: 'old', properties: {} });
+      });
+      expect(globalThis.location.hash).toMatch(/^#\/activity\/old/);
+    });
+  });
+
+  describe('the tracks layer under a timeline window', () => {
+    const DAY = 86_400;
+    // The older ride is on the first UTC day and the newer on the second, so a window can keep one.
+    const ACROSS = {
+      ...SCREEN,
+      screen: {
+        ...SCREEN.screen,
+        activities: [ride('old', 7.33, 1_000), ride('new', 7.34, DAY + 3_000)],
+      },
+    };
+
+    it('mounts full tracks only for the rides the window keeps, from its first day', async () => {
+      await open('#/map?layers=tracks&since=1970-01-02', ACROSS);
+      await move(near, 15);
+      expect(fullIds()).toEqual(['tracks-full-new']);
+    });
+
+    it('keeps the last day of the window in full', async () => {
+      await open('#/map?layers=tracks&until=1970-01-01', ACROSS);
+      await move(near, 15);
+      expect(fullIds()).toEqual(['tracks-full-old']);
+    });
+
+    it('filters the coarse lines to the window while no full track is drawn', async () => {
+      await open('#/map?layers=tracks&since=1970-01-02', ACROSS);
+      await move(near, 10);
+      expect(fullIds()).toEqual([]);
+      expect(coarseShown()).toBe(true);
+      expect(pane().spec.layers.find((layer) => layer.id === 'tracks')?.filter).toEqual([
+        'all',
+        ['>=', ['get', 'date'], DAY],
+      ]);
     });
   });
 });
@@ -611,6 +677,74 @@ describe('connectPageMapBase', () => {
       expect(pressed(root, 'maps.baseSatellite')).toBe(true);
       expect(pressed(root, 'maps.terrain3D')).toBe(true);
     });
+  });
+});
+
+describe('connectPageMapKept', () => {
+  beforeAll(() => {
+    useVariant('../../../web/connect/map/MapPane', 1);
+    useVariant('@mantine/core', 1);
+    useVariant('@mantine/notifications', 1);
+    useVariant('react-i18next', 0);
+  });
+
+  /**
+   * Scenario: the athlete keeps satellite and 3D terrain on an activity's map in this browser, then
+   * opens the Map page, whose address names no base or terrain.
+   *
+   * Expected behaviour: the Map page draws the kept style, as the other maps do; an address that
+   * names a base or terrain still wins, and terrain=0 turns a kept terrain off; the reset on this
+   * page clears the kept choice and the address's own base and terrain.
+   */
+
+  installHashWindow('#/map');
+
+  const store = new Map<string, string>();
+
+  beforeEach(() => {
+    store.clear();
+    mockPane.mockClear();
+    (globalThis as { localStorage?: unknown }).localStorage = {
+      getItem: (key: string) => store.get(key) ?? null,
+      setItem: (key: string, value: string) => void store.set(key, value),
+      removeItem: (key: string) => void store.delete(key),
+    };
+  });
+
+  afterEach(() => {
+    delete (globalThis as { localStorage?: unknown }).localStorage;
+  });
+
+  it('gives the pane the base kept in this browser when the address names none', async () => {
+    keepMapChoice({ base: 'satellite' });
+    await mount('#/map');
+    expect(lastPane().base).toBe('satellite');
+  });
+
+  it('gives the pane the terrain kept in this browser when the address names none', async () => {
+    keepMapChoice({ terrain: true });
+    await mount('#/map');
+    expect(lastPane().terrain).toBe(true);
+  });
+
+  it('lets terrain=0 in the address turn a kept terrain off', async () => {
+    keepMapChoice({ terrain: true });
+    await mount('#/map?terrain=0');
+    expect(lastPane().terrain).toBe(false);
+  });
+
+  it('lets the address base win over the kept base', async () => {
+    keepMapChoice({ base: 'satellite' });
+    await mount('#/map?base=light');
+    expect(lastPane().base).toBe('light');
+  });
+
+  it('clears the kept choice and the address base and terrain on reset', async () => {
+    keepMapChoice({ base: 'satellite', terrain: true });
+    const root = await mount('#/map?base=dark&terrain=1');
+    await press(root, 'maps.resetStyle');
+    expect(store.has(MAP_CHOICE_KEY)).toBe(false);
+    expect(globalThis.location.hash).not.toMatch(/base=|terrain=/);
   });
 });
 
@@ -770,7 +904,8 @@ describe('connectPageMapSpec', () => {
       isMetric: true,
       nameNeedle: '',
     };
-    const tracks = (count: number) => ({ ask, stamp: 7, count });
+    const everyDay = { from: null, upTo: null };
+    const tracks = (count: number, kept = everyDay) => ({ ask, stamp: 7, count, kept });
     const source = (spec: ReturnType<typeof mapSpec>) =>
       spec.sources.tracks as { kind: string; data: unknown };
     const key = (data: unknown) => {
@@ -786,6 +921,25 @@ describe('connectPageMapSpec', () => {
       });
       expect(layer(spec, 'tracks')?.visible).toBe(true);
       expect(spec.interactiveLayers).toContain('tracks');
+    });
+
+    it('filters the lines it draws to the days the timeline keeps, both ends inclusive', () => {
+      const day = (iso: string) => Date.parse(`${iso}T00:00:00Z`) / 1000;
+      const spec = mapSpec('light', {
+        ...base,
+        layers: ['tracks'],
+        tracks: tracks(2, { from: day('2026-03-01'), upTo: day('2026-03-03') }),
+      });
+      expect(layer(spec, 'tracks')?.filter).toEqual([
+        'all',
+        ['>=', ['get', 'date'], day('2026-03-01')],
+        ['<', ['get', 'date'], day('2026-03-03')],
+      ]);
+    });
+
+    it('filters nothing while the timeline keeps every day', () => {
+      const spec = mapSpec('light', { ...base, layers: ['tracks'], tracks: tracks(2) });
+      expect(layer(spec, 'tracks')?.filter).toBeUndefined();
     });
 
     it('mounts one full track per listed activity and hides the coarse layer while they show', () => {
@@ -810,6 +964,80 @@ describe('connectPageMapSpec', () => {
       expect(full.paint['line-width']).toEqual(coarse.paint['line-width']);
       expect(layer(spec, 'tracks')?.visible).toBe(false);
     });
+
+    it('lists each full track as an interactive layer, after the coarse one that it replaces', () => {
+      const spec = mapSpec('light', {
+        ...base,
+        layers: ['tracks'],
+        tracks: tracks(2),
+        fullTracks: ['b', 'a'],
+      });
+      const interactive = spec.interactiveLayers ?? [];
+      expect(interactive).toEqual(expect.arrayContaining(['tracks-full-b', 'tracks-full-a']));
+      expect(interactive.indexOf('tracks-full-b')).toBeGreaterThan(interactive.indexOf('tracks'));
+    });
+  });
+});
+
+describe('connectPageMapEnter', () => {
+  beforeAll(() => {
+    useVariant('../../../web/connect/map/MapPane', 2);
+    useVariant('@mantine/core', 1);
+    useVariant('@mantine/notifications', 1);
+    useVariant('react-i18next', 0);
+  });
+
+  /**
+   * Scenario: an activity is selected on the Map page, the athlete tabs onto the zoom in button
+   * inside the map pane, and presses Enter.
+   *
+   * Expected behaviour: Enter on the pane itself opens the selection; Enter on a control inside
+   * the pane is that control's own, so the selection is not opened.
+   */
+
+  // The pane draws its controls only once the renderer is in, which is when the global is set.
+  beforeEach(() => {
+    (globalThis as { maplibregl?: unknown }).maplibregl = {};
+  });
+
+  afterEach(() => {
+    delete (globalThis as { maplibregl?: unknown }).maplibregl;
+  });
+
+  it('opens the selection on Enter on the pane, and not on a control inside it', async () => {
+    const onEnter = jest.fn();
+    const stand = fakePhone(() => ({ unitSystem: null }), ['settings.profile']);
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(
+        stand.wrap(
+          <MapPane
+            label="map"
+            base="light"
+            spec={mapSpec('light', { ...base, layers: [] })}
+            camera={{}}
+            queries={stand.queries}
+            onEnter={onEnter}
+          />
+        )
+      );
+    });
+    const pane = root.root.findAll(
+      (node) => node.type === 'div' && node.props.className === 'map-pane'
+    )[0] as ReactTestInstance;
+    const zoomIn = root.root.findAll(
+      (node) => node.props['data-action'] === 'zoom-in'
+    )[0] as ReactTestInstance;
+    expect(pane).toBeDefined();
+    expect(zoomIn).toBeDefined();
+    await act(async () => {
+      pane.props.onKeyDown({ key: 'Enter', target: zoomIn, currentTarget: pane });
+    });
+    expect(onEnter).not.toHaveBeenCalled();
+    await act(async () => {
+      pane.props.onKeyDown({ key: 'Enter', target: pane, currentTarget: pane });
+    });
+    expect(onEnter).toHaveBeenCalledTimes(1);
   });
 });
 

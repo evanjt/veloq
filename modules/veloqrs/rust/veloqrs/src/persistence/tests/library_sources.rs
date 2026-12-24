@@ -1074,17 +1074,17 @@ fn a_phone_ride_whose_recording_is_gone_falls_through_to_its_other_holders() {
     // The recording is deleted: the phone's source row stays, nothing rebuilds it.
     db.execute("DELETE FROM recordings WHERE id = 'r1'", [])
         .unwrap();
-    let fates = super::ride_fates(db).unwrap();
+    let fates = super::ride_fates(db, true).unwrap();
     assert_eq!(fates.recorded, 0, "no recording row, so nothing keeps it");
     assert_eq!(fates.for_good, 2, "the file's ride and this one");
 
     // A recording row with no FIT path rebuilds nothing either.
     keep_recording(db, "r2", "p1", "");
-    assert_eq!(super::ride_fates(db).unwrap().recorded, 0);
+    assert_eq!(super::ride_fates(db, true).unwrap().recorded, 0);
 
     // intervals.icu also holds it: it returns, and is named under that heading.
     record(db, "p1", FfiSourceKind::Intervals, "a1", "p1", 100).unwrap();
-    let fates = super::ride_fates(db).unwrap();
+    let fates = super::ride_fates(db, true).unwrap();
     assert_eq!(fates.recorded, 0);
     assert_eq!(fates.returning, 2);
     assert_eq!(fates.for_good, 1);
@@ -1095,7 +1095,7 @@ fn a_wipe_counts_each_fate_of_a_ride_apart_and_removing_garmin_moves_its_count()
     let engine = library_with_one_ride_of_each_fate();
     let db = &engine.db;
 
-    let fates = super::ride_fates(db).unwrap();
+    let fates = super::ride_fates(db, true).unwrap();
     assert_eq!(fates.returning, 1, "intervals.icu");
     assert_eq!(fates.from_garmin, 1, "Garmin");
     assert_eq!(fates.recorded, 1, "recorded here, kept");
@@ -1106,7 +1106,7 @@ fn a_wipe_counts_each_fate_of_a_ride_apart_and_removing_garmin_moves_its_count()
     assert_eq!(fates.imported, 1);
 
     remove(db, FfiSourceKind::Garmin, 200).unwrap();
-    let fates = super::ride_fates(db).unwrap();
+    let fates = super::ride_fates(db, true).unwrap();
     assert_eq!(fates.from_garmin, 0);
     assert_eq!(
         fates.for_good, 2,
@@ -1159,7 +1159,7 @@ fn a_ride_a_connected_health_store_holds_comes_back_and_is_not_deleted_for_good(
     record(db, "h1", FfiSourceKind::HealthConnect, "", "h1", 100).unwrap();
     record(db, "h2", FfiSourceKind::AppleHealth, "", "h2", 100).unwrap();
 
-    let fates = super::ride_fates(db).unwrap();
+    let fates = super::ride_fates(db, true).unwrap();
     assert_eq!(fates.for_good, 0, "a health store sends both again");
     assert_eq!(fates.from_health_store, 2);
     assert_eq!(
@@ -1172,7 +1172,7 @@ fn a_ride_a_connected_health_store_holds_comes_back_and_is_not_deleted_for_good(
     );
 
     remove(db, FfiSourceKind::HealthConnect, 200).unwrap();
-    let fates = super::ride_fates(db).unwrap();
+    let fates = super::ride_fates(db, true).unwrap();
     assert_eq!(fates.from_health_store, 1);
     assert_eq!(
         fates.for_good, 1,
@@ -1270,28 +1270,55 @@ fn a_failed_source_with_no_success_carries_none_beside_a_healthy_one() {
     );
 }
 
+/// Scenario: intervals.icu and Garmin both hold a ride, and the intervals.icu
+/// sign-in is refused while the Garmin key still works.
+/// Expected behaviour: the ride falls to Garmin, which sends it again, and a
+/// wipe does not count it as lost for good.
 #[test]
-fn rides_no_credentialed_source_sends_again_are_counted_as_kept_not_returning() {
-    use crate::persistence::library_sources::FfiRideFates;
+fn a_ride_two_sources_hold_falls_to_garmin_while_intervals_cannot_answer() {
+    use crate::persistence::ride_sources::record;
+    let engine = library_with_one_ride_of_each_fate();
+    let db = &engine.db;
+    record(db, "i1", FfiSourceKind::Garmin, "", "i1", 100).unwrap();
 
-    let fates = FfiRideFates {
-        returning: 4,
-        from_garmin: 3,
-        from_health_store: 2,
-        recorded: 6,
-        for_good: 1,
-        imported: 2,
-    };
+    let fates = super::ride_fates(db, false).unwrap();
+    assert_eq!(fates.returning, 0, "intervals.icu answers nothing");
+    assert_eq!(fates.from_garmin, 2, "the shared ride and the Garmin one");
+    assert_eq!(fates.for_good, 1, "only the file's ride is lost");
+
+    let fates = super::ride_fates(db, true).unwrap();
+    assert_eq!(fates.returning, 1);
+    assert_eq!(fates.from_garmin, 1);
+}
+
+/// Scenario: an indoor or strength ride has a body and no GPS track, so no
+/// `activities` row, and a file holds it.
+/// Expected behaviour: it is counted in the fates and the library state, so
+/// the delete confirm does not leave it out.
+#[test]
+fn a_ride_with_no_track_is_counted_in_the_fates_and_settles_the_library() {
+    use crate::persistence::ride_sources::record;
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let db = &engine.db;
+    add(db, FfiSourceKind::Files, None, None, 100).unwrap();
+    db.execute(
+        "INSERT INTO activity_bodies (activity_id, date, raw) VALUES ('b1', 0, '{}')",
+        [],
+    )
+    .unwrap();
+    record(db, "b1", FfiSourceKind::Files, "", "h9", 100).unwrap();
+
+    let fates = super::ride_fates(db, true).unwrap();
+    assert_eq!(fates.for_good, 1);
+    assert_eq!(fates.imported, 1);
+    assert!(
+        super::library_state_in(db, &list(db).unwrap())
+            .unwrap()
+            .settled
+    );
     assert_eq!(
-        fates.without_refill(),
-        FfiRideFates {
-            returning: 0,
-            from_garmin: 3,
-            from_health_store: 2,
-            recorded: 6,
-            for_good: 5,
-            imported: 2,
-        }
+        crate::persistence::origin::count_rides_no_source_returns(db).unwrap(),
+        1
     );
 }
 

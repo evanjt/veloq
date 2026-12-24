@@ -34,6 +34,35 @@ describe('the pulled ride notification poster', () => {
     expect(present).toHaveBeenCalledTimes(1);
   });
 
+  it("posts on the entry's own kind", async () => {
+    const { post, present } = setup({ title: 'PR', body: 'Hill', kind: 'sectionPr' });
+
+    expect(await post(owed)).toBe(true);
+    expect(present).toHaveBeenCalledWith('src-garmin-7001', 'PR', 'Hill', 'sectionPr');
+  });
+
+  it('shows an update of a confirmed entry only while the tray still holds it', async () => {
+    const update = { title: 'Ride', body: 'New section found', kind: 'newSection', replace: true };
+    const present = jest.fn(async () => undefined);
+    const confirm = jest.fn();
+    const inTray = jest.fn(async () => false);
+    const post = createPulledRidePoster({ readEntry: () => update, present, confirm, inTray });
+
+    expect(await post(owed)).toBe(false);
+    expect(present).not.toHaveBeenCalled();
+    expect(confirm).toHaveBeenCalledWith('src-garmin-7001', 'Ride', 'New section found');
+
+    inTray.mockResolvedValue(true);
+    const later = createPulledRidePoster({ readEntry: () => update, present, confirm, inTray });
+    expect(await later(owed)).toBe(true);
+    expect(present).toHaveBeenCalledWith(
+      'src-garmin-7001',
+      'Ride',
+      'New section found',
+      'newSection'
+    );
+  });
+
   it('replaces the entry when the engine rewrote it after the first post', async () => {
     const { post, present, readEntry } = setup();
 

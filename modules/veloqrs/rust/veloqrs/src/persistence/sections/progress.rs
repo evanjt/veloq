@@ -90,10 +90,16 @@ pub(crate) fn improvement_signal(efforts: &[DatedTime]) -> ImprovementSignal {
 /// the quickest. Equal times rank the older attempt first, since it set the
 /// mark first, and two laps of one outing keep their order. An attempt outside
 /// a route's distance band, or with no positive time, is not counted and has no
-/// rank. `timed` is in date order, each point beside its float time.
+/// rank. Only a direction's standing tier is ranked, the one that may hold its
+/// record: an estimated lap is charted and has no place unless no lap in its
+/// direction was timed. `timed` is in date order, each point beside its float
+/// time.
 pub(crate) fn stamp_ranks(timed: &mut [(FfiSectionChartPoint, f64)]) {
+    for (point, _) in timed.iter_mut() {
+        point.rank = None;
+    }
     for reverse in [false, true] {
-        let mut counted: Vec<usize> = timed
+        let counted: Vec<usize> = timed
             .iter()
             .enumerate()
             .filter(|(_, (point, time))| {
@@ -101,6 +107,8 @@ pub(crate) fn stamp_ranks(timed: &mut [(FfiSectionChartPoint, f64)]) {
             })
             .map(|(index, _)| index)
             .collect();
+        let mut counted =
+            crate::persistence::records::standing_tier(counted, |&index| timed[index].0.estimated);
         counted.sort_by(|&a, &b| {
             timed[a]
                 .1
@@ -115,11 +123,6 @@ pub(crate) fn stamp_ranks(timed: &mut [(FfiSectionChartPoint, f64)]) {
         });
         for (place, index) in counted.into_iter().enumerate() {
             timed[index].0.rank = Some(place as u32 + 1);
-        }
-    }
-    for (point, time) in timed.iter_mut() {
-        if !counts(point, *time) {
-            point.rank = None;
         }
     }
 }
@@ -163,11 +166,12 @@ pub(crate) fn section_efforts(
     let [forward, reverse] = [false, true].map(|reverse| {
         let ranked: Vec<(&FfiSectionChartPoint, f64, Option<f64>)> = points
             .iter()
-            .filter(|p| (p.direction == "reverse") == reverse && p.rank.is_some())
+            .filter(|p| (p.direction == "reverse") == reverse)
             .filter_map(|p| {
                 laps.get(&(p.activity_id.as_str(), p.lap_id.as_str()))
                     .map(|&(time, hr)| (p, time, hr))
             })
+            .filter(|&(p, time, _)| counts(p, time))
             .collect();
         let steps = progressions[usize::from(reverse)];
         (

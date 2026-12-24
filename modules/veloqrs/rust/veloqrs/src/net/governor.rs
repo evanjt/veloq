@@ -666,6 +666,10 @@ pub struct Budget {
     backfill_recent: VecDeque<DateTime<Utc>>,
     sync_recent: VecDeque<DateTime<Utc>>,
     cooldown_until: Option<DateTime<Utc>>,
+    /// Counts the refusals that set a cooldown. A request carries the count it
+    /// was admitted under, so a success from before the latest refusal can be
+    /// told from the probe that follows it.
+    refusal_generation: u64,
     /// The end of the last `Retry-After` a refusal carried.
     asked_until: Option<DateTime<Utc>>,
     ladder_step: u32,
@@ -713,6 +717,7 @@ impl Budget {
             backfill_recent: VecDeque::new(),
             sync_recent: VecDeque::new(),
             cooldown_until: None,
+            refusal_generation: 0,
             asked_until: None,
             ladder_step: 0,
             refusals_in_a_row: 0,
@@ -963,6 +968,16 @@ impl Budget {
     /// Whether a request for `intent` may go at `now`. An admission is
     /// counted; a deferral sends nothing and counts nothing.
     pub fn admit(&mut self, intent: Intent, now: DateTime<Utc>) -> Admission {
+        self.admit_stamped(intent, now).0
+    }
+
+    /// `admit`, with the refusal generation the request is admitted under, to
+    /// hand back to `succeeded_under` with its answer.
+    pub fn admit_stamped(&mut self, intent: Intent, now: DateTime<Utc>) -> (Admission, u64) {
+        (self.admit_inner(intent, now), self.refusal_generation)
+    }
+
+    fn admit_inner(&mut self, intent: Intent, now: DateTime<Utc>) -> Admission {
         self.roll(now);
         if let Some(until) = self.cooldown_until.filter(|until| *until > now) {
             return match intent {
@@ -1076,6 +1091,7 @@ impl Budget {
             .cooldown_until
             .map_or(until, |current| current.max(until));
         self.cooldown_until = Some(until);
+        self.refusal_generation = self.refusal_generation.wrapping_add(1);
         AfterRefusal::Cooldown { until }
     }
 
@@ -1083,6 +1099,28 @@ impl Budget {
     /// end. A low budget figure on it still holds the backfill. Returns
     /// whether it ended a cooldown that still held.
     pub fn succeeded(&mut self, rate: &RateBudget, now: DateTime<Utc>) -> bool {
+        self.succeeded_under(rate, now, self.refusal_generation)
+    }
+
+    /// `succeeded` for a request admitted under refusal generation
+    /// `admitted_under`. A request sent before the latest refusal that set a
+    /// cooldown says nothing of whether the refusal has lifted: its figures
+    /// are kept and the cooldown, the asked wait, the ladder and the counts
+    /// are left alone.
+    pub fn succeeded_under(
+        &mut self,
+        rate: &RateBudget,
+        now: DateTime<Utc>,
+        admitted_under: u64,
+    ) -> bool {
+        if admitted_under != self.refusal_generation {
+            if let Some(remaining) = rate.remaining {
+                self.pair_responses = self.pair_responses.saturating_add(1);
+                self.last_pair = Some((remaining, now));
+            }
+            self.hold_on_low_figure(rate, now);
+            return false;
+        }
         let ended = self.cooldown_until(now).is_some();
         self.refusals_in_a_row = 0;
         self.headerless_in_a_row = 0;
@@ -1730,8 +1768,14 @@ impl Governor {
     /// Whether a request for `intent` may go at `now`. A pacing-only governor
     /// admits everything.
     pub fn admit(&self, intent: Intent, now: DateTime<Utc>) -> Admission {
-        self.with_budget_state(now, |budget| budget.admit(intent, now))
-            .unwrap_or(Admission::Admitted)
+        self.admit_stamped(intent, now).0
+    }
+
+    /// `admit`, with the refusal generation it was admitted under, for
+    /// `note_success_under`.
+    pub fn admit_stamped(&self, intent: Intent, now: DateTime<Utc>) -> (Admission, u64) {
+        self.with_budget_state(now, |budget| budget.admit_stamped(intent, now))
+            .unwrap_or((Admission::Admitted, 0))
     }
 
     /// Mark the budget day `now` falls in as the upgrade day, as every
@@ -1771,6 +1815,20 @@ impl Governor {
     pub fn note_success(&self, rate: &RateBudget, now: DateTime<Utc>) -> bool {
         self.with_budget_state(now, |budget| budget.succeeded(rate, now))
             .unwrap_or(false)
+    }
+
+    /// `note_success` for a request admitted under refusal generation
+    /// `admitted_under`: one sent before the latest cooldown does not end it.
+    pub fn note_success_under(
+        &self,
+        rate: &RateBudget,
+        now: DateTime<Utc>,
+        admitted_under: u64,
+    ) -> bool {
+        self.with_budget_state(now, |budget| {
+            budget.succeeded_under(rate, now, admitted_under)
+        })
+        .unwrap_or(false)
     }
 
     /// Until when a refusal's cooldown holds at `now`, as every process sees
@@ -1864,17 +1922,22 @@ impl Governor {
     /// before it claims anything, so it holds no slot while it waits and a
     /// higher-priority request arriving meanwhile takes the slot ahead of it.
     pub async fn acquire(&self, dispatch: impl Into<Dispatch>) -> Admission {
+        self.acquire_stamped(dispatch).await.0
+    }
+
+    /// `acquire`, with the refusal generation the request was admitted under.
+    pub async fn acquire_stamped(&self, dispatch: impl Into<Dispatch>) -> (Admission, u64) {
         let Dispatch { lane, intent } = dispatch.into();
-        let admission = if lane == Lane::Garmin {
+        let (admission, generation) = if lane == Lane::Garmin {
             match self.garmin_deferred_until(self.now()) {
-                Some(until) => Admission::Deferred { until },
-                None => Admission::Admitted,
+                Some(until) => (Admission::Deferred { until }, 0),
+                None => (Admission::Admitted, 0),
             }
         } else {
-            self.admit(intent, self.now())
+            self.admit_stamped(intent, self.now())
         };
         if matches!(admission, Admission::Deferred { .. }) {
-            return admission;
+            return (admission, generation);
         }
         self.yield_to_higher_lanes(lane).await;
         let interval = self.min_interval + self.policy.pace(lane);
@@ -1892,7 +1955,7 @@ impl Governor {
         if lane == Lane::Garmin {
             self.garmin_gap_wait().await;
         }
-        admission
+        (admission, generation)
     }
 
     /// Park until the schedule has drained to this lane's queue limit.
@@ -2160,6 +2223,52 @@ mod tests {
             Some(at("2026-03-05T00:15:00Z")),
             "the backfill holds on the same figure"
         );
+    }
+
+    #[test]
+    fn a_success_sent_before_a_refusal_leaves_its_cooldown_alone() {
+        let sent = at("2026-03-04T10:00:00Z");
+        let refused_at = at("2026-03-04T10:00:00Z");
+        let answered = at("2026-03-04T10:00:01Z");
+        let mut budget = Budget::new(0);
+        let (first, before) = budget.admit_stamped(Intent::Track, sent);
+        let (second, also_before) = budget.admit_stamped(Intent::Track, sent);
+        assert_eq!((first, second), (Admission::Admitted, Admission::Admitted));
+        let (rate, via) = via_app(600);
+        let AfterRefusal::Cooldown { until } =
+            budget.refused(&rate, via, b"", false, refused_at, 0.0)
+        else {
+            panic!("a 600 second Retry-After from the application holds");
+        };
+        assert_eq!(before, also_before);
+
+        let ended = budget.succeeded_under(&remaining(900, 9_000), answered, also_before);
+
+        assert!(!ended, "a request sent before the refusal ends nothing");
+        assert_eq!(budget.cooldown_until(answered), Some(until));
+        assert!(budget.asked_until(answered).is_some());
+        assert_eq!(
+            budget.admit(Intent::Track, answered),
+            Admission::Deferred { until },
+            "the next track waits out what intervals.icu asked"
+        );
+        assert_eq!(budget.pair_responses, 1, "its figures are still taken in");
+    }
+
+    #[test]
+    fn a_probe_admitted_after_the_refusal_ends_the_cooldown() {
+        let mut budget = Budget::new(0);
+        let (rate, via) = via_app(60);
+        budget.refused(&rate, via, b"", false, at("2026-03-04T10:00:00Z"), 1.0);
+        let probe_at = at("2026-03-04T10:01:00Z");
+        let (admission, generation) = budget.admit_stamped(Intent::User, probe_at);
+        assert_eq!(admission, Admission::Probe);
+
+        let ended = budget.succeeded_under(&RateBudget::default(), probe_at, generation);
+
+        assert!(ended);
+        assert_eq!(budget.cooldown_until(probe_at), None);
+        assert_eq!(budget.admit(Intent::Track, probe_at), Admission::Admitted);
     }
 
     #[test]

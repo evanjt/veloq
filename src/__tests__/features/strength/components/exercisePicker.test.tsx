@@ -114,6 +114,19 @@ const keys = () =>
     .map((node) => String(node.props.testID).replace('picker-row-', ''));
 
 describe('the exercise picker', () => {
+  it('asks the engine in the local wall clock, not the true instant', async () => {
+    const { strength } = require('veloqrs');
+    const at = new Date(2026, 5, 15, 23, 30, 0);
+    jest.useFakeTimers({ now: at, doNotFake: ['setTimeout', 'setInterval', 'clearTimeout'] });
+    strength.getExercisePickerData.mockClear();
+    await render(<ExercisePicker gender="male" onPick={jest.fn()} />);
+    jest.useRealTimers();
+
+    const now = strength.getExercisePickerData.mock.calls[0][6];
+    expect(now).toBe(Date.UTC(2026, 5, 15, 23, 30, 0) / 1000);
+  });
+
+
   it('puts the search field before the equipment chips and the body at a large text size', async () => {
     const get = Dimensions.get.bind(Dimensions);
     const spy = jest

@@ -47,6 +47,9 @@ struct State {
     /// has come since.
     background: bool,
     suspended: bool,
+    /// Wakes holding the engine open now. The end of one stops the engine only
+    /// when it was the last; the app coming to the front clears them.
+    wakes: usize,
     /// Writes in flight, counted once per thread however deeply they nest.
     writes: usize,
     /// Reads in flight, counted the same way.
@@ -66,6 +69,7 @@ type DeferredWrite = Box<dyn FnMut() -> bool + Send>;
 static STATE: Mutex<State> = Mutex::new(State {
     background: false,
     suspended: false,
+    wakes: 0,
     writes: 0,
     reads: 0,
     resumes: 0,
@@ -257,11 +261,21 @@ pub fn entered_background() {
 /// overtook it, or the app was not in the background, which is the only case
 /// that leaves writes open. A second call while suspended only waits again.
 pub fn prepare_for_suspension(deadline: Duration) -> bool {
+    suspend(deadline, false)
+}
+
+/// [`prepare_for_suspension`] that leaves the engine open while a wake still
+/// holds it, when `honour_holds`. The check is under the same lock as the
+/// stop, so a wake cannot slip between them.
+fn suspend(deadline: Duration, honour_holds: bool) -> bool {
     let until = Instant::now() + deadline;
     let (resumes, newly) = {
         let mut state = state();
         if !state.background {
             return false;
+        }
+        if honour_holds && state.wakes > 0 {
+            return true;
         }
         let newly = !state.suspended;
         if newly {
@@ -321,6 +335,7 @@ pub fn resume_after_suspension() {
     let (detection, sync, deferred) = {
         let mut state = state();
         state.background = false;
+        state.wakes = 0;
         state.resumes += 1;
         state.suspended = false;
         SUSPENDED.store(false, Ordering::Release);
@@ -358,9 +373,13 @@ pub fn resume_after_suspension() {
 /// suspension cut short starts: sync and detection stay held until the app
 /// comes to the front. Answers whether the engine is open, which it already
 /// is in front or before any suspension.
+///
+/// Each call takes a hold on the engine that [`release_wake`] gives back, so
+/// wakes that overlap keep it open until the last of them ends.
 pub fn resume_for_wake() -> bool {
     let deferred = {
         let mut state = state();
+        state.wakes += 1;
         if !state.suspended {
             return true;
         }
@@ -378,6 +397,24 @@ pub fn resume_for_wake() -> bool {
         });
     }
     true
+}
+
+/// A wake is done: give back its hold, and stop the engine unless another wake
+/// still holds it. With `stop_now`, which a wake the system cut short passes,
+/// the engine stops whatever else holds it. Answers as
+/// [`prepare_for_suspension`] does, and true when another hold keeps it open.
+pub fn release_wake(deadline: Duration, stop_now: bool) -> bool {
+    {
+        let mut state = state();
+        state.wakes = state.wakes.saturating_sub(1);
+    }
+    suspend(deadline, !stop_now)
+}
+
+/// Stop the engine for a suspension unless a wake holds it, in which case that
+/// wake stops it when it ends. True when the engine is quiet or held.
+pub fn stop_unless_held(deadline: Duration) -> bool {
+    suspend(deadline, true)
 }
 
 /// The C entries the iOS app delegate and the widget refresh task call. Not
@@ -407,6 +444,25 @@ mod c {
         })
     }
 
+    /// [`super::release_wake`], blocking for up to `deadline_ms`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn veloq_engine_release_wake(deadline_ms: u32, stop_now: bool) -> bool {
+        crate::ffi_refuse_on_panic("release a wake", false, || {
+            super::release_wake(
+                std::time::Duration::from_millis(u64::from(deadline_ms)),
+                stop_now,
+            )
+        })
+    }
+
+    /// [`super::stop_unless_held`], blocking for up to `deadline_ms`.
+    #[unsafe(no_mangle)]
+    pub extern "C" fn veloq_engine_stop_unless_held(deadline_ms: u32) -> bool {
+        crate::ffi_refuse_on_panic("stop unless held", false, || {
+            super::stop_unless_held(std::time::Duration::from_millis(u64::from(deadline_ms)))
+        })
+    }
+
     /// [`super::resume_for_wake`].
     #[unsafe(no_mangle)]
     pub extern "C" fn veloq_engine_resume_for_wake() -> bool {
@@ -421,6 +477,7 @@ pub(crate) fn reset() {
     let mut state = state();
     state.background = false;
     state.suspended = false;
+    state.wakes = 0;
     state.detection = None;
     state.sync = None;
     state.deferred.clear();

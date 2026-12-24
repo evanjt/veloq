@@ -25,7 +25,7 @@ import {
   stackLayout,
   timeTicks,
   valueAxis,
-  visibleIndexes,
+  thinnedIndexes,
   xOfIndex,
   chartKey,
   zoomIn,
@@ -370,15 +370,6 @@ describe('connectChartScale', () => {
     it('keeps a sample that sits exactly on an edge of the range', () => {
       expect(indexRange(xs, 100, 100)).toEqual({ from: 1, to: 1 });
     });
-
-    it('thins a long range evenly to a limit, keeping the ends', () => {
-      const long = Array.from({ length: 10_000 }, (_, i) => i);
-      const picked = visibleIndexes(long, 2_000, 4_000, 300);
-      expect(picked.length).toBeLessThanOrEqual(301);
-      expect(picked[0]).toBe(2_000);
-      expect(picked[picked.length - 1]).toBe(4_000);
-      expect(visibleIndexes(long, 5, 9, 300)).toEqual([5, 6, 7, 8, 9]);
-    });
   });
 
   describe('nearest sample', () => {
@@ -620,5 +611,23 @@ describe('chartKeys', () => {
       const full: [number, number] = [Math.log(1), Math.log(3600)];
       expect(zoomOut(zoomIn(full), full)).toBeNull();
     });
+  });
+});
+
+describe('thinnedIndexes keeps the peaks of a long range', () => {
+  it('keeps a single spike on a four hour stream however it falls', () => {
+    const n = 14_400;
+    const xs = Array.from({ length: n }, (_, i) => i);
+    for (const spike of [7, 1_001, 7_201, 14_399]) {
+      const values = xs.map((i) => (i === spike ? 900 : 100));
+      const picked = thinnedIndexes(xs, [values], 0, n - 1, 400);
+      expect(picked).toContain(spike);
+      expect(picked.length).toBeLessThanOrEqual(5 * 400);
+    }
+  });
+
+  it('returns a short range whole', () => {
+    const xs = [0, 1, 2, 3];
+    expect(thinnedIndexes(xs, [[1, 2, 3, 4]], 1, 2, 400)).toEqual([1, 2]);
   });
 });

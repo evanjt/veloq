@@ -24,11 +24,11 @@ export function UploadPermissionNotice() {
   const missing = useWriteAccessMissing();
   const { upgradePermissions, isUpgrading, error, offersApiKey } = usePermissionUpgrade();
   const apiKey = useSwitchToApiKey();
-  const failure = error ?? apiKey.error;
 
   if (!missing) return null;
 
   return (
+    <>
     <InlineNotice
       testID="settings-upload-permission"
       tone="warning"
@@ -53,14 +53,16 @@ export function UploadPermissionNotice() {
       }
       style={styles.container}
     >
-      {failure ? (
-        <StatusLine tone="error" message={failure}>
+      {error ? (
+        <StatusLine tone="error" message={error}>
           <Text style={[styles.errorText, { color: palette.errorText }]} numberOfLines={2}>
-            {failure}
+            {error}
           </Text>
         </StatusLine>
       ) : null}
     </InlineNotice>
+    {apiKey.keySheet}
+    </>
   );
 }
 

@@ -604,6 +604,32 @@ describe('connectPagePanesRead', () => {
       expect(root.root.findAll((n) => n.props.id === 'export-refused-gpx')).toHaveLength(0);
       root.unmount();
     });
+
+    it('opens on the open archive, with the sealed one disabled, when no recovery key is saved', async () => {
+      const REFUSAL = 'The recovery key is not saved, so the `encrypted` export cannot be made';
+      const phone = fakePhone((method, params) => {
+        if (method !== 'export.estimate') return undefined;
+        if ((params as { form: string }).form === 'encrypted') throw new Error(REFUSAL);
+        return ESTIMATE;
+      });
+      const root = await mount(
+        phone.wrap(<ExportPane libraryExport={null} exportLibrary={jest.fn(async () => {})} />)
+      );
+      const options: { value: string; disabled?: boolean }[] = root.root.findByProps({
+        id: 'export-form',
+      }).props.options;
+      expect(options.filter((option) => option.disabled).map((option) => option.value)).toEqual([
+        'encrypted',
+      ]);
+      expect(root.root.findByProps({ id: 'export-form' }).props.value).toBe('decrypted');
+      expect(shown(root, 'export-file-name')).toMatch(/\.zip$/);
+      expect(shown(root, 'export-file-name')).not.toMatch(/\.sealed\.zip$/);
+      expect(root.root.findByProps({ id: 'export-refused-encrypted' }).props.children).toBe(
+        'connectPage.export.refused'
+      );
+      expect(root.root.findByProps({ id: 'export-start' }).props.disabled).toBe(false);
+      root.unmount();
+    });
   });
 
   describe('the saved export file name', () => {

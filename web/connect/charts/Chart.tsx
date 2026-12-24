@@ -199,6 +199,9 @@ export type ChartProps = {
   width?: number;
 };
 
+/** How far in pixels a click may land from a dot's centre and still pick it. */
+const DOT_REACH = 12;
+
 /** The path of a step line: each point's value held across to the next x, the last to `end`. */
 function stepPath(
   points: readonly (readonly [number, number])[],
@@ -248,10 +251,10 @@ export function Chart(props: ChartProps) {
   const measure = useMeasure(ref);
   const clip = useId().replace(/:/g, '');
   const [own, setOwn] = useState<number | null>(null);
-  const [zoom, setZoom] = useState<[number, number] | null>(null);
+  const [held, setHeld] = useState<[number, number] | null>(null);
   const [tabled, setTabled] = useState(false);
   const shared = props.at !== undefined;
-  const at = shared ? (props.at ?? null) : own;
+  const heldAt = shared ? (props.at ?? null) : own;
   const setAt = (next: number | null) => {
     if (!shared) setOwn(next);
     props.onAt?.(next);
@@ -263,10 +266,19 @@ export function Chart(props: ChartProps) {
   const full: [number, number] = finite.length
     ? [Math.min(...finite), Math.max(...finite)]
     : [0, Math.max(0, count - 1)];
-  const domain = !band && zoom ? zoom : full;
+  const holdsPoint = (range: [number, number]) =>
+    xs.some((value) => value >= range[0] && value <= range[1]);
+  // A zoom held over data that has since changed may cover none of it; that view is the whole.
+  const zoom = !band && held && holdsPoint(held) ? held : null;
+  const setZoom = (next: [number, number] | null) => {
+    if (next === null || holdsPoint(next)) setHeld(next);
+  };
+  const domain = zoom ?? full;
   const visible = (band ? categories.map((_, i) => i) : xs.map((_, i) => i)).filter(
     (i) => band || ((xs[i] ?? NaN) >= domain[0] && (xs[i] ?? NaN) <= domain[1])
   );
+  // A cursor outside the view, such as a position shared from another chart, draws nothing.
+  const at = heldAt !== null && visible.includes(heldAt) ? heldAt : null;
   const curvePoints = (props.curveBand?.points ?? []).filter(
     (p) => p.time >= domain[0] && p.time <= domain[1]
   );
@@ -274,6 +286,15 @@ export function Chart(props: ChartProps) {
     ...axisValues(kind, series, visible),
     ...curvePoints.flatMap((p) => [p.lower, p.upper]),
   ];
+  // Whether the chart has anything to draw does not change with the view or the legend.
+  const hasData =
+    count > 0 &&
+    (axisValues(
+      kind,
+      props.series,
+      categories.map((_, i) => i)
+    ).length > 0 ||
+      (props.curveBand?.points.length ?? 0) > 0);
   const axis = valueAxis(values, kind !== 'line' && kind !== 'scatter', 4, props.unit);
   const tickFormat = tickWriter(props.unit, axis.ticks, format);
   const margins = chartMargins({
@@ -288,6 +309,7 @@ export function Chart(props: ChartProps) {
   const x = (i: number) => (band ? xOfIndex(i, count, true, box) : xScale.position(xs[i] ?? NaN));
 
   const brush = useBrush(xScale, !band && count > 1, (next) => {
+    if (!holdsPoint(next)) return;
     setZoom(next);
     props.onRange?.(indexRange(xs, next[0], next[1]));
   });
@@ -301,22 +323,32 @@ export function Chart(props: ChartProps) {
       reset();
       return;
     }
+    if (!holdsPoint(next)) return;
     setZoom(next);
     props.onRange?.(indexRange(xs, next[0], next[1]));
   };
+  const cursor = at === null ? null : visible.indexOf(at);
   const keys = useChartKeys({
-    at,
-    setAt,
-    count,
+    at: cursor,
+    setAt: (next) => setAt(next === null ? null : (visible[next] ?? null)),
+    count: visible.length,
     onReset: reset,
     ...(band
       ? {}
       : {
           onZoomIn: () => zoomTo(zoomIn(domain)),
           onZoomOut: () => zoomTo(zoomOut(domain, full)),
-          onZoom: (r: IndexRange) => zoomTo([xs[r.from] ?? NaN, xs[r.to] ?? NaN]),
+          onZoom: (r: IndexRange) =>
+            zoomTo([xs[visible[r.from] ?? NaN] ?? NaN, xs[visible[r.to] ?? NaN] ?? NaN]),
         }),
-    ...(props.onPick ? { onPick: props.onPick } : {}),
+    ...(props.onPick
+      ? {
+          onPick: (next: number) => {
+            const index = visible[next];
+            if (index !== undefined) props.onPick?.(index);
+          },
+        }
+      : {}),
   });
 
   const table = chartTable(
@@ -354,13 +386,31 @@ export function Chart(props: ChartProps) {
         }),
   };
 
-  if (count === 0 || values.length === 0)
+  if (!hasData)
     return <ChartEmpty title={empty} {...(props.emptyNote ? { note: props.emptyNote } : {})} />;
 
   const indexAt = (px: number) =>
     band ? indexAtPointer(px, count, true, box) : nearestIndex(xs, xScale.value(px));
   const pixelOf = (event: PointerEvent<SVGSVGElement>) =>
     event.clientX - event.currentTarget.getBoundingClientRect().left;
+
+  /** The visible dot nearest a pointer position and close enough to mean it, by both axes. */
+  const nearestDot = (px: number, py: number): number | null => {
+    let best: number | null = null;
+    let bestDistance = DOT_REACH * DOT_REACH;
+    for (const s of series) {
+      for (const i of visible) {
+        const v = s.values[i];
+        if (v == null) continue;
+        const distance = (x(i) - px) ** 2 + (yOf(v, axis, box) - py) ** 2;
+        if (distance <= bestDistance) {
+          best = i;
+          bestDistance = distance;
+        }
+      }
+    }
+    return best;
+  };
 
   const labelled = props.tickLabels
     ? visible.filter((i) => props.tickLabels?.[i] != null)
@@ -472,8 +522,13 @@ export function Chart(props: ChartProps) {
             }}
             onPointerUp={(event) => {
               const brushed = brush.end();
-              if (!brushed && kind === 'line' && props.onPick) {
+              if (brushed || !props.onPick) return;
+              if (kind === 'line') {
                 const picked = indexAt(pixelOf(event));
+                if (picked !== null) props.onPick(picked);
+              } else if (kind === 'scatter') {
+                const rect = event.currentTarget.getBoundingClientRect();
+                const picked = nearestDot(event.clientX - rect.left, event.clientY - rect.top);
                 if (picked !== null) props.onPick(picked);
               }
             }}
@@ -670,7 +725,6 @@ export function Chart(props: ChartProps) {
                           cy={yOf(v, axis, box)}
                           r={5}
                           fill={s.colour}
-                          onClick={() => props.onPick?.(i)}
                         />
                       );
                     })
@@ -698,9 +752,9 @@ export function Chart(props: ChartProps) {
             {keys.range && !band ? (
               <rect
                 className="brush"
-                x={x(keys.range.from)}
+                x={x(visible[keys.range.from] ?? 0)}
                 y={box.top}
-                width={x(keys.range.to) - x(keys.range.from)}
+                width={x(visible[keys.range.to] ?? 0) - x(visible[keys.range.from] ?? 0)}
                 height={box.bottom - box.top}
               />
             ) : null}

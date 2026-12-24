@@ -31,7 +31,10 @@ export const MAP_STYLES_WITH_DEFAULT = ['default', 'light', 'dark', 'satellite',
 export type StyleOption = (typeof MAP_STYLES_WITH_DEFAULT)[number];
 export const TERRAIN_MODES: Terrain3DMode[] = ['off', 'smart', 'always'];
 
-/** Each style's label key. A sport's `default` reads as following the explore map, so it has its own key there. */
+/**
+ * Each style's label key, as the Explore map's sheet shows it. A sport's `default` is labelled
+ * `settings.sameAsDefaultStyle` on its own rows: it follows the default style, not the Explore map.
+ */
 export const STYLE_LABELS: Record<StyleOption, string> = {
   default: 'settings.default',
   light: 'settings.light',
@@ -77,7 +80,7 @@ export function MapOverridesSection() {
             style: style.mixed
               ? t('settings.mixed')
               : style.value === 'default'
-                ? t('settings.sameAsExploreMap')
+                ? t('settings.sameAsDefaultStyle')
                 : t(STYLE_LABELS[style.value] as 'settings.light'),
             mode: terrain.mixed
               ? t('settings.mixed')

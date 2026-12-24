@@ -6,7 +6,9 @@
 //! only when the phone lacks it. A digest the phone holds, or that was sent
 //! earlier in the run, is never sent again, whatever the file is named. While
 //! the phone cannot be reached the scanned files wait in memory and go at the
-//! next connection that works.
+//! next connection that works. A waiting file that has left its folder or
+//! changed is no longer waiting: it is reported, and a changed file is read
+//! again once it settles.
 //!
 //! The folders are listed again every rescan interval, which is the only
 //! thing a network or removable drive offers; the operating system's change
@@ -131,10 +133,38 @@ pub fn notifier(roots: &[PathBuf]) -> (Option<notify::RecommendedWatcher>, Recei
     (started.ok(), receive)
 }
 
-/// A scanned file waiting for the phone, with each ride in it the phone lacks.
+/// A scanned file waiting for the phone, with each ride in it the phone lacks
+/// and the stamp it was scanned at.
 struct Waiting {
     path: PathBuf,
+    stamp: Stamp,
     rides: Vec<Local>,
+}
+
+/// A file taken: the stamp it was taken at, and every digest it held then.
+struct Taken {
+    stamp: Stamp,
+    digests: Vec<String>,
+}
+
+/// A file's stamp as a listing reports it, or `None` when it is not there.
+fn stamp_of(path: &Path) -> Option<Stamp> {
+    let meta = std::fs::metadata(path).ok()?;
+    meta.is_file().then(|| stamp_from(&meta))
+}
+
+fn stamp_from(meta: &std::fs::Metadata) -> Stamp {
+    Stamp {
+        len: meta.len(),
+        modified: meta.modified().ok(),
+    }
+}
+
+fn said(report: &mut dyn Report, path: &Path, outcome: Outcome) {
+    report.event(Event::Watched {
+        path: path.display().to_string(),
+        outcome,
+    });
 }
 
 /// What became of one file's rides: sent when the phone stored at least one
@@ -177,8 +207,8 @@ pub struct Watch {
     retry: Duration,
     /// Each file's stamp and when that stamp was first seen.
     observed: HashMap<PathBuf, (Stamp, Instant)>,
-    /// The stamp each file was taken at, so it is taken once.
-    taken: HashMap<PathBuf, Stamp>,
+    /// Each file as it was taken, so it is taken once per stamp.
+    taken: HashMap<PathBuf, Taken>,
     /// Digests the phone holds or was sent.
     known: HashSet<String>,
     waiting: Vec<Waiting>,
@@ -219,7 +249,7 @@ impl Watch {
             || self
                 .observed
                 .iter()
-                .any(|(path, (stamp, _))| self.taken.get(path) != Some(stamp))
+                .any(|(path, (stamp, _))| self.taken.get(path).map(|t| &t.stamp) != Some(stamp))
     }
 
     /// Take the files of `seen` that have settled, scan them, and deliver what
@@ -235,6 +265,11 @@ impl Watch {
         self.observed
             .retain(|path, _| listed.contains(path.as_path()));
         self.taken.retain(|path, _| listed.contains(path.as_path()));
+        let now_listed: HashMap<&Path, Stamp> = seen
+            .iter()
+            .map(|file| (file.path.as_path(), file.stamp))
+            .collect();
+        self.drop_changed(|path| now_listed.get(path).copied(), report);
         for file in seen {
             let since = match self.observed.get(&file.path) {
                 Some((stamp, since)) if *stamp == file.stamp => *since,
@@ -242,9 +277,16 @@ impl Watch {
             };
             self.observed.insert(file.path.clone(), (file.stamp, since));
             let settled = now.saturating_duration_since(since) >= self.settle;
-            if settled && self.taken.get(&file.path) != Some(&file.stamp) {
-                self.taken.insert(file.path.clone(), file.stamp);
-                self.take(&file.path, report);
+            let taken_at = self.taken.get(&file.path).map(|t| &t.stamp);
+            if settled && taken_at != Some(&file.stamp) {
+                let digests = self.take(&file.path, file.stamp, report);
+                self.taken.insert(
+                    file.path.clone(),
+                    Taken {
+                        stamp: file.stamp,
+                        digests,
+                    },
+                );
             }
         }
         if !self.ended && !self.waiting.is_empty() && self.next_try.is_none_or(|at| now >= at) {
@@ -252,23 +294,79 @@ impl Watch {
         }
     }
 
-    fn take(&mut self, path: &Path, report: &mut dyn Report) {
-        let name = path.display().to_string();
-        let said = |report: &mut dyn Report, outcome| {
-            report.event(Event::Watched {
-                path: name.clone(),
-                outcome,
-            });
-        };
+    /// Stop waiting for each waiting file that is no longer at the stamp it was
+    /// taken at, reporting each, and read again every file that was passed over
+    /// because of a dropped one's digest. `current` answers a file's stamp now,
+    /// or `None` when it is gone. Returns whether any file was dropped.
+    fn drop_changed(
+        &mut self,
+        current: impl Fn(&Path) -> Option<Stamp>,
+        report: &mut dyn Report,
+    ) -> bool {
+        let mut dropped = Vec::new();
+        let mut kept = Vec::with_capacity(self.waiting.len());
+        for file in std::mem::take(&mut self.waiting) {
+            match current(&file.path) {
+                Some(stamp) if stamp == file.stamp => kept.push(file),
+                Some(_) => {
+                    said(
+                        report,
+                        &file.path,
+                        Outcome::Dropped("changed before it was sent; it is read again".into()),
+                    );
+                    dropped.push(file);
+                }
+                None => {
+                    said(
+                        report,
+                        &file.path,
+                        Outcome::Dropped("left its folder before it was sent".into()),
+                    );
+                    dropped.push(file);
+                }
+            }
+        }
+        self.waiting = kept;
+        if dropped.is_empty() {
+            return false;
+        }
+        // A file passed over because a digest was already waiting, as a copy or
+        // a moved file is, has no other route to the phone once that waiting
+        // file is dropped: it is read again.
+        let released: HashSet<String> = dropped
+            .iter()
+            .flat_map(|file| file.rides.iter().map(|ride| ride.sha256.clone()))
+            .filter(|sha256| {
+                !self.known.contains(sha256)
+                    && !self
+                        .waiting
+                        .iter()
+                        .any(|w| w.rides.iter().any(|r| &r.sha256 == sha256))
+            })
+            .collect();
+        self.taken
+            .retain(|_, taken| !taken.digests.iter().any(|d| released.contains(d)));
+        true
+    }
+
+    /// Scan the file at `path`, taken at `stamp`, and queue the rides the phone
+    /// lacks. Returns every digest the file held, whether or not it was queued.
+    fn take(&mut self, path: &Path, stamp: Stamp, report: &mut dyn Report) -> Vec<String> {
         let found = match scan(&[path.to_path_buf()]) {
             Ok(found) => found,
-            Err(reason) => return said(report, Outcome::Unreadable(reason)),
+            Err(reason) => {
+                said(report, path, Outcome::Unreadable(reason));
+                return Vec::new();
+            }
         };
+        let digests: Vec<String> = found.files.iter().map(|f| f.sha256.clone()).collect();
         if let Some((_, reason)) = found.unreadable.first() {
-            return said(report, Outcome::Unreadable(reason.clone()));
+            said(report, path, Outcome::Unreadable(reason.clone()));
+            return digests;
         }
         if found.files.is_empty() {
-            return said(report, Outcome::Unreadable("holds no ride".into()));
+            said(report, path, Outcome::Unreadable("holds no ride".into()));
+            return digests;
         }
         let rides: Vec<Local> = found
             .files
@@ -282,12 +380,15 @@ impl Watch {
             })
             .collect();
         if rides.is_empty() {
-            return said(report, Outcome::Duplicate);
+            said(report, path, Outcome::Duplicate);
+        } else {
+            self.waiting.push(Waiting {
+                path: path.to_path_buf(),
+                stamp,
+                rides,
+            });
         }
-        self.waiting.push(Waiting {
-            path: path.to_path_buf(),
-            rides,
-        });
+        digests
     }
 
     fn flush(&mut self, now: Instant, phone: &mut dyn Phone, report: &mut dyn Report) {
@@ -327,7 +428,15 @@ impl Watch {
             }
             Err(reason) => {
                 self.ended = reason == Farewell::Disconnected.advice();
-                self.next_try = Some(now + self.retry);
+                // A file that changed or left its folder while the batch was
+                // packed is what failed the pack. It is that file's outcome, and
+                // the rest are offered again at once rather than after a wait.
+                let moved = self.drop_changed(stamp_of, report);
+                self.next_try = if moved { None } else { Some(now + self.retry) };
+                if self.waiting.is_empty() {
+                    self.said_waiting = false;
+                    return;
+                }
                 if self.ended || !self.said_waiting {
                     self.said_waiting = true;
                     let count = self.waiting.len();
@@ -363,10 +472,7 @@ pub fn list(roots: &[PathBuf]) -> Vec<Seen> {
         {
             seen.push(Seen {
                 path,
-                stamp: Stamp {
-                    len: meta.len(),
-                    modified: meta.modified().ok(),
-                },
+                stamp: stamp_from(&meta),
             });
         }
     }
@@ -655,6 +761,121 @@ mod tests {
         );
         assert_eq!(phone.received, [digest_of(b"already there, then changed")]);
         assert_eq!(report.outcomes(), [Outcome::Held, Outcome::Sent]);
+    }
+
+    #[test]
+    fn a_waiting_file_removed_before_the_phone_returns_is_not_sent_and_the_rest_are() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut phone = FakePhone::default();
+        let mut report = Recorder::default();
+        write(&dir.path().join("a.fit"), b"morning ride");
+        write(&dir.path().join("b.fit"), b"evening ride");
+        tick(&mut watch, t0, dir.path(), &mut phone, &mut report);
+        tick(&mut watch, t0 + SETTLE, dir.path(), &mut phone, &mut report);
+        assert_eq!(phone.asked, 1);
+
+        std::fs::remove_file(dir.path().join("a.fit")).unwrap();
+        phone.up = true;
+        tick(
+            &mut watch,
+            t0 + SETTLE + RETRY,
+            dir.path(),
+            &mut phone,
+            &mut report,
+        );
+        assert_eq!(phone.received, [digest_of(b"evening ride")]);
+        let outcomes = report.outcomes();
+        assert!(matches!(outcomes[0], Outcome::Waiting(_)), "{outcomes:?}");
+        assert!(matches!(outcomes[1], Outcome::Dropped(_)), "{outcomes:?}");
+        assert_eq!(outcomes[2..], [Outcome::Sent]);
+    }
+
+    #[test]
+    fn a_waiting_file_edited_before_the_phone_returns_is_sent_once_as_its_new_bytes() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut phone = FakePhone::default();
+        let mut report = Recorder::default();
+        let path = dir.path().join("a.fit");
+        write(&path, b"first draft");
+        tick(&mut watch, t0, dir.path(), &mut phone, &mut report);
+        tick(&mut watch, t0 + SETTLE, dir.path(), &mut phone, &mut report);
+        assert_eq!(phone.asked, 1);
+
+        write(&path, b"second draft");
+        tick(
+            &mut watch,
+            t0 + Duration::from_secs(3),
+            dir.path(),
+            &mut phone,
+            &mut report,
+        );
+        tick(
+            &mut watch,
+            t0 + Duration::from_secs(5),
+            dir.path(),
+            &mut phone,
+            &mut report,
+        );
+        phone.up = true;
+        tick(
+            &mut watch,
+            t0 + SETTLE + RETRY,
+            dir.path(),
+            &mut phone,
+            &mut report,
+        );
+        assert_eq!(phone.received, [digest_of(b"second draft")]);
+        assert!(!watch.busy());
+    }
+
+    #[test]
+    fn a_waiting_file_moved_to_a_subfolder_is_sent_from_its_new_path() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut phone = FakePhone::default();
+        let mut report = Recorder::default();
+        let old = dir.path().join("a.fit");
+        write(&old, b"a ride");
+        tick(&mut watch, t0, dir.path(), &mut phone, &mut report);
+        tick(&mut watch, t0 + SETTLE, dir.path(), &mut phone, &mut report);
+        assert_eq!(phone.asked, 1);
+
+        std::fs::create_dir(dir.path().join("sub")).unwrap();
+        let moved = dir.path().join("sub").join("a.fit");
+        std::fs::rename(&old, &moved).unwrap();
+        phone.up = true;
+        tick(
+            &mut watch,
+            t0 + Duration::from_secs(3),
+            dir.path(),
+            &mut phone,
+            &mut report,
+        );
+        tick(
+            &mut watch,
+            t0 + SETTLE + RETRY,
+            dir.path(),
+            &mut phone,
+            &mut report,
+        );
+        assert_eq!(phone.received, [digest_of(b"a ride")]);
+        let sent_from: Vec<String> = report
+            .0
+            .iter()
+            .filter_map(|event| match event {
+                Event::Watched {
+                    path,
+                    outcome: Outcome::Sent,
+                } => Some(path.clone()),
+                _ => None,
+            })
+            .collect();
+        assert_eq!(sent_from, [moved.display().to_string()]);
     }
 
     #[test]

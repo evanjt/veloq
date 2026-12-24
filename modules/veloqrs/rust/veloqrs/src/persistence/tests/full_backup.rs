@@ -581,6 +581,42 @@ fn health_session(record_id: &str, start: i64, lon: f64) -> health_session::Heal
     }
 }
 
+/// The same session with its readings as series apart, which is the form a
+/// phone's store sends. Only a session with series keeps its text as the ride's
+/// original, so the round trip needs them to carry one.
+fn as_series(session: health_session::HealthSession) -> health_session::HealthSession {
+    let route = session
+        .samples
+        .iter()
+        .filter_map(|s| {
+            Some(health_session::HealthRoutePoint {
+                time_ms: s.unix * 1000,
+                lat: s.lat?,
+                lon: s.lon?,
+                altitude: s.altitude,
+                ..Default::default()
+            })
+        })
+        .collect();
+    let heart_rate = session
+        .samples
+        .iter()
+        .filter_map(|s| {
+            Some(health_session::HealthReading {
+                start_ms: s.unix * 1000,
+                end_ms: None,
+                value: s.heart_rate?,
+            })
+        })
+        .collect();
+    health_session::HealthSession {
+        samples: Vec::new(),
+        route,
+        heart_rate,
+        ..session
+    }
+}
+
 /// The three sessions the library holds from the health stores: one of each
 /// source that made a ride of its own, and one that is the same ride as an
 /// intervals.icu activity.
@@ -588,15 +624,15 @@ fn health_sessions() -> [(super::SourceKind, health_session::HealthSession); 3] 
     [
         (
             HEALTH_SOURCES[0],
-            health_session("hc-1", FIRST_START + 90 * DAY, 8.0),
+            as_series(health_session("hc-1", FIRST_START + 90 * DAY, 8.0)),
         ),
         (
             HEALTH_SOURCES[1],
-            health_session("ah-1", FIRST_START + 100 * DAY, 8.1),
+            as_series(health_session("ah-1", FIRST_START + 100 * DAY, 8.1)),
         ),
         (
             HEALTH_SOURCES[1],
-            health_session("ah-2", FIRST_START - 3_600, 7.0),
+            as_series(health_session("ah-2", FIRST_START - 3_600, 7.0)),
         ),
     ]
 }
@@ -969,6 +1005,7 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
             athlete_id: Some(ATHLETE.to_string()),
             notes: Some("Felt fresh".to_string()),
             rpe: Some(4),
+            name_typed: None,
             uploads: Vec::new(),
         })
         .unwrap();
@@ -1005,6 +1042,7 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
                 athlete_id: Some(ATHLETE.to_string()),
                 notes: None,
                 rpe: None,
+                name_typed: None,
                 uploads: Vec::new(),
             },
             &super::manual_entries::FfiManualEntry {
@@ -1244,9 +1282,9 @@ fn numbered(db: &Connection) -> BTreeMap<(String, i64), String> {
 }
 
 /// Each id the restored library minted, mapped to the id the backed-up
-/// library showed under the same number, and each section intent a restore
-/// placed, which it keeps under its old id with `ri_` before it to mark it as
-/// placed by a restore.
+/// library showed under the same number, and each named section intent a
+/// restore placed, which it keeps under its old id with `ri_` before it to mark
+/// it as placed by a restore.
 fn id_map(before: &Connection, after: &Connection) -> Vec<(String, String)> {
     let shown = numbered(before);
     let mut map: Vec<(String, String)> = numbered(after)
@@ -1748,6 +1786,10 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
         "settled only for an activity intervals.icu corrected from map heights, which this library has none of",
     ),
     (
+        "served_thresholds",
+        "the thresholds a scored ride names, and no body this library stores names one",
+    ),
+    (
         "wellness_computed",
         "Veloq's own fitness series and eFTP, which a library intervals.icu serves never holds",
     ),
@@ -1758,6 +1800,10 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
     (
         "original_absent",
         "records an upstream answer that held no file, which a library built from stored rides never meets",
+    ),
+    (
+        "library_rebuild_losses",
+        "lists what a rebuild of the library file lost, which a library that was never rebuilt holds none of",
     ),
     (
         "garmin_original_absent",
@@ -1798,6 +1844,10 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
     (
         "job_run_log",
         "the past runs of the background jobs and the sync on this install",
+    ),
+    (
+        "job_run_items",
+        "what the past runs on this install touched",
     ),
     (
         "overlap_cache",
@@ -1989,6 +2039,7 @@ fn a_trackless_phone_recording_restored_on_a_fresh_engine_keeps_its_row_and_owed
             athlete_id: Some(ATHLETE.to_string()),
             notes: Some("Felt fresh".to_string()),
             rpe: Some(4),
+            name_typed: None,
             uploads: Vec::new(),
         })
         .unwrap();

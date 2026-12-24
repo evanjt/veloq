@@ -74,7 +74,11 @@ final class SummaryWidgetModelTests: XCTestCase {
     XCTAssertEqual(fitness.row("form")?.caption, snapshot.display.formZone)
     let hrv = SummaryWidgetModel.content(
       snapshot, placement: SummaryPlacement(hero: "hrv"), size: .large)
-    XCTAssertTrue(hrv.rows.allSatisfy { $0.id.hasPrefix("fig") })
+    XCTAssertEqual(hrv.rows.prefix(2).map(\.id), ["fatigue", "form"])
+    XCTAssertEqual(hrv.row("form")?.caption, snapshot.display.formZone)
+    let hrvMedium = SummaryWidgetModel.content(
+      snapshot, placement: SummaryPlacement(hero: "hrv"), size: .medium)
+    XCTAssertTrue(hrvMedium.rows.allSatisfy { $0.id.hasPrefix("fig") })
     let small = SummaryWidgetModel.content(snapshot, placement: .followCard, size: .small)
     XCTAssertTrue(small.rows.isEmpty)
   }
@@ -211,7 +215,9 @@ final class SummaryWidgetModelTests: XCTestCase {
       Bundle.module.url(forResource: "demo", withExtension: "json", subdirectory: "fixtures"))
     var json = try XCTUnwrap(
       JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
-    let window: [String: Any] = ["days": 30, "scale": ["low": 27, "high": 37, "mid": 32]]
+    let window: [String: Any] = [
+      "days": 30, "span": "30 days", "scale": ["low": 27, "high": 37, "mid": 32],
+    ]
     var fitness: [String: Any] = [
       "line": (0..<30).map { 30.2 + Double($0) * 0.2 },
       "periods": ["1m": window],
@@ -265,6 +271,49 @@ final class SummaryWidgetModelTests: XCTestCase {
       try snapshot("demo"), placement: placement, size: .medium)
     XCTAssertNil(demo.change)
     XCTAssertEqual(demo.spanNearPlot, "30 days")
+  }
+
+  /// Scenario: a year of wellness with the card on three months and form as the headline, whose
+  /// plot carries its days in values with no line; and a fitness headline over three weeks.
+  ///
+  /// Expected behaviour: the line under the change is the window's own span, "3 months" for form
+  /// and "21 days" where the library holds less than the period.
+  func testTheChangeNamesTheWindowsOwnSpanForFormAndForAShortLibrary() throws {
+    let url = try XCTUnwrap(
+      Bundle.module.url(forResource: "demo", withExtension: "json", subdirectory: "fixtures"))
+    var json = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    let change: [String: Any] = ["short": "+6", "words": "+6 in 3 months"]
+    let form: [String: Any] = [
+      "values": (0..<90).map { $0 },
+      "periods": ["3m": ["days": 90, "span": "3 months", "change": change]],
+    ]
+    let fitness: [String: Any] = [
+      "line": (0..<21).map { 30.0 + Double($0) },
+      "periods": ["3m": ["days": 21, "span": "21 days", "change": change]],
+    ]
+    json["plots"] = ["form": form, "fitness": fitness] as [String: Any]
+    json["summaryPeriod"] = "3m"
+    let snapshot = try JSONDecoder().decode(
+      WidgetSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+    let formHero = SummaryWidgetModel.content(
+      snapshot, placement: SummaryPlacement(hero: "form"), size: .medium)
+    XCTAssertEqual(formHero.period, "3 months")
+    let fitnessHero = SummaryWidgetModel.content(
+      snapshot, placement: SummaryPlacement(hero: "fitness"), size: .medium)
+    XCTAssertEqual(fitnessHero.period, "21 days")
+  }
+
+  /// Scenario: a large widget with a form headline and fitness among the chosen figures.
+  ///
+  /// Expected behaviour: the large size leads with fatigue and form's own rows, so fitness is
+  /// drawn as a figure and form is not drawn twice.
+  func testTheLargeSizeKeepsFitnessAsAFigureUnderAFormHeadline() throws {
+    let placement = SummaryPlacement(hero: "form", supporting: ["fitness", "hrv"])
+    let large = SummaryWidgetModel.content(
+      try snapshot("demo"), placement: placement, size: .large)
+    XCTAssertEqual(large.rows.map(\.id), ["fatigue", "form", "fig0", "fig1"])
+    XCTAssertEqual(large.row("fig0")?.entry.id, "fitness")
   }
 
   /// A snapshot whose plots are not the shape this build reads costs those plots and nothing else.

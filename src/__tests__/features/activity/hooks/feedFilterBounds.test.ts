@@ -58,15 +58,29 @@ describe('useFeedFilterBounds', () => {
     };
     mockBounds.mockReturnValue(span);
 
-    const { result } = renderHook(() => useFeedFilterBounds(), { wrapper });
+    const { result } = renderHook(() => useFeedFilterBounds(undefined, true), { wrapper });
 
     await waitFor(() => expect(result.current.data).toEqual(span));
+  });
+
+  it('does not read the engine while disabled, and reads it once enabled', async () => {
+    mockBounds.mockReturnValue({ maxDistance: 5_000 });
+    const { result, rerender } = renderHook(
+      ({ enabled }: { enabled: boolean }) => useFeedFilterBounds(undefined, enabled),
+      { wrapper, initialProps: { enabled: false } }
+    );
+    expect(mockBounds).not.toHaveBeenCalled();
+    expect(result.current.data).toBeUndefined();
+
+    rerender({ enabled: true });
+    await waitFor(() => expect(result.current.data).toEqual({ maxDistance: 5_000 }));
+    expect(mockBounds).toHaveBeenCalledTimes(1);
   });
 
   it('asks the engine for the chosen sport families, and re-reads when they change', async () => {
     mockBounds.mockReturnValue({ maxDistance: 180_000 });
     const { result, rerender } = renderHook(
-      ({ groups }: { groups: ReadonlySet<FeedGroup> }) => useFeedFilterBounds(groups),
+      ({ groups }: { groups: ReadonlySet<FeedGroup> }) => useFeedFilterBounds(groups, true),
       { wrapper, initialProps: { groups: new Set<FeedGroup>() } }
     );
     await waitFor(() => expect(result.current.data).toEqual({ maxDistance: 180_000 }));

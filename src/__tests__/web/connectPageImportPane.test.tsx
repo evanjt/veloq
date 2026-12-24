@@ -18,14 +18,17 @@ import {
 } from 'react-test-renderer';
 
 import { ImportPane } from '../../../web/connect/ImportPane';
+import * as importFiles from '../../../web/connect/importFiles';
 import { READABLE_ACCEPT, bundleSize, type DroppedEntry } from '../../../web/connect/importFiles';
 import {
   EMPTY_QUEUE,
+  importQueue,
   queueFiles,
   queueWorkoutFiles,
   setImportQueue,
 } from '../../../web/connect/importQueue';
 import type { ImportSummary, Upload } from '../../../web/connect/session';
+import { TransferBusy } from '../../../web/connect/upload';
 import { createWithKit as create } from '../__shared__/connectKit';
 import { fakePhone } from '../__shared__/connectPhone';
 
@@ -821,6 +824,79 @@ describe('the import pane', () => {
       expect(textOf(root.root.findByProps({ id: 'import-status' }))).toBe(
         'connectPage.import.failed'
       );
+    });
+  });
+
+  describe('a Start pressed while the files are read', () => {
+    /** Holds the bundle's read open until `finish` runs, as a folder of many files takes a while. */
+    const holdBundle = (bundle: File) => {
+      const reads: (() => void)[] = [];
+      const spy = jest
+        .spyOn(importFiles, 'importableFrom')
+        .mockImplementation(
+          () => new Promise<File | null>((resolve) => reads.push(() => resolve(bundle)))
+        );
+      return { spy, finish: () => reads.forEach((resolve) => resolve()) };
+    };
+
+    it('holds Start, sends one bundle, and keeps a file dropped while it is read', async () => {
+      const bundle = fileOf('import.zip', 10);
+      const importArchive = jest.fn(async (_file: File) => undefined);
+      const root = await mount(
+        <ImportPane
+          upload={null}
+          notice={null}
+          importArchive={importArchive}
+          stopImport={jest.fn()}
+          confirmImport={jest.fn()}
+        />
+      );
+      await dropMany(root, [fileOf('a.fit', 300), fileOf('b.fit', 200)]);
+      const { spy, finish } = holdBundle(bundle);
+      try {
+        await start(root);
+        expect(root.root.findByProps({ id: 'import-start' }).props.disabled).toBe(true);
+        expect(textOf(root.root.findByProps({ id: 'import-preparing' }))).toBe(
+          'connectPage.import.preparing'
+        );
+        await start(root);
+        expect(spy).toHaveBeenCalledTimes(1);
+        await act(async () => {
+          queueFiles([{ path: 'c.gpx', file: fileOf('c.gpx', 100) }]);
+        });
+        await act(async () => {
+          finish();
+          await new Promise((resolve) => setTimeout(resolve, 0));
+        });
+        expect(importArchive).toHaveBeenCalledTimes(1);
+        expect(importArchive).toHaveBeenCalledWith(bundle);
+        expect(importQueue().entries.map((entry) => entry.path)).toEqual(['c.gpx']);
+        expect(root.root.findAllByProps({ id: 'import-preparing' })).toHaveLength(0);
+      } finally {
+        spy.mockRestore();
+      }
+    });
+
+    it('puts the files back in the queue when the phone is already taking an import', async () => {
+      const importArchive = jest.fn(async (_file: File) => {
+        throw new TransferBusy();
+      });
+      const root = await mount(
+        <ImportPane
+          upload={null}
+          notice={null}
+          importArchive={importArchive}
+          stopImport={jest.fn()}
+          confirmImport={jest.fn()}
+        />
+      );
+      await dropMany(root, [fileOf('a.fit', 300), fileOf('b.fit', 200)]);
+      await start(root);
+      await act(async () => {
+        await new Promise((resolve) => setTimeout(resolve, 0));
+      });
+      expect(importArchive).toHaveBeenCalledTimes(1);
+      expect(importQueue().entries.map((entry) => entry.path)).toEqual(['a.fit', 'b.fit']);
     });
   });
 });

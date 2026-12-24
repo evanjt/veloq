@@ -94,6 +94,9 @@
     "weeklyLoad": {
       "title": "Carga de entrenamiento {{percent}} respecto al promedio"
     },
+    "weeklyTime": {
+      "title": "Tiempo de entrenamiento {{percent}} respecto al promedio"
+    },
     "methodology": {
       "periodComparisonRestDay": "Compara la semana pasada con tu promedio de 4 semanas cuando la semana actual aún no tiene actividades."
     },

@@ -423,6 +423,15 @@ describe('pack restore', () => {
     expect(summary).toMatchObject({ stored: 3, listMissing: true, incomplete: [], owedMonths: [] });
   });
 
+  it('does not say the list is missing for a backup that never had packs', async () => {
+    const offer = await findPackOffer(engine(), carrier([WELLNESS]), SEAL, files());
+    expect(offer).toEqual({ rides: 0, bytes: 1, packs: [] });
+    const summary = await runPackRestore(engine(), carrier([WELLNESS]), SEAL, offer!, {
+      files: files(),
+    });
+    expect(summary).toMatchObject({ wellness: 'restored', listMissing: false });
+  });
+
   it('owes every part when the carrier does not answer for the manifest', async () => {
     const names = OFFER.packs.map((p) => p.name);
     const summary = await runPackRestore(engine(), carrier(names, [MANIFEST]), SEAL, OFFER, {

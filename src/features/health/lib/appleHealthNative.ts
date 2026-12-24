@@ -12,6 +12,7 @@ function createAppleHealthPlatform(native: VeloqHealthModule): AppleNativePlatfo
     readPage: ({ anchor, limit }) => native.readPage(anchor, limit),
     readWorkouts: (uuids) => native.readWorkouts(uuids),
     oldestWorkoutUnix: () => native.oldestWorkout(),
+    accessNeeded: () => native.accessNeeded(),
   };
 }
 

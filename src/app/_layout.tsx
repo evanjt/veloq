@@ -67,6 +67,7 @@ import {
 import {
   adoptOwnerlessRecordingBackup,
   adoptOwnerlessRecordings,
+  libraryIntervalsAccount,
   RecordingTitle,
   recordingOwnerId,
   resumeHeldRecordingForAthlete,
@@ -78,6 +79,7 @@ import {
 } from '@/features/recording';
 import { sensorSessionPort } from '@/features/sensors';
 import { formatLocalDate } from '@/shared/time/localDay';
+import { resetTimezoneCache } from '@/shared/time/zone';
 import { seedSyncRange } from '@/shared/app/syncRangeSeed';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { i18n } from '@/i18n';
@@ -387,7 +389,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
             await adoptOwnerlessRecordingBackup(async () => {
               if (settings.getSetting(DEMO_LIBRARY_SETTING) === '1') return null;
               return getLibraryId();
-            });
+            }, libraryIntervalsAccount);
             // The rides an older build kept in AsyncStorage join the library.
             await adoptOwnerlessRecordings();
             // A library another real account last synced for is kept whole.
@@ -480,6 +482,16 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
   // still query with yesterday's date, missing today's activities.
   const lastForegroundDateRef = useRef(formatLocalDate(new Date()));
 
+  const rollOverDay = () => {
+    const today = formatLocalDate(new Date());
+    if (today !== lastForegroundDateRef.current) {
+      lastForegroundDateRef.current = today;
+      queryClient.resetQueries({
+        queryKey: queryKeys.activities.infinite.all,
+      });
+    }
+  };
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
@@ -492,13 +504,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         followLiveLiftOnWatch();
         // Coming to front joins every linked room, so the fallback entry is done.
         joinLinkedRooms(() => void dismissLinkWakeNotifications());
-        const today = formatLocalDate(new Date());
-        if (today !== lastForegroundDateRef.current) {
-          lastForegroundDateRef.current = today;
-          queryClient.resetQueries({
-            queryKey: queryKeys.activities.infinite.all,
-          });
-        }
+        // The runtime caches the zone offset, so it is read again before the day is.
+        resetTimezoneCache();
+        rollOverDay();
 
         void reconcilePushRegistrationOnForeground();
       }

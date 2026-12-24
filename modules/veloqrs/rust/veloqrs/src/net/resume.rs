@@ -292,6 +292,9 @@ impl<R: Fn()> Drop for Running<'_, R> {
     }
 }
 
+/// The longest the sleeper waits before it reads the wall clock again.
+const MAX_SLEEP_STEP: std::time::Duration = std::time::Duration::from_secs(60);
+
 /// The sleeper's body: wait for the due time, resume, and end once nothing is
 /// pending. The claim is released by [`Running`] on every way out, so a wake
 /// asked for meanwhile either finds the flag set or is served by a new sleeper.
@@ -310,7 +313,12 @@ fn sleep_until_idle(sleeper: &Sleeper, mut resume: impl FnMut(), respawn: impl F
         let Some(at) = due.at else {
             return;
         };
-        let wait = (at - now).to_std().unwrap_or_default();
+        // Waited in short steps, since the timer is monotonic and stops while
+        // the device sleeps: the wall clock is read again after each.
+        let wait = (at - now)
+            .to_std()
+            .unwrap_or_default()
+            .min(MAX_SLEEP_STEP);
         due = sleeper
             .wake
             .wait_timeout(due, wait)

@@ -6,6 +6,7 @@
 import { selectionFrame } from '@/features/maps/lib/selectionFrame';
 import {
   chosenAttemptPoint,
+  effortSelection,
   focusedVersion,
   versionSelection,
 } from '@/features/routes/lib/sectionFocusSubject';
@@ -51,6 +52,16 @@ describe('chosenAttemptPoint', () => {
 
   it('over a map, keeps the pick when the card was left and returned to', () => {
     expect(chosenAttemptPoint(shown, effort('a2'), null, true)?.activityId).toBe('a2');
+  });
+
+  it('over a map, takes the lap the panel selected, not the activity\'s first', () => {
+    expect(chosenAttemptPoint(shown, effortSelection(shown[2]), 'p3', true)?.id).toBe('p3');
+    expect(chosenAttemptPoint(shown, effortSelection(shown[1]), 'p2', true)?.id).toBe('p2');
+  });
+
+  it('over a map, falls back to the first lap when the selected lap is not shown', () => {
+    const selection: MapSelection = { kind: 'effort', id: 'a2', lapId: 'gone' };
+    expect(chosenAttemptPoint(shown, selection, null, true)?.id).toBe('p2');
   });
 
   it('over a map with a non-effort selection, nothing is chosen', () => {

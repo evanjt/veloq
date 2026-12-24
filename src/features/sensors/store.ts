@@ -5,6 +5,7 @@ import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 // Deep store import (same pattern as settings/lib/backup/backup.ts): the recording
 // barrel would pull UI components into this lib-level module graph.
 import { SENSOR_STALE_MS, useRecordingStore } from '@/features/recording/light';
+import { localSensorHome, needsPairingHere, replacesRow } from './lib/sensorHome';
 import {
   chooseSensorSource,
   recordingStreamOf,
@@ -35,6 +36,8 @@ interface SensorState {
   // Persisted
   knownSensors: KnownSensor[];
   isLoaded: boolean;
+  /** What a sensor paired on this phone is marked with, null until read or when it cannot be named. */
+  pairedOn: string | null;
   /** The sensor each metric is recorded from, set only when it changes. */
   activeSources: Partial<Record<SensorMetric, string>>;
   /** What each sensor has delivered, which can go beyond what it advertises: a power meter's crank cadence. */
@@ -99,12 +102,15 @@ export const useSensorStore = create<SensorState>((set, get) => ({
   connections: {},
   knownSensors: [],
   isLoaded: false,
+  pairedOn: null,
   activeSources: {},
   suppliedKinds: {},
 
   initialise: async () => {
+    const home = localSensorHome();
     try {
       const stored = await getSetting(STORAGE_KEY);
+      set({ pairedOn: await home });
       if (stored) {
         const parsed = JSON.parse(stored);
         set({
@@ -115,7 +121,7 @@ export const useSensorStore = create<SensorState>((set, get) => ({
         set({ isLoaded: true });
       }
     } catch {
-      set({ isLoaded: true });
+      set({ pairedOn: await home, isLoaded: true });
     }
   },
 
@@ -233,12 +239,29 @@ export const useSensorStore = create<SensorState>((set, get) => ({
   },
 
   addKnownSensor: (sensor) => {
+    let replacedId: string | null = null;
     set((state) => {
-      const filtered = state.knownSensors.filter((s) => s.id !== sensor.id);
-      const updated = [...filtered, sensor];
+      const marked = state.pairedOn !== null ? { ...sensor, pairedOn: state.pairedOn } : sensor;
+      // A row made on another phone, whose id this phone cannot connect by, gives
+      // its place and its chosen metrics to the same sensor found here.
+      const stale = state.knownSensors.findIndex(
+        (s) => s.id !== sensor.id && needsPairingHere(s, state.pairedOn) && replacesRow(s, sensor)
+      );
+      let updated: KnownSensor[];
+      const replaced = stale >= 0 ? state.knownSensors[stale] : undefined;
+      if (replaced) {
+        const { preferredFor } = replaced;
+        updated = state.knownSensors.filter((s) => s.id !== sensor.id);
+        const at = updated.findIndex((s) => s.id === replaced.id);
+        updated[at] = preferredFor ? { ...marked, preferredFor } : marked;
+      } else {
+        updated = [...state.knownSensors.filter((s) => s.id !== sensor.id), marked];
+      }
       persistKnownSensors(updated, state.knownSensors);
+      if (replaced) replacedId = replaced.id;
       return { knownSensors: updated };
     });
+    if (replacedId !== null) get().dropSources(replacedId);
   },
 
   removeKnownSensor: (id) => {

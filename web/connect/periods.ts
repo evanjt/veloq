@@ -3,11 +3,14 @@
 // marks are the engine's; this file chooses which to show and works out none of its own. No
 // browser API, so a test drives it.
 
+import { KIND_SPORTS, type CurveKind } from './curves';
 import { SPORT_FAMILIES } from './families';
 import type { SportFamily } from './feedReads';
 import { periodQuery, preset, readPeriod, spanOf, windowOf, type Period } from './period';
 import { queryValue, type Route } from './router';
+import { SCOPE_SPORTS, type ScopeSport } from './scope';
 import type { Methods } from './schema';
+import { hasPowerZones, type ZoneKind } from './zones';
 
 /** A run of whole local days, `YYYY-MM-DD`, both ends inclusive. */
 export type Span = { from: string; to: string };
@@ -16,12 +19,13 @@ export type Span = { from: string; to: string };
 export type Second =
   { kind: 'previous' } | { kind: 'lastYear' } | { kind: 'custom'; from: string; to: string };
 
-export type PeriodsChoices = { a: Period; b: Second };
+/** `sport` is the one the zones and curve panels read; absent, the page starts on the busiest. */
+export type PeriodsChoices = { a: Period; b: Second; sport?: ScopeSport };
 
 export const DEFAULT_A: Period = preset('last30Days');
 
 const DAY = 86_400_000;
-const KEYS = ['range', 'from', 'to', 'vs', 'vsFrom', 'vsTo'];
+const KEYS = ['range', 'from', 'to', 'vs', 'vsFrom', 'vsTo', 'sport'];
 
 const isDay = (text: string | null): text is string =>
   text !== null &&
@@ -31,17 +35,21 @@ const isDay = (text: string | null): text is string =>
 /** The choices an address holds; anything missing or unreadable is the default. */
 export function periodsChoices(route: Route): PeriodsChoices {
   const a = readPeriod((key) => queryValue(route, key)) ?? DEFAULT_A;
+  const named = queryValue(route, 'sport');
+  const sport = SCOPE_SPORTS.find((each) => each === named);
+  const kept = sport === undefined ? {} : { sport };
   const vs = queryValue(route, 'vs');
-  if (vs === 'lastYear') return { a, b: { kind: 'lastYear' } };
+  if (vs === 'lastYear') return { a, b: { kind: 'lastYear' }, ...kept };
   const from = queryValue(route, 'vsFrom');
   const to = queryValue(route, 'vsTo');
   if (vs === 'custom' && isDay(from) && isDay(to)) {
     return {
       a,
       b: from <= to ? { kind: 'custom', from, to } : { kind: 'custom', from: to, to: from },
+      ...kept,
     };
   }
-  return { a, b: { kind: 'previous' } };
+  return { a, b: { kind: 'previous' }, ...kept };
 }
 
 /** The route with the choices written into its query; a default is left out and other keys stay. */
@@ -53,6 +61,7 @@ export function periodsQuery(route: Route, choices: PeriodsChoices): Route {
   if (choices.b.kind === 'custom') {
     query.push(['vs', 'custom'], ['vsFrom', choices.b.from], ['vsTo', choices.b.to]);
   }
+  if (choices.sport !== undefined) query.push(['sport', choices.sport]);
   return { ...route, query };
 }
 
@@ -119,19 +128,57 @@ export const totalsAsk = (span: Span): Methods['fitness.totals']['params'] => ({
 });
 
 /** The time-in-zone ask for one span. */
-export const zonesAsk = (span: Span): Methods['fitness.zones']['params'] => ({
-  sportType: 'Ride',
-  zoneType: 'power',
+export const zonesAsk = (span: Span, sport: ScopeSport): Methods['fitness.zones']['params'] => ({
+  sportType: sport,
+  zoneType: zoneKindOf(sport),
   ...boundsOfSpan(span),
 });
 
-/** The power curve ask for both spans, A first. */
-export function curveAsk(spans: Spans, today: Date): Methods['fitness.curveSet']['params'] | null {
+/** The zone kind a sport is read by: power where it has power zones, heart rate otherwise. */
+export const zoneKindOf = (sport: ScopeSport): ZoneKind => (hasPowerZones(sport) ? 'power' : 'hr');
+
+/** The curve kind a sport is drawn as: power where the Curves page offers it, else pace. */
+export const curveKindOf = (sport: ScopeSport): CurveKind =>
+  KIND_SPORTS.power.includes(sport) ? 'power' : 'pace';
+
+/** The sport an engine family is read as in the panels; a family with no zones or curves has none. */
+const SPORT_OF: Partial<Record<SportFamily, ScopeSport>> = {
+  ride: 'Ride',
+  run: 'Run',
+  water: 'Swim',
+};
+
+/** The sport with the most time across the two ranges; Ride when no panel sport has any. */
+export function busiestSport(answer: Answer): ScopeSport {
+  const time = new Map<ScopeSport, number>();
+  for (const family of answer.families) {
+    if (!isFamily(family.family)) continue;
+    const sport = SPORT_OF[family.family];
+    if (sport === undefined) continue;
+    time.set(sport, (time.get(sport) ?? 0) + family.current.duration + family.previous.duration);
+  }
+  let best: ScopeSport = SCOPE_SPORTS[0];
+  let most = 0;
+  for (const [sport, seconds] of time) {
+    if (seconds > most) {
+      best = sport;
+      most = seconds;
+    }
+  }
+  return best;
+}
+
+/** The curve ask for both spans, A first, of the kind the sport is drawn as. */
+export function curveAsk(
+  spans: Spans,
+  today: Date,
+  sport: ScopeSport
+): Methods['fitness.curveSet']['params'] | null {
   if (!spans.a || !spans.b) return null;
   const window = (span: Span) => windowOf(customOf(span), today);
   return {
-    kind: 'power',
-    sport: 'Ride',
+    kind: curveKindOf(sport),
+    sport,
     gap: false,
     windows: [spans.a, spans.b].map((span) => window(span)),
   };

@@ -62,6 +62,7 @@ export {
   lineForm,
   lineHasContent,
   saveCommands,
+  savedWeek,
   type LineForm,
 } from './lib/weekPlanSheet';
 export { lineName, sportName } from './lib/weekPlanView';

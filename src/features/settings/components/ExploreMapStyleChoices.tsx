@@ -3,7 +3,7 @@ import { useTranslation } from 'react-i18next';
 
 import { Row, SheetHeader, SheetScrollView, Txt } from '@/shared/ui';
 import { goBack } from '@/shared/app/navigation';
-import { clearTerrainPreviews, type MapStyleChoice } from '@/features/maps';
+import type { MapStyleChoice } from '@/features/maps';
 
 import { useMapPreferences } from '../stores/MapPreferencesContext';
 import { MAP_STYLES_WITH_DEFAULT, STYLE_LABELS, type StyleOption } from './MapOverridesSection';
@@ -16,7 +16,6 @@ export function ExploreMapStyleChoices() {
 
   const chooseGlobalMapStyle = async (choice: StyleOption) => {
     await setGlobalMapStyle(choice === 'default' ? null : (choice as MapStyleChoice));
-    await clearTerrainPreviews();
   };
 
   return (

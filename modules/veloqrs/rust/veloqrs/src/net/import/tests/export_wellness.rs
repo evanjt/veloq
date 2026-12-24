@@ -252,3 +252,77 @@ fn a_refused_wellness_write_is_not_reported_as_stored() {
         .unwrap();
     assert_eq!(days.len(), 3, "importing again stores the days: {days:#?}");
 }
+
+/// An account export holding only the wellness files: the daily summaries and
+/// the sleep, with no ride.
+fn wellness_only_export(dir: &Path) -> std::path::PathBuf {
+    let summaries = r#"[
+        {"calendarDate":"2026-04-01","totalSteps":12000,"restingHeartRate":47,"currentDayRestingHeartRate":51},
+        {"calendarDate":"2026-04-02","totalSteps":8000,"restingHeartRate":47,"currentDayRestingHeartRate":49}
+    ]"#;
+    let sleep = r#"[
+        {"calendarDate":"2026-04-01","deepSleepSeconds":6000,"lightSleepSeconds":15000,"remSleepSeconds":6000,"sleepWindowConfirmationType":"ENHANCED_CONFIRMED_FINAL","sleepScores":{"overallScore":84}}
+    ]"#;
+    let path = dir.join("wellness.zip");
+    std::fs::write(
+        &path,
+        zip_of(&[
+            (
+                "DI_CONNECT/DI-Connect-Aggregator/UDSFile_2026-04-01_2026-06-30.json",
+                summaries.as_bytes().to_vec(),
+            ),
+            (
+                "DI_CONNECT/DI-Connect-Wellness/2026-04-01_2026-06-30_100_sleepData.json",
+                sleep.as_bytes().to_vec(),
+            ),
+        ]),
+    )
+    .unwrap();
+    path
+}
+
+/// Scenario: an athlete hands over an account export holding only wellness
+/// days, and the days are stored for the first time while a wellness read is
+/// held from an earlier visit. A second export of the same days changes no
+/// shown day.
+///
+/// Expected behaviour: the first import announces a `body_stored` of kind
+/// wellness once, after its days are committed, so the held read is marked
+/// and refetched. The second import, which changes no shown day, announces
+/// none.
+#[test]
+fn stored_wellness_days_announce_the_wellness_read_once() {
+    use crate::observer::{flush, recorder::Recorder, set_observer};
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_wellness_announces.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    let archive = wellness_only_export(files.path());
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+    flush();
+    // The wellness announcement carries no activity, so its event is this one name.
+    const WELLNESS_STORED: &str = "body_stored:wellness:";
+
+    let run_id = scan_of(install, &archive, Origin::Picker).scan.run_id;
+    assert_eq!(recorder.count(WELLNESS_STORED), 0, "the scan stores nothing");
+    let first = confirmed(install, run_id);
+    let stored = test_engine(install, |e| FfiImportResult::read(&e.db, run_id))
+        .unwrap()
+        .expect("the run's result");
+    assert_eq!(stored.wellness_days, 2, "{first:#?}");
+    assert_eq!(
+        recorder.count(WELLNESS_STORED),
+        1,
+        "the first import announces the days it stored once"
+    );
+
+    let again = scan_of(install, &archive, Origin::Picker).scan.run_id;
+    confirmed(install, again);
+    let repeated = recorder.count(WELLNESS_STORED);
+    set_observer(None);
+    assert_eq!(
+        repeated, 1,
+        "a second import of the same days changes no shown day, so it announces none"
+    );
+}

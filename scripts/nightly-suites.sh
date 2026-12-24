@@ -1,8 +1,9 @@
 #!/bin/sh
 # The suites no landing runs, once a day: the Rust vault tests (the 256-seed and every-version
-# upgrade cases among them), the Jest vault project, and the app and dom projects in full in the
+# upgrade cases among them), the Jest vault project, the Connect page browser cases that need both the browser and vault switches, and the app and dom projects in full in the
 # second CI timezone, a smoke of the release build on an emulator, the check of what Delete
-# library leaves on it, and the restore of a sealed backup with its activities. The daily run
+# library leaves on it, the Android instrumented tests the capture lane does not run, and the
+# restore of a sealed backup with its activities. The daily run
 # calls this script after its own lanes. It runs niced below the landing gate and takes no
 # landing's lock.
 #
@@ -54,6 +55,9 @@ cargo nextest run -p veloqrs --features synthetic --profile vault --run-ignored 
 cargo test -p veloqrs --features synthetic,vault --test original_keep_memory || code=1
 exit $code'
 lane jest-vault 'VELOQ_VAULT=1 node scripts/rerun-flaky-jest.mjs -- --config config/jest.config.js --selectProjects app tooling vault'
+# The Connect page's browser cases that only run with the vault switch on, which the Map Pages shards
+# (browser switch alone) and the vault lanes (vault switch alone) each leave out.
+lane jest-vault-browser 'npm run test:vault-browser'
 if [ -n "$zone" ]; then
   lane jest-zone "TZ=$zone node scripts/rerun-flaky-jest.mjs -- --config config/jest.config.js --selectProjects app dom"
 else
@@ -72,11 +76,15 @@ lane egress 'scripts/nightly-egress.sh'
 # scripts/wipe-leftover-allowlist.json. It runs after the smoke, on the same image.
 lane wipe-leftovers 'scripts/nightly-wipe-leftovers.sh'
 
+# The Android instrumented tests the capture lane leaves out, on the same emulator. The capture
+# lane's own class is not run again here.
+lane android-tests 'scripts/nightly-android-tests.sh'
+
 # A sealed backup restored onto a cleared app with its activities, from a local WebDAV server.
 lane restore-backup 'scripts/nightly-restore-backup.sh'
 
-lanes="rust-vault jest-vault"
-lanes="$lanes jest-zone release-smoke egress wipe-leftovers restore-backup"
+lanes="rust-vault jest-vault jest-vault-browser"
+lanes="$lanes jest-zone release-smoke egress wipe-leftovers android-tests restore-backup"
 
 summary=$logs/summary
 : >"$summary"

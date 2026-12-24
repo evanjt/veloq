@@ -12,11 +12,11 @@ claims:
   - says: The things that can stop are planned workouts, search, uploads, alerts, how you felt, and weather and other activity figures.
     proof: src/features/settings/lib/sourceRemoval.ts#stoppedWords
   - says: Recordings waiting to upload are refused when intervals.icu is removed.
-    proof: src/features/settings/lib/sourceRemoval.ts#removeWaitingUploads
+    proof: src/features/settings/lib/sourceRemoval.ts
   - says: Removing the Garmin source deletes the Garmin key from the phone, and removing the intervals.icu OAuth source also ends Veloq's access at intervals.icu.
     proof: src/features/settings/lib/sourceRemoval.ts#withRemovalEffects
   - says: A removed source stays in the list with its activities kept, and adding it back goes through the add sheet.
-    proof: src/features/settings/components/SourcesList.tsx#removedKeeps
+    proof: src/i18n/locales/en-GB.json#removedKeeps
 ---
 
 Du kannst eine Quelle jederzeit entfernen, eine nach der anderen. Die Bibliothek liegt auf deinem Telefon, das Entfernen ändert also, was die Bibliothek weiterhin empfängt, nicht was sie schon enthält.

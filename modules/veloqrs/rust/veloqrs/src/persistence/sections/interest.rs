@@ -334,6 +334,13 @@ impl RankPlan {
     /// alone, so its reads take no step on the engine's connection and hold
     /// no reader up.
     pub(crate) fn compute_beside(self, path: &str) -> SqlResult<Vec<RankedSection>> {
+        // Declared before the connection so the read mark ends before the hold.
+        let _read = crate::persistence::suspension::begin_read().ok_or_else(|| {
+            rusqlite::Error::SqliteFailure(
+                rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_INTERRUPT),
+                Some("the engine is suspended".to_string()),
+            )
+        })?;
         let conn = rusqlite::Connection::open_with_flags(
             path,
             rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,

@@ -308,6 +308,24 @@ pub struct SectionSummary {
     pub total: u32,
 }
 
+/// The registry kind that gates the finding a rung names, as
+/// [`Highlight::notification_type`] answers it, for a rung read back from a
+/// stored claim. A rung this version does not know, or none, is `recorded`.
+pub fn kind_for_rung(rung: &str) -> &'static str {
+    use preferences::NotificationType as Kind;
+    match rung {
+        "route_pr" | "section_pr" | "section_pr_many" | "route_pr_unnamed" | "strength_record" => {
+            Kind::SectionPr.id()
+        }
+        "faster_on_route" | "section_summary" => Kind::FasterThanUsual.id(),
+        "ftp_milestone" | "pace_milestone" => Kind::FitnessMilestone.id(),
+        "slower_on_route" | "slower_on_section" => Kind::SlowerThanUsual.id(),
+        "strength_muscles" => Kind::StrengthSession.id(),
+        "new_section" => Kind::NewSection.id(),
+        _ => RECORDED_TYPE,
+    }
+}
+
 impl Highlight {
     /// The rung the finding came from, as a claim record stores it.
     pub fn rung(&self) -> &'static str {
@@ -1489,22 +1507,11 @@ fn pace_step(
         return None;
     }
     let metric = crate::persistence::settings::unit_system_on(conn) != "imperial";
-    let printed = |speed: f64| {
-        crate::units::sport_pace_parts(speed, swim, metric)
-            .map(|parts| parts.minutes * 60 + parts.seconds)
-    };
-    let saved = printed(step.before)?.checked_sub(printed(step.after)?)?;
-    if saved == 0 {
-        return None;
-    }
+    let (pace, saved) = crate::units::pace_step_change(step.before, step.after, swim, metric)?;
     Some(Highlight::PaceMilestone {
         swim,
-        current: format!(
-            "{} {}",
-            crate::units::format_sport_pace(step.after, swim, metric),
-            crate::units::pace_unit_label(swim, metric)
-        ),
-        saved_seconds: saved,
+        current: format!("{pace} {}", crate::units::pace_unit_label(swim, metric)),
+        saved_seconds: u32::try_from(saved).ok()?,
     })
 }
 
@@ -1786,12 +1793,20 @@ pub fn resolve_highlight_marked_pooled(
     activity_id: &str,
     gate: &NotificationGate,
 ) -> Resolved {
+    // The family the ride is in switches the PR and faster rungs off when the
+    // athlete scoped that kind away from it. The sport is the one already
+    // read, so the check costs no query. A strength session reads the same
+    // scoped gate, so its record follows the Strength choice too.
+    let metrics_sport = sport_of_metrics(conn, activity_id);
+    let scoped_gate = metrics_sport
+        .as_deref()
+        .map(|sport| gate.for_family(crate::FfiSportFamily::of(sport)));
+    let gate = scoped_gate.as_ref().unwrap_or(gate);
     let mut facts = ClaimFacts::gated(gate);
     // A strength session has no track, route or fitness step to announce. What
     // it has is a volume record, under the PR kind like a route or section
     // PR, and otherwise the muscles it worked, which is announced whichever
     // kinds the athlete has on.
-    let metrics_sport = sport_of_metrics(conn, activity_id);
     if metrics_sport
         .as_deref()
         .is_some_and(crate::sport::is_strength)
@@ -1812,13 +1827,6 @@ pub fn resolve_highlight_marked_pooled(
             facts,
         };
     }
-    // The family the ride is in switches the PR and faster rungs off when the
-    // athlete scoped that kind away from it. The sport is the one already
-    // read, so the check costs no query.
-    let scoped_gate = metrics_sport
-        .as_deref()
-        .map(|sport| gate.for_family(crate::FfiSportFamily::of(sport)));
-    let gate = scoped_gate.as_ref().unwrap_or(gate);
     facts.announce_prs = gate.allows(NotificationType::SectionPr);
     let pending = pending_milestone(conn, activity_id, gate);
     let milestone = pending.as_ref().map(|(highlight, _, _)| highlight.clone());

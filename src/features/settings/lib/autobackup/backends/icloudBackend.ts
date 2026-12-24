@@ -24,7 +24,6 @@ import {
   backupFileName,
   backupMimeType,
   backupNameTimestamp,
-  isLegacyDatabaseName,
 } from './backupName';
 import { BackupTransferError, missingObjectFailure } from './errors';
 import { prunable, type KeyIdOf } from './retention';
@@ -66,9 +65,6 @@ export function setIcloudSwitch(on: boolean): boolean {
   return writeSettingNow(SETTING_ICLOUD_ENABLED, on ? '1' : '0');
 }
 
-/** Set once the app data scope has been read for snapshots an older build left. */
-const SETTING_ICLOUD_APP_DATA_CHECKED = '__backup_icloud_app_data_checked';
-
 /** The container the config plugin entitles the app to. */
 export const ICLOUD_CONTAINER = 'iCloud.com.veloq.app';
 
@@ -104,12 +100,6 @@ function cloudStorage(): {
   } catch {
     return null;
   }
-}
-
-/** A scope of the cloud storage module by name, read from the module so it loads only on iOS. */
-function scopeOf(name: 'AppData'): CloudStorageModule['CloudStorageScope']['AppData'] {
-  const mod = require('react-native-cloud-storage') as CloudStorageModule;
-  return mod.CloudStorageScope[name];
 }
 
 function remotePath(name: string): string {
@@ -328,44 +318,6 @@ export const icloudBackend: BackupCarrier = {
     const api = cloudStorage();
     if (!api) return;
     await removeRecord('Delete backup', api, backupId);
-  },
-
-  /**
-   * An older build kept whole-database snapshots and their sidecars in the
-   * module's default app data scope, which `listBackups` does not read. Only
-   * those in `own` whose sidecar names this athlete are deleted: a snapshot
-   * this install did not write or restore stays. One with no readable sidecar
-   * cannot be shown to be this library's and stays too. The scope is read
-   * once: the switch is set when the listing has been read to its end.
-   */
-  async removeOlderBuildCopies(athleteId: string, own: readonly string[]): Promise<void> {
-    if (own.length === 0) return;
-    if (settings.getSetting(SETTING_ICLOUD_APP_DATA_CHECKED) === '1') return;
-    const api = cloudStorage();
-    if (!api) return;
-    const { cs } = api;
-    const appData = scopeOf('AppData');
-    if (!(await waitForCloud())) return;
-    const operation = 'Delete older backups';
-    if (!(await attempt(operation, () => cs.exists(REMOTE_DIR, appData)))) {
-      writeSettingNow(SETTING_ICLOUD_APP_DATA_CHECKED, '1');
-      return;
-    }
-    const names = await attempt(operation, () => cs.readdir(REMOTE_DIR, appData));
-    for (const name of names.filter((name) => isLegacyDatabaseName(name) && own.includes(name))) {
-      const path = remotePath(name);
-      try {
-        const sidecar = backupEntryFromSidecar(
-          JSON.parse(await cs.readFile(`${path}.meta.json`, { scope: appData }))
-        );
-        if (sidecar?.athleteId !== athleteId) continue;
-        await cs.unlink(`${path}.meta.json`, appData);
-        await cs.unlink(path, appData);
-      } catch (error) {
-        log.warn(`Deleting older backup ${name} failed:`, errorMessage(error));
-      }
-    }
-    writeSettingNow(SETTING_ICLOUD_APP_DATA_CHECKED, '1');
   },
 
   async download(backupId: string, destPath: string): Promise<void> {

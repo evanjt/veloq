@@ -270,8 +270,23 @@ impl From<LapCarryRepr> for LapCarry {
 /// exclusion never leaves the activity fully excluded.
 /// All inputs are `start_index` values in ascending order.
 pub(crate) fn assign_carried_exclusions(carried: &LapCarry, rebuilt: &[u32]) -> Vec<u32> {
+    let mut landed: Vec<u32> = carried_lap_targets(carried, rebuilt)
+        .into_iter()
+        .flatten()
+        .collect();
+    landed.sort_unstable();
+    landed
+}
+
+/// Where each carried exclusion lands, in the order `carried.excluded` holds
+/// them: the rebuilt row it is matched to, or `None` when it waits. The rules
+/// are those of [`assign_carried_exclusions`], which is this without the
+/// per-lap answer. A restore places one exclusion row at a time, so it asks
+/// for the whole list and takes the entry its own lap holds.
+pub(crate) fn carried_lap_targets(carried: &LapCarry, rebuilt: &[u32]) -> Vec<Option<u32>> {
+    let mut targets = vec![None; carried.excluded.len()];
     if carried.excluded.is_empty() || rebuilt.is_empty() {
-        return Vec::new();
+        return targets;
     }
     let mut before: Vec<u32> = carried
         .excluded
@@ -288,9 +303,9 @@ pub(crate) fn assign_carried_exclusions(carried: &LapCarry, rebuilt: &[u32]) -> 
         .map(|gap| gap / 2)
         .unwrap_or(u32::MAX);
     let included = &carried.included;
-    let carried = &carried.excluded[..];
+    let excluded = &carried.excluded[..];
     let mut pairs: Vec<(u32, usize, usize)> = Vec::new();
-    for (ci, c) in carried.iter().enumerate() {
+    for (ci, c) in excluded.iter().enumerate() {
         for (ri, r) in rebuilt.iter().enumerate() {
             let distance = c.abs_diff(*r);
             if distance <= cap {
@@ -299,22 +314,22 @@ pub(crate) fn assign_carried_exclusions(carried: &LapCarry, rebuilt: &[u32]) -> 
         }
     }
     pairs.sort_unstable();
-    let mut carried_taken = vec![false; carried.len()];
+    let mut carried_taken = vec![false; excluded.len()];
     let mut rebuilt_taken = vec![false; rebuilt.len()];
-    let mut matched = Vec::new();
+    let mut matched = 0usize;
     for (_, ci, ri) in pairs {
         if carried_taken[ci] || rebuilt_taken[ri] {
             continue;
         }
         carried_taken[ci] = true;
         rebuilt_taken[ri] = true;
-        matched.push(rebuilt[ri]);
+        targets[ci] = Some(rebuilt[ri]);
+        matched += 1;
     }
-    matched.sort_unstable();
-    if !included.is_empty() && matched.len() == rebuilt.len() {
-        return Vec::new();
+    if !included.is_empty() && matched == rebuilt.len() {
+        return vec![None; excluded.len()];
     }
-    matched
+    targets
 }
 
 #[cfg(test)]

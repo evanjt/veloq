@@ -25,6 +25,8 @@ const mockNative = {
   /** The iOS folder's files by name, and the scratch files the carrier writes locally. */
   folder: new Map<string, string>(),
   scratch: new Map<string, string>(),
+  /** The local paths the carrier uploaded from. */
+  uploadedFrom: [] as string[],
 };
 
 jest.mock('@/shared/debug/debug', () => {
@@ -38,7 +40,9 @@ jest.mock('@/shared/format/format', () => ({ safeGetTime: () => 0 }));
 jest.mock('expo-file-system', () => ({ Directory: class {}, File: class {} }));
 
 jest.mock('expo-file-system/legacy', () => ({
+  ...jest.requireActual('expo-file-system/legacy'),
   cacheDirectory: 'file:///cache/',
+  makeDirectoryAsync: async () => {},
   writeAsStringAsync: async (path: string, text: string) => {
     mockNative.scratch.set(path, text);
   },
@@ -77,6 +81,7 @@ jest.mock('@/shared/native/backupFolder', () => ({
     mockNative.scratch.set(dest.startsWith('file://') ? dest : `file://${dest}`, text);
   },
   writeToBookmarkedFolder: async (local: string, name: string) => {
+    mockNative.uploadedFrom.push(local);
     const text = mockNative.scratch.get(local.startsWith('file://') ? local : `file://${local}`);
     mockNative.folder.set(name, text ?? 'record');
   },
@@ -107,6 +112,7 @@ beforeEach(() => {
   mockNative.holds = [];
   mockNative.folder.clear();
   mockNative.scratch.clear();
+  mockNative.uploadedFrom = [];
   mockNative.scopes = METADATA;
   onPlatform('ios');
 });
@@ -230,9 +236,19 @@ describe('the folder carrier naming the phone that wrote each backup', () => {
     const listed = await folderBackend.listBackups();
     expect(listed).toHaveLength(1);
     expect(listed[0]).toMatchObject({ id: RECORD, deviceName: 'Tablet', installId: 'install-t' });
-    expect(mockNative.scratch.has('file:///cache/folder-sidecar-' + RECORD + '.meta.json')).toBe(
-      false
-    );
+    expect(
+      mockNative.scratch.has('file:///cache/read-backs/folder-sidecar-' + RECORD + '.meta.json')
+    ).toBe(false);
+  });
+
+  it('writes the sidecar among the read-back copies, which the wipe deletes whole', async () => {
+    mockNative.scratch.set('file:///stage/record', 'record');
+
+    await folderBackend.upload('/stage/record', entry('Tablet'));
+
+    const sidecar = mockNative.uploadedFrom.filter((from) => from.includes('folder-sidecar-'));
+    expect(sidecar).toHaveLength(1);
+    expect(sidecar[0]).toContain('/cache/read-backs/folder-sidecar-');
   });
 
   it('lists a record with no sidecar, with no device, and not the sidecar as a record', async () => {

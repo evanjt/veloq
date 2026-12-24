@@ -11,7 +11,7 @@ import { Circle } from '@shopify/react-native-skia';
 import { SectionScatterChart } from '@/features/routes/components/section/SectionScatterChart';
 import { SelectedAttemptCard } from '@/features/routes/components/section/SelectedAttemptCard';
 import type { PerformanceDataPoint } from '@/types';
-import { colors, iconSize } from '@/theme';
+import { colors, iconSize, trophyMetal } from '@/theme';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -380,7 +380,9 @@ describe('SectionStatsCards', () => {
           const tree = await renderCalendar(false);
 
           // A year's best is not the record, so it carries no trophy at all.
-          const gold = trophies(tree).filter((icon) => icon.props.color === colors.achievement);
+          const gold = trophies(tree).filter(
+            (icon) => icon.props.color === trophyMetal(false).top
+          );
           expect(gold).toHaveLength(0);
           expect(tree.queryAllByText('PR')).toHaveLength(0);
           const yearTrophies = trophies(tree).filter((icon) => icon.props.size === iconSize.sm);
@@ -519,8 +521,9 @@ describe('SectionStatsCards', () => {
           const monthTrophy = trophies(tree).filter((icon) => icon.props.size === iconSize.xs);
           expect(yearTrophy).toHaveLength(1);
           expect(monthTrophy).toHaveLength(1);
-          expect(yearTrophy[0].props.color).toBe(colors.achievement);
+          expect(yearTrophy[0].props.color).toBe(trophyMetal(false).top);
           expect(monthTrophy[0].props.color).toBe(yearTrophy[0].props.color);
+          expect(tree.getAllByRole('image', { name: 'Personal record' })).toHaveLength(2);
         });
       });
     });

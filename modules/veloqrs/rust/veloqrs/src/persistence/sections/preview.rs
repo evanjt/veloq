@@ -415,15 +415,16 @@ impl SectionPreviewHandle {
 /// contains the point. Boxes at the (0, 0, 0, 0) sentinel carry no geometry
 /// and are skipped.
 ///
-/// **Chaining is per sport, because the detector's is.** `detect_for_sport`
-/// clusters inside one sport's tracks, so two rides that do not reach each
-/// other are two clusters no matter what else was ridden between them. Joining
-/// every sport into one component instead let a single run whose padded box
-/// touched both drag a second riding area into the pool, to be loaded, decoded
-/// and then separated again by the detector for an identical result.
+/// **Chaining follows the detector's partition.** The detector clusters inside
+/// one bucket: the single pooled bucket while `pool_sports` is set, which is
+/// the default, and one sport's tracks otherwise. So with pooling on every
+/// activity chains with every other whatever its sport, and a run that bridges
+/// two riding areas pulls both in; chaining per sport instead left out the
+/// activities the real detection reads, and the live sections they carry read
+/// as removed. With pooling off the chain stays inside one sport.
 ///
 /// The pool is still an area rather than one sport: a preview diffs every live
-/// section on that ground, so each sport whose own component holds the point
+/// section on that ground, so each bucket whose own component holds the point
 /// contributes it, and the union of those components is the pool.
 pub(crate) fn cluster_for(
     boxes: &[(String, tracematch::Bounds)],
@@ -431,6 +432,7 @@ pub(crate) fn cluster_for(
     lng: f64,
     sports: &HashMap<String, String>,
     gap_m: f64,
+    pool_sports: bool,
 ) -> Option<(Vec<String>, DegreeBox)> {
     let pad_lat = gap_m * 0.5 / 111_132.0;
     let padded: Vec<Option<DegreeBox>> = boxes
@@ -454,7 +456,13 @@ pub(crate) fn cluster_for(
     for i in 0..boxes.len() {
         uf.make_set(i);
     }
-    let sport_of = |i: usize| sports.get(&boxes[i].0).map(String::as_str).unwrap_or("");
+    let sport_of = |i: usize| {
+        if pool_sports {
+            ""
+        } else {
+            sports.get(&boxes[i].0).map(String::as_str).unwrap_or("")
+        }
+    };
     for (i, a) in padded.iter().enumerate() {
         let Some(a) = a else { continue };
         for (j, b) in padded.iter().enumerate().skip(i + 1) {
@@ -468,9 +476,9 @@ pub(crate) fn cluster_for(
         }
     }
 
-    // One component per sport that has ground at the point. Within a sport the
+    // One component per bucket that has ground at the point. Within a bucket the
     // component is unique, since two boxes both holding the point overlap at
-    // it, so this is at most one root per sport.
+    // it, so this is at most one root per bucket.
     let roots: HashSet<usize> = padded
         .iter()
         .enumerate()
@@ -506,10 +514,19 @@ pub(crate) use crate::{
     FfiPreviewResult as PreviewPayload, FfiPreviewSection as PayloadSection,
 };
 
-/// Does an auto section's ground fall inside a component's padded box? The
-/// preview run and the catalogue the screen opens on both scope by this, so
-/// the two can never disagree about what belongs to the area.
-fn within_component(section: &FrequentSection, padded_bbox: DegreeBox) -> bool {
+/// Does an auto section belong to a component: its ground inside the padded
+/// box, and a pass by a pooled activity? The preview run and the catalogue the
+/// screen opens on both scope by this, so the two can never disagree about
+/// what belongs to the area, and ground the pool does not read can never show
+/// as gone.
+fn within_component(
+    section: &FrequentSection,
+    padded_bbox: DegreeBox,
+    pool: &HashSet<&str>,
+) -> bool {
+    if !section.activity_ids.iter().any(|id| pool.contains(id.as_str())) {
+        return false;
+    }
     let b = tracematch::geo_utils::compute_bounds(&section.polyline);
     b.min_lat <= padded_bbox.1
         && padded_bbox.0 <= b.max_lat
@@ -524,12 +541,13 @@ fn scoped_live_catalogue(
     sections: &[Arc<FrequentSection>],
     superseded_ids: &HashSet<String>,
     padded_bbox: DegreeBox,
+    pool: &HashSet<&str>,
     names: &std::collections::BTreeMap<String, String>,
 ) -> Vec<FrequentSection> {
     sections
         .iter()
         .filter(|s| !s.is_user_defined && !superseded_ids.contains(&s.id))
-        .filter(|s| within_component(s, padded_bbox))
+        .filter(|s| within_component(s, padded_bbox, pool))
         .map(|s| {
             let mut section = FrequentSection::clone(s);
             if let Some(name) = names.get(&s.id) {
@@ -728,6 +746,7 @@ impl PersistentEngine {
             lng,
             &sport_map,
             Tunables::DEFAULT.cluster_gap_m,
+            self.section_config.pool_sports,
         )?;
 
         let mut effective_config = self.section_config.clone();
@@ -742,8 +761,16 @@ impl PersistentEngine {
         // as gone.
         self.ensure_named_overlay();
         let names = self.named_overlay_cached_names();
-        let live_scoped =
-            scoped_live_catalogue(&self.sections, &self.superseded_ids, padded_bbox, &names);
+        let live_scoped = {
+            let pool: HashSet<&str> = component_ids.iter().map(String::as_str).collect();
+            scoped_live_catalogue(
+                &self.sections,
+                &self.superseded_ids,
+                padded_bbox,
+                &pool,
+                &names,
+            )
+        };
 
         let db_path = self.db_path.clone();
         let (tx, rx) = mpsc::channel();
@@ -875,7 +902,11 @@ impl PersistentEngine {
             // The same seconds the real detect reads, loaded the same way.
             // A preview that judged the lift veto on geometry alone would
             // propose ground a Keep then refuses, or hide ground it cuts.
-            let seconds = super::track_pool::load_seconds_chunked(&conn, &pool.tracks);
+            let Ok(seconds) = super::track_pool::load_seconds_chunked(&conn, &pool.tracks) else {
+                lease.done();
+                sender.send(PreviewOutcome::Cancelled).ok();
+                return;
+            };
             let seconds_view = super::track_pool::seconds_view(&seconds);
 
             let detection = tracematch::detect_batch(
@@ -942,6 +973,14 @@ pub(crate) mod pooled {
     };
     use std::collections::HashSet;
 
+    /// Whether detection pools every sport into one cluster, read from the
+    /// stored config the way the engine loads it.
+    fn pools_sports(conn: &Connection) -> bool {
+        crate::persistence::settings::section_config_from(conn)
+            .map(|c| c.pool_sports)
+            .unwrap_or_else(|_| tracematch::SectionConfig::default().pool_sports)
+    }
+
     /// [`PersistentEngine::preview_current`](crate::persistence::PersistentEngine::preview_current)
     /// on a connection: bounds and sports from `activities`, pins from
     /// `section_pins`, the auto catalogue from `sections`, names from the
@@ -979,8 +1018,15 @@ pub(crate) mod pooled {
                 }
             }
         }
-        let (_component_ids, padded_bbox) =
-            cluster_for(&boxes, lat, lng, &sports, Tunables::DEFAULT.cluster_gap_m)?;
+        let (component_ids, padded_bbox) = cluster_for(
+            &boxes,
+            lat,
+            lng,
+            &sports,
+            Tunables::DEFAULT.cluster_gap_m,
+            pools_sports(conn),
+        )?;
+        let pool: HashSet<&str> = component_ids.iter().map(String::as_str).collect();
 
         let names = crate::persistence::sections::named::pooled::overlay_names(conn);
         let pinned: HashSet<String> =
@@ -991,7 +1037,7 @@ pub(crate) mod pooled {
         let rows = crate::persistence::sections::pooled::catalogue_sections(conn, None, None)
             .into_iter()
             .filter(|s| !s.is_user_defined)
-            .filter(|s| within_component(s, padded_bbox))
+            .filter(|s| within_component(s, padded_bbox, &pool))
             .map(|s| PayloadSection {
                 live_id: Some(s.id.clone()),
                 status: "unchanged".to_string(),
@@ -1168,6 +1214,7 @@ pub(crate) mod pooled {
             lng,
             &sport_map,
             Tunables::DEFAULT.cluster_gap_m,
+            pools_sports(conn),
         )
         .map(|(ids, _)| ids)
     }

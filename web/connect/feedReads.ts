@@ -49,6 +49,8 @@ export type Detail = {
   movingTime?: number | null;
   elapsedTime?: number | null;
   averageSpeed?: number | null;
+  /** The average the activity screen shows: distance over moving time when there is one. */
+  shownAverageSpeed?: number | null;
   maxSpeed?: number | null;
   cadenceUnit?: FfiCadenceUnit;
 };

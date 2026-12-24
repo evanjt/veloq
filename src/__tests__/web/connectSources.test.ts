@@ -124,6 +124,31 @@ describe('sourceRows', () => {
       expect(state(rows, 'files')).toEqual({ kind: 'imported' });
     });
 
+    describe('an account row whose read is still out', () => {
+      it('reads intervals.icu as loading until the library answers', () => {
+        const rows = sourceRows({ library: undefined, garmin: undefined, profile: undefined });
+        expect(state(rows, 'intervals')).toEqual({ kind: 'loading' });
+      });
+
+      it('reads Garmin as loading while its state has not answered', () => {
+        const rows = sourceRows({
+          library: { bySource: [], sources: [entry('garmin')] } as never,
+          garmin: undefined,
+          profile: undefined,
+        });
+        expect(state(rows, 'garmin')).toEqual({ kind: 'loading' });
+      });
+
+      it('keeps Garmin connector status while the library has not answered', () => {
+        const rows = sourceRows({
+          library: undefined,
+          garmin: { status: 'keyNeeded', account: null, pull: null, removal: null, replaced: null },
+          profile: undefined,
+        });
+        expect(state(rows, 'garmin')).toEqual({ kind: 'connector', status: 'keyNeeded' });
+      });
+    });
+
     describe('an account row that is not connected', () => {
       const rowOf = (id: string, sources: object[], garmin: object | undefined = undefined) =>
         sourceRows({

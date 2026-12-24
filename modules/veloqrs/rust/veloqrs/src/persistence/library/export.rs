@@ -12,8 +12,8 @@
 //! rides/<key>/streams.bin   the ride's decoded rows, as `seal::ride_bytes` packs them
 //! rides/<key>/activity.fit  a FIT file built from the rows, for every ride whose rows hold samples; for a lift the phone and a watch both recorded, the watch's file with the phone's sets
 //! rides/<key>/tables/<name>.jsonl  a ride-keyed mirror table the rows do not carry (swim lengths, pool length, strength sets, cached stream pulls), the rows of that ride, with a `.bin` beside it for blob columns
-//! rides/<key>/original.<ext>  the ride's kept file, when one is held, named by its format (fit, gpx or tcx)
-//! rides/<key>/original-<n>.<ext>  each file held beside the original because each holds something the other lacks, numbered from 1
+//! rides/<key>/original.<ext>  the ride's kept file, when one is held, named by its format (fit, gpx, tcx, or health as `original.health.json`)
+//! rides/<key>/original-<n>.<ext>  each file held beside the original because each holds something the other lacks, numbered from 1, named as the original is
 //! ```
 //!
 //! Which table goes where is read from `tables.rs`, never listed here: record
@@ -56,7 +56,7 @@ use crate::persistence::record_backup::{
 };
 use crate::persistence::ride_sources::{Holder, holders_by_ride, label_of};
 use crate::persistence::schema::SUPPORTED_SCHEMA_VERSION;
-use crate::persistence::seal::pack::wellness_name;
+use crate::persistence::seal::pack::{EntryKind, wellness_name};
 use crate::persistence::seal::pack_run::{RideWindow, seal_objects};
 use crate::persistence::seal::ride_bytes::{
     PACKED_RIDE_TABLES, activity_recording_of, exported_rows,
@@ -71,14 +71,17 @@ use crate::sport::{UNKNOWN, sport_family};
 pub const LIBRARY_EXPORT_FORMAT: u32 = 1;
 
 const ROWS_ENTRY: &str = "streams.bin";
-/// The entry name a kept original is written under: `original.` and its format.
-fn original_entry(format: &str) -> String {
-    format!("original.{format}")
+/// The entry name a kept original is written under, from the kind that owns its
+/// format. `None` for a format no kind holds, which is then not written.
+fn original_entry(format: &str) -> Option<String> {
+    EntryKind::original_of_format(format).map(EntryKind::file_name)
 }
 
-/// The entry name of the `n`th file held beside a ride's original, from 1.
-fn extra_original_entry(n: usize, format: &str) -> String {
-    format!("original-{n}.{format}")
+/// The entry name of the `n`th file held beside a ride's original, from 1, from
+/// the kind that owns its format. `None` for a format no kind holds.
+fn extra_original_entry(n: usize, format: &str) -> Option<String> {
+    let n = u16::try_from(n).ok()?;
+    EntryKind::extra_of_format(format, n).map(EntryKind::file_name)
 }
 const FIT_ENTRY: &str = "activity.fit";
 
@@ -251,18 +254,21 @@ struct RideListing {
 }
 
 impl RideListing {
+    /// The entries the ride holds, in the order they are written. The files
+    /// beside the original are listed whenever the original is held, whatever
+    /// its format, as the export writes them then.
     fn kinds(&self) -> Vec<String> {
-        let mut kinds = vec![ROWS_ENTRY.to_string()];
+        let mut kinds = Vec::new();
         if let Some(format) = &self.original {
-            kinds.insert(0, original_entry(format));
-            kinds.splice(
-                1..1,
+            kinds.extend(original_entry(format));
+            kinds.extend(
                 self.extras
                     .iter()
                     .enumerate()
-                    .map(|(at, format)| extra_original_entry(at + 1, format)),
+                    .filter_map(|(at, format)| extra_original_entry(at + 1, format)),
             );
         }
+        kinds.push(ROWS_ENTRY.to_string());
         if self.fit {
             kinds.push(FIT_ENTRY.to_string());
         }
@@ -841,24 +847,16 @@ fn write_decrypted(
                 std::io::Write::write_all(&mut zip, &blobs).map_err(io)?;
             }
         }
-        if let Some(original) = original {
-            write_original(
-                &mut zip,
-                &format!("rides/{}/{}", ride.key, original_entry(&original.format)),
-                &original,
-            )?;
+        if let Some(original) = original
+            && let Some(name) = original_entry(&original.format)
+        {
+            write_original(&mut zip, &format!("rides/{}/{name}", ride.key), &original)?;
             originals += 1;
         }
         for (at, extra) in extras.iter().enumerate() {
-            write_original(
-                &mut zip,
-                &format!(
-                    "rides/{}/{}",
-                    ride.key,
-                    extra_original_entry(at + 1, &extra.format)
-                ),
-                extra,
-            )?;
+            if let Some(name) = extra_original_entry(at + 1, &extra.format) {
+                write_original(&mut zip, &format!("rides/{}/{name}", ride.key), extra)?;
+            }
         }
         progress.visit();
     }
@@ -966,7 +964,7 @@ fn write_tracks(
             Ok(if fit {
                 match activity_fit_file_from(conn, key)? {
                     ActivityFit::Ready(file) => Some(file.content),
-                    ActivityFit::NoRows | ActivityFit::TrimmedAway => None,
+                    ActivityFit::NoRows | ActivityFit::NoTimes | ActivityFit::TrimmedAway => None,
                 }
             } else {
                 match activity_gpx_file_from(conn, key)? {

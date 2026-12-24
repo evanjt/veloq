@@ -46,6 +46,12 @@ pub trait EngineObserver: Send + Sync {
     /// already held. Everything drawn from a track, the preview line included,
     /// is stale for exactly these ids and for no others.
     fn gps_tracks_mutated(&self, activity_ids: Vec<String>);
+    /// A removal committed for these activities. `activity_gone` is true when
+    /// the activity itself left the library, and false when only its stored
+    /// track was withdrawn and the activity stays. Anything drawn from the
+    /// track is stale either way; anything keyed on the activity alone, such
+    /// as a saved camera, is stale only when it is gone.
+    fn activities_removed(&self, activity_ids: Vec<String>, activity_gone: bool);
     /// A FIT file finished parsing for this activity.
     fn fit_parsed(&self, activity_id: String);
     /// A section detection run was applied to the catalogue.
@@ -101,6 +107,10 @@ pub(crate) enum Announcement {
     TimeStreamsStored(Vec<String>),
     GpsTrackStored(String),
     GpsTracksMutated(Vec<String>),
+    ActivitiesRemoved {
+        ids: Vec<String>,
+        activity_gone: bool,
+    },
     FitParsed(String),
     DetectionApplied,
     GroupsChanged,
@@ -129,6 +139,9 @@ impl Announcement {
             Self::TimeStreamsStored(ids) => observer.time_streams_stored(ids.clone()),
             Self::GpsTrackStored(id) => observer.gps_track_stored(id.clone()),
             Self::GpsTracksMutated(ids) => observer.gps_tracks_mutated(ids.clone()),
+            Self::ActivitiesRemoved { ids, activity_gone } => {
+                observer.activities_removed(ids.clone(), *activity_gone);
+            }
             Self::FitParsed(id) => observer.fit_parsed(id.clone()),
             Self::DetectionApplied => observer.detection_applied(),
             Self::GroupsChanged => observer.groups_changed(),
@@ -157,6 +170,7 @@ impl Announcement {
             Self::TimeStreamsStored(_) => "time_streams_stored",
             Self::GpsTrackStored(_) => "gps_track_stored",
             Self::GpsTracksMutated(_) => "gps_tracks_mutated",
+            Self::ActivitiesRemoved { .. } => "activities_removed",
             Self::FitParsed(_) => "fit_parsed",
             Self::DetectionApplied => "detection_applied",
             Self::GroupsChanged => "groups_changed",
@@ -647,6 +661,12 @@ pub(crate) mod recorder {
         }
         fn gps_tracks_mutated(&self, activity_ids: Vec<String>) {
             self.push(&format!("gps_tracks_mutated:{}", activity_ids.join(",")));
+        }
+        fn activities_removed(&self, activity_ids: Vec<String>, activity_gone: bool) {
+            self.push(&format!(
+                "activities_removed:{}:{activity_gone}",
+                activity_ids.join(",")
+            ));
         }
         fn fit_parsed(&self, activity_id: String) {
             self.push(&format!("fit_parsed:{activity_id}"));

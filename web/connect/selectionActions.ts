@@ -27,8 +27,26 @@ function offered<Row>(action: BulkAction<Row>, rows: readonly Row[]): boolean {
   return action.run !== undefined || action.href !== undefined;
 }
 
-/** Run `action` on `rows`: a link opens its address, any other action runs. */
-function perform<Row>(action: BulkAction<Row>, rows: readonly Row[], open: (href: string) => void) {
+/** Every row of the whole match, or null when it could not be read. */
+export type Gather<Row> = () => Promise<readonly Row[] | null>;
+
+/**
+ * Run `action` on `rows`: a link opens its address, any other action runs. With `gather`, the
+ * selection is every match and not the rows listed, so the rows are read first and a read that
+ * fails runs nothing.
+ */
+function perform<Row>(
+  action: BulkAction<Row>,
+  rows: readonly Row[],
+  open: (href: string) => void,
+  gather?: Gather<Row>
+) {
+  if (gather) {
+    void gather().then((every) => {
+      if (every) perform(action, every, open);
+    });
+    return;
+  }
   if (action.run) {
     void action.run(rows);
     return;
@@ -42,7 +60,8 @@ function perform<Row>(action: BulkAction<Row>, rows: readonly Row[], open: (href
 export function selectionEntries<Row>(
   actions: readonly BulkAction<Row>[],
   rows: readonly Row[],
-  open: (href: string) => void
+  open: (href: string) => void,
+  gather?: Gather<Row>
 ): {
   id: string;
   label: string;
@@ -57,7 +76,7 @@ export function selectionEntries<Row>(
       label: action.label,
       key: SELECTION_KEYS[action.key]?.key,
       sheet: SELECTION_KEYS[action.key]?.label,
-      run: () => perform(action, rows, open),
+      run: () => perform(action, rows, open, gather),
     }));
 }
 

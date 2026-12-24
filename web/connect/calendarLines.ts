@@ -2,12 +2,24 @@
 // The engine owns the list: each ask here is one of its commands, and an undo is read off what the
 // engine answered, so a line put back is the line it held. Pure, so a test drives it.
 
+import { PLAN_LINE_SPORTS } from '@/shared/activity/planLineSports';
+
 import type { WeekLine } from './calendarPage';
 import type { Write } from './useBatch';
 import type { Methods } from './schema';
 
 export type LineDraft = Methods['calendar.weekAdd']['params']['draft'];
 type Change = Methods['calendar.weekAdd']['result'];
+
+/**
+ * The sports the add form offers: the phone's own list, with `start` ahead of it when `start` is
+ * none of them, so a line that holds another sport still shows it and no free word can be typed.
+ */
+export function lineSportChoices(start: string): readonly string[] {
+  return PLAN_LINE_SPORTS.some((known) => known === start)
+    ? PLAN_LINE_SPORTS
+    : [start, ...PLAN_LINE_SPORTS];
+}
 
 /** The draft a line would be written from, with `changes` applied. */
 export function draftOf(line: WeekLine, changes: Partial<LineDraft> = {}): LineDraft {

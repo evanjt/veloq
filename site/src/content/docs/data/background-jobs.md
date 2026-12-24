@@ -17,7 +17,7 @@ claims:
   - says: A run's detail shows why it ended, when it started and finished, how long it took, the counts of what it did, and its errors.
     proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run ends because it finished, the day's share was used up, the server asked it to wait, the connection was lost, it was stopped, the app closed, some items were out of reach, or it failed with a reason.
-    proof: src/features/settings/lib/runEnd.ts#backgroundJobs.run.end
+    proof: src/features/settings/lib/runEnd.ts
   - says: A run's detail says how many items it left for a later run, or that it left none.
     proof: src/features/settings/lib/runEnd.ts#runLeftLine
   - says: A run recorded before the end was kept says the end was not recorded.
@@ -38,6 +38,8 @@ Pressing a row opens that job's page. It says what the job is for, then shows:
 - **{{label backgroundJobs.page.limits}}**: the share of the day's requests to intervals.icu the job has used and when it resets, a hold when the server or the request limit has stopped it, and the job it waits behind.
 - **{{label backgroundJobs.errors.title}}**: what went wrong, grouped by reason with a count. Pressing a reason opens the activities that failed for it.
 - **{{label backgroundJobs.page.runs}}**: the most recent runs, each with when it ran, what it did, how it ended and how long it took.
+
+A control that cannot be taken says why: the job waits behind another, route matching is off, there is nothing to do, you are offline or signed out, or a hold lasts until a time it names.
 
 {{walk background-job-page}}
 

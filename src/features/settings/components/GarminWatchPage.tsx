@@ -221,6 +221,7 @@ export function GarminWatchPage() {
         <RowGroup>
           {FIELDS.map(({ key, id }) => {
             const held = fields?.installed[id] === true;
+            const missed = fields?.unknown.includes(id) === true;
             const version = status.fieldVersion ?? fields?.versions[id] ?? null;
             const storeId = FIELD_STORE_IDS[key];
             const state = held
@@ -229,14 +230,16 @@ export function GarminWatchPage() {
                 : t('garminWatch.installedVersion', { version })
               : storeId === undefined
                 ? t('garminWatch.notInStore')
-                : linked
-                  ? t('garminWatch.notInstalled')
-                  : t('garminWatch.unknown');
+                : missed
+                  ? t('garminWatch.notRead')
+                  : linked
+                    ? t('garminWatch.notInstalled')
+                    : t('garminWatch.unknown');
             return (
               <Row
                 key={key}
                 action={
-                  held || storeId === undefined ? undefined : (
+                  held || missed || storeId === undefined ? undefined : (
                     <Button
                       label={t('garminWatch.openStore')}
                       variant="secondary"

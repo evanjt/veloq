@@ -72,6 +72,17 @@ export const queueRemoved = (queue: ImportQueue, path: string): ImportQueue => (
   apart: false,
 });
 
+/**
+ * `queue` without the entries `sent` names, matched by identity: what was added while those were
+ * being read into an archive stays queued for the next Start.
+ */
+export const queueSent = (queue: ImportQueue, sent: readonly DroppedEntry[]): ImportQueue => ({
+  entries: queue.entries.filter((entry) => !sent.includes(entry)),
+  refused: [],
+  document: queue.document,
+  apart: false,
+});
+
 let current: ImportQueue = EMPTY_QUEUE;
 const listeners = new Set<() => void>();
 

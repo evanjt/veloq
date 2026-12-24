@@ -8,11 +8,18 @@ import { useTranslation } from 'react-i18next';
 
 import { Button, Txt } from '@/shared/ui';
 import { confirmAction } from '@/shared/ui/dialog';
-import { formatFileSize } from '@/shared/format/format';
+import { formatFileSize, formatMonthYear } from '@/shared/format/format';
 import { spacing } from '@/theme';
 
 import type { PackRestoreProgress, PackRestoreSummary } from '../lib/backup/packRestore';
 import type { PendingPackOffer } from '../lib/backup/restorePackOffer';
+
+/** A pack's stored month key, `2026-04`, as the month the athlete reads; any other key stays as it is. */
+function monthLabel(key: string): string {
+  return /^\d{4}-\d{2}$/.test(key) ? formatMonthYear(`${key}-01`) : key;
+}
+
+const monthList = (keys: string[]) => keys.map(monthLabel).join(', ');
 
 interface PackRestoreCardProps {
   pending: PendingPackOffer;
@@ -69,14 +76,20 @@ export function PackRestoreCard({
           </Txt>
           {summary.refusedMonths.length > 0 ? (
             <Txt role="caption" tone="secondary">
-              {t('backup.packRefusedMonths', { months: summary.refusedMonths.join(', ') })}
+              {t('backup.packRefusedMonths', { months: monthList(summary.refusedMonths) })}
             </Txt>
           ) : null}
           {summary.incomplete.length > 0 ? (
             <Txt testID="pack-restore-incomplete" role="caption" tone="secondary">
               {t('backup.packIncomplete', {
                 months: summary.incomplete
-                  .map((pack) => `${pack.month} (${pack.found} of ${pack.listed} rides)`)
+                  .map((pack) =>
+                    t('backup.packIncompleteMonth', {
+                      month: monthLabel(pack.month),
+                      found: pack.found,
+                      listed: pack.listed,
+                    })
+                  )
                   .join(', '),
               })}
             </Txt>
@@ -88,12 +101,12 @@ export function PackRestoreCard({
           ) : null}
           {summary.missingMonths.length > 0 ? (
             <Txt role="caption" tone="secondary">
-              {t('backup.packMissingMonths', { months: summary.missingMonths.join(', ') })}
+              {t('backup.packMissingMonths', { months: monthList(summary.missingMonths) })}
             </Txt>
           ) : null}
           {summary.owedMonths.length > 0 ? (
             <Txt role="caption" tone="secondary">
-              {t('backup.packOwed', { months: summary.owedMonths.join(', ') })}
+              {t('backup.packOwed', { months: monthList(summary.owedMonths) })}
             </Txt>
           ) : null}
           {summary.activity === 'owed' ? (
@@ -151,7 +164,7 @@ export function PackRestoreCard({
               onPress={() =>
                 confirmAction({
                   title: t('backup.packHeldLetGoTitle'),
-                  message: t('backup.packHeldLetGoMessage', { activities: pending.offer.rides }),
+                  message: t('backup.packHeldLetGoMessage', { count: pending.offer.rides }),
                   confirmLabel: t('backup.packHeldLetGo'),
                   cancelLabel: t('common.cancel'),
                   destructive: true,

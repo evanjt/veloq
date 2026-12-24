@@ -950,6 +950,23 @@ describe('routeDetailPerformanceRead', () => {
     });
   });
 
+  describe('route calendar card when the read fails', () => {
+    it('draws the failure with a Retry, and reads again when Retry is pressed', async () => {
+      mockEngine.getRouteDetailPerformance.mockImplementationOnce(() => {
+        throw new Error('engine down');
+      });
+
+      const screen = await render(<RouteCalendarCard id="grp-heath" />);
+
+      expect(screen.getByTestId('route-calendar-performance-failure')).toBeTruthy();
+      expect(screen.getByTestId('route-calendar-performance-failure-retry')).toBeTruthy();
+
+      await fireEvent.press(screen.getByTestId('route-calendar-performance-failure-retry'));
+
+      expect(screen.queryByTestId('route-calendar-performance-failure')).toBeNull();
+    });
+  });
+
   /** 2024-01-15, older than any attempt the chart draws. */
 
   describe('route page below the chart', () => {
@@ -1212,5 +1229,62 @@ describe('routeDetailDeltaPlot', () => {
       expect(screen.queryByTestId('route-performance-failure')).toBeNull();
       expect(screen.getByTestId('performance-chart-panel')).toBeTruthy();
     });
+  });
+});
+
+/** The direction the route's card records in its host's entry for the map to read. */
+const shownDirectionOnHost = () =>
+  topCard(useMapSheetHosts.getState().hosts, 'route:grp-ridge')?.state.shownDirection as
+    | 'forward'
+    | 'reverse'
+    | null
+    | undefined;
+
+describe('routeDetailShownDirection', () => {
+  beforeAll(() => {
+    useVariant('veloqrs', 0);
+    useVariant('expo-router', 3);
+    useVariant('@/shared/debug/renderTimer', 0);
+    useVariant('@/shared/ui/withScreenBoundary', 0);
+    useVariant('@/features/settings', 0);
+    useVariant('@/features/routes/components/RouteDetailMap', 0);
+    useVariant('@/features/routes/components/section/PerformanceChartPanel', 1);
+    useVariant('@/shared/native/engine', 3);
+    useVariant('react-native-iap', 0);
+    useVariant('@/shared/app', 0);
+    useVariant('@/features/settings/stores/DebugStore', 0);
+    useVariant('@/shared/app/exportSheet', 0);
+    useVariant('@/shared/ui', 0);
+    useVariant('@/features/routes/components', 0);
+    useVariant('@/features/routes/hooks/useRouteDetailData', 0);
+    useVariant('@/features/routes/components/section/SectionPerformanceSection', 0);
+    useVariant('@/features/routes/hooks/useSectionDetailData', 0);
+    useVariant('@/features/routes/hooks', 0);
+    useVariant('@/features/routes/lib/renameSheet', 0);
+  });
+
+  /**
+   * Scenario: a route ridden in both directions, its chart on forward when the page opens.
+   *
+   * Expected behaviour: the route's card records the direction its chart is on in the host's
+   * entry, the same as a section's card does, so the route map can name it in its key and draw
+   * the chevrons along the line. It records forward on show, reverse once the reverse tab is
+   * pressed, and forward again when the forward tab is pressed.
+   */
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+  });
+
+  it('records the direction the chart is on for the route map, and follows the tabs', async () => {
+    const screen = await render(<RouteDetailScreen />);
+
+    expect(shownDirectionOnHost()).toBe('forward');
+
+    await fireEvent.press(screen.getByTestId('section-chart-direction-reverse'));
+    expect(shownDirectionOnHost()).toBe('reverse');
+
+    await fireEvent.press(screen.getByTestId('section-chart-direction-forward'));
+    expect(shownDirectionOnHost()).toBe('forward');
   });
 });

@@ -615,6 +615,12 @@ pub fn sport_families(conn: &rusqlite::Connection) -> FfiNotificationSportFamili
         .map(|preferences| preferences.options)
         .unwrap_or_default();
     let held = crate::persistence::insights_sport_filter::library_families(conn);
+    // A strength session has no faster rung, so it is not offered there.
+    let faster_held: Vec<_> = held
+        .iter()
+        .copied()
+        .filter(|family| *family != crate::FfiSportFamily::Strength)
+        .collect();
     let choices = |off: &[crate::FfiSportFamily]| {
         held.iter()
             .map(|&family| crate::FfiSportFamilyChoice {
@@ -625,7 +631,13 @@ pub fn sport_families(conn: &rusqlite::Connection) -> FfiNotificationSportFamili
     };
     FfiNotificationSportFamilies {
         pr_sports: choices(&options.pr_sports),
-        faster_sports: choices(&options.faster_sports),
+        faster_sports: faster_held
+            .iter()
+            .map(|&family| crate::FfiSportFamilyChoice {
+                family,
+                on: !options.faster_sports.contains(&family),
+            })
+            .collect(),
     }
 }
 

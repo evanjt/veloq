@@ -72,8 +72,10 @@ pub struct FfiSectionDetailData {
     pub map_signatures: Vec<FfiMapSignature>,
     /// Activities whose time streams still have to be fetched
     pub missing_time_stream_ids: Vec<String>,
-    /// The section's change ledger, oldest first
-    pub history: Vec<FfiSectionHistoryEvent>,
+    /// How many rows the section's history card lists: every ledger row but
+    /// the kept archived states. The rows come from `get_history`.
+    /// Unit: count.
+    pub history_count: u32,
     /// Every stored geometry version, with the pinned one flagged
     pub geometry_versions: Vec<FfiSectionGeometryVersion>,
     /// The pinned version, or `None` when the section follows the newest cut

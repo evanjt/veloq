@@ -74,7 +74,10 @@ struct LastActivityContent {
 }
 
 enum LastActivityWidgetModel {
-  static func content(_ snapshot: WidgetSnapshot?, size: LastActivitySize) -> LastActivityContent? {
+  static func content(
+    _ snapshot: WidgetSnapshot?, size: LastActivitySize, now: Date = Date(),
+    calendar: Calendar = .current
+  ) -> LastActivityContent? {
     guard let snapshot = snapshot, let latest = snapshot.latest else { return nil }
     let headline = latest.headline.flatMap { $0.hero.isEmpty ? nil : $0 }
     let small = size == .small
@@ -99,7 +102,7 @@ enum LastActivityWidgetModel {
       // The load is the hero when there is no ranking, so it is not said twice.
       load: small || headline?.kind == "load" ? nil : nonEmpty(latest.loadText),
       form: small ? nil : formChange(snapshot),
-      date: small || headline == nil ? nonEmpty(latest.dateLabel) : nil)
+      date: small || headline == nil ? nonEmpty(latest.dayWord(on: now, calendar: calendar)) : nil)
   }
 
   /// The content, then the same with one more line left out each time, for a widget whose words

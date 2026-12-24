@@ -18,6 +18,7 @@ import FeedLayout from '@/app/(tabs)/(feed)/_layout';
 import FitnessLayout from '@/app/(tabs)/fitness/_layout';
 import InsightsLayout from '@/app/(tabs)/insights/_layout';
 import SettingsLayout from '@/app/(tabs)/settings/_layout';
+import { returnTo } from '@/shared/app/navigation';
 import { useAuthStore } from '@/shared/app/AuthStore';
 // After the layout: the testing library mocks reanimated for every later import,
 // and that mock lacks the logger the root layout configures at load.
@@ -76,6 +77,14 @@ function RootStub() {
   );
 }
 
+/** The entry screen as RecordScreen runs it with a session under way: back to the live screen. */
+function RecordRedirect() {
+  React.useEffect(() => {
+    returnTo('/recording/Ride');
+  }, []);
+  return null;
+}
+
 function leaf(name: string) {
   return function Leaf() {
     return <Text>{name}</Text>;
@@ -95,6 +104,8 @@ const APP = {
   '(tabs)/settings/_layout': SettingsLayout,
   '(tabs)/settings/index': leaf('settings'),
   'activity/[id]': leaf('activity'),
+  'recording/[type]': leaf('live recording'),
+  record: RecordRedirect,
   'display-settings': leaf('display-settings'),
   about: leaf('about'),
   login: leaf('login'),
@@ -214,4 +225,16 @@ it('the Feed is in front after every root link in a run of rapid links', async (
     await openLink('/');
     await expectFeedInFront(result);
   }
+});
+
+it('a link to /record over the live screen returns to it and stacks no second one', async () => {
+  await open({ initialUrl: '/' });
+  await settle();
+
+  await openLink('/recording/Ride');
+  await openLink('/record');
+  await openLink('/record');
+
+  const root = (app.getRouterState() as unknown as NavState).routes.map((route) => route.name);
+  expect(root).toEqual(['(tabs)', 'recording/[type]']);
 });

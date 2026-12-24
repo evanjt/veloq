@@ -1,6 +1,12 @@
+import type { TFunction } from 'i18next';
 import type { FfiLayoutBlock, FfiLayoutChoice } from 'veloqrs';
 
-import type { ChartTypeId } from './chartConfig';
+import {
+  chartLaneName,
+  PRIMARY_CHART_IDS,
+  type ChartConfig,
+  type ChartTypeId,
+} from './chartConfig';
 
 /** The name the engine's layout registry knows the activity detail by. */
 export const ACTIVITY_LAYOUT_SCREEN = 'activity';
@@ -9,6 +15,9 @@ export const ACTIVITY_LAYOUT_SCREEN = 'activity';
 type ActivityCard = 'chart' | 'zones' | 'stats';
 
 const LANE_PREFIX = 'lane_';
+
+/** The lanes a chart draws. The engine's registry holds more, which no chart offers. */
+const DRAWN_LANES: ReadonlySet<string> = new Set<string>(PRIMARY_CHART_IDS);
 
 /** The registry id of the lane that draws `chart`. */
 export function laneBlockId(chart: ChartTypeId): string {
@@ -22,17 +31,29 @@ function laneOf(block: FfiLayoutBlock, known: ReadonlySet<string>): ChartTypeId 
 }
 
 /**
- * The name each chart lane is given in the layout editor, by its lane block id. The names are the
- * chart configs' own, so the editor and the chart read the same label.
+ * The name each chart lane is given in the layout editor, by its lane block id. Each is the
+ * chart's own full name in the app language, the one its lane title is drawn with.
  */
 export function activityLaneLabels(
-  configs: Readonly<Record<string, { readonly label: string }>>
+  configs: Readonly<Record<string, ChartConfig>>,
+  t: TFunction
 ): Record<string, string> {
   const labels: Record<string, string> = {};
   for (const [chart, config] of Object.entries(configs)) {
-    labels[laneBlockId(chart as ChartTypeId)] = config.label;
+    labels[laneBlockId(chart as ChartTypeId)] = chartLaneName(config, t);
   }
   return labels;
+}
+
+/**
+ * The blocks the layout editor offers for an activity: the engine's list less a lane no chart
+ * draws, which would be a switch for nothing. A stored choice for such a lane still reads; the
+ * editor just does not offer it.
+ */
+export function editableActivityBlocks(blocks: readonly FfiLayoutBlock[]): FfiLayoutBlock[] {
+  return blocks.filter(
+    (block) => !block.id.startsWith(LANE_PREFIX) || laneOf(block, DRAWN_LANES) !== undefined
+  );
 }
 
 /**

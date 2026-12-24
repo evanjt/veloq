@@ -44,7 +44,7 @@ export function syncView(facts: {
   }
   if (PAIRING.has(state.name) || asOf === null) return { kind: 'empty', asOf: null, owed: null };
   if (woken?.answer === 'unanswered') return { kind: 'unreached', asOf, owed: null };
-  return { kind: woken ? 'waking' : 'asOf', asOf, owed: null };
+  return { kind: woken && woken.answer !== 'refused' ? 'waking' : 'asOf', asOf, owed: null };
 }
 
 /** The states of pairing a browser that has no phone linked yet. */
@@ -121,12 +121,15 @@ export function HeldCopyDetails({
   t,
   language,
   now,
+  onNotify,
 }: {
   copy: SyncView;
   dateTime: (at: number) => string | null;
   t: TFunction;
   language: string;
   now: number;
+  /** Ask the phone for a notification, given while the link waits. */
+  onNotify?: () => void;
 }) {
   return (
     <div id="held-copy-details">
@@ -145,6 +148,11 @@ export function HeldCopyDetails({
             : t('connectPage.sync.asOf', { time: asOfText(copy.asOf, now, language, dateTime) })}
         </dd>
       </dl>
+      {onNotify ? (
+        <button id="held-copy-notify" type="button" onClick={onNotify}>
+          {t('connectPage.sync.notifyPhone')}
+        </button>
+      ) : null}
     </div>
   );
 }

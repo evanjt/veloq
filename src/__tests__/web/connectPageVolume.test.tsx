@@ -63,9 +63,12 @@ const totals = {
   ],
 };
 
+/** The totals the phone answers with; a test replaces it to read another range. */
+let served: unknown = totals;
+
 const results = demoResults() as unknown as Record<string, unknown>;
 const handler = (method: string) => {
-  if (method === 'fitness.totals') return totals;
+  if (method === 'fitness.totals') return served;
   if (method === 'feed.page') {
     return {
       ...(results['feed.page'] as object),
@@ -176,5 +179,59 @@ describe('Volume page', () => {
       newestTs: expect.any(Number),
     });
     expect(textOf(root.root.findByProps({ id: 'volume-bucket-panel' }))).toContain('Morning ride');
+  });
+});
+
+describe('the Volume page over a range part of which is not on the phone', () => {
+  /**
+   * Scenario: a first sync holds 90 days, and the athlete opens Volume on the last twelve months.
+   * The read says the range is not fully downloaded. Months with activities draw, and the months
+   * not on the phone read as empty or short with nothing to say so.
+   *
+   * Expected behaviour: a note above the chart and the table says part of the range is not on the
+   * phone, and a range with nothing held keeps its empty state and no note.
+   */
+
+  afterEach(() => {
+    served = totals;
+  });
+
+  it('notes above the chart that part of the range is not on the phone', async () => {
+    served = { ...totals, coverage: 'notFetched' };
+    const { root } = await mount();
+    const notes = root.root.findAll(
+      (node) => node.type === 'p' && node.props.id === 'volume-not-fetched-part'
+    );
+    expect(notes).toHaveLength(1);
+    expect(textOf(notes[0]!)).toContain('connectPage.volume.notFetchedPart');
+    const main = root.root.findByProps({ className: 'volume-main' });
+    expect((main.children[0] as ReactTestInstance).props.id).toBe('volume-not-fetched-part');
+    expect(root.root.findAllByType(Chart)).toHaveLength(1);
+  });
+
+  it('keeps the empty state and no note when nothing in the range is held', async () => {
+    served = {
+      ...totals,
+      coverage: 'notFetched',
+      buckets: totals.buckets.map((bucket) => ({
+        ...bucket,
+        cells: [],
+        total: figures(),
+      })),
+    };
+    const { root } = await mount();
+    expect(
+      root.root.findAll((node) => node.props.id === 'volume-not-fetched-part')
+    ).toHaveLength(0);
+    expect(
+      root.root.findAll((node) => node.props.title === 'connectPage.volume.notFetched').length
+    ).toBeGreaterThan(0);
+  });
+
+  it('notes nothing for a range the phone has in full', async () => {
+    const { root } = await mount();
+    expect(
+      root.root.findAll((node) => node.props.id === 'volume-not-fetched-part')
+    ).toHaveLength(0);
   });
 });

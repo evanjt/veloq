@@ -221,6 +221,67 @@ describe('Resume crash backup', () => {
     });
   });
 
+  it('adds no distance across the time the app was dead to a ride its auto-resume restarts', () => {
+    const now = Date.now();
+    const startTime = now - 3_600_000;
+    // Saved 25 minutes ago at 2,100 s, with the last sample 8 km short of the next fix.
+    restoreRecordingBackup({
+      ...backup('paused'),
+      autoPaused: true,
+      startTime,
+      savedAt: startTime + 2_100_000,
+      pausedDuration: 0,
+      pauseIntervals: [],
+      streams: {
+        time: [0, 2_100],
+        latlng: [
+          [47, 8],
+          [47, 8],
+        ],
+        altitude: [400, 400],
+        heartrate: [],
+        power: [],
+        cadence: [],
+        speed: [0, 0],
+        distance: [0, 200],
+      },
+    });
+    expect(useRecordingStore.getState().status).toBe('paused');
+
+    useRecordingStore.getState().resumeRecording(now, { continuous: true });
+    useRecordingStore.getState().addGpsPoint(
+      {
+        latitude: 47 + 8_000 / 111_195,
+        longitude: 8,
+        altitude: 400,
+        accuracy: 5,
+        speed: null,
+        heading: null,
+        timestamp: now,
+      },
+      { batch: true }
+    );
+    expect(useRecordingStore.getState().status).toBe('recording');
+    expect(useRecordingStore.getState().streams.distance.at(-1)).toBe(200);
+
+    // The second fix measures from the first, so the ride's own distance still accrues.
+    useRecordingStore.getState().addGpsPoint(
+      {
+        latitude: 47 + (8_000 + 10) / 111_195,
+        longitude: 8,
+        altitude: 400,
+        accuracy: 5,
+        speed: null,
+        heading: null,
+        timestamp: now + 1_000,
+      },
+      { batch: true }
+    );
+    const distance = useRecordingStore.getState().streams.distance.at(-1) ?? NaN;
+    expect(distance - 200).toBeGreaterThan(9);
+    expect(distance - 200).toBeLessThan(11);
+  });
+
   describe('the pause reason on the prompt path', () => {
     const SIGNED_IN = 'i1';
     beforeEach(() => {

@@ -1,7 +1,8 @@
 // What a built app is allowed to do, read from the manifest of the file that
 // ships: each permission it asks for, each component it declares with whether
 // other apps can reach it and the permission that guards it, and whether it is
-// debuggable or backed up. `config/release-surface.json` is the reviewed
+// debuggable or backed up, and each meta-data key on the application or a
+// component. `config/release-surface.json` is the reviewed
 // record of that, one reason for every line, and `surfaceProblems` names every
 // line the manifest holds that the record does not and every line of the
 // record the manifest no longer holds. A dependency that adds a permission or
@@ -115,7 +116,7 @@ function parseProtoManifest(bytes) {
   return element(root);
 }
 
-/** `{ application, permissions, components }` of a manifest tree, the app's own id masked. */
+/** `{ application, permissions, components, metaData }` of a manifest tree, the app's own id masked. */
 function surfaceOf(root) {
   const id = root.attrs.package ?? null;
   const mask = (value) => {
@@ -131,8 +132,15 @@ function surfaceOf(root) {
     else if (child.name === 'uses-permission-sdk-23') permissions.push(`sdk-23 ${name}`);
     else if (child.name === 'permission') permissions.push(`declares ${name}`);
   }
+  const metaData = [];
   for (const child of application?.children ?? []) {
+    if (child.name === 'meta-data') metaData.push(`application ${mask(child.attrs.name)}`);
     if (!COMPONENTS.has(child.name)) continue;
+    for (const meta of child.children) {
+      if (meta.name === 'meta-data') {
+        metaData.push(`${child.name} ${mask(child.attrs.name)} ${mask(meta.attrs.name)}`);
+      }
+    }
     const exported = child.attrs.exported ?? child.children.some((c) => c.name === 'intent-filter');
     const guard = mask(child.attrs.permission) ?? '-';
     components.push(
@@ -146,6 +154,7 @@ function surfaceOf(root) {
     },
     permissions: [...new Set(permissions)].sort(),
     components: [...new Set(components)].sort(),
+    metaData: [...new Set(metaData)].sort(),
   };
 }
 
@@ -157,10 +166,16 @@ function surfaceProblems(found, reviewed) {
       problems.push(`${flag} is ${found.application[flag]}, the record says ${want}`);
     }
   }
-  for (const [label, held, known] of [
+  const groups = [
     ['permission', found.permissions, Object.keys(reviewed.permissions ?? {})],
     ['component', found.components, Object.keys(reviewed.components ?? {})],
-  ]) {
+  ];
+  // A record with no meta-data section has not been filled from a merged manifest yet, and
+  // judging against a guess would fail every build, so the check starts when the section exists.
+  if (reviewed.metaData) {
+    groups.push(['meta-data', found.metaData ?? [], Object.keys(reviewed.metaData)]);
+  }
+  for (const [label, held, known] of groups) {
     for (const line of held) {
       if (!known.includes(line)) problems.push(`added ${label}: ${line}`);
     }

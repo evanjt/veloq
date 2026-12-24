@@ -31,9 +31,9 @@ import { Txt } from '@/shared/ui/Txt';
 
 import {
   LICENSE_DATA,
-  LICENSE_TEXTS,
   type LicenseEntry,
   type LicenseSection,
+  licenseNotice,
 } from '../lib/licences';
 
 interface LicenseSectionCardProps {
@@ -97,51 +97,68 @@ function LicenseEntryRow({ entry, isDark, isLast, testID }: LicenseEntryRowProps
     setShowLicense(!showLicense);
   };
 
-  // Get the primary license for displaying license text
-  const primaryLicense = entry.license.split(' OR ')[0]?.split(' AND ')[0];
-  const licenseText = primaryLicense === undefined ? undefined : LICENSE_TEXTS[primaryLicense];
+  const notice = licenseNotice(entry);
+
+  const repositoryLink = entry.repository ? (
+    <IconButton
+      accessibilityRole="link"
+      accessibilityLabel={`${t('licenses.openRepository')}: ${entry.name}`}
+      onPress={handlePress}
+    >
+      <Icon name="open-in-new" size={iconSize.md} color={themeColors.textSecondary} />
+    </IconButton>
+  ) : undefined;
+
+  const summary = (
+    <View style={styles.entryInfo}>
+      <Txt style={[styles.entryName, { color: themeColors.textPrimary }]}>{entry.name}</Txt>
+      <Txt
+        style={[styles.entryLicense, { color: isDark ? darkColors.actionLink : colors.actionLink }]}
+      >
+        {entry.license}
+      </Txt>
+    </View>
+  );
 
   return (
     <View testID={testID} style={[styles.entryContainer, !isLast && styles.entryBorder(isDark)]}>
-      <Row
-        testID={testID ? `${testID}-row` : undefined}
-        onPress={toggleLicense}
-        behaviour="act"
-        inset="none"
-        accessibilityLabel={`${entry.name}: ${entry.license}`}
-        accessory={
-          entry.repository ? (
-            <IconButton
-              accessibilityRole="link"
-              accessibilityLabel={`${t('licenses.openRepository')}: ${entry.name}`}
-              onPress={handlePress}
-            >
-              <Icon name="open-in-new" size={iconSize.md} color={themeColors.textSecondary} />
-            </IconButton>
-          ) : undefined
-        }
-      >
-        <View style={styles.entryInfo}>
-          <Txt style={[styles.entryName, { color: themeColors.textPrimary }]}>{entry.name}</Txt>
-          <Txt
-            style={[
-              styles.entryLicense,
-              { color: isDark ? darkColors.actionLink : colors.actionLink },
-            ]}
-          >
-            {entry.license}
-          </Txt>
-        </View>
-      </Row>
+      {notice ? (
+        <Row
+          testID={testID ? `${testID}-row` : undefined}
+          onPress={toggleLicense}
+          behaviour="act"
+          inset="none"
+          accessibilityLabel={`${entry.name}: ${entry.license}`}
+          accessory={repositoryLink}
+        >
+          {summary}
+        </Row>
+      ) : (
+        <Row
+          testID={testID ? `${testID}-row` : undefined}
+          inset="none"
+          accessory={repositoryLink}
+        >
+          {summary}
+        </Row>
+      )}
       {entry.description ? (
         <Txt style={[styles.entryDescription, { color: themeColors.textSecondary }]}>
           {entry.description}
         </Txt>
       ) : null}
-      {showLicense && licenseText ? (
+      {showLicense && notice ? (
         <Animated.View entering={FadeIn} style={styles.licenseTextContainer(isDark)}>
+          {notice.copyright.map((line) => (
+            <Txt
+              key={line}
+              style={[styles.licenseText, { color: themeColors.textPrimary }]}
+            >
+              {line}
+            </Txt>
+          ))}
           <Txt style={[styles.licenseText, { color: themeColors.textSecondary }]}>
-            {licenseText}
+            {notice.text}
           </Txt>
         </Animated.View>
       ) : null}

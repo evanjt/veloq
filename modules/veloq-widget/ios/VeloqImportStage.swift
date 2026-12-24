@@ -1,6 +1,28 @@
 import Foundation
 import UIKit
 
+/// The system's background time, as a copy asks for it. The closures are the
+/// only route to `UIApplication`, so a test can stand in for the system and see
+/// each task begun and ended. The system calls `expired` later, on its own
+/// queue, and never from inside `begin`.
+struct BackgroundTime {
+  /// Begin a task that `expired` is told of when the system's time runs out,
+  /// and answer its id, or nil when the system grants none.
+  let begin: (_ name: String, _ expired: @escaping () -> Void) -> Int?
+  /// End the task begun with this id.
+  let end: (_ id: Int) -> Void
+
+  static let system = BackgroundTime(
+    begin: { name, expired in
+      let task = UIApplication.shared.beginBackgroundTask(
+        withName: name, expirationHandler: expired)
+      return task == .invalid ? nil : task.rawValue
+    },
+    end: { id in
+      UIApplication.shared.endBackgroundTask(UIBackgroundTaskIdentifier(rawValue: id))
+    })
+}
+
 /// The copy of a pick into the app's staging directory, made here so it can
 /// be counted and stopped.
 ///
@@ -10,9 +32,13 @@ import UIKit
 /// time. It counts the bytes against the pick's size and the files against
 /// those found, which the import screen reads, and stops at its next block
 /// once cancelled. The app asks for background time while it copies, so
-/// leaving the app does not freeze a copy part way.
+/// leaving the app does not freeze a copy part way. When the system ends that
+/// time first, the task is ended and the copy waits with the app, carrying on
+/// if the app comes back.
 final class VeloqImportStage {
   static let shared = VeloqImportStage()
+
+  private static let taskName = "veloq-import-stage"
 
   enum Failure: Error {
     case cancelled
@@ -29,13 +55,19 @@ final class VeloqImportStage {
 
   private static let block = 256 * 1024
 
+  private let background: BackgroundTime
   private let lock = NSLock()
   private var active = false
   private var cancelled = false
+  private var openTask: Int?
   private var bytes: Int64 = 0
   private var totalBytes: Int64 = 0
   private var files = 0
   private var totalFiles = 0
+
+  init(background: BackgroundTime = .system) {
+    self.background = background
+  }
 
   var isActive: Bool {
     lock.lock()
@@ -69,6 +101,27 @@ final class VeloqImportStage {
     return cancelled
   }
 
+  /// Ask for background time for the copy. The task is begun under the lock,
+  /// so an expiry finds its id. The expiry ends the task and nothing else: the
+  /// copy's thread is suspended with the app and carries on if the app returns.
+  private func beginTask() {
+    lock.lock()
+    defer { lock.unlock() }
+    openTask = background.begin(Self.taskName) { [weak self] in
+      self?.endTask()
+    }
+  }
+
+  /// End the task once, whichever of the copy's end and the system's expiry
+  /// gets here first.
+  private func endTask() {
+    lock.lock()
+    let id = openTask
+    openTask = nil
+    lock.unlock()
+    if let id = id { background.end(id) }
+  }
+
   private func add(bytes count: Int64) {
     lock.lock()
     bytes += count
@@ -96,9 +149,9 @@ final class VeloqImportStage {
     files = 0
     lock.unlock()
 
-    let task = UIApplication.shared.beginBackgroundTask(withName: "veloq-import-stage")
+    beginTask()
     defer {
-      if task != .invalid { UIApplication.shared.endBackgroundTask(task) }
+      endTask()
       lock.lock()
       active = false
       lock.unlock()

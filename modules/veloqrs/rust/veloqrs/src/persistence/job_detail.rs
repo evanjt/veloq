@@ -211,7 +211,7 @@ fn current_activity(conn: &Connection, id: &str) -> rusqlite::Result<FfiCurrentA
 fn limits_of(row: &FfiJobRow, live: &LiveJobs) -> FfiJobLimits {
     let shared = draws_on_share(row.job);
     let daily_share = share_for(row.job, live).filter(|_| shared);
-    let hold = live.hold.filter(|_| shared);
+    let hold = live.hold_of(row.job);
     FfiJobLimits {
         share_left: daily_share.map(|limit| limit.per_day.saturating_sub(limit.used)),
         daily_share,

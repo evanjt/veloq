@@ -36,7 +36,7 @@ Notifications need an intervals.icu sign-in made with OAuth, or a Garmin connect
 
 These need only the phone's own permission, and no server is involved:
 
-- **Recording in progress.** The Android notification, or the iPhone Live Activity, while you record. Press it to land back on the recording. On Android, a ride has Pause, Lap and Finish, and a strength workout has Finish, which stops it and opens the review.
+- **Recording in progress.** The Android notification, or the iPhone Live Activity, while you record. Press it to land back on the recording. On Android, an activity has Pause, Lap and Finish, and a strength workout has Finish, which stops it and opens the review.
 - **Recording interrupted.** If Android closes Veloq during an activity, a notification offers to resume it.
 - **Rest over.** In a strength workout, when a rest ends, with the next set.
 

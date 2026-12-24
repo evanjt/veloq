@@ -13,7 +13,7 @@ import { spacing } from '@/theme';
 import { useActivity } from '../hooks';
 import { useActivityDetailData } from '../hooks/useActivityDetailData';
 import { ActivityGarminSwap } from './ActivityGarminSwap';
-import { ActivityProvenanceLine, type SuppliedPart } from './ActivityProvenance';
+import { ActivityProvenanceLine, type FilledSeries, type SuppliedPart } from './ActivityProvenance';
 import { HRZonesChart } from './HRZonesChart';
 import { PowerZonesChart } from './PowerZonesChart';
 
@@ -33,6 +33,7 @@ interface ActivityZonesContentProps {
   provenance?: FfiSourceKind | null | undefined;
   provenanceWriter?: string | null | undefined;
   suppliedParts?: readonly SuppliedPart[] | null | undefined;
+  filledSeries?: readonly FilledSeries[] | null | undefined;
 }
 
 /**
@@ -52,6 +53,7 @@ export function ActivityZonesContent({
   provenance,
   provenanceWriter,
   suppliedParts,
+  filledSeries,
 }: ActivityZonesContentProps) {
   return (
     <>
@@ -92,6 +94,7 @@ export function ActivityZonesContent({
         provenance={provenance}
         provenanceWriter={provenanceWriter}
         suppliedParts={suppliedParts}
+        filledSeries={filledSeries}
       />
       <ActivityGarminSwap activityId={activityId} />
     </>
@@ -124,6 +127,7 @@ export function ActivityZonesCard({ id, Scroll = SheetCardScroll }: ActivityZone
         provenance={detail?.provenance}
         provenanceWriter={detail?.provenanceWriter}
         suppliedParts={detail?.suppliedParts}
+        filledSeries={detail?.filledSeries}
       />
     </Scroll>
   );

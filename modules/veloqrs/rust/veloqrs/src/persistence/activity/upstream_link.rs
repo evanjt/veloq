@@ -272,6 +272,10 @@ impl PersistentEngine {
             }
             let metrics = match served {
                 Some((date, raw)) => {
+                    // The figures a file gave the row's own body that the
+                    // served one lacks stay, as every other served write keeps them.
+                    let raw = super::bodies_sync::with_file_figures(&self.db, kept, raw)?;
+                    let raw = raw.as_str();
                     self.db.execute(
                         "UPDATE activity_bodies SET date = ?, raw = ? WHERE activity_id = ?",
                         params![date, raw, kept],

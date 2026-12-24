@@ -2,6 +2,8 @@
 // session and decides every change; this builds the asks the link accepts and
 // reads the countdown off the focus state the phone answered.
 
+import { parseDecimalInput } from '@/shared/format/decimalInput';
+
 import type { Methods } from './schema';
 
 export type LiveAnswer = Methods['strength.live']['result'];
@@ -33,14 +35,28 @@ export const completeSet = (exercise: number, set: number, value: number | null 
 export const reopenSet = (exercise: number, set: number): LiveEdit =>
   liveEdit('reopenSet', { exercise, set });
 
-/** The write for a value typed into reps or weight, in the athlete's unit. */
+/**
+ * What a set counts: seconds when it has a planned time and no reps, reps otherwise. The cell,
+ * the current-set card and the confirm box all read this one choice.
+ */
+export function setCount(set: { reps: number | null; durationSecs: number | null }): {
+  timed: boolean;
+  value: number | null;
+} {
+  const timed = set.reps === null && set.durationSecs !== null;
+  return { timed, value: timed ? set.durationSecs : set.reps };
+}
+
+/** The write for a value typed into the count or weight cell, in the athlete's unit. */
 export function typedSet(
   exercise: number,
   set: number,
-  field: 'reps' | 'weight',
+  field: 'reps' | 'duration' | 'weight',
   value: number | null
 ): LiveEdit {
-  return liveEdit(field === 'reps' ? 'setReps' : 'setWeightEntered', { exercise, set, value });
+  const kind =
+    field === 'reps' ? 'setReps' : field === 'duration' ? 'setDuration' : 'setWeightEntered';
+  return liveEdit(kind, { exercise, set, value });
 }
 
 /** The live session as the top bar names it: the current exercise and the set on view. */
@@ -81,6 +97,6 @@ export function restSeconds(focus: LiveAnswer['focus'], nowSeconds: number): num
 export function typedValue(text: string): number | null | undefined {
   const trimmed = text.trim();
   if (trimmed === '') return null;
-  const value = Number(trimmed);
-  return Number.isFinite(value) && value >= 0 ? value : undefined;
+  const value = parseDecimalInput(trimmed);
+  return value !== null && value >= 0 ? value : undefined;
 }

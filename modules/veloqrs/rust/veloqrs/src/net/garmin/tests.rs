@@ -214,7 +214,8 @@ fn the_five_answers_fold_into_one_record_a_day_with_weight_in_kilograms() {
         "2026-03-03",
         dispatch(),
     ))
-    .unwrap();
+    .unwrap()
+    .days;
     assert_eq!(days.len(), 3);
     assert_eq!(days[0].date, "2026-03-01");
     assert_eq!(days[0].resting_hr, Some(52.0));
@@ -244,7 +245,8 @@ fn a_bare_array_of_daily_summaries_reads_like_the_wrapped_one() {
         "2026-03-03",
         dispatch(),
     ))
-    .unwrap();
+    .unwrap()
+    .days;
     assert_eq!(days.len(), 1);
     assert_eq!(days[0].resting_hr, Some(50.0));
 }
@@ -263,7 +265,8 @@ fn an_hrv_204_with_no_body_is_an_empty_answer() {
         "2026-03-03",
         dispatch(),
     ))
-    .unwrap();
+    .unwrap()
+    .days;
     hrv.assert_calls(1);
     assert!(days.is_empty());
 }

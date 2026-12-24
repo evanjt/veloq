@@ -26,6 +26,8 @@ export interface MapSelection {
   kind: MapSheetKind | 'effort' | 'interval' | 'version';
   id: string;
   range?: MapSelectionRange;
+  /** The lap of the activity the selection marks, when an activity passes the section more than once. */
+  lapId?: string;
 }
 
 const SELECTION = 'selection';
@@ -38,6 +40,7 @@ function sameSelection(a: MapSelection | null, b: MapSelection | null): boolean 
   return (
     a.kind === b.kind &&
     a.id === b.id &&
+    a.lapId === b.lapId &&
     a.range?.start === b.range?.start &&
     a.range?.end === b.range?.end
   );

@@ -513,6 +513,35 @@ pub(crate) fn body_climbs(
         .unwrap_or_default()
 }
 
+/// The attempts that count toward a route's figures, the best time and the
+/// usual time alike: timed, not a partial match, and within the distance band
+/// of their sport and direction. The band is judged per sport and direction,
+/// round the median distance of every timed attempt in that bucket.
+pub(crate) fn counted_attempts(attempts: &[RouteAttempt]) -> Vec<&RouteAttempt> {
+    let mut buckets: HashMap<(&str, tracematch::Direction), Vec<&RouteAttempt>> = HashMap::new();
+    for attempt in attempts
+        .iter()
+        .filter(|a| a.moving_time > 0 && a.distance > 0.0)
+        .filter(|a| a.direction != tracematch::Direction::Partial)
+    {
+        buckets
+            .entry((attempt.sport_type.as_str(), attempt.direction))
+            .or_default()
+            .push(attempt);
+    }
+    buckets
+        .into_iter()
+        .flat_map(|((sport, _), own)| {
+            let distances: Vec<f64> = own.iter().map(|a| a.distance).collect();
+            let counted = crate::persistence::records::counted_for_route_record(sport, &distances);
+            own.into_iter()
+                .zip(counted)
+                .filter_map(|(a, counted)| counted.then_some(a))
+                .collect::<Vec<_>>()
+        })
+        .collect()
+}
+
 /// The counted attempts of each listed group, read from the stored membership,
 /// the exclusions and the metrics in three queries however many groups there
 /// are. A group with none has no entry.

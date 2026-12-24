@@ -594,6 +594,47 @@ fn section_row_ground(db: &Connection, section_id: &str) -> Result<Option<Record
     Ok(Some(ground))
 }
 
+/// Write the laps an exclusion row's activity had on its section, excluded and
+/// kept, into the row. A row names only its own lap otherwise, and a restore
+/// cannot tell an activity every lap of which was excluded from one that kept
+/// a lap, so it cannot place the exclusion on the lap the athlete meant.
+fn carry_lap_state(db: &Connection, row: &mut RecordRow) -> Result<(), String> {
+    let (Some(section_id), Some(activity_id)) = (
+        string(&row.values, "section_id"),
+        string(&row.values, "activity_id"),
+    ) else {
+        return Ok(());
+    };
+    let mut statement = db
+        .prepare(
+            "SELECT start_index, excluded FROM section_activities
+             WHERE section_id = ?1 AND activity_id = ?2 ORDER BY start_index",
+        )
+        .map_err(|e| e.to_string())?;
+    let laps = statement
+        .query_map([section_id, activity_id], |lap| {
+            Ok((
+                lap.get::<_, i64>(0)?,
+                lap.get::<_, Option<i64>>(1)?.unwrap_or(0),
+            ))
+        })
+        .map_err(|e| e.to_string())?
+        .collect::<rusqlite::Result<Vec<(i64, i64)>>>()
+        .map_err(|e| e.to_string())?;
+    let starts = |excluded: bool| {
+        Value::Array(
+            laps.iter()
+                .filter(|lap| (lap.1 != 0) == excluded)
+                .map(|lap| Value::from(lap.0))
+                .collect(),
+        )
+    };
+    row.values.insert("laps_excluded".to_string(), starts(true));
+    row.values
+        .insert("laps_included".to_string(), starts(false));
+    Ok(())
+}
+
 fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, String> {
     let values = &row.values;
     match row.table.as_str() {
@@ -859,14 +900,6 @@ pub(crate) const RESTORE_REWRITES: &[(&str, &str, &str)] = &[
         "stamped when this device stored the body, since the pack carries none",
     ),
 ];
-
-/// The internal settings a record backup carries: the athlete's choices that
-/// happen to sit behind the `__` prefix, as `setting_class` declares them.
-/// Every other `__` key is this library's own state, so neither a backup
-/// writes it nor a restore places it.
-pub(crate) fn record_internal_settings() -> impl Iterator<Item = &'static str> {
-    super::setting_class::keys_where(super::setting_class::SettingClass::carried)
-}
 
 /// The export privacy home. The coordinates say where the athlete lives, and
 /// a record can be read by other apps, a computer or a cloud account, so no
@@ -1269,6 +1302,9 @@ fn collect_rows_of(
         }
         for mut row in rows(db, table, filter)?.into_iter().filter(carried) {
             row.ground = row_ground(db, &row)?;
+            if table == "section_activities" {
+                carry_lap_state(db, &mut row)?;
+            }
             // A force-match whose section is gone has nothing to re-key it
             // on, so a restore could never place it.
             if table == "section_forced_matches" && row.ground.is_none() {
@@ -2797,6 +2833,35 @@ mod tests {
         assert_eq!(ground.rep_activity_id.as_deref(), Some("ride-1"));
         assert_eq!(ground.rep_start_index, Some(10));
         assert_eq!(ground.rep_end_index, Some(40));
+    }
+
+    #[test]
+    fn test_record_backup_carries_the_laps_an_excluded_activity_had() {
+        let db = fixture();
+        db.execute_batch(
+            "CREATE TABLE IF NOT EXISTS section_activities (section_id TEXT, activity_id TEXT, start_index INTEGER, end_index INTEGER, excluded INTEGER DEFAULT 0);
+             INSERT INTO section_activities (section_id, activity_id, start_index, end_index, excluded)
+                 VALUES ('old-section', 'attached-ride', 12, 30, 1);
+             INSERT INTO section_activities (section_id, activity_id, start_index, end_index, excluded)
+                 VALUES ('old-section', 'attached-ride', 40, 60, 0);
+             INSERT INTO section_activities (section_id, activity_id, start_index, end_index, excluded)
+                 VALUES ('old-section', 'attached-ride', 70, 90, 1);",
+        )
+        .unwrap();
+        let payload = collect_record_payload(&db).unwrap();
+        let exclusions: Vec<_> = payload
+            .entries
+            .iter()
+            .filter(|r| r.table == "section_activities")
+            .collect();
+        assert_eq!(exclusions.len(), 2, "one row per excluded lap");
+        for exclusion in exclusions {
+            assert_eq!(
+                exclusion.values["laps_excluded"],
+                serde_json::json!([12, 70])
+            );
+            assert_eq!(exclusion.values["laps_included"], serde_json::json!([40]));
+        }
     }
 
     /// A stored ride of sport Ride starting at `start`, held by the given

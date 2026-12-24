@@ -1846,6 +1846,59 @@ describe('activityMap3DCameraCapture', () => {
       });
     });
 
+    describe('the compass turning on under a wide track', () => {
+      // A track fifteen kilometres west to east, so the fit takes the rectangle below the controls.
+      const WIDE_TRACK = Array.from({ length: 12 }, (_, i) => ({
+        latitude: 46.95 + (i % 2) * 0.0001,
+        longitude: 7.4 + (i * 0.2) / 11,
+      }));
+
+      const map = (
+        <SafeAreaProvider initialMetrics={METRICS}>
+          <ActivityMapView activityType="Ride" coordinates={WIDE_TRACK} height={800} />
+        </SafeAreaProvider>
+      );
+
+      const surface = () => {
+        const page = mockPagesActivityMap3DCameraCapture.get('maplibre-map');
+        if (!page) throw new Error('the 2D surface did not mount');
+        return page;
+      };
+
+      it('moves no camera when the athlete turns the map and the compass appears', async () => {
+        await renderStaged(map);
+        await ready(surface());
+        await act(() => {
+          jest.advanceTimersByTime(1000);
+        });
+        surface().injected.length = 0;
+
+        // A turn with the fingers down: the compass comes on at bearing 20, mid-gesture.
+        await act(() =>
+          surface().onMessage({
+            nativeEvent: {
+              data: JSON.stringify({
+                type: 'regionIsChanging',
+                center: [7.5, 46.95],
+                zoom: 11,
+                bearing: 20,
+                pitch: 0,
+                bounds: { sw: [7.4, 46.9], ne: [7.6, 47] },
+                isUserInteraction: true,
+              }),
+            },
+          })
+        );
+        await act(() => {
+          jest.advanceTimersByTime(1000);
+        });
+
+        expect(
+          surface().injected.filter((s) => /_veloqKeepVisible|_veloqFitInset/.test(s))
+        ).toEqual([]);
+      });
+    });
+
     describe('the activity line on the 2D map', () => {
       const map = (hasStoredTrack: boolean, highlightIndex: number | null = null) => (
         <SafeAreaProvider initialMetrics={METRICS}>

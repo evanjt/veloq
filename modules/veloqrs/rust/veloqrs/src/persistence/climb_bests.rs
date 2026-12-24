@@ -90,7 +90,9 @@ pub(crate) fn refresh(conn: &Connection, activity_id: &str) -> SqlResult<()> {
 }
 
 /// [`refresh`] for a batch: every activity is rewritten, then the seen-state
-/// is judged once, so a batch costs one judgement and not one per activity.
+/// is marked owed once. It never settles. The writer that ends the batch
+/// judges it once ([`settle_judgement`]), so a pass of N writes costs one
+/// judgement and not N.
 pub(crate) fn refresh_all<'a>(
     conn: &Connection,
     activity_ids: impl IntoIterator<Item = &'a str>,
@@ -102,7 +104,6 @@ pub(crate) fn refresh_all<'a>(
     }
     if any {
         owe_judgement(conn)?;
-        settle_judgement(conn);
     }
     Ok(())
 }

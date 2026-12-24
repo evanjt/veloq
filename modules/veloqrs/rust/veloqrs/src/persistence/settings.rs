@@ -172,6 +172,9 @@ pub mod settings_keys {
     /// the home again or disregards it.
     pub const EXPORT_HOME_CHOSEN: &str = "__export_home_chosen";
     pub const EXPORT_PRIVACY_RADIUS_M: &str = "__export_privacy_radius_m";
+    /// The radius the trim last had on, kept while the radius itself reads 0
+    /// for off, so switching the trim back on restores the athlete's choice.
+    pub const EXPORT_PRIVACY_LAST_RADIUS_M: &str = "__export_privacy_last_radius_m";
     /// The secret that places the zone an export cuts out, drawn again each
     /// time the home changes. It is held with the home and goes with it: no
     /// record carries it, and disregarding the home deletes it.
@@ -609,13 +612,11 @@ fn draw_zone_seed_after(conn: &rusqlite::Connection, key: &str) -> SqlResult<()>
     write_zone_seed(conn)
 }
 
-/// Gives a library whose radius was written before the seed existed a seed,
-/// so the zone is not the one every such library shares. Nothing happens when
-/// there is no radius or a seed is already held.
+/// Gives every library a seed, so the zone is not the one all of them share.
+/// A library that has not answered the leave-home-out question cuts its
+/// exports at the unanswered default, and that cut is displaced by this seed
+/// too. Nothing happens when a seed is already held.
 pub fn ensure_zone_seed(conn: &rusqlite::Connection) -> SqlResult<()> {
-    if setting_from(conn, settings_keys::EXPORT_PRIVACY_RADIUS_M)?.is_none() {
-        return Ok(());
-    }
     if setting_from(conn, settings_keys::EXPORT_ZONE_SEED)?.is_some() {
         return Ok(());
     }
@@ -689,6 +690,7 @@ pub fn disregard_export_home_on(conn: &rusqlite::Connection) -> SqlResult<()> {
     for key in [
         settings_keys::EXPORT_HOME_CHOSEN,
         settings_keys::EXPORT_PRIVACY_RADIUS_M,
+        settings_keys::EXPORT_PRIVACY_LAST_RADIUS_M,
         settings_keys::EXPORT_HOME_LAT,
         settings_keys::EXPORT_HOME_LNG,
         settings_keys::EXPORT_ZONE_SEED,

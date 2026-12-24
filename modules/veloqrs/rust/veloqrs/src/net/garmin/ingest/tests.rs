@@ -479,8 +479,7 @@ mod triathlon {
         match from {
             LegsFrom::Garmin => {
                 let id = GARMIN_ID + index as i64;
-                let stored =
-                    ingest_into(engine, &listed(id), &leg_file(part)).expect("stored");
+                let stored = ingest_into(engine, &listed(id), &leg_file(part)).expect("stored");
                 assert_eq!(stored, Ingested::Stored { tracked: true }, "{}", part.word);
             }
             LegsFrom::Intervals => {
@@ -1062,6 +1061,31 @@ fn a_second_recording_fills_the_readings_the_first_lacks_in_either_order() {
         None,
         "the phone's own speed is not replaced"
     );
+
+    let detail = crate::persistence::screens::pooled::activity_detail_data_with_key(
+        &phone_first.db,
+        &phone_row,
+        2,
+        false,
+    );
+    let named: Vec<(&str, crate::persistence::library_sources::FfiSourceKind, i64)> = detail
+        .filled_series
+        .iter()
+        .map(|s| (s.kind.as_str(), s.source, s.lag_secs))
+        .collect();
+    let garmin = crate::persistence::library_sources::FfiSourceKind::Garmin;
+    assert_eq!(
+        named,
+        vec![("heartrate", garmin, 7), ("watts", garmin, 7)],
+        "the activity names the watch as the source of the filled charts"
+    );
+    let own = crate::persistence::screens::pooled::activity_detail_data_with_key(
+        &watch_first.db,
+        &watch_row,
+        2,
+        false,
+    );
+    assert!(own.filled_series.is_empty());
 }
 
 /// Scenario: the athlete records a ride on the phone with a chest strap, and
@@ -1705,6 +1729,68 @@ mod watch_lift {
         assert_eq!(detail["icu_training_load"].as_f64(), Some(55.0));
     }
 
+    /// Scenario: a watch file gave a served lift its heart rate, and a list
+    /// page then stores the lift's body again with none, as the first page
+    /// after the join does.
+    ///
+    /// Expected behaviour: the heart rate stays in the stored body and in the
+    /// metrics row built from it.
+    #[test]
+    fn a_list_page_storing_a_served_lift_keeps_the_figures_a_file_gave() {
+        let (dir, mut engine) = engine();
+        let session_id = lift_with_first_set_heard(&engine, START + LATER + 41);
+        finish_on_phone(&mut engine, &dir, START + LATER + 400);
+        engine
+            .upsert_activity_bodies(&[(ROW.to_string(), START, served_lift_body())])
+            .unwrap();
+        ingest_into(
+            &mut engine,
+            &strength_listed(),
+            &watch_file_with_heart_rate(&session_id),
+        )
+        .expect("linked");
+        let held = held_body(&engine);
+        let average = held["average_heartrate"].clone();
+        assert!(average.as_f64().unwrap() > 120.0);
+        let avg_hr = |engine: &PersistentEngine| -> Option<u16> {
+            engine
+                .db
+                .query_row(
+                    "SELECT avg_hr FROM activity_metrics WHERE activity_id = ?1",
+                    [ROW],
+                    |row| row.get(0),
+                )
+                .unwrap()
+        };
+        let before = avg_hr(&engine);
+        assert!(before.is_some());
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            ROW,
+            crate::persistence::SourceKind::Intervals,
+            "",
+            ROW,
+            1,
+        )
+        .unwrap();
+
+        let list = served_lift_body();
+        let metrics = vec![crate::net::intervals::metrics_from_body(&list, START, ROW).unwrap()];
+        engine
+            .store_synced_activity_bodies(
+                "athlete",
+                &[(ROW.to_string(), START, list)],
+                &[ROW.to_string()],
+                metrics,
+            )
+            .unwrap();
+
+        let after = held_body(&engine);
+        assert_eq!(after["average_heartrate"], average);
+        assert_eq!(after["max_heartrate"].as_f64(), Some(160.0));
+        assert_eq!(avg_hr(&engine), before);
+    }
+
     /// Scenario: a served body carried a heart rate. The athlete removes it
     /// on intervals.icu and no file was ever joined to the ride.
     ///
@@ -2065,6 +2151,43 @@ fn a_listing_renames_a_held_activity_unless_the_athlete_did() {
     );
 }
 
+/// Scenario: a Garmin activity is linked to the copy intervals.icu serves, and
+/// the athlete renames it there. Garmin's list still carries its own name.
+///
+/// Expected behaviour: the listing changes neither the name nor the sport,
+/// since intervals.icu gave the body.
+#[test]
+fn a_listing_leaves_alone_a_body_intervals_serves() {
+    let (_dir, mut engine) = engine();
+    let key = garmin_source_key(GARMIN_ID);
+    ingest_typed_into(&mut engine, &typed(GARMIN_ID, "Lunch Run", "running")).unwrap();
+    let mut raw = body_of_row(&engine, &key);
+    let sport = raw["type"].clone();
+    raw["name"] = "Threshold 3x10".into();
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = ?2 WHERE activity_id = ?1",
+            rusqlite::params![key, raw.to_string()],
+        )
+        .unwrap();
+    crate::persistence::ride_parts::stamp(
+        &engine.db,
+        &key,
+        crate::persistence::ride_parts::Part::Body,
+        crate::persistence::source_kind::Origin::Source(crate::persistence::SourceKind::Intervals),
+        1_700_000_000,
+    )
+    .unwrap();
+
+    let relisted = typed(GARMIN_ID, "Lunch Run", "cycling");
+    assert_eq!(follow_listed_into(&mut engine, &[&relisted]), 0);
+
+    let body = body_of_row(&engine, &key);
+    assert_eq!(body["name"], "Threshold 3x10");
+    assert_eq!(body["type"], sport);
+}
+
 /// Scenario: an original is stored, then Garmin lists it under a plainer type
 /// than the file's sub-sport gave.
 ///
@@ -2094,6 +2217,100 @@ fn a_listing_that_names_the_same_type_keeps_the_files_sport() {
     );
 }
 
+/// Scenario: a held Garmin row is stored as Other, although Garmin's list has
+/// always named it HIIT, because the file's sport was unread when it was
+/// stored. The list still says the same type, so nothing has changed on its
+/// side. A multisport race is stored as Other on purpose.
+///
+/// Expected behaviour: the next listing that carries the row types it as the
+/// sport the list names, and its metrics row follows. Listing it again changes
+/// nothing. A multisport race stays Other.
+#[test]
+fn a_listing_corrects_a_row_stored_as_other_to_the_sport_it_names() {
+    let (_dir, mut engine) = engine();
+    let key = garmin_source_key(GARMIN_ID);
+    let race_key = garmin_source_key(GARMIN_ID + 1);
+    let circuit = typed(GARMIN_ID, "Circuit", "hiit");
+    let mut race = typed(GARMIN_ID + 1, "Race", "hiit");
+    race.start_time_local = Some("2026-03-15 18:30:00".into());
+    race.start_time_gmt = Some("2026-03-15 17:30:00".into());
+    ingest_typed_into(&mut engine, &circuit).unwrap();
+    ingest_typed_into(&mut engine, &race).unwrap();
+    for id in [key.as_str(), race_key.as_str()] {
+        engine
+            .db
+            .execute(
+                "UPDATE activity_bodies SET raw = json_set(raw, '$.type', 'Other')
+                 WHERE activity_id = ?1",
+                [id],
+            )
+            .unwrap();
+        crate::persistence::body_check::stamp(&engine.db, id).unwrap();
+    }
+    engine
+        .db
+        .execute(
+            "UPDATE ride_identity SET multisport = 1 WHERE activity_id = ?1",
+            [race_key.as_str()],
+        )
+        .unwrap();
+    assert!(crate::persistence::ride_identity::marked_multisport(&engine.db, &race_key).unwrap());
+
+    let followed = follow_listed_into(&mut engine, &[&circuit, &race]);
+
+    assert_eq!(followed, 1, "only the single-sport row is corrected");
+    assert_eq!(
+        body_of_row(&engine, &key)["type"],
+        "HighIntensityIntervalTraining"
+    );
+    let metrics = crate::persistence::activities::pooled::metrics_of(&engine.db, &key).unwrap();
+    assert_eq!(metrics.sport_type, "HighIntensityIntervalTraining");
+    assert_eq!(body_of_row(&engine, &race_key)["type"], "Other");
+    assert_eq!(follow_listed_into(&mut engine, &[&circuit]), 0, "settled");
+}
+
+/// Scenario: a row stored as Other is corrected from its Garmin list, and the
+/// athlete had already set its sport in Veloq.
+///
+/// Expected behaviour: the source's sport follows the list, and the athlete's
+/// sport stays over it, in the row and its metrics.
+#[test]
+fn a_correction_leaves_the_athletes_own_sport_over_it() {
+    let (_dir, mut engine) = engine();
+    let key = garmin_source_key(GARMIN_ID);
+    let circuit = typed(GARMIN_ID, "Circuit", "hiit");
+    ingest_typed_into(&mut engine, &circuit).unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE activity_bodies SET raw = json_set(raw, '$.type', 'Other')
+             WHERE activity_id = ?1",
+            [key.as_str()],
+        )
+        .unwrap();
+    crate::persistence::body_check::stamp(&engine.db, &key).unwrap();
+    engine
+        .set_activity_edit(
+            &key,
+            &crate::persistence::activity_edits::ActivityEdit {
+                sport: Some("Ride".into()),
+                ..Default::default()
+            },
+        )
+        .unwrap();
+
+    assert_eq!(follow_listed_into(&mut engine, &[&circuit]), 1);
+
+    let edits = crate::persistence::activity_edits::of(&engine.db, &key).unwrap();
+    assert_eq!(
+        edits.source.sport.as_deref(),
+        Some("HighIntensityIntervalTraining")
+    );
+    assert_eq!(body_of_row(&engine, &key)["type"], "Ride");
+    let metrics = crate::persistence::activities::pooled::metrics_of(&engine.db, &key).unwrap();
+    assert_eq!(metrics.sport_type, "Ride");
+}
+
 /// Scenario: Garmin's list renames an activity without changing its type.
 ///
 /// Expected behaviour: nothing is worked out again, since no zone or best
@@ -2110,4 +2327,62 @@ fn a_followed_rename_does_not_settle_the_zones() {
 
     assert_eq!(body_of_row(&engine, &key)["name"], "Heavy day");
     assert_eq!(super::finished_batches(), 0);
+}
+
+fn gym_session(record_id: &str) -> crate::persistence::health_session::HealthSession {
+    let start = 1_773_509_400;
+    crate::persistence::health_session::HealthSession {
+        record_id: record_id.into(),
+        kind: "strength_training".into(),
+        start_unix: start,
+        end_unix: Some(start + 2820),
+        utc_offset_secs: Some(3600),
+        ..Default::default()
+    }
+}
+
+/// Scenario: a gym session arrives from the health store, and the same session
+/// is listed as typed in on Garmin, with the same start, sport and length.
+///
+/// Expected behaviour: Garmin is recorded as a holder of the one row, so the
+/// library knows Garmin holds it, and the session leaving the health store
+/// takes its name off the row and keeps the ride, which Garmin still holds.
+#[test]
+fn a_typed_activity_matching_a_held_row_is_recorded_as_held_by_garmin() {
+    use crate::persistence::health_session::{Removed, Stored, remove_session, store_session};
+    let (_dir, mut engine) = engine();
+    let health = crate::persistence::SourceKind::HealthConnect;
+    let Stored::Row { key: row, .. } =
+        store_session(&mut engine, health, &gym_session("rec-1")).expect("session")
+    else {
+        panic!("the session was not stored as a row");
+    };
+
+    let linked = ingest_typed_into(
+        &mut engine,
+        &typed(GARMIN_ID, "Leg day", "strength_training"),
+    )
+    .expect("typed");
+
+    assert_eq!(linked, Ingested::Linked { to: row.clone() });
+    assert!(
+        crate::net::garmin::pull::held_garmin_ids(&engine.db)
+            .unwrap()
+            .contains(&GARMIN_ID),
+        "Garmin's id is held"
+    );
+    assert_eq!(
+        ingest_typed_into(
+            &mut engine,
+            &typed(GARMIN_ID, "Leg day", "strength_training")
+        )
+        .expect("again"),
+        Ingested::AlreadyStored,
+        "the next listing places it as held"
+    );
+    assert_eq!(
+        remove_session(&mut engine, health, "rec-1").expect("removed"),
+        Removed::Unlinked
+    );
+    assert!(engine.has_stored_activity(&row), "Garmin still holds it");
 }

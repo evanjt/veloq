@@ -10,6 +10,7 @@ import { openSink } from '../../../web/connect/archiveSink';
 import {
   exportBuilderHref,
   exportRequestOf,
+  openingFormOf,
   privacyTrimOf,
   refusalOf,
 } from '../../../web/connect/exportBuilder';
@@ -652,6 +653,26 @@ describe('connectPageExport', () => {
     it('is refused with the phone’s own words when the failed estimate names it', () => {
       const refusal = new Error('unknown variant `fit`, expected one of `encrypted`, `decrypted`');
       expect(refusalOf('fit', refusal)).toBe(refusal.message);
+    });
+
+    it('is the sealed form alone when the phone has no recovery key to seal it with', () => {
+      const refusal = new Error(
+        'The recovery key is not saved, so the `encrypted` export cannot be made'
+      );
+      expect(refusalOf('encrypted', refusal)).toBe(refusal.message);
+      expect(refusalOf('decrypted', refusal)).toBeNull();
+    });
+  });
+
+  describe('the form the builder opens on', () => {
+    it('opens on the open archive when the phone refuses the sealed one', () => {
+      expect(openingFormOf('encrypted', true)).toBe('decrypted');
+    });
+
+    it('keeps the form asked for otherwise', () => {
+      expect(openingFormOf('encrypted', false)).toBe('encrypted');
+      expect(openingFormOf('gpx', true)).toBe('gpx');
+      expect(openingFormOf('decrypted', false)).toBe('decrypted');
     });
   });
 

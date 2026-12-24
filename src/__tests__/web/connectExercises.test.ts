@@ -10,6 +10,7 @@
 
 import {
   EXERCISES_OPENING,
+  equipmentByExercise,
   exerciseListRows,
   exercisesCompareAction,
   exercisesRoute,
@@ -76,14 +77,24 @@ describe('the exercises view in the address', () => {
 
 describe('the rows', () => {
   const rows = [
-    index(1, 'Bench press', { sessions: 9, lastDone: 5_000 }),
-    index(2, 'Back squat', { primaryMuscles: ['quadriceps'], secondaryMuscles: [], sessions: 4 }),
-    index(3, 'Cable row', { primaryMuscles: ['lats'], sessions: 12, lastDone: 100 }),
+    index(1, 'Bench press', { exerciseNameId: 10, sessions: 9, lastDone: 5_000 }),
+    index(2, 'Back squat', {
+      exerciseNameId: 20,
+      primaryMuscles: ['quadriceps'],
+      secondaryMuscles: [],
+      sessions: 4,
+    }),
+    index(3, 'Cable row', {
+      exerciseNameId: 30,
+      primaryMuscles: ['lats'],
+      sessions: 12,
+      lastDone: 100,
+    }),
   ];
-  const equipment = new Map([
-    [1, 'barbell'],
-    [2, 'barbell'],
-    [3, 'cable'],
+  const equipment = equipmentByExercise([
+    { category: 1, name: 10, equipment: 'barbell' },
+    { category: 2, name: 20, equipment: 'barbell' },
+    { category: 3, name: 30, equipment: 'cable' },
   ]);
 
   it('lists every exercise, latest first, when nothing is filtered', () => {
@@ -110,6 +121,46 @@ describe('the rows', () => {
   it('searches by name', () => {
     const view = { ...EXERCISES_OPENING, search: 'squat' };
     expect(exerciseListRows(rows, equipment, view).map((r) => r.category)).toEqual([2]);
+  });
+});
+
+describe('equipment belongs to each exercise, not to its category', () => {
+  // Two exercises of category 0 done with different equipment. The picker lists the barbell one
+  // first when the athlete uses it more, and that must not decide the dumbbell one's equipment.
+  const rows = [
+    index(0, 'Bench press', { exerciseNameId: 1 }),
+    index(0, 'Bench press', { exerciseNameId: 6 }),
+  ];
+  const equipment = equipmentByExercise([
+    { category: 0, name: 1, equipment: 'barbell' },
+    { category: 0, name: 6, equipment: 'dumbbell' },
+  ]);
+
+  it('gives each row its own equipment', () => {
+    const listed = exerciseListRows(rows, equipment, EXERCISES_OPENING);
+    expect(Object.fromEntries(listed.map((r) => [r.id, r.equipment]))).toEqual({
+      '0.1': 'barbell',
+      '0.6': 'dumbbell',
+    });
+  });
+
+  it('filters each row by its own equipment', () => {
+    const dumbbell = { ...EXERCISES_OPENING, equipment: 'dumbbell' };
+    expect(exerciseListRows(rows, equipment, dumbbell).map((r) => r.id)).toEqual(['0.6']);
+    const barbell = { ...EXERCISES_OPENING, equipment: 'barbell' };
+    expect(exerciseListRows(rows, equipment, barbell).map((r) => r.id)).toEqual(['0.1']);
+  });
+
+  it('searches by the equipment of each row', () => {
+    const view = { ...EXERCISES_OPENING, search: 'dumbbell' };
+    expect(exerciseListRows(rows, equipment, view).map((r) => r.id)).toEqual(['0.6']);
+  });
+
+  it('leaves equipment blank for a row with no name id, not a guess from its category', () => {
+    const bare = [index(0, 'Bench press')];
+    expect(exerciseListRows(bare, equipment, EXERCISES_OPENING)[0].equipment).toBeNull();
+    const dumbbell = { ...EXERCISES_OPENING, equipment: 'dumbbell' };
+    expect(exerciseListRows(bare, equipment, dumbbell)).toEqual([]);
   });
 });
 

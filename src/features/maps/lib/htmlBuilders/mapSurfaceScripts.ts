@@ -308,6 +308,32 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
         if (remaining === 0) done();
       }
       pending.forEach(function(spec) {
+        if (spec.drawn) {
+          try {
+            var d = spec.drawn;
+            var canvas = document.createElement('canvas');
+            canvas.width = d.size;
+            canvas.height = d.size;
+            var ctx = canvas.getContext('2d');
+            var scale = d.size / d.box;
+            ctx.scale(scale, scale);
+            var gradient = ctx.createLinearGradient(0, d.box, 0, 0);
+            gradient.addColorStop(0, d.bottom);
+            gradient.addColorStop(1, d.top);
+            ctx.fillStyle = gradient;
+            ctx.fill(new Path2D(d.path), 'evenodd');
+            if (!window.map.hasImage(spec.id)) {
+              window.map.addImage(spec.id, ctx.getImageData(0, 0, d.size, d.size), {
+                pixelRatio: d.pixelRatio,
+                sdf: false,
+              });
+            }
+          } catch (e) {
+            window._rn_log('image ' + spec.id + ': ' + e.message);
+          }
+          settle();
+          return;
+        }
         var image = new Image();
         image.onload = function() {
           try {
@@ -621,7 +647,11 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
       }
 
       ['movestart', 'zoomstart', 'rotatestart', 'pitchstart'].forEach(function(name) {
-        map.on(name, function(e) { if (e && e.originalEvent) _athleteMoved = true; });
+        map.on(name, function(e) {
+          if (!e || !e.originalEvent) return;
+          _athleteMoved = true;
+          if (window._veloqCancelRefit) window._veloqCancelRefit();
+        });
       });
       map.on('move', postRegionIsChanging);
       map.on('rotate', function() {

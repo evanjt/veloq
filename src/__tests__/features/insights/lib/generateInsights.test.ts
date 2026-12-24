@@ -13,6 +13,8 @@ import type {
   PeriodComparison,
   PeriodStats,
   Insight as InsightInsightSectionSportIdentity,
+  SectionRankingEntry,
+  SectionRankingScores,
   SectionTrendData,
 } from '@/features/insights/types';
 import { trendOfMetric, trendVerdict } from '@/shared/format/trend';
@@ -25,6 +27,7 @@ import { computeInsightFingerprint, diffInsights } from '@/features/insights/sto
 import { EfficiencyDirection } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { sectionTrendCandidate } from '@/__tests__/__shared__/sectionTrendCandidate';
+import { sectionChangedCandidate } from '@/__tests__/__shared__/sectionChangedCandidate';
 
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
@@ -119,6 +122,23 @@ const EMPTY: InsightInputDataInsightSectionSportIdentity = {
 };
 
 const SECTION = 'cedar-hill';
+
+/** The engine's ranking per pair, as the pipeline sends it, read off the trends that carry one. */
+function rankingsOf(
+  trends: readonly { sectionId: string; sportType?: string | undefined; ranking?: unknown }[]
+): SectionRankingEntry[] {
+  return trends.flatMap((t) =>
+    t.ranking
+      ? [
+          {
+            sectionId: t.sectionId,
+            sportType: t.sportType,
+            ranking: t.ranking as SectionRankingScores,
+          },
+        ]
+      : []
+  );
+}
 
 function trend(sportType: string, over: Partial<SectionTrendData> = {}): SectionTrendData {
   return {
@@ -356,6 +376,59 @@ describe('generateInsights', () => {
         expect(vol!.supportingData!.comparisonData!.change.value).toBe('-28%');
       });
 
+      // A history is drawn only from six or more weeks, so with fewer the card
+      // carries no series and the label assertions would read nothing.
+      const timeWeeks = Array.from({ length: 6 }, (_, i) => ({
+        start: 1_700_000_000 + i * 7 * 86_400,
+        partial: false,
+        stats: { count: 2, totalDuration: 3600 * (i + 1), totalDistance: 30000, totalTss: 0 },
+      }));
+
+      it('names a time comparison against the average as time, not load', () => {
+        // The older weeks carry no load, so the engine compared hours. The title
+        // and the series under the bars must name hours, or a +30% change in time
+        // reads as a change in training load.
+        const result = generateInsights(
+          {
+            ...EMPTY_INPUT,
+            currentPeriod: { count: 0, totalDuration: 0, totalDistance: 0, totalTss: 0 },
+            previousPeriod: { count: 4, totalDuration: 5000, totalDistance: 80000, totalTss: 0 },
+            chronicPeriod: { count: 4, totalDuration: 4000, totalDistance: 60000, totalTss: 0 },
+            chronicWeeks: timeWeeks,
+            weekOverWeek: null,
+            weekAgainstChronic: {
+              metric: 'duration',
+              current: 6500,
+              previous: 5000,
+              ratio: 0.3,
+              comparedStart: 0,
+              direction: 'up',
+              verdict: 'moved',
+            },
+          },
+          mockT
+        );
+        const vol = result.find((i) => i.id === 'period_comparison-volume');
+        expect(vol!.title).toContain('insights.weeklyTime.title');
+        expect(vol!.title).not.toContain('weeklyLoad');
+        expect(vol!.supportingData!.history!.series[0]!.label).toBe('insights.data.weeklyTime');
+      });
+
+      it('names a week over week time comparison as time in its series', () => {
+        const result = generateInsights(
+          withComparisons({
+            ...EMPTY_INPUT,
+            currentPeriod: { count: 5, totalDuration: 7200, totalDistance: 100000, totalTss: 0 },
+            previousPeriod: { count: 4, totalDuration: 5000, totalDistance: 80000, totalTss: 0 },
+            chronicWeeks: timeWeeks,
+          }),
+          mockT
+        );
+        const vol = result.find((i) => i.id === 'period_comparison-volume');
+        expect(vol!.title).toContain('insights.weeklyVolumeChange');
+        expect(vol!.supportingData!.history!.series[0]!.label).toBe('insights.data.weeklyTime');
+      });
+
       it('says nothing when the engine took no comparison', () => {
         const result = generateInsights(
           {
@@ -520,8 +593,9 @@ describe('generateInsights', () => {
           ...ranking,
         },
       });
-      const prInsightFor = (ranking: Record<string, unknown>) =>
-        generateInsights(
+      const prInsightFor = (ranking: Record<string, unknown>) => {
+        const trends = [trendFor(ranking)];
+        return generateInsights(
           withComparisons({
             ...EMPTY_INPUT,
             recentPRs: [
@@ -534,10 +608,12 @@ describe('generateInsights', () => {
                 sportType: 'Ride',
               },
             ],
-            sectionTrends: [trendFor(ranking)],
+            sectionTrends: trends,
+            sectionRankings: rankingsOf(trends),
           } as InsightInputData),
           mockT
         ).find((i) => i.id.startsWith('section_pr'));
+      };
 
       it('joins the signed change and its basis onto a section insight that is not a trend', () => {
         const insight = prInsightFor({ improvementChange: -1.5, improvementBasis: 0 });
@@ -584,18 +660,22 @@ describe('generateInsights', () => {
       trend('Ride', { sectionId: 'i', sectionName: 'i' }),
       trend('Ride', { sectionId: 'j', sectionName: 'j' }),
     ];
+    const crowdedChanges = [
+      { sectionId: 'k', sectionName: 'k', kind: 'recut', at: Date.now() - 2 * 86_400_000 },
+      { sectionId: 'l', sectionName: 'l', kind: 'split', at: Date.now() - 3 * 86_400_000 },
+    ];
     const crowded = (): InsightInputData =>
       withComparisons({
         ...EMPTY_INPUT,
         currentPeriod: { count: 5, totalDuration: 36000, totalDistance: 100000, totalTss: 300 },
         previousPeriod: { count: 4, totalDuration: 18000, totalDistance: 60000, totalTss: 150 },
         chronicPeriod: { count: 20, totalDuration: 90000, totalDistance: 250000, totalTss: 700 },
-        sectionChanges: [
-          { sectionId: 'k', sectionName: 'k', kind: 'recut', at: Date.now() - 2 * 86_400_000 },
-          { sectionId: 'l', sectionName: 'l', kind: 'split', at: Date.now() - 3 * 86_400_000 },
-        ],
+        sectionChanges: crowdedChanges,
         sectionTrends: crowdedTrends(),
-        engineCandidates: [sectionTrendCandidate(crowdedTrends())],
+        engineCandidates: [
+          sectionTrendCandidate(crowdedTrends()),
+          ...crowdedChanges.map(sectionChangedCandidate),
+        ],
         recentPRs: ['a', 'b', 'c'].map((sectionId) => ({
           sectionId,
           sectionName: sectionId,
@@ -1191,6 +1271,7 @@ describe('insightSectionSportIdentity', () => {
           ...EMPTY,
           recentPRs: [pr('Ride')],
           sectionTrends: [trend('Run', { ranking: ranking(0.91, -0.08) })],
+          sectionRankings: rankingsOf([trend('Run', { ranking: ranking(0.91, -0.08) })]),
         },
         t
       );
@@ -1206,6 +1287,7 @@ describe('insightSectionSportIdentity', () => {
           ...EMPTY,
           recentPRs: [unknownSport],
           sectionTrends: [trend('Run', { ranking: ranking(0.91, -0.08) })],
+          sectionRankings: rankingsOf([trend('Run', { ranking: ranking(0.91, -0.08) })]),
         },
         t
       );
@@ -1225,6 +1307,7 @@ describe('insightSectionSportIdentity', () => {
           ...EMPTY,
           efficiencyTrends: [efficiency('Ride')],
           sectionTrends: sports.map((sport) => rows[sport]),
+          sectionRankings: rankingsOf(sports.map((sport) => rows[sport])),
         },
         t
       );
@@ -1235,14 +1318,16 @@ describe('insightSectionSportIdentity', () => {
     });
 
     it('gives a stale Ride record the Ride ranking and never the Run one', () => {
+      const trends = [
+        trend('Ride', { ranking: ranking(0.4, 0.05) }),
+        trend('Run', { ranking: ranking(0.91, -0.08) }),
+      ];
       const result = generateInsights(
         {
           ...EMPTY,
           stalePrOpportunities: [stale('Ride')],
-          sectionTrends: [
-            trend('Ride', { ranking: ranking(0.4, 0.05) }),
-            trend('Run', { ranking: ranking(0.91, -0.08) }),
-          ],
+          sectionTrends: trends,
+          sectionRankings: rankingsOf(trends),
         },
         t
       );

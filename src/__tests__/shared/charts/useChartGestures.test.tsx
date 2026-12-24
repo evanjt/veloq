@@ -13,7 +13,7 @@ import { confidenceScore, scoreInsight, rankingScore } from '@/features/insights
 import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
 import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
 import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
-import { generateSectionChangedInsights } from '@/features/insights/generators/sectionChanged';
+import { sectionChangedCards } from '@/__tests__/__shared__/sectionChangedCandidate';
 import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
 import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
 import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
@@ -218,7 +218,7 @@ function everyInsight(): Insight[] {
       NOW,
       t
     ),
-    ...generateSectionChangedInsights(
+    ...sectionChangedCards(
       [{ sectionId: 's2', sectionName: 'Bridge', kind: 'recut', at: NOW - 1000 }],
       NOW,
       t

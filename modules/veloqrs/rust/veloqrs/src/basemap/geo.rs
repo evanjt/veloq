@@ -12,6 +12,8 @@
 //! `persistence::codec`.
 
 use std::fmt::Write;
+use std::hash::{DefaultHasher, Hash, Hasher};
+use std::sync::{Arc, Mutex};
 
 use rusqlite::Connection;
 
@@ -20,6 +22,7 @@ use crate::persistence::codec;
 use crate::persistence::line_simplify::METRES_PER_DEGREE;
 use crate::persistence::route_lines::pooled::layer_with_generation;
 use crate::persistence::under_point::Group;
+use crate::poison::Recover;
 
 /// A path that is not `<kind>/<key>` with a key in the id alphabet.
 pub const BAD_PATH: u16 = 400;
@@ -61,8 +64,170 @@ pub fn geo_answer(path: &str) -> Result<Vec<u8>, u16> {
         "track" => track(key),
         "route-lines" if key == ROUTE_LINES_KEY => route_lines(),
         "under-point" => under_point_traces(key),
+        "activity-marks" => activity_marks(key),
         _ => Err(NOT_FOUND),
     }
+}
+
+/// What the key of a mark set that is the whole library starts with, before
+/// its revision.
+const ALL_MARKS_KEY: &str = "all";
+
+/// One activity's mark on the Map tab: where it began, its sport family and
+/// its date. The page colours a mark by its family and fades it by its date,
+/// so a theme change sends nothing.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct ActivityMark {
+    pub activity_id: String,
+    pub family: crate::FfiSportFamily,
+    /// The start on the athlete's wall clock, as the metrics row stores it.
+    pub date: i64,
+    pub longitude: f64,
+    pub latitude: f64,
+}
+
+impl ActivityMark {
+    /// The mark of an activity the map keeps: at its stored start, or at the
+    /// centre of its bounds when no start is stored or the stored one is not
+    /// finite. `None` when neither is finite, since a non-finite position makes
+    /// the renderer draw nothing for it, or fail.
+    pub(crate) fn of(activity: &crate::persistence::MapActivityComplete) -> Option<Self> {
+        let finite =
+            |lng: f64, lat: f64| (lng.is_finite() && lat.is_finite()).then_some((lng, lat));
+        let start = activity
+            .start_lng
+            .zip(activity.start_lat)
+            .and_then(|(lng, lat)| finite(lng, lat));
+        let bounds = &activity.bounds;
+        let centre = || {
+            finite(
+                (bounds.min_lng + bounds.max_lng) / 2.0,
+                (bounds.min_lat + bounds.max_lat) / 2.0,
+            )
+        };
+        let (longitude, latitude) = start.or_else(centre)?;
+        Some(Self {
+            activity_id: activity.activity_id.clone(),
+            family: crate::FfiSportFamily::of(&activity.sport_type),
+            date: if activity.date.is_finite() {
+                activity.date as i64
+            } else {
+                0
+            },
+            longitude,
+            latitude,
+        })
+    }
+}
+
+/// One mark set the page may still ask for, under the key it was published as.
+struct HeldMarks {
+    key: String,
+    marks: Arc<Vec<ActivityMark>>,
+}
+
+/// The mark sets the Map tab's reads published last and the one before. A
+/// read that publishes a new set while the page is still fetching the last one
+/// leaves that one answerable; any older key is not found, never answered with
+/// the present set.
+struct MarkSets {
+    present: Option<HeldMarks>,
+    previous: Option<HeldMarks>,
+}
+
+static MARK_SETS: Mutex<MarkSets> = Mutex::new(MarkSets {
+    present: None,
+    previous: None,
+});
+
+/// Hold the marks of `kept`, the activities a Map tab read keeps, and answer
+/// the key `activity-marks/<key>` answers them under.
+///
+/// The key names the set by what it holds, so a read that keeps what the last
+/// one kept answers the same key and the page fetches nothing. `whole_library`
+/// says the read kept every activity the library draws, and its key is then
+/// `all-` and the set's revision.
+pub(crate) fn publish_marks(
+    kept: &[crate::persistence::MapActivityComplete],
+    whole_library: bool,
+) -> String {
+    let marks: Vec<ActivityMark> = kept.iter().filter_map(ActivityMark::of).collect();
+    let revision = marks_revision(&marks);
+    let key = if whole_library {
+        format!("{ALL_MARKS_KEY}-{revision:x}")
+    } else {
+        format!("{revision:x}")
+    };
+    let mut sets = MARK_SETS.lock_recover();
+    if sets.present.as_ref().is_some_and(|held| held.key == key) {
+        return key;
+    }
+    let previous = sets.present.take();
+    sets.previous = previous;
+    sets.present = Some(HeldMarks {
+        key: key.clone(),
+        marks: Arc::new(marks),
+    });
+    key
+}
+
+/// A number that moves when any mark moves, appears or goes: each one's id,
+/// family, date and position as written. The same within a run of the app, not
+/// from one build to another.
+fn marks_revision(marks: &[ActivityMark]) -> u64 {
+    let mut hasher = DefaultHasher::new();
+    marks.len().hash(&mut hasher);
+    for mark in marks {
+        mark.activity_id.hash(&mut hasher);
+        mark.family.name().hash(&mut hasher);
+        mark.date.hash(&mut hasher);
+        ((mark.longitude * MICRO).round() as i64).hash(&mut hasher);
+        ((mark.latitude * MICRO).round() as i64).hash(&mut hasher);
+    }
+    hasher.finish()
+}
+
+/// The marks held under `key`, the present set or the one before it.
+fn activity_marks(key: &str) -> Result<Vec<u8>, u16> {
+    let marks = {
+        let sets = MARK_SETS.lock_recover();
+        [sets.present.as_ref(), sets.previous.as_ref()]
+            .into_iter()
+            .flatten()
+            .find(|held| held.key == key)
+            .map(|held| Arc::clone(&held.marks))
+    }
+    .ok_or(NOT_FOUND)?;
+    Ok(marks_collection(&marks).into_bytes())
+}
+
+/// The marks as a `FeatureCollection` of `Point`s carrying `id`, `family`, the
+/// sport family's name, and `date`, the wall-clock epoch seconds.
+///
+/// A feature carries no top-level `id`: the page clusters this source, and a
+/// string feature id breaks the clustering.
+pub(crate) fn marks_collection(marks: &[ActivityMark]) -> String {
+    // A mark is about 110 characters.
+    let mut out = String::with_capacity(48 + marks.len() * 112);
+    out.push_str(r#"{"type":"FeatureCollection","features":["#);
+    for (i, mark) in marks.iter().enumerate() {
+        if i > 0 {
+            out.push(',');
+        }
+        let id = serde_json::to_string(&mark.activity_id).unwrap_or_else(|_| "null".into());
+        let _ = write!(
+            out,
+            r#"{{"type":"Feature","properties":{{"id":{id},"family":"{}","date":{}}},"geometry":{{"type":"Point","coordinates":["#,
+            mark.family.name(),
+            mark.date,
+        );
+        push_degrees(&mut out, mark.longitude);
+        out.push(',');
+        push_degrees(&mut out, mark.latitude);
+        out.push_str("]}}");
+    }
+    out.push_str("]}");
+    out
 }
 
 /// The group the activities in no route are asked for under.
@@ -179,7 +344,7 @@ fn under_point_traces(key: &str) -> Result<Vec<u8>, u16> {
 pub(crate) fn track_collection(conn: &Connection, activity_id: &str) -> String {
     crate::persistence::activities::pooled::gps_track(conn, activity_id).map_or_else(
         || EMPTY_COLLECTION.to_string(),
-        |points| line_feature(&points),
+        |points| activity_line_feature(&points, activity_id),
     )
 }
 
@@ -257,7 +422,7 @@ fn track(activity_id: &str) -> Result<Vec<u8>, u16> {
         crate::persistence::activities::pooled::gps_track(conn, activity_id)
     })
     .map_err(|_| NOT_OPEN)?
-    .map(|points| line_feature(&points).into_bytes())
+    .map(|points| activity_line_feature(&points, activity_id).into_bytes())
     .ok_or(NOT_FOUND)
 }
 
@@ -784,15 +949,35 @@ pub(crate) fn route_palette_key(route_id: &str) -> u32 {
 /// indexes into. Under two points there is no line, and the answer is an empty
 /// collection.
 pub fn line_feature(points: &[GpsPoint]) -> String {
+    line_feature_as(points, None)
+}
+
+/// One activity's line as `line_feature` writes it, carrying the activity's id as the feature's
+/// `id` and as `properties.id`. The source promotes that property to the feature id, so the map
+/// can pick the line by it and light it by feature state.
+pub(crate) fn activity_line_feature(points: &[GpsPoint], activity_id: &str) -> String {
+    line_feature_as(points, Some(activity_id))
+}
+
+fn line_feature_as(points: &[GpsPoint], activity_id: Option<&str>) -> String {
     if !has_line(points) {
         return EMPTY_COLLECTION.to_string();
     }
-    const HEAD: &str =
+    const PLAIN_HEAD: &str =
         r#"{"type":"Feature","properties":{},"geometry":{"type":"LineString","coordinates":["#;
+    let head = match activity_id {
+        None => PLAIN_HEAD.to_string(),
+        Some(id) => {
+            let id = serde_json::to_string(id).unwrap_or_else(|_| "null".to_string());
+            format!(
+                r#"{{"type":"Feature","id":{id},"properties":{{"id":{id}}},"geometry":{{"type":"LineString","coordinates":["#
+            )
+        }
+    };
     const TAIL: &str = "]}}";
     // A position is about 22 characters at six places.
-    let mut out = String::with_capacity(HEAD.len() + TAIL.len() + points.len() * 24);
-    out.push_str(HEAD);
+    let mut out = String::with_capacity(head.len() + TAIL.len() + points.len() * 24);
+    out.push_str(&head);
     push_positions(&mut out, points);
     out.push_str(TAIL);
     out
@@ -839,5 +1024,122 @@ fn push_degrees(out: &mut String, degrees: f64) {
         let digits = format!("{fraction:06}");
         out.push('.');
         out.push_str(digits.trim_end_matches('0'));
+    }
+}
+
+#[cfg(test)]
+mod mark_tests {
+    use super::*;
+
+    fn kept(start: Option<(f64, f64)>) -> crate::persistence::MapActivityComplete {
+        crate::persistence::MapActivityComplete {
+            activity_id: "a1".into(),
+            sport_type: "TrailRun".into(),
+            is_virtual: false,
+            // A box running due east, so the centre longitude is not the start's.
+            bounds: crate::Bounds {
+                min_lat: 46.2,
+                max_lat: 46.2,
+                min_lng: 7.35,
+                max_lng: 7.36,
+            },
+            start_lat: start.map(|(lat, _)| lat),
+            start_lng: start.map(|(_, lng)| lng),
+            date: 1_788_000_000.0,
+            name: "Morning run".into(),
+            distance: 10_000.0,
+            duration: 3_600,
+        }
+    }
+
+    /// Scenario: the map read stores where each ride began, from its
+    /// signature, and an activity with no signature has none.
+    ///
+    /// Expected behaviour: the mark sits at the stored start, else at the
+    /// centre of the bounds, and a start with a non-finite coordinate is no
+    /// start at all. A mark carries its sport's family and its date.
+    #[test]
+    fn a_mark_sits_at_the_stored_start_or_else_the_bounds_centre() {
+        let at = |start| ActivityMark::of(&kept(start)).map(|m| (m.longitude, m.latitude));
+
+        assert_eq!(at(Some((46.21, 7.351))), Some((7.351, 46.21)));
+        assert_eq!(at(None), Some((7.355, 46.2)));
+        assert_eq!(at(Some((f64::NAN, 7.351))), Some((7.355, 46.2)));
+        assert_eq!(at(Some((46.21, f64::INFINITY))), Some((7.355, 46.2)));
+
+        let mark = ActivityMark::of(&kept(None)).expect("a mark");
+        assert_eq!(mark.family, crate::FfiSportFamily::Run);
+        assert_eq!(mark.date, 1_788_000_000);
+    }
+
+    /// Scenario: an activity whose bounds hold no finite coordinate either.
+    ///
+    /// Expected behaviour: it has no mark, since a non-finite position makes
+    /// the renderer draw nothing for it, or fail.
+    #[test]
+    fn an_activity_with_nowhere_finite_has_no_mark() {
+        let mut activity = kept(None);
+        activity.bounds.min_lng = f64::NAN;
+        assert_eq!(ActivityMark::of(&activity), None);
+    }
+
+    /// Scenario: the marks are written for a clustered source.
+    ///
+    /// Expected behaviour: one `Point` per mark at six places, `[lng, lat]`,
+    /// with `id`, `family` and `date` and no feature id, and the empty
+    /// collection for none.
+    #[test]
+    fn the_marks_are_points_with_their_family_and_date() {
+        let mark = ActivityMark::of(&kept(Some((46.21, 7.351)))).expect("a mark");
+        let text = marks_collection(&[mark]);
+        let value: serde_json::Value = serde_json::from_str(&text).expect("JSON");
+        let feature = &value["features"][0];
+
+        assert!(feature.get("id").is_none());
+        assert_eq!(feature["properties"]["id"], "a1");
+        assert_eq!(feature["properties"]["family"], "Run");
+        assert_eq!(feature["properties"]["date"], 1_788_000_000_i64);
+        assert_eq!(feature["geometry"]["type"], "Point");
+        assert_eq!(
+            feature["geometry"]["coordinates"],
+            serde_json::json!([7.351, 46.21])
+        );
+        assert_eq!(marks_collection(&[]), EMPTY_COLLECTION);
+    }
+}
+
+#[cfg(test)]
+mod line_tests {
+    use super::*;
+
+    fn point(latitude: f64, longitude: f64) -> GpsPoint {
+        GpsPoint {
+            latitude,
+            longitude,
+            elevation: None,
+        }
+    }
+
+    /// Scenario: the map picks and lights an activity's full track by its feature id, and a line
+    /// read off no activity keeps the bare feature.
+    ///
+    /// Expected behaviour: an activity's line carries its id as the feature's `id` and as
+    /// `properties.id`, the key the source promotes to the feature id; the plain line carries
+    /// neither; an activity under two finite points has no line, so the empty collection.
+    #[test]
+    fn an_activity_line_carries_its_id_as_the_feature_id() {
+        let points = [point(46.2, 7.35), point(46.21, 7.36)];
+
+        let value: serde_json::Value =
+            serde_json::from_str(&activity_line_feature(&points, "a/1")).expect("JSON");
+        assert_eq!(value["id"], "a/1");
+        assert_eq!(value["properties"]["id"], "a/1");
+        assert_eq!(value["geometry"]["type"], "LineString");
+
+        let plain: serde_json::Value = serde_json::from_str(&line_feature(&points)).expect("JSON");
+        assert!(plain.get("id").is_none());
+        assert_eq!(plain["properties"], serde_json::json!({}));
+
+        assert_eq!(activity_line_feature(&points[..1], "a1"), EMPTY_COLLECTION);
     }
 }

@@ -11,23 +11,23 @@ use super::ride_parts::Part;
 
 /// The stored points. Raised by a change to the file decoder, to the
 /// preparation in `net/garmin/ingest.rs` or to the track codec.
-pub const TRACK: i64 = 1;
+pub const TRACK: i64 = 2;
 
 /// The sample series. Raised by a change to the file decoder, to the
 /// preparation in `net/garmin/ingest.rs` or to the series codec.
-pub const SERIES: i64 = 1;
+pub const SERIES: i64 = 2;
 
 /// The laps or intervals. Raised by a change to the file decoder or to the
 /// preparation that reads laps from a source.
-pub const LAPS: i64 = 1;
+pub const LAPS: i64 = 3;
 
 /// The load, intensity and the other scored numbers. Raised by a change to the
-/// scoring.
-pub const FIGURES: i64 = 3;
+/// scoring or to the file decoder whose samples it scores.
+pub const FIGURES: i64 = 5;
 
 /// The time in each zone. Raised by a change to how a ride is binned into
-/// zones.
-pub const ZONES: i64 = 2;
+/// zones or to the file decoder whose samples are binned.
+pub const ZONES: i64 = 3;
 
 /// The exercise sets. Raised by a change to how a source's sets are read.
 pub const STRENGTH: i64 = 1;

@@ -67,6 +67,12 @@ export interface RecordingLibraryEntry {
   streamsPath?: string;
   activityType: ActivityType;
   name: string;
+  /**
+   * Whether the athlete changed the name on the review screen. False is the
+   * suggestion left alone, and absent is an entry saved before the answer was
+   * kept, which reads as typed unless its name is the suggestion.
+   */
+  nameTyped?: boolean | null;
   startTime: number; // ms epoch
   durationSeconds: number;
   distanceMeters: number;

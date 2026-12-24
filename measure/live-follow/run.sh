@@ -10,6 +10,9 @@
 # corpus's folded catalogue between runs. The rules are tuned with LF_* variables,
 # and LF_CORPORA takes "library", "public" or both.
 #
+# LF_DEVICE=1 runs the device rules, which keep a following that leaves the line.
+# The unit tests in the probe run without --ignored: drop it and pass `live_follow_measure::tests`.
+#
 # The probe is copied into the engine crate and removed again.
 set -eu
 HERE=$(cd "$(dirname "$0")" && pwd)

@@ -9,7 +9,7 @@ import { lineName } from '@/features/fitness';
 import { formatDuration, formatLoad } from '@/shared/format/format';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { WorkoutStepBar } from '@/shared/ui/WorkoutStepBar';
-import { colors, darkColors, iconSize, opacity, spacing, typography, stroke } from '@/theme';
+import { colors, darkColors, iconSize, spacing, typography, stroke } from '@/theme';
 import { Row, Txt } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { Card } from '@/shared/ui/Card';
@@ -128,7 +128,7 @@ const WorkoutCard = React.memo(function WorkoutCard({
           : '';
 
   return (
-    <View style={[styles.workoutCard, isTomorrow && styles.dimmed]}>
+    <View style={styles.workoutCard}>
       {isTomorrow ? (
         <Txt role="caption" tone="secondary" testID="insights-workout-tomorrow">
           {t('routeIntelligence.tomorrow', 'Tomorrow')}
@@ -203,9 +203,6 @@ const styles = StyleSheet.create({
   },
   workoutCard: {
     marginBottom: spacing.xs,
-  },
-  dimmed: {
-    opacity: opacity.dim,
   },
   workoutMeta: {
     ...typography.bodyCompact,

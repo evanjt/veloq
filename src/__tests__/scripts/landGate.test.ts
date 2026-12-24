@@ -576,6 +576,9 @@ describe('landing gate lanes', () => {
     'widget/ios/Widget.swift',
     'push/ios/Service.swift',
     'watch/garmin/source/App.mc',
+    'modules/veloq-recording-notification/android/src/main/java/VeloqRecordingNotificationModule.kt',
+    'modules/veloq-widget/ios/VeloqImportTask.swift',
+    'oauth-proxy/src/webhook.ts',
     'app.config.js',
   ])('plans the contract suites lane when a landing changes only %s', (path) => {
     const { root } = fixture();
@@ -1279,6 +1282,26 @@ describe('canary engine test lane', () => {
     });
     expect(result.status).not.toBe(0);
     expect(`${result.stdout}${result.stderr}`).toContain('--- gate: rust-crates failed');
+  });
+
+  it('runs the relay tests of veloq-link and the tests of veloq-python in the crates lane', () => {
+    const { root, calls } = fixtureWithCargo();
+    write(root, 'bin/cargo', `#!/bin/sh\necho "$*" >> ${calls}\nexit 0\n`);
+    const result = spawnSync('sh', ['scripts/land-gate.sh', '--canary'], {
+      cwd: root,
+      env: {
+        ...gitFreeEnv(),
+        PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+        VELOQ_LAND_PATHS: 'modules/veloqrs/rust/veloq-unseal/src/lib.rs',
+      },
+      encoding: 'utf8',
+      timeout: 60_000,
+    });
+    expect(result.status).toBe(0);
+    const runs = readFileSync(calls, 'utf8').trim().split('\n');
+    const link = runs.find((line) => line.includes('-p veloq-link '));
+    expect(link).toMatch(/--features [^ ]*\brelay\b/);
+    expect(runs.some((line) => line.includes('-p veloq-python'))).toBe(true);
   });
 
   it('runs every engine test binary, not the library alone', () => {

@@ -136,6 +136,8 @@ export interface SaveRecordingParams {
   manualEntry?: ManualActivityData | undefined;
   activityType: ActivityType;
   name: string;
+  /** Whether the athlete changed the name, which a recording that joins another row gives it. */
+  nameTyped?: boolean | undefined;
   startTime: number;
   durationSeconds: number;
   distanceMeters: number;
@@ -256,6 +258,7 @@ export async function saveRecording(
       engineActivityId,
       activityType: params.activityType,
       name: params.name,
+      nameTyped: params.nameTyped,
       startTime: params.startTime,
       durationSeconds: params.durationSeconds,
       distanceMeters: params.distanceMeters,
@@ -298,13 +301,28 @@ export async function listRecordings(): Promise<RecordingLibraryEntry[]> {
 }
 
 /**
- * Whether a recorded ride in the library starts inside this window. Read in
- * place, so a caller can decide before anything else moves.
+ * Whether a phone recording in the rows is this activity: one starting at its
+ * start, or at its start plus one of its own sample times, which is where a
+ * trimmed save begins. Another activity inside the same span is not it, and a
+ * Garmin row is the watch's copy, never the phone's.
  */
-export function holdsRecordingStartingIn(from: number, to: number): boolean {
-  return store()
-    .listRecordings()
-    .some((row) => row.kind !== 'manual' && row.startTime >= from && row.startTime <= to);
+export function rowsHoldActivity(
+  rows: readonly { kind: string; startTime: number }[],
+  startTime: number,
+  sampleTimes: readonly number[]
+): boolean {
+  const offsets = new Set<number>([0]);
+  for (const t of sampleTimes) offsets.add(Math.round(t * 1000));
+  return rows.some((row) => {
+    if (row.kind !== 'fit') return false;
+    const offset = Math.round(row.startTime - startTime);
+    return offsets.has(offset) || offsets.has(offset - 1) || offsets.has(offset + 1);
+  });
+}
+
+/** Whether the library holds the activity that started at `startTime` and sampled at `sampleTimes`. */
+export function holdsRecordedActivity(startTime: number, sampleTimes: readonly number[]): boolean {
+  return rowsHoldActivity(store().listRecordings(), startTime, sampleTimes);
 }
 
 export async function getRecording(id: string): Promise<RecordingLibraryEntry | null> {

@@ -18,6 +18,8 @@ export interface ReviewSessionSnapshot {
   sessionId: number | null;
   startTime: number | null;
   stopTime: number | null;
+  /** Every sample the ride took, whatever the save trims. */
+  streams: { time: readonly number[] };
   status: string;
   mode: string | null;
   savedToLibrary: boolean;
@@ -29,6 +31,8 @@ export interface ReviewedRecording {
   isManual: boolean;
   type: ActivityType;
   name: string;
+  /** The athlete changed the name field, rather than leaving the suggestion. */
+  nameTyped?: boolean;
   summary: {
     duration: number;
     distance: number;
@@ -79,7 +83,7 @@ export type ReviewSaveEffects = {
   markSavedToLibrary: (owner: string, sessionId: number) => void;
   resetSession: () => void;
   clearBackup: (owner: string, sessionId: number) => Promise<void>;
-  libraryHolds: (from: number, to: number) => boolean;
+  libraryHolds: (startTime: number, sampleTimes: readonly number[]) => boolean;
   writeFit: (params: {
     activityType: ActivityType;
     startTime: Date;
@@ -120,16 +124,17 @@ const SAVED_LOCALLY_FALLBACK =
   'Activity saved on this device. Upload it any time from My recordings.';
 
 /**
- * Whether the library already holds this stopped ride. A library that cannot
+ * Whether the library already holds this stopped ride, matched on its own start
+ * and sample times, never on a window another activity may share. A library that cannot
  * be read holds nothing: the ride is saved rather than dropped on a failed read.
  */
 function libraryHoldsStoppedRide(
-  session: { startTime: number | null; stopTime: number | null },
+  session: { startTime: number | null; streams: { time: readonly number[] } },
   effects: ReviewSaveEffects
 ) {
   if (session.startTime === null) return false;
   try {
-    return effects.libraryHolds(session.startTime, session.stopTime ?? Date.now());
+    return effects.libraryHolds(session.startTime, session.streams.time);
   } catch {
     return false;
   }
@@ -148,6 +153,7 @@ export async function saveReviewedRecording(
     isManual,
     type,
     name,
+    nameTyped = false,
     summary,
     notes,
     rpe,
@@ -255,6 +261,7 @@ export async function saveReviewedRecording(
         },
         activityType: type,
         name,
+        nameTyped,
         startTime: manualStart,
         durationSeconds: summary.duration,
         distanceMeters: summary.distance,
@@ -337,6 +344,7 @@ export async function saveReviewedRecording(
         fitBuffer,
         activityType: type,
         name,
+        nameTyped,
         startTime: adjustedStart.getTime(),
         durationSeconds: summary.duration,
         distanceMeters: summary.distance,

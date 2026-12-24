@@ -12,6 +12,23 @@ pub(crate) fn day_count(date: chrono::NaiveDate) -> i64 {
     i64::from(date.num_days_from_ce() - UNIX_EPOCH_CE_DAY)
 }
 
+/// Whole calendar days from `day_wall` to `now_wall`, both in the zoneless wall clock an
+/// activity's date is recorded in. Midnight is the boundary, not 24 hours, and a day in the
+/// future counts as today.
+pub(crate) fn calendar_days_since(day_wall: i64, now_wall: i64) -> u32 {
+    (now_wall.div_euclid(SECONDS_PER_DAY) - day_wall.div_euclid(SECONDS_PER_DAY)).max(0) as u32
+}
+
+/// The wall clock a true instant reads on this device, as the zoneless seconds an activity's
+/// date is recorded in.
+pub(crate) fn wall_of_instant(instant: i64) -> i64 {
+    use chrono::TimeZone;
+    chrono::Local
+        .timestamp_opt(instant, 0)
+        .single()
+        .map_or(instant, |at| at.naive_local().and_utc().timestamp())
+}
+
 /// Now, twice: the true instant the snapshot is stamped with, and the same
 /// moment as the zoneless wall clock an activity's date is recorded in.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -164,5 +181,39 @@ mod boot_clock_tests {
         let first = boot_elapsed_ms();
         std::thread::sleep(std::time::Duration::from_millis(50));
         assert!(boot_elapsed_ms() - first >= 50.0);
+    }
+}
+
+#[cfg(test)]
+mod calendar_day_tests {
+    use super::*;
+
+    const DAY: i64 = SECONDS_PER_DAY;
+
+    #[test]
+    fn yesterday_evening_read_next_morning_is_one_day_ago() {
+        let n = 20_000 * DAY;
+        assert_eq!(calendar_days_since(n + 18 * 3600, n + DAY + 8 * 3600), 1);
+    }
+
+    #[test]
+    fn monday_evening_read_thursday_morning_is_three_days_ago() {
+        let monday = 20_000 * DAY;
+        assert_eq!(
+            calendar_days_since(monday + 18 * 3600, monday + 3 * DAY + 7 * 3600),
+            3
+        );
+    }
+
+    #[test]
+    fn earlier_the_same_day_and_the_future_are_today() {
+        let n = 20_000 * DAY;
+        assert_eq!(calendar_days_since(n + 60, n + 23 * 3600), 0);
+        assert_eq!(calendar_days_since(n + 3 * DAY, n), 0);
+    }
+
+    #[test]
+    fn days_before_the_epoch_count_by_floor() {
+        assert_eq!(calendar_days_since(-60, 60), 1);
     }
 }

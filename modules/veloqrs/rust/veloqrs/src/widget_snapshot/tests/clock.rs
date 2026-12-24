@@ -135,6 +135,33 @@ fn label(ctx: &FfiWidgetContext, ride_date: i64, now_wall_seconds: i64) -> Strin
         .date_label
 }
 
+#[test]
+fn the_latest_activity_carries_the_word_for_each_following_day() {
+    let latest = compose(&data(RIDE), &english(), at_wall(LOCAL_NOW))
+        .latest
+        .unwrap();
+    assert_eq!(latest.date_day, RIDE.div_euclid(DAY));
+    assert_eq!(latest.date_labels.len(), 8);
+    assert_eq!(latest.date_labels[0], "Today");
+    assert_eq!(latest.date_labels[1], "Yesterday");
+    assert_eq!(latest.date_labels[2], "Saturday");
+    assert_eq!(latest.date_labels[6], "Saturday");
+    assert_eq!(latest.date_labels[7], "Sep 12");
+    for (age, word) in latest.date_labels.iter().enumerate() {
+        let now = RIDE.div_euclid(DAY) * DAY + age as i64 * DAY + 3_600;
+        assert_eq!(word, &label(&english(), RIDE, now), "age {age}");
+    }
+}
+
+#[test]
+fn an_activity_with_no_date_carries_no_day_words() {
+    let latest = compose(&data(0), &context(), at_wall(LOCAL_NOW))
+        .latest
+        .unwrap();
+    assert_eq!(latest.date_day, 0);
+    assert!(latest.date_labels.is_empty());
+}
+
 // Expected values are worked from the calendar: 2026-09-14 and 2026-09-07 are Mondays.
 const MONDAY_14TH: i64 = 1_789_344_000;
 const MONDAY_7TH: i64 = 1_788_739_200;

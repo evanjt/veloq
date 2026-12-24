@@ -198,7 +198,8 @@ async function render(
   id: string | null,
   query: [string, string][] = [],
   phoneAnswer: (method: string) => unknown = (method) => answer(method),
-  methods?: readonly string[]
+  methods?: readonly string[],
+  transfer: object = snapshot
 ) {
   const phone = fakePhone(phoneAnswer, methods);
   let root!: ReactTestRenderer;
@@ -207,7 +208,7 @@ async function render(
       phone.wrap(
         <LibraryPage
           session={session}
-          snapshot={snapshot}
+          snapshot={transfer as never}
           route={{ screen: 'library', id, query }}
         />
       )
@@ -856,6 +857,48 @@ describe('connectPageLibrary', () => {
       for (const key of Object.values(VARIABLE_LABELS)) {
         expect(i18n.t(key as never)).not.toBe(key);
       }
+    });
+  });
+
+  describe('the export pane, translated as the page translates it', () => {
+    const bundle = Object.fromEntries(
+      namespaces
+        .filter((name) => name in enGB)
+        .map((name) => [name, enGB[name as keyof typeof enGB]])
+    );
+    const i18n = createInstance();
+
+    beforeAll(async () => {
+      useVariant('react-i18next', 0);
+      await i18n.use(initReactI18next).init({
+        lng: 'en-GB',
+        resources: { 'en-GB': { translation: bundle } } as never,
+        interpolation: { escapeValue: false },
+        initAsync: false,
+      });
+    });
+
+    afterAll(() => {
+      useVariant('react-i18next', 1);
+    });
+
+    it('names the activities a building export has written, and no placeholder', async () => {
+      const root = await render('export', [], undefined, undefined, {
+        ...snapshot,
+        libraryExport: {
+          phase: 'building',
+          rides: 10,
+          ridesDone: 3,
+          written: 0,
+          bytes: 0,
+          unreadableOriginals: [],
+          error: null,
+        },
+      });
+      const line = textOf(root.root.findByProps({ id: 'export-status' }));
+      expect(line).toBe('The phone is writing the archive: 3 of 10 activities');
+      expect(line).not.toMatch(/\{\{/);
+      root.unmount();
     });
   });
 });

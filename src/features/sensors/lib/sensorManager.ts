@@ -67,6 +67,7 @@ import {
 import { applyRscFrame } from './runningPod';
 import { createCrankCadenceCalculator } from './cadence';
 import { stopSimulatedSensors } from './simulatedSensors';
+import { needsPairingHere } from './sensorHome';
 import type { KnownSensor } from '../types';
 import type { BleManager, ConnectionOptions } from 'react-native-ble-plx';
 
@@ -170,6 +171,7 @@ function radioBlocksConnect(): boolean {
 }
 
 function recordAccess(outcome: BleAccess): void {
+  const wasRefused = bleState.access === 'denied' || bleState.access === 'blocked';
   bleState.access = outcome;
   // A refusal a scan error reported is superseded by a grant, so the adapter
   // is read again rather than trusted.
@@ -187,6 +189,17 @@ function recordAccess(outcome: BleAccess): void {
       });
   }
   publishAvailability();
+  // A grant that follows a refusal connects the session's paired sensors, since
+  // nothing else does once the athlete is back from the settings or has pressed
+  // Allow. A grant before the session starts is connected by the session's own
+  // connect, which `connectSessionSensors` then finds already in flight.
+  if (
+    wasRefused &&
+    (outcome === 'granted' || outcome === 'needsLocation') &&
+    sessionOwnsConnections()
+  ) {
+    connectSessionSensors(true);
+  }
 }
 
 /**
@@ -282,8 +295,10 @@ export async function startScan(): Promise<void> {
     return;
   }
 
-  // One scan runs at a time, so this one replaces a search for a sensor and
-  // `noteSeen` below keeps serving it.
+  // One scan runs at a time. The library does not replace a running scan, and on
+  // Android the old one could then never be stopped, so a search for a sensor is
+  // stopped first. `noteSeen` below keeps serving it.
+  if (bleState.nativeScan !== 'none') stopNativeScan();
   bleState.nativeScan = 'athlete';
   ble.startDeviceScan(SCANNED_SERVICES, { allowDuplicates: false }, (error, device) => {
     if (generation !== scanGeneration) return;
@@ -520,6 +535,8 @@ function connectAndSubscribe(
   mode: ConnectMode = 'direct',
   options: { freshTable?: boolean } = {}
 ): Promise<void> {
+  // An id another phone made names nothing here, so a connect by it only fails.
+  if (needsPairingHere(sensor, useSensorStore.getState().pairedOn)) return Promise.resolve();
   const generation = connectGenerations.get(sensor.id) ?? 0;
   const inFlight = pendingConnects.get(sensor.id);
   if (inFlight && inFlight.generation === generation) return inFlight.done;
@@ -811,9 +828,19 @@ export function releaseSensors(holder: SensorHolder, options?: { immediate?: boo
 export async function connectKnownSensors(): Promise<void> {
   if (holders.size === 0) holdSensors('session');
   pairingConnections.clear();
-  const { knownSensors } = useSensorStore.getState();
+  connectSessionSensors(false);
+}
+
+/**
+ * Connect each paired sensor the athlete has not dropped for this session.
+ * `skipConnected` leaves out a sensor that already has a store entry, so a
+ * grant does not start a second connect beside a reconnect that owns it.
+ */
+function connectSessionSensors(skipConnected: boolean): void {
+  const { knownSensors, connections } = useSensorStore.getState();
   for (const sensor of knownSensors) {
     if (droppedForSession.has(sensor.id)) continue;
+    if (skipConnected && connections[sensor.id]) continue;
     connectAndSubscribe(sensor, 0);
   }
 }

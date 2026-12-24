@@ -7,7 +7,7 @@ import { backupKey } from '@/features/settings/lib/backup/backupKey';
 import { goBack } from '@/shared/app/navigation';
 import { savePasswordCredential } from '@/shared/native/passwordManager';
 import { shareSecretText } from '@/shared/native/shareFile';
-import { chooseAction, confirmAction } from '@/shared/ui/dialog';
+import { chooseAction, confirmAction, inform } from '@/shared/ui/dialog';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { hideAppPicture, holdAppSecure, initialLockState, reduceLock, useAppLock } from '@/shared/app/appLock';
 
@@ -20,6 +20,7 @@ const mockVault = new Map<string, string>();
 const mockRecoveryKeys = ['ABCDEFGHJKLMNPQR', 'STUVWXYZ23456789'];
 const mockMade = { count: 0 };
 const mockVaultReads = { fails: false };
+const mockVaultWrites = { fails: false };
 const mockMarker: { keyId: string | null } = { keyId: null };
 const mockNow = { current: new Date('2026-12-21T09:00:00') };
 
@@ -54,6 +55,7 @@ jest.mock('@/features/settings/lib/backup/backupKey', () => {
           return mockVault.get('entry') ?? null;
         },
         write: async (value: string) => {
+          if (mockVaultWrites.fails) throw new Error('keychain refused the write');
           mockVault.set('entry', value);
         },
         remove: async () => {
@@ -146,6 +148,7 @@ describe('RecoveryKeyScreen', () => {
     mockVault.clear();
     mockMade.count = 0;
     mockVaultReads.fails = false;
+    mockVaultWrites.fails = false;
     mockMarker.keyId = null;
     mockNow.current = new Date('2026-12-21T09:00:00');
     useAppLock.setState(initialLockState({ on: false, askAfterMs: 0 }), true);
@@ -658,5 +661,65 @@ describe('RecoveryKeyScreen', () => {
 
     expect(screen.queryByTestId('recovery-key-groups')).toBeNull();
     expect(screen.getByTestId('recovery-key-unlock')).toBeTruthy();
+  });
+
+  /**
+   * Scenario: the phone has lost its key and the keychain refuses to write a new one.
+   *
+   * Expected behaviour: Make a new key says the phone could not store it, rather than doing nothing.
+   */
+  it('says the phone could not store a new key when the keychain refuses the write', async () => {
+    mockMarker.keyId = 'abababababababab';
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(screen.getByTestId('recovery-key-lost')).toBeTruthy());
+    mockVaultWrites.fails = true;
+
+    fireEvent.press(screen.getByTestId('recovery-key-make-new'));
+
+    await waitFor(() =>
+      expect(inform).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'backup.recoveryKeyNotStoredTitle' })
+      )
+    );
+    expect(screen.queryByTestId('recovery-key-groups')).toBeNull();
+  });
+
+  /**
+   * Scenario: the athlete types the groups of their key correctly and the keychain then fails.
+   *
+   * Expected behaviour: the screen says the phone could not store the result, keeps what was typed
+   * and never says the groups do not match.
+   */
+  it('does not call correct groups wrong when the keychain write fails', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    fireEvent.press(screen.getByTestId('recovery-key-check'));
+    fireEvent.changeText(screen.getByTestId('recovery-key-confirm-0'), 'ABCD');
+    fireEvent.changeText(screen.getByTestId('recovery-key-confirm-1'), 'EFGH');
+    mockVaultWrites.fails = true;
+
+    fireEvent.press(screen.getByTestId('recovery-key-confirm'));
+
+    await waitFor(() =>
+      expect(inform).toHaveBeenCalledWith(
+        expect.objectContaining({ title: 'backup.recoveryKeyNotStoredTitle' })
+      )
+    );
+    expect(screen.queryByText('backup.recoveryKeyConfirmWrong')).toBeNull();
+    expect(screen.getByTestId('recovery-key-confirm-0').props.value).toBe('ABCD');
+    expect(goBack).not.toHaveBeenCalled();
+  });
+
+  it('still says a typed group that does not match is wrong', async () => {
+    render(<RecoveryKeyScreen />);
+    await waitFor(() => expect(shownGroups()).toBe(SHOWN_FIRST));
+    fireEvent.press(screen.getByTestId('recovery-key-check'));
+    fireEvent.changeText(screen.getByTestId('recovery-key-confirm-0'), 'ABCD');
+    fireEvent.changeText(screen.getByTestId('recovery-key-confirm-1'), 'XXXX');
+
+    fireEvent.press(screen.getByTestId('recovery-key-confirm'));
+
+    expect(await screen.findByText('backup.recoveryKeyConfirmWrong')).toBeTruthy();
+    expect(inform).not.toHaveBeenCalled();
   });
 });

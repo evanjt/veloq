@@ -641,9 +641,20 @@ spawn_collector() {
     mv "$state/bin/$f.new" "$state/bin/$f"
   done
   cp "$report_lib" "$state/bin/garmin-background-report.mjs"
-  GARMIN_BG_DIR=$state setsid nohup "$state/bin/measure-garmin-background.sh" _collector \
-    </dev/null >"$state/collector.log" 2>&1 &
-  env_set collector_pid "$!"
+  mkdir -p "$state/bin/lib"
+  cp "$here/lib/detached-unit.sh" "$state/bin/lib/detached-unit.sh"
+  . "$here/lib/detached-unit.sh"
+  # A unit of its own, so a kill of the emulator's scope leaves the collector
+  # alive to start it again.
+  veloq_detach "veloq-garmin-bg-collector-$(printf '%s' "$state" | cksum | cut -d' ' -f1)" \
+    "$state/collector.log" env GARMIN_BG_DIR="$state" "$state/bin/measure-garmin-background.sh" _collector
+  env_set collector_pid "$VELOQ_DETACH_PID"
+  env_set collector_mode "$VELOQ_DETACH_MODE"
+  # A collector in the caller's own cgroup dies with the caller's job scope.
+  if [ "$VELOQ_DETACH_MODE" = unit ] && [ -n "$VELOQ_DETACH_PID" ] &&
+    [ "$(veloq_cgroup_of "$VELOQ_DETACH_PID")" = "$(veloq_cgroup_of $$)" ]; then
+    die "the collector runs in this shell's cgroup and would die with it"
+  fi
 }
 
 # ---------------------------------------------------------------- the collector
@@ -652,8 +663,11 @@ spawn_collector() {
 # emulator under a build. The same image is started again, its idle state set
 # again, and the restart is written down, because a restart is a break in the
 # measurement the report must show.
+heartbeat() { printf '%s\n' "$(now_ms)" >"$state/heartbeat"; }
+
 revive() {
   load_serial
+  heartbeat
   emulator_up && return 0
   say "emulator $serial is gone, starting $avd again"
   printf '%s\t%s\n' "$(now_ms)" "$serial" >>"$state/restarts.tsv"
@@ -665,6 +679,7 @@ sleep_until_ms() {
   while [ "$(now_ms)" -lt "$1" ]; do
     left=$((($1 - $(now_ms)) / 1000))
     [ "$left" -gt 300 ] && left=300
+    heartbeat
     sleep "$((left > 0 ? left : 1))"
     revive || say "could not revive the emulator, trying again at the next wake"
   done
@@ -790,6 +805,12 @@ cmd_status() {
   records=0
   if [ -n "$latest" ] && [ -f "$latest/checks.tsv" ]; then
     records=$(awk -F'\t' 'NR == 1 { for (i = 1; i <= NF; i++) if ($i == "trigger") t = i; next } $t == "background"' "$latest/checks.tsv" | wc -l)
+  fi
+  beat=$(cat "$state/heartbeat" 2>/dev/null || true)
+  if [ -n "$beat" ]; then
+    printf 'collector last woke %s\n' "$(date -u -d "@$((beat / 1000))" +%Y-%m-%dT%H:%M:%SZ)"
+  else
+    printf 'collector has not woken yet\n'
   fi
   printf 'background check records in the newest sample: %s\n' "$records"
   [ "$records" -ge 1 ] || ok=1

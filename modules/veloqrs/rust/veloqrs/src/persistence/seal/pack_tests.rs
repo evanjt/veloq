@@ -392,3 +392,23 @@ fn the_manifest_vector_lists_the_activity_object_it_names() {
         "the writer no longer produces the manifest fixture's bytes"
     );
 }
+
+/// Scenario: a listing names each file beside a ride's original, and a reader
+/// turns the name back into the kind that wrote it.
+///
+/// Expected behaviour: every extra kind reads back from its own file name, at
+/// every number, and a name that is not one of those files reads as none.
+#[test]
+fn every_extra_kind_reads_back_from_the_name_it_is_written_under() {
+    for format in ["fit", "gpx", "tcx", "health"] {
+        for n in [1, 2, 300] {
+            let kind = EntryKind::extra_of_format(format, n).unwrap();
+            assert_eq!(EntryKind::extra_named(&kind.file_name()), Some(kind));
+        }
+    }
+    assert_eq!(EntryKind::extra_named("original.health.json"), None);
+    assert_eq!(EntryKind::extra_named("original.health"), None);
+    assert_eq!(EntryKind::extra_named("original-2.bin"), None);
+    assert_eq!(EntryKind::extra_named("original-x.fit"), None);
+    assert_eq!(EntryKind::extra_named("streams.bin"), None);
+}

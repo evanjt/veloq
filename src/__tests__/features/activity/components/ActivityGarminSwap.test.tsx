@@ -16,7 +16,6 @@ import * as engine from '@/shared/native/garminSwap';
 import { confirmAction } from '@/shared/ui/dialog';
 import * as recording from '@/features/recording';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
-import { switchToApiKeySignIn } from '@/features/auth';
 
 configure({ defaultIncludeHiddenElements: true });
 
@@ -40,15 +39,14 @@ jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
   useQueryClient: () => ({}),
 }));
-jest.mock('@/features/auth', () => ({ switchToApiKeySignIn: jest.fn() }));
+const mockSwitchToApiKey = jest.fn();
 jest.mock('@/features/recording', () => {
   const { Pressable, Text } = require('react-native');
   const R = require('react');
   return {
     useWriteAccessMissing: jest.fn(),
     usePermissionUpgrade: jest.fn(),
-    useSwitchToApiKey: jest.requireActual('@/features/recording/hooks/useSwitchToApiKey')
-      .useSwitchToApiKey,
+    useSwitchToApiKey: () => ({ switchToApiKey: mockSwitchToApiKey, keySheet: null }),
     UseApiKeyButton: jest.requireActual('@/features/recording/components/UseApiKeyButton')
       .UseApiKeyButton,
     GrantAccessButton: ({ onPress, testID }: { onPress: () => void; testID?: string }) =>
@@ -69,7 +67,6 @@ const confirm = confirmAction as jest.Mock;
 const writeMissing = recording.useWriteAccessMissing as jest.Mock;
 const upgradeHook = recording.usePermissionUpgrade as jest.Mock;
 const upgrade = jest.fn();
-const switchMock = jest.mocked(switchToApiKeySignIn);
 
 beforeEach(() => {
   jest.resetAllMocks();
@@ -84,7 +81,6 @@ beforeEach(() => {
     error: null,
     offersApiKey: false,
   });
-  switchMock.mockResolvedValue(undefined);
 });
 
 describe('ActivityGarminSwap', () => {
@@ -246,9 +242,9 @@ describe('the API key route on a failed upgrade', () => {
     render(<ActivityGarminSwap activityId="i1" />);
 
     expect(await screen.findByText('login.oauthUnreachable')).toBeTruthy();
-    fireEvent.press(screen.getByText('recording.signOutForApiKey'));
+    fireEvent.press(screen.getByText('recording.useApiKeyButton'));
 
-    await waitFor(() => expect(switchMock).toHaveBeenCalledTimes(1));
+    await waitFor(() => expect(mockSwitchToApiKey).toHaveBeenCalledTimes(1));
   });
 
   it('offers no API key route when the sign-in service answered', async () => {
@@ -257,18 +253,6 @@ describe('the API key route on a failed upgrade', () => {
     render(<ActivityGarminSwap activityId="i1" />);
 
     expect(await screen.findByText('login.oauthUnreachable')).toBeTruthy();
-    expect(screen.queryByText('recording.signOutForApiKey')).toBeNull();
-  });
-
-  it('shows a failed sign-out in the same status line in place of the upgrade error', async () => {
-    failedUpgrade(true);
-    state.mockResolvedValue(FfiSwapState.Available);
-    switchMock.mockRejectedValueOnce(new Error('storage unavailable'));
-    render(<ActivityGarminSwap activityId="i1" />);
-
-    fireEvent.press(await screen.findByText('recording.signOutForApiKey'));
-
-    expect(await screen.findByText('alerts.failedToDisconnect')).toBeTruthy();
-    expect(screen.queryByText('login.oauthUnreachable')).toBeNull();
+    expect(screen.queryByText('recording.useApiKeyButton')).toBeNull();
   });
 });

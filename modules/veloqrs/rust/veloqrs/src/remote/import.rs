@@ -675,13 +675,19 @@ pub fn frame(browser: &str, bytes: &[u8]) -> Frame {
 /// of its own, which stores nothing. Its status reads `scanning` until the scan
 /// ends. A library export is restored instead, as one picked on the phone is,
 /// and its status reads `running` until the restore ends. A library export
-/// that arrives while another import runs is kept for a later commit.
-pub fn commit(browser: &str, id: u32) -> Result<(), String> {
+/// that arrives while another import runs is kept for a later commit. A restore replaces
+/// settings and names, so it needs the edit right beside the import right, and a link without it
+/// is refused with the missing right named before anything starts. Answers whether a restore
+/// started.
+pub fn commit(browser: &str, id: u32) -> Result<bool, String> {
     let install = crate::persistence::engine_install();
     let mut restoring = false;
     let path = commit_shared(&SPOOLS, browser, id, digest_of, |ready| {
         if !crate::net::import::is_library_export(ready) {
             return Ok(());
+        }
+        if let Some(refusal) = restore_refusal(browser) {
+            return Err(refusal);
         }
         let ready = ready.to_path_buf();
         // The stage is in place before the restore can end and record itself.
@@ -699,7 +705,7 @@ pub fn commit(browser: &str, id: u32) -> Result<(), String> {
         Ok(())
     })?;
     if restoring {
-        return Ok(());
+        return Ok(true);
     }
     with_spools(|spools| spools.hand(browser, id, path.clone()));
     crate::threads::spawn_named("veloq-link-scan", move || {
@@ -712,7 +718,18 @@ pub fn commit(browser: &str, id: u32) -> Result<(), String> {
             let _ = std::fs::remove_file(&path);
         }
     });
-    Ok(())
+    Ok(false)
+}
+
+/// The reply that refuses a library restore from `browser`, none when its link holds the right
+/// a restore needs. The rights table owns which right that is.
+fn restore_refusal(browser: &str) -> Option<String> {
+    let held = crate::persistence::settings_conn::with_settings_conn(|conn| {
+        crate::persistence::linked_devices::scope_of(conn, browser, super::service::now())
+    })
+    .and_then(Result::ok)
+    .flatten();
+    super::scope::refusal_for(held, super::scope::LIBRARY_RESTORE)
 }
 
 /// `import.confirm` for `browser`: store what the scan of import `id` classed

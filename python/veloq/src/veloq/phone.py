@@ -108,7 +108,8 @@ class Phone:
 
         `form` is `fit` or `gpx` (a zip of one file a ride), `table` (a CSV of the
         activity list), `decrypted` (the record and every ride, open) or `encrypted`.
-        `since` and `until` are Unix seconds, `sports` the feed's sport families.
+        `since` and `until` are local wall-clock seconds, the clock read as UTC (the space
+        activity dates are stored in), `sports` the feed's sport families.
         `progress(event)` hears `building`, `reading`, `waiting` and `resumed`; while
         Veloq is away the call waits, up to `wait_limit` seconds when given.
 
@@ -128,7 +129,7 @@ class Phone:
         return json.loads(summary)
 
     async def close(self):
-        self._link.close()
+        await run(self._link.close)
 
     async def __aenter__(self):
         return self

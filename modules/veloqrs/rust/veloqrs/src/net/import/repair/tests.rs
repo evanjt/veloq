@@ -294,6 +294,67 @@ fn a_part_nothing_holds_is_marked_lost_and_left_alone() {
 }
 
 #[test]
+fn a_track_a_rebuild_lost_comes_back_from_the_kept_original() {
+    let (_dir, mut engine) = engine();
+    let lost = file_ride(&mut engine, 0);
+    let removed = file_ride(&mut engine, 86_400);
+    let whole = engine.get_gps_track(&lost).expect("a track");
+    for key in [&lost, &removed] {
+        engine
+            .db
+            .execute("DELETE FROM gps_tracks WHERE activity_id = ?1", [key])
+            .unwrap();
+    }
+    part_repairs::owe_after_rebuild(&engine.db, &lost, &Part::Track, 1).unwrap();
+
+    assert!(part_repairs::fails_check(&engine.db, &lost, &Part::Track).unwrap());
+    assert!(
+        !part_repairs::fails_check(&engine.db, &removed, &Part::Track).unwrap(),
+        "a part removed on purpose and not marked has nothing to fail"
+    );
+
+    let pass = repair_all(&mut engine, 10);
+
+    assert_eq!(engine.get_gps_track(&lost), Some(whole));
+    assert_eq!(engine.get_gps_track(&removed), None);
+    assert_eq!((pass.handled, pass.from_original), (1, 1), "{pass:?}");
+    assert_eq!(owed_rows(&engine), 0);
+}
+
+#[test]
+fn a_track_a_rebuild_lost_and_nothing_holds_is_marked_lost_and_unstamped() {
+    let (_dir, mut engine) = engine();
+    let key = file_ride(&mut engine, 0);
+    engine
+        .db
+        .execute("DELETE FROM ride_originals WHERE activity_id = ?1", [&key])
+        .unwrap();
+    engine
+        .db
+        .execute("DELETE FROM gps_tracks WHERE activity_id = ?1", [&key])
+        .unwrap();
+    part_repairs::owe_after_rebuild(&engine.db, &key, &Part::Track, 1).unwrap();
+
+    let pass = repair_all(&mut engine, 10);
+
+    assert_eq!((pass.handled, pass.lost), (1, 1), "{pass:?}");
+    assert_eq!(
+        part_repairs::unreadable_parts(&engine.db, &key).unwrap(),
+        vec![Part::Track],
+        "the screen says the track could not be read"
+    );
+    let stamped: i64 = engine
+        .db
+        .query_row(
+            "SELECT count(*) FROM ride_parts WHERE activity_id = ?1 AND part = 'track'",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(stamped, 0, "no source gives a track the ride does not hold");
+}
+
+#[test]
 fn a_part_whole_again_by_the_time_the_pass_runs_owes_nothing() {
     let (_dir, mut engine) = engine();
     let key = file_ride(&mut engine, 0);
@@ -487,6 +548,41 @@ fn the_screen_read_names_a_lost_track_until_it_is_written_again() {
     assert!(mended.lost_series.is_empty());
     repair_all(&mut engine, 10);
     assert_eq!(owed_rows(&engine), 0, "the mark of a whole part is settled");
+}
+
+/// Scenario: a ride's track is written again as a different line, by a repair
+/// or a re-derivation, while its signature row still draws the old one.
+/// Expected behaviour: the signature is rebuilt from the new line, and the ride
+/// owes its route a regrouping from it.
+#[test]
+fn a_track_written_again_levels_its_signature_and_owes_a_regroup() {
+    let (_dir, mut engine) = engine();
+    let key = file_ride(&mut engine, 0);
+    let whole = engine.get_gps_track(&key).expect("a track");
+    let shorter = whole[..whole.len() / 2].to_vec();
+    let before = crate::persistence::activity::pooled::signature(&engine.db, &key)
+        .expect("a signature is stored with the ride");
+    engine.moved_tracks.clear();
+    engine.set_groups_dirty(false);
+
+    engine.restore_stored_track(&key, &shorter, None).unwrap();
+
+    let after = crate::persistence::activity::pooled::signature(&engine.db, &key)
+        .expect("a signature stands");
+    let expected = tracematch::RouteSignature::from_points(&key, &shorter, &engine.match_config)
+        .expect("the shorter line still signs");
+    assert_eq!(after.points, expected.points);
+    assert_ne!(after.points, before.points);
+    assert!(engine.moved_tracks.contains_key(&key));
+    assert!(engine.groups_dirty);
+
+    engine.moved_tracks.clear();
+    engine.set_groups_dirty(false);
+    engine.restore_stored_track(&key, &shorter, None).unwrap();
+    assert!(
+        !engine.moved_tracks.contains_key(&key) && !engine.groups_dirty,
+        "the same line again moves nothing"
+    );
 }
 
 /// Scenario: a ride's series is marked lost.

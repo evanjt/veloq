@@ -59,6 +59,12 @@ export const EDGE_INSET = dotDisks().ring;
 const FITNESS_TOP = CAPTION_LINE;
 /** The fatigue lane's top: under the fitness plot, the gap between and its caption line. */
 const FATIGUE_LANE_TOP = FITNESS_TOP + CHART_HEIGHT + LANE_GAP + CAPTION_LINE;
+/**
+ * The fatigue axis starts at the empty caption line above the lane. The lane is too short to
+ * hold both limits' labels, so the high one needs the room above it.
+ */
+const FATIGUE_AXIS_TOP = FATIGUE_LANE_TOP - CAPTION_LINE;
+const FATIGUE_AXIS_HEIGHT = CAPTION_LINE + FATIGUE_LANE_HEIGHT;
 
 /**
  * The row's height: the fitness plot, the fatigue lane under it when drawn, and the form bar.
@@ -407,11 +413,11 @@ export const SummaryCardSparkline = memo(function SummaryCardSparkline({
               />
             </View>
             {drawsFatigue && fatigueLimits ? (
-              <View style={[styles.axis, { top: FATIGUE_LANE_TOP, height: FATIGUE_LANE_HEIGHT }]}>
+              <View style={[styles.axis, { top: FATIGUE_AXIS_TOP, height: FATIGUE_AXIS_HEIGHT }]}>
                 <YAxisLabels
                   ticks={limitTicks(fatigueLimits)}
                   domain={[fatigueLimits.low, fatigueLimits.high]}
-                  padding={{ top: PLOT_TOP, bottom: PLOT_BOTTOM }}
+                  padding={{ top: CAPTION_LINE + PLOT_TOP, bottom: PLOT_BOTTOM }}
                   testID="summary-card-fatigue-axis"
                 />
               </View>

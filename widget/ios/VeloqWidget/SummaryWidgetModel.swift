@@ -181,9 +181,6 @@ enum SummaryWidgetModel {
 
   private static let formZoneOrder = ["highRisk", "optimal", "greyZone", "fresh", "transition"]
 
-  /// The periods the card steps through, by the app's period id, and the days each covers.
-  private static let periodDays = ["7d": 7, "1m": 30, "3m": 90, "6m": 180, "1y": 365]
-
   static func content(
     _ snapshot: WidgetSnapshot, placement: SummaryPlacement, size: SummarySize
   ) -> SummaryContent {
@@ -226,7 +223,9 @@ enum SummaryWidgetModel {
 
     // The list's rows: what the headline leaves of training load, with form's zone in words, then
     // the chosen figures the list does not already lead with.
-    let lead = leadIds(hero.id)
+    // The large size draws fatigue and form's own rows whatever the headline, so those are its
+    // lead; fitness under a form headline is a chosen figure there like any other.
+    let lead = size == .large ? ["fatigue", "form"] : leadIds(hero.id)
     let figures = supporting.filter { !lead.contains($0.id) && $0.id != hero.id }
     var rows: [SummaryRow] = []
     if size != .small {
@@ -288,16 +287,14 @@ enum SummaryWidgetModel {
     }
   }
 
-  /// The period's long name under the change, only where the plot covers all of it. A snapshot
-  /// that names no period uses the days its chart spans.
+  /// What the window over the period covers, in the engine's words: the period's long name where
+  /// the library covers it, else the days held. A snapshot that names no period, or whose plot
+  /// carries no windows, uses the days its chart spans.
   private static func periodSpan(_ snapshot: WidgetSnapshot, _ hero: String, _ period: String?)
     -> String?
   {
-    if let id = period, let days = periodDays[id],
-      let drawn = plot(snapshot, hero)?.at(id).line.count
-    {
-      guard drawn == days else { return nil }
-      return snapshot.display.periodLabels?.first { $0.id == id }?.long
+    if period != nil, let drawn = plot(snapshot, hero), drawn.periods?.isEmpty == false {
+      return drawn.at(period).span
     }
     let spans = snapshot.display.chartSpans
     return hero == "hrv" ? spans?.hrv : spans?.fitness
@@ -491,6 +488,8 @@ struct SummaryPlot {
   let values: [Double?]
   let scale: ChartScale?
   let change: WidgetPlotChange?
+  /// What the window covers, in the engine's words. Nil where the snapshot carries none.
+  let span: String?
 }
 
 extension WidgetPlot {
@@ -506,7 +505,8 @@ extension WidgetPlot {
       line: Array(all.suffix(days)),
       values: Array((values ?? []).suffix(days)),
       scale: source.0.map { ChartScale(low: $0.low, high: $0.high, mid: $0.mid) },
-      change: source.1)
+      change: source.1,
+      span: window?.span)
   }
 }
 

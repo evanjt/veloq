@@ -1,4 +1,5 @@
 import { oauthRecordsStub } from '../__shared__/oauthRecordsStub';
+import { pushLedgerStub } from '../__shared__/pushLedgerStub';
 import { buildPushMessages } from '../../../oauth-proxy/src/pushMessages';
 
 const workerModule = require('../../../oauth-proxy/src/worker');
@@ -630,6 +631,7 @@ describe('authWorkerRoutes', () => {
               WEBHOOK_SECRET: 'test-secret',
               EXPO_ACCESS_TOKEN: EXPO_TOKEN,
               OAUTH_STATES: kv(),
+              PUSH_LEDGER: pushLedgerStub(),
               DEVICE_TOKENS: kv({
                 [`athlete:${ATHLETE}`]: JSON.stringify([
                   { token: TOKEN, platform: 'android', registeredAt: '2026-09-01', legacy: false },
@@ -726,6 +728,7 @@ describe('authWorkerRoutes', () => {
           WEBHOOK_SECRET: 'test-secret',
           EXPO_ACCESS_TOKEN: withExpoToken ? EXPO_TOKEN : undefined,
           OAUTH_STATES: memoryStore(),
+          PUSH_LEDGER: pushLedgerStub(),
           DEVICE_TOKENS: memoryStore({
             [`athlete:${ATHLETE}`]: JSON.stringify(devices),
             ...Object.fromEntries(devices.map((d) => [`token:${d.token}`, ATHLETE])),
@@ -759,7 +762,7 @@ describe('authWorkerRoutes', () => {
         env.DEVICE_TOKENS.values.get(`athlete:${ATHLETE}`)?.value ?? '';
 
       const receiptKeys = (env: ReturnType<typeof environment>) =>
-        [...env.DEVICE_TOKENS.values.keys()].filter((key) => key.startsWith('receipt:'));
+        [...env.PUSH_LEDGER.receipts.keys()];
 
       describe('Expo push refusals', () => {
         const originalFetch = global.fetch;
@@ -850,11 +853,16 @@ describe('authWorkerRoutes', () => {
 
           await worker.fetch(delivery(), env);
 
-          expect(receiptKeys(env).sort()).toEqual(['receipt:ticket-1', 'receipt:ticket-2']);
-          const kept = env.DEVICE_TOKENS.values.get('receipt:ticket-1')!;
-          expect(kept.metadata).toMatchObject({ platform: 'ios', legacy: false });
-          const put = env.DEVICE_TOKENS.put.mock.calls.find(([key]) => key === 'receipt:ticket-1')!;
-          expect(put[2]).toEqual(expect.objectContaining({ expirationTtl: expect.any(Number) }));
+          expect(receiptKeys(env).sort()).toEqual(['ticket-1', 'ticket-2']);
+          expect(env.PUSH_LEDGER.receipts.get('ticket-1')).toMatchObject({
+            platform: 'ios',
+            legacy: false,
+          });
+          const kept = env.PUSH_LEDGER.object.keep.mock.calls.find(([id]) => id === 'ticket-1')!;
+          expect(kept[2]).toEqual(expect.any(Number));
+          expect(env.DEVICE_TOKENS.put.mock.calls.map(([key]) => key)).not.toContainEqual(
+            expect.stringMatching(/^receipt:/)
+          );
         });
 
         describe('the Expo access token', () => {
@@ -918,10 +926,7 @@ describe('authWorkerRoutes', () => {
         describe('the scheduled receipt check', () => {
           function withTickets(env: ReturnType<typeof environment>) {
             const keep = (id: string, token: string, platform: string) =>
-              env.DEVICE_TOKENS.values.set(`receipt:${id}`, {
-                value: '',
-                metadata: { athleteId: ATHLETE, token, platform, legacy: false },
-              });
+              env.PUSH_LEDGER.receipts.set(id, { athleteId: ATHLETE, token, platform, legacy: false });
             keep('ticket-apns', TOKEN, 'ios');
             keep('ticket-gone', SECOND_TOKEN, 'android');
             keep('ticket-pending', TOKEN, 'ios');
@@ -985,7 +990,7 @@ describe('authWorkerRoutes', () => {
             expect(storedTokens(env)).toContain(TOKEN);
             expect(storedTokens(env)).not.toContain(SECOND_TOKEN);
             expect(env.DEVICE_TOKENS.values.has(`token:${SECOND_TOKEN}`)).toBe(false);
-            expect(receiptKeys(env)).toEqual(['receipt:ticket-pending']);
+            expect(receiptKeys(env)).toEqual(['ticket-pending']);
           });
 
           it('leaves every ticket for the next run when the receipt fetch fails', async () => {
@@ -1093,7 +1098,7 @@ describe('authWorkerRoutes', () => {
           return {
             WEBHOOK_SECRET: 'current-secret',
             WEBHOOK_SECRET_PREVIOUS: previous,
-            OAUTH_STATES: memoryStore(),
+            PUSH_LEDGER: pushLedgerStub(),
             DEVICE_TOKENS: tokenStore({}, []),
           };
         }
@@ -1156,14 +1161,14 @@ describe('authWorkerRoutes', () => {
         it('pushes the event on redelivery when its token read failed the first time', async () => {
           const env = {
             WEBHOOK_SECRET: 'test-secret',
-            OAUTH_STATES: memoryStore(),
+            PUSH_LEDGER: pushLedgerStub(),
             DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, ['athlete:alice']),
           };
 
           const first = await worker.fetch(delivery(['alice']), env);
           expect(first.status).toBe(500);
           expect(pushedTo).toEqual([]);
-          expect([...env.OAUTH_STATES.values.keys()]).toEqual([]);
+          expect([...env.PUSH_LEDGER.events]).toEqual([]);
 
           const second = await worker.fetch(delivery(['alice']), env);
           expect(second.status).toBe(200);
@@ -1173,7 +1178,7 @@ describe('authWorkerRoutes', () => {
         it('sends the other events of the batch once and only the failed one again', async () => {
           const env = {
             WEBHOOK_SECRET: 'test-secret',
-            OAUTH_STATES: memoryStore(),
+            PUSH_LEDGER: pushLedgerStub(),
             DEVICE_TOKENS: tokenStore({ alice: [device('alice')], bruno: [device('bruno')] }, [
               'athlete:alice',
             ]),
@@ -1211,7 +1216,7 @@ describe('authWorkerRoutes', () => {
           }) as typeof fetch;
           const env = {
             WEBHOOK_SECRET: 'test-secret',
-            OAUTH_STATES: memoryStore(),
+            PUSH_LEDGER: pushLedgerStub(),
             DEVICE_TOKENS: tokens,
           };
 
@@ -1221,30 +1226,12 @@ describe('authWorkerRoutes', () => {
           expect(pushedTo).toEqual([device('alice').token]);
         });
 
-        it('sends the push and answers 200 when the dedupe write is refused', async () => {
-          const states = memoryStore();
-          states.put.mockImplementation(async () => {
-            throw new Error('storage limit reached');
-          });
+        it('sends the push and answers 200 when the ledger refuses the claim', async () => {
+          const ledger = pushLedgerStub();
+          ledger.object.claim.mockRejectedValue(new Error('storage limit reached'));
           const env = {
             WEBHOOK_SECRET: 'test-secret',
-            OAUTH_STATES: states,
-            DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
-          };
-
-          const response = await worker.fetch(delivery(['alice']), env);
-          expect(response.status).toBe(200);
-          expect(pushedTo).toEqual([device('alice').token]);
-        });
-
-        vaultIt('sends the push and answers 200 when the dedupe read fails', async () => {
-          const states = memoryStore();
-          states.get.mockImplementation(async () => {
-            throw new Error('storage unavailable');
-          });
-          const env = {
-            WEBHOOK_SECRET: 'test-secret',
-            OAUTH_STATES: states,
+            PUSH_LEDGER: ledger,
             DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
           };
 
@@ -1269,7 +1256,7 @@ describe('authWorkerRoutes', () => {
             const tokens = tokenStore({ alice: [device('alice')] }, []);
             const env = {
               WEBHOOK_SECRET: 'test-secret',
-              OAUTH_STATES: memoryStore(),
+              PUSH_LEDGER: pushLedgerStub(),
               DEVICE_TOKENS: tokens,
             };
 
@@ -1277,11 +1264,8 @@ describe('authWorkerRoutes', () => {
 
             expect(response.status).toBe(200);
             expect(pushedTo).toEqual([device('alice').token, device('alice').token]);
-            expect(tokens.put).toHaveBeenCalledWith(
-              expect.stringContaining('ticket-1'),
-              '',
-              expect.anything()
-            );
+            expect([...env.PUSH_LEDGER.receipts.keys()]).toEqual(['ticket-1']);
+            expect(tokens.put).not.toHaveBeenCalled();
           });
 
           it('retries a transport error and a 429 as well', async () => {
@@ -1298,7 +1282,7 @@ describe('authWorkerRoutes', () => {
             }) as typeof fetch;
             const env = {
               WEBHOOK_SECRET: 'test-secret',
-              OAUTH_STATES: memoryStore(),
+              PUSH_LEDGER: pushLedgerStub(),
               DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
             };
 
@@ -1315,13 +1299,13 @@ describe('authWorkerRoutes', () => {
             }) as typeof fetch;
             const env = {
               WEBHOOK_SECRET: 'test-secret',
-              OAUTH_STATES: memoryStore(),
+              PUSH_LEDGER: pushLedgerStub(),
               DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
             };
 
             const first = await worker.fetch(delivery(['alice']), env);
             expect(first.status).toBe(500);
-            expect([...env.OAUTH_STATES.values.keys()]).toEqual([]);
+            expect([...env.PUSH_LEDGER.events]).toEqual([]);
 
             global.fetch = jest.fn(async (_input: RequestInfo | URL, init?: RequestInit) => {
               pushedTo.push((JSON.parse(String(init?.body)) as { to: string }).to);
@@ -1341,14 +1325,14 @@ describe('authWorkerRoutes', () => {
             }) as typeof fetch;
             const env = {
               WEBHOOK_SECRET: 'test-secret',
-              OAUTH_STATES: memoryStore(),
+              PUSH_LEDGER: pushLedgerStub(),
               DEVICE_TOKENS: tokenStore({ alice: [device('alice'), device('bea')] }, []),
             };
 
             const response = await worker.fetch(delivery(['alice']), env);
 
             expect(response.status).toBe(200);
-            expect(env.OAUTH_STATES.values.size).toBe(1);
+            expect(env.PUSH_LEDGER.events.size).toBe(1);
           });
 
           it('does not retry a refused ticket or release its claim', async () => {
@@ -1361,7 +1345,7 @@ describe('authWorkerRoutes', () => {
             }) as typeof fetch;
             const env = {
               WEBHOOK_SECRET: 'test-secret',
-              OAUTH_STATES: memoryStore(),
+              PUSH_LEDGER: pushLedgerStub(),
               DEVICE_TOKENS: tokenStore({ alice: [device('alice')] }, []),
             };
 
@@ -1369,21 +1353,21 @@ describe('authWorkerRoutes', () => {
 
             expect(response.status).toBe(200);
             expect(pushedTo).toHaveLength(1);
-            expect(env.OAUTH_STATES.values.size).toBe(1);
+            expect(env.PUSH_LEDGER.events.size).toBe(1);
           });
         });
 
-        it('makes no dedupe write for an event whose athlete has no device rows', async () => {
-          const states = memoryStore();
+        it('makes no claim for an event whose athlete has no device rows', async () => {
+          const ledger = pushLedgerStub();
           const env = {
             WEBHOOK_SECRET: 'test-secret',
-            OAUTH_STATES: states,
+            PUSH_LEDGER: ledger,
             DEVICE_TOKENS: tokenStore({}, []),
           };
 
           const response = await worker.fetch(delivery(['alice']), env);
           expect(response.status).toBe(200);
-          expect(states.put).not.toHaveBeenCalled();
+          expect(ledger.object.claim).not.toHaveBeenCalled();
           expect(pushedTo).toEqual([]);
         });
       });
@@ -1537,6 +1521,7 @@ describe('authWorkerRoutes', () => {
           WEBHOOK_SECRET: 'kiln-secret',
           DEVICE_TOKENS: memoryKv(),
           OAUTH_STATES: memoryKv(),
+          PUSH_LEDGER: pushLedgerStub(),
           REGISTER_LIMIT: allowing(),
           UNREGISTER_LIMIT: allowing(),
           LEGACY_BUDGET: budgetNamespace(),
@@ -2274,6 +2259,87 @@ describe('authWorkerRoutes', () => {
             );
             await worker.fetch(webhook(), env);
             expect(expoPushes()[0].data).toMatchObject({ activity_id: 'a-1', athlete_id: 'i101' });
+          });
+        });
+
+        describe('the day of activity events an athlete with alerts on sends', () => {
+          // Scenario: the store allows 1,000 writes a day across its namespaces, and a
+          // delivery's claim and its receipts used to spend them, two or three for each
+          // activity event. 400 events from an iPhone spent the day, and the next athlete
+          // to switch alerts on was refused.
+          //
+          // Expected behaviour: the claim and the receipts are kept off the namespaces,
+          // so a registration after any number of events still stores its row.
+
+          const ALLOWANCE = 1000;
+
+          function meteredEnv() {
+            const env = makeEnv();
+            let spent = 0;
+            const spend = <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+              async (...args: A) => {
+                if (spent >= ALLOWANCE) throw new Error('KV put() limit exceeded for the day.');
+                spent += 1;
+                return call(...args);
+              };
+            for (const kv of [env.DEVICE_TOKENS, env.OAUTH_STATES]) {
+              const put = kv.put.getMockImplementation()!;
+              const del = kv.delete.getMockImplementation()!;
+              kv.put.mockImplementation(spend(put));
+              kv.delete.mockImplementation(spend(del));
+            }
+            return { env, written: () => spent };
+          }
+
+          const event = (n: number) =>
+            new Request('https://auth.veloq.fit/webhook/intervals', {
+              method: 'POST',
+              body: JSON.stringify({
+                secret: 'kiln-secret',
+                events: [
+                  {
+                    athlete_id: 'i101',
+                    type: 'ACTIVITY_UPLOADED',
+                    timestamp: `2026-12-24T06:${String(n % 60).padStart(2, '0')}:00Z`,
+                    activity: { id: `ride-${n}` },
+                  },
+                ],
+              }),
+            });
+
+          it('still registers a new device after 400 activity events to an iPhone', async () => {
+            const { env, written } = meteredEnv();
+            let ticket = 0;
+            global.fetch = jest.fn(async (url: RequestInfo | URL, init?: RequestInit) => {
+              if (String(url).startsWith('https://intervals.icu')) {
+                const authorization = (init?.headers as { Authorization: string }).Authorization;
+                return new Response(JSON.stringify({ id: authorization.slice('Bearer '.length) }));
+              }
+              ticket += 1;
+              return new Response(JSON.stringify({ data: { status: 'ok', id: `t-${ticket}` } }));
+            }) as unknown as typeof fetch;
+            const phone = 'ExponentPushToken[kiln-iphone]';
+            const first = await worker.fetch(
+              register('i101', { ...verified('i101'), platform: 'ios', token: phone }),
+              env
+            );
+            expect(first.status).toBe(200);
+
+            for (let n = 0; n < 400; n++) {
+              expect((await worker.fetch(event(n), env)).status).toBe(200);
+            }
+            const writesByEvents = written();
+
+            const joined = await worker.fetch(
+              register('i102', { ...verified('i102'), token: 'ExponentPushToken[kiln-new]' }),
+              env
+            );
+
+            expect(writesByEvents).toBeLessThan(10);
+            expect(joined.status).toBe(200);
+            expect(rows(env, 'i102').map((row) => row.token)).toEqual([
+              'ExponentPushToken[kiln-new]',
+            ]);
           });
         });
 

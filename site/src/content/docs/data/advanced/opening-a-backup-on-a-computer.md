@@ -52,12 +52,12 @@ The key above is a placeholder and opens nothing.
 
 ## What comes out
 
-- One `<activity key>.fit` for each activity: the original FIT file where the backup holds one, and otherwise one rebuilt from the stored rows.
+- One file for each activity, as the backup holds it: the original, under its own extension (`.fit`, `.gpx`, `.tcx` or `.health.json`). An activity with no original gets a FIT file rebuilt from the stored rows. A further file kept beside an original comes out as `<activity key>-<n>.<extension>`.
 - `record.json`: your section names, edits and settings, read from the newest record in the folder. A folder keeps every record, so the tool names the one it read and how many older ones it passed over. A record under another key id of the same recovery key, as a restore on a new phone leaves, is written in a folder of its own named by that key id.
 - `activity.json`, when strength sessions you recorded are in the backup.
 - `wellness.json`, when wellness rows are in the backup.
 
-An activity the packs hold only as Veloq's own rows has no FIT file, and the command lists those at the end. Anything refused, missing, or contradicted by the list of months is printed as a problem, and the command exits with 1.
+An activity the packs hold only as Veloq's own rows has neither an original nor a FIT file, so nothing of its own is written, and the command lists those at the end. Anything refused, missing, or contradicted by the list of months is printed as a problem, and the command exits with 1.
 
 ## When it stops
 

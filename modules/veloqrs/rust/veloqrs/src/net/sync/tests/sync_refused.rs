@@ -196,6 +196,7 @@ fn seed_library(now: i64) {
                 athlete_id: None,
                 notes: None,
                 rpe: None,
+                name_typed: None,
                 uploads: Vec::new(),
             })
             .expect("recording");

@@ -25,7 +25,20 @@ struct LatestActivityProvider: TimelineProvider {
 
   func getTimeline(in context: Context, completion: @escaping (Timeline<VeloqEntry>) -> Void) {
     let entry = VeloqEntry(date: Date(), snapshot: WidgetSnapshotStore.load())
-    completion(Timeline(entries: [entry], policy: .after(nextRefreshDate())))
+    completion(Self.timeline(entry))
+  }
+
+  /// The entry now and one at the next local midnight, where the day word changes, so
+  /// "Today" turns to "Yesterday" with no reload and no new snapshot.
+  static func timeline(_ entry: VeloqEntry, calendar: Calendar = .current) -> Timeline<VeloqEntry> {
+    var entries = [entry]
+    if let midnight = calendar.nextDate(
+      after: entry.date, matching: DateComponents(hour: 0, minute: 0, second: 0),
+      matchingPolicy: .nextTime)
+    {
+      entries.append(VeloqEntry(date: midnight, snapshot: entry.snapshot, placement: entry.placement))
+    }
+    return Timeline(entries: entries, policy: .after(nextRefreshDate()))
   }
 }
 
@@ -96,7 +109,7 @@ struct LatestActivityView: View {
     let palette = WidgetPalette.resolve(entry.snapshot, colorScheme)
     Group {
       if let latest = entry.snapshot?.latest,
-        let content = LastActivityWidgetModel.content(entry.snapshot, size: size)
+        let content = LastActivityWidgetModel.content(entry.snapshot, size: size, now: entry.date)
       {
         view(latest, content, palette)
           .widgetURL(activityURL(latest))

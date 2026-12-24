@@ -17,6 +17,7 @@ import {
   darkColors,
   layout,
   motionPresets,
+  slopToMinTapTarget,
   spacing,
   typography,
 } from '@/theme';
@@ -76,6 +77,7 @@ export function BackgroundJobsBar({
                 accessibilityRole="button"
                 accessibilityLabel={line}
                 onPress={onOpen}
+                hitSlop={slopToMinTapTarget(controlHeight.buttonSm)}
                 style={styles.line}
                 testID={`${testIDPrefix}-bar-line`}
               >

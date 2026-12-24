@@ -1,13 +1,18 @@
 import Toybox.Lang;
+import Toybox.WatchUi;
 
 // What the phone offers to start while no lift is live, and the choice sent back.
 class Starts {
-    // Each entry is [kind, id, name, detail].
+    // Each entry is [kind, id, name, detail, counts]. The phone's counts are the numbers the detail
+    // is made of, an exercise count then a set count for a workout and a count of times for an
+    // activity, so the field words them in its own language. A phone that sends none leaves the
+    // phone's own detail text standing.
     enum {
         START_KIND,
         START_ID,
         START_NAME,
-        START_DETAIL
+        START_DETAIL,
+        START_COUNTS
     }
 
     // A choice is sent again this often, until a plan arrives or the limit passes.
@@ -31,7 +36,8 @@ class Starts {
             if (entry instanceof Array && entry.size() >= 4 && entry[START_KIND] instanceof String
                     && entry[START_ID] instanceof String && entry[START_NAME] instanceof String) {
                 kept.add([entry[START_KIND], entry[START_ID], entry[START_NAME],
-                    entry[START_DETAIL] instanceof String ? entry[START_DETAIL] : ""]);
+                    entry[START_DETAIL] instanceof String ? entry[START_DETAIL] : "",
+                    countsOf(entry)]);
             }
         }
         entries = kept;
@@ -44,6 +50,45 @@ class Starts {
             mSentAt = null;
         }
         return true;
+    }
+
+    // The numbers an entry carries after its four elements, none when one is not a whole number.
+    function countsOf(entry as Array) as Array {
+        var counts = [];
+        for (var i = START_COUNTS; i < entry.size(); i++) {
+            var count = entry[i];
+            if (!(count instanceof Number) || count < 0) { return []; }
+            counts.add(count);
+        }
+        return counts;
+    }
+
+    // The line an entry is listed under: a blank lift is named in the field's own language, any
+    // other by the phone, whose names are the athlete's own.
+    function nameOf(entry as Array) as String {
+        if ((entry[START_KIND] as String).equals("blank")) {
+            return WatchUi.loadResource(Rez.Strings.StartEmpty) as String;
+        }
+        return entry[START_NAME] as String;
+    }
+
+    // The line under an entry's name, worded from its counts in the field's own language with a
+    // singular where the count is one. With no counts it is the phone's own text.
+    function detailOf(entry as Array) as String {
+        var counts = entry[START_COUNTS] as Array;
+        var kind = entry[START_KIND] as String;
+        if (kind.equals("workout") && counts.size() == 2) {
+            return countText(counts[0], Rez.Strings.ExercisesOne, Rez.Strings.ExercisesMany) + ", " +
+                countText(counts[1], Rez.Strings.SetsOne, Rez.Strings.SetsMany);
+        }
+        if (kind.equals("activity") && counts.size() == 1) {
+            return countText(counts[0], Rez.Strings.TimesOne, Rez.Strings.TimesMany);
+        }
+        return entry[START_DETAIL] as String;
+    }
+
+    function countText(count as Number, one as ResourceId, many as ResourceId) as String {
+        return Lang.format(WatchUi.loadResource(count == 1 ? one : many) as String, [count]);
     }
 
     // True when `list` holds the entry the pending choice names.

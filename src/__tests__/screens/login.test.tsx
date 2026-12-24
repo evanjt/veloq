@@ -77,7 +77,12 @@ jest.mock('@/features/auth/hooks/useApiKeyLogin', () =>
     () => ({
       useApiKeyLogin: ({ setError }: { setError: (message: string | null) => void }) => {
         reportApiKeyError = setError;
-        return { handleApiKeyLogin: jest.fn(), isApiKeyLoading: false };
+        return {
+          handleApiKeyLogin: jest.fn(),
+          isApiKeyLoading: false,
+          queuedMessage: heldKeyNotice,
+          discardQueuedKey: jest.fn(),
+        };
       },
     }),
   ])
@@ -325,6 +330,9 @@ const mockConnect = jest.fn();
 const mockHandleOAuthLogin = jest.fn(async () => undefined);
 
 let reportApiKeyError: ((message: string | null) => void) | null = null;
+
+/** The held-key notice the API key hook reports, read at render. */
+let heldKeyNotice: string | null = null;
 
 let reportCardError: ((message: string | null) => void) | null = null;
 
@@ -1118,6 +1126,23 @@ describe('login', () => {
         expect(screen.getByTestId('login-apikey-error')).toBeTruthy();
         expect(screen.queryByTestId('login-error-text')).toBeNull();
         expect(scrollTo).not.toHaveBeenCalled();
+      });
+    });
+
+    describe('a held API key notice', () => {
+      afterEach(() => {
+        heldKeyNotice = null;
+      });
+
+      it('stays on screen with its discard button when a card-level error shows', async () => {
+        heldKeyNotice = 'login.queuedOffline';
+        await render(<LoginScreen />);
+
+        await act(() => reportCardError?.('Sign in failed. Please try again.'));
+
+        expect(screen.getByTestId('login-error-text')).toBeTruthy();
+        expect(screen.getByTestId('login-queued-text')).toBeTruthy();
+        expect(screen.getByTestId('login-discard-queued-key')).toBeTruthy();
       });
     });
   });

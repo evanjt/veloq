@@ -9,7 +9,8 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join, resolve } from 'node:path';
+import { dirname, join, relative, resolve, sep } from 'node:path';
+import ts from 'typescript';
 import { fileText } from '../__shared__/scriptFixture';
 
 const ROOT = resolve(__dirname, '../../..');
@@ -80,4 +81,27 @@ it('regenerates a generated declaration output that is newer by timestamp but st
 
   expect(run().status).toBe(0);
   expect(fileText(declaration)).toContain('b: number');
+});
+
+// Scenario: a job's checkout sits under the veloqrs Rust crates with a web directory of its own,
+// and the repository's tree holds a stray copy of the same. The type check reads the disk, so
+// every TypeScript file under modules/ is in its set unless the project excludes it.
+// Expected behaviour: the project's include and exclude sets, read with the compiler's own glob
+// rules, keep the app's sources in and leave every checkout's web directory out.
+it('leaves every checkout under the Rust crates out of the type check', () => {
+  const app = 'modules/veloqrs/src/app.ts';
+  const stray = 'modules/veloqrs/rust/scratch-checkout/web/detector.ts';
+  const vendored = 'modules/veloqrs/rust/vendored-crate/web/viewer.ts';
+  root = mkdtempSync(join(tmpdir(), 'typecheck-project-'));
+  for (const file of [app, stray, vendored]) write(file, 'export const v = 1;\n');
+
+  const project = JSON.parse(fileText(join(ROOT, 'tsconfig.json')));
+  delete project.extends;
+  delete project.references;
+  const { fileNames } = ts.parseJsonConfigFileContent(project, ts.sys, root);
+  const included = fileNames.map((file) => relative(root, file).split(sep).join('/'));
+
+  expect(included).toContain(app);
+  expect(included).not.toContain(stray);
+  expect(included).not.toContain(vendored);
 });

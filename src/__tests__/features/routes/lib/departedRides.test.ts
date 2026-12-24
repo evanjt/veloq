@@ -1,5 +1,9 @@
 import { Alert } from 'react-native';
-import { announceDepartedRides, departedRideLines } from '@/features/routes/lib/departedRides';
+import {
+  MAX_NAMED_RIDES,
+  announceDepartedRides,
+  departedRideLines,
+} from '@/features/routes/lib/departedRides';
 
 const t = ((key: string, options?: Record<string, string>) =>
   options ? `${key}|${options.name}|${options.date}` : key) as never;
@@ -9,6 +13,36 @@ const ride = { activityId: 'a1', name: 'Morning ride', date: 1_710_200_000 };
 describe('departedRideLines', () => {
   it('has no lines when nothing left', () => {
     expect(departedRideLines([], t)).toEqual([]);
+  });
+
+  it('names every ride, and counts none, when there are few', () => {
+    const counted = jest.fn(t);
+    const rides = Array.from({ length: MAX_NAMED_RIDES }, (_, index) => ({
+      ...ride,
+      activityId: `a${index}`,
+      name: `Ride ${index}`,
+    }));
+
+    expect(departedRideLines(rides, counted as never)).toHaveLength(MAX_NAMED_RIDES);
+    expect(counted).not.toHaveBeenCalledWith('sections.mergeDroppedMore', expect.anything());
+  });
+
+  it('names the first few rides and counts the rest, so a long list stays on screen', () => {
+    const counted = jest.fn(t);
+    const rides = Array.from({ length: 40 }, (_, index) => ({
+      ...ride,
+      activityId: `a${index}`,
+      name: `Ride ${index}`,
+    }));
+
+    const lines = departedRideLines(rides, counted as never);
+
+    expect(lines).toHaveLength(MAX_NAMED_RIDES + 1);
+    expect(lines[0]).toMatch(/^sections\.rideLeft\|Ride 0\|/);
+    expect(lines[MAX_NAMED_RIDES - 1]).toMatch(/^sections\.rideLeft\|Ride 4\|/);
+    expect(counted).toHaveBeenLastCalledWith('sections.mergeDroppedMore', {
+      count: 40 - MAX_NAMED_RIDES,
+    });
   });
 
   /**

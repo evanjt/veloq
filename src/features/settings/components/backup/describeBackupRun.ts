@@ -47,6 +47,7 @@ export function describeBackupRun(
           ),
         ]
       : []),
+    ...(carriers?.icloud?.status === 'written' ? [t('backup.recordSavedIcloud')] : []),
     ...(carriers?.googleDrive?.status === 'written'
       ? [t('backup.recordSavedGoogleDrive', { destination: destinations.googleDrive })]
       : []),

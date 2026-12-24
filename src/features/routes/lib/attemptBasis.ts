@@ -6,6 +6,7 @@ import {
   swimPaceUnitLabel,
 } from '@/shared/format/format';
 import { toActivityType } from '@/types';
+import type { TFunction } from 'i18next';
 import type { FfiPaceText } from 'veloqrs';
 
 const ABSENT_PACE = '--:--';
@@ -68,4 +69,13 @@ export function formatAttemptHeadline(
     return paceText == null ? ABSENT_PACE : paceFigure(basis, isMetric, paceText);
   }
   return formatSpeed(speed, isMetric);
+}
+
+/** A figure with the section page's mark when it was projected to a gate, else the figure as it is. */
+export function markEstimated(
+  figure: string,
+  estimated: boolean | undefined,
+  t: TFunction
+): string {
+  return estimated === true ? t('sections.estimatedValue', { value: figure }) : figure;
 }

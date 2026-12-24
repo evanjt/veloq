@@ -11,7 +11,7 @@ import { muscleName } from '../../../src/features/strength/lib/muscleNames';
 import { Sparkline, SPARK_HEIGHT } from '../charts/Sparkline';
 import {
   EXERCISES_OPENING,
-  equipmentByCategory,
+  equipmentByExercise,
   exerciseListRows,
   exercisesCompareAction,
   exercisesRoute,
@@ -98,7 +98,7 @@ export function ExercisesPage({ route }: PageProps) {
   );
 
   const equipment = useMemo(
-    () => equipmentByCategory(vocabulary.data?.rows ?? []),
+    () => equipmentByExercise(vocabulary.data?.rows ?? []),
     [vocabulary.data]
   );
   const muscleOptions = [

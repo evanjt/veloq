@@ -289,7 +289,7 @@ out="${1:?shots needs a directory}"
 shift
 [ $# -gt 0 ] || set -- fr255s fenix7pro fenix847mm
 mkdir -p "$out"
-names=(waiting working resting resting-open done shared-working shared-resting sending silent long-name)
+names=(waiting working resting resting-open done shared-working shared-resting sending silent long-name away empty press-start paused paused-resting shared-three-working shared-three-resting)
 for device in "$@"; do
     for state in "${!names[@]}"; do
         if [ -n "${FIELD_ONLY:-}" ] && [[ " $FIELD_ONLY " != *" ${names[$state]} "* ]]; then continue; fi

@@ -811,7 +811,14 @@ export function lineOf(screen: CalendarScreen, key: string): WeekLine | null {
   return null;
 }
 
-/** What a line says of itself in a list: its text, else its saved workout's name, else its sport. */
-export function lineName(line: WeekLine): string {
-  return line.text || line.savedWorkoutName || line.sport;
+/** The fields a line is named from, which a line the athlete reads and a fill offer both hold. */
+export type LineNameFields = { text: string; sport: string; savedWorkoutName?: string | null };
+
+/**
+ * What a line says of itself in a list: its text, else its saved workout's name, else its sport in
+ * the athlete's words. `sportName` is the page's own name for a sport code, so no line falls back
+ * to the raw code the engine stores.
+ */
+export function lineName(line: LineNameFields, sportName: (sport: string) => string): string {
+  return line.text || line.savedWorkoutName || sportName(line.sport);
 }

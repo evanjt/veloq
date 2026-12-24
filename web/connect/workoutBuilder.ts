@@ -4,6 +4,8 @@
 // workout is; this only edits the list the athlete is building and says which
 // question to ask.
 
+import { parseDecimalInput } from '@/shared/format/decimalInput';
+
 import { tapBody } from '../../src/features/strength/lib/pickerFilter';
 import { leavesPage } from './router';
 import type { Methods } from './schema';
@@ -596,8 +598,8 @@ export const saveAsk = (draft: Draft): Methods['strength.saveWorkout']['params']
 /** A number typed into a set's field: empty clears it, anything else must be a non-negative number. */
 export function typedNumber(text: string): number | null | undefined {
   if (text.trim() === '') return null;
-  const value = Number(text);
-  return Number.isFinite(value) && value >= 0 ? value : undefined;
+  const value = parseDecimalInput(text);
+  return value !== null && value >= 0 ? value : undefined;
 }
 
 /** `category.name` as the key a name table reads. */

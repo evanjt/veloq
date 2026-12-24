@@ -477,6 +477,24 @@ pub const CHANGES: &[Change] = &[
         reason: "the sports are kept by triggers from the routes, their matches and metrics, so a row no route accounts for is not kept",
     },
     Change {
+        table: "route_catalogue_figures",
+        kind: Kind::Cache,
+        by: By::Migration("m20261224_061306_routes_screen_lookups.sql"),
+        reason: "the climb per kilometre is kept by triggers from each route's representative body, so a figure no body accounts for is not kept",
+    },
+    Change {
+        table: "activity_sports",
+        kind: Kind::Cache,
+        by: By::Migration("m20261224_061306_routes_screen_lookups.sql"),
+        reason: "each activity's sport is kept by triggers from the metrics, so a row no activity accounts for is not kept",
+    },
+    Change {
+        table: "sport_activity_counts",
+        kind: Kind::Cache,
+        by: By::Migration("m20261224_061306_routes_screen_lookups.sql"),
+        reason: "the counts are kept by triggers from each activity's sport, so a row no activity accounts for is not kept",
+    },
+    Change {
         table: "activity_indicators",
         kind: Kind::Cache,
         by: By::Hook("recompute_indicators_if_stale"),

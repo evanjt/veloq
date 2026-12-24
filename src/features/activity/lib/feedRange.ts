@@ -69,3 +69,16 @@ export function feedStartPage(newestDay: string | null, today: string): FeedRang
   if (!newestDay || newestDay >= first.oldest) return first;
   return { oldest: addDaysToDay(newestDay, -(FEED_RANGE_PAGE_DAYS - 1)), newest: newestDay };
 }
+
+/**
+ * The oldest day the feed reads back to. The intervals.icu census day and the
+ * oldest stored activity can each be the earlier: a file or a Garmin activity
+ * stored beside an intervals.icu account may lie before the census, and the
+ * census may lie before anything stored. The feed ends at the earlier of the
+ * two, and at the one that is set when the other is not. Null when neither is.
+ */
+export function feedOldestDay(censusDay: string | null, storedDay: string | null): string | null {
+  if (!censusDay) return storedDay;
+  if (!storedDay) return censusDay;
+  return storedDay < censusDay ? storedDay : censusDay;
+}

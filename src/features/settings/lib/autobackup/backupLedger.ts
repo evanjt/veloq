@@ -29,6 +29,12 @@ import { writeSettingNow } from '@/shared/storage/settingsStorage';
 import type { SavedPlace } from '@/shared/storage/wipeInventory';
 
 export const SETTING_LAST_BACKUP = '__last_auto_backup';
+/**
+ * When a scheduled run last ended with every failure permanent and nothing taken, and the
+ * destinations it was set up to then, as JSON. Kept apart from the last-backup stamp so the date
+ * the athlete sees stays the last real copy.
+ */
+export const SETTING_LAST_ATTEMPT = '__last_auto_backup_attempt';
 /** Written with the stamp: whether that record was sealed. Absent on an older stamp. */
 export const SETTING_LAST_RECORD_SEALED = '__last_auto_backup_sealed';
 /** Retired: the carrier set replaced the single chosen backend. */
@@ -66,12 +72,6 @@ export const SETTING_OWED_CARRIERS = '__backup_owed_carriers';
  */
 export const SETTING_WAITING_ON_KEY = '__backup_waiting_on_key';
 /**
- * The plain zip names this install uploaded, by carrier, as JSON. Only these
- * are deleted once a sealed copy is verified: another phone's or athlete's zip
- * at the same place is never this install's to remove.
- */
-export const SETTING_UPLOADED_PLAIN = '__backup_uploaded_plain';
-/**
  * The name a run is writing to each carrier and has not yet read back, by
  * carrier, as JSON. A name still here at the start of a later run was cut short
  * by a kill, and the run deletes it: only a name this install wrote and never
@@ -90,6 +90,42 @@ export function isAutoBackupEnabled(): boolean {
 export function getLastBackupTimestamp(): number | null {
   const value = settings.getSetting(SETTING_LAST_BACKUP);
   return value != null ? Number(value) : null;
+}
+
+function setupSignature(): string {
+  return JSON.stringify(
+    (['webdav', 'folder', 'googleDrive'] as const).map((id) => destinationTarget(id))
+  );
+}
+
+/** Note that a run just failed on every destination for a reason that does not pass. */
+export function writeBackupAttempt(): void {
+  writeSettingNow(SETTING_LAST_ATTEMPT, JSON.stringify({ at: Date.now(), setup: setupSignature() }));
+}
+
+/** Forget the attempt, as a new sign-in or Back Up Now does, so the schedule reads the stamp alone. */
+export function forgetBackupAttempt(): void {
+  if (!settings.getSetting(SETTING_LAST_ATTEMPT)) return;
+  writeSettingNow(SETTING_LAST_ATTEMPT, '');
+}
+
+/**
+ * Whether the last attempt failed for good, is under `within` ms old, and the destinations are
+ * still set up as they were, so a scheduled run would only be refused again.
+ */
+export function backupAttemptHolds(within: number): boolean {
+  const raw = settings.getSetting(SETTING_LAST_ATTEMPT);
+  if (!raw) return false;
+  try {
+    const attempt = JSON.parse(raw) as { at?: unknown; setup?: unknown };
+    return (
+      typeof attempt.at === 'number' &&
+      Date.now() - attempt.at < within &&
+      attempt.setup === setupSignature()
+    );
+  } catch {
+    return false;
+  }
 }
 
 /** A place a run writes to: the device backup's zip, or one of the carriers. */
@@ -503,46 +539,6 @@ export function writeObjectCarriers(ids: string[]): void {
   const value = JSON.stringify([...ids].sort());
   if (settings.getSetting(SETTING_OBJECT_CARRIERS) === value) return;
   writeSettingNow(SETTING_OBJECT_CARRIERS, value);
-}
-
-function readUploadedPlain(): Record<string, string[]> {
-  const raw = settings.getSetting(SETTING_UPLOADED_PLAIN);
-  if (!raw) return {};
-  try {
-    const parsed: unknown = JSON.parse(raw);
-    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
-      ? (parsed as Record<string, string[]>)
-      : {};
-  } catch {
-    return {};
-  }
-}
-
-/** The plain zip names this install uploaded to a carrier and has not yet removed. */
-export function uploadedPlainNames(carrierId: string): string[] {
-  const names = readUploadedPlain()[carrierId];
-  return Array.isArray(names) ? names : [];
-}
-
-function writeUploadedPlain(carrierId: string, names: string[]): void {
-  const all = { ...readUploadedPlain() };
-  if (names.length === 0) delete all[carrierId];
-  else all[carrierId] = names;
-  writeSettingNow(SETTING_UPLOADED_PLAIN, Object.keys(all).length === 0 ? '' : JSON.stringify(all));
-}
-
-/** Note that this install uploaded a file to a carrier, when it is a plain zip. */
-export function recordUploadedName(carrierId: string, id: string): void {
-  if (!id.endsWith('.zip')) return;
-  const names = uploadedPlainNames(carrierId);
-  if (!names.includes(id)) writeUploadedPlain(carrierId, [...names, id]);
-}
-
-/** Forget the names that are no longer on the carrier. */
-export function forgetUploadedNames(carrierId: string, gone: readonly string[]): void {
-  const names = uploadedPlainNames(carrierId);
-  const kept = names.filter((name) => !gone.includes(name));
-  if (kept.length !== names.length) writeUploadedPlain(carrierId, kept);
 }
 
 function readCopiesInHand(): Record<string, string> {

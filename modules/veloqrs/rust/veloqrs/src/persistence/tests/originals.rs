@@ -6,9 +6,9 @@
 //! the table.
 
 use super::{
-    OriginalState, drop_original, extra_originals_of, keep_fuller, keep_original, lost_originals,
-    original_lost_since, original_of, reencode_deflate_originals, settle_lost_originals,
-    settle_original, stored_original_of,
+    OriginalState, drop_original, extra_originals_of, hrv_beat_intervals_of, keep_fuller,
+    keep_original, lost_originals, original_lost_since, original_of, reencode_deflate_originals,
+    settle_lost_originals, settle_original, stored_original_of,
 };
 use crate::persistence::PersistentEngine;
 
@@ -536,4 +536,145 @@ fn replaces_compares_the_messages_and_fields_of_two_files() {
     assert!(replaces(&base, &base.clone()) == false, "the same bytes");
     assert!(replaces(&base, &junk) == false, "offered is not FIT");
     assert!(replaces(&junk, &base) == false, "held is not FIT");
+}
+
+/// Zero the deflate passes and verified bodies this thread has run.
+fn reset_work() {
+    super::DEFLATE_CALLS.with(|calls| calls.set(0));
+    super::VERIFIED_BODIES.with(|calls| calls.set(0));
+}
+
+/// The deflate passes and verified bodies this thread has run since the reset.
+fn work() -> (u64, u64) {
+    (
+        super::DEFLATE_CALLS.with(|calls| calls.get()),
+        super::VERIFIED_BODIES.with(|calls| calls.get()),
+    )
+}
+
+/// Store `fit` under `key` as columns, the body the writer keeps for it.
+fn keep_as_columns(engine: &PersistentEngine, key: &str, fit: &[u8]) {
+    let body =
+        crate::persistence::fit_columns::encode(&veloq_import::fit_raw::RawFit::tokenise(fit));
+    engine
+        .db
+        .execute(
+            "INSERT INTO ride_originals
+                (activity_id, source, format, raw_len, sha256, body, kept_at, body_codec, lost_at)
+             VALUES (?1, 'import', 'fit', ?2, ?3, ?4, 1, 'fit-columns', NULL)",
+            rusqlite::params![
+                key,
+                fit.len() as i64,
+                crate::remote::digest::sha256(&[fit]).as_slice(),
+                body
+            ],
+        )
+        .expect("insert columns row");
+}
+
+/// A FIT file with one `hrv` message of three beat intervals: 0.5 s, a slot the
+/// device left unset, and 1.25 s.
+fn fit_with_beat_intervals() -> Vec<u8> {
+    fit_of_messages(&[(
+        78,
+        &[(0, 2, 0x84)],
+        &[&[0xF4, 0x01], &[0xFF, 0xFF], &[0xE2, 0x04]],
+    )])
+}
+
+/// Scenario: the athlete opens a ride whose FIT original is kept as columns.
+///
+/// Expected behaviour: the screen read compresses nothing and holds the body to
+/// its digest once, and the ride is not reported as having an unreadable original.
+#[test]
+fn opening_a_ride_compresses_nothing_and_checks_its_original_once() {
+    use crate::persistence::screens::pooled::activity_detail_data;
+
+    let engine = engine();
+    keep_original(
+        &engine.db,
+        "ride",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &long_fit(),
+        1,
+    )
+    .unwrap();
+    assert_eq!(codec_of(&engine, "ride_originals", "ride"), "fit-columns");
+
+    reset_work();
+    let detail = activity_detail_data(&engine.db, "ride", 1);
+
+    assert!(!detail.original_unreadable);
+    assert_eq!(work(), (0, 1), "(deflate passes, verified bodies)");
+}
+
+/// Scenario: a FIT original with `hrv` beat intervals is kept as columns, and
+/// another copy of it as deflate.
+///
+/// Expected behaviour: both bodies give the same intervals in file order, with
+/// the unset slot as a gap, and reading them compresses nothing.
+#[test]
+fn the_beat_intervals_are_read_from_either_codec_without_compressing() {
+    let engine = engine();
+    let fit = fit_with_beat_intervals();
+    keep_as_columns(&engine, "columns", &fit);
+    keep_as_deflate(&engine, "deflate", &fit);
+    assert_eq!(
+        codec_of(&engine, "ride_originals", "columns"),
+        "fit-columns"
+    );
+    assert_eq!(codec_of(&engine, "ride_originals", "deflate"), "deflate");
+
+    reset_work();
+    let columns = hrv_beat_intervals_of(&engine.db, "columns").unwrap();
+    let deflate = hrv_beat_intervals_of(&engine.db, "deflate").unwrap();
+
+    assert_eq!(columns, vec![Some(0.5), None, Some(1.25)]);
+    assert_eq!(deflate, columns);
+    assert_eq!(work().0, 0, "no file is compressed to read its intervals");
+}
+
+/// Scenario: a ride with no original, a ride whose original is not FIT, and two
+/// rides whose kept FIT original is damaged, one as columns and one as deflate.
+///
+/// Expected behaviour: each reads as no intervals, so nothing is served as a
+/// wrong file.
+#[test]
+fn the_beat_intervals_are_empty_without_an_intact_fit_original() {
+    let engine = engine();
+    keep_original(
+        &engine.db,
+        "gpx",
+        crate::persistence::SourceKind::Files,
+        "gpx",
+        b"<gpx/>",
+        1,
+    )
+    .unwrap();
+    let fit = fit_with_beat_intervals();
+    keep_as_columns(&engine, "damaged-columns", &fit);
+    engine
+        .db
+        .execute(
+            "UPDATE ride_originals SET body = ?1 WHERE activity_id = 'damaged-columns'",
+            [vec![7u8; 64]],
+        )
+        .unwrap();
+    keep_as_deflate(&engine, "damaged-deflate", &fit);
+    engine
+        .db
+        .execute(
+            "UPDATE ride_originals SET sha256 = zeroblob(32) WHERE activity_id = 'damaged-deflate'",
+            [],
+        )
+        .unwrap();
+
+    for key in ["absent", "gpx", "damaged-columns", "damaged-deflate"] {
+        assert_eq!(
+            hrv_beat_intervals_of(&engine.db, key).unwrap(),
+            Vec::<Option<f64>>::new(),
+            "{key}"
+        );
+    }
 }

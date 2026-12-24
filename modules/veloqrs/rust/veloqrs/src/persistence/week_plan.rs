@@ -469,9 +469,40 @@ fn next_position(conn: &Connection, week: &str) -> Result<i64, String> {
     .map_err(|e| e.to_string())
 }
 
-fn room_in(conn: &Connection, week: &str) -> Result<(), String> {
+/// Why a week plan write was refused whole. A full week is its own case so
+/// the athlete is told what to do; the engine's other reasons stay words.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum WeekPlanRefusal {
+    /// The week the line would land in already holds `MAX_LINES_PER_WEEK`.
+    WeekFull,
+    /// Any other rule the write broke, in the engine's own words.
+    Other(String),
+}
+
+impl From<String> for WeekPlanRefusal {
+    fn from(msg: String) -> Self {
+        Self::Other(msg)
+    }
+}
+
+impl From<&str> for WeekPlanRefusal {
+    fn from(msg: &str) -> Self {
+        Self::Other(msg.to_owned())
+    }
+}
+
+impl std::fmt::Display for WeekPlanRefusal {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        match self {
+            Self::WeekFull => write!(f, "a week holds at most {MAX_LINES_PER_WEEK} lines"),
+            Self::Other(msg) => f.write_str(msg),
+        }
+    }
+}
+
+fn room_in(conn: &Connection, week: &str) -> Result<(), WeekPlanRefusal> {
     if count_in(conn, week)? >= MAX_LINES_PER_WEEK {
-        return Err(format!("a week holds at most {MAX_LINES_PER_WEEK} lines"));
+        return Err(WeekPlanRefusal::WeekFull);
     }
     Ok(())
 }
@@ -521,7 +552,11 @@ fn insert(
     Ok(())
 }
 
-fn add_line(conn: &Connection, draft: &WeekPlanDraft, now: i64) -> Result<WeekPlanLine, String> {
+fn add_line(
+    conn: &Connection,
+    draft: &WeekPlanDraft,
+    now: i64,
+) -> Result<WeekPlanLine, WeekPlanRefusal> {
     let line = checked(draft)?;
     if let Some(saved) = &line.saved_workout_id {
         saved_workout_exists(conn, saved)?;
@@ -529,7 +564,7 @@ fn add_line(conn: &Connection, draft: &WeekPlanDraft, now: i64) -> Result<WeekPl
     room_in(conn, &line.week)?;
     let id = format!("plan-{}", super::mint_local_activity_id());
     insert(conn, &id, &line, None, (now, now))?;
-    held(conn, &id)
+    Ok(held(conn, &id)?)
 }
 
 /// Put `line` on `week` and `day`, at the end of the new week when it changes.
@@ -539,7 +574,7 @@ fn place_on(
     week: &str,
     day: Option<&str>,
     now: i64,
-) -> Result<(), String> {
+) -> Result<(), WeekPlanRefusal> {
     let position = if week == line.week {
         i64::from(line.position)
     } else {
@@ -577,7 +612,7 @@ fn edit_line(
     id: &str,
     draft: &WeekPlanDraft,
     now: i64,
-) -> Result<WeekPlanChange, String> {
+) -> Result<WeekPlanChange, WeekPlanRefusal> {
     let before = held(conn, id)?;
     let line = checked(draft)?;
     if let Some(saved) = &line.saved_workout_id
@@ -678,7 +713,7 @@ fn move_lines(
     days: i32,
     with_later: bool,
     now: i64,
-) -> Result<WeekPlanChange, String> {
+) -> Result<WeekPlanChange, WeekPlanRefusal> {
     let first = held(conn, id)?;
     let Some(day) = first.day.clone() else {
         return Err("a line on no day has no day to move from".into());
@@ -722,7 +757,7 @@ fn fill_week(
     week: &str,
     drafts: &[WeekPlanDraft],
     now: i64,
-) -> Result<WeekPlanChange, String> {
+) -> Result<WeekPlanChange, WeekPlanRefusal> {
     let week = week_of(week)?;
     let mut listed: Vec<Checked> = list_week(conn, &week)?
         .iter()
@@ -758,7 +793,7 @@ pub fn apply(
     conn: &Connection,
     command: WeekPlanCommand,
     now: i64,
-) -> Result<WeekPlanChange, String> {
+) -> Result<WeekPlanChange, WeekPlanRefusal> {
     let tx = crate::persistence::WriteTxn::begin(conn).map_err(|e| e.to_string())?;
     let change = match &command {
         WeekPlanCommand::Add { draft } => WeekPlanChange {

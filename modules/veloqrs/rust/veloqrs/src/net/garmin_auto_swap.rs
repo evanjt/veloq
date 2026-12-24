@@ -94,18 +94,30 @@ fn settled(outcome: FfiSwapOutcome) -> bool {
     )
 }
 
+/// Whether the athlete still has the Garmin update chosen and the switch on,
+/// read from the store now. The athlete can turn either off while a pass is
+/// running, so a pass asks again before each swap and before it writes a stop.
+fn still_on(store: &dyn AutoStore) -> bool {
+    garmin_writes_chosen(
+        store
+            .setting(crate::persistence::settings::settings_keys::EXPERIMENTAL)
+            .as_deref(),
+    ) && store
+        .setting(SWITCH)
+        .as_deref()
+        .and_then(switched_on_since)
+        .is_some()
+}
+
 /// One pass: swap each import in the window that was created after the switch
-/// and not yet handled, through `swap`.
+/// and not yet handled, through `swap`. The pass ends as soon as either row
+/// turns off, and the handled list is still written for the rides it did swap.
 pub(crate) fn run(
     store: &dyn AutoStore,
     now: DateTime<Utc>,
     mut swap: impl FnMut(&str) -> FfiSwapResult,
 ) {
-    if !garmin_writes_chosen(
-        store
-            .setting(crate::persistence::settings::settings_keys::EXPERIMENTAL)
-            .as_deref(),
-    ) {
+    if !still_on(store) {
         return;
     }
     let Some(since) = store.setting(SWITCH).as_deref().and_then(switched_on_since) else {
@@ -129,10 +141,15 @@ pub(crate) fn run(
         if handled.contains(id) {
             continue;
         }
+        if !still_on(store) {
+            break;
+        }
         let result = swap(id);
         if let Some(token) = stop_token(result.outcome) {
-            store.set_setting(STOPPED, token);
-            store.set_setting(SWITCH, "false");
+            if still_on(store) {
+                store.set_setting(STOPPED, token);
+                store.set_setting(SWITCH, "false");
+            }
             break;
         }
         if settled(result.outcome) {
@@ -181,6 +198,10 @@ impl AutoStore for InstallStore {
 /// newest first. A ride with no `created` time is dated by its start instead,
 /// so a stub that carries none is still caught.
 ///
+/// The id returned is the key the body is stored under. A ride the Garmin pull
+/// stored first keeps its local key once intervals.icu lists it, so the census
+/// id reaches its body through the intervals.icu holder as well.
+///
 /// The source and the window are applied in SQL before any rows are read, and
 /// there is no row limit: a limit taken before the filter lets other rows
 /// newer than the ride push it out of the result.
@@ -190,9 +211,12 @@ pub(crate) fn recent_imports_in(
     now: DateTime<Utc>,
 ) -> rusqlite::Result<Vec<Imported>> {
     let mut stmt = conn.prepare(
-        "SELECT c.intervals_id, COALESCE(c.created, c.start_date_local), b.raw
+        "SELECT b.activity_id, COALESCE(c.created, c.start_date_local), b.raw
          FROM activity_census c
          JOIN activity_bodies b ON b.activity_id = c.intervals_id
+              OR b.activity_id IN (SELECT rs.activity_id FROM ride_sources rs
+                                   WHERE rs.kind = 'intervals' AND rs.upstream_ref = c.intervals_id
+                                     AND rs.gone_at IS NULL)
          WHERE json_valid(b.raw)
            AND json_extract(b.raw, '$.source') = 'GARMIN_CONNECT'
            AND julianday(COALESCE(c.created, c.start_date_local)) BETWEEN julianday(?1) AND julianday(?2)

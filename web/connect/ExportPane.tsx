@@ -20,12 +20,13 @@ import { unreadableOriginalNames } from '@/features/settings/lib/unreadableOrigi
 
 import { AWAY_KEY } from './connection';
 import { exportDay, exportFileName, type ExportForm, type ExportOptions } from './exportArchive';
-import { EXPORT_FORMS, privacyTrimOf, refusalOf } from './exportBuilder';
+import { EXPORT_FORMS, openingFormOf, privacyTrimOf, refusalOf } from './exportBuilder';
 import { groupedNumber, megabytes, climb } from './format';
 import { EXPORT_HREF } from './library';
 import { boundsOf, type Period } from './period';
 import type { FfiLinkExportBeginAsk, FfiLinkExportEstimate } from './schema';
 import type { LibraryExport } from './session';
+import { exportValues } from './trayRows';
 import { Alert, Button, Chip, ChipGroup, SegmentedControl } from './ui';
 import { PeriodPicker } from './ui/PeriodPicker';
 import { useQueries, useRead, useReads } from './useRead';
@@ -108,7 +109,7 @@ export function ExportPane({
   const [chosen, setForm] = useState<ExportForm>(askedForm ?? 'encrypted');
   const [sports, setSports] = useState<string[]>([]);
   const forms = extended ? FORMS : ORIGINAL_FORMS;
-  const form = forms.some(([value]) => value === chosen) ? chosen : 'encrypted';
+  const asked = forms.some(([value]) => value === chosen) ? chosen : 'encrypted';
   const now = new Date();
   const since = sinceOf(period, now);
   const until = untilOf(period, now);
@@ -132,6 +133,13 @@ export function ExportPane({
   const refusals = new Map(
     FORMS.map(([each], at) => [each, refusalOf(each, estimates[at]?.error ?? null)] as const)
   );
+  // With no recovery key saved the phone refuses the sealed form: open on the open one instead.
+  const form = openingFormOf(asked, (refusals.get('encrypted') ?? null) !== null);
+  /** The reason a form is refused, in the page's language for the sealed form the phone names. */
+  const reasonOf = (value: ExportForm): string | null => {
+    const reason = refusals.get(value) ?? null;
+    return reason !== null && value === 'encrypted' ? t('connectPage.export.keyNotSaved') : reason;
+  };
   const estimate = estimates[FORMS.findIndex(([each]) => each === form)];
   const estimated = estimate?.data as FfiLinkExportEstimate | undefined;
   // Asked as the Library page's own reads ask it, so the two share one answer.
@@ -157,7 +165,7 @@ export function ExportPane({
             label={t('connectPage.export.form')}
             value={form}
             options={forms.map(([value, label]) => {
-              const reason = refusals.get(value) ?? null;
+              const reason = reasonOf(value);
               return reason === null
                 ? { value, label: t(label) }
                 : { value, label: t(label), disabled: true, reason };
@@ -165,7 +173,7 @@ export function ExportPane({
             onChange={setForm}
           />
           {forms.map(([value, label]) => {
-            const reason = refusals.get(value) ?? null;
+            const reason = reasonOf(value);
             return reason === null ? null : (
               <p key={value} id={`export-refused-${value}`} className="note">
                 {t('connectPage.export.refused', { form: t(label), reason })}
@@ -258,14 +266,7 @@ export function ExportPane({
               libraryExport.phase === 'waiting' && libraryExport.away
                 ? AWAY_KEY
                 : PHASE_KEY[libraryExport.phase],
-              {
-                done:
-                  libraryExport.phase === 'building'
-                    ? libraryExport.ridesDone
-                    : megabytes(libraryExport.written),
-                rides: libraryExport.rides,
-                size: megabytes(libraryExport.bytes),
-              }
+              exportValues(libraryExport)
             )}
           </p>
           {libraryExport.phase === 'reading' || libraryExport.phase === 'waiting' ? (

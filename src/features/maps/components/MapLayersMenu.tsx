@@ -17,7 +17,8 @@ import { Menu } from 'react-native-paper';
 
 import { RowDivider } from '@/shared/ui/RowGroup';
 import { Icon } from '@/shared/ui/Icon';
-import { MenuCheck, contextMenuMaxHeight, useOpenAllowed } from '@/shared/ui/ContextMenu';
+import { MenuCheck, useOpenAllowed } from '@/shared/ui/ContextMenu';
+import { popupMaxHeight } from '@/shared/ui/popupMaxHeight';
 import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { PressTarget } from '@/shared/ui/PressTarget';
@@ -100,7 +101,7 @@ function LayersMenuList({ menu }: { menu: MapLayersMenuContent }) {
   return (
     <ScrollView
       testID={menu.testID}
-      style={{ maxHeight: contextMenuMaxHeight(window.height, insets.top, insets.bottom) }}
+      style={{ maxHeight: popupMaxHeight(window.height, insets.top, insets.bottom) }}
     >
       <View style={styles.menuRows}>
         {rows.map((row) => (

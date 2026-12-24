@@ -87,7 +87,11 @@ export type { ActivityType } from './types';
 
 export { loadActivityDetailScreenContent } from './loadActivityDetailScreenContent';
 export type { ActivityDetailScreenContentProps } from './components/ActivityDetailScreenContent';
-export { activityLaneLabels } from './lib/activityLayout';
+export {
+  ACTIVITY_LAYOUT_SCREEN,
+  activityLaneLabels,
+  editableActivityBlocks,
+} from './lib/activityLayout';
 export { CHART_CONFIGS } from './lib/chartConfig';
 export { applyActivityLabels, labelSheetModel } from './lib/activityLabels';
 export type { ActivityLabelsSheetInput } from './lib/activityLabels';

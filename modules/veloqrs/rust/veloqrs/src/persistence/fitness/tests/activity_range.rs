@@ -286,3 +286,97 @@ fn a_range_answers_cadence_in_the_unit_its_sport_counts_in() {
     near(cycling.average_cadence, 85.0, 0.0);
     assert_eq!(cycling.cadence_unit, FfiCadenceUnit::Rpm);
 }
+
+/// A cycling activity with one sample at each second in `ats`, each the sample
+/// `sample` gives for its second.
+fn timed_ride(ats: &[u32], sample: impl Fn(u32) -> Sample) -> Activity {
+    let mut ride = outdoor_ride();
+    ride.samples = ats.iter().map(|&at| sample(at)).collect();
+    ride.totals = SessionTotals {
+        elapsed_secs: ats.last().map(|&at| f64::from(at)),
+        ..SessionTotals::default()
+    };
+    ride
+}
+
+/// Scenario: a part of a ride whose readings do not all count alike, one case
+/// for each way a figure goes wrong: a coast of zero cadence among the riding,
+/// a dropout of zero heart rate, a real 0 W among the power, and a recorder
+/// that logs power every seven seconds after a stretch logged each second.
+///
+/// Expected behaviour: a zero cadence or heart rate is no reading and is left
+/// out of its mean, a 0 W reading stays in the average power, and each reading
+/// weighs the seconds it stands for, so a seven-second sample weighs seven times
+/// a one-second sample. The last reading of a part stands for one second, as it
+/// does in the zone times, which puts the uneven case at 160.4 W rather than 160.
+#[test]
+fn a_range_mean_weighs_each_reading_by_the_seconds_it_stands_for() {
+    let coasting = timed_ride(&(0..80).collect::<Vec<u32>>(), |at| Sample {
+        at,
+        distance: Some(f64::from(at) * 3.0),
+        speed: Some(3.0),
+        heart_rate: Some(120),
+        cadence: Some(if at < 60 { 90 } else { 0 }),
+        ..Sample::default()
+    });
+    let dropout = timed_ride(&(0..80).collect::<Vec<u32>>(), |at| Sample {
+        at,
+        distance: Some(f64::from(at) * 3.0),
+        speed: Some(3.0),
+        heart_rate: Some(if at < 60 { 120 } else { 0 }),
+        ..Sample::default()
+    });
+    let zero_watts = timed_ride(&(0..60).collect::<Vec<u32>>(), |at| Sample {
+        at,
+        distance: Some(f64::from(at) * 3.0),
+        speed: Some(3.0),
+        power: Some(if at < 30 { 0 } else { 200 }),
+        ..Sample::default()
+    });
+    let uneven_ats: Vec<u32> = (0..300).chain((300..1000).step_by(7)).collect();
+    let uneven = timed_ride(&uneven_ats, |at| Sample {
+        at,
+        distance: Some(f64::from(at) * 3.0),
+        speed: Some(3.0),
+        power: Some(if at < 300 { 300 } else { 100 }),
+        ..Sample::default()
+    });
+
+    let cases: [(&str, Activity, fn(&ActivityRange) -> Option<f64>, f64, f64); 4] = [
+        (
+            "coasting cadence",
+            coasting,
+            |r: &ActivityRange| r.average_cadence,
+            90.0,
+            0.0,
+        ),
+        (
+            "heart rate dropout",
+            dropout,
+            |r: &ActivityRange| r.average_heart_rate,
+            120.0,
+            0.0,
+        ),
+        (
+            "0 W kept",
+            zero_watts,
+            |r: &ActivityRange| r.average_watts,
+            100.0,
+            0.0,
+        ),
+        (
+            "uneven power",
+            uneven,
+            |r: &ActivityRange| r.average_watts,
+            160.0,
+            0.5,
+        ),
+    ];
+    for (label, activity, figure, want, tolerance) in cases {
+        let last = (activity.samples.len() - 1) as u32;
+        let (_dir, engine, key) = stored_ride(&activity);
+        let part = range(&engine, &key, 0, last).expect("figures");
+        let got = figure(&part).unwrap_or_else(|| panic!("{label}: no figure"));
+        assert!((got - want).abs() <= tolerance, "{label}: {got} != {want}");
+    }
+}

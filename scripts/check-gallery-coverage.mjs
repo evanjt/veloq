@@ -20,6 +20,10 @@ export const EXEMPTIONS = {
   ShaderWarmup: 'Renders nothing visible: it compiles GPU shaders off-screen at start-up.',
   KeyboardClearance:
     'Renders an empty spacer sized by the keyboard, which a static fixture does not have.',
+  KeyboardLift:
+    'Pads its children by the keyboard height, which a static fixture does not have, so it draws as a bare wrapper.',
+  DialogHost:
+    'The mount point of imperative dialogs; its content comes from confirmAction, chooseAction and inform calls, which a fixture cannot make.',
   NoticeHost: 'The mount point of imperative notices; its content comes from showNotice calls.',
   ScreenSafeAreaView:
     'A layout wrapper over the device safe-area insets, with nothing of its own to draw.',

@@ -18,11 +18,13 @@ WHERE fetched_sync_date IS NOT NULL
   AND EXISTS (
       SELECT 1
       FROM activity_metrics m
-      LEFT JOIN activities a ON a.id = m.activity_id
       JOIN sport_settings s ON s.id = 'current' AND json_valid(s.data)
       JOIN json_each(s.data) e ON json_type(e.value) = 'object'
-      WHERE (m.activity_id = activity_census.intervals_id
-             OR a.intervals_id = activity_census.intervals_id)
+      WHERE m.activity_id IN (
+              SELECT activity_census.intervals_id
+              UNION ALL
+              SELECT x.id FROM activities x
+              WHERE x.intervals_id = activity_census.intervals_id)
         AND json_type(e.value, '$.power_zones') = 'array'
         AND json_array_length(e.value, '$.power_zones') > 0
         AND e.key = COALESCE(

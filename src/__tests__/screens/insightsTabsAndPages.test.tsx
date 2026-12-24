@@ -1,6 +1,7 @@
 import React from 'react';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import InsightsScreen from '@/app/(tabs)/insights';
+import { useFocusEffect } from 'expo-router';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('@/shared/app/NetworkContext', () => ({
@@ -97,14 +98,14 @@ jest.mock('@/features/insights', () =>
       }),
       InsightsPanel: ({ routesNotice }: { routesNotice?: React.ReactNode }) => routesNotice ?? null,
       StrengthTab: () => null,
-      useInsights: () => ({ insights: [], markAsSeen: jest.fn() }),
+      useInsights: () => ({ insights: [], markAsSeen: mockMarkAsSeen }),
       useReopenInsightOnFocus: () => undefined,
     }),
     () => ({
       aboutInsights: jest.fn(),
       InsightsPanel: () => null,
       StrengthTab: () => null,
-      useInsights: () => ({ insights: [], markAsSeen: jest.fn() }),
+      useInsights: () => ({ insights: [], markAsSeen: mockMarkAsSeen }),
       useReopenInsightOnFocus: () => undefined,
     }),
   ])
@@ -304,6 +305,8 @@ const mockHeldPosition: {
 
 const mockRequestPosition = jest.fn();
 
+const mockMarkAsSeen = jest.fn();
+
 afterAll(settleVariants);
 
 describe('insightsTabsAndPages', () => {
@@ -453,6 +456,39 @@ describe('insightsTabsAndPages', () => {
 
       expect(linkedPeriod()).toBe('7d');
       expect(mockParams.current.period).toBeUndefined();
+    });
+  });
+
+  describe('the seen mark on the Insights screen', () => {
+    // A focus effect that really runs: its callback runs when the screen
+    // mounts (focus) and its cleanup when the screen unmounts (blur).
+    beforeEach(() => {
+      mockMarkAsSeen.mockClear();
+      (useFocusEffect as unknown as jest.Mock).mockImplementation(
+        (effect: () => void | (() => void)) => React.useEffect(effect, [effect])
+      );
+    });
+
+    afterEach(() => {
+      (useFocusEffect as unknown as jest.Mock).mockReset();
+    });
+
+    /**
+     * Scenario: the athlete opens Insights and a sync has just added a section
+     * record card, so its row is drawn as new. Marking the list seen on focus
+     * stored it before the dot was ever read, and the dot was gone in the next
+     * render.
+     * Expected behaviour: nothing is marked seen while the tab is focused, and the
+     * list is marked seen when the tab loses focus.
+     */
+    it('marks the list seen when the tab loses focus, not while it is focused', async () => {
+      const view = await render(<InsightsScreen />);
+      expect(mockMarkAsSeen).not.toHaveBeenCalled();
+
+      act(() => {
+        view.unmount();
+      });
+      expect(mockMarkAsSeen).toHaveBeenCalledTimes(1);
     });
   });
 });

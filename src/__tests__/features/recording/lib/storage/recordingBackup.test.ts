@@ -1079,7 +1079,6 @@ describe('recordingBackup', () => {
         savedAt: 1_600_500,
       };
       const encoded = '/mock/docs/recording_backup_rider%2Fone.json';
-      mockFileStore.set(ATHLETE_PATH, JSON.stringify(release040));
       mockFileStore.set(encoded, JSON.stringify({ ...release040, startTime: 2_000_000 }));
       await AsyncStorage.setItem('ownerless_recording_backup_settled', '1');
 
@@ -1089,10 +1088,54 @@ describe('recordingBackup', () => {
       expect(loaded?.athleteId).toBe('lib-9');
       expect(loaded?.status).toBe('stopped');
       expect(loaded?.streams.latlng).toEqual(makeStreams().latlng);
-      expect(mockFileStore.has(ATHLETE_PATH)).toBe(false);
       expect(mockFileStore.has(encoded)).toBe(false);
       await clearRecordingBackup('lib-9');
       expect((await loadRecordingBackup('lib-9'))?.athleteId).toBe('lib-9');
+    });
+
+    it('adopts only the files naming the library account and leaves the rest', async () => {
+      writeAthleteRide(ATHLETE_PATH, 1_000_000);
+      const other = '/mock/docs/recording_backup_i2.json';
+      const backup = buildRecordingBackup(
+        makeState({ status: 'stopped', startTime: 2_000_000, stopTime: 2_600_000 })
+      )!;
+      mockFileStore.set(other, JSON.stringify({ ...backup, athleteId: 'i2', version: 3 }));
+      await adoptOwnerlessRecordingBackup(
+        async () => 'lib-9',
+        () => 'i2'
+      );
+
+      expect((await loadRecordingBackup('lib-9'))?.startTime).toBe(2_000_000);
+      expect(mockFileStore.has(other)).toBe(false);
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(true);
+      expect(await AsyncStorage.getItem('athlete_recording_backups_settled')).toBe('1');
+      await adoptOwnerlessRecordingBackup(
+        async () => 'lib-9',
+        () => 'i1'
+      );
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(true);
+    });
+
+    it('adopts nothing when no account is recorded and the files name two athletes', async () => {
+      writeAthleteRide(ATHLETE_PATH, 1_000_000);
+      const other = '/mock/docs/recording_backup_i2.json';
+      mockFileStore.set(other, mockFileStore.get(ATHLETE_PATH)!);
+      await adoptOwnerlessRecordingBackup(async () => 'lib-9');
+
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(true);
+      expect(mockFileStore.has(other)).toBe(true);
+      expect(await loadRecordingBackup('lib-9')).toBeNull();
+      expect(await AsyncStorage.getItem('athlete_recording_backups_settled')).toBe('1');
+    });
+
+    it('adopts nothing for a library whose account is a third athlete', async () => {
+      writeAthleteRide(ATHLETE_PATH, 1_000_000);
+      await adoptOwnerlessRecordingBackup(
+        async () => 'lib-9',
+        () => 'i3'
+      );
+      expect(mockFileStore.has(ATHLETE_PATH)).toBe(true);
+      expect(await loadRecordingBackup('lib-9')).toBeNull();
     });
 
     it('is not moved into a library once the adoptions were settled', async () => {

@@ -223,6 +223,13 @@ describe("the phone answering a browser's Garmin requests", () => {
     expect(engine.phoneAnswer).toHaveBeenCalledWith(8, { status: 'off' });
   });
 
+  it('answers unread, not off, when the state after a disconnect cannot be read', async () => {
+    const { deps, engine } = setup({ ask: { id: 8, kind: 'disconnect', browser: 'Laptop' } });
+    deps.state.mockRejectedValueOnce(new Error('library closed') as never);
+    await answerNextGarminRequest(deps);
+    expect(engine.phoneAnswer).toHaveBeenCalledWith(8, { status: 'unread' });
+  });
+
   it('reports the state with the account only while connected', async () => {
     const { deps, engine } = setup({ ask: { id: 9, kind: 'state', browser: 'Laptop' } });
     await answerNextGarminRequest(deps);

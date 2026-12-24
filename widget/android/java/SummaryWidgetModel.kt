@@ -194,6 +194,8 @@ data class SummaryAsk(
   val fatiguePlot: Boolean = false,
   /** The chosen figures the list may hold. */
   val figures: Int = 2,
+  /** The chosen figures the large size may hold, which draws form's own row whatever the headline. */
+  val largeFigures: Int = figures,
 )
 
 /** How fatigue is drawn: not at all, as a number, as its own plot, a row over the age, or beside it. */
@@ -601,7 +603,7 @@ object SummaryWidget {
         val lines = ceil(m / across.toFloat())
         return lines * l.cell + (lines - 1f) * 2f
       }
-      var n = ask.figures + 1
+      var n = ask.largeFigures + 1
       while (n > 1 && ih - fixed - cellsH(n) < MIN_PLOT + formMin) n--
       val spare = ih - fixed - cellsH(n)
       val formChart = spare >= MIN_PLOT + formMin
@@ -625,7 +627,7 @@ object SummaryWidget {
     val left0 = l.name + LINE + GAP
     // The right column: the figures, form's row, its chart and its span.
     fun right(figures: Int, rowDp: Float) = body - figures * rowDp - 17f - l.zoned - l.caption
-    var figures = ask.figures
+    var figures = ask.largeFigures
     var rowDp = max(l.row, min(30f, body * 0.42f / max(1, figures)))
     while (figures > 0 && right(figures, rowDp) < formMin) {
       if (rowDp > l.row) rowDp = max(l.row, rowDp - 1f) else figures--
@@ -692,7 +694,7 @@ object SummaryWidget {
         else -> null
       }
     val change = plot?.at(card.period)?.change
-    val span = periodSpan(snap, card, plot) ?: if (id == "hrv") snap.chartSpans.hrv else snap.chartSpans.fitness
+    val span = windowSpan(plot, card.period, if (id == "hrv") snap.chartSpans.hrv else snap.chartSpans.fitness)
     val zone = if (id == "form") snap.formZoneLabel?.takeIf { it.isNotEmpty() } else null
     return SummaryHero(
       id = id,
@@ -707,15 +709,20 @@ object SummaryWidget {
     )
   }
 
-  /** The period's long name under the change, only where the plot covers all of it. */
-  private fun periodSpan(snap: WidgetSnapshot, card: SummaryCard, plot: MeasurePlot?): String? {
-    val id = card.period ?: return null
-    val days = SummaryPeriod.IDS.indexOf(id).let { PERIOD_DAYS[it] }
-    val drawn = plot?.at(id)?.line?.size ?: return null
-    return snap.periodLabels.firstOrNull { it.id == id }?.long?.takeIf { drawn == days }
+  /**
+   * What the window over [period] covers, in the engine's words: the period's long name where the
+   * library covers it, else the days held. The 30 day [fallback] stands only where the snapshot
+   * names no period or carries no windows, since it words the sparkline tail whatever the period.
+   */
+  private fun windowSpan(plot: MeasurePlot?, period: String?, fallback: String?): String? {
+    if (plot == null) return fallback
+    plot.at(period).span?.let { return it }
+    return fallback.takeIf { period == null || plot.periods.isEmpty() }
   }
 
-  private val PERIOD_DAYS = listOf(7, 30, 90, 180, 365)
+  /** The caption under fatigue's plot, which draws the same window as the headline's period. */
+  fun fatigueSpan(snap: WidgetSnapshot, card: SummaryCard): String? =
+    windowSpan(snap.plots.fatigue, card.period, snap.chartSpans.fitness)
 
   /** The words [geometry] sizes a placement by; [age] is the age line as the renderer phrases it. */
   fun words(snap: WidgetSnapshot, card: SummaryCard, age: String = "", stale: String? = null): SummaryWords {
@@ -742,18 +749,25 @@ object SummaryWidget {
       chartHidden = chart(snap, card) == SummaryChart.None,
       fatiguePlot = card.fatigueLine && fatigueChart(snap, card.period) != SummaryChart.None,
       figures = figures(card).size,
+      largeFigures = figures(card, SummarySize.LARGE).size,
     )
 
-  /** The chosen figures a list may hold: the card's entries, less what the list already leads with. */
-  fun figures(card: SummaryCard): List<SummaryEntry> {
-    val lead = listItems(card.hero.id, 0).map { it.id } + card.hero.id
+  /**
+   * The chosen figures a list may hold: the card's entries, less what the list already leads with.
+   * The large size always draws fatigue and form's own rows beside the headline, so those are its
+   * lead whatever the headline; fitness under a form headline is a figure there like any other.
+   */
+  fun figures(card: SummaryCard, size: SummarySize? = null): List<SummaryEntry> {
+    val lead =
+      if (size == SummarySize.LARGE) listOf("fatigue", "form", card.hero.id)
+      else listItems(card.hero.id, 0).map { it.id } + card.hero.id
     return card.entries.filter { it.id !in lead }.take(SUPPORTING_MAX)
   }
 
   /** One list row by the id [geometry] gives it: a reading of training load, or a chosen figure. */
-  fun row(snap: WidgetSnapshot, card: SummaryCard, id: String): SummaryEntry? =
+  fun row(snap: WidgetSnapshot, card: SummaryCard, id: String, size: SummarySize? = null): SummaryEntry? =
     if (id.startsWith("fig")) {
-      figures(card).getOrNull(id.removePrefix("fig").toIntOrNull() ?: -1)
+      figures(card, size).getOrNull(id.removePrefix("fig").toIntOrNull() ?: -1)
     } else {
       entry(snap, snap.summaryCard ?: fallbackCard(snap), id)
     }

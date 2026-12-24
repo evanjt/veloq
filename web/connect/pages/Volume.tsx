@@ -17,6 +17,7 @@ import {
   dayTextOf,
   groupedNumber,
   km,
+  longKm,
   metresOfDistance,
   monthTitleOf,
   plainNumber,
@@ -29,6 +30,7 @@ import { Reading } from '../shell/StatePanes';
 import { tableFileName } from '../ui/tableCsv';
 import { useTableLabels } from '../tableLabels';
 import {
+  Alert,
   Button,
   Chip,
   ChipGroup,
@@ -88,7 +90,7 @@ const chartText = (measure: Measure, value: number): string =>
   measure === 'time'
     ? `${plainNumber(value)} h`
     : measure === 'distance'
-      ? (km(value * metresOfDistance(1)) ?? '')
+      ? (longKm(value * metresOfDistance(1)) ?? '')
       : measure === 'climb'
         ? (climb(value) ?? '')
         : groupedNumber(Math.round(value));
@@ -216,11 +218,18 @@ function Body({
   const openedRow = rows.find((row) => row.day === opened) ?? null;
 
   const notFetched = answer.coverage === 'notFetched' && rows.every((row) => row.total.count === 0);
+  // Some of the range is held and the rest is not, so the months not on the phone read short.
+  const partlyFetched = answer.coverage === 'notFetched' && !notFetched;
   const empty = t('connectPage.volume.empty');
 
   return (
     <div className="volume-body">
       <div className="volume-main">
+        {partlyFetched ? (
+          <Alert tone="info" id="volume-not-fetched-part">
+            {t('connectPage.volume.notFetchedPart')}
+          </Alert>
+        ) : null}
         {notFetched ? (
           <EmptyState
             title={t('connectPage.volume.notFetched')}

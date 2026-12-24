@@ -1,15 +1,16 @@
 /**
  * Scenario: the engine's insights read carries a row for every route bucket
- * that holds a recent record or a trend, with the counts of each. The panel
- * shows them as one `route` card, a single card for one row and a group card
- * for two or more, and counts nothing itself.
+ * that holds a recent record or a trend, and one `route` candidate over them:
+ * a card about the route for one row and a group card for two or more, with
+ * the read's counts. The panel words it and counts nothing itself.
  *
  * Expected behaviour: the card states the engine's counts, lists every row with
- * a route page to open, keeps a route ridden and run as two rows, and ranks
- * under the existing caps.
+ * a route page to open, keeps a route ridden and run as two rows, and makes no
+ * card from rows the bundle does not hold.
  */
 
-import { generateRouteInsights } from '@/features/insights/generators/routeInsights';
+import { routeInsight } from '@/features/insights/generators/routeInsights';
+import { routeCandidate, routeCards } from '@/__tests__/__shared__/routeCandidate';
 import { historyRange } from '@/features/insights/lib/sparkline';
 import { formatDuration, formatMonthYear } from '@/shared/format/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
@@ -46,11 +47,11 @@ const NO_RECORD_ROUTES = THREE_ROUTES.map((r) => ({ ...r, isRecentRecord: false 
 
 const COUNTS = { records: 1, faster: 2, slower: 0 };
 
-describe('generateRouteInsights', () => {
+describe('the route card', () => {
   it('states the best time on a single record card too short a history to draw', () => {
     const day = 86_400;
     const start = NOW / 1000 - 30 * day;
-    const [card] = generateRouteInsights(
+    const [card] = routeCards(
       [
         row({
           isRecentRecord: true,
@@ -63,9 +64,9 @@ describe('generateRouteInsights', () => {
           ],
         }),
       ],
-      { records: 1, faster: 0, slower: 0 },
       NOW,
-      t
+      t,
+      { counts: { records: 1, faster: 0, slower: 0 } }
     );
 
     expect(card.supportingData?.history).toBeUndefined();
@@ -77,18 +78,20 @@ describe('generateRouteInsights', () => {
     expect(card.supportingData?.change).toBeUndefined();
   });
 
-  it('gives no card for no rows', () => {
-    expect(generateRouteInsights([], { records: 0, faster: 0, slower: 0 }, NOW, t)).toEqual([]);
-    expect(generateRouteInsights(undefined, undefined, NOW, t)).toEqual([]);
+  it('gives no card when the bundle holds none of its rows, as with route matching off', () => {
+    for (const rows of [THREE_ROUTES, [THREE_ROUTES[0]]]) {
+      const context = { t, now: NOW, sectionTrends: [], routeInsights: [] };
+      expect(routeInsight(routeCandidate(rows, { now: NOW }), context)).toBeNull();
+      expect(
+        routeInsight(routeCandidate(rows, { now: NOW }), { ...context, routeInsights: undefined })
+      ).toBeNull();
+    }
   });
 
   it('names the route and its sport on a single row and opens that route', () => {
-    const [card, ...rest] = generateRouteInsights(
-      [THREE_ROUTES[0]],
-      { records: 1, faster: 0, slower: 0 },
-      NOW,
-      t
-    );
+    const [card, ...rest] = routeCards([THREE_ROUTES[0]], NOW, t, {
+      counts: { records: 1, faster: 0, slower: 0 },
+    });
 
     expect(rest).toEqual([]);
     expect(card.category).toBe('route');
@@ -104,12 +107,9 @@ describe('generateRouteInsights', () => {
       date: 1_772_323_200 + i * 86_400,
       value,
     }));
-    const [card] = generateRouteInsights(
-      [row({ trend: 1, recentEfforts: efforts })],
-      { records: 0, faster: 1, slower: 0 },
-      NOW,
-      t
-    );
+    const [card] = routeCards([row({ trend: 1, recentEfforts: efforts })], NOW, t, {
+      counts: { records: 0, faster: 1, slower: 0 },
+    });
 
     const history = card.supportingData?.history;
     expect(history?.kind).toBe('timeline');
@@ -123,17 +123,17 @@ describe('generateRouteInsights', () => {
   it("names the month a single trend row's comparison goes back to in its method", () => {
     const lastDecember = Date.UTC(2025, 11, 14) / 1000;
     const month = formatMonthYear(wallClockSecondsToLocalDate(lastDecember));
-    const [trend] = generateRouteInsights(
+    const [trend] = routeCards(
       [row({ trend: 1, trendSeconds: -100, trendSince: lastDecember })],
-      { records: 0, faster: 1, slower: 0 },
       NOW,
-      t
+      t,
+      { counts: { records: 0, faster: 1, slower: 0 } }
     );
-    const [record] = generateRouteInsights(
+    const [record] = routeCards(
       [row({ isRecentRecord: true, trend: 1, trendSeconds: -100, trendSince: lastDecember })],
-      { records: 1, faster: 0, slower: 0 },
       NOW,
-      t
+      t,
+      { counts: { records: 1, faster: 0, slower: 0 } }
     );
 
     expect(trend.methodology?.description).toContain('insights.methodology.route');
@@ -143,18 +143,12 @@ describe('generateRouteInsights', () => {
   });
 
   it("states a single trend row's change in seconds in its figure and its sentence", () => {
-    const [faster] = generateRouteInsights(
-      [row({ trend: 1, trendSeconds: -100, bestTime: 2920 })],
-      { records: 0, faster: 1, slower: 0 },
-      NOW,
-      t
-    );
-    const [slower] = generateRouteInsights(
-      [row({ trend: -1, trendSeconds: 42 })],
-      { records: 0, faster: 0, slower: 1 },
-      NOW,
-      t
-    );
+    const [faster] = routeCards([row({ trend: 1, trendSeconds: -100, bestTime: 2920 })], NOW, t, {
+      counts: { records: 0, faster: 1, slower: 0 },
+    });
+    const [slower] = routeCards([row({ trend: -1, trendSeconds: 42 })], NOW, t, {
+      counts: { records: 0, faster: 0, slower: 1 },
+    });
 
     expect(faster.supportingData?.change?.value).toBe('-1:40');
     expect(faster.supportingData?.trend).toEqual({ direction: 'down', verdict: 'improved' });
@@ -168,7 +162,7 @@ describe('generateRouteInsights', () => {
   });
 
   it('carries three routes as one group card stating the engine counts', () => {
-    const cards = generateRouteInsights(THREE_ROUTES, COUNTS, NOW, t);
+    const cards = routeCards(THREE_ROUTES, NOW, t, { counts: COUNTS });
 
     expect(cards).toHaveLength(1);
     const [card] = cards;
@@ -189,12 +183,9 @@ describe('generateRouteInsights', () => {
   });
 
   it('takes the counts from the engine and does not recount the rows', () => {
-    const [card] = generateRouteInsights(
-      THREE_ROUTES,
-      { records: 4, faster: 5, slower: 6 },
-      NOW,
-      t
-    );
+    const [card] = routeCards(THREE_ROUTES, NOW, t, {
+      counts: { records: 4, faster: 5, slower: 6 },
+    });
 
     expect(card.title).toContain('{"count":4}');
     expect(card.title).toContain('{"count":5}');
@@ -202,30 +193,21 @@ describe('generateRouteInsights', () => {
   });
 
   it('draws a tie between faster and slower routes as neutral', () => {
-    const [card] = generateRouteInsights(
-      NO_RECORD_ROUTES,
-      { records: 0, faster: 1, slower: 1 },
-      NOW,
-      t
-    );
+    const [card] = routeCards(NO_RECORD_ROUTES, NOW, t, {
+      counts: { records: 0, faster: 1, slower: 1 },
+    });
 
     expect(card.icon).toBe('minus');
     expect(card.iconTone).toBe('neutral');
   });
 
   it('draws more slower routes than faster as negative and the reverse as positive', () => {
-    const [worse] = generateRouteInsights(
-      NO_RECORD_ROUTES,
-      { records: 0, faster: 1, slower: 2 },
-      NOW,
-      t
-    );
-    const [better] = generateRouteInsights(
-      NO_RECORD_ROUTES,
-      { records: 0, faster: 2, slower: 1 },
-      NOW,
-      t
-    );
+    const [worse] = routeCards(NO_RECORD_ROUTES, NOW, t, {
+      counts: { records: 0, faster: 1, slower: 2 },
+    });
+    const [better] = routeCards(NO_RECORD_ROUTES, NOW, t, {
+      counts: { records: 0, faster: 2, slower: 1 },
+    });
 
     expect([worse.icon, worse.iconTone]).toEqual(['trending-down', 'negative']);
     expect([better.icon, better.iconTone]).toEqual(['trending-up', 'positive']);
@@ -236,7 +218,7 @@ describe('generateRouteInsights', () => {
       row({ routeId: 'r9', routeName: 'Harbour path', sportType: 'Ride', trend: 1 }),
       row({ routeId: 'r9', routeName: 'Harbour path', sportType: 'Run', trend: -1 }),
     ];
-    const [card] = generateRouteInsights(rows, { records: 0, faster: 1, slower: 1 }, NOW, t);
+    const [card] = routeCards(rows, NOW, t, { counts: { records: 0, faster: 1, slower: 1 } });
 
     const listed = card.supportingData?.routes ?? [];
     expect(listed.map((r) => r.sportType)).toEqual(['Ride', 'Run']);

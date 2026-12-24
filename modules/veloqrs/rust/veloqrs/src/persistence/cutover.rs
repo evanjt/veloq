@@ -15,8 +15,11 @@
 //! There is no other detector to go back to, so the config stays as it is.
 
 use crate::observer::Announcement;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
-use crate::persistence::sections::{KIND_ARCHIVED, geometry, history};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunKey, RunOutcome, record_job_run, record_keyed_job_run,
+    settle_keyed_job_run,
+};
+use crate::persistence::sections::{KIND_ARCHIVED, changes, geometry, history};
 use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{
     PersistentEngine, codec, engine_install, settings_keys, suspend_detection,
@@ -41,6 +44,20 @@ pub(super) const CUTOVER_KEY: &str = "__detector_cutover";
 
 /// Settings key for the serialised diff payload (JSON).
 pub(super) const CUTOVER_DIFF_KEY: &str = "__detector_cutover_diff";
+
+/// The run that wrote the stored diff without counts: its key and the times
+/// its history row carries, so the later write of the counts settles that one
+/// row and moves neither time. Cleared once the counts are written, and by any
+/// run that stores them itself.
+pub(super) const CUTOVER_RUN_KEY: &str = "__detector_cutover_run";
+
+/// What [`CUTOVER_RUN_KEY`] holds.
+#[derive(serde::Serialize, serde::Deserialize)]
+struct PendingRun {
+    key: String,
+    started_at: Option<i64>,
+    finished_at: i64,
+}
 
 /// The section config the switch replaced, kept until the token is promoted
 /// so a resumed run can still name it in the diff.
@@ -794,13 +811,11 @@ impl PersistentEngine {
                 section.visit_count,
                 section.created_at.as_deref(),
             );
-            let row = history::append_history_on(
+            let row = changes::write_change_on(
                 &tx,
-                &section.id,
-                KIND_ARCHIVED,
-                Some(&details),
-                version,
-                None,
+                changes::ChangeDraft::new(&section.id, KIND_ARCHIVED, changes::Actor::Upgrade)
+                    .details(Some(details))
+                    .version(version),
             )?;
             range.first.get_or_insert(row);
             range.last = Some(row);
@@ -1009,15 +1024,79 @@ impl PersistentEngine {
             return;
         }
         self.section_identity_release_final_cut();
-        // The last-run line reads the same counts, so it is written here too.
-        // Recorded at promotion, it would say nothing was retired.
-        record_cutover_run(
-            &self.db,
-            RunOutcome::Complete,
-            Some(&json),
-            last_cutover_started_at(&self.db),
-        );
+        // The last-run line reads the same counts, so it is settled here too.
+        // Recorded at promotion, it would say nothing was retired. The run
+        // that wrote the diff is settled through its key with its own times,
+        // so the history reads one rebuild and not a second one that spans the
+        // elevation download.
+        self.settle_cutover_run(&json);
         info!("veloqrs: [cutover] Counts written once elevation is decided");
+    }
+
+    /// Write a rebuild's run under its key, and keep what settles it later
+    /// when the counts are not yet known.
+    pub(crate) fn record_rebuild_run(
+        &self,
+        outcome: RunOutcome,
+        diff: Option<&str>,
+        started_at: i64,
+        key: &RunKey,
+    ) {
+        let run = cutover_job_run(outcome, diff);
+        record_keyed_job_run(&self.db, &run, Some(started_at), key);
+        self.keep_pending_run(&run, started_at, key, diff);
+    }
+
+    /// Keep beside the diff the key and times of a run that wrote it without
+    /// counts, and clear what an earlier run kept when this one wrote them.
+    fn keep_pending_run(&self, run: &JobRun, started_at: i64, key: &RunKey, diff: Option<&str>) {
+        let counts_owed = run.outcome == RunOutcome::Complete
+            && diff
+                .and_then(|json| serde_json::from_str::<serde_json::Value>(json).ok())
+                .is_some_and(|payload| payload["counts"].is_null());
+        let kept = if counts_owed {
+            let pending = PendingRun {
+                key: key.as_str().to_string(),
+                started_at: Some(started_at),
+                finished_at: run.finished_at.0,
+            };
+            self.set_setting(
+                CUTOVER_RUN_KEY,
+                &serde_json::to_string(&pending).unwrap_or_default(),
+            )
+        } else {
+            self.delete_setting(CUTOVER_RUN_KEY)
+        };
+        if let Err(e) = kept {
+            log::warn!("veloqrs: [cutover] Run key not kept: {}", e);
+        }
+    }
+
+    /// Settle the run that left its counts out, now they are known. A run with
+    /// no key beside the diff, written before keys were kept, is recorded as
+    /// one run of its own with no start.
+    fn settle_cutover_run(&self, diff: &str) {
+        let pending = self
+            .get_setting(CUTOVER_RUN_KEY)
+            .ok()
+            .flatten()
+            .and_then(|stored| serde_json::from_str::<PendingRun>(&stored).ok());
+        let mut run = cutover_job_run(RunOutcome::Complete, Some(diff));
+        match pending {
+            Some(pending) => {
+                run.finished_at = crate::WholeNumber(pending.finished_at);
+                settle_keyed_job_run(
+                    &self.db,
+                    &run,
+                    pending.started_at,
+                    &RunKey::from_stored(pending.key),
+                );
+            }
+            None => record_keyed_job_run(&self.db, &run, None, &RunKey::mint()),
+        }
+        if let Err(e) = self.delete_setting(CUTOVER_RUN_KEY) {
+            log::warn!("veloqrs: [cutover] Run key not cleared: {}", e);
+        }
     }
 
     /// The config the switch replaced beside the one it wrote, or null when
@@ -1284,13 +1363,12 @@ pub(super) fn carry_legacy_archive_between(
             row.visit_count,
             row.created_at.as_deref(),
         );
-        let id = history::append_history_on(
+        let id = changes::write_change_on(
             &tx,
-            &row.section_id,
-            KIND_ARCHIVED,
-            Some(&details),
-            version,
-            replaced.as_ref().map(|(at, _)| at.as_str()),
+            changes::ChangeDraft::new(&row.section_id, KIND_ARCHIVED, changes::Actor::Upgrade)
+                .details(Some(details))
+                .version(version)
+                .at(replaced.as_ref().map(|(at, _)| at.as_str())),
         )?;
         if row.token == CUTOVER_ID {
             range.first.get_or_insert(id);
@@ -1402,6 +1480,9 @@ fn run_cutover_claimed_with(
         install: u64,
         /// When the run started, in epoch milliseconds.
         started_at: i64,
+        /// The run's durable name, under which its history row is written and
+        /// later settled.
+        key: RunKey,
         /// How the run ended, set where the outcome is in hand. An owed run
         /// that leaves it unset ended on an error.
         ended: Option<(RunOutcome, Option<String>)>,
@@ -1415,7 +1496,7 @@ fn run_cutover_claimed_with(
                 // it finds this run.
                 let (outcome, diff) = self.ended.take().unwrap_or((RunOutcome::Failed, None));
                 let _ = with_persistent_engine_for(self.install, |e| {
-                    record_cutover_run(&e.db, outcome, diff.as_deref(), Some(self.started_at));
+                    e.record_rebuild_run(outcome, diff.as_deref(), self.started_at, &self.key);
                 });
                 // A store made while the run held the regroup slot found it
                 // taken and scheduled nothing, so the run asks for the regroup
@@ -1439,6 +1520,7 @@ fn run_cutover_claimed_with(
         announce: false,
         install,
         started_at: crate::persistence::attempts::now_ms(),
+        key: RunKey::mint(),
         ended: None,
     };
 
@@ -1605,19 +1687,6 @@ fn run_cutover_claimed_with(
     info!("veloqrs: [cutover] Cutover complete in {}ms", run_ms);
     guard.ended = Some((RunOutcome::Complete, Some(diff.clone())));
     Ok(CutoverOutcome::Completed(diff))
-}
-
-/// When the latest cutover run started, from its history row. `None` when the
-/// history holds no cutover row.
-fn last_cutover_started_at(conn: &rusqlite::Connection) -> Option<i64> {
-    conn.query_row(
-        "SELECT started_at FROM job_run_log WHERE job = 'cutover'
-         ORDER BY finished_at DESC, id DESC LIMIT 1",
-        [],
-        |row| row.get(0),
-    )
-    .ok()
-    .flatten()
 }
 
 /// The last-run summary of a rebuild: the diff's counts, read from the same

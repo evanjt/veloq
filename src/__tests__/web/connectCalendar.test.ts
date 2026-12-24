@@ -4,9 +4,11 @@
  * has, and keeps the month, the sport filter and the open item in its address.
  */
 
+import { loadLocale } from '@/i18n/localeBundles';
 import {
   acceptFill,
   addLine,
+  lineSportChoices,
   moveLine,
   placeLine,
   typedDraft,
@@ -16,6 +18,7 @@ import {
   type CsvWords,
   daySelected,
   itemSelected,
+  lineName,
   lineOf,
   sourcePlan,
   calendarRoute,
@@ -849,5 +852,55 @@ describe("the athlete's own lines beside a source's events", () => {
     expect(
       acceptFill('2026-10-12', []).undo([{ before: [], after: [{ id: 'a' }, { id: 'b' }] }])
     ).toHaveLength(2);
+  });
+});
+
+describe('a line’s name', () => {
+  /** The phone's own names for the sports, read from the English bundle the page is built on. */
+  const enGB = loadLocale('en-GB') as { activityTypes: Record<string, string> };
+  const sportName = (sport: string) => enGB.activityTypes[sport] ?? sport;
+  const line = (over: { text?: string; savedWorkoutName?: string | null; sport?: string }) => ({
+    text: '',
+    savedWorkoutName: null,
+    sport: 'WeightTraining',
+    ...over,
+  });
+
+  it('is the sport in the athlete’s words when the line has no text', () => {
+    expect(lineName(line({}), sportName)).toBe('Weight Training');
+  });
+
+  it('is the text first, then the saved workout’s name, before the sport', () => {
+    expect(lineName(line({ text: 'Intervals' }), sportName)).toBe('Intervals');
+    expect(lineName(line({ savedWorkoutName: 'Leg day' }), sportName)).toBe('Leg day');
+  });
+
+  it('is the sport’s name for a sport the bundle does not name, the code itself', () => {
+    expect(lineName(line({ sport: 'Yoga' }), sportName)).toBe('Yoga');
+  });
+});
+
+describe('the sports a line’s add form offers', () => {
+  it('offers the phone’s sports in the phone’s order', () => {
+    expect(lineSportChoices('Ride')).toEqual([
+      'Ride',
+      'Run',
+      'Swim',
+      'WeightTraining',
+      'Walk',
+      'Workout',
+    ]);
+  });
+
+  it('offers a sport the phone does not list ahead of them, so the line keeps it', () => {
+    expect(lineSportChoices('Yoga')).toEqual([
+      'Yoga',
+      'Ride',
+      'Run',
+      'Swim',
+      'WeightTraining',
+      'Walk',
+      'Workout',
+    ]);
   });
 });

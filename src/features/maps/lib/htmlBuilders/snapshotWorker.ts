@@ -246,13 +246,20 @@ ${visibleInsetScript()}
     window._bootMap();
 
     // Tile failures of the render in hand: the error events counted, or the
-    // in-view tiles MapLibre holds as errored, whichever is larger. The
+    // in-view tiles MapLibre holds as errored (its tileManagers), whichever is larger. The
     // regional satellite source is left out, since a tile outside its
     // coverage is drawn by the global layer beneath.
     window._tileFailures = function() {
       var held = 0;
       try {
-        var caches = window.map.style.sourceCaches || {};
+        var caches = window.map.style.tileManagers;
+        if (!caches) {
+          if (!window._tileManagersMissingLogged) {
+            window._tileManagersMissingLogged = true;
+            window._rn_log('Tile states unreadable: the style has no tileManagers');
+          }
+          caches = {};
+        }
         Object.keys(caches).forEach(function(id) {
           if (window._regionalSatelliteSources.indexOf(id) !== -1) return;
           var cache = caches[id];

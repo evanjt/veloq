@@ -246,16 +246,12 @@ fn install_is_current(install: u64) -> bool {
 /// and without the install check a restore would receive a stamp and rematched
 /// rows for a library the recount never read. Refused, the write runs nothing.
 fn guarded_write<T>(install: u64, write: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
-    let Some(_hold) = crate::persistence::suspension::begin_write() else {
-        return Err("the engine is suspended".to_string());
-    };
-    let _lifecycle = crate::persistence::ENGINE_LIFECYCLE
-        .lock()
-        .unwrap_or_else(|error| error.into_inner());
-    if !install_is_current(install) {
-        return Err("the library was replaced".to_string());
+    use crate::persistence::guarded_write::{Refused, guarded};
+    match guarded(&|| !install_is_current(install), write) {
+        Ok(result) => result,
+        Err(Refused::Suspended) => Err("the engine is suspended".to_string()),
+        Err(Refused::Moved) => Err("the library was replaced".to_string()),
     }
-    write()
 }
 
 fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> PassRecountReport {

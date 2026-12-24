@@ -14,7 +14,9 @@ export function heroSupport(insight: Insight, t: TFunction): string | undefined 
   if (pr.previousBestTime == null || pr.previousBestDate == null) return undefined;
   return t('insights.sectionPrSheet.heroSupport', {
     delta: formatDuration(pr.deltaSeconds),
-    time: formatDuration(pr.previousBestTime),
+    time: pr.bestEstimated
+      ? t('sections.estimatedValue', { value: formatDuration(pr.previousBestTime) })
+      : formatDuration(pr.previousBestTime),
     date: formatEpochDayUtc(pr.previousBestDate),
   });
 }

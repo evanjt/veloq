@@ -258,7 +258,7 @@ pub(crate) fn ranked(conn: &Connection, now: i64) -> SqlResult<Vec<RankedExercis
                 RankedExercise {
                     category: key.category as u16,
                     name: key.name().map(|n| n as u16),
-                    last_done_days: ((now - last_done).max(0) / SECONDS_PER_DAY) as u32,
+                    last_done_days: crate::clock::calendar_days_since(last_done, now),
                     relevance: score * decay(now - last_done),
                     sessions: row.get::<_, i64>(4)? as u32,
                 },
@@ -319,7 +319,7 @@ pub(crate) fn last_time(
         })?
         .collect::<SqlResult<_>>()?;
     Ok(Some(LastTime {
-        days_ago: ((now - day).max(0) / SECONDS_PER_DAY) as u32,
+        days_ago: crate::clock::calendar_days_since(day, now),
         sets,
     }))
 }
@@ -463,6 +463,18 @@ mod tests {
         session(&engine, "latest", NOW - 3 * DAY - 100, &[BENCH]);
 
         assert_eq!(engine.ranked_exercises(NOW).unwrap()[0].last_done_days, 3);
+    }
+
+    #[test]
+    fn last_done_counts_calendar_days_not_blocks_of_24_hours() {
+        let (_dir, engine) = engine();
+        let midnight = NOW.div_euclid(DAY) * DAY;
+        session(&engine, "evening", midnight - 6 * 3600, &[BENCH]);
+
+        let now = midnight + 8 * 3600;
+        assert_eq!(engine.ranked_exercises(now).unwrap()[0].last_done_days, 1);
+        let last = last_time(&engine.db, BENCH.0, Some(BENCH.1), now).unwrap();
+        assert_eq!(last.unwrap().days_ago, 1);
     }
 
     #[test]
@@ -706,5 +718,29 @@ mod tests {
         let arms =
             exercise_picker_data(&engine.db, &[], Some("arms"), None, "", None, NOW).unwrap();
         assert!(arms.rows.len() < all.rows.len() && !arms.rows.is_empty());
+    }
+
+    /// The picker reads the labels the app handed the engine, as the session does, so a
+    /// French athlete searches and reads French names.
+    #[test]
+    fn the_picker_searches_and_names_exercises_in_the_held_language() {
+        use crate::persistence::screens::exercise_picker_data;
+        let _guard = crate::test_globals::serial_global_state();
+        let (_dir, engine) = engine();
+        crate::strength::labels::install(std::collections::HashMap::from([(
+            "barbell_bench_press".to_string(),
+            "Développé couché à la barre".to_string(),
+        )]));
+
+        let found = exercise_picker_data(&engine.db, &[], None, None, "developpe", None, NOW);
+        crate::strength::labels::install(std::collections::HashMap::new());
+
+        let found = found.unwrap();
+        let row = found
+            .rows
+            .iter()
+            .find(|r| r.label_key == "barbell_bench_press")
+            .expect("the French name finds the exercise");
+        assert_eq!(row.display_name, "Développé couché à la barre");
     }
 }

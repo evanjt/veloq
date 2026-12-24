@@ -204,6 +204,7 @@ pub(crate) mod threshold_history;
 pub use routes::RouteNameError;
 pub use sections::SectionNameError;
 pub use sections::conditioning::{DetectionSuspendGuard, detection_suspended, suspend_detection};
+pub(crate) mod guarded_write;
 pub mod profile;
 pub mod settings;
 pub(crate) mod settings_conn;
@@ -231,6 +232,7 @@ pub use strength::{
 pub(crate) use strength::{saved as strength_saved, signature as strength_signature};
 pub mod tiles;
 pub mod wellness;
+pub mod wellness_days;
 pub mod wellness_order;
 pub(crate) mod wellness_resolve;
 pub(crate) mod wellness_store;

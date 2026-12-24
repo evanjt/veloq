@@ -1,5 +1,5 @@
 import type { RoutePath } from '@/shared/app/navigation';
-import { useMemo, useCallback, useRef, useState } from 'react';
+import { useMemo, useCallback, useState } from 'react';
 import { summaryCardFtp } from '@/features/home/lib/summaryCardFtp';
 import {
   dayReading,
@@ -498,11 +498,15 @@ export function useSummaryCardData(
   const readSparklines = useEngineRead([], [wellnessGeneration, refreshTick, period]);
   // The bundle is read over the period stored when it arrived. A press stores another, and the
   // card reads that span itself until a newer bundle comes.
-  const bundleRead = useRef({ bundle: precomputedSparklines as unknown, period });
-  if (bundleRead.current.bundle !== precomputedSparklines) {
-    bundleRead.current = { bundle: precomputedSparklines, period };
+  const [bundleRead, setBundleRead] = useState({
+    bundle: precomputedSparklines as unknown,
+    period,
+  });
+  if (bundleRead.bundle !== precomputedSparklines) {
+    setBundleRead({ bundle: precomputedSparklines, period });
   }
-  const bundleHoldsPeriod = bundleRead.current.period === period;
+  const bundleHoldsPeriod =
+    bundleRead.bundle !== precomputedSparklines || bundleRead.period === period;
   const sparklines = useMemo(() => {
     if (!summaryCard.showSparkline) return null;
     const series = (() => {

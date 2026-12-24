@@ -202,7 +202,10 @@ pub fn parse_session(json: &str) -> Result<HealthSession, String> {
 /// refused by itself. There is one answer per position of the page, in order,
 /// which is how a refused session keeps its place in the answers.
 pub fn parse_page(sessions_json: &[String]) -> Vec<Result<HealthSession, String>> {
-    sessions_json.iter().map(|json| parse_session(json)).collect()
+    sessions_json
+        .iter()
+        .map(|json| parse_session(json))
+        .collect()
 }
 
 /// What storing a session did.
@@ -682,7 +685,7 @@ pub fn activity_of(session: &HealthSession) -> FitActivity {
         ascent: veloq_import::fit::ascent(&samples),
         max_heart_rate: heart().reduce(f64::max),
         avg_heart_rate: mean(heart()),
-        avg_cadence: mean(samples.iter().filter_map(|s| s.cadence)),
+        avg_cadence: veloq_import::fit::average_cadence(&samples),
         max_power: power().reduce(f64::max),
         avg_power: mean(power()),
         ..FitTotals::default()
@@ -964,13 +967,9 @@ fn held_only_by(
     source: SourceKind,
     record_id: &str,
 ) -> rusqlite::Result<bool> {
-    let others: i64 = db.query_row(
-        "SELECT COUNT(*) FROM ride_sources
-         WHERE activity_id = ?1 AND NOT (kind = ?2 AND upstream_ref = ?3)",
-        rusqlite::params![holder, source, record_id],
-        |row| row.get(0),
-    )?;
-    Ok(others == 0)
+    Ok(!ride_sources::held_live_by_other(
+        db, holder, source, record_id,
+    )?)
 }
 
 /// Whether the row `key` was made from a session with another start, end or
@@ -1347,16 +1346,9 @@ pub fn remove_session(
     let Some(holder) = holder else {
         return Ok(Removed::Nothing);
     };
-    let others: i64 = engine
-        .db
-        .query_row(
-            "SELECT COUNT(*) FROM ride_sources
-             WHERE activity_id = ?1 AND NOT (kind = ?2 AND upstream_ref = ?3)",
-            rusqlite::params![holder, source, record_id],
-            |row| row.get(0),
-        )
+    let others = ride_sources::held_live_by_other(&engine.db, &holder, source, record_id)
         .map_err(storage)?;
-    if holder == key_of(source, record_id) && others == 0 {
+    if holder == key_of(source, record_id) && !others {
         if athlete_has_rows(&engine.db, &holder).map_err(storage)? {
             // The athlete's name, notes, labels, set corrections or plan link
             // are theirs and nothing else holds them, so the ride stays, still
@@ -1394,6 +1386,17 @@ pub fn remove_session(
             rusqlite::params![source, record_id],
         )
         .map_err(storage)?;
+    // The session text the store gave is a copy only the store held, so with
+    // its holder unlinked it no longer counts as another source of the ride.
+    if crate::persistence::originals::original_from(&engine.db, &holder, source)
+        .map_err(storage)?
+        .is_some()
+    {
+        crate::persistence::originals::release_kept_files(&engine.db, &holder, |kind| {
+            kind == source
+        })
+        .map_err(storage)?;
+    }
     Ok(Removed::Unlinked)
 }
 

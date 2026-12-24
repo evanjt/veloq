@@ -45,7 +45,7 @@ export function backupEntryFromSidecar(value: unknown): BackupEntry | null {
 }
 
 /** The suffix of the metadata file kept beside a record file. */
-export const SIDECAR_SUFFIX = '.meta.json';
+const SIDECAR_SUFFIX = '.meta.json';
 
 /** The name of the sidecar that sits beside the record file `name`. */
 export function sidecarName(name: string): string {
@@ -156,19 +156,10 @@ export interface BackupBackend {
   prune?(writtenId: string, keyIdOf?: (backupId: string) => Promise<string | null>): Promise<void>;
 
   /**
-   * Delete the record file `backupId` and anything kept only for it. Only the
-   * removal of plain zips left by an older build uses it, so a carrier that
-   * cannot delete leaves it out.
+   * Delete the record file `backupId` and anything kept only for it. A carrier
+   * that cannot delete leaves it out.
    */
   deleteBackup?(backupId: string): Promise<void>;
-
-  /**
-   * Delete the whole-database snapshots an older build left where this carrier
-   * kept them out of sight of `listBackups`, those in `own` whose sidecar
-   * names `athleteId`. A snapshot this install did not write or restore stays,
-   * whoever it names. A failure is the next run's to retry.
-   */
-  removeOlderBuildCopies?(athleteId: string, own: readonly string[]): Promise<void>;
 
   /**
    * Download a backup file to a local path.

@@ -16,7 +16,7 @@ import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { shareText } from '@/features/settings/light';
 import { SettingsCard } from './SettingsCard';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
-import { colors, darkColors, spacing, themePalette, typography, stroke } from '@/theme';
+import { colors, darkColors, layout, spacing, themePalette, typography, stroke } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { SCHEME_LABEL_KEY, sourceFor } from '@/shared/app/source';
@@ -1185,6 +1185,8 @@ const styles = StyleSheet.create({
     marginTop: spacing.md,
   },
   taskRunRow: {
+    minHeight: layout.minTapTarget,
+    justifyContent: 'center',
     paddingVertical: spacing.xs,
   },
   taskRunHeader: {

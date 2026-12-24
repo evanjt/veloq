@@ -32,6 +32,7 @@ import {
 import { GARMIN_KEY_STORAGE_KEY } from '@/shared/app/credentialKeychain';
 import { forgetFilesSession, readFilesSession } from '@/shared/storage/filesSession';
 import { readStoredActivityCountMirror, rememberStoredActivityCount } from '@/shared/storage';
+import { guarded, HealthReadCancelled, runHealthRead } from '@/features/health/lib/healthReadGate';
 import { holdRecordingsOfOtherAthletes } from '@/features/recording/lib/storage/recordingLibrary';
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
 import { useInitRecordingEffect } from '@/features/recording/hooks/useInitRecordingEffect';
@@ -1364,6 +1365,58 @@ describe('authStore', () => {
         });
         expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.Files);
         expect(deletedKeys()).toEqual([]);
+      });
+
+      it('cancels a Health Connect read still running when its source is removed', async () => {
+        library = [source(FfiSourceKind.HealthConnect), source(FfiSourceKind.Files)];
+        useAuthStore.setState({
+          apiKey: null,
+          accessToken: null,
+          athleteId: null,
+          isLoading: false,
+          isAuthenticated: true,
+          isDemoMode: false,
+          authMethod: 'files',
+        });
+        const storeSession = jest.fn(async () => 'stored');
+        let release!: () => void;
+        const gate = new Promise<void>((resolve) => {
+          release = resolve;
+        });
+        const read = runHealthRead(async (ticket) => {
+          const engine = guarded({ storeHealthSession: storeSession }, ticket, [
+            'storeHealthSession',
+          ]);
+          await gate;
+          return engine.storeHealthSession();
+        });
+        const outcome = read.then(() => 'stored', (error: unknown) => error);
+
+        const removal = useAuthStore.getState().removeSource(FfiSourceKind.HealthConnect);
+        release();
+        await removal;
+
+        expect(await outcome).toBeInstanceOf(HealthReadCancelled);
+        expect(storeSession).not.toHaveBeenCalled();
+        expect(settings.removeLibrarySource).toHaveBeenCalledWith(FfiSourceKind.HealthConnect);
+      });
+
+      it('forgets the Health Connect sync state when its source is removed', async () => {
+        library = [source(FfiSourceKind.HealthConnect), source(FfiSourceKind.Files)];
+        useAuthStore.setState({
+          apiKey: null,
+          accessToken: null,
+          athleteId: null,
+          isLoading: false,
+          isAuthenticated: true,
+          isDemoMode: false,
+          authMethod: 'files',
+        });
+        await AsyncStorage.setItem('health_connect_sync_state', '{"token":"kept"}');
+
+        await useAuthStore.getState().removeSource(FfiSourceKind.HealthConnect);
+
+        expect(await AsyncStorage.getItem('health_connect_sync_state')).toBeNull();
       });
 
       describe('signOut()', () => {

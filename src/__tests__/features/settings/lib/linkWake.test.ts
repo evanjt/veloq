@@ -161,7 +161,8 @@ const mockAppGroup = {
     mockAppGroupCalls.push('resume');
     return true;
   }),
-  prepareEngineForSuspension: jest.fn(async (_deadlineMs: number) => {
+  prepareEngineForSuspension: jest.fn(async (_deadlineMs: number) => true),
+  releaseEngineWake: jest.fn(async (_deadlineMs: number, _stopNow: boolean) => {
     mockAppGroupCalls.push('stop');
     return true;
   }),

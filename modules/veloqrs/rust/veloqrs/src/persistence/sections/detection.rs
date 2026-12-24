@@ -5,7 +5,6 @@ use crate::GpsPoint;
 use crate::observer::Announcement;
 use crate::persistence::codec;
 use crate::persistence::schema_info;
-use crate::poison::Recover;
 use crate::{FrequentSection, SectionEvidenceCache};
 
 mod evidence;
@@ -51,7 +50,7 @@ use std::sync::mpsc;
 use tracematch::{Bounds, RouteSignature};
 use tracematch::{MatchConfig, RouteGroup};
 
-use super::super::job_runs::record_keyed_job_run;
+use super::super::job_runs::{record_job_mark, record_keyed_job_run};
 use super::super::regroup::{GroupSave, HeldCatalogue, recompute_and_save_groups};
 #[cfg(test)]
 use super::super::regroup::{pause_next_group_write, save_groups_to_db};
@@ -331,22 +330,17 @@ pub(crate) fn worker_write(
     install: u64,
     write: impl FnOnce() -> SqlResult<()>,
 ) -> SqlResult<()> {
-    // Before the lifecycle lock, so a worker waiting out a suspension does
-    // not hold it.
-    let Some(_write) = super::super::suspension::begin_write() else {
-        return Err(rusqlite::Error::SqliteFailure(
+    use super::super::guarded_write::{Guarded, Refused, guarded_txn};
+    let moved = || super::super::engine_install() != install;
+    match guarded_txn(conn, &moved, write) {
+        Ok(()) => Ok(()),
+        Err(Guarded::Refused(Refused::Suspended)) => Err(rusqlite::Error::SqliteFailure(
             rusqlite::ffi::Error::new(rusqlite::ffi::SQLITE_INTERRUPT),
             Some("the engine is suspended".to_string()),
-        ));
-    };
-    let _lifecycle = super::super::ENGINE_LIFECYCLE.lock_recover();
-    super::super::in_write_txn(conn, || {
-        if super::super::engine_install() == install {
-            write()
-        } else {
-            Err(rusqlite::Error::InvalidQuery)
-        }
-    })
+        )),
+        Err(Guarded::Refused(Refused::Moved)) => Err(rusqlite::Error::InvalidQuery),
+        Err(Guarded::Sql(error) | Guarded::Failed(error)) => Err(error),
+    }
 }
 
 #[cfg(test)]
@@ -580,6 +574,7 @@ fn settle_on_worker(
                 &super::identity::SectionChangeCounts::default(),
                 run.unreadable,
                 progress.started_at,
+                true,
             );
         }
         true
@@ -683,6 +678,10 @@ pub(crate) fn replay_off_lock(
             Some((snapshot, path, engine.db.total_changes(), data_version))
         })
         .flatten()?;
+    // Held across the whole replay: the connection below keeps a read mark on
+    // the library until it closes, which a suspension has to wait for. The hold
+    // is declared first so the connection drops before it.
+    let _read = super::super::suspension::begin_read()?;
     let conn = Connection::open_with_flags(
         path,
         rusqlite::OpenFlags::SQLITE_OPEN_READ_ONLY | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
@@ -707,10 +706,45 @@ pub(crate) fn replay_off_lock(
 /// so the last-run line shows the failure rather than the success before it.
 /// `handled` and `failed` are the pool the run loaded and its unreadable rows,
 /// zero for a run that returned before loading one.
-pub(crate) fn record_failed_run(install: u64, started_at: Option<i64>, handled: u32, failed: u32) {
-    super::super::with_persistent_engine_for(install, |e| {
-        record_failed_run_in(&e.db, started_at, handled, failed);
+pub(crate) fn record_failed_run(
+    install: u64,
+    started_at: Option<i64>,
+    handled: u32,
+    failed: u32,
+    stopped: Option<Option<u32>>,
+) {
+    super::super::with_persistent_engine_for(install, |e| match stopped {
+        Some(left) => record_stopped_run_in(&e.db, started_at, handled, failed, left),
+        None => record_failed_run_in(&e.db, started_at, handled, failed),
     });
+}
+
+/// The run row of a detection the athlete stopped, which applied nothing: it
+/// ended stopped, with the clusters it left undone when they are known.
+pub(crate) fn record_stopped_run_in(
+    conn: &Connection,
+    started_at: Option<i64>,
+    handled: u32,
+    failed: u32,
+    left: Option<u32>,
+) {
+    use super::super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::Detection,
+            finished_at: crate::WholeNumber(super::super::attempts::now_ms()),
+            outcome: RunOutcome::Stopped,
+            handled,
+            added: 0,
+            changed: 0,
+            retired: 0,
+            failed,
+            ended_because: Some(FfiRunEnd::Stopped),
+            left,
+        },
+        started_at,
+    );
 }
 
 /// [`record_failed_run`] on `conn`.
@@ -742,13 +776,15 @@ pub(crate) fn record_failed_run_in(
 
 /// Record the run that applied its sections: `handled` activities, the
 /// section changes it made and the activities whose tracks did not read,
-/// which a later run tries again.
+/// which a later run tries again. An `idle` run found nothing new, so it
+/// leaves its last-run mark and no history row.
 pub(crate) fn record_applied_run(
     conn: &Connection,
     handled: u32,
     counts: &super::identity::SectionChangeCounts,
     unreadable: u32,
     started_at: i64,
+    idle: bool,
 ) {
     let run = DetectionRun {
         key: super::super::job_runs::RunKey::mint(),
@@ -756,7 +792,11 @@ pub(crate) fn record_applied_run(
         unreadable,
         started_at: Some(started_at),
     };
-    record_keyed_job_run(conn, &run.job_run(counts), run.started_at, &run.key);
+    if idle {
+        record_job_mark(conn, &run.job_run(counts));
+    } else {
+        record_keyed_job_run(conn, &run.job_run(counts), run.started_at, &run.key);
+    }
 }
 
 /// A detection run whose catalogue save writes its history row: its key and
@@ -1602,7 +1642,11 @@ impl PersistentEngine {
             // stream does not index its points, simply reads as untimed.
             // Four bytes a point beside the pool's sixteen, on a resident
             // set the loader already warns about above.
-            let seconds = super::track_pool::load_seconds_chunked(&conn, &tracks);
+            let Ok(seconds) = super::track_pool::load_seconds_chunked(&conn, &tracks) else {
+                log::info!("veloqrs: [SectionDetection] Suspended during the time-stream load");
+                progress_clone.set_phase(PHASE_CANCELLED, 0);
+                return;
+            };
             let timed = seconds.iter().filter(|s| !s.is_empty()).count();
             let seconds_view = super::track_pool::seconds_view(&seconds);
             log::info!(
@@ -2224,12 +2268,13 @@ impl PersistentEngine {
         self.evidence_cache_debt()
     }
 
-    /// Whether a stored activity or a restored checkpoint still needs
+    /// Whether a pooled activity (see [`Self::detect_pool_ids`]) or a restored
+    /// checkpoint still needs
     /// detection, or the section registry holds a view the saved catalogue
     /// does not show yet.
     pub fn detection_owed(&mut self) -> bool {
-        self.activity_metadata
-            .keys()
+        self.detect_pool_ids()
+            .iter()
             .any(|id| !self.processed_activity_ids.contains(id))
             || self.evidence_cache_debt() > 0
             || self.section_identity_owes_apply()

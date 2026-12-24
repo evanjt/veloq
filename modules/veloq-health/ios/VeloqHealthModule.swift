@@ -44,6 +44,15 @@ public final class VeloqHealthModule: Module {
       }
     }
 
+    AsyncFunction("accessNeeded") { (promise: Promise) in
+      self.reader.accessNeeded { result in
+        switch result {
+        case let .success(needed): promise.resolve(needed)
+        case let .failure(error): promise.reject("E_HEALTH_AUTHORISATION", error.localizedDescription)
+        }
+      }
+    }
+
     AsyncFunction("oldestWorkout") { (promise: Promise) in
       self.reader.oldestWorkout { result in
         switch result {

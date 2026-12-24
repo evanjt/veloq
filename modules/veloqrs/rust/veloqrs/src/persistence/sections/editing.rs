@@ -259,9 +259,14 @@ impl PersistentEngine {
         details: serde_json::Value,
         version: Option<i64>,
     ) -> Result<(), String> {
-        self.append_section_history(section_id, kind, Some(&details.to_string()), version)
-            .map(|_| ())
-            .map_err(|e| format!("Failed to record the {kind} edit: {e}"))
+        super::changes::write_change_on(
+            &self.db,
+            super::changes::ChangeDraft::new(section_id, kind, super::changes::Actor::Athlete)
+                .details(Some(details.to_string()))
+                .version(version),
+        )
+        .map(|_| ())
+        .map_err(|e| format!("Failed to record the {kind} edit: {e}"))
     }
 
     /// Store the line the section holds now as a geometry version with the triple that
@@ -516,11 +521,15 @@ impl PersistentEngine {
         end_index: u32,
         line_version: Option<i64>,
     ) -> Result<Vec<String>, String> {
+        let hidden_before = self.sections_hidden_by(section_id);
         let done = self.in_write_txn(|e| {
             e.refuse_changed_line(section_id, line_version)?;
             e.write_trim_section(section_id, start_index, end_index)
         });
         self.resync_section_after_edit(section_id, done.is_err());
+        if done.is_ok() {
+            self.refresh_badges_of_released(section_id, &hidden_before);
+        }
         done
     }
 
@@ -617,6 +626,8 @@ impl PersistentEngine {
         self.section_identity_relinquish(section_id);
         self.drop_section_pin(section_id);
 
+        self.supersede_under_custom_line(section_id, &[])?;
+
         self.record_edit_with_line(
             section_id,
             super::history::KIND_TRIMMED,
@@ -675,10 +686,11 @@ impl PersistentEngine {
     /// Restores the backed-up original line and re-matches activities.
     /// For auto sections, clears is_user_defined. For custom sections, preserves it.
     pub fn reset_section_bounds(&mut self, section_id: &str) -> Result<Vec<String>, String> {
+        let hidden_before = self.sections_hidden_by(section_id);
         let done = self.in_write_txn(|e| e.write_reset_section_bounds(section_id));
         self.resync_section_after_edit(section_id, done.is_err());
         if done.is_ok() {
-            self.refresh_badges_of_superseded(section_id);
+            self.refresh_badges_of_released(section_id, &hidden_before);
         }
         if done.is_ok() {
             self.section_identity_admit(section_id);
@@ -802,10 +814,15 @@ impl PersistentEngine {
         section_id: &str,
         version: i64,
     ) -> Result<Vec<String>, String> {
+        let hidden_before = self.sections_hidden_by(section_id);
         let done = self.in_write_txn(|e| e.write_revert_section_to_version(section_id, version));
         self.resync_section_after_edit(section_id, done.is_err());
-        let (departed, handed_back) = done?;
-        self.refresh_badges_of_superseded(section_id);
+        let (departed, handed_back, kept) = done?;
+        self.refresh_badges_of_released(section_id, &hidden_before);
+        // The undo changed the kept section's laps, so its chips are owed.
+        if let Some(kept_id) = kept {
+            self.refresh_section_badges(&[kept_id.as_str()]);
+        }
         // The kept section of an undone merge is a detected row again, so the
         // registry takes its id back once the row is committed.
         if let Some(kept_id) = handed_back {
@@ -818,7 +835,7 @@ impl PersistentEngine {
         &mut self,
         section_id: &str,
         version: i64,
-    ) -> Result<(Vec<String>, Option<String>), String> {
+    ) -> Result<(Vec<String>, Option<String>, Option<String>), String> {
         self.adopt_pending_archived_state(section_id, version)?;
         let (polyline, reference) = self
             .section_geometry_version(section_id, version)
@@ -870,9 +887,13 @@ impl PersistentEngine {
 
         let departed = self.rebuild_section_junctions(section_id, &polyline)?;
         let mut handed_back = None;
+        let mut kept = None;
         if !live {
             self.reapply_exclusions(section_id, &self.retired_exclusions(section_id))?;
-            handed_back = self.undo_merge_on_kept(section_id)?;
+            if let Some((kept_id, handed)) = self.undo_merge_on_kept(section_id)? {
+                handed_back = handed.then(|| kept_id.clone());
+                kept = Some(kept_id);
+            }
         }
 
         let pinned = self
@@ -889,8 +910,13 @@ impl PersistentEngine {
         } else {
             crate::persistence::sections::KIND_RESTORED
         };
-        self.append_section_history(section_id, kind, Some(&details), Some(version))
-            .map_err(|e| format!("Failed to record the revert: {}", e))?;
+        super::changes::write_change_on(
+            &self.db,
+            super::changes::ChangeDraft::new(section_id, kind, super::changes::Actor::Athlete)
+                .details(Some(details))
+                .version(Some(version)),
+        )
+        .map_err(|e| format!("Failed to record the revert: {}", e))?;
 
         // The restored donor covers the section it was merged into, and must
         // not hide it.
@@ -900,7 +926,7 @@ impl PersistentEngine {
         self.invalidate_section_cache(section_id);
         self.refresh_section_in_memory(section_id);
         self.invalidate_perf_cache();
-        Ok((departed, handed_back))
+        Ok((departed, handed_back, kept))
     }
 
     /// The one place a custom row replaces the auto rows it covers: each live
@@ -932,16 +958,78 @@ impl PersistentEngine {
             super::SUPERSEDE_PROXIMITY_M,
             super::SUPERSEDE_OVERLAP,
         )?;
+        self.release_uncovered_auto_sections(custom_id, &covered)?;
         let mut hidden = Vec::with_capacity(covered.len());
         for (auto_id, overlap) in covered {
             if spared.contains(&auto_id.as_str()) {
                 continue;
             }
-            self.supersede_auto_section(custom_id, &auto_id, Some(overlap))?;
+            self.supersede_auto_section(custom_id, &auto_id, Some(overlap), false)?;
             hidden.push(auto_id);
         }
         self.refresh_superseded_ids();
         Ok(hidden)
+    }
+
+    /// The other half of the rule: an auto section `custom_id` hides that the
+    /// line no longer covers (`covered` is what it covers now) shows again,
+    /// and a pair a catalogue wipe holds for it goes. A pair the athlete chose
+    /// stays, and so does a section whose line cannot be read, which the
+    /// measure could not have judged. Runs inside the caller's write
+    /// transaction; the sections it frees are found again by their badges
+    /// through [`Self::refresh_badges_of_released`].
+    fn release_uncovered_auto_sections(
+        &mut self,
+        custom_id: &str,
+        covered: &[(String, f64)],
+    ) -> Result<(), String> {
+        let hidden = self.sections_hidden_by(custom_id);
+        let mut freed: Vec<String> = Vec::new();
+        for id in hidden {
+            if covered.iter().any(|(c, _)| *c == id) {
+                continue;
+            }
+            if geometry::stored_line(&self.db, &id).is_err() {
+                continue;
+            }
+            if super::history::supersession_was_chosen_on(
+                &self.db,
+                &id,
+                custom_id,
+                super::SUPERSEDE_OVERLAP,
+            ) {
+                continue;
+            }
+            self.db
+                .execute(
+                    "UPDATE sections SET superseded_by = NULL WHERE id = ? AND superseded_by = ?",
+                    params![id, custom_id],
+                )
+                .map_err(|e| format!("Failed to show the section again: {e}"))?;
+            freed.push(id);
+        }
+        if freed.is_empty() {
+            return Ok(());
+        }
+        let mut held = super::catalogue::held_supersessions(&self.db);
+        let before = held.len();
+        held.retain(|(id, target)| !(target == custom_id && freed.contains(id)));
+        if held.len() != before {
+            super::catalogue::write_held_supersessions(&self.db, &held)
+                .map_err(|e| format!("Failed to clear the held supersession: {e}"))?;
+        }
+        Ok(())
+    }
+
+    /// The ids of the sections `custom_id` hides now.
+    pub(super) fn sections_hidden_by(&self, custom_id: &str) -> Vec<String> {
+        self.db
+            .prepare("SELECT id FROM sections WHERE superseded_by = ?")
+            .and_then(|mut stmt| {
+                stmt.query_map(params![custom_id], |row| row.get(0))?
+                    .collect::<rusqlite::Result<_>>()
+            })
+            .unwrap_or_default()
     }
 
     /// [`Self::supersede_covered_auto_sections`] for a writer of a line that
@@ -974,6 +1062,7 @@ impl PersistentEngine {
         custom_id: &str,
         auto_id: &str,
         overlap: Option<f64>,
+        chosen: bool,
     ) -> Result<(), String> {
         self.db
             .execute(
@@ -981,8 +1070,12 @@ impl PersistentEngine {
                 params![custom_id, auto_id],
             )
             .map_err(|e| format!("Failed to supersede section: {e}"))?;
-        self.record_section_superseded(auto_id, custom_id, overlap)
-            .map_err(|e| format!("Failed to record the supersession: {e}"))?;
+        let recorded = if chosen {
+            self.record_section_supersession_chosen(auto_id, custom_id, overlap)
+        } else {
+            self.record_section_superseded(auto_id, custom_id, overlap)
+        };
+        recorded.map_err(|e| format!("Failed to record the supersession: {e}"))?;
         Ok(())
     }
 
@@ -1053,7 +1146,7 @@ impl PersistentEngine {
                 .into_iter()
                 .find(|(id, _)| id == other)
                 .map(|(_, fraction)| fraction);
-            self.in_write_txn(|engine| engine.supersede_auto_section(kept, other, overlap))?;
+            self.in_write_txn(|engine| engine.supersede_auto_section(kept, other, overlap, true))?;
             self.refresh_superseded_ids();
             self.invalidate_section_cache(other);
             self.invalidate_perf_cache();
@@ -1205,13 +1298,14 @@ impl PersistentEngine {
                     snapshot.insert("into".into(), serde_json::json!(into));
                 }
                 let details = serde_json::Value::Object(snapshot).to_string();
-                super::history::append_history_on(
+                super::changes::write_change_on(
                     &self.db,
-                    section_id,
-                    kind,
-                    Some(&details),
-                    None,
-                    None,
+                    super::changes::ChangeDraft::new(
+                        section_id,
+                        kind,
+                        super::changes::Actor::Athlete,
+                    )
+                    .details(Some(details)),
                 )
                 .map(|_| ())
             }
@@ -1286,13 +1380,15 @@ impl PersistentEngine {
             "created_at": created,
         })
         .to_string();
-        super::history::append_history_on(
+        super::changes::write_change_on(
             &self.db,
-            section_id,
-            super::KIND_ARCHIVED,
-            Some(&details),
-            version,
-            None,
+            super::changes::ChangeDraft::new(
+                section_id,
+                super::KIND_ARCHIVED,
+                super::changes::Actor::Athlete,
+            )
+            .details(Some(details))
+            .version(version),
         )
         .map_err(|e| format!("Failed to keep the section's state: {e}"))?;
         Ok(())
@@ -1363,15 +1459,21 @@ impl PersistentEngine {
     /// Rewrite the badges of every section `custom_id` hides, once the
     /// supersession has committed.
     pub(super) fn refresh_badges_of_superseded(&mut self, custom_id: &str) {
-        let hidden: Vec<String> = self
-            .db
-            .prepare("SELECT id FROM sections WHERE superseded_by = ?")
-            .and_then(|mut stmt| {
-                stmt.query_map(params![custom_id], |row| row.get(0))?
-                    .collect::<rusqlite::Result<_>>()
-            })
-            .unwrap_or_default();
-        self.refresh_section_badges(&hidden);
+        self.refresh_badges_of_released(custom_id, &[]);
+    }
+
+    /// [`Self::refresh_badges_of_superseded`] for an edit that can also show
+    /// sections again: `hidden_before` is what `custom_id` hid before the
+    /// edit, read ahead of its transaction, so a section the edit freed is
+    /// rewritten as well as those it still hides.
+    pub(super) fn refresh_badges_of_released(&mut self, custom_id: &str, hidden_before: &[String]) {
+        let mut ids = self.sections_hidden_by(custom_id);
+        for id in hidden_before {
+            if !ids.contains(id) {
+                ids.push(id.clone());
+            }
+        }
+        self.refresh_section_badges(&ids);
     }
 
     /// Give a section the cutover retired a row again, under its own id so the
@@ -1443,25 +1545,16 @@ impl PersistentEngine {
     /// exclusions it took from the donor. A donor that left any other way, or
     /// whose kept section is gone, changes nothing.
     ///
-    /// Returns the kept id when the restore handed it back to detection,
-    /// for the caller to admit to the registry after the commit.
-    fn undo_merge_on_kept(&mut self, section_id: &str) -> Result<Option<String>, String> {
-        let details: Option<String> = self
-            .db
-            .query_row(
-                "SELECT details FROM section_history
-                 WHERE section_id = ? AND kind = 'merged' ORDER BY id DESC LIMIT 1",
-                params![section_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|e| format!("Failed to read the merge: {e}"))?
-            .flatten();
-        let Some(details) =
-            details.and_then(|d| serde_json::from_str::<serde_json::Value>(&d).ok())
-        else {
+    /// Returns the kept id when the merge was undone, with whether the restore
+    /// handed it back to detection, for the caller to refresh its chips and
+    /// admit it to the registry after the commit.
+    fn undo_merge_on_kept(&mut self, section_id: &str) -> Result<Option<(String, bool)>, String> {
+        let Some((kind, details)) = self.last_departure(section_id) else {
             return Ok(None);
         };
+        if kind != "merged" {
+            return Ok(None);
+        }
         let (Some(kept_id), Some(before)) = (
             details.get("into").and_then(|v| v.as_str()),
             details.get("kept"),
@@ -1532,29 +1625,78 @@ impl PersistentEngine {
                 )
                 .map_err(|e| format!("Failed to lift a carried exclusion: {e}"))?;
         }
+        for held in before
+            .get("kept_laps")
+            .and_then(|v| v.as_array())
+            .into_iter()
+            .flatten()
+        {
+            self.restore_kept_laps(kept_id, held)?;
+        }
         if !user_defined {
             self.return_row_name_to_intent(kept_id)?;
         }
         self.invalidate_section_cache(kept_id);
         self.refresh_section_in_memory(kept_id);
-        Ok((!user_defined).then(|| kept_id.to_string()))
+        Ok(Some((kept_id.to_string(), !user_defined)))
+    }
+
+    /// Put one ride's lap exclusions on the kept section back as the merge
+    /// recorded them: every lap included, then the whole ride or the carried
+    /// laps excluded again.
+    fn restore_kept_laps(&self, kept_id: &str, held: &serde_json::Value) -> Result<(), String> {
+        let Some(activity_id) = held.get("activity_id").and_then(|v| v.as_str()) else {
+            return Ok(());
+        };
+        let starts = |key: &str| -> Vec<u32> {
+            held.get(key)
+                .and_then(|v| serde_json::from_value(v.clone()).ok())
+                .unwrap_or_default()
+        };
+        let whole = held.get("whole").and_then(|v| v.as_bool()).unwrap_or(false);
+        let flag = |excluded: bool, start: Option<u32>| -> Result<(), String> {
+            self.db
+                .execute(
+                    "UPDATE section_activities SET excluded = ?1
+                     WHERE section_id = ?2 AND activity_id = ?3
+                       AND (?4 IS NULL OR start_index = ?4)",
+                    params![i64::from(excluded), kept_id, activity_id, start],
+                )
+                .map(|_| ())
+                .map_err(|e| format!("Failed to restore a kept lap: {e}"))
+        };
+        flag(whole, None)?;
+        if whole {
+            return Ok(());
+        }
+        let rebuilt: Vec<u32> = {
+            let mut stmt = self
+                .db
+                .prepare(
+                    "SELECT start_index FROM section_activities
+                     WHERE section_id = ? AND activity_id = ? ORDER BY start_index",
+                )
+                .map_err(|e| format!("Failed to read the kept laps: {e}"))?;
+            stmt.query_map(params![kept_id, activity_id], |row| row.get(0))
+                .map_err(|e| format!("Failed to read the kept laps: {e}"))?
+                .filter_map(|r| r.ok())
+                .collect()
+        };
+        let carry = crate::sections::LapCarry {
+            excluded: starts("excluded"),
+            included: starts("included"),
+        };
+        for start in crate::sections::assign_carried_exclusions(&carry, &rebuilt) {
+            flag(true, Some(start))?;
+        }
+        Ok(())
     }
 
     /// The exclusions the section's newest departure snapshot records, which
     /// the retirement took out with the junction rows.
     fn retired_exclusions(&self, section_id: &str) -> UserDecisions {
-        let Ok(mut stmt) = self.db.prepare(
-            "SELECT details FROM section_history
-             WHERE section_id = ? AND details IS NOT NULL ORDER BY id DESC",
-        ) else {
-            return UserDecisions::default();
-        };
-        let Ok(rows) = stmt.query_map(params![section_id], |row| row.get::<_, String>(0)) else {
-            return UserDecisions::default();
-        };
-        rows.flatten()
-            .find_map(|details| {
-                let value: serde_json::Value = serde_json::from_str(&details).ok()?;
+        self.last_departure(section_id)
+            .and_then(|(_, value)| {
                 let held = value.get("excluded")?;
                 Some(UserDecisions {
                     full: serde_json::from_value(held.get("full")?.clone()).ok()?,
@@ -1565,23 +1707,43 @@ impl PersistentEngine {
             .unwrap_or_default()
     }
 
+    /// How a section last left the catalogue: the kind and details of its
+    /// newest departure row, `dissolved`, `merged`, or the `superseded` row
+    /// that names what replaced it. The `superseded` row written on the
+    /// surviving section carries `supersedes` instead and is not a departure.
+    /// A departure that held nothing to snapshot has no keys, so a reader asks
+    /// this and treats a missing key as empty, never reaching past it to an
+    /// older departure.
+    fn last_departure(&self, section_id: &str) -> Option<(String, serde_json::Value)> {
+        let mut stmt = self
+            .db
+            .prepare(
+                "SELECT kind, details FROM section_history
+                 WHERE section_id = ? AND kind IN ('dissolved', 'merged', 'superseded')
+                 ORDER BY id DESC",
+            )
+            .ok()?;
+        let rows = stmt
+            .query_map(params![section_id], |row| {
+                Ok((row.get::<_, String>(0)?, row.get::<_, Option<String>>(1)?))
+            })
+            .ok()?;
+        rows.flatten().find_map(|(kind, details)| {
+            let value = details
+                .as_deref()
+                .and_then(|d| serde_json::from_str::<serde_json::Value>(d).ok())
+                .unwrap_or_else(|| serde_json::json!({}));
+            let departed = kind != "superseded" || value.get("superseded_by").is_some();
+            departed.then_some((kind, value))
+        })
+    }
+
     /// Record again the rides the athlete attached by hand before the section
     /// was retired, which its departure snapshot names, for each one still
     /// in the library. The caller's junction rebuild then re-cuts them at the
     /// relaxed bar.
     fn restore_forced_matches(&self, section_id: &str) -> Result<(), String> {
-        let mut stmt = self
-            .db
-            .prepare(
-                "SELECT details FROM section_history
-                 WHERE section_id = ? AND details IS NOT NULL ORDER BY id DESC",
-            )
-            .map_err(|e| format!("Failed to read the retirement: {e}"))?;
-        let rows = stmt
-            .query_map(params![section_id], |row| row.get::<_, String>(0))
-            .map_err(|e| format!("Failed to read the retirement: {e}"))?;
-        let forced: Option<Vec<String>> = rows.flatten().find_map(|details| {
-            let value: serde_json::Value = serde_json::from_str(&details).ok()?;
+        let forced: Option<Vec<String>> = self.last_departure(section_id).and_then(|(_, value)| {
             serde_json::from_value(value.get("forced_activity_ids")?.clone()).ok()
         });
         for activity_id in forced.unwrap_or_default() {
@@ -1602,12 +1764,13 @@ impl PersistentEngine {
         start_index: u32,
         end_index: u32,
     ) -> Result<Vec<String>, String> {
+        let hidden_before = self.sections_hidden_by(section_id);
         let done = self.in_write_txn(|e| {
             e.write_expand_section_bounds(section_id, activity_id, start_index, end_index)
         });
         self.resync_section_after_edit(section_id, done.is_err());
         if done.is_ok() {
-            self.refresh_badges_of_superseded(section_id);
+            self.refresh_badges_of_released(section_id, &hidden_before);
         }
         done
     }
@@ -1976,13 +2139,17 @@ impl PersistentEngine {
             "cause": super::history::REANCHOR_CAUSE_ACTIVITY_REMOVED,
         })
         .to_string();
-        super::history::append_history_on(
+        // The census and the upload answer remove the activity, never the
+        // athlete's own delete, which refuses one a section is cut from.
+        super::changes::write_change_on(
             &self.db,
-            section_id,
-            super::history::KIND_REFERENCE_REANCHORED,
-            Some(&details),
-            Some(version),
-            None,
+            super::changes::ChangeDraft::new(
+                section_id,
+                super::history::KIND_REFERENCE_REANCHORED,
+                super::changes::Actor::Source,
+            )
+            .details(Some(details))
+            .version(Some(version)),
         )?;
 
         self.invalidate_section_cache(section_id);

@@ -218,9 +218,10 @@ export function nativeHeatmapTileUrl(base: MapBase, token?: string): string {
  *
  * An `under-point` key is `<lat_e6>_<lng_e6>_<zoom>_<group>`: the tap in
  * micro-degrees, the zoom it was made at, and a route id or `_` for the
- * activities in no route.
+ * activities in no route. An `activity-marks` key is the one the Map tab's
+ * screen read answers for the activities it keeps.
  */
-type NativeGeoKind = 'track' | 'route-lines' | 'under-point';
+type NativeGeoKind = 'track' | 'route-lines' | 'under-point' | 'activity-marks';
 
 /**
  * Where the page asks for GeoJSON the engine writes from what it stores, such

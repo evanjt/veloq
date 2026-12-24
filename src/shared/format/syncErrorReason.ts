@@ -36,7 +36,7 @@ export const SOURCE_NAME_KEY = {
 } as const satisfies Record<FfiSourceKind, string>;
 
 /** The i18next key a source's name is held under. */
-export type SourceNameKey = (typeof SOURCE_NAME_KEY)[FfiSourceKind];
+type SourceNameKey = (typeof SOURCE_NAME_KEY)[FfiSourceKind];
 
 /** Whether an engine-given key is one of the source name keys, so `t` can take it. */
 export function isSourceNameKey(key: string | undefined): key is SourceNameKey {

@@ -45,6 +45,12 @@ const RECEIVERS = [
     info: '@xml/widget_activity_info',
     label: '@string/widget_activity_label',
     include: true,
+    // Its day word is drawn from the phone's day, so it redraws when the day or the clock changes.
+    clockActions: [
+      'android.intent.action.DATE_CHANGED',
+      'android.intent.action.TIME_SET',
+      'android.intent.action.TIMEZONE_CHANGED',
+    ],
   },
   {
     name: '.widget.VeloqInsightsWidgetProvider',
@@ -186,15 +192,16 @@ function applyReceivers(app) {
       app.receiver = app.receiver.filter((r) => r.$?.['android:name'] !== name);
     }
   }
-  for (const { name, info, label, include } of RECEIVERS) {
+  for (const { name, info, label, include, clockActions } of RECEIVERS) {
     if (!include) continue;
     const existing = app.receiver.find((r) => r.$?.['android:name'] === name);
     if (existing) {
       // An earlier prebuild may have registered it before it had a label.
       if (label) existing.$['android:label'] = label;
+      if (clockActions) addActions(existing, clockActions);
       continue;
     }
-    app.receiver.push({
+    const receiver = {
       $: {
         'android:name': name,
         'android:exported': 'true',
@@ -213,7 +220,21 @@ function applyReceivers(app) {
           },
         },
       ],
-    });
+    };
+    if (clockActions) addActions(receiver, clockActions);
+    app.receiver.push(receiver);
+  }
+}
+
+// Adds each action to the receiver's first intent filter, once.
+function addActions(receiver, actions) {
+  receiver['intent-filter'] = receiver['intent-filter'] || [{}];
+  const filter = receiver['intent-filter'][0];
+  filter.action = filter.action || [];
+  for (const action of actions) {
+    if (!filter.action.some((a) => a.$?.['android:name'] === action)) {
+      filter.action.push({ $: { 'android:name': action } });
+    }
   }
 }
 

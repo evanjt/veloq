@@ -4,7 +4,9 @@ import {
   buildFullscreenSectionLayers,
   buildActivityLayers,
   buildActivitySources,
+  activityMapImages,
 } from '@/features/maps/lib/activityMapLayerSpecs';
+import { trophyMetal } from '@/theme';
 import { mapTapTarget } from '@/features/maps/lib/mapTapTarget';
 import { mapPalette } from '@/theme';
 import vm from 'vm';
@@ -67,7 +69,7 @@ function activitySources(route: GeoJSON.Feature | GeoJSON.FeatureCollection | st
   });
 }
 
-const layers = buildActivityLayers({
+const baseLayerInput = {
   palette: mapPalette('light'),
   overlayHasData: false,
   gradientActive: true,
@@ -84,7 +86,9 @@ const layers = buildActivityLayers({
   hasHighlightPoint: false,
   creationMode: false,
   hasUserLocation: false,
-});
+};
+
+const layers = buildActivityLayers(baseLayerInput);
 
 function mount(sources: Record<string, MapSourceSpec>) {
   const stringify = JSON.stringify;
@@ -145,6 +149,49 @@ describe('activityMapLayerSpecs', () => {
         kind: 'route',
         id: 'r7',
       });
+    });
+  });
+
+  /**
+   * Scenario: the PR marker is the gold trophy, drawn by the page in the theme's metal.
+   *
+   * Expected behaviour: both PR layers name the trophy image of their palette's theme and tint
+   * nothing, and each theme registers its own image carrying that theme's metal.
+   */
+  describe('the PR trophy', () => {
+    const prLayers = (base: 'light' | 'dark') => {
+      const p = mapPalette(base);
+      const inline = buildActivityLayers({ ...baseLayerInput, palette: p });
+      const fullscreen = buildFullscreenSectionLayers(true, p);
+      return [
+        inline.find((layer) => layer.id === 'section-marker-pr-icon'),
+        fullscreen.find((layer) => layer.id === 'fullscreen-pr-icon'),
+      ];
+    };
+
+    it.each(['light', 'dark'] as const)('draws the %s trophy and sets no icon colour', (base) => {
+      const [inline, fullscreen] = prLayers(base);
+      const image = activityMapImages(base === 'dark').find((spec) => 'drawn' in spec);
+      expect(image?.id).toBeDefined();
+      for (const layer of [inline, fullscreen]) {
+        expect(layer?.layout?.['icon-image']).toBe(image?.id);
+        expect(layer?.paint).not.toHaveProperty('icon-color');
+      }
+    });
+
+    it('registers one image per theme, drawn in that theme metal', () => {
+      const light = activityMapImages(false).find((spec) => 'drawn' in spec);
+      const dark = activityMapImages(true).find((spec) => 'drawn' in spec);
+      expect(light?.id).not.toBe(dark?.id);
+      expect(light && 'drawn' in light && light.drawn).toMatchObject({
+        top: trophyMetal(false).top,
+        bottom: trophyMetal(false).bottom,
+      });
+      expect(dark && 'drawn' in dark && dark.drawn).toMatchObject({
+        top: trophyMetal(true).top,
+        bottom: trophyMetal(true).bottom,
+      });
+      expect(activityMapImages(true)).toBe(activityMapImages(true));
     });
   });
 

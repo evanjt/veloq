@@ -243,17 +243,18 @@ impl StrengthSession {
     /// The `set` messages alone, on local message type `local`, for this
     /// writer and for a recording that holds sets beside its samples.
     pub(crate) fn write_sets(&self, out: &mut Vec<u8>, local: u8) {
-        self.write_sets_under(out, local, SIDE_DATA_INDEX);
+        self.write_sets_under(out, local, SIDE_DATA_INDEX, true);
     }
 
     /// [`Self::write_sets`] with the side field declared under the developer data index
-    /// `side_index`, for a file whose other developer fields already hold the usual one.
-    fn write_sets_under(&self, out: &mut Vec<u8>, local: u8, side_index: u8) {
+    /// `side_index`, for a file whose other developer fields already hold the usual one. With
+    /// `declare` false the file already declares it there, and only the sets are written.
+    fn write_sets_under(&self, out: &mut Vec<u8>, local: u8, side_index: u8, declare: bool) {
         if self.sets.is_empty() {
             return;
         }
         let sided = self.sets.iter().any(|set| set.side.is_some());
-        if sided {
+        if sided && declare {
             declare_side_field(out, side_index);
         }
         let header = out.len();
@@ -447,9 +448,19 @@ pub(crate) fn with_phone_sets(watch: &[u8], phone: &StrengthSession) -> Option<V
     {
         return None;
     }
-    let mut sets = Vec::new();
-    phone.write_sets_under(&mut sets, MERGED_SET_LOCAL, free_developer_index(&raw)?);
     let (at_segment, at_message) = where_sets_go(&raw);
+    let mut sets = Vec::new();
+    match declared_side_index(&raw, (at_segment, at_message)) {
+        Some(index) => phone.write_sets_under(&mut sets, MERGED_SET_LOCAL, index, false),
+        None => {
+            phone.write_sets_under(
+                &mut sets,
+                MERGED_SET_LOCAL,
+                free_developer_index(&raw)?,
+                true,
+            );
+        }
+    }
     let mut out = Vec::with_capacity(watch.len() + sets.len());
     for (index, segment) in raw.segments.iter().enumerate() {
         let mut body = Vec::with_capacity(watch.len());
@@ -524,6 +535,56 @@ fn where_sets_go(raw: &RawFit<'_>) -> (usize, usize) {
         let last = raw.segments.len().saturating_sub(1);
         (last, raw.segments.get(last).map_or(0, |s| s.messages.len()))
     })
+}
+
+/// The developer data index the watch's file already declares the `side` field under, before
+/// the message at `at` (a segment and a position in it), when the sets can use it as it stands.
+fn declared_side_index(raw: &RawFit<'_>, at: (usize, usize)) -> Option<u8> {
+    let mut identified = [false; 256];
+    let mut found = None;
+    for (index, segment) in raw.segments.iter().enumerate() {
+        let mut slots: [Option<&Definition<'_>>; SLOTS] = [None; SLOTS];
+        for (position, message) in segment.messages.iter().enumerate() {
+            if (index, position) >= at {
+                return found.filter(|side: &u8| identified[usize::from(*side)]);
+            }
+            match message {
+                Message::Definition(def) => slots[usize::from(def.local)] = Some(def.as_ref()),
+                Message::Data(data) => {
+                    let Some(def) = slots[usize::from(data.local)] else {
+                        continue;
+                    };
+                    let field = |number: u8| {
+                        let mut from = 0;
+                        for candidate in &def.fields {
+                            let size = usize::from(candidate.size);
+                            if candidate.number == number {
+                                return data.body.get(from..from + size);
+                            }
+                            from += size;
+                        }
+                        None
+                    };
+                    if def.global == MESG_DEVELOPER_DATA_ID
+                        && let Some(&[developer]) = field(3)
+                    {
+                        identified[usize::from(developer)] = true;
+                    } else if def.global == MESG_FIELD_DESCRIPTION
+                        && let Some(&[developer]) = field(0)
+                        && field(1) == Some(&[0])
+                        && field(2) == Some(&[BASE_UINT8])
+                        && field(3).is_some_and(|name| {
+                            name.split(|byte| *byte == 0).next()
+                                == Some(crate::fit::parse::SET_SIDE_FIELD.as_bytes())
+                        })
+                    {
+                        found = Some(developer);
+                    }
+                }
+            }
+        }
+    }
+    found.filter(|side| identified[usize::from(*side)])
 }
 
 /// The lowest developer data index `raw` neither declares, describes a field under, nor

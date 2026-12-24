@@ -271,6 +271,88 @@ fn deleting_a_session_removes_its_row() {
     );
 }
 
+/// Scenario: an activity read from the health store is also on intervals.icu,
+/// which then deletes it, so the census stamps that holder gone. The athlete
+/// then deletes the workout in the health app.
+///
+/// Expected behaviour: the departed holder no longer holds the activity, so
+/// the deletion removes it. A holder stamped gone because another account
+/// replaced its own still holds it upstream, so that deletion only unlinks.
+#[test]
+fn deleting_a_session_whose_other_holder_has_departed_removes_the_ride() {
+    let mut engine = engine();
+    let key = stored_key(store_session(&mut engine, SOURCE, &session("rec-1", START)).unwrap());
+    crate::persistence::ride_sources::record(&engine.db, &key, SourceKind::Intervals, "", "i77", 1)
+        .unwrap();
+    crate::persistence::ride_sources::depart_intervals_claim(&engine.db, &key, 2).unwrap();
+
+    assert_eq!(
+        remove_session(&mut engine, SOURCE, "rec-1").unwrap(),
+        Removed::Row
+    );
+    assert_eq!(rows(&engine), 0);
+}
+
+#[test]
+fn deleting_a_session_whose_other_holder_was_replaced_with_its_account_keeps_the_ride() {
+    let mut engine = engine();
+    let key = stored_key(store_session(&mut engine, SOURCE, &session("rec-1", START)).unwrap());
+    engine
+        .db
+        .execute(
+            "INSERT OR REPLACE INTO library_sources (kind, account_ref, enabled, added_at)
+             VALUES ('intervals', 'acct-b', 1, 0)",
+            [],
+        )
+        .unwrap();
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        &key,
+        SourceKind::Intervals,
+        "acct-a",
+        "i77",
+        1,
+    )
+    .unwrap();
+    crate::persistence::ride_sources::depart(&engine.db, SourceKind::Intervals, "acct-a", "i77", 2)
+        .unwrap();
+
+    assert_eq!(
+        remove_session(&mut engine, SOURCE, "rec-1").unwrap(),
+        Removed::Unlinked
+    );
+    assert_eq!(rows(&engine), 1);
+}
+
+/// Scenario: an activity read from the health store is also held by
+/// intervals.icu, and the athlete deletes the workout in the health app first.
+///
+/// Expected behaviour: the health text the workout kept stops counting as
+/// another source, so intervals.icu's later departure is not held elsewhere.
+#[test]
+fn deleting_a_session_drops_the_text_it_kept_from_the_other_holders_count() {
+    let mut engine = engine();
+    let key = stored_key(store_session(&mut engine, SOURCE, &read_session("rec-1", true, true)).unwrap());
+    crate::persistence::ride_sources::record(&engine.db, &key, SourceKind::Intervals, "", "i77", 1)
+        .unwrap();
+    assert!(
+        crate::persistence::originals::original_from(&engine.db, &key, SOURCE)
+            .unwrap()
+            .is_some(),
+        "the session text is kept"
+    );
+
+    assert_eq!(
+        remove_session(&mut engine, SOURCE, "rec-1").unwrap(),
+        Removed::Unlinked
+    );
+
+    assert!(
+        !crate::persistence::ride_sources::held_by_another(&engine.db, &key, SourceKind::Intervals)
+            .unwrap()
+    );
+}
+
 #[test]
 fn deleting_a_session_a_file_also_holds_keeps_the_ride() {
     let mut engine = engine();
@@ -704,6 +786,10 @@ fn stream_kinds(engine: &PersistentEngine, key: &str) -> BTreeSet<String> {
 }
 
 fn average_heart_rate(engine: &PersistentEngine, key: &str) -> Option<f64> {
+    body_average(engine, key, "average_heartrate")
+}
+
+fn body_average(engine: &PersistentEngine, key: &str, field: &str) -> Option<f64> {
     let raw: String = engine
         .db
         .query_row(
@@ -712,7 +798,7 @@ fn average_heart_rate(engine: &PersistentEngine, key: &str) -> Option<f64> {
             |r| r.get(0),
         )
         .unwrap();
-    serde_json::from_str::<serde_json::Value>(&raw).unwrap()["average_heartrate"].as_f64()
+    serde_json::from_str::<serde_json::Value>(&raw).unwrap()[field].as_f64()
 }
 
 /// Scenario: a session was stored while its heart rate could not be read, and a
@@ -1706,6 +1792,29 @@ fn a_session_with_heart_rate_only_counts_its_whole_duration_in_the_totals() {
     )
     .unwrap();
     assert_eq!(totals.total_duration, 3_600.0);
+}
+
+/// Scenario: a health platform's ride carries cadence readings, and the device
+/// reported 0 for the second it spent coasting.
+///
+/// Expected behaviour: the stored average cadence is the mean of the readings
+/// above zero, 90 here, not the 67.5 the zero pulls it down to.
+#[test]
+fn a_coasting_zero_is_not_averaged_into_the_stored_cadence() {
+    let mut engine = engine();
+    let mut ride = read_session("coast", false, false);
+    ride.cadence = [90.0, 90.0, 0.0, 90.0]
+        .into_iter()
+        .enumerate()
+        .map(|(i, value)| HealthCadenceReading {
+            start_ms: (START + i as i64) * 1_000,
+            end_ms: None,
+            value,
+            record_type: None,
+        })
+        .collect();
+    let key = stored_key(store_session(&mut engine, SOURCE, &ride).unwrap());
+    assert_eq!(body_average(&engine, &key, "average_cadence"), Some(90.0));
 }
 
 #[test]

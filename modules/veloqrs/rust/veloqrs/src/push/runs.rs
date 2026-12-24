@@ -357,14 +357,20 @@ pub fn settle_on(
     // ride, is not announced again.
     let placement = if engine.ride_announced_elsewhere(activity_id)? {
         Placement::Withhold
-    } else if let Some((title, body)) = owed_entry(&engine.db, activity_id)? {
+    } else if owed_entry(&engine.db, activity_id)?
+        .is_some_and(|(t, b)| t == posted.title && b == posted.body)
+    {
         // Put forward for the app to present and not yet confirmed: the same
-        // entry again adds nothing, and a different one takes its place.
-        if title == posted.title && body == posted.body {
-            Placement::Withhold
-        } else {
-            Placement::Post
-        }
+        // entry again adds nothing.
+        Placement::Withhold
+    } else if owed_entry(&engine.db, activity_id)?.is_some()
+        && engine.last_posted_push(activity_id)?.is_none()
+    {
+        // An owed entry on a ride nothing has announced: a different entry
+        // takes its place. Once an entry is confirmed the ride has had its
+        // alert and `posts_again` judges, so an owed update never lets a
+        // failed run or a plain line post as a new alert.
+        Placement::Post
     } else {
         let previous = engine.last_posted_push(activity_id)?;
         posts_again(
@@ -559,8 +565,25 @@ pub fn confirm_announced_on(
             |row| row.get(0),
         )
         .optional()?;
-    let outcome = outcome.unwrap_or_else(|| PushRunOutcome::Failed.as_str().to_string());
+    let outcome = match outcome {
+        Some(o) if o == PushRunOutcome::Owed.as_str() => {
+            PushRunOutcome::Posted.as_str().to_string()
+        }
+        Some(o) => o,
+        None => PushRunOutcome::Failed.as_str().to_string(),
+    };
     announce(&tx, activity_id, &outcome, title, body)?;
+    // An entry the platform confirmed ends the ride's debt to the app: the
+    // owed update was either this entry or one it replaced, and presenting it
+    // again at the next launch would alert twice.
+    tx.execute(
+        "UPDATE push_runs SET outcome = ?2 WHERE activity_id = ?1 AND outcome = ?3",
+        rusqlite::params![
+            activity_id,
+            PushRunOutcome::Unchanged.as_str(),
+            PushRunOutcome::Owed.as_str()
+        ],
+    )?;
     tx.commit()
 }
 
@@ -1016,6 +1039,124 @@ mod tests {
                 "PR on Hill"
             ),
             Placement::Withhold
+        );
+    }
+
+    /// Mark the newest entry of `activity_id` owed, as the late section line does.
+    fn owe(engine: &PersistentEngine, activity_id: &str) {
+        engine
+            .db
+            .execute(
+                "UPDATE push_runs SET outcome = ?2
+                 WHERE id = (SELECT id FROM push_runs
+                             WHERE activity_id = ?1 AND posted_title IS NOT NULL
+                             ORDER BY ts DESC, id DESC LIMIT 1)",
+                rusqlite::params![activity_id, PushRunOutcome::Owed.as_str()],
+            )
+            .expect("the mark");
+    }
+
+    fn owed(engine: &PersistentEngine) -> Vec<String> {
+        let mut stmt = engine
+            .db
+            .prepare("SELECT DISTINCT activity_id FROM push_runs WHERE outcome = 'owed'")
+            .expect("the query");
+        stmt.query_map([], |row| row.get(0))
+            .expect("the read")
+            .collect::<rusqlite::Result<_>>()
+            .expect("the rows")
+    }
+
+    /// Scenario: a ride's plain entry is confirmed, a late section line is
+    /// settled and owed to the app, and the analysed event's run then fails
+    /// with the plain line.
+    ///
+    /// Expected behaviour: the ride was alerted once, so the failed run
+    /// withholds rather than posting over the owed highlight.
+    #[test]
+    fn a_failed_run_withholds_over_an_owed_highlight_on_an_announced_ride() {
+        let (_tmp, mut engine) = engine();
+        place(
+            &mut engine,
+            "a1",
+            PushRunOutcome::NothingWorthPosting,
+            "Activity Recorded",
+            "Ride",
+        );
+        place_unconfirmed(
+            &mut engine,
+            "a1",
+            PushRunOutcome::Posted,
+            "New PR",
+            "PR on Hill",
+        );
+        owe(&engine, "a1");
+
+        assert_eq!(
+            place_unconfirmed(
+                &mut engine,
+                "a1",
+                PushRunOutcome::Failed,
+                "Activity Recorded",
+                "Ride"
+            ),
+            Placement::Withhold
+        );
+    }
+
+    /// Scenario: an owed highlight, then a different highlight the platform
+    /// confirms in the tray.
+    ///
+    /// Expected behaviour: the confirmation ends the debt, so the next launch
+    /// does not present the ride again.
+    #[test]
+    fn a_confirmed_entry_ends_the_debt_of_an_owed_one() {
+        let (_tmp, mut engine) = engine();
+        place(
+            &mut engine,
+            "a1",
+            PushRunOutcome::NothingWorthPosting,
+            "Activity Recorded",
+            "Ride",
+        );
+        place_unconfirmed(
+            &mut engine,
+            "a1",
+            PushRunOutcome::Posted,
+            "New PR",
+            "PR on Hill",
+        );
+        owe(&engine, "a1");
+        assert_eq!(owed(&engine), vec!["a1".to_string()]);
+
+        place(
+            &mut engine,
+            "a1",
+            PushRunOutcome::Posted,
+            "New PR",
+            "PR on Lake",
+        );
+
+        assert!(owed(&engine).is_empty());
+    }
+
+    /// Scenario: a ride nothing has announced holds an owed entry and the same
+    /// entry runs again.
+    ///
+    /// Expected behaviour: it is withheld, and a different entry still posts.
+    #[test]
+    fn an_owed_entry_on_an_unannounced_ride_still_judges_alone() {
+        let (_tmp, mut engine) = engine();
+        place_unconfirmed(&mut engine, "a1", PushRunOutcome::Posted, "New PR", "PR");
+        owe(&engine, "a1");
+
+        assert_eq!(
+            place_unconfirmed(&mut engine, "a1", PushRunOutcome::Posted, "New PR", "PR"),
+            Placement::Withhold
+        );
+        assert_eq!(
+            place_unconfirmed(&mut engine, "a1", PushRunOutcome::Failed, "Recorded", ""),
+            Placement::Post
         );
     }
 }

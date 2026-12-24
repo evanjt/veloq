@@ -126,6 +126,7 @@ mod migration_job_runs;
 mod migration_route_list_counts;
 
 mod migration_route_catalogue_figures;
+mod migration_routes_screen_lookups;
 
 mod migration_metrics_caches;
 
@@ -189,6 +190,7 @@ mod migration_drop_stream_retention;
 mod migration_recording_accounts;
 mod migration_ride_parts;
 mod migration_ride_sources;
+mod migration_served_thresholds;
 
 mod migration_ride_uploads;
 

@@ -18,6 +18,8 @@ export interface RecordedSetSheetInput {
   title: string;
   reps?: number | undefined;
   weightKg?: number | undefined;
+  /** The set's time in seconds; a set with one and no reps is a hold, and its time is editable. */
+  durationSecs?: number | undefined;
   side?: string | undefined;
   isMetric: boolean;
 }
@@ -26,6 +28,8 @@ export interface RecordedSetSheetInput {
 export interface RecordedSetValues {
   reps?: number | undefined;
   weightKg?: number | undefined;
+  /** Only for a hold: its corrected time in seconds. Absent leaves the set's time as it is. */
+  durationSecs?: number | undefined;
   side?: string | undefined;
 }
 
@@ -44,6 +48,13 @@ function parseWeight(text: string): number | undefined | null {
   if (text.trim() === '') return undefined;
   const value = parseDecimalInput(text);
   return value !== null && value >= 0 ? value : null;
+}
+
+/** A typed time in whole seconds: empty is none, and anything but a whole number of zero or more is refused. */
+function parseSeconds(text: string): number | undefined | null {
+  if (text.trim() === '') return undefined;
+  const value = parseDecimalInput(text);
+  return value !== null && Number.isInteger(value) && value >= 0 ? value : null;
 }
 
 /** The reps, weight and side of one set of a lift the phone recorded, resolved on save. */
@@ -65,6 +76,7 @@ export function RecordedSetSheet() {
     )
   );
   const [weightText, setWeightText] = useState(openedWeight);
+  const [secondsText, setSecondsText] = useState(fieldText(input?.durationSecs));
   const [side, setSide] = useState<Side>(
     input?.side === 'left' || input?.side === 'right' ? input.side : 'both'
   );
@@ -72,7 +84,10 @@ export function RecordedSetSheet() {
 
   const reps = parseReps(repsText);
   const weight = parseWeight(weightText);
-  const refused = reps === null || weight === null;
+  // A hold is timed and counted in no reps, so its time is what there is to correct.
+  const isHold = input.durationSecs !== undefined && input.reps === undefined;
+  const seconds = isHold ? parseSeconds(secondsText) : undefined;
+  const refused = reps === null || weight === null || seconds === null;
 
   const save = () => {
     if (refused) return;
@@ -87,6 +102,7 @@ export function RecordedSetSheet() {
     resolve({
       reps,
       weightKg,
+      ...(isHold && seconds !== undefined ? { durationSecs: seconds } : {}),
       side: side === 'both' ? undefined : side,
     });
   };
@@ -126,6 +142,16 @@ export function RecordedSetSheet() {
           selectTextOnFocus
           error={weight === null ? t('strength.editSet.invalidWeight') : null}
         />
+        {isHold ? (
+          <TextField
+            testID="recorded-set-seconds"
+            label={t('strength.timeColumn')}
+            value={secondsText}
+            onChangeText={setSecondsText}
+            keyboardType="number-pad"
+            selectTextOnFocus
+          />
+        ) : null}
         <SegmentedSwitch
           testID="recorded-set-side"
           value={side}

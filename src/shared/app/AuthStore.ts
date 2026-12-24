@@ -10,7 +10,10 @@ import {
   sync,
 } from 'veloqrs';
 import { getEngine } from '@/shared/native/engine';
-import { rememberStoredActivityCount } from '@/shared/storage/libraryMirror';
+import {
+  rememberIntervalsLibrary,
+  rememberStoredActivityCount,
+} from '@/shared/storage/libraryMirror';
 import { DEMO_ATHLETE_ID, sourceFor, type AuthMethod } from '@/shared/app/source';
 import { canNotify } from '@/shared/app/source/sessionNotify';
 import {
@@ -48,7 +51,12 @@ const API_KEY_ATHLETE_STORAGE_KEY = 'intervals_api_key_athlete_id';
 async function mirrorLibraryCount(): Promise<void> {
   try {
     const stats = getEngine()?.getStats();
-    if (stats) await rememberStoredActivityCount(stats.libraryCount);
+    if (!stats) return;
+    await rememberStoredActivityCount(stats.libraryCount);
+    const sources = settings.getLibrarySources();
+    if (sources) {
+      await rememberIntervalsLibrary(sources.some((s) => s.kind === FfiSourceKind.Intervals));
+    }
   } catch {
     // The last mirror stands, as at launch.
   }
@@ -759,6 +767,8 @@ export const useAuthStore = create<AuthState>((set, get) => ({
     // while the keychain entries below are still being deleted.
     if (kind === FfiSourceKind.AppleHealth) {
       await lifecycle.session.removeAppleHealth.run();
+    } else if (kind === FfiSourceKind.HealthConnect) {
+      await lifecycle.session.removeHealthConnect.run();
     } else {
       await settings.removeLibrarySource(kind);
     }

@@ -399,11 +399,11 @@ impl TileStore {
         let mut sources = self.sources.lock_recover();
         let index = self.index_for(&mut sources, source);
         match read {
-            Ok(bytes) => {
+            Ok(bytes) if !bytes.is_empty() => {
                 index.sidecar.clock = index.sidecar.clock.max(stamp);
                 if let Some(entry) = index.sidecar.entries.get_mut(&key) {
                     entry.stamp = stamp;
-                    // A file the OS truncated under us is not the tile the
+                    // A file the OS shortened under us is not the tile the
                     // index promised, so the byte count follows what was read.
                     entry.bytes = bytes.len() as u64;
                 }
@@ -416,8 +416,9 @@ impl TileStore {
                 }
                 Some(bytes)
             }
-            Err(_) => {
-                // The index outlived the file. Forget it rather than answer
+            _ => {
+                // The index outlived the file, or a power loss left it empty
+                // (a tile is never zero bytes). Forget it rather than answer
                 // with a tile that is not there, and stop counting its bytes.
                 //
                 // Only if it is still the same file: a `put` that landed while
@@ -593,7 +594,8 @@ impl TileStore {
             }
             entry.ext.clone()
         };
-        let present = self.tile_path(source, z, x, y, &ext).exists();
+        let present = std::fs::metadata(self.tile_path(source, z, x, y, &ext))
+            .is_ok_and(|meta| meta.is_file() && meta.len() > 0);
 
         let mut sources = self.sources.lock_recover();
         let index = self.index_for(&mut sources, source);
@@ -1082,7 +1084,9 @@ fn rebuild_from_tree(root: &Path, source: &str) -> SourceIndex {
                     continue;
                 };
                 let Ok(meta) = entry.metadata() else { continue };
-                if !meta.is_file() {
+                // An empty file is what a power loss leaves of a tile written
+                // without a flush, never a tile.
+                if !meta.is_file() || meta.len() == 0 {
                     continue;
                 }
                 let modified = meta.modified().unwrap_or(std::time::UNIX_EPOCH);

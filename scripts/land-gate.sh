@@ -457,11 +457,12 @@ rust_step() {
 rust_crates() {
   cd modules/veloqrs/rust || return 1
   rt_status=0
-  rust_step link "$LANE_ENV" cargo nextest run -p veloq-link --features client,discover --no-fail-fast --failure-output immediate-final
+  rust_step link "$LANE_ENV" cargo nextest run -p veloq-link --features client,discover,relay --no-fail-fast --failure-output immediate-final
   rust_step link-client "$LANE_ENV" cargo nextest run -p veloq-link-client --no-fail-fast --failure-output immediate-final
   rust_step cli "$LANE_ENV" cargo nextest run -p veloq-cli --features vault --no-fail-fast --failure-output immediate-final
   rust_step import "$LANE_ENV" cargo nextest run -p veloq-import --no-fail-fast --failure-output immediate-final
   rust_step unseal "$LANE_ENV" cargo nextest run -p veloq-unseal --no-fail-fast --failure-output immediate-final
+  rust_step python "$LANE_ENV" cargo nextest run -p veloq-python --no-fail-fast --failure-output immediate-final
   return "$rt_status"
 }
 # The tracematch tests, when the pin the head carries has moved.

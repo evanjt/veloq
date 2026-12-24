@@ -742,6 +742,35 @@ mod linked {
         .expect("count")
     }
 
+    /// Link the page with the rights in `scope`, as the athlete would at pairing.
+    fn link_page(scope: &[&str]) {
+        crate::persistence::settings_conn::with_settings_conn(|conn| {
+            crate::persistence::linked_devices::add_with_scope(
+                conn,
+                "Laptop",
+                PAGE,
+                None,
+                crate::remote::service::now(),
+                "computer",
+                crate::remote::scope::Scopes::parse(scope.iter().copied()).expect("scope words"),
+            )
+        })
+        .expect("the engine is open")
+        .expect("link the page");
+    }
+
+    /// The lines the linked page's changes list holds.
+    fn changes_listed() -> Vec<crate::persistence::linked_devices::RemoteWrite> {
+        crate::persistence::settings_conn::with_settings_conn(|conn| {
+            let device = crate::persistence::linked_devices::id_of(conn, PAGE)
+                .expect("read the link")
+                .expect("the page is linked");
+            crate::persistence::linked_devices::recent_writes(conn, &device, 100)
+        })
+        .expect("the engine is open")
+        .expect("the writes")
+    }
+
     /// Send `archive` under `name` and commit it, returning its import id.
     fn send_and_commit(name: &str, archive: &[u8]) -> u64 {
         let begun = write(
@@ -927,16 +956,70 @@ mod linked {
         let archive = std::fs::read(export).unwrap();
         crate::net::sync::give_credentials("none", String::new(), String::new()).unwrap();
 
+        link_page(&["read", "import", "edit"]);
+
         let id = send_and_commit("import.zip", &archive);
         let done = status_past(id, &["receiving", "scanning", "running"]);
         crate::net::sync::clear_test_credentials();
 
         assert_eq!(done["result"]["state"], "done", "{done}");
         assert_eq!(done["result"]["stored"], 2, "{done}");
+        let listed = changes_listed();
+        assert_eq!(listed.len(), 1, "the restore is listed once: {listed:?}");
+        assert_eq!(listed[0].method, "import.commit");
         let left = std::fs::read_dir(dir.path().join(crate::remote::import::IMPORTS))
             .map(|entries| entries.count())
             .unwrap_or(0);
         assert_eq!(left, 0, "the archive is deleted");
+    }
+
+    /// Scenario: a page holding import without edit sends a library export, whose record
+    /// changes the athlete's units.
+    ///
+    /// Expected behaviour: the commit is refused naming the edit right, the setting is
+    /// unchanged and nothing is listed under the page.
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_library_export_needs_the_edit_right_beside_import() {
+        let _serial = crate::test_globals::serial_global_state();
+        let _dir = crate::test_globals::init_global_engine("link_import_library_scope.db");
+        let made = tempfile::TempDir::new().unwrap();
+        let export = crate::persistence::library_export_tests::export(
+            &crate::persistence::library_export_tests::seeded(),
+            made.path(),
+            "library.zip",
+            crate::persistence::library_export_tests::all(),
+        );
+        let archive = std::fs::read(export).unwrap();
+        link_page(&["read", "import"]);
+        let before = crate::persistence::settings_conn::with_settings_conn(|conn| {
+            crate::persistence::settings::setting_from(conn, "veloq-unit-preference")
+        })
+        .expect("the engine is open")
+        .expect("the setting");
+
+        let begun = write(
+            "import.begin",
+            json!({"name": "import.zip", "size": archive.len(), "sha256": hex_of(&archive)}),
+        );
+        let id = begun["result"]["importId"].as_u64().expect("an import id");
+        for (seq, piece) in archive
+            .chunks(crate::remote::import::MAX_PAYLOAD)
+            .enumerate()
+        {
+            crate::remote::import::frame(PAGE, &frame(id as u32, seq as u32, piece));
+        }
+        let committed = write("import.commit", json!({"importId": id}));
+
+        let error = committed["error"].as_str().unwrap_or_default();
+        assert!(error.contains("edit"), "{committed}");
+        assert!(changes_listed().is_empty());
+        let after = crate::persistence::settings_conn::with_settings_conn(|conn| {
+            crate::persistence::settings::setting_from(conn, "veloq-unit-preference")
+        })
+        .expect("the engine is open")
+        .expect("the setting");
+        assert_eq!(after, before);
     }
 
     /// Scenario: the athlete cancels an import the phone has scanned and not

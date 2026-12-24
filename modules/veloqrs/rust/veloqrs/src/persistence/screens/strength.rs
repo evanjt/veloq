@@ -199,7 +199,7 @@ pub fn exercise_index_data(
             let recent_one_rep_max =
                 estimates[estimates.len().saturating_sub(INDEX_RECENT_SESSIONS)..].to_vec();
             let (mut primary_muscles, mut secondary_muscles) = (Vec::new(), Vec::new());
-            for muscle in crate::strength::muscles::exercise_muscle_groups(category) {
+            for muscle in crate::strength::muscles::exercise_muscle_groups(category, name_id) {
                 let slug = muscle.slug.to_string();
                 if muscle.intensity == 2 {
                     primary_muscles.push(slug);
@@ -351,14 +351,19 @@ pub fn exercise_picker_data(
         }
         None => Vec::new(),
     };
-    let search = crate::strength::exercise_search::ExerciseSearch::new(&Default::default());
-    let rows = exercise_picker::pick(&filter, &search, &ranked, &followers)
+    let rows = exercise_picker::pick(
+        &filter,
+        &crate::strength::labels::search,
+        &ranked,
+        &followers,
+    )
         .into_iter()
         .map(|row| crate::FfiExercisePickerRow {
             category: row.category,
             name: row.name,
             label_key: row.label_key.to_string(),
-            display_name: catalogue::english(row.label_key),
+            display_name: catalogue::display_name(row.category, row.name)
+                .unwrap_or_else(|| catalogue::english(row.label_key)),
             equipment: catalogue::lookup(row.category, row.name)
                 .map_or("other", |e| e.equipment.slug())
                 .to_string(),

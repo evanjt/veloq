@@ -1,42 +1,29 @@
 /**
- * Scenario: the opening camera's bounds were recomputed on every `activities`
- * event, and a background sync fires those while the map is open. Each pass
- * walks the whole library three times and bins every centre, to produce a
- * centre that is only ever read while it is the first one.
+ * Scenario: the map read answers an opening frame on every read, and a
+ * background sync fires reads while the map is open.
  *
- * Expected behaviour: the bounds are computed once per mount and the later
- * events cost nothing.
+ * Expected behaviour: the camera opens on the first frame the read answers and
+ * the later ones move nothing.
  */
 
 import { act, renderHook } from '@testing-library/react-native';
 import { useRef } from 'react';
 
 import { useRegionalMapCamera } from '@/features/maps/hooks/useRegionalMapCamera';
-import { densestClusterIndices } from '@/features/maps/lib/densestCluster';
-import type { ActivityBoundsItem } from '@/types';
+import type { OpeningFrame } from '@/features/maps/lib/openingFrame';
 
-jest.mock('@/features/maps/lib/densestCluster', () => {
-  const actual = jest.requireActual('@/features/maps/lib/densestCluster');
-  return { ...actual, densestClusterIndices: jest.fn(actual.densestClusterIndices) };
-});
-
-const clusterSearch = densestClusterIndices as jest.Mock;
-
-function activity(id: string, lat: number, lng: number): ActivityBoundsItem {
+function frame(lat: number, lng: number, worldSpanning = false): OpeningFrame {
   return {
-    id,
-    bounds: { minLat: lat, minLng: lng, maxLat: lat + 0.01, maxLng: lng + 0.01 },
-    type: 'Ride',
-    name: `Ride ${id}`,
-    date: Date.UTC(2026, 0, 15, 10, 0, 0) / 1000,
-    distance: 42_000,
-    duration: 5400,
-    startPoint: [lat, lng],
+    targetBounds: { sw: [lng, lat], ne: [lng + 0.02, lat + 0.02] },
+    center: [lng + 0.01, lat + 0.01],
+    worldSpanning,
+    clusterZoom: worldSpanning ? 5 : 9,
   };
 }
 
-const BERN = [activity('a1', 46.94, 7.44), activity('a2', 46.95, 7.45)];
-const PLUS_ONE = [...BERN, activity('a3', 46.96, 7.46)];
+const BERN = frame(46.94, 7.44);
+const PLUS_ONE = frame(46.94, 7.45);
+const WORLD = frame(-40, -120, true);
 
 const surface = {
   fitBounds: jest.fn(),
@@ -47,45 +34,64 @@ const commands = () => surface.fitBounds.mock.calls.length + surface.setCamera.m
 
 const OVERVIEW = { top: 120, right: 40, bottom: 200, left: 40 };
 
-function render(initial: ActivityBoundsItem[], cameraRestored = false) {
+/** The camera the map opened on, as the surface was given it. */
+const STORED: { center: [number, number]; zoom: number } = { center: [7.44, 46.94], zoom: 15 };
+
+function render(
+  initial: OpeningFrame | null,
+  cameraRestored = false,
+  initialCamera: { center: [number, number]; zoom: number } = STORED
+) {
   return renderHook(
-    ({ activities }: { activities: ActivityBoundsItem[] }) => {
+    ({ openingFrame }: { openingFrame: OpeningFrame | null }) => {
       const surfaceRef = useRef(surface);
       return useRegionalMapCamera({
-        activities,
+        openingFrame,
         surfaceRef,
         cameraRestored,
+        initialCamera,
         overviewPadding: OVERVIEW,
         // eslint-disable-next-line @typescript-eslint/no-explicit-any
       } as any);
     },
-    { initialProps: { activities: initial } }
+    { initialProps: { openingFrame: initial } }
   );
 }
 
-const WORLD = [
-  {
-    ...activity('w1', 0, 0),
-    bounds: { minLat: -40, minLng: -120, maxLat: 60, maxLng: 120 },
-  },
-];
-
 describe('the regional map opening camera', () => {
-  beforeEach(() => clusterSearch.mockClear());
-
-  it('still answers a centre for the surface to open on', async () => {
+  it('opens on the centre of the frame the read answered', async () => {
     const { result } = await render(BERN);
-    expect(result.current.mapCenter).not.toBeNull();
+    expect(result.current.mapCenter).toEqual(BERN.center);
   });
 
-  /// An empty library at mount has nothing to search, so the first real batch
-  /// is what the camera opens on.
-  it('computes on the first activities it is given, not on the empty mount', async () => {
-    const { result, rerender } = await render([]);
+  /// The zoom and centre the taps and the fan read are kept by region events, and
+  /// a restored map gets none before the athlete moves it, so they must start
+  /// from the camera the map opened on, not from the fit.
+  describe('the zoom and centre before any region event', () => {
+    it('starts from a restored camera, so a tap reads the zoom the map opened at', async () => {
+      const { result } = await render(BERN, true);
+      expect(result.current.currentZoomRef.current).toBe(15);
+      expect(result.current.currentCenterRef.current).toEqual([7.44, 46.94]);
+    });
+
+    it('keeps the default zoom and takes the fit centre when nothing was restored', async () => {
+      const { result } = await render(BERN);
+      expect(result.current.currentZoomRef.current).toBe(10);
+      expect(result.current.currentCenterRef.current).toEqual(result.current.mapCenter);
+    });
+  });
+
+  /// A read that keeps nothing has no frame, so the first frame that arrives is
+  /// what the camera opens on.
+  it('takes the first frame it is given, not the empty mount', async () => {
+    const { result, rerender } = await render(null);
     expect(result.current.mapCenter).toBeNull();
 
-    await rerender({ activities: BERN });
-    expect(result.current.mapCenter).not.toBeNull();
+    await rerender({ openingFrame: BERN });
+    expect(result.current.mapCenter).toEqual(BERN.center);
+
+    await rerender({ openingFrame: PLUS_ONE });
+    expect(result.current.mapCenter).toEqual(BERN.center);
   });
 
   describe('the opening fit', () => {
@@ -96,25 +102,26 @@ describe('the regional map opening camera', () => {
     });
     afterEach(() => jest.useRealTimers());
 
-    it('fits once and leaves the camera alone for later syncs', async () => {
+    it('fits once and leaves the camera alone for later reads', async () => {
       const { result, rerender } = await render(BERN);
       await act(() => result.current.markUserInteracted());
       expect(commands()).toBe(1);
+      expect(surface.fitBounds.mock.calls[0]?.[0]).toEqual(BERN.targetBounds);
 
-      await rerender({ activities: PLUS_ONE });
-      await rerender({ activities: [...PLUS_ONE] });
+      await rerender({ openingFrame: PLUS_ONE });
+      await rerender({ openingFrame: { ...PLUS_ONE } });
       expect(commands()).toBe(1);
     });
 
-    it('fits once when activities arrive after the first settle, then stays put', async () => {
-      const { result, rerender } = await render([]);
+    it('fits once when the frame arrives after the first settle, then stays put', async () => {
+      const { result, rerender } = await render(null);
       await act(() => result.current.markUserInteracted());
       expect(commands()).toBe(0);
 
-      await rerender({ activities: BERN });
+      await rerender({ openingFrame: BERN });
       expect(commands()).toBe(1);
 
-      await rerender({ activities: PLUS_ONE });
+      await rerender({ openingFrame: PLUS_ONE });
       expect(commands()).toBe(1);
     });
 
@@ -123,7 +130,7 @@ describe('the regional map opening camera', () => {
       const commanded = jest.spyOn(surface, 'cameraCommanded').mockReturnValue(true);
 
       await act(() => result.current.markUserInteracted());
-      await rerender({ activities: PLUS_ONE });
+      await rerender({ openingFrame: PLUS_ONE });
 
       expect(commands()).toBe(0);
       commanded.mockRestore();
@@ -139,22 +146,26 @@ describe('the regional map opening camera', () => {
       expect(commands()).toBe(1);
     });
 
-    it('jumps with one setCamera and no fit for world-spanning data', async () => {
+    it('jumps with one setCamera and no fit for a world-spanning frame', async () => {
       const { result } = await render(WORLD);
       await act(() => result.current.markUserInteracted());
       expect(surface.setCamera).toHaveBeenCalledTimes(1);
+      expect(surface.setCamera.mock.calls[0]?.[0]).toEqual({
+        center: WORLD.center,
+        zoom: WORLD.clusterZoom,
+      });
       expect(surface.fitBounds).not.toHaveBeenCalled();
     });
 
     it('issues no camera command over a restored camera', async () => {
-      const { result, rerender } = await render([], true);
+      const { result, rerender } = await render(null, true);
       await act(() => result.current.markUserInteracted());
-      await rerender({ activities: BERN });
-      await rerender({ activities: PLUS_ONE });
+      await rerender({ openingFrame: BERN });
+      await rerender({ openingFrame: PLUS_ONE });
       expect(commands()).toBe(0);
     });
 
-    it('issues no camera command when a restored camera settles with activities loaded', async () => {
+    it('issues no camera command when a restored camera settles with a frame loaded', async () => {
       const { result } = await render(BERN, true);
       await act(() => result.current.markUserInteracted());
       expect(commands()).toBe(0);

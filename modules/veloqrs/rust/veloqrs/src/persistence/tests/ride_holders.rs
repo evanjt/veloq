@@ -27,3 +27,25 @@ fn an_intervals_link_refuses_a_key_minted_here() {
         Some("i900")
     );
 }
+
+/// Scenario: rides were merged away, one that held a Garmin key and one that
+/// held a key this library minted for another source.
+///
+/// Expected behaviour: only the Garmin activity id is read back, so a pull
+/// does not fetch the merged ride's original again.
+#[test]
+fn merged_garmin_ids_read_only_the_garmin_keys_of_merged_rides() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let db = &engine.db;
+    assert!(merged_garmin_ids(db).unwrap().is_empty());
+
+    for gone in ["src-garmin-7001", "src-file-ab12", "local-recording-r1"] {
+        db.execute(
+            "INSERT INTO merged_rides (gone_key, kept_key) VALUES (?1, 'i900')",
+            [gone],
+        )
+        .unwrap();
+    }
+
+    assert_eq!(merged_garmin_ids(db).unwrap(), vec![7001]);
+}

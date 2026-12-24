@@ -575,7 +575,53 @@ pub fn activity_push_json(
     incoming_athlete_id: &str,
     event_type: Option<&str>,
 ) -> Result<Option<String>, String> {
-    activity_push_json_for(activity_id, incoming_athlete_id, event_type, Utc::now())
+    activity_push_json_for(
+        activity_id,
+        incoming_athlete_id,
+        event_type,
+        Utc::now(),
+        false,
+    )
+}
+
+/// [`activity_push_json`] for a platform whose visible push cannot be
+/// withheld, where a ride too old to be news still arrives as the server's
+/// English line and so needs an answer of its own.
+///
+/// That ride answers a quiet entry: the stored title over the ride's name,
+/// marked `"quiet":true` so the handler posts it passively, without a sound
+/// and grouped. `Ok(None)` keeps its meaning, notifications off or another
+/// athlete, and the server's line stands.
+pub fn activity_push_json_delivering(
+    activity_id: &str,
+    incoming_athlete_id: &str,
+    event_type: Option<&str>,
+) -> Result<Option<String>, String> {
+    activity_push_json_for(
+        activity_id,
+        incoming_athlete_id,
+        event_type,
+        Utc::now(),
+        true,
+    )
+}
+
+/// [`activity_push_json_delivering`] at an instant a test names.
+#[cfg(test)]
+fn activity_push_json_delivering_at(
+    activity_id: &str,
+    incoming_athlete_id: &str,
+    now: DateTime<Utc>,
+) -> Result<Option<String>, String> {
+    activity_push_json_for(activity_id, incoming_athlete_id, None, now, true)
+}
+
+/// The entry for a ride too old to be news, as the JSON of a handler that
+/// must post something: the plain entry, marked quiet.
+fn quiet_json(name: Option<&str>, key: &str) -> String {
+    let json = fallback_entry(name).json_for(runs::Placement::Post, Some(key));
+    let open = json.trim_end_matches('}');
+    format!("{open},\"quiet\":true}}")
 }
 
 /// [`activity_push_json_for`] for a push that carried no event.
@@ -585,7 +631,7 @@ fn activity_push_json_at(
     incoming_athlete_id: &str,
     now: DateTime<Utc>,
 ) -> Result<Option<String>, String> {
-    activity_push_json_for(activity_id, incoming_athlete_id, None, now)
+    activity_push_json_for(activity_id, incoming_athlete_id, None, now, false)
 }
 
 /// [`activity_push_json`] with the instant a ride's age is read against, so a
@@ -595,6 +641,7 @@ fn activity_push_json_for(
     incoming_athlete_id: &str,
     event_type: Option<&str>,
     now: DateTime<Utc>,
+    delivers_old: bool,
 ) -> Result<Option<String>, String> {
     let mut times = runs::RunTimes::starting_now();
     let with_event = |mut entry: Entry| {
@@ -667,8 +714,9 @@ fn activity_push_json_for(
             log::warn!("[push] {activity_id} was dropped: the library changed under it");
             Ok(None)
         }
-        // Stored and not announced. The answer is the skip marker, which posts
-        // nothing beyond what the server sent, and the run records why. The run
+        // Stored and not announced. Where the push cannot be withheld the
+        // answer is a quiet entry, and elsewhere the skip marker, which posts
+        // nothing. The run records why. The run
         // is recorded under the ride's library key, as every other run is.
         Ok(Some(Pushed {
             key,
@@ -686,6 +734,12 @@ fn activity_push_json_for(
                 detail.as_deref(),
                 &times,
             );
+            if delivers_old {
+                return Ok(Some(quiet_json(
+                    garmin::stored_name(&key).as_deref(),
+                    &key,
+                )));
+            }
             Ok(None)
         }
         Ok(Some(Pushed { key, run })) => {
@@ -913,12 +967,14 @@ fn activity_push_run(
     let session =
         crate::net::sync::current_session().ok_or_else(|| "no credentials set".to_string())??;
     // The upstream id is a read, so it comes off the pool rather than the
-    // engine lock, which a sync page may be holding. A webhook's id is the
-    // server's own, so with no holder yet it names the ride by the id it
-    // arrived under.
+    // engine lock, which a sync page may be holding. The id asked for is the
+    // one the sync names the held ride by, so a departed id is never asked for
+    // and a copy from elsewhere is preferred to the phone's own upload. A
+    // webhook's id is the server's own, so with no connected holder it names
+    // the ride by the id it arrived under.
     let upstream = crate::persistence::read_pool::with_read_conn(|conn| {
         let held = crate::persistence::activities::pooled::claiming_key(conn, activity_id)?;
-        crate::persistence::ride_sources::intervals_ref_of(conn, &held)
+        crate::persistence::ride_sources::named_upstream(conn, &held)
     })
     .flatten()
     .unwrap_or_else(|| activity_id.to_string());

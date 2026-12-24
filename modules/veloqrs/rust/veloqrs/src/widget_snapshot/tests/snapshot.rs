@@ -907,6 +907,82 @@ fn the_headline_reaches_the_natives_under_the_names_they_read() {
     assert_eq!(value["latest"]["loadText"], "Load 62");
 }
 
+/// Rank 2 of 25, where the record is the oldest attempt and so falls outside
+/// the newest twenty that the dots draw.
+#[test]
+fn a_record_outside_the_drawn_attempts_marks_no_dot_gold() {
+    let mut raw = make_raw();
+    raw.latest.as_mut().unwrap().moving_time = 3_350;
+    raw.comparison.route = Some(WidgetRouteStanding {
+        route_name: "Lake loop".to_string(),
+        rank: Some(2),
+        attempt_count: 25,
+        time_delta_seconds: Some(350),
+        prior_attempt_seconds: std::iter::once(3_000)
+            .chain((0..23).map(|i| 3_400 + i * 10))
+            .collect(),
+    });
+    let value = json(&compose_raw(&raw));
+    let headline = &value["latest"]["headline"];
+    assert_eq!(headline["hero"], "2 of 25");
+    let dots = headline["dots"].as_array().unwrap();
+    assert_eq!(dots.len(), 21);
+    assert!(dots.iter().all(|d| d["record"] == false), "{dots:?}");
+    assert_eq!(dots[20]["current"], true);
+}
+
+/// The record is an earlier attempt inside the drawn window, so exactly that
+/// dot is gold and the latest is not.
+#[test]
+fn a_record_inside_the_drawn_attempts_marks_only_that_dot_gold() {
+    let mut raw = make_raw();
+    raw.latest.as_mut().unwrap().moving_time = 3_350;
+    raw.comparison.route = Some(WidgetRouteStanding {
+        route_name: "Lake loop".to_string(),
+        rank: Some(2),
+        attempt_count: 25,
+        time_delta_seconds: Some(350),
+        prior_attempt_seconds: (0..24)
+            .map(|i| if i == 10 { 3_000 } else { 3_400 + i * 10 })
+            .collect(),
+    });
+    let value = json(&compose_raw(&raw));
+    let dots = value["latest"]["headline"]["dots"].as_array().unwrap();
+    // The drawn window is prior attempts 4 to 23, so the record at 10 is dot 6.
+    let gold: Vec<usize> = dots
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d["record"] == true)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(gold, [6]);
+    assert_eq!(dots[20]["current"], true);
+}
+
+/// The latest is the record, beating a window of earlier attempts that all
+/// sit outside it, so it alone is gold.
+#[test]
+fn a_latest_record_beating_a_long_history_is_the_only_gold_dot() {
+    let mut raw = make_raw();
+    raw.latest.as_mut().unwrap().moving_time = 3_000;
+    raw.comparison.route = Some(WidgetRouteStanding {
+        route_name: "Lake loop".to_string(),
+        rank: Some(1),
+        attempt_count: 25,
+        time_delta_seconds: Some(0),
+        prior_attempt_seconds: (0..24).map(|i| 3_400 + i * 10).collect(),
+    });
+    let value = json(&compose_raw(&raw));
+    let dots = value["latest"]["headline"]["dots"].as_array().unwrap();
+    let gold: Vec<usize> = dots
+        .iter()
+        .enumerate()
+        .filter(|(_, d)| d["record"] == true)
+        .map(|(i, _)| i)
+        .collect();
+    assert_eq!(gold, [20]);
+}
+
 fn stat_pairs(latest: &Latest) -> Vec<(&str, &str)> {
     latest
         .stats

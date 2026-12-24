@@ -9,6 +9,7 @@
  * Runs with `npm run test:map-pages`, which needs a Chromium.
  */
 
+import type { Script } from '../__shared__/connectPhoneShim';
 import { phoneScript } from '../__shared__/connectPhoneScripts';
 import {
   buildPage,
@@ -115,6 +116,89 @@ describeWithChromium('the calendar page under the keys in a headless Chromium', 
       await connect.until(`document.getElementById('calendar-panel') === null`);
       expect(await connect.evaluate(`location.hash`)).toBe('#/calendar/2026-11');
       await dayFocused('2026-11-11');
+    },
+    TIMEOUT_MS
+  );
+});
+
+const OWN_LINE = 'own-line-spacing';
+
+/** The demo phone, with one of the athlete's own lines on no day of the week of 9 November. */
+async function withOwnLine(): Promise<Script> {
+  const script = await phoneScript('demo');
+  const screen = script.results['calendar.screen'] as {
+    weeks: { start: string; undated: unknown[] }[];
+  };
+  const week = screen.weeks.find((candidate) => candidate.start === '2026-11-09');
+  if (!week) throw new Error('the demo calendar holds no week of 9 November');
+  week.undated = [
+    {
+      id: OWN_LINE,
+      week: '2026-11-09',
+      day: null,
+      sport: 'Ride',
+      text: 'Tempo ride',
+      savedWorkoutId: null,
+      savedWorkoutName: null,
+      copiedFromActivityId: null,
+      recordedActivityId: null,
+      steps: [],
+      follow: false,
+      position: 0,
+      createdAt: 0,
+      updatedAt: 0,
+    },
+  ];
+  return script;
+}
+
+describeWithChromium('an own week plan line in a headless Chromium', () => {
+  let page: { dir: string; remove: () => void };
+  let browser: ConnectBrowser;
+  let connect: ConnectPage;
+
+  beforeAll(() => {
+    page = buildPage();
+  }, TIMEOUT_MS);
+
+  afterAll(() => page.remove());
+
+  beforeEach(async () => {
+    browser = await launchConnectBrowser(chromium as string, page.dir);
+    connect = await browser.open(await withOwnLine(), undefined, VIEWPORT);
+    await connect.until(CONNECTED, TIMEOUT_MS);
+  }, TIMEOUT_MS);
+
+  afterEach(async () => {
+    expect(connect.errors()).toEqual([]);
+    await browser.close();
+  });
+
+  it(
+    'leaves a space the width of the small token between the line’s day buttons',
+    async () => {
+      await connect.evaluate(`location.hash = '#/calendar/2026-11?item=line%3A${OWN_LINE}'`);
+      await connect.until(`document.querySelector('.calendar-line-days') !== null`, TIMEOUT_MS);
+      // The token is measured, not read, so the test follows whatever the stylesheet makes it.
+      const measured = await connect.evaluate<number[]>(`(() => {
+        const token = document.createElement('div');
+        token.style.width = 'var(--web-space-xs)';
+        document.body.append(token);
+        const small = token.getBoundingClientRect().width;
+        token.remove();
+        const buttons = [...document.querySelectorAll('.calendar-line-days button')];
+        const gaps = buttons
+          .slice(1)
+          .map((next, at) =>
+            next.getBoundingClientRect().left - buttons[at].getBoundingClientRect().right
+          );
+        return [small, buttons.length, ...gaps];
+      })()`);
+      const [small, count, ...gaps] = measured as number[];
+      // Seven days and Any day.
+      expect(count).toBe(8);
+      expect(gaps).toHaveLength(7);
+      for (const gap of gaps) expect(gap).toBeGreaterThanOrEqual(small!);
     },
     TIMEOUT_MS
   );

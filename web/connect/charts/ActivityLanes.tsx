@@ -8,11 +8,11 @@ import { useTranslation } from 'react-i18next';
 
 import { crosshair, seriesRange, type ChartData } from '../chart';
 import {
-  totalClock,
+  attemptTime,
   distanceUnit,
   cadenceUnitLabel,
   distanceValue,
-  elapsed,
+  attemptTime,
   km,
   paceText,
   speedUnit,
@@ -20,6 +20,8 @@ import {
   unitSystemNow,
 } from '../format';
 import { sportMark } from '../preview';
+import { stoppedSpeedMs } from '@/features/recording/lib/sportCategoryDetector';
+import type { ActivityType } from '@/types';
 import type { FfiCadenceUnit } from '../schema';
 import type { ReadError } from '../query';
 import { ReadNotice } from '../shell/StatePanes';
@@ -138,7 +140,7 @@ export function lanesFor(cadenceUnit: FfiCadenceUnit | undefined) {
 
 /**
  * The activity's streams with a pace series, minutes per kilometre from the
- * speed stream, for a run or a walk; a stopped sample has no pace. Any other
+ * speed stream, for a run or a walk; a sample under the sport's stop speed has no pace, nor has a grade adjusted one. Any other
  * sport's streams come back as they are.
  */
 export function withPace(
@@ -148,11 +150,16 @@ export function withPace(
   const family = sportMark(sportType).family;
   const speed = data?.series['velocity'];
   if (!data || !speed || (family !== 'run' && family !== 'walk')) return data;
+  const floor = stoppedSpeedMs((sportType ?? '') as ActivityType);
+  const gap = data.series['gap'];
+  // A grade adjusted pace is minutes a kilometre, so the slowest it can be and still move is the floor's.
+  const slowest = 1000 / floor / 60;
   return {
     ...data,
     series: {
       ...data.series,
-      pace: speed.map((metres) => (metres > 0 ? 1000 / metres / 60 : NaN)),
+      pace: speed.map((metres) => (metres >= floor ? 1000 / metres / 60 : NaN)),
+      ...(gap ? { gap: gap.map((minutes) => (minutes > slowest ? NaN : minutes)) } : {}),
     },
   };
 }
@@ -261,9 +268,15 @@ export function ActivityLanes(props: {
       sample ? { index: sample.index, time: sample.time, distance: sample.distance } : null
     );
   };
-  const reading = props.position
-    ? `${km(props.position.distance)} · ${totalClock(props.position.time)}`
-    : null;
+  // A pointer over the map knows the sample and not its figures, so the reading takes them from
+  // the lanes' own streams at that sample.
+  const at = props.position?.index ?? null;
+  const reading =
+    props.position && at !== null
+      ? `${km(data.distance[at] ?? props.position.distance)} · ${attemptTime(
+          data.time[at] ?? props.position.time
+        )}`
+      : null;
   const toggle = (key: string) => {
     const next = new Set(off);
     if (!next.delete(key)) next.add(key);
@@ -319,12 +332,12 @@ export function ActivityLanes(props: {
             xs={shown === 'distance' ? data.distance : data.time}
             xKind={shown === 'distance' ? 'number' : 'duration'}
             xFormat={(value) =>
-              shown === 'distance' ? distanceValue(value) : elapsed(value * 1000)
+              shown === 'distance' ? distanceValue(value) : attemptTime(value)
             }
             xHeading={(value) =>
               shown === 'distance'
                 ? `${distanceValue(value)} ${distanceUnit()}`
-                : elapsed(value * 1000)
+                : attemptTime(value)
             }
             xTitle={
               shown === 'distance'

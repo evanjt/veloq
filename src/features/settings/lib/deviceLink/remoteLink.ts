@@ -290,6 +290,8 @@ export function createRemoteLink({
   const pairing = new Set<string>();
   /** Pairing rooms scanned for a client that dials the listener first, each with its wait. */
   const pairingWaits = new Map<string, ReturnType<typeof setTimeout>>();
+  /** Every pairing room still wanted, with its route, kept through the background so it is joined again. */
+  const wantedPairings = new Map<string, PairingRoute | undefined>();
   const listeners = new Set<(state: RemoteLinkState) => void>();
   let inFront = false;
   let awake = false;
@@ -805,6 +807,7 @@ export function createRemoteLink({
       endWakes();
       engine.setInFront(true);
       void reconcile();
+      for (const [room, route] of wantedPairings) joinPairing(room, route);
       handWakeToken();
     },
     background() {
@@ -833,9 +836,11 @@ export function createRemoteLink({
       for (const [room, wake] of wakes) endWake(room, wake, true);
     },
     join(room, route) {
+      wantedPairings.set(room, route);
       joinPairing(room, route);
     },
     leave(room) {
+      wantedPairings.delete(room);
       stopPairingWait(room);
       pairing.delete(room);
       void reconcile();

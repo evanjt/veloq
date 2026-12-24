@@ -7,6 +7,8 @@
 //! offers and cannot take now is listed with its reason.
 
 use super::{Facts, FfiJobRow, FfiJobState, Status};
+use crate::net::resume::DownloadsHold;
+use crate::net::stream_backfill::SeriesPermission;
 use crate::persistence::job_runs::BackgroundJob;
 
 /// One thing the athlete can ask of a job.
@@ -43,6 +45,12 @@ pub enum FfiControlReason {
     NotStoppable,
     /// The job does not offer this control in its state.
     NotOffered,
+    /// Another stage holds the work back, and the job starts once it ends.
+    WaitsBehind,
+    /// Route matching is switched off in Settings.
+    RouteMatchingOff,
+    /// There is no signed-in account to ask with.
+    SignedOut,
 }
 
 /// A control a job offers, and whether it can be taken now.
@@ -169,14 +177,95 @@ fn run_now_refusal(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason
     if network && f.live.offline {
         return Some(FfiControlReason::Offline);
     }
-    if downloads(job)
-        && let Some(hold) = f.live.hold
-    {
+    if let Some(hold) = f.live.hold_of(job) {
         return Some(FfiControlReason::HeldUntil {
             until_ms: crate::WholeNumber(hold.until.timestamp_millis()),
         });
     }
-    None
+    waits_for_another_stage(job, f)
+}
+
+/// The refusal a start would answer from the library's own state: route
+/// matching off, or a stage that must end first.
+fn waits_for_another_stage(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason> {
+    use crate::net::stream_backfill::STREAM_CONSENT_THRESHOLD;
+    match job {
+        BackgroundJob::Detection | BackgroundJob::ElevationBackfill
+            if f.live.route_matching_off =>
+        {
+            Some(FfiControlReason::RouteMatchingOff)
+        }
+        BackgroundJob::Detection if f.owed.cutover => Some(FfiControlReason::WaitsBehind),
+        BackgroundJob::OriginalFiles if f.owed.series_permission != SeriesPermission::Granted => {
+            Some(FfiControlReason::WaitsBehind)
+        }
+        BackgroundJob::StreamBackfill
+            if !f.live.route_matching_off
+                && (f.owed.cutover
+                    || (f.owed.elevation > 0
+                        && f.owed.series > u64::from(STREAM_CONSENT_THRESHOLD))) =>
+        {
+            Some(FfiControlReason::WaitsBehind)
+        }
+        _ => None,
+    }
+}
+
+/// What a start's answer means as a command's, so a refusal is never reported
+/// as done. `switch_off` names the reason a switch the athlete holds gives, and
+/// is `SignedOut` for the jobs that ask with a credential.
+pub(crate) fn outcome_of(
+    result: crate::persistence::start::FfiStartResult,
+    switch_off: FfiControlReason,
+) -> FfiJobCommandOutcome {
+    use crate::persistence::start::FfiStartOutcome as Start;
+    let refused = |reason| FfiJobCommandOutcome::Refused { reason };
+    match result.outcome {
+        Start::Started => FfiJobCommandOutcome::Done,
+        Start::Busy => refused(FfiControlReason::AlreadyRunning),
+        Start::Held => match result.retry_at_ms {
+            Some(until) => refused(FfiControlReason::HeldUntil {
+                until_ms: crate::WholeNumber(until as i64),
+            }),
+            None => refused(FfiControlReason::WaitsBehind),
+        },
+        Start::NotConfigured => refused(switch_off),
+        Start::NotOwed => refused(FfiControlReason::NothingOwed),
+        Start::Offline => refused(FfiControlReason::Offline),
+        Start::NotReady | Start::Failed => refused(FfiControlReason::NotOffered),
+    }
+}
+
+/// A pass that answers whether it started, with nothing more to say.
+fn started_or(started: bool, otherwise: FfiControlReason) -> FfiJobCommandOutcome {
+    if started {
+        FfiJobCommandOutcome::Done
+    } else {
+        FfiJobCommandOutcome::Refused { reason: otherwise }
+    }
+}
+
+/// Run now on the original files, from whether a pass started and the hold on
+/// them. Only the original files' own hold names a reason: a refusal with no
+/// hold (a pass running, offline, nothing to ask for) stays not offered, so a
+/// false answer is never read as a hold that is not there.
+pub(crate) fn originals_run_now_outcome(
+    started: bool,
+    hold: Option<DownloadsHold>,
+) -> FfiJobCommandOutcome {
+    if started {
+        return FfiJobCommandOutcome::Done;
+    }
+    match hold {
+        Some(hold) => FfiJobCommandOutcome::Refused {
+            reason: FfiControlReason::HeldUntil {
+                until_ms: crate::WholeNumber(hold.until.timestamp_millis()),
+            },
+        },
+        None => FfiJobCommandOutcome::Refused {
+            reason: FfiControlReason::NotOffered,
+        },
+    }
 }
 
 /// Whether the Garmin pull has rides given up and no pass is paused or running
@@ -201,11 +290,11 @@ pub(super) fn controls_of(
     let stopped = matches!(status.state, FfiJobState::Paused | FfiJobState::Held);
     let mut out = Vec::new();
     if pausable(job) {
-        out.push(offered(if stopped {
-            FfiJobControl::Resume
-        } else {
-            FfiJobControl::Pause
-        }));
+        if stopped {
+            out.push(offered(FfiJobControl::Resume));
+        } else if running || owes_work(job, f).is_some_and(|owed| owed > 0) {
+            out.push(offered(FfiJobControl::Pause));
+        }
     }
     if cancellable(job) && running {
         out.push(offered(FfiJobControl::CancelRun));
@@ -288,11 +377,20 @@ fn perform(
         (BackgroundJob::ElevationBackfill, Resume) => {
             elevation::resume_elevation_backfill();
         }
-        (BackgroundJob::StreamBackfill, Pause) => stream::stop_stream_backfill(),
+        (BackgroundJob::StreamBackfill, Pause) => stream::stop_stream_backfill_on(conn),
         (BackgroundJob::StreamBackfill, Resume) => {
-            stream::consent_stream_backfill();
+            let result: crate::persistence::start::FfiStartResult =
+                stream::consent_stream_backfill().into();
+            // The hold is lifted either way; a start that waits behind another
+            // stage is the pass queued, not the resume refused.
+            if result.outcome == crate::persistence::start::FfiStartOutcome::Held
+                && result.retry_at_ms.is_none()
+            {
+                return FfiJobCommandOutcome::Done;
+            }
+            return outcome_of(result, FfiControlReason::NotOffered);
         }
-        (BackgroundJob::OriginalFiles, Pause) => originals::pause_originals(),
+        (BackgroundJob::OriginalFiles, Pause) => originals::pause_originals_on(conn),
         (BackgroundJob::OriginalFiles, Resume) => {
             originals::resume_originals();
         }
@@ -308,44 +406,75 @@ fn perform(
             }
         }
         (BackgroundJob::OriginalFiles, RunNow) => {
-            originals::autostart_original_backfill();
+            let started = originals::autostart_original_backfill();
+            return originals_run_now_outcome(started, crate::net::resume::original_files_hold());
         }
         (BackgroundJob::ElevationBackfill | BackgroundJob::StreamBackfill, CatchUpFaster) => {
             GOVERNOR.set_catch_up_faster(GOVERNOR.now(), true);
         }
         (BackgroundJob::Detection, RunNow) => {
-            let _ = crate::objects::DetectionManager::new().start();
+            return match crate::objects::DetectionManager::new().start() {
+                Ok(result) => outcome_of(result, FfiControlReason::RouteMatchingOff),
+                Err(_) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::NotOffered,
+                },
+            };
         }
         (BackgroundJob::Detection, CancelRun) => {
             crate::objects::DetectionManager::new().cancel();
         }
         (BackgroundJob::Cutover, CancelRun) => crate::persistence::cutover::cancel_cutover(),
         (BackgroundJob::Sync, RunNow) => {
-            crate::net::sync::start_full_sync(true);
+            return outcome_of(
+                crate::net::sync::start_full_sync(true),
+                FfiControlReason::SignedOut,
+            );
         }
         (BackgroundJob::Sync, CancelRun) => crate::net::sync::SYNC_SERVICE.request_cancel(),
-        (BackgroundJob::LibraryCheck, RunNow) => {
-            if let Some(path) = conn.path() {
+        (BackgroundJob::LibraryCheck, RunNow) => match conn.path() {
+            Some(path) if path != ":memory:" => {
                 crate::persistence::library::check::start_now(path);
             }
-        }
+            _ => {
+                return FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::NotOffered,
+                };
+            }
+        },
         (BackgroundJob::PartRepair, RunNow) => {
-            crate::net::import::repair::start_pass();
+            return outcome_of(
+                crate::net::import::repair::start_pass().into(),
+                FfiControlReason::SignedOut,
+            );
         }
         (BackgroundJob::TemperatureBackfill, RunNow) => {
-            crate::net::import::rebuild::start_temperature_backfill();
+            return outcome_of(
+                crate::net::import::rebuild::start_temperature_backfill().into(),
+                FfiControlReason::NotOffered,
+            );
         }
         (BackgroundJob::PartRederive, Pause) => {
-            crate::net::import::rebuild::rederive::pause_pass();
+            crate::net::import::rebuild::rederive::pause_pass_on(conn);
         }
         (BackgroundJob::PartRederive, Resume) => {
-            crate::net::import::rebuild::rederive::resume_pass();
+            crate::net::import::rebuild::rederive::resume_pass_on(conn);
         }
         (BackgroundJob::GarminPull, RunNow) => {
-            let _ = crate::net::garmin::pull::pull_now(install);
+            return match crate::net::garmin::pull::pull_now(install) {
+                Ok(()) => FfiJobCommandOutcome::Done,
+                Err(crate::net::garmin::pull::Refused::NoKey) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::SignedOut,
+                },
+                Err(crate::net::garmin::pull::Refused::Held(_)) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::AlreadyRunning,
+                },
+            };
         }
         (BackgroundJob::GarminPull, RetryFailed) => {
-            crate::net::garmin::pull::retry_given_up(install);
+            return started_or(
+                crate::net::garmin::pull::retry_given_up(install),
+                FfiControlReason::SignedOut,
+            );
         }
         (BackgroundJob::CollectionImport, CancelRun) => crate::net::import::cancel(),
         (BackgroundJob::Backup, CancelRun) => {

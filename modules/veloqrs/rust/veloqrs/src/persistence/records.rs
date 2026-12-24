@@ -250,7 +250,9 @@ pub struct OutingSpan {
 ///
 /// Two activities of one sport family whose clock spans run at once for at
 /// least half of the shorter are two copies of one outing, as two laps of one
-/// activity already are. Each outing is named by the least id among its
+/// activity already are. Activities join one outing only when every one of
+/// them ran at once with every other, so a long recording does not make one
+/// outing of the separate activities inside it. Each outing is named by the least id among its
 /// copies, so [`Outings::key`] gives every copy the same key and a record
 /// judgement that compares keys never takes a copy for a rival.
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
@@ -275,6 +277,10 @@ impl Outings {
             }
             i
         }
+        let mut members: Vec<Vec<usize>> = (0..spans.len()).map(|i| vec![i]).collect();
+        let runs_together = |a: &OutingSpan, b: &OutingSpan| {
+            b.start < a.start + a.elapsed && a.start < b.start + b.elapsed
+        };
         for i in 0..spans.len() {
             for j in (i + 1)..spans.len() {
                 let (a, b) = (spans[i], spans[j]);
@@ -285,7 +291,21 @@ impl Outings {
                 let overlap = (a.start + a.elapsed).min(b.start + b.elapsed) - b.start;
                 if overlap * 2 >= a.elapsed.min(b.elapsed) {
                     let (ra, rb) = (root(&mut parent, i), root(&mut parent, j));
-                    parent[ra.max(rb)] = ra.min(rb);
+                    if ra == rb {
+                        continue;
+                    }
+                    // A long span must not chain activities that never ran
+                    // at once into one outing.
+                    let all_together = members[ra]
+                        .iter()
+                        .all(|&m| members[rb].iter().all(|&n| runs_together(spans[m], spans[n])));
+                    if !all_together {
+                        continue;
+                    }
+                    let (keep, fold) = (ra.min(rb), ra.max(rb));
+                    parent[fold] = keep;
+                    let moved = std::mem::take(&mut members[fold]);
+                    members[keep].extend(moved);
                 }
             }
         }
@@ -462,6 +482,24 @@ pub(crate) fn record_direction_efforts(
     }
     efforts.sort_by_key(|(record, _)| record.activity_date);
     efforts
+}
+
+/// The outings counted in the direction whose record lap took `time`, or
+/// `None` when no direction's record did.
+///
+/// A best that [`section_record_lap`] does not name, a lone outing's, a tie's
+/// or a lap that is not eligible, is not a record and has no count. The count
+/// is of the record's own direction: a section climbed often and descended
+/// once offers the descent a count of one, not of every pass.
+pub(crate) fn standing_record_outings(
+    result: &crate::SectionPerformanceResult,
+    time: f64,
+) -> Option<u32> {
+    [false, true].into_iter().find_map(|reverse| {
+        section_record_lap(result, reverse)
+            .filter(|(_, lap)| lap.time == time)
+            .map(|_| record_direction_efforts(&result.records, reverse).len() as u32)
+    })
 }
 
 /// The chart series of a record already standing: the counted laps of the
@@ -660,8 +698,9 @@ pub fn section_record_lap(
 /// tie at the top, has none.
 ///
 /// The last step carries the record's gain over the laps
-/// [`section_record_comparison`] names, the best other outing, rather than
-/// over the step before it.
+/// [`section_record_comparison`] names, the best other outing dated before the
+/// record, rather than over the step before it. With no earlier outing it
+/// carries no gain.
 pub fn section_record_progression(
     result: &crate::SectionPerformanceResult,
     reverse: bool,
@@ -674,8 +713,26 @@ pub fn section_record_progression(
     laps.sort_by(|(a, _), (b, _)| {
         crate::persistence::fitness::performances::laps::record_order(a, b)
     });
+    let outings = Outings::of_result(result);
     let mut steps: Vec<crate::FfiRecordStep> = Vec::new();
     for (record, lap) in laps {
+        // A faster copy of the outing that holds the last step replaces that
+        // step: copies are one outing, so they are not two improvements.
+        if let Some(last) = steps.last() {
+            if last.activity_id != record.activity_id
+                && outings.key(&last.activity_id) == outings.key(&record.activity_id)
+            {
+                if last.section_time - lap.time >= PR_TOLERANCE_SECS {
+                    steps.pop();
+                } else {
+                    let is_holder =
+                        record.activity_id == holder.activity_id && lap.id == record_lap.id;
+                    if !is_holder {
+                        continue;
+                    }
+                }
+            }
+        }
         let previous = steps.last();
         let is_holder = record.activity_id == holder.activity_id && lap.id == record_lap.id;
         let gained = previous.is_none_or(|step| step.section_time - lap.time >= PR_TOLERANCE_SECS);
@@ -696,16 +753,15 @@ pub fn section_record_progression(
             break;
         }
     }
-    if let (Some(step), Some((gain_secs, gain_speed))) =
-        (steps.last_mut(), record_gain(result, reverse))
-    {
-        step.improvement_secs = Some(gain_secs);
-        step.improvement_speed = Some(gain_speed);
+    if let Some(step) = steps.last_mut() {
+        let gain = record_gain(result, reverse);
+        step.improvement_secs = gain.map(|(secs, _)| secs);
+        step.improvement_speed = gain.map(|(_, speed)| speed);
     }
     steps
 }
 
-/// The record lap's gain over the best other outing as `(seconds, speed)`,
+/// The record lap's gain over the best earlier other outing as `(seconds, speed)`,
 /// where a speed is metres per second and positive means faster, or `None`
 /// when no lap holds the record.
 ///
@@ -727,8 +783,34 @@ pub struct SectionStanding {
     pub estimated: bool,
 }
 
-/// The direction's record lap and the best lap of another outing it is
-/// measured against, each with the outing that rode it.
+/// The fastest lap a record is measured against: the best lap of another
+/// outing, dated before the record. A later effort is not what the record
+/// beat, so it never shrinks the gain. `None` when no earlier outing rode the
+/// direction.
+///
+/// Every surface that states a record's margin reads this: the section chart's
+/// last step, the record notification, the ranked read's previous best and
+/// the Insights standing.
+fn record_rival_lap<'a>(
+    result: &'a crate::SectionPerformanceResult,
+    reverse: bool,
+    record_activity_id: &str,
+    record_date: i64,
+) -> Option<(&'a crate::SectionPerformanceRecord, &'a crate::SectionLap)> {
+    let outings = Outings::of_result(result);
+    let own = outings.key(record_activity_id);
+    record_eligible_laps(result, reverse)
+        .filter(|(record, lap)| {
+            outings.key(&record.activity_id) != own
+                && record.activity_date.0 < record_date
+                && lap.time.is_finite()
+                && lap.time > 0.0
+        })
+        .min_by(|(_, a), (_, b)| a.time.total_cmp(&b.time))
+}
+
+/// The direction's record lap and the best lap of another outing before it,
+/// each with the outing that rode it.
 fn record_and_rival(
     result: &crate::SectionPerformanceResult,
     reverse: bool,
@@ -739,14 +821,8 @@ fn record_and_rival(
     &crate::SectionLap,
 )> {
     let (holder, record_lap) = section_record_lap(result, reverse)?;
-    let outings = Outings::of_result(result);
-    let (rival_record, rival) = record_eligible_laps(result, reverse)
-        .filter(|(record, lap)| {
-            outings.key(&record.activity_id) != outings.key(&holder.activity_id)
-                && lap.time.is_finite()
-                && lap.time > 0.0
-        })
-        .min_by(|(_, a), (_, b)| a.time.total_cmp(&b.time))?;
+    let (rival_record, rival) =
+        record_rival_lap(result, reverse, &holder.activity_id, holder.activity_date.0)?;
     Some((holder, record_lap, rival_record, rival))
 }
 
@@ -791,17 +867,19 @@ impl RecordComparison {
     }
 }
 
-/// The best other outing in a section result's selected sport and direction.
+/// The best other outing dated before `record`, in a section result's
+/// selected sport and direction: [`record_rival_lap`]'s time.
 pub fn section_record_rival(
     result: &crate::SectionPerformanceResult,
     record: &crate::SectionPerformanceRecord,
 ) -> Option<f64> {
-    best_of_other_activities(
-        record_eligible_laps(result, record.direction == "reverse")
-            .map(|(r, lap)| (r.activity_id.as_str(), lap.time)),
+    record_rival_lap(
+        result,
+        record.direction == "reverse",
         &record.activity_id,
-        &Outings::of_result(result),
+        record.activity_date.0,
     )
+    .map(|(_, lap)| lap.time)
 }
 
 /// Whether a section's per-direction best is that direction's record: the
@@ -1037,6 +1115,41 @@ mod tests {
                 &copies
             ));
         }
+    }
+
+    #[test]
+    fn copies_of_one_outing_are_one_step_of_the_progression() {
+        let copies = Outings::from_spans(&[
+            span("copy_a", "Run", 100_000, 3000),
+            span("copy_b", "Run", 100_000, 3000),
+            span("older", "Run", 10_000, 3000),
+            span("slower", "Run", 1_000, 3000),
+        ]);
+        let result = outings_result(
+            &[
+                ("slower", 0, 330.0),
+                ("older", 1, 320.0),
+                ("copy_a", 5, 301.0),
+                ("copy_b", 5, 299.0),
+            ],
+            &copies,
+        );
+        let steps = section_record_progression(&result, false);
+        let times: Vec<f64> = steps.iter().map(|s| s.section_time).collect();
+        assert_eq!(times, vec![330.0, 320.0, 299.0]);
+        assert_eq!(steps[2].activity_id, "copy_b");
+        assert_eq!(steps[2].improvement_secs, Some(21.0));
+    }
+
+    #[test]
+    fn a_long_span_does_not_join_activities_that_never_ran_at_once() {
+        let day = 86_400;
+        let copies = Outings::from_spans(&[
+            span("long", "Run", 0, 2 * day),
+            span("a", "Run", 10_000, 300),
+            span("b", "Run", 50_000, 310),
+        ]);
+        assert_ne!(copies.key("a"), copies.key("b"));
     }
 
     #[test]

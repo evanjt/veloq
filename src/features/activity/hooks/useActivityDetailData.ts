@@ -131,6 +131,8 @@ export interface ActivityDetailBundle {
   provenanceWriter: string | null;
   /** Each part of the ride a source gave, with that source */
   suppliedParts: { part: string; source: FfiSourceKind }[];
+  /** Each series a second recording filled, with the source it was read from */
+  filledSeries: { kind: string; source: FfiSourceKind; lagSecs: number }[];
   /** Whether intervals.icu has served a body for the ride */
   serverFigures: boolean;
   /** Whether the athlete hid this activity from the heatmap; it stays everywhere else */
@@ -237,6 +239,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       provenance: result.provenance ?? null,
       provenanceWriter: result.provenanceWriter ?? null,
       suppliedParts: result.suppliedParts,
+      filledSeries: result.filledSeries,
       serverFigures: result.serverFigures,
       heatmapHidden: result.heatmapHidden,
       replacedClimb: result.replacedClimb ?? null,

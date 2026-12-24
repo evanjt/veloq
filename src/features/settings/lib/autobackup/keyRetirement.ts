@@ -24,6 +24,7 @@ import { errorMessage } from '@/shared/format/errorMessage';
 import { fromHex, toHex } from '@/shared/format/hex';
 import { plainPath } from '@/shared/native/plainPath';
 import { readBackCopyUri } from '@/shared/storage/cacheFiles';
+import { isMissingObject } from './backends/errors';
 import type { BackupCarrier } from './backends/types';
 import {
   base32Lower,
@@ -31,6 +32,9 @@ import {
   dropRetiredKey,
   holdsObjects,
   readRetiredKeys,
+  recordSuperseded,
+  strikeSuperseded,
+  supersededOwed,
   type HoldReason,
   type RetirementHold,
   strikeRetiredDestination,
@@ -99,9 +103,26 @@ type ObjectKind = keyof ReturnType<typeof objectPrefixes>;
 const OBJECT_KINDS: ObjectKind[] = ['packs', 'manifest', 'wellness', 'activity'];
 
 /**
+ * What an earlier pass in this run of the app read, so a destination that stays
+ * held is not fetched again on every sync. A record's name and size fix its
+ * content, so its key id is read once. The seal a record of a retired key opens
+ * is kept by key id, and the ride keys a manifest lists by its name and size.
+ */
+const knownKeyIds = new Map<string, string | null>();
+const knownSeals = new Map<string, FfiSeal>();
+const knownRides = new Map<string, string[]>();
+
+/** Forget everything read so far, so the next pass reads the destinations afresh. */
+export function resetRetirementReads(): void {
+  knownKeyIds.clear();
+  knownSeals.clear();
+  knownRides.clear();
+}
+
+/**
  * A destination's records, by the key id each carries. A record that cannot be
- * read as sealed is not listed. The first record of the retired key read in a
- * run gives its seal, opened with the platform key still held for it.
+ * read as sealed is not listed. A record is fetched once; the first record of
+ * the retired key gives its seal, opened with the platform key still held for it.
  */
 async function recordsByKey(
   carrier: BackupCarrier,
@@ -110,25 +131,49 @@ async function recordsByKey(
   seals: RetiredSeals
 ) {
   const byKey = new Map<string, string[]>();
+  const sealKey = `${carrier.id}\0${keyIdHex}`;
+  if (!seals.has(keyIdHex) && knownSeals.has(sealKey)) {
+    seals.set(keyIdHex, knownSeals.get(sealKey)!);
+  }
   for (const entry of await carrier.listBackups()) {
     if (!entry.sealed) continue;
-    const copy = await readBackCopyUri(`retire-${carrier.id}-${entry.id}`);
+    const readKey = `${carrier.id}\0${entry.id}\0${entry.sizeBytes}`;
+    let keyId: string | null = null;
+    let copy: string | null = null;
     try {
-      await carrier.download(entry.id, copy);
-      let keyId: string | null = null;
-      try {
-        const bytes = await deps.engine.sealedKeyId(plainPath(copy));
-        keyId = bytes ? toHex(bytes) : null;
-      } catch {
-        // An unreadable header is not a record of ours.
+      if (knownKeyIds.has(readKey)) {
+        keyId = knownKeyIds.get(readKey) ?? null;
+      } else {
+        copy = await readBackCopyUri(`retire-${carrier.id}-${entry.id}`);
+        try {
+          await carrier.download(entry.id, copy);
+        } catch (error) {
+          // A record the destination no longer holds is not one to clear.
+          if (isMissingObject(error)) continue;
+          throw error;
+        }
+        try {
+          const bytes = await deps.engine.sealedKeyId(plainPath(copy));
+          keyId = bytes ? toHex(bytes) : null;
+        } catch {
+          // An unreadable header is not a record of ours.
+        }
+        knownKeyIds.set(readKey, keyId);
       }
       if (keyId) byKey.set(keyId, [...(byKey.get(keyId) ?? []), entry.id]);
       if (keyId === keyIdHex && !seals.has(keyIdHex)) {
+        if (copy === null) {
+          copy = await readBackCopyUri(`retire-${carrier.id}-${entry.id}`);
+          await carrier.download(entry.id, copy);
+        }
         const seal = await openRetiredSeal(copy, keyIdHex, deps);
-        if (seal) seals.set(keyIdHex, seal);
+        if (seal) {
+          seals.set(keyIdHex, seal);
+          knownSeals.set(sealKey, seal);
+        }
       }
     } finally {
-      await FileSystem.deleteAsync(copy, { idempotent: true }).catch(() => {});
+      if (copy !== null) await FileSystem.deleteAsync(copy, { idempotent: true }).catch(() => {});
     }
   }
   return byKey;
@@ -163,11 +208,22 @@ async function manifestRides(
 ): Promise<Set<string> | null> {
   if (!seal) return null;
   const rides = new Set<string>();
+  const sizes = new Map(
+    (await carrier.listObjects('veloq-')).map((object) => [object.name, object.sizeBytes])
+  );
   for (const name of names) {
+    const readKey = `${carrier.id}\0${name}\0${sizes.get(name) ?? ''}\0${toHex(seal.keyId)}`;
+    const known = sizes.has(name) ? knownRides.get(readKey) : undefined;
+    if (known) {
+      for (const ride of known) rides.add(ride);
+      continue;
+    }
     const copy = await readBackCopyUri(`retire-${carrier.id}-${name}`);
     try {
       await carrier.fetchObject(name, copy);
-      for (const ride of await engine.readManifestRides(plainPath(copy), seal)) rides.add(ride);
+      const listed = await engine.readManifestRides(plainPath(copy), seal);
+      if (sizes.has(name)) knownRides.set(readKey, listed);
+      for (const ride of listed) rides.add(ride);
     } catch (error) {
       log.warn(`Reading ${name} at ${carrier.id} failed:`, errorMessage(error));
       return null;
@@ -290,21 +346,25 @@ async function clearDestination(
  * Delete the objects the new run supersedes from a destination whose new set
  * is confirmed: nothing is owed it and it holds the held key's manifest.
  */
-async function removeSuperseded(
-  carrier: BackupCarrier,
-  names: readonly string[],
-  heldKeyId: string
-): Promise<void> {
+async function removeSuperseded(carrier: BackupCarrier, heldKeyId: string): Promise<void> {
+  const names = supersededOwed(carrier.id);
   if (names.length === 0 || !carrier.deleteObject || carrierOwesObjects(carrier.id)) return;
   const prefixes = objectPrefixes(heldKeyId);
   // Only the held key's own objects leave here. A retired key's objects leave through
-  // clearDestination alone, after its coverage check.
+  // clearDestination alone, after its coverage check, so a name of one is struck unremoved.
   const own = names.filter((name) => OBJECT_KINDS.some((kind) => name.startsWith(prefixes[kind])));
+  strikeSuperseded(
+    carrier.id,
+    names.filter((name) => !own.includes(name))
+  );
   if (own.length === 0) return;
   const heldManifest = prefixes.manifest;
   if ((await carrier.listObjects(heldManifest)).length === 0) return;
   const there = new Set((await carrier.listObjects('veloq-')).map((object) => object.name));
-  for (const name of own) if (there.has(name)) await carrier.deleteObject(name);
+  for (const name of own) {
+    if (there.has(name)) await carrier.deleteObject(name);
+    strikeSuperseded(carrier.id, [name]);
+  }
 }
 
 /**
@@ -373,11 +433,15 @@ export async function removeRetiredKeySets(deps: RetirementDeps): Promise<Retire
     if ((readRetiredKeys(heldKeyId)[keyIdHex] ?? []).length > 0) continue;
     if (await deps.removePlatformKey(keyIdHex)) dropRetiredKey(keyIdHex);
   }
+  recordSuperseded(
+    deps.carriers.filter(holdsObjects).map((carrier) => carrier.id),
+    deps.superseded ?? []
+  );
   for (const carrier of deps.carriers) {
     try {
       if (report.holds.some((hold) => hold.destination === carrier.id)) continue;
       if (holdsObjects(carrier) && !deps.retargeted(carrier.id) && (await carrier.isAvailable())) {
-        await removeSuperseded(carrier, deps.superseded ?? [], heldKeyId);
+        await removeSuperseded(carrier, heldKeyId);
       }
     } catch (error) {
       log.warn(`Removing superseded objects from ${carrier.id} failed:`, errorMessage(error));

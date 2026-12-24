@@ -39,7 +39,7 @@ const encoder = new TextEncoder();
 export type WakeKind = 'quiet' | 'visible';
 
 /** What the page knows of the wake it sent: its kind, when, and whether the phone has answered. */
-export type Woken = { kind: WakeKind; at: number; answer: 'sent' | 'unanswered' };
+export type Woken = { kind: WakeKind; at: number; answer: 'sent' | 'unanswered' | 'refused' };
 
 /** What the helper server's answer means to the page. */
 export type WakeResult = 'sent' | 'gone' | 'refused';
@@ -272,6 +272,11 @@ export function createWaker(
     const result = await sendWake(platform.fetch, secret, view()[2], phone, kind, at);
     if (result === 'gone') {
       dispatch({ type: 'farewell', reason: 'removed' });
+      return;
+    }
+    // The server refuses a second visible wake inside a day: the athlete who pressed is told.
+    if (result === 'refused' && kind === 'visible' && waiting()) {
+      show({ kind, at, answer: 'refused' });
       return;
     }
     if (result !== 'sent' || !waiting()) return;

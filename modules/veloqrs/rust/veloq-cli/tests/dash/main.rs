@@ -34,6 +34,7 @@ const DRAWN: [(char, &[&str]); 12] = [
             "Quarry loop",
             "41.2 km",
             "151 bpm",
+            "Intensity 81%",
             "Lap 1",
             "Mill bank",
             "Heart rate",
@@ -126,9 +127,20 @@ fn the_summary_draws_its_totals_before_the_insights_read_answers() {
     phone.hold_back("insights.data");
     let mut desk = Desk::open(&phone, 120, 40);
     desk.until("142.3 km");
-    assert!(!desk.screen().contains("(grey)"), "{}", desk.screen());
-    phone.hold_back("");
-    desk.until("(grey)");
+}
+
+/// Scenario: the insights answer carries no form, as the engine gives it, and
+/// the wellness answer holds the days.
+/// Expected behaviour: the summary and the insights tab both state the newest
+/// day's fitness, fatigue and form with its zone.
+#[test]
+fn fitness_is_read_from_the_newest_wellness_day() {
+    let phone = Phone::with(answers::library());
+    let mut desk = Desk::open(&phone, 120, 40);
+    desk.until("Fitness 54   Fatigue 61   Form -7 (grey)");
+    assert!(!desk.screen().contains("No fitness on the phone yet"));
+    desk.press(KeyCode::Char('4'));
+    desk.until("Fitness 54   Fatigue 61   Form -7 (grey)");
 }
 
 #[test]

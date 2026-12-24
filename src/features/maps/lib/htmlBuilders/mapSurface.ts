@@ -135,12 +135,36 @@ export interface MapLayerSpec {
 }
 
 /** Images the page must register before symbol layers can reference them. */
-export interface MapImageSpec {
+export type MapImageSpec = MapUriImageSpec | MapDrawnImageSpec;
+
+/** An image the page decodes from a `data:` URI. */
+export interface MapUriImageSpec {
   id: string;
   /** `data:` URI. */
   uri: string;
   /** Register as an SDF so `icon-color` can tint it. */
   sdf?: boolean;
+}
+
+/**
+ * An image the page draws itself on a 2D canvas: one outline filled even-odd with a top-to-bottom
+ * gradient. A signed-distance image carries one colour and a `data:` URI is fixed at the id, so a
+ * metal that follows the theme is drawn here, under an id that names the theme.
+ */
+export interface MapDrawnImageSpec {
+  id: string;
+  drawn: {
+    /** An SVG path in a `box` unit square. */
+    path: string;
+    box: number;
+    /** The gradient's colour at the top and at the bottom of the box. */
+    top: string;
+    bottom: string;
+    /** The canvas side in device pixels. */
+    size: number;
+    /** Device pixels per CSS pixel the image is drawn at, so `icon-size` 1 is `size / pixelRatio`. */
+    pixelRatio: number;
+  };
 }
 
 /**
@@ -467,6 +491,7 @@ export function buildSetCameraScript(camera: MapCameraSpec, duration = 0): strin
     const setPitch = pitch ? `window.map.jumpTo({ pitch: ${camera.pitch} });` : '';
     return `
     if (window.map) {
+      if (window._veloqCancelRefit) window._veloqCancelRefit();
       window._routeBounds = ${JSON.stringify(fitPoints)};
       if (window._veloqPadCamera) {
         ${setPitch}
@@ -495,6 +520,7 @@ export function buildSetCameraScript(camera: MapCameraSpec, duration = 0): strin
   if (!(duration > 0)) {
     return `
     if (window.map) {
+      if (window._veloqCancelRefit) window._veloqCancelRefit();
       window._routeBounds = ${subject};
       window.map.jumpTo(${optionsJSON});
     }
@@ -504,6 +530,7 @@ export function buildSetCameraScript(camera: MapCameraSpec, duration = 0): strin
   return `
     (function() {
       if (!window.map) return;
+      if (window._veloqCancelRefit) window._veloqCancelRefit();
       window._routeBounds = ${subject};
       var options = ${optionsJSON};
       var duration = ${motionDurationExpression(duration)};
@@ -526,6 +553,7 @@ export function buildFitBoundsScript(
 ): string {
   return `
     if (window.map) {
+      if (window._veloqCancelRefit) window._veloqCancelRefit();
       if (window._veloqPadCamera) {
         window._routeBounds = ${JSON.stringify([bounds.sw, bounds.ne])};
         window._veloqFitInset(${JSON.stringify([bounds.sw, bounds.ne])}, ${jsPadding(padding, 40)}, ${motionDurationExpression(duration)});
@@ -543,6 +571,7 @@ export function buildFitBoundsScript(
 export function buildResetOrientationScript(duration: number = cameraMove.move): string {
   return `
     if (window.map) {
+      if (window._veloqCancelRefit) window._veloqCancelRefit();
       window.map.easeTo({ bearing: 0, pitch: 0, freezeElevation: true, duration: ${motionDurationExpression(duration)} });
     }
     true;

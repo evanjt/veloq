@@ -513,6 +513,13 @@ export enum FfiJobControl {
   RetryFailed,
 }
 
+/** `FfiFailedKind` as generated, what a failed row is about and so what a press opens. */
+export enum FfiFailedKind {
+  Activity,
+  File,
+  GarminRide,
+}
+
 /** `FfiJobFailureReason` as generated, why a job failed on an activity. */
 export enum FfiJobFailureReason {
   Offline,
@@ -534,6 +541,9 @@ export enum FfiControlReason_Tags {
   Offline = 'Offline',
   NotStoppable = 'NotStoppable',
   NotOffered = 'NotOffered',
+  WaitsBehind = 'WaitsBehind',
+  RouteMatchingOff = 'RouteMatchingOff',
+  SignedOut = 'SignedOut',
 }
 
 /** `FfiControlReason` as generated: one class a tag, a hold's end in `inner`. */
@@ -556,6 +566,15 @@ export const FfiControlReason = {
   },
   NotOffered: class {
     readonly tag = FfiControlReason_Tags.NotOffered;
+  },
+  WaitsBehind: class {
+    readonly tag = FfiControlReason_Tags.WaitsBehind;
+  },
+  RouteMatchingOff: class {
+    readonly tag = FfiControlReason_Tags.RouteMatchingOff;
+  },
+  SignedOut: class {
+    readonly tag = FfiControlReason_Tags.SignedOut;
   },
 };
 
@@ -1524,7 +1543,7 @@ export const fitness = {
   getFitnessScreenData: jest.fn(),
   getDailyActivityLoads: jest.fn(() => []),
   upsertWellness: jest.fn(),
-  upsertHealthPlatformWellness: jest.fn(),
+  storeHealthPlatformReadings: jest.fn(async () => ({ changed: [] })),
   getWellnessDays: jest.fn(() => ({
     days: [],
     coverage: RangeCoverage.NotFetched,
@@ -1689,6 +1708,7 @@ export const sections = {
   getSectionGeometryVersionPolyline: jest.fn(),
   unpinSection: jest.fn(() => false),
   getSectionDetailData: jest.fn(),
+  getSectionHistory: jest.fn(() => []),
   getSectionDetailPerformance: jest.fn(),
   loadSectionDetailPerformance: jest.fn(),
   createSectionFromIndices: jest.fn(),
@@ -1848,6 +1868,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiJobWait,
     FfiJobControl,
     FfiJobFailureReason,
+    FfiFailedKind,
     FfiControlReason,
     FfiJobCommandOutcome,
     FfiJobWait_Tags,

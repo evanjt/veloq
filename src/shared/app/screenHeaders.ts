@@ -248,8 +248,8 @@ export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/tile-cache-budget': 'read',
   'sheets/param-editor': 'form',
   'sheets/rename': 'form',
-  'sheets/plan-line': 'form',
-  'sheets/plan-fill': 'form',
+  'sheets/plan-line': 'choose',
+  'sheets/plan-fill': 'choose',
   'sheets/recorded-set': 'form',
   'sheets/strength-set': 'form',
   'sheets/strength-import': 'choose',
@@ -312,6 +312,8 @@ const SCROLL_ROOT_SHEETS: ReadonlySet<string> = new Set([
   'sheets/edit-layout',
   'sheets/activity-edit',
   'sheets/activity-labels',
+  'sheets/plan-line',
+  'sheets/plan-fill',
 ]);
 
 /** The height the map sheet's lowest stop shows above the bottom inset: the title and key stats. */

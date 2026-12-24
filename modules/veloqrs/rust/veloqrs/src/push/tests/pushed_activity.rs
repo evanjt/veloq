@@ -611,6 +611,69 @@ fn a_push_of_a_ride_older_than_two_days_stores_it_and_posts_nothing() {
     crate::net::sync::clear_test_credentials();
 }
 
+/// Scenario: the same ride thirty days old, pushed to a platform whose visible
+/// push cannot be withheld, so the server's English line would otherwise stand.
+///
+/// Expected behaviour: the answer is a quiet entry, the stored title over the
+/// ride's name, and the run is still recorded as not news.
+#[test]
+fn a_ride_older_than_two_days_answers_a_quiet_entry_where_the_push_cannot_be_withheld() {
+    let _guard = serial_global_state();
+    let _tmp = announcing_library("pushed-old-delivering.db");
+    let server = MockServer::start();
+    let _base = crate::net::sync::test_base_url(server.base_url());
+    let shape = &shapes()[0];
+    let _served = serve_started(
+        &server,
+        shape,
+        "2026-08-19T12:05:00Z",
+        3600,
+        "2026-08-19T12:00:00",
+    );
+
+    let answer = activity_push_json_delivering_at(shape.id, ATHLETE, test_now())
+        .expect("the push ran")
+        .expect("an old ride has an answer of its own");
+
+    let fields: Value = serde_json::from_str(&answer).expect("the answer is JSON");
+    assert_eq!(fields["quiet"], json!(true), "{answer}");
+    assert_eq!(fields["title"], json!("Activity Recorded"), "{answer}");
+    assert_eq!(
+        fields["body"],
+        json!(format!("{} at 2026-08-19T12:05:00Z", shape.label)),
+        "{answer}"
+    );
+    assert!(fields.get("skip").is_none(), "{answer}");
+    assert_eq!(last_run_outcome(shape.id).as_deref(), Some("not-news"));
+    crate::net::sync::clear_test_credentials();
+}
+
+/// Scenario: a ride inside the window, on the same delivering path.
+///
+/// Expected behaviour: its entry carries no quiet mark.
+#[test]
+fn a_ride_in_the_window_is_not_marked_quiet_where_the_push_cannot_be_withheld() {
+    let _guard = serial_global_state();
+    let _tmp = announcing_library("pushed-47h-delivering.db");
+    let server = MockServer::start();
+    let _base = crate::net::sync::test_base_url(server.base_url());
+    let shape = &shapes()[0];
+    let _served = serve_started(
+        &server,
+        shape,
+        "2026-09-18T11:05:00Z",
+        3600,
+        "2026-09-16T13:00:00",
+    );
+
+    let answer = activity_push_json_delivering_at(shape.id, ATHLETE, test_now())
+        .expect("the push ran")
+        .expect("an entry");
+
+    assert!(!answer.contains("\"quiet\""), "{answer}");
+    crate::net::sync::clear_test_credentials();
+}
+
 /// Scenario: a ride that started 47 hours before the push runs, inside the
 /// window a ride is still news for.
 ///
@@ -947,6 +1010,160 @@ fn a_push_for_an_uploaded_recording_names_the_recordings_key() {
         stored_detail(shape.id),
         None,
         "no body under the server's id"
+    );
+    crate::net::sync::clear_test_credentials();
+}
+
+/// One invented recorded ride as the server would answer for it under `id`, for
+/// the tests that hold one ride under two intervals.icu ids.
+fn recorded_ride(id: &'static str) -> Shape {
+    Shape {
+        label: "a recorded ride",
+        id,
+        sport: "Ride",
+        stream_types: vec!["time", "latlng", "altitude", "distance"],
+        streams: Some(track_streams(30, &[])),
+        intervals: Some(no_intervals()),
+    }
+}
+
+/// Scenario: a ride recorded on the phone was uploaded as `i100`, and the copy
+/// the watch made, `i457`, was linked to the same row after it. intervals.icu
+/// then deleted `i100`, and the webhook for `i457` arrives.
+///
+/// Expected behaviour: the push asks for `i457`, the id the server still knows
+/// the ride by, and its body lands on the recording's row. Asking for the
+/// deleted `i100` would fail the run and store nothing.
+#[test]
+fn a_push_asks_for_the_live_copy_when_the_row_names_a_departed_one() {
+    let _guard = serial_global_state();
+    let _tmp = announcing_library("pushed-departed-copy.db");
+    let recording = "local-recording-r1";
+    let uploaded = recorded_ride("i100");
+    let watch = recorded_ride("i457");
+    let sync_date = "2026-09-17T09:05:00Z";
+    let raw = detail_body(&watch, sync_date);
+    crate::persistence::with_persistent_engine(|engine| {
+        let date = crate::net::sync::start_date_to_timestamp(Some(START)).expect("a date");
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+                rusqlite::params![recording, date, detail_body(&uploaded, sync_date)],
+            )
+            .expect("the recording's body");
+        crate::persistence::ride_sources::link_intervals(&engine.db, recording, "i100", 1)
+            .expect("the upload's link");
+        crate::persistence::ride_sources::link_intervals(&engine.db, recording, "i457", 2)
+            .expect("the watch's copy");
+        let account = crate::persistence::ride_sources::account_for(
+            &engine.db,
+            crate::persistence::SourceKind::Intervals,
+        )
+        .expect("the account");
+        assert!(
+            crate::persistence::ride_sources::depart(
+                &engine.db,
+                crate::persistence::SourceKind::Intervals,
+                &account,
+                "i100",
+                3,
+            )
+            .expect("the departure"),
+            "i100 is stamped gone"
+        );
+    })
+    .expect("the engine");
+    let server = MockServer::start();
+    let _base = crate::net::sync::test_base_url(server.base_url());
+    let _served = serve(&server, &watch, sync_date);
+
+    let answer: Value = serde_json::from_str(
+        &activity_push_json_at(watch.id, ATHLETE, test_now())
+            .expect("an answer")
+            .expect("an entry"),
+    )
+    .expect("json");
+
+    assert_eq!(answer["key"], recording, "{answer}");
+    assert_eq!(
+        stored_detail(recording).as_deref(),
+        Some(raw.as_str()),
+        "the live copy's body lands on the row"
+    );
+    crate::net::sync::clear_test_credentials();
+}
+
+/// Scenario: a ride recorded on the phone was uploaded as `i100`, which the
+/// phone's upload answer linked to the recording's row. The watch's copy `i200`
+/// was linked to the same row after it. Both are live, and the webhook for
+/// `i200` arrives.
+///
+/// Expected behaviour: the push asks for the watch's copy and its body lands on
+/// the row. The phone's own upload is the id the row was first named by, but
+/// the rule every sync follows prefers the copy from elsewhere.
+#[test]
+fn a_push_asks_for_the_watch_copy_over_the_phone_upload() {
+    let _guard = serial_global_state();
+    let _tmp = announcing_library("pushed-watch-copy.db");
+    let recording = "local-recording-r2";
+    let uploaded = recorded_ride("i100");
+    let watch = recorded_ride("i200");
+    let sync_date = "2026-09-17T09:05:00Z";
+    let raw = detail_body(&watch, sync_date);
+    crate::persistence::with_persistent_engine(|engine| {
+        let date = crate::net::sync::start_date_to_timestamp(Some(START)).expect("a date");
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, ?2, ?3)",
+                rusqlite::params![recording, date, detail_body(&uploaded, sync_date)],
+            )
+            .expect("the recording's body");
+        crate::persistence::ride_sources::record(
+            &engine.db,
+            recording,
+            crate::persistence::SourceKind::Phone,
+            "",
+            "phone-upload-r2",
+            1,
+        )
+        .expect("the phone source");
+        crate::persistence::ride_sources::link_intervals(&engine.db, recording, "i100", 2)
+            .expect("the upload's link");
+        let account = crate::persistence::ride_sources::account_for(
+            &engine.db,
+            crate::persistence::SourceKind::Intervals,
+        )
+        .expect("the account");
+        engine
+            .db
+            .execute(
+                "INSERT INTO ride_uploads (activity_id, target, account_ref, state, upstream_ref)
+                 VALUES (?1, 'intervals', ?2, 'uploaded', 'i100')",
+                rusqlite::params![recording, account],
+            )
+            .expect("the upload's row");
+        crate::persistence::ride_sources::link_intervals(&engine.db, recording, "i200", 3)
+            .expect("the watch's copy");
+    })
+    .expect("the engine");
+    let server = MockServer::start();
+    let _base = crate::net::sync::test_base_url(server.base_url());
+    let _served = serve(&server, &watch, sync_date);
+
+    let answer: Value = serde_json::from_str(
+        &activity_push_json_at(watch.id, ATHLETE, test_now())
+            .expect("an answer")
+            .expect("an entry"),
+    )
+    .expect("json");
+
+    assert_eq!(answer["key"], recording, "{answer}");
+    assert_eq!(
+        stored_detail(recording).as_deref(),
+        Some(raw.as_str()),
+        "the watch's copy's body lands on the row"
     );
     crate::net::sync::clear_test_credentials();
 }

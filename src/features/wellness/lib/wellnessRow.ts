@@ -114,21 +114,24 @@ export function methodRuns<T extends WellnessPoint>(points: readonly T[]): T[][]
   const runs: T[][] = [];
   for (const point of points) {
     const run = runs[runs.length - 1];
-    if (run && (run[0].method ?? null) === (point.method ?? null)) run.push(point);
+    if (run && (run[0]?.method ?? null) === (point.method ?? null)) run.push(point);
     else runs.push([point]);
   }
   return runs;
 }
 
 /** What a row draws for one run of a method: a line through two or more points, a dot for one. */
-export type RunMark<T extends WellnessPoint> =
+type RunMark<T extends WellnessPoint> =
   { kind: 'line'; points: T[] } | { kind: 'dot'; point: T };
 
 /** One mark per run, so a lone reading between two runs of another method is still drawn. */
 export function runMarks<T extends WellnessPoint>(points: readonly T[]): RunMark<T>[] {
-  return methodRuns(points).map((run) =>
-    run.length === 1 ? { kind: 'dot', point: run[0] } : { kind: 'line', points: run }
-  );
+  return methodRuns(points).map((run): RunMark<T> => {
+    const [only] = run;
+    return run.length === 1 && only !== undefined
+      ? { kind: 'dot', point: only }
+      : { kind: 'line', points: run };
+  });
 }
 
 /** Smooths each run of one method alone, so no window averages two methods. */

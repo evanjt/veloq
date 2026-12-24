@@ -20,6 +20,57 @@ final class LastActivityWidgetModelTests: XCTestCase {
       WidgetSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
   }
 
+  private func utcCalendar() -> Calendar {
+    var calendar = Calendar(identifier: .gregorian)
+    calendar.timeZone = TimeZone(identifier: "UTC")!
+    return calendar
+  }
+
+  private func snapshotWithDays(small: Bool = true) throws -> WidgetSnapshot {
+    let url = try XCTUnwrap(
+      Bundle.module.url(forResource: "demo", withExtension: "json", subdirectory: "fixtures"))
+    var json = try XCTUnwrap(
+      JSONSerialization.jsonObject(with: Data(contentsOf: url)) as? [String: Any])
+    var latest = try XCTUnwrap(json["latest"] as? [String: Any])
+    // 2026-09-12 on the wall clock.
+    latest["dateDay"] = 20_708
+    latest["dateLabels"] = ["Today", "Yesterday", "Monday", "Tuesday"]
+    latest["dateLabel"] = "Today"
+    json["latest"] = latest
+    return try JSONDecoder().decode(
+      WidgetSnapshot.self, from: JSONSerialization.data(withJSONObject: json))
+  }
+
+  func testTheDayWordFollowsThePhonesDayWithoutANewSnapshot() throws {
+    let calendar = utcCalendar()
+    let snap = try snapshotWithDays()
+    let onTheDay = Date(timeIntervalSince1970: 20_708 * 86_400 + 3_600)
+    let words = [0, 1, 2, 3, 9].map { days in
+      LastActivityWidgetModel.content(
+        snap, size: .small, now: onTheDay.addingTimeInterval(Double(days) * 86_400),
+        calendar: calendar)?.date
+    }
+    XCTAssertEqual(words, ["Today", "Yesterday", "Monday", "Tuesday", "Tuesday"])
+  }
+
+  func testASnapshotWithoutDayWordsKeepsItsStoredWord() throws {
+    let content = try XCTUnwrap(
+      LastActivityWidgetModel.content(
+        snapshot(name: "Morning ride"), size: .small,
+        now: Date(timeIntervalSince1970: 4_000_000_000), calendar: utcCalendar()))
+    XCTAssertEqual(content.date, "Yesterday")
+  }
+
+  func testTheTimelineHasAnEntryAtTheNextLocalMidnight() throws {
+    let calendar = utcCalendar()
+    let now = Date(timeIntervalSince1970: 20_708 * 86_400 + 20 * 3_600)
+    let timeline = LatestActivityProvider.timeline(
+      VeloqEntry(date: now, snapshot: try snapshotWithDays()), calendar: calendar)
+    XCTAssertEqual(
+      timeline.entries.map { $0.date.timeIntervalSince1970 },
+      [now.timeIntervalSince1970, Double(20_709 * 86_400)])
+  }
+
   func testARouteNamedLikeTheActivityIsSaidOnce() throws {
     let content = try XCTUnwrap(
       LastActivityWidgetModel.content(snapshot(name: "Harbour Loop"), size: .medium))

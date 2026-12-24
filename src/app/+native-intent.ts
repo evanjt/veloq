@@ -40,6 +40,8 @@ import {
 } from '@/shared/app/AuthStore';
 import { setPostEntryRoute } from '@/shared/app/postEntryRoute';
 import { openableSystemPath } from '@/shared/app/entryRoutes';
+import { readIntervalsLibraryMirror } from '@/shared/storage/libraryMirror';
+import { waitingSharedFileUris } from '@/shared/native/shareFile';
 import { i18n } from '@/i18n';
 
 /** How long a cold start waits for the system's launch link after the router gave up on it. */
@@ -74,7 +76,10 @@ export async function redirectSystemPath({
     // A ride file or archive shared before any sign-in starts the files source, and its preview
     // opens over the tabs once the library is open.
     const auth = useAuthStore.getState();
-    if (!auth.isAuthenticated && startsFilesLibrary(path)) {
+    if (
+      !auth.isAuthenticated &&
+      startsFilesLibrary(path, waitingSharedFileUris(), await readIntervalsLibraryMirror())
+    ) {
       setPostEntryRoute('/import-collection');
       auth.enterFilesMode();
     }

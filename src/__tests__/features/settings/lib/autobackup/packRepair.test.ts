@@ -51,15 +51,21 @@ function carrier(id: string, holds: string[]) {
   };
 }
 
-/** An engine owing `owed`, refusing the first `refusals` copies it is handed. */
-function engine(owed: string[], refusals = 0) {
+/**
+ * An engine owing `owed`, refusing the first `refusals` copies it is handed.
+ * A copy handed after `empty` of them restores a part and clears what is owed.
+ */
+function engine(owed: string[], refusals = 0, empty = 0) {
   const handed: string[] = [];
+  let still = [...owed];
   const stub: PackRepairEngine & { handed: string[] } = {
     handed,
-    packsOwedRepair: () => owed,
+    packsOwedRepair: () => still,
     repairFromPack: async (path) => {
       handed.push(path);
       if (handed.length <= refusals) throw new Error('does not authenticate');
+      if (handed.length <= refusals + empty) return 0;
+      still = [];
       return 1;
     },
   };
@@ -78,5 +84,20 @@ it('hands each owed pack to the engine once, from the first carrier that holds i
   expect(eng.handed).toEqual([`/stage/${NEWER}`, `/stage/${OLDER}`]);
   expect(first.fetched).toEqual([`${NEWER}->/stage/${NEWER}`]);
   expect(second.fetched).toEqual([`${OLDER}->/stage/${OLDER}`]);
+  expect(stage.live.size).toBe(0);
+});
+
+it('goes on to the next carrier while the engine still owes the pack', async () => {
+  const stage = files();
+  const first = carrier('webdav', [NEWER]);
+  const second = carrier('drive', [NEWER]);
+  const eng = engine([NEWER], 0, 1);
+
+  const restored = await repairFromCarrierPacks(eng, [first, second], SEAL, { files: stage });
+
+  expect(restored).toBe(1);
+  expect(first.fetched).toHaveLength(1);
+  expect(second.fetched).toHaveLength(1);
+  expect(eng.handed).toHaveLength(2);
   expect(stage.live.size).toBe(0);
 });

@@ -2,6 +2,7 @@ import { fireEvent, render } from '@testing-library/react-native';
 import { RoutePerformanceSection } from '@/features/routes/components/performance/RoutePerformanceSection';
 import { navigateTo } from '@/shared/app/navigation';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { trophyMetal } from '@/theme';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -75,7 +76,8 @@ jest.mock('@/features/routes/components/section', () =>
         PerformanceChartPanel: () => null,
       }),
       () => ({
-        PerformanceChartPanel: (_props: never) => {
+        PerformanceChartPanel: (props: Record<string, unknown>) => {
+          mockPanelProps(props);
           return null;
         },
       }),
@@ -269,6 +271,8 @@ jest.mock('react-native-iap', () =>
 let mockStanding: Record<string, unknown> = { currentRank: null, attemptCount: 0 };
 
 const mockPerformance = {
+  scatterFocus: { low: 100, high: 900 },
+  recordProgression: [{ activityId: 'a_1', gain: 12 }],
   chartData: {
     points: [
       {
@@ -295,6 +299,7 @@ const mockPerformance = {
 };
 
 const mockRouteRead = jest.fn();
+const mockPanelProps = jest.fn();
 
 const mockRoute = {
   isDark: false,
@@ -410,6 +415,23 @@ describe('RoutePerformanceSection', () => {
       );
     });
 
+    it('marks the route best with the gold mark, spoken as a personal record', async () => {
+      mockStanding = {
+        currentRank: 1,
+        attemptCount: 4,
+        performances: [{ activityId: 'a_1', movingTime: 1000, direction: 'same', speed: 5 }],
+        currentDirectionBest: { bestTime: 980 },
+      };
+      const view = await render(
+        <RoutePerformanceSection routeGroups={[]} activityId="a_1" activityType="Ride" />
+      );
+
+      expect(view.getByTestId('route-performance-record')).toHaveProp('accessibilityRole', 'image');
+      expect(view.getByTestId('route-performance-record-glyph')).toHaveStyle({
+        color: trophyMetal(false).top,
+      });
+    });
+
     it("states a slower attempt's gap as the engine's route highlight gives it", async () => {
       mockStanding = {
         currentRank: 3,
@@ -461,6 +483,36 @@ describe('RoutePerformanceSection', () => {
         />
       );
       expect(none.queryByTestId('route-faster-than-usual')).toBeNull();
+    });
+  });
+
+  describe('routePerformancePanelProps', () => {
+    beforeAll(() => {
+      useVariant('@/features/routes/components/section', 1);
+      useVariant('@/features/routes/hooks/useSectionDetailData', 1);
+      useVariant('@/features/routes/hooks/useRoutePerformances', 0);
+      useVariant('@/features/settings', 0);
+      useVariant('@/features/settings/stores/MapPreferencesContext', 0);
+      useVariant('react-i18next', 0);
+    });
+
+    /**
+     * Scenario: the activity Route tab draws the same chart as the route page.
+     *
+     * Expected behaviour: the panel is handed the engine's scatter focus and record
+     * progression from the route read, so the axis fits the usual attempts and an
+     * off-scale attempt is keyed, as on the route page.
+     */
+
+    it("hands the panel the route read's scatter focus and record progression", async () => {
+      mockPanelProps.mockClear();
+      await render(
+        <RoutePerformanceSection routeGroups={[]} activityId="a_1" activityType="Ride" />
+      );
+
+      const props = mockPanelProps.mock.calls.at(-1)?.[0];
+      expect(props.scatterFocus).toBe(mockPerformance.scatterFocus);
+      expect(props.recordProgression).toBe(mockPerformance.recordProgression);
     });
   });
 });

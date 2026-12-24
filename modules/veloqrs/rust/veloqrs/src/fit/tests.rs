@@ -89,6 +89,69 @@ fn a_file_declaring_a_developer_field_decodes() {
     );
 }
 
+/// Scenario: a watch app writes a developer field under the name of a native
+/// one, `heart_rate`, `cadence`, `power` or `distance`, with its own figure in
+/// its own unit beside the watch's reading.
+///
+/// Expected behaviour: every sample keeps the watch's reading, and the app's
+/// figure does not replace it. `decode` still returns the developer field
+/// itself, since it returns every field of the file.
+#[test]
+fn a_developer_field_named_as_a_native_one_leaves_the_native_reading() {
+    use crate::fit::synthetic::DeveloperField;
+    for name in ["heart_rate", "cadence", "power", "distance"] {
+        let mut ride = crate::fit::synthetic::outdoor_ride();
+        for sample in &mut ride.samples {
+            sample.heart_rate = Some(150);
+        }
+        ride.developer_field = Some(DeveloperField {
+            name: name.to_string(),
+            values: vec![7; ride.samples.len()],
+        });
+        let bytes = ride.to_fit();
+        let parsed = parse_fit_activity(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        assert_eq!(parsed.samples.len(), ride.samples.len(), "{name}");
+        for (i, (sample, native)) in parsed.samples.iter().zip(&ride.samples).enumerate() {
+            let (read, expected) = match name {
+                "heart_rate" => (sample.heart_rate, native.heart_rate.map(f64::from)),
+                "cadence" => (sample.cadence, native.cadence.map(f64::from)),
+                "power" => (sample.power, native.power.map(f64::from)),
+                _ => (sample.distance, native.distance),
+            };
+            assert_eq!(read, expected, "{name}, sample {i}");
+        }
+        // The app's figure is the one byte of 7; the watch's own readings never are.
+        let decoded = super::decode(&bytes).unwrap_or_else(|e| panic!("{name}: {e}"));
+        let kept = decoded
+            .iter()
+            .filter(|r| r.kind() == fitparser::profile::MesgNum::Record)
+            .flat_map(|r| r.fields())
+            .filter(|f| f.name() == name && matches!(f.value(), fitparser::Value::UInt8(7)))
+            .count();
+        assert_eq!(kept, ride.samples.len(), "{name}: decode keeps the field");
+    }
+}
+
+/// Scenario: a sample the watch has no reading for, while the app's developer
+/// field carries a figure for that second.
+///
+/// Expected behaviour: the sample's heart rate stays unset. The app's figure
+/// fills no native reading, because it is not the same quantity in the same
+/// unit as the one it would replace.
+#[test]
+fn a_developer_figure_fills_no_missing_native_reading() {
+    use crate::fit::synthetic::DeveloperField;
+    let mut ride = crate::fit::synthetic::outdoor_ride();
+    ride.samples[0].heart_rate = None;
+    ride.developer_field = Some(DeveloperField {
+        name: "heart_rate".to_string(),
+        values: vec![7; ride.samples.len()],
+    });
+    let parsed = parse_fit_activity(&ride.to_fit()).expect("ride parses");
+    assert_eq!(parsed.samples[0].heart_rate, None);
+    assert_eq!(parsed.samples[1].heart_rate, Some(121.0));
+}
+
 /// Scenario: a ride's provisional row is written from the FIT the device
 /// saved, at save time or by the replay at the next launch, so the track
 /// has to come back out of the file the app's own writer produced.

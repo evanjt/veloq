@@ -7,6 +7,7 @@ import { useTranslation } from 'react-i18next';
 import {
   acceptFill,
   addLine,
+  lineSportChoices,
   moveLine,
   placeLine,
   removeLine,
@@ -15,7 +16,8 @@ import {
 } from '../calendarLines';
 import { addDays, lineName, type WeekLine } from '../calendarPage';
 import { dayTextOf, weekdayOf } from '../format';
-import { Alert, Button, Checkbox, ConfirmDialog, TextField, TitleButton } from '../ui';
+import { useSportName } from '../names';
+import { Alert, Button, Checkbox, ConfirmDialog, Select, TextField, TitleButton } from '../ui';
 import { useBatch } from '../useBatch';
 import { useQueries, useRead } from '../useRead';
 
@@ -41,6 +43,7 @@ function useLineWrites() {
 /** The panel of one own line: its text and sport, the days it can sit on, and Remove. */
 export function LinePanel({ line, onGone }: { line: WeekLine; onGone: () => void }) {
   const { t } = useTranslation();
+  const sportName = useSportName();
   const { send, busy, batch } = useLineWrites();
   const [withLater, setWithLater] = useState(false);
   const [removing, setRemoving] = useState(false);
@@ -49,8 +52,8 @@ export function LinePanel({ line, onGone }: { line: WeekLine; onGone: () => void
   const common = { disabled: busy, ...(disabledReason ? { disabledReason } : {}) };
   return (
     <section className="calendar-line-panel" aria-labelledby="calendar-panel-title">
-      <p className="calendar-line-text">{lineName(line)}</p>
-      <p className="calendar-note">{line.sport}</p>
+      <p className="calendar-line-text">{lineName(line, sportName)}</p>
+      <p className="calendar-note">{sportName(line.sport)}</p>
       <div
         role="group"
         aria-label={t('connectPage.calendar.line.days')}
@@ -109,7 +112,9 @@ export function LinePanel({ line, onGone }: { line: WeekLine; onGone: () => void
       {batch.refusal ? <Alert tone="error">{batch.refusal}</Alert> : null}
       <ConfirmDialog
         open={removing}
-        title={t('connectPage.calendar.line.confirmRemove', { name: lineName(line) })}
+        title={t('connectPage.calendar.line.confirmRemove', {
+          name: lineName(line, sportName),
+        })}
         description={t('connectPage.calendar.line.confirmRemoveBody')}
         confirmLabel={t('connectPage.calendar.line.remove')}
         cancelLabel={t('connectPage.calendar.line.cancel')}
@@ -146,6 +151,7 @@ export function AddLine({
   onDone?: () => void;
 }) {
   const { t } = useTranslation();
+  const sportName = useSportName();
   const { send, busy, batch } = useLineWrites();
   const [text, setText] = useState('');
   const [kind, setKind] = useState(sport);
@@ -173,11 +179,16 @@ export function AddLine({
         maxLength={200}
         onChange={setText}
       />
-      <TextField
+      <Select
+        id="calendar-line-sport"
         label={t('connectPage.calendar.line.sport')}
         value={kind}
-        maxLength={40}
+        options={lineSportChoices(sport).map((known) => ({
+          value: known,
+          label: sportName(known),
+        }))}
         onChange={setKind}
+        disabled={busy}
       />
       <Button
         type="submit"
@@ -195,6 +206,7 @@ export function AddLine({
 /** The fill of a week from the one before: the lines on offer, and the one step that adds them. */
 export function FillWeek({ week }: { week: string }) {
   const { t } = useTranslation();
+  const sportName = useSportName();
   const { send, busy, batch } = useLineWrites();
   const [open, setOpen] = useState(false);
   const read = useRead(
@@ -215,7 +227,7 @@ export function FillWeek({ week }: { week: string }) {
             <ul>
               {lines.map((line, at) => (
                 <li key={`${line.day ?? 'any'}-${at}`}>
-                  {`${line.day ? weekdayOf(line.day) : t('connectPage.calendar.line.anyDay')}: ${line.text || line.sport}`}
+                  {`${line.day ? weekdayOf(line.day) : t('connectPage.calendar.line.anyDay')}: ${lineName(line, sportName)}`}
                 </li>
               ))}
             </ul>
@@ -250,6 +262,7 @@ export function UndatedRow({
   onOpen: (key: string) => void;
 }) {
   const { t } = useTranslation();
+  const sportName = useSportName();
   if (lines.length === 0) return null;
   return (
     <section className="calendar-undated" aria-label={t('connectPage.calendar.line.undated')}>
@@ -262,7 +275,7 @@ export function UndatedRow({
                 ◇
               </span>
               <span className="visually-hidden">{`${t('connectPage.calendar.line.own')}: `}</span>
-              <span className="calendar-item-name">{lineName(line)}</span>
+              <span className="calendar-item-name">{lineName(line, sportName)}</span>
             </TitleButton>
           </li>
         ))}

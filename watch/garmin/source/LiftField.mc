@@ -5,6 +5,7 @@ import Toybox.Communications;
 import Toybox.FitContributor;
 import Toybox.Graphics;
 import Toybox.Lang;
+import Toybox.Position;
 import Toybox.System;
 import Toybox.Time;
 import Toybox.WatchUi;
@@ -49,6 +50,9 @@ class LiftField extends WatchUi.DataField {
     var mElapsedMs as Number = 0;
     var mHeartRate as Number = 0;
     var mAverageHeartRate as Number = 0;
+    // The activity timer as the last compute saw it, one of Activity.TIMER_STATE_*. It starts on, so
+    // a screen that has not been computed yet does not claim the timer is off.
+    var mTimerState as Number = Activity.TIMER_STATE_ON;
     var mFace as Face = new Face();
     var mPulse as Pulse = new Pulse();
     var mStarts as Starts = new Starts();
@@ -59,9 +63,15 @@ class LiftField extends WatchUi.DataField {
     var mRole as Number = Lift.ROLE_LIFT;
     // The phone spoke a later version than this field reads, so the field is the side to update.
     var mNewer as Boolean = false;
+    // Follows the sections in a run. It holds the sections it was handed, none until the sync
+    // stores them.
+    var mFollow as Follow = new Follow([]);
+    // The follower's clock starts with the field, so its seconds stay small enough for a float.
+    var mClockStart as Number = 0;
 
     function initialize() {
         DataField.initialize();
+        mClockStart = System.getTimer();
         mSessionField = createField("veloq_session", 0, FitContributor.DATA_TYPE_STRING,
             { :mesgType => FitContributor.MESG_TYPE_SESSION, :count => SESSION_BYTES });
         var kept = Application.Storage.getValue("lift");
@@ -111,6 +121,10 @@ class LiftField extends WatchUi.DataField {
         mHeartRate = 0;
         return true;
     }
+
+    // Which edges of the face the field touches, as the device reports them. A preview field says
+    // what it is drawn as.
+    function obscurity() as Number { return getObscurityFlags(); }
 
     function inLift() as Boolean { return mRole == Lift.ROLE_LIFT; }
 
@@ -164,7 +178,9 @@ class LiftField extends WatchUi.DataField {
             // A plan for a lift whose stop is still waiting would start it again as live.
             var planId = data["id"];
             refused = planId instanceof String && mOutbox.stops(planId);
+            var before = mLift.id;
             changed = !refused && mLift.takePlan(data);
+            if (changed && (before == null || !before.equals(mLift.id))) { mLift.began = now(); }
             if (changed) {
                 mOver = false;
                 mLift.reach(mOutbox.highest(mLift.id as String));
@@ -219,6 +235,7 @@ class LiftField extends WatchUi.DataField {
 
     // The activity is saved or discarded: the session's clock stops with it.
     function onTimerReset() as Void {
+        if (mRole == Lift.ROLE_SECTIONS) { mFollow.end(clock()); }
         if (!inLift()) { return; }
         mStarts.clear();
         queue(mLift.stop(now()));
@@ -318,6 +335,29 @@ class LiftField extends WatchUi.DataField {
         if (ok) { pump(); }
     }
 
+    // The phone is in Bluetooth reach, whether or not Veloq answers on it.
+    function reachable() as Boolean { return System.getDeviceSettings().phoneConnected; }
+
+    // Veloq has been heard since this screen opened.
+    function heard() as Boolean { return mHeardAt != null; }
+
+    // Seconds since Veloq was last heard, or null when it has not been.
+    function heardSecs() as Number or Null {
+        var at = mHeardAt;
+        return at == null ? null : (System.getTimer() - at) / 1000;
+    }
+
+    // Lets go of a lift that holds no set, from the menu. It sends nothing: a lift with sets in it,
+    // here or on the phone, is never touched, and a phone that still has the lift sends its plan
+    // again. True when a lift was let go.
+    function clearEmpty() as Boolean {
+        if (!mLift.dropEmpty()) { return false; }
+        mOver = false;
+        saveLift();
+        WatchUi.requestUpdate();
+        return true;
+    }
+
     function phoneState() as Number {
         var waiting = mOutbox.size() > 0;
         if (!System.getDeviceSettings().phoneConnected) { return PHONE_SILENT; }
@@ -333,6 +373,7 @@ class LiftField extends WatchUi.DataField {
         mElapsedMs = info.timerTime == null ? 0 : info.timerTime as Number;
         mHeartRate = info.currentHeartRate == null || !inLift() ? 0 : info.currentHeartRate as Number;
         mAverageHeartRate = info.averageHeartRate == null ? 0 : info.averageHeartRate as Number;
+        mTimerState = info.timerState == null ? Activity.TIMER_STATE_ON : info.timerState as Number;
         if (!mBuzzed && mLift.resting && mLift.restEnd > 0 && mLift.restLeft(now()) == 0) {
             mBuzzed = true;
             if (Attention has :vibrate) {
@@ -348,10 +389,25 @@ class LiftField extends WatchUi.DataField {
         }
         mLinked = linked;
         if (turned && inLift()) { writeSession(); }
+        if (mRole == Lift.ROLE_SECTIONS) { follow(info); }
         if (!inLift()) { return; }
         pump();
         sendPulse();
     }
+
+    // A run's position goes to the section follower with elapsed time, which runs on through a
+    // pause as the engine's section time does. The timer's clock stops there, so it is never used.
+    function follow(info as Activity.Info) as Void {
+        var at = info.currentLocation;
+        var accuracy = info.currentLocationAccuracy;
+        // A last known position is an old one repeated, and none at all is no fix.
+        if (at == null || accuracy == null || accuracy < Position.QUALITY_POOR) { return; }
+        var degrees = at.toDegrees();
+        mFollow.fix(clock(), degrees[0].toDouble(), degrees[1].toDouble());
+    }
+
+    // Seconds since the field started, on the system clock.
+    function clock() as Float { return (System.getTimer() - mClockStart) / 1000.0; }
 
     function onUpdate(dc as Dc) as Void {
         mFace.draw(dc, self, getBackgroundColor(), now());

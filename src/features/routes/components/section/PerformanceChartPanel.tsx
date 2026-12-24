@@ -304,6 +304,9 @@ export function PerformanceChartPanel({
   );
   // The legend keys only what the plot draws, so the attempts it holds back add no entry.
   const drawnShown = visibleAttempts(shown, showOther);
+  // The rows list what the plot would draw: the counted attempts, and those at other distances
+  // while that toggle is on.
+  const rowAttempts = drawnShown.filter((point) => point.isExcluded !== true);
   const showsRows = !adjusted && performanceViewKind(countedShown.length) === 'rows';
   const available = showsRows
     ? availablePlots({ histogram: false, curves: false })
@@ -446,10 +449,13 @@ export function PerformanceChartPanel({
     !showsRows &&
     !(shownPlot === 'delta' && deltas && curves) &&
     !(shownPlot === 'histogram' && histogram);
+  // The scatter and the rows both list attempts, so both offer the excluded ones and the others.
+  const listsAttempts = showsScatter || showsRows;
+  const offersExcluded = listsAttempts && !adjusted;
   const dataLinks =
-    (showsScatter && !adjusted && excludedLink) || showData ? (
+    (offersExcluded && excludedLink) || showData ? (
       <>
-        {showsScatter && !adjusted ? excludedLink : null}
+        {offersExcluded ? excludedLink : null}
         {showData ? (
           <TextLink
             label={showData.label}
@@ -582,7 +588,10 @@ export function PerformanceChartPanel({
               </>
             ) : showsRows ? (
               <PerformanceAttemptRows
-                attempts={countedShown}
+                attempts={rowAttempts}
+                excluded={shown.filter((point) => point.isExcluded === true)}
+                selectedId={attempt?.id}
+                onSelectExcluded={selectAttempt}
                 activityType={activityType}
                 basis={attemptBasis(activityType, !!useTimeAxis)}
                 thisActivityId={highlightedActivityId}
@@ -612,7 +621,7 @@ export function PerformanceChartPanel({
             )}
           </View>
           <View testID="performance-below-plot">
-            {showsScatter && otherCount > 0 ? (
+            {listsAttempts && otherCount > 0 ? (
               <Stack row gap="sm" align="center" style={styles.otherRow}>
                 <Txt role="caption" style={styles.otherText}>
                   {t('sections.histogramOutsideBand', { count: otherCount })}

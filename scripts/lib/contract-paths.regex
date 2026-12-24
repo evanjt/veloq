@@ -1,1 +1,1 @@
-^(modules/veloqrs/|web/|plugins/|widget/|watch/|push/|app\.config\.js$|app\.json$)
+^(modules/|web/|src/plugins/|widget/|watch/|push/|share/|oauth-proxy/src/|app\.config\.js$|app\.json$)

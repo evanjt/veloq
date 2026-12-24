@@ -1,5 +1,5 @@
-//! Opens a sealed Veloq backup with its recovery key and writes the rides out as
-//! FIT files.
+//! Opens a sealed Veloq backup with its recovery key and writes the rides out,
+//! each as the original file the pack holds for it.
 //!
 //! The container, its key derivation, its cipher and the pack and manifest
 //! readers are the engine's own source files, compiled here rather than

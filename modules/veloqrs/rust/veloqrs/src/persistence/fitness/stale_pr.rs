@@ -128,12 +128,19 @@ pub(crate) struct StalePrTrends<'a> {
 /// `stale_sections` is the per-sport read, handed in because the engine has it
 /// through its own connection and the pooled path through the pool's. Nothing
 /// else here touches a database.
+///
+/// `record_outings` judges a section's best, given as the section, its sport
+/// and the best time: the outings in the direction of the record that time
+/// holds, or `None` when it holds none, as a lone outing's, a tie's or a lap
+/// no record counts. A section is offered only when its best is a record, and
+/// the floor on traversals counts that direction's outings alone.
 pub(crate) fn opportunities(
     trends: &StalePrTrends<'_>,
     sport_types: &[String],
     request: &StalePrRequest<'_>,
     mut stale_sections: impl FnMut(&str) -> Vec<(crate::FfiRankedSection, Option<f64>)>,
     mut fitness_at: impl FnMut(&str, f64) -> Option<f64>,
+    mut record_outings: impl FnMut(&str, &str, f64) -> Option<u32>,
 ) -> Vec<crate::FfiStalePrOpportunity> {
     let cycling = cycling_now(trends.ftp);
     let running = pace_now(trends.run_pace, "/km");
@@ -175,7 +182,7 @@ pub(crate) fn opportunities(
         // opposite of what staleness selects for. The staleness itself is
         // the cut, and it belongs in the query rather than in this loop,
         // which used to walk every section of every sport to keep a few.
-        for (section, best_date) in stale_sections(sport) {
+        for (mut section, best_date) in stale_sections(sport) {
             if request.exclude_sections.contains(&section.section_id)
                 || request
                     .exclude_section_sports
@@ -211,6 +218,16 @@ pub(crate) fn opportunities(
             if gain_since(&window_ago, then, request.min_gain_percent).is_some() {
                 continue;
             }
+            // Read last, since it computes the section's laps: only a section
+            // that passed every other gate is asked.
+            let Some(outings) = record_outings(&section.section_id, sport, section.best_time_secs)
+            else {
+                continue;
+            };
+            if outings < request.min_traversals {
+                continue;
+            }
+            section.traversal_count = outings;
 
             let pace_text = |speed: f64, is_metric: bool| {
                 (gain.metric == "pace").then(|| {
@@ -493,6 +510,7 @@ mod tests {
                 assert_eq!(at, day("2026-03-01"), "read at the record's date");
                 Some(230.0)
             },
+            |_, _, _| Some(6),
         );
 
         assert_eq!(out.len(), 1);
@@ -552,6 +570,7 @@ mod tests {
                     Some(245.0)
                 }
             },
+            |_, _, _| Some(6),
         );
         let out = with_record_detail(
             offered,
@@ -607,6 +626,7 @@ mod tests {
                 "Swim" => Some(1.0),
                 _ => Some(250.0),
             },
+            |_, _, _| Some(6),
         );
         let of = |sport: &str| out.iter().find(|o| o.sport_type == sport).unwrap();
 
@@ -648,6 +668,7 @@ mod tests {
             &request(&exclude),
             |_| vec![with_record("park", "2026-03-01", Some("r1"))],
             |_, _| Some(3.6),
+            |_, _, _| Some(6),
         );
         // The record's stored pace: the section's 1,080 m over its 300 s, 3.6 m/s, all
         // of the critical speed.
@@ -658,6 +679,53 @@ mod tests {
         assert_eq!(out[0].pr_speed_imperial_text.as_deref(), Some("7:27"));
         assert_eq!(out[0].pr_power, None, "a run states its speed");
         assert_eq!(out[0].pr_share_percent, Some(100.0));
+    }
+
+    /// Scenario: a climbed section's best is the record of five outings, a
+    /// descent's best was set by one outing, and a third section's best is a
+    /// tie. Fitness has risen past the gate for all three.
+    ///
+    /// Expected behaviour: only the record is offered, with the outings of its
+    /// own direction as its count, and a record over fewer outings than the
+    /// floor asks is not offered either.
+    #[test]
+    fn only_a_best_that_is_a_record_is_offered_and_counted_by_its_own_outings() {
+        let ftp = ftp(Some(262), Some(250));
+        let pace = flat_pace();
+        let trends = StalePrTrends {
+            ftp: &ftp,
+            run_pace: &pace,
+            swim_pace: &pace,
+        };
+        let sports = vec!["Ride".to_string()];
+        let exclude = std::collections::HashSet::<(String, String)>::new();
+        let sections = vec![
+            ranked("climb", 90, 6),
+            ranked("descent", 90, 6),
+            ranked("tie", 90, 6),
+            ranked("few", 90, 6),
+        ];
+        let judged = |id: &str, sport: &str, time: f64| {
+            assert_eq!((sport, time), ("Ride", 300.0));
+            match id {
+                "climb" => Some(5),
+                "few" => Some(1),
+                _ => None,
+            }
+        };
+
+        let out = opportunities(
+            &trends,
+            &sports,
+            &request(&exclude),
+            |_| sections.clone(),
+            |_, _| Some(230.0),
+            |id, sport, time| judged(id, sport, time),
+        );
+
+        assert_eq!(out.len(), 1, "{out:?}");
+        assert_eq!(out[0].section_id, "climb");
+        assert_eq!(out[0].traversal_count, 5);
     }
 
     fn offered_at(
@@ -683,6 +751,7 @@ mod tests {
             &request(&exclude),
             |_| vec![section.clone()],
             |_, at| fitness_on_day(at),
+            |_, _, _| Some(6),
         )
         .len()
     }

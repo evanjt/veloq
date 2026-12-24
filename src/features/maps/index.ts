@@ -84,6 +84,7 @@ export { buildSubjectTerrain } from './lib/terrainSpec';
 export { useTerrainPose, TERRAIN_POSE_PAGE_WAIT_MS } from './hooks/useTerrainPose';
 export {
   atTerrainPose,
+  terrainPoseRedrawOwed,
   calculateFlatCamera,
   calculateTerrainCamera,
   resolveTerrain3D,
@@ -156,7 +157,11 @@ export { recycleDrawnSurfaces } from './lib/mapSurfaceRegistry';
 export { readSnapshotQueueReport } from './lib/snapshotQueueTrace';
 export { submitSectionCreation } from './lib/submitSectionCreation';
 export { reloadMapCameraState } from './lib/storage/mapCameraState';
-export { initCameraOverrides, reloadCameraOverrides } from './lib/storage/terrainCameraOverrides';
+export {
+  deleteCameraOverride,
+  initCameraOverrides,
+  reloadCameraOverrides,
+} from './lib/storage/terrainCameraOverrides';
 export {
   clearTerrainPreviews,
   deleteSupersededTerrainPreviews,

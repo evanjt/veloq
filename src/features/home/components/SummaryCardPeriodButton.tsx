@@ -4,7 +4,15 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { PERIOD_LABEL_KEYS, type SpanPeriod } from '@/shared/app/period';
 import { ChartLabel } from '@/shared/charts/ChartLabel';
-import { colors, darkColors, layout, slopToMinTapTarget, spacing, typography } from '@/theme';
+import {
+  colors,
+  darkColors,
+  iconSize,
+  layout,
+  slopToMinTapTarget,
+  spacing,
+  typography,
+} from '@/theme';
 import { denseExtent } from '@/shared/ui/DenseText';
 import { Icon } from '@/shared/ui/Icon';
 import { PressTarget } from '@/shared/ui/PressTarget';
@@ -12,7 +20,7 @@ import { PressTarget } from '@/shared/ui/PressTarget';
 /** The caption line the button sits on, at the dense text cap. */
 export const PERIOD_CAPTION_LINE = denseExtent(typography.caption.lineHeight, 1);
 
-const MARK_SIZE = typography.caption.fontSize;
+const MARK_SIZE = iconSize.xs;
 /** Wide enough for the longest of the five labels, so a press never moves the button. */
 const BUTTON_WIDTH = denseExtent(typography.caption.fontSize, 2.4) + MARK_SIZE + spacing.xs;
 
@@ -33,10 +41,11 @@ interface SummaryCardPeriodButtonProps {
 export function SummaryCardPeriodButton({ period, onPress, style }: SummaryCardPeriodButtonProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const slop = slopToMinTapTarget(PERIOD_CAPTION_LINE, BUTTON_WIDTH);
+  // The press reaches the minimum downwards and sideways, never up into the trophy's presses.
+  const { top, bottom, ...sides } = slopToMinTapTarget(PERIOD_CAPTION_LINE, BUTTON_WIDTH);
   const ink = isDark ? darkColors.textSecondary : colors.textSecondary;
   const label = (
-    <ChartLabel testID="summary-card-fitness-period" numberOfLines={1}>
+    <ChartLabel testID="summary-card-fitness-period">
       {t(PERIOD_LABEL_KEYS.short[period])}
     </ChartLabel>
   );
@@ -46,17 +55,18 @@ export function SummaryCardPeriodButton({ period, onPress, style }: SummaryCardP
   }
 
   return (
+    // press-area: a caption beside the plot that steps its period, drawn at the caption's own size and lifted to the tap floor by slop.
     <PressTarget
       testID="summary-card-period-button"
       accessibilityRole="button"
       accessibilityLabel={t(PERIOD_LABEL_KEYS.long[period])}
       accessibilityHint={t('summaryCardPeriod.hint')}
       onPress={onPress}
-      hitSlop={{ ...slop, top: 0, bottom: slop.top + slop.bottom }}
+      hitSlop={{ ...sides, bottom: top + bottom }}
       style={[styles.button, style]}
     >
       {label}
-      <Icon name="chevron-down" size={MARK_SIZE} color={ink} />
+      <Icon name="chevron-down" size={iconSize.xs} color={ink} />
     </PressTarget>
   );
 }

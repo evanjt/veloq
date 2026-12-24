@@ -182,3 +182,134 @@ fn a_re_ingest_that_replaces_the_track_changes_the_next_answer() {
     let (_, lat) = line_positions(&after)[0];
     assert!((lat - expected[0].latitude).abs() <= 1e-6);
 }
+
+/// Store one activity with a short track starting `seed` degrees north of the
+/// others, and its metrics row with the sport and date given.
+fn store_kept(id: &str, sport: &str, seed: f64, date: i64) {
+    let points = long_ride(seed)[..100].to_vec();
+    with_persistent_engine(|engine| {
+        engine
+            .add_activity(id.to_string(), points, sport.to_string())
+            .expect("store the track");
+        engine
+            .set_activity_metrics_extended(vec![veloqrs::FfiActivityMetrics {
+                activity_id: id.to_string(),
+                name: format!("Fixture {id}"),
+                date: date as f64,
+                distance: 1_000.0,
+                moving_time: 300,
+                elapsed_time: 300,
+                elevation_gain: 0.0,
+                avg_hr: None,
+                avg_power: None,
+                sport_type: sport.to_string(),
+                training_load: None,
+                ftp: None,
+            }])
+            .expect("store the metrics");
+    })
+    .expect("the engine is open");
+}
+
+/// The Map tab's read over the fixture's window, keeping the families given,
+/// every family when there are none.
+fn map_read(families: Vec<veloqrs::FfiSportFamily>) -> veloqrs::FfiMapScreenData {
+    let filter = veloqrs::FfiMapFilter {
+        sport_families: families,
+        is_metric: true,
+        ..veloqrs::FfiMapFilter::window(1_600_000_000, 1_800_000_000)
+    };
+    with_persistent_engine(|engine| engine.map_screen_data(&filter, false, false))
+        .expect("the engine is open")
+}
+
+/// The features of an `activity-marks` answer.
+fn marks(key: &str) -> Vec<serde_json::Value> {
+    let body = geo_answer(&format!("activity-marks/{key}")).expect("a published key answers");
+    let value = json(&body);
+    assert_eq!(value["type"], "FeatureCollection");
+    value["features"].as_array().expect("features").clone()
+}
+
+/// Scenario: the Map tab built a marker for every kept activity in
+/// JavaScript, then stringified the set into the page on every filter change.
+/// The page asks for the marks by URL now, under the key the map read answers.
+///
+/// Expected behaviour: a filter keeping three of five activities answers a key
+/// whose marks are those three, one point each at the start the read stores,
+/// carrying the id, the sport family and the date, and no feature id, which
+/// would break the page's clustering. The whole library's key starts `all-`.
+/// The set before the present one still answers, so a fetch that a newer read
+/// overtook is served; one older than that is not found, and so is a key no
+/// read published.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_map_reads_marks_are_its_kept_activities_at_their_starts() {
+    let _serial_state = super::serial_state();
+    let (_dir, _path) = init_global_engine();
+    let runs = ["run-1", "run-2", "run-3"];
+    for (i, id) in runs.iter().enumerate() {
+        store_kept(
+            id,
+            "Run",
+            0.01 * i as f64,
+            1_700_000_000 + i as i64 * 86_400,
+        );
+    }
+    store_kept("ride-1", "Ride", 0.2, 1_700_500_000);
+    store_kept("ride-2", "Ride", 0.3, 1_700_600_000);
+
+    let filtered = map_read(vec![veloqrs::FfiSportFamily::Run]);
+    assert_eq!(filtered.activities.len(), 3);
+    assert!(
+        !filtered.marks_key.starts_with("all-"),
+        "{}",
+        filtered.marks_key
+    );
+
+    let features = marks(&filtered.marks_key);
+    assert_eq!(features.len(), 3);
+    for kept in &filtered.activities {
+        let feature = features
+            .iter()
+            .find(|f| f["properties"]["id"] == kept.activity_id.as_str())
+            .unwrap_or_else(|| panic!("{} has a mark", kept.activity_id));
+        assert!(
+            feature.get("id").is_none(),
+            "no feature id on a clustered mark"
+        );
+        assert_eq!(feature["properties"]["family"], "Run");
+        assert_eq!(feature["properties"]["date"], kept.date as i64);
+        assert_eq!(feature["geometry"]["type"], "Point");
+        let (lat, lng) = (
+            kept.start_lat.expect("a stored start"),
+            kept.start_lng.expect("a stored start"),
+        );
+        let position = feature["geometry"]["coordinates"]
+            .as_array()
+            .expect("a position");
+        assert!((position[0].as_f64().unwrap() - lng).abs() <= 1e-6);
+        assert!((position[1].as_f64().unwrap() - lat).abs() <= 1e-6);
+    }
+
+    assert_eq!(
+        map_read(vec![veloqrs::FfiSportFamily::Run]).marks_key,
+        filtered.marks_key
+    );
+    let whole = map_read(Vec::new());
+    assert!(whole.marks_key.starts_with("all-"), "{}", whole.marks_key);
+    assert_eq!(marks(&whole.marks_key).len(), 5);
+    assert_eq!(
+        marks(&filtered.marks_key).len(),
+        3,
+        "the set before is still served"
+    );
+
+    map_read(vec![veloqrs::FfiSportFamily::Ride]);
+    assert_eq!(
+        geo_answer(&format!("activity-marks/{}", filtered.marks_key)),
+        Err(404),
+        "two publishes later the set is gone, never answered with the present one"
+    );
+    assert_eq!(geo_answer("activity-marks/feedface"), Err(404));
+}

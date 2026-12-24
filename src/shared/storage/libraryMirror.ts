@@ -81,6 +81,33 @@ export async function readLibraryIdMirror(): Promise<string | null> {
   }
 }
 
+/**
+ * Whether the library on disk has an intervals.icu source. A file shared before any sign-in
+ * reads this to tell a library that belongs to an athlete, which waits for the sign-in, from a
+ * device with none, where the share starts a files library. The engine is closed by then.
+ */
+const INTERVALS_LIBRARY_KEY = 'intervals_library';
+
+export async function rememberIntervalsLibrary(kept: boolean): Promise<void> {
+  try {
+    if (kept) await AsyncStorage.setItem(INTERVALS_LIBRARY_KEY, '1');
+    else await AsyncStorage.removeItem(INTERVALS_LIBRARY_KEY);
+  } catch {
+    // Best-effort, as above
+  }
+}
+
+export const forgetIntervalsLibraryMirror = () => rememberIntervalsLibrary(false);
+
+/** False for a device with no mirror, which is what an empty or files library reads as. */
+export async function readIntervalsLibraryMirror(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(INTERVALS_LIBRARY_KEY)) === '1';
+  } catch {
+    return false;
+  }
+}
+
 /** The engine setting the demo seed writes beside the fixtures, taken by a clear. */
 export const DEMO_LIBRARY_SETTING = '__demo_library';
 

@@ -241,7 +241,8 @@
 }
 
 #calendar-panel .calendar-event,
-#calendar-panel .calendar-day-panel {
+#calendar-panel .calendar-day-panel,
+#calendar-panel .calendar-line-panel {
   display: flex;
   flex-direction: column;
   gap: var(--web-space-sm);
@@ -249,8 +250,18 @@
 }
 
 #calendar-panel .calendar-event > *,
-#calendar-panel .calendar-day-panel > * {
+#calendar-panel .calendar-day-panel > *,
+#calendar-panel .calendar-line-panel > * {
   margin: 0;
+}
+
+/* A line's day buttons and its moves wrap in rows with the gap between them, so no two touch. */
+#calendar-panel .calendar-line-days,
+#calendar-panel .calendar-line-moves {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--web-space-xs);
 }
 
 #calendar-panel .calendar-facts {
@@ -548,4 +559,45 @@
     border-inline-start: 0;
     border-top: var(--stroke-1) solid var(--border);
   }
+}
+
+/* The week plan under the Week view's header: the form that adds a line, the fill from the week
+   before, and the row of lines that sit on no day. A line is outlined dotted, so it is told from an
+   activity by its fill and from a planned event by its dashes. */
+#calendar-page .calendar-week-plan {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-sm);
+}
+
+#calendar-page .calendar-line-add {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: flex-end;
+  gap: var(--web-space-sm);
+}
+
+#calendar-page .calendar-line-fill {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-start;
+  gap: var(--web-space-xs);
+}
+
+#calendar-page .calendar-undated {
+  display: flex;
+  flex-direction: column;
+  gap: var(--web-space-xs);
+}
+
+#calendar-page .calendar-undated-head {
+  margin: 0;
+  color: var(--text-muted);
+  font-size: var(--web-type-caption-size);
+  line-height: var(--web-type-caption-line);
+  font-weight: var(--web-type-caption-strong-weight);
+}
+
+#calendar-page .calendar-item[data-kind='line'] {
+  border: var(--stroke-1) dotted var(--colour-border-strong);
 }

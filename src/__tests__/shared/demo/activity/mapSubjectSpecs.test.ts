@@ -6,7 +6,7 @@
 import { mapPalette } from '@/theme';
 import { EMPTY_FEATURE_COLLECTION, lngLatFromShort } from '@/features/maps';
 import {
-  ACTIVITY_MAP_IMAGES,
+  activityMapImages,
   activityMapSpecs,
   SECTION_MARKER_LAYER_IDS,
   type ActivityLayerInput,
@@ -135,7 +135,7 @@ describe('activityMapSpecs', () => {
 
     expect(specs.sources.route).toEqual({ kind: 'geojson', data: track, lineMetrics: true });
     expect(specs.layers.some((layer) => layer.source === 'route')).toBe(true);
-    expect(specs.images).toBe(ACTIVITY_MAP_IMAGES);
+    expect(specs.images).toBe(activityMapImages(palette.isDark));
     expect(specs.interactiveLayers).toEqual([
       ...SECTION_MARKER_LAYER_IDS,
       'portion-line',

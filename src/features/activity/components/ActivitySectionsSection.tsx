@@ -165,24 +165,28 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   const listTopYRef = useRef(0);
   const listHeightRef = useRef(0);
   const scrollOffsetRef = useRef(0);
-  // The anchor point for hit-testing: row 0's window-Y, measured directly
-  // at scrub start. Using the first row instead of listTop + paddingTop
-  // removes any drift introduced by parent transforms, safe-area padding,
-  // or differences between layout-event height and measureInWindow height.
+  // The anchor point for hit-testing: row 0's window-Y at scroll offset zero,
+  // measured directly at scrub start. The measure returns the window-Y at the
+  // offset the list had then, so the offset is added back to make the anchor
+  // hold as the list scrolls. Null until a measure has set it.
   const firstRowRef = useRef<ViewInstance | null>(null);
-  const firstRowTopYRef = useRef(0);
-  // Every card's measured height, in list order. A section crossed both ways
-  // renders one row per direction, so cards are not all the same height. The
-  // first card's height is kept as a uniform fallback for the frames before
-  // every card has reported.
-  const rowHeightsRef = useRef<number[]>([]);
+  const firstRowTopYRef = useRef<number | null>(null);
+  // The list's laid-out content height, which bounds how far auto-scroll may go.
+  const contentHeightRef = useRef(0);
+  // Every card's measured height, keyed by section id. A section crossed both ways
+  // renders one row per direction, so cards are not all the same height. A card
+  // reports only when its layout changes, so these heights outlive a re-read that
+  // hands back the same sections in a new array: only a section that left the list
+  // is dropped. The first card's height is kept as a uniform fallback for the
+  // frames before every card has reported.
+  const rowHeightsRef = useRef<Map<string, number>>(new Map());
   const rowHeightRef = useRef(0);
   const autoScrollIntervalRef = useRef<ReturnType<typeof setInterval> | null>(null);
   const autoScrollDirectionRef = useRef<0 | 1 | -1>(0);
 
-  const handleRowHeight = useCallback((index: number, height: number) => {
+  const handleRowHeight = useCallback((sectionId: string, height: number) => {
     if (height <= 0) return;
-    rowHeightsRef.current[index] = height;
+    rowHeightsRef.current.set(sectionId, height);
     if (rowHeightRef.current === 0) {
       rowHeightRef.current = height;
     }
@@ -192,8 +196,11 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
     firstRowRef.current = ref;
   }, []);
 
-  // Resolve row 0's current window-Y via measureInWindow. Called at scrub
-  // start so any outer-page scroll or layout change since mount is picked up.
+  // Resolve row 0's current window-Y via measureInWindow and store it as the
+  // content anchor. Called at scrub start so any outer-page scroll or layout
+  // change since mount is picked up. The list's own scroll offset is read
+  // with the measure: the measured y already has that offset applied, so it
+  // is added back, or the hit test would count the scroll twice.
   const remeasureFirstRow = useCallback((): Promise<void> => {
     return new Promise((resolve) => {
       const ref = firstRowRef.current;
@@ -201,8 +208,9 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
         resolve();
         return;
       }
+      const offsetAtMeasure = scrollOffsetRef.current;
       ref.measureInWindow((_x: number, y: number) => {
-        firstRowTopYRef.current = y;
+        firstRowTopYRef.current = y + offsetAtMeasure;
         resolve();
       });
     });
@@ -212,17 +220,23 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
     listHeightRef.current = e.nativeEvent.layout.height;
   }, []);
 
+  const handleContentSizeChange = useCallback((_width: number, height: number) => {
+    contentHeightRef.current = height;
+  }, []);
+
   // Map a finger window-Y to a card index by walking the measured card
   // heights. A card is one section, so its id identifies the row to the
   // upstream consumers that key off sectionId - the map among them.
   const nullMatchLoggedRef = useRef(false);
   const findRowAtPageY = useCallback(
     (pageY: number): { sectionId: string } | null => {
+      const anchor = firstRowTopYRef.current;
+      if (anchor === null) return null;
       const idx = findRowIndexAtPageY({
         pageY,
-        firstRowTopY: firstRowTopYRef.current,
+        firstRowTopY: anchor,
         rowHeight: rowHeightRef.current,
-        rowHeights: rowHeightsRef.current,
+        rowHeights: groups.map((group) => rowHeightsRef.current.get(group.sectionId) ?? 0),
         scrollOffset: scrollOffsetRef.current,
         rowCount: groups.length,
       });
@@ -268,7 +282,13 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
       autoScrollDirectionRef.current = direction;
       autoScrollIntervalRef.current = setInterval(() => {
         const delta = direction * 6; // slow, readable drift
-        const next = Math.max(0, scrollOffsetRef.current + delta);
+        // Bounded by the content, so the offset stops at the end of the list
+        // rather than running on while nothing moves. Until the content has
+        // been laid out there is no bound to apply.
+        const contentHeight = contentHeightRef.current;
+        const furthest =
+          contentHeight > 0 ? Math.max(0, contentHeight - listHeightRef.current) : Infinity;
+        const next = Math.min(furthest, Math.max(0, scrollOffsetRef.current + delta));
         scrollOffsetRef.current = next;
         flatListRef.current?.scrollToOffset({ offset: next, animated: false });
         const row = findRowAtPageY(lastPageY);
@@ -310,11 +330,17 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
 
   useEffect(() => () => stopAutoScroll(), [stopAutoScroll]);
 
-  // When the list changes (new activity, re-sort), drop the stale height
-  // samples so the next layout pass captures the current values.
+  // A re-read hands back new group objects for the same sections, and their rows
+  // do not re-layout, so the heights stay. Only the sections that left are dropped.
+  // With none left, a new activity's first card measures the uniform fallback again.
   useEffect(() => {
-    rowHeightRef.current = 0;
-    rowHeightsRef.current = [];
+    const present = new Set(groups.map((group) => group.sectionId));
+    for (const sectionId of rowHeightsRef.current.keys()) {
+      if (!present.has(sectionId)) rowHeightsRef.current.delete(sectionId);
+    }
+    if (rowHeightsRef.current.size === 0) rowHeightRef.current = 0;
+    // The anchor is re-measured at the next scrub start.
+    firstRowTopYRef.current = null;
   }, [groups]);
 
   // ----- Focus from a map marker -----
@@ -339,17 +365,19 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
       const listHeight = listHeightRef.current;
       const visibleHeight = sheetWindow.height - listTopYRef.current - sheetWindow.bottomInset;
       setHiddenBelow(hiddenListHeight(listHeight, visibleHeight));
+      const sectionId = groups[index]?.sectionId;
+      const ownHeight = sectionId === undefined ? undefined : rowHeightsRef.current.get(sectionId);
       flatListRef.current?.scrollToIndex({
         index,
         viewPosition: sectionFocusViewPosition({
           listHeight,
           visibleHeight,
-          rowHeight: rowHeightsRef.current[index] ?? rowHeightRef.current,
+          rowHeight: ownHeight ?? rowHeightRef.current,
         }),
         animated: true,
       });
     },
-    [sheetWindow.height, sheetWindow.bottomInset]
+    [groups, sheetWindow.height, sheetWindow.bottomInset]
   );
 
   useEffect(() => {
@@ -400,7 +428,7 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
           '[scrub] onStart pageY=',
           Math.round(pageY),
           'firstRowTopY=',
-          Math.round(firstRowTopYRef.current),
+          firstRowTopYRef.current === null ? 'unmeasured' : Math.round(firstRowTopYRef.current),
           'rowH=',
           Math.round(rowHeightRef.current),
           'scrollOffset=',
@@ -615,6 +643,7 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
         windowSize={3}
         removeClippedSubviews
         onLayout={handleListLayout}
+        onContentSizeChange={handleContentSizeChange}
         onScroll={(e) => {
           scrollOffsetRef.current = e.nativeEvent.contentOffset.y;
         }}

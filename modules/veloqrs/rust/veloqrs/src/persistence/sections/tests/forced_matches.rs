@@ -381,3 +381,36 @@ fn a_first_restore_keeps_the_excluded_ride_excluded() {
         .unwrap();
     assert!(excluded > 0);
 }
+
+/// Scenario: a section with an excluded ride is retired and restored, the ride
+/// is included again, and the section is retired and restored a second time.
+/// Expected behaviour: the second departure held no exclusion, so the ride
+/// stays included rather than the first departure's list coming back.
+#[test]
+fn a_second_restore_does_not_replay_an_older_exclusion() {
+    let (mut engine, sid) = engine_with_section(true);
+    attach_ride(&mut engine, &sid, "kept");
+    attach_ride(&mut engine, &sid, "bad");
+    engine
+        .set_section_exclusion(&sid, "bad", None, true)
+        .unwrap();
+    retire(&mut engine, &sid);
+    restore_newest_archived(&mut engine, &sid);
+    engine
+        .set_section_exclusion(&sid, "bad", None, false)
+        .unwrap();
+
+    retire(&mut engine, &sid);
+    restore_newest_archived(&mut engine, &sid);
+
+    let excluded: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_activities
+             WHERE section_id = ? AND activity_id = 'bad' AND excluded = 1",
+            params![sid],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(excluded, 0);
+}

@@ -434,7 +434,7 @@ fn routine_sync_of_upgraded_library() -> RequestCounts {
 /// four.
 ///
 /// Expected behaviour: one request each for the profile, the sport settings,
-/// the fitness events, the wellness, the census and the calendar, three
+/// the fitness events, the wellness, the census and the calendar, two
 /// listings, one bulk body read, one detail and one interval read for each
 /// ride, and no curve, no streams and no other request.
 #[test]
@@ -447,7 +447,7 @@ fn a_routine_sync_of_the_upgraded_library_asks_the_listed_endpoints() {
             fitness_events: 1,
             wellness: 1,
             census: 1,
-            listing: 3,
+            listing: 2,
             calendar: 1,
             power_curves: 0,
             pace_curves: 0,

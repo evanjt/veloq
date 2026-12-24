@@ -275,9 +275,9 @@ class VeloqRecordingNotificationModule : Module() {
       .setVisibility(RecordingChannel.LOCK_SCREEN_VISIBILITY)
       .setOngoing(true)
       .setOnlyAlertOnce(true)
-      // A silent builder groups the notification with the silent ones; the workout's channel
-      // already makes no sound.
-      .setSilent(!payload.has("ownChannel"))
+      // A silent builder groups the notification with the silent ones. A service's notification
+      // is silent; the workout's own channel is default importance and already makes no sound.
+      .setSilent(channelId != RecordingChannel.workoutId(context.packageName))
       .setColorized(true)
       .setColor(accent)
 

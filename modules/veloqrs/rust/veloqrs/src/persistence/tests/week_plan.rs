@@ -527,7 +527,7 @@ fn recording_an_activity_joins_it_to_the_line_and_refuses_a_line_that_is_gone() 
     let held = list_week(&engine.db, MONDAY).unwrap();
     assert_eq!(held[0].recorded_activity_id.as_deref(), Some("i500"));
 
-    assert_eq!(record("no-such-line", "i500").unwrap_err(), "no such line");
+    assert_eq!(record("no-such-line", "i500").unwrap_err(), "no such line".into());
     assert!(
         record(&line.id, "  ").is_err(),
         "an empty activity id joins nothing"
@@ -664,4 +664,52 @@ fn a_line_holding_a_saved_workout_is_stored_as_strength() {
             .sport,
         "Ride"
     );
+}
+
+#[test]
+fn a_change_into_a_full_week_is_refused_as_a_full_week() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    for i in 0..MAX_LINES_PER_WEEK {
+        add(
+            &engine,
+            WeekPlanDraft {
+                week: NEXT_MONDAY.to_owned(),
+                ..draft(None, "Run", &format!("line {i}"))
+            },
+        );
+    }
+    let sunday = add(&engine, draft(Some(SUNDAY), "Run", "Long"));
+
+    let moved_on = apply(
+        &engine.db,
+        WeekPlanCommand::Move {
+            id: sunday.id.clone(),
+            days: 1,
+            with_later: false,
+        },
+        1,
+    );
+    assert_eq!(moved_on.unwrap_err(), WeekPlanRefusal::WeekFull);
+
+    let added = apply(
+        &engine.db,
+        WeekPlanCommand::Add {
+            draft: WeekPlanDraft {
+                week: NEXT_MONDAY.to_owned(),
+                ..draft(None, "Run", "one too many")
+            },
+        },
+        1,
+    );
+    assert_eq!(added.unwrap_err(), WeekPlanRefusal::WeekFull);
+
+    let other = apply(
+        &engine.db,
+        WeekPlanCommand::Add {
+            draft: draft(Some(TUESDAY), " ", "Easy"),
+        },
+        1,
+    );
+    assert!(matches!(other.unwrap_err(), WeekPlanRefusal::Other(_)));
+    assert_eq!(list_week(&engine.db, MONDAY).unwrap().len(), 1);
 }

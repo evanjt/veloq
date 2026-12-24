@@ -57,6 +57,7 @@ worker.addEventListener('fetch', (event) => {
           put: (key, response) => cache.put(key, response),
         },
         network: () => fetch(request),
+        requestCache: request.cache,
       })
     )
   );

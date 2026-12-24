@@ -19,16 +19,19 @@ interface ClockState {
 }
 
 /**
- * The distance a plan's distance steps are measured on: what GPS recorded, and
- * none indoors, where nothing records distance and a step must not finish on a
- * number that never moves.
+ * The distance a plan's distance steps are measured on: what GPS recorded. Indoors it is what a
+ * speed sensor's samples have integrated, once they have integrated any, so a foot pod's metres
+ * finish a step. Before that there is no distance to read, and a step must not finish on a number
+ * that never moves.
  */
 export function recordedDistance(state: {
   mode: RecordingMode | null;
   streams: RecordingStreams;
 }): number | null {
-  if (state.mode !== 'gps') return null;
-  return state.streams.distance[state.streams.distance.length - 1] ?? 0;
+  const distance = state.streams.distance[state.streams.distance.length - 1] ?? 0;
+  if (state.mode === 'gps') return distance;
+  if (state.mode === 'indoor' && distance > 0) return distance;
+  return null;
 }
 
 /**

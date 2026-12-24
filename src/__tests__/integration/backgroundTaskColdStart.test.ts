@@ -31,6 +31,7 @@ jest.mock('@/shared/native/appGroup', () => ({
   endBackgroundTask: jest.fn(),
   resumeEngineForWake: jest.fn(() => true),
   prepareEngineForSuspension: jest.fn(async () => true),
+  releaseEngineWake: jest.fn(async () => true),
 }));
 jest.mock('expo-task-manager', () => ({
   ...jest.requireActual('expo-task-manager'),

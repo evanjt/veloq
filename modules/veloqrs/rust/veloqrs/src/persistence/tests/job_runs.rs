@@ -10,10 +10,8 @@ use super::{
     BackgroundJob, FfiRunEnd, JobRun, RunOutcome, job_run_history, job_runs, record_job_run,
 };
 use crate::persistence::PersistentEngine;
-use crate::persistence::attempts::{JobKey, Release};
 use crate::persistence::job_failures::{FfiJobFailureCount, FfiJobFailureReason};
 use crate::persistence::screens::{catch_up_data_under, job_run_data, jobs_list_data};
-use crate::persistence::start::FfiStartOutcome;
 
 fn detection_run(finished_at: i64, handled: u32, added: u32, changed: u32) -> JobRun {
     JobRun {
@@ -166,13 +164,13 @@ fn a_sign_out_takes_the_last_runs_with_the_library() {
 
 /// A stream series for `activity` that failed with `error` at `at_ms`.
 fn fail_series(engine: &PersistentEngine, activity: &str, error: &str, at_ms: i64) {
-    let key = JobKey::new("streams", &[activity, "watts"]);
-    engine.claim_job(&key, at_ms - 1).unwrap();
+    let reason = crate::persistence::job_failures::reason_of(None, Some(error));
     engine
-        .release_job(
-            &key,
-            Release::failed(FfiStartOutcome::Started, Some(error)),
-            at_ms,
+        .db
+        .execute(
+            "INSERT INTO activity_stream_backfill (activity_id, attempts, updated_at, failure)
+             VALUES (?1, 1, ?2, ?3)",
+            rusqlite::params![activity, at_ms / 1000, reason.token()],
         )
         .unwrap();
 }
@@ -483,6 +481,112 @@ fn a_run_written_again_under_its_key_is_one_row_with_its_earliest_start() {
     assert_eq!((run.handled, run.added, run.changed), (9, 2, 1));
 }
 
+/// Scenario: a run's counts are known only after it finished, and are written
+/// to its row through its key.
+/// Expected behaviour: the history holds one row for the run with the start and
+/// finish it had, the new counts, and the job's last-run row says the same.
+#[test]
+fn a_run_settled_through_its_key_keeps_its_start_and_finish() {
+    use super::{RunKey, record_keyed_job_run, settle_keyed_job_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let key = RunKey::mint();
+    record_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_100_000, 0, 0, 0),
+        Some(1_791_000_000_000),
+        &key,
+    );
+
+    settle_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_100_000, 7, 2, 3),
+        Some(1_791_000_000_000),
+        &key,
+    );
+
+    let history = job_run_history(&engine.db, 10).unwrap();
+    let [run] = history.as_slice() else {
+        panic!("the run reads once, not {} times", history.len());
+    };
+    assert_eq!(run.started_at, Some(crate::WholeNumber(1_791_000_000_000)));
+    assert_eq!(run.finished_at, crate::WholeNumber(1_791_000_100_000));
+    assert_eq!((run.handled, run.added, run.changed), (7, 2, 3));
+    let last = job_runs(&engine.db).unwrap().remove(0);
+    assert_eq!((last.handled, last.added, last.changed), (7, 2, 3));
+}
+
+/// Scenario: a later run of the job replaced the last-run row before the
+/// earlier run's counts were settled.
+/// Expected behaviour: the earlier run's history row takes the counts and the
+/// last-run row stays the later run's.
+#[test]
+fn settling_an_earlier_run_leaves_the_last_run_row_of_a_later_one() {
+    use super::{RunKey, record_keyed_job_run, settle_keyed_job_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let key = RunKey::mint();
+    record_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_100_000, 0, 0, 0),
+        Some(1_791_000_000_000),
+        &key,
+    );
+    record_job_run(
+        &engine.db,
+        &detection_run(1_791_000_900_000, 1, 1, 0),
+        Some(1_791_000_800_000),
+    );
+
+    settle_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_100_000, 7, 2, 3),
+        Some(1_791_000_000_000),
+        &key,
+    );
+
+    let history = job_run_history(&engine.db, 10).unwrap();
+    assert_eq!(history.len(), 2);
+    let earlier = history
+        .iter()
+        .find(|entry| entry.finished_at == crate::WholeNumber(1_791_000_100_000))
+        .unwrap();
+    assert_eq!((earlier.handled, earlier.added), (7, 2));
+    let last = job_runs(&engine.db).unwrap().remove(0);
+    assert_eq!(last.finished_at, crate::WholeNumber(1_791_000_900_000));
+    assert_eq!((last.handled, last.added), (1, 1));
+}
+
+/// Scenario: trimming took the run's history row before its counts were
+/// settled.
+/// Expected behaviour: one row is written, with the run's original times.
+#[test]
+fn settling_a_trimmed_run_writes_one_row_with_its_original_times() {
+    use super::{RunKey, record_keyed_job_run, settle_keyed_job_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let key = RunKey::mint();
+    record_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_100_000, 0, 0, 0),
+        Some(1_791_000_000_000),
+        &key,
+    );
+    engine.db.execute("DELETE FROM job_run_log", []).unwrap();
+
+    settle_keyed_job_run(
+        &engine.db,
+        &detection_run(1_791_000_100_000, 7, 2, 3),
+        Some(1_791_000_000_000),
+        &key,
+    );
+
+    let history = job_run_history(&engine.db, 10).unwrap();
+    let [run] = history.as_slice() else {
+        panic!("one row, not {}", history.len());
+    };
+    assert_eq!(run.started_at, Some(crate::WholeNumber(1_791_000_000_000)));
+    assert_eq!(run.finished_at, crate::WholeNumber(1_791_000_100_000));
+    assert_eq!(run.handled, 7);
+}
+
 /// A section cut on a line running north, each member passing the whole of it.
 fn cut_through(members: &[&str]) -> tracematch::FrequentSection {
     use tracematch::{Direction, GpsPoint, SectionPortion};
@@ -616,4 +720,270 @@ fn a_catalogue_save_that_fails_after_its_changes_leaves_neither_a_change_nor_a_r
         0,
         "the key is not held past the save"
     );
+}
+
+/// Scenario: a download of tracks ends and records itself from the counts the
+/// run kept, since the queue has forgotten the run by the time it is asked.
+///
+/// Expected behaviour: a run whose tracks all landed reads complete with
+/// nothing failed, a cancelled one reads stopped with what it never reached
+/// left, and a settled one that gave up on a track reads it as failed.
+#[test]
+fn a_download_run_records_the_counts_it_kept() {
+    use crate::net::gps_pass::{PassEnd, RunTally, record_download_run};
+
+    let dir = tempfile::tempdir().unwrap();
+    let engine = PersistentEngine::new(dir.path().join("downloads.db").to_str().unwrap()).unwrap();
+    let recorded = |total, tally, end| {
+        record_download_run(&engine.db, 1_000, total, tally, end);
+        let data = read(&engine);
+        let run = run_of(&data, "trackDownload")
+            .expect("the download run")
+            .clone();
+        (
+            run.outcome,
+            run.added,
+            run.failed,
+            run.left,
+            run.ended_because,
+        )
+    };
+
+    let landed = RunTally {
+        landed: 3,
+        failed: 0,
+        owed: 0,
+    };
+    assert_eq!(
+        recorded(3, landed, PassEnd::Settled),
+        (
+            RunOutcome::Complete,
+            3,
+            0,
+            Some(0),
+            Some(FfiRunEnd::Finished)
+        )
+    );
+
+    let cut = RunTally {
+        landed: 1,
+        failed: 0,
+        owed: 0,
+    };
+    assert_eq!(
+        recorded(3, cut, PassEnd::Cancelled),
+        (RunOutcome::Stopped, 1, 0, Some(2), Some(FfiRunEnd::Stopped))
+    );
+
+    let gave_up = RunTally {
+        landed: 2,
+        failed: 1,
+        owed: 0,
+    };
+    assert_eq!(
+        recorded(3, gave_up, PassEnd::Settled),
+        (
+            RunOutcome::Partial,
+            2,
+            1,
+            Some(0),
+            Some(FfiRunEnd::OutOfReach)
+        )
+    );
+
+    let backing_off = RunTally {
+        landed: 2,
+        failed: 0,
+        owed: 1,
+    };
+    assert_eq!(
+        recorded(3, backing_off, PassEnd::Settled),
+        (
+            RunOutcome::Partial,
+            2,
+            0,
+            Some(1),
+            Some(FfiRunEnd::Finished)
+        ),
+        "a track backing off is left, not failed"
+    );
+}
+
+/// The ids of the newest `job` run's items, by role.
+fn named_items(engine: &PersistentEngine, job: BackgroundJob) -> Option<super::RunItems> {
+    let newest = super::job_run_history_of(&engine.db, job, 1)
+        .unwrap()
+        .into_iter()
+        .next()?;
+    super::job_run_items(&engine.db, newest.id.0).unwrap()
+}
+
+fn ids_of(items: &super::RunItems, role: super::RunItemRole) -> Vec<&str> {
+    items
+        .items
+        .iter()
+        .filter(|item| item.role == role)
+        .map(|item| item.id.as_str())
+        .collect()
+}
+
+#[test]
+fn a_rederive_run_names_the_activities_it_changed_and_failed() {
+    use super::RunItemRole;
+    let engine = PersistentEngine::in_memory().unwrap();
+    crate::net::import::rebuild::rederive::record_run(
+        &engine.db,
+        false,
+        &["a".to_string(), "b".to_string()],
+        &[],
+        &["c".to_string()],
+        1_791_000_000_000,
+    );
+
+    let items = named_items(&engine, BackgroundJob::PartRederive).expect("the run kept its items");
+    assert_eq!(ids_of(&items, RunItemRole::Changed), ["a", "b"]);
+    assert_eq!(ids_of(&items, RunItemRole::Failed), ["c"]);
+    assert_eq!((items.arrived, items.skipped), (0, 0));
+}
+
+#[test]
+fn a_run_keeps_500_items_of_a_role_and_still_counts_all_of_them() {
+    use super::{ITEMS_PER_ROLE, RunItem, RunItemRole, record_job_run_items};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let mut items: Vec<RunItem> = (0..600)
+        .map(|n| RunItem::activity(RunItemRole::Changed, format!("i{n:03}")))
+        .collect();
+    items.extend((0..600).map(|n| RunItem::activity(RunItemRole::Skipped, format!("i{n:03}"))));
+    record_job_run_items(
+        &engine.db,
+        &detection_run(1_791_000_000_000, 600, 0, 600),
+        None,
+        &items,
+    );
+
+    let kept = named_items(&engine, BackgroundJob::Detection).expect("the run kept its items");
+    assert_eq!(ids_of(&kept, RunItemRole::Changed).len(), ITEMS_PER_ROLE);
+    assert_eq!(ids_of(&kept, RunItemRole::Skipped).len(), ITEMS_PER_ROLE);
+    let entry = job_run_history(&engine.db, 1).unwrap().remove(0);
+    assert_eq!(entry.changed, 600, "the count is the run's, not the list's");
+    assert_eq!(kept.skipped, 600);
+}
+
+#[test]
+fn trimming_a_run_from_the_history_removes_its_items() {
+    use super::{HISTORY_DAYS, RunItem, RunItemRole, record_job_run_items};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let first = 1_791_000_000_000;
+    record_job_run_items(
+        &engine.db,
+        &detection_run(first, 1, 0, 1),
+        None,
+        &[RunItem::activity(RunItemRole::Changed, "a")],
+    );
+    record_job_run_items(
+        &engine.db,
+        &detection_run(first + (HISTORY_DAYS + 1) * 86_400_000, 1, 0, 1),
+        None,
+        &[RunItem::activity(RunItemRole::Changed, "b")],
+    );
+
+    assert_eq!(job_run_history(&engine.db, 10).unwrap().len(), 1);
+    let left: Vec<String> = engine
+        .db
+        .prepare("SELECT item_id FROM job_run_items ORDER BY item_id")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(left, ["b"], "the trimmed run's items went with it");
+}
+
+#[test]
+fn a_run_that_recorded_no_items_reads_as_not_recorded() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    record_job_run(&engine.db, &elevation_run(), None);
+    assert_eq!(named_items(&engine, BackgroundJob::ElevationBackfill), None);
+}
+
+#[test]
+fn a_section_change_the_ledger_holds_is_never_an_item() {
+    use super::{RunItem, RunItemKind, RunItemRole, record_job_run_items};
+    let engine = PersistentEngine::in_memory().unwrap();
+    record_job_run_items(
+        &engine.db,
+        &detection_run(1_791_000_000_000, 2, 1, 0),
+        None,
+        &[
+            RunItem::new(RunItemRole::Added, RunItemKind::Section, "s1"),
+            RunItem::new(RunItemRole::Failed, RunItemKind::Section, "s2"),
+        ],
+    );
+    let items = named_items(&engine, BackgroundJob::Detection).unwrap();
+    assert_eq!(ids_of(&items, RunItemRole::Added), Vec::<&str>::new());
+    assert_eq!(ids_of(&items, RunItemRole::Failed), ["s2"]);
+}
+
+#[test]
+fn a_merged_activity_opens_under_its_kept_key_and_a_gone_one_reads_its_label() {
+    use super::{RunItem, RunItemRole, record_job_run_items};
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_bodies (activity_id, date, raw) VALUES ('kept', 1791000000, '{}')",
+            [],
+        )
+        .unwrap();
+    crate::persistence::ride_sources::record_merge(&engine.db, "joined", "kept").unwrap();
+    record_job_run_items(
+        &engine.db,
+        &detection_run(1_791_000_000_000, 2, 0, 2),
+        None,
+        &[
+            RunItem::activity(RunItemRole::Changed, "joined").with_label("Morning loop"),
+            RunItem::activity(RunItemRole::Changed, "gone").with_label("Evening swim"),
+        ],
+    );
+
+    let items = named_items(&engine, BackgroundJob::Detection).unwrap();
+    let read: Vec<_> = items
+        .items
+        .iter()
+        .map(|item| {
+            (
+                item.id.as_str(),
+                item.opens.as_deref(),
+                item.name.as_deref(),
+            )
+        })
+        .collect();
+    assert_eq!(
+        read,
+        [
+            ("gone", None, Some("Evening swim")),
+            ("joined", Some("kept"), Some("Morning loop")),
+        ]
+    );
+}
+
+#[test]
+fn removing_an_activity_drops_the_items_that_name_it_and_a_sign_out_drops_the_rest() {
+    use super::{RunItem, RunItemRole, record_job_run_items};
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    record_job_run_items(
+        &engine.db,
+        &detection_run(1_791_000_000_000, 2, 0, 2),
+        None,
+        &[
+            RunItem::activity(RunItemRole::Changed, "a"),
+            RunItem::activity(RunItemRole::Changed, "b"),
+        ],
+    );
+    engine.remove_activity("a").unwrap();
+    let items = named_items(&engine, BackgroundJob::Detection).unwrap();
+    assert_eq!(ids_of(&items, RunItemRole::Changed), ["b"]);
+
+    engine.clear().unwrap();
+    assert_eq!(count(&engine, "job_run_items"), 0);
 }

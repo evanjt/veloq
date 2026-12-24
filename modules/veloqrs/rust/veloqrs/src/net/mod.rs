@@ -54,7 +54,7 @@ pub mod sync;
 /// The track download queue, fetcher and fetch-and-store runner.
 pub mod tracks;
 
-mod backfill_pass;
+pub(crate) mod backfill_pass;
 pub mod elevation_backfill;
 
 pub mod original_backfill;

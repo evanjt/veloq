@@ -626,6 +626,29 @@ fn note_carried(
     Ok(())
 }
 
+/// Note the edit fields a join at save laid on the row `recording` joined, so
+/// parting hands them back. The pair's row is the one the sets were set aside
+/// under, and a join that set none aside has no pair to part. Run inside the
+/// caller's transaction after the sets are set aside.
+pub(crate) fn note_laid(
+    conn: &Connection,
+    recording: &str,
+    laid: &super::activity::edits::ActivityEdit,
+) -> SqlResult<()> {
+    if *laid == super::activity::edits::ActivityEdit::default() {
+        return Ok(());
+    }
+    let carried = Carried {
+        edit: laid.clone(),
+        ..Carried::default()
+    };
+    conn.execute(
+        "UPDATE lift_pairs SET carried = ?2 WHERE recording_id = ?1",
+        params![recording, serde_json::to_string(&carried).ok()],
+    )?;
+    Ok(())
+}
+
 /// The note of what the pair of `recording` carried.
 fn read_carried(conn: &Connection, recording: &str) -> SqlResult<Carried> {
     let text = conn

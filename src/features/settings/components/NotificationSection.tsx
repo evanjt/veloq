@@ -4,17 +4,15 @@ import { useTranslation } from 'react-i18next';
 import {
   settings,
   Preset,
-  FfiProviderState_Tags,
-  FfiSourceKind,
   type NotificationTypes,
 } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
-import { useCanNotify, useRegistersToken } from '@/shared/app/source/sessionNotify';
+import { useRegistersToken } from '@/shared/app/source/sessionNotify';
 import { useNotificationPreferences } from '@/features/settings/stores/NotificationPreferencesStore';
-import { useAccountScreen } from '@/features/settings/hooks/useAccountScreen';
+import { useNotifyAnswer } from '@/features/settings/hooks/useNotifyAnswer';
 import {
   NOTIFICATION_LINE_KEY,
   notificationAvailability,
@@ -272,17 +270,7 @@ export function NotificationSection() {
   const [connectError, setConnectError] = useState<string | null>(null);
 
   const source = sourceFor({ authMethod, isDemoMode });
-  const librarySupplies = useCanNotify(source);
-  // Only a session that registers a token owes the notice about what the server stores.
-  const sendsToServer = useRegistersToken(source);
-  const { data: account } = useAccountScreen();
-  const garminKeyLost =
-    account?.providers.some(
-      (p) => p.kind === FfiSourceKind.Garmin && p.state.tag === FfiProviderState_Tags.KeyNeeded
-    ) ?? false;
-  // The library still counts a Garmin source whose key Garmin refused, but nothing is pulled
-  // through it, so with no intervals.icu source beside it no alert can arrive.
-  const canEnable = librarySupplies && !(garminKeyLost && !origin.intervals);
+  const { canEnable, garminKeyLost, garminSupplies, timing } = useNotifyAnswer(source);
   const availability = notificationAvailability({
     source,
     canEnable,
@@ -300,8 +288,9 @@ export function NotificationSection() {
   const line = notificationLine({
     source,
     canNotify: canEnable,
-    timing: timingFor(source, account?.compare.now.notify),
-    garminSupplies: origin.garmin,
+    timing: timingFor(source, timing),
+    garminSupplies,
+    garminKeyLost,
   });
 
   // The athlete's choice is kept when the system setting is turned off, so a

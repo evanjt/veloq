@@ -40,6 +40,41 @@ pub struct FfiMapScreenData {
     /// activity the heatmap draws: the whole library's tiles are the answer.
     /// Two filters keeping the same activities share a token.
     pub heatmap_token: Option<String>,
+    /// The key the page asks `veloq-geo/activity-marks/<key>` under for the
+    /// marks of `activities`, one point per activity at its start. A read that
+    /// keeps what the last one kept answers the same key.
+    pub marks_key: String,
+    /// Where the map opens over `activities`; `None` while there are none.
+    pub opening_frame: Option<FfiMapOpeningFrame>,
+}
+
+/// Where the Map tab's camera opens: the bounds of the densest cluster of the
+/// activities a read keeps, rather than of all of them, so a library spread
+/// over two continents does not open on the ocean between them.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiMapOpeningFrame {
+    /// Unit: degree.
+    pub south: f64,
+    /// Unit: degree.
+    pub west: f64,
+    /// Unit: degree.
+    pub north: f64,
+    /// Unit: degree.
+    pub east: f64,
+    /// The centre of the bounds, the latitude half.
+    /// Unit: degree.
+    pub centre_lat: f64,
+    /// The centre of the bounds, the longitude half.
+    /// Unit: degree.
+    pub centre_lng: f64,
+    /// The bounds fit only below zoom 3, so the camera jumps to the centre at
+    /// `cluster_zoom` rather than fitting them.
+    pub world_spanning: bool,
+    /// The zoom the bounds fit at, held to 5 through 9: the web map's zoom
+    /// level, which doubles the scale at each step.
+    /// Unit: index.
+    pub cluster_zoom: f64,
 }
 
 /// The library's sections and routes alone, the two layers a detail map draws

@@ -47,6 +47,21 @@ class GarminCheckDecisionTest {
   }
 
   @Test
+  fun an_owed_entry_carries_its_kind_and_whether_it_updates_a_confirmed_entry() {
+    val answer = GarminCheckDecision.read(
+      """{"outcome":"checked","owed":[
+         {"key":"a","title":"PR","body":"","type":"sectionPr"},
+         {"key":"b","title":"New","body":"","type":"newSection","replace":true},
+         {"key":"c","title":"Old","body":""}]}""")!!
+    assertEquals(
+      listOf(
+        GarminCheckDecision.Owed("a", "PR", "", "sectionPr", false),
+        GarminCheckDecision.Owed("b", "New", "", "newSection", true),
+        GarminCheckDecision.Owed("c", "Old", "", null, false)),
+      answer.owed)
+  }
+
+  @Test
   fun the_kept_token_stays_when_the_answer_names_none() {
     assertNull(GarminCheckDecision.read("""{"outcome":"checked","token":null,"owed":[]}""")!!.token)
   }

@@ -191,6 +191,25 @@ const fn owner(domain: Domain, column: &'static str) -> Feed {
     }
 }
 
+/// Which line of a rebuild's loss report a table's unread rows land on. A
+/// table that holds the athlete's own rows says so by declaring one, and every
+/// `Record` table that declares none lands on `Other`, so a new table is
+/// reported until it says otherwise.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Loss {
+    /// Counted by a line of its own beside the others, so not summed again.
+    Named,
+    /// What the athlete set on an activity: edits, labels, entries typed by
+    /// hand.
+    Details,
+    /// Strength sessions, their sets and rests, equipment, set corrections.
+    Lifts,
+    /// A file kept because no source serves it again.
+    Files,
+    /// Any other record of the athlete's.
+    Other,
+}
+
 /// One table's declaration.
 pub struct Table {
     pub name: &'static str,
@@ -210,11 +229,37 @@ pub struct Table {
     /// that has not said, which `every_table_declares_an_owner` refuses; a
     /// table no link read reads says `feeds_none`.
     pub feeds: Option<&'static [Feed]>,
+    /// The line of a loss report this table's unread rows count on, when the
+    /// class alone does not say. See `Table::loss`.
+    pub loss: Option<Loss>,
+    /// Set on a mirror table whose rows no sync refills: a source with no
+    /// reach into the past, or a file, gave them once. A rebuild that lost a
+    /// row of it keeps the rows it read and never empties the table.
+    pub unrefillable: bool,
 }
 
 impl Table {
+    /// The line of a loss report this table's unread rows land on, or `None`
+    /// for a table that holds nothing the athlete owns.
+    pub fn loss(&self) -> Option<Loss> {
+        self.loss.or(match self.class {
+            Record => Some(Loss::Other),
+            _ => None,
+        })
+    }
+
+    const fn losing(mut self, loss: Loss) -> Table {
+        self.loss = Some(loss);
+        self
+    }
+
     const fn feeds(mut self, feeds: &'static [Feed]) -> Table {
         self.feeds = Some(feeds);
+        self
+    }
+
+    const fn unrefillable(mut self) -> Table {
+        self.unrefillable = true;
         self
     }
 
@@ -231,6 +276,8 @@ const fn t(name: &'static str, class: TableClass, reason: &'static str) -> Table
         record_part: None,
         claimed_when: None,
         feeds: None,
+        loss: None,
+        unrefillable: false,
     }
 }
 
@@ -247,6 +294,8 @@ const fn mixed(
         record_part: Some(record_part),
         claimed_when: None,
         feeds: None,
+        loss: None,
+        unrefillable: false,
     }
 }
 
@@ -263,6 +312,8 @@ const fn claimed(
         record_part: None,
         claimed_when: Some(claimed_when),
         feeds: None,
+        loss: None,
+        unrefillable: false,
     }
 }
 
@@ -393,18 +444,18 @@ static TABLES: &[Table] = &[
         Identity,
         "the original file of a ride no connector can serve again, deflated, and when its body was first found failing its digest with nothing to restore it from; the athlete's own and salvaged on the device, but too large for the record backup, which carries it only once the backup reads `original_of`; a derived clear drops the original of a ride a connector serves again and keeps one an imported file or a phone recording supplied",
         "ride_originals.source IN ('files', 'phone')",
-    ).feeds(&[item(Series, "activity_id")]),
+    ).feeds(&[item(Series, "activity_id")]).losing(Loss::Files),
     claimed(
         "ride_original_extras",
         Identity,
         "the files of a ride set aside because the original holds a message or field they lack, or they hold one it lacks, deflated and keyed by digest; they follow the original, which a derived clear keeps when an imported file or a phone recording supplied it",
         "EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = ride_original_extras.activity_id AND o.source IN ('files', 'phone'))",
-    ).feeds_none(),
+    ).feeds_none().losing(Loss::Files),
     t(
         "manual_entries",
         Record,
         "what the athlete typed for an activity with no file, kept after intervals.icu has it, since the activity it became is rewritten by every sync",
-    ).feeds_none(),
+    ).feeds_none().losing(Loss::Details),
     t(
         "original_absent",
         Derived,
@@ -433,6 +484,13 @@ static TABLES: &[Table] = &[
          the row that names the phone as theirs",
         "ride_parts.part = 'strength' AND EXISTS (SELECT 1 FROM strength_sessions s \
          WHERE s.kind = 'finished' AND s.activity_key = ride_parts.activity_id)",
+    ).feeds_none(),
+    t(
+        "served_thresholds",
+        Derived,
+        "the FTP and heart rate thresholds each ride intervals.icu scored names, dated by the \
+         ride; triggers on the bodies and on the figures mark keep it, so any write of either \
+         derives it again",
     ).feeds_none(),
     t(
         "ride_identity",
@@ -530,6 +588,11 @@ static TABLES: &[Table] = &[
         "the background jobs' and the sync's past runs on this library; losing it costs the history before the next run",
     ).feeds_none(),
     t(
+        "job_run_items",
+        Derived,
+        "the activities and files each past run touched; losing it costs the list of what those runs touched",
+    ).feeds_none(),
+    t(
         "overlap_cache",
         Derived,
         "a pairwise answer the detector recomputes",
@@ -588,12 +651,22 @@ static TABLES: &[Table] = &[
     t(
         "route_catalogue_figures",
         Derived,
-        "each route's usual time and length, which the route filters are drawn over, kept by triggers",
+        "each route's usual time, length and climb per kilometre, which the route filters are drawn over, kept by triggers",
     ).feeds_none(),
     t(
         "route_counted_sports",
         Derived,
         "the sports each route's counted attempts were in, kept by triggers",
+    ).feeds_none(),
+    t(
+        "activity_sports",
+        Derived,
+        "each activity's sport, kept by triggers on the metrics so a replaced row's old sport is known",
+    ).feeds_none(),
+    t(
+        "sport_activity_counts",
+        Derived,
+        "how many activities each sport holds, which orders the sport chips, kept by triggers",
     ).feeds_none(),
     t(
         "route_line_layer",
@@ -758,13 +831,13 @@ static TABLES: &[Table] = &[
         "the name, sport, description and effort the athlete set on an activity, laid over \
          every body a sync stores for it; what the source last said rides along so a cleared \
          field reads the source's again",
-    ).feeds(&[item(Activities, "activity_id")]),
+    ).feeds(&[item(Activities, "activity_id")]).losing(Loss::Details),
     t(
         "activity_labels",
         Record,
         "the labels the athlete put on an activity, each with its folded key, kept past the \
          activity's removal so a sync that stores it again finds them",
-    ).feeds(&[item(Activities, "activity_id")]),
+    ).feeds(&[item(Activities, "activity_id")]).losing(Loss::Details),
     t(
         "library_sources",
         Record,
@@ -804,8 +877,8 @@ static TABLES: &[Table] = &[
         "exercise_set_corrections",
         Record,
         "an exercise the athlete chose over the one the watch wrote, written onto the set again after every parse of its file",
-    ).feeds(&[item(Strength, "activity_id")]),
-    t("route_names", Record, "names the athlete typed").feeds(&[item(Routes, "route_id")]),
+    ).feeds(&[item(Strength, "activity_id")]).losing(Loss::Lifts),
+    t("route_names", Record, "names the athlete typed").feeds(&[item(Routes, "route_id")]).losing(Loss::Named),
     t(
         "route_numbers",
         Record,
@@ -817,6 +890,11 @@ static TABLES: &[Table] = &[
         "the migrations the library has applied, by name",
     ).feeds_none(),
     t("schema_info", Meta, "the schema version").feeds_none(),
+    t(
+        "library_rebuild_losses",
+        Derived,
+        "the activities a rebuild lost that no source sends again, by day, sport and source, under the rebuild that lost them; a sign-out empties it because it names the athlete's activities, no backup carries it, and a rebuild writes its own and does not copy the old file's",
+    ).feeds_none(),
     t(
         "library_rebuilds",
         Meta,
@@ -838,7 +916,7 @@ static TABLES: &[Table] = &[
         "section_history",
         Record,
         "the ledger of what happened to a section and when",
-    ).feeds(&[item(Sections, "section_id")]),
+    ).feeds(&[item(Sections, "section_id")]).losing(Loss::Named),
     t(
         "section_history_activity",
         Derived,
@@ -848,7 +926,7 @@ static TABLES: &[Table] = &[
         "section_intents",
         Record,
         "hand cuts, trims and the athlete's own sections",
-    ).feeds(&[domain(Sections)]),
+    ).feeds(&[domain(Sections)]).losing(Loss::Named),
     t(
         "section_rank_dirty",
         Derived,
@@ -879,53 +957,53 @@ static TABLES: &[Table] = &[
         Record,
         "the number each section is shown under, which the athlete knows it by",
     ).feeds(&[item(Sections, "section_id")]),
-    t("section_pins", Record, "sections the athlete pinned").feeds(&[item(Sections, "section_id")]),
+    t("section_pins", Record, "sections the athlete pinned").feeds(&[item(Sections, "section_id")]).losing(Loss::Named),
     t(
         "strength_sessions",
         Record,
         "strength sessions recorded on the phone and the workouts the athlete saved; side \
          and groups reach no server and the sets reach none until an upload lands",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "strength_session_exercises",
         Record,
         "the exercises of a recorded or saved strength session, in order",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "strength_session_sets",
         Record,
         "the planned and done sets of a recorded or saved strength session, with side and warm-up",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "strength_session_groups",
         Record,
         "the rest planned after each group of exercises in a strength session",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "strength_session_rests",
         Record,
         "the rest periods of a recorded strength session as they happened",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "strength_session_heart_rate",
         Record,
         "the heart rate readings taken while a strength session was live",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "strength_equipment_bars",
         Record,
         "the bars and dumbbell handles the athlete owns, in the order they listed them",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "strength_equipment_plates",
         Record,
         "the plates the athlete owns, a row per size with how many",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "strength_equipment_fixed",
         Record,
         "the fixed-weight dumbbells and kettlebells the athlete owns, a row per kind and weight",
-    ).feeds(&[domain(Strength)]),
+    ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
         "section_list_counts",
         Derived,
@@ -983,7 +1061,7 @@ static TABLES: &[Table] = &[
         Mirror,
         "the wellness days a Garmin key, a health platform or a file holds, a row per day and source, \
          with what the source answered of the day kept whole",
-    ).feeds_none(),
+    ).feeds_none().unrefillable(),
 ];
 
 /// What a backup scope holds. The athlete picks which of them a backup carries,

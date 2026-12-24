@@ -22,8 +22,17 @@ jest.mock('../../../web/connect/download', () => ({
   saveBytes: () => {},
 }));
 
+const drawn: Element[] = [];
+jest.mock('../../../web/connect/charts/chartImage', () => ({
+  chartPng: (svg: Element) => {
+    drawn.push(svg);
+    return Promise.resolve(new Uint8Array());
+  },
+}));
+
 beforeEach(() => {
   saved.length = 0;
+  drawn.length = 0;
 });
 
 const props = {
@@ -100,5 +109,12 @@ describe('the chart menu', () => {
     expect(lines.length).toBeLessThan(6);
     choose('connectPage.chart.viewTable');
     expect(bodyRows().length).toBe(lines.length - 1);
+  });
+
+  it('saves the chart itself as the image, not the menu icon', () => {
+    renderConnect(<Chart {...props} />);
+    choose('connectPage.chart.downloadImage');
+    expect(drawn).toHaveLength(1);
+    expect(drawn[0]!.getAttribute('aria-label')).toBe('Load');
   });
 });

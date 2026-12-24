@@ -261,7 +261,8 @@ final class NotificationService: UNNotificationServiceExtension {
     /// the tray's entries for the ride are cleared before this one is posted.
     case enriched(UNNotificationContent, replacing: Bool)
     /// The engine's own refusal: notifications switched off or an athlete who
-    /// differs. The server's line stands.
+    /// differs, and only those. A ride too old to be news is `enriched`, as a
+    /// quiet entry. The server's line stands.
     case declined
     /// A plain push once this install has opened a sealed one: anyone holding
     /// the push token and the athlete id can send one. The server's line
@@ -321,6 +322,13 @@ final class NotificationService: UNNotificationServiceExtension {
     enriched.body = sentence.body
     if let key = sentence.key {
       enriched.userInfo = VeloqPushPayload.userInfo(enriched.userInfo, namingKey: key)
+    }
+    if sentence.quiet {
+      // The server's alert cannot be withheld, so it is rewritten: passive,
+      // silent, and grouped so a bulk upload of old rides stacks as one.
+      enriched.interruptionLevel = .passive
+      enriched.sound = nil
+      enriched.threadIdentifier = "veloq-older-activities"
     }
     return .enriched(enriched, replacing: TrayReplacement.requested(by: answer))
   }

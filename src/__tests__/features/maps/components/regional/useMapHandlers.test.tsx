@@ -337,7 +337,6 @@ function library(count: number): ActivityBoundsItem[] {
     date: Date.UTC(2026, 8, 1, 6, 0, 0) / 1000,
     distance: 30_000,
     duration: 3_600,
-    startPoint: [46.5, 6.6],
   }));
 }
 
@@ -381,7 +380,7 @@ async function settle(count: number, zooms: number[]) {
 
 const mockGetGpsTrack = jest.fn((_id: string) => '');
 
-function ride(id: string, start: [number, number] = [46.5, 6.6]): ActivityBoundsItem {
+function ride(id: string): ActivityBoundsItem {
   return {
     id,
     bounds: { minLat: 46.5, minLng: 6.6, maxLat: 46.59, maxLng: 6.73 },
@@ -390,7 +389,6 @@ function ride(id: string, start: [number, number] = [46.5, 6.6]): ActivityBounds
     date: Date.UTC(2026, 8, 1, 6, 0, 0) / 1000,
     distance: 30_000,
     duration: 3_600,
-    startPoint: start,
   };
 }
 
@@ -456,7 +454,7 @@ function startHit(id: string, lngLat: [number, number]): MapFeatureHit {
   return {
     layerId: UNCLUSTERED_POINT_LAYER_ID,
     id: null,
-    properties: { id, color: '#3B82F6' },
+    properties: { id, family: 'Ride', date: 1_788_000_000 },
     geometry: { type: 'Point', coordinates: lngLat },
   };
 }
@@ -1007,13 +1005,13 @@ describe('useMapHandlers', () => {
           'a2',
           'a3',
         ]);
-        // The spider draws each leaf in its own colour.
-        expect(spider.leaves[0].properties.color).toBe('#3B82F6');
+        // The spider draws each leaf in its family's colour, so the leaf keeps its family.
+        expect(spider.leaves[0].properties.family).toBe('Ride');
       });
 
       it('opens the one under the finger when a neighbour in the box is not stacked on it', async () => {
         const a1 = ride('a1');
-        const a2 = ride('a2', [46.5, 6.6005]);
+        const a2 = ride('a2');
         const { rendered, setSpider } = await mountHandlersUseMapHandlersStartDotTap([a1, a2]);
 
         await act(async () => {

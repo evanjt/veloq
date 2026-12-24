@@ -2,10 +2,22 @@
  * Expected behaviour: each registered reclaimer gives back only what it can rebuild,
  * and gives back more the closer the level is to the kill.
  */
+import {
+  type InfiniteData,
+  infiniteQueryOptions,
+  InfiniteQueryObserver,
+} from '@tanstack/react-query';
 import { AppState, Platform } from 'react-native';
 
 import { registerMapSurfaceReclaimer } from '@/features/maps/lib/mapMemoryReclaimer';
-import { dispatchMemoryPressure, TRIM_COMPLETE, TRIM_MODERATE } from '@/shared/app/memoryPressure';
+import {
+  dispatchMemoryPressure,
+  TRIM_COMPLETE,
+  TRIM_MODERATE,
+  TRIM_UI_HIDDEN,
+} from '@/shared/app/memoryPressure';
+import { registerQueryCacheReclaimer } from '@/shared/app/memoryReclaimers';
+import { queryClient } from '@/shared/query/QueryProvider';
 
 jest.mock('@/features/maps/lib/mapSurfaceRegistry', () => ({
   releaseMountedSurfaces: jest.fn(() => 0),
@@ -77,6 +89,87 @@ describe('map surface reclaimer', () => {
   });
 });
 
+describe('query cache reclaimer', () => {
+  interface Page {
+    page: number;
+  }
+
+  const feedKey = ['test', 'feed'];
+  const unobservedKey = ['test', 'unobserved'];
+  let calls: number;
+  let off: () => void;
+  let unobserve: (() => void) | undefined;
+
+  const feed = infiniteQueryOptions({
+    queryKey: feedKey,
+    queryFn: ({ pageParam }) => {
+      calls += 1;
+      return { page: pageParam };
+    },
+    initialPageParam: 1,
+    getNextPageParam: (last: Page) => last.page + 1,
+    staleTime: Infinity,
+  });
+
+  function seedThreePages(): void {
+    queryClient.setQueryData(feedKey, {
+      pages: [{ page: 1 }, { page: 2 }, { page: 3 }],
+      pageParams: [1, 2, 3],
+    });
+  }
+
+  function pagesHeld(): number | undefined {
+    return queryClient.getQueryData<InfiniteData<Page, number>>(feedKey)?.pages.length;
+  }
+
+  beforeEach(() => {
+    calls = 0;
+    off = registerQueryCacheReclaimer();
+  });
+
+  afterEach(() => {
+    unobserve?.();
+    unobserve = undefined;
+    off();
+    queryClient.clear();
+  });
+
+  it.each([TRIM_UI_HIDDEN, TRIM_COMPLETE])(
+    'keeps a query a mounted screen observes at level %i',
+    (level) => {
+      seedThreePages();
+      const observer = new InfiniteQueryObserver(queryClient, feed);
+      unobserve = observer.subscribe(() => {});
+      expect(dispatchMemoryPressure(level)).toContain('query-cache');
+      expect(pagesHeld()).toBe(3);
+    }
+  );
+
+  it('reads every observed page again and never goes pending', async () => {
+    seedThreePages();
+    const statuses: string[] = [];
+    const observer = new InfiniteQueryObserver(queryClient, feed);
+    unobserve = observer.subscribe((result) => {
+      statuses.push(result.status);
+    });
+
+    dispatchMemoryPressure(TRIM_COMPLETE);
+    await queryClient.invalidateQueries({ queryKey: feedKey });
+    observer.setOptions(feed);
+
+    expect(calls).toBe(3);
+    expect(pagesHeld()).toBe(3);
+    expect(observer.getCurrentResult().status).toBe('success');
+    expect(statuses).not.toContain('pending');
+  });
+
+  it.each([TRIM_UI_HIDDEN, TRIM_COMPLETE])('removes an unobserved query at level %i', (level) => {
+    queryClient.setQueryData(unobservedKey, 1);
+    expect(dispatchMemoryPressure(level)).toContain('query-cache');
+    expect(queryClient.getQueryData(unobservedKey)).toBeUndefined();
+  });
+});
+
 // Every feature step that sign-out, the library wipe and the storage figures run, by the
 // name its feature registers it under. A step missing here is a feature that leaves
 // something behind, or leaves it out of a figure, and the name says which.
@@ -91,6 +184,7 @@ const EXPECTED_STEPS: Record<string, string[]> = {
   'session.discardHeldImport': ['settings-held-import'],
   'session.disconnectGarmin': ['settings-garmin'],
   'session.removeAppleHealth': ['health-apple-health'],
+  'session.removeHealthConnect': ['health-connect'],
   'wipe.beforeEngine': ['health-reads-cancel', 'recording-ownerless-adoptions'],
   'wipe.parallel': [
     'maps-terrain-previews',

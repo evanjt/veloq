@@ -35,9 +35,12 @@ pub enum Error {
 /// What a run wrote and what it could not vouch for.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
 pub struct Report {
-    /// Rides written as a FIT file.
+    /// Rides written as a file of their own: the original in its own format, or
+    /// the FIT file built from their rows where there is no original.
     pub rides_written: usize,
-    /// Rides the packs hold only as the engine's own rows, with no FIT file.
+    /// Rides the packs hold only as the engine's own rows, with neither an
+    /// original nor a FIT file built from those rows, so nothing of their own
+    /// is written.
     pub rides_without_fit: Vec<String>,
     /// Whether `record.json` was written.
     pub record_written: bool,
@@ -138,13 +141,25 @@ fn objects(input: &Path) -> Result<Vec<Object>, Error> {
     }])
 }
 
-/// The ride's FIT file: the recording as the device wrote it, else the file the
-/// engine built from the stored rows.
-fn fit_of(ride: &crate::seal::pack::PackRide) -> Option<&[u8]> {
-    [EntryKind::OriginalFit, EntryKind::ActivityFit]
-        .into_iter()
-        .find_map(|kind| ride.entries.iter().find(|e| e.kind == kind))
-        .map(|e| e.bytes.as_slice())
+/// The file a pack entry is written as beside its ride, and whether that file is
+/// the ride's own, its original or the FIT file built from its rows. `None` for
+/// the rows, which a restore reads, and for a built FIT file beside an original,
+/// which the original replaces. The match names every kind with no wildcard, so
+/// a kind added later is placed here by the compiler rather than left out.
+fn written_as(key: &str, kind: EntryKind, kept: bool) -> Option<(String, bool)> {
+    match kind {
+        EntryKind::OriginalFit => Some((format!("{key}.fit"), true)),
+        EntryKind::OriginalGpx => Some((format!("{key}.gpx"), true)),
+        EntryKind::OriginalTcx => Some((format!("{key}.tcx"), true)),
+        EntryKind::OriginalHealth => Some((format!("{key}.health.json"), true)),
+        EntryKind::ActivityFit if kept => None,
+        EntryKind::ActivityFit => Some((format!("{key}.fit"), true)),
+        EntryKind::ExtraOriginalFit(n) => Some((format!("{key}-{n}.fit"), false)),
+        EntryKind::ExtraOriginalGpx(n) => Some((format!("{key}-{n}.gpx"), false)),
+        EntryKind::ExtraOriginalTcx(n) => Some((format!("{key}-{n}.tcx"), false)),
+        EntryKind::ExtraOriginalHealth(n) => Some((format!("{key}-{n}.health.json"), false)),
+        EntryKind::StreamsBin => None,
+    }
 }
 
 fn record_json(plaintext: Vec<u8>) -> Result<Vec<u8>, String> {
@@ -422,13 +437,24 @@ fn write_packs(
                 .push(format!("{} is not listed in the manifest", object.name));
         }
         for ride in &pack.rides {
-            let Some(bytes) = fit_of(ride) else {
+            let kept = ride
+                .entries
+                .iter()
+                .any(|entry| entry.kind.original_format().is_some());
+            let mut own = false;
+            for entry in &ride.entries {
+                let Some((name, is_own)) = written_as(&ride.key, entry.kind, kept) else {
+                    continue;
+                };
+                let path = out.join(&name);
+                std::fs::write(&path, &entry.bytes).map_err(|e| io(&path, e))?;
+                own |= is_own;
+            }
+            if own {
+                report.rides_written += 1;
+            } else {
                 report.rides_without_fit.push(ride.key.clone());
-                continue;
-            };
-            let path = out.join(format!("{}.fit", ride.key));
-            std::fs::write(&path, bytes).map_err(|e| io(&path, e))?;
-            report.rides_written += 1;
+            }
         }
     }
     if let Some(manifest) = manifest {

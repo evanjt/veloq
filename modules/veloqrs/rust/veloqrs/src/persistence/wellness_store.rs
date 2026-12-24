@@ -177,10 +177,27 @@ pub(crate) fn write_upstream_days(
 
 /// Store the days an export's files gave, under files. A day already held
 /// from files keeps each figure the new day does not give, since a later
-/// export may hold only part of what an earlier one did. Answers the dates
-/// whose shown day changed.
+/// export may hold only part of what an earlier one did. Steps count up from
+/// midnight in every file, so a day that holds steps keeps the higher count of
+/// the two, and a later export that ends earlier in the day cannot lower it.
+/// Answers the dates whose shown day changed.
 pub(crate) fn write_file_days(conn: &Connection, days: &[UpstreamDay]) -> SqlResult<Vec<String>> {
-    write_merged_days(conn, Source::FILES, days)
+    let mut days = days.to_vec();
+    {
+        let mut held = conn.prepare_cached(
+            "SELECT steps FROM wellness_upstream WHERE date = ?1 AND source = ?2",
+        )?;
+        for day in &mut days {
+            let stored: Option<f64> = held
+                .query_row(params![day.date, Source::FILES.as_str()], |r| r.get(0))
+                .optional()?
+                .flatten();
+            if let Some(stored) = stored {
+                day.steps = Some(day.steps.map_or(stored, |steps| steps.max(stored)));
+            }
+        }
+    }
+    write_merged_days(conn, Source::FILES, &days)
 }
 
 /// Store the days `source` gave, each keeping the figures the source's stored
@@ -241,6 +258,79 @@ pub(crate) fn write_merged_days(
         });
     }
     write_upstream_days(conn, source, &merged)
+}
+
+/// Clear the figures `source` holds for the days of `coverage` that the read
+/// did not give: for each covered type, each stored day in the span whose
+/// figure is absent from `given`. A row left holding nothing is removed. Answers
+/// the dates whose shown day changed.
+pub(crate) fn clear_uncovered(
+    conn: &Connection,
+    source: Source,
+    coverage: &super::wellness::HealthReadCoverage,
+    given: &[UpstreamDay],
+) -> SqlResult<Vec<String>> {
+    let mut columns: Vec<(&str, &str, &str)> = Vec::new();
+    for kind in &coverage.kinds {
+        columns.push(match kind.as_str() {
+            "hrv" => ("hrv", "hrv = NULL, hrv_method = NULL", "hrv"),
+            "restingHr" => ("resting_hr", "resting_hr = NULL", "restingHr"),
+            "weight" => ("weight", "weight = NULL", "weight"),
+            "sleep" => ("sleep_secs", "sleep_secs = NULL", "sleep"),
+            "steps" => ("steps", "steps = NULL", "steps"),
+            other => {
+                return Err(rusqlite::Error::InvalidParameterName(format!(
+                    "{other} is no health figure"
+                )));
+            }
+        });
+    }
+    let gives = |kind: &str, d: &UpstreamDay| match kind {
+        "hrv" => d.hrv.is_some(),
+        "restingHr" => d.resting_hr.is_some(),
+        "weight" => d.weight.is_some(),
+        "sleep" => d.sleep_secs.is_some(),
+        _ => d.steps.is_some(),
+    };
+    in_savepoint(conn, "wellness_upstream_clear_uncovered", |conn| {
+        let mut touched: BTreeSet<String> = BTreeSet::new();
+        for (column, clear, kind) in &columns {
+            let kept: BTreeSet<&str> = given
+                .iter()
+                .filter(|d| gives(kind, d))
+                .map(|d| d.date.as_str())
+                .collect();
+            let mut held = conn.prepare_cached(&format!(
+                "SELECT date FROM wellness_upstream
+                 WHERE source = ?1 AND date BETWEEN ?2 AND ?3 AND {column} IS NOT NULL"
+            ))?;
+            let dates: Vec<String> = held
+                .query_map(
+                    params![source.as_str(), coverage.from, coverage.to],
+                    |r| r.get(0),
+                )?
+                .collect::<SqlResult<_>>()?;
+            for date in dates.into_iter().filter(|d| !kept.contains(d.as_str())) {
+                conn.execute(
+                    &format!(
+                        "UPDATE wellness_upstream SET {clear} WHERE date = ?1 AND source = ?2"
+                    ),
+                    params![date, source.as_str()],
+                )?;
+                touched.insert(date);
+            }
+        }
+        for date in &touched {
+            conn.execute(
+                "DELETE FROM wellness_upstream
+                 WHERE date = ?1 AND source = ?2 AND hrv IS NULL AND resting_hr IS NULL
+                   AND weight IS NULL AND sleep_secs IS NULL AND sleep_score IS NULL
+                   AND steps IS NULL AND vo2max IS NULL AND body_fat IS NULL AND raw IS NULL",
+                params![date, source.as_str()],
+            )?;
+        }
+        resolve_dates(conn, touched.iter().map(String::as_str))
+    })
 }
 
 /// Store figures as an earlier build worked them out, each replacing the same

@@ -12,7 +12,7 @@ import type { FfiQuarantineReport } from 'veloqrs';
 
 import { i18n } from '@/i18n';
 
-export type QuarantineLossKey =
+type QuarantineLossKey =
   | 'ridesLost'
   | 'recordings'
   | 'routeNames'
@@ -20,6 +20,10 @@ export type QuarantineLossKey =
   | 'history'
   | 'pins'
   | 'intents'
+  | 'details'
+  | 'lifts'
+  | 'files'
+  | 'others'
   | 'settings';
 
 interface QuarantineLossPart {
@@ -36,7 +40,7 @@ function counted(count: number | undefined): number {
  * brings those back, then the athlete's own sections and what hangs on them.
  * Null when nothing owned was lost, which is when the warning is not raised.
  */
-export function quarantineLossParts(
+function quarantineLossParts(
   report: FfiQuarantineReport | null
 ): QuarantineLossPart[] | null {
   if (!report?.anythingLost) return null;
@@ -48,6 +52,10 @@ export function quarantineLossParts(
     { key: 'history', count: counted(report.historyUnread) },
     { key: 'pins', count: counted(report.pinsUnread) },
     { key: 'intents', count: counted(report.intentsUnread) },
+    { key: 'details', count: counted(report.activityDetailsUnread) },
+    { key: 'lifts', count: counted(report.liftsUnread) },
+    { key: 'files', count: counted(report.filesUnread) },
+    { key: 'others', count: counted(report.othersUnread) },
     { key: 'settings', count: report.settingsUnread === true ? 1 : 0 },
   ].filter((part): part is QuarantineLossPart => part.count > 0);
 }
@@ -61,6 +69,10 @@ const LOST_KEY = {
   history: 'engine.quarantine.lost.history',
   pins: 'engine.quarantine.lost.pins',
   intents: 'engine.quarantine.lost.intents',
+  details: 'engine.quarantine.lost.details',
+  lifts: 'engine.quarantine.lost.lifts',
+  files: 'engine.quarantine.lost.files',
+  others: 'engine.quarantine.lost.others',
   settings: 'engine.quarantine.lost.settings',
 } as const satisfies Record<QuarantineLossKey, string>;
 

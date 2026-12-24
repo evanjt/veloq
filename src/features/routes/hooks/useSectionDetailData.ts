@@ -36,7 +36,8 @@ export interface SectionDetailBundle {
   activityRows: SectionDetailData['activityRows'];
   mapSignatures: SectionDetailData['mapSignatures'];
   missingTimeStreamIds: string[];
-  history: SectionDetailData['history'];
+  /** How many rows the history card lists; the rows are `useSectionHistory`'s. */
+  historyCount: number;
   geometryVersions: SectionDetailData['geometryVersions'];
   pinnedVersion: SectionDetailData['pinnedVersion'];
   /** The card's blocks in the order the athlete's layout draws them, hidden ones included. */
@@ -69,7 +70,7 @@ function fetchSectionDetailData(sectionId: string): SectionDetailRead {
       activityRows: result.activityRows,
       mapSignatures: result.mapSignatures,
       missingTimeStreamIds: result.missingTimeStreamIds,
-      history: result.history,
+      historyCount: result.historyCount,
       geometryVersions: result.geometryVersions,
       pinnedVersion: result.pinnedVersion,
       blocks: result.blocks,
@@ -99,7 +100,7 @@ export function useSectionDetailData(
 ): {
   data: SectionDetailBundle | null;
   /** The bundle's ledger slice, the one value `useSectionLedger` takes. */
-  ledger: Pick<SectionDetailBundle, 'history' | 'geometryVersions' | 'pinnedVersion'> | undefined;
+  ledger: Pick<SectionDetailBundle, 'geometryVersions' | 'pinnedVersion'> | undefined;
   status: DetailReadStatus;
   /** Set only while the status is missing and the ledger knows how the section left. */
   retirement: SectionDeparture | null;
@@ -170,7 +171,6 @@ export function useSectionDetailData(
     () =>
       data
         ? {
-            history: data.history,
             geometryVersions: data.geometryVersions,
             pinnedVersion: data.pinnedVersion,
           }

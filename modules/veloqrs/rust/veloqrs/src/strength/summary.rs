@@ -12,13 +12,13 @@ fn is_working(set: &SessionSet) -> bool {
     set.done && !set.warm_up
 }
 
-/// A number without a trailing `.0`, to one decimal.
+/// A number without trailing zeros, to two decimals.
 fn plain(value: f64) -> String {
-    let tenths = (value * 10.0).round() / 10.0;
-    if tenths.fract() == 0.0 {
-        format!("{tenths:.0}")
+    let hundredths = (value * 100.0).round() / 100.0;
+    if hundredths.fract() == 0.0 {
+        format!("{hundredths:.0}")
     } else {
-        format!("{tenths}")
+        format!("{hundredths}")
     }
 }
 

@@ -212,6 +212,7 @@ export function ExerciseTable({
       title,
       reps: set.repetitions,
       weightKg: set.weightKg,
+      durationSecs: set.durationSecs,
       side: set.side,
       isMetric,
     });

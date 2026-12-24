@@ -1113,17 +1113,26 @@ pub(super) fn upstream_days(wellness: Wellness) -> Vec<UpstreamDay> {
 /// on run `run_id` how many the files held, whether every file was read, and
 /// how many were stored. A refused day write still notes the days found, so
 /// the run holds them found and none stored. The rides go on whether or not
-/// the days were written.
+/// the days were written. Once the days are committed, a wellness read that is
+/// already open is told of the change, and none is told when no shown day
+/// moved.
 fn store_wellness(install: u64, run_id: i64, wellness: Wellness, unread: bool) {
     let days = upstream_days(wellness);
     let count = u32::try_from(days.len()).unwrap_or(u32::MAX);
+    let mut shown_changed = Vec::new();
     let written = write(install, |e| -> rusqlite::Result<()> {
         let tx = crate::persistence::WriteTxn::begin(&e.db)?;
         import_runs::set_wellness_found(&tx, run_id, count, unread)?;
-        wellness_store::write_file_days(&tx, &days)?;
+        shown_changed = wellness_store::write_file_days(&tx, &days)?;
         import_runs::set_wellness_days(&tx, run_id, count)?;
         tx.commit()
     });
+    if matches!(written, Some(Ok(()))) && !shown_changed.is_empty() {
+        crate::observer::notify(crate::observer::Announcement::BodyStored {
+            kind: "wellness".to_string(),
+            activity_id: String::new(),
+        });
+    }
     let Some(Err(e)) = written else {
         return;
     };
@@ -1577,12 +1586,13 @@ fn holds(key: &str) -> bool {
 /// The row `import_seen` keeps for a file of this digest that was refused as
 /// not an activity, read off the engine's lock. The file's type is a function
 /// of its bytes, so a repeat takes the refusal from that row, as a held ride is
-/// taken by its digest.
+/// taken by its digest. Which refusals hold is `settled_refusal`'s to say, the
+/// same as the scan's.
 fn refused_before(digest: &str) -> Option<import_runs::Seen> {
     crate::error::with_reader(|conn| import_runs::seen(conn, digest).ok().flatten())
         .ok()
         .flatten()
-        .filter(|seen| seen.outcome == Outcome::NotActivity.token())
+        .filter(|seen| import_runs::settled_refusal(seen) == Some(Outcome::NotActivity))
 }
 
 fn note_failure(progress: &mut Progress, name: &str, key: Option<String>, reason: Refusal) {

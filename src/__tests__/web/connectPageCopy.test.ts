@@ -623,6 +623,23 @@ describe('ending a link erases the copy before the pairing secret is dropped', (
   });
 });
 
+describe('a farewell the athlete caused is not undone by the copy', () => {
+  it('keeps the page not held through a long wait', async () => {
+    const { store } = memoryStore();
+    const copy = await openCopy(store, SECRET, () => 1_000);
+    await copy.setPlace({ epoch: 'e1', revision: 4, owed: [], asOf: 1_000 });
+    const { session } = standInSession(store);
+    await session.start();
+    await settle(() => session.get().held);
+    session.dispatch({ type: 'farewell', reason: 'disconnected' });
+    expect(session.get().held).toBe(false);
+    session.dispatch({ type: 'stillWaiting' });
+    expect(session.get().held).toBe(false);
+    await new Promise((resolve) => setTimeout(resolve, 20));
+    expect(session.get().held).toBe(false);
+  });
+});
+
 describe('the keep-a-copy switch', () => {
   async function linked() {
     const held = memoryStore();

@@ -245,6 +245,9 @@ fn routes_of(conn: &Connection, ids: &[&str]) -> HashMap<String, String> {
         let Some(group) = super::routes::pooled::group_by_id(conn, &route_id) else {
             continue;
         };
+        if (group.activity_ids.len() as u32) < super::route_lines::MIN_ROUTE_ACTIVITIES {
+            continue;
+        }
         for member in group.activity_ids {
             if wanted.contains(member.as_str()) {
                 route_of.entry(member).or_insert_with(|| route_id.clone());

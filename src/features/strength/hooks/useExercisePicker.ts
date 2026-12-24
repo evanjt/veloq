@@ -3,6 +3,7 @@ import { useMemo, useState } from 'react';
 import { strength, type FfiExercisePickerData } from 'veloqrs';
 
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
+import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 
 import type { PickerFilterState } from '../lib/pickerFilter';
 
@@ -24,7 +25,7 @@ export function useExercisePicker(
 ): FfiExercisePickerData {
   // The ageing is in whole days, so the time the screen opened is fresh enough.
   const readEngine = useEngineRead(['activities', 'fitParsed']);
-  const [now] = useState(() => Date.now() / 1000);
+  const [now] = useState(() => localWallClockToEpochSeconds(new Date()));
   const data = useMemo(
     () =>
       readEngine(() =>

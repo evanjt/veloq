@@ -392,6 +392,20 @@ describe('sectionPrInsightLines', () => {
       expect(insight.line).not.toContain('last best');
     });
 
+    it('marks a best the engine timed only on estimated laps, as the section page does', () => {
+      const [estimated] = generateSectionPRInsights(
+        [{ ...record, bestEstimated: true }],
+        NOW,
+        tSectionPrInsightLines
+      );
+      expect(estimated.line).toContain('5:00, estimated, 0:12 faster');
+      expect(estimated.supportingData?.hero?.value).toBe('5:00, estimated');
+      expect(estimated.supportingData?.sections?.[0]?.bestEstimated).toBe(true);
+      const [measured] = generateSectionPRInsights([record], NOW, tSectionPrInsightLines);
+      expect(measured.line).not.toContain('estimated');
+      expect(measured.supportingData?.hero?.value).toBe('5:00');
+    });
+
     it('says nothing of efforts when the engine counted one', () => {
       const [insight] = generateSectionPRInsights(
         [{ ...record, standingCount: 1 }],

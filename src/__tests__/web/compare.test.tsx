@@ -11,6 +11,8 @@ import {
   MAX_COMPARED,
   lastAttemptIds,
 } from '../../../web/connect/compare';
+import { dayText } from '../../../web/connect/format';
+import { sectionFigureRows } from '../../../web/connect/sectionCompare';
 import { parse, queryValue } from '../../../web/connect/router';
 import { singles, card, newestFirst } from '../__shared__/connectDemoBase';
 import { pagesHolding, FEED_PAGE_SIZE } from '../../../web/connect/feedReads';
@@ -407,6 +409,26 @@ describe('compare', () => {
     useVariant('../../../web/connect/download', 0);
     useVariant('@mantine/core', 0);
     useVariant('../../../web/connect/map/ActivityMap', 0);
+  });
+
+  describe('the section compare record date', () => {
+    it('is the wall-clock day the engine stored, with no time and no shift by the browser zone', () => {
+      // 17:30 on 16 August 2026 as wall-clock digits stamped as UTC.
+      const stamped = Date.UTC(2026, 7, 16, 17, 30) / 1000;
+      const facts = {
+        id: 's1',
+        name: null,
+        distance: 1000,
+        visits: 2,
+        bestForward: null,
+        bestReverse: null,
+        recordDate: stamped,
+      };
+      const row = sectionFigureRows([facts]).find((figure) => figure.key === 'recordDate');
+      expect(row?.cells[0]?.text).toBe(dayText(stamped));
+      expect(row?.cells[0]?.text).toContain('16');
+      expect(row?.cells[0]?.text).not.toMatch(/\d:\d\d/);
+    });
   });
 
   describe('connectCompareLanes', () => {

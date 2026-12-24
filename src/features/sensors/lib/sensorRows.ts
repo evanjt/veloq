@@ -5,6 +5,7 @@ import type {
   SensorConnectionStatus,
   SensorMetric,
 } from '../types';
+import { needsPairingHere } from './sensorHome';
 import { liveSamplesFor, metricsSuppliedBy, type RecordingStream } from './sensorSource';
 
 /** Bars of signal, from one for a sensor at the edge of range to three for one beside the phone. */
@@ -81,6 +82,8 @@ export interface SessionSensorRow {
   sensor: KnownSensor;
   state: SessionSensorState;
   canReconnect: boolean;
+  /** The id was made on another phone: no connect is tried until the sensor is paired again here. */
+  needsPairing: boolean;
   /** The sensor is broadcasting but sends nothing, which turning broadcast off and on fixes. */
   stuck: boolean;
   /** The metrics this sensor is the recorded source of, each with its last value. */
@@ -103,7 +106,9 @@ export function sessionSensorRows({
   activeSources,
   suppliedKinds,
   latestSensor,
+  pairedOn = null,
 }: {
+  pairedOn?: string | null;
   knownSensors: KnownSensor[];
   connections: Record<string, SensorConnection>;
   activeSources: Partial<Record<SensorMetric, string>>;
@@ -125,6 +130,7 @@ export function sessionSensorRows({
       sensor,
       state,
       canReconnect: canReconnect(state),
+      needsPairing: needsPairingHere(sensor, pairedOn),
       stuck: state === 'noData' && connection?.stuck === true,
       live,
       batteryPercent: connection?.batteryPercent ?? null,

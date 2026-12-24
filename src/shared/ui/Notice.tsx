@@ -11,10 +11,11 @@
  * - A second notice replaces the first rather than queueing.
  *
  * `NoticeHost` is mounted once above the navigator, so a notice outlives the screen that raised
- * it. `scripts/run-guards.mjs` refuses a `Snackbar` import from react-native-paper anywhere else.
+ * it. An iOS form sheet is a modal over the root view and covers the foot of it, so a sheet mounts
+ * a host of its own, and only the most recently mounted host draws the notice. `scripts/run-guards.mjs` refuses a `Snackbar` import from react-native-paper anywhere else.
  */
 
-import { useEffect, useState, useSyncExternalStore } from 'react';
+import { useEffect, useRef, useState, useSyncExternalStore } from 'react';
 import { AccessibilityInfo } from 'react-native';
 import { Snackbar } from 'react-native-paper';
 
@@ -69,6 +70,27 @@ function getCurrent(): Notice | null {
   return current;
 }
 
+const hosts: object[] = [];
+const hostListeners = new Set<() => void>();
+
+function subscribeHosts(listener: () => void): () => void {
+  hostListeners.add(listener);
+  return () => hostListeners.delete(listener);
+}
+
+function topHost(): object | undefined {
+  return hosts[hosts.length - 1];
+}
+
+function registerHost(token: object): () => void {
+  hosts.push(token);
+  for (const listener of hostListeners) listener();
+  return () => {
+    hosts.splice(hosts.indexOf(token), 1);
+    for (const listener of hostListeners) listener();
+  };
+}
+
 let raised = 0;
 const raiseListeners = new Set<() => void>();
 
@@ -113,6 +135,10 @@ export function hideNotice(id: number): void {
 
 export function NoticeHost() {
   const notice = useSyncExternalStore(subscribe, getCurrent, getCurrent);
+  const token = useRef({}).current;
+  useEffect(() => registerHost(token), [token]);
+  const top = useSyncExternalStore(subscribeHosts, topHost, topHost);
+  const active = top === token;
   const screenReaderOn = useScreenReaderEnabled();
   const tabBarClearance = useTabBarClearance();
   const raisedBy = useSyncExternalStore(subscribeRaise, getRaised, getRaised);
@@ -122,12 +148,13 @@ export function NoticeHost() {
 
   const held = notice?.action !== undefined && screenReaderOn;
   useEffect(() => {
-    if (!notice || held) return undefined;
+    if (!active || !notice || held) return undefined;
     const timer = setTimeout(() => hideNotice(notice.id), notice.duration);
     return () => clearTimeout(timer);
-  }, [notice, held]);
+  }, [active, notice, held]);
 
   const action = shown?.action;
+  if (!active) return null;
   return (
     <Snackbar
       testID="notice-snackbar"

@@ -46,6 +46,10 @@ pub struct FfiRecentPr {
     pub section_name: String,
     /// Unit: second.
     pub best_time: f64,
+    /// `best_time` is an estimate: every eligible lap of the record's
+    /// direction was projected to a gate, so the time and the gain over
+    /// `previous_best_time` are estimated too.
+    pub best_estimated: bool,
     /// Unit: day.
     pub days_ago: u32,
     /// The day the record was set, as the engine stores an activity date.

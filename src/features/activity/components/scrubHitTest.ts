@@ -10,7 +10,12 @@
 interface ScrubHitTestParams {
   /** Finger position in window coordinates (matches RNGH Pan `absoluteY`). */
   pageY: number;
-  /** Window-Y of the first row's outer View (from `measureInWindow`). */
+  /**
+   * Window-Y the first row would have at scroll offset zero: its measured
+   * window-Y plus the offset it was measured at. Scrolling then moves the
+   * finger's position in the list by `scrollOffset` alone, with no second
+   * count of the scroll.
+   */
   firstRowTopY: number;
   /** Measured outer-row height (captured from the first row's onLayout). */
   rowHeight: number;

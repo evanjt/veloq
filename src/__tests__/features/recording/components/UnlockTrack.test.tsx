@@ -1,3 +1,4 @@
+import { Platform } from 'react-native';
 import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import { initialiseI18n } from '@/i18n';
 import { UnlockTrack } from '@/features/recording/components/UnlockTrack';
@@ -88,9 +89,10 @@ describe('recordingLockAccessibility', () => {
    * way to reach Lap, Pause and Stop. A screen reader, a switch or a keyboard
    * produces no drag.
    *
-   * Expected behaviour: the track is one accessible button whose activate action
-   * unlocks, a touch that does not travel still does not, and the padlock in the
-   * header is named for locking, which is what pressing it does.
+   * Expected behaviour: the track is one accessible button whose default action,
+   * a double tap on iOS and activate on Android, unlocks. A touch that does not
+   * travel still does not, and the padlock in the header is named for locking,
+   * which is what pressing it does.
    */
 
   beforeAll(async () => {
@@ -106,28 +108,55 @@ describe('recordingLockAccessibility', () => {
   });
 
   describe('the unlock track', () => {
-    it('unlocks once when a screen reader activates it', async () => {
-      const onUnlock = jest.fn();
-      await render(<UnlockTrack onUnlock={onUnlock} />);
+    describe('on Android', () => {
+      beforeEach(() => {
+        jest.replaceProperty(Platform, 'OS', 'android');
+      });
 
-      await activate('unlock-track');
+      it('unlocks once when a screen reader activates it', async () => {
+        const onUnlock = jest.fn();
+        await render(<UnlockTrack onUnlock={onUnlock} />);
 
-      expect(onUnlock).toHaveBeenCalledTimes(1);
+        await activate('unlock-track');
+
+        expect(onUnlock).toHaveBeenCalledTimes(1);
+      });
+
+      it('takes a repeated activation inside the reset window as the same unlock', async () => {
+        const onUnlock = jest.fn();
+        await render(<UnlockTrack onUnlock={onUnlock} />);
+
+        await activate('unlock-track');
+        await activate('unlock-track');
+        expect(onUnlock).toHaveBeenCalledTimes(1);
+
+        await act(() => {
+          jest.advanceTimersByTime(300);
+        });
+        await activate('unlock-track');
+        expect(onUnlock).toHaveBeenCalledTimes(2);
+      });
     });
 
-    it('takes a repeated activation inside the reset window as the same unlock', async () => {
-      const onUnlock = jest.fn();
-      await render(<UnlockTrack onUnlock={onUnlock} />);
-
-      await activate('unlock-track');
-      await activate('unlock-track');
-      expect(onUnlock).toHaveBeenCalledTimes(1);
-
-      await act(() => {
-        jest.advanceTimersByTime(300);
+    describe('on iOS', () => {
+      beforeEach(() => {
+        jest.replaceProperty(Platform, 'OS', 'ios');
       });
-      await activate('unlock-track');
-      expect(onUnlock).toHaveBeenCalledTimes(2);
+
+      it('unlocks once on a VoiceOver double tap', async () => {
+        const onUnlock = jest.fn();
+        await render(<UnlockTrack onUnlock={onUnlock} />);
+
+        await fireEvent(screen.getByTestId('unlock-track'), 'accessibilityTap');
+
+        expect(onUnlock).toHaveBeenCalledTimes(1);
+      });
+
+      it('lists no activate entry in the Actions menu', async () => {
+        await render(<UnlockTrack onUnlock={jest.fn()} />);
+
+        expect(screen.getByTestId('unlock-track').props.accessibilityActions).toBeUndefined();
+      });
     });
 
     it('does not unlock on a touch that does not travel', async () => {

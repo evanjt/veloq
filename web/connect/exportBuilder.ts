@@ -47,6 +47,15 @@ export function exportRequestOf(route: Route): ExportRequest {
   return { keys: keys.length > 0 ? keys : null, form: isForm(form) ? form : null };
 }
 
+/**
+ * The form the builder opens on. A sealed export the phone refuses, because no recovery key is
+ * saved, opens on the open archive, which the phone writes without one; any other form stays as
+ * it was asked.
+ */
+export function openingFormOf(asked: ExportForm, sealedRefused: boolean): ExportForm {
+  return asked === 'encrypted' && sealedRefused ? 'decrypted' : asked;
+}
+
 const QUOTED_FORM = new RegExp(`[\`'"](${EXPORT_FORMS.join('|')})[\`'"]`);
 
 /**

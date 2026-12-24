@@ -42,7 +42,7 @@ function GarminSwapBody({ activityId }: Props) {
   const { askToSwap, isUpgrading, upgradePermissions, upgradeError, offersApiKey } =
     useAskGarminSwap(swap, state);
   const apiKey = useSwitchToApiKey();
-  const failure = apiKey.error ?? upgradeError;
+  const failure = upgradeError;
   const palette = isDark ? darkColors : colors;
 
   if (state === FfiSwapState.Hidden && !notice) return null;
@@ -130,6 +130,7 @@ function GarminSwapBody({ activityId }: Props) {
             onPress={apiKey.switchToApiKey}
             small
           />
+          {apiKey.keySheet}
         </View>
       ) : null}
       {notice ? (

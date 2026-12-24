@@ -64,6 +64,55 @@ const names = (entries: Entry[] | undefined) => (entries ?? []).map((e) => e.$['
 const attribute = (filter: IntentFilter, name: string) =>
   (filter.data ?? []).map((datum) => datum.$[`android:${name}`]).filter(Boolean);
 
+/**
+ * A port of the platform's simple path pattern matcher: only a backslash, `.` and `*` are special,
+ * `.*` runs to the next character without backtracking, and a bracket is compared as itself.
+ * The doubled backslash is halved first, as the resource compiler does.
+ */
+function matchesSimpleGlob(written: string, name: string): boolean {
+  const pattern = written.replace(/\\\\/g, '\\');
+  const at = (i: number) => (i < pattern.length ? pattern[i] : '');
+  let ip = 0;
+  let im = 0;
+  let next = at(0);
+  while (ip < pattern.length && im < name.length) {
+    let c = next;
+    ip += 1;
+    next = at(ip);
+    const escaped = c === '\\';
+    if (escaped) {
+      c = next;
+      ip += 1;
+      next = at(ip);
+    }
+    if (next === '*') {
+      if (!escaped && c === '.') {
+        if (ip >= pattern.length - 1) return true;
+        ip += 1;
+        next = at(ip);
+        if (next === '\\') {
+          ip += 1;
+          next = at(ip);
+        }
+        while (im < name.length && name[im] !== next) im += 1;
+        if (im === name.length) return false;
+        ip += 1;
+        next = at(ip);
+        im += 1;
+      } else {
+        while (im < name.length && name[im] === c) im += 1;
+        ip += 1;
+        next = at(ip);
+      }
+    } else {
+      if (c !== '.' && name[im] !== c) return false;
+      im += 1;
+    }
+  }
+  if (ip >= pattern.length && im >= name.length) return true;
+  return ip === pattern.length - 2 && at(ip) === '.' && at(ip + 1) === '*';
+}
+
 describe('the iOS backup document types', () => {
   let plist: InfoPlist;
   beforeAll(async () => {
@@ -207,31 +256,30 @@ describe('the Android backup intent filters', () => {
     expect(attribute(view!, 'scheme')).toEqual(expect.arrayContaining(['content', 'file']));
   });
 
-  it.each(['veloq', 'veloqdb', 'sealed'])('opens a file named .%s', (extension) => {
-    const view = withAction('android.intent.action.VIEW').find((filter) =>
-      attribute(filter, 'pathPattern').some((pattern) => pattern.endsWith(`.${extension}`))
-    );
-    expect(view).toBeDefined();
-    expect(names(view!.category)).toContain('android.intent.category.DEFAULT');
-  });
-
-  it.each(['fit', 'gpx', 'tcx', 'gz', 'zip'])('opens a file named .%s in any case', (extension) => {
+  it.each([
+    ['/d/a.fit', true],
+    ['/d/A.GPX', true],
+    ['/d/Run.Tcx', true],
+    ['/d/run.2026.gpx', true],
+    ['/d/a.b.c.d.fit', true],
+    ['/d/a.veloq', true],
+    ['/d/a.veloqdb', true],
+    ['/d/veloq.sealed', true],
+    ['/d/veloq-1.2.sealed', true],
+    ['/d/a.jpg', false],
+    ['/d/fit', false],
+  ])('the platform matcher reads %s as %s', (name, expected) => {
     const patterns = withAction('android.intent.action.VIEW').flatMap((filter) =>
       attribute(filter, 'pathPattern')
     );
-    const cased = extension
-      .split('')
-      .map((c) => `[${c}${c.toUpperCase()}]`)
-      .join('');
-    expect(patterns).toContain(`.*\\\\.${cased}`);
+    expect(patterns.some((pattern) => matchesSimpleGlob(pattern, name))).toBe(expected);
   });
 
-  it('opens a file whose name holds more dots before the extension', () => {
+  it('writes no letter set, which the simple path pattern reads as plain text', () => {
     const patterns = withAction('android.intent.action.VIEW').flatMap((filter) =>
       attribute(filter, 'pathPattern')
     );
-    expect(patterns).toContain('.*\\\\..*\\\\.[fF][iI][tT]');
-    expect(patterns).toContain('.*\\\\..*\\\\..*\\\\.[gG][pP][xX]');
+    expect(patterns.filter((pattern) => pattern.includes('['))).toEqual([]);
   });
 
   it.each(['application/vnd.ant.fit', 'application/gpx+xml', 'application/gzip'])(
@@ -251,12 +299,7 @@ describe('the Android backup intent filters', () => {
     (suffix, row) => {
       const view = withAction('android.intent.action.VIEW');
       const patterns = view.flatMap((filter) => attribute(filter, 'pathPattern'));
-      const cased = suffix
-        .slice(1)
-        .split('')
-        .map((c) => (/[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : c))
-        .join('');
-      expect(patterns).toContain(`.*\\\\.${cased}`);
+      expect(patterns.some((pattern) => matchesSimpleGlob(pattern, `/d/a${suffix}`))).toBe(true);
       const viewTypes = view.flatMap((filter) => attribute(filter, 'mimeType'));
       expect(viewTypes).toEqual(expect.arrayContaining(row.mimeTypes));
       for (const action of ['android.intent.action.SEND', 'android.intent.action.SEND_MULTIPLE']) {

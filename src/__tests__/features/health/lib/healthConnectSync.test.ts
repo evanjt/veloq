@@ -31,7 +31,10 @@ import {
 } from '@/features/health/lib/healthConnectSync';
 import { healthConnectSyncSettings } from '@/features/health/lib/healthConnectSyncState';
 import type { HealthConnectApi } from '@/features/health/lib/healthConnectPlatform';
-import type { PlatformWellnessDay } from '@/features/health/lib/platformWellness';
+import type {
+  PlatformWellnessRead,
+  PlatformWellnessStored,
+} from '@/features/health/lib/platformWellness';
 
 const mockSettings = new Map<string, string>();
 jest.mock('@/shared/storage', () => ({
@@ -510,6 +513,32 @@ describe('syncHealthConnect', () => {
     expect(f.memory().pendingRoutes).toBeUndefined();
   });
 
+  it('stores a changes page of sessions as one page, each carrying the deleted ids', async () => {
+    const f = fixture({
+      readChanges: jest.fn(async () => ({
+        upserted: [1, 2, 3, 4, 5].map((n) => session(`s${n}`, n * 1000)),
+        deletedIds: ['gone'],
+        nextToken: 'token-3',
+        expired: false,
+      })),
+    });
+    await f.state.save({ token: 'token-2', lastSessionStart: 0 });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.engine.storeHealthSessions).toHaveBeenCalledTimes(1);
+    expect(f.stored.map((s) => s.json.recordId)).toEqual(['s1', 's2', 's3', 's4', 's5']);
+    expect(f.stored.every((s) => (s.json.changed as string[]).includes('gone'))).toBe(true);
+    expect(f.removed.map((r) => r.id)).toEqual(['gone']);
+  });
+
+  it('reads the recent sessions again as one page', async () => {
+    const f = fixture();
+    f.engine.recentHealthSessions.mockResolvedValueOnce(['r1', 'r2', 'r3']);
+    await f.state.save({ token: 'token-1', lastSessionStart: 0 });
+    await syncHealthConnect(f.platform, f.engine, f.state);
+    expect(f.engine.storeHealthSessions).toHaveBeenCalledTimes(1);
+    expect(f.stored.map((s) => s.json.recordId)).toEqual(['r1', 'r2', 'r3']);
+  });
+
   it('keeps the token where it was when a session fails to store', async () => {
     const f = fixture({
       readChanges: jest.fn(async () => ({
@@ -900,11 +929,14 @@ const RECORDS: Record<string, unknown[]> = {
 };
 
 function wellnessFixture(granted = Object.keys(RECORDS), since: string | null = null) {
-  const written: PlatformWellnessDay[][] = [];
+  const handed: PlatformWellnessRead[] = [];
   const engine = {
-    upsertHealthPlatformWellness: jest.fn((days: PlatformWellnessDay[]) => {
-      written.push(days);
-    }),
+    storeHealthPlatformReadings: jest.fn(
+      async (read: PlatformWellnessRead): Promise<PlatformWellnessStored> => {
+        handed.push(read);
+        return { watermark: '2026-03-12' };
+      }
+    ),
   };
   let cursor = since;
   let kinds: string[] | null = null;
@@ -928,7 +960,7 @@ function wellnessFixture(granted = Object.keys(RECORDS), since: string | null = 
     api,
     engine,
     store,
-    written,
+    handed,
     cursor: () => cursor,
     setGranted: (types: string[]) => {
       (api.getGrantedPermissions as jest.Mock).mockResolvedValue(
@@ -938,22 +970,37 @@ function wellnessFixture(granted = Object.keys(RECORDS), since: string | null = 
   };
 }
 
+const unixAt = (iso: string) => Date.parse(at(iso)) / 1000;
+const read = (iso: string, value: number) => ({ unix: unixAt(iso), utcOffsetSecs: 0, value });
+const span = (start: string, end: string, nightEnd: string) => ({
+  startUnix: unixAt(start),
+  endUnix: unixAt(end),
+  utcOffsetSecs: 0,
+  nightEndUnix: unixAt(nightEnd),
+});
+
 describe('syncHealthConnectWellness', () => {
-  it('maps two nights to two days with RMSSD and sleep merged per night', async () => {
+  it('hands every granted type to the engine, a night as its asleep stages', async () => {
     const f = wellnessFixture();
     await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
-    expect(f.written).toEqual([
-      [
-        {
-          date: '2026-03-10',
-          hrv: 55,
-          hrvMethod: 'rmssd',
-          weight: 70.5,
-          sleepSecs: 7 * 3600,
-          steps: 7500,
-        },
-        { date: '2026-03-11', restingHr: 48, sleepSecs: 7 * 3600, steps: 1200 },
-      ],
+    expect(f.handed).toEqual([
+      {
+        restingHr: [read('11T06:00', 48)],
+        hrv: [read('10T06:00', 50), read('10T06:05', 60)],
+        bodyMass: [read('10T07:00', 70.5)],
+        sleep: [
+          // The light and deep stages, the awake hour left out.
+          span('09T22:00', '09T23:00', '10T06:00'),
+          span('10T00:00', '10T06:00', '10T06:00'),
+          // A session with no stages counts whole.
+          span('10T01:00', '10T05:00', '10T05:00'),
+          span('10T23:00', '11T06:00', '11T06:00'),
+        ],
+        steps: [read('10T08:00', 3000), read('10T17:00', 4500), read('11T08:00', 1200)],
+        hrvMethod: 'rmssd',
+        zones: [],
+        today: '2026-03-12',
+      },
     ]);
     expect(f.cursor()).toBe('2026-03-12');
   });
@@ -961,24 +1008,34 @@ describe('syncHealthConnectWellness', () => {
   it('reads only the granted record types', async () => {
     const f = wellnessFixture(['Weight', 'ExerciseSession']);
     await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
-    expect(f.written).toEqual([[{ date: '2026-03-10', weight: 70.5 }]]);
+    expect(f.handed).toEqual([
+      expect.objectContaining({
+        restingHr: [],
+        hrv: [],
+        bodyMass: [read('10T07:00', 70.5)],
+        sleep: [],
+        steps: [],
+      }),
+    ]);
   });
 
   it('reads and writes nothing with no wellness type granted', async () => {
     const f = wellnessFixture(['ExerciseSession']);
     await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
     expect(f.api.readRecords).not.toHaveBeenCalled();
-    expect(f.written).toEqual([]);
+    expect(f.handed).toEqual([]);
   });
 
   it('reads the whole history of a type granted after the cursor moved', async () => {
     const f = wellnessFixture(['Weight']);
     await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
-    expect(f.cursor()).toBe('2026-03-11');
+    expect(f.cursor()).toBe('2026-03-12');
 
     f.setGranted(['Weight', 'SleepSession']);
     await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
-    expect(f.written[1]).toContainEqual({ date: '2026-03-10', weight: 70.5, sleepSecs: 7 * 3600 });
+    // A whole read keeps every day and moves no held watermark back.
+    expect(f.handed[1]).not.toHaveProperty('sinceDate');
+    expect(f.handed[1]?.sleep).toHaveLength(4);
     const sleepReads = (f.api.readRecords as jest.Mock).mock.calls.filter(
       ([type]) => type === 'SleepSession'
     );
@@ -986,6 +1043,7 @@ describe('syncHealthConnectWellness', () => {
 
     // Held now, so the next read is the trailing window again.
     await syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12');
+    expect(f.handed[2]).toMatchObject({ sinceDate: '2026-02-26', watermark: '2026-03-12' });
     const later = (f.api.readRecords as jest.Mock).mock.calls.filter(
       ([type]) => type === 'SleepSession'
     );
@@ -1026,11 +1084,9 @@ describe('syncHealthConnectWellness', () => {
     expect(calls[0][1].timeRangeFilter.startTime).toBe('1970-01-01T00:00:00.000Z');
   });
 
-  it('keeps the cursor when the engine refuses the days', async () => {
+  it('keeps the cursor when the engine refuses the read', async () => {
     const f = wellnessFixture(undefined, '2026-03-10');
-    f.engine.upsertHealthPlatformWellness.mockImplementation(() => {
-      throw new Error('disk full');
-    });
+    f.engine.storeHealthPlatformReadings.mockRejectedValueOnce(new Error('disk full'));
     await expect(syncHealthConnectWellness(f.api, f.engine, f.store, '2026-03-12')).rejects.toThrow(
       'disk full'
     );

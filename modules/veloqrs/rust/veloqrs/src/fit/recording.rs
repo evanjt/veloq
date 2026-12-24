@@ -7,7 +7,9 @@
 //! The streams are those the recording store holds, on its clock: seconds
 //! after the start, a distance that accumulates from zero, and NaN or a
 //! missing entry where a sensor gave no reading. A reading a field cannot hold
-//! is written as that field's invalid value, never as zero.
+//! is written as that field's invalid value, never as zero: a recording with
+//! no distance, speed or altitude says so, rather than 0 m, 0 m/s and 0 m
+//! climbed. A track with no distance series is measured along its own line.
 
 use super::recording_window::{FfiRecordingWindowSummary, StreamWindows};
 use super::strength::StrengthSession;
@@ -71,8 +73,8 @@ pub struct FfiRecordingLap {
 
 /// What the writer reads of one lap from its samples.
 struct LapFigures {
-    distance: f64,
-    avg_speed: f64,
+    distance: Option<f64>,
+    avg_speed: Option<f64>,
     window: FfiRecordingWindowSummary,
 }
 
@@ -86,8 +88,43 @@ pub struct FfiRecordingFit {
     pub start_unix_millis: f64,
     pub streams: FfiRecordingStreams,
     pub laps: Vec<FfiRecordingLap>,
-    /// Paused seconds, which the timer time leaves out.
+    /// Paused seconds, which the timer time leaves out. NaN says the pause
+    /// could not be measured, and the file then writes the timer and the
+    /// average speed as invalid rather than as the whole elapsed time.
     pub paused_seconds: f64,
+}
+
+impl FfiRecordingFit {
+    /// The seconds the samples spent stopped, by the engine's one moving rule,
+    /// or NaN where too little of the recording can be measured to say.
+    pub(crate) fn measured_pause(&self) -> f64 {
+        let streams = &self.streams;
+        let start = (self.start_unix_millis / 1000.0).round() as i64;
+        let has_distance = streams.distance.len() == streams.time.len();
+        let samples: Vec<veloq_import::fit::FitSample> = streams
+            .time
+            .iter()
+            .enumerate()
+            .filter(|(_, t)| t.is_finite())
+            .map(|(i, t)| veloq_import::fit::FitSample {
+                timestamp: start + t.round() as i64,
+                distance: has_distance
+                    .then(|| streams.distance[i])
+                    .filter(|d| d.is_finite()),
+                speed: streams.speed.get(i).copied().filter(|v| v.is_finite()),
+                ..Default::default()
+            })
+            .collect();
+        let sport = crate::sport::to_fit(&self.activity_type).0;
+        let elapsed = streams
+            .time
+            .last()
+            .copied()
+            .filter(|t| t.is_finite())
+            .unwrap_or(0.0);
+        veloq_import::fit::moving_seconds(&samples, Some(sport))
+            .map_or(f64::NAN, |moving| (elapsed - moving).clamp(0.0, elapsed))
+    }
 }
 
 /// A reading of a sensor that records zero for none.
@@ -110,9 +147,21 @@ fn short(value: f64) -> u16 {
     value.round().clamp(0.0, f64::from(INVALID_UINT16 - 1)) as u16
 }
 
+/// The timer time in milliseconds, or the invalid value when it was not measured.
+fn timer_field(timer: Option<f64>) -> u32 {
+    timer.map_or(INVALID_UINT32, |t| scaled_u32(t * 1000.0))
+}
+
 /// A value scaled into a 16-bit field, or its invalid value for no reading.
 fn short_or_invalid(value: Option<f64>, scale: f64) -> u16 {
     value.map_or(INVALID_UINT16, |v| short(v * scale))
+}
+
+/// A distance in centimetres, or the invalid value for no reading.
+fn distance_field(metres: Option<f64>) -> u32 {
+    metres
+        .filter(|d| d.is_finite())
+        .map_or(INVALID_UINT32, |d| scaled_u32(d * 100.0))
 }
 
 fn byte_or_invalid(value: Option<f64>) -> u8 {
@@ -122,7 +171,7 @@ fn byte_or_invalid(value: Option<f64>) -> u8 {
 /// The sums a record loop gathers for the session.
 #[derive(Default)]
 struct Totals {
-    max_speed: f64,
+    max_speed: Option<f64>,
     heart: Running,
     power: Running,
     cadence: Running,
@@ -197,23 +246,60 @@ impl FfiRecordingFit {
             .copied()
             .filter(|t| t.is_finite())
             .unwrap_or(0.0);
-        let timer = (elapsed - self.paused_seconds.max(0.0)).max(0.0);
+        let timer = (!self.paused_seconds.is_nan())
+            .then(|| (elapsed - self.paused_seconds.max(0.0)).max(0.0));
 
         let mut data = Vec::with_capacity(1024 + streams.time.len() * 34 + self.laps.len() * 28);
         activity_identity(&mut data, self.fit_time(0.0));
         write_event(&mut data, self.fit_time(0.0), EVENT_START);
-        let totals = self.write_records(&mut data);
+        let distances = self.distance_series();
+        let totals = self.write_records(&mut data, &distances);
         if let Some(strength) = strength {
             strength.write_sets(&mut data, 7);
         }
         write_event_data(&mut data, self.fit_time(elapsed), EVENT_STOP_ALL);
-        self.write_laps(&mut data);
-        self.write_session(&mut data, &totals, elapsed, timer);
+        self.write_laps(&mut data, &distances);
+        self.write_session(&mut data, &totals, &distances, elapsed, timer);
         self.write_activity(&mut data, elapsed, timer);
         wrap(data)
     }
 
-    fn write_records(&self, out: &mut Vec<u8>) -> Totals {
+    /// Metres from the start at each sample, NaN where none was read. The
+    /// stored series when it holds a reading, else the running length of the
+    /// track's own fixes, else nothing at all.
+    fn distance_series(&self) -> Vec<f64> {
+        let streams = &self.streams;
+        let samples = streams.time.len();
+        if streams.distance.iter().any(|d| d.is_finite()) {
+            return (0..samples)
+                .map(|i| streams.distance.get(i).copied().unwrap_or(f64::NAN))
+                .collect();
+        }
+        let fixes: Vec<(usize, GpsPoint)> = (0..samples)
+            .filter_map(|i| {
+                let (lat, lng) = (*streams.latitude.get(i)?, *streams.longitude.get(i)?);
+                (lat.is_finite() && lng.is_finite() && lat != 0.0 && lng != 0.0).then_some((
+                    i,
+                    GpsPoint {
+                        latitude: lat,
+                        longitude: lng,
+                        elevation: None,
+                    },
+                ))
+            })
+            .collect();
+        let mut series = vec![f64::NAN; samples];
+        if fixes.len() >= 2 {
+            let points: Vec<GpsPoint> = fixes.iter().map(|(_, p)| *p).collect();
+            let running = tracematch::matching::cumulative_distances(&points);
+            for ((i, _), d) in fixes.iter().zip(running) {
+                series[*i] = d;
+            }
+        }
+        series
+    }
+
+    fn write_records(&self, out: &mut Vec<u8>, distances: &[f64]) -> Totals {
         definition(
             out,
             3,
@@ -277,15 +363,14 @@ impl FfiRecordingFit {
                 totals.cadence.add(cadence);
             }
 
-            let distance = streams.distance.get(i).copied().unwrap_or(0.0);
-            out.extend_from_slice(&scaled_u32(distance * 100.0).to_le_bytes());
+            out.extend_from_slice(&distance_field(distances.get(i).copied()).to_le_bytes());
 
             // A negative or non-finite speed is no reading.
             match streams.speed.get(i).filter(|s| s.is_finite() && **s >= 0.0) {
                 Some(speed) => {
                     out.extend_from_slice(&short(speed * 1000.0).to_le_bytes());
                     out.extend_from_slice(&scaled_u32(speed * 1000.0).to_le_bytes());
-                    totals.max_speed = totals.max_speed.max(*speed);
+                    totals.max_speed = Some(totals.max_speed.map_or(*speed, |m| m.max(*speed)));
                 }
                 None => {
                     out.extend_from_slice(&INVALID_UINT16.to_le_bytes());
@@ -307,17 +392,11 @@ impl FfiRecordingFit {
     fn lap_figures(
         &self,
         windows: &StreamWindows,
+        distances: &[f64],
         lap: &FfiRecordingLap,
         moving: f64,
     ) -> LapFigures {
-        let at = |i: usize| {
-            self.streams
-                .distance
-                .get(i)
-                .copied()
-                .filter(|d| d.is_finite())
-                .unwrap_or(0.0)
-        };
+        let at = |i: usize| distances.get(i).copied().filter(|d| d.is_finite());
         let start = lap.start_index as usize;
         let samples = self.streams.time.len();
         let Some(end) = lap
@@ -326,26 +405,26 @@ impl FfiRecordingFit {
             .filter(|e| *e >= start && start < samples)
         else {
             return LapFigures {
-                distance: 0.0,
-                avg_speed: 0.0,
+                distance: None,
+                avg_speed: None,
                 window: FfiRecordingWindowSummary::EMPTY,
             };
         };
-        let before = start.checked_sub(1).map_or(0.0, at);
-        let distance = (at(end) - before).max(0.0);
-        let avg_speed = if moving > 0.0 { distance / moving } else { 0.0 };
+        let before = start.checked_sub(1).map_or(Some(0.0), at);
+        let distance = at(end)
+            .zip(before)
+            .map(|(end, before)| (end - before).max(0.0));
+        let avg_speed = distance
+            .map(|d| if moving > 0.0 { d / moving } else { 0.0 })
+            .filter(|v| v.is_finite());
         LapFigures {
             distance,
-            avg_speed: if avg_speed.is_finite() {
-                avg_speed
-            } else {
-                0.0
-            },
+            avg_speed,
             window: windows.summary(start, end),
         }
     }
 
-    fn write_laps(&self, out: &mut Vec<u8>) {
+    fn write_laps(&self, out: &mut Vec<u8>, distances: &[f64]) {
         definition(
             out,
             4,
@@ -366,7 +445,7 @@ impl FfiRecordingFit {
         let mut moving_start = 0.0;
         for lap in &self.laps {
             let moving = (lap.moving_end_time - moving_start).max(0.0);
-            let figures = self.lap_figures(&windows, lap, moving);
+            let figures = self.lap_figures(&windows, distances, lap, moving);
             out.push(4);
             out.extend_from_slice(&self.fit_time(lap.end_time).to_le_bytes());
             out.extend_from_slice(&self.fit_time(lap.start_time).to_le_bytes());
@@ -376,8 +455,8 @@ impl FfiRecordingFit {
             out.extend_from_slice(&scaled_u32(moving * 1000.0).to_le_bytes());
             moving_start = lap.moving_end_time;
             let window = &figures.window;
-            out.extend_from_slice(&scaled_u32(figures.distance * 100.0).to_le_bytes());
-            out.extend_from_slice(&short(figures.avg_speed * 1000.0).to_le_bytes());
+            out.extend_from_slice(&distance_field(figures.distance).to_le_bytes());
+            out.extend_from_slice(&short_or_invalid(figures.avg_speed, 1000.0).to_le_bytes());
             out.push(byte_or_invalid(window.avg_heartrate));
             out.extend_from_slice(&short_or_invalid(window.avg_power, 1.0).to_le_bytes());
             out.push(byte_or_invalid(
@@ -387,7 +466,8 @@ impl FfiRecordingFit {
     }
 
     /// Gain and loss over the altitude readings, by the engine's rule.
-    fn climbing(&self) -> (f64, f64) {
+    /// Nothing where no altitude was read, so no climb was measured.
+    fn climbing(&self) -> Option<(f64, f64)> {
         let points: Vec<GpsPoint> = self
             .streams
             .altitude
@@ -399,24 +479,34 @@ impl FfiRecordingFit {
                 elevation: Some(*a),
             })
             .collect();
-        tracematch::geo_utils::elevation_stats(&points)
-            .map_or((0.0, 0.0), |(gain, loss, _)| (gain, loss))
+        if points.is_empty() {
+            return None;
+        }
+        Some(
+            tracematch::geo_utils::elevation_stats(&points)
+                .map_or((0.0, 0.0), |(gain, loss, _)| (gain, loss)),
+        )
     }
 
-    fn write_session(&self, out: &mut Vec<u8>, totals: &Totals, elapsed: f64, timer: f64) {
-        let total_distance = self
-            .streams
-            .distance
-            .last()
-            .copied()
-            .filter(|d| d.is_finite())
-            .unwrap_or(0.0);
-        let avg_speed = if timer > 0.0 {
-            total_distance / timer
+    fn write_session(
+        &self,
+        out: &mut Vec<u8>,
+        totals: &Totals,
+        distances: &[f64],
+        elapsed: f64,
+        timer: Option<f64>,
+    ) {
+        // A recording of no samples covered nothing; one whose samples carry no
+        // distance has not said how far it went.
+        let total_distance = if self.streams.time.is_empty() {
+            Some(0.0)
         } else {
-            0.0
+            distances.iter().rev().copied().find(|d| d.is_finite())
         };
-        let (gain, loss) = self.climbing();
+        let avg_speed = timer
+            .zip(total_distance)
+            .map(|(t, d)| if t > 0.0 { d / t } else { 0.0 });
+        let climb = self.climbing();
         let (sport, sub_sport) = crate::sport::to_fit(&self.activity_type);
         let (heart, power, cadence) = (&totals.heart, &totals.power, &totals.cadence);
 
@@ -450,27 +540,27 @@ impl FfiRecordingFit {
         out.extend_from_slice(&self.fit_time(elapsed).to_le_bytes());
         out.extend_from_slice(&self.fit_time(0.0).to_le_bytes());
         out.extend_from_slice(&scaled_u32(elapsed * 1000.0).to_le_bytes());
-        out.extend_from_slice(&scaled_u32(timer * 1000.0).to_le_bytes());
-        out.extend_from_slice(&scaled_u32(total_distance * 100.0).to_le_bytes());
+        out.extend_from_slice(&timer_field(timer).to_le_bytes());
+        out.extend_from_slice(&distance_field(total_distance).to_le_bytes());
         out.push(sport);
         out.push(sub_sport);
-        out.extend_from_slice(&short(avg_speed * 1000.0).to_le_bytes());
-        out.extend_from_slice(&short(totals.max_speed * 1000.0).to_le_bytes());
+        out.extend_from_slice(&short_or_invalid(avg_speed, 1000.0).to_le_bytes());
+        out.extend_from_slice(&short_or_invalid(totals.max_speed, 1000.0).to_le_bytes());
         out.push(byte_or_invalid(heart.average()));
         out.push(byte_or_invalid(heart.maximum()));
         out.push(byte_or_invalid(cadence.average()));
         out.push(byte_or_invalid(cadence.maximum()));
         out.extend_from_slice(&short_or_invalid(power.average(), 1.0).to_le_bytes());
         out.extend_from_slice(&short_or_invalid(power.maximum(), 1.0).to_le_bytes());
-        out.extend_from_slice(&short(gain).to_le_bytes());
-        out.extend_from_slice(&short(loss).to_le_bytes());
+        out.extend_from_slice(&short_or_invalid(climb.map(|c| c.0), 1.0).to_le_bytes());
+        out.extend_from_slice(&short_or_invalid(climb.map(|c| c.1), 1.0).to_le_bytes());
         out.extend_from_slice(&0u16.to_le_bytes()); // first_lap_index
         out.extend_from_slice(
             &(self.laps.len().min(usize::from(u16::MAX - 1)) as u16).to_le_bytes(),
         );
     }
 
-    fn write_activity(&self, out: &mut Vec<u8>, elapsed: f64, timer: f64) {
+    fn write_activity(&self, out: &mut Vec<u8>, elapsed: f64, timer: Option<f64>) {
         definition(
             out,
             6,
@@ -486,7 +576,7 @@ impl FfiRecordingFit {
         );
         out.push(6);
         out.extend_from_slice(&self.fit_time(elapsed).to_le_bytes());
-        out.extend_from_slice(&scaled_u32(timer * 1000.0).to_le_bytes());
+        out.extend_from_slice(&timer_field(timer).to_le_bytes());
         out.extend_from_slice(&1u16.to_le_bytes());
         out.push(ACTIVITY_MANUAL);
         out.push(EVENT_ACTIVITY);
@@ -720,6 +810,64 @@ mod tests {
         assert_eq!(number(session, "total_distance"), Some(0.0));
     }
 
+    /// Scenario: an activity synced before its series were fetched holds a
+    /// time and a heart rate and nothing else.
+    ///
+    /// Expected behaviour: no distance, speed or climb is written as zero; the
+    /// records and the session carry the invalid value for each.
+    #[test]
+    fn a_recording_with_no_distance_speed_or_altitude_writes_none_of_them() {
+        let mut s = streams(vec![0.0, 1.0, 2.0]);
+        s.heartrate = vec![120.0, 121.0, 122.0];
+        let mut fit = recording("Ride", s);
+        fit.laps = vec![lap(0.0, 2.0, 2.0)];
+        let file = fit.to_fit();
+
+        for row in raw_fields(&file, 20) {
+            assert_eq!(field(&row, 5), u64::from(INVALID_UINT32));
+        }
+        let lap_row = &raw_fields(&file, 19)[0];
+        assert_eq!(field(lap_row, 9), u64::from(INVALID_UINT32));
+        assert_eq!(field(lap_row, 13), u64::from(INVALID_UINT16));
+
+        let session = &raw_fields(&file, 18)[0];
+        assert_eq!(field(session, 9), u64::from(INVALID_UINT32));
+        for number in [14, 15, 22, 23] {
+            assert_eq!(
+                field(session, number),
+                u64::from(INVALID_UINT16),
+                "field {number}"
+            );
+        }
+        let session = session_of(&file);
+        assert_eq!(number(&session, "total_distance"), None);
+        assert_eq!(number(&session, "avg_speed"), None);
+        assert_eq!(number(&session, "max_speed"), None);
+        assert_eq!(number(&session, "total_ascent"), None);
+        assert_eq!(number(&session, "total_descent"), None);
+        for record in of_kind(&decode(&file), MesgNum::Record) {
+            assert_eq!(number(record, "distance"), None);
+        }
+    }
+
+    /// Scenario: a track with no distance series, the state before the series
+    /// backfill reaches an activity.
+    ///
+    /// Expected behaviour: the running distance is taken along the track, so
+    /// the last record and the session agree on how far it went.
+    #[test]
+    fn a_track_with_no_distance_series_is_measured_along_its_line() {
+        let mut fit = ride(5);
+        fit.streams.distance.clear();
+        let file = fit.to_fit();
+        let records = decode(&file);
+        let rows = of_kind(&records, MesgNum::Record);
+        assert_eq!(number(rows[0], "distance"), Some(0.0));
+        let last = number(rows[4], "distance").expect("the last record has a distance");
+        assert!(last > 40.0 && last < 80.0, "{last}");
+        assert_eq!(number(&session_of(&file), "total_distance"), Some(last));
+    }
+
     /// Expected behaviour: each record is one fixed-width message, so the
     /// file grows by that width for each sample and 10,000 samples are
     /// written whole.
@@ -859,6 +1007,23 @@ mod tests {
         );
     }
 
+    /// Scenario: a recording whose pause could not be measured.
+    ///
+    /// Expected behaviour: the session and activity timers and the average
+    /// speed are written as invalid, not as the whole elapsed time.
+    #[test]
+    fn an_unmeasured_pause_writes_the_timer_and_average_speed_as_invalid() {
+        let mut s = streams(vec![0.0, 50.0, 100.0]);
+        s.distance = vec![0.0, 400.0, 600.0];
+        let mut fit = recording("Ride", s);
+        fit.paused_seconds = f64::NAN;
+        let file = fit.to_fit();
+        let session = &raw_fields(&file, 18)[0];
+        assert_eq!(field(session, 8), u64::from(u32::MAX));
+        assert_eq!(field(session, 14), u64::from(u16::MAX));
+        assert_eq!(field(session, 7), 100_000);
+    }
+
     /// Scenario: a phone's GPS altitude on a gentle 10 m rise, every fix off
     /// by 1.5 m one way and then the other. Summing each positive step reads
     /// well over 300 m of climbing.
@@ -887,7 +1052,6 @@ mod tests {
             (vec![f64::NAN, 450.0, 454.0, 458.0], 4.0),
             (vec![450.0, f64::NAN, 454.0, 458.0], 4.0),
             (vec![450.0, 454.0, 458.0, f64::NAN], 4.0),
-            (vec![f64::NAN, f64::NAN], 0.0),
             (vec![0.0, 4.0, 8.0], 4.0),
         ] {
             let mut s = streams((0..altitude.len()).map(|i| i as f64).collect());

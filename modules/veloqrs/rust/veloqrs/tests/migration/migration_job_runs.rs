@@ -18,7 +18,8 @@ use rusqlite::Connection;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 use veloqrs::persistence::job_runs::{
-    BackgroundJob, FfiRunEnd, JobRun, RunOutcome, job_run_history, job_runs, record_job_run,
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, job_run_history,
+    job_run_items, job_runs, record_job_run, record_job_run_items,
 };
 
 fn upgrade_from(version: u32) {
@@ -296,6 +297,12 @@ fn every_released_library_keeps_its_runs_and_reads_their_end_as_not_known() {
         }
         for entry in job_run_history(&conn, 50).unwrap() {
             assert_eq!((entry.ended_because, entry.left), (None, None));
+            assert_eq!(
+                job_run_items(&conn, entry.id.0).unwrap(),
+                None,
+                "{}: a run from before reads its items as not recorded",
+                release.name
+            );
         }
 
         record_share_spent(&conn);
@@ -310,6 +317,30 @@ fn every_released_library_keeps_its_runs_and_reads_their_end_as_not_known() {
             "{}",
             release.name
         );
+
+        record_job_run_items(
+            &conn,
+            &JobRun {
+                job: BackgroundJob::PartRederive,
+                finished_at: veloqrs::WholeNumber(1_792_000_100_000),
+                outcome: RunOutcome::Complete,
+                handled: 1,
+                added: 0,
+                changed: 1,
+                retired: 0,
+                failed: 0,
+                ended_because: Some(FfiRunEnd::Finished),
+                left: Some(0),
+            },
+            None,
+            &[RunItem::activity(RunItemRole::Changed, "i1")],
+        );
+        let newest = job_run_history(&conn, 1).unwrap().remove(0);
+        let items = job_run_items(&conn, newest.id.0)
+            .unwrap()
+            .expect("a run after the upgrade keeps its items");
+        let changed: Vec<_> = items.items.iter().map(|item| item.id.as_str()).collect();
+        assert_eq!(changed, ["i1"], "{}", release.name);
     }
 }
 

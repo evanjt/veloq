@@ -24,11 +24,13 @@ import {
 } from '../explore';
 import { SPORT_FAMILIES, familyLabel } from '../families';
 import { settledNow } from '../fitness';
-import { totalClock, dayText, dayTextOf, groupedNumber, km, kmh } from '../format';
+import { climb, totalClock, dayText, dayTextOf, groupedNumber, km, kmh } from '../format';
 import { Preview } from '../ObjectPreview';
 import { go } from '../router';
 import { Reading } from '../shell/StatePanes';
-import { Button, Chip, ChipGroup, PageHeader, PreviewFrame, Select } from '../ui';
+import { Button, Chip, ChipGroup, DataTable, PageHeader, PreviewFrame, Select } from '../ui';
+import type { Column } from '../ui/DataTable';
+import { useTableLabels } from '../tableLabels';
 import { PeriodPicker } from '../ui/PeriodPicker';
 import { useRead } from '../useRead';
 import type { Methods } from '../schema';
@@ -44,11 +46,14 @@ export function figureText(axis: Axis, value: number): string {
       return totalClock(value) ?? '';
     case 'averageSpeed':
       return kmh(value) ?? '';
+    case 'climb':
+      return climb(value) ?? '';
     case 'date':
       return dayText(value / 1000);
+    case 'intensity':
+      return `${Math.round(value)}%`;
     case 'efficiencyFactor':
     case 'decoupling':
-    case 'intensity':
       return String(Math.round(value * 100) / 100);
     default:
       return groupedNumber(Math.round(value));
@@ -181,6 +186,9 @@ function Body({ answer, choices }: { answer: Answer; choices: ExploreChoices }) 
           hovered={hovered}
           onHover={setHovered}
           onOpen={setOpened}
+          onToggle={(id) =>
+            setSelected(held.includes(id) ? held.filter((one) => one !== id) : [...held, id])
+          }
           onBox={(box, add) => setSelected(applyBox(held, boxSelection(points, box), add))}
           onClear={() => setSelected([])}
         />
@@ -227,6 +235,7 @@ function Body({ answer, choices }: { answer: Answer; choices: ExploreChoices }) 
           selected={held}
           onHover={setHovered}
           onOpen={setOpened}
+          onSelect={setSelected}
         />
       </div>
       <PreviewFrame id="explore-preview" label={t('connectPage.explore.preview')}>
@@ -248,48 +257,59 @@ function ExploreTable(props: {
   selected: readonly string[];
   onHover: (id: string | null) => void;
   onOpen: (id: string) => void;
+  onSelect: (ids: string[]) => void;
 }) {
   const { t } = useTranslation();
-  const head = (key: SortKey, label: string) => (
-    <th
-      scope="col"
-      aria-sort={
-        props.sort.key === key ? (props.sort.dir === 'asc' ? 'ascending' : 'descending') : 'none'
-      }
-    >
-      <Button variant="ghost" size="sm" onClick={() => props.onSort(key)}>
-        {label}
-      </Button>
-    </th>
-  );
+  const labels = useTableLabels();
+  const columns: Column<Point>[] = [
+    {
+      key: 'name',
+      header: t('connectPage.explore.name'),
+      primary: true,
+      sortable: true,
+      cell: (p) => p.name,
+      text: (p) => p.name,
+    },
+    {
+      key: 'date',
+      header: t('connectPage.explore.figure.date'),
+      sortable: true,
+      cell: (p) => dayTextOf(p.start),
+    },
+    {
+      key: 'x',
+      header: props.xName,
+      numeric: true,
+      sortable: true,
+      cell: (p) => figureText(props.x, p.x),
+    },
+    {
+      key: 'y',
+      header: props.yName,
+      numeric: true,
+      sortable: true,
+      cell: (p) => figureText(props.y, p.y),
+    },
+  ];
   return (
-    <table className="explore-table">
-      <thead>
-        <tr>
-          {head('name', t('connectPage.explore.name'))}
-          {head('date', t('connectPage.explore.figure.date'))}
-          {head('x', props.xName)}
-          {head('y', props.yName)}
-        </tr>
-      </thead>
-      <tbody>
-        {props.rows.map((p) => (
-          <tr
-            key={p.id}
-            data-id={p.id}
-            data-hot={props.hovered === p.id || undefined}
-            aria-selected={props.selected.includes(p.id)}
-            onPointerEnter={() => props.onHover(p.id)}
-            onPointerLeave={() => props.onHover(null)}
-            onClick={() => props.onOpen(p.id)}
-          >
-            <th scope="row">{p.name}</th>
-            <td>{dayTextOf(p.start)}</td>
-            <td>{figureText(props.x, p.x)}</td>
-            <td>{figureText(props.y, p.y)}</td>
-          </tr>
-        ))}
-      </tbody>
-    </table>
+    <DataTable
+      label={t('connectPage.explore.chartLabel', { y: props.yName, x: props.xName })}
+      tableClassName="explore-table"
+      labels={labels}
+      columns={columns}
+      rows={props.rows}
+      rowKey={(p) => p.id}
+      rowProps={(p) => ({ 'data-id': p.id })}
+      sort={{ key: props.sort.key, direction: props.sort.dir }}
+      onSort={(key) => props.onSort(key as SortKey)}
+      rowAction="select"
+      selectable
+      selectedKeys={props.selected}
+      onSelectionChange={(rows) => props.onSelect(rows.map((p) => p.id))}
+      onRowClick={(p) => props.onOpen(p.id)}
+      onRowHover={(p) => props.onHover(p ? p.id : null)}
+      litKey={props.hovered}
+      onOpen={(p) => props.onOpen(p.id)}
+    />
   );
 }

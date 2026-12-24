@@ -57,6 +57,8 @@ export function keptReason(): KeptReason | null {
  */
 export async function finishStrengthSession(input: {
   name: string;
+  /** The athlete changed the name field, rather than leaving the suggestion. */
+  nameTyped?: boolean;
   rpe: number | null;
   ownerId: string;
   saveAsWorkout?: boolean;
@@ -73,7 +75,7 @@ export async function finishStrengthSession(input: {
   if (!entry) return { kind: 'noSets' };
   endStrengthSurfaces();
   // The feed, the week and the heatmap read the engine's row, which the finish does not write.
-  const engineActivityId = await writeProvisionalActivity(entry);
+  const engineActivityId = await writeProvisionalActivity({ ...entry, nameTyped: input.nameTyped ?? false });
   if (input.lineId && engineActivityId) {
     try {
       fitness.changeWeekPlan(

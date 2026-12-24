@@ -380,6 +380,11 @@ impl PersistentEngine {
         // are taken back and this run writes the ingest's own. They go before
         // the key is held, which every ledger row written from here carries.
         let ingest_open = from_detect && self.identity.ingest_base().is_some();
+        // The ingest's first save finds the catalogue the ingest began on, and
+        // keeps how it showed each section for the runs after it.
+        if ingest_open {
+            self.identity.record_ingest_shown(&tx);
+        }
         let ledger_from = if ingest_open {
             self.identity.take_back_superseded(&tx)?;
             Some(identity::ledger_marks(&tx)?)
@@ -468,11 +473,15 @@ impl PersistentEngine {
         // What an adoption is about to replace: the line, reference and length
         // each derived section holds now. The identity apply fires no event
         // for a line it adopts outright, so the comparison after the insert is
-        // the only place a changed extent can be seen.
-        let outgoing: HashMap<String, OutgoingShape> = if from_detect {
-            outgoing_shapes(&tx)?
-        } else {
+        // the only place a changed extent can be seen. An open ingest replays
+        // from the registry it began on, and the rows here are its last
+        // provisional run's, so the shapes are that registry's.
+        let outgoing: HashMap<String, OutgoingShape> = if !from_detect {
             HashMap::new()
+        } else if let Some(base) = self.identity.ingest_base_sections().filter(|_| ingest_open) {
+            outgoing_shapes_held(&tx, base)?
+        } else {
+            outgoing_shapes(&tx)?
         };
 
         // Which section shows each typed name before the wipe, to say so when a
@@ -916,13 +925,18 @@ impl PersistentEngine {
             params![crate::persistence::indicators::SHOWN_NAMES_STAMP_KEY],
         )?;
 
-        if let Some(before) = names_before {
-            let after = named::compute::compute_overlay(&tx);
+        // The names the catalogue shows once written, which every ledger row
+        // below stores as its section's name at the change.
+        let names_after = names_before
+            .as_ref()
+            .map(|_| named::compute::compute_overlay(&tx));
+        if let (Some(before), Some(after)) = (&names_before, &names_after) {
             if before.by_section != after.by_section {
                 crate::persistence::indicators::move_shown_names_stamp(&tx)?;
             }
-            history::record_name_moves_on(&tx, &before, &after)?;
+            history::record_name_moves_on(&tx, before, after)?;
         }
+        let shown_names = names_after.as_ref().map(|after| &after.by_section);
 
         // A restore that is still landing the rides its record was cut from
         // carries each section's ledger, so a change a detect finds then is
@@ -934,6 +948,22 @@ impl PersistentEngine {
         // catalogue they narrate. A geometry-bearing event versions its
         // polyline first and the history row links the version.
         for event in events {
+            // The lengths and the part that moved are measured here, where
+            // both lines are in hand, so a later prune of the older one
+            // cannot change what the row says.
+            let measured = matches!(event.kind, "recut" | "split");
+            let before = if measured {
+                history::pooled::newest_stored_line(&tx, &event.real_id)
+            } else {
+                Vec::new()
+            };
+            let split_line = self
+                .sections
+                .iter()
+                .find(|section| section.id == event.real_id)
+                .map(|section| section.polyline.as_slice())
+                .unwrap_or_default();
+            let after = event.geometry.as_deref().unwrap_or(split_line);
             let version = match &event.geometry {
                 Some(polyline) => Some(history::record_geometry_on(
                     &tx,
@@ -947,18 +977,19 @@ impl PersistentEngine {
                 )?),
                 None => None,
             };
-            history::append_history_on(
-                &tx,
-                &event.real_id,
-                event.kind,
-                event.details.as_deref(),
-                version,
-                None,
-            )?;
+            let mut draft =
+                changes::ChangeDraft::new(&event.real_id, event.kind, changes::Actor::Detector)
+                    .details(event.details.clone())
+                    .version(version)
+                    .names(shown_names);
+            if measured {
+                draft = draft.lines(&before, after);
+            }
+            changes::write_change_on(&tx, draft)?;
             // A re-cut re-bases the PR on the new extent. When that moves
             // the record, the ledger says so beside the re-cut, labelled
             // against the current extent: the old time was over other ground.
-            if event.kind == "recut" {
+            if event.kind == "recut" || (event.kind == "split" && event.geometry.is_some()) {
                 history::record_pr_rebase_on(&tx, &event.real_id, event.details.as_deref())?;
             }
         }
@@ -976,7 +1007,7 @@ impl PersistentEngine {
                 if narrated.contains(section.id.as_str()) {
                     continue;
                 }
-                record_adoption(&tx, section, outgoing)?;
+                write_adoption_on(&tx, section, outgoing, shown_names)?;
             }
         }
 

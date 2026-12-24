@@ -149,6 +149,7 @@ fn test_ready_many_starts_again_once_the_job_ended() {
     job.end(
         crate::persistence::engine_install(),
         crate::persistence::job_runs::FfiRunEnd::Stopped,
+        &[],
     );
     assert!(job.begin(1).is_ok());
 }
@@ -199,6 +200,25 @@ fn recorded_run() -> Option<crate::persistence::job_runs::JobRun> {
     .expect("engine")
 }
 
+/// The activity ids the last recorded fetch-again run names in `role`.
+fn recorded_items(role: crate::persistence::job_runs::RunItemRole) -> Vec<String> {
+    use crate::persistence::job_runs::{BackgroundJob, job_run_history_of, job_run_items};
+    with_persistent_engine(|engine| {
+        let newest = job_run_history_of(&engine.db, BackgroundJob::ActivityRefetch, 1)
+            .expect("read history")
+            .remove(0);
+        job_run_items(&engine.db, newest.id.0)
+            .expect("read items")
+            .expect("the run kept its items")
+            .items
+            .into_iter()
+            .filter(|item| item.role == role)
+            .map(|item| item.id)
+            .collect()
+    })
+    .expect("engine")
+}
+
 #[test]
 fn test_ready_many_records_a_run_with_its_failures_when_stopped_with_some_left() {
     use crate::persistence::job_runs::RunOutcome;
@@ -225,6 +245,10 @@ fn test_ready_many_records_a_run_with_its_failures_when_stopped_with_some_left()
     let recorded = recorded_run().expect("the run is recorded");
     assert_eq!(recorded.outcome, RunOutcome::Stopped);
     assert_eq!((recorded.handled, recorded.failed), (1, 1));
+    use crate::persistence::job_runs::RunItemRole;
+    assert_eq!(recorded_items(RunItemRole::Trigger), ["r0", "r1", "r2"]);
+    assert_eq!(recorded_items(RunItemRole::Failed), ["r1"]);
+    assert!(recorded_items(RunItemRole::Changed).is_empty());
 }
 
 #[test]
@@ -244,4 +268,48 @@ fn test_ready_many_records_a_complete_run_when_every_activity_is_readied() {
     let recorded = recorded_run().expect("the run is recorded");
     assert_eq!(recorded.outcome, RunOutcome::Complete);
     assert_eq!((recorded.handled, recorded.failed), (2, 0));
+    let changed = recorded_items(crate::persistence::job_runs::RunItemRole::Changed);
+    assert_eq!(changed, ["r0", "r2"]);
+}
+
+#[test]
+fn test_ready_many_stops_at_the_first_refusal_and_leaves_the_rest() {
+    use crate::persistence::job_runs::RunOutcome;
+    let _guard = serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("ready-many.db");
+    faulted_library();
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path_matches(r"^/activity/r0");
+        then.status(429).header("retry-after", "0").body("{}");
+    });
+    let later = server.mock(|when, then| {
+        when.method(GET).path_matches(r"^/activity/r[12]");
+        then.status(200).json_body(json!([]));
+    });
+    let job = ReadyMany::default();
+    job.begin(3).expect("starts");
+
+    run(&job, &server, &ids(), &|| {});
+
+    assert_eq!(
+        job.progress(),
+        FfiReadyManyProgress {
+            running: false,
+            done: 0,
+            failed: 0,
+            left: 3
+        }
+    );
+    let recorded = recorded_run().expect("the run is recorded");
+    assert_eq!(recorded.outcome, RunOutcome::Stopped);
+    assert_eq!(
+        recorded.ended_because,
+        Some(crate::persistence::job_runs::FfiRunEnd::ServerWait)
+    );
+    assert!(
+        fault_of("r2").is_some_and(|f| f.message == "streams: earlier fault"),
+        "an activity never asked for keeps its fault"
+    );
+    assert_eq!(later.calls(), 0, "the walk went no further");
 }

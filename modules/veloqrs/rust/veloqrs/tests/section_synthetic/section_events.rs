@@ -203,6 +203,15 @@ fn a_corridor_that_forks_months_later_records_each_change_once() {
         let formed = kinds(&rows).iter().filter(|k| **k == "formed").count();
         assert_eq!(formed, 1, "{id}: formed once, ledger {:?}", kinds(&rows));
         assert_written_once_and_decodable(&engine, id);
+        for split in rows.iter().filter(|row| row.kind == "split") {
+            assert!(
+                !rows
+                    .iter()
+                    .any(|row| row.kind == "recut" && row.at == split.at),
+                "{id}: one split wrote a split row and a re-cut row, ledger {:?}",
+                kinds(&rows)
+            );
+        }
         fired.extend(rows.iter().map(|row| row.kind.clone()));
     }
     assert!(

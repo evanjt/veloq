@@ -342,7 +342,7 @@ function OverlayChart({
         height={CHART_HEIGHT}
       />
       {chosenCount > MAX_COMPARED ? (
-        <p className="meta">{t('connectPage.overlay.firstTen', { count: chosenCount })}</p>
+        <p className="meta">{t('connectPage.overlay.firstTen', { chosen: chosenCount })}</p>
       ) : null}
       {overlay.reverse ? <p className="meta">{t('connectPage.overlay.reverse')}</p> : null}
       {overlay.missing.length > 0 ? (

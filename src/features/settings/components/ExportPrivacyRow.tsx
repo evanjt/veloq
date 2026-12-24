@@ -34,6 +34,10 @@ import { writeSettingNow, writeSettingsNow } from '@/shared/storage/settingsStor
 const HOME_LAT_KEY = '__export_home_lat';
 const HOME_LNG_KEY = '__export_home_lng';
 const RADIUS_KEY = '__export_privacy_radius_m';
+/** The radius the trim last had on, kept while the radius row reads 0 for off. */
+const LAST_RADIUS_KEY = '__export_privacy_last_radius_m';
+/** Set when the athlete chose to leave the start and end out with no home. */
+const HOME_CHOSEN_KEY = '__export_home_chosen';
 
 /** Measured: 100 m touches 2 sections of 177 and dissolves none. */
 const DEFAULT_RADIUS_M = 100;
@@ -58,12 +62,14 @@ function advisory<T>(what: string, read: () => T | null | undefined): T | null {
   }
 }
 
-/** The stored home and radius: three settings rows, with nothing else on the backup screen read. */
+/** The stored home, radius and what goes with them: five settings rows, with nothing else on the backup screen read. */
 function readStoredHome() {
   return {
     lat: settings.getSetting(HOME_LAT_KEY),
     lng: settings.getSetting(HOME_LNG_KEY),
     radius: settings.getSetting(RADIUS_KEY),
+    chosen: settings.getSetting(HOME_CHOSEN_KEY),
+    last: settings.getSetting(LAST_RADIUS_KEY),
   };
 }
 
@@ -84,11 +90,13 @@ export function HomePrivacyRow() {
   const openSheet = useSheetOpener();
   const readScreen = useEngineRead(['cutoverSettled']);
   const [generation, setGeneration] = useState(0);
-  const radius = useMemo(() => {
+  const trim = useMemo(() => {
     const stored = readScreen(readStoredHome);
     const homeSet = Boolean(stored.lat && stored.lng);
     const metres = Number(stored.radius ?? '0');
-    return homeSet && metres > 0 ? metres : 0;
+    // With no home, a radius the athlete chose leaves each end out, which the engine does too.
+    const trims = homeSet || stored.chosen != null;
+    return trims && metres > 0 ? { metres, aroundHome: homeSet } : null;
     // `generation` re-reads after the sheet closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `generation` is read by no line of the body, it only forces the re-read
   }, [readScreen, generation]);
@@ -104,8 +112,13 @@ export function HomePrivacyRow() {
       icon="home-map-marker"
       title={t('settings.exportPrivacyRowTitle', 'Leave home out')}
       subtitle={
-        radius > 0
-          ? formatElevation(radius, isMetric)
+        trim
+          ? trim.aroundHome
+            ? formatElevation(trim.metres, isMetric)
+            : t('settings.exportPrivacyEndsLeftOut', {
+                defaultValue: 'Start and end left out, {{radius}}',
+                radius: formatElevation(trim.metres, isMetric),
+              })
           : t('settings.exportPrivacyNotSet', 'Not set')
       }
       onPress={() => void open()}
@@ -129,11 +142,17 @@ export function ExportPrivacyRow() {
     const lng = data.lng;
     const hasHome = Boolean(lat && lng);
     const radius = Number(data.radius ?? '0');
+    const last = Number(data.last ?? '0');
     return {
       hasHome,
       home: lat && lng ? { lat: Number(lat), lng: Number(lng) } : null,
       radius,
-      enabled: radius > 0,
+      // The radius the switch turns back on, held while the trim is off.
+      last: last > 0 ? last : null,
+      // No radius row is a question never answered, which the engine answers by cutting each end.
+      unanswered: data.radius == null,
+      // With no home, a chosen radius cuts the ends, so it is on whether or not a home is set.
+      enabled: radius > 0 && (hasHome || data.chosen != null),
       // Clustering every ride's start is worked out only for the sheet that offers it.
       suggestion: hasHome
         ? null
@@ -165,7 +184,8 @@ export function ExportPrivacyRow() {
     return suggestion ? [suggestion.longitude, suggestion.latitude] : null;
   }, [home, suggestion]);
   // Off, the row describes and draws the radius the switch would turn back on.
-  const mapRadius = activeRadius > 0 ? activeRadius : (radius ?? DEFAULT_RADIUS_M);
+  const mapRadius =
+    activeRadius > 0 ? activeRadius : (radius ?? stored.last ?? DEFAULT_RADIUS_M);
 
   // Measured at the radius the map draws, so off it still shows the zone the
   // switch would apply; the count is only worded when the trim is on.
@@ -197,13 +217,18 @@ export function ExportPrivacyRow() {
 
   const handleToggle = useCallback(
     (next: boolean) => {
-      // A radius with no home trims nothing, so the switch does not move until
-      // there is one. Off is a zero radius, which is the engine's own off.
-      if (!confirmed) return;
-      const next_m = next ? mapRadius : 0;
-      if (!writeSettingNow(RADIUS_KEY, String(next_m))) return;
+      // Off is a zero radius, which is the engine's own off, and needs no home. On needs one,
+      // since a radius with no home and no choice trims nothing.
+      if (next && !confirmed) return;
+      if (next) {
+        if (!writeSettingNow(RADIUS_KEY, String(mapRadius))) return;
+        setRadius(mapRadius);
+      } else {
+        // The radius being left is kept beside the zero, so the switch can put it back.
+        if (!writeSettingsNow({ [RADIUS_KEY]: '0', [LAST_RADIUS_KEY]: String(mapRadius) })) return;
+        setRadius(mapRadius);
+      }
       setToggled(next);
-      if (next) setRadius(next_m);
     },
     [confirmed, mapRadius]
   );
@@ -224,7 +249,13 @@ export function ExportPrivacyRow() {
         description={
           confirmed
             ? undefined
-            : mapHome
+            : enabled
+              ? t('settings.exportPrivacyEndsDescription', {
+                  defaultValue:
+                    'The start and end of every activity file are left out, {{radius}} each. Set a home to trim around it instead.',
+                  radius: formatElevation(activeRadius, isMetric),
+                })
+              : mapHome
               ? t(
                   'settings.exportPrivacyNeedsHome',
                   'Off until a home is set. Use the suggested place below, or tap the map.'
@@ -233,7 +264,7 @@ export function ExportPrivacyRow() {
         }
         value={enabled}
         onValueChange={handleToggle}
-        disabled={!confirmed}
+        disabled={!confirmed && !enabled}
         accessory={
           <InfoButton
             testID="export-privacy-info"
@@ -295,10 +326,15 @@ export function ExportPrivacyRow() {
                 total: preview.withTrack,
                 radius: formatElevation(activeRadius, isMetric),
               })
-            : t(
-                'settings.exportPrivacyNothingTrimmed',
-                'Nothing is trimmed. Exports carry the full track.'
-              )}
+            : stored.unanswered
+              ? t(
+                  'settings.exportPrivacyUnanswered',
+                  'Not chosen yet. Until you choose, each activity file leaves out its start and end.'
+                )
+              : t(
+                  'settings.exportPrivacyNothingTrimmed',
+                  'Nothing is trimmed. Exports carry the full track.'
+                )}
         </Txt>
       ) : null}
 

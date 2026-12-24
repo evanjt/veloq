@@ -450,7 +450,6 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     ledgerChanges: [],
     intervalsId: a.id,
     poolSwim: a.sport.family === 'water' && !a.sport.gps ? poolSwim(a) : null,
-    hrvBeatIntervals: [],
     syncFailure: null,
     heldBack: null,
     stub: 'notStub',
@@ -464,6 +463,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     seriesOrigin: 'intervals',
     seriesComputedHere: false,
     suppliedParts: [],
+    filledSeries: [],
     serverFigures: true,
     heatmapHidden: false,
     replacedClimb: null,
@@ -498,7 +498,7 @@ function activityRecord(a: DemoActivity): Result<'activity.record'> {
       maxPower: a.avgPower ? Math.round(a.avgPower * 3.1) : null,
       calories: Math.round(a.seconds * 0.2),
       trainingLoad: a.load,
-      intensity: a.avgPower ? Math.round((a.avgPower / 252) * 100) / 100 : null,
+      intensity: a.avgPower ? Math.round((a.avgPower / 252) * 1000) / 10 : null,
       ftp: a.avgPower ? 252 : null,
       eftp: a.avgPower ? 249 : null,
       trimp: Math.round(a.load * 1.4),
@@ -1047,6 +1047,14 @@ function performanceData(
 
 function routeAttempts(index: number): Result<'route.attempts'> {
   const list = onRoute(index);
+  // The engine's place and gap: a place is one more than the attempts that took less time, a tie
+  // for first shows second, and a lone attempt has none.
+  const quickest = Math.min(...list.map((a) => a.seconds));
+  const placeOf = (seconds: number) => {
+    if (list.length < 2) return null;
+    const place = 1 + list.filter((a) => a.seconds < seconds).length;
+    return place === 1 && list.filter((a) => a.seconds === seconds).length > 1 ? 2 : place;
+  };
   const performances = list.map((a, at) => ({
     activityId: a.id,
     name: a.name,
@@ -1063,6 +1071,8 @@ function routeAttempts(index: number): Result<'route.attempts'> {
     matchPercentage: 97,
     outsideDistanceBand: false,
     isRecord: false,
+    rank: placeOf(a.seconds),
+    gap: a.seconds - quickest,
   }));
   const best = performances.reduce(
     (x, y) => (y.movingTime < x.movingTime ? y : x),
@@ -1391,7 +1401,7 @@ function sectionDetail(index: number): Result<'section.detail'> {
         centerLng: (part[0] as [number, number])[1],
       })),
     missingTimeStreamIds: [],
-    history: history.history,
+    historyCount: history.history.length,
     geometryVersions: history.geometryVersions,
     imagerySharp: null,
     pinnedVersion: null,

@@ -1,22 +1,40 @@
 /**
  * Images the map surfaces register with MapLibre.
  *
- * The trophy is a black silhouette registered as an SDF, so a symbol layer can
- * tint it gold. Inlining it as base64 keeps the page self-contained: a WebView
- * served from a data URL has no origin to resolve a relative asset against.
+ * The other icons are inlined as base64, which keeps the page self-contained:
+ * a WebView served from a data URL has no origin to resolve a relative asset
+ * against.
  */
-import type { MapImageSpec } from '@/features/maps/lib/htmlBuilders';
+import type { MapImageSpec, MapUriImageSpec } from '@/features/maps/lib/htmlBuilders';
+import { TROPHY_BOX, TROPHY_PATH } from '@/shared/ui/goldTrophyShape';
+import { trophyMetal } from '@/theme';
 
-export const TROPHY_ICON_ID = 'trophy';
+/** The trophy's drawn side in device pixels, and how many of them make a CSS pixel. */
+const TROPHY_SIZE = 96;
+const TROPHY_PIXEL_RATIO = 2;
 
-const TROPHY_BASE64 =
-  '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';
+/**
+ * The gold trophy, drawn by the page from the shared mark in the theme's metal. The id names the
+ * theme, so a theme change registers the other image and the layers point at it.
+ */
+export function trophyIcon(isDark: boolean): MapImageSpec {
+  const { top, bottom } = trophyMetal(isDark);
+  return {
+    id: trophyIconId(isDark),
+    drawn: {
+      path: TROPHY_PATH,
+      box: TROPHY_BOX,
+      top,
+      bottom,
+      size: TROPHY_SIZE,
+      pixelRatio: TROPHY_PIXEL_RATIO,
+    },
+  };
+}
 
-export const TROPHY_ICON: MapImageSpec = {
-  id: TROPHY_ICON_ID,
-  uri: `data:image/png;base64,${TROPHY_BASE64}`,
-  sdf: true,
-};
+export function trophyIconId(isDark: boolean): string {
+  return isDark ? 'trophy-dark' : 'trophy-light';
+}
 
 export const SECTION_START_ICON_ID = 'section-start';
 export const SECTION_END_ICON_ID = 'section-end';
@@ -32,13 +50,13 @@ const SECTION_START_BASE64 =
 const SECTION_END_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAAB1UlEQVR42u2bW2vDMAyFz1LT9LKN/P9f6YcubUKT7mEyFX3oxbE7GZ8DJlCK0PkiKxcUgKIoiqpXHy/+vwHg5GhRM4CzHJMCaABsALQCYGUUwCQABgCnZ0C4J4I6ADtZLYC1cQCjAHAAegESDaAR458A9gC2AsAZBXAWAEe1TQ/3KuGRkY0A2AuEnfzmIvpHbl0EwElVaOgJfQyARkq+lTO/UxDWRgGMylPYDu29fuAebA8nZteqGr4EiEUAR7UVBrVdncB4uQJWsjSMLYBvg41wkuOg8g35N0uuAvqSGdYKQGcMgL/J8Skt7eadIfNRSnE560o1nwrAf0LwSwOkvKHpSjOfGsA7IfhUgXLc0nalmM8FICcEnzpgzoeaNnG8IUeSVl9svE0EQAAEQAAEQAAEQAAEQAAEQAAEQAAEQAAEUJtyvhMcagbga64AX/MW8DX3gOLMpwRQpPlUAIo1nwJA0eZfBXBRazJofrrJcTGAWYKG+Vs9hQnYHZMbVb4h/6hJUW16xN+woVN3eVYHJXvJdbyBEVUBg6wjrnOBZ9gfle0l55B/9KxwOOuN2mcDyhiW/lHVEN0EZ1wHjWcJXsq4fC/r7jcD1X8wUf0nMxRFUVTN+gUw3IPArUxECQAAAABJRU5ErkJggg==';
 
-export const SECTION_START_ICON: MapImageSpec = {
+export const SECTION_START_ICON: MapUriImageSpec = {
   id: SECTION_START_ICON_ID,
   uri: `data:image/png;base64,${SECTION_START_BASE64}`,
   sdf: true,
 };
 
-export const SECTION_END_ICON: MapImageSpec = {
+export const SECTION_END_ICON: MapUriImageSpec = {
   id: SECTION_END_ICON_ID,
   uri: `data:image/png;base64,${SECTION_END_BASE64}`,
   sdf: true,
@@ -52,7 +70,7 @@ export const DIRECTION_ICON_ID = 'direction-chevron';
 const DIRECTION_BASE64 =
   'iVBORw0KGgoAAAANSUhEUgAAAEAAAABACAYAAACqaXHeAAADlklEQVR42tWba67jIAxGvxDoLGFmIbP/hfWSZH5MErmubSBPB8mq2ltV9xxMIMR0AP4C+AXgpUQir0tEEv0cYY5uDgCY5hjnGObIJH6UeBt/q/1uRqFRiKhEIq+WhECCtpEJyEzW2S2XBPQsNAnJkCBlAZTevxK+KEES0CpCygJNQL4B3pQQ539IgtdEJHZdkLKAC5B634WEyMYuheiN60MpCyQBd/a+KoEL0ET0FSIi+T0uwAv8lwRNQIsILqFnAgZn8B8SIhmPS2gigiGCSwhkCswO4VcJUYDvlNCyg0p4kSwA6X23jQuAIaArDJVFxCIBznt/FQAGDuGzGkFUxIt8F08RcHRLeECjApYbFwif0b9NStD5vnMuYaICagEndmMzVi5zk2MBUxQAa+GHhhVeeoqAyehhDt66vE2O4FfWaKQ1hdXAW1d4yRO8JaAGfOvyNjkQMGoCOHie53YJfM8cn+4Y71JnR6GXKbjV63sXOemOlOcdHgV4Ld3PuKNLd8IDiLEB/KxlbbpqvBPw9Y62B/CncBdYk+4tcrpKCXt+U1vHfL32AH7vhPciQYMfhWz4mAazcot71MXuquEgpfwwL/cHYYcrAAjxhCnuDgmTMc5FcE1A50BAq4RpC7gkwAt8i4RJAQ8G+Md1LuL/Q8Q7xvteCRzeBNX2PSPbwPC4hZUM8FDTy9a23pIBcCyASuDPGYqAxj4nAOdb1le0AP3RtxWvi79LCx6Gws6Vtpcp7n0G2M//PcFTCZntUvGYagWFh8HTchgqYmiQMHIBpVIYj/A/ioRB2cdUxVABlgSP8FyCJGIoDJWRC3gavCShSYQkIG64MN4JXxKRLRH8yW5tiZxH+FI2ZGH3a82APRI8wL8LErK296lViNUOB4/wTSIkAbUingCvSVivD1LdT22doGf4agmlqrC4U8Kd8DXDIe8pj4sPgH+XRFg1glvqBJ8A/8MFHF0n6BVelBBwfJ2gZ/ivCDi+TvAx8EsGiHtlxt5aTZ3gE+DXDDireYX/+O5ZdYJLy57hFwFH1wlifg/yuUt4ScARdYIjvsvlXcJjLpc/sk5weXDB32eP8Jiv2EfVCU6k96UjM9kbvCWgtU6QP6/TDk1lT/CSgC11gtJTWu3YXL55ZhCPzW2tE+TFCbUHJ/OGBctp54j31glqz+ito7P5hpnBPDq7tU5Q6/2aw9P5wpmheHhaG+dW3ZBUl/PI4/P/AC+43SI1JcTXAAAAAElFTkSuQmCC';
 
-export const DIRECTION_ICON: MapImageSpec = {
+export const DIRECTION_ICON: MapUriImageSpec = {
   id: DIRECTION_ICON_ID,
   uri: `data:image/png;base64,${DIRECTION_BASE64}`,
   sdf: true,

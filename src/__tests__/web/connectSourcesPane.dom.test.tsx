@@ -11,20 +11,84 @@
  */
 
 import { SourcesPane } from '../../../web/connect/SourcesPane';
+import { ReadError, type ReadState } from '../../../web/connect/query';
 import { renderConnect } from '../__shared__/connectMantine';
+
+// A read the phone has not answered: nothing held, nothing failed, and one on its way.
+const pending = (): ReadState<unknown> & { retry: () => void } => ({
+  data: undefined,
+  loading: true,
+  refreshing: false,
+  error: null,
+  retry: () => undefined,
+});
+
+// Each test sets the reads the pane asks for. Unset, a read is still out.
+const mockReads: Record<string, unknown> = {};
 
 jest.mock('../../../web/connect/useRead', () => ({
   ...jest.requireActual('../../../web/connect/useRead'),
-  useRead: () => ({ data: undefined, loading: false, error: null }),
+  useRead: (method: string) =>
+    mockReads[method] ?? {
+      data: undefined,
+      loading: true,
+      refreshing: false,
+      error: null,
+      retry: () => undefined,
+    },
 }));
+
+const answered = (data: object) => ({
+  data,
+  loading: false,
+  refreshing: false,
+  error: null,
+  retry: () => undefined,
+});
+
+const NO_GARMIN = { status: 'off', account: null, pull: null, removal: null, replaced: null };
+
+beforeEach(() => {
+  for (const key of Object.keys(mockReads)) delete mockReads[key];
+});
 
 describe('the Sources section', () => {
   it('reads an intervals.icu account never connected as not connected, with no name', () => {
+    mockReads['status.library'] = answered({ bySource: [], sources: [] });
+    mockReads['garmin.state'] = answered(NO_GARMIN);
     renderConnect(<SourcesPane reads={{} as never} query={[]} />);
     const row = document.getElementById('source-row-intervals') as HTMLElement;
     const cells = [...row.querySelectorAll('td')].map((cell) => cell.textContent);
     expect(cells[0]).toBe('connectPage.sourcesTable.states.notConnected');
     expect(cells[1]).toBe('');
+  });
+
+  it('reads both account rows as loading while the library and Garmin reads are out', () => {
+    mockReads['status.library'] = pending();
+    mockReads['garmin.state'] = pending();
+    renderConnect(<SourcesPane reads={{} as never} query={[]} />);
+    const stateOf = (id: string) =>
+      (document.getElementById(`source-row-${id}`) as HTMLElement).querySelectorAll('td')[0]
+        ?.textContent;
+    expect(stateOf('intervals')).toBe('connectPage.read.loading');
+    expect(stateOf('garmin')).toBe('connectPage.read.loading');
+    expect(document.body.textContent).not.toContain('connectPage.sourcesTable.states.notConnected');
+  });
+
+  it('shows a read error above the table when the library read fails', () => {
+    const retry = jest.fn();
+    mockReads['status.library'] = {
+      data: undefined,
+      loading: false,
+      refreshing: false,
+      error: new ReadError('failed', 'status.library'),
+      retry,
+    };
+    mockReads['garmin.state'] = answered(NO_GARMIN);
+    renderConnect(<SourcesPane reads={{} as never} query={[]} />);
+    const notice = document.querySelector('[data-read-error="failed"]');
+    expect(notice).not.toBeNull();
+    expect(document.body.textContent).not.toContain('connectPage.sourcesTable.states.notConnected');
   });
 
   it('says under the table where the wellness order is set', () => {

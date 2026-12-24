@@ -20,7 +20,7 @@ import {
   typedValue,
   type LiveAnswer,
 } from '../../../web/connect/liveSession';
-import { Checkbox } from '../../../web/connect/ui';
+import { Checkbox, TextField } from '../../../web/connect/ui';
 import { fakePhone } from '../__shared__/connectPhone';
 
 const set = (done: boolean) => ({
@@ -249,6 +249,12 @@ describe('the live session table', () => {
     return { phone, root, focused };
   }
 
+  // The kit's text field a cell is drawn with, which carries the cell's handlers and its error.
+  const cellOf = (root: ReactTestRenderer, field: 'reps' | 'weight', index: number) =>
+    root.root.findAll((node) => node.type === TextField && node.props['data-cell'] === field)[
+      index
+    ]!;
+
   it('sends the typed weight on Enter and moves focus to the next set weight', async () => {
     const { root, phone, focused } = await mount({ value: twoExercises() });
     const weights = root.root.findAll(
@@ -267,6 +273,35 @@ describe('the live session table', () => {
       { method: 'strength.liveEdit', params: { edit: typedSet(0, 0, 'weight', 45) } },
     ]);
     expect(focused).toEqual([String(weights[1].props['aria-label'])]);
+    root.unmount();
+  });
+
+  it('sends a weight typed with a decimal comma when the cell is left', async () => {
+    const { root, phone } = await mount({ value: twoExercises() });
+    await act(async () => {
+      cellOf(root, 'weight', 0).props.onBlur({ currentTarget: { value: '62,5' } });
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toEqual([
+      { method: 'strength.liveEdit', params: { edit: typedSet(0, 0, 'weight', 62.5) } },
+    ]);
+    root.unmount();
+  });
+
+  it('marks a weight cell left with text that does not read, and sends nothing for it', async () => {
+    const { root, phone } = await mount({ value: twoExercises() });
+    await act(async () => {
+      cellOf(root, 'weight', 0).props.onBlur({ currentTarget: { value: 'abc' } });
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toHaveLength(0);
+    expect(cellOf(root, 'weight', 0).props.error).toBeTruthy();
+    await act(async () => {
+      cellOf(root, 'weight', 0).props.onBlur({ currentTarget: { value: '62,5' } });
+    });
+    await settle();
+    expect(cellOf(root, 'weight', 0).props.error).toBeFalsy();
+    expect(phone.callsOf('strength.liveEdit')).toHaveLength(1);
     root.unmount();
   });
 
@@ -306,6 +341,127 @@ describe('the live session table', () => {
     });
     await settle();
     expect(phone.callsOf('strength.liveEdit')).toHaveLength(0);
+    root.unmount();
+  });
+
+  const withReps = (reps: number): LiveAnswer => {
+    const base = answer(0, null);
+    const first = base.session!.exercises[0];
+    return {
+      ...base,
+      session: {
+        ...base.session!,
+        exercises: [{ ...first, sets: first.sets.map((each) => ({ ...each, reps })) }],
+      },
+    } as LiveAnswer;
+  };
+
+  const editsOf = (phone: Awaited<ReturnType<typeof mount>>['phone']) =>
+    phone.callsOf('strength.liveEdit').map((call) => call.params);
+
+  const enter = (root: ReactTestRenderer, value: string) =>
+    act(async () => {
+      cellOf(root, 'reps', 0).props.onKeyDown({
+        key: 'Enter',
+        preventDefault: () => undefined,
+        currentTarget: { value },
+      });
+    });
+
+  it('sends a retyped value after the phone changed the set', async () => {
+    const held = { value: withReps(5) };
+    const phone = fakePhone((method) => {
+      if (method === 'strength.liveEdit') {
+        held.value = withReps(8);
+        return {};
+      }
+      return held.value;
+    });
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone.wrap(<LivePage />), {
+        createNodeMock: () => ({ focus: () => undefined, select: () => undefined }),
+      });
+    });
+    await settle();
+    await enter(root, '8');
+    await settle();
+    held.value = withReps(10);
+    await act(async () => {
+      phone.queries.changed();
+    });
+    await settle();
+    await enter(root, '8');
+    await settle();
+    expect(phone.callsOf('strength.liveEdit').map((call) => call.params)).toEqual([
+      { edit: typedSet(0, 0, 'reps', 8) },
+      { edit: typedSet(0, 0, 'reps', 8) },
+    ]);
+    root.unmount();
+  });
+
+  it('sends the same value again after a refused write, and nothing for an untouched field', async () => {
+    const held = { value: withReps(5) };
+    const phone = fakePhone((method) => {
+      if (method === 'strength.liveEdit') throw new Error('refused');
+      return held.value;
+    });
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone.wrap(<LivePage />), {
+        createNodeMock: () => ({ focus: () => undefined, select: () => undefined }),
+      });
+    });
+    await settle();
+    await enter(root, '8');
+    await settle();
+    await enter(root, '8');
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toHaveLength(2);
+    await act(async () => {
+      cellOf(root, 'reps', 1).props.onBlur({ currentTarget: { value: '5' } });
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toHaveLength(2);
+    root.unmount();
+  });
+
+  it('sends Enter then the blur it causes once', async () => {
+    const { root, phone } = await mount({ value: withReps(5) });
+    await enter(root, '8');
+    await act(async () => {
+      cellOf(root, 'reps', 0).props.onBlur({ currentTarget: { value: '8' } });
+    });
+    await settle();
+    expect(phone.callsOf('strength.liveEdit')).toHaveLength(1);
+    root.unmount();
+  });
+
+  it('shows a timed hold as its time and sends a typed count as seconds', async () => {
+    const base = answer(0, null);
+    const first = base.session!.exercises[0];
+    const timed = {
+      ...base,
+      session: {
+        ...base.session!,
+        exercises: [
+          { ...first, sets: first.sets.map((each) => ({ ...each, reps: null, durationSecs: 60 })) },
+        ],
+      },
+      focus: {
+        ...base.focus!,
+        current: { ...base.focus!.current!, reps: null, durationSecs: 60 },
+      },
+    } as LiveAnswer;
+    const { root, phone } = await mount({ value: timed });
+    expect(JSON.stringify(root.root.findByProps({ id: 'live-values' }).props.children)).toContain(
+      '1:00'
+    );
+    expect(cellOf(root, 'reps', 0).props.defaultValue).toBe('60');
+    await enter(root, '45');
+    await settle();
+    expect(editsOf(phone)).toEqual([{ edit: typedSet(0, 0, 'duration', 45) }]);
+    expect(editsOf(phone)[0]!.edit.kind).toBe('setDuration');
     root.unmount();
   });
 
@@ -432,6 +588,7 @@ describe('the live helpers', () => {
   it('reads a typed value: empty clears, a bad one is refused', () => {
     expect(typedValue('')).toBeNull();
     expect(typedValue(' 42.5 ')).toBe(42.5);
+    expect(typedValue('62,5')).toBe(62.5);
     expect(typedValue('-1')).toBeUndefined();
     expect(typedValue('abc')).toBeUndefined();
     expect(typedSet(0, 1, 'weight', 45)).toMatchObject({

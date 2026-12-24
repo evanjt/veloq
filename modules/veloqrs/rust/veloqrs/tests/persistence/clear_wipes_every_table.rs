@@ -245,6 +245,7 @@ fn clear_forgets_the_athletes_home_and_sync_history() {
         "__export_home_lat",
         "__export_home_lng",
         "__export_privacy_radius_m",
+        "__export_privacy_last_radius_m",
         "oldest_activity_date",
         "activity_year_counts",
         "__wellness_answered",

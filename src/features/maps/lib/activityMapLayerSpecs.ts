@@ -22,8 +22,8 @@ import { getMapLibreBounds, type LatLng } from '@/shared/geo/polyline';
 import {
   SECTION_END_ICON_ID,
   SECTION_START_ICON_ID,
-  TROPHY_ICON,
-  TROPHY_ICON_ID,
+  trophyIcon,
+  trophyIconId,
 } from '@/features/maps/lib/mapIcons';
 import {
   sectionCreationLinePaint,
@@ -122,8 +122,30 @@ export function buildActivitySources(input: ActivitySourceInput): Record<string,
   };
 }
 
-/** The icons the activity map's layers draw: the record trophy and the endpoints. */
-export const ACTIVITY_MAP_IMAGES: MapImageSpec[] = [TROPHY_ICON, ...ENDPOINT_IMAGES];
+const activityImages = new Map<boolean, MapImageSpec[]>();
+
+/**
+ * The icons the activity map's layers draw: the record trophy in the theme's metal and the
+ * endpoints. One list per theme, so the surface patcher sees the same list on every render.
+ */
+export function activityMapImages(isDark: boolean): MapImageSpec[] {
+  let images = activityImages.get(isDark);
+  if (images === undefined) {
+    images = [trophyIcon(isDark), ...ENDPOINT_IMAGES];
+    activityImages.set(isDark, images);
+  }
+  return images;
+}
+
+/**
+ * The fullscreen map's icons: the trophy in both metals, since its layers follow the base the
+ * athlete picks there and that can differ from the app theme.
+ */
+export const FULLSCREEN_MAP_IMAGES: MapImageSpec[] = [
+  trophyIcon(false),
+  trophyIcon(true),
+  ...ENDPOINT_IMAGES,
+];
 
 // A scrub hands a new source input and the same layer input, so the layer list
 // keeps its identity and the patcher sends the highlight alone.
@@ -150,7 +172,7 @@ export function activityMapSpecs(input: {
   return {
     sources: buildActivitySources(input.sources),
     layers,
-    images: ACTIVITY_MAP_IMAGES,
+    images: activityMapImages(input.layers.palette.isDark),
     interactiveLayers: [
       ...SECTION_MARKER_LAYER_IDS,
       SECTION_LINE_HIT_LAYER_ID,
@@ -337,13 +359,13 @@ export function buildActivityLayers(input: ActivityLayerInput): MapLayerSpec[] {
       source: 'section-markers',
       filter: ['==', ['get', 'isPR'], true],
       layout: {
-        'icon-image': TROPHY_ICON_ID,
-        'icon-size': 0.2,
+        'icon-image': trophyIconId(palette.isDark),
+        'icon-size': 0.6,
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
         'icon-anchor': 'center',
       },
-      paint: { 'icon-color': palette.record, 'icon-opacity': hasSectionOverlays ? 1 : 0 },
+      paint: { 'icon-opacity': hasSectionOverlays ? 1 : 0 },
     },
     {
       id: 'highlight-border',
@@ -458,13 +480,12 @@ export function buildFullscreenSectionLayers(
       type: 'symbol',
       source: 'pr-markers',
       layout: {
-        'icon-image': TROPHY_ICON_ID,
-        'icon-size': 0.18,
+        'icon-image': trophyIconId(palette.isDark),
+        'icon-size': 0.54,
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
         'icon-anchor': 'center',
       },
-      paint: { 'icon-color': palette.record },
     },
   ];
 }

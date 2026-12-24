@@ -1,7 +1,7 @@
 import { FfiSourceKind, type FfiWellnessSource } from 'veloqrs';
 import type { TFunction } from 'i18next';
 import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
-import type { WellnessData } from '@/features/activity/types';
+import type { WellnessData } from '@/features/activity/light';
 import { kindOfSource, trendSourceKind, type WellnessSourceKind } from '@/shared/format/sourceKind';
 
 /**

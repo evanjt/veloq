@@ -30,6 +30,8 @@ direction, or in another sport, is ranked on its own.
 
 A pass outside the distance band is not ranked. The laps table marks it "Outside the distance band", and it stays listed.
 
+A pass whose time was projected over ground the recording did not cover is drawn, but it is ranked only when no pass in its direction was timed on the ground. Otherwise it sits outside the order, so it never takes a place above the pass that holds the record.
+
 {{walk section-laps-outside-band}}
 
 ## On a section

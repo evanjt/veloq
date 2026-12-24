@@ -933,9 +933,7 @@ describe('fitnessDayGrid', () => {
     expect(page().queryByTestId('fitness-activity-dots')).toBeNull();
     expect(chartDay()).toBeNull();
 
-    await fireEvent(page().getByTestId('fitness-range-days'), 'accessibilityAction', {
-      nativeEvent: { actionName: 'activate' },
-    });
+    await fireEvent(page().getByTestId('fitness-range-days'), 'accessibilityTap');
 
     expect(chartDay()).toBe(formatLocalDate(new Date()));
     expect(page().getByTestId('fitness-range-day-line')).toBeTruthy();
@@ -979,9 +977,7 @@ describe('fitnessDayGrid', () => {
     expect(pinnedOn('calendar').ids).toContain('fitness-range-grid');
     expect(cardDay()).toBeNull();
 
-    await fireEvent(calendar.getByTestId('fitness-range-days'), 'accessibilityAction', {
-      nativeEvent: { actionName: 'activate' },
-    });
+    await fireEvent(calendar.getByTestId('fitness-range-days'), 'accessibilityTap');
 
     expect(cardDay()).toBe(formatLocalDate(new Date()));
     client.clear();
@@ -1000,9 +996,7 @@ describe('fitnessDayGrid', () => {
     const eftpDay = () => trends.UNSAFE_getByType(FTPTrendChart).props.selectedDate;
     expect(eftpDay()).toBeNull();
 
-    await fireEvent(trends.getByTestId('fitness-range-days'), 'accessibilityAction', {
-      nativeEvent: { actionName: 'activate' },
-    });
+    await fireEvent(trends.getByTestId('fitness-range-days'), 'accessibilityTap');
 
     expect(eftpDay()).toBe(formatLocalDate(new Date()));
     client.clear();

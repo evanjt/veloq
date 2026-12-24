@@ -36,8 +36,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/record_backup.rs#EXPORT_HOME
   - says: Google Drive and iCloud Drive prune old copies, WebDAV and folders do not.
     proof: src/features/settings/lib/autobackup/backends/retention.ts#backupsToPrune
-  - says: Plain zips an earlier version left on a destination are deleted once a sealed copy is checked, where the destination can delete.
-    proof: src/features/settings/lib/autobackup/backends/plainBackups.ts#removePlainBackups
+  - says: A plain zip an earlier version left on a destination stays there until you delete it in the backup history.
+    proof: src/features/settings/lib/backup/deleteBackupEntry.ts#deleteActionFor
   - says: The file kinds the app restores are .sealed, .zip, .veloq and .veloqdb, told apart by their first bytes.
     proof: src/features/settings/lib/backup/backupFileKind.ts#SIGNATURES
 ---
@@ -151,7 +151,7 @@ It counts weeks and months that hold a copy, not calendar weeks, so a long gap d
 
 ### Older plain copies
 
-The previous release wrote unencrypted zips. Once a sealed copy is checked, the plain zips Veloq named are deleted from the destination, where the destination can delete: WebDAV, Google Drive and a folder. iCloud Drive cannot, so a plain zip there stays until the pruning rule drops it or you delete it in Files. Plain zips are still read: a restore takes `.sealed`, `.zip`, the old `.veloq` settings file and the old `.veloqdb` database copy.
+The previous release wrote unencrypted zips. Veloq does not delete them for you, because nothing on the phone proves which zips it wrote. They stay on the destination, readable by anyone with access to that place, until you delete them. Open the backup history, choose a plain copy and delete it. Where the history offers no delete, remove the file in the destination's own app. Plain zips are still read: a restore takes `.sealed`, `.zip`, the old `.veloq` settings file and the old `.veloqdb` database copy.
 
 ## Health data
 

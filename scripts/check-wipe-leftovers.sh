@@ -71,6 +71,16 @@ con.execute("VACUUM")
 con.close()
 PY
 fi
+# The key-value store: the keys of its one table, under a prefix of their own.
+for store in "$mirror"/databases/RKStorage; do
+  [ -f "$store" ] || continue
+  python3 -I - "$store" >>"$keys" <<'PY'
+import sqlite3, sys
+con = sqlite3.connect(f"file:{sys.argv[1]}?mode=ro", uri=True)
+for (key,) in con.execute("SELECT key FROM catalystLocalStorage"):
+    print("RKStorage:" + key)
+PY
+done
 for prefs in "$mirror"/shared_prefs/*.xml; do
   [ -f "$prefs" ] || continue
   sed -n 's/.*<[a-z]* name="\([^"]*\)".*/\1/p' "$prefs" | sed "s|^|$(basename "$prefs" .xml):|" >>"$keys"

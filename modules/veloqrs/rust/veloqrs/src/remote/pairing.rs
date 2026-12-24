@@ -181,9 +181,10 @@ impl Invitation {
     /// its rights with its proof.
     fn from_code(typed: &str, now: i64) -> Result<Self, PairingRefusal> {
         let code = veloq_link::pairing::normalised_code(typed).ok_or(PairingRefusal::Malformed)?;
+        let (room, secret) = veloq_link::pairing::code_room_and_secret(&code);
         Ok(Self {
-            room: veloq_link::pairing::code_room(&code),
-            secret: veloq_link::pairing::code_secret(&code),
+            room,
+            secret,
             browser: String::new(),
             expires_at: now + PAIRING_TTL_SECS,
             kind: "computer".into(),

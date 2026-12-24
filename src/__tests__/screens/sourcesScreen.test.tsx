@@ -34,7 +34,7 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { registerHealthPullers } from '@/shared/native/pullSources';
 import { takeLoginEntrySection } from '@/shared/app/loginEntrySection';
 import * as health from '@/features/health';
-import { colors, layout } from '@/theme';
+import { colors, layout, opacity } from '@/theme';
 import { useUploadPermissionStore } from '@/features/recording/light';
 import { formatClockOrDate } from '@/shared/format/format';
 import { accountScreen, provider, removal, removedProvider } from '../__shared__/accountScreen';
@@ -76,8 +76,8 @@ jest.mock('@/features/auth', () => ({
     jest.requireActual('@/features/auth/lib/replaceApiKey').replaceApiKey(key),
   busyTime: (ms: number) => String(ms),
   INTERVALS_URLS: { developerSettings: 'https://intervals.example/settings' },
-  switchToApiKeySignIn: (deps: unknown) =>
-    jest.requireActual('@/features/auth/lib/signOut').switchToApiKeySignIn(deps),
+  useIntervalsKeySwitch: (onReplaced?: () => void) =>
+    jest.requireActual('@/features/auth/hooks/useIntervalsKeySwitch').useIntervalsKeySwitch(onReplaced),
 }));
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
@@ -464,6 +464,21 @@ describe('using an API key from an intervals.icu source', () => {
       addListener.mockRestore();
     });
 
+    it('stands on a dimmed backdrop and scrolls its form, so a tall form stays reachable', async () => {
+      await openSheet();
+
+      const backdrop = StyleSheet.flatten(screen.getByTestId('api-key-sheet-backdrop').props.style);
+      expect(backdrop.backgroundColor).toBe(opacity.overlay.scrim);
+
+      const panel = StyleSheet.flatten(screen.getByTestId('api-key-sheet').props.style);
+      expect(panel.backgroundColor).not.toBe(colors.surfacePage);
+      expect(panel.flexShrink).toBe(1);
+
+      const scroll = screen.getByTestId('api-key-sheet-scroll');
+      expect(within(scroll).getByTestId('login-apikey-input')).toBeTruthy();
+      expect(scroll.props.keyboardShouldPersistTaps).toBe('handled');
+    });
+
     it('leaves the session as it was when the athlete cancels', async () => {
       await openSheet();
       fireEvent.press(screen.getByTestId('api-key-sheet-cancel'));
@@ -497,6 +512,8 @@ describe('using an API key from an intervals.icu source', () => {
       await submit('invented-key');
 
       expect(screen.getByTestId('login-apikey-error')).toBeTruthy();
+      expect(screen.getByText('login.intervalsUnreachable')).toBeTruthy();
+      expect(screen.queryByText('login.connectionFailed')).toBeNull();
       expect(setCredentials).not.toHaveBeenCalled();
       expect(useAuthStore.getState().accessToken).toBe('invented-token');
     });

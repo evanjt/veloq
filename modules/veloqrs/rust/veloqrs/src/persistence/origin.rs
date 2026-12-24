@@ -186,9 +186,10 @@ pub fn names_upstream_activity(activity_id: &str) -> bool {
 #[cfg(test)]
 pub fn rides_no_source_returns(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
     conn.prepare_cached(&format!(
-        "SELECT m.activity_id FROM activity_bodies m
+        "SELECT m.activity_id FROM ({}) m
          WHERE NOT {}
          ORDER BY m.activity_id",
+        crate::persistence::ride_sources::STORED_RIDES_SQL,
         crate::persistence::ride_sources::SENT_AGAIN_SQL
     ))?
     .query_map([], |row| row.get(0))?
@@ -200,7 +201,8 @@ pub fn rides_no_source_returns(conn: &rusqlite::Connection) -> rusqlite::Result<
 pub fn count_rides_no_source_returns(conn: &rusqlite::Connection) -> rusqlite::Result<u32> {
     let count: i64 = conn
         .prepare_cached(&format!(
-            "SELECT COUNT(*) FROM activity_bodies m WHERE NOT {}",
+            "SELECT COUNT(*) FROM ({}) m WHERE NOT {}",
+            crate::persistence::ride_sources::STORED_RIDES_SQL,
             crate::persistence::ride_sources::SENT_AGAIN_SQL
         ))?
         .query_row([], |row| row.get(0))?;

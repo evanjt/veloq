@@ -1,4 +1,6 @@
 import { router, type Href } from 'expo-router';
+import { navigationRef } from 'expo-router/build/global-state/navigationRef';
+import { opensTab } from './tabAddress';
 
 /**
  * Navigation wrappers over Expo Router. Each takes an `Href`, the generated route type, and passes
@@ -30,8 +32,51 @@ export function returnTo(path: Href): void {
   router.dismissTo(path);
 }
 
+/** The root route that draws a live session, whichever sport its address names. */
+const LIVE_SESSION_ROUTE = 'recording/[type]';
+
+/**
+ * Brings the live session to the front from outside it: a pill, the app lock, a notification
+ * button. A live screen already in the stack is popped to, so a second one never stacks over it,
+ * and with none a push opens it. `returnTo` is not for this: with no live screen in the stack it
+ * would replace the screen the press came from.
+ */
+export function returnToLiveSession(path: Href): void {
+  const open =
+    navigationRef.isReady() &&
+    (navigationRef.getRootState()?.routes ?? []).some((route) => route.name === LIVE_SESSION_ROUTE);
+  if (open) router.dismissTo(path);
+  else router.push(path);
+}
+
+/** The root route that holds the tab group, which every tab address resolves into. */
+const TAB_GROUP_ROUTE = '(tabs)';
+
+/**
+ * Whether the tab group is the focused root route, so nothing is stacked over it. Before the
+ * navigator is ready nothing is, so the group counts as in front and a tab is opened as it was.
+ */
+function tabGroupInFront(): boolean {
+  if (!navigationRef.isReady()) return true;
+  const root = navigationRef.getRootState();
+  return root?.routes[root.index]?.name === TAB_GROUP_ROUTE;
+}
+
+/** The path an address names, without the params that place it on that screen. */
+function pathnameOf(path: Href): string {
+  return typeof path === 'string' ? path : path.pathname;
+}
+
+/**
+ * Opens a tab. With the tab group in front the tab is chosen on it, as the bar chooses one. With a
+ * stack screen or a sheet over the group, `navigate` would stack a second group over the first: the
+ * tab's filters, search and map position would be lost, and back would return to the screen the
+ * tab was opened from. A tab address there ends the screens over the group already in the stack
+ * instead. An address that opens a stack screen is not a tab, so it is navigated to as before.
+ */
 export function navigateTab(path: Href): void {
-  router.navigate(path);
+  if (tabGroupInFront() || !opensTab(pathnameOf(path))) router.navigate(path);
+  else returnTo(path);
 }
 
 /** Leaves the screen: pops when there is history, otherwise replaces to the Feed. */

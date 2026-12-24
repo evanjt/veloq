@@ -9,10 +9,12 @@ import {
   followShown,
   lineForm,
   lineHasContent,
+  savedWeek,
   sportName,
   saveCommands,
   type LineForm,
 } from '@/features/fitness';
+import { PLAN_LINE_SPORTS } from '@/shared/activity/planLineSports';
 import { goBack } from '@/shared/app/navigation';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
@@ -29,11 +31,11 @@ import {
   ToggleButtonRow,
   Txt,
 } from '@/shared/ui';
+import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { layout, spacing } from '@/theme';
 import { fitness, FfiWeekPlanCommand, type FfiWeekPlanStep } from 'veloqrs';
 
-const SPORTS = ['Ride', 'Run', 'Swim', 'WeightTraining', 'Walk', 'Workout'] as const;
 const ANY_DAY = 'any';
 const NO_WORKOUT = 'none';
 
@@ -63,7 +65,10 @@ function PlanLineSheetContent() {
   const [form, setForm] = useState<LineForm>(() =>
     input ? lineForm(input.week, input.line) : lineForm('', null)
   );
-  const days = useMemo(() => (input ? dayLabels(input.week) : []), [input]);
+  const days = useMemo(
+    () => (input ? dayLabels(savedWeek(input.week, form.nextWeek)) : []),
+    [input, form.nextWeek]
+  );
   const readSteps = useEngineRead(['settings']);
   const steps = useMemo(
     () => readSteps(() => fitness.readWeekPlanSteps(form.sport || DEFAULT_LINE_SPORT, form.text)),
@@ -75,7 +80,10 @@ function PlanLineSheetContent() {
   const set = (patch: Partial<LineForm>) => setForm((prev) => ({ ...prev, ...patch }));
   const commands = saveCommands(week, line, form);
   const canSave = lineHasContent(form) && commands.length > 0;
-  const sports = line && !SPORTS.some((s) => s === line.sport) ? [line.sport, ...SPORTS] : SPORTS;
+  const sports =
+    line && !PLAN_LINE_SPORTS.some((s) => s === line.sport)
+      ? [line.sport, ...PLAN_LINE_SPORTS]
+      : PLAN_LINE_SPORTS;
   const moves = line?.day != null && form.dayOffset != null;
 
   const save = () => {
@@ -97,7 +105,7 @@ function PlanLineSheetContent() {
   };
 
   return (
-    <View testID="plan-line-sheet">
+    <SheetScrollView testID="plan-line-sheet" footer={<SheetActions {...actions} />}>
       <SheetHeader title={t(line ? 'weekPlan.editLine' : 'weekPlan.addLine')} {...actions} />
       <View style={styles.body}>
         <Stack gap="md">
@@ -206,8 +214,7 @@ function PlanLineSheetContent() {
           )}
         </Stack>
       </View>
-      <SheetActions {...actions} />
-    </View>
+    </SheetScrollView>
   );
 }
 

@@ -1,4 +1,4 @@
-import { liveFigures } from '@/features/recording/lib/recordingClock';
+import { liveFigures, recordedDistance } from '@/features/recording/lib/recordingClock';
 import { buildRecordingNotificationPayload } from '@/features/recording/lib/recordingNotification';
 import type { RecordingStreams } from '@/features/recording/types';
 
@@ -22,6 +22,22 @@ const base = {
   _pauseStart: null,
   laps: [],
 };
+
+describe('recordedDistance', () => {
+  it('reads the distance a foot pod has recorded indoors, so a distance step can finish on it', () => {
+    expect(recordedDistance({ mode: 'indoor', streams: streams([0, 1, 2], [0, 4, 8]) })).toBe(8);
+  });
+
+  it('reads no distance indoors until a sensor has recorded some', () => {
+    expect(recordedDistance({ mode: 'indoor', streams: streams([0, 1], [0, 0]) })).toBeNull();
+    expect(recordedDistance({ mode: 'indoor', streams: streams([], []) })).toBeNull();
+  });
+
+  it('reads the GPS distance outdoors, and none for a ride entered by hand', () => {
+    expect(recordedDistance({ mode: 'gps', streams: streams([0, 1], [0, 12]) })).toBe(12);
+    expect(recordedDistance({ mode: 'manual', streams: streams([0, 1], [0, 12]) })).toBeNull();
+  });
+});
 
 describe('liveFigures', () => {
   // Scenario: fixes stop at 540 s with 3000 m, nothing else is read until 600 s.

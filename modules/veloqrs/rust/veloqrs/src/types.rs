@@ -133,6 +133,15 @@ pub struct RoutePerformance {
     /// True when this attempt strictly beats every other counted attempt in
     /// its sport and direction, under the one record rule.
     pub is_record: bool,
+    /// The place this attempt takes among the other outings over the route in
+    /// its sport and direction: first only for a strict record, a tie for first
+    /// showing second. `None` for an attempt that is not counted (partial,
+    /// untimed, outside the band) and for one with no other outing to place against.
+    pub rank: Option<u32>,
+    /// Seconds behind the fastest counted attempt in its sport and direction, 0
+    /// for that attempt. `None` for an attempt that is not counted.
+    /// Unit: second.
+    pub gap: Option<u32>,
 }
 
 /// Route performance result for FFI.

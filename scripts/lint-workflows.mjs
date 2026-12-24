@@ -1901,20 +1901,56 @@ function holdsWrite(job, workflowPermissions, name) {
 const PUSH_GATE_STEPS = 'scripts/lib/push-gate-steps.txt';
 const PUSH_GATE_WORKFLOWS = ['.github/workflows/test.yml', '.github/workflows/vault.yml'];
 
-/** Each push gate command is written in a step the push workflows run, without its shard flag. */
+/**
+ * Settings that only size or place a run, which a local gate leaves to the machine: worker counts
+ * and the timezone. Every other variable a step sets changes what the command runs.
+ */
+const PUSH_GATE_ENV_IGNORED = new Set(['JEST_WORKERS', 'GUARD_WORKERS', 'TZ']);
+
+/** The variables a step sets that change what its command runs, as name=value text, sorted. */
+function behaviourEnv(env) {
+  return Object.entries(env ?? {})
+    .filter(([name]) => !PUSH_GATE_ENV_IGNORED.has(name))
+    .map(([name, value]) => `${name}=${text(value)}`)
+    .sort();
+}
+
+/**
+ * Each push gate command is written in a step the push workflows run, without its shard flag, and
+ * with the variables that step sets: `NAME=value` words leading the gate's command stand for the
+ * step's `env`, so a gate that runs the command bare is not the step it was copied from.
+ */
 function checkPushGateSteps(workflows) {
   const path = join(root, PUSH_GATE_STEPS);
   if (!existsSync(path)) return;
   const written = PUSH_GATE_WORKFLOWS.flatMap((file) =>
     Object.values(workflows.get(file)?.jobs ?? {}).flatMap((job) =>
-      (job.steps ?? []).map((step) => text(step.run))
+      (job.steps ?? []).map((step) => ({
+        run: text(step.run),
+        env: behaviourEnv({ ...job.env, ...step.env }),
+      }))
     )
-  ).join('\n');
+  );
   for (const line of readFileSync(path, 'utf8').split('\n')) {
     if (line === '' || line.startsWith('#')) continue;
-    const [label, , command] = line.split('\t');
-    if (!command || !written.includes(command)) {
+    const [label, , gateCommand] = line.split('\t');
+    if (!gateCommand) {
       fail(PUSH_GATE_STEPS, label, 'no step of test.yml or vault.yml runs this command.');
+      continue;
+    }
+    const assignments = /^(?:[A-Za-z_][A-Za-z0-9_]*=\S*\s+)+/.exec(gateCommand)?.[0] ?? '';
+    const command = gateCommand.slice(assignments.length);
+    const env = assignments.split(/\s+/).filter(Boolean).sort();
+    const matching = written.filter((step) => step.run.includes(command));
+    if (matching.length === 0) {
+      fail(PUSH_GATE_STEPS, label, 'no step of test.yml or vault.yml runs this command.');
+    } else if (!matching.some((step) => step.env.join(' ') === env.join(' '))) {
+      fail(
+        PUSH_GATE_STEPS,
+        label,
+        `the step that runs this command sets ${matching[0].env.join(' ') || 'nothing'} besides ` +
+          `its worker count and timezone, and the gate sets ${env.join(' ') || 'nothing'}.`
+      );
     }
   }
 }

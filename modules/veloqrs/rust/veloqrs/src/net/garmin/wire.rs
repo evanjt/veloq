@@ -61,6 +61,43 @@ pub struct ListedActivity {
     pub manual_activity: Option<bool>,
 }
 
+/// One entry of the activity list as it arrives: read, or kept whole when it
+/// does not read, so one entry the reader cannot take does not fail its page.
+#[derive(Debug, Clone, PartialEq, Deserialize)]
+#[serde(untagged)]
+pub enum ListEntry {
+    Read(ListedActivity),
+    Unread(serde_json::Value),
+}
+
+/// One page of the activity list: the entries that read, and how many entries
+/// the page held, which is what decides whether another page follows.
+#[derive(Debug, Clone, PartialEq)]
+pub struct ActivityPage {
+    pub listed: Vec<ListedActivity>,
+    pub held: usize,
+}
+
+impl ActivityPage {
+    pub fn of(entries: Vec<ListEntry>) -> Self {
+        let held = entries.len();
+        let listed = entries
+            .into_iter()
+            .filter_map(|entry| match entry {
+                ListEntry::Read(listed) => Some(listed),
+                ListEntry::Unread(whole) => {
+                    log::warn!(
+                        "veloqrs: [garmin] a listed activity did not read and is skipped: {}",
+                        whole.get("activityId").unwrap_or(&whole)
+                    );
+                    None
+                }
+            })
+            .collect();
+        Self { listed, held }
+    }
+}
+
 #[derive(Debug, Clone, PartialEq, Deserialize)]
 #[serde(rename_all = "camelCase")]
 pub struct ActivityType {

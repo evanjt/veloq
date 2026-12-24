@@ -985,8 +985,12 @@ const DEVICE_WRITES: DeviceWrite[] = [
     where: 'cache/read-backs/, the copy a backup run fetches back from a carrier to compare',
     deviceBackup: 'system cache',
     leftover: { sweepAfterDays: 2 },
-    writers: ['src/shared/storage/cacheFiles.ts'],
-    holds: 'a record zip, which a kill part way through the comparison leaves behind',
+    writers: [
+      'src/shared/storage/cacheFiles.ts',
+      'src/features/settings/lib/autobackup/backends/folderBackend.ts',
+    ],
+    holds:
+      'a record zip, or the sidecar beside one in a backup folder, which a kill part way through leaves behind',
     wiped: { files: ['file:///cache/read-backs/webdav-veloq-2026-09-30T08-00-00-000Z.zip'] },
   },
   {
@@ -1753,6 +1757,17 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
+    where: 'veloq_sensor_install in SecureStore',
+    deviceBackup: {
+      carried: 'a keychain item kept to this device only, which no backup or phone transfer takes',
+    },
+    leftover: 'replaced',
+    writers: ['src/features/sensors/lib/sensorHome.ts'],
+    holds: 'a random mark naming this install, which a paired sensor carries to tell its phone',
+    kept: 'it names the install and holds no athlete data, and a wipe that dropped it would make every sensor paired here read as paired on another phone',
+  },
+  {
+    confirm: [],
     where: 'intervals_pending_api_key in SecureStore',
     deviceBackup: {
       carried: 'a setting or credential the platform store keeps, holding no activity files',
@@ -1976,7 +1991,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     leftover: 'replaced',
     writers: [
       'src/features/settings/components/ExportPrivacyRow.tsx',
-      'src/features/settings/hooks/useGpxExport.ts',
+      'src/features/settings/lib/exportPrivacyAnswer.ts',
     ],
     holds: "the athlete's home coordinates",
     wiped: { engine: 'clear_forgets_the_athletes_home_and_sync_history' },

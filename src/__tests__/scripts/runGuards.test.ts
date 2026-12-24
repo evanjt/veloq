@@ -670,6 +670,7 @@ describe('check-name-lists on the nested widget snapshot objects', () => {
     'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
     'widget/ios/VeloqWidget/StrengthWidgetModel.swift',
     'widget/ios/VeloqWidget/InsightsWidgetModel.swift',
+    'modules/veloqrs/rust/veloqrs/src/ffi_types/activity_pattern.rs',
   ];
 
   function copyOf(edit: (file: string, text: string) => string): string {
@@ -709,6 +710,32 @@ describe('check-name-lists on the nested widget snapshot objects', () => {
     expect(result.status).toBe(1);
     expect(result.output).toContain('impact: the Swift decode');
     expect(result.output).toContain('formAfterZone');
+  });
+
+  it('names a plot window key the Kotlin stops reading', () => {
+    const root = copyOf((file, text) =>
+      file.endsWith('WidgetSnapshot.kt')
+        ? text.replace('window.optInt("days", line.size)', 'line.size')
+        : text
+    );
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('plot window: the Kotlin reads');
+    expect(result.output).toContain('days');
+  });
+
+  it('names a change key the Swift decode drops', () => {
+    const root = copyOf((file, text) =>
+      file.endsWith('WidgetSnapshotModel.swift')
+        ? text.replace(
+            '  let words: String?\n  let spoken: String?\n}',
+            '  let words: String?\n}'
+          )
+        : text
+    );
+    const result = run(root);
+    expect(result.status).toBe(1);
+    expect(result.output).toContain('plot change: the Swift decode');
   });
 
   it('names a nested field the engine adds that neither platform reads', () => {

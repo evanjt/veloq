@@ -132,6 +132,8 @@ beforeEach(() => {
   (getRecording as jest.Mock).mockResolvedValue(ENTRY);
   (recordingFitExists as jest.Mock).mockResolvedValue(true);
   (Sharing.isAvailableAsync as jest.Mock).mockResolvedValue(true);
+  // The athlete has answered the leave-home-out question, so these shares send at once.
+  jest.mocked(settings.getSetting).mockReturnValue('0');
 });
 
 afterEach(() => {
@@ -211,6 +213,113 @@ it.each(['pending', 'uploaded'] as const)('shares a retained %s FIT', async (upl
     Buffer.from(new Uint8Array(trimmed)).toString('base64'),
     { encoding: FileSystem.EncodingType.Base64 }
   );
+});
+
+describe('a share before the leave-home-out question is answered', () => {
+  // The stored answers, read back the way the engine keeps them.
+  let stored: Map<string, string>;
+
+  beforeEach(() => {
+    stored = new Map();
+    jest.mocked(settings.getSetting).mockImplementation((key) => stored.get(key));
+    jest.mocked(settings.setSettings).mockImplementation((entries) => {
+      for (const { key, value } of entries) stored.set(key, value);
+    });
+    (getRecording as jest.Mock).mockResolvedValue({ ...ENTRY, engineActivityId: 'a-r1' });
+    jest.mocked(settings.buildActivityFitFile).mockReturnValue({
+      filename: 'Morning_ride.fit',
+      content: new Uint8Array([0x0e, 0x10]).buffer,
+    });
+  });
+
+  /** Presses a button of the question the share opened, by the label it shows. */
+  async function answer(label: string) {
+    const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)?.[2] ?? [];
+    await act(async () => {
+      await buttons.find((button) => button.text === label)?.onPress?.();
+    });
+  }
+
+  it('asks before the file is built, and sends nothing until the athlete answers', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<RecordingDetailScreen />);
+    await pressFromOverflow('Share FIT file');
+
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        'export.privacyAskTitle',
+        'export.privacyAskMessage',
+        expect.any(Array),
+        expect.anything()
+      )
+    );
+    expect(settings.buildActivityFitFile).not.toHaveBeenCalled();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+    expect(settings.setSettings).not.toHaveBeenCalled();
+  });
+
+  it('asks before a recording with no engine row is read by its path', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    (getRecording as jest.Mock).mockResolvedValue(ENTRY);
+    await render(<RecordingDetailScreen />);
+    await pressFromOverflow('Share FIT file');
+
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        'export.privacyAskTitle',
+        'export.privacyAskMessage',
+        expect.any(Array),
+        expect.anything()
+      )
+    );
+    expect(settings.buildRecordingFitFile).not.toHaveBeenCalled();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+  });
+
+  it('shares the whole track once the athlete chooses it, and asks nothing after', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<RecordingDetailScreen />);
+    await pressFromOverflow('Share FIT file');
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+
+    await answer('export.privacyAskWhole');
+
+    await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(1));
+    expect(settings.setSettings).toHaveBeenCalledWith([
+      { key: '__export_privacy_radius_m', value: '0' },
+    ]);
+    expect(stored.get('__export_privacy_radius_m')).toBe('0');
+
+    alert.mockClear();
+    await pressFromOverflow('Share FIT file');
+    await waitFor(() => expect(Sharing.shareAsync).toHaveBeenCalledTimes(2));
+    expect(alert).not.toHaveBeenCalled();
+  });
+
+  it('shares nothing when the question is dismissed, and asks again next time', async () => {
+    const alert = jest.spyOn(Alert, 'alert').mockImplementation(() => {});
+    await render(<RecordingDetailScreen />);
+    await pressFromOverflow('Share FIT file');
+    await waitFor(() => expect(alert).toHaveBeenCalled());
+
+    await answer('common.cancel');
+
+    expect(settings.buildActivityFitFile).not.toHaveBeenCalled();
+    expect(Sharing.shareAsync).not.toHaveBeenCalled();
+    expect(settings.setSettings).not.toHaveBeenCalled();
+    expect(stored.has('__export_privacy_radius_m')).toBe(false);
+
+    alert.mockClear();
+    await pressFromOverflow('Share FIT file');
+    await waitFor(() =>
+      expect(alert).toHaveBeenCalledWith(
+        'export.privacyAskTitle',
+        'export.privacyAskMessage',
+        expect.any(Array),
+        expect.anything()
+      )
+    );
+  });
 });
 
 describe('a share the engine will not trim', () => {

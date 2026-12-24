@@ -50,6 +50,14 @@ public final class VeloqBackupFolderModule: Module {
       return answer
     }
 
+    // Whether the folder is on the phone's own storage rather than in iCloud Drive or another provider.
+    AsyncFunction("isFolderOnPhone") { (bookmark: String) throws -> [String: Any] in
+      let (onPhone, refreshed) = try Self.inFolder(bookmark) { folderIsOnPhone($0) }
+      var answer = Self.answer(refreshed)
+      answer["onPhone"] = onPhone
+      return answer
+    }
+
     AsyncFunction("listBookmarkedFolder") { (bookmark: String) throws -> [String: Any] in
       let (files, refreshed) = try Self.inFolder(bookmark) { try listFolder($0) }
       var answer = Self.answer(refreshed)

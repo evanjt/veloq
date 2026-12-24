@@ -817,9 +817,9 @@ fn shown(engine: &PersistentEngine) -> Shown {
             .collect();
         // A row folds into another by that row's id in this library's
         // ledger table, so it is read as the other row's place in the ledger.
-        let place_of = |id: f64| detail.history.iter().position(|e| e.id == id);
-        let history: Vec<String> = detail
-            .history
+        let ledger = engine.linked_section_history(&s.id);
+        let place_of = |id: f64| ledger.iter().position(|e| e.id == id);
+        let history: Vec<String> = ledger
             .iter()
             .map(|e| {
                 let mut details = e.details.clone();
@@ -836,8 +836,7 @@ fn shown(engine: &PersistentEngine) -> Shown {
                 )
             })
             .collect();
-        let times: Vec<String> = detail
-            .history
+        let times: Vec<String> = ledger
             .iter()
             .map(|e| e.at.clone())
             .chain(

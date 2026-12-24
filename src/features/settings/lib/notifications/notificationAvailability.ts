@@ -97,13 +97,14 @@ export function notificationAvailability({
  */
 
 export type NotificationLine =
-  'needsSignIn' | 'needsOAuth' | 'needsSource' | 'push' | 'onOpen' | 'garminOnOpen';
+  'needsSignIn' | 'needsOAuth' | 'needsSource' | 'garminKeyLost' | 'push' | 'onOpen' | 'garminOnOpen';
 
 /** The copy each line is drawn with, reused from the strings the login comparison and the settings row already draw. */
 export const NOTIFICATION_LINE_KEY = {
   needsSignIn: 'whatsNew.tutorial.notificationsNeedSignIn',
   needsOAuth: 'notifications.settings.requiresOAuth',
   needsSource: 'notifications.settings.requiresRideSource',
+  garminKeyLost: 'notifications.settings.requiresGarminKey',
   push: 'login.compareNotifyPush',
   onOpen: 'login.compareNotifyOnOpen',
   garminOnOpen: 'notifications.settings.garminOnOpen',
@@ -121,14 +122,18 @@ export function notificationLine({
   canNotify,
   timing,
   garminSupplies = false,
+  garminKeyLost = false,
 }: {
   source: Source | null;
   canNotify: boolean;
   timing: FfiNotifyTiming;
   /** A connected Garmin source supplies the alerts, which come when the pull runs on open. */
   garminSupplies?: boolean;
+  /** A Garmin source is held but its key is lost, which is the reason nothing can announce. */
+  garminKeyLost?: boolean;
 }): NotificationLine {
   if (!source || source.id === 'demo') return 'needsSignIn';
+  if (!canNotify && garminKeyLost) return 'garminKeyLost';
   if (!canNotify) return source.scheme === 'apiKey' ? 'needsOAuth' : 'needsSource';
   if (timing === FfiNotifyTiming.Push) return 'push';
   return garminSupplies ? 'garminOnOpen' : 'onOpen';

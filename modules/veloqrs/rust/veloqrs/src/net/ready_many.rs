@@ -13,7 +13,9 @@
 use crate::net::source::Source;
 use crate::net::sync::{park_auth_expired, ready_owed_activity};
 use crate::net::transport::NetError;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
+};
 use crate::poison::Recover;
 use serde::Serialize;
 use std::sync::{LazyLock, Mutex};
@@ -122,14 +124,14 @@ impl ReadyMany {
 
     /// Release the slot and record the run: stopped when activities were
     /// left, partial when any still owe something, complete otherwise.
-    fn end(&self, install: u64, ended_because: FfiRunEnd) {
+    fn end(&self, install: u64, ended_because: FfiRunEnd, items: &[RunItem]) {
         let (progress, started_ms) = {
             let mut inner = self.inner.lock_recover();
             inner.progress.running = false;
             (inner.progress, inner.started_ms)
         };
         crate::persistence::with_persistent_engine_for(install, |engine| {
-            record_end(&engine.db, progress, started_ms, ended_because);
+            record_end(&engine.db, progress, started_ms, ended_because, items);
         });
     }
 
@@ -137,7 +139,8 @@ impl ReadyMany {
     /// release the slot when done. `settled` is called after each activity.
     ///
     /// A refused credential ends the job with the rest left, and parks the
-    /// session as every other readying does.
+    /// session as every other readying does. So does a refusal to wait or a
+    /// lost connection, which ends it as a server wait or offline.
     pub(crate) async fn run(
         &self,
         install: u64,
@@ -146,13 +149,37 @@ impl ReadyMany {
         settled: &(dyn Fn() + Sync),
     ) {
         let mut ended_because = FfiRunEnd::Finished;
+        // Each activity asked for started the run; the ones whose turn came
+        // are named again as changed or failed.
+        let mut items: Vec<RunItem> = ids
+            .iter()
+            .map(|id| RunItem::activity(RunItemRole::Trigger, id.as_str()))
+            .collect();
         for id in ids {
             if self.stop_requested() {
                 ended_because = FfiRunEnd::Stopped;
                 break;
             }
+            // A source bound to a credential asks only while that account
+            // stays signed in, as the walks over many records do.
+            if source.credential_generation().is_some()
+                && !crate::net::sync::still_signed_in(source.account())
+            {
+                ended_because = FfiRunEnd::error(
+                    crate::persistence::job_failures::FfiJobFailureReason::SignInExpired,
+                );
+                break;
+            }
             match ready_owed_activity(install, source, id).await {
-                Ok(ready) => self.settle(ready),
+                Ok(ready) => {
+                    self.settle(ready);
+                    let role = if ready {
+                        RunItemRole::Changed
+                    } else {
+                        RunItemRole::Failed
+                    };
+                    items.push(RunItem::activity(role, id.as_str()));
+                }
                 Err(NetError::Unauthorized) => {
                     park_auth_expired(source).await;
                     ended_because = FfiRunEnd::error(
@@ -160,25 +187,42 @@ impl ReadyMany {
                     );
                     break;
                 }
+                // A refusal or a lost connection speaks for every activity
+                // behind this one, so the walk stops with them left rather
+                // than counting each as failed.
+                Err(e) if e.is_refusal() => {
+                    ended_because = FfiRunEnd::ServerWait;
+                    break;
+                }
+                Err(e) if e.is_connectivity() => {
+                    ended_because = FfiRunEnd::Offline;
+                    break;
+                }
                 Err(e) => {
                     log::warn!("[Sync] {id} could not be readied: {e}");
                     self.settle(false);
+                    items.push(
+                        RunItem::activity(RunItemRole::Failed, id.as_str())
+                            .with_reason(FfiRunEnd::from_error_text(&e.to_string()).token()),
+                    );
                 }
             }
             settled();
         }
-        self.end(install, ended_because);
+        self.end(install, ended_because, &items);
         settled();
     }
 }
 
-/// Record the run `progress` describes: stopped when activities were left,
-/// partial when any still owe something, complete otherwise.
+/// Record the run `progress` describes, with the activities it names in
+/// `items`: stopped when activities were left, partial when any still owe
+/// something, complete otherwise.
 pub(crate) fn record_end(
     conn: &rusqlite::Connection,
     progress: FfiReadyManyProgress,
     started_ms: i64,
     ended_because: FfiRunEnd,
+    items: &[RunItem],
 ) {
     let outcome = if progress.left > 0 {
         RunOutcome::Stopped
@@ -187,7 +231,7 @@ pub(crate) fn record_end(
     } else {
         RunOutcome::Complete
     };
-    record_job_run(
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::ActivityRefetch,
@@ -202,6 +246,7 @@ pub(crate) fn record_end(
             left: Some(progress.left + progress.failed),
         },
         Some(started_ms),
+        items,
     );
 }
 

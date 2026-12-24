@@ -6,7 +6,10 @@
 //! a recent check is not due again, and a clean re-check does not clear a
 //! damaged state until a repair does.
 
-use super::{RECHECK_AFTER, check_due, clear_damaged, integrity_check, last_check, run_check};
+use super::{
+    RECHECK_AFTER, check_due, clear_damaged, integrity_check, last_check, run_check,
+    run_check_waiting,
+};
 use crate::persistence::PersistentEngine;
 use crate::persistence::job_runs::{BackgroundJob, job_runs};
 use crate::persistence::screens::library_status;
@@ -372,6 +375,36 @@ fn an_index_missing_a_row_is_repaired_in_the_file_and_the_library_is_not_rebuilt
         })
         .count();
     assert_eq!(quarantined, 0);
+}
+
+/// Scenario: one index entry is wrong, which `REINDEX` repairs, and another
+/// connection holds the write lock past the wait.
+/// Expected behaviour: the repair could not run, so nothing is marked damaged
+/// and the check stays owed.
+#[test]
+fn a_repair_a_busy_file_refused_marks_nothing_and_leaves_the_check_owed() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = library(dir.path());
+    drop_index_entry(&path);
+
+    let wait = std::time::Duration::from_millis(50);
+    let conn = Connection::open(&path).unwrap();
+    conn.busy_timeout(wait).unwrap();
+    let holder = Connection::open(&path).unwrap();
+    holder.execute_batch("BEGIN IMMEDIATE").unwrap();
+
+    run_check_waiting(&conn, &path, wait).expect("the check ran");
+
+    assert_eq!(
+        crate::persistence::schema_info::get(&conn, "library_damaged").unwrap(),
+        None,
+        "a repair that did not run marks no damage"
+    );
+    assert!(check_due(&conn, crate::persistence::attempts::now_ms()));
+    holder.execute_batch("ROLLBACK").unwrap();
+
+    let check = run_check(&conn, &path).expect("the next check ran");
+    assert!(!check.damaged, "{check:?}");
 }
 
 #[test]

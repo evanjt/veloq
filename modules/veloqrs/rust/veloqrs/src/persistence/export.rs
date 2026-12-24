@@ -284,7 +284,14 @@ pub(crate) fn single_gpx_file_from(
     time: Option<&str>,
     points: &[GpsPoint],
 ) -> Result<Option<GpxFile>, String> {
-    single_gpx_file_read(PrivacyTrim::from_connection, conn, name, sport, time, points)
+    single_gpx_file_read(
+        PrivacyTrim::from_connection,
+        conn,
+        name,
+        sport,
+        time,
+        points,
+    )
 }
 
 /// The GPX file for one shared track cut by `trim`, which is the stored answer
@@ -495,6 +502,9 @@ pub(crate) enum ActivityFit {
     Ready(FitCourseFile),
     /// The library holds no samples for the activity to write.
     NoRows,
+    /// The activity has a track whose times are not stored yet, so no file can be
+    /// written from it.
+    NoTimes,
     /// The activity has a track and the trim leaves too little of it.
     TrimmedAway,
 }
@@ -610,6 +620,8 @@ fn trim_recording(
             .for_each(|d| *d -= origin_distance);
     }
     recording.laps.clear();
+    // The pause the whole ride had no longer describes the samples kept.
+    recording.paused_seconds = recording.measured_pause();
     Some((recording, true))
 }
 
@@ -803,9 +815,7 @@ fn stored_heart_rate_may_upload(
     activity_id: &str,
 ) -> Result<bool, String> {
     let failed = |e: rusqlite::Error| format!("Query failed: {}", e);
-    let from_health = |origin: super::source_kind::Origin| {
-        matches!(origin, super::source_kind::Origin::Source(kind) if kind.is_health_store())
-    };
+    let from_health = |origin: super::source_kind::Origin| matches!(origin, super::source_kind::Origin::Source(kind) if kind.is_health_store());
     let series = super::ride_parts::origin_of(conn, activity_id, super::ride_parts::Part::Series)
         .map_err(failed)?;
     let filled = super::ride_supply::filled_from(conn, activity_id, "heartrate").map_err(failed)?;
@@ -908,12 +918,95 @@ enum FitPlan {
     },
 }
 
+/// The positions a FIT file carries, in degrees: every record's, then every lap's and session's
+/// start, end and bounding corners. The records come first and in order, so the first and last
+/// of them are where the file starts and stops.
+fn fit_positions(bytes: &[u8]) -> Option<(Vec<(f64, f64)>, Vec<(f64, f64)>)> {
+    const PAIRS: [(&str, &str); 5] = [
+        ("start_position_lat", "start_position_long"),
+        ("end_position_lat", "end_position_long"),
+        ("nec_lat", "nec_long"),
+        ("swc_lat", "swc_long"),
+        ("position_lat", "position_long"),
+    ];
+    let records = veloq_import::fit::decode(bytes).ok()?;
+    let (mut samples, mut summaries) = (Vec::new(), Vec::new());
+    for record in &records {
+        let is_sample = record.kind() == fitparser::profile::MesgNum::Record;
+        if !is_sample
+            && record.kind() != fitparser::profile::MesgNum::Lap
+            && record.kind() != fitparser::profile::MesgNum::Session
+        {
+            continue;
+        }
+        let read = |name: &str| {
+            record
+                .fields()
+                .iter()
+                .find(|f| f.name() == name)
+                .and_then(|f| veloq_import::fit::semicircles_to_degrees(f.value()))
+        };
+        for (lat_name, lng_name) in PAIRS {
+            if let (Some(lat), Some(lng)) = (read(lat_name), read(lng_name))
+                && sample_has_fix(lat, lng)
+            {
+                if is_sample {
+                    samples.push((lat, lng));
+                } else {
+                    summaries.push((lat, lng));
+                }
+            }
+        }
+    }
+    Some((samples, summaries))
+}
+
+/// Whether a kept FIT file may be handed out under `trim`: none of its record positions, and no
+/// lap or session position, lies in the zones the trim cuts. With no home held the zones sit on
+/// the file's own first and last fix, which the file's own records then lie in, so it is never
+/// handed out whole. A file that does not decode is not judged clear. A file with no position at
+/// all has no door to give.
+fn original_clear_of(trim: &PrivacyTrim, bytes: &[u8]) -> bool {
+    let Some((samples, summaries)) = fit_positions(bytes) else {
+        return false;
+    };
+    let (Some(first), Some(last)) = (samples.first(), samples.last()) else {
+        return summaries.is_empty() || {
+            let (start, end) = trim.zones(summaries[0], summaries[summaries.len() - 1]);
+            !summaries
+                .iter()
+                .any(|p| start.contains_at(p.0, p.1) || end.contains_at(p.0, p.1))
+        };
+    };
+    let (start, end) = trim.zones(*first, *last);
+    !samples
+        .iter()
+        .chain(&summaries)
+        .any(|p| start.contains_at(p.0, p.1) || end.contains_at(p.0, p.1))
+}
+
 fn fit_plan(conn: &rusqlite::Connection, activity_id: &str) -> Result<FitPlan, String> {
     let recording = crate::persistence::seal::ride_bytes::activity_recording_of(conn, activity_id)
         .map_err(|e| format!("Query failed: {}", e))?;
     let strength = activity_strength(conn, activity_id)?;
-    let (recording, cut) = match (recording, PrivacyTrim::for_activity(conn)?) {
-        (None, _) if strength.is_none() => return Ok(FitPlan::Absent(ActivityFit::NoRows)),
+    let trim = PrivacyTrim::for_activity(conn)?;
+    let (recording, cut) = match (recording, trim) {
+        (None, trim) if strength.is_none() => {
+            // A track with no times writes no file of its own. A kept original still stands
+            // in for it, but a privacy trim is judged on the recording, which needs the
+            // times, so a trim withholds the file until they arrive.
+            let untimed = super::seal::ride_bytes::track_without_times_of(conn, activity_id)
+                .map_err(|e| format!("Query failed: {}", e))?;
+            if !untimed {
+                // No track at all. A kept original may still stand in, and the check below
+                // answers NoRows when none does.
+                (None, false)
+            } else if trim.is_some() || kept_fit_original_with_source(conn, activity_id).is_none() {
+                return Ok(FitPlan::Absent(ActivityFit::NoTimes));
+            } else {
+                (None, false)
+            }
+        }
         (None, _) => (None, false),
         (Some(recording), None) => (Some(recording), false),
         (Some(recording), Some(trim)) => match trim_recording(&trim, recording) {
@@ -937,6 +1030,12 @@ fn fit_plan(conn: &rusqlite::Connection, activity_id: &str) -> Result<FitPlan, S
         .filter(|_| !cut && !paired)
         .and_then(|(source, original)| {
             veloq_import::fit_raw::without_personal_data(&original).map(|bytes| (source, bytes))
+        })
+        // The trim was judged on the stored rows, and the original may run further than
+        // they do, so the file handed out is judged on its own positions.
+        .filter(|(_, bytes)| {
+            trim.as_ref()
+                .is_none_or(|trim| original_clear_of(trim, bytes))
         });
     let merged = match &strength {
         Some(strength) if paired && !cut => {
@@ -944,6 +1043,11 @@ fn fit_plan(conn: &rusqlite::Connection, activity_id: &str) -> Result<FitPlan, S
         }
         _ => None,
     };
+    // Nothing to write and no original to hand out: no file, whatever the rows of the ride hold
+    // beyond its body.
+    if recording.is_none() && strength.is_none() && kept.is_none() {
+        return Ok(FitPlan::Absent(ActivityFit::NoRows));
+    }
     Ok(FitPlan::Ready {
         recording,
         strength,
@@ -1070,13 +1174,15 @@ fn recording_of_fit_bytes(bytes: &[u8]) -> Result<crate::fit::recording::FfiReco
         speed: column(&|s| s.speed, f64::NAN),
         distance,
     };
-    Ok(crate::fit::recording::FfiRecordingFit {
+    let mut recording = crate::fit::recording::FfiRecordingFit {
         activity_type: crate::sport::from_fit(activity.sport, activity.sub_sport).to_string(),
         start_unix_millis: first as f64 * 1000.0,
         streams,
         laps: Vec::new(),
         paused_seconds: 0.0,
-    })
+    };
+    recording.paused_seconds = recording.measured_pause();
+    Ok(recording)
 }
 
 /// The FIT file for a recording that has no stored activity, decoded from its
@@ -1660,10 +1766,19 @@ impl PrivacyTrim {
         let answered = read(super::settings_keys::EXPORT_PRIVACY_RADIUS_M)
             .map_err(|e| format!("Failed to read the export privacy settings: {}", e))?
             .is_some();
-        Ok((!answered).then_some(Self {
+        if answered {
+            return Ok(None);
+        }
+        // The zone is displaced by the library's own seed, so the cut ends of
+        // the files it shares do not sit on a circle anyone can place.
+        let seed = read(super::settings_keys::EXPORT_ZONE_SEED)
+            .map_err(|e| format!("Failed to read the export privacy settings: {}", e))?
+            .and_then(|raw| raw.parse::<u64>().ok())
+            .ok_or_else(|| "The export zone seed could not be read".to_string())?;
+        Ok(Some(Self {
             home: None,
             radius_m: UNANSWERED_RADIUS_M,
-            seed: 0,
+            seed,
         }))
     }
 
@@ -2040,6 +2155,35 @@ mod privacy_trim_tests {
             }
         }
         assert!(near <= 1, "{near} of 20 homes were located");
+    }
+
+    /// Scenario: two libraries that never answered the leave-home-out
+    /// question share a track that starts in the same cell.
+    ///
+    /// Expected behaviour: each cuts the track at its own place, because each
+    /// drew a seed when it opened, and an unreadable seed refuses the trim.
+    #[test]
+    fn unanswered_libraries_draw_their_own_cut_zone() {
+        let track: Vec<GpsPoint> = (0..200).map(|k| north(k as f64 * 10.0)).collect();
+        let start_of_cut = |dir: &tempfile::TempDir| {
+            let path = dir.path().join("unanswered.db");
+            let engine =
+                crate::persistence::PersistentEngine::new(path.to_str().unwrap()).expect("engine");
+            let trim = PrivacyTrim::for_activity(&engine.db)
+                .expect("the trim reads")
+                .expect("an unanswered library trims");
+            assert_ne!(trim.seed, 0);
+            let cut = trim.apply(&track).expect("the ride survives");
+            (cut[0].latitude, cut[0].longitude)
+        };
+        let (first, second) = (
+            tempfile::TempDir::new().unwrap(),
+            tempfile::TempDir::new().unwrap(),
+        );
+        assert_ne!(start_of_cut(&first), start_of_cut(&second));
+
+        let unreadable = PrivacyTrim::activity_from_reader(|_| Ok(None));
+        assert!(unreadable.is_err(), "{unreadable:?}");
     }
 
     #[test]

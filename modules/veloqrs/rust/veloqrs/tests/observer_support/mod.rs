@@ -89,6 +89,12 @@ impl EngineObserver for Recorder {
     fn gps_tracks_mutated(&self, activity_ids: Vec<String>) {
         self.push(format!("gps_tracks_mutated:{}", activity_ids.join(",")));
     }
+    fn activities_removed(&self, activity_ids: Vec<String>, activity_gone: bool) {
+        self.push(format!(
+            "activities_removed:{}:{activity_gone}",
+            activity_ids.join(",")
+        ));
+    }
     fn fit_parsed(&self, activity_id: String) {
         self.push(format!("fit_parsed:{activity_id}"));
     }

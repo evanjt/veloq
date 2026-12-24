@@ -22,7 +22,7 @@ import {
   detection,
   strength,
 } from 'veloqrs';
-import { getSyncGeneration, useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
+import { getSyncGeneration, trackPassRange, useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import { useEngineReady } from '@/shared/native/useEngineReady';
 import type { SyncProgress } from './useRouteSyncProgress';
@@ -182,7 +182,7 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
         log.log('[RouteDataSync] Blocked: sync already in progress');
       }
       if (!isDemo) {
-        const { oldest, newest } = useSyncDateRange.getState();
+        const { oldest, newest } = trackPassRange();
         handGpsPassToEngine(getNativeModule(), oldest, newest, [...feedHeadIds()]);
       }
       return;
@@ -212,7 +212,7 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
       // from the census without parsing a stored body: marked with a track
       // upstream, not on the device, not refused for good or given up on.
       // Demo mode pulls no census, so the fixtures say it themselves.
-      const { oldest, newest } = useSyncDateRange.getState();
+      const { oldest, newest } = trackPassRange();
       const candidates = isDemo
         ? demoGpsCandidates(readFeedCards(oldest, newest), new Set(activities.getActivityIds()))
         : activities.getGpsFetchCandidates(oldest, newest);

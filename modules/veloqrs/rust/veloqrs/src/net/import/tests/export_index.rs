@@ -260,7 +260,20 @@ fn a_second_export_names_held_rides_that_carry_only_a_default_name() {
             ("activities/3.fit.gz", gzip(&ride_at(7_200))),
         ],
     );
-    let progress = run(install, &archive);
+    // The athlete scans the export, sees what it would name, and confirms.
+    let scanned = scan_of(install, &archive, Origin::Picker);
+    assert_eq!(scanned.scan.counts.new, 0, "{:#?}", scanned.scan.counts);
+    assert_eq!(
+        scanned.scan.counts.enhances, 2,
+        "the two rides the index can name are offered: {:#?}",
+        scanned.scan.counts
+    );
+    assert_eq!(
+        scanned.scan.counts.held, 1,
+        "the edited ride has nothing to fill: {:#?}",
+        scanned.scan.counts
+    );
+    let progress = confirmed(install, scanned.scan.run_id);
 
     assert_eq!(progress.failed, 0, "{progress:#?}");
     assert_eq!(
@@ -269,6 +282,53 @@ fn a_second_export_names_held_rides_that_carry_only_a_default_name() {
             ("Dawn ride".to_string(), Some("Ignored".to_string())),
             ("Mine".to_string(), None),
             ("Quarry circuit".to_string(), Some("Wet, windy".to_string())),
+        ]
+    );
+}
+
+/// Scenario: a first export stores two rides with no names, and a second
+/// export lists them both. The athlete scans and confirms it, then scans it
+/// again.
+///
+/// Expected behaviour: the second scan offers both rides to be named, so
+/// Import is not disabled by held rides; once confirmed, the same export
+/// offers nothing, since every name it lists is already held.
+#[test]
+fn a_named_export_offers_its_held_rides_once() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_index_held_offer.db");
+    let install = crate::persistence::engine_install();
+    let first = TempDir::new().unwrap();
+    let second = TempDir::new().unwrap();
+    let bare = format!(
+        "{HEADER}\n1,x,,Ride,,activities/1.fit.gz\n2,x,,Ride,,activities/2.fit.gz\n"
+    );
+    let files = |csv: String| {
+        vec![
+            ("activities.csv", csv.into_bytes()),
+            ("activities/1.fit.gz", gzip(&ride_at(0))),
+            ("activities/2.fit.gz", gzip(&ride_at(3_600))),
+        ]
+    };
+    run(install, &archive_at(first.path(), &files(bare)));
+    let named = format!(
+        "{HEADER}\n1,x,Quarry circuit,Ride,,activities/1.fit.gz\n2,x,Hill repeats,Ride,,activities/2.fit.gz\n"
+    );
+    let archive = archive_at(second.path(), &files(named));
+
+    let scanned = scan_of(install, &archive, Origin::Picker);
+    assert_eq!(scanned.scan.counts.enhances, 2, "{:#?}", scanned.scan.counts);
+    assert_eq!(scanned.scan.counts.held, 0, "{:#?}", scanned.scan.counts);
+    confirmed(install, scanned.scan.run_id);
+
+    let again = scan_of(install, &archive, Origin::Picker);
+    assert_eq!(again.scan.counts.enhances, 0, "{:#?}", again.scan.counts);
+    assert_eq!(again.scan.counts.held, 2, "{:#?}", again.scan.counts);
+    assert_eq!(
+        stored_names(install),
+        vec![
+            ("Hill repeats".to_string(), None),
+            ("Quarry circuit".to_string(), None),
         ]
     );
 }

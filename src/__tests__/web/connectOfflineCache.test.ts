@@ -5,7 +5,8 @@
  * Expected behaviour: a page load and every built file are answered from the
  * cache when the network fails, a built file is read from the cache before the
  * network, a page load prefers the network while it is up, and a cache from an
- * older build is the only one dropped.
+ * older build is the only one dropped. Anything else, and any request made with
+ * no-store or reload, goes to the network every time and is stored nowhere.
  */
 
 import {
@@ -115,6 +116,62 @@ describe('answerRequest', () => {
         shell: SHELL,
         cache: memoryCache(),
         network: down,
+      })
+    ).rejects.toThrow('network down');
+  });
+
+  it.each([
+    ['the phones the command found', `${SHELL}local/phones`],
+    ['the list of builds', `${SHELL}builds.json`],
+  ])('asks the network for %s every time and stores nothing', async (_what, url) => {
+    const cache = memoryCache();
+    const first = await answerRequest({
+      url,
+      navigate: false,
+      shell: SHELL,
+      cache,
+      network: up('first'),
+    });
+    expect(await first.text()).toBe('first');
+    const second = await answerRequest({
+      url,
+      navigate: false,
+      shell: SHELL,
+      cache,
+      network: up('second'),
+    });
+    expect(await second.text()).toBe('second');
+    expect(cache.held).toEqual({});
+  });
+
+  it.each(['no-store', 'reload'] as RequestCache[])(
+    'passes a built file asked with %s to the network and leaves the cache as it was',
+    async (requestCache) => {
+      const file = `${SHELL}main-AB12.js`;
+      const cache = memoryCache({ [file]: 'held' });
+      const response = await answerRequest({
+        url: file,
+        navigate: false,
+        shell: SHELL,
+        cache,
+        network: up('fresh'),
+        requestCache,
+      });
+      expect(await response.text()).toBe('fresh');
+      expect(cache.held).toEqual({ [file]: 'held' });
+    }
+  );
+
+  it('does not replay a held built file to a no-store request when offline', async () => {
+    const file = `${SHELL}main-AB12.js`;
+    await expect(
+      answerRequest({
+        url: file,
+        navigate: false,
+        shell: SHELL,
+        cache: memoryCache({ [file]: 'held' }),
+        network: down,
+        requestCache: 'no-store',
       })
     ).rejects.toThrow('network down');
   });

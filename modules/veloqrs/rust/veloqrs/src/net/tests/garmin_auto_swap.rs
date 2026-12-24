@@ -17,7 +17,8 @@ fn census(rows: &[(&str, Option<&str>, Option<&str>, &str)]) -> rusqlite::Connec
     let conn = rusqlite::Connection::open_in_memory().unwrap();
     conn.execute_batch(
         "CREATE TABLE activity_census (intervals_id TEXT NOT NULL, start_date_local TEXT, created TEXT);
-         CREATE TABLE activity_bodies (activity_id TEXT PRIMARY KEY, raw TEXT NOT NULL);",
+         CREATE TABLE activity_bodies (activity_id TEXT PRIMARY KEY, raw TEXT NOT NULL);
+         CREATE TABLE ride_sources (activity_id TEXT NOT NULL, kind TEXT NOT NULL, upstream_ref TEXT NOT NULL, gone_at INTEGER);",
     )
     .unwrap();
     for (id, created, start, raw) in rows {
@@ -190,6 +191,73 @@ fn a_mismatch_turns_the_switch_off_and_stops_the_pass() {
     assert!(run_with(&store, &[]).is_empty());
 }
 
+/// Scenario: the athlete turns the switch off while a pass is swapping, which
+/// the pass does not wait for. The swap for the next ride in the window is not
+/// made, and that ride is left unhandled for a later pass.
+#[test]
+fn turning_the_switch_off_mid_pass_stops_the_remaining_swaps() {
+    let store = Store::new(
+        Some("2026-10-26T09:00:00Z"),
+        vec![
+            ("i1", "2026-10-26T10:00:00Z"),
+            ("i2", "2026-10-26T11:00:00Z"),
+        ],
+    );
+    let sent = RefCell::new(Vec::new());
+    run(&store, at(NOW), |id| {
+        sent.borrow_mut().push(id.to_string());
+        store.set_setting(SWITCH, "false");
+        result(FfiSwapOutcome::Replaced)
+    });
+    assert_eq!(sent.into_inner(), ["i1"]);
+    assert_eq!(store.setting(HANDLED).as_deref(), Some("i1"));
+    assert!(store.setting(STOPPED).is_none());
+}
+
+/// Scenario: the Garmin update is turned off in the experimental row while a
+/// pass is swapping. Its later rides are not swapped, as with the switch.
+#[test]
+fn turning_the_garmin_update_off_mid_pass_stops_the_remaining_swaps() {
+    let store = Store::new(
+        Some("2026-10-26T09:00:00Z"),
+        vec![
+            ("i1", "2026-10-26T10:00:00Z"),
+            ("i2", "2026-10-26T11:00:00Z"),
+        ],
+    );
+    let sent = RefCell::new(Vec::new());
+    run(&store, at(NOW), |id| {
+        sent.borrow_mut().push(id.to_string());
+        store.set_experimental(None);
+        result(FfiSwapOutcome::Replaced)
+    });
+    assert_eq!(sent.into_inner(), ["i1"]);
+    assert_eq!(store.setting(HANDLED).as_deref(), Some("i1"));
+}
+
+/// Scenario: the athlete turns the switch off during a swap that comes back as
+/// a mismatch. The mismatch is not what turned the switch off, so no stop
+/// reason is written over the athlete's choice.
+#[test]
+fn a_mismatch_after_the_switch_is_turned_off_writes_no_stop_reason() {
+    let store = Store::new(
+        Some("2026-10-26T09:00:00Z"),
+        vec![
+            ("i1", "2026-10-26T10:00:00Z"),
+            ("i2", "2026-10-26T11:00:00Z"),
+        ],
+    );
+    let sent = RefCell::new(Vec::new());
+    run(&store, at(NOW), |id| {
+        sent.borrow_mut().push(id.to_string());
+        store.set_setting(SWITCH, "false");
+        result(FfiSwapOutcome::Mismatch)
+    });
+    assert_eq!(sent.into_inner(), ["i1"]);
+    assert!(store.setting(STOPPED).is_none());
+    assert_eq!(store.setting(SWITCH).as_deref(), Some("false"));
+}
+
 /// Scenario: a bulk import from another source stamps more rows newer than a
 /// Garmin ride that intervals.icu imported inside the window.
 /// Expected behaviour: the Garmin ride is still found, because the import
@@ -222,4 +290,52 @@ fn a_garmin_import_is_found_behind_two_hundred_newer_rows_of_another_source() {
         .collect();
 
     assert!(ids.contains(&"garmin-ride".to_string()));
+}
+
+#[test]
+fn a_ride_stored_under_a_local_key_is_found_through_its_intervals_holder() {
+    let conn = census(&[("i1", Some("2026-10-26T09:00:00Z"), None, MANUAL_BODY)]);
+    conn.execute("DELETE FROM activity_bodies", []).unwrap();
+    conn.execute(
+        "INSERT INTO activity_bodies (activity_id, raw) VALUES ('src-garmin-7', ?1)",
+        [GARMIN_BODY],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, gone_at)
+         VALUES ('src-garmin-7', 'intervals', 'i1', NULL)",
+        [],
+    )
+    .unwrap();
+
+    let ids: Vec<String> = recent_imports_in(&conn, at("2026-10-25T12:00:00Z"), at(NOW))
+        .unwrap()
+        .into_iter()
+        .map(|i| i.id)
+        .collect();
+
+    assert_eq!(ids, vec!["src-garmin-7".to_string()]);
+}
+
+#[test]
+fn a_departed_intervals_holder_does_not_lead_to_a_body() {
+    let conn = census(&[("i1", Some("2026-10-26T09:00:00Z"), None, MANUAL_BODY)]);
+    conn.execute("DELETE FROM activity_bodies", []).unwrap();
+    conn.execute(
+        "INSERT INTO activity_bodies (activity_id, raw) VALUES ('src-garmin-7', ?1)",
+        [GARMIN_BODY],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO ride_sources (activity_id, kind, upstream_ref, gone_at)
+         VALUES ('src-garmin-7', 'intervals', 'i1', 5)",
+        [],
+    )
+    .unwrap();
+
+    assert!(
+        recent_imports_in(&conn, at("2026-10-25T12:00:00Z"), at(NOW))
+            .unwrap()
+            .is_empty()
+    );
 }

@@ -395,6 +395,14 @@ fn a_year_of_history_gives_every_period_its_tail_limits_and_words() {
         ("1y", "in 1 year"),
     ];
     for ((period, days), (_, said)) in PERIODS.iter().zip(expected) {
+        for plot in [&p.fitness, &p.fatigue, &p.form, &p.hrv] {
+            let w = window(plot.as_ref(), period).expect("every period");
+            assert_eq!(
+                w.span.as_deref(),
+                Some(said.trim_start_matches("in ")),
+                "{period}"
+            );
+        }
         for (label, plot) in [("fitness", &p.fitness), ("form", &p.form), ("hrv", &p.hrv)] {
             let w = window(plot.as_ref(), period).expect("every period");
             assert_eq!(w.days, *days, "{label} {period}");
@@ -426,6 +434,13 @@ fn a_library_shorter_than_a_period_says_the_days_it_has() {
     let p = plots(&library(&ramp(40.0, 41.1, 12), &ramp(40.0, 45.0, 12), &[]));
     let quarter = window(p.fitness.as_ref(), "3m").unwrap();
     assert_eq!(quarter.days, 12);
+    assert_eq!(quarter.span.as_deref(), Some("12 days"));
+    let form = plots(&library(&ramp(40.0, 41.1, 60), &ramp(40.0, 45.0, 60), &[]));
+    assert_eq!(
+        window(form.form.as_ref(), "3m").unwrap().span.as_deref(),
+        Some("60 days"),
+        "form words its days like the lines do"
+    );
     let change = quarter.change.as_ref().unwrap();
     assert_eq!(change.words.as_deref(), Some("+1 in 12 days"));
     assert_eq!(change.spoken.as_deref(), Some("Fitness +1 over 12 days"));

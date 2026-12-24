@@ -21,7 +21,8 @@ export function rideNounPaths(locale, entries) {
   if (!noun) return [];
   const paths = [];
   for (const [path, value] of entries) {
-    if (path.startsWith('activityTypes.')) continue;
+    // A sport name is correct in any language, so the tables that name sports and exercises stand.
+    if (path.startsWith('activityTypes.') || path.startsWith('exerciseLabels.')) continue;
     if (typeof value === 'string' && noun.test(value)) paths.push(path);
   }
   return paths;

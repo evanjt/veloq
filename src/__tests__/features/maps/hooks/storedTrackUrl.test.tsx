@@ -190,12 +190,9 @@ describe('a regional tap on an activity', () => {
       // As RegionalMapView takes it: every listed activity is a catalogue row.
       const selectedTrackUrl = useStoredTrackUrl(selected?.activity.id, !!selected);
       const { routeGeoJSON, routeHasData } = useMapGeoJSON({
-        allActivities: activities,
-        activityCenters: {},
         userLocation: null,
         selected,
         selectedTrackUrl,
-        isDark: false,
       });
       const sources = buildRegionalSources({
         markersGeoJSON: EMPTY,

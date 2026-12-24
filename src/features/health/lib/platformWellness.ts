@@ -1,29 +1,19 @@
 /**
- * Turns the vitals a phone health store holds into one record per day and
- * hands them to the engine.
+ * Reads the vitals a phone health store holds and hands them to the engine,
+ * which composes one record per day: the day cut, the night join, the overlap
+ * merge and the daily figures are the engine's, so a day has one owner.
  *
- * A day is the local calendar day of the reading. A night of sleep belongs to
- * the day it ends, and what was slept is summed, with time two sources both
- * recorded counted once. HRV is the day's mean, stored with the method the
- * store measures by, so RMSSD and SDNN are never compared. Resting heart rate
- * is the day's last reading, body mass the day's last weighing, and steps
- * are the day's counts summed.
+ * A read starts a trailing window before the watermark, because a store takes
+ * in the readings of a day late (a watch app syncing after the phone), and a
+ * day handed over again replaces the platform's earlier write of it. It starts
+ * a day before the window, so a night that ends on its first day is whole. A
+ * type granted since the last read has history the watermark has passed, so
+ * that read starts from the beginning.
  *
- * The watermark moves to the day after the last one handed over, and never
- * past today, which can still gain readings. A read starts a trailing window
- * before it, because a store takes in the readings of a day late (a watch
- * app syncing after the phone), and a day handed over again replaces the
- * platform's earlier write of it. A type granted since the last read has
- * history the watermark has passed, so that read starts from the beginning.
- *
- * A store that names no zone for a reading gives the phone's zone at the time
- * of the read, so a day read again after a flight would be cut by another
- * zone and its readings would move a day. A store that keeps zones holds the
- * offset each day was first cut by, and a reading falls on the held day its
- * instant lies in under that day's offset. A day not yet held is cut by the
- * reading's own offset and held from then on.
+ * The engine answers with the watermark and the zones each day was first cut
+ * by, and both are held here and handed back on the next read. A store that
+ * sums a day itself is given the held zones of the days the read covers.
  */
-import { epochDayKeyUtc } from '@/shared/format/format';
 import type {
   AppleReading,
   AppleSleepInterval,
@@ -35,7 +25,7 @@ export type WellnessReading = AppleReading;
 
 /** Time asleep. */
 export interface SleepInterval extends AppleSleepInterval {
-  /** When the night this belongs to ended; the interval's own end when absent. */
+  /** When the night this belongs to ended; the engine joins the stages into nights when absent. */
   nightEndUnix?: number;
 }
 
@@ -51,19 +41,48 @@ export interface WellnessReadings {
   steps?: WellnessReading[];
 }
 
-/** One day as the engine's platform wellness write takes it. */
-export interface PlatformWellnessDay {
-  date: string;
-  hrv?: number;
-  hrvMethod?: string;
-  restingHr?: number;
-  weight?: number;
-  sleepSecs?: number;
-  steps?: number;
+/** One read as the engine's platform wellness write takes it. */
+export interface PlatformWellnessRead {
+  restingHr: WellnessReading[];
+  hrv: WellnessReading[];
+  bodyMass: WellnessReading[];
+  sleep: SleepInterval[];
+  steps: WellnessReading[];
+  /** `rmssd` or `sdnn`. */
+  hrvMethod: string;
+  /** Every zone held, not only the ones the read covers. */
+  zones: WellnessZoneRun[];
+  /** The first day kept; every day when absent. */
+  sinceDate?: string;
+  /** The first day not kept; every day to the last when absent. */
+  untilDate?: string;
+  /** The watermark held before the read; none when absent. */
+  watermark?: string;
+  /** The figure types the read covered; the engine clears none when empty. */
+  scopeKinds?: PlatformWellnessKind[];
+  /** The first day the read can see when it reads whole; the beginning when absent. */
+  scopeEarliest?: string;
+  today: string;
+}
+
+/** The watermark and the zones to hold after a read, each absent where the held one stays. */
+export interface PlatformWellnessStored {
+  watermark?: string;
+  zones?: WellnessZoneRun[];
+}
+
+/** The figure types a read can cover, as the engine names them. */
+export type PlatformWellnessKind = 'hrv' | 'restingHr' | 'weight' | 'sleep' | 'steps';
+
+/** The types a read covers, and the oldest day the store lets it read. */
+interface PlatformWellnessScope {
+  kinds: readonly PlatformWellnessKind[];
+  /** The first day the read can see when it reads whole; the beginning when absent. */
+  earliest?: string;
 }
 
 export interface PlatformWellnessEngine {
-  upsertHealthPlatformWellness(days: PlatformWellnessDay[]): void;
+  storeHealthPlatformReadings(read: PlatformWellnessRead): Promise<PlatformWellnessStored>;
 }
 
 export interface PlatformWellnessStore {
@@ -80,204 +99,38 @@ export interface PlatformWellnessStore {
   saveZones?(runs: WellnessZoneRun[]): Promise<unknown>;
 }
 
+/** Whether a held run lies between 1970 and the day after `today`, which no real day falls outside. */
+function plausibleRun(run: WellnessZoneRun, today: string): boolean {
+  return run.from >= '1970-01-01' && run.to <= shiftDate(today, 1);
+}
+
 /** Days before the watermark that every read covers again. */
 const TRAILING_WINDOW_DAYS = 14;
-
-/** A silence this long between two asleep stages ends the night. */
-const NIGHT_GAP_SECS = 3 * 3600;
-
-function localDate(unix: number, utcOffsetSecs: number): string {
-  return epochDayKeyUtc(unix + utcOffsetSecs);
-}
 
 function shiftDate(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
 }
 
-function heldOffset(runs: readonly WellnessZoneRun[], date: string): number | undefined {
-  return runs.find((run) => run.from <= date && date <= run.to)?.utcOffsetSecs;
-}
-
-// Offsets run from -12 h to +14 h, so a held day lies at most two days from
-// the day a reading's own offset names.
-const NEIGHBOURS = [0, -1, 1, -2, 2];
-
-/**
- * Cuts readings into days by the held zones, and keeps, for each day not held,
- * the offset of its earliest reading, which is the zone it is held by after.
- */
-class DayCutter {
-  readonly fresh = new Map<string, { unix: number; utcOffsetSecs: number }>();
-
-  constructor(private readonly runs: readonly WellnessZoneRun[]) {}
-
-  /** The day of a reading; `given` is a day the store already cut it into. */
-  day(unix: number, utcOffsetSecs: number, given?: string): string {
-    const date = given ?? this.heldDay(unix, utcOffsetSecs);
-    if (heldOffset(this.runs, date) === undefined) {
-      const seen = this.fresh.get(date);
-      if (!seen || unix < seen.unix) this.fresh.set(date, { unix, utcOffsetSecs });
-    }
-    return date;
-  }
-
-  private heldDay(unix: number, utcOffsetSecs: number): string {
-    const own = localDate(unix, utcOffsetSecs);
-    if (this.runs.length === 0) return own;
-    for (const step of NEIGHBOURS) {
-      const date = step === 0 ? own : shiftDate(own, step);
-      const held = heldOffset(this.runs, date);
-      if (held !== undefined && localDate(unix, held) === date) return date;
-    }
-    return own;
-  }
-
-  /**
-   * The held runs with the days of `dates` this read held for the first time.
-   * Neighbouring runs of one offset join, across days that hold nothing.
-   */
-  runsWith(dates: readonly string[]): WellnessZoneRun[] {
-    const added = dates.flatMap((date) => {
-      const seen = this.fresh.get(date);
-      return seen ? [{ from: date, to: date, utcOffsetSecs: seen.utcOffsetSecs }] : [];
-    });
-    const all = [...this.runs, ...added].sort((a, b) => (a.from < b.from ? -1 : 1));
-    const joined: WellnessZoneRun[] = [];
-    for (const run of all) {
-      const last = joined[joined.length - 1];
-      if (last && last.utcOffsetSecs === run.utcOffsetSecs) {
-        if (run.to > last.to) last.to = run.to;
-      } else {
-        joined.push({ ...run });
-      }
-    }
-    return joined;
-  }
-}
-
-function dayOf(days: Map<string, PlatformWellnessDay>, date: string): PlatformWellnessDay {
-  let day = days.get(date);
-  if (!day) {
-    day = { date };
-    days.set(date, day);
-  }
-  return day;
-}
-
-function lastValue(group: WellnessReading[]): number {
-  return group.reduce((_, r) => r.value, Number.NaN);
-}
-
-function readings(list: WellnessReading[], cut: DayCutter): Map<string, WellnessReading[]> {
-  const byDay = new Map<string, WellnessReading[]>();
-  for (const r of list) {
-    if (!Number.isFinite(r.value) || !Number.isFinite(r.unix)) continue;
-    const date = cut.day(r.unix, r.utcOffsetSecs, r.date);
-    byDay.set(date, [...(byDay.get(date) ?? []), r]);
-  }
-  for (const group of byDay.values()) group.sort((a, b) => a.unix - b.unix);
-  return byDay;
-}
-
-/**
- * Gives each interval that names no night end the end of its night: intervals
- * whose gap to the one before is under `NIGHT_GAP_SECS` are one night, as the
- * stages a watch writes are, so a stage that ends before midnight is filed
- * with the rest of the night and not on the day before.
- */
-function nightsEnded(list: SleepInterval[]): SleepInterval[] {
-  const named = list.filter((s) => s.nightEndUnix !== undefined);
-  const bare = list.filter((s) => s.nightEndUnix === undefined);
-  bare.sort((a, b) => a.startUnix - b.startUnix);
-  const out: SleepInterval[] = [...named];
-  let group: SleepInterval[] = [];
-  let groupEnd = Number.NEGATIVE_INFINITY;
-  const close = () => {
-    const last = group.reduce((a, b) => (b.endUnix > a.endUnix ? b : a), group[0]);
-    for (const s of group) {
-      out.push({ ...s, nightEndUnix: last.endUnix, utcOffsetSecs: last.utcOffsetSecs });
-    }
-    group = [];
-  };
-  for (const s of bare) {
-    if (group.length > 0 && s.startUnix - groupEnd >= NIGHT_GAP_SECS) close();
-    group.push(s);
-    groupEnd = group.length === 1 ? s.endUnix : Math.max(groupEnd, s.endUnix);
-  }
-  if (group.length > 0) close();
-  return out;
-}
-
-/**
- * The asleep intervals with their overlaps merged, so samples one night holds
- * from two sources count once. Intervals that only touch stay apart, so the
- * stages of one source keep summing. A merged block belongs to the latest
- * night end among its intervals, with that interval's offset.
- */
-function sleepBlocks(list: SleepInterval[]): Required<SleepInterval>[] {
-  const valid = nightsEnded(
-    list.filter((s) => {
-      const secs = s.endUnix - s.startUnix;
-      return Number.isFinite(secs) && secs > 0;
-    })
+function holdsNothing(data: WellnessReadings): boolean {
+  return (
+    data.restingHr.length === 0 &&
+    data.hrv.length === 0 &&
+    data.bodyMass.length === 0 &&
+    data.sleep.length === 0 &&
+    (data.steps ?? []).length === 0
   );
-  valid.sort((a, b) => a.startUnix - b.startUnix);
-  const blocks: Required<SleepInterval>[] = [];
-  for (const s of valid) {
-    const nightEndUnix = s.nightEndUnix ?? s.endUnix;
-    const last = blocks[blocks.length - 1];
-    if (last && s.startUnix < last.endUnix) {
-      last.endUnix = Math.max(last.endUnix, s.endUnix);
-      if (nightEndUnix > last.nightEndUnix) {
-        last.nightEndUnix = nightEndUnix;
-        last.utcOffsetSecs = s.utcOffsetSecs;
-      }
-    } else {
-      blocks.push({ ...s, nightEndUnix });
-    }
-  }
-  return blocks;
-}
-
-/** The days a read holds, oldest first, from `sinceDate` on. */
-function wellnessDays(
-  data: WellnessReadings,
-  hrvMethod: string,
-  sinceDate: string | null,
-  cut: DayCutter
-): PlatformWellnessDay[] {
-  const days = new Map<string, PlatformWellnessDay>();
-  for (const [date, group] of readings(data.restingHr, cut)) {
-    dayOf(days, date).restingHr = lastValue(group);
-  }
-  for (const [date, group] of readings(data.bodyMass, cut)) {
-    dayOf(days, date).weight = lastValue(group);
-  }
-  for (const [date, group] of readings(data.hrv, cut)) {
-    const day = dayOf(days, date);
-    day.hrv = group.reduce((sum, r) => sum + r.value, 0) / group.length;
-    day.hrvMethod = hrvMethod;
-  }
-  for (const [date, group] of readings(data.steps ?? [], cut)) {
-    dayOf(days, date).steps = group.reduce((sum, r) => sum + r.value, 0);
-  }
-  const slept = new Map<string, number>();
-  for (const block of sleepBlocks(data.sleep)) {
-    const date = cut.day(block.nightEndUnix, block.utcOffsetSecs);
-    slept.set(date, (slept.get(date) ?? 0) + (block.endUnix - block.startUnix));
-  }
-  for (const [date, secs] of slept) dayOf(days, date).sleepSecs = Math.round(secs);
-  return [...days.values()]
-    .filter((d) => sinceDate === null || d.date >= sinceDate)
-    .sort((a, b) => (a.date < b.date ? -1 : 1));
 }
 
 /**
- * Hand the days of one read to the engine. The watermark and the held zones
- * move only after the engine took them, so a failed write is read again.
- * `kinds` names the vital types the read covers; one the store has not
- * recorded as read reads the whole history. The read is given the held zones
- * of the days it covers, so a store that sums a day itself sums it by them.
+ * Hand one read to the engine. The watermark and the held zones move only
+ * after the engine stored the read, so a failed write is read again. `kinds`
+ * names the vital types the read covers; one the store has not recorded as
+ * read reads the whole history. The read is given the held zones of the days
+ * it covers, so a store that sums a day itself sums it by them. `scope` names
+ * the types the read covered: the engine clears the platform's stored figure
+ * of each covered type a covered day no longer holds, so an entry deleted in
+ * the store goes from Veloq too. It is told even when the read holds no day,
+ * and a type outside `scope` keeps what it stored.
  */
 export async function syncPlatformWellness(
   read: (sinceDate: string | null, zones: WellnessZoneRun[]) => Promise<WellnessReadings>,
@@ -285,33 +138,46 @@ export async function syncPlatformWellness(
   engine: PlatformWellnessEngine,
   store: PlatformWellnessStore,
   today: string,
-  kinds?: readonly string[]
+  kinds?: readonly string[],
+  scope?: PlatformWellnessScope
 ): Promise<void> {
-  const watermark = await store.load();
+  const storedWatermark = await store.load();
+  const storedRuns = (await store.loadZones?.()) ?? [];
+  const runs = storedRuns.filter((run) => plausibleRun(run, today));
+  // A run no calendar day can hold means an earlier read filed days under a wrong year, so the
+  // history is read again rather than from a watermark those days moved.
+  const watermark = runs.length === storedRuns.length ? storedWatermark : null;
   const held = kinds && store.loadKinds ? await store.loadKinds() : null;
   const newKind = kinds !== undefined && !!store.loadKinds && kinds.some((k) => !held?.includes(k));
   const sinceDate =
     watermark === null || newKind ? null : shiftDate(watermark, -TRAILING_WINDOW_DAYS);
   // A night that ends on `sinceDate` began the day before, so the read starts a day earlier
-  // and the days before `sinceDate` are dropped after.
+  // and the engine drops the days before `sinceDate`.
   const readFrom = sinceDate === null ? null : shiftDate(sinceDate, -1);
-  const runs = (await store.loadZones?.()) ?? [];
   const covered = runs
     .filter((run) => readFrom === null || run.to >= readFrom)
     .map((run) =>
       readFrom !== null && run.from < readFrom ? { ...run, from: readFrom } : { ...run }
     );
-  const cut = new DayCutter(runs);
-  const days = wellnessDays(await read(readFrom, covered), hrvMethod, sinceDate, cut);
-  const last = days[days.length - 1];
-  if (last) {
-    engine.upsertHealthPlatformWellness(days);
-    const after = shiftDate(last.date, 1);
-    const next = after < today ? after : today;
-    // The window never moves the watermark back.
-    if (watermark === null || next > watermark) await store.save(next);
-    const firstHeld = days.some((day) => cut.fresh.has(day.date));
-    if (store.saveZones && firstHeld) await store.saveZones(cut.runsWith(days.map((d) => d.date)));
+  const data = await read(readFrom, covered);
+  const scoped = !!scope && scope.kinds.length > 0;
+  if (!holdsNothing(data) || scoped) {
+    const stored = await engine.storeHealthPlatformReadings({
+      restingHr: data.restingHr,
+      hrv: data.hrv,
+      bodyMass: data.bodyMass,
+      sleep: data.sleep,
+      steps: data.steps ?? [],
+      hrvMethod,
+      zones: runs,
+      today,
+      ...(sinceDate === null ? {} : { sinceDate }),
+      ...(watermark === null ? {} : { watermark }),
+      ...(scoped ? { scopeKinds: [...scope.kinds] } : {}),
+      ...(scope?.earliest ? { scopeEarliest: scope.earliest } : {}),
+    });
+    if (stored.watermark !== undefined) await store.save(stored.watermark);
+    if (stored.zones !== undefined && store.saveZones) await store.saveZones(stored.zones);
   }
   if (kinds && store.saveKinds && (newKind || held?.length !== kinds.length)) {
     await store.saveKinds([...kinds]);

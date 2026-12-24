@@ -10,6 +10,7 @@
  * nothing is logged.
  */
 
+import { pushLedgerStub } from '../__shared__/pushLedgerStub';
 import { webhookShapeLine } from '../../../oauth-proxy/src/webhookShape';
 
 const worker = require('../../../oauth-proxy/src/worker').default as {
@@ -134,6 +135,7 @@ describe('the webhook logging a delivery shape', () => {
       WEBHOOK_SECRET: 's3cr3t-value',
       WEBHOOK_SHAPE_ATHLETE: shapeAthlete,
       OAUTH_STATES: memoryStore(),
+      PUSH_LEDGER: pushLedgerStub(),
       DEVICE_TOKENS: {
         get: jest.fn(async (key: string) =>
           key === 'athlete:i700'

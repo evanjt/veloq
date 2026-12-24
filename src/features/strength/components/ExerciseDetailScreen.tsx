@@ -8,7 +8,7 @@ import { useTheme, useMetricSystem } from '@/shared/app';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { formatEpochDayUtc } from '@/shared/format/format';
 import { formatWeight } from '@/shared/format/weight';
-import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
+import { useEngineOpenCount } from '@/shared/native/useEngineReady';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import {
@@ -45,14 +45,17 @@ function ExerciseDetailScreen() {
   const { category, name } = useLocalSearchParams<{ category: string; name?: string }>();
   const exerciseCategory = Number(category);
   const exerciseName = name === undefined ? undefined : Number(name);
-  const readGeneration = useEngineSubscription(['activities', 'fitParsed']);
+  // A read taken before the engine opens answers empty, and opening announces nothing, so the
+  // open is what makes the read repeat. An announcement stays out of the key: it marks this read
+  // through useClosedScreenInvalidation, which refetches with the rows still drawn.
+  const engineOpened = useEngineOpenCount();
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
   const { data, isLoading, isError, error, refetch } = useQuery({
     queryKey: [
       ...queryKeys.strength.exerciseDetail(exerciseCategory, exerciseName),
-      readGeneration,
+      engineOpened,
     ],
     queryFn: () => readExerciseDetailData(exerciseCategory, exerciseName),
     enabled:

@@ -1724,6 +1724,62 @@ fn gpx_and_tcx_files_are_stored_as_rides() {
     assert_eq!(again.already_stored, 2, "the same bytes are one row");
 }
 
+/// Scenario: lone GPX files from other programs, each with timed points and a
+/// track `type` the engine's sport table names by another spelling: spaced,
+/// underscored, camel-cased and virtual.
+///
+/// Expected behaviour: each is stored as the sport its label names, none as
+/// Other.
+#[test]
+fn a_lone_gpx_is_stored_as_the_sport_its_track_type_names() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_gpx_types.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    let cases = [
+        ("a.gpx", "trail_running", "TrailRun"),
+        ("b.gpx", "TrailRun", "TrailRun"),
+        ("c.gpx", "mountain_biking", "MountainBikeRide"),
+        ("d.gpx", "road_biking", "Ride"),
+        ("e.gpx", "Road Biking", "Ride"),
+        ("f.gpx", "virtual_ride", "VirtualRide"),
+        ("g.gpx", "gravel_cycling", "GravelRide"),
+        ("h.gpx", "Biking", "Ride"),
+    ];
+    for (n, (name, track_type, _)) in cases.iter().enumerate() {
+        let gpx = gpx_from(RUN_START + 10_000 * n as i64, 10, true)
+            .replace("<type>running</type>", &format!("<type>{track_type}</type>"));
+        write(files.path(), name, gpx.as_bytes());
+    }
+
+    let progress = run(install, files.path());
+
+    assert_eq!(progress.stored, cases.len() as u32, "{progress:#?}");
+    let held = keys(install);
+    let mut stored: Vec<String> = test_engine(install, |e| {
+        held.iter()
+            .map(|key| {
+                let raw: String =
+                    e.db.query_row(
+                        "SELECT raw FROM activity_bodies WHERE activity_id = ?1",
+                        [key],
+                        |r| r.get(0),
+                    )
+                    .unwrap();
+                serde_json::from_str::<serde_json::Value>(&raw).unwrap()["type"]
+                    .as_str()
+                    .unwrap()
+                    .to_string()
+            })
+            .collect()
+    })
+    .unwrap();
+    stored.sort();
+    let mut expected: Vec<String> = cases.iter().map(|c| c.2.to_string()).collect();
+    expected.sort();
+    assert_eq!(stored, expected);
+}
+
 /// Scenario: a library export arrives from the linked browser, which hands
 /// every archive to the one job.
 ///
@@ -3103,6 +3159,63 @@ fn the_file_of_a_removed_ride_is_scanned_as_new() {
     let again = scan_of(install, files.path(), Origin::Picker);
 
     assert_eq!(again.scan.counts.new, 1, "{:?}", again.scan.counts);
+}
+
+/// Scenario: an earlier build could not decode a file, or could not store what
+/// it decoded, and recorded the file under its digest as unreadable. The
+/// athlete then imports the same file with this build.
+///
+/// Expected behaviour: a decode failure this build recorded stands, so the file
+/// is not decoded again. A decode failure an earlier build recorded does not
+/// hold the file back, since this build may read it, and a store failure never
+/// does: the scan reads those files again and classes them new, and confirming
+/// stores the file.
+#[test]
+fn a_file_recorded_unreadable_by_an_earlier_build_is_read_again() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_scan_unreadable_again.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    let bytes = ride_at(0);
+    write(files.path(), "ride.fit", &bytes);
+    let digest = file_digest(&bytes);
+    let this_build = env!("CARGO_PKG_VERSION");
+    let earlier_build = "0.4.0";
+    assert_ne!(earlier_build, this_build);
+
+    // The reason and build each record is written with, and the new and
+    // unreadable counts the scan must give for it.
+    let cases = [
+        (FfiImportReason::DidNotDecode, this_build, (0, 1)),
+        (FfiImportReason::DidNotDecode, earlier_build, (1, 0)),
+        (FfiImportReason::NotStored, this_build, (1, 0)),
+    ];
+    let mut last_run = None;
+    for (reason, build, (new, unreadable)) in cases {
+        test_engine(install, |e| {
+            e.db.execute(
+                "INSERT OR REPLACE INTO import_seen
+                     (sha256, outcome, reason_kind, reason, meta_json, seen_at)
+                 VALUES (?1, 'unreadable', ?2, 'an earlier decode', ?3, 0)",
+                rusqlite::params![digest, reason.token(), format!(r#"{{"build":"{build}"}}"#)],
+            )
+            .unwrap();
+        })
+        .unwrap();
+
+        let scanned = scan_of(install, files.path(), Origin::Picker);
+
+        assert_eq!(
+            (scanned.scan.counts.new, scanned.scan.counts.unreadable),
+            (new, unreadable),
+            "{reason:?} written by build {build}: {:?}",
+            scanned.scan.counts
+        );
+        last_run = Some(scanned.scan.run_id);
+    }
+    confirmed(install, last_run.expect("the scans ran"));
+
+    assert_eq!(keys(install).len(), 1);
 }
 
 /// Scenario: a scanned archive is confirmed, and its job is cancelled after

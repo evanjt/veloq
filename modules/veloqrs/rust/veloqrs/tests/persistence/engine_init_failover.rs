@@ -96,7 +96,9 @@ fn child_pages(db_path: &Path, table: &str) -> Vec<usize> {
     drop(conn);
     let bytes = fs::read(db_path).unwrap();
     let page = &bytes[(root - 1) * page_size..root * page_size];
-    if page[0] != 0x05 {
+    // An interior page of a table keyed by rowid, or of one without a rowid,
+    // which is stored as an index.
+    if page[0] != 0x05 && page[0] != 0x02 {
         return Vec::new();
     }
     let cells = u16::from_be_bytes([page[3], page[4]]) as usize;
@@ -548,11 +550,12 @@ fn a_failed_quarantine_deletes_no_earlier_generation() {
 }
 
 /// Scenario: an earlier launch quarantined the athlete's library, and the
-/// nearly empty file that replaced it is quarantined in turn.
-/// Expected behaviour: the earlier generation, which holds the original
-/// library, is the one kept, and the new generation goes with its sidecars.
+/// file that replaced it is so ruined that nothing can be read from it when it
+/// is quarantined in turn.
+/// Expected behaviour: both generations stay on disk, since the newer may be
+/// the only copy of what the fresh library is missing.
 #[test]
-fn a_second_quarantine_keeps_the_oldest_generation() {
+fn a_second_quarantine_that_reads_nothing_keeps_both_generations() {
     let _serial_state = crate::serial_state();
     let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
     let tmp = TempDir::new().unwrap();
@@ -569,15 +572,48 @@ fn a_second_quarantine_keeps_the_oldest_generation() {
     assert!(persistent_engine_init(db_str.clone()));
     assert_eq!(fs::read(&earlier).unwrap(), b"the original library");
     assert_eq!(fs::read(&earlier_wal).unwrap(), b"the original log");
-    let mut remaining = quarantine_files(tmp.path());
-    remaining.sort();
-    assert_eq!(
-        remaining,
-        vec![
-            "routes.db.corrupt-1".to_string(),
-            "routes.db.corrupt-1-wal".to_string()
-        ],
-        "only the oldest generation may remain"
+    let newer: Vec<String> = quarantine_files(tmp.path())
+        .into_iter()
+        .filter(|name| !name.starts_with("routes.db.corrupt-1"))
+        .collect();
+    assert!(
+        newer.iter().any(|name| !name.ends_with("-wal")),
+        "the newer generation was deleted though nothing was read from it: {newer:?}"
+    );
+}
+
+/// Scenario: an earlier launch quarantined a library, and the check later
+/// found the rebuilt one damaged. The rebuild carries every row.
+/// Expected behaviour: once the copy has ended whole, the earlier generation,
+/// whose rows the new file holds, goes, and the generation just made stays.
+#[test]
+fn a_rebuild_that_carried_every_row_replaces_the_earlier_generation() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("pruned.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+    let earlier = tmp.path().join("pruned.db.corrupt-1");
+    fs::write(&earlier, b"an earlier library").unwrap();
+
+    take_quarantine_report();
+    corrupt_table_pages(&db_path, &db_str, "activity_streams");
+    let own = rusqlite::Connection::open(&db_path).unwrap();
+    let check =
+        veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+    assert!(check.damaged, "test premise: the check finds the damage");
+    drop(own);
+
+    init_after_damage(&db_str);
+    veloqrs::persistence::library::carry::run_owed();
+
+    assert!(!earlier.exists(), "the earlier generation is replaced");
+    assert!(
+        quarantine_files(tmp.path())
+            .iter()
+            .any(|name| name.starts_with("pruned.db.corrupt-") && !name.ends_with("-1")),
+        "the generation just made stays"
     );
 }
 
@@ -1047,6 +1083,14 @@ fn a_quarantine_keeps_the_athletes_export_and_backup_choices() {
         ("__backup_scope_activity", "0"),
         ("__backup_scope_wellness", "1"),
         ("__export_zone_seed", "4123456789012345678"),
+        // What an athlete arranged and typed: a page layout, the default rest,
+        // an activity window, and restored records still waiting for their
+        // activity.
+        ("veloq-layout-fitness", "{\"hidden\":[\"load\"]}"),
+        ("veloq-strength-set-rest", "90"),
+        ("__activity_window_oldest:i1", "2020-01-01"),
+        ("__record_restore_pending", "[{\"table\":\"route_names\"}]"),
+        ("__record_activities_owed", "[\"i1\",\"i2\"]"),
     ];
     for (key, value) in chosen {
         conn.execute(
@@ -1088,7 +1132,9 @@ fn a_quarantine_keeps_the_athletes_export_and_backup_choices() {
         damaged_library,
         "the rebuilt library is another library"
     );
-    assert_eq!(report.settings, chosen.len() as u32);
+    // The fresh library may carry other settings of its own that a backup
+    // would carry, so the report counts at least the ones set here.
+    assert!(report.settings >= chosen.len() as u32);
     assert!(!report.settings_unread);
 }
 
@@ -1340,6 +1386,27 @@ fn a_quarantine_that_reads_no_ride_keeps_the_originals_and_frees_the_rest() {
         )
         .unwrap();
 
+    // A ride recorded on this phone whose rows are gone too, and a file ride
+    // that intervals.icu also holds, which the sync sends again.
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch(
+            "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+                 VALUES ('rec-lost', 'phone', 'rec-lost', 0),
+                        ('both-lost', 'files', 'both-digest', 0),
+                        ('both-lost', 'intervals', 'both-lost', 0);
+             INSERT INTO ride_identity (activity_id, start_local, sport)
+                 VALUES ('rec-lost', 1700500000, 'Run'),
+                        ('both-lost', 1700600000, 'Ride');",
+        )
+        .unwrap();
+        conn.execute(
+            "UPDATE ride_identity SET sport = 'Ride' WHERE activity_id = ?1",
+            [unkept],
+        )
+        .unwrap();
+    }
+
     take_quarantine_report();
     corrupt_activities_pages(&db_path, &db_str);
     init_after_damage(&db_str);
@@ -1376,7 +1443,50 @@ fn a_quarantine_that_reads_no_ride_keeps_the_originals_and_frees_the_rest() {
         report.rides_carried, 2,
         "the rides the rebuild from originals will store are carried"
     );
-    assert_eq!(report.rides_lost, 1);
+    assert_eq!(
+        report.rides_lost, 2,
+        "the file ride and the recording, not the ride a sync sends again"
+    );
+
+    let listed: Vec<(String, String, Option<i64>, Option<String>)> = fresh
+        .prepare(
+            "SELECT activity_key, source_kind, start_local, sport FROM library_rebuild_losses
+              WHERE rebuild_id = (SELECT MAX(id) FROM library_rebuilds)
+              ORDER BY start_local DESC",
+        )
+        .unwrap()
+        .query_map([], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        listed,
+        vec![
+            (
+                "rec-lost".to_string(),
+                "phone".to_string(),
+                Some(1_700_500_000),
+                Some("Run".to_string())
+            ),
+            (
+                unkept.to_string(),
+                "files".to_string(),
+                Some(1_700_000_000),
+                Some("Ride".to_string())
+            ),
+        ],
+        "the lost rides are listed by start, sport and source, and the synced ones are not"
+    );
+    assert_eq!(
+        fresh
+            .query_row("SELECT COUNT(*) FROM removed_rides", [], |row| row
+                .get::<_, i64>(0))
+            .unwrap(),
+        0,
+        "a loss is not a ride the athlete removed on purpose"
+    );
 }
 
 /// Scenario: a series page is damaged. The file still opens and loads, and
@@ -1453,6 +1563,60 @@ fn a_library_the_check_found_damaged_is_rebuilt_on_the_next_launch() {
         before,
         "a second init quarantines nothing"
     );
+}
+
+/// Scenario: the check found the library damaged, the next open rebuilt it
+/// and owes a catalogue copy, and the athlete deletes the library before the
+/// copy ends.
+/// Expected behaviour: the delete settles the debt, so the open that follows
+/// does not resume the copy and the deleted library stays empty.
+#[test]
+fn deleting_the_library_while_a_copy_is_owed_brings_nothing_back() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("wiped.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    seed_file_and_synced_rides(&db_str);
+
+    take_quarantine_report();
+    corrupt_table_pages(&db_path, &db_str, "activity_streams");
+    let own = rusqlite::Connection::open(&db_path).unwrap();
+    let check =
+        veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+    assert!(check.damaged, "test premise: the check finds the damage");
+    drop(own);
+
+    init_after_damage(&db_str);
+    let owed: i64 = rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM schema_info WHERE key = 'catalogue_copy'",
+            [],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(owed, 1, "test premise: the rebuild owes a copy");
+
+    with_persistent_engine(|engine| engine.clear())
+        .expect("an engine is open")
+        .expect("the wipe succeeds");
+    assert!(persistent_engine_init(db_str.clone()));
+    veloqrs::persistence::library::carry::run_owed();
+
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    for table in [
+        "activities",
+        "activity_bodies",
+        "gps_tracks",
+        "activity_streams",
+        "wellness_upstream",
+    ] {
+        let rows: i64 = conn
+            .query_row(&format!("SELECT COUNT(*) FROM {table}"), [], |r| r.get(0))
+            .unwrap();
+        assert_eq!(rows, 0, "{table} came back after the library was deleted");
+    }
 }
 
 /// Scenario: one leaf page of `sections` is ruined and the open quarantines.
@@ -1804,11 +1968,92 @@ fn a_rebuild_over_a_damaged_sections_page_reports_sections_lost() {
     assert!(report.anything_lost);
 }
 
+/// Scenario: one leaf page of a table the athlete's own rows live in is
+/// overwritten and the open rebuilds the library, with every activity's
+/// catalogue row still readable.
+/// Expected behaviour: the report counts the rows it could not read in that
+/// table and says something the athlete owns was lost, whichever table it was.
+#[test]
+fn a_rebuild_over_a_damaged_owned_table_reports_it_lost() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let line: Vec<GpsPoint> = (0..20)
+        .map(|i| GpsPoint::new(46.0 + i as f64 * 0.0005, 7.0))
+        .collect();
+    let pad = "x".repeat(150);
+    let cases: [(&str, usize, Box<dyn Fn(usize) -> String>); 3] = [
+        (
+            "activity_edits",
+            300,
+            Box::new(|i| {
+                format!(
+                    "INSERT INTO activity_edits (activity_id, name, description, edited_at) \
+                     VALUES ('act-{i}', 'Renamed', '{pad}', 0)"
+                )
+            }),
+        ),
+        (
+            "strength_session_sets",
+            1200,
+            Box::new(|i| {
+                format!(
+                    "INSERT INTO strength_session_sets (session_id, exercise_position, set_index, reps) \
+                     VALUES ('session', {}, {}, 5)",
+                    i / 10,
+                    i % 10
+                )
+            }),
+        ),
+        (
+            "ride_originals",
+            300,
+            Box::new(|i| {
+                format!(
+                    "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at) \
+                     VALUES ('act-{i}', 'files', 'fit', 2, x'00', zeroblob(600), 0)"
+                )
+            }),
+        ),
+    ];
+    for (table, rows, insert) in cases {
+        let tmp = TempDir::new().unwrap();
+        let db_path = tmp.path().join("owned.db");
+        let db_str = db_path.to_string_lossy().into_owned();
+        {
+            let mut engine = PersistentEngine::new(&db_str).unwrap();
+            for i in 0..rows.min(300) {
+                engine
+                    .add_activity(format!("act-{i}"), line.clone(), "Ride".to_string())
+                    .unwrap();
+            }
+        }
+        {
+            let conn = rusqlite::Connection::open(&db_path).unwrap();
+            conn.execute_batch("BEGIN").unwrap();
+            for i in 0..rows {
+                conn.execute(&insert(i), []).unwrap();
+            }
+            conn.execute_batch("COMMIT").unwrap();
+            let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+        }
+        let leaves = child_pages(&db_path, table);
+        assert!(leaves.len() > 3, "test premise: {table} spans several leaves");
+        corrupt_page(&db_path, &db_str, leaves[1]);
+
+        take_quarantine_report();
+        init_after_damage(&db_str);
+
+        let report = take_quarantine_report().expect("the rebuild is reported");
+        assert_eq!(report.rides_lost, 0, "{table}: every catalogue row is kept");
+        assert!(report.anything_lost, "{table}: its unread rows are a loss");
+    }
+}
+
 /// A library with one custom section, checkpointed so its rows sit in the main
 /// file, and the log and shared memory gone.
 fn library_with_a_custom_section(db_path: &Path, db_str: &str) {
     {
-        let engine = PersistentEngine::new(db_str).unwrap();
+        let mut engine = PersistentEngine::new(db_str).unwrap();
         let line: Vec<GpsPoint> = (0..30)
             .map(|i| GpsPoint::new(46.0 + i as f64 * 0.0005, 7.0))
             .collect();
@@ -2195,6 +2440,157 @@ fn a_rebuild_at_this_version_loses_only_the_rows_on_the_lost_page() {
                 after, expected,
                 "{lost_table} lost a page: {id} holds {HELD:?} rows {after:?}"
             );
+        }
+    }
+}
+
+/// Scenario: an athlete read two thousand days of a watch export into the
+/// library, and one page of the table that holds them is lost.
+/// Expected behaviour: the rebuild keeps every day it could read. No sync
+/// refills a day from a file, so a table emptied for its sync would lose them
+/// for good.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_rebuild_keeps_the_file_days_it_read_around_a_lost_page() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("days.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    drop(PersistentEngine::new(&db_str).unwrap());
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    const DAYS: i64 = 2000;
+    conn.execute(
+        "WITH RECURSIVE d(n) AS (SELECT 0 UNION ALL SELECT n + 1 FROM d WHERE n < ?1 - 1)
+         INSERT INTO wellness_upstream (date, source, hrv, hrv_method, resting_hr, sleep_secs)
+         SELECT date('2010-01-01', '+' || n || ' days'), 'files', 50 + n % 20,
+                'rmssd-' || n, 48, 25000 FROM d",
+        [DAYS],
+    )
+    .unwrap();
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    drop(conn);
+    let leaves = child_pages(&db_path, "wellness_upstream");
+    assert!(
+        leaves.len() > 2,
+        "test premise: the days span several leaves"
+    );
+    corrupt_page(&db_path, &db_str, leaves[1]);
+    let own = rusqlite::Connection::open(&db_path).unwrap();
+    let check =
+        veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+    assert!(check.damaged, "test premise: the check finds the damage");
+    drop(own);
+    take_quarantine_report();
+    init_after_damage(&db_str);
+    veloqrs::persistence::library::carry::run_owed();
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    let held: i64 = fresh
+        .query_row("SELECT COUNT(*) FROM wellness_upstream", [], |r| r.get(0))
+        .unwrap();
+    let per_leaf = DAYS / leaves.len() as i64 + 1;
+    assert!(
+        held < DAYS,
+        "test premise: the rows on the lost page are gone"
+    );
+    assert!(
+        held >= DAYS - 2 * per_leaf,
+        "{held} of {DAYS} days held: only the days on the lost page may be lost"
+    );
+    for day in ["2010-01-01", "2015-06-23"] {
+        let got: i64 = fresh
+            .query_row(
+                "SELECT COUNT(*) FROM wellness_upstream WHERE date = ?1 AND source = 'files'",
+                [day],
+                |r| r.get(0),
+            )
+            .unwrap();
+        assert_eq!(got, 1, "{day} was read and must be held");
+    }
+}
+
+/// Scenario: a library of rides read from files loses one page of the tracks.
+/// Each ride's original is kept and no source sends the ride again.
+/// Expected behaviour: each ride whose track sat on the lost page owes its
+/// track, marked as lost in a rebuild, so the repair reads the original. A
+/// ride whose track was on another page owes nothing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_rebuild_owes_the_track_of_a_file_ride_that_lost_its_page() {
+    use std::collections::{BTreeMap, BTreeSet};
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("tracks.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    let ids = seed_synced_library(&db_str, 120);
+    let conn = rusqlite::Connection::open(&db_path).unwrap();
+    conn.execute("DELETE FROM ride_sources", []).unwrap();
+    for id in &ids {
+        let digest = format!("{id:0>64}");
+        conn.execute(
+            "INSERT INTO ride_originals (activity_id, source, format, raw_len, sha256, body, kept_at)
+             VALUES (?1, 'files', 'fit', 2, x'00', x'0102', 0)",
+            [id],
+        )
+        .unwrap();
+        conn.execute(
+            "INSERT INTO ride_sources (activity_id, kind, upstream_ref, first_seen)
+             VALUES (?1, 'files', ?2, 0)",
+            [id, &digest],
+        )
+        .unwrap();
+    }
+    let owner_of: BTreeMap<i64, String> = conn
+        .prepare("SELECT rowid, activity_id FROM gps_tracks")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    drop(conn);
+    let leaves = child_pages(&db_path, "gps_tracks");
+    assert!(
+        leaves.len() > 2,
+        "test premise: the tracks span several leaves"
+    );
+    let damaged: BTreeSet<String> = leaf_rowids(&db_path, leaves[1])
+        .iter()
+        .map(|rowid| owner_of[rowid].clone())
+        .collect();
+    assert!(!damaged.is_empty());
+    corrupt_page(&db_path, &db_str, leaves[1]);
+    let own = rusqlite::Connection::open(&db_path).unwrap();
+    let check =
+        veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+    assert!(check.damaged, "test premise: the check finds the damage");
+    drop(own);
+    take_quarantine_report();
+    init_after_damage(&db_str);
+    veloqrs::persistence::library::carry::run_owed();
+
+    let fresh = rusqlite::Connection::open(&db_path).unwrap();
+    for id in &ids {
+        let track = rows_for(&fresh, "gps_tracks", id);
+        let owed: Vec<(String, i64)> = fresh
+            .prepare("SELECT part, rebuilt FROM stored_part_repairs WHERE activity_id = ?1")
+            .unwrap()
+            .query_map([id], |r| Ok((r.get(0)?, r.get(1)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        if damaged.contains(id) {
+            assert_eq!(track, 0, "{id} lost its track");
+            assert_eq!(
+                owed,
+                vec![("track".to_string(), 1)],
+                "{id} owes its track, marked as lost in a rebuild"
+            );
+        } else {
+            assert_eq!(track, 1, "{id} keeps its track");
+            assert!(owed.is_empty(), "{id} owes nothing: {owed:?}");
         }
     }
 }

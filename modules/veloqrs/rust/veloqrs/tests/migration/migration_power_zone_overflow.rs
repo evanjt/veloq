@@ -98,3 +98,61 @@ fn an_upgrade_owes_rows_with_time_above_the_athletes_last_power_zone() {
     drop(PersistentEngine::new(path.to_str().unwrap()).expect("second launch"));
     assert_eq!(fetched_marks(&path), marks, "a second launch changed marks");
 }
+
+/// Scenario: a library of thousands of fetched activities, none with overflow
+/// time, runs the migration at the first launch after an update.
+/// Expected behaviour: the work grows with the library, not with its square.
+fn migration_steps(rows: usize) -> usize {
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("routes.db");
+    let overflow = include_str!("../../src/migrations/m20261120_143732_power_zone_overflow.sql");
+    let before_overflow = PersistentEngine::migration_scripts()
+        .iter()
+        .position(|script| *script == overflow)
+        .expect("the migration is listed") as u32;
+    let mut conn = seed_at_version(&path, before_overflow);
+    conn.execute(
+        "INSERT INTO sport_settings (id, data, updated_at) VALUES ('current', ?, 0)",
+        [r#"[{"types":["Ride"],"power_zones":[55,75,90,105,120,999]}]"#],
+    )
+    .unwrap();
+    let tx = conn.transaction().unwrap();
+    for i in 0..rows {
+        insert_ride(
+            &tx,
+            &format!("ride-{i}"),
+            "Ride",
+            [10.0, 20.0, 30.0, 40.0, 50.0, 60.0, 0.0],
+            true,
+        );
+    }
+    tx.commit().unwrap();
+
+    let steps = Arc::new(AtomicUsize::new(0));
+    let counted = Arc::clone(&steps);
+    conn.progress_handler(
+        1,
+        Some(move || {
+            counted.fetch_add(1, Ordering::Relaxed);
+            false
+        }),
+    )
+    .unwrap();
+    conn.execute_batch(overflow).unwrap();
+    conn.progress_handler(1, None::<fn() -> bool>).unwrap();
+    steps.load(Ordering::Relaxed)
+}
+
+#[test]
+fn the_migration_work_grows_linearly_with_the_library() {
+    let _serial_state = super::serial_state();
+    let small = migration_steps(1_000);
+    let large = migration_steps(2_000);
+    assert!(
+        large < small * 3,
+        "1,000 rows took {small} steps, 2,000 took {large}"
+    );
+}

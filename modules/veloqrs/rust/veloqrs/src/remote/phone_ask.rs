@@ -62,7 +62,8 @@ pub struct FfiLinkGarminAnswer {
     /// `connected`, `keyNeeded` or `off` for where the connector stands;
     /// `rejected`, `malformed`, `unreachable` or `noActivityAccess` for a key
     /// Garmin did not take; `notKept` for a key Garmin took that the phone's
-    /// keychain would not keep; `refused` when the athlete declined on the phone.
+    /// keychain would not keep; `refused` when the athlete declined on the phone;
+    /// `unread` when the phone could not read where the connector stands.
     pub status: String,
     /// The Garmin account behind the key, when one was read.
     pub account: Option<String>,
@@ -80,7 +81,7 @@ pub struct FfiLinkGarminAnswer {
     pub replaced: Option<u32>,
 }
 
-const STATUSES: [&str; 9] = [
+const STATUSES: [&str; 10] = [
     "connected",
     "keyNeeded",
     "off",
@@ -90,6 +91,7 @@ const STATUSES: [&str; 9] = [
     "noActivityAccess",
     "notKept",
     "refused",
+    "unread",
 ];
 
 struct Slot {
@@ -169,6 +171,19 @@ pub fn ask(
         return Err("the phone's answer was refused".to_owned());
     }
     Ok(value)
+}
+
+/// Whether the browser's request did what it asked, so that it is listed under the linked
+/// computer. A key is listed only when the phone kept it, and a disconnect only when the state
+/// read afterwards is no longer connected. A state the phone could not read is not an `off`, so
+/// it lists nothing. A state read changes nothing and keeps the method's own logging.
+pub fn changed(kind: Kind, answer: &Value) -> bool {
+    let status = answer["status"].as_str().unwrap_or_default();
+    match kind {
+        Kind::ConnectKey => status == "connected",
+        Kind::Disconnect => matches!(status, "off" | "keyNeeded"),
+        Kind::State => true,
+    }
 }
 
 /// The next request nobody has been shown, or none.

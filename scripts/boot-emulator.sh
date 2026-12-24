@@ -251,12 +251,11 @@ rm -f "$exited"
 # script does not take the emulator down with it. Its exit status lands in a
 # file, which says it has gone without reading the state of a child the shell
 # may not have reaped.
-detach=""
-command -v setsid >/dev/null 2>&1 && detach=setsid
-nohup $detach sh -c 'emulator "$@"; echo "$?" >"$0"' "$exited" \
-  -avd "$avd" -no-window -no-audio -no-boot-anim -no-snapshot-save $extra $wipe "$@" \
-  </dev/null >"$log" 2>&1 &
-pid=$!
+. "$(dirname "$0")/lib/detached-unit.sh"
+unit="veloq-emulator${suffix:-}"
+veloq_detach "$unit" "$log" sh -c 'emulator "$@"; echo "$?" >"$0"' "$exited" \
+  -avd "$avd" -no-window -no-audio -no-boot-anim -no-snapshot-save $extra $wipe "$@"
+pid=$VELOQ_DETACH_PID
 
 # The serial this boot launched: its own port when several run, else the only one.
 mine() {

@@ -204,25 +204,81 @@ pub(crate) fn mark_lost(
     Ok(())
 }
 
+/// Owe the repair of a part a library rebuild could not read. The row is
+/// marked, so a missing row of the part reads as failed: nothing else asks for
+/// a track or series that is absent. A part already owed or marked lost keeps
+/// its row.
+pub(crate) fn owe_after_rebuild(
+    conn: &Connection,
+    activity_id: &str,
+    part: &Part,
+    now: i64,
+) -> SqlResult<()> {
+    conn.prepare_cached(
+        "INSERT INTO stored_part_repairs (activity_id, part, noted_at, rebuilt)
+         VALUES (?1, ?2, ?3, 1)
+         ON CONFLICT(activity_id, part) DO UPDATE SET rebuilt = 1",
+    )?
+    .execute(params![activity_id, part.token(), now])?;
+    Ok(())
+}
+
+/// A part that ended lost with no row left holds nothing, so the source its
+/// stamp names no longer gives it: the stamp goes, as it does when the rows do.
+pub(crate) fn clear_stamp_of_absent(conn: &Connection, id: &str, part: &Part) -> SqlResult<()> {
+    use crate::persistence::ride_parts;
+    let (table, stamped) = match part {
+        Part::Track => ("gps_tracks", ride_parts::Part::Track),
+        Part::Series(_) => ("activity_streams", ride_parts::Part::Series),
+        Part::Body | Part::Original => return Ok(()),
+    };
+    let held: bool = conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM {table} WHERE activity_id = ?1)"),
+        params![id],
+        |row| row.get(0),
+    )?;
+    if held {
+        return Ok(());
+    }
+    ride_parts::clear(conn, id, stamped)
+}
+
+/// Whether the part was marked lost in a library rebuild, so its absence is a
+/// failure and not a part the ride never held.
+fn lost_in_rebuild(conn: &Connection, id: &str, part: &Part) -> SqlResult<bool> {
+    conn.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM stored_part_repairs
+                         WHERE activity_id = ?1 AND part = ?2 AND rebuilt = 1)",
+    )?
+    .query_row(params![id, part.token()], |row| row.get(0))
+}
+
 /// Whether the stored `part` of `id` still fails its check. A part with no
-/// row has nothing to fail.
+/// row has nothing to fail, unless a rebuild marked it lost.
 pub(crate) fn fails_check(conn: &Connection, id: &str, part: &Part) -> SqlResult<bool> {
     use crate::persistence::codec::{self, TrackRead};
     use rusqlite::OptionalExtension;
     match part {
-        Part::Track => Ok(codec::track_blob(conn, id)?
-            .is_some_and(|blob| matches!(TrackRead::from_blob(&blob), TrackRead::Corrupt(_)))),
+        Part::Track => match codec::track_blob(conn, id)? {
+            Some(blob) => Ok(matches!(
+                TrackRead::from_blob(&blob),
+                TrackRead::Corrupt(_)
+            )),
+            None => lost_in_rebuild(conn, id, part),
+        },
         Part::Body => crate::persistence::body_check::fails(conn, id),
         Part::Original => crate::persistence::originals::fails_check(conn, id),
-        Part::Series(kind) => Ok(conn
+        Part::Series(kind) => match conn
             .prepare_cached(
                 "SELECT data FROM activity_streams WHERE activity_id = ?1 AND kind = ?2",
             )?
             .query_row(params![id, kind], |row| row.get::<_, Vec<u8>>(0))
             .optional()?
-            .is_some_and(|blob| {
-                codec::decode_series(&blob).is_none() && codec::decode_list_series(&blob).is_none()
-            })),
+        {
+            Some(blob) => Ok(codec::decode_series(&blob).is_none()
+                && codec::decode_list_series(&blob).is_none()),
+            None => lost_in_rebuild(conn, id, part),
+        },
     }
 }
 

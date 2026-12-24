@@ -25,6 +25,7 @@ type View = {
   fields: {
     installed: Record<string, boolean>;
     versions: Record<string, number | null>;
+    unknown: string[];
   } | null;
 };
 let mockView: View;
@@ -80,7 +81,7 @@ function show(over: Partial<View> = {}) {
   mockView = {
     status: status(),
     unavailableReason: null,
-    fields: { installed: INSTALLED, versions: {} },
+    fields: { installed: INSTALLED, versions: {}, unknown: [] },
     ...over,
   };
 }
@@ -121,7 +122,7 @@ describe('GarminWatchPage', () => {
   });
 
   it('lists the one lift screen to install and no second screen', () => {
-    show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {} } });
+    show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {}, unknown: [] } });
     const screen = render(<GarminWatchPage />);
     expect(screen.getByTestId('watch-field-state-lift')).toBeTruthy();
     expect(screen.queryByTestId('watch-field-state-sets')).toBeNull();
@@ -133,7 +134,7 @@ describe('GarminWatchPage', () => {
     expect(closed.queryByTestId('watch-steps')).toBeNull();
     closed.unmount();
 
-    show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {} } });
+    show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {}, unknown: [] } });
     const open = render(<GarminWatchPage />);
     expect(open.getByTestId('watch-steps')).toBeTruthy();
   });
@@ -151,18 +152,32 @@ describe('GarminWatchPage', () => {
     const held = render(<GarminWatchPage />);
     expect(held.queryByTestId('watch-store-lift')).toBeNull();
     held.unmount();
-    show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {} } });
+    show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {}, unknown: [] } });
     const screen = render(<GarminWatchPage />);
     fireEvent.press(screen.getByTestId('watch-store-lift'));
     expect(mockOpenStore).toHaveBeenCalledWith(LIFT_STORE_ID);
   });
 
   it('says a field with no store entry is not in the store, under its name, with no control', () => {
-    show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {} } });
+    show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {}, unknown: [] } });
     const screen = render(<GarminWatchPage />);
     expect(screen.getByTestId('watch-field-state-lift').props.children).toBe(
       'garminWatch.notInStore'
     );
+    expect(screen.queryByTestId('watch-store-lift')).toBeNull();
+  });
+
+  it('says a field the watch never answered is not read, and offers no store for it', () => {
+    FIELD_STORE_IDS.lift = LIFT_STORE_ID;
+    show({
+      fields: {
+        installed: { [LIFT_FIELD_APP_ID]: false },
+        versions: {},
+        unknown: [LIFT_FIELD_APP_ID],
+      },
+    });
+    const screen = render(<GarminWatchPage />);
+    expect(screen.getByTestId('watch-field-state-lift').props.children).toBe('garminWatch.notRead');
     expect(screen.queryByTestId('watch-store-lift')).toBeNull();
   });
 

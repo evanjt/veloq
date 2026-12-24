@@ -16,7 +16,7 @@ import { initialiseI18n } from '@/i18n';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
-import { replaceTo } from '@/shared/app/navigation';
+import { replaceTo, returnTo } from '@/shared/app/navigation';
 import { useSensorStore } from '@/features/sensors/store';
 import {
   connectKnownSensors,
@@ -185,7 +185,11 @@ jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   useScreenSafeAreaEdges: () => ['top', 'bottom', 'left', 'right'],
 }));
 
-jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), replaceTo: jest.fn() }));
+jest.mock('@/shared/app/navigation', () => ({
+  navigateTo: jest.fn(),
+  replaceTo: jest.fn(),
+  returnTo: jest.fn(),
+}));
 
 jest.mock('@/features/recording', () =>
   require('../__shared__/moduleVariants').variants('@/features/recording', [
@@ -451,7 +455,7 @@ describe('recordEntryScreen', () => {
     it('opens the live strength workout rather than offering a new recording', async () => {
       mockStrengthFocus = { startedAt: 1_800_000_000 };
       await render(<RecordScreen />);
-      expect(replaceTo).toHaveBeenCalledWith('/recording/WeightTraining');
+      expect(returnTo).toHaveBeenCalledWith('/recording/WeightTraining');
     });
 
     it('is returned to for a files library, which has a library id and no athlete', async () => {
@@ -459,7 +463,7 @@ describe('recordEntryScreen', () => {
       useRecordingStore.getState().startRecording('Ride', 'gps');
       expect(useRecordingStore.getState().athleteId).toBe('lib-9');
       await render(<RecordScreen />);
-      expect(replaceTo).toHaveBeenCalledWith('/recording/Ride');
+      expect(returnTo).toHaveBeenCalledWith('/recording/Ride');
     });
   });
 

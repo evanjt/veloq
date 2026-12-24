@@ -39,6 +39,37 @@ fn a_stored_tile_reads_back_byte_for_byte() {
     assert_eq!(store.get(GROUND, 12, 2048, 1362), Some(tile));
 }
 
+/// Scenario: a power loss left a stored tile's file empty.
+///
+/// Expected behaviour: the store answers a miss for it, from a read, a pin and
+/// a rebuilt index alike, so the tile is fetched again rather than served blank.
+#[test]
+fn a_tile_whose_file_was_left_empty_is_a_miss_everywhere() {
+    let (store, tmp) = store();
+    store
+        .put(GROUND, 12, 5, 6, "jpg", &bytes(64, 7), false)
+        .expect("put");
+    store
+        .put(GROUND, 12, 5, 7, "jpg", &bytes(64, 7), false)
+        .expect("put");
+    let tree = tmp.path().join("basemap-tiles").join(GROUND).join("12").join("5");
+    std::fs::write(tree.join("6.jpg"), []).expect("emptied");
+    std::fs::write(tree.join("7.jpg"), []).expect("emptied");
+
+    assert_eq!(store.pin(GROUND, 12, 5, 6), None);
+    assert_eq!(store.get(GROUND, 12, 5, 7), None);
+    store
+        .put(GROUND, 12, 5, 7, "jpg", &bytes(8, 1), false)
+        .expect("refetched");
+    assert_eq!(store.get(GROUND, 12, 5, 7), Some(bytes(8, 1)));
+
+    std::fs::write(tree.join("6.jpg"), []).expect("emptied");
+    std::fs::remove_file(tmp.path().join("basemap-tiles").join(GROUND).join("index.json")).ok();
+    let reopened = TileStore::new(tmp.path().join("basemap-tiles"));
+    assert_eq!(reopened.get(GROUND, 12, 5, 6), None);
+    assert_eq!(reopened.get(GROUND, 12, 5, 7), Some(bytes(8, 1)));
+}
+
 // ============================================================================
 // Size
 // ============================================================================

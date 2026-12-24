@@ -9,6 +9,8 @@
 //! yet moved sends no candidate, and the app still makes its card from the
 //! rest of the bundle.
 
+pub mod route;
+pub mod section_changed;
 pub mod section_trend;
 
 #[cfg(test)]
@@ -21,7 +23,17 @@ mod tests;
     not(test),
     expect(dead_code, reason = "the list the app's words are checked against")
 )]
-pub const MESSAGE_KEYS: &[&str] = &[section_trend::KEY];
+pub const MESSAGE_KEYS: &[&str] = &[
+    section_trend::KEY,
+    route::RECORD,
+    route::FASTER,
+    route::SLOWER,
+    route::GROUP,
+    section_changed::RECUT,
+    section_changed::SPLIT,
+    section_changed::RESTORED,
+    section_changed::REVERTED,
+];
 
 /// What the insights read has already worked out, which the categories decide
 /// from.
@@ -33,12 +45,21 @@ pub struct Inputs<'a> {
     pub trend_faster_count: u32,
     /// Unit: count.
     pub trend_slower_count: u32,
+    /// Every route bucket holding a recent record or an eligible trend, after
+    /// the athlete's sport filter.
+    pub route_insights: &'a [crate::FfiRouteInsight],
+    /// The read's counts over those rows.
+    pub route_counts: route::Counts,
+    /// The ledger's visible changes on live sections inside the asked window.
+    pub section_changes: &'a [crate::FfiSectionChange],
     /// The read's own clock.
     /// Unit: epoch_second.
     pub now: i64,
 }
 
-/// Every candidate the moved categories find in one read.
+/// Every candidate the moved categories find in one read, in the order the
+/// app's own generators made their cards: the ranking breaks a tie of scores
+/// in this order.
 pub fn candidates(inputs: &Inputs<'_>) -> Vec<crate::FfiInsightCandidate> {
     let mut found = Vec::new();
     found.extend(section_trend::candidate(
@@ -47,6 +68,12 @@ pub fn candidates(inputs: &Inputs<'_>) -> Vec<crate::FfiInsightCandidate> {
         inputs.trend_slower_count,
         inputs.now,
     ));
+    found.extend(route::candidate(
+        inputs.route_insights,
+        &inputs.route_counts,
+        inputs.now,
+    ));
+    found.extend(section_changed::candidates(inputs.section_changes));
     found
 }
 
@@ -56,6 +83,15 @@ pub(crate) fn number(name: &str, value: f64) -> crate::FfiInsightArg {
         name: name.to_string(),
         number: Some(value),
         text: None,
+    }
+}
+
+/// A text argument by name, put into the words as it stands.
+pub(crate) fn text(name: &str, value: &str) -> crate::FfiInsightArg {
+    crate::FfiInsightArg {
+        name: name.to_string(),
+        number: None,
+        text: Some(value.to_string()),
     }
 }
 

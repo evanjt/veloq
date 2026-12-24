@@ -73,9 +73,9 @@ interface UseActivityStatsOptions {
   maxHrSource?: FfiMaxHrSource | undefined;
   fitnessImpact?: ActivityFitnessImpact | null | undefined;
   /**
-   * The eFTP step the ride caused, from the detail screen read: the figures the
-   * push states. The power card's context line states it; without one it names
-   * the maximum power.
+   * The step the activity caused, from the detail screen read: a ride's eFTP for
+   * the power card, a run's or swim's critical speed for the pace card. Each
+   * card's context line states its own; without one it names the maximum.
    */
   fitnessStep?: ActivityFitnessStep | null | undefined;
   /** Tile coverage against earlier activities; the card is left out without it. */
@@ -215,13 +215,29 @@ export function useActivityStats({
         maxSpeed == null
           ? undefined
           : formatted(maxSpeed, summary?.maxPaceMetricText, summary?.maxPaceImperialText);
+      // The step is stated in place of the maximum, which stays in the details.
+      const paceStep = fitnessStep?.unit === 'm/s' ? fitnessStep : null;
+      const stepPace = isMetric ? paceStep?.paceMetricText : paceStep?.paceImperialText;
+      const stepSeconds = isMetric ? paceStep?.secondsMetric : paceStep?.secondsImperial;
+      const stepContext =
+        paceStep && stepPace != null && stepSeconds != null
+          ? t(
+              stepSeconds < 0
+                ? 'activity.stats.criticalSpeedLost'
+                : 'activity.stats.criticalSpeedGained',
+              {
+                pace: formatted(paceStep.after, paceStep.paceMetricText, paceStep.paceImperialText),
+                seconds: Math.abs(stepSeconds),
+              }
+            )
+          : undefined;
       result.push({
         title: metric === 'Speed' ? t('activity.stats.speed') : t('activity.stats.pace'),
         kind: 'speed',
         value: average,
         icon: 'speedometer',
         stream: metric === 'Speed' ? 'speed' : 'pace',
-        context: max == null ? undefined : t('activity.stats.max', { value: max }),
+        context: stepContext ?? (max == null ? undefined : t('activity.stats.max', { value: max })),
         explanation: t(METRIC_EXPLANATION_KEYS[metric] as never),
         details: [
           { label: t('activity.stats.average'), value: average },
@@ -445,6 +461,8 @@ export function useActivityStats({
     if (avgPower && avgPower > 0) {
       const eftp = activity.eftp;
       const decoupling = activity.decoupling;
+      // A run's or swim's critical speed step is stated on the pace card, not here.
+      const eftpStep = fitnessStep?.unit === 'W' ? fitnessStep : null;
       result.push({
         title: t('activity.power'),
         kind: 'power',
@@ -452,10 +470,10 @@ export function useActivityStats({
         unit: t('units.watts'),
         icon: METRIC_PRESENTATION.power.icon,
         stream: 'power',
-        context: fitnessStep
+        context: eftpStep
           ? t('activity.stats.eftpStepContext', {
-              after: formatPower(fitnessStep.after),
-              change: signedPower(fitnessStep.after - fitnessStep.before),
+              after: formatPower(eftpStep.after),
+              change: signedPower(eftpStep.after - eftpStep.before),
             })
           : activity.maxPower
             ? t('activity.stats.max', { value: formatPower(activity.maxPower) })

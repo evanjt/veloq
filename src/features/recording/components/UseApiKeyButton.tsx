@@ -21,8 +21,8 @@ export function UseApiKeyButton({ onPress, small, testID }: UseApiKeyButtonProps
     <Button
       {...(testID && { testID })}
       variant="secondary"
-      label={t('recording.signOutForApiKey', {
-        defaultValue: 'Sign out and use an API key',
+      label={t('recording.useApiKeyButton', {
+        defaultValue: 'Use an API key',
       })}
       size={small ? 'sm' : 'md'}
       onPress={onPress}

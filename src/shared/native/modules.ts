@@ -54,6 +54,8 @@ export interface VeloqHealthModule {
   readWellness(sinceDate: string | null, zones: AppleZoneRun[]): Promise<AppleWellnessRead>;
   /** Unix seconds of the oldest workout the store lets us read; null when none. */
   oldestWorkout(): Promise<number | null>;
+  /** Whether the workout read queries a type the athlete was never asked about. */
+  accessNeeded(): Promise<boolean>;
   /** Unix seconds of the oldest reading of each wellness type that holds any. */
   oldestWellness(): Promise<Record<string, number>>;
 }
@@ -149,6 +151,7 @@ interface VeloqBackupFolderModule {
   readFromBookmarkedFolder(bookmark: string, name: string, to: string): Promise<BookmarkedResult>;
   deleteFromBookmarkedFolder(bookmark: string, name: string): Promise<BookmarkedResult>;
   isFolderUbiquitous(bookmark: string): Promise<BookmarkedResult & { ubiquitous: boolean }>;
+  isFolderOnPhone(bookmark: string): Promise<BookmarkedResult & { onPhone: boolean }>;
   releaseFolderGrant(uri: string): void;
 }
 
@@ -213,6 +216,8 @@ interface VeloqWatchModule {
     watchName: string | null;
     installed: Record<string, boolean>;
     versions?: Record<string, number | null>;
+    /** The ids the watch never answered, so their `installed` entry is a miss, not a fact. */
+    unknown?: string[];
   }>;
   openStore(appId: string): boolean;
   send(message: Record<string, unknown>): Promise<string>;

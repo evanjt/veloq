@@ -14,6 +14,7 @@ import {
   FRAME_HEADER,
   PAYLOAD_BYTES,
   Sha256,
+  TransferBusy,
   heldDigests,
   importArchive,
   importFrame,
@@ -343,5 +344,149 @@ describe('a transfer when the browser is unlinked', () => {
 
     expect(link.asked).toEqual([]);
     expect(sink.abort).toHaveBeenCalledTimes(1);
+  });
+});
+
+describe('a transfer begun while another is running', () => {
+  const running = (phase: string) =>
+    ({
+      name: 'rides.zip',
+      size: 10,
+      done: 4,
+      phase,
+      job: null,
+      error: null,
+      summary: null,
+    }) as never;
+
+  it.each(['hashing', 'sending', 'waiting', 'scanning', 'previewed', 'importing'])(
+    'is refused while the transfer is %s, and the running upload is left as it was',
+    async (phase) => {
+      const link = relink();
+      const current = running(phase);
+      link.host.setUpload(current);
+      const { blob } = blobOf(bytes(10));
+
+      const refused = importArchive(link.host as never, blob as never);
+
+      await expect(refused).rejects.toBeInstanceOf(TransferBusy);
+      expect(link.asked).toEqual([]);
+      expect(link.host.upload()).toBe(current);
+    }
+  );
+
+  it('begins once the transfer before it has ended', async () => {
+    const link = relink();
+    link.host.setUpload(running('finished'));
+    const { blob } = blobOf(bytes(10));
+
+    const run = importArchive(link.host as never, blob as never);
+    await flush();
+    expect(link.upload()?.phase).toBe('hashing');
+    link.pairAnother();
+    link.connect();
+    await run;
+  });
+});
+
+describe('stopping an import while the phone is out of reach', () => {
+  /** A host with a channel and a phone that answers each import ask, until the link is dropped. */
+  function phoneLink() {
+    const listeners = new Set<() => void>();
+    let connected = true;
+    let confirmed = false;
+    let uploaded: { phase: string } | null = null;
+    let controls: { stop: () => void; confirm: () => void } | null = null;
+    const asked: [string, unknown][] = [];
+    const client = {
+      ask: jest.fn(async (method: string, params: unknown) => {
+        if (!connected) throw new Error('the link dropped');
+        asked.push([method, params]);
+        if (method === 'import.begin') return { importId: 77, offset: 0 };
+        if (method === 'import.confirm') confirmed = true;
+        if (method === 'import.status') return { state: confirmed ? 'running' : 'scanned' };
+        if (method === 'import.summary') return { summary: {} };
+        return {};
+      }),
+    };
+    const channel = {
+      bufferedAmount: 0,
+      bufferedAmountLowThreshold: 0,
+      send: () => undefined,
+      addEventListener: () => undefined,
+    };
+    const notify = () => [...listeners].forEach((listener) => listener());
+    const host = {
+      connected: () => connected,
+      generation: () => 0,
+      pairing: () => 0,
+      client: () => (connected ? client : null),
+      channel: () => (connected ? channel : null),
+      subscribe: (listener: () => void) => {
+        listeners.add(listener);
+        return () => void listeners.delete(listener);
+      },
+      upload: () => uploaded as never,
+      setUpload: (next: unknown) => void (uploaded = next as { phase: string } | null),
+      notice: () => undefined,
+      hold: (next: typeof controls) => void (controls = next),
+    };
+    return {
+      host,
+      asked,
+      upload: () => uploaded,
+      controls: () => controls,
+      drop: () => {
+        connected = false;
+        notify();
+      },
+      reconnect: () => {
+        connected = true;
+        notify();
+      },
+    };
+  }
+
+  const until = async (check: () => boolean) => {
+    for (let n = 0; n < 400 && !check(); n++) await flush();
+    expect(check()).toBe(true);
+  };
+
+  it('shows cancelled at once and sends import.cancel for the unconfirmed import on reconnect', async () => {
+    const link = phoneLink();
+    const { blob } = blobOf(bytes(10));
+    const run = importArchive(link.host as never, blob as never);
+    await until(() => link.upload()?.phase === 'previewed');
+
+    link.drop();
+    link.controls()?.stop();
+    await flush();
+    expect(link.upload()?.phase).toBe('cancelled');
+    expect(link.asked.map(([method]) => method)).not.toContain('import.cancel');
+
+    link.reconnect();
+    await run;
+    expect(link.asked.filter(([method]) => method === 'import.cancel')).toEqual([
+      ['import.cancel', { importId: 77 }],
+    ]);
+  });
+
+  it('sends import.stop for a confirmed job on reconnect', async () => {
+    const link = phoneLink();
+    const { blob } = blobOf(bytes(10));
+    const run = importArchive(link.host as never, blob as never);
+    await until(() => link.upload()?.phase === 'previewed');
+    link.controls()?.confirm();
+    await until(() => link.upload()?.phase === 'importing');
+
+    link.drop();
+    link.controls()?.stop();
+    await flush();
+    expect(link.upload()?.phase).toBe('cancelled');
+
+    link.reconnect();
+    await run;
+    expect(link.asked.map(([method]) => method)).toContain('import.stop');
+    expect(link.asked.map(([method]) => method)).not.toContain('import.cancel');
   });
 });

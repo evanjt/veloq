@@ -58,9 +58,13 @@ pub fn weight_in_unit(kg: f64, unit: WeightUnit) -> f64 {
     }
 }
 
-/// Kilograms to the value the athlete reads, to one decimal.
+/// Kilograms to the value the athlete reads: two decimals in kilograms, so a quarter kilo keeps
+/// its figure, and one in pounds. A whole or half figure carries no trailing zeros as a number.
 pub fn display_weight(kg: f64, unit: WeightUnit) -> f64 {
-    (weight_in_unit(kg, unit) * 10.0).round() / 10.0
+    match unit {
+        WeightUnit::Kilogram => (kg * 100.0).round() / 100.0,
+        WeightUnit::Pound => (weight_in_unit(kg, unit) * 10.0).round() / 10.0,
+    }
 }
 
 /// A plate or fixed piece in the athlete's unit, to two decimals so a 1.25 kg plate keeps its
@@ -125,8 +129,11 @@ pub fn step_weight_kg(
     direction: i32,
 ) -> f64 {
     let step = step_sizes(equipment, unit).weight;
-    let shown = display_weight(current_kg, unit);
-    let next = (shown + step * f64::from(direction.signum())).max(0.0);
+    let base = match unit {
+        WeightUnit::Kilogram => entered_weight(current_kg, unit),
+        WeightUnit::Pound => display_weight(current_kg, unit),
+    };
+    let next = (base + step * f64::from(direction.signum())).max(0.0);
     stored_weight_kg(next, unit)
 }
 
@@ -139,6 +146,15 @@ mod tests {
         let kg = stored_weight_kg(45.0, WeightUnit::Pound);
         assert!((kg - 20.41).abs() < 0.005, "{kg}");
         assert_eq!(display_weight(kg, WeightUnit::Pound), 45.0);
+    }
+
+    #[test]
+    fn a_quarter_kilo_shows_and_steps_unrounded() {
+        assert_eq!(display_weight(61.25, WeightUnit::Kilogram), 61.25);
+        let up = step_weight_kg(61.25, Equipment::Barbell, WeightUnit::Kilogram, 1);
+        assert_eq!(up, 63.75);
+        let up = step_weight_kg(16.25, Equipment::Barbell, WeightUnit::Kilogram, 1);
+        assert_eq!(up, 18.75);
     }
 
     #[test]

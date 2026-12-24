@@ -117,9 +117,9 @@ fn english_label(category: u16, name: Option<u16>) -> String {
         )
 }
 
-/// The primary and secondary muscle slugs of a category.
-fn muscles(category: u16) -> (Vec<String>, Vec<String>) {
-    let (primary, secondary): (Vec<_>, Vec<_>) = exercise_muscle_groups(category)
+/// The primary and secondary muscle slugs of an exercise.
+fn muscles(category: u16, name: Option<u16>) -> (Vec<String>, Vec<String>) {
+    let (primary, secondary): (Vec<_>, Vec<_>) = exercise_muscle_groups(category, name)
         .into_iter()
         .partition(|m| m.intensity == 2);
     let slugs = |list: Vec<crate::strength::muscles::MuscleActivation>| {
@@ -155,12 +155,14 @@ fn rest_row(duration_secs: Option<f64>, start: Option<i64>) -> SetRow {
 }
 
 /// The done sets and the rests of a session recorded on the phone, in the order they happened
-/// when every one has a time, else exercise by exercise. A set is ticked when it ends, so it
-/// started its duration before that.
+/// when every one has a time, else exercise by exercise. A set is timed by
+/// [`sessions::StrengthSession::set_timings`], the one rule the FIT and the app read: it ends at
+/// its tick and begins when the rest before it ended, so a set of reps has a length too.
 fn recorded_rows(session: &sessions::StrengthSession) -> Vec<SetRow> {
+    let timings = session.set_timings();
     let mut rows = Vec::new();
     for (entry, exercise) in session.exercises.iter().enumerate() {
-        for set in exercise.sets.iter().filter(|s| s.done) {
+        for (index, set) in exercise.sets.iter().enumerate().filter(|(_, s)| s.done) {
             let of = SetExercise {
                 entry,
                 category: exercise.exercise_category,
@@ -172,12 +174,15 @@ fn recorded_rows(session: &sessions::StrengthSession) -> Vec<SetRow> {
             } else {
                 SetType::Active
             };
-            let held = set.duration_secs.unwrap_or(0.0).round() as i64;
+            let (start, duration_secs) = timings
+                .get(&(entry, index))
+                .copied()
+                .unwrap_or((None, set.duration_secs));
             rows.push(SetRow {
                 reps: set.reps,
                 weight_kg: set.weight_kg,
-                duration_secs: set.duration_secs,
-                start: set.done_at.map(|end| end - held),
+                duration_secs,
+                start,
                 side: set.side.clone(),
                 ..work_row(kind, of)
             });
@@ -193,6 +198,23 @@ fn recorded_rows(session: &sessions::StrengthSession) -> Vec<SetRow> {
         rows.sort_by_key(|row| row.start);
     }
     rows
+}
+
+/// The starts a file exported before sets were timed by their rests carries: each set at its
+/// tick less its stored length.
+fn tick_based_starts(
+    session: &sessions::StrengthSession,
+) -> impl Iterator<Item = (u16, Option<u16>, i64)> + '_ {
+    session.exercises.iter().flat_map(|exercise| {
+        exercise.sets.iter().filter(|s| s.done).filter_map(|set| {
+            let held = set.duration_secs.unwrap_or(0.0).round() as i64;
+            Some((
+                exercise.exercise_category,
+                exercise.exercise_name,
+                set.done_at? - held,
+            ))
+        })
+    })
 }
 
 /// The sets a FIT file gave an activity, one JSON exercise per category and name pair.
@@ -242,21 +264,25 @@ pub(crate) fn activity_holding_sets(
             "SELECT s.activity_key FROM strength_sessions s
                  JOIN strength_session_sets t ON t.session_id = s.id
              WHERE s.kind = 'finished' AND s.activity_key IS NOT NULL
-               AND t.done_at >= ?1 AND t.done_at - coalesce(t.duration_secs, 0) <= ?2 + 1
+               AND t.done_at >= ?1 AND coalesce(s.started_at, s.created_at) <= ?2 + 1
              UNION
              SELECT activity_id FROM exercise_sets WHERE start_time BETWEEN ?1 AND ?2",
         )?
         .query_map([first, last], |row| row.get(0))?
         .collect::<SqlResult<_>>()?;
     for id in candidates {
-        let rows = match recorded_session(conn, &id)? {
-            Some(session) => recorded_rows(&session),
-            None => file_rows(conn, &id)?,
+        let (rows, legacy): (_, Vec<(u16, Option<u16>, i64)>) = match recorded_session(conn, &id)? {
+            Some(session) => (
+                recorded_rows(&session),
+                tick_based_starts(&session).collect(),
+            ),
+            None => (file_rows(conn, &id)?, Vec::new()),
         };
-        let held: std::collections::HashSet<_> = rows
+        let mut held: std::collections::HashSet<_> = rows
             .iter()
             .filter_map(|row| Some((row.exercise?.category, row.exercise?.name, row.start?)))
             .collect();
+        held.extend(legacy);
         if sets.iter().all(|set| held.contains(set)) {
             return Ok(Some(id));
         }
@@ -375,7 +401,7 @@ pub(crate) fn csv_of(document: &Document) -> String {
     let session_start = document.time(document.start).unwrap_or_default();
     for (index, set) in document.sets.iter().enumerate() {
         let of = set.exercise;
-        let (primary, secondary) = of.map_or_else(Default::default, |e| muscles(e.category));
+        let (primary, secondary) = of.map_or_else(Default::default, |e| muscles(e.category, e.name));
         let cells = [
             (index + 1).to_string(),
             number(of.map(|e| e.category)),
@@ -471,7 +497,7 @@ struct SetJson {
 
 /// How a document names an exercise: its label and equipment, its muscles and its pair.
 fn exercise_json(category: u16, name: Option<u16>, label: String) -> ExerciseJson {
-    let (primary, secondary) = muscles(category);
+    let (primary, secondary) = muscles(category, name);
     ExerciseJson {
         name: label,
         equipment: name
@@ -839,27 +865,6 @@ mod tests {
 
     /// A warm-up and a working press, a timed hold and a one-sided row, with one rest.
     fn engine_with_session() -> PersistentEngine {
-        let engine = PersistentEngine::in_memory().unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO activity_metrics
-                 (activity_id, name, date, distance, moving_time, elapsed_time, elevation_gain,
-                  sport_type)
-                 VALUES ('lift-1', 'Lifting, Monday', ?1, 0, 600, 600, 0, 'WeightTraining')",
-                [START + OFFSET],
-            )
-            .unwrap();
-        engine
-            .db
-            .execute(
-                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES ('lift-1', ?1, ?2)",
-                rusqlite::params![
-                    START + OFFSET,
-                    r#"{"start_date":"2026-01-05T06:00:00Z","start_date_local":"2026-01-05T08:00:00"}"#
-                ],
-            )
-            .unwrap();
         let warm_up = SessionSet {
             reps: Some(10),
             weight_kg: Some(20.0),
@@ -886,6 +891,42 @@ mod tests {
             side: Some("left".into()),
             ..done(500)
         };
+        engine_saving(
+            vec![
+                exercise(0, 1, vec![warm_up, working, not_done]),
+                exercise(19, 43, vec![hold]),
+                exercise(23, 24, vec![one_side]),
+            ],
+            vec![SessionRest {
+                started_at: Some(START + 200),
+                duration_secs: Some(90.6),
+            }],
+        )
+    }
+
+    /// A library holding one finished lift, `lift-1`, with these exercises and rests.
+    fn engine_saving(exercises: Vec<SessionExercise>, rests: Vec<SessionRest>) -> PersistentEngine {
+        let engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics
+                 (activity_id, name, date, distance, moving_time, elapsed_time, elevation_gain,
+                  sport_type)
+                 VALUES ('lift-1', 'Lifting, Monday', ?1, 0, 600, 600, 0, 'WeightTraining')",
+                [START + OFFSET],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES ('lift-1', ?1, ?2)",
+                rusqlite::params![
+                    START + OFFSET,
+                    r#"{"start_date":"2026-01-05T06:00:00Z","start_date_local":"2026-01-05T08:00:00"}"#
+                ],
+            )
+            .unwrap();
         engine
             .save_strength_session(&StrengthSession {
                 id: "session-1".into(),
@@ -894,15 +935,8 @@ mod tests {
                 started_at: Some(START),
                 ended_at: Some(START + 600),
                 created_at: START,
-                exercises: vec![
-                    exercise(0, 1, vec![warm_up, working, not_done]),
-                    exercise(19, 43, vec![hold]),
-                    exercise(23, 24, vec![one_side]),
-                ],
-                rests: vec![SessionRest {
-                    started_at: Some(START + 200),
-                    duration_secs: Some(90.6),
-                }],
+                exercises,
+                rests,
                 name: None,
                 intervals_id: None,
                 last_used_at: None,
@@ -969,6 +1003,78 @@ mod tests {
         );
         assert_eq!(from_json.exercises[1].sets[0].duration_secs, Some(45.0));
         assert_eq!(from_json.exercises[2].sets[0].side.as_deref(), Some("left"));
+    }
+
+    /// A set ticked at 40 s, a 90 s rest from 40 s, and a set of reps ticked at 170 s.
+    fn paced_lift() -> PersistentEngine {
+        engine_saving(
+            vec![exercise(0, 1, vec![done(40), done(170)])],
+            vec![SessionRest {
+                started_at: Some(START + 40),
+                duration_secs: Some(90.0),
+            }],
+        )
+    }
+
+    /// Scenario: the second set of five begins when its rest ends and runs to its tick.
+    ///
+    /// Expected behaviour: the JSON and the CSV start it 130 s in and give it 40 s, as the FIT
+    /// and the app do, and not at its tick with no length.
+    #[test]
+    fn a_set_of_reps_starts_when_its_rest_ended_and_has_a_length() {
+        let engine = paced_lift();
+        let json = strength_session_json(&engine.db, "lift-1")
+            .unwrap()
+            .unwrap();
+        let csv = strength_session_csv(&engine.db, "lift-1").unwrap().unwrap();
+        for (content, name) in [(json.content, "a.json"), (csv.content, "a.csv")] {
+            let document = read_strength_document(content.as_bytes(), name).unwrap();
+            let sets = &document.exercises[0].sets;
+            assert_eq!(sets[0].start, Some(START), "{name}");
+            assert_eq!(sets[0].duration_secs, Some(40.0), "{name}");
+            assert_eq!(sets[1].start, Some(START + 130), "{name}");
+            assert_eq!(sets[1].duration_secs, Some(40.0), "{name}");
+        }
+    }
+
+    /// Scenario: a file written before sets were timed by their rests is imported again, with
+    /// each set at its tick, and so is one written after.
+    ///
+    /// Expected behaviour: both name the lift they came from, so nothing is stored twice.
+    #[test]
+    fn a_file_with_tick_based_starts_still_names_its_lift() {
+        let engine = paced_lift();
+        let held = |starts: [i64; 2]| {
+            activity_holding_sets(
+                &engine.db,
+                &[
+                    (0, Some(1), START + starts[0]),
+                    (0, Some(1), START + starts[1]),
+                ],
+            )
+            .unwrap()
+        };
+        assert_eq!(held([40, 170]).as_deref(), Some("lift-1"));
+        assert_eq!(held([0, 130]).as_deref(), Some("lift-1"));
+        assert_eq!(held([0, 131]), None);
+    }
+
+    /// Scenario: a session of warm-ups only, each ticked with no length.
+    ///
+    /// Expected behaviour: a file naming those ticks still finds it.
+    #[test]
+    fn a_session_of_warm_ups_only_is_found_by_its_ticks() {
+        let warm = |at| SessionSet {
+            warm_up: true,
+            ..done(at)
+        };
+        let engine = engine_saving(vec![exercise(0, 1, vec![warm(60), warm(120)])], Vec::new());
+        let held = activity_holding_sets(
+            &engine.db,
+            &[(0, Some(1), START + 60), (0, Some(1), START + 120)],
+        )
+        .unwrap();
+        assert_eq!(held.as_deref(), Some("lift-1"));
     }
 
     /// Scenario: a watch's file named a left and a right set of a one-arm row and no side

@@ -217,7 +217,7 @@ describe('section detail read shared across mounted readers', () => {
     activityCount: n,
     section: { id: 's1' },
     mapSignatures: [],
-    history: [{ id: n }],
+    historyCount: n,
     geometryVersions: [],
     pinnedVersion: null,
   });
@@ -257,7 +257,7 @@ describe('section detail read shared across mounted readers', () => {
 
     const { result, rerender } = await renderHook(() => useSectionDetailData('s1', 0));
     const ledger = result.current.ledger;
-    expect(ledger).toEqual({ history: [{ id: 1 }], geometryVersions: [], pinnedVersion: null });
+    expect(ledger).toEqual({ geometryVersions: [], pinnedVersion: null });
     await rerender({});
     expect(result.current.ledger).toBe(ledger);
   });

@@ -9,7 +9,8 @@
 
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
-import { ExplorePage } from '../../../web/connect/pages/Explore';
+import { setUnitSystem } from '../../../web/connect/format';
+import { ExplorePage, figureText } from '../../../web/connect/pages/Explore';
 import { parse } from '../../../web/connect/router';
 import type { Session, Snapshot } from '../../../web/connect/session';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -161,6 +162,41 @@ const spread = (n: number): Row[] =>
     load: 20 + at * 9,
   }));
 
+describe('the Explore axis of intensity', () => {
+  /**
+   * Scenario: an activity's intensity is a percentage of threshold, 81.4 for 81 per cent, and the
+   * axis ticks and the table cells both write it through `figureText`.
+   *
+   * Expected behaviour: the axis writes the whole percentage with its unit, as the feed does.
+   */
+
+  it('writes intensity as a whole percentage with its unit', () => {
+    expect(figureText('intensity', 81.4)).toBe('81%');
+  });
+});
+
+describe('the Explore axis of climb', () => {
+  /**
+   * Scenario: climb is held in metres, and the axis and the table write it through `figureText`
+   * beside distances in the athlete's units. An imperial athlete reads distance in miles, so climb
+   * must read in feet with its unit, as the Volume page writes it.
+   *
+   * Expected behaviour: climb is written in the unit the athlete reads, with that unit named.
+   */
+
+  afterEach(() => setUnitSystem('metric'));
+
+  it('writes climb in feet for an imperial athlete', () => {
+    setUnitSystem('imperial');
+    expect(figureText('climb', 366)).toBe('1,201 ft');
+  });
+
+  it('writes climb in metres with its unit for a metric athlete', () => {
+    setUnitSystem('metric');
+    expect(figureText('climb', 366)).toBe('366 m');
+  });
+});
+
 describe('Explore page', () => {
   it('asks for the pair and draws a point per activity with both figures', async () => {
     rows = [
@@ -222,5 +258,36 @@ describe('Explore page', () => {
       dots(root)[1]!.props.onClick();
     });
     expect(textOf(root.root.findByProps({ id: 'explore-preview' }))).toContain('preview:act-1');
+  });
+
+  it('is one tab stop whose label holds both figures', async () => {
+    rows = spread(3);
+    const { root } = await mount();
+    const circles = dots(root);
+    const stops = circles.filter((d) => d.props.tabIndex === 0);
+    expect(stops).toHaveLength(1);
+    const label = String(stops[0]!.props['aria-label']);
+    expect(label).toContain('Ride act-0');
+    expect(label).toContain(figureText('distance', 10_000));
+    expect(label).toContain(figureText('load', 20));
+  });
+
+  it('selects by Space, steps by arrow keys and offers Compare', async () => {
+    rows = spread(3);
+    const { root } = await mount();
+    const key = async (index: number, name: string) => {
+      const event = { key: name, preventDefault: () => undefined };
+      await act(async () => {
+        dots(root)[index]!.props.onKeyDown(event);
+      });
+    };
+    await key(0, ' ');
+    await key(0, 'ArrowRight');
+    expect(dots(root).find((d) => d.props.tabIndex === 0)!.props['data-id']).toBe('act-1');
+    await key(1, ' ');
+    const links = root.root.findAllByType('a').map((n) => n.props.href as string);
+    expect(links.some((href) => href.startsWith('#/compare?ids='))).toBe(true);
+    await key(1, ' ');
+    expect(dots(root).filter((d) => String(d.props.className).includes('picked'))).toHaveLength(1);
   });
 });

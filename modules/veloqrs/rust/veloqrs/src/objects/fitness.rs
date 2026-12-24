@@ -132,7 +132,14 @@ impl FitnessManager {
     ) -> Result<crate::persistence::week_plan::WeekPlanChange, VeloqError> {
         let now = crate::clock::Clock::now().now_seconds;
         with_engine(|engine| crate::persistence::week_plan::apply(&engine.db, command, now))?
-            .map_err(|msg| VeloqError::Refused { msg })
+            .map_err(|refusal| match refusal {
+                crate::persistence::week_plan::WeekPlanRefusal::WeekFull => {
+                    VeloqError::WeekPlanFull
+                }
+                crate::persistence::week_plan::WeekPlanRefusal::Other(msg) => {
+                    VeloqError::Refused { msg }
+                }
+            })
     }
 
     /// The athlete's lines for the week holding `week`, any day of it, each on
@@ -261,24 +268,33 @@ impl FitnessManager {
         with_engine_try(|e| e.upsert_wellness(&rows))
     }
 
-    /// Store the days the health platform `source` measured: resting HR, HRV with the
-    /// method it was measured by, weight and sleep seconds. A field fills a day
-    /// only where the day holds none, so what intervals.icu served stays.
-    fn upsert_health_platform_wellness(
+    /// Compose one read of the health platform `source`'s vitals into days and
+    /// store them, on a worker thread: a night is filed on the day it ends,
+    /// sleep two sources recorded counts once, and a day keeps the zone it was
+    /// first cut by. The types the read covered clear the platform's stored
+    /// figure a covered day no longer holds. Resolves to the watermark and the zones the reader holds
+    /// next, each absent where the held one stays. A failed write rejects, so
+    /// the reader moves neither.
+    async fn store_health_platform_readings(
         &self,
         source: crate::persistence::library_sources::FfiSourceKind,
-        days: Vec<crate::persistence::wellness::HealthPlatformDay>,
-    ) -> Result<(), VeloqError> {
-        let changed = with_engine_try(|e| e.upsert_health_platform_wellness(source, &days))?;
+        readings: crate::persistence::wellness_days::HealthPlatformReadings,
+    ) -> Result<crate::persistence::wellness_days::HealthPlatformStored, VeloqError> {
+        let stored = crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                with_engine_try(|e| e.store_health_platform_readings(source, &readings))
+            })
+            .await
+            .map_err(|e| VeloqError::database(format!("The wellness write thread died: {e}")))??;
         // One announcement for the write, and none when it changed no day, so
         // a screen refreshes exactly when what it shows moved.
-        if !changed.is_empty() {
+        if !stored.changed.is_empty() {
             crate::observer::notify(crate::observer::Announcement::BodyStored {
                 kind: "wellness".to_string(),
                 activity_id: String::new(),
             });
         }
-        Ok(())
+        Ok(stored)
     }
 
     /// Stored wellness days over an inclusive date window, oldest first, with

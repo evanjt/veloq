@@ -76,7 +76,7 @@ The pairing is kept in a file, one phone to a file. Pairing again replaces it. `
 
 ## Exporting
 
-`veloq export` writes `fit`, `gpx`, `table` or `decrypted`, matching the Connect page's FIT files, GPX files, Activity table and Open archive. It has no sealed form, which the page and Python do have. `--since` and `--until` take a day as `YYYY-MM-DD` in this computer's zone, or Unix seconds, and `--sports` takes sport families from Ride, Winter, Run, Water, Foot, Strength and Other.
+`veloq export` writes `fit`, `gpx`, `table` or `decrypted`, matching the Connect page's FIT files, GPX files, Activity table and Open archive. It has no sealed form, which the page and Python do have. `--since` and `--until` take a day as `YYYY-MM-DD`, read as the wall clock the activity was recorded on and not shifted by this computer's zone, or seconds on that same clock, and `--sports` takes sport families from Ride, Winter, Run, Water, Foot, Strength and Other.
 
 ## Output and exit codes
 

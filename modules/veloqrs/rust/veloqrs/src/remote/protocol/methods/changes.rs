@@ -643,12 +643,12 @@ pub(super) const CHANGES: &[Method] = &[
     },
     Method {
         name: "import.commit",
-        doc: "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.summary can read what it found.",
+        doc: "Checks a sent archive against its digest and scans it, storing nothing. Its status reads scanning, then scanned once import.summary can read what it found. A Veloq library export is restored whole instead, which needs the edit right as well as the import right, is refused without it, and is listed as one change under the computer; its status reads running until the restore ends.",
         params: "FfiLinkImportRef",
         result: "FfiLinkImportCommitted",
         read: None,
         scope: Scope::Import,
-        run: Run::Spool(import_commit, Logging::NotLogged("a scan stores nothing")),
+        run: Run::Spool(import_commit, Logging::NotLogged("a scan stores nothing, and a library restore logs its own line")),
     },
     Method {
         name: "import.entries",

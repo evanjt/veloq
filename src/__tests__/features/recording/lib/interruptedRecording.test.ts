@@ -25,7 +25,7 @@ jest.mock('@/features/recording/lib/restoreRecordingBackup', () => ({
 }));
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
   ...jest.requireActual('@/features/recording/lib/storage/recordingLibrary'),
-  holdsRecordingStartingIn: () => mockLibraryHolds(),
+  holdsRecordedActivity: () => mockLibraryHolds(),
 }));
 jest.mock('@/features/recording/lib/recordingNotification', () => ({
   nameRecordingChannel: jest.fn(),

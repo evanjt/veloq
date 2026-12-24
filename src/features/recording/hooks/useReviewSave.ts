@@ -1,4 +1,5 @@
 import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
+import type React from 'react';
 import { useState, useCallback, useEffect, useRef } from 'react';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
@@ -18,7 +19,7 @@ import { returnTo, navigateTo } from '@/shared/app/navigation';
 import { clearRecordingBackup } from '@/features/recording/lib/storage/recordingBackup';
 import {
   attachEngineActivity,
-  holdsRecordingStartingIn,
+  holdsRecordedActivity,
   saveRecording,
 } from '@/features/recording/lib/storage/recordingLibrary';
 import { writeProvisionalActivity } from '@/features/recording/lib/storage/provisionalActivity';
@@ -42,6 +43,8 @@ interface UseReviewSaveArgs {
   isManual: boolean;
   type: ActivityType;
   name: string;
+  /** The athlete changed the name field, rather than leaving the suggestion. */
+  nameTyped?: boolean;
   summary: {
     duration: number;
     distance: number;
@@ -78,8 +81,10 @@ interface UseReviewSave {
   handleUpgradeToOAuth: () => Promise<void>;
   /** True when the sign-in service could not be reached, so the API key route is offered. */
   offersApiKey: boolean;
-  /** Signs out keeping the library and opens the API key form on the login screen. */
-  switchToApiKey: () => Promise<void>;
+  /** Opens the checked API key sheet. */
+  switchToApiKey: () => void;
+  /** The key sheet, for the screen to render. */
+  keySheet: React.ReactElement;
   /**
    * True when the last failure left the recording safely in the library but
    * not uploaded - re-running `handleSave` retries the upload without
@@ -118,6 +123,7 @@ export function useReviewSave({
   isManual,
   type,
   name,
+  nameTyped = false,
   summary,
   notes,
   rpe = null,
@@ -141,7 +147,7 @@ export function useReviewSave({
   const [lowStorage, setLowStorage] = useState(false);
   const { upgradePermissions, isUpgrading: isOAuthLoading, offersApiKey } = usePermissionUpgrade();
   const queryClient = useQueryClient();
-  const { switchToApiKey, error: switchError } = useSwitchToApiKey();
+  const { switchToApiKey, keySheet } = useSwitchToApiKey();
   // The library entry created on the first save attempt; retries reuse it so a
   // failed upload never produces a duplicate recording.
   const savedEntryRef = useRef<RecordingLibraryEntry | null>(null);
@@ -186,6 +192,7 @@ export function useReviewSave({
           isManual,
           type,
           name,
+          nameTyped,
           summary,
           notes,
           rpe,
@@ -249,7 +256,7 @@ export function useReviewSave({
           resetSession: () => useRecordingStore.getState().reset(),
           clearBackup: (owner, session) =>
             clearRecordingBackup(owner, { athleteId: owner, sessionId: session }),
-          libraryHolds: holdsRecordingStartingIn,
+          libraryHolds: holdsRecordedActivity,
           writeFit: writeRecordingFit,
           saveRecording,
           writeProvisionalActivity,
@@ -288,6 +295,7 @@ export function useReviewSave({
       isManual,
       type,
       name,
+      nameTyped,
       summary,
       notes,
       rpe,
@@ -322,7 +330,7 @@ export function useReviewSave({
     async (anchor?: ShareAnchor) => {
       if (!keptRecording) return;
       try {
-        await shareRecordingFit(keptRecording, anchor);
+        await shareRecordingFit(keptRecording, t, anchor);
       } catch (error) {
         informShareFailed(error, t);
       }
@@ -333,7 +341,7 @@ export function useReviewSave({
   return {
     handleSave,
     isUploading,
-    errorMessage: errorMessage ?? switchError,
+    errorMessage,
     setErrorMessage,
     errorDetail,
     leaving,
@@ -343,6 +351,7 @@ export function useReviewSave({
     handleUpgradeToOAuth,
     offersApiKey,
     switchToApiKey,
+    keySheet,
     canRetry,
     keptRecording,
     shareKeptRecording,

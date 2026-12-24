@@ -483,7 +483,7 @@ export function TimelineSlider({
                 accessible
                 accessibilityRole="adjustable"
                 accessibilityLabel={t('settings.localDataRange')}
-                accessibilityValue={{ text: formatHandleDate(startDate) }}
+                accessibilityValue={{ text: formatHandleDate(startLabelDate ?? startDate) }}
                 accessibilityActions={STEP_ACTIONS}
                 onAccessibilityAction={onStartAction}
               >

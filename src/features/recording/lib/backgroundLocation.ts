@@ -160,7 +160,8 @@ export async function handleBackgroundLocations(
     .setFix(
       { latitude: newest.coords.latitude, longitude: newest.coords.longitude },
       newest.coords.accuracy,
-      newest.coords.heading
+      newest.coords.heading,
+      newest.coords.speed
     );
 
   // A headless runtime has no screen and no periodic timer, so each batch

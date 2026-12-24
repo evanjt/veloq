@@ -83,7 +83,6 @@ describe('sectionDetailBundleReads', () => {
 
   describe('the ledger comes from the bundle', () => {
     const bundled: BundledLedger = {
-      history: [{ id: 1, at: '2026-01-01', kind: 'trim', details: null, geometryVersion: 2 }],
       geometryVersions: [
         { version: 1, createdAt: '2026-01-01', milestone: false, pinned: false },
         { version: 2, createdAt: '2026-02-01', milestone: true, pinned: true },

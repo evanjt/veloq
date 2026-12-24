@@ -228,10 +228,11 @@ jobs:
         if: matrix.partition == 1
         working-directory: modules/veloqrs/rust
         run: |
-          cargo test -p veloq-link --features client,discover
+          cargo test -p veloq-link --features client,discover,relay
           cargo test -p veloq-link-client
           cargo test -p veloq-cli --features vault
           cargo test -p veloq-unseal
+          cargo test -p veloq-python
 
       # The command is published to the crate registry as one crate, so it is packed and
       # installed from the archive here, outside the tree. The Connect page inside it is

@@ -25,7 +25,7 @@ export function FitnessPage({ route }: PageProps) {
 
 export function InsightsPage({ route }: PageProps) {
   const insights = useInsights();
-  const { events } = usePlannedEvents();
+  const planned = usePlannedEvents();
   return (
     <InsightsPane
       parts={insights.parts}
@@ -34,7 +34,9 @@ export function InsightsPage({ route }: PageProps) {
       onRetry={insights.retry}
       openCard={queryValue(route, 'card')}
       onOpenCard={(id) => go(withQuery(route, { card: id }))}
-      planned={events}
+      planned={planned.events}
+      plannedError={planned.error}
+      onRetryPlanned={planned.retry}
       views={<SavedViews route={route} />}
     />
   );

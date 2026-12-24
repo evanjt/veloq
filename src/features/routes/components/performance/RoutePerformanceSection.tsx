@@ -8,7 +8,7 @@
 import React, { useMemo, useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
-import { Card, InfoButton, Row, Txt } from '@/shared/ui';
+import { Card, GoldTrophy, InfoButton, Row, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { Text } from 'react-native-paper';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
@@ -27,7 +27,6 @@ import {
   iconSize,
   spacing,
   typography,
-  themePalette,
   colorWithOpacity,
   opacity,
 } from '@/theme';
@@ -203,10 +202,11 @@ export function RoutePerformanceSection({
                       {bestTimeDisplay}
                     </Txt>
                     {isCurrentBest ? (
-                      <Icon
-                        name="trophy"
+                      <GoldTrophy
+                        testID="route-performance-record"
                         size={iconSize.xs}
-                        color={themePalette(isDark).achievement}
+                        shine={false}
+                        label={t('a11y.personalRecord')}
                         style={{ marginLeft: spacing.xxs }}
                       />
                     ) : null}
@@ -232,6 +232,8 @@ export function RoutePerformanceSection({
               forwardStats={forwardStats}
               reverseStats={reverseStats}
               highlightedActivityId={activityId}
+              scatterFocus={routeRead?.scatterFocus}
+              recordProgression={routeRead?.recordProgression}
               gradeAdjusted={routeRead?.gradeAdjusted}
               gradeAdjustedWithheld={routeRead?.gradeAdjustedWithheld}
               rangeMenu={

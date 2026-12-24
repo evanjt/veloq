@@ -30,6 +30,7 @@ import { Row } from '@/shared/ui/Row';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
 import { informShareFailed } from '@/shared/ui/shareFailure';
+import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { useLargeText } from '@/shared/ui/useLargeText';
 import { useBottomClearance } from '@/shared/ui/tabBarClearance';
 import { colors, darkColors, iconSize, sizes, spacing, typography } from '@/theme';
@@ -205,7 +206,7 @@ function WorkoutShare({
 }
 
 function readStart() {
-  return strength.getStrengthStartData(Date.now() / 1000);
+  return strength.getStrengthStartData(localWallClockToEpochSeconds(new Date()));
 }
 
 /**

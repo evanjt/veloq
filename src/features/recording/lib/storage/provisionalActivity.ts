@@ -7,9 +7,12 @@
  * it, and the sync matches on that column rather than storing the ride twice.
  */
 
+import type { TFunction } from 'i18next';
 import { activities, engine } from 'veloqrs';
 
+import { i18n } from '@/i18n';
 import { debug } from '@/shared/debug/debug';
+import { generatedActivityName } from '@/features/recording/hooks/useActivityNameGeneration';
 import { connectedIntervalsAccount } from '@/features/recording/lib/recordingOwner';
 import { epochMsToStartDateLocal, startDateLocalToEpochSeconds } from '@/shared/time/startDate';
 import {
@@ -22,16 +25,36 @@ import type { Activity } from '@/types';
 const log = debug.create('Recording');
 
 /**
+ * Whether the athlete chose the entry's name. An entry saved since the answer
+ * was kept says so. An older one is read as typed unless its name is one of
+ * the suggestions the review screens seed, since only a typed name may stand
+ * in for the title of an activity another source stored.
+ */
+function nameWasTyped(entry: RecordingLibraryEntry): boolean {
+  if (entry.nameTyped != null) return entry.nameTyped;
+  const t = i18n.t.bind(i18n) as TFunction;
+  const seeds = [
+    generatedActivityName(t, entry.activityType, entry.startTime),
+    String(t('strength.recorder.reviewName')),
+  ];
+  return !seeds.includes(entry.name);
+}
+
+/**
  * The recording as an intervals.icu body, which is what the feed reads. For a
  * ride with a FIT the engine replaces the elapsed time, moving time, distance,
  * ascent, average heart rate and top speed with the file's session totals; a
  * manual entry keeps its one duration for both times.
  */
-export function buildProvisionalBody(entry: RecordingLibraryEntry, activityId: string): Activity {
+export function buildProvisionalBody(
+  entry: RecordingLibraryEntry,
+  activityId: string
+): Activity & { name_typed: boolean } {
   const seconds = entry.durationSeconds;
   return {
     id: activityId,
     name: entry.name,
+    name_typed: nameWasTyped(entry),
     type: entry.activityType,
     start_date: new Date(Math.floor(entry.startTime / 1000) * 1000) // true-instant: the UTC start the record was taken at
       .toISOString()

@@ -94,12 +94,16 @@ export function ItemText({
 }
 
 /** The panel's title: the activity's or the event's name, or the day. */
-function panelTitle(screen: CalendarScreen, selected: Selected): string | null {
+function panelTitle(
+  screen: CalendarScreen,
+  selected: Selected,
+  sportName: (sport: string) => string
+): string | null {
   if (selected.kind === 'day') return `${weekdayOf(selected.day, true)} ${dayTextOf(selected.day)}`;
   for (const day of screen.days) {
     if (selected.kind === 'line') {
       const found = lineOf(screen, selected.key);
-      return found ? lineName(found) : null;
+      return found ? lineName(found, sportName) : null;
     }
     if (selected.kind === 'activity') {
       const found = day.activities.find((activity) => activity.id === selected.id);
@@ -129,7 +133,8 @@ export function SidePanel({
 }) {
   const { t } = useTranslation();
   const heading = useRef<HTMLElement>(null);
-  const title = panelTitle(screen, selected) ?? t('connectPage.calendar.panel');
+  const sportName = useSportName();
+  const title = panelTitle(screen, selected, sportName) ?? t('connectPage.calendar.panel');
   useEffect(() => {
     heading.current?.focus();
   }, [title]);

@@ -3,7 +3,7 @@ import type * as Location from 'expo-location';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { fixAltitude, getAccuracyRejectThreshold } from './gpsConfig';
 import { gpsFixKept } from './gpsQuality';
-import { evaluateAutoPause } from './manualPause';
+import { autoPauseDetector, evaluateAutoPause } from './manualPause';
 
 /**
  * The one path a GPS fix takes into the recording, whether it came from the foreground watch
@@ -37,9 +37,18 @@ export function ingestFix(
     timestamp,
   };
   const store = useRecordingStore.getState();
-  store.setRawLocationFix(point);
+  // The fix is placed on the phone's clock once, here, so the point, the raw speed, the pause
+  // stamps and the plan share one clock.
+  const offsetBefore = store.fixClock.offset;
+  const { at, accept } = store.placeFix(timestamp, { batch });
+  if (useRecordingStore.getState().fixClock.offset !== offsetBefore) {
+    autoPauseDetector()?.restartStop();
+  }
+  store.setRawLocationFix(point, at);
   if (drivesAutoPause) evaluateAutoPause();
   // Read again: this fix may itself have resumed the ride.
-  if (useRecordingStore.getState().status === 'recording') store.addGpsPoint(point, { batch });
+  if (accept && useRecordingStore.getState().status === 'recording') {
+    store.addGpsPoint(point, { batch, clockRead: true });
+  }
   return true;
 }

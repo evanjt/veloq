@@ -836,7 +836,6 @@ fn climbing_in_a_past_period_is_the_climbs_inside_it() {
 /// is new in the reads that follow, and a second visit marks nothing.
 mod seen {
     use super::*;
-    use crate::persistence::ride_sources;
     use crate::persistence::settings::settings_keys::BEST_EFFORTS_SEEN;
 
     const VISIT_1: i64 = NOW + 100;
@@ -860,16 +859,17 @@ mod seen {
         }
     }
 
+    /// An activity that started at `at`, on the wall clock.
     fn arrive(engine: &PersistentEngine, id: &str, at: i64) {
-        ride_sources::record(
-            &engine.db,
-            id,
-            crate::persistence::SourceKind::Intervals,
-            "",
-            id,
-            at,
-        )
-        .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT OR REPLACE INTO activity_metrics (activity_id, name, date, distance,
+                     moving_time, elapsed_time, elevation_gain, sport_type)
+                 VALUES (?1, ?1, ?2, 5000, 1500, 1500, 0, 'Ride')",
+                rusqlite::params![id, at],
+            )
+            .unwrap();
     }
 
     fn judge(engine: &PersistentEngine) {
@@ -955,13 +955,13 @@ mod seen {
     }
 
     #[test]
-    fn a_better_figure_is_new_only_when_its_holder_reached_the_device_after_the_visit() {
+    fn a_better_figure_is_new_only_when_its_holder_started_within_a_week_of_the_visit() {
         let engine = PersistentEngine::in_memory().unwrap();
         store_power(&engine, &[SEASON], 300, "p4");
         judge(&engine);
         engine.begin_best_efforts_visit(VISIT_1).unwrap();
 
-        arrive(&engine, "early", VISIT_1 - 10);
+        arrive(&engine, "early", VISIT_1 - 30 * DAY);
         store_power(&engine, &[SEASON], 310, "early");
         judge(&engine);
         assert!(!has_new(&engine));
@@ -1004,7 +1004,6 @@ mod seen {
         engine.begin_best_efforts_visit(VISIT_1).unwrap();
         assert!(!fifteen_new(&read(&engine, ALL_TIME), "Run"));
 
-        arrive(&engine, "steeper", VISIT_1 + 10);
         climbed(&mut engine, "steeper", "Run", 20.0, 5);
         engine.begin_best_efforts_visit(VISIT_2).unwrap();
         let data = read(&engine, ALL_TIME);

@@ -11,7 +11,6 @@ import {
   StyleSheet,
   useWindowDimensions,
   View,
-  type AccessibilityActionEvent,
   type LayoutChangeEvent,
 } from 'react-native';
 import { Picture, Skia } from '@shopify/react-native-skia';
@@ -34,6 +33,7 @@ import { useScrubActivation } from '@/shared/charts/useScrubPan';
 import { formatDurationHuman, formatShortDateWithWeekday } from '@/shared/format/format';
 import { trailingDays } from '@/shared/time/trailingWeeks';
 import { IconButton, PeriodPicker, TextLink, type PeriodPickerOption } from '@/shared/ui';
+import { accessibleActions } from '@/shared/ui/accessibleActions';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import { startsInBackSwipeEdge } from '@/shared/ui/backSwipeEdge';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
@@ -89,8 +89,6 @@ const GRID_GAP = spacing.xs;
 const TOUCH_TOP = Math.max(0, SEGMENT_REACH - GRID_GAP);
 /** How far the selected block reaches past its cell on each side: the gap and an edge. */
 const MARK_GROWTH = HEATMAP_CELL_GAP + stroke.one;
-
-const DAY_ACTIONS = [{ name: 'increment' }, { name: 'decrement' }, { name: 'activate' }];
 
 export function PeriodDayBar({
   value,
@@ -388,16 +386,11 @@ const DayGrid = React.memo(function DayGrid({
   // The day a screen reader stands on: the selected one, or the newest until one is.
   const heldIndex = selectedIndex >= 0 ? selectedIndex : dayCount - 1;
   const heldDate = cells[heldIndex]?.date;
-  const onDayAction = useCallback(
-    (event: AccessibilityActionEvent) => {
-      const steps: Record<string, number> = { increment: 1, decrement: -1, activate: 0 };
-      const step = steps[event.nativeEvent.actionName];
-      if (step === undefined) return;
-      const next = cells[Math.min(Math.max(heldIndex + step, 0), cells.length - 1)];
-      if (next) onDaySelect(next.date);
-    },
-    [cells, heldIndex, onDaySelect]
-  );
+  // A screen reader's step moves the held day; its default action selects the held day itself.
+  const stepDay = (step: number) => {
+    const next = cells[Math.min(Math.max(heldIndex + step, 0), cells.length - 1)];
+    if (next) onDaySelect(next.date);
+  };
 
   const markSize = cellSize + 2 * MARK_GROWTH;
   return (
@@ -440,8 +433,13 @@ const DayGrid = React.memo(function DayGrid({
           accessibilityValue={{
             text: heldDate ? composeAccessibilityLabel(...dayParts(heldDate)) : undefined,
           }}
-          accessibilityActions={DAY_ACTIONS}
-          onAccessibilityAction={onDayAction}
+          {...accessibleActions(
+            [
+              { name: 'increment', run: () => stepDay(1) },
+              { name: 'decrement', run: () => stepDay(-1) },
+            ],
+            () => stepDay(0)
+          )}
         />
       </GestureDetector>
     </View>

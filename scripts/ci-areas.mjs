@@ -65,6 +65,9 @@ const RULES = [
   { prefix: 'modules/veloqrs/rust/veloq-link/src/digest/', areas: ['rust', 'appleCrypto'] },
   { prefix: 'modules/veloqrs/rust/veloq-link/Cargo.toml', areas: ['rust', 'appleCrypto'] },
   { prefix: 'modules/veloqrs/rust/veloq-unseal/', areas: ['rust', 'appleCrypto'] },
+  { prefix: 'modules/veloqrs/rust/veloq-link/swift/', areas: ['rust', 'appleCrypto'] },
+  { prefix: 'modules/veloqrs/rust/veloq-link/src/aes_gcm.rs', areas: ['rust', 'appleCrypto'] },
+  { prefix: 'modules/veloqrs/rust/veloq-link/build.rs', areas: ['rust', 'appleCrypto'] },
   {
     prefix: 'modules/veloqrs/rust/veloqrs/src/persistence/seal/',
     areas: ['rust', 'appleCrypto'],

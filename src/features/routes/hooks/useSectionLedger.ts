@@ -1,8 +1,9 @@
 /**
- * A section's ledger: the changes it went through, the geometry versions
- * still stored, and the version it is pinned to, if any. The section screen
- * read carries the ledger, so this hook reads none of it: a revert or an
- * unpin writes, and the caller re-reads the screen read that holds the result.
+ * A section's ledger: the geometry versions still stored and the version it
+ * is pinned to, if any. The section screen read carries both, so this hook
+ * reads none of it: a revert or an unpin writes, and the caller re-reads the
+ * screen read that holds the result. The changes the section went through are
+ * `useSectionHistory`'s, since only the history card lists them.
  */
 
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
@@ -32,7 +33,6 @@ export interface SectionGeometryVersion {
 }
 
 interface SectionLedger {
-  history: SectionHistoryEvent[];
   versions: SectionGeometryVersion[];
   pinnedVersion: number | null;
   versionPolyline: (version: number) => RoutePoint[];
@@ -43,21 +43,13 @@ interface SectionLedger {
   unpin: () => boolean;
 }
 
-const EMPTY: Pick<SectionLedger, 'history' | 'versions' | 'pinnedVersion'> = {
-  history: [],
+const EMPTY: Pick<SectionLedger, 'versions' | 'pinnedVersion'> = {
   versions: [],
   pinnedVersion: null,
 };
 
 /** The ledger as a screen bundle carries it, with the engine's 64-bit ids raw. */
 export interface BundledLedger {
-  history: readonly {
-    id: bigint | number;
-    at: string;
-    kind: string;
-    details?: FfiSectionEventDetails | null;
-    geometryVersion?: bigint | number | null;
-  }[];
   geometryVersions: readonly {
     version: bigint | number;
     createdAt: string;
@@ -86,13 +78,6 @@ export function useSectionLedger(
   const state = useMemo(() => {
     if (!bundled) return EMPTY;
 
-    const history: SectionHistoryEvent[] = bundled.history.map((e) => ({
-      id: Number(e.id),
-      at: e.at,
-      kind: e.kind,
-      details: e.details ?? undefined,
-      geometryVersion: e.geometryVersion == null ? null : Number(e.geometryVersion),
-    }));
     const versions: SectionGeometryVersion[] = bundled.geometryVersions.map((v) => ({
       version: Number(v.version),
       createdAt: v.createdAt,
@@ -100,7 +85,6 @@ export function useSectionLedger(
       pinned: v.pinned,
     }));
     return {
-      history: history.reverse(),
       versions: versions.reverse(),
       pinnedVersion: bundled.pinnedVersion == null ? null : Number(bundled.pinnedVersion),
     };

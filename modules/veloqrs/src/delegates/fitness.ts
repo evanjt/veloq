@@ -15,7 +15,8 @@ import type {
   FfiFitnessScreenWindows,
   FfiFtpTrend,
   FfiGarminFigures,
-  FfiHealthPlatformDay,
+  FfiHealthPlatformReadings,
+  FfiHealthPlatformStored,
   FfiInsightsData,
   FfiInsightsParams,
   FfiPaceText,
@@ -347,17 +348,22 @@ export function upsertWellness(host: DelegateHost, rows: WellnessRowInput[]): vo
 }
 
 /**
- * Store the days the health platform `source` measured. A field fills a day only where
- * the day holds none, so what intervals.icu served stays.
+ * Compose one read of the health platform `source`'s vitals into days and store
+ * them, on a worker thread. Rejects while the engine is not open or when the
+ * write fails, so the reader moves neither its watermark nor its zones. The
+ * types the read covered clear the platform's stored figure a covered day no
+ * longer holds.
+ * Resolves to the watermark and the zones to hold next, each absent where the
+ * held one stays.
  */
-export function upsertHealthPlatformWellness(
+export async function storeHealthPlatformReadings(
   host: DelegateHost,
   source: FfiSourceKind,
-  days: FfiHealthPlatformDay[]
-): void {
-  if (days.length === 0) return;
-  host.write('upsertHealthPlatformWellness', () =>
-    host.engine.fitness().upsertHealthPlatformWellness(source, days)
+  readings: FfiHealthPlatformReadings
+): Promise<FfiHealthPlatformStored> {
+  if (!host.ready) throw new Error('engine not ready');
+  return host.timedAsync('storeHealthPlatformReadings', () =>
+    host.engine.fitness().storeHealthPlatformReadings(source, readings)
   );
 }
 

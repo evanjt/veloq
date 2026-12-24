@@ -28,6 +28,7 @@ type Fixture = {
   source?: string;
   hosts?: string[];
   links?: string[];
+  pinned?: string[];
   tables?: Partial<Record<'en' | 'es' | 'fr', string>>;
 };
 
@@ -59,6 +60,13 @@ function build(fixture: Fixture): string {
     join(root, 'site/static/privacy/index.html'),
     page(fixture.tables ?? { en: named, es: named, fr: named })
   );
+  if (fixture.pinned) {
+    mkdirSync(join(root, 'src/plugins'), { recursive: true });
+    writeFileSync(
+      join(root, 'src/plugins/with-plain-http-transport.js'),
+      `const FIXED_DOMAINS = [${fixture.pinned.map((d) => `'${d}'`).join(', ')}];\n`
+    );
+  }
   initFixtureRepo(root);
   return root;
 }
@@ -129,5 +137,76 @@ describe('egress hosts rule', () => {
     const { status, output } = rule(root);
     expect(status).toBe(1);
     expect(output).toMatch(/fr.*api\.fixture-one\.net|api\.fixture-one\.net.*fr/);
+  });
+
+  it('refuses a domain the transport plugin pins when no list covers it', () => {
+    const root = build({ pinned: ['fixture-one.net', 'exp.host'] });
+    const { status, output } = rule(root);
+    expect(status).toBe(1);
+    expect(output).toContain('exp.host');
+    expect(output).not.toContain('pins fixture-one.net');
+  });
+
+  it('counts a listed host under a pinned domain as used, and a pinned parent as covered', () => {
+    const root = build({
+      source: "export const BASE = 'https://api.fixture-one.net';\n",
+      hosts: ['api.fixture-one.net', 'push.fixture-two.net'],
+      tables: {
+        en: 'api.fixture-one.net push.fixture-two.net',
+        es: 'api.fixture-one.net push.fixture-two.net',
+        fr: 'api.fixture-one.net push.fixture-two.net',
+      },
+      pinned: ['fixture-one.net', 'fixture-two.net'],
+    });
+    expect(rule(root).status).toBe(0);
+  });
+});
+
+describe('kept backup key rule', () => {
+  const PHRASES = {
+    en: 'key that opens device backups',
+    es: 'clave que abre las copias del dispositivo',
+    fr: "clé qui ouvre les sauvegardes de l'appareil",
+  };
+
+  function pages(skip: 'en' | 'es' | 'fr' | null, which: 'steps.phone' | 'rights.item2' | null) {
+    const root = mkdtempSync(join(tmpdir(), 'kept-key-'));
+    roots.push(root);
+    const table = (key: string) =>
+      (['en', 'es', 'fr'] as const)
+        .map((lang) => {
+          const body = skip === lang && which === key ? 'removes everything' : PHRASES[lang];
+          return `${lang}: {\n"${key}": "${body}",\n},`;
+        })
+        .join('\n');
+    mkdirSync(join(root, 'site/static/privacy'), { recursive: true });
+    mkdirSync(join(root, 'site/static/delete-data'), { recursive: true });
+    writeFileSync(
+      join(root, 'site/static/delete-data/index.html'),
+      `const T = {\n${table('steps.phone')}\n};`
+    );
+    writeFileSync(
+      join(root, 'site/static/privacy/index.html'),
+      `const T = {\n${table('rights.item2')}\n};`
+    );
+    initFixtureRepo(root);
+    return root;
+  }
+  const kept = (root: string) => run(RULE_SCRIPT, ['--rule', 'kept-backup-key', '--root', root]);
+
+  it('accepts pages whose every language names the kept key', () => {
+    expect(kept(pages(null, null)).status).toBe(0);
+  });
+
+  it('refuses a language of the delete-data page that omits the kept key', () => {
+    const { status, output } = kept(pages('es', 'steps.phone'));
+    expect(status).toBe(1);
+    expect(output).toMatch(/steps\.phone in es/);
+  });
+
+  it('refuses a language of the privacy page that omits the kept key', () => {
+    const { status, output } = kept(pages('fr', 'rights.item2'));
+    expect(status).toBe(1);
+    expect(output).toMatch(/rights\.item2 in fr/);
   });
 });

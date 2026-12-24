@@ -1,4 +1,6 @@
+import { StyleSheet } from 'react-native';
 import { render } from '@testing-library/react-native';
+import type { ReactTestInstance } from 'react-test-renderer';
 import * as format from '@/shared/format/format';
 import { ABSENT } from '@/shared/format/absent';
 import { TodayRows } from '@/features/routes/components/TodayRows';
@@ -314,6 +316,34 @@ describe('TodayRows', () => {
       expect(getByText('Easy spin')).toBeTruthy();
       expect(getByTestId('insights-workout-row')).toBeTruthy();
       expect(getByText('Tomorrow')).toBeTruthy();
+    });
+
+    it("draws tomorrow's workout at full strength, so its name and load are readable", async () => {
+      mockWorkout.tomorrowWorkout = {
+        id: 2,
+        key: '78',
+        name: 'Easy spin',
+        day: '2026-01-03',
+        sport: 'Ride',
+        movingTime: 1800,
+        lines: [],
+        bar: [],
+      };
+
+      const { getByText } = await render(<TodayRows />);
+
+      // The Tomorrow caption already tells this workout from today's, so the
+      // card itself must not be faded: no ancestor of its name may carry an
+      // opacity below 1.
+      let faded: number | undefined;
+      for (let at: ReactTestInstance | null = getByText('Easy spin'); at; at = at.parent) {
+        const opacity = StyleSheet.flatten(at.props.style)?.opacity;
+        if (typeof opacity === 'number' && opacity < 1) {
+          faded = opacity;
+          break;
+        }
+      }
+      expect(faded).toBeUndefined();
     });
   });
 });

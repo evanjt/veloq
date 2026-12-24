@@ -5,6 +5,11 @@ import Toybox.WatchUi;
 // step back or on, and the whole workout with the set in hand marked.
 module LiftMenu {
     const MOST_REPS = 40;
+    // How far past a set's own count the reps list reaches.
+    const REPS_PAST = 20;
+    // The step of the seconds list of a hold, and the least it reaches.
+    const HOLD_STEP = 5;
+    const LONGEST_HOLD = 60;
 
     function main(field as LiftField) as Menu2 {
         var lift = field.mLift;
@@ -25,8 +30,58 @@ module LiftMenu {
             menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.Skip) as String, null, :skip, null));
         }
         menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.AllSets) as String, null, :sets, null));
+        menu.addItem(statusItem());
         menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.Version) as String,
             FieldVersion.VALUE, :version, null));
+        return menu;
+    }
+
+    // The entry every menu carries, in every state and role.
+    function statusItem() as MenuItem {
+        return new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.StatusTitle) as String, null, :status, null);
+    }
+
+    // The rows of the status page, each [label, detail]: whether the phone is in reach, when Veloq
+    // was last heard, what the watch holds, the presses waiting to be sent and the version.
+    // `heardSecs` is null when Veloq has not been heard since the screen opened.
+    function statusRows(face as Face, linked as Boolean, heardSecs as Number or Null, lift as Lift,
+            waiting as Number, now as Number) as Array {
+        var held = face.text(Rez.Strings.Waiting);
+        if (lift.empty()) {
+            held = face.text(Rez.Strings.StartEmpty);
+        } else if (lift.id != null) {
+            held = Lang.format(face.text(lift.sets.size() == 1 ? Rez.Strings.SetsOne : Rez.Strings.SetsMany),
+                [lift.sets.size()]);
+        }
+        var since = face.startedText(lift.began, now);
+        if (lift.id != null && since.length() > 0) { held = held + ", " + since; }
+        return [
+            [face.text(Rez.Strings.StatusPhone), face.text(linked ? Rez.Strings.InReach : Rez.Strings.NotInReach)],
+            [face.text(Rez.Strings.StatusVeloq), heardSecs == null ? face.text(Rez.Strings.NotHeard) : agoText(face, heardSecs)],
+            [face.text(Rez.Strings.StatusHolds), held],
+            [face.text(Rez.Strings.StatusToSend), waiting.toString()],
+            [face.text(Rez.Strings.Version), FieldVersion.VALUE]
+        ];
+    }
+
+    // How long ago, in the largest of seconds, minutes and hours that is at least one.
+    function agoText(face as Face, secs as Number) as String {
+        if (secs < 60) { return Lang.format(face.text(Rez.Strings.AgoSeconds), [secs < 0 ? 0 : secs]); }
+        if (secs < 3600) { return Lang.format(face.text(Rez.Strings.AgoMinutes), [secs / 60]); }
+        return Lang.format(face.text(Rez.Strings.AgoHours), [secs / 3600]);
+    }
+
+    function status(field as LiftField) as Menu2 {
+        var menu = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.StatusTitle) as String });
+        var rows = statusRows(field.mFace, field.reachable(), field.heardSecs(), field.mLift,
+            field.mOutbox.size(), LiftField.now());
+        for (var i = 0; i < rows.size(); i++) {
+            var row = rows[i] as Array;
+            menu.addItem(new WatchUi.MenuItem(row[0] as String, row[1] as String, :row, null));
+        }
+        if (field.mLift.empty()) {
+            menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.ClearEmpty) as String, null, :clear, null));
+        }
         return menu;
     }
 
@@ -36,9 +91,9 @@ module LiftMenu {
         var entries = field.mStarts.entries;
         for (var i = 0; i < entries.size(); i++) {
             var entry = entries[i] as Array;
-            menu.addItem(new WatchUi.MenuItem(entry[Starts.START_NAME] as String,
-                entry[Starts.START_DETAIL] as String, i, null));
+            menu.addItem(new WatchUi.MenuItem(Starts.nameOf(entry), Starts.detailOf(entry), i, null));
         }
+        menu.addItem(statusItem());
         menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.Version) as String,
             FieldVersion.VALUE, :version, null));
         return menu;
@@ -73,12 +128,50 @@ module LiftMenu {
         return menu;
     }
 
+    // The counts the reps list offers for a set, least first, none below one since the engine
+    // records none. A hold is listed in seconds, in steps around its target; reps run past the
+    // set's own count.
+    function repsChoices(set as Array) as Array {
+        var count = Lift.countOf(set);
+        var list = [];
+        if (Lift.timedOf(set)) {
+            var top = count * 2 > LONGEST_HOLD ? count * 2 : LONGEST_HOLD;
+            var placed = count < 1;
+            for (var n = HOLD_STEP; n <= top; n += HOLD_STEP) {
+                if (!placed && count < n) {
+                    list.add(count);
+                    placed = true;
+                }
+                if (count == n) { placed = true; }
+                list.add(n);
+            }
+            return list;
+        }
+        var most = count + REPS_PAST > MOST_REPS ? count + REPS_PAST : MOST_REPS;
+        for (var n = 1; n <= most; n++) { list.add(n); }
+        return list;
+    }
+
+    // Where in the choices the list opens: the count corrected on the watch, else the set's own,
+    // else the first. A count between two choices takes the next one up.
+    function repsFocus(lift as Lift, set as Array, choices as Array) as Number {
+        var want = lift.repsOf(set);
+        if (want < 0) { want = Lift.countOf(set); }
+        for (var i = 0; i < choices.size(); i++) {
+            if ((choices[i] as Number) >= want) { return i; }
+        }
+        return choices.size() - 1;
+    }
+
     function reps(lift as Lift, set as Array) as Menu2 {
         var menu = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.EditReps) as String });
-        for (var n = 0; n <= MOST_REPS; n++) { menu.addItem(new WatchUi.MenuItem(n.toString(), null, n, null)); }
-        var at = lift.repsOf(set);
-        if (at < 0) { at = leadingNumber(set[Lift.SET_TARGET] as String); }
-        menu.setFocus(at > MOST_REPS ? MOST_REPS : at);
+        var choices = repsChoices(set);
+        var unit = Lift.timedOf(set) ? " s" : "";
+        for (var i = 0; i < choices.size(); i++) {
+            var n = choices[i] as Number;
+            menu.addItem(new WatchUi.MenuItem(n.toString() + unit, null, n, null));
+        }
+        menu.setFocus(repsFocus(lift, set, choices));
         return menu;
     }
 
@@ -100,18 +193,6 @@ module LiftMenu {
         }
         if (!lift.finished()) { menu.setFocus(lift.index); }
         return menu;
-    }
-
-    // The reps a target begins with, such as 8 for "8 × 31 kg", else 0.
-    function leadingNumber(target as String) as Number {
-        var n = 0;
-        var chars = target.toCharArray();
-        for (var i = 0; i < chars.size(); i++) {
-            var digit = chars[i].toNumber() - '0'.toNumber();
-            if (digit < 0 || digit > 9) { break; }
-            n = n * 10 + digit;
-        }
-        return n;
     }
 }
 
@@ -138,6 +219,8 @@ class MainMenu extends WatchUi.Menu2InputDelegate {
                 WatchUi.SLIDE_LEFT);
         } else if (id == :sets) {
             WatchUi.pushView(LiftMenu.sets(mField), new WatchUi.Menu2InputDelegate(), WatchUi.SLIDE_LEFT);
+        } else if (id == :status) {
+            WatchUi.pushView(LiftMenu.status(mField), new StatusMenu(mField), WatchUi.SLIDE_LEFT);
         } else if (id == :version) {
             return;
         } else {
@@ -157,8 +240,43 @@ class StartMenu extends WatchUi.Menu2InputDelegate {
 
     function onSelect(item as MenuItem) as Void {
         var id = item.getId();
-        if (id instanceof Number) {
+        if (id == :status) {
+            WatchUi.pushView(LiftMenu.status(mField), new StatusMenu(mField), WatchUi.SLIDE_LEFT);
+        } else if (id instanceof Number) {
             mField.begin(id);
+            WatchUi.popView(WatchUi.SLIDE_RIGHT);
+        }
+    }
+}
+
+// The menu shown with no lift, in a role that has none, or before the field is up.
+class NoLiftMenu extends WatchUi.Menu2InputDelegate {
+    var mField as LiftField;
+
+    function initialize(field as LiftField) {
+        Menu2InputDelegate.initialize();
+        mField = field;
+    }
+
+    function onSelect(item as MenuItem) as Void {
+        if (item.getId() == :status) {
+            WatchUi.pushView(LiftMenu.status(mField), new StatusMenu(mField), WatchUi.SLIDE_LEFT);
+        }
+    }
+}
+
+// The status page: its rows only read, and the one entry that lets go of an empty lift.
+class StatusMenu extends WatchUi.Menu2InputDelegate {
+    var mField as LiftField;
+
+    function initialize(field as LiftField) {
+        Menu2InputDelegate.initialize();
+        mField = field;
+    }
+
+    function onSelect(item as MenuItem) as Void {
+        if (item.getId() == :clear) {
+            mField.clearEmpty();
             WatchUi.popView(WatchUi.SLIDE_RIGHT);
         }
     }

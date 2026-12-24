@@ -43,6 +43,18 @@ describe('ActivityProvenanceLine', () => {
     expect(text()).toContain('"source":"activity.provenance.from.intervals"');
   });
 
+  it('names the source of a series a second recording filled', () => {
+    render(
+      <ActivityProvenanceLine
+        provenance={FfiSourceKind.Phone}
+        suppliedParts={[{ part: 'series', source: FfiSourceKind.Phone }]}
+        filledSeries={[{ kind: 'heartrate', source: FfiSourceKind.Garmin }]}
+      />
+    );
+    expect(text()).toContain('"source":"activity.provenance.from.phone"');
+    expect(text()).toContain('"source":"activity.provenance.from.garmin"');
+  });
+
   it('draws nothing for an ordinary intervals.icu activity', () => {
     render(
       <ActivityProvenanceLine

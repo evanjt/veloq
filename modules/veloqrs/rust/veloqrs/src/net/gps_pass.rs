@@ -95,6 +95,17 @@ impl PassState {
         });
         self.taken
     }
+
+    /// Move the pass the budget held into the owed one when its hold has
+    /// already passed. The wake that would do it runs on a timer that stops
+    /// while the device sleeps, so the clock is what says a hold is over.
+    fn lift_due_hold(&mut self) {
+        let due = self.held_until.is_some_and(|until| until <= Utc::now());
+        if due && let Some(range) = self.owed_to_budget.take() {
+            self.held_until = None;
+            owe_into(&mut self.owed, range);
+        }
+    }
 }
 
 fn owe_into(slot: &mut Option<PassRange>, range: PassRange) {
@@ -125,6 +136,22 @@ pub(crate) enum PassEnd {
     /// The request budget, or a refusal's cooldown, sent nothing for some of
     /// its tracks before this instant.
     HeldUntil(DateTime<Utc>),
+    /// The run was cancelled, signed out, lost its engine or never started, so
+    /// the tracks it had not reached were never asked for.
+    Cancelled,
+}
+
+/// What one download run did with its own tracks, counted by the run itself.
+/// The queue's counter counts fetches, not stored tracks, and forgets a run
+/// the moment it leaves, so the end hook reads this instead.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+pub(crate) struct RunTally {
+    /// Tracks stored.
+    pub(crate) landed: u32,
+    /// Tracks the run gave up on.
+    pub(crate) failed: u32,
+    /// Tracks still owed: backing off, held by the budget or lost to the network.
+    pub(crate) owed: u32,
 }
 
 type StartPass = Box<dyn Fn(&PassRange) -> PassStart + Send + Sync>;
@@ -193,12 +220,18 @@ impl GpsPassService {
                 owe_into(&mut inner.owed, range);
                 return PassStart::refused(FfiStartOutcome::Busy);
             }
+            inner.lift_due_hold();
             // A pass started now would only be deferred again, so the ask
             // waits with the held one and the lift starts both.
             if inner.owed_to_budget.is_some() {
                 owe_into(&mut inner.owed_to_budget, range);
                 return PassStart::refused(FfiStartOutcome::Held);
             }
+            // The lifted hold's range joins this ask.
+            let range = match inner.owed.take() {
+                Some(owed) => owed.widened(range),
+                None => range,
+            };
             if (self.offline)() {
                 owe_into(&mut inner.owed_to_reconnect, range);
                 return PassStart::refused(FfiStartOutcome::Offline);
@@ -345,6 +378,7 @@ impl GpsPassService {
     pub(crate) fn reconnected(&self) {
         {
             let mut inner = self.inner.lock_recover();
+            inner.lift_due_hold();
             if let Some(range) = inner.owed_to_reconnect.take() {
                 owe_into(&mut inner.owed, range);
             }
@@ -427,11 +461,9 @@ fn start_download(range: &PassRange) -> PassStart {
     let install = crate::persistence::engine_install();
     let run_id = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let named = Arc::clone(&run_id);
-    let run = crate::net::tracks::run::start_fetch_and_store_pass(ids, candidates, move |end| {
-        let run = named.load(std::sync::atomic::Ordering::SeqCst);
-        let (done, _, _) = crate::net::tracks::queue::run_download_progress(run);
+    let run = crate::net::tracks::run::start_fetch_and_store_pass(ids, candidates, move |end, tally| {
         let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
-            record_download_run(&engine.db, started_at, total, done, end);
+            record_download_run(&engine.db, started_at, total, tally, end);
         });
         GPS_PASSES.finish(end)
     });
@@ -448,30 +480,37 @@ fn start_download(range: &PassRange) -> PassStart {
     }
 }
 
-/// Record a download of `total` tracks that landed `done` of them, ended as
-/// `end`. A settled pass refused or failed the rest for good, so they are out
-/// of reach; one the connection or the budget cut short leaves them owed.
+/// Record a download of `total` tracks, of which the run's own `tally` landed,
+/// failed or owed some, ended as `end`. A settled pass gave up on its failures
+/// for good, so those are out of reach; one the connection or the budget cut
+/// short leaves its tracks owed, and a cancelled one leaves every track it had
+/// not reached.
 pub(crate) fn record_download_run(
     conn: &rusqlite::Connection,
     started_at: i64,
     total: u32,
-    done: u32,
+    tally: RunTally,
     end: PassEnd,
 ) {
     use crate::persistence::job_runs::{
         BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
     };
-    let rest = total.saturating_sub(done);
-    let (outcome, ended_because, failed, left) = match end {
-        PassEnd::Settled if rest == 0 => (RunOutcome::Complete, FfiRunEnd::Finished, 0, 0),
-        PassEnd::Settled => (RunOutcome::Partial, FfiRunEnd::OutOfReach, rest, 0),
-        PassEnd::NetworkLost => (RunOutcome::Deferred, FfiRunEnd::Offline, 0, rest),
+    let unreached = total.saturating_sub(tally.landed + tally.failed);
+    let (outcome, ended_because, left) = match end {
+        PassEnd::Settled if tally.failed == 0 && tally.owed == 0 => {
+            (RunOutcome::Complete, FfiRunEnd::Finished, 0)
+        }
+        PassEnd::Settled if tally.failed == 0 => {
+            (RunOutcome::Partial, FfiRunEnd::Finished, tally.owed)
+        }
+        PassEnd::Settled => (RunOutcome::Partial, FfiRunEnd::OutOfReach, tally.owed),
+        PassEnd::NetworkLost => (RunOutcome::Deferred, FfiRunEnd::Offline, tally.owed),
         PassEnd::HeldUntil(_) => (
             RunOutcome::Deferred,
             crate::net::backfill_pass::waiting_end(),
-            0,
-            rest,
+            tally.owed,
         ),
+        PassEnd::Cancelled => (RunOutcome::Stopped, FfiRunEnd::Stopped, unreached),
     };
     record_job_run(
         conn,
@@ -480,10 +519,10 @@ pub(crate) fn record_download_run(
             finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
             outcome,
             handled: total,
-            added: done,
+            added: tally.landed,
             changed: 0,
             retired: 0,
-            failed,
+            failed: tally.failed,
             ended_because: Some(ended_because),
             left: Some(left),
         },

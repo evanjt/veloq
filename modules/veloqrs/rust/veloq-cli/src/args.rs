@@ -164,8 +164,12 @@ pub enum Command {
         #[arg(long)]
         pair: bool,
     },
-    /// List every method, the right it needs and what it does.
-    Methods,
+    /// List every method, the right it needs and what it does. Give a method's name to see its
+    /// parameters, their units, which are required and a call that works.
+    Methods {
+        #[arg(value_name = "METHOD")]
+        name: Option<String>,
+    },
     /// Serve the Connect page on this computer and open it in the browser.
     Connect {
         /// The port to serve on. The browser keeps its pairing per address, so another port
@@ -268,13 +272,14 @@ impl From<FormArg> for Form {
     }
 }
 
-/// The Unix time `text` names: whole seconds, or a day in a zone `offset`
-/// seconds east of UTC, at its first second or, for `end`, its last.
+/// The time `text` names: whole seconds, or a day at its first second or,
+/// for `end`, its last. Activity dates are stored as the wall clock read as
+/// UTC, so a day is its midnight read as UTC and no zone moves it.
 ///
 /// # Errors
 ///
 /// When `text` is neither, naming it.
-pub fn moment(text: &str, offset: i64, end: bool) -> Result<i64, String> {
+pub fn moment(text: &str, end: bool) -> Result<i64, String> {
     if let Ok(seconds) = text.parse::<i64>() {
         return Ok(seconds);
     }
@@ -285,7 +290,7 @@ pub fn moment(text: &str, offset: i64, end: bool) -> Result<i64, String> {
         .ok_or_else(|| format!("{text} has no midnight"))?
         .and_utc()
         .timestamp();
-    Ok(midnight - offset + if end { 86_399 } else { 0 })
+    Ok(midnight + if end { 86_399 } else { 0 })
 }
 
 #[cfg(test)]
@@ -293,12 +298,11 @@ mod tests {
     use super::*;
 
     #[test]
-    fn a_day_is_read_in_the_computers_zone_and_seconds_pass_through() {
-        assert_eq!(moment("2026-03-14", 0, false), Ok(1_773_446_400));
-        assert_eq!(moment("2026-03-14", 3_600, false), Ok(1_773_442_800));
-        assert_eq!(moment("2026-03-14", 0, true), Ok(1_773_446_400 + 86_399));
-        assert_eq!(moment("1773471600", 3_600, true), Ok(1_773_471_600));
-        assert!(moment("14/03/2026", 0, false).is_err());
+    fn a_day_is_its_midnight_read_as_utc_and_seconds_pass_through() {
+        assert_eq!(moment("2026-03-14", false), Ok(1_773_446_400));
+        assert_eq!(moment("2026-03-14", true), Ok(1_773_446_400 + 86_399));
+        assert_eq!(moment("1773471600", true), Ok(1_773_471_600));
+        assert!(moment("14/03/2026", false).is_err());
     }
 
     #[test]

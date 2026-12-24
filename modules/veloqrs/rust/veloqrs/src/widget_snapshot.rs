@@ -419,6 +419,11 @@ pub struct Plot {
 pub struct PlotWindow {
     /// The period's days, or the days the library holds where it holds fewer.
     pub days: u32,
+    /// What the window covers, in words for the line under its change: the
+    /// period's long name where the library covers it, else the days it holds.
+    /// Absent where the app handed over no words for it.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub span: Option<String>,
     #[serde(skip_serializing_if = "Option::is_none")]
     pub scale: Option<crate::FfiPlotScale>,
     #[serde(skip_serializing_if = "Option::is_none")]
@@ -479,7 +484,14 @@ pub struct Latest {
     pub training_load: Option<f64>,
     pub distance_label: String,
     pub duration_label: String,
+    /// The day word as of the moment the snapshot was written.
     pub date_label: String,
+    /// The activity's own day, as whole days since 1970-01-01 on the wall clock.
+    pub date_day: i64,
+    /// The day word on each day from the activity's own: index 0 is the day itself, index 7 is
+    /// the plain date every later day keeps. A widget picks by the phone's current local day, so
+    /// the word stays right between snapshots. Empty when the activity has no date.
+    pub date_labels: Vec<String>,
     pub tint_hex: String,
     /// The activity set a route or section record.
     pub is_pr: bool,
@@ -1138,16 +1150,17 @@ fn plots(
         _ => None,
     };
     Plots {
-        fitness: line_plot(fitness_line, LOAD_PLOT_SPAN, |id, period_days, days| {
+        fitness: line_plot(ctx, fitness_line, LOAD_PLOT_SPAN, |id, period_days, days| {
             let delta = ends(fitness, days)?;
             change_words(ctx, "metrics.fitness", id, period_days, days, delta, false)
         }),
-        fatigue: line_plot(fatigue_line, LOAD_PLOT_SPAN, |_, _, _| None),
+        fatigue: line_plot(ctx, fatigue_line, LOAD_PLOT_SPAN, |_, _, _| None),
         form: (form.len() >= CHART_MIN_DAYS).then(|| Plot {
             line: Vec::new(),
             values: form_values(sp, LONGEST_PERIOD_DAYS, as_percent),
-            periods: plot_windows(form.len(), |id, period_days, days| PlotWindow {
+            periods: plot_windows(ctx, form.len(), |id, period_days, days| PlotWindow {
                 days: days as u32,
+                span: None,
                 scale: None,
                 change: form_window_change(
                     tail(form, days as u32),
@@ -1167,7 +1180,7 @@ fn plots(
                 }),
             }),
         }),
-        hrv: line_plot(hrv_line, HRV_PLOT_SPAN, |id, period_days, days| {
+        hrv: line_plot(ctx, hrv_line, HRV_PLOT_SPAN, |id, period_days, days| {
             let delta = ends(hrv, days)?;
             change_words(ctx, "metrics.hrv", id, period_days, days, delta, false)
         }),
@@ -1176,27 +1189,53 @@ fn plots(
 
 /// Each period the card steps through, over the last of `count` days: `window`
 /// is given the period's id, its days, and the days it draws, which are fewer
-/// where the library is shorter.
+/// where the library is shorter. Each window's `span` is written here, so no
+/// caller words its own.
 fn plot_windows(
+    ctx: &FfiWidgetContext,
     count: usize,
     window: impl Fn(&'static str, usize, usize) -> PlotWindow,
 ) -> std::collections::BTreeMap<&'static str, PlotWindow> {
     crate::persistence::summary_card_choice::PERIODS
         .iter()
-        .map(|&(id, days)| (id, window(id, days as usize, count.min(days as usize))))
+        .map(|&(id, days)| {
+            let days = days as usize;
+            let drawn = count.min(days);
+            let mut w = window(id, days, drawn);
+            w.span = window_span(ctx, id, days, drawn);
+            (id, w)
+        })
         .collect()
+}
+
+/// The words under a window's change: the period's long name where the
+/// library covers all of it, else the days it holds.
+fn window_span(
+    ctx: &FfiWidgetContext,
+    period: &str,
+    period_days: usize,
+    days: usize,
+) -> Option<String> {
+    if days == period_days {
+        phrase(ctx, &format!("period.long.{period}"))
+    } else {
+        let count = number_text(&days.to_string(), ctx);
+        counted(ctx, "time.daysCount", days as f64, &count)
+    }
 }
 
 /// A line's plot, each period scaled on its own days with at least `span`
 /// between its limits, or none under two days.
 fn line_plot(
+    ctx: &FfiWidgetContext,
     line: Vec<f64>,
     span: i32,
     change: impl Fn(&'static str, usize, usize) -> Option<Change>,
 ) -> Option<Plot> {
     (line.len() >= CHART_MIN_DAYS).then(|| Plot {
-        periods: plot_windows(line.len(), |id, period_days, days| PlotWindow {
+        periods: plot_windows(ctx, line.len(), |id, period_days, days| PlotWindow {
             days: days as u32,
+            span: None,
             scale: crate::persistence::wellness::plot_scale(&line[line.len() - days..], span),
             change: change(id, period_days, days),
         }),
@@ -1988,6 +2027,8 @@ fn compose_latest(
         distance_label: format_distance(distance, ctx),
         duration_label: format_duration(moving),
         date_label: relative_date_label(date, clock, ctx),
+        date_day: date_day(date),
+        date_labels: date_labels(date, clock, ctx),
         tint_hex: ctx
             .activity_tints
             .get(crate::sport::sport_family(&a.sport_type))
@@ -2021,6 +2062,33 @@ fn compose_latest(
             .flatten(),
         route_preview,
     })
+}
+
+/// Days from the activity's own day until its word becomes a plain date.
+const DATE_LABEL_DAYS: i64 = 7;
+
+fn date_day(wall_seconds: f64) -> i64 {
+    if wall_seconds.is_finite() && wall_seconds > 0.0 {
+        (wall_seconds as i64).div_euclid(86_400)
+    } else {
+        0
+    }
+}
+
+fn date_labels(wall_seconds: f64, clock: Clock, ctx: &FfiWidgetContext) -> Vec<String> {
+    if !wall_seconds.is_finite() || wall_seconds <= 0.0 {
+        return Vec::new();
+    }
+    let day = date_day(wall_seconds);
+    (0..=DATE_LABEL_DAYS)
+        .map(|age| {
+            let on = Clock {
+                now_wall_seconds: (day + age) * 86_400,
+                ..clock
+            };
+            relative_date_label(wall_seconds, on, ctx)
+        })
+        .collect()
 }
 
 fn section_prs_text(count: u32, ctx: &FfiWidgetContext) -> Option<String> {
@@ -2096,13 +2164,21 @@ fn route_headline(
             )
         })
     };
+    // The record is the fastest of every comparable attempt, so it is taken
+    // before the window of drawn attempts is cut.
+    let own = a.moving_time;
+    let fastest = standing
+        .prior_attempt_seconds
+        .iter()
+        .copied()
+        .chain(Some(own))
+        .min()
+        .unwrap_or(own);
     let skipped = standing
         .prior_attempt_seconds
         .len()
         .saturating_sub(LATEST_ATTEMPTS_MAX);
     let prior = &standing.prior_attempt_seconds[skipped..];
-    let own = a.moving_time;
-    let fastest = prior.iter().copied().chain(Some(own)).min().unwrap_or(own);
     let mut dots: Vec<AttemptDot> = prior
         .iter()
         .map(|seconds| AttemptDot {

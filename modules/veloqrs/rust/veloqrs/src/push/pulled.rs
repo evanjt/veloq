@@ -258,22 +258,40 @@ pub(crate) fn confirm_pulled_ride_posted(install: u64, key: &str, title: &str, b
 /// when no entry was recorded for the ride.
 pub(crate) fn recorded_entry(key: &str) -> Option<crate::FfiPulledRideEntry> {
     crate::persistence::read_pool::with_read_conn(|conn| {
-        conn.query_row(
-            "SELECT posted_title, posted_body FROM push_runs
-             WHERE activity_id = ? AND posted_title IS NOT NULL
-             ORDER BY ts DESC, id DESC LIMIT 1",
-            [key],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?.unwrap_or_default(),
-                ))
-            },
-        )
-        .ok()
+        let (title, body) = conn
+            .query_row(
+                "SELECT posted_title, posted_body FROM push_runs
+                 WHERE activity_id = ? AND posted_title IS NOT NULL
+                 ORDER BY ts DESC, id DESC LIMIT 1",
+                [key],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                    ))
+                },
+            )
+            .ok()?;
+        // The ladder's rung and the placement the run was given are recorded
+        // with the claim. A ride with none, from an earlier version, reads as
+        // a recorded entry that is a first post.
+        let (rung, placement) = conn
+            .query_row(
+                "SELECT rung, placement FROM push_claims
+                 WHERE activity_id = ? AND placement <> 'withhold'
+                 ORDER BY ts DESC, id DESC LIMIT 1",
+                [key],
+                |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+            )
+            .unwrap_or_default();
+        Some(crate::FfiPulledRideEntry {
+            title,
+            body,
+            kind: crate::notifications::kind_for_rung(&rung).to_string(),
+            replace: placement == "replace",
+        })
     })
     .flatten()
-    .map(|(title, body)| crate::FfiPulledRideEntry { title, body })
 }
 
 /// The entry recorded for a pulled ride, as the app presents it.
@@ -282,6 +300,12 @@ pub(crate) fn recorded_entry(key: &str) -> Option<crate::FfiPulledRideEntry> {
 pub struct FfiPulledRideEntry {
     pub title: String,
     pub body: String,
+    /// The registry kind that gates the finding, which names the Android
+    /// channel. `recorded` for a plain entry.
+    pub kind: String,
+    /// An update of an entry the platform already confirmed, shown only while
+    /// that entry is still in the tray.
+    pub replace: bool,
 }
 
 /// The `body_stored` kind that tells the app a pulled ride has an entry to post.
@@ -517,7 +541,9 @@ mod tests {
             recorded_entry(KEY),
             Some(crate::FfiPulledRideEntry {
                 title: "Shown title".into(),
-                body: "Shown body".into()
+                body: "Shown body".into(),
+                kind: "recorded".into(),
+                replace: false,
             })
         );
         assert_eq!(posted_runs(KEY), 1);

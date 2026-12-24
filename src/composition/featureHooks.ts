@@ -9,7 +9,7 @@ import {
   garminSourceEnabled,
   restoreGarminKey,
 } from '@/features/settings/lib/garmin/garminConnector';
-import { presentActivityNotification } from '@/features/settings/light';
+import { isActivityInTray, presentActivityNotification } from '@/features/settings/light';
 import type { EngineSyncHooks } from '@/shared/native/useEngineSync';
 import type { PulledRideNotifier } from '@/shared/native/usePulledRideNotification';
 import { registerHealthPullers } from '@/shared/native/pullSources';
@@ -23,6 +23,7 @@ export const engineSyncHooks: EngineSyncHooks = {
 export const pulledRideNotifier: PulledRideNotifier = {
   createPoster: createPulledRidePoster,
   present: presentActivityNotification,
+  isInTray: isActivityInTray,
 };
 
 /** Hand the platform health readers to the shared pull; called once at launch. */

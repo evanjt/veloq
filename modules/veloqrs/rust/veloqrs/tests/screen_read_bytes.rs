@@ -31,6 +31,7 @@ use std::sync::atomic::{AtomicIsize, AtomicUsize, Ordering};
 use std::sync::{Mutex, MutexGuard};
 
 use tracematch::GpsPoint;
+use veloqrs::ffi::{FfiRoutesStatusData, get_routes_status_data};
 use veloqrs::fit::FitExerciseSet;
 use veloqrs::persistence::PersistentEngineStats;
 use veloqrs::persistence::job_runs::{
@@ -436,7 +437,6 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         ledger_changes => |v: &FfiActivityDetailData| v.ledger_changes.len(),
         intervals_id,
         pool_swim,
-        hrv_beat_intervals => |v: &FfiActivityDetailData| v.hrv_beat_intervals.len(),
         sync_failure,
         held_back,
         stub,
@@ -458,6 +458,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         series_computed_here,
         server_figures,
         supplied_parts => |v: &FfiActivityDetailData| v.supplied_parts.len(),
+        filled_series => |v: &FfiActivityDetailData| v.filled_series.len(),
     )
 }
 
@@ -472,7 +473,7 @@ fn section_detail(v: FfiSectionDetailData) -> Lowered {
         activity_rows => |v: &FfiSectionDetailData| v.activity_rows.len(),
         map_signatures => |v: &FfiSectionDetailData| v.map_signatures.len(),
         missing_time_stream_ids => |v: &FfiSectionDetailData| v.missing_time_stream_ids.len(),
-        history => |v: &FfiSectionDetailData| v.history.len(),
+        history_count,
         geometry_versions => |v: &FfiSectionDetailData| v.geometry_versions.len(),
         pinned_version,
         blocks => |v: &FfiSectionDetailData| v.blocks.len(),
@@ -550,6 +551,8 @@ fn map_screen(v: FfiMapScreenData) -> Lowered {
         empty_reason,
         unmapped,
         heatmap_token,
+        marks_key,
+        opening_frame,
     )
 }
 
@@ -597,6 +600,21 @@ fn startup(v: FfiStartupData) -> Lowered {
         remote_search,
         feed_card_blocks => |v: &FfiStartupData| v.feed_card_blocks.len(),
         has_new_best_efforts,
+    )
+}
+
+/// The routes screen's poll. It reads the process's own progress figures and
+/// not the library, so every field is fixed size.
+fn routes_status(v: FfiRoutesStatusData) -> Lowered {
+    lower!(FfiRoutesStatusData, v;
+        detection,
+        detection_outcome,
+        stream,
+        elevation,
+        elevation_remaining,
+        elevation_paused,
+        cutover,
+        retired_pairs_running,
     )
 }
 
@@ -1037,6 +1055,9 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
                 },
                 routes_screen,
             )
+        }),
+        ("get_routes_status_data", Shape::Item, |_, _| {
+            measure(get_routes_status_data, routes_status)
         }),
         ("startup_data", Shape::Fold, |e, _| {
             let ids: Vec<String> = (0..5).map(|i| format!("a{i}")).collect();
@@ -1597,7 +1618,7 @@ fn no_read_allocates_faster_than_the_rows_it_returns() {
 /// Reads whose steps are known to grow faster than the rule allows. Each must
 /// still fail the step rule; once it passes, take it off this list so the rule
 /// holds it from then on.
-const STEPS_PER_LIBRARY_ROW: &[&str] = &["routes_screen_data"];
+const STEPS_PER_LIBRARY_ROW: &[&str] = &[];
 
 /// How many times dearer, in steps, a read may get for three times the
 /// library. A listing keeps to its rows. A fold may read the library once, so
@@ -1649,6 +1670,35 @@ struct Stored {
     rows: u64,
     /// Rankings that read the catalogue on the engine's connection.
     locked_ranks: usize,
+    /// Bytes of the evidence cache row, which each apply rewrites whole.
+    evidence_bytes: usize,
+    /// Bytes of the evidence cluster and member rows, written and cleared with it.
+    member_bytes: usize,
+    /// Bytes of the section identity registry, rewritten inside every catalogue
+    /// transaction.
+    registry_bytes: usize,
+}
+
+/// Lifecycle rows given to one live section for each `SMALL` activities of the
+/// library, so the larger library's section has the longer history.
+const HISTORY_PER_SMALL_LIBRARY: usize = 20;
+
+/// The most bytes a store may write into the evidence cache row, the identity
+/// registry or the evidence member rows for each activity of the library. A
+/// row is rewritten whole by every store, so its size is the write's size. The
+/// cache measured 0.79 MB compressed at 256 activities, about 3.1 KB each, and
+/// the figures here are that rounded up for the cache and the registry, and
+/// the ids a member row repeats for the members.
+const EVIDENCE_BYTES_PER_ACTIVITY: usize = 3_200;
+const REGISTRY_BYTES_PER_ACTIVITY: usize = 3_200;
+const MEMBER_BYTES_PER_ACTIVITY: usize = 256;
+
+/// The sum of the one-column query `sql` on the engine's connection.
+fn stored_bytes(engine: &mut PersistentEngine, sql: &str) -> usize {
+    engine
+        .measurement_connection()
+        .query_row(sql, [], |r| r.get::<_, i64>(0))
+        .expect("count the stored bytes") as usize
 }
 
 /// Stores one activity on ground the library already holds, then does what a
@@ -1664,7 +1714,7 @@ fn store_one_activity(library: usize) -> Stored {
     );
     let first = engine.detect_sections_background();
     let (main, cache_update) = first.recv_with_cache();
-    let (sections, processed) = main.unwrap_or_default();
+    let (sections, processed) = main.expect("the first detection ran and answered");
     engine
         .apply_sections_with_cache(sections, cache_update)
         .expect("apply the first detection");
@@ -1672,6 +1722,21 @@ fn store_one_activity(library: usize) -> Stored {
         .save_processed_activity_ids(&processed)
         .expect("save processed ids");
     engine.get_groups();
+
+    // A live section carries a ledger that is longer in a larger library, as a
+    // section does that has been recut and renamed through many syncs.
+    let live = engine
+        .get_sections()
+        .iter()
+        .find(|s| !s.is_user_defined)
+        .or_else(|| engine.get_sections().first())
+        .map(|s| s.id.clone())
+        .expect("the first detection left a live section");
+    for _ in 0..HISTORY_PER_SMALL_LIBRARY * library / SMALL {
+        engine
+            .append_section_history(&live, "reference_reset", None, None)
+            .expect("give the live section a history");
+    }
 
     let locked_before = locked_rank_passes();
     let (rows, peak) = peak_above_start(|| {
@@ -1699,7 +1764,17 @@ fn store_one_activity(library: usize) -> Stored {
             );
             let handle = e.detect_sections_background();
             let (main, cache_update) = handle.recv_with_cache();
-            let (sections, processed) = main.unwrap_or_default();
+            // A refused run answers nothing, and applying an empty catalogue
+            // would pass this gate having measured no detection at all.
+            let (sections, processed) = main.expect("the detection ran and answered");
+            assert!(
+                cache_update.is_some(),
+                "the second detection owed no cache update against {library} activities"
+            );
+            assert!(
+                sections.iter().any(|s| !s.is_user_defined),
+                "the second detection found no derived section against {library} activities"
+            );
             e.apply_sections_with_cache(sections, cache_update)
                 .expect("apply the detection");
             e.save_processed_activity_ids(&processed)
@@ -1722,11 +1797,28 @@ fn store_one_activity(library: usize) -> Stored {
         unranked.is_empty(),
         "storing one activity left {unranked:?} without a score against {library} activities"
     );
+    let evidence_bytes = stored_bytes(
+        &mut engine,
+        "SELECT COALESCE(SUM(length(cache) + length(folded_ids)), 0) FROM evidence_cache",
+    );
+    let member_bytes = stored_bytes(
+        &mut engine,
+        "SELECT COALESCE((SELECT SUM(length(sport) + 8 + length(activity_id))
+                           FROM evidence_cluster_members), 0)
+              + COALESCE((SELECT SUM(length(sport) + 16) FROM evidence_clusters), 0)",
+    );
+    let registry_bytes = stored_bytes(
+        &mut engine,
+        "SELECT COALESCE(SUM(length(blob)), 0) FROM identity_state WHERE key = 'section_identity'",
+    );
     Stored {
         peak,
         steps: STEPS.load(Ordering::Relaxed),
         rows,
         locked_ranks,
+        evidence_bytes,
+        member_bytes,
+        registry_bytes,
     }
 }
 
@@ -1776,4 +1868,55 @@ fn storing_one_activity_costs_the_same_in_a_larger_library() {
         "storing one activity took {steps_large} steps against {LARGE} activities and \
          {steps_small} against {SMALL}, over the {ceiling:.1}x the library's growth allows."
     );
+    // The evidence row, its member rows and the identity registry are one row
+    // or a few whatever their size, so the rows and steps above cannot see
+    // them grow. Each is written whole by every store, so its bytes are the
+    // write. Each stays under a ceiling per activity and follows the library
+    // no faster than it does.
+    println!(
+        "stored bytes against {SMALL} and {LARGE} activities: evidence {} and {}, members {} \
+         and {}, registry {} and {}",
+        small.evidence_bytes,
+        large.evidence_bytes,
+        small.member_bytes,
+        large.member_bytes,
+        small.registry_bytes,
+        large.registry_bytes
+    );
+    for (name, per_activity, at_small, at_large) in [
+        (
+            "the evidence cache row",
+            EVIDENCE_BYTES_PER_ACTIVITY,
+            small.evidence_bytes,
+            large.evidence_bytes,
+        ),
+        (
+            "the evidence member rows",
+            MEMBER_BYTES_PER_ACTIVITY,
+            small.member_bytes,
+            large.member_bytes,
+        ),
+        (
+            "the identity registry",
+            REGISTRY_BYTES_PER_ACTIVITY,
+            small.registry_bytes,
+            large.registry_bytes,
+        ),
+    ] {
+        assert!(
+            at_small > 0 && at_large > 0,
+            "{name} is empty after a detection against {SMALL} and {LARGE} activities, so \
+             the store wrote nothing to measure"
+        );
+        assert!(
+            at_small <= per_activity * SMALL && at_large <= per_activity * LARGE,
+            "{name} holds {at_small} B against {SMALL} activities and {at_large} B against \
+             {LARGE}, over {per_activity} B an activity. A store writes it whole."
+        );
+        assert!(
+            at_large as f64 <= at_small as f64 * ceiling,
+            "{name} holds {at_large} B against {LARGE} activities and {at_small} B against \
+             {SMALL}, growing faster than the library does."
+        );
+    }
 }

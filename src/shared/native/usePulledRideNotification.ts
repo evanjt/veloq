@@ -7,6 +7,8 @@ import { BODY_STORED_CHANNEL } from '@/shared/native/engineChannels';
 interface PulledRideEntry {
   title: string;
   body: string;
+  kind?: string;
+  replace?: boolean;
 }
 
 /** What the hook calls into the features for, handed in by the composition root. */
@@ -14,7 +16,8 @@ export interface PulledRideNotifier {
   /** Build the handler for `bodyStored` announcements out of the engine reads and the presenter. */
   createPoster: (deps: {
     readEntry: (activityId: string) => PulledRideEntry | null;
-    present: (activityId: string, title: string, body: string) => Promise<void>;
+    present: (activityId: string, title: string, body: string, kind?: string) => Promise<void>;
+    inTray?: (activityId: string) => Promise<boolean>;
     confirm: (activityId: string, title: string, body: string) => void;
   }) => (payload: unknown) => Promise<unknown>;
   /** Show the tray entry for an activity, opening `/activity/<id>` on a tap. */
@@ -22,8 +25,12 @@ export interface PulledRideNotifier {
     activityId: string,
     title: string,
     body: string,
-    target: { route: string; activityId: string }
+    target: { route: string; activityId: string },
+    delaySeconds?: undefined,
+    kind?: string
   ) => Promise<void>;
+  /** Whether the tray still holds the activity's entry. */
+  isInTray?: (activityId: string) => Promise<boolean>;
 }
 
 function readEntry(activityId: string): PulledRideEntry | null {
@@ -36,22 +43,31 @@ function readEntry(activityId: string): PulledRideEntry | null {
  * or notifications are off, and records the plain entry for a ride with nothing
  * to say.
  */
-export function usePulledRideNotification({ createPoster, present }: PulledRideNotifier): void {
+export function usePulledRideNotification({
+  createPoster,
+  present,
+  isInTray,
+}: PulledRideNotifier): void {
   useEffect(() => {
     const engine = getEngine();
     if (!engine) return undefined;
     const post = createPoster({
       readEntry,
-      present: (activityId, title, body) =>
-        present(activityId, title, body, {
-          route: `/activity/${activityId}`,
+      present: (activityId, title, body, kind) =>
+        present(
           activityId,
-        }),
+          title,
+          body,
+          { route: `/activity/${activityId}`, activityId },
+          undefined,
+          kind
+        ),
+      ...(isInTray ? { inTray: isInTray } : {}),
       confirm: (activityId, title, body) =>
         activities.confirmPulledRidePosted(activityId, title, body),
     });
     return engine.subscribe(BODY_STORED_CHANNEL, (payload) => {
       void post(payload);
     });
-  }, [createPoster, present]);
+  }, [createPoster, present, isInTray]);
 }

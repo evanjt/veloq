@@ -411,15 +411,22 @@ export function whenFrontUnlocked(run: () => void): () => void {
   };
 }
 
-/** Resolves at once when Veloq is not locked, and once it is unlocked otherwise. */
+/**
+ * Resolves at once when Veloq is not locked or nobody is signed in, and once either holds
+ * otherwise. With nobody signed in no unlock screen is drawn, so the lock can never clear there.
+ * It does not read the recorder, so a restore question never passes a locked, signed-in app.
+ */
 export function whenUnlocked(): Promise<void> {
-  if (!useAppLock.getState().locked) return Promise.resolve();
+  const open = () => !useAppLock.getState().locked || !useCoverInputs.getState().signedIn;
+  if (open()) return Promise.resolve();
   return new Promise((resolve) => {
-    const stop = useAppLock.subscribe((state) => {
-      if (!state.locked) {
-        stop();
-        resolve();
-      }
-    });
+    const check = () => {
+      if (!open()) return;
+      stopLock();
+      stopInputs();
+      resolve();
+    };
+    const stopLock = useAppLock.subscribe(check);
+    const stopInputs = useCoverInputs.subscribe(check);
   });
 }

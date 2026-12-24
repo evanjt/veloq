@@ -141,6 +141,10 @@ pub struct FfiGarminMatch {
 /// runs [`Live`]; a test hands in a fake.
 pub(crate) trait SwapLink {
     fn has_garmin_key(&self) -> bool;
+    /// The id intervals.icu knows the activity by: the stored key itself, or
+    /// the intervals.icu id of the holder that names the ride when the key is
+    /// a local one. Every request to intervals.icu is made with it.
+    fn upstream(&self, id: &str) -> String;
     /// The activity as intervals.icu holds it now, as JSON.
     fn activity_json(&self, id: &str) -> Result<String, FfiCallOutcome>;
     /// The file intervals.icu holds for the activity.
@@ -178,12 +182,75 @@ pub(crate) trait SwapLink {
     fn remember(&self, id: &str, value: &str);
 }
 
+/// Asks intervals.icu for the id it knows an activity by, and the inner link
+/// for everything else, which stays on the stored key.
+struct Named<'a>(&'a dyn SwapLink);
+
+impl SwapLink for Named<'_> {
+    fn has_garmin_key(&self) -> bool {
+        self.0.has_garmin_key()
+    }
+    fn upstream(&self, id: &str) -> String {
+        self.0.upstream(id)
+    }
+    fn activity_json(&self, id: &str) -> Result<String, FfiCallOutcome> {
+        self.0.activity_json(&self.0.upstream(id))
+    }
+    fn activity_file(&self, id: &str) -> Result<Vec<u8>, FfiCallOutcome> {
+        self.0.activity_file(&self.0.upstream(id))
+    }
+    fn garmin_original(&self, garmin_id: i64) -> Result<Vec<u8>, String> {
+        self.0.garmin_original(garmin_id)
+    }
+    fn replace(
+        &self,
+        id: &str,
+        path: &Path,
+        filename: &str,
+        keep_intervals: bool,
+    ) -> FfiCallOutcome {
+        self.0
+            .replace(&self.0.upstream(id), path, filename, keep_intervals)
+    }
+    fn swap_dir(&self) -> Option<PathBuf> {
+        self.0.swap_dir()
+    }
+    fn keep_original(&self, garmin_id: i64, original: &[u8], stub: &str) -> Result<(), String> {
+        self.0.keep_original(garmin_id, original, stub)
+    }
+    fn keep_served(&self, id: &str, bytes: &[u8]) {
+        self.0.keep_served(id, bytes)
+    }
+    fn reread(&self, id: &str) {
+        self.0.reread(id)
+    }
+    fn stored_json(&self, id: &str) -> Option<String> {
+        self.0.stored_json(id)
+    }
+    fn linked_garmin_id(&self, id: &str) -> Option<i64> {
+        self.0.linked_garmin_id(id)
+    }
+    fn remembered(&self, id: &str) -> Option<String> {
+        self.0.remembered(id)
+    }
+    fn remember(&self, id: &str, value: &str) {
+        self.0.remember(id, value)
+    }
+}
+
 /// The link the app runs.
 pub(crate) struct Live;
 
 impl SwapLink for Live {
     fn has_garmin_key(&self) -> bool {
         crate::net::garmin_key::GARMIN_KEY.client().is_some()
+    }
+
+    fn upstream(&self, id: &str) -> String {
+        crate::error::with_reader(|conn| crate::persistence::ride_sources::named_upstream(conn, id))
+            .ok()
+            .flatten()
+            .unwrap_or_else(|| id.to_string())
     }
 
     fn activity_json(&self, id: &str) -> Result<String, FfiCallOutcome> {
@@ -276,7 +343,7 @@ impl SwapLink for Live {
     }
 
     fn reread(&self, id: &str) {
-        let Ok(body) = self.activity_json(id) else {
+        let Ok(body) = self.activity_json(&self.upstream(id)) else {
             return;
         };
         let install = crate::persistence::engine_install();
@@ -488,6 +555,7 @@ pub(crate) fn state(link: &dyn SwapLink, id: &str) -> FfiSwapState {
 /// and keep the answer against the analysed time. A comparison that cannot be
 /// made leaves the check on offer. Nothing is written to intervals.icu.
 pub(crate) fn check(link: &dyn SwapLink, id: &str) -> FfiSwapState {
+    let link = &Named(link);
     if !link.has_garmin_key() {
         return FfiSwapState::Hidden;
     }
@@ -703,6 +771,7 @@ fn confirm(link: &dyn SwapLink, id: &str, sent: &[u8], ok: FfiSwapResult) -> Ffi
 /// not serve takes Garmin's file with nothing to compare or restore. The
 /// automatic pass takes this same path for each new import.
 pub(crate) fn replace(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
+    let link = &Named(link);
     swap(link, id)
 }
 
@@ -866,6 +935,7 @@ fn forget_all_in(dir: &Path) {
 
 /// Put the earlier file back into the activity `id`.
 pub(crate) fn undo(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
+    let link = &Named(link);
     let Some(kept) = previous_file(link, id).filter(|p| p.is_file()) else {
         return FfiSwapResult::bare(FfiSwapOutcome::Unchanged);
     };

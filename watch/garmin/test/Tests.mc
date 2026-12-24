@@ -135,6 +135,84 @@ function aWeightCorrectsTheLastDoneSetAndShowsAtOnce(logger as Logger) as Boolea
 }
 
 (:test)
+function aLiftJoinedUnderWayCountsTheSetsDoneBeforeIt(logger as Logger) as Boolean {
+    var sets = rowThenBench();
+    var lift = new Lift();
+    var joined = planMessage("lift-1", 1, 0, 1, 0, 1, sets);
+    joined["done"] = 2;
+    Test.assert(lift.takePlan(joined));
+    Test.assertEqual(lift.doneCount(), 2);
+    Test.assertEqual(lift.total(), 5);
+    lift.forward(100, 0);
+    Test.assertEqual(lift.doneCount(), 3);
+    Test.assertEqual(lift.total(), 5);
+    // The same lift sent again from the set in hand: the press is counted once, not twice.
+    var again = planMessage("lift-1", 2, 0, 1, 0, 1, sets.slice(1, null));
+    again["done"] = 3;
+    Test.assert(lift.takePlan(again));
+    Test.assertEqual(lift.doneCount(), 3);
+    Test.assertEqual(lift.total(), 5);
+    lift.forward(200, 0);
+    Test.assertEqual(lift.doneCount(), 4);
+    // What the watch kept comes back as it was.
+    var kept = new Lift();
+    kept.restore(lift.keep());
+    Test.assertEqual(kept.doneCount(), 4);
+    return true;
+}
+
+(:test)
+function aCountBelowOneIsNotRecorded(logger as Logger) as Boolean {
+    var lift = liftWith(rowThenBench());
+    lift.forward(100, 0);
+    var held = lift.lastSet();
+    var made = lift.made;
+    Test.assert(lift.reps(0, 110, held) == null);
+    Test.assertEqual(lift.made, made);
+    Test.assertEqual(lift.repsDone(0), -1);
+    Test.assert(lift.reps(1, 120, held) != null);
+    return true;
+}
+
+(:test)
+function theRepsListStartsAtOneAndReachesPastTheSetsOwnCount(logger as Logger) as Boolean {
+    var lift = liftWith([wireRow(0, 0, "Row", "", "8 × 31 kg", 0, 1, 1, "", [])]);
+    var set = lift.sets[0] as Array;
+    var choices = LiftMenu.repsChoices(set);
+    Test.assertEqual(choices[0], 1);
+    Test.assertEqual(LiftMenu.repsFocus(lift, set, choices), 7);
+    var many = liftWith([wireRow(0, 0, "Row", "", "50 × 20 kg", 0, 1, 1, "", [])]);
+    var big = many.sets[0] as Array;
+    var bigChoices = LiftMenu.repsChoices(big);
+    Test.assertEqual(bigChoices[LiftMenu.repsFocus(many, big, bigChoices)], 50);
+    // A target that names no count focuses the first item.
+    var unknown = liftWith([wireRow(0, 0, "Row", "", "?", 0, 1, 1, "", [])]);
+    var none = unknown.sets[0] as Array;
+    Test.assertEqual(LiftMenu.repsFocus(unknown, none, LiftMenu.repsChoices(none)), 0);
+    return true;
+}
+
+(:test)
+function aHoldIsCorrectedInSecondsAroundItsTarget(logger as Logger) as Boolean {
+    var lift = liftWith([wireRow(0, 0, "Plank", "", "60 s", 0, 1, 1, "", [])]);
+    var set = lift.sets[0] as Array;
+    Test.assert(Lift.timedOf(set));
+    var choices = LiftMenu.repsChoices(set);
+    Test.assertEqual(choices[LiftMenu.repsFocus(lift, set, choices)], 60);
+    Test.assert((choices[choices.size() - 1] as Number) > 60);
+    var odd = liftWith([wireRow(0, 0, "Plank", "", "42 s", 0, 1, 1, "", [])]);
+    var oddSet = odd.sets[0] as Array;
+    var oddChoices = LiftMenu.repsChoices(oddSet);
+    Test.assertEqual(oddChoices[LiftMenu.repsFocus(odd, oddSet, oddChoices)], 42);
+    // A weight alone gives no focus: its number is not a count.
+    var weight = liftWith([wireRow(0, 0, "Carry", "", "31 kg", 0, 1, 1, "", [])]);
+    var carried = weight.sets[0] as Array;
+    Test.assertEqual(Lift.countOf(carried), 0);
+    Test.assertEqual(LiftMenu.repsFocus(weight, carried, LiftMenu.repsChoices(carried)), 0);
+    return true;
+}
+
+(:test)
 function theRepsItemLabelFollowsACorrection(logger as Logger) as Boolean {
     var lift = liftWith(rowThenBench());
     var face = new Face();
@@ -627,22 +705,141 @@ function aStartListWinsOverAHeldLiftAndALaterPlanEmptiesIt(logger as Logger) as 
     return true;
 }
 
-// With no lift the screen says one thing: starting, then no answer, then ended on the phone, then
-// waiting. The hint follows the same choice, so the two never disagree or draw over each other.
+// With no lift the screen says one thing: starting, then no answer, then the phone out of reach,
+// then Veloq not heard, then ended on the phone, then no lift yet. The hint follows the same
+// choice, so the two never disagree or draw over each other.
 (:test)
 function waitingTextIsTheOneSourceOfTheNoLiftLine(logger as Logger) as Boolean {
     var face = new Face();
     var starts = new Starts();
     starts.take(startsMessage());
-    Test.assertEqual(face.waitingText(starts, false, 100, false), Rez.Strings.Waiting);
-    Test.assertEqual(face.waitingHint(starts, false, 100, false), Rez.Strings.WaitingHint);
-    Test.assertEqual(face.waitingText(starts, true, 100, false), Rez.Strings.Over);
-    Test.assertEqual(face.waitingHint(starts, true, 100, false), Rez.Strings.WaitingHint);
+    Test.assertEqual(face.waitingText(starts, false, 100, false, true, true), Rez.Strings.Waiting);
+    Test.assertEqual(face.waitingHint(starts, false, 100, false, true), Rez.Strings.WaitingHint);
+    Test.assertEqual(face.waitingText(starts, true, 100, false, true, true), Rez.Strings.Over);
+    Test.assertEqual(face.waitingHint(starts, true, 100, false, true), Rez.Strings.WaitingHint);
     starts.choose(1, 100);
-    Test.assertEqual(face.waitingText(starts, true, 110, false), Rez.Strings.Starting);
-    Test.assert(face.waitingHint(starts, true, 110, false) == null);
-    Test.assertEqual(face.waitingText(starts, true, 130, false), Rez.Strings.NoAnswer);
-    Test.assertEqual(face.waitingHint(starts, true, 130, false), Rez.Strings.NoAnswerHint);
+    Test.assertEqual(face.waitingText(starts, true, 110, false, true, true), Rez.Strings.Starting);
+    Test.assert(face.waitingHint(starts, true, 110, false, true) == null);
+    Test.assertEqual(face.waitingText(starts, true, 130, false, true, true), Rez.Strings.NoAnswer);
+    Test.assertEqual(face.waitingHint(starts, true, 130, false, true), Rez.Strings.NoAnswerHint);
+    return true;
+}
+
+(:test)
+function aPhoneOutOfReachIsTheLineBeforeAnythingAboutVeloqOrTheLift(logger as Logger) as Boolean {
+    var face = new Face();
+    var starts = new Starts();
+    Test.assertEqual(face.waitingText(starts, false, 100, false, false, true), Rez.Strings.PhoneAway);
+    Test.assertEqual(face.waitingText(starts, true, 100, false, false, false), Rez.Strings.PhoneAway);
+    Test.assertEqual(face.waitingHint(starts, false, 100, false, false), Rez.Strings.PhoneAwayHint);
+    // In reach and nothing heard since the screen opened: Veloq is what to open.
+    Test.assertEqual(face.waitingText(starts, false, 100, false, true, false), Rez.Strings.OpenVeloq);
+    Test.assertEqual(face.waitingHint(starts, false, 100, false, true), Rez.Strings.WaitingHint);
+    // A field that needs updating says so whatever the link does.
+    Test.assertEqual(face.waitingText(starts, false, 100, true, false, false), Rez.Strings.UpdateField);
+    return true;
+}
+
+(:test)
+function theClockPlaceSaysPressStartWhilePausedAndTheTimeWhileRunning(logger as Logger) as Boolean {
+    var face = new Face();
+    Test.assertEqual(face.head(Activity.TIMER_STATE_OFF, 0), face.text(Rez.Strings.PressStart));
+    Test.assertEqual(face.head(Activity.TIMER_STATE_STOPPED, 75), face.text(Rez.Strings.Paused));
+    Test.assertEqual(face.head(Activity.TIMER_STATE_PAUSED, 75), face.text(Rez.Strings.Paused));
+    Test.assertEqual(face.head(Activity.TIMER_STATE_ON, 75), "1:15");
+    Test.assert(Face.paused(Activity.TIMER_STATE_PAUSED));
+    Test.assert(!Face.paused(Activity.TIMER_STATE_ON));
+    Test.assert(!Face.paused(Activity.TIMER_STATE_OFF));
+    var rest = new Face().restShared(Activity.TIMER_STATE_ON, 51);
+    Test.assertEqual(rest, face.text(Rez.Strings.Rest) + " 0:51");
+    Test.assertEqual(new Face().restShared(Activity.TIMER_STATE_PAUSED, 51), face.text(Rez.Strings.Paused));
+    return true;
+}
+
+(:test)
+function theSetLineSaysLapEndsTheSetUntilTheFirstSetEnds(logger as Logger) as Boolean {
+    var face = new Face();
+    var lift = liftWith(rowThenBench());
+    Test.assertEqual(face.setLine(lift), face.text(Rez.Strings.LapEnds));
+    lift.forward(100, 0);
+    Test.assert(face.setLine(lift).find("1/") != null);
+    Test.assert(!face.setLine(lift).equals(face.text(Rez.Strings.LapEnds)));
+    return true;
+}
+
+(:test)
+function anEmptyLiftIsTheOnlyOneTheWatchMayClear(logger as Logger) as Boolean {
+    var lift = new Lift();
+    Test.assert(!lift.dropEmpty());
+    lift.id = "lift-empty";
+    lift.began = 1000;
+    Test.assert(lift.empty());
+    Test.assert(lift.dropEmpty());
+    Test.assert(lift.id == null);
+    Test.assertEqual(lift.began, 0);
+    var held = liftWith(rowThenBench());
+    Test.assert(!held.empty());
+    Test.assert(!held.dropEmpty());
+    Test.assert(held.hasPlan());
+    // Every set done is not empty: the lift holds work.
+    for (var press = 0; press < 5; press++) { held.forward(100 + press, 0); }
+    Test.assert(!held.empty());
+    Test.assert(!held.dropEmpty());
+    return true;
+}
+
+(:test)
+function whenALiftBeganIsKeptWithIt(logger as Logger) as Boolean {
+    var lift = new Lift();
+    lift.id = "lift-1";
+    lift.began = 1234;
+    var restored = new Lift();
+    restored.restore(lift.keep());
+    Test.assertEqual(restored.began, 1234);
+    restored.drop();
+    Test.assertEqual(restored.began, 0);
+    var old = lift.keep();
+    old.remove("b");
+    restored.restore(old);
+    Test.assertEqual(restored.began, 0);
+    Test.assertEqual(Face.stamp(7, 5, 24, 12, true), "07:05");
+    Test.assertEqual(Face.stamp(7, 5, 24, 12, false), "24.12 07:05");
+    Test.assertEqual(new Face().startedText(0, 5000), "");
+    return true;
+}
+
+(:test)
+function theStatusRowsSayWhatTheWatchHoldsAndWhatIsWaiting(logger as Logger) as Boolean {
+    var face = new Face();
+    var none = new Lift();
+    // The phone away.
+    var away = LiftMenu.statusRows(face, false, null, none, 0, 100);
+    Test.assertEqual((away[0] as Array)[0], face.text(Rez.Strings.StatusPhone));
+    Test.assertEqual((away[0] as Array)[1], face.text(Rez.Strings.NotInReach));
+    // The phone near and Veloq unheard.
+    var near = LiftMenu.statusRows(face, true, null, none, 0, 100);
+    Test.assertEqual((near[0] as Array)[0], face.text(Rez.Strings.StatusPhone));
+    Test.assertEqual((near[0] as Array)[1], face.text(Rez.Strings.InReach));
+    Test.assertEqual((near[1] as Array)[0], face.text(Rez.Strings.StatusVeloq));
+    Test.assertEqual((near[1] as Array)[1], face.text(Rez.Strings.NotHeard));
+    Test.assertEqual((near[2] as Array)[0], face.text(Rez.Strings.StatusHolds));
+    Test.assertEqual((near[2] as Array)[1], face.text(Rez.Strings.Waiting));
+    // Heard 8 s ago, and a minute and an hour later.
+    var heard = LiftMenu.statusRows(face, true, 8, none, 0, 100);
+    Test.assertEqual((heard[1] as Array)[1], "8 s ago");
+    Test.assertEqual((LiftMenu.statusRows(face, true, 125, none, 0, 100)[1] as Array)[1], "2 min ago");
+    Test.assertEqual((LiftMenu.statusRows(face, true, 7300, none, 0, 100)[1] as Array)[1], "2 h ago");
+    // An empty lift, with no start kept.
+    var empty = new Lift();
+    empty.id = "lift-empty";
+    var held = LiftMenu.statusRows(face, true, 8, empty, 0, 100);
+    Test.assertEqual((held[2] as Array)[1], face.text(Rez.Strings.StartEmpty));
+    // Three presses waiting, and the version in the last row.
+    var sending = LiftMenu.statusRows(face, true, 8, liftWith(rowThenBench()), 3, 100);
+    Test.assertEqual((sending[3] as Array)[1], "3");
+    Test.assertEqual((sending[2] as Array)[1], "3 sets");
+    Test.assertEqual((sending[4] as Array)[1], FieldVersion.VALUE);
+    Test.assertEqual(sending.size(), 5);
     return true;
 }
 
@@ -731,6 +928,36 @@ function aDroppedLiftTheOutboxStillHoldsResumesAboveItsHighestNumber(logger as L
     var next = lift.forward(300, 0) as Array;
     Test.assertEqual(next[Lift.EV_SEQ], 6);
     Test.assertEqual(outbox.highest("other"), 0);
+    return true;
+}
+
+// The words under a start entry are the field's own, from the counts the phone sends, with a
+// singular for one. A blank lift is named from the field's strings. An entry with no counts keeps
+// the phone's text.
+(:test)
+function aStartEntryIsWordedFromItsCountsInTheFieldsOwnStrings(logger as Logger) as Boolean {
+    var starts = new Starts();
+    starts.take({ "k" => "starts", "v" => 1, "entries" => [
+        ["blank", "", "Empty", ""],
+        ["workout", "w-1", "Pull day", "1 exercises, 1 sets", 1, 1],
+        ["workout", "w-2", "Push day", "3 exercises, 9 sets", 3, 9],
+        ["activity", "a-1", "Row", "1 times", 1],
+        ["activity", "a-2", "Squat", "4 times", 4],
+        ["activity", "a-3", "Press", "2 times"]] });
+    var entries = starts.entries;
+    Test.assertEqual(Starts.nameOf(entries[0] as Array), WatchUi.loadResource(Rez.Strings.StartEmpty));
+    Test.assertEqual(Starts.nameOf(entries[1] as Array), "Pull day");
+    Test.assertEqual(Starts.detailOf(entries[1] as Array),
+        Lang.format(WatchUi.loadResource(Rez.Strings.ExercisesOne) as String, [1]) + ", " +
+        Lang.format(WatchUi.loadResource(Rez.Strings.SetsOne) as String, [1]));
+    Test.assertEqual(Starts.detailOf(entries[2] as Array),
+        Lang.format(WatchUi.loadResource(Rez.Strings.ExercisesMany) as String, [3]) + ", " +
+        Lang.format(WatchUi.loadResource(Rez.Strings.SetsMany) as String, [9]));
+    Test.assertEqual(Starts.detailOf(entries[3] as Array),
+        Lang.format(WatchUi.loadResource(Rez.Strings.TimesOne) as String, [1]));
+    Test.assertEqual(Starts.detailOf(entries[4] as Array),
+        Lang.format(WatchUi.loadResource(Rez.Strings.TimesMany) as String, [4]));
+    Test.assertEqual(Starts.detailOf(entries[5] as Array), "2 times");
     return true;
 }
 
@@ -1047,4 +1274,37 @@ class FixedMeasure extends Measure {
     function width(text as String, font as Graphics.FontType) as Number {
         return text.length() * mWidth;
     }
+}
+
+(:test)
+function theSharedMarkAndItsCountLieInsideTheGlass(logger as Logger) as Boolean {
+    var top = WatchUi.OBSCURE_TOP | WatchUi.OBSCURE_LEFT | WatchUi.OBSCURE_RIGHT;
+    // The top of two fields and of three on a face of 260, and the bottom of three.
+    var fields = [[260, 129, top], [260, 82, top],
+        [260, 82, WatchUi.OBSCURE_BOTTOM | WatchUi.OBSCURE_LEFT | WatchUi.OBSCURE_RIGHT]];
+    for (var i = 0; i < fields.size(); i++) {
+        var field = fields[i] as Array;
+        var w = field[0] as Number;
+        var h = field[1] as Number;
+        var flags = field[2] as Number;
+        var placed = Face.sharedMark(w, h, 260, flags);
+        var mark = placed[1] as Number;
+        var glass = Face.glass(w, h, 260, flags, h / 2, mark / 2);
+        // The phone, and the room its count takes after it, end inside the glass.
+        Test.assert((placed[2] as Number) <= (glass[1] as Number));
+        Test.assert((placed[0] as Number) - mark * 3 / 10 >= (glass[0] as Number));
+        // Each line is no wider than the glass at its row, and clear of the mark.
+        var rows = [h * 3 / 10, h / 2, h * 7 / 10];
+        for (var r = 0; r < rows.size(); r++) {
+            var y = rows[r] as Number;
+            var room = Face.sharedRoom(w, h, 260, flags, y, 10);
+            var span = Face.glass(w, h, 260, flags, y, 10);
+            Test.assert(room <= ((span[1] as Number) - (span[0] as Number)));
+            Test.assert(w / 2 + room / 2 <= (placed[0] as Number) - mark * 3 / 10);
+        }
+    }
+    // The top of two fields: the mark's right edge was 251 against a glass ending at 242.
+    var two = Face.sharedMark(260, 129, 260, top);
+    Test.assert((two[2] as Number) <= 242);
+    return true;
 }

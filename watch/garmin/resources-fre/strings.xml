@@ -16,8 +16,8 @@
         <string id="AllSets">Toutes les séries</string>
         <string id="StartTitle">Démarrer une séance</string>
         <string id="Version">Version</string>
-        <string id="Waiting">En attente du plan</string>
-        <string id="WaitingHint">Lancez une séance dans Veloq</string>
+        <string id="Waiting">Pas encore de séance</string>
+        <string id="WaitingHint">Lancez-en une dans Veloq</string>
         <string id="Starting">Séance en cours de lancement</string>
         <string id="NoAnswer">Veloq n'a pas répondu</string>
         <string id="NoAnswerHint">Ouvrez l'écran de musculation sur le téléphone</string>
@@ -27,5 +27,31 @@
         <string id="Now">En cours</string>
         <string id="Done">Fait</string>
         <string id="NoLift">Aucune séance en cours</string>
+        <string id="StartEmpty">Vide</string>
+        <string id="ExercisesOne">$1$ exercice</string>
+        <string id="ExercisesMany">$1$ exercices</string>
+        <string id="SetsOne">$1$ série</string>
+        <string id="SetsMany">$1$ séries</string>
+        <string id="TimesOne">$1$ fois</string>
+        <string id="TimesMany">$1$ fois</string>
+        <string id="PhoneAway">Téléphone hors de portée</string>
+        <string id="PhoneAwayHint">Rapprochez-le, Bluetooth activé</string>
+        <string id="OpenVeloq">Ouvrez Veloq sur le téléphone</string>
+        <string id="PressStart">Appuyez sur START</string>
+        <string id="Paused">En pause</string>
+        <string id="LapEnds">LAP termine la série</string>
+        <string id="StartedAt">Débuté $1$</string>
+        <string id="StatusTitle">État</string>
+        <string id="StatusPhone">Téléphone</string>
+        <string id="StatusVeloq">Veloq</string>
+        <string id="StatusHolds">Contient</string>
+        <string id="StatusToSend">À envoyer</string>
+        <string id="InReach">À portée</string>
+        <string id="NotInReach">Hors de portée</string>
+        <string id="NotHeard">Rien reçu pour l’instant</string>
+        <string id="AgoSeconds">il y a $1$ s</string>
+        <string id="AgoMinutes">il y a $1$ min</string>
+        <string id="AgoHours">il y a $1$ h</string>
+        <string id="ClearEmpty">Effacer la séance vide</string>
     </strings>
 </resources>

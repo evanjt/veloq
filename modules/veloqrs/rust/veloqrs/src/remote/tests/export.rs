@@ -495,6 +495,7 @@ fn a_sealed_export_takes_the_held_key_and_a_decrypted_one_takes_none() {
 
 #[test]
 fn the_held_key_is_replaced_and_cleared() {
+    let _serial = crate::test_globals::serial_global_state();
     let first = held_sealing();
     hold_seal(Some(first.clone()));
     assert_eq!(held_key_id(), Some(first.key_id.to_vec()));

@@ -24,7 +24,7 @@
 use super::{Halt, HaltReason, now, write};
 use crate::net::garmin::ingest::{FileRide, named_row_on, watch_lift_of};
 use crate::persistence::import_runs::{
-    self, Class, ClassCounts, FfiImportReason, FileFacts, Origin, Refusal, ScannedEntry,
+    self, Class, ClassCounts, FfiImportReason, FileFacts, Origin, Outcome, Refusal, ScannedEntry,
 };
 use crate::persistence::origin::{file_digest, file_source_key_of_digest};
 use crate::persistence::ride_door::{self, Arrival, Placed};
@@ -418,6 +418,7 @@ fn classify_first(
             scanned.class = known.class;
             scanned.activity_id = known.activity_id;
             scanned.reason = known.reason;
+            name_held(&mut scanned, bytes, index);
             return scanned;
         }
         Ok(Ok(None)) => {}
@@ -561,6 +562,39 @@ fn classify_first(
     scanned
 }
 
+/// A file the library holds, which the collection's index lists by a name or
+/// description the held ride lacks, is classed as enhancing that ride, so the
+/// preview offers it and a confirm walks it. What may be filled is
+/// `fill_listed_text`'s rule, asked of it without writing.
+fn name_held(scanned: &mut ScannedEntry, bytes: &[u8], index: &sidecar::Index) {
+    if scanned.class != Class::Held {
+        return;
+    }
+    let Some(row) = scanned.activity_id.clone() else {
+        return;
+    };
+    let Some(listed) = super::held_text(row.clone(), index, &scanned.path, bytes) else {
+        return;
+    };
+    let fills = crate::error::with_reader(|conn| {
+        crate::persistence::activity::would_fill_listed_text(
+            conn,
+            &row,
+            listed.name.as_deref(),
+            listed.description.as_deref(),
+        )
+    });
+    match fills {
+        Ok(Ok(true)) => {
+            scanned.class = Class::Enhances;
+            scanned.listed_name = listed.name;
+        }
+        Ok(Ok(false)) => {}
+        Ok(Err(e)) => log::warn!("veloqrs: [import] {} was not matched: {e}", scanned.path),
+        Err(e) => log::warn!("veloqrs: [import] {} was not matched: {e:?}", scanned.path),
+    }
+}
+
 /// Whether the file joined `row` by its start alone, not by a device
 /// pair, and is another ride: the row holds a track and the file's track is not its path. The
 /// file's track is decoded only when the row holds one, since that decode is
@@ -621,10 +655,10 @@ fn known(conn: &Connection, digest: &str) -> rusqlite::Result<Option<Known>> {
             .exists([row])
     };
     if let Some(seen) = import_runs::seen(conn, digest)? {
-        let class = match seen.outcome.as_str() {
-            "not_activity" => Some(Class::NotActivity),
-            "unsupported" => Some(Class::Unsupported),
-            "unreadable" => Some(Class::Unreadable),
+        let class = match import_runs::settled_refusal(&seen) {
+            Some(Outcome::NotActivity) => Some(Class::NotActivity),
+            Some(Outcome::Unsupported) => Some(Class::Unsupported),
+            Some(Outcome::Unreadable) => Some(Class::Unreadable),
             _ => match &seen.activity_id {
                 Some(row) if held(row)? => Some(Class::Held),
                 _ => None,
@@ -697,13 +731,22 @@ enum ReadFault {
 /// whole since it is text, else a FIT by a peek.
 fn read_ride(bytes: &[u8]) -> Result<ReadRide, ReadFault> {
     if let Some(decoded) = veloq_import::read_text_ride(bytes) {
-        let (activity, format) = decoded.map_err(|fault| match fault {
+        let (mut activity, format) = decoded.map_err(|fault| match fault {
             veloq_import::TextFault::NoRecording { format } => ReadFault::NotActivity {
                 format,
                 reason: FfiImportReason::Route,
             },
             veloq_import::TextFault::Failed(reason) => ReadFault::Undecoded(reason),
         })?;
+        if activity.sport.is_none()
+            && let Some((sport, sub_sport)) = activity
+                .track_type
+                .as_deref()
+                .and_then(crate::sport::listed_fit)
+        {
+            activity.sport = Some(sport);
+            activity.sub_sport = Some(sub_sport);
+        }
         return Ok(ReadRide {
             ride: FileRide {
                 start_unix: activity.start_unix,

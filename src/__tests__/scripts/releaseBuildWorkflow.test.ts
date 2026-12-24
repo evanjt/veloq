@@ -209,3 +209,59 @@ describe('command-line binaries in the release', () => {
     }
   });
 });
+
+describe('a registry publish for a release tag', () => {
+  type Job = { needs?: string | string[]; steps?: Step[] };
+  const needsOf = (job: Job) => (Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : []);
+  const reach = (jobs: Record<string, Job>, from: string): Set<string> => {
+    const seen = new Set<string>();
+    const walk = (name: string) => {
+      for (const dep of needsOf(jobs[name])) {
+        if (!seen.has(dep)) {
+          seen.add(dep);
+          walk(dep);
+        }
+      }
+    };
+    walk(from);
+    return seen;
+  };
+  const runsOf = (job: Job) => (job.steps ?? []).map((entry) => entry.run ?? '').join('\n');
+
+  describe.each(['crate-release', 'python-release'])('%s.yml', (name) => {
+    const jobs = workflow(name).jobs as unknown as Record<string, Job>;
+    const upstream = reach(jobs, 'publish');
+
+    it('checks the tag against app.json before anything is staged', () => {
+      const checking = [...upstream].filter((job) => runsOf(jobs[job]).includes('check-release-tag'));
+      expect(checking.length).toBeGreaterThan(0);
+      // Every job that builds or stages is downstream of the one that checks.
+      for (const job of upstream) {
+        if (checking.includes(job)) continue;
+        expect([...reach(jobs, job)].some((dep) => checking.includes(dep))).toBe(true);
+      }
+    });
+
+    it("waits for the tag's Release run before it publishes", () => {
+      expect(
+        [...upstream].some((job) => runsOf(jobs[job]).includes('wait-release-run'))
+      ).toBe(true);
+    });
+  });
+
+  it('refuses a tag that names another version than app.json', () => {
+    const dir = mkdtempSync(join(tmpdir(), 'veloq-release-tag-'));
+    try {
+      writeFileSync(join(dir, 'app.json'), JSON.stringify({ expo: { version: '0.5.1' } }));
+      const result = spawnSync(
+        'node',
+        [join(ROOT, 'scripts/check-release-tag.mjs'), '0.5.0', dir],
+        { encoding: 'utf8' }
+      );
+      expect(result.status).toBe(1);
+      expect(result.stderr).toContain('Tag 0.5.0 differs from app.json version 0.5.1');
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
+  });
+});

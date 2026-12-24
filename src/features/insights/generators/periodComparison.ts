@@ -83,6 +83,25 @@ function displayValue(value: number, useTss: boolean): number {
   return Math.round(useTss ? value : value / 60);
 }
 
+/**
+ * The names a comparison's measure is given: the change title, the average
+ * title and the weekly series label. All three follow the flag that picks the
+ * line and the figures, so a comparison made in hours is never named as load.
+ */
+function measureNames(useTss: boolean) {
+  return useTss
+    ? ({
+        change: 'insights.weeklyLoadChange',
+        average: 'insights.weeklyLoad.title',
+        series: 'insights.data.weeklyLoad',
+      } as const)
+    : ({
+        change: 'insights.weeklyVolumeChange',
+        average: 'insights.weeklyTime.title',
+        series: 'insights.data.weeklyTime',
+      } as const);
+}
+
 export function generatePeriodComparisonInsights(
   currentPeriod: PeriodStats | null,
   previousPeriod: PeriodStats | null,
@@ -134,7 +153,7 @@ export function generatePeriodComparisonInsights(
   // one other week is a claim about however many rides made the two.
   const periodConfidence = confidenceFrom('period_comparison', cur.count + prev.count);
 
-  const titleKey = useTss ? 'insights.weeklyLoadChange' : 'insights.weeklyVolumeChange';
+  const names = measureNames(useTss);
 
   const comparisonMethodology: InsightMethodology = {
     description: t('insights.methodology.periodComparison'),
@@ -168,7 +187,7 @@ export function generatePeriodComparisonInsights(
     // The weekly totals in the comparison's unit, including the compared week.
     ...sparkline(
       weeklySeries(chronicWeeks, useTss),
-      t('insights.data.weeklyLoad'),
+      t(names.series),
       weeksTarget(chronicWeeks, WEEK_OVER_WEEK_DAYS),
       {
         kind: 'bars',
@@ -209,7 +228,7 @@ export function generatePeriodComparisonInsights(
       priority: 2,
       icon,
       iconTone,
-      title: t(titleKey, { percent: change }),
+      title: t(names.change, { percent: change }),
       subtitle: caption,
       line,
       body,
@@ -237,6 +256,7 @@ function generateLastWeekVsAverageInsight(
   if (prev.count === 0 || !chronic || !comparison) return [];
 
   const useTss = comparison.metric === 'tss';
+  const names = measureNames(useTss);
   const ratio = comparison.ratio;
   if (!isMaterialVolumeChange(ratio)) return [];
 
@@ -265,7 +285,7 @@ function generateLastWeekVsAverageInsight(
       priority: 2,
       icon: trendIcon(metric, trend.direction),
       iconTone: verdictRung(trend.verdict),
-      title: t('insights.weeklyLoad.title', { percent: change }),
+      title: t(names.average, { percent: change }),
       subtitle: t('insights.caption.lastWeekAgainstAverage', {
         current: captionValue(comparison.current, useTss),
         previous: captionValue(comparison.previous, useTss),
@@ -287,7 +307,7 @@ function generateLastWeekVsAverageInsight(
       supportingData: {
         ...sparkline(
           weeklySeries(chronicWeeks, useTss),
-          t('insights.data.weeklyLoad'),
+          t(names.series),
           weeksTarget(chronicWeeks, WEEK_AGAINST_CHRONIC_DAYS),
           {
             kind: 'bars',

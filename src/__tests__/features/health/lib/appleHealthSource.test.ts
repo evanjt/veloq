@@ -28,7 +28,7 @@ import {
   registerAppleWellnessReader,
   removeAppleHealth,
 } from '@/features/health/lib/appleHealthSource';
-import { cancelHealthReads } from '@/features/health/lib/healthReadGate';
+import { cancelHealthReads, HealthReadCancelled } from '@/features/health/lib/healthReadGate';
 import { HealthPermissionWithdrawn } from '@/features/health/lib/healthSourceStamp';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub').withOverrides({}));
@@ -124,7 +124,7 @@ const wellnessPlatform = {
     sleep: [],
   })),
 };
-const wellnessEngine = { upsertHealthPlatformWellness: jest.fn() };
+const wellnessEngine = { storeHealthPlatformReadings: jest.fn(async () => ({})) };
 const engine = {
   storeHealthSession: jest.fn(),
   storeHealthSessions: jest.fn(async () => [] as unknown[]),
@@ -219,6 +219,29 @@ describe('Apple Health as a library source', () => {
     );
   });
 
+  it('skips the read and stamps the reason when the platform names types never asked for', async () => {
+    authoriseAppleHealth();
+    const asked = jest.fn(async () => true);
+    registerAppleHealthReader({ platform: { ...platform, accessNeeded: asked }, engine });
+    expect(await readAppleHealthIfEnabled()).toBe(false);
+    expect(asked).toHaveBeenCalled();
+    expect(platform.readPage).not.toHaveBeenCalled();
+    expect(settings.stampSource).toHaveBeenCalledWith(
+      FfiSourceKind.AppleHealth,
+      FfiSyncErrorReason.PermissionWithdrawn
+    );
+  });
+
+  it('reads on when the platform has nothing new to ask for, or cannot say', async () => {
+    authoriseAppleHealth();
+    registerAppleHealthReader({
+      platform: { ...platform, accessNeeded: jest.fn(async () => false) },
+      engine,
+    });
+    expect(await readAppleHealthIfEnabled()).toBe(true);
+    expect(platform.readPage).toHaveBeenCalled();
+  });
+
   it('reads and stamps nothing on Android, waiting for access or not', async () => {
     const os = Platform.OS;
     Object.defineProperty(Platform, 'OS', { configurable: true, get: () => 'android' });
@@ -286,7 +309,7 @@ describe('Apple Health as a library source', () => {
     expect(engine.storeHealthSessions).not.toHaveBeenCalled();
     expect(mockStore.save).not.toHaveBeenCalled();
     expect(platform.readPage).toHaveBeenCalledTimes(1);
-    expect(wellnessEngine.upsertHealthPlatformWellness).not.toHaveBeenCalled();
+    expect(wellnessEngine.storeHealthPlatformReadings).not.toHaveBeenCalled();
     expect(settings.stampSource).not.toHaveBeenCalled();
   });
 
@@ -360,7 +383,7 @@ describe('Apple Health as a library source', () => {
       await readAppleHealthIfEnabled();
       await readAppleHealthIfEnabled();
       expect(wellnessPlatform.readWellness).toHaveBeenCalledTimes(2);
-      expect(wellnessEngine.upsertHealthPlatformWellness).toHaveBeenCalledTimes(2);
+      expect(wellnessEngine.storeHealthPlatformReadings).toHaveBeenCalledTimes(2);
       const workoutOrder = platform.readPage.mock.invocationCallOrder[0];
       const wellnessOrder = wellnessPlatform.readWellness.mock.invocationCallOrder[0];
       expect(wellnessOrder).toBeGreaterThan(workoutOrder);
@@ -390,6 +413,48 @@ describe('Apple Health as a library source', () => {
       expect(wellnessPlatform.readWellness).toHaveBeenCalledTimes(1);
       wellnessPlatform.readWellness.mockRejectedValueOnce(new Error('store locked'));
       expect(await readAppleHealthIfEnabled()).toBe(true);
+    });
+
+    it('stamps a reason when the wellness read fails after the workouts ended', async () => {
+      authoriseAppleHealth();
+      wellnessPlatform.readWellness.mockRejectedValueOnce(new Error('store locked'));
+      expect(await readAppleHealthIfEnabled()).toBe(true);
+      expect(settings.stampSource).toHaveBeenCalledTimes(1);
+      expect(settings.stampSource).toHaveBeenCalledWith(
+        FfiSourceKind.AppleHealth,
+        FfiSyncErrorReason.Internal
+      );
+    });
+
+    it('stamps the withdrawn-permission reason when the platform refuses the wellness read', async () => {
+      authoriseAppleHealth();
+      wellnessPlatform.readWellness.mockRejectedValueOnce(new HealthPermissionWithdrawn());
+      expect(await readAppleHealthIfEnabled()).toBe(true);
+      expect(settings.stampSource).toHaveBeenCalledTimes(1);
+      expect(settings.stampSource).toHaveBeenCalledWith(
+        FfiSourceKind.AppleHealth,
+        FfiSyncErrorReason.PermissionWithdrawn
+      );
+    });
+
+    it('keeps the workout reason, stamped once, when the workouts and the wellness both fail', async () => {
+      authoriseAppleHealth();
+      platform.readPage.mockRejectedValueOnce(new Error('disk full'));
+      wellnessPlatform.readWellness.mockRejectedValueOnce(new HealthPermissionWithdrawn());
+      expect(await readAppleHealthIfEnabled()).toBe(false);
+      expect(settings.stampSource).toHaveBeenCalledTimes(1);
+      expect(settings.stampSource).toHaveBeenCalledWith(
+        FfiSourceKind.AppleHealth,
+        FfiSyncErrorReason.Internal
+      );
+    });
+
+    it('keeps the workout success when the wellness read is cancelled after the workouts ended', async () => {
+      authoriseAppleHealth();
+      wellnessPlatform.readWellness.mockRejectedValueOnce(new HealthReadCancelled());
+      expect(await readAppleHealthIfEnabled()).toBe(true);
+      expect(settings.stampSource).toHaveBeenCalledTimes(1);
+      expect(settings.stampSource).toHaveBeenCalledWith(FfiSourceKind.AppleHealth, null);
     });
 
     it('forgets the wellness watermark when the row is removed', async () => {

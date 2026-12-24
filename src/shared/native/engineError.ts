@@ -28,6 +28,7 @@ export const ENGINE_ERROR_TAGS = [
   'RouteNameTaken',
   'Refused',
   'Cancelled',
+  'WeekPlanFull',
 ] as const;
 
 type EngineErrorTag = (typeof ENGINE_ERROR_TAGS)[number];
@@ -99,6 +100,9 @@ const KEYS: Record<EngineErrorTag, EngineFailureKey> = {
   // The athlete stopped the job, and it wrote nothing. A caller that can says
   // so in place, and this line is for the ones that cannot.
   Cancelled: 'common.cancelled',
+  // A refusal, not a failure. The week plan card reads the tag and says the week is full, and
+  // this line is for the ones that cannot.
+  WeekPlanFull: 'engine.failure.database',
 };
 
 /**

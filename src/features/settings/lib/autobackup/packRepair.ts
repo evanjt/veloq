@@ -30,7 +30,7 @@ type Carrier = Pick<BackupBackend, 'id' | 'fetchObject'>;
 
 /**
  * Fetch each pack the engine names from the first of `carriers` whose copy the
- * engine opens, and have the engine restore the parts it holds. Resolves to
+ * engine opens and restores from, and have the engine restore the parts it holds. Resolves to
  * the parts written back. A copy that does not arrive or does not open is
  * logged and the next carrier is tried; a pack none of them yields leaves its
  * parts owed for a later run.
@@ -59,7 +59,9 @@ export async function repairFromCarrierPacks(
         if (!stillCurrent()) break;
         try {
           restored += await engine.repairFromPack(plainPath(uri), seal);
-          break;
+          // A copy that opens but lacks the damaged part leaves the pack owed,
+          // and a later carrier may hold the whole one.
+          if (!engine.packsOwedRepair().includes(name)) break;
         } catch (error) {
           log.warn(`${name} from ${carrier.id} was refused:`, errorMessage(error));
         }

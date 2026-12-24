@@ -293,7 +293,12 @@ function MapScreenContent({
       : undefined;
 
   const selectedCategorySet = useMemo(() => new Set(selectedCategories), [selectedCategories]);
-  const sliderSpan = useFeedFilterBounds(selectedCategorySet).data;
+  // The span is one read over every stored body, so it waits while the tab is out of front and
+  // until a slider on the sheet can show it: the sheet raised, or a climb range set, since the
+  // climb bars are fitted to the span. A distance or duration range alone does not need it.
+  const sheetShowsSpan =
+    focused && (sheetExpanded || sliders.climb !== null || sliders.climbPerKm !== null);
+  const sliderSpan = useFeedFilterBounds(selectedCategorySet, sheetShowsSpan).data;
   // Choosing a sport narrows the climb bars to it, and a range set over the whole library is
   // fitted to them.
   const climbSpan = useMemo(() => climbBoundsOf(sliderSpan?.figures), [sliderSpan]);
@@ -319,6 +324,8 @@ function MapScreenContent({
     sectionsGeoJSON,
     emptyReason,
     heatmapToken,
+    marksKey,
+    openingFrame,
     isError: isMapReadError,
     error: mapReadError,
     refetch: refetchMapRead,
@@ -537,6 +544,8 @@ function MapScreenContent({
                 useActivityPreview={useActivityPreview}
                 useJobsMark={useJobsMark}
                 activities={displayActivities}
+                marksKey={marksKey}
+                openingFrame={openingFrame}
                 heatmapToken={heatmapToken}
                 routeCount={routeCount}
                 routeLines={routeLines}

@@ -222,6 +222,7 @@ const NESTED_OBJECTS = [
       ['parse', ['display']],
       ['parseChartLabels', ['display']],
       ['parseChartSpans', ['display']],
+      ['parsePeriodLabels', ['display']],
     ],
     swiftLeftOut: {
       refreshLabel: 'iOS words its refresh link as openToRefreshLabel',
@@ -230,6 +231,46 @@ const NESTED_OBJECTS = [
     kotlinLeftOut: {
       openToRefreshLabel: 'Android words its refresh control as refreshLabel and refreshingLabel',
     },
+  },
+  {
+    label: 'plots',
+    rust: 'Plots',
+    swift: [SNAPSHOT_SWIFT, 'WidgetPlots'],
+    kotlin: [['parsePlots', ['plots']]],
+  },
+  {
+    label: 'plot',
+    rust: 'Plot',
+    swift: [SNAPSHOT_SWIFT, 'WidgetPlot'],
+    kotlin: [['parsePlot', ['plot']]],
+    // An older snapshot carries the month's scale and change on the plot itself, which the Swift
+    // decode still reads and the engine no longer writes.
+    swiftOlder: ['scale', 'change'],
+  },
+  {
+    label: 'plot window',
+    rust: 'PlotWindow',
+    swift: [SNAPSHOT_SWIFT, 'WidgetPlotWindow'],
+    kotlin: [['parsePlot', ['window', 'source']]],
+  },
+  {
+    label: 'plot scale',
+    rust: 'FfiPlotScale',
+    rustFile: 'modules/veloqrs/rust/veloqrs/src/ffi_types/activity_pattern.rs',
+    swift: [SNAPSHOT_SWIFT, 'WidgetPlotScale'],
+    kotlin: [['parseScale', ['scale', 'it']]],
+  },
+  {
+    label: 'plot change',
+    rust: 'Change',
+    swift: [SNAPSHOT_SWIFT, 'WidgetPlotChange'],
+    kotlin: [['parseChange', ['change', 'it']]],
+  },
+  {
+    label: 'period label',
+    rust: 'PeriodLabel',
+    swift: [SNAPSHOT_SWIFT, 'WidgetPeriodLabel'],
+    kotlin: [['parsePeriodLabels', ['o']]],
   },
   {
     label: 'metric labels',
@@ -487,8 +528,8 @@ export function nameListSets(root) {
    * The keys the engine writes for one struct of the widget snapshot, as serde names them: the
    * container's `rename_all`, a field's own `rename`, and a flattened struct's fields in place.
    */
-  const engineStructKeys = (structName) => {
-    const rust = read(WIDGET_RS);
+  const engineStructKeys = (structName, file = WIDGET_RS) => {
+    const rust = read(file);
     const header = new RegExp(
       `((?:^[ ]*(?:#\\[[^\\n]*\\]|///[^\\n]*)\\n)*)pub struct ${structName} \\{`,
       'm'
@@ -506,10 +547,10 @@ export function nameListSets(root) {
         attrs += trimmed;
         continue;
       }
-      const field = /^pub (?:r#)?(\w+): ([^,]+),?$/.exec(trimmed);
+      const field = /^pub (?:r#)?(\w+): (.+?),?$/.exec(trimmed);
       if (!field) continue;
       const renamed = /rename = "(\w+)"/.exec(attrs)?.[1];
-      if (/flatten/.test(attrs)) keys.push(...engineStructKeys(field[2]));
+      if (/flatten/.test(attrs)) keys.push(...engineStructKeys(field[2], file));
       else keys.push(renamed ?? (camelCase ? camel(field[1]) : field[1]));
       attrs = '';
     }
@@ -530,7 +571,10 @@ export function nameListSets(root) {
       const body = end < 0 ? rest : rest.slice(0, end);
       const names = vars.join('|');
       const direct = new RegExp(`\\b(?:${names})\\??\\.(?:opt\\w+|isNull|get\\w+)\\("(\\w+)"`, 'g');
-      const helper = new RegExp(`\\b(?:optText|metric)\\((?:${names}), "(\\w+)"`, 'g');
+      const helper = new RegExp(
+        `\\b(?:optText|metric|parsePlotOrNull)\\((?:${names}), "(\\w+)"`,
+        'g'
+      );
       return [...body.matchAll(direct), ...body.matchAll(helper)].map((m) => m[1]);
     });
   };
@@ -538,18 +582,32 @@ export function nameListSets(root) {
   /** The Swift and Kotlin side of each nested object, as two sets: the engine's keys, per platform. */
   const nestedObjectSets = () =>
     NESTED_OBJECTS.flatMap(
-      ({ label, rust, swift, kotlin, swiftLeftOut = {}, kotlinLeftOut = {} }) => [
+      ({
+        label,
+        rust,
+        rustFile,
+        swift,
+        kotlin,
+        swiftLeftOut = {},
+        kotlinLeftOut = {},
+        swiftOlder = [],
+      }) => [
         {
           agree: `widget snapshot ${label}: the Swift decode names each field the engine writes, or says why not`,
           mode: 'equal',
-          a: () => [...swiftProperties(read(swift[0]), swift[1]), ...Object.keys(swiftLeftOut)],
-          b: () => engineStructKeys(rust),
+          a: () => [
+            ...swiftProperties(read(swift[0]), swift[1]).filter(
+              (name) => !swiftOlder.includes(name)
+            ),
+            ...Object.keys(swiftLeftOut),
+          ],
+          b: () => engineStructKeys(rust, rustFile),
         },
         {
           agree: `widget snapshot ${label}: the Kotlin reads name each field the engine writes, or say why not`,
           mode: 'equal',
           a: () => [...kotlinObjectReads(kotlin), ...Object.keys(kotlinLeftOut)],
-          b: () => engineStructKeys(rust),
+          b: () => engineStructKeys(rust, rustFile),
         },
       ]
     );

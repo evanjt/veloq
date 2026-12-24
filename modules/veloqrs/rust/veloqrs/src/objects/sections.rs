@@ -564,6 +564,17 @@ impl SectionManager {
         with_engine(|e| set_exclusion(e, &section_id, &activity_id, None, false))?
     }
 
+    /// The section's change ledger, oldest first, for the history card. The
+    /// detail read carries only the count.
+    fn get_history(
+        &self,
+        section_id: String,
+    ) -> Result<Vec<crate::FfiSectionHistoryEvent>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::screens::pooled::section_history_events(conn, &section_id)
+        })
+    }
+
     fn get_excluded_activities(&self, section_id: String) -> Result<Vec<String>, VeloqError> {
         with_reader(|conn| queries::pooled::excluded_activity_ids(conn, &section_id))
     }
@@ -865,15 +876,6 @@ impl SectionManager {
         &self,
     ) -> Result<std::collections::HashMap<String, String>, VeloqError> {
         with_reader(crate::persistence::sections::naming::pooled::all_section_names)
-    }
-
-    pub(crate) fn get_history(
-        &self,
-        section_id: String,
-    ) -> Result<Vec<crate::FfiSectionHistoryEvent>, VeloqError> {
-        with_reader(|conn| {
-            history::linked_section_history(conn, &section_id, &named::pooled::NamesOnDemand(conn))
-        })
     }
 
     pub(crate) fn get_pinned_version(&self, section_id: String) -> Result<Option<f64>, VeloqError> {

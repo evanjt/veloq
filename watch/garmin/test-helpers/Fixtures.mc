@@ -7,12 +7,22 @@ function wire(id as ResourceId) as Dictionary {
     return WatchUi.loadResource(id) as Dictionary;
 }
 
-// A set row as the engine sends it: ten values, an empty string for a missing side or last time
-// and a list for the weights, never null. The row's shape is taken from the engine's own plan.
+// A set row as the engine sends it: twelve values, an empty string for a missing side or last time
+// and a list for the weights, never null. The row's shape is taken from the engine's own plan. Its
+// count and whether that is seconds are read from the target, as the engine writes them.
 function wireRow(exercise as Number, set as Number, name as String, side as String, target as String,
         rest as Number, place as Number, of as Number, last as String, weights as Array) as Array {
+    var timed = target.length() > 2 && target.substring(target.length() - 2, null).equals(" s");
+    var counted = timed || target.find("×") != null || target.length() > 0 && leadingNumber(target).toString().length() == target.length();
+    return wireRowCounted(exercise, set, name, side, target, rest, place, of, last, weights,
+        counted ? leadingNumber(target) : 0, timed);
+}
+
+function wireRowCounted(exercise as Number, set as Number, name as String, side as String,
+        target as String, rest as Number, place as Number, of as Number, last as String,
+        weights as Array, count as Number, timed as Boolean) as Array {
     var shape = (wire(Rez.JsonData.WirePlanPart0)["sets"] as Array)[0] as Array;
-    var row = [exercise, set, name, side, target, rest, place, of, last, weights];
+    var row = [exercise, set, name, side, target, rest, place, of, last, weights, count, timed ? 1 : 0];
     Test.assertEqual(row.size(), shape.size());
     for (var i = 0; i < row.size(); i++) {
         Test.assert(row[i] != null);
@@ -20,6 +30,18 @@ function wireRow(exercise as Number, set as Number, name as String, side as Stri
         Test.assertEqual(row[i] instanceof String, shape[i] instanceof String);
     }
     return row;
+}
+
+// The number a text begins with, else 0.
+function leadingNumber(text as String) as Number {
+    var n = 0;
+    var chars = text.toCharArray();
+    for (var i = 0; i < chars.size(); i++) {
+        var digit = chars[i].toNumber() - '0'.toNumber();
+        if (digit < 0 || digit > 9) { break; }
+        n = n * 10 + digit;
+    }
+    return n;
 }
 
 // A plan message as the engine sends it, its fields taken from the shared wire file.

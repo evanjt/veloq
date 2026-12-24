@@ -50,7 +50,6 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     hrZoneSeconds: 0,
     powerZoneSeconds: 0,
     ledgerChanges: [],
-    hrvBeatIntervals: [],
     stub: NOT_STUB,
     lostTrack: false,
     originalUnreadable: false,
@@ -62,6 +61,7 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     blocks: [],
     seriesComputedHere: false,
     suppliedParts: [],
+    filledSeries: [],
     serverFigures: false,
   };
   const merged: Record<string, unknown> = { ...complete };

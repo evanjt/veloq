@@ -18,6 +18,10 @@ pub enum Scope {
     Delete,
 }
 
+/// The right beside `import` that restoring a library export needs: the restore places the
+/// settings and names the export carries over the phone's own.
+pub const LIBRARY_RESTORE: Scope = Scope::Edit;
+
 impl Scope {
     const ALL: [Scope; 4] = [Scope::Read, Scope::Edit, Scope::Import, Scope::Delete];
 

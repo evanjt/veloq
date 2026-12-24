@@ -90,11 +90,28 @@ pub struct FfiJobFailureCount {
     pub activities: u32,
 }
 
-/// An activity a job failed on.
+/// What a failed row is about, which decides what a press on it opens.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiFailedKind {
+    /// An activity the library holds, which a press opens.
+    Activity,
+    /// A file of a collection import that did not become a ride. Its
+    /// `activity_id` is the file's path, and no activity opens.
+    File,
+    /// A Garmin ride that was given up and never stored. Its `activity_id` is
+    /// Garmin's id, and no activity opens.
+    GarminRide,
+}
+
+/// An activity a job failed on, or a file or Garmin ride that has no activity.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiFailedActivity {
+    /// The activity's id, or for a file or a Garmin ride the key it is named by.
     pub activity_id: String,
+    /// What the row is about. Only an `Activity` row names an activity.
+    pub kind: FfiFailedKind,
     /// Empty when no body is stored.
     pub name: String,
     /// The local start, empty when none is stored.
@@ -468,6 +485,11 @@ fn page_of_subjects(
         .take(limit.min(FAILURE_PAGE) as usize)
         .map(|subject| FfiFailedActivity {
             activity_id: key_of(subject),
+            kind: match subject {
+                Subject::Activity(_) => FfiFailedKind::Activity,
+                Subject::File(_) => FfiFailedKind::File,
+                Subject::Ride(_) => FfiFailedKind::GarminRide,
+            },
             name: match subject {
                 Subject::File(path) => path.rsplit(['/', '\\']).next().unwrap_or(path).to_string(),
                 Subject::Ride(_) | Subject::Activity(_) => String::new(),
@@ -533,6 +555,7 @@ pub fn job_failure_activities(
         |row| {
             Ok(FfiFailedActivity {
                 activity_id: row.get(0)?,
+                kind: FfiFailedKind::Activity,
                 name: row.get(1)?,
                 start_date_local: row.get(2)?,
                 sport: row.get(3)?,

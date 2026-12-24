@@ -21,6 +21,8 @@ export function useClosedScreenInvalidation(): void {
   useEngineChannel('activities', queryKeys.calendar.oldestDate);
   useEngineChannel('activities', queryKeys.profile.athlete);
   useEngineChannel('fitParsed', queryKeys.strength.all);
+  // A stored activity brings its sets too. An open exercise page refetches with its rows in place.
+  useEngineChannel('activities', queryKeys.strength.all);
   // A source connected or removed changes whether the stored plan is offered.
   useEngineChannel(BODY_STORED_CHANNEL, queryKeys.calendar.eventsAll, 'calendar');
   // A removed source takes its name and sex from the athlete profile with it.

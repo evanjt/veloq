@@ -434,18 +434,37 @@ export function safeFileName(name: string | null | undefined): string {
 }
 
 /**
- * Every file another app last shared into this one, taken so they are handed
- * over once. Empty when the share carried no file.
+ * The value of the text payload the iOS share extension stores beside the files it copied when
+ * some copies failed, ending in how many. It is no file: readers of the waiting files skip it.
  */
-export async function takeSharedFiles(): Promise<{ uri: string; name: string | null }[]> {
+export const SHARE_FAILED_PREFIX = 'veloq-share-failed:';
+
+/** How many files the share extension failed to copy, read from a payload value, or null. */
+function failedCountOf(value: string | undefined): number | null {
+  if (!value?.startsWith(SHARE_FAILED_PREFIX)) return null;
+  const count = Number.parseInt(value.slice(SHARE_FAILED_PREFIX.length), 10);
+  return Number.isFinite(count) && count > 0 ? count : 0;
+}
+
+/**
+ * Every file another app last shared into this one, taken so they are handed
+ * over once, with how many the share lost on the way. Empty when the share
+ * carried no file.
+ */
+export async function takeSharedFiles(): Promise<{
+  files: { uri: string; name: string | null }[];
+  failed: number;
+}> {
   const Sharing = getSharing();
   try {
     const payloads = await Sharing.getResolvedSharedPayloadsAsync();
-    return payloads.flatMap((payload) =>
+    const failed = payloads.reduce((sum, payload) => sum + (failedCountOf(payload.value) ?? 0), 0);
+    const files = payloads.flatMap((payload) =>
       payload.contentUri && payload.contentType === 'file'
         ? [{ uri: payload.contentUri, name: safeFileName(payload.originalName) || null }]
         : []
     );
+    return { files, failed };
   } finally {
     Sharing.clearSharedPayloads();
   }
@@ -460,7 +479,8 @@ export function waitingSharedFileUris(): string[] | null {
   try {
     return getSharing()
       .getSharedPayloads()
-      .map((payload) => payload.value);
+      .map((payload) => payload.value)
+      .filter((value) => failedCountOf(value) === null);
   } catch (error) {
     log.warn('Could not read the waiting shares:', error);
     return null;

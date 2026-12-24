@@ -138,8 +138,8 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
   const view = pairView(snapshot);
   const linking = isLinking(state);
   // A held copy is drawn as it is, with the chip saying how old it is; the banner is for a page
-  // with nothing to show yet.
-  const banner = linking && copy.asOf === null;
+  // with nothing to show yet, and for one signed out, whatever the age of the copy it keeps.
+  const banner = linking && (!snapshot.held || copy.asOf === null);
   // The line that says changes need the phone is in place from the first connected frame, empty,
   // so it does not push the page down when the first pass settles the copy's age.
   const copyShown = snapshot.held && (connected || copy.asOf !== null);
@@ -401,7 +401,13 @@ function Shell({ session, onLanguage }: { session: Session; onLanguage: (tag: st
           />
         ) : null}
         {banner ? (
-          <LinkBanner state={state} onRetry={session.retry} resting={snapshot.resting} />
+          <LinkBanner
+            state={state}
+            onRetry={session.retry}
+            onNotify={session.wakePhone}
+            woken={snapshot.woken}
+            resting={snapshot.resting}
+          />
         ) : null}
         {banner &&
         (state.name === 'waiting' || (state.name === 'connecting' && retrying(state))) ? (

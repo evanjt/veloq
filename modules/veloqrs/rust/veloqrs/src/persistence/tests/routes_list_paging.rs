@@ -1080,6 +1080,61 @@ fn a_sport_and_a_month_match_on_the_same_attempt() {
     assert_eq!(routes_where(&engine, rides_and_runs), ["mixed"]);
 }
 
+/// Scenario: a route has two full attempts of 2,760 and 2,880 seconds, two
+/// attempts stored as partial matches of 2,220 and 2,280 seconds, and one ride
+/// far short of the usual distance in 1,500 seconds.
+///
+/// Expected behaviour: the row's usual time is the median of the full attempts
+/// alone, as the best time is read, so it is never faster than the counted
+/// attempts and the usual-time range finds the route by that figure.
+#[test]
+fn the_usual_time_leaves_out_partial_matches_and_attempts_off_the_distance() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&engine, "lap", 5, "Ride");
+    for (n, time) in [(0, 2_760), (1, 2_880), (2, 2_220), (3, 2_280), (4, 1_500)] {
+        set_attempt(&engine, "lap", n, ("Ride", day(2025, 4, 1 + n), time), false);
+    }
+    engine
+        .db
+        .execute("UPDATE activity_metrics SET distance = 40000.0", [])
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE activity_metrics SET distance = 20000.0 WHERE activity_id = 'lap_a4'",
+            [],
+        )
+        .unwrap();
+    for n in 0..5 {
+        let direction = if n == 2 || n == 3 { "partial" } else { "same" };
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_matches (route_id, activity_id, match_percentage,
+                                               direction, excluded)
+                 VALUES ('lap', ?1, 80, ?2, 0)",
+                params![format!("lap_a{n}"), direction],
+            )
+            .unwrap();
+    }
+    let page = super::pooled_route_group_page(&engine.db, &base());
+    let row = page.groups.iter().find(|g| g.group_id == "lap").unwrap();
+    assert_eq!(row.best_time, Some(2_760.0));
+    assert_eq!(row.usual_time_s, Some(2_820.0));
+
+    let in_band = FfiRouteFilters {
+        min_usual_time_s: Some(2_800.0),
+        max_usual_time_s: Some(2_840.0),
+        ..Default::default()
+    };
+    assert_eq!(routes_where(&engine, in_band), ["lap"]);
+    let cut_short = FfiRouteFilters {
+        max_usual_time_s: Some(2_500.0),
+        ..Default::default()
+    };
+    assert!(routes_where(&engine, cut_short).is_empty());
+}
+
 /// Expected behaviour: the usual time is the median moving time of the counted
 /// attempts in the chosen sports, both ends of the range are kept, a zero time
 /// and an excluded attempt are not counted, and a route with no usual time is
@@ -1087,6 +1142,12 @@ fn a_sport_and_a_month_match_on_the_same_attempt() {
 #[test]
 fn the_usual_time_is_the_median_of_counted_attempts_in_the_chosen_sports() {
     let engine = timed_library();
+    // Every attempt of a route is over the same ground, so the distance band
+    // leaves each of them counted.
+    engine
+        .db
+        .execute("UPDATE activity_metrics SET distance = 5000.0", [])
+        .unwrap();
     let usual = |filters: FfiRouteFilters| -> Vec<(String, Option<f64>)> {
         let page = super::pooled_route_group_page(
             &engine.db,
@@ -1946,4 +2007,324 @@ fn the_date_span_is_read_from_the_ends_of_the_date_index() {
     assert_eq!(b, a, "the date span stepped {b} against 180 rides and {a} against 60");
     let empty = PersistentEngine::in_memory().expect("engine");
     assert_eq!(super::routes_screen::activity_date_span(&empty.db), (None, None));
+}
+
+/// What the figures table holds as a route's climb per kilometre.
+fn stored_climb(engine: &PersistentEngine, route: &str) -> Option<f64> {
+    engine
+        .db
+        .query_row(
+            "SELECT climb_per_km FROM route_catalogue_figures WHERE route_id = ?1",
+            params![route],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// A stored body of `distance` metres that climbed `climb`, with an altitude
+/// stream.
+fn climbing_body(activity: &str, distance: u32, climb: u32) -> (String, i64, String) {
+    (
+        activity.to_string(),
+        1_740_000_000,
+        format!(
+            r#"{{"id":"{activity}","type":"Ride","distance":{distance},
+                "total_elevation_gain":{climb},"stream_types":["altitude"]}}"#
+        ),
+    )
+}
+
+/// Scenario: a route's representative body is stored, written again, then the
+/// route takes another representative, whose body is then removed.
+///
+/// Expected behaviour: the stored climb per kilometre follows each write, so
+/// the range the filter is drawn over is read from it and never from the
+/// bodies.
+#[test]
+fn the_stored_climb_per_km_follows_the_representatives_body() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    add_group(&engine, "hill", 2, "Ride");
+    assert_eq!(stored_climb(&engine, "hill"), None);
+
+    engine
+        .upsert_activity_bodies_with_metrics(&[climbing_body("hill_a0", 2_000, 300)])
+        .unwrap();
+    assert_eq!(stored_climb(&engine, "hill"), Some(150.0));
+
+    engine
+        .upsert_activity_bodies_with_metrics(&[climbing_body("hill_a0", 20_000, 1_000)])
+        .unwrap();
+    assert_eq!(stored_climb(&engine, "hill"), Some(50.0));
+
+    // Another member's body is no figure of the route's until it represents it.
+    engine
+        .upsert_activity_bodies_with_metrics(&[climbing_body("hill_a1", 4_000, 100)])
+        .unwrap();
+    assert_eq!(stored_climb(&engine, "hill"), Some(50.0));
+    engine
+        .db
+        .execute(
+            "UPDATE route_groups SET representative_id = 'hill_a1' WHERE id = 'hill'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(stored_climb(&engine, "hill"), Some(25.0));
+
+    engine
+        .db
+        .execute(
+            "DELETE FROM activity_bodies WHERE activity_id = 'hill_a1'",
+            [],
+        )
+        .unwrap();
+    assert_eq!(stored_climb(&engine, "hill"), None);
+}
+
+/// `routes` routes, each with a representative body that climbs a little
+/// more than the last.
+fn climbing_routes(routes: u32) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let mut bodies = Vec::new();
+    for i in 0..routes {
+        let id = format!("r{i:03}");
+        add_group(&engine, &id, 2, "Ride");
+        bodies.push(climbing_body(&format!("{id}_a0"), 2_000 + i, 10 + i));
+    }
+    engine.upsert_activity_bodies_with_metrics(&bodies).unwrap();
+    engine
+}
+
+/// Scenario: the routes screen asks for the ranges its filters are drawn over,
+/// on a catalogue of 60 routes and on one of 180.
+///
+/// Expected behaviour: the climb per kilometre spans the gentlest and steepest
+/// route, and the larger catalogue costs no more steps, since each end of
+/// each range is the end of an index.
+#[test]
+fn the_route_ranges_step_no_further_for_a_larger_catalogue() {
+    let mut small = climbing_routes(60);
+    let mut large = climbing_routes(180);
+    let a = vm_steps(&mut small, |e| {
+        let _ = super::routes_screen::route_catalogue_bounds(&e.db, 1);
+    });
+    let b = vm_steps(&mut large, |e| {
+        let _ = super::routes_screen::route_catalogue_bounds(&e.db, 1);
+    });
+    assert!(
+        b <= a,
+        "the route ranges stepped {b} against 180 routes and {a} against 60"
+    );
+    let data = super::routes_screen_data(&large.db, base(), false);
+    assert_eq!(
+        data.route_climb_per_km_min,
+        Some(10.0 / (2_000.0 / 1_000.0))
+    );
+    assert_eq!(
+        data.route_climb_per_km_max,
+        Some(189.0 / (2_179.0 / 1_000.0))
+    );
+}
+
+/// `sections` sections of growing length, every seventh removed and every
+/// eleventh covered by another.
+fn sections_of_length(sections: usize) -> PersistentEngine {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    for i in 0..sections {
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                                       distance_meters, is_user_defined, disabled)
+                 VALUES (?1, 'auto', ?1, 'Ride', '[]', ?2, 0, ?3)",
+                params![format!("s{i:03}"), 500.0 + i as f64, i32::from(i % 7 == 0)],
+            )
+            .unwrap();
+        if i % 11 == 4 {
+            engine
+                .db
+                .execute(
+                    "UPDATE sections SET superseded_by = 's001' WHERE id = ?1",
+                    params![format!("s{i:03}")],
+                )
+                .unwrap();
+        }
+    }
+    engine
+}
+
+/// Scenario: the routes screen asks for the shortest and longest section it
+/// can show, on 60 sections with removed and covered ones among them, then on
+/// 180.
+///
+/// Expected behaviour: both ends leave out the removed and covered sections,
+/// and the larger catalogue costs no more steps, since each end is the end of
+/// the live sections' length index.
+#[test]
+fn the_section_length_range_is_read_from_the_ends_of_an_index() {
+    let mut small = sections_of_length(60);
+    let mut large = sections_of_length(180);
+    let mut range = (None, None);
+    let a = vm_steps(&mut small, |e| {
+        range = super::routes_screen::section_length_bounds(&e.db);
+    });
+    // The first is removed and the last of the sixty is covered.
+    assert_eq!(range, (Some(501.0), Some(558.0)));
+    let b = vm_steps(&mut large, |e| {
+        range = super::routes_screen::section_length_bounds(&e.db);
+    });
+    assert_eq!(range, (Some(501.0), Some(679.0)));
+    assert!(
+        b <= a,
+        "the section length range stepped {b} against 180 sections and {a} against 60"
+    );
+    let empty = PersistentEngine::in_memory().expect("engine");
+    assert_eq!(
+        super::routes_screen::section_length_bounds(&empty.db),
+        (None, None)
+    );
+}
+
+/// The sports of every activity, the most activities first and a tie by
+/// name, counted over every row.
+fn counted_sports(engine: &PersistentEngine) -> Vec<String> {
+    let mut stmt = engine
+        .db
+        .prepare(
+            "SELECT sport_type FROM activity_metrics
+             GROUP BY sport_type ORDER BY COUNT(*) DESC, sport_type",
+        )
+        .unwrap();
+    stmt.query_map([], |row| row.get(0))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// Scenario: the sport chips are read from a library of 60 rides, then of 180.
+///
+/// Expected behaviour: the larger library costs no more steps, since the
+/// read steps once per sport.
+#[test]
+fn the_sport_chips_step_once_per_sport() {
+    let mut small = library_dated(60);
+    let mut large = library_dated(180);
+    let mut sports = Vec::new();
+    let a = vm_steps(&mut small, |e| {
+        sports = super::screens::pooled::available_sport_types(&e.db);
+    });
+    assert_eq!(sports, ["Ride"]);
+    let b = vm_steps(&mut large, |e| {
+        sports = super::screens::pooled::available_sport_types(&e.db);
+    });
+    assert_eq!(sports, ["Ride"]);
+    assert!(
+        b <= a,
+        "the sport chips stepped {b} against 180 rides and {a} against 60"
+    );
+}
+
+/// Scenario: activities are added, written again in another sport through a
+/// writer that replaces the row, moved to another sport, given a new id and
+/// removed.
+///
+/// Expected behaviour: after every write the sport chips are what counting
+/// every activity gives, the most activities first and a tie by name.
+#[test]
+fn the_sport_chips_follow_every_write_to_the_activities() {
+    let engine = library_dated(3);
+    let write = |sql: &str| {
+        engine.db.execute_batch(sql).unwrap();
+        let read = super::screens::pooled::available_sport_types(&engine.db);
+        assert_eq!(read, counted_sports(&engine), "after {sql}");
+        read
+    };
+    let insert = |verb: &str, id: &str, sport: &str| {
+        format!(
+            "{verb} INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                          elapsed_time, elevation_gain, sport_type)
+             VALUES ('{id}', '{id}', 1700000000, 1000, 600, 600, 0, '{sport}')"
+        )
+    };
+
+    assert_eq!(write(&insert("INSERT", "run", "Run")), ["Ride", "Run"]);
+    // A replaced row fires no delete, and its old sport still loses it: two
+    // each, so the tie goes by name.
+    assert_eq!(
+        write(&insert("INSERT OR REPLACE", "r0", "Run")),
+        ["Ride", "Run"]
+    );
+    assert_eq!(
+        write(&insert("INSERT OR REPLACE", "r1", "Run")),
+        ["Run", "Ride"]
+    );
+    // Written again in the same sport, and an insert that is ignored.
+    assert_eq!(
+        write(&insert("INSERT OR REPLACE", "r1", "Run")),
+        ["Run", "Ride"]
+    );
+    assert_eq!(
+        write(&insert("INSERT OR IGNORE", "r2", "Swim")),
+        ["Run", "Ride"]
+    );
+    assert_eq!(
+        write("UPDATE activity_metrics SET sport_type = 'Swim' WHERE activity_id = 'run'"),
+        ["Run", "Ride", "Swim"]
+    );
+    assert_eq!(
+        write("UPDATE activity_metrics SET activity_id = 'r7' WHERE activity_id = 'r2'"),
+        ["Run", "Ride", "Swim"]
+    );
+    assert_eq!(
+        write("DELETE FROM activity_metrics WHERE activity_id IN ('r1', 'r7')"),
+        ["Run", "Swim"]
+    );
+    assert!(write("DELETE FROM activity_metrics").is_empty());
+}
+
+/// A ledger of `rows` rows over live sections, with the same three sections
+/// retired, one of them archived.
+fn ledger_over_live_sections(rows: usize) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    for i in 0..rows {
+        engine
+            .append_section_history(&format!("live{i}"), "formed", None, None)
+            .expect("formed");
+    }
+    for id in ["gone_a", "gone_b", "gone_c"] {
+        engine
+            .append_section_history(id, "formed", None, None)
+            .expect("formed");
+        engine
+            .append_section_history(id, "dissolved", None, None)
+            .expect("retire");
+    }
+    engine
+        .append_section_history("gone_a", "archived", Some("{}"), Some(1))
+        .expect("archive");
+    engine
+}
+
+/// Scenario: the retired screen's two figures are counted over a ledger of 60
+/// rows on live sections, then of 180, with the same three sections retired.
+///
+/// Expected behaviour: both count three retired and one archived, and the
+/// longer ledger costs no more steps, since the count reads the departures
+/// and not every row.
+#[test]
+fn the_retired_counts_step_through_departures_and_not_the_whole_ledger() {
+    let mut small = ledger_over_live_sections(60);
+    let mut large = ledger_over_live_sections(180);
+    let mut counts = (0, 0);
+    let a = vm_steps(&mut small, |e| {
+        counts = super::sections::history::pooled::retired_counts(&e.db);
+    });
+    assert_eq!(counts, (3, 1));
+    let b = vm_steps(&mut large, |e| {
+        counts = super::sections::history::pooled::retired_counts(&e.db);
+    });
+    assert_eq!(counts, (3, 1));
+    assert!(
+        b <= a,
+        "the retired counts stepped {b} against 180 ledger rows and {a} against 60"
+    );
 }

@@ -364,7 +364,7 @@ fn an_upgraded_release_library_reads_back_through_the_screens() {
             "{name}"
         );
         assert!(
-            !detail.history.is_empty(),
+            detail.history_count > 0,
             "{name}: the retired section's history is gone"
         );
         assert!(

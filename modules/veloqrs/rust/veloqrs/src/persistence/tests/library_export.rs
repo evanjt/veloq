@@ -31,7 +31,7 @@ const SYNCED_START: i64 = 1_699_950_000;
 const IMPORTED_START: i64 = 1_700_050_000;
 const CERTIFICATE: &[u8] = b"CERTIFICATE-SENTINEL-5f3a9c0e1b";
 
-fn fit_file() -> Vec<u8> {
+pub(crate) fn fit_file() -> Vec<u8> {
     (0..4000u32).map(|i| (i % 251) as u8).collect()
 }
 

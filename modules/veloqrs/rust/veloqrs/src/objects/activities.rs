@@ -584,7 +584,13 @@ impl ActivityManager {
 
     pub fn remove(&self, activity_id: String) -> Result<(), VeloqError> {
         with_engine_try(|e| {
-            let referencing = e.sections_referencing_activity(&activity_id);
+            // A line a section draws from this ride is the ride's to keep. A
+            // version cut from it that no section draws now is stored first,
+            // and only one that cannot be stored holds the ride.
+            let mut referencing = e.sections_anchored_to(&activity_id);
+            if referencing.is_empty() {
+                referencing = e.store_unanchored_lines_cut_from(&activity_id)?;
+            }
             if !referencing.is_empty() {
                 return Err(VeloqError::ReferenceActivity {
                     msg: referencing.join(","),
@@ -599,13 +605,19 @@ impl ActivityManager {
     /// sync keeps it, and nothing is sent to the source. With `changed` given,
     /// only those fields of `edit` are written, over the edit the activity holds
     /// when the write runs, so a field set elsewhere meanwhile stays.
-    fn set_activity_edit(
+    ///
+    /// A new sport settles the library's curves again, so the write runs on a
+    /// worker thread and the caller is not held while the engine is.
+    async fn set_activity_edit(
         &self,
         activity_id: String,
         edit: crate::persistence::activity_edits::ActivityEdit,
         changed: Option<Vec<crate::persistence::activity_edits::ActivityEditField>>,
     ) -> Result<(), VeloqError> {
-        with_engine_try(|e| e.set_activity_edit_fields(&activity_id, changed.as_deref(), &edit))
+        run_provisional_worker(move || {
+            with_engine_try(|e| e.set_activity_edit_fields(&activity_id, changed.as_deref(), &edit))
+        })
+        .await
     }
 
     /// Pair the lift `phone_id` this phone recorded with `partner_id`, a
@@ -755,15 +767,18 @@ impl ActivityManager {
     /// Take a session the platform deleted out of the library. The ride the
     /// session made goes unless another source also holds it. `true` when a
     /// ride was removed.
-    fn remove_health_session(
+    async fn remove_health_session(
         &self,
         source: crate::persistence::SourceKind,
         record_id: String,
     ) -> Result<bool, VeloqError> {
         use crate::persistence::health_session::{Removed, remove_session};
-        let removed = with_engine(|e| remove_session(e, source, &record_id))?
-            .map_err(|e| VeloqError::database(e.to_string()))?;
-        Ok(removed == Removed::Row)
+        run_provisional_worker(move || {
+            let removed = with_engine(|e| remove_session(e, source, &record_id))?
+                .map_err(|e| VeloqError::database(e.to_string()))?;
+            Ok(removed == Removed::Row)
+        })
+        .await
     }
 
     /// Settle the source's held sessions that a full read of `from_unix` to
@@ -883,11 +898,17 @@ fn join_stored_ride(
 }
 
 /// The name, notes and effort the athlete typed at save, read from the
-/// recording's body. A field the body does not carry is `None`.
+/// recording's body. A field the body does not carry is `None`. The name is
+/// the athlete's only when the body marks it `name_typed`: a suggestion they
+/// left alone would otherwise hide the title of the row the recording joins.
 fn typed_edit(body: &crate::FfiActivityBody) -> ActivityEdit {
     let raw: serde_json::Value = serde_json::from_str(&body.raw).unwrap_or_default();
+    let name_typed = raw["name_typed"].as_bool().unwrap_or(false);
     ActivityEdit {
-        name: raw["name"].as_str().map(str::to_owned),
+        name: raw["name"]
+            .as_str()
+            .filter(|_| name_typed)
+            .map(str::to_owned),
         sport: None,
         description: raw["description"].as_str().map(str::to_owned),
         rpe: raw["icu_rpe"]
@@ -957,7 +978,8 @@ fn move_to_row(
             )?;
         }
         engine.rehome_sessions_held_by(activity_id, row, None)?;
-        crate::persistence::activity::edits::lay_typed(&engine.db, row, typed)?;
+        let laid = crate::persistence::activity::edits::lay_typed(&engine.db, row, typed)?;
+        crate::persistence::lift_pairing::note_laid(&engine.db, recording_id, &laid)?;
         crate::persistence::ride_uploads::settle_on_join(
             &engine.db,
             activity_id,
@@ -1485,7 +1507,7 @@ pub(crate) mod tests {
         }
 
         #[test]
-        fn pairing_parting_and_settling_return_pending_while_the_engine_is_held() {
+        fn heavy_engine_writes_return_pending_while_the_engine_is_held() {
             let _serial = serial_global_state();
             let _dir = init_global_engine("heavy_writes.db");
             let (held_tx, held_rx) = mpsc::channel();
@@ -1510,11 +1532,28 @@ pub(crate) mod tests {
                 0.0,
                 1.0,
             ));
+            let mut edit = Box::pin(manager.set_activity_edit(
+                "act-1".into(),
+                crate::persistence::activity_edits::ActivityEdit::default(),
+                None,
+            ));
+            let mut remove = Box::pin(manager.remove_health_session(
+                crate::persistence::SourceKind::HealthConnect,
+                "record-1".into(),
+            ));
             assert!(pending_at_once(&mut pair), "pair_lift waited on the caller");
             assert!(pending_at_once(&mut part), "part_lift waited on the caller");
             assert!(
                 pending_at_once(&mut settle),
                 "settle_unseen_health_sessions waited on the caller"
+            );
+            assert!(
+                pending_at_once(&mut edit),
+                "set_activity_edit waited on the caller"
+            );
+            assert!(
+                pending_at_once(&mut remove),
+                "remove_health_session waited on the caller"
             );
 
             release_tx.send(()).unwrap();
@@ -1523,6 +1562,8 @@ pub(crate) mod tests {
             let _ = crate::runtime::block_on(pair);
             let _ = crate::runtime::block_on(part);
             let _ = crate::runtime::block_on(settle);
+            let _ = crate::runtime::block_on(edit);
+            let _ = crate::runtime::block_on(remove);
         }
     }
 
@@ -1888,12 +1929,8 @@ pub(crate) mod tests {
                     "activityType": {"typeKey": type_key},
                 }))
                 .unwrap();
-            crate::net::garmin::ingest::ingest_into(
-                engine,
-                &listed,
-                &watch_fit_at(start, spacing),
-            )
-            .unwrap();
+            crate::net::garmin::ingest::ingest_into(engine, &listed, &watch_fit_at(start, spacing))
+                .unwrap();
             crate::persistence::origin::garmin_source_key(id)
         }
 
@@ -2079,6 +2116,73 @@ pub(crate) mod tests {
             );
         }
 
+        /// The edit `typed_edit` reads from a recording's body carrying `fields`.
+        fn typed_from_body(
+            fields: serde_json::Value,
+        ) -> crate::persistence::activity::edits::ActivityEdit {
+            super::super::typed_edit(&crate::FfiActivityBody {
+                activity_id: "local-recording-r1".into(),
+                date: 0.0,
+                raw: fields.to_string(),
+            })
+        }
+
+        /// Scenario: the recording is saved with the name the app suggested,
+        /// which the athlete never changed, and joins a watch row that
+        /// already has its own title.
+        ///
+        /// Expected behaviour: the row keeps its title and holds no name
+        /// edit, while the notes and effort the athlete did set still land.
+        #[test]
+        fn a_suggested_name_does_not_rename_the_row_joined() {
+            use crate::persistence::activity::edits;
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let watch_row = store_watch_copy(&mut engine);
+            let before = crate::persistence::activities::pooled::metrics_of(&engine.db, &watch_row)
+                .unwrap()
+                .name;
+            let fit = finish_on_phone(&engine, dir.path(), START + 20);
+            let typed = typed_from_body(serde_json::json!({
+                "name": "Morning Run",
+                "name_typed": false,
+                "description": "Legs felt heavy",
+                "icu_rpe": 6,
+            }));
+
+            join_typed(&mut engine, &fit, &typed);
+
+            let held = edits::of(&engine.db, &watch_row).unwrap().edited;
+            assert_eq!(held.name, None);
+            assert_eq!(held.description.as_deref(), Some("Legs felt heavy"));
+            assert_eq!(held.rpe, Some(6));
+            assert_eq!(
+                crate::persistence::activities::pooled::metrics_of(&engine.db, &watch_row)
+                    .unwrap()
+                    .name,
+                before
+            );
+        }
+
+        /// Scenario: a body that names nothing about its name, and one that
+        /// marks it typed.
+        ///
+        /// Expected behaviour: only the marked one gives its name to the row.
+        #[test]
+        fn only_a_typed_name_is_read_as_the_athletes_edit() {
+            let unmarked = typed_from_body(serde_json::json!({ "name": "Morning Run" }));
+            let untyped =
+                typed_from_body(serde_json::json!({ "name": "Morning Run", "name_typed": false }));
+            let typed = typed_from_body(
+                serde_json::json!({ "name": "Club intervals", "name_typed": true }),
+            );
+
+            assert_eq!(unmarked.name, None);
+            assert_eq!(untyped.name, None);
+            assert_eq!(typed.name.as_deref(), Some("Club intervals"));
+        }
+
         /// Scenario: the athlete had already named the watch row and rated
         /// it, then saved the recording with another name and effort and notes.
         ///
@@ -2115,6 +2219,82 @@ pub(crate) mod tests {
             assert_eq!(held.name.as_deref(), Some("Kept"));
             assert_eq!(held.rpe, Some(3));
             assert_eq!(held.description.as_deref(), Some("Notes"));
+        }
+
+        /// Scenario: the athlete typed a name, notes and an effort at save, the
+        /// lift joined the watch's row, and they later part the pair.
+        ///
+        /// Expected behaviour: the watch's row holds none of the three, and
+        /// the phone's activity holds them as its own edit.
+        #[test]
+        fn parting_a_lift_joined_at_save_hands_back_what_was_typed() {
+            use crate::persistence::activity::edits::{self, ActivityEdit};
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let watch_row = store_watch_at(&mut engine, 9001, START, 600);
+            let fit = finish_on_phone(&engine, dir.path(), START + 180);
+            let typed = ActivityEdit {
+                name: Some("Hill repeats with Sam".into()),
+                description: Some("Legs felt heavy".into()),
+                rpe: Some(8),
+                ..ActivityEdit::default()
+            };
+            assert_eq!(
+                join_typed(&mut engine, &fit, &typed).as_deref(),
+                Some(watch_row.as_str())
+            );
+
+            let phone = engine.part_lift(&watch_row).unwrap();
+
+            assert_eq!(
+                edits::of(&engine.db, &watch_row).unwrap().edited,
+                ActivityEdit::default()
+            );
+            assert_eq!(edits::of(&engine.db, &phone).unwrap().edited, typed);
+        }
+
+        /// Scenario: the watch's row already carried the athlete's own name
+        /// and effort, the typed values filled only the notes, and the pair
+        /// is parted.
+        ///
+        /// Expected behaviour: the name and effort stay on the watch's row;
+        /// only the notes go back.
+        #[test]
+        fn parting_a_lift_joined_at_save_keeps_what_was_edited_before() {
+            use crate::persistence::activity::edits::{self, ActivityEdit};
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let watch_row = store_watch_at(&mut engine, 9001, START, 600);
+            engine
+                .set_activity_edit(
+                    &watch_row,
+                    &ActivityEdit {
+                        name: Some("Kept".into()),
+                        rpe: Some(3),
+                        ..ActivityEdit::default()
+                    },
+                )
+                .unwrap();
+            let fit = finish_on_phone(&engine, dir.path(), START + 180);
+            let typed = ActivityEdit {
+                name: Some("Typed".into()),
+                description: Some("Notes".into()),
+                rpe: Some(9),
+                ..ActivityEdit::default()
+            };
+            join_typed(&mut engine, &fit, &typed);
+
+            let phone = engine.part_lift(&watch_row).unwrap();
+
+            let watch = edits::of(&engine.db, &watch_row).unwrap().edited;
+            assert_eq!(watch.name.as_deref(), Some("Kept"));
+            assert_eq!(watch.rpe, Some(3));
+            assert_eq!(watch.description, None);
+            let phone = edits::of(&engine.db, &phone).unwrap().edited;
+            assert_eq!(phone.description.as_deref(), Some("Notes"));
+            assert_eq!(phone.name, None);
         }
 
         #[test]

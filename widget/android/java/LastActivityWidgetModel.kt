@@ -90,7 +90,14 @@ object LastActivityWidget {
       else -> SummarySize.MEDIUM
     }
 
-  fun content(snap: WidgetSnapshot, size: SummarySize): LastActivityContent? {
+  /** The phone's current local day, whole days since 1970-01-01. */
+  fun localToday(): Long = java.time.LocalDate.now().toEpochDay()
+
+  fun content(
+    snap: WidgetSnapshot,
+    size: SummarySize,
+    today: Long = localToday(),
+  ): LastActivityContent? {
     val latest = snap.latest ?: return null
     val headline = latest.headline
     val leads = headline != null
@@ -117,7 +124,7 @@ object LastActivityWidget {
       load = if (large && headline?.kind != "load") latest.loadText else null,
       form = if (large) formChange(snap) else null,
       date =
-        if (!short && (small || large || !leads)) latest.dateLabel.takeIf { it.isNotEmpty() }
+        if (!short && (small || large || !leads)) latest.dayWord(today).takeIf { it.isNotEmpty() }
         else null,
       isPr = latest.isPr,
     )

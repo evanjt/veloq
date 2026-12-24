@@ -7,8 +7,8 @@
 //! without repeating or skipping a row.
 
 use super::{
-    FfiFailureCursor, FfiJobFailureCount, FfiJobFailureReason as Reason, job_failure_activities,
-    job_failures, reason_of,
+    FfiFailedKind as Kind, FfiFailureCursor, FfiJobFailureCount, FfiJobFailureReason as Reason,
+    job_failure_activities, job_failures, reason_of,
 };
 use crate::persistence::PersistentEngine;
 use crate::persistence::TrackRefusalKind;
@@ -462,6 +462,7 @@ fn activities_under_a_reason_come_newest_first_and_pages_neither_repeat_nor_skip
     assert_eq!(seen[0].name, "Ride t4");
     assert_eq!(seen[0].start_date_local, "2026-03-09T07:00:00");
     assert_eq!(seen[0].sport, "Ride");
+    assert!(seen.iter().all(|row| row.kind == Kind::Activity));
 }
 
 #[test]
@@ -552,6 +553,8 @@ fn failed_import_files_read_by_reason_under_their_file_names() {
     let names: Vec<_> = rows.iter().map(|row| row.name.as_str()).collect();
     assert_eq!(names, vec!["b.fit", "a.fit"]);
     assert_eq!(rows[0].activity_id, "rides/b.fit");
+    // A file names no activity, so the row must say so rather than let a press guess one.
+    assert!(rows.iter().all(|row| row.kind == Kind::File));
 }
 
 #[test]
@@ -646,4 +649,5 @@ fn garmin_rides_given_up_read_as_a_group_and_a_ride_still_tried_does_not() {
     .unwrap();
     let ids: Vec<_> = rows.iter().map(|row| row.activity_id.as_str()).collect();
     assert_eq!(ids, vec!["13", "11"]);
+    assert!(rows.iter().all(|row| row.kind == Kind::GarminRide));
 }

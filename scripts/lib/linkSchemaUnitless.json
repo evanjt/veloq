@@ -30,7 +30,6 @@
   "FfiLinkLeanRow.cadence",
   "FfiLinkLeanRow.effort",
   "FfiLinkLeanRow.feel",
-  "FfiLinkLeanRow.intensity",
   "FfiLinkRangeAsk.from",
   "FfiLinkRangeAsk.to",
   "FfiLinkedConnection.endedAt",

@@ -13,6 +13,7 @@ import { render, fireEvent, waitFor, act } from '@testing-library/react-native';
 
 import {
   ExportPrivacyRow,
+  HomePrivacyRow,
   endpointSharePercent,
 } from '@/features/settings/components/ExportPrivacyRow';
 import { getEngine } from '@/shared/native/engine';
@@ -58,6 +59,8 @@ jest.mock('react-i18next', () => ({
     },
   }),
 }));
+
+jest.mock('@/shared/app/sheetRequest', () => ({ useSheetOpener: () => jest.fn() }));
 
 const mockOpenExplainer = jest.fn();
 jest.mock('@/shared/app/explainer', () => ({
@@ -232,6 +235,81 @@ describe('the export privacy row', () => {
     expect(await describedRadius(tree)).toContain('"radius":"500 m"');
     await fireEvent.press(tree.getByTestId('export-privacy-switch'));
     await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('500'));
+  });
+
+  it('keeps a 500 m radius through a switch off and back on', async () => {
+    const { settings } = engineWith();
+    settings.set('__export_home_lat', String(HOME.latitude));
+    settings.set('__export_home_lng', String(HOME.longitude));
+    settings.set('__export_privacy_radius_m', '500');
+    const tree = await render(<ExportPrivacyRow />);
+    await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
+
+    await fireEvent.press(tree.getByTestId('export-privacy-switch'));
+    await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('0'));
+    await fireEvent.press(tree.getByTestId('export-privacy-switch'));
+
+    await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('500'));
+  });
+
+  it('keeps the last radius after the sheet is closed and opened again', async () => {
+    const { settings } = engineWith();
+    settings.set('__export_home_lat', String(HOME.latitude));
+    settings.set('__export_home_lng', String(HOME.longitude));
+    settings.set('__export_privacy_radius_m', '500');
+    const first = await render(<ExportPrivacyRow />);
+    await waitFor(() => expect(first.getByTestId('export-privacy-switch')).toBeTruthy());
+    await fireEvent.press(first.getByTestId('export-privacy-switch'));
+    await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('0'));
+    first.unmount();
+
+    const second = await render(<ExportPrivacyRow />);
+    await waitFor(() => expect(second.getByTestId('export-privacy-switch')).toBeTruthy());
+    await fireEvent.press(second.getByTestId('export-privacy-switch'));
+
+    await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('500'));
+  });
+
+  describe('after choosing to leave the start and end out with no home', () => {
+    const chosenWithNoHome = () => {
+      const stub = engineWith();
+      stub.settings.set('__export_privacy_radius_m', '250');
+      stub.settings.set('__export_home_chosen', '1');
+      return stub;
+    };
+
+    it('reads the trim on the nav row rather than Not set', async () => {
+      chosenWithNoHome();
+      const tree = await render(<HomePrivacyRow />);
+      expect(await tree.findByText(/settings\.exportPrivacyEndsLeftOut/)).toBeTruthy();
+      expect(tree.queryByText('settings.exportPrivacyNotSet')).toBeNull();
+    });
+
+    it('leaves the switch on and free to turn the trim off', async () => {
+      const { settings } = chosenWithNoHome();
+      const tree = await render(<ExportPrivacyRow />);
+      await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
+      expect(tree.getByTestId('export-privacy-switch').props.accessibilityState).toMatchObject({
+        checked: true,
+        disabled: false,
+      });
+
+      await fireEvent.press(tree.getByTestId('export-privacy-switch'));
+
+      await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('0'));
+    });
+  });
+
+  it('does not say nothing is trimmed when a home is set and no radius was ever chosen', async () => {
+    const { settings } = engineWith();
+    settings.set('__export_home_lat', String(HOME.latitude));
+    settings.set('__export_home_lng', String(HOME.longitude));
+    const tree = await render(<ExportPrivacyRow />);
+    await waitFor(() => expect(tree.getByTestId('export-privacy-count')).toBeTruthy());
+
+    expect(JSON.stringify(tree.getByTestId('export-privacy-count').props.children)).not.toContain(
+      'exportPrivacyNothingTrimmed'
+    );
   });
 
   it('never rounds a non-zero share down to zero', () => {

@@ -444,8 +444,11 @@ export async function clearRecordingBackup(
  *
  * - A backup a release before the library id keyed by the athlete. Files are
  *   found by name on disk, not from the athlete id, because a credential that
- *   has expired has already let that id go. Runs on every launch until it
- *   settles, whatever the ownerless adoption has done.
+ *   has expired has already let that id go. Only the files naming the
+ *   library's own intervals.icu account are adopted, and with no account
+ *   recorded only when every file names one athlete. The rest stay on disk,
+ *   not offered. Runs on every launch until it settles, whatever the
+ *   ownerless adoption has done.
  * - A backup with no owner, from a build before the athlete stamp. The ride
  *   belongs to the library it was written beside. It settles once: a library
  *   named later is not the one the ride was recorded beside.
@@ -454,9 +457,10 @@ export async function clearRecordingBackup(
  * retries. Nothing is deleted until its copy reads back.
  */
 export async function adoptOwnerlessRecordingBackup(
-  libraryId: () => Promise<string | null>
+  libraryId: () => Promise<string | null>,
+  libraryAccount: () => string | null = () => null
 ): Promise<void> {
-  await adoptAthleteKeyedBackups(libraryId);
+  await adoptAthleteKeyedBackups(libraryId, libraryAccount);
   await adoptOwnerlessBackup(libraryId);
 }
 
@@ -465,7 +469,20 @@ function isAthleteKeyedBackup(name: string): boolean {
   return match !== null && !SET_ASIDE_SUFFIX.test(match[1] ?? '');
 }
 
-async function adoptAthleteKeyedBackups(libraryId: () => Promise<string | null>): Promise<void> {
+function athleteOfFile(name: string): string {
+  const raw = ATHLETE_KEYED_FILE.exec(name)?.[1] ?? name;
+  try {
+    return decodeURIComponent(raw);
+  } catch {
+    // empty-on-error: a name that does not decode is its own athlete as written.
+    return raw;
+  }
+}
+
+async function adoptAthleteKeyedBackups(
+  libraryId: () => Promise<string | null>,
+  libraryAccount: () => string | null
+): Promise<void> {
   try {
     if (await AsyncStorage.getItem(ATHLETE_KEYED_SETTLED_KEY)) return;
   } catch {
@@ -479,9 +496,12 @@ async function adoptAthleteKeyedBackups(libraryId: () => Promise<string | null>)
     if (!owner) return;
     const target = backupPath(owner);
     await prepareDraftFolder(target);
-    for (const name of athleteFiles) {
-      const source = documentFile(name);
-      if (source !== target) await moveAthleteKeyedBackup(source, owner);
+    const candidates = athleteFiles.filter((name) => documentFile(name) !== target);
+    const account = libraryAccount();
+    const sole = new Set(candidates.map(athleteOfFile)).size === 1;
+    for (const name of candidates) {
+      if (account ? athleteOfFile(name) !== account : !sole) continue;
+      await moveAthleteKeyedBackup(documentFile(name), owner);
     }
     await AsyncStorage.setItem(ATHLETE_KEYED_SETTLED_KEY, '1');
   } catch (error) {

@@ -1,15 +1,17 @@
 /**
  * Scenario: the freshness check regenerates the bindings into a scratch directory.
  * Expected behaviour: the directory sits under the repository root, where the
- * ignore rule covers it, and is removed afterwards; matching bindings pass and
- * a differing file is named.
+ * ignore rule covers it, and is removed afterwards, including when a signal
+ * stops the run; lint never reads it; matching bindings pass and a differing
+ * file is named.
  */
-import { spawnSync } from 'child_process';
+import { spawn, spawnSync } from 'child_process';
 import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
 import { gitFreeEnv } from '../__shared__/gitFixture';
+import { lintSource } from '../__shared__/lintSource';
 import { fileText } from '../__shared__/scriptFixture';
 
 const repo = path.join(__dirname, '../../..');
@@ -126,4 +128,63 @@ describe('check-bindings-fresh', () => {
     expect(r.status).toBe(1);
     expect(r.stderr).not.toContain('not judged');
   });
+
+  it('removes its scratch directory when a signal stops the run', async () => {
+    const root = fixture();
+    const log = `${root}.log`;
+    // Writes where it was told, makes the scratch directory's first folder, then runs until stopped.
+    fs.writeFileSync(
+      path.join(root, 'bin/npm'),
+      '#!/bin/sh\nout="$6"\necho "$out" > "$FIXTURE_LOG"\nmkdir -p "$out/src/generated"\nsleep 30\n',
+      { mode: 0o755 }
+    );
+    const child = spawn('node', [script, '--root', root], {
+      env: {
+        ...gitFreeEnv(),
+        PATH: `${path.join(root, 'bin')}:${process.env.PATH}`,
+        FIXTURE_LOG: log,
+      },
+      stdio: 'ignore',
+    });
+    const exited = new Promise<void>((resolve) => child.once('exit', () => resolve()));
+    try {
+      await waitUntil(() => {
+        const out = fs.existsSync(log) ? fileText(log).trim() : '';
+        return out !== '' && fs.existsSync(path.join(out, 'src/generated'));
+      });
+      const scratch = fileText(log).trim();
+      child.kill('SIGTERM');
+      await exited;
+      expect(fs.existsSync(scratch)).toBe(false);
+    } finally {
+      if (child.exitCode === null && child.signalCode === null) child.kill('SIGKILL');
+      fs.rmSync(root, { recursive: true, force: true });
+    }
+  });
+
+  describe('the scratch directory is not linted', () => {
+    const WARNING_SOURCE =
+      'export const first = [1][0]!;\nexport function log(x: number) {\n  console.log(x);\n}\n';
+
+    it('is not linted under the repository root', async () => {
+      expect(await lintSource(WARNING_SOURCE, '.bindings-fresh-x/src/generated/veloqrs.ts')).toBe(
+        '[]'
+      );
+    });
+
+    it('is still linted when source only looks like the scratch name', async () => {
+      const messages = await lintSource(WARNING_SOURCE, 'src/bindingsFreshFixture.ts');
+      expect(messages).toContain('no-console');
+      expect(messages).toContain('no-non-null-assertion');
+    });
+  });
 });
+
+/** Resolves once `ready` holds, polling every 20 ms, and rejects after `ms`. */
+async function waitUntil(ready: () => boolean, ms = 15_000): Promise<void> {
+  const deadline = Date.now() + ms;
+  while (!ready()) {
+    if (Date.now() > deadline) throw new Error('timed out waiting for the generator to start');
+    await new Promise((resolve) => setTimeout(resolve, 20));
+  }
+}

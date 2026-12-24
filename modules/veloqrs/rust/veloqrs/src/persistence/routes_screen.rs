@@ -95,16 +95,24 @@ pub(super) fn activity_date_span(conn: &Connection) -> (Option<i64>, Option<i64>
 
 /// The shortest and longest section the list can show: every one not removed,
 /// whatever the sport, search or filters, so the range the athlete drags does
-/// not move as they drag it.
-fn section_length_bounds(conn: &Connection) -> (Option<f64>, Option<f64>) {
-    conn.query_row(
-        "SELECT MIN(distance_meters), MAX(distance_meters) FROM sections
-         WHERE COALESCE(disabled, 0) = 0 AND superseded_by IS NULL
-           AND distance_meters IS NOT NULL",
-        [],
-        |row| Ok((row.get(0)?, row.get(1)?)),
-    )
-    .unwrap_or((None, None))
+/// not move as they drag it. Each end is the first row of the live sections'
+/// length index in order, named because the planner would rather look up the
+/// sections nothing superseded and sort every one of them.
+pub(super) fn section_length_bounds(conn: &Connection) -> (Option<f64>, Option<f64>) {
+    let end = |order: &str| -> Option<f64> {
+        conn.query_row(
+            &format!(
+                "SELECT distance_meters FROM sections INDEXED BY idx_sections_live_distance
+                 WHERE COALESCE(disabled, 0) = 0 AND superseded_by IS NULL
+                   AND distance_meters IS NOT NULL
+                 ORDER BY distance_meters {order} LIMIT 1"
+            ),
+            [],
+            |row| row.get(0),
+        )
+        .ok()
+    };
+    (end("ASC"), end("DESC"))
 }
 
 /// What the route filters are drawn over: every route the minimum leaves,
@@ -126,15 +134,18 @@ const ROUTE_LEAVES_MINIMUM: &str = "COALESCE(g.activity_count,
                             THEN json_array_length(g.activity_ids) END) >= ?1";
 
 /// A route's climb per kilometre, read from its representative: none under a
-/// kilometre, where the figure means nothing. The filter and the bounds it is
-/// drawn over both read it here.
+/// kilometre, where the figure means nothing. The filter reads it here, and
+/// the stored figure the bounds are drawn over is kept by the same rule.
 fn route_climb_per_km(climb: f64, distance: Option<f64>) -> Option<f64> {
     distance
         .filter(|metres| *metres >= 1_000.0)
         .map(|metres| climb / (metres / 1_000.0))
 }
 
-fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> RouteBounds {
+pub(super) fn route_catalogue_bounds(
+    conn: &Connection,
+    min_group_activity_count: u32,
+) -> RouteBounds {
     // Each end is the first row of an index in order, so the read steps past
     // only the routes the minimum takes out, whatever the library holds.
     let end = |column: &str, index: &str, order: &str| -> Option<f64> {
@@ -155,30 +166,7 @@ fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> R
     };
     let length_m = span("length_m", "idx_route_figures_length");
     let usual_time_s = span("usual_time_s", "idx_route_figures_usual_time");
-    let climb_per_km = {
-        let representatives: Vec<String> = conn
-            .prepare(
-                "SELECT representative_id FROM route_groups
-                 WHERE COALESCE(activity_count,
-                                CASE WHEN json_valid(activity_ids)
-                                     THEN json_array_length(activity_ids) END) >= ?1",
-            )
-            .and_then(|mut stmt| {
-                stmt.query_map(params![min_group_activity_count], |row| row.get(0))
-                    .map(|rows| rows.flatten().collect())
-            })
-            .unwrap_or_default();
-        let ids: Vec<&str> = representatives.iter().map(String::as_str).collect();
-        let figures: Vec<f64> = routes::pooled::body_climbs(conn, &ids)
-            .into_values()
-            .filter_map(|(climb, distance)| route_climb_per_km(climb, distance))
-            .collect();
-        figures
-            .iter()
-            .copied()
-            .reduce(f64::min)
-            .zip(figures.iter().copied().reduce(f64::max))
-    };
+    let climb_per_km = span("climb_per_km", "idx_route_figures_climb_per_km");
     // The sports are the distinct keys of an index, walked one key at a time
     // so the read steps once per sport and not once per route.
     let sports: Vec<String> = conn
@@ -222,14 +210,14 @@ fn route_catalogue_bounds(conn: &Connection, min_group_activity_count: u32) -> R
     }
 }
 
-/// The median moving time of the attempts in the chosen families, every family
-/// when none is chosen. `None` when none is in them.
+/// The median moving time of the counted attempts in the chosen families,
+/// every family when none is chosen. `None` when none is in them.
 fn usual_time(
     attempts: &[routes::pooled::RouteAttempt],
     families: &[crate::FfiSportFamily],
 ) -> Option<f64> {
-    let mut times: Vec<i64> = attempts
-        .iter()
+    let mut times: Vec<i64> = routes::pooled::counted_attempts(attempts)
+        .into_iter()
         .filter(|a| {
             families.is_empty() || families.contains(&crate::FfiSportFamily::of(&a.sport_type))
         })
@@ -262,34 +250,19 @@ fn last_done(
 /// direction before the reverse, and only attempts within the usual distance
 /// band of their sport and direction. A partial match never counts.
 fn best_time(attempts: &[routes::pooled::RouteAttempt]) -> Option<i64> {
-    use std::collections::HashMap;
     let mut timed = attempts
         .iter()
         .filter(|a| a.moving_time > 0 && a.distance > 0.0);
     let sport = &timed.next()?.sport_type;
-    if !attempts
-        .iter()
-        .filter(|a| a.moving_time > 0 && a.distance > 0.0)
-        .all(|a| &a.sport_type == sport)
-    {
+    if !timed.all(|a| &a.sport_type == sport) {
         return None;
     }
-    let mut buckets: HashMap<tracematch::Direction, Vec<&routes::pooled::RouteAttempt>> =
-        HashMap::new();
-    for attempt in attempts
-        .iter()
-        .filter(|a| a.moving_time > 0 && a.distance > 0.0)
-    {
-        buckets.entry(attempt.direction).or_default().push(attempt);
-    }
+    let counted = routes::pooled::counted_attempts(attempts);
     let fastest = |direction| {
-        let own = buckets.get(&direction)?;
-        let distances: Vec<f64> = own.iter().map(|a| a.distance).collect();
-        own.iter()
-            .zip(crate::persistence::records::counted_for_route_record(
-                sport, &distances,
-            ))
-            .filter_map(|(a, counted)| counted.then_some(a.moving_time))
+        counted
+            .iter()
+            .filter(|a| a.direction == direction)
+            .map(|a| a.moving_time)
             .min()
     };
     fastest(tracematch::Direction::Same).or_else(|| fastest(tracematch::Direction::Reverse))

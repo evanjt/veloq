@@ -29,6 +29,9 @@ import {
   type ViewStyle,
 } from 'react-native';
 import { useTranslation } from 'react-i18next';
+
+import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
+import { useChartSurface } from './chartSurfaceContext';
 import {
   Gesture,
   type GestureType,
@@ -459,8 +462,15 @@ export function useChartGestures<T>(options: ChartGestureOptions<T>): ChartGestu
     [t]
   );
 
+  const surface = useChartSurface();
+  const claim = surface?.claim;
+  useEffect(() => (steppable && claim ? claim() : undefined), [steppable, claim]);
+  const surfaceSummary = surface?.summary;
+  const surfaceShowData = surface?.showData ?? null;
+
   const accessibilityProps = useMemo<ChartAccessibilityProps>(() => {
-    const extra = actions ?? [];
+    const own = actions ?? [];
+    const extra = surfaceShowData && steppable ? [...own, surfaceShowData] : own;
     if (!steppable) {
       if (extra.length === 0) return {};
       return { accessible: true, accessibilityLabel, ...accessibleActions(extra) };
@@ -478,7 +488,7 @@ export function useChartGestures<T>(options: ChartGestureOptions<T>): ChartGestu
     return {
       accessible: true,
       accessibilityRole: 'adjustable',
-      accessibilityLabel,
+      accessibilityLabel: composeAccessibilityLabel(accessibilityLabel, surfaceSummary),
       ...(valueText !== undefined ? { accessibilityValue: { ...range, text: valueText } } : {}),
       accessibilityActions: [
         { name: 'increment' },
@@ -503,6 +513,8 @@ export function useChartGestures<T>(options: ChartGestureOptions<T>): ChartGestu
     pageLabels,
     stepBy,
     actions,
+    surfaceSummary,
+    surfaceShowData,
   ]);
 
   // Priority: the finger, then a sibling chart, then a step, then whatever the screen set.

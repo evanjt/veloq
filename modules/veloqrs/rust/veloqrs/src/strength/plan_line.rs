@@ -5,7 +5,10 @@
 //! "18.5kg", "40 lb", "12/10/8", "3x10", "3 sets of 10", "60 sec", "2 min". After a set count a
 //! duration is each set's ("3x60s") and a rep range plans its lower number ("3x8-12"). A rest
 //! word beside a time is the rest ("rest 90s", "90s rest"). "per hand" or "each arm" means a
-//! dumbbell in each hand. A line that does not read is returned as a note.
+//! dumbbell in each hand. A line may hold several blocks, each with its own sets and weight:
+//! "3x10 16kg, 2x8 20kg" is two. A weight belongs to the block before it, and one before any block
+//! belongs to the first. A line that does not read, or holds a weight it cannot tie to a block, is
+//! returned as a note.
 
 use super::catalogue::{self, Exercise};
 use super::labels;
@@ -229,6 +232,84 @@ enum PerSet {
     Duration(f64),
 }
 
+/// The sets one block of a line names: `count` sets of one rep count or one duration, or one set
+/// for each rep count of a list such as 12/10/8.
+#[derive(Debug, Clone, PartialEq)]
+enum BlockSets {
+    Repeated { count: u32, per_set: PerSet },
+    Listed(Vec<u32>),
+}
+
+/// One block of a line: the sets it names, and the weight the line gives them.
+#[derive(Debug, Clone, PartialEq)]
+struct Block {
+    sets: BlockSets,
+    weight_kg: Option<f64>,
+}
+
+impl Block {
+    fn planned_sets(&self) -> Vec<PlannedSet> {
+        let weight_kg = self.weight_kg;
+        match &self.sets {
+            BlockSets::Listed(counts) => counts
+                .iter()
+                .map(|&reps| PlannedSet {
+                    reps: Some(reps),
+                    weight_kg,
+                    duration_secs: None,
+                })
+                .collect(),
+            BlockSets::Repeated {
+                count,
+                per_set: PerSet::Reps(reps),
+            } => vec![
+                PlannedSet {
+                    reps: Some(*reps),
+                    weight_kg,
+                    duration_secs: None,
+                };
+                *count as usize
+            ],
+            BlockSets::Repeated {
+                count,
+                per_set: PerSet::Duration(secs),
+            } => vec![
+                PlannedSet {
+                    reps: None,
+                    weight_kg,
+                    duration_secs: Some(*secs),
+                };
+                *count as usize
+            ],
+        }
+    }
+}
+
+/// Adds a block. A weight read before any block belongs to the first one, so it is taken here.
+fn push_block(blocks: &mut Vec<Block>, leading_weight: &mut Option<f64>, sets: BlockSets) {
+    blocks.push(Block {
+        sets,
+        weight_kg: leading_weight.take(),
+    });
+}
+
+/// Places a weight. It belongs to the block before it when that block has none yet. A weight
+/// with no block before it waits for the first block. Any other weight cannot be tied to one
+/// block, so it is left over.
+fn place_weight(
+    blocks: &mut [Block],
+    leading_weight: &mut Option<f64>,
+    weight_kg: f64,
+    leftover_numbers: &mut Vec<f64>,
+) {
+    match blocks.last_mut() {
+        Some(block) if block.weight_kg.is_none() => block.weight_kg = Some(weight_kg),
+        Some(_) => leftover_numbers.push(weight_kg),
+        None if leading_weight.is_none() => *leading_weight = Some(weight_kg),
+        None => leftover_numbers.push(weight_kg),
+    }
+}
+
 /// Reads what follows a set count, from the number at `at`: a duration when a time unit follows
 /// it, the lower number of a range when a dash and a second number follow it, else one rep
 /// count. Returns the value and the index after the tokens it used.
@@ -269,12 +350,10 @@ fn whole(value: f64) -> Option<u32> {
 
 fn read_numbers(tokens: &[Token]) -> Option<NumbersRead> {
     let mut used = vec![false; tokens.len()];
-    let mut weight_kg = None;
+    let mut blocks: Vec<Block> = Vec::new();
+    let mut leading_weight: Option<f64> = None;
     let mut rest_secs: Option<f64> = None;
     let mut loose_durations: Vec<f64> = Vec::new();
-    let mut rep_counts: Vec<u32> = Vec::new();
-    let mut set_count = None;
-    let mut set_duration = None;
     let mut per_hand = false;
     let mut leftover_numbers = Vec::new();
     let word = |i: usize| match tokens.get(i) {
@@ -315,11 +394,9 @@ fn read_numbers(tokens: &[Token]) -> Option<NumbersRead> {
                 };
                 if let Some(at) = per_set_index {
                     let (per_set, end) = per_set_at(tokens, at)?;
-                    set_count = Some(whole(n)?);
-                    match per_set {
-                        PerSet::Reps(reps) => rep_counts = vec![reps],
-                        PerSet::Duration(secs) => set_duration = Some(secs),
-                    }
+                    let count = whole(n)?;
+                    let sets = BlockSets::Repeated { count, per_set };
+                    push_block(&mut blocks, &mut leading_weight, sets);
                     used[i..end].fill(true);
                     i = end;
                     continue;
@@ -336,7 +413,7 @@ fn read_numbers(tokens: &[Token]) -> Option<NumbersRead> {
                         j += 2;
                     }
                     used[i..j].fill(true);
-                    rep_counts = counts;
+                    push_block(&mut blocks, &mut leading_weight, BlockSets::Listed(counts));
                     i = j;
                     continue;
                 }
@@ -359,11 +436,22 @@ fn read_numbers(tokens: &[Token]) -> Option<NumbersRead> {
                     continue;
                 }
                 match word(i + 1) {
-                    Some("kg" | "kgs" | "kilo" | "kilos") => weight_kg = Some(n),
-                    Some("lb" | "lbs" | "pound" | "pounds") => {
-                        weight_kg = Some(stored_weight_kg(n, WeightUnit::Pound))
+                    Some("kg" | "kgs" | "kilo" | "kilos") => {
+                        place_weight(&mut blocks, &mut leading_weight, n, &mut leftover_numbers)
                     }
-                    Some("rep" | "reps") => rep_counts = vec![whole(n)?],
+                    Some("lb" | "lbs" | "pound" | "pounds") => place_weight(
+                        &mut blocks,
+                        &mut leading_weight,
+                        stored_weight_kg(n, WeightUnit::Pound),
+                        &mut leftover_numbers,
+                    ),
+                    Some("rep" | "reps") => {
+                        let sets = BlockSets::Repeated {
+                            count: 1,
+                            per_set: PerSet::Reps(whole(n)?),
+                        };
+                        push_block(&mut blocks, &mut leading_weight, sets);
+                    }
                     _ => {
                         leftover_numbers.push(n);
                         i += 1;
@@ -378,7 +466,7 @@ fn read_numbers(tokens: &[Token]) -> Option<NumbersRead> {
     }
     // A duration with no set count and no rep count is the line's one set. Any other
     // duration is one the reader cannot place.
-    let set_structure = !rep_counts.is_empty() || set_duration.is_some();
+    let set_structure = !blocks.is_empty();
     let duration_secs = match loose_durations.as_slice() {
         [] => None,
         [secs] if !set_structure => Some(*secs),
@@ -397,37 +485,14 @@ fn read_numbers(tokens: &[Token]) -> Option<NumbersRead> {
             }
         },
     };
-    let sets = if rep_counts.len() > 1 {
-        rep_counts
-            .iter()
-            .map(|&reps| PlannedSet {
-                reps: Some(reps),
-                weight_kg,
-                duration_secs: None,
-            })
-            .collect()
-    } else if let Some(&reps) = rep_counts.first() {
-        vec![
-            PlannedSet {
-                reps: Some(reps),
-                weight_kg,
-                duration_secs: None,
-            };
-            set_count.unwrap_or(1) as usize
-        ]
-    } else if let Some(secs) = set_duration {
-        vec![
-            PlannedSet {
-                reps: None,
-                weight_kg,
-                duration_secs: Some(secs),
-            };
-            set_count.unwrap_or(1) as usize
-        ]
-    } else if duration_secs.is_some() || weight_kg.is_some() {
+    // Each block's sets follow in the order the line gives them. With no block, a weight or a
+    // loose duration is the line's one set.
+    let sets: Vec<PlannedSet> = if set_structure {
+        blocks.iter().flat_map(Block::planned_sets).collect()
+    } else if duration_secs.is_some() || leading_weight.is_some() {
         vec![PlannedSet {
             reps: None,
-            weight_kg,
+            weight_kg: leading_weight,
             duration_secs,
         }]
     } else {
@@ -564,6 +629,54 @@ mod tests {
         ];
         for (label, line) in cases {
             assert!(matches!(read(line), PlanLineReading::Note(_)), "{label}");
+        }
+    }
+
+    #[test]
+    fn each_block_of_a_line_keeps_its_own_sets_and_weight() {
+        // A block's weight is the one after it, and a second block does not replace the first.
+        let read = exercise("Goblet squat 3x10 16kg, 2x8 20kg");
+        assert_eq!(read.label_key, "goblet_squat");
+        let mut expected = vec![set(10, 16.0); 3];
+        expected.extend(vec![set(8, 20.0); 2]);
+        assert_eq!(read.sets, expected);
+    }
+
+    #[test]
+    fn a_leading_weight_belongs_to_the_first_block() {
+        let read = exercise("Goblet squat 16kg 3x10, 2x8 20kg");
+        let mut expected = vec![set(10, 16.0); 3];
+        expected.extend(vec![set(8, 20.0); 2]);
+        assert_eq!(read.sets, expected);
+    }
+
+    #[test]
+    fn blocks_of_a_list_and_a_duration_each_keep_their_own_sets() {
+        let mut expected = vec![set(10, 16.0); 3];
+        expected.extend([set(12, 20.0), set(10, 20.0), set(8, 20.0)]);
+        assert_eq!(
+            exercise("Goblet squat 3x10 16kg, 12/10/8 20kg").sets,
+            expected
+        );
+        let timed = |secs: f64| PlannedSet {
+            reps: None,
+            weight_kg: None,
+            duration_secs: Some(secs),
+        };
+        let mut plank = vec![timed(60.0); 3];
+        plank.extend(vec![timed(30.0); 2]);
+        assert_eq!(exercise("Plank 3x60s, 2x30s").sets, plank);
+    }
+
+    #[test]
+    fn a_weight_that_cannot_be_tied_to_one_block_keeps_the_line_a_note() {
+        // A second weight after a block that has one, or with no block to take it.
+        for line in [
+            "Goblet squat 16kg 3x10 20kg",
+            "Goblet squat 3x10 16kg 20kg",
+            "Goblet squat 16kg 20kg",
+        ] {
+            assert!(matches!(read(line), PlanLineReading::Note(_)), "{line:?}");
         }
     }
 

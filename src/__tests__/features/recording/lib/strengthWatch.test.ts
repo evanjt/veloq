@@ -16,6 +16,7 @@ import {
   restartWatchLink,
   stopStrengthWatch,
 } from '@/features/recording/lib/strengthWatch';
+import { LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 import {
   addWatchMessageListener,
   holdWatchPage,
@@ -232,5 +233,68 @@ describe('the lift screen install', () => {
     onWatchMessage({ k: 'hello', v: 1, field: 'sets', app: '0.5.0' });
     onWatchMessage({ k: 'lap', v: 1 });
     expect(reads).toHaveBeenCalledTimes(2);
+  });
+
+  it('does not tell the engine a lift screen the watch never answered is missing', async () => {
+    (startWatchLink as jest.Mock).mockReturnValueOnce({ state: 'connected', heldLocked: false });
+    (readWatchInfo as jest.Mock).mockResolvedValueOnce({
+      watchName: 'Fenix 7',
+      installed: { [LIFT_FIELD_APP_ID]: false },
+      versions: {},
+      unknown: [LIFT_FIELD_APP_ID],
+    });
+    followStrengthWatch();
+    await jest.advanceTimersByTimeAsync(0);
+
+    const last = () => (strength.watchStatus as jest.Mock).mock.calls.at(-1)?.[0];
+    expect(last()).not.toHaveProperty('liftFieldInstalled');
+    expect(getStrengthWatchView().fields).toEqual({
+      installed: { [LIFT_FIELD_APP_ID]: false },
+      versions: {},
+      unknown: [LIFT_FIELD_APP_ID],
+    });
+  });
+
+  it('still tells the engine a lift screen the watch answered as missing is missing', async () => {
+    (startWatchLink as jest.Mock).mockReturnValueOnce({ state: 'connected', heldLocked: false });
+    (readWatchInfo as jest.Mock).mockResolvedValueOnce({
+      watchName: 'Fenix 7',
+      installed: { [LIFT_FIELD_APP_ID]: false },
+      versions: {},
+      unknown: [],
+    });
+    followStrengthWatch();
+    await jest.advanceTimersByTimeAsync(0);
+
+    const last = () => (strength.watchStatus as jest.Mock).mock.calls.at(-1)?.[0];
+    expect(last().liftFieldInstalled).toBe(false);
+  });
+
+  it('keeps the answer it had when a later read misses the lift screen', async () => {
+    (startWatchLink as jest.Mock).mockReturnValueOnce({ state: 'connected', heldLocked: false });
+    (readWatchInfo as jest.Mock).mockResolvedValueOnce({
+      watchName: 'Fenix 7',
+      installed: { [LIFT_FIELD_APP_ID]: true },
+      versions: {},
+      unknown: [],
+    });
+    followStrengthWatch();
+    await jest.advanceTimersByTimeAsync(0);
+    const onWatchMessage: (message: Record<string, unknown>) => void = (
+      addWatchMessageListener as jest.Mock
+    ).mock.calls.at(-1)?.[0];
+
+    (readWatchInfo as jest.Mock).mockResolvedValueOnce({
+      watchName: 'Fenix 7',
+      installed: { [LIFT_FIELD_APP_ID]: false },
+      versions: {},
+      unknown: [LIFT_FIELD_APP_ID],
+    });
+    onWatchMessage({ k: 'hello', v: 1, id: 'lift-1', rev: 2 });
+    await jest.advanceTimersByTimeAsync(0);
+
+    const last = () => (strength.watchStatus as jest.Mock).mock.calls.at(-1)?.[0];
+    expect(last().liftFieldInstalled).toBe(true);
+    expect(getStrengthWatchView().fields?.unknown).toEqual([LIFT_FIELD_APP_ID]);
   });
 });

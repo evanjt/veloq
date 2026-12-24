@@ -145,6 +145,27 @@ describe('apiReferenceSite', () => {
     expect(readFileSync(join(site, `connect/v${protocol}/schema.json`))).toEqual(committed);
   }, 60_000);
 
+  it('carries the licence text of every node_modules package the bundle was built from', () => {
+    const notices = readFileSync(join(site, 'connect/THIRD_PARTY_NOTICES.txt'), 'utf8');
+    for (const name of ['@mantine/core', 'dayjs']) {
+      expect(notices).toContain(`${name} `);
+    }
+    expect(notices).toContain('Permission is hereby granted');
+  }, 60_000);
+
+  it('reads the notice of each package off the metafile inputs', () => {
+    const script =
+      "import('./scripts/lib/licenceNotices.mjs').then((m) => {" +
+      "const mf = { inputs: { 'node_modules/@mantine/core/esm/a.mjs': {}, 'node_modules/dayjs/esm/index.js': {}, 'web/connect/boot.ts': {} } };" +
+      'process.stdout.write(JSON.stringify([m.bundledPackages(mf), m.licenceNotices(mf, process.cwd())]));})';
+    const [packages, text] = JSON.parse(
+      execFileSync(process.execPath, ['-e', script], { cwd: REPO, encoding: 'utf8' })
+    );
+    expect(packages).toEqual(['node_modules/@mantine/core', 'node_modules/dayjs']);
+    expect(text).toContain('@mantine/core ');
+    expect(text).toContain('dayjs ');
+  });
+
   it('resolves every veloq.fit link in the reference to a file of the site', () => {
     const missing = linksOf('api/index.html')
       .filter((url) => url.host === 'veloq.fit' && siteFile(url) === null)

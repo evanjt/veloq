@@ -208,6 +208,8 @@ pub(crate) fn store_record_dependency(
     engine
         .set_activity_metrics(vec![activity_metrics_row(*record, date)])
         .map_err(|e| e.to_string())?;
+    // The store leaves the judgement owed; the saved recording is one batch.
+    engine.settle_best_efforts_judgement();
     Ok(true)
 }
 

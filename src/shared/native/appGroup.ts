@@ -11,6 +11,7 @@ interface VeloqAppGroupModule {
   endBackgroundTask?(id: number): void;
   prepareEngineForSuspension?(deadlineMs: number): Promise<boolean>;
   resumeEngineForWake?(): boolean;
+  releaseEngineWake?(deadlineMs: number, stopNow: boolean): Promise<boolean>;
   addListener?(
     event: 'onBackgroundTaskExpired',
     listener: (event: { id: number }) => void
@@ -90,8 +91,9 @@ export function endBackgroundTask(id: number | null): void {
 }
 
 /**
- * Stop the engine writing and wait up to `deadlineMs` for the writes in flight
- * to end, resolving with whether none is left open. The native side calls the
+ * Stop the engine writing, unless a wake holds it open and stops it when it
+ * ends, and wait up to `deadlineMs` for the writes in flight to end, resolving
+ * with whether none is left open. The native side calls the
  * engine's own suspension entry off the main thread. Null where there is no
  * shared container to protect: on Android, or without the native module.
  */
@@ -103,7 +105,8 @@ export async function prepareEngineForSuspension(deadlineMs: number): Promise<bo
 
 /**
  * Open a suspended engine for a wake out of front, leaving the app marked as
- * in the background so the next `prepareEngineForSuspension` stops it again.
+ * in the background so the end of the last wake stops it again. Each call takes
+ * a hold that `releaseEngineWake` gives back.
  * Answers whether the engine is open; false where there is no native module,
  * which on iOS means the wake cannot read the library.
  */
@@ -116,4 +119,19 @@ export function resumeEngineForWake(): boolean {
     log.warn('could not open the engine for a wake:', e);
     return false;
   }
+}
+
+/**
+ * End a wake: give back its hold and stop the engine unless another wake still
+ * holds it, waiting up to `deadlineMs` for the writes in flight. `stopNow`
+ * stops it whatever else holds it, for a wake the system cut short. Null where
+ * there is no native module.
+ */
+export async function releaseEngineWake(
+  deadlineMs: number,
+  stopNow: boolean
+): Promise<boolean | null> {
+  const mod = appGroupModule();
+  if (!mod?.releaseEngineWake) return null;
+  return mod.releaseEngineWake(deadlineMs, stopNow);
 }

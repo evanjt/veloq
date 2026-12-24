@@ -186,6 +186,35 @@ describe('sign-out with an unregister already pending', () => {
   });
 });
 
+describe('sign-out with a request pending for another athlete', () => {
+  beforeEach(() => {
+    useAuthStore.setState({ athleteId: 'i999' });
+    useNotificationPreferences.setState({
+      enabled: true,
+      pendingUnregister: true,
+      pendingUnregisterAthleteId: 'i12345',
+    });
+  });
+
+  it('releases the athlete signing out, and the pending one beside it', async () => {
+    mockFetch.mockResolvedValue({ ok: true, status: 200 });
+
+    await useAuthStore.getState().clearCredentials();
+
+    const named = deleteCalls().map(([, init]) => JSON.parse(init.body).athleteId);
+    expect(named).toEqual(['i999', 'i12345']);
+    expect(useNotificationPreferences.getState().pendingUnregister).toBe(false);
+  });
+
+  it('keeps the signing-out athlete pending when its own release fails', async () => {
+    mockFetch.mockRejectedValue(new Error('offline'));
+
+    await useAuthStore.getState().clearCredentials();
+
+    expect(useNotificationPreferences.getState().pendingUnregisterAthleteId).toBe('i999');
+  });
+});
+
 describe('sign-out with nothing registered', () => {
   it('makes no request and says nothing', async () => {
     useNotificationPreferences.setState({ enabled: false, pendingUnregister: false });

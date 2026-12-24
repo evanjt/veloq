@@ -12,7 +12,7 @@ use crate::persistence::sql::question_marks;
 use crate::sections::{BatchAttachSummary, CreateSectionParams, IndexActivitySummary, SectionType};
 use crate::sections::{LapCarry, assign_carried_exclusions};
 use rusqlite::{OptionalExtension, params};
-use std::collections::HashSet;
+use std::collections::{BTreeMap, HashSet};
 use std::time::{SystemTime, UNIX_EPOCH};
 use tracematch::matching::calculate_route_distance;
 use tracematch::sections::shares_ground;
@@ -381,6 +381,10 @@ impl PersistentEngine {
         for id in section_ids {
             self.adopt_corridor_name(id);
         }
+        let pins: Vec<Option<i64>> = section_ids
+            .iter()
+            .map(|id| self.pinned_section_version(id))
+            .collect();
         let listed = serde_json::to_string(section_ids)
             .map_err(|e| format!("Failed to list sections to accept: {}", e))?;
         self.db
@@ -396,11 +400,11 @@ impl PersistentEngine {
                 params![super::stamp_now(), listed],
             )
             .map_err(|e| format!("Failed to accept sections: {}", e))?;
-        for id in section_ids {
+        for (id, pin) in section_ids.iter().zip(pins) {
             self.record_edit_event(
                 id,
                 super::history::KIND_ACCEPTED,
-                serde_json::json!({}),
+                accepted_details(pin),
                 None,
             )?;
         }
@@ -462,8 +466,39 @@ impl PersistentEngine {
                 )
                 .map_err(|e| format!("Failed to unaccept section: {}", e))?;
             self.drop_section_pin(id);
+            self.hand_back_accepted_section(id)?;
         }
         Ok(())
+    }
+
+    /// Put back what the accept of `section_id` took: the pin it held, where
+    /// that version still exists, and the name the accept moved onto the row.
+    fn hand_back_accepted_section(&mut self, section_id: &str) -> Result<(), String> {
+        let details: Option<String> = self
+            .db
+            .query_row(
+                "SELECT details FROM section_history
+                 WHERE section_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
+                params![section_id, super::history::KIND_ACCEPTED],
+                |row| row.get(0),
+            )
+            .optional()
+            .map_err(|e| format!("Failed to read the acceptance: {}", e))?
+            .flatten();
+        let pin = details
+            .and_then(|d| serde_json::from_str::<serde_json::Value>(&d).ok())
+            .and_then(|d| d.get("pin").and_then(|v| v.as_i64()));
+        if let Some(version) = pin {
+            self.db
+                .execute(
+                    "INSERT OR IGNORE INTO section_pins (section_id, version)
+                     SELECT section_id, version FROM section_geometry
+                     WHERE section_id = ?1 AND version = ?2",
+                    params![section_id, version],
+                )
+                .map_err(|e| format!("Failed to restore the pin: {}", e))?;
+        }
+        self.return_row_name_to_intent(section_id)
     }
 
     fn write_accept_all_sections(&mut self) -> Result<Vec<String>, String> {
@@ -478,6 +513,18 @@ impl PersistentEngine {
         for id in &named {
             self.adopt_corridor_name(id);
         }
+        let pinned: BTreeMap<String, i64> = self
+            .db
+            .prepare(
+                "SELECT section_id, version FROM section_pins WHERE section_id IN
+                 (SELECT id FROM sections
+                  WHERE section_type = 'auto' AND is_user_defined = 0 AND disabled = 0)",
+            )
+            .and_then(|mut stmt| {
+                stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+                    .collect()
+            })
+            .map_err(|e| format!("Failed to read pins: {}", e))?;
         self.db
             .execute(
                 "DELETE FROM section_pins WHERE section_id IN
@@ -506,7 +553,7 @@ impl PersistentEngine {
             self.record_edit_event(
                 id,
                 super::history::KIND_ACCEPTED,
-                serde_json::json!({}),
+                accepted_details(pinned.get(id).copied()),
                 None,
             )?;
         }
@@ -1406,6 +1453,15 @@ mod bulk_acceptance;
 #[path = "tests/bulk_visibility.rs"]
 mod bulk_visibility;
 
+/// The details an `accepted` event stores: the version the section was pinned
+/// at, when it was, so an undo can pin it there again.
+fn accepted_details(pin: Option<i64>) -> serde_json::Value {
+    match pin {
+        Some(version) => serde_json::json!({ "pin": version }),
+        None => serde_json::json!({}),
+    }
+}
+
 #[cfg(test)]
 mod tests {
 
@@ -1545,6 +1601,168 @@ mod tests {
         let retired = engine.retired_sections();
         assert_eq!(retired.len(), 1);
         assert_eq!(retired[0].section_id, custom);
+    }
+
+    /// Two detected sections laid end to end over the whole track: `s0` on the
+    /// first half, `s1` on the second.
+    fn engine_over_two_halves() -> PersistentEngine {
+        let mut engine = engine_over_sections(0);
+        let points = track();
+        for (id, line) in [("s0", &points[..100]), ("s1", &points[100..])] {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                        distance_meters, is_user_defined, version, created_at)
+                     VALUES (?, 'auto', ?, 'Ride', ?, 1100.0, 0, 1, '2026-01-01T00:00:00Z')",
+                    params![id, id, serde_json::to_string(line).unwrap()],
+                )
+                .unwrap();
+        }
+        engine.load_sections().unwrap();
+        engine
+    }
+
+    fn hidden_by(engine: &PersistentEngine, id: &str) -> Option<String> {
+        engine
+            .db
+            .query_row(
+                "SELECT superseded_by FROM sections WHERE id = ?",
+                params![id],
+                |row| row.get(0),
+            )
+            .unwrap()
+    }
+
+    fn listed(engine: &PersistentEngine, id: &str) -> bool {
+        engine.get_section_summaries().iter().any(|s| s.id == id)
+    }
+
+    #[test]
+    fn trimming_a_drawn_section_shows_the_detected_section_it_no_longer_covers() {
+        let mut engine = engine_over_two_halves();
+        let custom = drawn_section(&mut engine).unwrap();
+        assert_eq!(hidden_by(&engine, "s1"), Some(custom.clone()));
+
+        engine.trim_section(&custom, 0, 99).unwrap();
+
+        assert_eq!(hidden_by(&engine, "s1"), None);
+        assert!(listed(&engine, "s1"));
+        assert_eq!(hidden_by(&engine, "s0"), Some(custom));
+        assert!(!listed(&engine, "s0"));
+    }
+
+    #[test]
+    fn shortening_a_drawn_section_through_expand_shows_the_detected_section_it_no_longer_covers() {
+        let mut engine = engine_over_two_halves();
+        let custom = drawn_section(&mut engine).unwrap();
+        assert_eq!(hidden_by(&engine, "s1"), Some(custom.clone()));
+
+        engine.expand_section_bounds(&custom, "a1", 0, 99).unwrap();
+
+        assert_eq!(hidden_by(&engine, "s1"), None);
+        assert!(listed(&engine, "s1"));
+        assert_eq!(hidden_by(&engine, "s0"), Some(custom));
+    }
+
+    #[test]
+    fn moving_a_drawn_section_back_over_a_released_section_hides_it_again() {
+        let mut engine = engine_over_two_halves();
+        let custom = drawn_section(&mut engine).unwrap();
+        engine.trim_section(&custom, 0, 99).unwrap();
+        assert_eq!(hidden_by(&engine, "s1"), None);
+
+        engine.expand_section_bounds(&custom, "a1", 0, 199).unwrap();
+
+        assert_eq!(hidden_by(&engine, "s1"), Some(custom));
+        assert!(!listed(&engine, "s1"));
+    }
+
+    #[test]
+    fn a_release_clears_the_pair_a_catalogue_wipe_holds_for_the_section() {
+        let mut engine = engine_over_two_halves();
+        let custom = drawn_section(&mut engine).unwrap();
+        super::super::catalogue::write_held_supersessions(
+            &engine.db,
+            &[
+                ("s1".to_string(), custom.clone()),
+                ("s_other".to_string(), custom.clone()),
+            ],
+        )
+        .unwrap();
+
+        engine.trim_section(&custom, 0, 99).unwrap();
+
+        assert_eq!(
+            super::super::catalogue::held_supersessions(&engine.db),
+            vec![("s_other".to_string(), custom)]
+        );
+    }
+
+    #[test]
+    fn a_pair_the_athlete_chose_stays_hidden_when_the_drawn_section_stops_covering_it() {
+        let mut engine = engine_over_sections(0);
+        let points = track();
+        // The detected section holds two thirds of its length inside the drawn
+        // one, under the bar a draw hides at, so only a choice hides it.
+        engine
+            .db
+            .execute(
+                "INSERT INTO sections (id, section_type, name, sport_type, polyline_json,
+                    distance_meters, is_user_defined, version, created_at)
+                 VALUES ('s_partial', 'auto', 's_partial', 'Ride', ?, 1650.0, 0, 1,
+                    '2026-01-01T00:00:00Z')",
+                params![serde_json::to_string(&points[50..]).unwrap()],
+            )
+            .unwrap();
+        engine.load_sections().unwrap();
+        let custom = engine
+            .create_section(CreateSectionParams {
+                sport_type: "Ride".to_string(),
+                polyline: points[..150].to_vec(),
+                distance_meters: tracematch::matching::calculate_route_distance(&points[..150]),
+                name: Some("Drawn".to_string()),
+                source_activity_id: Some("a1".to_string()),
+                start_index: Some(0),
+                end_index: Some(149),
+            })
+            .unwrap();
+        assert_eq!(hidden_by(&engine, "s_partial"), None);
+        assert!(engine.prefer_section(&custom, "s_partial").unwrap());
+        assert_eq!(hidden_by(&engine, "s_partial"), Some(custom.clone()));
+        let chosen: Option<bool> = engine
+            .db
+            .query_row(
+                "SELECT json_extract(details, '$.chosen') FROM section_history
+                 WHERE section_id = 's_partial' AND kind = 'superseded'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(chosen, Some(true));
+
+        engine.trim_section(&custom, 0, 99).unwrap();
+
+        assert_eq!(hidden_by(&engine, "s_partial"), Some(custom));
+        assert!(!listed(&engine, "s_partial"));
+    }
+
+    #[test]
+    fn a_pair_an_older_build_wrote_with_no_overlap_is_read_as_chosen() {
+        let mut engine = engine_over_two_halves();
+        let custom = drawn_section(&mut engine).unwrap();
+        engine
+            .db
+            .execute(
+                "UPDATE section_history SET details = json_set(details, '$.overlap_fraction', NULL)
+                 WHERE section_id = 's1' AND kind = 'superseded'",
+                [],
+            )
+            .unwrap();
+
+        engine.trim_section(&custom, 0, 99).unwrap();
+
+        assert_eq!(hidden_by(&engine, "s1"), Some(custom));
     }
 
     #[test]

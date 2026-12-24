@@ -58,6 +58,7 @@ fn an_upgraded_landed_lift_owes_a_replacement_only_once_corrected() {
                 set_order: 1,
                 reps: Some(6),
                 weight_kg: Some(18.5),
+                duration_secs: None,
                 side: None,
             },
             dir.path(),

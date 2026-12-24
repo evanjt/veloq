@@ -696,6 +696,7 @@ fn retire_jobs_before_clear() {
 fn retire_jobs_before_partial_clear() -> Option<crate::net::sync::Interrupted> {
     cancel_jobs_except_sync();
     let interrupted = crate::net::sync::interrupt_sync();
+    crate::net::upload_recording::owe_release_to_live_runs();
     crate::persistence::invalidate_engine_install();
     interrupted
 }
@@ -1191,13 +1192,18 @@ impl VeloqEngine {
                     .map_err(|e| VeloqError::ParseError { msg: e.to_string() })?;
                 let conn = crate::persistence::seal::pack_run::open_run_connection(&db_path)
                     .map_err(VeloqError::database)?;
-                if crate::persistence::engine_install() != install {
+                let moved = || crate::persistence::engine_install() != install;
+                let mut written = 0;
+                let landed =
+                    crate::persistence::seal::pack_restore::guarded_piece(&conn, &moved, || {
+                        written =
+                            crate::persistence::seal::wellness::place_wellness(&conn, &tables)?;
+                        crate::persistence::seal::wellness::resolve_restored(&conn)
+                    })
+                    .map_err(VeloqError::database)?;
+                if !landed {
                     return Err(VeloqError::database(LIBRARY_MOVED));
                 }
-                let written = crate::persistence::seal::wellness::place_wellness(&conn, &tables)
-                    .map_err(VeloqError::database)?;
-                crate::persistence::seal::wellness::resolve_restored(&conn)
-                    .map_err(VeloqError::database)?;
                 Ok::<u32, VeloqError>(written)
             })
             .await
@@ -1218,6 +1224,7 @@ impl VeloqEngine {
     /// thread.
     async fn import_activity_object(&self, path: String, seal: FfiSeal) -> Result<u32, VeloqError> {
         let seal = crate::persistence::seal::Sealing::try_from(seal)?;
+        let install = crate::persistence::engine_install();
         let payload = crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
                 let bytes =
@@ -1235,11 +1242,12 @@ impl VeloqEngine {
             .await
             .map_err(|e| VeloqError::database(e.to_string()))??;
         let _writer = claim_record_restore().await?;
-        let result = crate::persistence::with_persistent_engine_blocking(move |engine| {
-            engine.restore_activity_payload(payload)
-        })
-        .await
-        .ok_or(VeloqError::NotInitialized)??;
+        let result =
+            crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
+                engine.restore_activity_payload(payload)
+            })
+            .await
+            .ok_or_else(|| library_gone(install))??;
         crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         Ok(result.placed)
     }
@@ -1561,9 +1569,10 @@ impl VeloqEngine {
         &self,
         json: String,
     ) -> Result<FfiRecordRestoreResult, VeloqError> {
+        let install = crate::persistence::engine_install();
         let payload = crate::persistence::record_restore::parse_record_payload(&json)?;
         let _writer = claim_record_restore().await?;
-        restore_record_payload(payload).await
+        restore_record_payload(install, payload).await
     }
 
     /// Drop what an import left at the athlete's word. Without `waiting` it is
@@ -1657,6 +1666,16 @@ impl VeloqEngine {
 /// What an import into a library that was wiped or replaced under it fails with.
 const LIBRARY_MOVED: &str = "The library changed during the restore";
 
+/// Why a restore's engine call answered nothing: the library it started
+/// against was replaced, or the engine is not open.
+fn library_gone(install: u64) -> VeloqError {
+    if crate::persistence::engine_install() == install {
+        VeloqError::NotInitialized
+    } else {
+        VeloqError::database(LIBRARY_MOVED)
+    }
+}
+
 /// Restore the record of an opened archive and store its rides. The archive
 /// is a library export or a record: recordings are the file import's.
 pub(crate) async fn import_prepared(
@@ -1679,7 +1698,7 @@ pub(crate) async fn import_prepared_counted(
     let form = prepared.form;
     let record = match prepared.record.as_ref() {
         Some(opened) => Some(
-            restore_record_payload(opened.payload.clone())
+            restore_record_payload(install, opened.payload.clone())
                 .await
                 .map_err(|e| (e, none()))?,
         ),

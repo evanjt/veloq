@@ -170,18 +170,6 @@ pub struct FfiRideFates {
     pub imported: u32,
 }
 
-impl FfiRideFates {
-    /// The fates when no credential is held to send the rides again: none
-    /// returns, and a wipe deletes them for good.
-    pub const fn without_refill(self) -> Self {
-        Self {
-            returning: 0,
-            for_good: self.for_good + self.returning,
-            ..self
-        }
-    }
-}
-
 /// What the library's sources say together.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -298,9 +286,14 @@ pub fn library_state_in(
     {
         row.last_success_at = Some(older);
     }
-    let holds_a_ride = conn.query_row("SELECT EXISTS (SELECT 1 FROM activities)", [], |row| {
-        row.get(0)
-    })?;
+    let holds_a_ride = conn.query_row(
+        &format!(
+            "SELECT EXISTS (SELECT 1 FROM ({}))",
+            crate::persistence::ride_sources::STORED_RIDES_SQL
+        ),
+        [],
+        |row| row.get(0),
+    )?;
     Ok(library_state(&sources, holds_a_ride))
 }
 
@@ -599,7 +592,11 @@ fn add_in_savepoint(
             params![kind.as_str(), previous, now],
         )?;
         // Going back to an account the library already held makes its rides
-        // live again, so the census judges them as ordinary candidates.
+        // live again, so the census judges them as ordinary candidates, and
+        // their no-file marks from an earlier pass no longer stand.
+        if kind == FfiSourceKind::Intervals {
+            crate::persistence::originals::clear_original_absent_of_departed(conn, incoming)?;
+        }
         conn.execute(
             "UPDATE ride_sources SET gone_at = NULL
              WHERE kind = ?1 AND account_ref = ?2 AND gone_at IS NOT NULL",
@@ -714,26 +711,30 @@ pub struct FfiSourceRemoval {
 /// rebuilds a ride only from that file, back from intervals.icu, from Garmin or
 /// from the health store while a connected holder of that kind holds it, and
 /// deleted for good otherwise. One fate per ride, in that order, so a recording
-/// is kept whoever else holds it.
-pub fn ride_fates(conn: &Connection) -> rusqlite::Result<FfiRideFates> {
+/// is kept whoever else holds it. Every stored ride is counted, one with no GPS
+/// track included. `intervals_answers` is whether intervals.icu can answer at
+/// all: with its sign-in refused it sends nothing again, and each ride falls to
+/// its next connected holder.
+pub fn ride_fates(conn: &Connection, intervals_answers: bool) -> rusqlite::Result<FfiRideFates> {
     debug_assert!(crate::persistence::ride_sources::refills_whole_ride(
         FfiSourceKind::Intervals
     ));
     conn.query_row(
+        &format!(
         "WITH fate AS (
            SELECT
              EXISTS (SELECT 1 FROM ride_holders h
-                     WHERE h.activity_id = a.id AND h.kind = 'phone')
+                     WHERE h.activity_id = a.activity_id AND h.kind = 'phone')
              AND EXISTS (SELECT 1 FROM recordings r
-                     WHERE r.engine_activity_id = a.id AND r.fit_path <> '') AS recorded,
+                     WHERE r.engine_activity_id = a.activity_id AND r.fit_path <> '') AS recorded,
              EXISTS (SELECT 1 FROM ride_holders h
-                     WHERE h.activity_id = a.id AND h.connected AND h.kind = 'intervals') AS icu,
+                     WHERE h.activity_id = a.activity_id AND h.connected AND h.kind = 'intervals' AND ?1) AS icu,
              EXISTS (SELECT 1 FROM ride_holders h
-                     WHERE h.activity_id = a.id AND h.connected AND h.kind = 'garmin') AS garmin,
+                     WHERE h.activity_id = a.activity_id AND h.connected AND h.kind = 'garmin') AS garmin,
              EXISTS (SELECT 1 FROM ride_holders h
-                     WHERE h.activity_id = a.id AND h.connected
+                     WHERE h.activity_id = a.activity_id AND h.connected
                        AND h.kind IN ('health_connect', 'apple_health')) AS health
-           FROM activities a)
+           FROM ({}) a)
          SELECT
            (SELECT count(*) FROM fate WHERE NOT recorded AND icu),
            (SELECT count(*) FROM fate WHERE NOT recorded AND NOT icu AND garmin),
@@ -742,7 +743,9 @@ pub fn ride_fates(conn: &Connection) -> rusqlite::Result<FfiRideFates> {
            (SELECT count(*) FROM fate
              WHERE NOT recorded AND NOT icu AND NOT garmin AND NOT health),
            (SELECT count(DISTINCT activity_id) FROM ride_holders WHERE kind = 'files')",
-        [],
+        crate::persistence::ride_sources::STORED_RIDES_SQL
+        ),
+        [intervals_answers],
         |row| {
             Ok(FfiRideFates {
                 returning: row.get(0)?,

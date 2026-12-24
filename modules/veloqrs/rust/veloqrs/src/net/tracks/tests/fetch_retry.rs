@@ -277,7 +277,7 @@ fn a_dropped_connection_leaves_the_tracks_owed_and_not_failed() {
     let result = settle(start_fetch_and_store_ending_with_fetcher(
         ids(3),
         server.fetcher_on(Arc::clone(&governor)),
-        move |end| tx.send(end).expect("send"),
+        move |end, _| tx.send(end).expect("send"),
     ));
     let end = rx
         .recv_timeout(Duration::from_secs(5))
@@ -604,4 +604,38 @@ fn retry_now_inside_a_cooldown_is_held_and_leaves_the_give_up_marks() {
     );
     assert_eq!(given_up_ids(), vec![id]);
     assert_eq!(server.requests(), asked);
+}
+
+/// Scenario: a download of three tracks that all land ends, and its end hook
+/// is what the jobs screen records the run from.
+///
+/// Expected behaviour: the hook is told what the run itself stored, three
+/// landed and none failed or owed, not whatever the queue still remembers of
+/// a run that has already left it.
+#[test]
+fn a_run_tells_its_end_hook_what_it_landed() {
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("fetch_end_tally.db");
+    let server = FakeServer::start(0);
+    let (tx, rx) = std::sync::mpsc::channel();
+
+    let result = settle(start_fetch_and_store_ending_with_fetcher(
+        ids(3),
+        server.fetcher(),
+        move |end, tally| tx.send((end, tally)).expect("send"),
+    ));
+    let (end, tally) = rx
+        .recv_timeout(Duration::from_secs(5))
+        .expect("the run ended");
+
+    assert_eq!(result.synced_ids.len(), 3);
+    assert_eq!(end, crate::net::gps_pass::PassEnd::Settled);
+    assert_eq!(
+        tally,
+        crate::net::gps_pass::RunTally {
+            landed: 3,
+            failed: 0,
+            owed: 0
+        }
+    );
 }

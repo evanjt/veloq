@@ -183,10 +183,12 @@ export interface OwedRestoreAwaitingKey {
  * The owed restore that cannot resume because no held key opens its record, or null. Only a
  * known key id can be known missing, and a destination no longer set up holds nothing.
  */
-export async function owedRestoreAwaitingKey(args: {
-  carriers: Pick<RecordCarrier, 'id'>[];
+export async function owedRestoreAwaitingKey<
+  C extends Pick<RecordCarrier, 'id'> = Pick<RecordCarrier, 'id'>,
+>(args: {
+  carriers: C[];
   /** Whether a destination is still set up; defaults to every listed one. */
-  isSetUp?: (carrier: Pick<RecordCarrier, 'id'>) => Promise<boolean>;
+  isSetUp?: (carrier: C) => Promise<boolean>;
   owed?: OwedPackLedger;
   holdsKey?: (keyId: string) => Promise<boolean>;
 }): Promise<OwedRestoreAwaitingKey | null> {
@@ -387,11 +389,11 @@ export type ResumedPackOffer =
  * key still does not answer (the offer stays owed), or there is nothing to offer any more (the
  * debt is cleared).
  */
-export async function resumeOwedPackOffer(args: {
+export async function resumeOwedPackOffer<C extends RecordCarrier = RecordCarrier>(args: {
   engine: PackOfferEngine;
-  carriers: RecordCarrier[];
+  carriers: C[];
   /** Whether a destination is still set up; defaults to every listed one. */
-  isSetUp?: (carrier: RecordCarrier) => Promise<boolean>;
+  isSetUp?: (carrier: C) => Promise<boolean>;
   files?: StagedFiles;
   platformKey?: PlatformKeyOpener;
   /** Defaults to the keys already held, never asking. */

@@ -3,7 +3,13 @@ import { FlatList, StyleSheet, View } from 'react-native';
 import { Stack as RouterStack } from 'expo-router';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
-import { FfiJobControl, settings, type FfiFailedActivity, type FfiFailureCursor } from 'veloqrs';
+import {
+  FfiFailedKind,
+  FfiJobControl,
+  settings,
+  type FfiFailedActivity,
+  type FfiFailureCursor,
+} from 'veloqrs';
 
 import { navigateTo } from '@/shared/app/navigation';
 import { Button, Row, ScreenSafeAreaView } from '@/shared/ui';
@@ -67,6 +73,21 @@ export function JobErrorActivityList({
   const exhausted = useRef(rows.length < PAGE_SIZE);
   const requested = useRef<string | null>(null);
 
+  /** The title and detail a row draws, by what the row is about. */
+  const linesOf = (item: FfiFailedActivity): { title: string; detail: string } => {
+    if (item.kind === FfiFailedKind.GarminRide) {
+      return {
+        title: t('backgroundJobs.errors.garminRide', { id: item.activityId }),
+        detail: t('backgroundJobs.errors.garminRideNotStored'),
+      };
+    }
+    const date = item.startDateLocal ? formatShortDate(item.startDateLocal) : '';
+    return {
+      title: item.name || item.sport || item.activityId,
+      detail: [date, item.sport].filter(Boolean).join(' · '),
+    };
+  };
+
   const onEndReached = () => {
     const last = rows[rows.length - 1];
     if (exhausted.current || last === undefined) return;
@@ -105,19 +126,26 @@ export function JobErrorActivityList({
           </View>
         }
         renderItem={({ item }) => {
-          const date = item.startDateLocal ? formatShortDate(item.startDateLocal) : '';
-          const detailLine = [date, item.sport].filter(Boolean).join(' · ');
+          const { title: rowTitle, detail } = linesOf(item);
+          const text = (
+            <View style={styles.text}>
+              <Text style={typography.body}>{rowTitle}</Text>
+              {detail ? <Text style={typography.caption}>{detail}</Text> : null}
+            </View>
+          );
+          // Only an activity row names an activity the library holds. A file or a
+          // Garmin ride that was never stored is drawn plain, so nothing guesses one.
+          if (item.kind !== FfiFailedKind.Activity) {
+            return <Row testID={`job-error-activity-${item.activityId}`}>{text}</Row>;
+          }
           return (
             <Row
               testID={`job-error-activity-${item.activityId}`}
               behaviour="navigate"
-              accessibilityLabel={item.name || detailLine || item.activityId}
+              accessibilityLabel={item.name || detail || item.activityId}
               onPress={() => navigateTo(`/activity/${item.activityId}`)}
             >
-              <View style={styles.text}>
-                <Text style={typography.body}>{item.name || item.sport || item.activityId}</Text>
-                {detailLine ? <Text style={typography.caption}>{detailLine}</Text> : null}
-              </View>
+              {text}
             </Row>
           );
         }}

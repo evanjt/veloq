@@ -56,6 +56,11 @@ struct Up {
     fingerprint: String,
     /// Its history row, when one was opened.
     row: Option<i64>,
+    /// The address the connection came from and the phone's end of it, kept so a link stored
+    /// while the connection is already up can still open its history.
+    from: Option<SocketAddr>,
+    local: SocketAddr,
+    route: super::Route,
 }
 
 /// The connections that are up, in the order they came up.
@@ -337,7 +342,10 @@ fn phone_answer(
         .flatten()
         .unwrap_or_default();
     let answer = ask(kind, &name, secret, wait);
-    if answer.is_ok() {
+    if answer
+        .as_ref()
+        .is_ok_and(|answer| super::phone_ask::changed(kind, answer))
+    {
         super::protocol::log_call(
             presented,
             parsed["method"].as_str().unwrap_or_default(),
@@ -546,6 +554,9 @@ impl Gate for EngineGate {
             },
             fingerprint: fingerprint.to_owned(),
             row,
+            from,
+            local,
+            route,
         });
         notify(Announcement::RemoteConnectionsChanged);
         // The connection renewed the link, so its wake record lapses later.
@@ -985,6 +996,7 @@ fn confirm(
                 forget(&replaced);
                 disconnect(Some(&replaced), DisconnectReason::Removed);
             }
+            open_history_for_connections_up(&linked.fingerprint);
             super::wake_registry::kick();
             Ok(true)
         }
@@ -994,6 +1006,56 @@ fn confirm(
                 disconnect(Some(&browser), DisconnectReason::Declined);
             }
             Ok(false)
+        }
+    }
+}
+
+/// Give the connections already up under `fingerprint` the history they could not open when
+/// they came up, because the link was not stored yet. Each takes its own start, address and
+/// route, and the device is marked seen, so the list does not read "not connected yet" after a
+/// session that began with the pairing.
+fn open_history_for_connections_up(fingerprint: &str) {
+    let waiting: Vec<(u32, i64, Option<SocketAddr>, SocketAddr, super::Route)> = CONNECTED
+        .lock_recover()
+        .iter()
+        .filter(|up| up.fingerprint == fingerprint && up.row.is_none())
+        .map(|up| {
+            (
+                up.live.id,
+                up.live.since as i64,
+                up.from,
+                up.local,
+                up.route,
+            )
+        })
+        .collect();
+    if waiting.is_empty() {
+        return;
+    }
+    let now = now();
+    let _ = settings_conn::with_settings_conn(|conn| linked_devices::touch(conn, fingerprint, now));
+    for (id, since, from, local, route) in waiting {
+        let Some(from) = from else {
+            continue;
+        };
+        let row = settings_conn::with_settings_conn(|conn| {
+            linked_devices::open_connection(
+                conn,
+                fingerprint,
+                from.ip(),
+                (!local.ip().is_unspecified()).then_some(local.ip()),
+                route,
+                since,
+            )
+        })
+        .and_then(Result::ok)
+        .flatten();
+        if let Some(up) = CONNECTED
+            .lock_recover()
+            .iter_mut()
+            .find(|up| up.live.id == id)
+        {
+            up.row = row;
         }
     }
 }
@@ -2362,6 +2424,95 @@ mod tests {
         assert!(!reply.to_string().contains(key));
     }
 
+    /// Scenario: a linked computer asks to connect or disconnect Garmin and the phone answers
+    /// with each status the app can give.
+    /// Expected behaviour: the computer's changes list one line only when the answer says the
+    /// change was made, and a state the phone could not read lists nothing.
+    #[test]
+    fn a_garmin_ask_is_listed_only_when_the_answer_says_it_changed_something() {
+        use crate::remote::phone_ask::{FfiLinkGarminAnswer, Kind};
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("garmin-log.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (browser, phone) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        let device = link_by_pairing(browser, phone, 12);
+        let written = || {
+            crate::error::with_engine(|engine| {
+                linked_devices::recent_writes(&engine.db, &device, 500)
+                    .unwrap()
+                    .len()
+            })
+            .unwrap()
+        };
+        let was_in_front = IN_FRONT.load(Ordering::Acquire);
+        set_in_front(true);
+        let answered = |kind: Kind, method: &str, status: &str| {
+            let before = written();
+            let request = serde_json::json!({
+                "id": 4, "method": method, "params": { "key": "tkn-9876543210-zyxwvu" }
+            });
+            let page = std::thread::spawn(move || phone_answer(browser, &request, kind));
+            let shown = loop {
+                if let Some(shown) = crate::remote::phone_ask::request() {
+                    break shown;
+                }
+                std::thread::sleep(std::time::Duration::from_millis(5));
+            };
+            crate::remote::phone_ask::take_secret(shown.id);
+            crate::remote::phone_ask::answer(
+                shown.id,
+                FfiLinkGarminAnswer {
+                    status: status.to_owned(),
+                    account: None,
+                    pull: None,
+                    removal: None,
+                    replaced: None,
+                },
+            );
+            page.join().expect("the page's ask ends");
+            written() - before
+        };
+        let connects = [
+            ("connected", 1),
+            ("refused", 0),
+            ("rejected", 0),
+            ("malformed", 0),
+            ("unreachable", 0),
+            ("noActivityAccess", 0),
+            ("notKept", 0),
+        ];
+        let disconnects = [
+            ("off", 1),
+            ("keyNeeded", 1),
+            ("connected", 0),
+            ("unread", 0),
+        ];
+        let mut wrong = Vec::new();
+        for (status, lines) in connects {
+            let got = answered(Kind::ConnectKey, "garmin.connectKey", status);
+            if got != lines {
+                wrong.push(format!(
+                    "connect answered {status} wrote {got}, wants {lines}"
+                ));
+            }
+        }
+        for (status, lines) in disconnects {
+            let got = answered(Kind::Disconnect, "garmin.disconnect", status);
+            if got != lines {
+                wrong.push(format!(
+                    "disconnect answered {status} wrote {got}, wants {lines}"
+                ));
+            }
+        }
+        set_in_front(was_in_front);
+        assert!(wrong.is_empty(), "{wrong:#?}");
+    }
+
     #[test]
     fn a_key_sent_while_the_phone_is_locked_waits_for_nothing_and_is_not_kept() {
         let _serial = crate::test_globals::serial_global_state();
@@ -3470,6 +3621,61 @@ mod tests {
             r#"{"id":6,"method":"pair.prove","params":{"proof":"AAAA","name":""}}"#,
         );
         assert!(proved_again.contains("no pairing open"), "{proved_again}");
+    }
+
+    /// Scenario: a computer's connection comes up for a pairing, before any link is stored, and
+    /// the athlete accepts while it stays up.
+    /// Expected behaviour: that session is listed with its address, route and client, and the
+    /// device reads as seen, rather than "not connected yet".
+    #[test]
+    fn a_session_that_began_with_the_pairing_is_recorded_when_the_link_is_stored() {
+        let _serial = crate::test_globals::serial_global_state();
+        let dir = tempfile::TempDir::new().unwrap();
+        let path = dir.path().join("first-session.db");
+        assert!(
+            crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+                path.to_str().unwrap().to_string()
+            )
+        );
+        let (browser, phone) = ("sha-256 AA:AA", "sha-256 BB:BB");
+        let from: SocketAddr = "198.51.100.7:50000".parse().unwrap();
+        let local: SocketAddr = "203.0.113.5:4433".parse().unwrap();
+        EngineGate.connected(
+            9_001,
+            browser,
+            Some(from),
+            local,
+            crate::remote::Route::Relay,
+        );
+
+        let id = link_by_pairing(browser, phone, 13);
+        let hello = EngineGate.answer(
+            browser,
+            phone,
+            r#"{"id":2,"method":"link.hello","params":{"client":{"kind":"tool","tool":"veloq-cli","toolVersion":"1.0"}}}"#,
+        );
+        assert!(!hello.contains("\"error\""), "{hello}");
+        EngineGate.disconnected(9_001, browser, None);
+
+        let (shown, kept) = crate::error::with_engine(|engine| {
+            (
+                linked_devices::list(&engine.db, &[], now() + 1).unwrap(),
+                linked_devices::recent_connections(&engine.db, &id, 10).unwrap(),
+            )
+        })
+        .unwrap();
+        assert!(
+            shown[0].last_seen_at.is_some(),
+            "the list reads the device as seen"
+        );
+        assert_eq!(kept.len(), 1, "{kept:?}");
+        assert_eq!(kept[0].remote_address, "198.51.100.7");
+        assert_eq!(kept[0].route.as_deref(), Some("relay"));
+        assert!(kept[0].ended_at.is_some());
+        assert_eq!(
+            kept[0].client.as_ref().map(|client| client.kind.as_str()),
+            Some("tool")
+        );
     }
 
     #[test]

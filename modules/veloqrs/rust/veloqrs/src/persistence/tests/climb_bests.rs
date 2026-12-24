@@ -309,6 +309,45 @@ fn clocks_landing_in_one_fetch_are_judged_once_when_it_ends() {
 }
 
 #[test]
+fn tracks_stored_one_at_a_time_are_judged_once_when_the_download_ends() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let times: Vec<u32> = (0..POINTS).collect();
+    reset_test_refreshes();
+
+    for n in 0..20 {
+        let id = format!("single-{n}");
+        engine
+            .add_activity(id.clone(), track(hill_rep(10.0)), "Run".to_string())
+            .unwrap();
+        assert!(engine.store_track_series(&id, &[], Some(&times)).unwrap());
+    }
+
+    assert_eq!(judgements(), 0);
+    assert!(judgement_owed(&engine.db));
+
+    engine.settle_best_efforts_judgement();
+
+    assert_eq!(judgements(), 1);
+    assert!(!judgement_owed(&engine.db));
+}
+
+#[test]
+fn refresh_all_marks_the_judgement_owed_and_leaves_the_settle_to_its_writer() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .add_activity("walk-0".into(), no_elevation(), "Walk".into())
+        .unwrap();
+    reset_test_refreshes();
+
+    crate::persistence::climb_bests::refresh_all(&engine.db, ["walk-0"]).unwrap();
+
+    assert_eq!(judgements(), 0);
+    assert!(judgement_owed(&engine.db));
+}
+
+#[test]
 fn settled_elevations_are_judged_once_when_the_pass_ends() {
     let _serial = crate::test_globals::serial_global_state();
     let mut engine = engine_with_tracks(20);

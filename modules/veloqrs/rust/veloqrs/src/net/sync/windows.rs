@@ -312,8 +312,9 @@ pub(super) async fn clear_activity_fault(install: u64, activity_id: &str) {
 /// not also ready the streams and intervals, the app's own task finishes the
 /// ride through here rather than leaving it to the next sync. An activity that
 /// owes nothing asks nothing, so a push that already readied it costs one read.
-/// A body that fails stays owed for the sync to ask again, and only a refused
-/// credential is the answer.
+/// A body that fails stays owed for the sync to ask again. A refused
+/// credential, a refusal to wait and a lost connection speak for every request
+/// behind this one, so they are the answer and a walk over many stops there.
 pub(crate) async fn ready_owed_activity(
     install: u64,
     source: &impl Source,
@@ -336,6 +337,7 @@ pub(crate) async fn ready_owed_activity(
     };
     match ready_activity(install, source, &gap, &upstream, Lane::Interactive).await {
         Err(NetError::Unauthorized) => return Err(NetError::Unauthorized),
+        Err(e) if e.is_refusal() || e.is_connectivity() => return Err(e),
         Err(e) => log::warn!("[Sync] {activity_id} still owes part of its bodies: {e}"),
         Ok(()) => {}
     }

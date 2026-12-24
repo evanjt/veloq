@@ -409,6 +409,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
               recordProgression: performance?.recordProgression,
               curves: performance?.curves,
               onDeltaLineChange: setDeltaLine,
+              onShownDirectionChange: card.setShownDirection,
               onScrubDistanceChange: card.setScrubDistance,
               streams,
               forwardStats,

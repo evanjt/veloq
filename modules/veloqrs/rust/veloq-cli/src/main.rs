@@ -138,12 +138,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
             sports,
             dir,
         } => {
-            let (utc, wall) = clock();
-            let offset = wall - utc;
+            let (_, wall) = clock();
             let ask = ExportAsk {
                 form: form.into(),
-                since: since.map(|t| moment(&t, offset, false)).transpose()?,
-                until: until.map(|t| moment(&t, offset, true)).transpose()?,
+                since: since.map(|t| moment(&t, false)).transpose()?,
+                until: until.map(|t| moment(&t, true)).transpose()?,
                 sports,
             };
             let stamp = chrono::DateTime::from_timestamp(wall, 0)
@@ -176,8 +175,11 @@ fn run(cli: Cli) -> Result<ExitCode, String> {
         }
         Command::Dash { no_mouse, no_copy } => dash(global, !no_mouse, no_copy),
         Command::Agent { pair } => agent(global, pair),
-        Command::Methods => {
-            list_methods(global.json);
+        Command::Methods { name } => {
+            match name {
+                Some(name) => show_method(&name, global.json)?,
+                None => list_methods(global.json),
+            }
             Ok(ExitCode::SUCCESS)
         }
         Command::Connect { port, no_open } => connect(port, no_open),
@@ -399,6 +401,41 @@ fn list_methods(json: bool) {
             println!("{}  [{}]\n    {}", method.name, method.scope, method.doc);
         }
     }
+    if !json {
+        println!("\n`veloq methods NAME` shows a method's parameters.");
+    }
+}
+
+/// One method in full: its parameters, a call that works and the record that answers.
+fn show_method(name: &str, json: bool) -> Result<(), String> {
+    let Some(method) = methods::find(name) else {
+        return Err(format!(
+            "There is no method {name}. The nearest are: {}.",
+            methods::nearest(name).join(", ")
+        ));
+    };
+    if json {
+        let fields: Vec<Value> = methods::fields(name)
+            .iter()
+            .map(|field| {
+                json!({
+                    "name": field.name, "depth": field.depth, "type": field.kind,
+                    "unit": field.unit, "required": field.required, "doc": field.doc,
+                })
+            })
+            .collect();
+        println!(
+            "{}",
+            json!({
+                "name": method.name, "right": method.scope, "write": method.write,
+                "doc": method.doc, "params": method.params, "result": method.result,
+                "example": method.example, "fields": fields,
+            })
+        );
+    } else {
+        print!("{}", methods::describe(method));
+    }
+    Ok(())
 }
 
 fn connect(port: u16, no_open: bool) -> Result<ExitCode, String> {

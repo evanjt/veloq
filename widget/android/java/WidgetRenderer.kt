@@ -177,7 +177,7 @@ object WidgetRenderer {
       span(v)
       row(v, FAT_ROW, "fatigue", padded = false, big = false)
       fatigue(v, null, FATIGUE_PLOT, g.fatiguePlotWidthDp)
-      bindLine(v, R.id.sum_fat_span, snap.chartSpans.fitness.takeIf { g.fatigue == FatigueShown.PLOT })
+      bindLine(v, R.id.sum_fat_span, SummaryWidget.fatigueSpan(snap, card).takeIf { g.fatigue == FatigueShown.PLOT })
       rows(v, LIST_ROWS.take(SummaryWidget.SUPPORTING_MAX), (0 until g.figures).map { "fig$it" })
       v.setViewVisibility(R.id.sum_rule, if (g.figures > 0) View.VISIBLE else View.GONE)
       row(v, FORM_ROW, "form", padded = false, big = false)
@@ -194,7 +194,7 @@ object WidgetRenderer {
       plot(v, SPARKLINE, SummaryWidget.chart(snap, card), g.plotWidthDp, g.plotDp)
       span(v)
       val cells = listOfNotNull(SummaryWidget.row(snap, card, "fatigue")) +
-        (0 until g.figures).mapNotNull { SummaryWidget.row(snap, card, "fig$it") }
+        (0 until g.figures).mapNotNull { SummaryWidget.row(snap, card, "fig$it", g.size) }
       v.removeAllViews(R.id.sum_cells)
       for (line in cells.chunked(g.across.coerceAtLeast(1))) {
         val row = RemoteViews(context.packageName, R.layout.widget_summary_cell_row)
@@ -322,7 +322,7 @@ object WidgetRenderer {
      * head row over a plot keeps one plain line.
      */
     private fun row(v: RemoteViews, ids: RowIds, id: String, padded: Boolean = true, big: Boolean = g.bigRows) {
-      val entry = SummaryWidget.row(snap, card, id)
+      val entry = SummaryWidget.row(snap, card, id, g.size)
       if (entry == null) {
         v.setViewVisibility(ids.root, View.GONE)
         return
@@ -395,19 +395,19 @@ object WidgetRenderer {
     private fun periodButton(v: RemoteViews) {
       val button = SummaryWidget.periodButton(snap, card, g)
       if (button == null) {
-        v.setViewVisibility(R.id.sum_period, View.GONE)
+        v.setViewVisibility(R.id.sum_period_button, View.GONE)
         return
       }
-      v.setTextViewText(R.id.sum_period, button.label)
+      v.setTextViewText(R.id.sum_period_button, button.label)
       v.setContentDescription(
-        R.id.sum_period, context.getString(R.string.widget_summary_period).replace("{{period}}", button.spoken))
+        R.id.sum_period_button, context.getString(R.string.widget_summary_period).replace("{{period}}", button.spoken))
       v.setOnClickPendingIntent(
-        R.id.sum_period,
+        R.id.sum_period_button,
         PendingIntent.getBroadcast(
           context, 41,
           Intent(context, VeloqWidgetProvider::class.java).setAction(VeloqWidgetProvider.ACTION_PERIOD),
           PendingIntent.FLAG_IMMUTABLE or PendingIntent.FLAG_UPDATE_CURRENT))
-      v.setViewVisibility(R.id.sum_period, View.VISIBLE)
+      v.setViewVisibility(R.id.sum_period_button, View.VISIBLE)
     }
 
     private fun px(dp: Float): Int = (dp * density).roundToInt()

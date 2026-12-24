@@ -53,7 +53,7 @@ Pick a period (a week to all time) and you get a card for each sport:
 
 Cycling leads with watts, running and swimming with time. A row opens the activity that set it.
 
-A best that is new since you last looked is marked: the trophy shines, the period chip is picked out, and the date takes the record colour. A best is new only when a different activity now holds it, that activity reached the phone after your last visit, and its figure beats the one you saw. A best that ages out of its window, a figure worked out higher, or a window that empties is not marked.
+A best that is new since you last looked is marked: the trophy shines, the period chip is picked out, and the date takes the record colour. A best is new only when a different activity now holds it, that activity started within a week of your last visit or later, and its figure beats the one you saw. Older history that reaches the phone later is not marked, and a best that ages out of its window, a figure worked out higher, or a window that empties does not lower the figure you saw.
 
 An experimental **{{label bestEffortsScreen.climbingBests}}** card can be switched on under experimental features. See [experimental features](../../data/advanced/experimental-features/).
 

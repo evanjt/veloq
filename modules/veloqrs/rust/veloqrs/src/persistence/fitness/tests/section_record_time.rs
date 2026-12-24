@@ -105,6 +105,43 @@ fn test_record_progression_measures_the_record_against_the_best_other_outing() {
 }
 
 #[test]
+fn test_record_gain_ignores_a_slower_effort_after_the_record() {
+    let result: SectionPerformanceResult = summarise(
+        1837.0,
+        vec![
+            named("upload_a", 1, 1558.0, 110.0),
+            named("upload_b", 2, 1558.0, 100.0),
+            named("upload_c", 3, 1558.0, 102.0),
+        ],
+    );
+    let steps = crate::persistence::records::section_record_progression(&result, false);
+    assert_eq!(steps.last().expect("a record step").improvement_secs, Some(10.0));
+    let compared = crate::persistence::records::section_record_comparison(&result, false)
+        .expect("a record and a rival");
+    assert_eq!(compared.rival_activity_id, "upload_a");
+    assert_eq!(compared.rival_time, 110.0);
+    let record = result.best_forward_record.as_ref().expect("forward best");
+    assert_eq!(
+        crate::persistence::records::section_record_rival(&result, record),
+        Some(110.0)
+    );
+}
+
+#[test]
+fn test_record_with_only_later_efforts_has_no_gain() {
+    let result: SectionPerformanceResult = summarise(
+        1837.0,
+        vec![
+            named("upload_a", 1, 1558.0, 100.0),
+            named("upload_b", 2, 1558.0, 102.0),
+        ],
+    );
+    let steps = crate::persistence::records::section_record_progression(&result, false);
+    assert_eq!(steps.last().expect("a record step").improvement_secs, None);
+    assert!(crate::persistence::records::section_record_comparison(&result, false).is_none());
+}
+
+#[test]
 fn test_section_standing_marks_a_record_set_on_estimated_laps_only() {
     let estimated = |activity_id: &str, date: i64, time: f64| {
         let mut record = named(activity_id, date, 1558.0, time);

@@ -46,6 +46,19 @@ function meteredKv(meter: ReturnType<typeof budget>) {
   };
 }
 
+/** The webhook's ledger object: it writes no key-value row, so it spends none of the allowance. */
+function ledger() {
+  const events = new Set<string>();
+  const object = {
+    claim: async (key: string) => !events.has(key) && !!events.add(key),
+    release: async (key: string) => void events.delete(key),
+    keep: async () => undefined,
+    waiting: async () => [],
+    drop: async () => undefined,
+  };
+  return { idFromName: (name: string) => name, get: () => object };
+}
+
 const admitAll = { limit: async () => ({ success: true }) };
 
 function makeEnv(meter: ReturnType<typeof budget>) {
@@ -55,6 +68,7 @@ function makeEnv(meter: ReturnType<typeof budget>) {
     WEBHOOK_SECRET: SECRET,
     OAUTH_STATES: meteredKv(meter),
     DEVICE_TOKENS: meteredKv(meter),
+    PUSH_LEDGER: ledger(),
     STATE_LIMIT: admitAll,
     TOKEN_LIMIT: admitAll,
     REGISTER_LIMIT: admitAll,

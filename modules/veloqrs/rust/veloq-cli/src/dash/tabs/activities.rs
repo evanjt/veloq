@@ -344,7 +344,7 @@ fn figure_lines(card: &Value, units: Units) -> Vec<Line<'static>> {
         Line::from(format!(
             "Load {}   Intensity {}   Energy {}",
             count(card.num("trainingLoad")),
-            or_none(card.num("intensity"), |ratio| format!("{ratio:.2}")),
+            or_none(card.num("intensity"), |percent| format!("{percent:.0}%")),
             part("calories", "kcal"),
         )),
     ]

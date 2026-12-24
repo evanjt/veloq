@@ -48,6 +48,10 @@ const none = {
   intentsUnread: 0,
   recordingsUnread: 0,
   routeNamesUnread: 0,
+  activityDetailsUnread: 0,
+  liftsUnread: 0,
+  filesUnread: 0,
+  othersUnread: 0,
   anythingLost: false,
 };
 
@@ -126,6 +130,28 @@ describe('a rebuilt library', () => {
       expect(body).toContain(count);
     }
     expect(body).toContain('export and backup choices');
+  });
+
+  it('names lost activity edits, lifts, kept files and other records', async () => {
+    await capture({
+      ...none,
+      activityDetailsUnread: 2,
+      liftsUnread: 1,
+      filesUnread: 3,
+      othersUnread: 4,
+      anythingLost: true,
+    });
+
+    expect(posted()).toHaveLength(1);
+    const { body } = posted()[0].content;
+    for (const text of [
+      '2 activity edits',
+      '1 strength record',
+      '3 kept original files',
+      '4 other saved records',
+    ]) {
+      expect(body).toContain(text);
+    }
   });
 
   it('leaves the panel alone when notifications are not allowed', async () => {

@@ -216,11 +216,16 @@ fn a_radius_written_before_the_seed_existed_gets_one_at_launch() {
 }
 
 #[test]
-fn a_launch_with_no_radius_draws_no_seed() {
+fn a_launch_with_no_radius_still_draws_a_seed_and_keeps_it() {
     let dir = TempDir::new().unwrap();
     drop(engine(&dir));
+    let seed = engine(&dir)
+        .get_setting("__export_zone_seed")
+        .unwrap()
+        .expect("an unanswered library has a seed after launch");
     assert_eq!(
         engine(&dir).get_setting("__export_zone_seed").unwrap(),
-        None
+        Some(seed),
+        "a later launch keeps the seed"
     );
 }

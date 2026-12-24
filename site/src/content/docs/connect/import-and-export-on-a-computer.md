@@ -36,7 +36,7 @@ Open **Library**, then **Import**, or drop files anywhere on the page.
 
 {{walk connect-import}}
 
-The page takes FIT, GPX and TCX files, folders of them, and the same archives and compressed files the phone opens (ZIP, 7z, TAR, gzip, bzip2, xz and Zstandard), including an export from another service. A folder is searched for activity files inside it, and the CSV and JSON lists an export keeps beside its activities go with them, so each activity keeps the name the export gave it. A Veloq library export is restored whole.
+The page takes FIT, GPX and TCX files, folders of them, and the same archives and compressed files the phone opens (ZIP, 7z, TAR, gzip, bzip2, xz and Zstandard), including an export from another service. A folder is searched for activity files inside it, and the CSV and JSON lists an export keeps beside its activities go with them, so each activity keeps the name the export gave it. A Veloq library export is restored whole, which replaces settings and names on the phone, so the link needs the edit right as well as the import right and the restore is listed as one change under the computer.
 
 1. Drop the files. They queue, and nothing is sent yet.
 2. Press **Start**. The page checks which files the phone already holds and sends only the rest.

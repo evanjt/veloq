@@ -984,6 +984,78 @@ describe('ActivityChartsSection', () => {
         expect(lanes()).toBe('power');
       });
 
+      /**
+       * Scenario: the athlete saves the layout editor with a lane switched on, and the detail screen
+       * hands the chart the layout it read again. The chips were seeded once on the first read, so
+       * they kept the old lane, and the next chip tap wrote that old set over the editor's choice.
+       *
+       * Expected behaviour: the drawn lanes follow the layout the chart was given, and a chip tap
+       * after the editor keeps the lane the editor stored.
+       */
+
+      it('draws the lanes of a layout the editor saved after the first read', () => {
+        const view = render(section(LAYOUT));
+        expect(lanes()).toBe('power');
+
+        view.rerender(
+          section([
+            block('chart', true, true),
+            block('zones'),
+            block('stats', false),
+            block('lane_power', false),
+            block('lane_heartrate', false),
+            block('lane_cadence', true),
+          ])
+        );
+
+        expect(lanes()).toBe('cadence');
+      });
+
+      it('keeps the editor lane when a chip is tapped after the editor saved', () => {
+        const view = render(section(LAYOUT));
+        view.rerender(
+          section([
+            block('chart', true, true),
+            block('zones'),
+            block('stats', false),
+            block('lane_power', false),
+            block('lane_heartrate', false),
+            block('lane_cadence', true),
+          ])
+        );
+
+        fireEvent.press(screen.getByTestId('toggle-heartrate'));
+
+        expect(lanes()).toBe('heartrate,cadence');
+        const [name, stored] = (settings.setScreenLayout as jest.Mock).mock.calls[0];
+        expect(name).toBe('activity');
+        const shown = (id: string) => stored.find((c: { id: string }) => c.id === id).shown;
+        expect(shown('lane_cadence')).toBe(true);
+        expect(shown('lane_heartrate')).toBe(true);
+        expect(shown('lane_power')).toBe(false);
+      });
+
+      it('falls back to the sport default lane when a saved layout shows no lane', () => {
+        const view = render(
+          section([
+            block('chart', true, true),
+            block('lane_cadence', true),
+            block('lane_power', false),
+          ])
+        );
+        expect(lanes()).toBe('cadence');
+
+        view.rerender(
+          section([
+            block('chart', true, true),
+            block('lane_cadence', false),
+            block('lane_power', false),
+          ])
+        );
+
+        expect(lanes()).toBe('power');
+      });
+
       it('stores a toggled lane in the layout and draws it again after a remount', () => {
         const first = render(section(LAYOUT));
 

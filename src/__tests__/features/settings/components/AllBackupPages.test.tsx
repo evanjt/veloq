@@ -2424,6 +2424,53 @@ describe('BackupSection', () => {
         expect(screen.getByTestId('backup-icloud-reason')).toHaveTextContent('backup.icloudReason');
       });
 
+      it('on iOS shows an iCloud Drive failure and its last backup on the iCloud row', async () => {
+        mockIcloudSupported = true;
+        const stamp = Date.UTC(2026, 11, 20, 8);
+        mockFailures = { icloud: { kind: 'quota', status: null, at: Date.now() } };
+        withScopes([FfiBackupScope.Metadata], {
+          destinations: [{ id: 'icloud', lastAt: stamp, ridesBackedUp: 0 }],
+        });
+        await render(<BackupSection part="destinations" />);
+
+        expect(screen.getByTestId('backup-carrier-failure-icloud')).toBeTruthy();
+        expect(screen.getByTestId('backup-carrier-last-icloud')).not.toHaveTextContent(
+          'backup.lastBackupNever'
+        );
+      });
+
+      it('on iOS names iCloud Drive in the saved text and the destinations subtitle', async () => {
+        mockIcloudSupported = true;
+        withScopes([FfiBackupScope.Metadata]);
+        (performBackup as jest.Mock).mockResolvedValueOnce({
+          wroteZip: true,
+          carriers: { icloud: { status: 'written' } },
+        });
+        await render(<BackupSection part="all" />);
+        expect(screen.getByTestId('backup-destinations-row')).toHaveTextContent(
+          'backupDestinations.icloud'
+        );
+
+        await act(async () => {
+          await fireEvent.press(screen.getByTestId('backup-now-button'));
+        });
+
+        expect(screen.getByTestId('backup-success-message')).toHaveTextContent(
+          /backup\.recordSavedIcloud/
+        );
+      });
+
+      it('on iOS leaves iCloud Drive off the subtitle once activity data is on', async () => {
+        mockIcloudSupported = true;
+        withScopes([FfiBackupScope.Metadata, FfiBackupScope.Activity]);
+        await render(<BackupSection part="all" />);
+
+        expect(screen.getByTestId('backup-destinations-row')).not.toHaveTextContent(
+          'backupDestinations.icloud'
+        );
+        expect(screen.queryByTestId('backup-carrier-failure-icloud')).toBeNull();
+      });
+
       it('on Android has no iCloud row and both switches', async () => {
         mockIcloudSupported = false;
         withScopes([FfiBackupScope.Metadata]);

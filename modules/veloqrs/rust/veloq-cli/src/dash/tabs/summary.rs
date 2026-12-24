@@ -9,14 +9,14 @@ use serde_json::Value;
 
 use super::{FITNESS, View, fitness, fitness_screen, insights_data, insights_key};
 use crate::dash::app::{Ask, Desk};
-use crate::dash::figures::{Read, count, day, hours, month_name, signed, spelled, whole};
+use crate::dash::figures::{NONE, Read, count, day, hours, month_name, signed, spelled, whole};
 use crate::dash::palette::{Hue, Palette};
 use crate::dash::parts::{Column, Total, note, table, titled};
 
 pub struct Summary;
 
 /// The period fitness, fatigue and form are drawn over.
-const DAYS: i64 = 90;
+pub(super) const DAYS: i64 = 90;
 
 const TOTALS: [Column; 5] = [
     Column::text("Period", 8),
@@ -26,19 +26,30 @@ const TOTALS: [Column; 5] = [
     Column::figure("Load"),
 ];
 
-/// Fitness, fatigue and form of the newest day that has them.
-pub(super) fn form_line(form: &Value) -> Option<String> {
-    let fitness = form.num("ctl")?;
+/// Fitness, fatigue and form of the newest day the wellness answer prints a
+/// fitness for.
+pub(super) fn form_line(wellness: &Value) -> Option<String> {
+    let text_at = |name: &str, at: usize| {
+        wellness
+            .rows(name)
+            .get(at)
+            .and_then(Value::as_str)
+            .filter(|text| !text.is_empty())
+    };
+    let at = wellness
+        .rows("fitnessText")
+        .iter()
+        .rposition(|text| text.as_str().is_some_and(|text| !text.is_empty()))?;
     let mut text = format!(
         "Fitness {}   Fatigue {}",
-        count(Some(fitness)),
-        count(form.num("atl"))
+        text_at("fitnessText", at)?,
+        text_at("fatigueText", at).unwrap_or(NONE)
     );
-    if !form.word("formText").is_empty() {
-        text += &format!("   Form {}", form.word("formText"));
+    if let Some(form) = text_at("formText", at) {
+        text += &format!("   Form {form}");
     }
-    if !form.word("formZone").is_empty() {
-        text += &format!(" ({})", spelled(form.word("formZone")));
+    if let Some(zone) = text_at("formZone", at) {
+        text += &format!(" ({})", spelled(zone));
     }
     Some(text)
 }
@@ -131,11 +142,11 @@ impl View for Summary {
             Constraint::Min(0),
         ])
         .areas(area);
-        let key = insights_key(desk);
-        let insights = desk.at(&key);
+        let insights = desk.at(&insights_key(desk));
+        let key = fitness::wellness(DAYS, desk).key;
         match desk.missing(&key) {
             Some(words) => note(frame, form, words),
-            None => match form_line(&insights["form"]) {
+            None => match form_line(desk.at(&key)) {
                 Some(text) => frame.render_widget(Line::from(text).bold(), form),
                 None => note(frame, form, "No fitness on the phone yet."),
             },

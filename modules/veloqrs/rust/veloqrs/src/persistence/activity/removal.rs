@@ -18,6 +18,9 @@ pub(super) struct RemovalMemory {
     sections: Vec<std::sync::Arc<FrequentSection>>,
     /// The removal took a track, so detection runs again over the rest.
     had_track: bool,
+    /// What was removed, announced once the commit has landed.
+    id: String,
+    scope: Removal,
 }
 
 /// What a derived-data clear removed and what it kept.
@@ -209,6 +212,7 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "ride_identity",
     "ride_sources",
     "ride_parts",
+    "served_thresholds",
     "manual_entries",
     "activity_sync_failures",
     "activity_held_back",
@@ -397,6 +401,8 @@ pub(super) fn delete_activity_keyed_rows(
     // leaves it and only stops being named as the one that moved it.
     db.prepare_cached("UPDATE pace_history SET activity_id = NULL WHERE activity_id = ?1")?
         .execute(params![id])?;
+    // A past run's list keeps no activity the athlete has since let go.
+    super::super::job_runs::forget_activity_items(db, id)?;
     // The overlap cache holds a pair, so the activity is either side of it.
     db.prepare_cached("DELETE FROM overlap_cache WHERE activity_a = ?1 OR activity_b = ?1")?
         .execute(params![id])?;
@@ -472,6 +478,15 @@ impl PersistentEngine {
         ids
     }
 
+    /// Store the line of every geometry version cut from this activity, and
+    /// answer the sections still holding a version that could not be stored,
+    /// which the ride then has to stay for. For the athlete's delete, after
+    /// it has found no section anchored to the ride.
+    pub fn store_unanchored_lines_cut_from(&self, id: &str) -> SqlResult<Vec<String>> {
+        crate::persistence::in_write_txn(&self.db, || self.materialise_geometry_cut_from(id))?;
+        Ok(self.sections_referencing_activity(id))
+    }
+
     /// Remove an activity.
     pub fn remove_activity(&mut self, id: &str) -> SqlResult<()> {
         // Capture bounds before removal for heatmap tile invalidation
@@ -526,8 +541,10 @@ impl PersistentEngine {
     pub(crate) fn withdraw_track(&mut self, id: &str) -> SqlResult<()> {
         let removed_bounds = self.activity_metadata.get(id).map(|m| m.bounds);
         crate::persistence::begin_write_txn(&self.db)?;
+        // The lines cut from the track are stored while it can still give them.
         let result = self
-            .remove_rows(id, Removal::Track)
+            .orphan_geometry_cut_from(id)
+            .and_then(|_| self.remove_rows(id, Removal::Track))
             .and_then(|memory| self.commit_activity_removal(memory));
         if result.is_err() {
             crate::persistence::rollback_write_txn(&self.db);
@@ -539,6 +556,29 @@ impl PersistentEngine {
             self.sweep_tiles_for(vec![bounds], "withdrawn track");
         }
         Ok(())
+    }
+
+    /// Bring a ride's signature row level with the track just written, inside
+    /// the write that stored it. Answers whether the row now says something
+    /// other than it did, which is when the ride's route no longer stands on
+    /// what it was grouped from.
+    fn level_signature_with(&self, id: &str, coords: &[GpsPoint]) -> SqlResult<bool> {
+        let before = pooled::signature(&self.db, id);
+        let after = RouteSignature::from_points(id, coords, &self.match_config);
+        match &after {
+            Some(signature) => self.store_signature(id, signature)?,
+            None => {
+                self.db
+                    .execute("DELETE FROM signatures WHERE activity_id = ?1", [id])?;
+            }
+        }
+        Ok(before.map(|b| b.points) != after.map(|a| a.points))
+    }
+
+    /// A ride whose track moved owes its route a regrouping from the new line.
+    fn owe_regroup_of_moved(&mut self, id: &str) {
+        self.set_groups_dirty(true);
+        self.moved_tracks.insert(id.to_owned(), self.groups_dirty_epoch);
     }
 
     /// Write a ride's track back over a stored row that failed its check,
@@ -558,15 +598,23 @@ impl PersistentEngine {
             .or_else(|| self.elevation_source_of_track(id))
             .filter(|_| carries_elevation(coords))
             .unwrap_or(ELEVATION_SOURCE_UNKNOWN);
+        let ground_moves = self.replaces_stored_track(id, coords);
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        if ground_moves {
+            crate::persistence::new_ground::invalidate(&self.db, &mut self.new_ground)?;
+        }
         self.store_gps_track(id, coords, None)?;
         self.record_elevation_state(&[(
             id.to_owned(),
             crate::net::tracks::run::elevation_state_of(coords),
         )])?;
         self.record_elevation_source(&[(id.to_owned(), source)])?;
+        let moved = self.level_signature_with(id, coords)?;
         tx.commit()?;
         self.signature_cache.pop(&id.to_string());
+        if moved {
+            self.owe_regroup_of_moved(id);
+        }
         self.invalidate_perf_cache();
         Ok(())
     }
@@ -589,7 +637,11 @@ impl PersistentEngine {
         let clock_moved = clock.len() == coords.len()
             && !clock.is_empty()
             && self.load_time_stream(id).as_deref() != Some(clock);
+        let ground_moves = self.replaces_stored_track(id, coords);
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        if ground_moves {
+            crate::persistence::new_ground::invalidate(&self.db, &mut self.new_ground)?;
+        }
         self.store_gps_track(id, coords, Some(origin))?;
         self.record_elevation_state(&[(
             id.to_owned(),
@@ -599,6 +651,7 @@ impl PersistentEngine {
         if clock_moved {
             self.store_time_stream(id, clock)?;
         }
+        let moved = self.level_signature_with(id, coords)?;
         tx.commit()?;
         if clock_moved {
             self.time_streams.put(id.to_string(), clock.to_vec());
@@ -607,6 +660,9 @@ impl PersistentEngine {
             self.evict_processed_activity_ids(&[id.to_string()]);
         }
         self.signature_cache.pop(&id.to_string());
+        if moved {
+            self.owe_regroup_of_moved(id);
+        }
         self.invalidate_perf_cache();
         Ok(())
     }
@@ -698,7 +754,12 @@ impl PersistentEngine {
 
     pub(super) fn commit_activity_removal(&mut self, memory: RemovalMemory) -> SqlResult<()> {
         super::super::commit_write_txn(&self.db)?;
+        let announcement = crate::observer::Announcement::ActivitiesRemoved {
+            ids: vec![memory.id.clone()],
+            activity_gone: matches!(memory.scope, Removal::Ride),
+        };
         self.apply_removal_memory(memory);
+        crate::observer::notify(announcement);
         Ok(())
     }
 
@@ -868,6 +929,8 @@ impl PersistentEngine {
             identity,
             sections,
             had_track,
+            id: id.to_string(),
+            scope,
         })
     }
 
@@ -937,6 +1000,7 @@ impl PersistentEngine {
              DELETE FROM ride_original_extras;
              DELETE FROM original_absent;
              DELETE FROM garmin_original_absent;
+             DELETE FROM library_rebuild_losses;
              DELETE FROM recorded_climbs;
              DELETE FROM file_track_checks;
              DELETE FROM temperature_checked;
@@ -947,6 +1011,7 @@ impl PersistentEngine {
              DELETE FROM ride_identity;
              DELETE FROM ride_sources;
              DELETE FROM ride_parts;
+             DELETE FROM served_thresholds;
              DELETE FROM exercise_usage;
              DELETE FROM exercise_followers;
              DELETE FROM strength_signatures;
@@ -968,6 +1033,7 @@ impl PersistentEngine {
              DELETE FROM job_attempts;
              DELETE FROM job_runs;
              DELETE FROM job_run_log;
+             DELETE FROM job_run_items;
              DELETE FROM activity_sync_failures;
              DELETE FROM activity_held_back;
              DELETE FROM garmin_link_unresolved;
@@ -988,6 +1054,8 @@ impl PersistentEngine {
              DELETE FROM route_members;
              DELETE FROM route_catalogue_figures;
              DELETE FROM route_counted_sports;
+             DELETE FROM activity_sports;
+             DELETE FROM sport_activity_counts;
              DELETE FROM linked_devices;
              DELETE FROM removed_links;
              DELETE FROM removed_rides;
@@ -1030,6 +1098,9 @@ impl PersistentEngine {
         }
         drop(stmt);
         schema_info::delete(&tx, super::super::routes::GROUPS_MATCH_RULE_KEY)?;
+        // A rebuild's owed catalogue copy reads the set-aside file of the
+        // library that went. Left owed, the next open would resume it.
+        super::super::library::carry::forget(&tx)?;
         // No signature is left, so whatever is stored next is built by the
         // matcher in force.
         super::super::routes::stamp_signatures_matcher_revision(&tx)?;
@@ -1169,6 +1240,25 @@ impl PersistentEngine {
         self.identity_restore_if_owed();
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
         let sections_removed = wipe_derived_catalogue(&tx)?;
+        // A version that stores its line reads without its ride, so the ride is
+        // not kept for it. Store the lines of those that do not yet, where the
+        // stream still gives them: one it cannot rebuild keeps its ride.
+        if refills {
+            let unstored: Vec<String> = tx
+                .prepare(
+                    "SELECT DISTINCT rep_activity_id FROM section_geometry
+                     WHERE rep_activity_id IS NOT NULL AND length(blob) = 0",
+                )?
+                .query_map([], |row| row.get::<_, String>(0))?
+                .collect::<SqlResult<_>>()?;
+            for activity_id in &unstored {
+                super::super::sections::history::store_geometry_cut_from_on(
+                    &tx,
+                    activity_id,
+                    false,
+                )?;
+            }
+        }
         // Only a row every part of which comes back is the engine's to delete:
         // a key minted here, or an imported file's row, may be linked to a
         // page that serves no track, and has no other copy.

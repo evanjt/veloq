@@ -107,3 +107,45 @@ fn accepting_the_same_id_twice_in_one_call_is_refused() {
     assert!(engine.accept_sections(&twice).is_err());
     assert_eq!(accepted_in_table(&engine), 0);
 }
+
+fn named_intents(engine: &PersistentEngine) -> i64 {
+    engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM section_intents WHERE kind = 'named'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Scenario: a detected section is named, which pins its line, then accepted
+/// and the acceptance undone, singly and through Accept all.
+/// Expected behaviour: the section is pinned at the version it held and its
+/// name is a named intent again, so detection does not redraw its line.
+#[test]
+fn undoing_an_accept_puts_back_the_pin_and_the_name() {
+    for all in [false, true] {
+        let (mut engine, ids) = engine_holding(1);
+        let id = ids[0].clone();
+        engine.set_section_name(&id, Some("Hill climb")).unwrap();
+        let pinned = engine.pinned_section_version(&id).expect("named is pinned");
+        assert_eq!(named_intents(&engine), 1);
+
+        if all {
+            assert_eq!(engine.accept_all_sections_listed().unwrap(), ids);
+        } else {
+            engine.accept_sections(&ids).unwrap();
+        }
+        assert_eq!(engine.pinned_section_version(&id), None);
+
+        engine.unaccept_sections(&ids).unwrap();
+
+        assert_eq!(
+            engine.pinned_section_version(&id),
+            Some(pinned),
+            "pin back (accept all: {all})"
+        );
+        assert_eq!(named_intents(&engine), 1, "name back (accept all: {all})");
+    }
+}

@@ -1,3 +1,4 @@
+// Changed from the published lzma-rust2-0.26.1: SHA-256 comes from veloq_link::digest (vendor/patches/hash.patch).
 //! XZ format decoder and encoder implementation.
 
 mod reader;

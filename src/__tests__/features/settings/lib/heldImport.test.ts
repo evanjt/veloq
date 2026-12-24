@@ -618,6 +618,21 @@ describe('the first signed-in launch', () => {
     expect(heldFiles()).toEqual([]);
   });
 
+  it('tells an in-app refusal of the key the athlete entered, with no panel notice', async () => {
+    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+    mockEngineState.ready = true;
+    mockRestoreRecordBackup.mockRejectedValueOnce(new Error('Record belongs to another athlete'));
+    const notice = jest.spyOn(Notice, 'showNotice');
+
+    await enterKeyForHeldImport(t);
+
+    expect(notice).toHaveBeenCalledWith(
+      expect.objectContaining({ message: 'backup.backupDifferentAccount' })
+    );
+    expect(mockPostNotice).not.toHaveBeenCalled();
+    expect(heldFiles()).toEqual([]);
+  });
+
   it('reports any other failure as an import error, never as restored', async () => {
     await holdImportWhileSignedOut(PICKED_VELOQ, 'old.veloq');
     mockEngineState.ready = true;

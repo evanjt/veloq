@@ -3,9 +3,11 @@
  *
  * Clustering is native to the GeoJSON source: `cluster: true` gives back
  * `point_count` and `cluster_id` properties, which the circle and label layers
- * read through filters. Selection state is expressed as a paint expression over
- * the selected id rather than a rebuilt FeatureCollection, so panning with a
- * selection active does not re-upload every point.
+ * read through filters. The activity marks are the engine's, fetched by the
+ * page at a URL, and each carries its sport family and date. Colour, age and
+ * selection are paint expressions over those and the selected id rather than
+ * a rebuilt FeatureCollection, so neither a selection nor a theme change
+ * re-uploads a point.
  */
 import {
   CHOOSER_TAP_SOURCE_ID,
@@ -15,6 +17,9 @@ import {
 } from '@/features/maps/lib/chooserEmphasis';
 import type { LngLat } from '@/features/maps/lib/coordinates';
 import { colourIndexExpression, type MapBase, type MapPalette } from '@/theme';
+import { SPORT_FAMILY_ORDER, sportMarkColour } from '@/shared/activity/sportCategories';
+import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
+import { nativeGeoUrl } from '@/features/maps/lib/tileTransport';
 import type { MapGeoJSONData, MapLayerSpec, MapSourceSpec } from '@/features/maps/lib/htmlBuilders';
 import { EMPTY_FEATURE_COLLECTION } from '@/features/maps/lib/coordinates';
 import { heatmapRasterPaint } from '@/features/maps/lib/heatmapPaint';
@@ -48,6 +53,45 @@ export const ROUTES_LINE_LAYER_ID = 'routes-line';
  */
 export const RECENCY_FADE = { newest: 1, oldest: 0.35 } as const;
 
+const SECONDS_PER_YEAR = 365 * 24 * 60 * 60;
+
+/**
+ * The activity marks the engine answers for a map read's key, which the page
+ * fetches itself, or the empty collection while there is no key. The key names
+ * the set by what it holds, so a read that keeps the same activities hands the
+ * page the same URL and nothing is fetched or sent.
+ */
+export function activityMarksData(marksKey: string | undefined): MapGeoJSONData {
+  return marksKey ? nativeGeoUrl('activity-marks', marksKey, 0) : EMPTY_FEATURE_COLLECTION;
+}
+
+/** A mark's colour, its sport family's in the app theme, from the family the engine wrote. */
+export function markColourExpression(isDark: boolean): unknown[] {
+  const branches = SPORT_FAMILY_ORDER.flatMap((family) => [
+    family,
+    sportMarkColour(family, isDark),
+  ]);
+  return ['match', ['get', 'family'], ...branches, sportMarkColour('Other', isDark)];
+}
+
+/**
+ * A mark's opacity by its age, from its wall-clock `date`: full when it is from
+ * `nowWallSeconds`, fading linearly to the faintest at a year old or more. Both
+ * sides are wall-clock seconds, so the age is the athlete's elapsed time and
+ * carries no device offset.
+ */
+export function recencyOpacityExpression(nowWallSeconds: number): unknown[] {
+  return [
+    'interpolate',
+    ['linear'],
+    ['get', 'date'],
+    nowWallSeconds - SECONDS_PER_YEAR,
+    RECENCY_FADE.oldest,
+    nowWallSeconds,
+    RECENCY_FADE.newest,
+  ];
+}
+
 /**
  * Tap precedence: the fanned-out markers sit above everything else, and the
  * route lines, drawn under the sections, come last.
@@ -61,7 +105,8 @@ export const REGIONAL_INTERACTIVE_LAYERS = [
 ];
 
 interface RegionalSourceInput {
-  markersGeoJSON: GeoJSON.FeatureCollection;
+  /** The activity marks, as the engine's URL for them from `activityMarksData`, or empty. */
+  markersGeoJSON: MapGeoJSONData;
   sectionsGeoJSON: GeoJSON.FeatureCollection;
   /**
    * The route lines, as the engine's URL for the layer or empty while the layer is off.
@@ -139,6 +184,10 @@ interface RegionalLayerInput {
   selectedRouteId?: string | null;
   /** Line colour for the selected activity's route. */
   routeColor: string;
+  /** The app theme, whose sport colours the marks are drawn in, as the map key beside them is. */
+  isDark?: boolean;
+  /** Wall-clock seconds the marks' age is measured to; now when absent. */
+  nowWallSeconds?: number;
   /**
    * The map is tilted over terrain. The layers are the same and every width and
    * radius is drawn at `MAP_3D_SCALE`, nothing else changing.
@@ -165,6 +214,8 @@ export function buildRegionalLayers(input: RegionalLayerInput): MapLayerSpec[] {
     selectedSectionId,
     selectedRouteId,
     routeColor,
+    isDark = false,
+    nowWallSeconds = localWallClockToEpochSeconds(new Date(Date.now())),
     terrain = false,
     chooserEmphasis = null,
     chooserTap = null,
@@ -177,6 +228,7 @@ export function buildRegionalLayers(input: RegionalLayerInput): MapLayerSpec[] {
   const isSelectedSection = ['==', ['get', 'id'], selectedSectionId ?? ''];
   const isSelectedRoute = ['==', ['get', 'id'], selectedRouteId ?? ''];
   const spiderVisible = hasSpider && showActivities;
+  const markColour = markColourExpression(isDark);
   const layers: MapLayerSpec[] = [];
 
   // Heatmap sits under everything so markers stay readable over it.
@@ -356,7 +408,7 @@ export function buildRegionalLayers(input: RegionalLayerInput): MapLayerSpec[] {
       source: CLUSTER_SOURCE_ID,
       filter: ['!', ['has', 'point_count']],
       paint: {
-        'circle-color': ['get', 'color'],
+        'circle-color': markColour,
         // A dot per activity from the cluster handover up, at the activity's start.
         // Below the handover an activity that falls in a cluster draws no dot of its own:
         // the cluster circle counts it. Only an activity alone in its cluster draws one.
@@ -371,17 +423,7 @@ export function buildRegionalLayers(input: RegionalLayerInput): MapLayerSpec[] {
           TRACE_ZOOM_THRESHOLD,
           selectedActivityId ? ['case', isSelectedActivity, size(12), size(5)] : size(5),
         ],
-        'circle-opacity': showActivities
-          ? [
-              'interpolate',
-              ['linear'],
-              ['get', 'age'],
-              0,
-              RECENCY_FADE.newest,
-              1,
-              RECENCY_FADE.oldest,
-            ]
-          : 0,
+        'circle-opacity': showActivities ? recencyOpacityExpression(nowWallSeconds) : 0,
         'circle-stroke-width': selectedActivityId
           ? ['case', isSelectedActivity, size(2.5), size(1.5)]
           : size(1.5),
@@ -408,7 +450,7 @@ export function buildRegionalLayers(input: RegionalLayerInput): MapLayerSpec[] {
       type: 'circle',
       source: 'spider-markers',
       paint: {
-        'circle-color': ['get', 'color'],
+        'circle-color': markColour,
         'circle-radius': size(10),
         'circle-opacity': spiderVisible ? 1 : 0,
         'circle-stroke-width': size(2),

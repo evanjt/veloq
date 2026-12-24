@@ -913,6 +913,37 @@ mod series {
         assert!(got.laps[0].speed.is_none(), "speed was not asked for");
     }
 
+    /// Scenario: a full lap and one that joins 80 m in, both at 4 m/s.
+    ///
+    /// Expected behaviour: the clocks are zero at the first point both reach,
+    /// so the gap is 0 for both from there to the end and blank before it.
+    #[test]
+    fn a_lap_joining_late_does_not_read_behind_a_full_lap() {
+        let mut joined = Lap::new("joined", 1, "same", ride(80.0, LENGTH, false, steady));
+        joined.coverage = 0.92;
+        let laps_in = vec![
+            Lap::new("full", 0, "same", ride(0.0, LENGTH, false, steady)),
+            joined,
+        ];
+        let got = read(
+            &laps_in,
+            &Streams::new(),
+            &["full", "joined"],
+            &[Kind::TimeGap],
+        )
+        .expect("series");
+        let full = got.laps[0].time_gap.as_ref().expect("full gap");
+        let joined = got.laps[1].time_gap.as_ref().expect("joined gap");
+        assert!(
+            full[0].is_nan() && joined[0].is_nan(),
+            "blank before the join"
+        );
+        for k in 9..=100 {
+            assert_near(full[k], 0.0, 0.5, &format!("full gap at {} m", k * 10));
+            assert_near(joined[k], 0.0, 0.5, &format!("joined gap at {} m", k * 10));
+        }
+    }
+
     /// Scenario: the same ramp ridden the other way along the section.
     ///
     /// Expected behaviour: the lap is on its own axis from the far end, as its

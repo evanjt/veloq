@@ -12,6 +12,7 @@ import type {
   FfiSection,
   FfiNamedCorridor,
   FfiSectionDetailData,
+  FfiSectionHistoryEvent,
   FfiSectionPerformanceData,
   FfiWorkoutSection,
   SectionSummary,
@@ -143,6 +144,16 @@ export function getExcludedActivityIds(host: DelegateHost, sectionId: string): s
   return host.timed('getExcludedActivityIds', () =>
     host.engine.sections().getExcludedActivities(sectionId)
   );
+}
+
+/**
+ * The section's change ledger, oldest first, as the history card lists it. The
+ * detail read carries only how many rows that is.
+ */
+export function getSectionHistory(host: DelegateHost, sectionId: string): FfiSectionHistoryEvent[] {
+  if (!host.ready || !sectionId) return [];
+  validateId(sectionId, 'section ID');
+  return host.timed('getSectionHistory', () => host.engine.sections().getHistory(sectionId));
 }
 
 /**

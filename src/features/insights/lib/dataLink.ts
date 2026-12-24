@@ -1,5 +1,8 @@
 import type { RoutePath } from '@/shared/app/navigation';
+import { opensTab, screenOf } from '@/shared/app/tabAddress';
 import type { Insight, TFunc } from '../types';
+
+export { opensTab };
 
 /** The screen a history was read from, unless it pictures the sheet's own rows. */
 function historyTarget(insight: Insight): RoutePath | undefined {
@@ -24,12 +27,6 @@ export function insightDataTarget(insight: Insight): RoutePath | null {
   return top ? `/section/${top.sectionId}` : null;
 }
 
-/** The screen a target opens, without the parameters that place it on that screen. */
-function screenOf(target: string): string {
-  const query = target.indexOf('?');
-  return query < 0 ? target : target.slice(0, query);
-}
-
 /**
  * Where the sheet's View in detail goes, or null when it would open the screen
  * the data link already opens. A sheet offers one control per destination, and
@@ -40,17 +37,6 @@ export function viewInDetailTarget(insight: Insight): RoutePath | null {
   if (!target) return null;
   const data = insightDataTarget(insight);
   return data != null && screenOf(data) === screenOf(target) ? null : target;
-}
-
-/** The tabs' own screens, by their first path segment; the feed is the empty segment. */
-const TAB_SEGMENTS: ReadonlySet<string> = new Set(['', 'fitness', 'insights', 'map', 'settings']);
-
-/**
- * Whether a path opens one of the tabs rather than a stack screen over them. A tab's screen is
- * not pushed over an open sheet: back from it does not return to the sheet.
- */
-export function opensTab(path: string): boolean {
-  return TAB_SEGMENTS.has(screenOf(path).split('/')[1] ?? '');
 }
 
 /** Where a link to an insight's data goes, named from the route it opens. */

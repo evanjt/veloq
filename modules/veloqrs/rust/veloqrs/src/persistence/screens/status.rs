@@ -487,7 +487,16 @@ fn offers_power(sport: &str) -> bool {
 
 /// The thresholds screen's read: each offered sport's figures as they stand now.
 pub fn thresholds_screen_data(conn: &rusqlite::Connection) -> crate::FfiThresholdsScreenData {
-    thresholds_screen_at(conn, chrono::Utc::now().timestamp())
+    thresholds_screen_on(conn, crate::clock::Clock::now())
+}
+
+/// [`thresholds_screen_data`] with the clock given: activity dates are wall-clock
+/// seconds, so the wall clock is the moment, not the UTC instant.
+pub(crate) fn thresholds_screen_on(
+    conn: &rusqlite::Connection,
+    clock: crate::clock::Clock,
+) -> crate::FfiThresholdsScreenData {
+    thresholds_screen_at(conn, clock.now_wall_seconds)
 }
 
 /// [`thresholds_screen_data`] as of `at`, in Unix seconds.

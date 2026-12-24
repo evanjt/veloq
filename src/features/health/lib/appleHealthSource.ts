@@ -131,13 +131,25 @@ let firstReadEmpty = false;
  * Waits for a read still running.
  */
 export async function appleHealthFirstReadEmpty(): Promise<boolean> {
+  // empty-on-error: a failed read is reported to the caller that started it, and this only waits for it to end.
   await reading?.catch(() => undefined);
   return firstReadEmpty;
 }
 
-/** Whether the workout read ran to its end. */
-async function readWorkouts(ticket: HealthReadTicket): Promise<boolean> {
-  if (!reader) return false;
+/** A read's failure, held until the source is stamped once at the end of the whole read. */
+interface ReadFailure {
+  error: unknown;
+}
+
+/**
+ * How the workout read ended: `failure` is null when it ran to its end. The whole is null
+ * when it did not run, because it was cancelled or no reader is registered.
+ */
+type WorkoutEnd = { failure: ReadFailure | null } | null;
+
+/** The workout read. */
+async function readWorkouts(ticket: HealthReadTicket): Promise<WorkoutEnd> {
+  if (!reader) return null;
   reportHealthReadStarted(FfiSourceKind.AppleHealth);
   const { platform, engine } = reader;
   try {
@@ -146,31 +158,63 @@ async function readWorkouts(ticket: HealthReadTicket): Promise<boolean> {
       guarded(engine, ticket, ['storeHealthSession', 'storeHealthSessions', 'removeHealthSession']),
       guarded(appleHealthAnchorStore, ticket, ['save', 'saveOldest'])
     );
-    stampHealthSource(FfiSourceKind.AppleHealth);
-    return true;
+    return { failure: null };
   } catch (error) {
     // A cancelled read leaves the source as the wipe or the removal left it.
-    if (error instanceof HealthReadCancelled) return false;
+    // empty-on-error: a cancelled read is not a failure, the wipe or removal owns the source.
+    if (error instanceof HealthReadCancelled) return null;
     // The anchor holds the last good page, so open or pull tries again.
-    stampHealthSource(FfiSourceKind.AppleHealth, { error });
-    return false;
+    return { failure: { error } };
   }
 }
 
-/** The wellness read, run only while the athlete has wellness on for the source. */
-async function readWellness(ticket: HealthReadTicket): Promise<void> {
-  if (!wellnessReader) return;
+/**
+ * The wellness read, run only while the athlete has wellness on for the source. Resolves its
+ * failure, if it had one. A read the wipe or removal cancelled is not a failure; that path owns
+ * the source.
+ */
+async function readWellness(ticket: HealthReadTicket): Promise<ReadFailure | null> {
+  if (!wellnessReader) return null;
   try {
-    if (!(await appleWellnessStore.isEnabled())) return;
+    if (!(await appleWellnessStore.isEnabled())) return null;
     const { platform, engine } = wellnessReader;
     await syncAppleWellness(
       platform,
-      guarded(engine, ticket, ['upsertHealthPlatformWellness']),
+      guarded(engine, ticket, ['storeHealthPlatformReadings']),
       guarded(appleWellnessStore, ticket, ['save', 'saveKinds', 'saveOldest', 'saveZones']),
       formatLocalDate(new Date())
     );
-  } catch {
+    return null;
+  } catch (error) {
+    // empty-on-error: a cancelled read is not a failure, the wipe or removal owns the source.
+    if (error instanceof HealthReadCancelled) return null;
     // The watermark holds the last good day, so open or pull tries again.
+    return { error };
+  }
+}
+
+/**
+ * Stamp the source once for the whole read: a success, or the reason. The workout failure keeps
+ * its own reason. A read whose workouts did not run stamps nothing.
+ */
+function stampRead(workouts: WorkoutEnd, wellness: ReadFailure | null): void {
+  if (!workouts) return;
+  const failure = workouts.failure ?? wellness;
+  if (failure) stampHealthSource(FfiSourceKind.AppleHealth, failure);
+  else stampHealthSource(FfiSourceKind.AppleHealth);
+}
+
+/**
+ * Whether the platform reads a type the sheet never asked for, so Allow access asks again rather
+ * than the read failing on the first workout that carries it. A platform that cannot say, or
+ * fails to, does not hold the read back.
+ */
+async function newTypesNeedAccess(): Promise<boolean> {
+  try {
+    return (await reader?.platform.accessNeeded?.()) === true;
+  } catch {
+    // empty-on-error: the read itself reports what it meets.
+    return false;
   }
 }
 
@@ -182,22 +226,24 @@ let reading: Promise<boolean> | null = null;
  * the athlete has not allowed on this phone is skipped and stamped. Resolves true when the workout
  * read ran to its end, and false when none ran or it failed; the anchor stays at
  * the last stored page, so the next read resumes. A failed read of either kind
- * never stops the other. A read still running answers the next ask.
+ * never stops the other. The source is stamped once, when both have ended, with the workout
+ * failure first. A read still running answers the next ask.
  */
 export async function readAppleHealthIfEnabled(): Promise<boolean> {
   if (Platform.OS !== 'ios' || !APPLE_HEALTH_AVAILABLE) return false;
   const source = connectedSource();
   if (!source) return false;
-  if (source.needsAccess) {
+  if (source.needsAccess || (await newTypesNeedAccess())) {
     stampHealthSource(FfiSourceKind.AppleHealth, { error: new HealthPermissionWithdrawn() });
     return false;
   }
   if (reading) return reading;
   const run = runHealthRead(async (ticket) => {
-    const read = await readWorkouts(ticket);
+    const workouts = await readWorkouts(ticket);
     // A cancelled read leaves the wellness unread too.
-    if (!ticket.cancelled) await readWellness(ticket);
-    return read;
+    const wellness = ticket.cancelled ? null : await readWellness(ticket);
+    stampRead(workouts, wellness);
+    return workouts !== null && workouts.failure === null;
   }).finally(() => {
     if (reading === run) reading = null;
   });

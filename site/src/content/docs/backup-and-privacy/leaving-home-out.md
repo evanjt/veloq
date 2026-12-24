@@ -14,6 +14,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/record_backup.rs#home_as_marker
   - says: A home that was chosen and is not held trims around where each track starts and stops.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
+  - says: With no radius chosen yet, each activity file leaves out its start and end.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#UNANSWERED_RADIUS_M
 ---
 
 An activity that starts at your door shows your door. If you share the track, or post the file, that is where you live.
@@ -29,6 +31,10 @@ Veloq looks at where most of your activities start. If one place stands out, it 
 {{walk backup-export-home}}
 
 With **{{label settings.exportPrivacyTitle}}** on, GPX and FIT files leave out every part of a track inside a circle around home, wherever in the activity it falls. That circle is not centred on your door: it is shifted off it by between a third and a half of the radius and made wider by the same amount, so the radius you chose is always inside it and files shared over time do not pin down where home is. The shift is fixed by a secret kept on the device and changes when you move home. The map shows this circle, and the count of shortened activities is taken against it, including activities that pass home part-way. Only the exported copy is shortened. Nothing in your library changes, and your sections and times are measured on the full tracks.
+
+## Leaving out the start and end without a home
+
+The first time you share an activity, Veloq asks whether to leave the start and end out. If you choose that, each file leaves out the first and last 250 m of the track and no home is set. **{{label settings.exportPrivacyRowTitle}}** then reads that the start and end are left out, and **{{label settings.exportPrivacyTitle}}** is on. Turn it off to share whole files, with no home needed. Setting a home later trims around it instead. If you have not chosen yet, each activity file leaves out its start and end until you do, and the sheet says so.
 
 ## What it covers
 

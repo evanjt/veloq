@@ -177,25 +177,32 @@ const action = (name) => ({ $: { 'android:name': name } });
 const VIEW = action('android.intent.action.VIEW');
 const DEFAULT = action('android.intent.category.DEFAULT');
 
-/** A backslash before the dot, escaped once for the XML resource reader. */
-const endingIn = (extension) => `.*\\\\.${extension}`;
-
-/** Each letter in both cases, since a path pattern is case sensitive. */
-const anyCase = (extension) =>
-  extension
-    .split('')
-    .map((c) => (/[a-z]/.test(c) ? `[${c}${c.toUpperCase()}]` : c))
-    .join('');
+/**
+ * The platform reads `android:pathPattern` with a simple matcher where only a backslash, `.` and
+ * `*` are special, so a letter set such as `[gG]` is compared as plain text and matches nothing.
+ * Letter sets belong to `pathAdvancedPattern`, from API 31, and the app's floor is API 28. So each
+ * extension is written out as the casings a file is given: lower, upper and capitalised.
+ */
+const casings = (extension) => [
+  ...new Set([
+    extension.toLowerCase(),
+    extension.toUpperCase(),
+    extension.charAt(0).toUpperCase() + extension.slice(1).toLowerCase(),
+  ]),
+];
 
 /**
  * A path pattern has no backtracking, so its `.*` stops at the first dot it can.
- * One pattern per count of dots before the extension covers `ride.2026.fit`.
+ * One pattern per count of dots before the extension covers `ride.2026.fit`. The backslash before
+ * each dot is doubled, for the XML resource reader.
  */
 const MAX_EXTRA_DOTS = 3;
 function endingInAnyDepth(extension) {
   const patterns = [];
-  for (let extra = 0; extra <= MAX_EXTRA_DOTS; extra += 1) {
-    patterns.push(`.*${'\\\\..*'.repeat(extra)}\\\\.${extension}`);
+  for (const casing of casings(extension)) {
+    for (let extra = 0; extra <= MAX_EXTRA_DOTS; extra += 1) {
+      patterns.push(`.*${'\\\\..*'.repeat(extra)}\\\\.${casing}`);
+    }
   }
   return patterns;
 }
@@ -213,8 +220,7 @@ const OWN_EXTENSIONS = ['veloq', 'veloqdb', 'sealed'];
 const ACTIVITY_EXTENSIONS = READABLE.map((row) => row.suffix.slice(1));
 
 const pathPatterns = [
-  ...OWN_EXTENSIONS.map(endingIn),
-  ...ACTIVITY_EXTENSIONS.flatMap((extension) => endingInAnyDepth(anyCase(extension))),
+  ...[...OWN_EXTENSIONS, ...ACTIVITY_EXTENSIONS].flatMap(endingInAnyDepth),
 ];
 
 const VIEW_FILTERS = [

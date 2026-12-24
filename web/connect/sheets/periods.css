@@ -40,6 +40,10 @@
   font-variant-numeric: tabular-nums;
 }
 
+.periods-legend {
+  color: var(--colour-text-primary);
+}
+
 .periods-bar {
   display: block;
   height: var(--web-space-xs);

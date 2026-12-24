@@ -129,8 +129,9 @@ fn a_record_is_recent_through_the_window_edge_and_not_after() {
     for (label, days_ago, recent) in cases {
         let attempts = series(&[1000, 1000, 1000, 960], days_ago);
         let rows = read(&attempts, &[], &window());
-        assert_eq!(rows.len(), 1, "{label}");
-        assert_eq!(rows[0].is_recent_record, recent, "{label}");
+        // A stale record with no trend names no route, so it has no row at all.
+        assert_eq!(rows.len(), usize::from(recent), "{label}");
+        assert!(rows.iter().all(|r| r.is_recent_record), "{label}");
     }
 }
 

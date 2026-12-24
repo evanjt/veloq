@@ -78,6 +78,7 @@ export function BackupDestinationsView({
     wellnessListed,
     icloudListed,
     icloudOn,
+    icloudActive,
     backupStatus,
     onScopeChange,
     onIcloudChange,
@@ -88,6 +89,7 @@ export function BackupDestinationsView({
     folder: carrierFailures.folder ?? carrierFailures[objectFailureId('folder')],
     googleDrive: carrierFailures.googleDrive ?? carrierFailures[objectFailureId('googleDrive')],
     webdav: carrierFailures.webdav ?? carrierFailures[objectFailureId('webdav')],
+    icloud: carrierFailures.icloud,
   };
   const ridesNoSourceReturns = backupStatus?.ridesNoSourceReturns ?? 0;
 
@@ -137,9 +139,22 @@ export function BackupDestinationsView({
               disabled={!metadataOnly}
               onValueChange={onIcloudChange}
             />
+            {icloudActive ? (
+              <View style={styles.failure}>
+                <DestinationLastBackup
+                  at={destinationStamps.icloud}
+                  testID="backup-carrier-last-icloud"
+                />
+              </View>
+            ) : null}
             <View style={styles.failure}>
               <PlainCopiesLine carrier="icloud" count={plainCopies.icloud ?? 0} />
             </View>
+            {icloudActive && shown.icloud ? (
+              <View style={styles.failure}>
+                <CarrierFailure failure={shown.icloud} testID="backup-carrier-failure-icloud" />
+              </View>
+            ) : null}
             <RowDivider />
           </>
         ) : null}

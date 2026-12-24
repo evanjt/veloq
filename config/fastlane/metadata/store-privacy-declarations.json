@@ -74,16 +74,16 @@
       "ephemeral": true,
       "linkedToAthlete": true,
       "deletion": [],
-      "bindings": ["OAUTH_STATES"]
+      "bindings": ["PUSH_LEDGER"]
     },
     {
       "id": "pushReceipt",
-      "what": "a push the webhook path sent, with the athlete id and push token as its metadata, until Expo's receipt for it is read, 3 hours at most",
+      "what": "a push the webhook path sent, with the athlete id and push token, until Expo's receipt for it is read, 3 hours at most",
       "source": "oauth-proxy/src/webhook.ts keepForReceipt",
       "ephemeral": true,
       "linkedToAthlete": true,
       "deletion": ["expires 3 hours after the push is sent", "deleted once its receipt is read"],
-      "bindings": ["DEVICE_TOKENS"]
+      "bindings": ["PUSH_LEDGER"]
     },
     {
       "id": "linkRoom",

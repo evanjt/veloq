@@ -102,12 +102,26 @@ const INVERSE: Record<LapMethod, LapMethod> = {
   'section.includeActivity': 'section.excludeActivity',
 };
 
-/** The writes that take a batch back, last first. */
-export const undoOf = (writes: readonly LapWrite[]): LapWrite[] =>
+/**
+ * The writes that take a batch back, last first. `rows` are every lap of the section as it stood
+ * before the batch: a whole-activity write reaches every lap of the activity, chosen or not, so
+ * its undo is one write for each lap it changed and none for a lap already in that state.
+ */
+export const undoOf = (writes: readonly LapWrite[], rows: readonly LapRow[]): LapWrite[] =>
   writes
     .slice()
     .reverse()
-    .map((write) => ({ ...write, method: INVERSE[write.method] }));
+    .flatMap((write): LapWrite[] => {
+      const excluding = write.method === 'section.excludeActivity';
+      if (excluding || write.method === 'section.includeActivity') {
+        return rows
+          .filter((row) => row.activityId === write.params.activityId && row.excluded !== excluding)
+          .map((row) =>
+            lapWrite(excluding ? 'section.includeLap' : 'section.excludeLap', write.params.id, row)
+          );
+      }
+      return [{ ...write, method: INVERSE[write.method] }];
+    });
 
 /** The laps table's sortable columns. */
 export const LAP_COLUMNS = ['date', 'time', 'speed'] as const;

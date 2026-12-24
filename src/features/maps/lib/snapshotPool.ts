@@ -900,7 +900,11 @@ export function createSnapshotPool({
       // Only a drape has an angle worth keeping: a flat render is north-up.
       const pose =
         is3D && !standIn && Number.isFinite(data.bearing) && Number.isFinite(data.pitch)
-          ? { bearing: data.bearing as number, pitch: data.pitch as number }
+          ? {
+              bearing: data.bearing as number,
+              pitch: data.pitch as number,
+              windowClass: completed?.windowClass,
+            }
           : undefined;
       const uri = standIn
         ? await saveTerrainPreview(activityId, style, true, base64, { downgradedTo: 'flat' })

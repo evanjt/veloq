@@ -7,6 +7,8 @@
 //! the one durable answer. `job_runs` holds one row per job, replaced on each
 //! run. `job_run_log` holds the history, appended by the same write and
 //! trimmed to the newest [`HISTORY_ROWS`] runs no older than [`HISTORY_DAYS`].
+//! `job_run_items` holds what a history run touched, under its key, and goes
+//! with the run when it is trimmed.
 //!
 //! The summary annotates the work, it is not the work. A write that fails is
 //! logged and the job carries on as if it had landed. The exception is a run
@@ -477,7 +479,7 @@ pub(crate) fn write_keyed_run(
     started_at: Option<i64>,
     key: &RunKey,
 ) -> SqlResult<()> {
-    write_run(conn, run, started_at, None, Some(key))
+    write_run(conn, run, started_at, None, Some(key), None)
 }
 
 /// [`record_job_run`] for a run with a key: a second record under the same key
@@ -488,7 +490,104 @@ pub(crate) fn record_keyed_job_run(
     started_at: Option<i64>,
     key: &RunKey,
 ) {
-    record_run(conn, run, started_at, None, Some(key));
+    record_run(conn, run, started_at, None, Some(key), None);
+}
+
+/// Settle the counts and the end of a run already written under `key`, once
+/// they are known later than its finish. `run.finished_at` and `started_at`
+/// are the run's own, and the row keeps them: the later pass moves neither.
+///
+/// The history row is updated through its key. When trimming took it, the
+/// row is written again with the original times, so the run reads once.
+/// The job's last-run row is rewritten only while it is still this run's, a
+/// later run having replaced it otherwise.
+///
+/// Never fails its caller, as [`record_job_run`].
+pub(crate) fn settle_keyed_job_run(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    key: &RunKey,
+) {
+    let settled = conn
+        .execute_batch("SAVEPOINT job_run_settle")
+        .and_then(|()| settle_keyed_run(conn, run, started_at, key))
+        .and_then(|()| conn.execute_batch("RELEASE job_run_settle"));
+    if let Err(e) = settled {
+        let _ = conn.execute_batch("ROLLBACK TO job_run_settle; RELEASE job_run_settle");
+        log::warn!(
+            "veloqrs: [job_runs] Could not settle the last {} run: {}",
+            run.job.token(),
+            e
+        );
+    }
+}
+
+fn settle_keyed_run(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    key: &RunKey,
+) -> SqlResult<()> {
+    let updated = conn
+        .prepare_cached(
+            "UPDATE job_run_log SET
+                 outcome = ?2, handled = ?3, added = ?4, changed = ?5, retired = ?6,
+                 failed = ?7, ended_because = ?8, items_left = ?9
+             WHERE run_key = ?1",
+        )?
+        .execute(params![
+            key.as_str(),
+            run.outcome.token(),
+            run.handled,
+            run.added,
+            run.changed,
+            run.retired,
+            run.failed,
+            run.ended_because.map(FfiRunEnd::token),
+            run.left,
+        ])?;
+    if updated == 0 {
+        conn.prepare_cached(
+            "INSERT INTO job_run_log
+                 (job, started_at, finished_at, outcome, handled, added, changed, retired,
+                  failed, cause, ended_because, items_left, run_key)
+             VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, NULL, ?, ?, ?)",
+        )?
+        .execute(params![
+            run.job.token(),
+            started_at,
+            run.finished_at,
+            run.outcome.token(),
+            run.handled,
+            run.added,
+            run.changed,
+            run.retired,
+            run.failed,
+            run.ended_because.map(FfiRunEnd::token),
+            run.left,
+            key.as_str(),
+        ])?;
+    }
+    conn.prepare_cached(
+        "UPDATE job_runs SET
+             outcome = ?3, handled = ?4, added = ?5, changed = ?6, retired = ?7,
+             failed = ?8, ended_because = ?9, items_left = ?10
+         WHERE job = ?1 AND finished_at = ?2",
+    )?
+    .execute(params![
+        run.job.token(),
+        run.finished_at,
+        run.outcome.token(),
+        run.handled,
+        run.added,
+        run.changed,
+        run.retired,
+        run.failed,
+        run.ended_because.map(FfiRunEnd::token),
+        run.left,
+    ])?;
+    Ok(())
 }
 
 /// The key of each history row of `job`, oldest first, `None` for a row
@@ -508,12 +607,38 @@ pub(crate) fn run_keys_of(conn: &Connection, job: BackgroundJob) -> SqlResult<Ve
 /// Never fails its caller: a summary that cannot be written is logged, and the
 /// job it describes has already done its work.
 pub fn record_job_run(conn: &Connection, run: &JobRun, started_at: Option<i64>) {
-    record_run(conn, run, started_at, None, None);
+    record_run(conn, run, started_at, None, None, None);
+}
+
+/// [`record_job_run`] for a run that names what it touched. The items are
+/// written with the run, in its savepoint, under a key minted for it, and an
+/// empty list records that it touched nothing. A run [`worth_a_row`] refuses
+/// keeps no items, as it keeps no history row.
+pub fn record_job_run_items(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    items: &[RunItem],
+) {
+    record_run(conn, run, started_at, None, None, Some(items));
+}
+
+/// Store `run` as its job's last run and add no row to the history: a run
+/// that found nothing to do, which would otherwise push the runs that did
+/// something out of the log.
+pub fn record_job_mark(conn: &Connection, run: &JobRun) {
+    if let Err(e) = write_mark(conn, run) {
+        log::warn!(
+            "veloqrs: [job_runs] Could not record the last {} run: {}",
+            run.job.token(),
+            e
+        );
+    }
 }
 
 /// Store a sync's run, with when it started and what started it.
 pub fn record_sync_run(conn: &Connection, run: &JobRun, started_at: Option<i64>, cause: SyncCause) {
-    record_run(conn, run, started_at, Some(cause), None);
+    record_run(conn, run, started_at, Some(cause), None, None);
 }
 
 /// Whether `run` is worth a row in the history. A sync that added nothing,
@@ -535,10 +660,11 @@ fn record_run(
     started_at: Option<i64>,
     cause: Option<SyncCause>,
     key: Option<&RunKey>,
+    items: Option<&[RunItem]>,
 ) {
     let written = conn
         .execute_batch("SAVEPOINT job_run")
-        .and_then(|()| write_run(conn, run, started_at, cause, key))
+        .and_then(|()| write_run(conn, run, started_at, cause, key, items))
         .and_then(|()| conn.execute_batch("RELEASE job_run"));
     if let Err(e) = written {
         let _ = conn.execute_batch("ROLLBACK TO job_run; RELEASE job_run");
@@ -550,18 +676,20 @@ fn record_run(
     }
 }
 
-fn write_run(
+fn write_mark(conn: &Connection, run: &JobRun) -> SqlResult<()> {
+    write_mark_counted(conn, run, None)
+}
+
+fn write_mark_counted(
     conn: &Connection,
     run: &JobRun,
-    started_at: Option<i64>,
-    cause: Option<SyncCause>,
-    key: Option<&RunKey>,
+    counts: Option<&RoleCounts>,
 ) -> SqlResult<()> {
     conn.prepare_cached(
         "INSERT OR REPLACE INTO job_runs
              (job, finished_at, outcome, handled, added, changed, retired, failed,
-              ended_because, items_left)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
+              ended_because, items_left, arrived, skipped)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
     )?
     .execute(params![
         run.job.token(),
@@ -574,17 +702,43 @@ fn write_run(
         run.failed,
         run.ended_because.map(FfiRunEnd::token),
         run.left,
+        counts.map(|counts| counts.arrived),
+        counts.map(|counts| counts.skipped),
     ])?;
+    Ok(())
+}
+
+fn write_run(
+    conn: &Connection,
+    run: &JobRun,
+    started_at: Option<i64>,
+    cause: Option<SyncCause>,
+    key: Option<&RunKey>,
+    items: Option<&[RunItem]>,
+) -> SqlResult<()> {
+    let kept = items.map(kept_items);
+    let counts = kept.as_ref().map(|(counts, _)| counts);
+    write_mark_counted(conn, run, counts)?;
     if !worth_a_row(run) && key.is_none() {
         return Ok(());
     }
+    // A run that names its items needs a key to hold them under.
+    let minted;
+    let key = match (key, &kept) {
+        (Some(key), _) => Some(key),
+        (None, Some(_)) => {
+            minted = RunKey::mint();
+            Some(&minted)
+        }
+        (None, None) => None,
+    };
     // One row per key: a run that writes again is the same run going on, so
     // the newest counts and end stand and the earliest start is kept.
     conn.prepare_cached(
         "INSERT INTO job_run_log
              (job, started_at, finished_at, outcome, handled, added, changed, retired, failed,
-              cause, ended_because, items_left, run_key)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+              cause, ended_because, items_left, run_key, arrived, skipped)
+         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
          ON CONFLICT(run_key) DO UPDATE SET
              started_at = COALESCE(MIN(job_run_log.started_at, excluded.started_at),
                                    job_run_log.started_at, excluded.started_at),
@@ -597,7 +751,9 @@ fn write_run(
              failed = excluded.failed,
              cause = excluded.cause,
              ended_because = excluded.ended_because,
-             items_left = excluded.items_left",
+             items_left = excluded.items_left,
+             arrived = COALESCE(excluded.arrived, job_run_log.arrived),
+             skipped = COALESCE(excluded.skipped, job_run_log.skipped)",
     )?
     .execute(params![
         run.job.token(),
@@ -613,8 +769,25 @@ fn write_run(
         run.ended_because.map(FfiRunEnd::token),
         run.left,
         key.map(RunKey::as_str),
+        counts.map(|counts| counts.arrived),
+        counts.map(|counts| counts.skipped),
     ])?;
+    if let (Some(key), Some((_, rows))) = (key, &kept) {
+        write_items(conn, key, rows)?;
+    }
     let oldest_kept = run.finished_at.0 - HISTORY_DAYS * 86_400_000;
+    // A run's items go with its history row, so the trimmed rows are named
+    // before they are deleted.
+    conn.prepare_cached(
+        "DELETE FROM job_run_items
+         WHERE run_key IN (SELECT run_key FROM job_run_log
+                           WHERE run_key IS NOT NULL
+                             AND (finished_at < ?1
+                                  OR id NOT IN (SELECT id FROM job_run_log
+                                                ORDER BY finished_at DESC, id DESC
+                                                LIMIT ?2)))",
+    )?
+    .execute(params![oldest_kept, HISTORY_ROWS])?;
     conn.prepare_cached(
         "DELETE FROM job_run_log
          WHERE finished_at < ?1
@@ -735,6 +908,350 @@ pub fn job_runs(conn: &Connection) -> SqlResult<Vec<JobRun>> {
         }))
     })?;
     rows.filter_map(Result::transpose).collect()
+}
+
+/// The most items a run keeps for each role. Its counts stay the true totals.
+pub const ITEMS_PER_ROLE: usize = 500;
+
+/// What a run did with one item.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RunItemRole {
+    /// It arrived to start the run, as a notice of a new activity does.
+    Trigger,
+    Added,
+    Changed,
+    Removed,
+    Failed,
+    /// The run passed over it, for the reason it gives.
+    Skipped,
+}
+
+impl RunItemRole {
+    pub(crate) const ALL: [Self; 6] = [
+        Self::Trigger,
+        Self::Added,
+        Self::Changed,
+        Self::Removed,
+        Self::Failed,
+        Self::Skipped,
+    ];
+
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Trigger => "trigger",
+            Self::Added => "added",
+            Self::Changed => "changed",
+            Self::Removed => "removed",
+            Self::Failed => "failed",
+            Self::Skipped => "skipped",
+        }
+    }
+
+    /// The role a stored token names, `None` for one this build does not know.
+    pub fn from_token(token: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|role| role.token() == token)
+    }
+}
+
+/// What kind of thing a run touched.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, PartialOrd, Ord)]
+pub enum RunItemKind {
+    /// A stored activity, by its key.
+    Activity,
+    Section,
+    /// A file, by its name.
+    File,
+    /// A recording made on the phone.
+    Recording,
+    /// A month, as `YYYY-MM`.
+    Month,
+    /// An import of a collection.
+    Import,
+    /// An index the library keeps.
+    Index,
+}
+
+impl RunItemKind {
+    pub(crate) const ALL: [Self; 7] = [
+        Self::Activity,
+        Self::Section,
+        Self::File,
+        Self::Recording,
+        Self::Month,
+        Self::Import,
+        Self::Index,
+    ];
+
+    pub fn token(self) -> &'static str {
+        match self {
+            Self::Activity => "activity",
+            Self::Section => "section",
+            Self::File => "file",
+            Self::Recording => "recording",
+            Self::Month => "month",
+            Self::Import => "import",
+            Self::Index => "index",
+        }
+    }
+
+    /// The kind a stored token names, `None` for one this build does not know.
+    pub fn from_token(token: &str) -> Option<Self> {
+        Self::ALL.into_iter().find(|kind| kind.token() == token)
+    }
+}
+
+/// One item a run touched, as the run names it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunItem {
+    pub role: RunItemRole,
+    pub kind: RunItemKind,
+    /// The item's own id: an activity's key, a file's name.
+    pub id: String,
+    /// The part of the item the row is about, empty for the whole item, so one
+    /// activity can appear once for each part a run repaired.
+    pub detail: String,
+    /// What the item was called when the run touched it, shown only when the
+    /// library no longer opens it.
+    pub label: Option<String>,
+    /// Why it failed or was skipped, as the token of a run's end
+    /// ([`FfiRunEnd::token`]), so the app words it in the athlete's language.
+    pub reason: Option<String>,
+}
+
+impl RunItem {
+    pub fn new(role: RunItemRole, kind: RunItemKind, id: impl Into<String>) -> Self {
+        Self {
+            role,
+            kind,
+            id: id.into(),
+            detail: String::new(),
+            label: None,
+            reason: None,
+        }
+    }
+
+    pub fn activity(role: RunItemRole, id: impl Into<String>) -> Self {
+        Self::new(role, RunItemKind::Activity, id)
+    }
+
+    #[must_use]
+    pub fn with_detail(mut self, detail: impl Into<String>) -> Self {
+        self.detail = detail.into();
+        self
+    }
+
+    #[must_use]
+    pub fn with_label(mut self, label: impl Into<String>) -> Self {
+        self.label = Some(label.into());
+        self
+    }
+
+    #[must_use]
+    pub fn with_reason(mut self, reason: impl Into<String>) -> Self {
+        self.reason = Some(reason.into());
+        self
+    }
+
+    /// Whether a ledger already holds this change under the run's key. The
+    /// section ledger keeps every section a run added, changed or removed, so
+    /// a second copy here could only disagree with it.
+    fn ledger_holds(&self) -> bool {
+        self.kind == RunItemKind::Section
+            && matches!(
+                self.role,
+                RunItemRole::Added | RunItemRole::Changed | RunItemRole::Removed
+            )
+    }
+}
+
+/// The counts a run's items give for the roles `JobRun` has no count of.
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+struct RoleCounts {
+    arrived: u32,
+    skipped: u32,
+}
+
+/// The items a run keeps, each once, with no change a ledger holds and at most
+/// [`ITEMS_PER_ROLE`] of a role, and the counts of every distinct item before
+/// the cap.
+fn kept_items(items: &[RunItem]) -> (RoleCounts, Vec<&RunItem>) {
+    let mut seen = std::collections::HashSet::new();
+    let mut per_role = std::collections::HashMap::<RunItemRole, usize>::new();
+    let mut counts = RoleCounts::default();
+    let mut kept = Vec::new();
+    for item in items {
+        if item.ledger_holds()
+            || !seen.insert((item.role, item.kind, item.id.as_str(), item.detail.as_str()))
+        {
+            continue;
+        }
+        match item.role {
+            RunItemRole::Trigger => counts.arrived = counts.arrived.saturating_add(1),
+            RunItemRole::Skipped => counts.skipped = counts.skipped.saturating_add(1),
+            _ => {}
+        }
+        let held = per_role.entry(item.role).or_default();
+        if *held < ITEMS_PER_ROLE {
+            *held += 1;
+            kept.push(item);
+        }
+    }
+    (counts, kept)
+}
+
+/// Replace the items held under `key` with `items`: a run written again under
+/// its key is the same run going on, and its newest list stands.
+fn write_items(conn: &Connection, key: &RunKey, items: &[&RunItem]) -> SqlResult<()> {
+    conn.prepare_cached("DELETE FROM job_run_items WHERE run_key = ?1")?
+        .execute([key.as_str()])?;
+    let mut insert = conn.prepare_cached(
+        "INSERT INTO job_run_items (run_key, role, item_kind, item_id, detail, label, reason)
+         VALUES (?, ?, ?, ?, ?, ?, ?)",
+    )?;
+    for item in items {
+        insert.execute(params![
+            key.as_str(),
+            item.role.token(),
+            item.kind.token(),
+            item.id,
+            item.detail,
+            item.label,
+            item.reason,
+        ])?;
+    }
+    Ok(())
+}
+
+/// Drop every past run's item naming the activity `id`, inside the caller's
+/// removal: a run's list keeps nothing the athlete has let go.
+pub(crate) fn forget_activity_items(conn: &Connection, id: &str) -> SqlResult<()> {
+    conn.prepare_cached("DELETE FROM job_run_items WHERE item_kind = ?1 AND item_id = ?2")?
+        .execute(params![RunItemKind::Activity.token(), id])?;
+    Ok(())
+}
+
+/// One item of a past run, as the reader resolves it.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunItemRead {
+    pub role: RunItemRole,
+    pub kind: RunItemKind,
+    /// The id the run named.
+    pub id: String,
+    pub detail: String,
+    /// The key the item opens under now, the one a merge moved it to, `None`
+    /// when the library no longer holds it.
+    pub opens: Option<String>,
+    /// The library's name for it, else the label the run kept.
+    pub name: Option<String>,
+    pub reason: Option<String>,
+}
+
+/// What one past run touched.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RunItems {
+    /// Items that arrived to start the run.
+    /// Unit: count.
+    pub arrived: u32,
+    /// Items the run passed over.
+    /// Unit: count.
+    pub skipped: u32,
+    /// The kept items, by role, kind and id.
+    pub items: Vec<RunItemRead>,
+}
+
+/// What the run with history id `entry_id` touched. `None` when the history no
+/// longer holds the run or it recorded no items, every run from before items
+/// were kept included. An item this build does not know, written by a newer
+/// one, is left out.
+pub fn job_run_items(conn: &Connection, entry_id: i64) -> SqlResult<Option<RunItems>> {
+    use rusqlite::OptionalExtension;
+    let found: Option<(Option<String>, Option<u32>, Option<u32>)> = conn
+        .prepare_cached("SELECT run_key, arrived, skipped FROM job_run_log WHERE id = ?1")?
+        .query_row([entry_id], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?))
+        })
+        .optional()?;
+    let Some((Some(key), Some(arrived), Some(skipped))) = found else {
+        return Ok(None);
+    };
+    let mut stmt = conn.prepare_cached(
+        "SELECT role, item_kind, item_id, detail, label, reason
+         FROM job_run_items WHERE run_key = ?1
+         ORDER BY role, item_kind, item_id, detail",
+    )?;
+    let stored = stmt
+        .query_map([key], |row| {
+            Ok((
+                row.get::<_, String>(0)?,
+                row.get::<_, String>(1)?,
+                row.get::<_, String>(2)?,
+                row.get::<_, String>(3)?,
+                row.get::<_, Option<String>>(4)?,
+                row.get::<_, Option<String>>(5)?,
+            ))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    let mut items = Vec::with_capacity(stored.len());
+    for (role, kind, id, detail, label, reason) in stored {
+        let (Some(role), Some(kind)) = (
+            RunItemRole::from_token(&role),
+            RunItemKind::from_token(&kind),
+        ) else {
+            log::warn!("veloqrs: [job_runs] Skipping a run item {role} {kind}");
+            continue;
+        };
+        let (opens, name) = match kind {
+            RunItemKind::Activity => match opened_activity(conn, &id)? {
+                Some((key, name)) => (Some(key), name.or(label)),
+                None => (None, label),
+            },
+            _ => (None, label),
+        };
+        items.push(RunItemRead {
+            role,
+            kind,
+            id,
+            detail,
+            opens,
+            name,
+            reason,
+        });
+    }
+    items.sort_by(|a, b| {
+        (a.role, a.kind, &a.id, &a.detail).cmp(&(b.role, b.kind, &b.id, &b.detail))
+    });
+    Ok(Some(RunItems {
+        arrived,
+        skipped,
+        items,
+    }))
+}
+
+/// The key an activity opens under and the library's name for it, `None`
+/// when nothing is stored under the id or the key a merge moved it to.
+fn opened_activity(conn: &Connection, id: &str) -> SqlResult<Option<(String, Option<String>)>> {
+    use rusqlite::OptionalExtension;
+    let held = |key: &str| -> SqlResult<bool> {
+        conn.prepare_cached("SELECT 1 FROM activity_bodies WHERE activity_id = ?1")?
+            .query_row([key], |_| Ok(()))
+            .optional()
+            .map(|found| found.is_some())
+    };
+    let key = if held(id)? {
+        id.to_string()
+    } else {
+        let key = super::ride_sources::stored_key(conn, id)?;
+        if key == id || !held(&key)? {
+            return Ok(None);
+        }
+        key
+    };
+    let name: Option<String> = conn
+        .prepare_cached("SELECT name FROM activity_metrics WHERE activity_id = ?1")?
+        .query_row([&key], |row| row.get(0))
+        .optional()?
+        .flatten();
+    Ok(Some((key, name.filter(|name| !name.is_empty()))))
 }
 
 #[cfg(test)]

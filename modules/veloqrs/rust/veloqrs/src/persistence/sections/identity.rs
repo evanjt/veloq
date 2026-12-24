@@ -728,6 +728,89 @@ pub(crate) struct OpenIngest {
     /// none is held.
     #[serde(skip_serializing_if = "Option::is_none")]
     run_key: Option<String>,
+    /// How the catalogue showed each section of `base` when the ingest's
+    /// first save began, by real id. Every run replays from `base`, but the
+    /// catalogue rows by then are the last provisional run's, so a
+    /// retirement, a split or a re-cut the run fires reads what it records
+    /// of the section from here. Taken by the first save, and absent for an
+    /// ingest a build that kept none left open, whose runs read the
+    /// catalogue as it stands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    shown: Option<BTreeMap<String, ShownBefore>>,
+}
+
+/// What the catalogue showed of one section before an ingest began: what a
+/// ledger row that explains a change to it records of it.
+#[derive(Clone, Debug, Default, Serialize, Deserialize)]
+#[serde(default)]
+pub(crate) struct ShownBefore {
+    /// The name, length and pass count it was shown with.
+    retired: super::history::pooled::RetirementSnapshot,
+    /// Its records, each sport and direction with the holding activity and
+    /// its time.
+    records: Vec<(String, String, String, f64)>,
+}
+
+impl ShownBefore {
+    fn read(conn: &Connection, real_id: &str) -> Self {
+        Self {
+            retired: super::history::pooled::RetirementSnapshot::read(conn, real_id),
+            records: super::history::current_prs_on(conn, real_id)
+                .into_iter()
+                .map(|((sport, direction), (activity, time))| (sport, direction, activity, time))
+                .collect(),
+        }
+    }
+
+    /// The era snapshot the section had then, as [`section_era_snapshot_on`]
+    /// reads it from the catalogue.
+    fn era(&self) -> serde_json::Map<String, serde_json::Value> {
+        let records: super::history::SectionRecords = self
+            .records
+            .iter()
+            .map(|(sport, direction, activity, time)| {
+                (
+                    (sport.clone(), direction.clone()),
+                    (activity.clone(), *time),
+                )
+            })
+            .collect();
+        let mut snap = serde_json::Map::new();
+        snap.insert("prs".into(), super::history::prs_json(&records));
+        snap
+    }
+}
+
+/// What the replay records of a section's era: as the catalogue showed it
+/// before the open ingest when `shown` holds that, where a section it does not
+/// hold had no row, and as the catalogue shows it now otherwise.
+fn era_snapshot(
+    conn: &Connection,
+    shown: Option<&BTreeMap<String, ShownBefore>>,
+    real_id: &str,
+) -> serde_json::Map<String, serde_json::Value> {
+    match shown {
+        Some(shown) => shown.get(real_id).cloned().unwrap_or_default().era(),
+        None => section_era_snapshot_on(conn, real_id),
+    }
+}
+
+/// Add what a retirement records of a section as it left, read as
+/// [`era_snapshot`] reads its era.
+fn retirement_snapshot(
+    conn: &Connection,
+    shown: Option<&BTreeMap<String, ShownBefore>>,
+    real_id: &str,
+    details: &mut serde_json::Map<String, serde_json::Value>,
+) {
+    match shown {
+        Some(shown) => {
+            if let Some(before) = shown.get(real_id) {
+                before.retired.write_into(details);
+            }
+        }
+        None => super::history::pooled::retirement_snapshot_on(conn, real_id, details),
+    }
 }
 
 /// Inclusive row-id ranges of `section_history` and `section_geometry`.
@@ -785,6 +868,7 @@ impl SectionIdentity {
             base: Some(base),
             superseded: ingest.superseded,
             run_key: ingest.run_key.clone(),
+            shown: ingest.shown.clone(),
         }));
         origin
     }
@@ -811,6 +895,35 @@ impl SectionIdentity {
 
     pub(super) fn ingest_base(&self) -> Option<&SectionIdentity> {
         self.ingest.as_deref().and_then(|i| i.base.as_ref())
+    }
+
+    /// Every section the registry the open ingest began on showed, once an
+    /// apply has recorded it.
+    pub(super) fn ingest_base_sections(&self) -> Option<impl Iterator<Item = &FrequentSection>> {
+        self.ingest_base()
+            .map(|base| base.rows.values().map(|row| &*row.section))
+    }
+
+    /// Read how the catalogue shows each section of the open ingest's base,
+    /// when this is the ingest's first save and so the catalogue is still the
+    /// one the ingest began on. A later save, or one with no ingest open,
+    /// records nothing.
+    pub(super) fn record_ingest_shown(&mut self, conn: &Connection) {
+        let Some(ingest) = self.ingest.as_deref_mut() else {
+            return;
+        };
+        if ingest.shown.is_some() || ingest.run_key.is_some() {
+            return;
+        }
+        let Some(base) = ingest.base.as_ref() else {
+            return;
+        };
+        let shown: BTreeMap<String, ShownBefore> = base
+            .rows
+            .values()
+            .map(|row| (row.real_id.clone(), ShownBefore::read(conn, &row.real_id)))
+            .collect();
+        ingest.shown = Some(shown);
     }
 
     /// Delete the ledger rows the open ingest's earlier provisional saves
@@ -914,6 +1027,11 @@ impl SectionIdentity {
         }
         if let Some(base) = self.ingest_base_mut() {
             base.rekey(from, to);
+        }
+        if let Some(shown) = self.ingest.as_deref_mut().and_then(|i| i.shown.as_mut())
+            && let Some(before) = shown.remove(from)
+        {
+            shown.insert(to.to_string(), before);
         }
     }
 }
@@ -2138,6 +2256,11 @@ impl ReplaySource<'_> {
             .iter()
             .map(|(pid, r)| (pid.clone(), r.real_id.clone()))
             .collect();
+        // How the catalogue showed each section before the open ingest, which
+        // its provisional runs have since rewritten.
+        let shown_before: Option<BTreeMap<String, ShownBefore>> =
+            identity.ingest.as_deref().and_then(|i| i.shown.clone());
+        let shown_before = shown_before.as_ref();
         // What each pre-step row was shown as, for a retirement whose catalogue
         // row is no longer there to read.
         let old_shown: BTreeMap<String, (Option<String>, f64)> = old_rows
@@ -2451,6 +2574,7 @@ impl ReplaySource<'_> {
                 CandidateFate::CarriedAdopted | CandidateFate::CarriedFrozen => {}
             }
         }
+        let mut split_recut: BTreeSet<String> = BTreeSet::new();
         for (parent_real, siblings) in split_children {
             let parent_pid = old_real
                 .iter()
@@ -2499,7 +2623,7 @@ impl ReplaySource<'_> {
             }
             let ordered_siblings: Vec<String> =
                 pieces.into_iter().filter(|id| id != &parent_real).collect();
-            let mut details = section_era_snapshot_on(source.conn, &parent_real);
+            let mut details = era_snapshot(source.conn, shown_before, &parent_real);
             details.insert("siblings".into(), serde_json::json!(ordered_siblings));
             let parent = new_rows.iter().find(|(_, r)| r.real_id == parent_real);
             let cut = parent
@@ -2508,19 +2632,35 @@ impl ReplaySource<'_> {
             let lines = row_lines(parent.map(|(pid, _)| pid.as_str()));
             let around: Vec<String> = riders(&lines).into_iter().collect();
             attribute(&mut details, &around, &cut);
+            // A parent shortened by the same step carries its new line on the
+            // split row, so the step writes one parent row, not a split and a
+            // re-cut.
+            let shortened = parent
+                .filter(|(pid, _)| out.recut_ids.contains(*pid))
+                .map(|(pid, row)| {
+                    split_recut.insert(pid.clone());
+                    (row.section.polyline.clone(), reference_of(&row.section))
+                });
+            let (geometry, reference) = match shortened {
+                Some((line, reference)) => (Some(line), reference),
+                None => (None, None),
+            };
             events.push(SectionLifecycleEvent {
                 real_id: parent_real,
                 kind: "split",
                 details: Some(serde_json::Value::Object(details).to_string()),
-                geometry: None,
-                reference: None,
+                geometry,
+                reference,
             });
         }
         for pid in &out.recut_ids {
+            if split_recut.contains(pid) {
+                continue;
+            }
             let (Some(real_id), Some(row)) = (old_real.get(pid), new_rows.get(pid)) else {
                 continue;
             };
-            let mut details = section_era_snapshot_on(source.conn, real_id);
+            let mut details = era_snapshot(source.conn, shown_before, real_id);
             let mut around = identity.around.get(pid).cloned().unwrap_or_default();
             around.extend(riders(&row_lines(Some(pid))));
             let around: Vec<String> = around.into_iter().collect();
@@ -2540,8 +2680,8 @@ impl ReplaySource<'_> {
             let Some(real_id) = old_real.get(&retirement.id) else {
                 continue;
             };
-            let mut details = section_era_snapshot_on(source.conn, real_id);
-            super::history::pooled::retirement_snapshot_on(source.conn, real_id, &mut details);
+            let mut details = era_snapshot(source.conn, shown_before, real_id);
+            retirement_snapshot(source.conn, shown_before, real_id, &mut details);
             if let Some((name, distance)) = old_shown.get(&retirement.id) {
                 if let Some(name) = name {
                     details
@@ -3253,6 +3393,44 @@ mod tests {
         );
         engine.section_identity_persist();
         path
+    }
+
+    /// Scenario: an activity a section rests on is sent a different track
+    /// under the same id.
+    /// Expected behaviour: the registry forgets the activity, in memory and
+    /// in the stored blob, so the next detection places it again against the
+    /// new track instead of carrying its indices into the old one.
+    #[test]
+    fn a_replaced_track_is_forgotten_by_the_registry() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = stored_registry_library(&dir, "replaced.db");
+        let mut engine = PersistentEngine::new(&path).expect("engine");
+        engine.identity.seen.insert("a1".to_string());
+        engine.section_identity_persist();
+
+        engine
+            .add_activities_batch(vec![(
+                "a1".to_string(),
+                vec![
+                    GpsPoint::new(46.0, 7.0),
+                    GpsPoint::new(46.0005, 7.0),
+                    GpsPoint::new(46.001, 7.0),
+                ],
+                "Ride".to_string(),
+            )])
+            .expect("the replacement arrives");
+
+        assert!(!engine.identity.seen.contains("a1"));
+        let row = engine.identity.rows.get("s_1").expect("the row");
+        assert!(!row.section.activity_ids.iter().any(|id| id == "a1"));
+        assert!(!round_trip_seen(&mut engine).contains("a1"));
+    }
+
+    /// The activities the registry has seen after a write and a read back.
+    fn round_trip_seen(engine: &mut PersistentEngine) -> BTreeSet<String> {
+        engine.identity = SectionIdentity::default();
+        assert!(engine.section_identity_restore());
+        engine.identity.seen.clone()
     }
 
     /// What the stored registry holds: its row ids, its grave ids and its mint

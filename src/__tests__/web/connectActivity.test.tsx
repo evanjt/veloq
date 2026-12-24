@@ -32,6 +32,7 @@ import type {
   FfiActivityEdits,
   FfiActivityRecord,
   FfiActivityRange,
+  FfiSourceKind,
 } from '../../../web/connect/schema';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -452,6 +453,51 @@ describe('connectPageActivityStats', () => {
         }).flatMap((group) => group.rows.map((row) => [row.key, row.value]))
       );
       expect(flat['averageSpeed']).toBe('13.5 km/h');
+    });
+  });
+
+  describe('the speed beside the map for a sport read as a pace', () => {
+    const speeds = (sportType: string, summary: object) => {
+      const flat = Object.fromEntries(
+        statGroups({
+          record: { ...RECORDConnectPageActivityStats, sportType },
+          summary: { ...SUMMARY, ...summary },
+          detail: DETAILConnectPageActivityStats,
+        }).flatMap((group) => group.rows.map((row) => [row.key, row.value]))
+      );
+      return [flat['averageSpeed'], flat['topSpeed']];
+    };
+
+    it('writes a run per kilometre, a swim per 100 m and a ride in km/h', () => {
+      const run = {
+        shownAverageSpeed: 3.33,
+        shownAveragePaceMetricText: '5:00',
+        shownAveragePaceImperialText: '8:03',
+        maxPaceMetricText: '3:50',
+        maxPaceImperialText: '6:10',
+      };
+      expect(speeds('Run', run)).toEqual(['5:00 /km', '3:50 /km']);
+      expect(
+        speeds('Swim', { shownAveragePaceMetricText: '1:56', maxPaceMetricText: '1:40' })
+      ).toEqual(['1:56 /100 m', '1:40 /100 m']);
+      expect(speeds('Ride', { shownAverageSpeed: 8.3, maxSpeed: 13 })).toEqual([
+        '29.9 km/h',
+        '46.8 km/h',
+      ]);
+    });
+
+    it('writes the imperial pace for an imperial athlete', () => {
+      setUnitSystem('imperial');
+      try {
+        expect(
+          speeds('Run', { shownAveragePaceImperialText: '8:03', maxPaceImperialText: '6:10' })
+        ).toEqual(['8:03 /mi', '6:10 /mi']);
+        expect(
+          speeds('OpenWaterSwim', { shownAveragePaceImperialText: '1:46' })[0]
+        ).toBe('1:46 /100 yd');
+      } finally {
+        setUnitSystem('metric');
+      }
     });
   });
 
@@ -948,7 +994,7 @@ describe('where a ride’s parts came from', () => {
     expect(text).toBe('Map from this phone. Load from intervals.icu.');
   });
 
-  it('keeps the one line of a single source, in the same words the page header reads', () => {
+  it('keeps the one line of a single source, in the same words the phone reads', () => {
     const text = sourceTextOf(
       'garmin',
       [
@@ -957,7 +1003,18 @@ describe('where a ride’s parts came from', () => {
       ],
       englishT
     );
-    expect(text).toBe(englishOf('connectPage.activity.provenance.garminOnPhone'));
+    expect(text).toBe(englishOf('activity.provenance.garminOnPhone'));
+  });
+
+  it.each<[FfiSourceKind, string]>([
+    ['garmin', 'garminOnPhone'],
+    ['files', 'fileOnPhone'],
+    ['phone', 'phone'],
+    ['healthConnect', 'healthConnect'],
+    ['appleHealth', 'appleHealth'],
+  ])('reads a single %s source in the phone’s own words', (source, phoneKey) => {
+    const text = sourceTextOf(source, [{ part: 'track', source }], englishT);
+    expect(text).toBe(englishOf(`activity.provenance.${phoneKey}`));
   });
 
   it('leaves out a part it has no words for, and names the other parts', () => {
@@ -993,3 +1050,34 @@ describe('where a ride’s parts came from', () => {
     });
   });
 });
+
+describe('times and distances written as the phone writes them', () => {
+  const lapsOf = (movingTime: number, distance: number) =>
+    ({
+      intervals: {
+        intervals: [{ kind: 'work', movingTime, distance, startIndex: 0, endIndex: 9 }],
+      },
+    }) as unknown as Parameters<typeof factsOfDetail>[0];
+
+  it('keeps the seconds of a lap, so a 45 second repeat is not 0 min', () => {
+    expect(factsOfDetail(lapsOf(45, 100), undefined).intervals?.[0]?.time).toBe('0:45');
+    expect(factsOfDetail(lapsOf(130, 100), undefined).intervals?.[0]?.time).toBe('2:10');
+    expect(factsOfDetail(lapsOf(170, 100), undefined).intervals?.[0]?.time).toBe('2:50');
+  });
+
+  it('writes a short lap in metres', () => {
+    expect(factsOfDetail(lapsOf(45, 340), undefined).intervals?.[0]?.distance).toBe('340 m');
+  });
+
+  it('keeps the seconds of a selected range', () => {
+    const shown = rangeGroups({
+      movingSeconds: 30,
+      elapsedSeconds: 45,
+      distance: 0,
+    } as unknown as Parameters<typeof rangeGroups>[0]);
+    const rows = Object.fromEntries(shown.flatMap((g) => g.rows.map((r) => [r.key, r.value])));
+    expect(rows['movingTime']).toBe('0:30');
+    expect(rows['elapsedTime']).toBe('0:45');
+  });
+});
+

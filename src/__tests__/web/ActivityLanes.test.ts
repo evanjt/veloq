@@ -1,4 +1,4 @@
-import { lanesFor, recordedLanes } from '../../../web/connect/charts/ActivityLanes';
+import { lanesFor, recordedLanes, withPace } from '../../../web/connect/charts/ActivityLanes';
 import type { ChartData } from '../../../web/connect/chart';
 import { setUnitSystem } from '../../../web/connect/format';
 
@@ -101,5 +101,40 @@ describe('lanes in the imperial unit system', () => {
     expect(unitOf(undefined, 'velocity')).toBe('km/h');
     expect(unitOf(undefined, 'pace')).toBe('min/km');
     expect(unitOf(undefined, 'altitude')).toBe('m');
+  });
+});
+
+describe('a stop has no pace', () => {
+  it('leaves a near-stopped sample out of the pace and grade adjusted lanes', () => {
+    const streams = {
+      time: [0, 1, 2, 3],
+      distance: [0, 3, 6, 9],
+      series: { velocity: [3, 3, 0.05, 3], gap: [5, 5, 5, 5] },
+    } as ChartData;
+    const paced = withPace(streams, 'Run');
+    const pace = paced?.series['pace'] ?? [];
+    expect(pace[0]).toBeCloseTo(1000 / 3 / 60);
+    expect(Number.isNaN(pace[2])).toBe(true);
+    expect(Math.max(...pace.filter(Number.isFinite))).toBeLessThan(10);
+  });
+
+  it('leaves a stop out of the grade adjusted pace too', () => {
+    const streams = {
+      time: [0, 1, 2],
+      distance: [0, 3, 6],
+      series: { velocity: [3, 3, 3], gap: [5.5, 333, 5.5] },
+    } as ChartData;
+    const gap = withPace(streams, 'Run')?.series['gap'] ?? [];
+    expect(Number.isNaN(gap[1])).toBe(true);
+    expect(gap[0]).toBe(5.5);
+  });
+
+  it('keeps a stop for a ride, where 0 is a real speed', () => {
+    const streams = {
+      time: [0, 1],
+      distance: [0, 1],
+      series: { velocity: [3, 0.05] },
+    } as ChartData;
+    expect(withPace(streams, 'Ride')).toBe(streams);
   });
 });

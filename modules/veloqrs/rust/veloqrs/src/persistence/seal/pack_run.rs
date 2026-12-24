@@ -632,16 +632,22 @@ fn pack_months(
             continue;
         }
         unreadable.extend(gathered.unreadable.iter().map(|ride| ride.key.clone()));
-        let unchanged_base = previous
+        let same_key = previous
             .get(month)
-            .filter(|row| row.key_id == sealing.key_id)
+            .filter(|row| row.key_id == sealing.key_id);
+        let same_bytes = same_key.filter(|row| row.digest == gathered.digest && !lost);
+        // A pack still holding the whole copy of a part owed a repair stays as
+        // it is for every destination, the one that lacks it too: sealing the
+        // month again would send that destination the damaged stored part.
+        let owing_base = same_key
+            .filter(|_| same_bytes.is_none())
             .filter(|row| {
-                (row.digest == gathered.digest && !lost)
-                    || held_read(|| holds_whole_copy_of_owing_ride(conn, row, rides).map_err(sql))
-                        // A read that fails leaves the month as it is.
-                        .unwrap_or(true)
+                held_read(|| holds_whole_copy_of_owing_ride(conn, row, rides).map_err(sql))
+                    // A read that fails leaves the month as it is.
+                    .unwrap_or(true)
             });
-        let unchanged = unchanged_base.filter(|_| !lacking);
+        let unchanged_base = same_bytes.or(owing_base);
+        let unchanged = same_bytes.filter(|_| !lacking).or(owing_base);
         // A month nothing moved in, sealed again only for the destinations that
         // lack it, is for those and no other.
         let only_for: Vec<String> = match lacking_for {

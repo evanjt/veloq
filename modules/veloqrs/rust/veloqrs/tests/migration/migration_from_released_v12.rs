@@ -521,6 +521,7 @@ fn an_upgraded_database_keeps_a_rides_notes_and_effort_across_a_relaunch() {
                 athlete_id: Some("i296629".to_string()),
                 notes: Some("legs heavy".to_string()),
                 rpe: Some(8),
+                name_typed: None,
                 uploads: Vec::new(),
             })
             .expect("insert");

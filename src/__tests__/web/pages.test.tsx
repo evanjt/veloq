@@ -16,6 +16,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 import type { PageProps } from '../../../web/connect/pages/types';
 import { StrengthPage } from '../../../web/connect/pages/Strength';
 import { WorkoutsPage } from '../../../web/connect/pages/WorkoutsPage';
+import { TextField } from '../../../web/connect/ui';
 import {
   blankDraft,
   movedTo,
@@ -1047,6 +1048,12 @@ describe('pages', () => {
         expect(typedNumber('-1')).toBeUndefined();
         expect(typedNumber('abc')).toBeUndefined();
       });
+
+      it('reads a decimal comma as the separator, and a trailing one as the whole number before it', () => {
+        expect(typedNumber('22,5')).toBe(22.5);
+        expect(typedNumber('22,')).toBe(22);
+        expect(typedNumber('-0,5')).toBeUndefined();
+      });
     });
 
     describe('the picker ask', () => {
@@ -1675,6 +1682,71 @@ describe('pages', () => {
         expect(phone.callsOf('strength.saveWorkout').map((call) => call.params)).toEqual([
           { id: 'saved-3', name: 'Pull day', exercises: held.exercises, groups: [] },
         ]);
+        await act(async () => root.unmount());
+      });
+
+      // One key at a time, as the browser types it: each key is added to what the field shows
+      // after the last one, so a key the field drops is lost from the next value as well.
+      const fieldOf = (root: ReactTestRenderer, id: string) =>
+        root.root.findAll((node) => node.type === TextField && node.props.id === id)[0]!;
+      const typeKeys = (root: ReactTestRenderer, id: string, keys: string[]) => {
+        for (const key of keys) {
+          act(() => {
+            const field = fieldOf(root, id);
+            field.props.onChange(`${field.props.value}${key}`);
+          });
+        }
+      };
+      const clear = (root: ReactTestRenderer, id: string) =>
+        act(() => {
+          fieldOf(root, id).props.onChange('');
+        });
+
+      it('saves a decimal comma typed key by key as the weight it reads, not the digits', async () => {
+        const phone = phoneWithSaved();
+        const root = await open(phone);
+        clear(root, 'set-0-0-weight');
+        typeKeys(root, 'set-0-0-weight', ['2', '2', ',', '5']);
+        expect(fieldOf(root, 'set-0-0-weight').props.value).toBe('22,5');
+        await act(async () => {
+          labelled(root, 'connectPage.workouts.save')[0].props.onClick();
+        });
+        await settleConnectPageWorkouts();
+        const saved = phone.callsOf('strength.saveWorkout')[0]!.params as {
+          exercises: { sets: unknown[] }[];
+        };
+        expect(saved.exercises[0]!.sets).toEqual([SET(8, 22.5)]);
+        await act(async () => root.unmount());
+      });
+
+      it('saves a rest typed as m:ss key by key as the seconds it reads, not the digits', async () => {
+        const phone = phoneWithSaved();
+        const root = await open(phone);
+        clear(root, 'workout-set-rest');
+        typeKeys(root, 'workout-set-rest', ['1', ':', '3', '0']);
+        expect(fieldOf(root, 'workout-set-rest').props.value).toBe('1:30');
+        await act(async () => {
+          labelled(root, 'connectPage.workouts.save')[0].props.onClick();
+        });
+        await settleConnectPageWorkouts();
+        const saved = phone.callsOf('strength.saveWorkout')[0]!.params as {
+          exercises: { restSecs: number | null }[];
+        };
+        expect(saved.exercises.map((exercise) => exercise.restSecs)).toEqual([90, 90, 90]);
+        await act(async () => root.unmount());
+      });
+
+      it('keeps text that does not read on screen, and marks the field when it is left', async () => {
+        const phone = phoneWithSaved();
+        const root = await open(phone);
+        act(() => {
+          fieldOf(root, 'set-0-0-weight').props.onChange('abc');
+        });
+        expect(fieldOf(root, 'set-0-0-weight').props.value).toBe('abc');
+        act(() => {
+          fieldOf(root, 'set-0-0-weight').props.onBlur?.();
+        });
+        expect(fieldOf(root, 'set-0-0-weight').props.error).toBeTruthy();
         await act(async () => root.unmount());
       });
 

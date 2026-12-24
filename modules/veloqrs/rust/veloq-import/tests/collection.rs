@@ -181,7 +181,7 @@ fn a_text_ride_decodes_by_its_root_element() {
         .expect("the GPX decodes");
     assert_eq!(format, "gpx");
     assert_eq!(run.start_unix, 1_714_546_800);
-    assert_eq!(run.sport, Some(1));
+    assert_eq!(run.track_type.as_deref(), Some("running"));
     assert_eq!(run.samples.len(), 2);
     assert!(run.totals.distance.is_some_and(|d| d > 0.0));
 
@@ -202,6 +202,59 @@ fn a_text_ride_decodes_by_its_root_element() {
         matches!(&broken, TextFault::Failed(reason) if reason.starts_with("the gpx file did not decode: ")),
         "{broken}"
     );
+}
+
+fn tcx_activity(day: &str, sport: &str, metres: u32) -> String {
+    format!(
+        r#"<Activity Sport="{sport}"><Lap><Track>
+<Trackpoint><Time>{day}T08:00:00Z</Time><DistanceMeters>0</DistanceMeters></Trackpoint>
+<Trackpoint><Time>{day}T08:30:00Z</Time><DistanceMeters>{metres}</DistanceMeters></Trackpoint>
+</Track></Lap></Activity>"#
+    )
+}
+
+fn tcx_of(body: &str) -> String {
+    format!(
+        r#"<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2">{body}</TrainingCenterDatabase>"#
+    )
+}
+
+/// Scenario: a TCX with two separate activities on different days, 5 km then
+/// 8 km, in either order; and a multisport session of two legs.
+///
+/// Expected behaviour: the two separate activities are refused by name, never
+/// stored as one activity spanning both; the session's legs stay one activity.
+#[test]
+fn a_tcx_of_several_separate_activities_is_refused_and_a_multisport_session_is_one() {
+    let oldest_first = tcx_of(&format!(
+        "<Activities>{}{}</Activities>",
+        tcx_activity("2024-05-01", "Running", 5000),
+        tcx_activity("2024-05-03", "Running", 8000)
+    ));
+    let newest_first = tcx_of(&format!(
+        "<Activities>{}{}</Activities>",
+        tcx_activity("2024-05-03", "Running", 8000),
+        tcx_activity("2024-05-01", "Running", 5000)
+    ));
+    for file in [oldest_first, newest_first] {
+        let refused = veloq_import::read_text_ride(file.as_bytes())
+            .expect("a TCX is a text ride")
+            .expect_err("two activities are not one");
+        assert!(
+            matches!(&refused, TextFault::Failed(r) if r.contains("2 separate activities")),
+            "{refused:?}"
+        );
+    }
+
+    let session = tcx_of(&format!(
+        "<MultiSportSession><FirstSport>{}</FirstSport><NextSport><Transition/>{}</NextSport></MultiSportSession>",
+        tcx_activity("2024-05-01", "Running", 5000),
+        tcx_activity("2024-05-01", "Biking", 8000).replace("08:", "09:")
+    ));
+    let (ride, _) = veloq_import::read_text_ride(session.as_bytes())
+        .expect("a TCX is a text ride")
+        .expect("a multisport session is one activity");
+    assert_eq!(ride.sport, Some(1));
 }
 
 /// Scenario: a GPX of route points only, a TCX course whose trackpoints carry
@@ -654,6 +707,79 @@ fn a_seven_zip_entry_with_a_bad_checksum_does_not_lose_the_entries_after_it_in_i
     );
 }
 
+/// Scenario: a solid LZMA2 7z of a text file longer than the head read and two
+/// activities, with the control byte of a later chunk of the text file made one
+/// the decoder refuses.
+///
+/// Expected behaviour: the decoder error is past the head the walk reads, so the
+/// text file reports nothing itself. The text file and each of the two
+/// activities left in its block are a failed entry, and none is lost silently.
+#[test]
+fn a_seven_zip_block_that_stops_decoding_accounts_for_every_file_left_in_it() {
+    let ride = recorded_ride();
+    let mut state = 0x2545_F491u32;
+    let noise: Vec<u8> = (0..300_000)
+        .map(|_| {
+            state = state.wrapping_mul(1_664_525).wrapping_add(1_013_904_223);
+            (state >> 24) as u8
+        })
+        .collect();
+    let mut writer = sevenz_rust2::ArchiveWriter::new(std::io::Cursor::new(Vec::new())).unwrap();
+    writer.set_content_methods(vec![sevenz_rust2::EncoderConfiguration::new(
+        sevenz_rust2::EncoderMethod::LZMA2,
+    )]);
+    let content: [&[u8]; 3] = [&noise, &ride, &ride];
+    writer
+        .push_archive_entries(
+            ["notes.txt", "a.fit", "b.fit"]
+                .iter()
+                .map(|n| sevenz_rust2::ArchiveEntry::new_file(n))
+                .collect(),
+            content
+                .iter()
+                .map(|c| sevenz_rust2::SourceReader::new(*c))
+                .collect(),
+        )
+        .unwrap();
+    let mut bytes = writer.finish().unwrap().into_inner();
+
+    // The packed stream starts after the 32 byte start header. Walk its LZMA2
+    // chunks to the second and give it a control byte no chunk can carry.
+    let mut at = 32usize;
+    let mut chunks = Vec::new();
+    while bytes[at] != 0 {
+        chunks.push(at);
+        let control = bytes[at];
+        let size =
+            |from: usize| usize::from(u16::from_be_bytes([bytes[from], bytes[from + 1]])) + 1;
+        at += if control < 0x80 {
+            3 + size(at + 1)
+        } else {
+            5 + usize::from(control >= 0xC0) + size(at + 3)
+        };
+    }
+    assert!(chunks.len() >= 2, "{} chunks", chunks.len());
+    assert!(chunks[1] > 32 + 2048);
+    bytes[chunks[1]] = 0x03;
+
+    let walked = walk_one("rides.7z", &bytes);
+    let failed: Vec<&str> = walked
+        .iter()
+        .filter_map(|(_, entry)| match entry {
+            Entry::Fit {
+                name,
+                bytes: Err(_),
+            } => Some(name.as_str()),
+            _ => None,
+        })
+        .collect();
+    assert!(
+        failed.contains(&"rides.7z/a.fit") && failed.contains(&"rides.7z/b.fit"),
+        "{:?}",
+        walked.iter().map(summary).collect::<Vec<_>>()
+    );
+}
+
 /// Scenario: a zip whose LZMA member declares a 512 MiB dictionary.
 ///
 /// Expected behaviour: the member is one failed entry naming the limit, and it
@@ -832,4 +958,238 @@ fn a_seven_zip_walk_stops_at_the_first_break() {
     });
     assert!(walked.expect("the walk reads the folder").is_break());
     assert_eq!(calls, 1);
+}
+
+/// A TCX of two laps, each of `time` seconds, 1,000 m and 60 kcal, with its
+/// trackpoints at the given seconds from the first lap's start.
+fn tcx_of_laps(time: u32, trackpoints: &[(u32, u32)]) -> String {
+    let lap = |start: &str| {
+        format!(
+            "<Lap StartTime=\"{start}\"><TotalTimeSeconds>{time}</TotalTimeSeconds>\
+             <DistanceMeters>1000</DistanceMeters><MaximumSpeed>5.5</MaximumSpeed>\
+             <Calories>60</Calories>\
+             <AverageHeartRateBpm><Value>140</Value></AverageHeartRateBpm>\
+             <MaximumHeartRateBpm><Value>165</Value></MaximumHeartRateBpm>\
+             <Cadence>85</Cadence>{{track}}</Lap>"
+        )
+    };
+    let points: String = trackpoints
+        .iter()
+        .map(|(second, metres)| {
+            format!(
+                "<Trackpoint><Time>2024-05-03T08:{:02}:{:02}Z</Time>\
+                 <DistanceMeters>{metres}</DistanceMeters></Trackpoint>",
+                second / 60,
+                second % 60
+            )
+        })
+        .collect();
+    let track = if points.is_empty() {
+        String::new()
+    } else {
+        format!("<Track>{points}</Track>")
+    };
+    let second = format!("2024-05-03T08:{:02}:{:02}Z", time / 60, time % 60);
+    format!(
+        "<?xml version=\"1.0\"?><TrainingCenterDatabase \
+         xmlns=\"http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2\">\
+         <Activities><Activity Sport=\"Running\">{}{}</Activity></Activities>\
+         </TrainingCenterDatabase>",
+        lap("2024-05-03T08:00:00Z").replace("{track}", &track),
+        lap(&second).replace("{track}", "")
+    )
+}
+
+/// Scenario: a TCX of two laps, each 300 s, 1,000 m and 60 kcal, with
+/// trackpoints across both.
+///
+/// Expected behaviour: both laps are read with their time, distance, speed,
+/// heart rate and cadence, and the calories of the laps add up.
+#[test]
+fn a_tcx_keeps_its_laps_and_sums_their_calories() {
+    let points = [(0, 0), (150, 500), (300, 1000), (450, 1500), (600, 2000)];
+    let (ride, _) = veloq_import::read_text_ride(tcx_of_laps(300, &points).as_bytes())
+        .expect("a TCX is a text ride")
+        .expect("the TCX decodes");
+    assert_eq!(ride.laps.len(), 2);
+    assert_eq!(ride.laps[0].start_unix, 1_714_723_200);
+    assert_eq!(ride.laps[1].start_unix, 1_714_723_500);
+    assert_eq!(ride.laps[0].timer_secs, Some(300.0));
+    assert_eq!(ride.laps[0].distance, Some(1000.0));
+    assert_eq!(ride.laps[0].max_speed, Some(5.5));
+    assert_eq!(ride.laps[0].avg_heart_rate, Some(140.0));
+    assert_eq!(ride.laps[0].max_heart_rate, Some(165.0));
+    assert_eq!(ride.laps[0].avg_cadence, Some(85.0));
+    assert_eq!(ride.totals.calories, Some(120.0));
+}
+
+/// Scenario: two laps of 300 s whose trackpoints span 900 s.
+///
+/// Expected behaviour: the timers add to less than the elapsed span, which
+/// shows the timer paused, so they are the moving time.
+#[test]
+fn lap_timers_shorter_than_the_elapsed_span_are_the_moving_time() {
+    let points = [(0, 0), (300, 1000), (600, 1000), (900, 2000)];
+    let (ride, _) = veloq_import::read_text_ride(tcx_of_laps(300, &points).as_bytes())
+        .expect("a TCX is a text ride")
+        .expect("the TCX decodes");
+    assert_eq!(ride.totals.elapsed_secs, Some(900.0));
+    assert_eq!(ride.totals.moving_secs, Some(600.0));
+}
+
+/// Scenario: a treadmill or pool session saved as laps with a time and a
+/// distance and no track.
+///
+/// Expected behaviour: the activity is built from the laps, with the first
+/// lap's start, the summed time and the summed distance.
+#[test]
+fn a_tcx_of_laps_with_no_trackpoints_is_built_from_the_laps() {
+    let (ride, format) = veloq_import::read_text_ride(tcx_of_laps(300, &[]).as_bytes())
+        .expect("a TCX is a text ride")
+        .expect("laps alone are a recording");
+    assert_eq!(format, "tcx");
+    assert_eq!(ride.start_unix, 1_714_723_200);
+    assert_eq!(ride.sport, Some(1));
+    assert!(ride.samples.is_empty());
+    assert_eq!(ride.laps.len(), 2);
+    assert_eq!(ride.totals.distance, Some(2000.0));
+    assert_eq!(ride.totals.moving_secs, Some(600.0));
+    assert_eq!(ride.totals.calories, Some(120.0));
+}
+
+/// Scenario: a TCX with an Activity and a Lap that holds no time, no distance
+/// and no track.
+///
+/// Expected behaviour: it is still a failure, as a document with no points is.
+#[test]
+fn a_lap_with_nothing_in_it_is_not_a_recording() {
+    let empty = br#"<?xml version="1.0"?><TrainingCenterDatabase xmlns="http://www.garmin.com/xmlschemas/TrainingCenterDatabase/v2"><Activities><Activity Sport="Biking"><Lap StartTime="2024-05-03T08:00:00Z"></Lap></Activity></Activities></TrainingCenterDatabase>"#;
+    let refused = veloq_import::read_text_ride(empty)
+        .expect("a TCX is a text ride")
+        .expect_err("an empty lap is no recording");
+    assert!(matches!(refused, TextFault::Failed(_)), "{refused:?}");
+}
+
+fn gpx_of(name: &str, times: &[&str]) -> String {
+    let points: String = times
+        .iter()
+        .enumerate()
+        .map(|(i, time)| {
+            format!(
+                "<trkpt lat=\"46.{i}\" lon=\"7.0\"><time>{time}</time></trkpt>",
+                i = 5000 + i * 10
+            )
+        })
+        .collect();
+    format!(
+        "<?xml version=\"1.0\" encoding=\"ISO-8859-1\"?><gpx version=\"1.1\"><trk><name>{name}</name><trkseg>{points}</trkseg></trk></gpx>"
+    )
+}
+
+/// Scenario: a TCX course whose trackpoints each carry a time, as the schema
+/// requires, saved from a route planner.
+///
+/// Expected behaviour: it is refused as no recording, since a course is a plan
+/// and not something the athlete did.
+#[test]
+fn a_tcx_course_with_timed_trackpoints_is_refused_as_no_recording() {
+    let course = tcx_of(
+        "<Courses><Course><Name>Loop</Name><Lap><TotalTimeSeconds>60</TotalTimeSeconds><DistanceMeters>400</DistanceMeters></Lap><Track>\
+         <Trackpoint><Time>2010-01-01T00:00:00Z</Time><Position><LatitudeDegrees>47.0</LatitudeDegrees><LongitudeDegrees>8.0</LongitudeDegrees></Position><DistanceMeters>0</DistanceMeters></Trackpoint>\
+         <Trackpoint><Time>2010-01-01T00:01:00Z</Time><Position><LatitudeDegrees>47.001</LatitudeDegrees><LongitudeDegrees>8.0</LongitudeDegrees></Position><DistanceMeters>400</DistanceMeters></Trackpoint>\
+         </Track></Course></Courses>",
+    );
+    let refused = veloq_import::read_text_ride(course.as_bytes())
+        .expect("a TCX is a text ride")
+        .expect_err("a course is not a recording");
+    assert_eq!(refused, TextFault::NoRecording { format: "tcx" });
+}
+
+/// Scenario: a GPX from an older program whose times carry no zone, then one
+/// whose times are not dates at all.
+///
+/// Expected behaviour: the first is an activity of 20 s read as UTC; the
+/// second fails as unreadable, never as a planned route.
+#[test]
+fn times_with_no_zone_are_read_as_utc_and_unreadable_times_fail() {
+    let zoneless = gpx_of(
+        "Ride",
+        &[
+            "2015-06-01T07:00:00",
+            "2015-06-01T07:00:10",
+            "2015-06-01T07:00:20",
+        ],
+    );
+    let (ride, _) = veloq_import::read_text_ride(zoneless.as_bytes())
+        .expect("a GPX is a text ride")
+        .expect("zoneless times decode");
+    assert_eq!(ride.start_unix, 1_433_142_000);
+    assert_eq!(ride.utc_offset_secs, None);
+    assert_eq!(ride.totals.elapsed_secs, Some(20.0));
+
+    let bare_offset = gpx_of(
+        "Ride",
+        &["2015-06-01T09:00:00+0200", "2015-06-01T09:00:10+0200"],
+    );
+    let (ride, _) = veloq_import::read_text_ride(bare_offset.as_bytes())
+        .expect("a GPX is a text ride")
+        .expect("an offset with no colon decodes");
+    assert_eq!(ride.start_unix, 1_433_142_000);
+    assert_eq!(ride.utc_offset_secs, Some(7_200));
+
+    let unreadable = gpx_of("Ride", &["yesterday", "today"]);
+    let fault = veloq_import::read_text_ride(unreadable.as_bytes())
+        .expect("a GPX is a text ride")
+        .expect_err("times that read as nothing are not a recording");
+    assert!(matches!(fault, TextFault::Failed(_)), "{fault:?}");
+}
+
+/// Scenario: a GPX declared ISO-8859-1 with the byte 0xE8 in its name, the same
+/// document in UTF-16 in both byte orders, and one declared windows-1252.
+///
+/// Expected behaviour: each decodes to the activity the UTF-8 file gives.
+#[test]
+fn a_gpx_in_another_encoding_decodes_as_the_utf8_one_does() {
+    let times = ["2015-06-01T07:00:00Z", "2015-06-01T07:00:10Z"];
+    let text = gpx_of("Gen\u{e8}ve", &times);
+    let utf8 = text.replace("ISO-8859-1", "UTF-8");
+    let (expected, _) = veloq_import::read_text_ride(utf8.as_bytes())
+        .expect("a GPX is a text ride")
+        .expect("the UTF-8 file decodes");
+
+    let latin1: Vec<u8> = text.chars().map(|c| c as u8).collect();
+    assert!(latin1.contains(&0xE8));
+    let windows: Vec<u8> = text
+        .replace("ISO-8859-1", "windows-1252")
+        .chars()
+        .map(|c| c as u8)
+        .collect();
+    let utf16 = |little: bool| {
+        let mut bytes = if little {
+            vec![0xFF, 0xFE]
+        } else {
+            vec![0xFE, 0xFF]
+        };
+        for unit in utf8.encode_utf16() {
+            bytes.extend(if little {
+                unit.to_le_bytes()
+            } else {
+                unit.to_be_bytes()
+            });
+        }
+        bytes
+    };
+    for (what, file) in [
+        ("iso-8859-1", latin1),
+        ("windows-1252", windows),
+        ("utf-16le", utf16(true)),
+        ("utf-16be", utf16(false)),
+    ] {
+        let (ride, format) = veloq_import::read_text_ride(&file)
+            .unwrap_or_else(|| panic!("{what} is a text ride"))
+            .unwrap_or_else(|e| panic!("{what} decodes: {e}"));
+        assert_eq!(format, "gpx", "{what}");
+        assert_eq!(ride, expected, "{what}");
+        assert!(veloq_import::walk::has_xml_ride_root(&file), "{what}");
+    }
 }

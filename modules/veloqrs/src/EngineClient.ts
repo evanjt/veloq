@@ -77,6 +77,7 @@ type EngineEvent =
   | 'timeStreamsStored'
   | 'gpsTrackStored'
   | 'gpsTracksMutated'
+  | 'activitiesRemoved'
   | 'fitParsed'
   | 'detectionApplied'
   | 'groupsChanged'
@@ -96,6 +97,7 @@ type EngineEvent =
 type EnginePayload =
   | { kind: string; activityId: string }
   | { activityIds: string[] }
+  | { activityIds: string[]; activityGone: boolean }
   | { activityId: string }
   | { phase: string };
 
@@ -1211,6 +1213,8 @@ class EngineClient implements DelegateHost {
       timeStreamsStored: (activityIds) => post('timeStreamsStored', { activityIds }),
       gpsTrackStored: (activityId) => post('gpsTrackStored', { activityId }),
       gpsTracksMutated: (activityIds) => post('gpsTracksMutated', { activityIds }),
+      activitiesRemoved: (activityIds, activityGone) =>
+        post('activitiesRemoved', { activityIds, activityGone }),
       fitParsed: (activityId) => post('fitParsed', { activityId }),
       // The worker applies and settles its own run, so no poll sees it end:
       // this notice is the one place that knows the catalogue changed. The

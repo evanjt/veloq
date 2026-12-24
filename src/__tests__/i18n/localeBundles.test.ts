@@ -251,3 +251,67 @@ describe('identicalValuesListed', () => {
     expect(unlisted).toEqual([]);
   });
 });
+
+describe('phoneWorkedNote', () => {
+  /**
+   * Scenario: the note under a power or pace curve worked out on the phone said it was a
+   * straight-line fit through the athlete's 3 to 20 minute bests. The engine fits no model there
+   * (`curves_local.rs`): a critical power, critical speed or eFTP is one a source served, or none.
+   * So the note named a method the phone does not run.
+   * Expected behaviour: no locale's note names the 20 minute end of that window, so the note says
+   * where the figures came from and claims no fit.
+   */
+  const FIT_WINDOW_END = /(?<!\d)20(?!\d)/;
+  type Stats = Record<string, string>;
+  const noteOf = (locale: SupportedLocale) =>
+    (loadLocale(locale) as { stats?: Stats }).stats?.curveWorkedOutOnPhone;
+
+  const withNote = loadableLocales().filter((locale) => typeof noteOf(locale) === 'string');
+
+  it('is worded in the locales that carry the note', () => {
+    expect(withNote.length).toBeGreaterThan(10);
+  });
+
+  it.each(withNote)('%s names no fit window in its note', (locale) => {
+    expect(noteOf(locale)).not.toMatch(FIT_WINDOW_END);
+  });
+});
+
+describe('connectSourceLines', () => {
+  /**
+   * Scenario: the connect page reads its own bundle, which holds only the namespaces its
+   * namespaces.json lists and not `activity`, so each single-source line it shows is a copy of the
+   * phone's line. A copy worded differently says where a ride came from one way on the computer
+   * and another on the phone, and it did so for Garmin, where the copy and the phone's line had
+   * drifted apart in every locale.
+   * Expected behaviour: in every locale that carries the copy, the connect page's line for each
+   * single source reads the phone's own line word for word.
+   */
+  const SOURCE_LINES = ['garminOnPhone', 'fileOnPhone', 'phone', 'healthConnect', 'appleHealth'];
+  type Lines = Record<string, string>;
+  type Carried = {
+    activity?: { provenance?: Lines };
+    connectPage?: { activity?: { provenance?: Lines } };
+  };
+  const phoneLinesOf = (locale: SupportedLocale): Lines =>
+    (loadLocale(locale) as Carried).activity?.provenance ?? {};
+  const pageLinesOf = (locale: SupportedLocale): Lines =>
+    (loadLocale(locale) as Carried).connectPage?.activity?.provenance ?? {};
+
+  const carriers = loadableLocales().filter(
+    (locale) => Object.keys(pageLinesOf(locale)).length > 0
+  );
+
+  it('is carried by the locales that have the connect page', () => {
+    expect(carriers.length).toBeGreaterThan(10);
+  });
+
+  it.each(carriers)('%s words each connect source line as the phone does', (locale) => {
+    const phone = phoneLinesOf(locale);
+    const page = pageLinesOf(locale);
+    const drifted = SOURCE_LINES.filter(
+      (line) => page[line] !== undefined && page[line] !== phone[line]
+    );
+    expect(drifted).toEqual([]);
+  });
+});

@@ -48,7 +48,7 @@ A set's **volume** is its weight times its repetitions. A set with no repetition
 
 The diagram shades {{fact strength.diagramShades}} levels over the 15 muscle groups, front and back. The top of each shade is a round figure (1, 2, 2.5 or 5 times a power of ten), chosen so the busiest muscle falls in the top shade. Tap a muscle, or hold and drag across the diagram, to read it.
 
-Which muscles an exercise works is Veloq's own table, by exercise category.
+Which muscles an exercise works is Veloq's own table, by exercise category, with an entry for each named exercise that differs from its category's.
 
 ## Balance
 

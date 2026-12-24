@@ -15,6 +15,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { saveBytes, saveText } from '../../../web/connect/download';
 import { ActivityLanes } from '../../../web/connect/charts/ActivityLanes';
+import { km, totalClock } from '../../../web/connect/format';
 import { ActivityMap } from '../../../web/connect/map/ActivityMap';
 import { RecordingPage } from '../../../web/connect/pages/Recording';
 import { RecordingsPage } from '../../../web/connect/pages/Recordings';
@@ -279,6 +280,24 @@ describe('the recording page', () => {
       });
     });
     expect(root.root.findByType(ActivityMap).props.position).not.toBeNull();
+  });
+
+  it('reads the crosshair figures from the streams when the map publishes only a sample', async () => {
+    const reconciled = [{ ...DEMO[0], engineActivityId: 'engine-ride-1' }, ...DEMO.slice(1)];
+    const root = await mount(
+      fakeSession(reconciled).wrap(<RecordingPage route={route('recording', 'recording-1')} />)
+    );
+    const data = root.root.findByType(ActivityLanes).props.data;
+    await act(async () =>
+      root.root.findByType(ActivityMap).props.onPosition({ index: 2, time: 0, distance: 0 })
+    );
+    const reading = root.root.find(
+      (node) => node.type === 'span' && node.props.id === 'crosshair-reading'
+    );
+    expect(data.distance[2]).toBeGreaterThan(0);
+    expect(textOf(reading)).toBe(
+      `${km(data.distance[2])} · ${totalClock(data.time[2])}`
+    );
   });
 
   it('holds no range brushed on one recording when the address moves to a recording already read', async () => {

@@ -154,7 +154,9 @@ pub unsafe extern "C" fn veloq_push_hold_garmin_key(garmin_key: *const c_char) {
 /// and it also carries the ride's name, which the push itself does not.
 ///
 /// [`super::SKIP_MARKER`] when the switch is off or the athlete differs, and
-/// the extension delivers the server's notification as it is. Null is an
+/// the extension delivers the server's notification as it is. A ride too old to
+/// be news answers its own entry marked `"quiet":true`, which the extension
+/// posts passively and grouped, in the athlete's language. Null is an
 /// entry that could not answer, a missing id or an engine that is not open,
 /// and the extension posts its own fallback over the server's line.
 ///
@@ -182,7 +184,7 @@ pub unsafe extern "C" fn veloq_push_activity(
 
         // SAFETY: the caller's contract above.
         let event_type = unsafe { read(event_type) };
-        match super::activity_push_json(activity_id, athlete_id, event_type) {
+        match super::activity_push_json_delivering(activity_id, athlete_id, event_type) {
             Ok(Some(json)) => hand_over(json),
             Ok(None) => hand_over(super::SKIP_MARKER.to_string()),
             Err(e) => {

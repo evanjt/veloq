@@ -16,8 +16,8 @@
         <string id="AllSets">Tutte le serie</string>
         <string id="StartTitle">Avvia un allenamento</string>
         <string id="Version">Versione</string>
-        <string id="Waiting">In attesa del piano</string>
-        <string id="WaitingHint">Avvia un allenamento in Veloq</string>
+        <string id="Waiting">Nessun allenamento</string>
+        <string id="WaitingHint">Avviane uno in Veloq</string>
         <string id="Starting">Avvio dell'allenamento</string>
         <string id="NoAnswer">Veloq non ha risposto</string>
         <string id="NoAnswerHint">Apri la schermata forza sul telefono</string>
@@ -27,5 +27,31 @@
         <string id="Now">Ora</string>
         <string id="Done">Fatta</string>
         <string id="NoLift">Nessun allenamento in corso</string>
+        <string id="StartEmpty">Vuoto</string>
+        <string id="ExercisesOne">$1$ esercizio</string>
+        <string id="ExercisesMany">$1$ esercizi</string>
+        <string id="SetsOne">$1$ serie</string>
+        <string id="SetsMany">$1$ serie</string>
+        <string id="TimesOne">$1$ volta</string>
+        <string id="TimesMany">$1$ volte</string>
+        <string id="PhoneAway">Telefono fuori portata</string>
+        <string id="PhoneAwayHint">Avvicinalo, Bluetooth attivo</string>
+        <string id="OpenVeloq">Apri Veloq sul telefono</string>
+        <string id="PressStart">Premi START</string>
+        <string id="Paused">In pausa</string>
+        <string id="LapEnds">LAP termina la serie</string>
+        <string id="StartedAt">Iniziato $1$</string>
+        <string id="StatusTitle">Stato</string>
+        <string id="StatusPhone">Telefono</string>
+        <string id="StatusVeloq">Veloq</string>
+        <string id="StatusHolds">Contiene</string>
+        <string id="StatusToSend">Da inviare</string>
+        <string id="InReach">In portata</string>
+        <string id="NotInReach">Fuori portata</string>
+        <string id="NotHeard">Ancora nulla ricevuto</string>
+        <string id="AgoSeconds">$1$ s fa</string>
+        <string id="AgoMinutes">$1$ min fa</string>
+        <string id="AgoHours">$1$ h fa</string>
+        <string id="ClearEmpty">Cancella allenamento vuoto</string>
     </strings>
 </resources>

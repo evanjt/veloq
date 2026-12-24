@@ -184,6 +184,8 @@ fn owed(install: u64) -> Vec<serde_json::Value> {
                 "key": key,
                 "title": entry.title,
                 "body": entry.body,
+                "type": entry.kind,
+                "replace": entry.replace,
                 "libraryId": library_id,
             }))
         })
@@ -318,6 +320,11 @@ mod tests {
         let owed = first["owed"].as_array().expect("owed");
         assert_eq!(owed.len(), 1, "{first}");
         assert_eq!(owed[0]["key"], "src-garmin-7001");
+        assert!(
+            owed[0]["type"].is_string(),
+            "an owed entry names its kind, which picks its channel: {first}"
+        );
+        assert_eq!(owed[0]["replace"], false, "a first post: {first}");
         assert!(
             owed[0]["libraryId"]
                 .as_str()

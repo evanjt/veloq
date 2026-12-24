@@ -14,6 +14,7 @@ import {
   forgetDemoLibraryMirror,
   forgetLegacyAthleteIdMirror,
   forgetLibraryIdMirror,
+  forgetIntervalsLibraryMirror,
   forgetRetiredCaches,
   forgetStoredActivityCount,
 } from './libraryMirror';
@@ -220,6 +221,7 @@ export async function wipeLibrary(): Promise<void> {
     () => forgetDemoLibraryMirror(),
     () => forgetStoredActivityCount(),
     () => forgetLibraryIdMirror(),
+    () => forgetIntervalsLibraryMirror(),
     () => forgetLegacyAthleteIdMirror(),
     () => forgetRetiredCaches(),
     () => deleteCachedAthleteFiles(),

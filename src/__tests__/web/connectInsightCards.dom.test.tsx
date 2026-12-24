@@ -15,6 +15,8 @@
 import { InsightsPane } from '../../../web/connect/pages/InsightsPane';
 import type { Insight, InsightCategory } from '@/features/insights/types';
 import type { InsightsReply } from '../../../web/connect/insights';
+import { ReadError } from '../../../web/connect/query';
+import { fireEvent } from '@testing-library/react';
 import { renderConnect } from '../__shared__/connectMantine';
 
 // The page's card generators and chart primitives load the whole insights graph and the
@@ -128,5 +130,102 @@ describe("a card's face", () => {
 
     const links = [...container.querySelectorAll('#insight-cards article a')];
     expect(links.map((link) => link.getAttribute('href'))).toEqual(['#/section/s9']);
+  });
+});
+
+describe('the next planned line', () => {
+  /**
+   * Scenario: the insights bundle has arrived, but the calendar read of the coming fortnight has
+   * not answered, or has been refused.
+   *
+   * Expected behaviour: the line never says nothing is planned until the events have been read.
+   * While they are read it is a placeholder; a refusal shows the calendar's notice with a retry
+   * (and no retry for a phone too old to answer); only an answer with no workout prints the
+   * nothing-planned line.
+   */
+  const reply = {
+    rankedSections: [],
+    routeInsights: [],
+    recentPrs: [],
+  } as unknown as InsightsReply;
+
+  const line = (container: HTMLElement) => container.textContent ?? '';
+  const NOTHING_PLANNED = 'connectPage.insights.nothingPlanned';
+
+  it('does not print nothing-planned while the events are still being read', () => {
+    const { container } = renderConnect(
+      <InsightsPane
+        parts={{ data: reply }}
+        onRetry={() => {}}
+        openCard={null}
+        onOpenCard={() => {}}
+        planned={undefined}
+      />
+    );
+
+    expect(line(container)).not.toContain(NOTHING_PLANNED);
+    expect(container.querySelector('#insights-next-planned')?.textContent).toBe(
+      'connectPage.read.loading'
+    );
+  });
+
+  it('shows the read failure with a retry, not nothing-planned, when the events were refused', () => {
+    const onRetryPlanned = jest.fn();
+    const { container } = renderConnect(
+      <InsightsPane
+        parts={{ data: reply }}
+        onRetry={() => {}}
+        openCard={null}
+        onOpenCard={() => {}}
+        planned={undefined}
+        plannedError={new ReadError('failed', 'insights.plannedEvents')}
+        onRetryPlanned={onRetryPlanned}
+      />
+    );
+
+    expect(line(container)).not.toContain(NOTHING_PLANNED);
+    const notice = container.querySelector('[data-read-error="failed"]');
+    expect(notice).not.toBeNull();
+    const retry = [...(notice?.querySelectorAll('button') ?? [])].find(
+      (button) => button.textContent === 'connectPage.read.retry'
+    );
+    expect(retry).toBeDefined();
+    fireEvent.click(retry as HTMLElement);
+    expect(onRetryPlanned).toHaveBeenCalledTimes(1);
+  });
+
+  it('shows an unsupported phone its notice with no retry, since a retry cannot succeed', () => {
+    const { container } = renderConnect(
+      <InsightsPane
+        parts={{ data: reply }}
+        onRetry={() => {}}
+        openCard={null}
+        onOpenCard={() => {}}
+        planned={undefined}
+        plannedError={new ReadError('unsupported', 'insights.plannedEvents')}
+        onRetryPlanned={() => {}}
+      />
+    );
+
+    expect(line(container)).not.toContain(NOTHING_PLANNED);
+    const notice = container.querySelector('[data-read-error="unsupported"]');
+    expect(notice).not.toBeNull();
+    expect(notice?.querySelector('button')).toBeNull();
+  });
+
+  it('prints nothing-planned once the events have been read and hold no workout', () => {
+    const { container } = renderConnect(
+      <InsightsPane
+        parts={{ data: reply }}
+        onRetry={() => {}}
+        openCard={null}
+        onOpenCard={() => {}}
+        planned={[]}
+      />
+    );
+
+    expect(container.querySelector('#insights-next-planned')?.textContent).toContain(
+      NOTHING_PLANNED
+    );
   });
 });

@@ -71,7 +71,7 @@ Pressing Resume continues the same activity, with the same laps, the same data f
 ## Telling you outside the app
 
 - **Android.** If the system killed the process, a notification on the **{{label recording.interruptedNotice.channel}}** channel says **{{label recording.interruptedNotice.title}}**, and that tapping it resumes.
-- **iPhone.** The Live Activity is refreshed every {{fact recording.liveActivityRefreshSeconds}} s while Veloq is alive. If it goes {{fact recording.liveActivityStaleSeconds}} s without a refresh, the card stops its clock and reads **{{label recording.interruptedNotice.card}}**. A card that said nothing would send you to an app that had been recording all along, so the margin is wide.
+- **iPhone.** The Live Activity is refreshed every {{fact recording.liveActivityRefreshSeconds}} s while Veloq is alive. If it goes {{fact recording.liveActivityStaleSeconds}} s without a refresh, the card stops its clock. On a GPS activity, whose location updates keep Veloq awake, it reads **{{label recording.interruptedNotice.card}}**. On an indoor activity Veloq can be suspended on a locked phone while it records, so the card reads **{{label recording.interruptedNotice.cardPaused}}** and says only that its updates paused. A lift card never says the recording stopped, since the engine holds the lift: it keeps the exercise and the next set and drops only the rest countdown. A card that said nothing would send you to an app that had been recording all along, so the margin is wide.
 - After you stop an activity on an iPhone, the card keeps its final figures on the lock screen for up to {{fact recording.liveActivityEndedMinutes}} minutes, reading **{{label recording.endedCard}}**.
 
 ## Signing out mid-ride

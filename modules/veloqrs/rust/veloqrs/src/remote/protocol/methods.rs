@@ -175,6 +175,9 @@ const READS: &[Method] = &[
                 Domain::Activities,
                 Domain::Sections,
                 Domain::Routes,
+                Domain::Series,
+                Domain::Strength,
+                Domain::Wellness,
                 Domain::Settings,
             ])
             .item(Domain::Activities, "id"),
@@ -590,7 +593,11 @@ const READS: &[Method] = &[
         doc: "Any two windows compared, the totals and each sport family, each move judged by the trend table.",
         params: "FfiLinkPeriodsAsk",
         result: "FfiLinkPeriods",
-        read: Some(Reading::held(&[Domain::Activities, Domain::Settings])),
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Wellness,
+            Domain::Settings,
+        ])),
         scope: Scope::Read,
         run: Run::Read(periods::fitness_periods),
     },
@@ -744,7 +751,11 @@ const READS: &[Method] = &[
         doc: "The detail of one exercise: its history and records.",
         params: "FfiLinkExerciseAsk",
         result: "FfiLinkExerciseDetail",
-        read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Strength,
+            Domain::Settings,
+        ])),
         scope: Scope::Read,
         run: Run::Read(strength_exercise),
     },
@@ -753,7 +764,11 @@ const READS: &[Method] = &[
         doc: "Every exercise the athlete has done, all time, latest first, with its sessions, dates, records and recent one-rep estimates.",
         params: "FfiLinkNoAsk",
         result: "FfiLinkExerciseIndex",
-        read: Some(Reading::held(&[Domain::Strength, Domain::Settings])),
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Strength,
+            Domain::Settings,
+        ])),
         scope: Scope::Read,
         run: Run::Read(strength_exercises),
     },
@@ -783,7 +798,10 @@ const READS: &[Method] = &[
         doc: "What the athlete did last time for one exercise, or none for an exercise never done.",
         params: "FfiLinkLastTimeAsk",
         result: "FfiLinkLastTimeAnswer",
-        read: Some(Reading::held(&[Domain::Strength, Domain::Settings]).clock(&["nowWallSeconds"])),
+        read: Some(
+            Reading::held(&[Domain::Activities, Domain::Strength, Domain::Settings])
+                .clock(&["nowWallSeconds"]),
+        ),
         scope: Scope::Read,
         run: Run::Read(strength_last_time),
     },
@@ -914,7 +932,8 @@ const READS: &[Method] = &[
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityGpx",
         read: Some(
-            Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
+            Reading::held(&[Domain::Activities, Domain::Series, Domain::Settings])
+                .item(Domain::Activities, "id"),
         ),
         scope: Scope::Read,
         run: Run::Read(export_activity_gpx),
@@ -925,7 +944,8 @@ const READS: &[Method] = &[
         params: "FfiLinkActivityAsk",
         result: "FfiLinkActivityFit",
         read: Some(
-            Reading::held(&[Domain::Activities, Domain::Series]).item(Domain::Activities, "id"),
+            Reading::held(&[Domain::Activities, Domain::Series, Domain::Settings])
+                .item(Domain::Activities, "id"),
         ),
         scope: Scope::Read,
         run: Run::Read(export_activity_fit),
@@ -980,7 +1000,12 @@ const READS: &[Method] = &[
         params: "FfiLinkCourseAsk",
         result: "FfiLinkGpxFile",
         read: Some(
-            Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Series,
+                Domain::Routes,
+                Domain::Settings,
+            ])
                 .item(Domain::Routes, "id"),
         ),
         scope: Scope::Read,
@@ -992,7 +1017,12 @@ const READS: &[Method] = &[
         params: "FfiLinkCourseAsk",
         result: "FfiLinkFitFile",
         read: Some(
-            Reading::held(&[Domain::Activities, Domain::Series, Domain::Routes])
+            Reading::held(&[
+                Domain::Activities,
+                Domain::Series,
+                Domain::Routes,
+                Domain::Settings,
+            ])
                 .item(Domain::Routes, "id"),
         ),
         scope: Scope::Read,
@@ -1003,7 +1033,9 @@ const READS: &[Method] = &[
         doc: "One section's stored line as the GPX file the phone shares, with its elevation, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a track.",
         params: "FfiLinkCourseAsk",
         result: "FfiLinkGpxFile",
-        read: Some(Reading::held(&[Domain::Sections]).item(Domain::Sections, "id")),
+        read: Some(
+            Reading::held(&[Domain::Sections, Domain::Settings]).item(Domain::Sections, "id"),
+        ),
         scope: Scope::Read,
         run: Run::Read(export_section_gpx),
     },
@@ -1012,7 +1044,9 @@ const READS: &[Method] = &[
         doc: "One section's stored line as the FIT course file the phone shares, shortened by the export privacy trim; `file` is null when the trim leaves too little of it to be a course.",
         params: "FfiLinkCourseAsk",
         result: "FfiLinkFitFile",
-        read: Some(Reading::held(&[Domain::Sections]).item(Domain::Sections, "id")),
+        read: Some(
+            Reading::held(&[Domain::Sections, Domain::Settings]).item(Domain::Sections, "id"),
+        ),
         scope: Scope::Read,
         run: Run::Read(export_section_fit),
     },
@@ -1191,7 +1225,11 @@ const READS: &[Method] = &[
         doc: "Each sport's thresholds over a window: the figures its stored activities carried, the cycling eFTP and the stored threshold paces.",
         params: "FfiLinkThresholdHistoryAsk",
         result: "FfiThresholdHistory",
-        read: Some(Reading::held(&[Domain::Settings])),
+        read: Some(Reading::held(&[
+            Domain::Activities,
+            Domain::Wellness,
+            Domain::Settings,
+        ])),
         scope: Scope::Read,
         run: Run::Read(settings_threshold_history),
     },

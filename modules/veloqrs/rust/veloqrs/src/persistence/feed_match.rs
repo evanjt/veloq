@@ -42,6 +42,11 @@ const PROBE_KEYS: [&str; 21] = [
 /// follows them, so a read's own columns start at [`OWN_COLUMNS_AT`].
 pub(crate) const FACT_PREFIX: &str = "b.raw, m.name, m.sport_type, m.distance, m.moving_time";
 
+/// [`FACT_PREFIX`] for a scan that pages: the body is selected only for a
+/// row with no metrics, which is matched on its own payload. A page's rows
+/// are read by key afterwards, so a scan does not copy every body out.
+pub(crate) const SCAN_PREFIX: &str = "CASE WHEN m.name IS NULL OR m.sport_type IS NULL THEN b.raw END, m.name, m.sport_type, m.distance, m.moving_time";
+
 /// The index of a read's own first column, after the prefix and the five
 /// columns [`Matcher::columns`] answers.
 pub(crate) const OWN_COLUMNS_AT: usize = 10;
@@ -94,7 +99,7 @@ impl Facts {
                 row.get::<_, Option<f64>>(3)?,
                 row.get::<_, Option<f64>>(4)?,
             ),
-            _ => match serde_json::from_str::<Value>(&row.get::<_, String>(0)?) {
+            _ => match serde_json::from_str::<Value>(&row.get::<_, Option<String>>(0)?.unwrap_or_default()) {
                 Ok(body) => (
                     body["name"].as_str().unwrap_or_default().to_owned(),
                     body["type"].as_str().unwrap_or_default().to_owned(),

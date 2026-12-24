@@ -1,6 +1,7 @@
 import { act, create, type ReactTestRenderer } from 'react-test-renderer';
 import { MapPane } from '../../../web/connect/map/MapPane';
 import { SectionComparePage } from '../../../web/connect/pages/SectionComparePage';
+import { setUnitSystem } from '../../../web/connect/format';
 import { parse } from '../../../web/connect/router';
 import { fakePhone } from '../__shared__/connectPhone';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
@@ -94,6 +95,25 @@ describe('connectPageSectionCompare', () => {
       expect(spec.layers.map((layer) => layer.id)).toEqual(['compare-a', 'compare-b']);
       expect(spec.sources['compare-a']?.data).toBe('veloq://geo/section/a');
       expect(spec.sources['compare-b']?.data).toBe('veloq://geo/section/b');
+    });
+
+    it("draws each section's speeds in the athlete's units, with the axis titled in them", async () => {
+      setUnitSystem('imperial');
+      try {
+        const root = await mount();
+        const charts = root.root.findAll(
+          (node) => typeof node.props.yTitle === 'string' && typeof node.props.format === 'function'
+        );
+        expect(charts.length).toBeGreaterThan(0);
+        for (const chart of charts) {
+          expect(chart.props.yTitle).toBe('mph');
+          expect(chart.props.format(10)).toBe('22.4 mph');
+        }
+        const first = charts[0]!.props.series[0].values as number[];
+        expect(first[0]).toBeCloseTo((5 * 3600) / 1609.344, 5);
+      } finally {
+        setUnitSystem('metric');
+      }
     });
   });
 });

@@ -354,6 +354,10 @@ export type Snapshot = {
   resting: boolean;
 };
 
+function equalBytes(a: Uint8Array, b: Uint8Array): boolean {
+  return a.length === b.length && a.every((byte, at) => byte === b[at]);
+}
+
 export interface Session {
   subscribe: (listener: () => void) => () => void;
   get: () => Snapshot;
@@ -456,6 +460,8 @@ function sittingKeys(store: Keys) {
       sitting = true;
       for (const [key, value] of Object.entries(entries)) held.set(key, value);
     },
+    /** Whether a sitting is on. */
+    active: () => sitting,
     /** End the sitting: what it held is gone and later writes reach the store again. */
     end() {
       sitting = false;
@@ -465,7 +471,7 @@ function sittingKeys(store: Keys) {
 }
 
 export function createSession(env: Environment): Session {
-  const { keys, begin: beginSitting, end: endSitting } = sittingKeys(env.keys);
+  const { keys, begin: beginSitting, end: endSitting, active: sittingOn } = sittingKeys(env.keys);
   let snapshot: Snapshot = {
     state: { name: 'unpaired' },
     code: null,
@@ -499,6 +505,13 @@ export function createSession(env: Environment): Session {
   let keeping = true;
   /** The open copy, once it has opened; null when none is open. */
   let current: Copy | null = null;
+  /**
+   * Set when the page signed itself out on a farewell: the copy is then not drawn as
+   * the page until the phone connects again or the athlete asks for a try.
+   */
+  let signedOut = false;
+  /** The pairing secret the copy now open, or opening, is sealed under; null when none. */
+  let heldKept: Uint8Array | null = null;
   /** Whether the open copy has a kept place, so a page can be drawn from it before any phone. */
   let copyReadable = false;
   let copyRead: (opened: Promise<Copy | null>) => void = () => {};
@@ -507,6 +520,17 @@ export function createSession(env: Environment): Session {
   });
   /** Open the copy under `kept`, the pairing secret, or close it when there is none. */
   function holdCopy(kept: Uint8Array | null | undefined) {
+    const next = kept && keeping ? kept : null;
+    // A copy closing or another opening leaves nothing of the old one to show or sync from.
+    const replaced =
+      (next === null) !== (heldKept === null) ||
+      (next !== null && heldKept !== null && !equalBytes(next, heldKept));
+    heldKept = next;
+    if (replaced) {
+      syncIdle = { ...syncIdle, asOf: null, bytes: null };
+      sync?.reset();
+      showSync();
+    }
     const opened =
       kept && keeping
         ? env.deferred
@@ -526,10 +550,13 @@ export function createSession(env: Environment): Session {
         : [undefined, null];
       if (copy !== opened) return;
       copyReadable = (place?.asOf ?? null) !== null;
-      if (copyReadable && !snapshot.held && !PAIRING.has(snapshot.state.name)) {
+      if (copyReadable && !signedOut && !snapshot.held && !PAIRING.has(snapshot.state.name)) {
         change({ held: true });
       }
-      if (sync) return;
+      if (sync) {
+        if (open && replaced && snapshot.state.name === 'connected') sync.connected();
+        return;
+      }
       syncIdle = { ...syncIdle, asOf: place?.asOf ?? null, bytes };
       showSync();
     });
@@ -683,6 +710,8 @@ export function createSession(env: Environment): Session {
   let client: Client | null = null;
   let timers: unknown[] = [];
   let waitTimer: unknown = null;
+  /** A press of Notify phone found the page outside its room: the wake goes out when the room opens. */
+  let pressOnOpen = false;
   let certificate: RTCCertificate;
   let browserFingerprint = '';
   let secret: Uint8Array<ArrayBuffer> | null = null;
@@ -767,6 +796,8 @@ export function createSession(env: Environment): Session {
     const result = step(snapshot.state, event);
     const wasConnected = snapshot.state.name === 'connected';
     const wasWaiting = snapshot.state.name === 'waiting';
+    const wasDisconnected =
+      snapshot.state.name === 'waiting' && snapshot.state.reason === 'disconnected';
     const { connectedSince, held } = snapshot;
     const since =
       result.state.name !== 'connected'
@@ -781,13 +812,22 @@ export function createSession(env: Environment): Session {
       result.state.name === 'connected'
     )
       void renewLink();
+    if (
+      result.state.name === 'connected' ||
+      PAIRING.has(result.state.name) ||
+      event.type === 'start' ||
+      (event.type === 'retry' && wasDisconnected)
+    ) {
+      signedOut = false;
+    }
     const nextHeld =
       result.state.name === 'connected' ||
-      ((held || copyReadable) && !PAIRING.has(result.state.name));
+      (!signedOut && (held || copyReadable) && !PAIRING.has(result.state.name));
     // A pairing that went on through the relay room stops dialling the listener.
     if (snapshot.state.name === 'inviting' && result.state.name !== 'inviting') {
       closeCandidates(peer ?? undefined);
     }
+    if (result.state.name !== 'waiting') pressOnOpen = false;
     change({ state: result.state, connectedSince: since, held: nextHeld });
     // With the phone out of the room, a read the copy does not hold says it needs the phone.
     if (result.state.name === 'waiting' && !wasWaiting) queries.away();
@@ -896,8 +936,10 @@ export function createSession(env: Environment): Session {
           holdCopy(null);
           break;
         }
-        if (secret) await keys.write('roomSecret', secret);
+        // Set the copy before the first await, so the hello that starts with
+        // this effect waits on the copy being opened.
         holdCopy(secret);
+        if (secret) await keys.write('roomSecret', secret);
         await keys.write('phone', effect.phone);
         await renewLink();
         await keys.drop(LOST_LINK);
@@ -1294,6 +1336,10 @@ export function createSession(env: Environment): Session {
       );
       dispatch({ type: 'relayOpened' });
       wake('opened');
+      if (pressOnOpen) {
+        pressOnOpen = false;
+        wake('press');
+      }
     };
     opened.onclose = () => {
       if (mine !== generation || socket !== opened) return;
@@ -1748,6 +1794,7 @@ export function createSession(env: Environment): Session {
 
   /** Forget every fetched row, release the page's hold and clear the pairing line. */
   function signOut() {
+    signedOut = true;
     queries.reset();
     endTransfers();
     change({
@@ -1840,9 +1887,12 @@ export function createSession(env: Environment): Session {
       },
     },
     async keepsCopy() {
+      // A page linked for one sitting keeps nothing, whatever the switch holds.
+      if (sittingOn()) return false;
       return (await keys.read<boolean>(KEEP_COPY)) !== false;
     },
     async setKeepsCopy(on) {
+      if (sittingOn()) return;
       await keys.write(KEEP_COPY, on);
       keeping = on;
       tell(on ? 'copyOn' : 'copyOff');
@@ -1879,7 +1929,17 @@ export function createSession(env: Environment): Session {
       await linkChanged();
     },
     wakePhone: () => {
+      const { state } = snapshot;
+      const inRoom = socket !== null && socket.readyState === 1;
+      // A rest that holds a join back makes it on waking, so only a page with none owed joins here.
+      const joining = resting && owed;
       resume();
+      if (state.name === 'waiting' && !inRoom) {
+        // The wake is sent from inside the room: it goes out once the socket opens.
+        pressOnOpen = true;
+        if (!joining && socket === null) void joinKept(state.phone);
+        return;
+      }
       wake('press');
     },
     resume,

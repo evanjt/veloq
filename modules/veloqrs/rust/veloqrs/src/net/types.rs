@@ -296,7 +296,7 @@ pub(crate) fn is_storable(lat: f64, lng: f64) -> bool {
 /// A sample from a live recording. The recorder pads a sample with no position
 /// as `[0, 0]`, so that placeholder is dropped as well as any unstorable point.
 pub(crate) fn is_recorded_fix(lat: f64, lng: f64) -> bool {
-    is_storable(lat, lng) && (lat != 0.0 || lng != 0.0)
+    is_storable(lat, lng) && !veloq_import::fit::is_placeholder_fix(lat, lng)
 }
 
 /// Sample validity taken from `latlng`: true where both lat and lng are present.

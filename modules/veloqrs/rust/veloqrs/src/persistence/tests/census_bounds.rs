@@ -134,6 +134,55 @@ fn test_census_still_removes_a_ride_only_intervals_holds() {
     assert_eq!(removed, vec!["i456".to_string()]);
 }
 
+/// A census that drops a ride announces its id, so the pictures and the saved
+/// camera drawn for it are dropped too. The ride the census still names is not
+/// announced.
+#[test]
+fn a_census_removal_announces_the_activity_that_went() {
+    use crate::observer::{recorder::Recorder, set_observer};
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    insert_synced_row(&engine, "i_gone");
+    insert_synced_row(&engine, "i_kept");
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+
+    let removed = engine.reconcile_against_census(&["i_kept".to_string()], "2025-01-02");
+    let events = recorder.events();
+    set_observer(None);
+
+    assert_eq!(removed, vec!["i_gone".to_string()]);
+    assert!(
+        events.contains(&"activities_removed:i_gone:true".to_string()),
+        "a removed ride must be announced as gone: {events:?}"
+    );
+    assert!(
+        !events.iter().any(|e| e.contains("i_kept")),
+        "a ride the census names must not be announced: {events:?}"
+    );
+}
+
+/// Withdrawing a track keeps the ride, so the announcement says the activity
+/// stayed and a saved camera for it is not forgotten.
+#[test]
+fn a_withdrawn_track_announces_that_the_activity_stayed() {
+    use crate::observer::{recorder::Recorder, set_observer};
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    insert_synced_row(&engine, "i_track");
+    let recorder = Recorder::new();
+    set_observer(Some(recorder.clone()));
+
+    engine.withdraw_track("i_track").unwrap();
+    let events = recorder.events();
+    set_observer(None);
+
+    assert!(
+        events.contains(&"activities_removed:i_track:false".to_string()),
+        "a withdrawn track must be announced as kept: {events:?}"
+    );
+}
+
 fn connect_intervals(engine: &PersistentEngine, account: &str) {
     crate::persistence::library_sources::add(
         &engine.db,

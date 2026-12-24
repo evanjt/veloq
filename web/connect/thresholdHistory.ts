@@ -29,6 +29,9 @@ export type ChangeRow = {
 
 type Units = 'metric' | 'imperial';
 
+/** The one owner of which sports have an eFTP: only cycling does. */
+const hasEftp = (sport: string): boolean => sport === 'Ride';
+
 /** The sports the history answered, in its order. */
 export function historySports(history: ThresholdHistory | undefined): string[] {
   return (history?.sports ?? []).map((entry) => entry.sport);
@@ -73,7 +76,7 @@ export function changeRows(
     });
     held = text(reading);
   }
-  if (sport === 'Ride') {
+  if (hasEftp(sport)) {
     for (const change of history?.eftp?.changes ?? []) {
       rows.push({
         field: 'eftp',
@@ -107,7 +110,7 @@ export function eftpMarks(
   history: ThresholdHistory | undefined,
   sport: string
 ): [x: number, watts: number][] {
-  if (sport !== 'Ride') return [];
+  if (!hasEftp(sport)) return [];
   return (history?.eftp?.changes ?? []).map((change) => [change.date * 1000, change.eftp]);
 }
 
@@ -149,7 +152,11 @@ export function figureSteps(
   return steps;
 }
 
-/** The eFTP the phone estimated each day, as milliseconds and watts. */
-export function eftpPoints(history: ThresholdHistory | undefined): [number, number][] {
+/** The eFTP the phone estimated each day, as milliseconds and watts; only cycling has one. */
+export function eftpPoints(
+  history: ThresholdHistory | undefined,
+  sport: string
+): [number, number][] {
+  if (!hasEftp(sport)) return [];
   return (history?.eftp?.history ?? []).map((point) => [point.date * 1000, point.value]);
 }

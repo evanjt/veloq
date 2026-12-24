@@ -38,6 +38,7 @@ use SettingClass::{Athlete, Library, Preference};
 pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     (super::cutover::CUTOVER_KEY, Library),
     (super::cutover::CUTOVER_DIFF_KEY, Library),
+    (super::cutover::CUTOVER_RUN_KEY, Library),
     (super::cutover::CUTOVER_PREVIOUS_CONFIG_KEY, Library),
     (super::cutover::CUTOVER_ARCHIVE_KEY, Library),
     (keys::DEMO_LIBRARY, Library),
@@ -88,6 +89,10 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     // downloads held, and only a yes lifts it.
     (crate::net::stream_backfill::STREAM_HOLD_KEY, Library),
     (crate::net::original_backfill::ORIGINALS_HOLD_KEY, Library),
+    (
+        crate::net::import::rebuild::rederive::REDERIVE_HOLD_KEY,
+        Library,
+    ),
     (super::kept_ids::KEPT_IDS_KEY, Library),
     // The detector, the export privacy choices and the fitness and connector
     // choices decide what the next athlete sees, so they leave with the
@@ -100,6 +105,7 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     (keys::SECTION_CONFIG_JSON, Athlete),
     (keys::EXPORT_HOME_CHOSEN, Athlete),
     (keys::EXPORT_PRIVACY_RADIUS_M, Athlete),
+    (keys::EXPORT_PRIVACY_LAST_RADIUS_M, Athlete),
     // intervals.icu's fitness and fatigue days, which no device computation
     // can derive and which set each day's constants for a ride's fitness
     // impact.

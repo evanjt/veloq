@@ -309,6 +309,13 @@ const GUARDS = [
       'a GPS track, a database, a private/ file or a real whole-account export (its index, summaries or nested ride archive) tracked from a hookless commit, which stays public once pushed',
   },
   {
+    name: 'check:vendor-patches',
+    kind: 'correctness',
+    cmd: node('check-vendor-patches.mjs'),
+    catches:
+      'a change made to a vendored decoder and left out of vendor/patches, which vendor/refresh.sh then drops',
+  },
+  {
     name: 'check:oauth-proxy-types',
     kind: 'correctness',
     cmd: node('check-oauth-proxy-types.mjs'),
@@ -1072,6 +1079,13 @@ const GUARDS = [
     cmd: node('lint-translation-keys.mjs'),
     catches:
       'a source file passing `t` a key the reference bundle lacks, so the screen shows the key path where a label belongs',
+  },
+  {
+    name: 'lint:i18n-call-params',
+    kind: 'correctness',
+    cmd: node('lint-i18n-call-params.mjs'),
+    catches:
+      'a `t()` call that leaves out a placeholder its en-GB string holds, or a plural call without `count`, so the screen shows braces or the key where a sentence belongs',
   },
   {
     name: 'lint:locale-capitals',

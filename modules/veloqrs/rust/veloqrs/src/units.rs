@@ -144,6 +144,24 @@ pub fn sport_pace_parts(
     })
 }
 
+/// What a speed step did to the pace printed in one unit system: the pace after
+/// with no unit, and the whole seconds the printed pace gained, negative when it
+/// lost them. `None` when the printed pace does not change, since the step then
+/// states nothing an athlete reads.
+pub(crate) fn pace_step_change(
+    before: f64,
+    after: f64,
+    is_swim: bool,
+    is_metric: bool,
+) -> Option<(String, i32)> {
+    let printed = |speed: f64| {
+        let parts = sport_pace_parts(speed, is_swim, is_metric)?;
+        i32::try_from(parts.minutes * 60 + parts.seconds).ok()
+    };
+    let gained = printed(before)? - printed(after)?;
+    (gained != 0).then(|| (format_sport_pace(after, is_swim, is_metric), gained))
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -363,6 +381,21 @@ mod tests {
                 let text = format_pace_compact(speed, is_metric);
                 assert_eq!(parse_seconds(&text), js_round(pace) as u64, "{text}");
             }
+        }
+    }
+
+    #[test]
+    fn a_speed_step_states_the_printed_pace_it_moved_in_either_direction() {
+        let cases = [
+            ("a rise on foot", 3.70, 3.80, false, Some(("4:23", 7))),
+            ("a fall on foot", 3.80, 3.70, false, Some(("4:30", -7))),
+            ("a rise in the water", 1.25, 1.30, true, Some(("1:17", 3))),
+            ("a step inside the printed second", 3.800, 3.801, false, None),
+        ];
+        for (name, before, after, is_swim, expected) in cases {
+            let change = pace_step_change(before, after, is_swim, true);
+            let read = change.as_ref().map(|(pace, seconds)| (pace.as_str(), *seconds));
+            assert_eq!(read, expected, "{name}");
         }
     }
 

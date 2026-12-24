@@ -1,5 +1,6 @@
 import type { LinkEnv } from './link/worker';
 import type { OAuthRecords } from './oauthRecords';
+import type { PushLedger } from './pushLedger';
 
 export interface Env extends LinkEnv {
   INTERVALS_CLIENT_ID: string;
@@ -8,6 +9,8 @@ export interface Env extends LinkEnv {
   DEVICE_TOKENS: KVNamespace;
   /** The sign-in state and exchange records, kept off the key-value namespace's write allowance. */
   OAUTH_RECORDS: DurableObjectNamespace<OAuthRecords>;
+  /** The webhook's seen events and the pushes awaiting a receipt, kept off the key-value write allowance. */
+  PUSH_LEDGER: DurableObjectNamespace<PushLedger>;
   /** One budget per route, so a push route never spends what a sign-in needs. */
   STATE_LIMIT: RateLimit;
   TOKEN_LIMIT: RateLimit;

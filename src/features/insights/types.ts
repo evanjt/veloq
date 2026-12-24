@@ -76,10 +76,23 @@ export interface SectionRankingScores {
   improvementSince?: number | undefined;
 }
 
+/**
+ * The engine's ranking for one section in one sport. Every card that names a
+ * (section, sport) pair takes its ranking from these, so a card does not need
+ * the pair to be in the trend batch.
+ */
+export interface SectionRankingEntry {
+  sectionId: string;
+  sportType?: string | undefined;
+  ranking: SectionRankingScores;
+}
+
 export interface SupportingSection {
   sectionId: string;
   sectionName: string;
   bestTime?: number | undefined;
+  /** `bestTime` and the gain over the earlier best are estimates. */
+  bestEstimated?: boolean | undefined;
   trend?: number | undefined;
   traversalCount?: number | undefined;
   standingCount?: number | undefined;
@@ -161,7 +174,7 @@ export interface HistorySeries {
  * One signed bar in a card's changes: what `key` names, the change the engine
  * measured for it, above zero the better way.
  */
-export interface HistoryChange {
+interface HistoryChange {
   key: string;
   value: number;
 }
@@ -437,6 +450,8 @@ export interface SectionPR {
   sectionId: string;
   sectionName: string;
   bestTime: number;
+  /** `bestTime` was projected to a gate on every lap of the direction, and so was the gain. */
+  bestEstimated?: boolean;
   daysAgo: number;
   /** The day the record was set, as the engine stores an activity date: wall-clock seconds. */
   achievedDate?: number;

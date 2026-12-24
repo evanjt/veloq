@@ -274,6 +274,33 @@ export function labStep(state: RunState, event: LabEvent): Step {
   }
 }
 
+/**
+ * Whether the section run the lab drew ran with the config under trial. The finished payload
+ * carries the config its run used, so it is the one owner of what was previewed. Nothing counts
+ * while a run is in flight: the drawn payload then belongs to the run before it.
+ */
+export function sectionsDrawn(state: RunState, trial: Trial): boolean {
+  return (
+    state.drawn?.kind === 'preview' &&
+    !state.inFlight &&
+    sameRecord(state.drawn.payload.config, trial.sectionConfig)
+  );
+}
+
+/** Which previews the view has drawn for the values under trial. */
+export type Previewed = { sections: boolean; grouping: boolean };
+
+/**
+ * Whether Keep may save what the view has drawn. Every write Keep sends must have been previewed
+ * in this view: a section config write needs the section run, and a strictness write needs its
+ * own grouping, which only the grouping mode draws.
+ */
+export function keepPreviewed(writes: readonly Write[], previewed: Previewed): boolean {
+  return writes.every((write) =>
+    write.method === 'detection.setStrictness' ? previewed.grouping : previewed.sections
+  );
+}
+
 /** Degrees per whole unit of a packed line. */
 const PACKED_LINE_SCALE = 1e5;
 

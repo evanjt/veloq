@@ -254,7 +254,7 @@ function RebuildRow({ rebuild }: { rebuild: FfiLibraryRebuild }) {
   return (
     <Row testID={`background-job-rebuild-${rebuild.at}`}>
       <View style={styles.rowText}>
-        <Text style={[styles.detail, secondary]} numberOfLines={1}>
+        <Text style={[styles.detail, secondary]}>
           {line}
         </Text>
       </View>

@@ -273,7 +273,7 @@ export function isMaterialVolumeChange(
  * leaving the field out. A section that was recut is a ledger fact, and a
  * personal record is one measured effort, not a sample of them.
  */
-export const NO_POPULATION = null;
+const NO_POPULATION = null;
 
 /**
  * Confidence from `observations`, against the category's saturation count.

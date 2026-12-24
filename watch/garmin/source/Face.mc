@@ -1,8 +1,13 @@
+import Toybox.Activity;
 import Toybox.Graphics;
 import Toybox.Lang;
 import Toybox.Math;
 import Toybox.System;
+import Toybox.Time;
 import Toybox.WatchUi;
+
+// The ring and the glass's edge are kept clear by one part in this many of the face's width.
+const SHARED_MARGIN = 50;
 
 // Draws the field. As the only field on a round face it shows the whole lift. In a shared layout
 // it shows the set in hand or the rest.
@@ -40,19 +45,56 @@ class Face {
         }
     }
 
-    // What the screen says with no lift: the choice is on its way, nobody answered it, or no choice yet.
-    function waitingText(starts as Starts, over as Boolean, now as Number, newer as Boolean) as ResourceId {
+    // What the screen says with no lift: the update it needs, the choice on its way, nobody answering
+    // it, the phone out of reach, Veloq not heard since the screen opened, ended on the phone, or
+    // no lift yet. The phone's reach comes before anything about Veloq, since nothing can be heard
+    // across a link that is not there.
+    function waitingText(starts as Starts, over as Boolean, now as Number, newer as Boolean,
+            linked as Boolean, heard as Boolean) as ResourceId {
         if (newer) { return Rez.Strings.UpdateField; }
         if (starts.starting(now)) { return Rez.Strings.Starting; }
         if (starts.unanswered(now)) { return Rez.Strings.NoAnswer; }
+        if (!linked) { return Rez.Strings.PhoneAway; }
+        if (!heard) { return Rez.Strings.OpenVeloq; }
         return over ? Rez.Strings.Over : Rez.Strings.Waiting;
     }
 
     // The hint under waitingText, or null while the choice is on its way and there is nothing to add.
-    function waitingHint(starts as Starts, over as Boolean, now as Number, newer as Boolean) as ResourceId or Null {
+    function waitingHint(starts as Starts, over as Boolean, now as Number, newer as Boolean,
+            linked as Boolean) as ResourceId or Null {
         if (newer) { return Rez.Strings.UpdateFieldHint; }
         if (starts.starting(now)) { return null; }
-        return starts.unanswered(now) ? Rez.Strings.NoAnswerHint : Rez.Strings.WaitingHint;
+        if (starts.unanswered(now)) { return Rez.Strings.NoAnswerHint; }
+        return linked ? Rez.Strings.WaitingHint : Rez.Strings.PhoneAwayHint;
+    }
+
+    // What the clock's place says: START to press while the timer is off, Paused while it is held,
+    // else the time.
+    function head(state as Number, secs as Number) as String {
+        if (state == Activity.TIMER_STATE_OFF) { return text(Rez.Strings.PressStart); }
+        if (paused(state)) { return text(Rez.Strings.Paused); }
+        return clock(secs);
+    }
+
+    // The timer is held, by the pause or by the stop that waits for a save or a resume.
+    static function paused(state as Number) as Boolean {
+        return state == Activity.TIMER_STATE_PAUSED || state == Activity.TIMER_STATE_STOPPED;
+    }
+
+    // When a lift was taken, as the time of day, with the day and month first when it was not today.
+    // `began` is epoch seconds and 0 says it was not kept, which leaves the text empty.
+    function startedText(began as Number, now as Number) as String {
+        if (began <= 0) { return ""; }
+        var at = Time.Gregorian.info(new Time.Moment(began), Time.Gregorian.FORMAT_SHORT);
+        var today = Time.Gregorian.info(new Time.Moment(now), Time.Gregorian.FORMAT_SHORT);
+        var same = at.day == today.day && at.month == today.month && now - began < 86400;
+        return Lang.format(text(Rez.Strings.StartedAt),
+            [stamp(at.hour as Number, at.min as Number, at.day as Number, at.month as Number, same)]);
+    }
+
+    static function stamp(hour as Number, minute as Number, day as Number, month as Number, today as Boolean) as String {
+        var time = hour.format("%02d") + ":" + minute.format("%02d");
+        return today ? time : day + "." + month + " " + time;
     }
 
     // What the screen says outside the lift role, whatever lift the watch still holds.
@@ -65,18 +107,22 @@ class Face {
         mSize = dc.getWidth() < dc.getHeight() ? dc.getWidth() : dc.getHeight();
         mPen = mSize / 40 < 4 ? 4 : mSize / 40;
         if (!field.inLift()) {
-            status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
+            status(dc, field, 0.21, head(field.mTimerState, field.mElapsedMs / 1000));
             line(dc, 0.44, text(otherRoleText(field)), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
         } else if (!lift.live()) {
-            status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
-            line(dc, 0.44, text(waitingText(field.mStarts, field.mOver, now, field.mNewer)), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
-            var hint = waitingHint(field.mStarts, field.mOver, now, field.mNewer);
+            status(dc, field, 0.21, head(field.mTimerState, field.mElapsedMs / 1000));
+            line(dc, 0.44, text(waitingText(field.mStarts, field.mOver, now, field.mNewer, field.reachable(), field.heard())), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
+            var hint = waitingHint(field.mStarts, field.mOver, now, field.mNewer, field.reachable());
             if (hint != null) {
                 line(dc, 0.58, text(hint), "", [Graphics.FONT_XTINY], mFront);
             }
         } else if (lift.finished() && lift.doneCount() == 0) {
-            status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
-            line(dc, 0.50, text(Rez.Strings.NoSets), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
+            status(dc, field, 0.21, head(field.mTimerState, field.mElapsedMs / 1000));
+            line(dc, 0.44, text(Rez.Strings.NoSets), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
+            var since = startedText(lift.began, now);
+            if (since.length() > 0) {
+                line(dc, 0.58, since, "", [Graphics.FONT_XTINY], mFront);
+            }
         } else if (lift.finished()) {
             ring(dc, 1.0, Graphics.COLOR_GREEN);
             line(dc, 0.27, text(Rez.Strings.AllDone), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
@@ -97,7 +143,7 @@ class Face {
         var lift = field.mLift;
         var set = lift.current() as Array;
         ring(dc, progress(lift), Graphics.COLOR_GREEN);
-        status(dc, field, 0.21, clock(field.mElapsedMs / 1000));
+        status(dc, field, 0.21, head(field.mTimerState, field.mElapsedMs / 1000));
         line(dc, 0.33, set[Lift.SET_NAME] as String, side(set), [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
         line(dc, 0.47, set[Lift.SET_TARGET] as String, "", [Graphics.FONT_LARGE, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL], mFront);
         line(dc, 0.61, setLine(lift), "", [Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
@@ -136,7 +182,9 @@ class Face {
 
     // The set-of line while working: the set's place in its exercise and the count of the lift,
     // "Set 2 of 3 · 2/8".
+    // Until the first set ends it says how to end it, since LAP both ends a set and starts the next.
     function setLine(lift as Lift) as String {
+        if (lift.doneCount() == 0) { return text(Rez.Strings.LapEnds); }
         var set = lift.current() as Array;
         return Lang.format(text(Rez.Strings.SetOf), [set[Lift.SET_PLACE], set[Lift.SET_OF]]) + " · " + countText(lift);
     }
@@ -176,6 +224,9 @@ class Face {
         var label = rows[0] as Array;
         status(dc, field, label[2] as Float, label[0] as String);
         var time = rows[1] as Array;
+        if (paused(field.mTimerState)) {
+            time = restRow(text(Rez.Strings.Paused), "", time[2] as Float, [Graphics.FONT_LARGE, Graphics.FONT_MEDIUM, Graphics.FONT_SMALL], mFront);
+        }
         var timeFonts = time[3] as Array;
         line(dc, time[2] as Float, time[0] as String, time[1] as String, timeFonts, time[4] as Number);
         var under = rows.slice(2, null) as Array;
@@ -256,9 +307,11 @@ class Face {
         var lift = field.mLift;
         var w = dc.getWidth();
         var h = dc.getHeight();
-        var mark = h / 3 > 24 ? 24 : h / 3;
-        var room = w - mark * 2 - 8;
-        phone(dc, w - mark / 2 - 4, h / 2, mark, field.phoneState(), field.mOutbox.size());
+        var flags = field.obscurity();
+        var face = System.getDeviceSettings().screenWidth;
+        var placed = sharedMark(w, h, face, flags);
+        var mark = placed[1] as Number;
+        phone(dc, placed[0] as Number, h / 2, mark, field.phoneState(), field.mOutbox.size());
         var text1 = null;
         var text2 = null;
         var keep = "";
@@ -266,16 +319,16 @@ class Face {
         if (!field.inLift()) {
             text1 = text(otherRoleText(field));
         } else if (!lift.live()) {
-            text1 = text(waitingText(field.mStarts, field.mOver, now, field.mNewer));
+            text1 = text(waitingText(field.mStarts, field.mOver, now, field.mNewer, field.reachable(), field.heard()));
         } else if (lift.finished() && lift.doneCount() == 0) {
             text1 = text(Rez.Strings.NoSets);
         } else if (lift.finished()) {
             text1 = text(Rez.Strings.AllDone);
         } else if (lift.resting) {
             var open = lift.restEnd == 0;
-            text1 = clock(open ? lift.restSoFar(now) : lift.restLeft(now));
+            text1 = restShared(field.mTimerState, open ? lift.restSoFar(now) : lift.restLeft(now));
             colour = open ? Graphics.COLOR_ORANGE : mFront;
-            boxed(dc, w / 2, h / 2, text1, "", [Graphics.FONT_NUMBER_MEDIUM, Graphics.FONT_NUMBER_MILD, Graphics.FONT_MEDIUM], room, colour);
+            boxed(dc, w / 2, h / 2, text1, "", [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], sharedRoom(w, h, face, flags, h / 2, dc.getFontHeight(Graphics.FONT_MEDIUM) / 2), colour);
             return;
         } else {
             var set = lift.current() as Array;
@@ -286,11 +339,76 @@ class Face {
         var two = text2 != null
             && h >= dc.getFontHeight(Graphics.FONT_SMALL) + dc.getFontHeight(Graphics.FONT_MEDIUM);
         if (two) {
-            boxed(dc, w / 2, h * 3 / 10, text1 as String, keep, [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], room, colour);
-            boxed(dc, w / 2, h * 7 / 10, text2 as String, "", [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY], room, colour);
+            boxed(dc, w / 2, h * 3 / 10, text1 as String, keep, [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], sharedRoom(w, h, face, flags, h * 3 / 10, dc.getFontHeight(Graphics.FONT_SMALL) / 2), colour);
+            boxed(dc, w / 2, h * 7 / 10, text2 as String, "", [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY], sharedRoom(w, h, face, flags, h * 7 / 10, dc.getFontHeight(Graphics.FONT_MEDIUM) / 2), colour);
         } else {
-            boxed(dc, w / 2, h / 2, text1 as String, text2 == null ? keep : keep + " " + text2, [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], room, colour);
+            boxed(dc, w / 2, h / 2, text1 as String, text2 == null ? keep : keep + " " + text2, [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], sharedRoom(w, h, face, flags, h / 2, dc.getFontHeight(Graphics.FONT_SMALL) / 2), colour);
         }
+    }
+
+    // Where a shared field sits on the round face, from the flags it is told of: its left and top
+    // edge in the face's own coordinates. A side with its flag alone is flush with that edge, one
+    // with both or neither is centred.
+    static function fieldLeft(w as Number, face as Number, flags as Number) as Number {
+        var left = (flags & WatchUi.OBSCURE_LEFT) != 0;
+        var right = (flags & WatchUi.OBSCURE_RIGHT) != 0;
+        if (left && !right) { return 0; }
+        if (right && !left) { return face - w; }
+        return (face - w) / 2;
+    }
+
+    static function fieldTop(h as Number, face as Number, flags as Number) as Number {
+        var top = (flags & WatchUi.OBSCURE_TOP) != 0;
+        var bottom = (flags & WatchUi.OBSCURE_BOTTOM) != 0;
+        if (top && !bottom) { return 0; }
+        if (bottom && !top) { return face - h; }
+        return (face - h) / 2;
+    }
+
+    // The glass a shared field has over the rows y - half to y + half, as [left, right] in the
+    // field's own coordinates: the chord of the round face at the row farthest from its centre,
+    // less a margin for the ring, and never outside the field.
+    static function glass(w as Number, h as Number, face as Number, flags as Number, y as Number,
+            half as Number) as Array {
+        var c = face / 2;
+        var far = (fieldTop(h, face, flags) + y - c).abs() + half;
+        if (far >= c) { return [w / 2, w / 2]; }
+        var chord = Math.sqrt(c * c - far * far).toNumber() - face / SHARED_MARGIN;
+        var left = c - chord - fieldLeft(w, face, flags);
+        var right = c + chord - fieldLeft(w, face, flags);
+        return [left < 0 ? 0 : left, right > w ? w : right];
+    }
+
+    // The phone mark of a shared field as [centre x, height, right edge]: its centre and height,
+    // and the edge of the room its count takes beside it, all inside the glass at its rows.
+    static function sharedMark(w as Number, h as Number, face as Number, flags as Number) as Array {
+        var mark = h / 3 > 24 ? 24 : h / 3;
+        var span = glass(w, h, face, flags, h / 2, mark / 2);
+        var phoneWidth = mark * 6 / 10;
+        var count = mark * 3 / 4;
+        var centre = (span[1] as Number) - count - phoneWidth / 2;
+        return [centre, mark, centre + phoneWidth / 2 + count];
+    }
+
+    // The width a line centred in the field at row y may fill, a font of half its height: the glass
+    // there, and the mark's room on its side held back on both, so the line stays centred.
+    static function sharedRoom(w as Number, h as Number, face as Number, flags as Number, y as Number,
+            half as Number) as Number {
+        var span = glass(w, h, face, flags, y, half);
+        var placed = sharedMark(w, h, face, flags);
+        var markLeft = (placed[0] as Number) - (placed[1] as Number) * 3 / 10 - 4;
+        var reach = w / 2 - (span[0] as Number);
+        var rightReach = (span[1] as Number) - w / 2;
+        if (rightReach < reach) { reach = rightReach; }
+        if (markLeft - w / 2 < reach) { reach = markLeft - w / 2; }
+        return reach < 0 ? 0 : reach * 2;
+    }
+
+    // The rest in a shared layout: the word and the count, or Paused while the timer is held. It is
+    // drawn in a font with letters, since the number fonts have none.
+    function restShared(state as Number, secs as Number) as String {
+        if (paused(state)) { return text(Rez.Strings.Paused); }
+        return text(Rez.Strings.Rest) + " " + clock(secs);
     }
 
     // A head before the heart rate, the elapsed time or the rest's word, and the heart rate, centred

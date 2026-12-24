@@ -23,6 +23,8 @@ export function createAutoPauseDetector(
   update: (speed: number, timestamp: number) => 'pause' | 'resume' | null;
   /** The fix time the current stop began, so a pause starts there and not when it latched. */
   stoppedSince: () => number | null;
+  /** Forgets when the current stop began, so a stop cannot span a change of clock. */
+  restartStop: () => void;
   reset: () => void;
 } {
   let isPaused = paused;
@@ -68,6 +70,10 @@ export function createAutoPauseDetector(
 
     stoppedSince() {
       return belowThresholdSince;
+    },
+
+    restartStop() {
+      belowThresholdSince = null;
     },
 
     reset() {

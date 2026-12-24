@@ -217,6 +217,29 @@ fn a_merge_moves_the_record_onto_the_kept_section_and_drops_the_donors_badges() 
 }
 
 #[test]
+fn restoring_a_merged_donor_gives_the_kept_section_its_chips_from_before_the_merge() {
+    let mut engine = library(false);
+    let kept = custom(&mut engine, "Long straight", 0, POINTS - 1);
+    let donor = custom(&mut engine, "Middle", 20, 179);
+    let before = badges_on(&engine, &kept);
+    assert_eq!(record_holder(&engine, &kept), vec!["sprint"]);
+    engine
+        .set_section_exclusion(&donor, "sprint", None, true)
+        .unwrap();
+
+    engine.merge_user_sections(&kept, &donor).unwrap();
+    assert_eq!(record_holder(&engine, &kept), vec!["tempo"]);
+
+    let version = crate::persistence::sections::history::pooled::retirement_of(&engine.db, &donor)
+        .and_then(|retired| retired.restorable_version)
+        .expect("a version to restore");
+    engine.revert_section_to_version(&donor, version.0).unwrap();
+
+    assert_eq!(badges_on(&engine, &kept), before);
+    assert_current(&engine, "restoring a merged donor");
+}
+
+#[test]
 fn a_refresh_inside_an_open_write_transaction_writes_the_rows() {
     let mut engine = library(false);
     let sid = custom(&mut engine, "Long straight", 0, POINTS - 1);

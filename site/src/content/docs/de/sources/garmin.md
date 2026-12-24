@@ -3,7 +3,7 @@ title: Garmin
 description: Deine Garmin-Aktivitäten und Wellness-Daten mit einem Schlüssel aus Garmin Connect lesen, allein oder neben intervals.icu.
 sidebar:
   order: 3
-translatedFrom: eebe843b08e4e8d45f0f422f7faf936bd4e8788c
+translatedFrom: 580c90e7269db9d12285ce620dadd05478870f8d
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -16,7 +16,7 @@ claims:
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
-    proof: src/features/settings/components/SourcesList.tsx#overlapTitle
+    proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
     proof: src/features/settings/lib/sourceRemoval.ts#withRemovalEffects
   - says: An activity deleted on Garmin stays in the library.

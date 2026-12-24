@@ -2,8 +2,8 @@ import { createInstance } from 'i18next';
 import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
 import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
 import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
-import { generateRouteInsights } from '@/features/insights/generators/routeInsights';
-import { generateSectionChangedInsights } from '@/features/insights/generators/sectionChanged';
+import { routeCards } from '@/__tests__/__shared__/routeCandidate';
+import { sectionChangedCards } from '@/__tests__/__shared__/sectionChangedCandidate';
 import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
 import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
 import { printedValue } from '@/features/insights/lib/printedValue';
@@ -213,13 +213,13 @@ function otherShapes(t: TFunc): Insight[] {
     ...generateHrvTrendInsight(hrv('trendingDown'), NOW, t),
     ...generateHrvTrendInsight(hrv('trendingDown', 'lastTwoDays'), NOW, t),
     ...generateHrvTrendInsight(hrv('stable'), NOW, t),
-    ...generateRouteInsights([route('hill', false, 1)], undefined, NOW, t),
-    ...generateRouteInsights([route('dale', false, -1)], undefined, NOW, t),
-    ...generateRouteInsights(
+    ...routeCards([route('hill', false, 1)], NOW, t),
+    ...routeCards([route('dale', false, -1)], NOW, t),
+    ...routeCards(
       [route('hill', true, 0), route('dale', false, 1), route('vale', false, -1)],
-      { records: 1, faster: 1, slower: 1 },
       NOW,
-      t
+      t,
+      { counts: { records: 1, faster: 1, slower: 1 } }
     ),
     ...generateStalePRInsights([stale('quarry', 'pace', '/km')], t, NOW),
     ...generateStalePRInsights([stale('pool', 'pace', '/100m')], t, NOW),
@@ -228,7 +228,7 @@ function otherShapes(t: TFunc): Insight[] {
       t,
       NOW
     ),
-    ...generateSectionChangedInsights(
+    ...sectionChangedCards(
       ['split', 'restored'].map((kind, i) => ({
         sectionId: `weir-${kind}`,
         sectionName: 'Weir',
@@ -238,7 +238,7 @@ function otherShapes(t: TFunc): Insight[] {
       NOW,
       t
     ),
-    ...generateSectionChangedInsights(
+    ...sectionChangedCards(
       [{ sectionId: 'weir-back', sectionName: 'Weir', kind: 'reverted', at: NOW }],
       NOW,
       t

@@ -6,6 +6,11 @@ import { redirectSystemPath } from '@/app/+native-intent';
 import { FfiSourceKind, sync } from 'veloqrs';
 import { useDebugStore } from '@/features/settings';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import * as shareFile from '@/shared/native/shareFile';
+import {
+  forgetIntervalsLibraryMirror,
+  rememberIntervalsLibrary,
+} from '@/shared/storage/libraryMirror';
 import { takePostEntryRoute } from '@/shared/app/postEntryRoute';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
@@ -279,10 +284,19 @@ describe('a file shared before any sign-in', () => {
     useVariant('expo-constants', 0);
   });
 
-  beforeEach(() => {
+  beforeEach(async () => {
     takePostEntryRoute();
     useAuthStore.setState({ isAuthenticated: false, authMethod: null, athleteId: null });
+    await forgetIntervalsLibraryMirror();
   });
+
+  afterEach(() => {
+    jest.restoreAllMocks();
+  });
+
+  const SHARE_LINK = 'veloq://expo-sharing';
+  const waiting = (...uris: string[]) =>
+    jest.spyOn(shareFile, 'waitingSharedFileUris').mockReturnValue(uris);
 
   /**
    * Scenario: a first-time athlete shares a ride file or an export archive to the app from a
@@ -319,6 +333,50 @@ describe('a file shared before any sign-in', () => {
     await redirectSystemPath({ path: 'file:///docs/Inbox/library.veloq', initial: false });
 
     expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(takePostEntryRoute()).toBeNull();
+  });
+
+  it('leaves a share of one backup for the sign-in that restores it', async () => {
+    waiting('file:///group/shared-into/a1/veloq.sealed');
+
+    await redirectSystemPath({ path: SHARE_LINK, initial: false });
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(takePostEntryRoute()).toBeNull();
+  });
+
+  it('starts nothing for a share with no file waiting', async () => {
+    waiting();
+
+    await redirectSystemPath({ path: SHARE_LINK, initial: false });
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+    expect(takePostEntryRoute()).toBeNull();
+  });
+
+  it('starts nothing for a share whose waiting files cannot be read', async () => {
+    jest.spyOn(shareFile, 'waitingSharedFileUris').mockReturnValue(null);
+
+    await redirectSystemPath({ path: SHARE_LINK, initial: false });
+
+    expect(useAuthStore.getState().isAuthenticated).toBe(false);
+  });
+
+  it('still starts the files source for a share holding a ride file', async () => {
+    waiting('file:///group/shared-into/a1/ride.fit');
+
+    await redirectSystemPath({ path: SHARE_LINK, initial: false });
+
+    expect(useAuthStore.getState().authMethod).toBe('files');
+    expect(takePostEntryRoute()).toBe('/import-collection');
+  });
+
+  it('leaves a ride file for the sign-in when an intervals.icu library is kept on the device', async () => {
+    await rememberIntervalsLibrary(true);
+
+    await redirectSystemPath({ path: 'file:///docs/Inbox/ride.fit', initial: false });
+
+    expect(useAuthStore.getState()).toMatchObject({ isAuthenticated: false, authMethod: null });
     expect(takePostEntryRoute()).toBeNull();
   });
 });

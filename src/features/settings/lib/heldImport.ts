@@ -27,6 +27,7 @@ import {
 import { engineErrorTag } from '@/shared/native/engineError';
 import { postPanelNotice } from './notifications/panelNotice';
 import { documentFolder, ensureExcludedFolder } from '@/shared/storage/athleteDataFolders';
+import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import { showRestoreNotice, type RestoreReport } from './backup/restoreNotice';
 import { RESTORE_REFUSAL_KEYS, RestoreRefusedError, restoreRefusal } from './backup/restoreRefusal';
 import {
@@ -339,10 +340,10 @@ export async function enterKeyForHeldImport(t: TFunction): Promise<boolean> {
   if (askedUri) await FileSystem.deleteAsync(askedUri, { idempotent: true });
   // The athlete tapped this and watched the sheet open, so a cancel is their answer and is not
   // asked about again.
-  return applyHeldImport(t, { retrySheet: false });
+  return applyHeldImport(t, { retrySheet: false, inApp: true });
 }
 
-async function applyHeld(t: TFunction, retrySheet: boolean): Promise<boolean> {
+async function applyHeld(t: TFunction, retrySheet: boolean, inApp: boolean): Promise<boolean> {
   if (importWaitsForSignIn()) return false;
   const jsonUri = heldUri(HELD_LEGACY_JSON);
   const zipUri = heldUri(HELD_RECORD_ZIP);
@@ -379,11 +380,18 @@ async function applyHeld(t: TFunction, retrySheet: boolean): Promise<boolean> {
       await discardHeldImport().catch(() => {});
       markPlatformRecordAnswered();
     }
-    void postPanelNotice({
-      id: 'held-import-not-restored',
-      title: t('backup.notRestoredTitle'),
-      body: t(RESTORE_REFUSAL_KEYS[restoreRefusal(error)]),
-    });
+    const reason = t(RESTORE_REFUSAL_KEYS[restoreRefusal(error)]);
+    if (inApp) {
+      // The athlete is looking at the app, and a panel notice is dropped without the
+      // notification permission, so the refusal is told where they are.
+      showNotice({ message: reason, duration: NOTICE_LONG_MS });
+    } else {
+      void postPanelNotice({
+        id: 'held-import-not-restored',
+        title: t('backup.notRestoredTitle'),
+        body: reason,
+      });
+    }
     return true;
   }
   if (drops === null) return false;
@@ -409,9 +417,9 @@ let applying: Promise<boolean> | null = null;
  */
 export function applyHeldImport(
   t: TFunction,
-  { retrySheet = true }: { retrySheet?: boolean } = {}
+  { retrySheet = true, inApp = false }: { retrySheet?: boolean; inApp?: boolean } = {}
 ): Promise<boolean> {
-  applying ??= applyHeld(t, retrySheet).finally(() => {
+  applying ??= applyHeld(t, retrySheet, inApp).finally(() => {
     applying = null;
     notifyHeldImportChanged();
   });

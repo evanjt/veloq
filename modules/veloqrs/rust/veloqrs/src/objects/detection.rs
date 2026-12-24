@@ -193,12 +193,19 @@ fn poll_detection_once_inner(
             // abort). The handle is cleared so the next start() can run,
             // otherwise detection is blocked for the rest of the session.
             let failed = FailedRun::of(handle_guard.as_ref());
+            let stopped = FailedRun::stopped_of(handle_guard.as_ref());
             slot.mark_ending();
             if cancelled {
                 // A run that was asked to stop did what it was told, so the
                 // key starts clean: backing it off would hold the next detect
                 // back for a cancel the athlete made.
-                settle_ended_run(handle_guard, &slot, OUTCOME_IDLE, None, Release::Done);
+                settle_ended_run(
+                    handle_guard,
+                    &slot,
+                    OUTCOME_IDLE,
+                    Some(stopped),
+                    Release::Done,
+                );
                 info!("veloqrs: [DetectionManager] Detection cancelled, the slot is free");
             } else {
                 settle_ended_run(

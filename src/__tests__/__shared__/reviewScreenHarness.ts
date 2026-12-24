@@ -226,7 +226,7 @@ export function reactNavigationMock(): Record<string, unknown> {
 export function recordingLibraryMock(): Record<string, unknown> {
   const actual = jest.requireActual('@/features/recording/lib/storage/recordingLibrary');
   const stubs: Record<string, unknown> = {
-    holdsRecordingStartingIn: jest.fn(() => false),
+    holdsRecordedActivity: jest.fn(() => false),
     holdRecordingsOfOtherAthletes: jest.fn(async () => undefined),
   };
   const library: Record<string, unknown> = {};

@@ -3,7 +3,6 @@ export {
   wellnessRowDomain,
   wellnessRowMarker,
   wellnessRowStats,
-  methodRuns,
   runMarks,
   smoothWithinMethod,
   WELLNESS_ROW_MIN_HEIGHT,

@@ -52,6 +52,9 @@ pub enum Outcome {
     Rejected(String),
     /// The phone cannot be reached; the file waits and is sent when it can.
     Waiting(String),
+    /// A file that was waiting left the folder or changed before it was sent,
+    /// so it is no longer waiting; a changed file is read again.
+    Dropped(String),
 }
 
 impl Outcome {
@@ -63,14 +66,16 @@ impl Outcome {
             Outcome::Unreadable(_) => "unreadable",
             Outcome::Rejected(_) => "rejected",
             Outcome::Waiting(_) => "waiting",
+            Outcome::Dropped(_) => "dropped",
         }
     }
 
     fn reason(&self) -> Option<&str> {
         match self {
-            Outcome::Unreadable(reason) | Outcome::Rejected(reason) | Outcome::Waiting(reason) => {
-                Some(reason)
-            }
+            Outcome::Unreadable(reason)
+            | Outcome::Rejected(reason)
+            | Outcome::Waiting(reason)
+            | Outcome::Dropped(reason) => Some(reason),
             _ => None,
         }
     }

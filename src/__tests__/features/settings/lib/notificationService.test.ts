@@ -260,6 +260,29 @@ describe('syncNotification', () => {
   describe('the activity notification names its own channel', () => {
     beforeEach(() => jest.clearAllMocks());
 
+    it("posts on the channel of the entry's kind, and on recorded for none or an unknown one", async () => {
+      await onPlatform('android', () =>
+        presentActivityNotification('a1', 'PR', 'Hill', undefined, undefined, 'sectionPr')
+      );
+      expect(lastCall().trigger).toEqual({ channelId: 'veloq-activity-sectionPr' });
+
+      await onPlatform('android', () =>
+        presentActivityNotification('a1', 'New', 'Lane', undefined, 20, 'newSection')
+      );
+      expect(lastCall().trigger).toEqual({
+        type: 'timeInterval',
+        seconds: 20,
+        channelId: 'veloq-activity-newSection',
+      });
+
+      for (const kind of [undefined, 'recorded', 'from-a-later-build']) {
+        await onPlatform('android', () =>
+          presentActivityNotification('a1', 'Ride', 'Done', undefined, undefined, kind)
+        );
+        expect(lastCall().trigger).toEqual({ channelId: 'veloq-activity-recorded' });
+      }
+    });
+
     it('delays the post by the seconds asked, still on the activity channel', async () => {
       await onPlatform('android', () =>
         presentActivityNotification('a1', 'Ride', 'Done', undefined, 20)

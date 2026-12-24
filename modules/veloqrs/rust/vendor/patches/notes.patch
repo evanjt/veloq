@@ -1,0 +1,24 @@
+diff --color -ru a/lzma-rust2/src/xz.rs b/lzma-rust2/src/xz.rs
+--- a/lzma-rust2/src/xz.rs	2026-12-24 08:28:29.746962009 +0000
++++ b/lzma-rust2/src/xz.rs	2026-12-24 08:28:33.698249600 +0000
+@@ -1,3 +1,4 @@
++// Changed from the published lzma-rust2-0.26.1: SHA-256 comes from veloq_link::digest (vendor/patches/hash.patch).
+ //! XZ format decoder and encoder implementation.
+ 
+ mod reader;
+diff --color -ru a/sevenz-rust2/src/encryption/aes.rs b/sevenz-rust2/src/encryption/aes.rs
+--- a/sevenz-rust2/src/encryption/aes.rs	2026-12-24 08:28:29.747313121 +0000
++++ b/sevenz-rust2/src/encryption/aes.rs	2026-12-24 08:28:33.701295926 +0000
+@@ -1,3 +1,4 @@
++// Changed from the published sevenz-rust2-0.28.0: SHA-256 comes from veloq_link::digest (vendor/patches/hash.patch).
+ use std::{
+     borrow::Cow,
+     io::{Read, Seek, Write},
+diff --color -ru a/sevenz-rust2/src/reader.rs b/sevenz-rust2/src/reader.rs
+--- a/sevenz-rust2/src/reader.rs	2026-12-24 08:28:29.740504359 +0000
++++ b/sevenz-rust2/src/reader.rs	2026-12-24 08:28:33.702249715 +0000
+@@ -1,3 +1,4 @@
++// Changed from the published sevenz-rust2-0.28.0: a block goes on after a checksum failure the caller has seen (vendor/patches/reader-checksum.patch).
+ use std::{
+     cell::{Cell, RefCell},
+     fs::File,

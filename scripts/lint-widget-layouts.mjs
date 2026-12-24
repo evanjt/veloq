@@ -187,6 +187,16 @@ for (const [file, bytes] of layouts) {
   for (const node of parse(bytes.toString('utf8'))) violations(node, file, found);
 }
 
+// RemoteViews resolves an id to the first view that holds it, so a second view under the same id
+// is never bound, shown or pressed.
+for (const [file, bytes] of layouts) {
+  const seen = new Set();
+  for (const [, id] of bytes.toString('utf8').replace(/<!--[\s\S]*?-->/g, '').matchAll(/android:id="@\+id\/([^"]+)"/g)) {
+    if (seen.has(id)) found.push(`${file}: the id ${id} is declared twice, and only the first view is reached`);
+    seen.add(id);
+  }
+}
+
 for (const [path, bytes] of sources) {
   if (!INFO.test(path)) continue;
   const name = path.slice(path.lastIndexOf('/') + 1);

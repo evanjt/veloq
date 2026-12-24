@@ -29,3 +29,21 @@ export function compareEgress(observed, allowed) {
   }
   return found;
 }
+
+/**
+ * The stages that must show at least one of their own names. `allowed.required` lists the stages
+ * whose capture has to hold a lookup of a name in that stage's own list, so a capture that
+ * recorded nothing, or a stage whose window missed its traffic, cannot pass as a clean one.
+ * Returns the stage of each that did not, and `{ stage: '*' }` when the whole capture is empty.
+ */
+export function missingEgress(observed, allowed) {
+  const missing = [];
+  const total = Object.values(observed).reduce((n, names) => n + names.length, 0);
+  if (total === 0) missing.push({ stage: '*', reason: 'the capture holds no lookup at all' });
+  for (const stage of allowed.required ?? []) {
+    const own = allowed.stages?.[stage] ?? [];
+    const seen = (observed[stage] ?? []).some((name) => own.some((p) => allows(p, name)));
+    if (!seen) missing.push({ stage, reason: `saw none of its own hosts (${own.join(', ')})` });
+  }
+  return missing;
+}

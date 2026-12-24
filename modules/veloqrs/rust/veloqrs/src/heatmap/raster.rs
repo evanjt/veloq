@@ -1492,8 +1492,12 @@ pub const EMPTY_MARKER_EXT: &str = "empty";
 
 /// Whether this tile has already been drawn, whether it came out with heat in
 /// it or empty.
+///
+/// Only the empty marker means bare: a PNG with no bytes in it is what a power
+/// loss leaves of a tile written without a flush, and is not drawn.
 pub fn tile_exists(base_path: &Path, z: u8, x: u32, y: u32) -> bool {
-    tile_path(base_path, z, x, y, "png").exists()
+    std::fs::metadata(tile_path(base_path, z, x, y, "png"))
+        .is_ok_and(|meta| meta.is_file() && meta.len() > 0)
         || tile_path(base_path, z, x, y, EMPTY_MARKER_EXT).exists()
 }
 

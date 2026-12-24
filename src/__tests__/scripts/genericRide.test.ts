@@ -40,6 +40,16 @@ describe('rideNounPaths', () => {
     expect(paths('zh-Hans', [['a', '此次骑行']])).toEqual(['a']);
   });
 
+  it('lets an exercise label that names the sport stand, in every language with a noun', () => {
+    expect(paths('de-DE', [['exerciseLabels.ride', 'Fahrt']])).toEqual([]);
+    expect(paths('nl', [['exerciseLabels.ride', 'Rit']])).toEqual([]);
+    expect(paths('ja', [['exerciseLabels.ride', 'ライド']])).toEqual([]);
+    expect(paths('zh-Hans', [['exerciseLabels.bike', '骑行']])).toEqual([]);
+    expect(paths('de-DE', [['importCollection.exerciseLabels', 'Neue Fahrten']])).toEqual([
+      'importCollection.exerciseLabels',
+    ]);
+  });
+
   it('lets a sport name under activityTypes stand', () => {
     expect(
       paths('pt-BR', [

@@ -61,7 +61,25 @@ data class Latest(
   val routeLabel: String? = null,
   /** What the record mark beside the name says. Null when no record was set. */
   val prLabel: String? = null,
+  /** The activity's own day, whole days since 1970-01-01 on the wall clock. Null on an older snapshot. */
+  val dateDay: Long? = null,
+  /**
+   * The day word on each day from the activity's own, the last the plain date every later day
+   * keeps. Empty on an older snapshot, which keeps [dateLabel].
+   */
+  val dateLabels: List<String> = emptyList(),
 ) {
+  /**
+   * The day word for the phone's local day [today] (whole days since 1970-01-01), picked from the
+   * stored words, so the word stays right as days pass without a new snapshot.
+   */
+  fun dayWord(today: Long): String {
+    val day = dateDay
+    if (day == null || dateLabels.isEmpty()) return dateLabel
+    val age = (today - day).coerceAtLeast(0).coerceAtMost((dateLabels.size - 1).toLong())
+    return dateLabels[age.toInt()]
+  }
+
   /**
    * The line under the name: distance and time, then the date on its own line so a long
    * relative date is not cut to fit what the figures leave.
@@ -151,6 +169,8 @@ data class MeasurePlot(
   val values: List<Float?> = emptyList(),
   /** The same plot over each period the card steps through, by the engine's period id. */
   val periods: Map<String, MeasurePlot> = emptyMap(),
+  /** What this window covers, as the engine words it: the period's long name, else the days held. */
+  val span: String? = null,
 ) {
   /** The plot over [period], or the month this plot is where the period is absent or unknown. */
   fun at(period: String?): MeasurePlot = period?.let { periods[it] } ?: this
@@ -407,6 +427,7 @@ data class WidgetSnapshot(
           line.takeLast(days),
           parseChange(source.optJSONObject("change")),
           values.takeLast(days),
+          span = optText(source, "span"),
         )
       }
       val every =
@@ -576,6 +597,10 @@ data class WidgetSnapshot(
         sectionPrsText = optText(l, "sectionPrsText"),
         routeLabel = optText(l, "routeLabel"),
         prLabel = optText(l, "prLabel"),
+        dateDay = if (l.has("dateDay") && !l.isNull("dateDay")) l.optLong("dateDay") else null,
+        dateLabels =
+          l.optJSONArray("dateLabels")?.let { a -> (0 until a.length()).map { a.optString(it, "") } }
+            ?: emptyList(),
       )
     }
 

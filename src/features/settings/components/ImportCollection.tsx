@@ -179,12 +179,16 @@ export function ImportCollection({ isDark, runId, pickOnOpen }: ImportCollection
     if (progress) finish();
   };
 
+  // The run the page shows, found by its id: the one pressed in the history, or the newest.
+  const shownRun = history.find((run) => run.runId === resultRun);
   const runLabel =
     state === 'preview'
       ? history.find((run) => run.runId === preview?.runId)?.label
-      : state === 'running' || state === 'result'
-        ? history[0]?.label
-        : undefined;
+      : state === 'running'
+        ? shownRun?.label
+        : state === 'result' && shownRun
+          ? shownRun.label ?? t('importCollection.historyUnnamed')
+          : undefined;
   const header =
     state === 'preparing'
       ? t(copy ? 'importCollection.copying' : 'importCollection.scanning')
@@ -1009,6 +1013,7 @@ const styles = StyleSheet.create({
     gap: spacing.sm,
     paddingHorizontal: spacing.md,
     paddingVertical: spacing.xs,
+    minHeight: layout.minTapTarget,
   },
   barYear: { ...typography.bodySmall, width: spacing.xxl + spacing.md },
   barTrack: { flex: 1, flexDirection: 'row' },

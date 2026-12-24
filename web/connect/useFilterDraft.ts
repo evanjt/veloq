@@ -24,7 +24,12 @@ export function useFilterDraft(
 
   if (committed !== synced) {
     setSynced(committed);
-    if (committed !== written) setDraft(committed);
+    // An outside change is taken in and becomes what was written, so a later return to it is not
+    // mistaken for the page's own write and the field is never committed over the address.
+    if (committed !== written) {
+      setDraft(committed);
+      setWritten(committed);
+    }
   }
 
   const settled = draft === committed || (blank(draft) && blank(committed));

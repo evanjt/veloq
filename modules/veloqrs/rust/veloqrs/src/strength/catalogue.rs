@@ -319,7 +319,7 @@ mod tests {
 
     #[test]
     fn a_squat_stored_above_the_movement_categories_credits_the_quadriceps() {
-        let slugs: Vec<_> = crate::strength::muscles::exercise_muscle_groups_of(49, Some(31))
+        let slugs: Vec<_> = crate::strength::muscles::exercise_muscle_groups(49, Some(31))
             .into_iter()
             .map(|m| m.slug)
             .collect();

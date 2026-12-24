@@ -12,6 +12,7 @@ import type { normaliseStrengthProgression, normaliseStrengthSummary } from '@/f
 import { decodeCoords } from 'veloqrs/src/coords';
 
 import type {
+  FfiRankedSection,
   InsightsData,
   PeriodComparison as EnginePeriodComparison,
   PeriodStats,
@@ -22,6 +23,7 @@ import type {
   FitnessMetric,
   Insight,
   PeriodComparison,
+  SectionRankingEntry,
   SectionRankingScores,
   SeriesPoint,
 } from '../types';
@@ -45,6 +47,26 @@ function toComparison(raw: EnginePeriodComparison | undefined): PeriodComparison
     comparedStart: raw.comparedStart,
     direction: raw.direction as TrendDirection,
     verdict: raw.verdict as TrendVerdict,
+  };
+}
+
+/** The engine's ranking scores for one section row, with the signed change only when it was compared. */
+function rankingOf(rs: FfiRankedSection): SectionRankingScores {
+  return {
+    relevance: rs.relevanceScore,
+    recency: rs.recencyScore,
+    improvement: rs.improvementScore,
+    anomaly: rs.anomalyScore,
+    engagement: rs.engagementScore,
+    // Left off rather than set to undefined or zero when the
+    // engine compared nothing.
+    ...(rs.improvementChange !== undefined && rs.improvementBasis !== undefined
+      ? {
+          improvementChange: rs.improvementChange,
+          improvementBasis: rs.improvementBasis,
+          ...(rs.improvementSince !== undefined ? { improvementSince: rs.improvementSince } : {}),
+        }
+      : {}),
   };
 }
 
@@ -269,6 +291,30 @@ export function computeInsightsWithEnv(
     const sectionCount = routeMatchingOn ? (ffiData.sectionCount ?? 0) : 0;
     const sectionsReady = sectionCount > 0;
 
+    // The engine's ranking for every (section, sport) its ranked read names.
+    // A record card and a stale-PR card name pairs the trend batch leaves out
+    // (a covered pair, or a flat trend), so the join reads the ranking from
+    // here and not from the trend cards.
+    const sectionRankings = new Map<string, SectionRankingEntry>();
+    if (sectionsReady) {
+      for (const { sportType, sections } of [
+        ...(ffiData.rankedSections ?? []),
+        ...(ffiData.trendSections ?? []),
+      ]) {
+        for (const rs of sections) {
+          if (!rs.sectionId) continue;
+          const pairKey = sectionPairKey(rs.sectionId, sportType);
+          if (!sectionRankings.has(pairKey)) {
+            sectionRankings.set(pairKey, {
+              sectionId: rs.sectionId,
+              sportType,
+              ranking: rankingOf(rs),
+            });
+          }
+        }
+      }
+    }
+
     // Build section trends from the ranked sections the bundle carries.
     const sectionTrendMap = new Map<
       string,
@@ -305,24 +351,7 @@ export function computeInsightsWithEnv(
               traversalCount: rs.traversalCount,
               sportType,
               daysSinceLast: rs.daysSinceLast,
-              ranking: {
-                relevance: rs.relevanceScore,
-                recency: rs.recencyScore,
-                improvement: rs.improvementScore,
-                anomaly: rs.anomalyScore,
-                engagement: rs.engagementScore,
-                // Left off rather than set to undefined or zero when the
-                // engine compared nothing.
-                ...(rs.improvementChange !== undefined && rs.improvementBasis !== undefined
-                  ? {
-                      improvementChange: rs.improvementChange,
-                      improvementBasis: rs.improvementBasis,
-                      ...(rs.improvementSince !== undefined
-                        ? { improvementSince: rs.improvementSince }
-                        : {}),
-                    }
-                  : {}),
-              },
+              ranking: rankingOf(rs),
               // Straight across. The ranker holds every traversal to take its
               // medians from and sends the tail of them, so the card draws a
               // line without the sheet reading the engine again per open.
@@ -353,6 +382,7 @@ export function computeInsightsWithEnv(
                 sectionId: pr.sectionId,
                 sectionName: pr.sectionName,
                 bestTime: pr.bestTime,
+                bestEstimated: pr.bestEstimated,
                 daysAgo: pr.daysAgo,
                 achievedDate: pr.achievedDate,
                 sportType: pr.sportType,
@@ -398,6 +428,7 @@ export function computeInsightsWithEnv(
         isMetric,
         recentPRs,
         sectionTrends,
+        sectionRankings: Array.from(sectionRankings.values()),
         engineCandidates: ffiData.candidates ?? [],
         chronicPeriod,
         chronicWeeks: (ffiData.weeklyTotals ?? []).map((week) => ({
@@ -413,11 +444,6 @@ export function computeInsightsWithEnv(
         hrvSource: env.wellnessKind ?? null,
         stalePrOpportunities: ffiData.stalePrOpportunities ?? [],
         routeInsights: routeMatchingOn ? (ffiData.routeInsights ?? []) : [],
-        routeInsightCounts: {
-          records: ffiData.routeRecordCount ?? 0,
-          faster: ffiData.routeFasterCount ?? 0,
-          slower: ffiData.routeSlowerCount ?? 0,
-        },
         strengthMonthly: strengthSeries ? env.strength.summary(strengthSeries.monthly) : null,
         strengthWeekly: strengthSeries?.weekly.map(env.strength.summary) ?? [],
         strengthProgressions: strengthSeries?.progressions.map(env.strength.progression) ?? [],

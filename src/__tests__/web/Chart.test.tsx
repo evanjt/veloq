@@ -709,6 +709,123 @@ describe('connectPageChartKit', () => {
     });
   });
 
+  describe('a chart that is zoomed, hidden or clicked', () => {
+    const XS = [0, 1, 2, 3, 10, 11, 12, 13];
+    const scatter = (extra: Partial<React.ComponentProps<typeof Chart>> = {}) => (
+      <Chart
+        kind="scatter"
+        categories={XS.map((x) => `d${x}`)}
+        x={{ values: XS, kind: 'number' }}
+        series={[{ name: 'Ride', colour: 'var(--sport-ride)', values: XS.map((x) => 40 + x) }]}
+        format={(v) => String(Math.round(v))}
+        label="Attempts"
+        empty="none"
+        none="–"
+        width={640}
+        {...extra}
+      />
+    );
+    const dotsOf = (root: ReactTestRenderer) =>
+      hosts(root, 'circle').filter((c) => c.props.className?.startsWith('mark-dot'));
+    const event = (clientX: number, clientY = 0) => ({
+      clientX,
+      clientY,
+      button: 0,
+      pointerId: 1,
+      preventDefault: () => undefined,
+      currentTarget: {
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        setPointerCapture: () => undefined,
+      },
+    });
+    const drag = async (root: ReactTestRenderer, from: number, to: number) => {
+      const svg = plotOf(root);
+      await act(async () => svg.props.onPointerDown(event(from)));
+      await act(async () => svg.props.onPointerMove(event(to)));
+      await act(async () => svg.props.onPointerUp(event(to)));
+    };
+
+    it('keeps every dot drawn when a brush covers the gap between two points', async () => {
+      const root = await mount(scatter());
+      const cx = dotsOf(root).map((d) => num(d.props.cx));
+      await drag(root, cx[3]! + 5, cx[4]! - 5);
+      expect(dotsOf(root)).toHaveLength(XS.length);
+      expect(hosts(root, 'svg').some((s) => s.props.role === 'group')).toBe(true);
+    });
+
+    it('keeps the legend when the only series is switched off beside a record line', async () => {
+      const root = await mount(
+        scatter({
+          steps: { name: 'Record', colour: 'var(--sport-run)', points: [[0, 60]] },
+        })
+      );
+      const chips = () => hosts(root, 'button').filter((b) => b.props['data-kit'] === 'chip');
+      expect(chips()).toHaveLength(2);
+      await act(async () => chips()[0]!.props.onClick());
+      expect(chips()).toHaveLength(2);
+      await act(async () => chips()[1]!.props.onClick());
+      expect(chips()).toHaveLength(2);
+      expect(hosts(root, 'svg').some((s) => s.props.role === 'group')).toBe(true);
+    });
+
+    it('steps the arrow keys through the samples in view on a zoomed chart', async () => {
+      const at: (number | null)[] = [];
+      const root = await mount(scatter({ onAt: (i) => at.push(i) }));
+      const cx = dotsOf(root).map((d) => num(d.props.cx));
+      await drag(root, cx[4]! - 5, cx[7]! + 5);
+      at.length = 0;
+      await act(async () => plotOf(root).props.onKeyDown({ key: 'ArrowRight', ...event(0) }));
+      expect(at.at(-1)).toBe(4);
+    });
+
+    it('draws no crosshair for a shared position outside the zoom', async () => {
+      const root = await mount(scatter({ at: 0 }));
+      const cx = dotsOf(root).map((d) => num(d.props.cx));
+      expect(hosts(root, 'line').filter((l) => l.props.className === 'crosshair')).toHaveLength(1);
+      await drag(root, cx[4]! - 5, cx[7]! + 5);
+      expect(hosts(root, 'line').filter((l) => l.props.className === 'crosshair')).toHaveLength(0);
+    });
+
+    it('picks the dot under a click with no drag', async () => {
+      const picked: number[] = [];
+      const root = await mount(scatter({ onPick: (i) => picked.push(i) }));
+      const dot = dotsOf(root)[5]!;
+      const svg = plotOf(root);
+      await act(async () => svg.props.onPointerDown(event(num(dot.props.cx), num(dot.props.cy))));
+      await act(async () => svg.props.onPointerUp(event(num(dot.props.cx), num(dot.props.cy))));
+      expect(picked).toEqual([5]);
+    });
+
+    it('picks the nearer in height of two dots on one x, and nothing from empty space', async () => {
+      const picked: number[] = [];
+      const root = await mount(
+        <Chart
+          kind="scatter"
+          categories={['a', 'b', 'c']}
+          x={{ values: [0, 5, 5], kind: 'number' }}
+          series={[{ name: 'Ride', colour: 'var(--sport-ride)', values: [10, 20, 80] }]}
+          format={(v) => String(Math.round(v))}
+          label="Attempts"
+          empty="none"
+          none="–"
+          width={640}
+          onPick={(i) => picked.push(i)}
+        />
+      );
+      const [, lower, upper] = dotsOf(root);
+      const svg = plotOf(root);
+      const click = async (x: number, y: number) => {
+        await act(async () => svg.props.onPointerDown(event(x, y)));
+        await act(async () => svg.props.onPointerUp(event(x, y)));
+      };
+      await click(num(upper!.props.cx), num(upper!.props.cy) + 2);
+      await click(num(lower!.props.cx), num(lower!.props.cy) - 2);
+      expect(picked).toEqual([2, 1]);
+      await click(num(lower!.props.cx) + 80, num(lower!.props.cy));
+      expect(picked).toEqual([2, 1]);
+    });
+  });
+
   /** A line over a date axis in milliseconds, as the engine's read gives it. */
 
   describe('a scatter by date', () => {
@@ -1959,9 +2076,15 @@ describe('connectPageRouteDetail', () => {
         (node) => node.type === 'circle' && String(node.props.className).startsWith('mark-dot')
       );
       expect(dots.length).toBeGreaterThanOrEqual(4);
-      await act(async () => {
-        dots[2]?.props.onClick();
-      });
+      let svg = dots[2]!.parent;
+      while (svg && svg.type !== 'svg') svg = svg.parent;
+      const at = { clientX: num(dots[2]!.props.cx), clientY: num(dots[2]!.props.cy) };
+      const target = {
+        getBoundingClientRect: () => ({ left: 0, top: 0 }),
+        setPointerCapture: () => undefined,
+      };
+      await act(async () => svg!.props.onPointerDown({ ...at, button: 0, currentTarget: target }));
+      await act(async () => svg!.props.onPointerUp({ ...at, button: 0, currentTarget: target }));
       await settle();
       expect(rowOf(root, 'p3').props['aria-selected']).toBe(true);
       expect(rowOf(root, 'p2').props['aria-selected']).toBe(false);

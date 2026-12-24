@@ -245,3 +245,15 @@ Swim 2km	W2km	=	=
 8x1km @ T, 1' rest	8*(W1km R1min)	=	=
 4x5' (2'30)	4*(W5min R150s)	=	=
 10 mins easy, 5 mins hard, 10 mins easy	W10min W5min W10min	=	=
+4x1.000 m	4*(W1000m|R?)	text	=
+3x1.500m	3*(W1500m|R?)	text	=
+3x5 kilómetros	3*(W5km|R?)	=	=
+3x5 chilometri	3*(W5km|R?)	=	=
+3x5 quilómetros	3*(W5km|R?)	=	=
+3x1.500 km	3*(W1.5km|R?)	=	=
+5x30 secondes	5*(W30s|R?)	=	=
+6x30 secondi w/ 30 secondi rec	6*(W30s R30s)	=	=
+4x4 minuten w/ 2 minuten rec	4*(W4min R2min)	=	=
+4x4 minutter w/ 2 minutter rec	4*(W4min R2min)	=	=
+2x1 heure w/ 10 min rec	2*(W1h R10min)	=	=
+2x1 hora w/ 10 min rec	2*(W1h R10min)	=	=

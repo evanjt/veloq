@@ -41,6 +41,7 @@ function harness(overrides: Partial<ReviewSaveEffects> = {}, sessionPatch = {}) 
     sessionId: 1_000_000,
     startTime: 1_000_000,
     stopTime: 1_000_500,
+    streams: { time: [0, 1, 2] },
     status: 'stopped',
     mode: 'ride',
     savedToLibrary: false,
@@ -210,6 +211,20 @@ describe('saveReviewedRecording', () => {
       await saveReviewedRecording(review, effects);
       expect(calls).toContain('finish:null');
     });
+  });
+
+  it('saves whether the athlete typed the name, false when the suggestion was left alone', async () => {
+    const saved: { nameTyped?: boolean | undefined }[] = [];
+    const { effects } = harness({
+      saveRecording: async (params) => {
+        saved.push(params);
+        return null;
+      },
+    });
+    await saveReviewedRecording(review, effects);
+    await saveReviewedRecording({ ...review, nameTyped: true }, effects);
+
+    expect(saved.map((params) => params.nameTyped)).toEqual([false, true]);
   });
 
   it('leaves the backup in place when the library does not take the recording', async () => {

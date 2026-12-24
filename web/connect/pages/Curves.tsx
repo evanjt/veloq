@@ -17,6 +17,7 @@ import {
   curveWindows,
   curvesChoices,
   curvesQuery,
+  distanceText,
   figuresAt,
   kindsOffered,
   lineOf,
@@ -50,7 +51,6 @@ import { useQueries, useRead } from '../useRead';
 import type { FfiBestEffort } from '../schema';
 import type { PageProps } from './types';
 
-const distanceText = (metres: number) => (metres >= 1000 ? `${metres / 1000} km` : `${metres} m`);
 
 /** The text of a checkpoint figure: watts, beats a minute, or the time taken for a distance. */
 function effortText(kind: CurveKind, effort: FfiBestEffort): string {

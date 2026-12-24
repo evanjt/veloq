@@ -288,6 +288,40 @@ fn a_section_under_the_tap_is_a_group_of_its_own_between_the_routes_and_no_route
     assert_eq!(members, ["section-b", "section-a", "route-a"]);
 }
 
+/// Scenario: two activities ride one route and a third sits alone in a group
+/// of one, which the engine stores for every signature.
+///
+/// Expected behaviour: one route group of two and the lone activity under no
+/// route, since a group of one is not a route.
+#[test]
+fn a_group_of_one_activity_is_no_route() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    for (id, date) in [
+        ("rep-a", 1_700_000_100),
+        ("rep-b", 1_700_000_200),
+        ("once", 1_700_000_300),
+    ] {
+        store(&mut engine, id, date, passing(3.0, 40));
+    }
+    add_route(&engine, "loop", &["rep-a".into(), "rep-b".into()]);
+    add_route(&engine, "single", &["once".into()]);
+
+    let found = answer(&source_of(&engine), &engine.db, tap(), 14);
+
+    let shape: Vec<(FfiUnderPointKind, Option<&str>, u32)> = found
+        .groups
+        .iter()
+        .map(|g| (g.kind, g.id.as_deref(), g.count))
+        .collect();
+    assert_eq!(
+        shape,
+        [
+            (FfiUnderPointKind::Route, Some("loop"), 2),
+            (FfiUnderPointKind::NoRoute, None, 1),
+        ]
+    );
+}
+
 /// Scenario: matching is off while a route and a section cross the tap.
 ///
 /// Expected behaviour: the stored routes and sections are not offered, so the

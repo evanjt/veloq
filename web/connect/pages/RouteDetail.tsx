@@ -21,13 +21,12 @@ import {
   writeSelection,
   type Compared,
 } from '../compare';
-import { attemptGap, attemptTime, dayText, km, kmh, signedDuration, climb } from '../format';
+import { attemptGap, attemptTime, dayText, km, longKm, kmh, signedDuration, climb } from '../format';
 import {
   ATTEMPT_COLUMNS,
   attemptsOf,
   extraAttemptColumns,
   pressedAttempts,
-  rankedAttempts,
   routePageAsks,
   pickedSideOf,
   spreadBins,
@@ -36,7 +35,6 @@ import {
   type AttemptColumn,
   type ExtraAttemptColumn,
   type Performance,
-  type RankedAttempt,
   type RouteAttempts,
   type Side,
 } from '../routesDetail';
@@ -126,6 +124,8 @@ function attemptsOfModel(model: RouteModel): Attempt[] {
     speed: p.speed,
     movingTime: p.movingTime,
     isBest: p.activityId === best,
+    rank: p.rank,
+    gap: p.gap,
     avgHr: p.avgHr,
     avgPower: p.avgPower,
     elevationGain: p.elevationGain,
@@ -322,7 +322,7 @@ function DeltaView({
           label={t('connectPage.routes.deltaChart')}
           empty={t('connectPage.routes.deltaEmpty')}
           none={t('connectPage.routes.none')}
-          categories={series.metres.map((metres) => km(metres) ?? '')}
+          categories={series.metres.map((metres) => longKm(metres) ?? '')}
           series={[
             ...series.lines.map((line) => ({
               id: line.id,
@@ -343,7 +343,7 @@ function DeltaView({
           x={{
             values: series.metres,
             kind: 'number',
-            format: (metres) => km(metres) ?? '',
+            format: (metres) => longKm(metres) ?? '',
           }}
           format={signedDuration}
           unit={{ kind: 'duration', signed: true }}
@@ -356,7 +356,7 @@ function DeltaView({
   );
 }
 
-type Row = RankedAttempt;
+type Row = Attempt;
 
 /**
  * The attempts table: sortable, multi-select, with the exclude and include bulk actions and a
@@ -402,8 +402,7 @@ function AttemptsTable({
     id: row.activityId,
     label: row.name,
   }));
-  const ranked = rankedAttempts(rows);
-  const ordered = attemptsOf(ranked, order) as Row[];
+  const ordered = attemptsOf(rows, order);
   const headers: Record<AttemptColumn, string> = {
     name: t('connectPage.routes.name'),
     date: t('connectPage.strength.colDate'),
@@ -416,8 +415,8 @@ function AttemptsTable({
     name: (row) => row.name,
     date: (row) => dayText(row.date),
     time: (row) => attemptTime(row.movingTime),
-    gap: (row) => (row.gap === 0 ? '–' : attemptGap(row.gap)),
-    rank: (row) => String(row.rank),
+    gap: (row) => (row.gap === null || row.gap === 0 ? '–' : attemptGap(row.gap)),
+    rank: (row) => (row.rank === null ? '–' : String(row.rank)),
     speed: (row) => kmh(row.speed),
   };
   const columns: Column<Row>[] = ATTEMPT_COLUMNS.map((column) => ({

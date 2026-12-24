@@ -1,3 +1,4 @@
+// Changed from the published sevenz-rust2-0.28.0: SHA-256 comes from veloq_link::digest (vendor/patches/hash.patch).
 use std::{
     borrow::Cow,
     io::{Read, Seek, Write},

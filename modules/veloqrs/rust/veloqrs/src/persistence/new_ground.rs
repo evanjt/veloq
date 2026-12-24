@@ -381,9 +381,12 @@ pub(crate) fn store(
     })
 }
 
-/// Forget every value, because an activity left and the ones after it were
-/// measured against its ground. A pass in flight has its store refused, and a
-/// new one is asked for. A clear rolled back afterwards costs one measurement.
+/// Forget every value, because an activity left, or its track was replaced
+/// with one on other ground, and the ones after it were measured against the
+/// ground it had. Every write that replaces a stored track calls this inside its
+/// transaction, since a replaced activity keeps its row and is not owed again.
+/// A pass in flight has its store refused, and a new one is asked for. A clear
+/// rolled back afterwards costs one measurement.
 pub(crate) fn invalidate(conn: &Connection, validity: &mut Validity) -> SqlResult<()> {
     conn.execute("DELETE FROM activity_new_ground", [])?;
     validity.generation += 1;
@@ -468,6 +471,9 @@ fn run_pass(install: u64) {
             }
             Ok(Err(error)) => {
                 log::warn!("veloqrs: [new-ground] measure failed: {error}");
+                with_persistent_engine_for(install, |engine| {
+                    record_failed_run(&engine.db, started_at, &error.to_string());
+                });
                 return;
             }
             Err(_) => return,
@@ -488,6 +494,9 @@ fn run_pass(install: u64) {
             Some(Ok(false)) => continue,
             Some(Err(error)) => {
                 log::warn!("veloqrs: [new-ground] store failed: {error}");
+                with_persistent_engine_for(install, |engine| {
+                    record_failed_run(&engine.db, started_at, &error.to_string());
+                });
                 return;
             }
             None => return,
@@ -498,6 +507,32 @@ fn run_pass(install: u64) {
             Ok(Err(_)) => return,
         }
     }
+}
+
+/// Record a pass whose measure or store failed as the job's last run, with the
+/// activities still owed as what it left, `None` when the count cannot be read.
+/// Without it the page goes on showing the last success. A pass whose library
+/// was wiped or replaced under it is not recorded: the caller finds no engine.
+pub(crate) fn record_failed_run(conn: &Connection, started_at: i64, error: &str) {
+    use super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+    record_job_run(
+        conn,
+        &JobRun {
+            job: BackgroundJob::NewGround,
+            finished_at: crate::WholeNumber(super::attempts::now_ms()),
+            outcome: RunOutcome::Failed,
+            handled: 0,
+            added: 0,
+            changed: 0,
+            retired: 0,
+            failed: 0,
+            ended_because: Some(FfiRunEnd::from_error_text(error)),
+            left: owed_count(conn)
+                .ok()
+                .map(|owed| u32::try_from(owed).unwrap_or(u32::MAX)),
+        },
+        Some(started_at),
+    );
 }
 
 /// Record a stored measurement of `handled` activities as the job's last run.

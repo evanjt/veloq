@@ -668,6 +668,80 @@ function runPageMapSurfaceScripts() {
   return { map, show };
 }
 
+describe('drawn images', () => {
+  const drawn = (id: string) => ({
+    id,
+    drawn: { path: 'M0 0H4V4Z', box: 4, top: '#ffd700', bottom: '#b8860b', size: 96, pixelRatio: 2 },
+  });
+
+  function runDrawnPage(held: Set<string>) {
+    const added: { id: string; image: unknown; options: unknown }[] = [];
+    const calls: unknown[][] = [];
+    const ctx = {
+      scale: (...a: unknown[]) => calls.push(['scale', ...a]),
+      createLinearGradient: (...a: unknown[]) => {
+        calls.push(['gradient', ...a]);
+        return { addColorStop: (...c: unknown[]) => calls.push(['stop', ...c]) };
+      },
+      fill: (...a: unknown[]) => calls.push(['fill', ...a]),
+      getImageData: (...a: unknown[]) => ({ width: a[2], height: a[3], data: [] }),
+    };
+    const map = {
+      hasImage: (id: string) => held.has(id),
+      addImage: (id: string, image: unknown, options: unknown) => {
+        held.add(id);
+        added.push({ id, image, options });
+      },
+    };
+    const window: Record<string, unknown> = { map, _rn_log: jest.fn() };
+    const context = vm.createContext({
+      window,
+      setTimeout,
+      clearTimeout,
+      console,
+      Path2D: function Path2D(this: Record<string, unknown>, d: string) {
+        this.d = d;
+      },
+      document: { createElement: () => ({ getContext: () => ctx }) },
+    });
+    vm.runInContext(surfaceRuntimeScript(configMapSurfaceScripts), context);
+    const veloq = window._veloq as { ready: boolean; apply: (patch: unknown) => void };
+    veloq.ready = true;
+    return { added, calls, window, apply: (images: unknown[]) => veloq.apply({ images }) };
+  }
+
+  it('draws the image on a canvas and registers it as a plain image at its pixel ratio', () => {
+    const page = runDrawnPage(new Set());
+    page.apply([drawn('trophy-light')]);
+    expect(page.added).toHaveLength(1);
+    expect(page.added[0].id).toBe('trophy-light');
+    expect(page.added[0].options).toEqual({ pixelRatio: 2, sdf: false });
+    expect(page.added[0].image).toMatchObject({ width: 96, height: 96 });
+    expect(page.calls).toEqual(
+      expect.arrayContaining([
+        ['gradient', 0, 4, 0, 0],
+        ['stop', 0, '#b8860b'],
+        ['stop', 1, '#ffd700'],
+      ])
+    );
+    expect(page.calls.find((c) => c[0] === 'fill')?.[2]).toBe('evenodd');
+  });
+
+  it('registers an id once however many applies name it', () => {
+    const page = runDrawnPage(new Set());
+    page.apply([drawn('trophy-light')]);
+    page.apply([drawn('trophy-light')]);
+    expect(page.added).toHaveLength(1);
+  });
+
+  it('registers the other theme image beside the first', () => {
+    const page = runDrawnPage(new Set());
+    page.apply([drawn('trophy-light')]);
+    page.apply([drawn('trophy-dark')]);
+    expect(page.added.map((a) => a.id)).toEqual(['trophy-light', 'trophy-dark']);
+  });
+});
+
 type PostedMapSurfaceScripts = Record<string, unknown>;
 
 const LEAF = {

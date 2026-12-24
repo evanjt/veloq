@@ -26,23 +26,13 @@ import {
 import { i18n } from '@/i18n';
 import {
   ACTIVITY_CHANNEL_NAME_KEYS,
-  RECORDED_CHANNEL_ID,
+  activityChannelId,
   ensureActivityChannels,
 } from './activityChannels';
 import { isBackupKeyReminderData } from './backupKeyReminderEvent';
 import type { PermissionOutcome } from '@/shared/app/permissions';
 
 const log = debug.create('Notification');
-/**
- * A ride's PRs and milestones are informational, so their channels are at
- * default importance: they sound and sit in the tray rather than dropping a
- * heads-up banner over whatever app is open. Each kind of entry has its own
- * channel, created by the native module in `modules/veloqrs`, which also
- * creates them when a push beats the launch and deletes the single channel
- * and the high-importance one they replace.
- */
-const CHANNEL_ID = RECORDED_CHANNEL_ID;
-
 /** The channel a linked browser's fallback notification posts on, named in the app's language. */
 const LINK_CHANNEL_ID = 'veloq-link';
 
@@ -198,8 +188,10 @@ export async function presentActivityNotification(
   title: string,
   body: string,
   data?: InsightNotificationData,
-  delaySeconds?: number
+  delaySeconds?: number,
+  kind?: string
 ): Promise<void> {
+  const channel = activityChannelId(kind);
   await Notifications.scheduleNotificationAsync({
     identifier: `activity-${activityId}`,
     content: {
@@ -208,8 +200,18 @@ export async function presentActivityNotification(
       data: await forOpenLibrary(data),
       priority: 'default',
     },
-    trigger: delaySeconds ? afterSeconds(CHANNEL_ID, delaySeconds) : immediatelyOn(CHANNEL_ID),
+    trigger: delaySeconds ? afterSeconds(channel, delaySeconds) : immediatelyOn(channel),
   });
+}
+
+/** Whether the tray still holds the entry for the activity, which only Android can tell. */
+export async function isActivityInTray(activityId: string): Promise<boolean> {
+  try {
+    const shown = await Notifications.getPresentedNotificationsAsync();
+    return shown.some((n) => n.request.identifier === `activity-${activityId}`);
+  } catch {
+    return false;
+  }
 }
 
 /**
@@ -436,7 +438,9 @@ export function routeFromNotificationData(data: unknown, openLibrary?: string | 
   // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
   const { router } = require('expo-router') as typeof import('expo-router');
   if (target.mode === 'navigate') {
-    router.navigate(routeFromData(target.path));
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
+    const nav = require('@/shared/app/navigation') as typeof import('@/shared/app/navigation');
+    nav.navigateTab(routeFromData(target.path));
     return;
   }
   // The root layout seats the tab group under every stack screen, a cold start's

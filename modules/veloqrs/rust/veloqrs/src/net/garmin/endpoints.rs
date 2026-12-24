@@ -2,7 +2,7 @@
 //! here, and every request goes through the transport from here.
 
 use super::wire::{
-    DailySummaries, DailySummary, HrvAnswer, HrvSummary, Kept, ListedActivity, MaxMetDay,
+    ActivityPage, DailySummaries, DailySummary, HrvAnswer, HrvSummary, Kept, ListEntry, MaxMetDay,
     SleepSummary, WeightAnswer, WeightSummary,
 };
 use crate::net::governor::Dispatch;
@@ -202,20 +202,22 @@ pub async fn fetch_activity_page(
     start_date: &str,
     end_date: &str,
     dispatch: impl Into<Dispatch>,
-) -> Result<Vec<ListedActivity>, NetError> {
+) -> Result<ActivityPage, NetError> {
     let start = start.to_string();
     let limit = limit.to_string();
-    t.get_json(
-        LIST_PATH,
-        &[
-            ("start", start.as_str()),
-            ("limit", limit.as_str()),
-            ("startDate", start_date),
-            ("endDate", end_date),
-        ],
-        dispatch,
-    )
-    .await
+    let entries: Vec<ListEntry> = t
+        .get_json(
+            LIST_PATH,
+            &[
+                ("start", start.as_str()),
+                ("limit", limit.as_str()),
+                ("startDate", start_date),
+                ("endDate", end_date),
+            ],
+            dispatch,
+        )
+        .await?;
+    Ok(ActivityPage::of(entries))
 }
 
 /// The account's display settings, which name the account the key belongs to.

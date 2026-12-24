@@ -54,6 +54,7 @@ export function StrengthReview({
   const queryClient = useQueryClient();
   const themeColors = isDark ? darkColors : colors;
   const [name, setName] = useState(() => t('strength.recorder.reviewName'));
+  const [nameTyped, setNameTyped] = useState(false);
   const [rpe, setRpe] = useState<number | null>(null);
   const [saveAsWorkout, setSaveAsWorkout] = useState(false);
   const [saving, setSaving] = useState(false);
@@ -76,6 +77,7 @@ export function StrengthReview({
     try {
       const outcome = await finishStrengthSession({
         name,
+        nameTyped,
         rpe,
         ownerId,
         saveAsWorkout,
@@ -101,7 +103,7 @@ export function StrengthReview({
       setError(t(engineErrorKey(err, 'recording.saveError')));
       setSaving(false);
     }
-  }, [name, rpe, saveAsWorkout, saving, sessionLineId, queryClient, t]);
+  }, [name, nameTyped, rpe, saveAsWorkout, saving, sessionLineId, queryClient, t]);
 
   const prefill = useMemo(
     () => manualPrefill(session, finishedAt, name),
@@ -138,7 +140,10 @@ export function StrengthReview({
           label={t('recording.activityName', 'Activity name')}
           style={styles.field}
           value={name}
-          onChangeText={setName}
+          onChangeText={(value) => {
+            setName(value);
+            setNameTyped(true);
+          }}
           error={error}
         />
         <SwitchRow

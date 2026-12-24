@@ -30,10 +30,35 @@ jobs:
       - name: Checkout (for the gate check)
         uses: actions/checkout@v7
 
+      # A publish to a registry cannot be taken back, so a tag that names another version than
+      # the tree is refused before anything is staged.
+      - name: Check the tag names the app version
+        run: node scripts/check-release-tag.mjs "${{ github.ref_name }}"
+
       - name: Test and E2E Gate on main for the tagged sha
         env:
           GH_TOKEN: ${{ github.token }}
         run: node scripts/check-main-gates.mjs "${{ github.sha }}"
+
+  # The app release signs and checks the same tag. The registry publish follows it, so a
+  # version the app never shipped is not used up. The publish stays in this workflow: the
+  # registry's trusted publishing names the workflow file.
+  release-run:
+    name: Wait for the tag's Release run
+    needs: main-gates
+    runs-on: ubuntu-24.04
+    timeout-minutes: 150
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - name: Checkout (for the wait)
+        uses: actions/checkout@v7
+
+      - name: Wait for the Release run of this tag
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: node scripts/wait-release-run.mjs "${{ github.ref_name }}" "${{ github.sha }}"
 
   # Installs packages and builds with read access only: nothing here holds the registry identity.
   # The dry run is the verify build, so the publishing job runs none.
@@ -79,7 +104,7 @@ jobs:
   # nothing: it takes the staged crate and uploads it.
   publish:
     name: Publish to the crate registry
-    needs: stage
+    needs: [stage, release-run]
     runs-on: ubuntu-24.04
     timeout-minutes: 15
     environment: crates-io

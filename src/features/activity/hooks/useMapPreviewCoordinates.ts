@@ -16,7 +16,7 @@ import { previewLineFromStreams, previewLineOf } from '@/shared/geo/polyline';
 import type { LatLng } from '@/shared/geo/polyline';
 import type { ActivityStreams } from '@/types';
 import type { PreviewTrack } from '@/features/home';
-import { deleteTerrainPreviewsForActivity } from '@/features/maps';
+import { deleteCameraOverride, deleteTerrainPreviewsForActivity } from '@/features/maps';
 
 /**
  * Drop the preview line of every activity whose stored track was replaced.
@@ -32,13 +32,29 @@ export function useMutatedPreviewTracks(): void {
   useEffect(() => {
     const engine = getEngine();
     if (!ready || !engine) return undefined;
-    return engine.subscribe('gpsTracksMutated', (payload) => {
+    const unsubscribeMutated = engine.subscribe('gpsTracksMutated', (payload) => {
       if (!payload || !('activityIds' in payload)) return;
       for (const id of payload.activityIds) {
         queryClient.invalidateQueries({ queryKey: queryKeys.activities.previewTrack(id) });
         void deleteTerrainPreviewsForActivity(id);
       }
     });
+    // A removal drops the pictures drawn from the track, which hold the route
+    // whether the activity went or only its track. The saved camera is keyed on
+    // the activity alone, so it goes only when the activity does.
+    const unsubscribeRemoved = engine.subscribe('activitiesRemoved', (payload) => {
+      if (!payload || !('activityIds' in payload)) return;
+      const activityGone = 'activityGone' in payload && payload.activityGone === true;
+      for (const id of payload.activityIds) {
+        queryClient.invalidateQueries({ queryKey: queryKeys.activities.previewTrack(id) });
+        void deleteTerrainPreviewsForActivity(id);
+        if (activityGone) void deleteCameraOverride(id);
+      }
+    });
+    return () => {
+      unsubscribeMutated();
+      unsubscribeRemoved();
+    };
   }, [ready, queryClient]);
 }
 

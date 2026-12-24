@@ -34,7 +34,7 @@ jest.mock('expo-router', () => ({
   usePathname: () => mockPathname,
 }));
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
-jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
+jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), returnToLiveSession: jest.fn() }));
 
 // A change the watch made to the lift, delivered as the watch link delivers it.
 const mockWatchOutcomes = new Set<(outcome: unknown) => void>();

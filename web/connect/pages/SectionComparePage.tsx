@@ -31,7 +31,7 @@ import { Card, CardHeader, DataTable, EmptyState, LinkButton, type Column } from
 import { useQueries, useRead, useReads, useRetryFailed } from '../useRead';
 import type { Methods } from '../schema';
 import { listRows, OPENING, queryOf } from '../sectionsList';
-import { dayText } from '../format';
+import { dayText, oneDecimal, speedUnit, speedValue } from '../format';
 import type { PageProps } from './types';
 
 const NO_NAME = 'connectPage.routes.unnamedSection' as const;
@@ -203,11 +203,11 @@ export function SectionComparePage({ route }: PageProps) {
                       {
                         name: section.name ?? t(NO_NAME),
                         colour: compareLineColour(compareColour(at)),
-                        values: points.map((p) => p.speed * 3.6),
+                        values: points.map((p) => speedValue(p.speed)),
                       },
                     ]}
-                    format={(value) => `${Math.round(value * 10) / 10} km/h`}
-                    yTitle="km/h"
+                    format={(value) => `${oneDecimal(value)} ${speedUnit()}`}
+                    yTitle={speedUnit()}
                     label={t('connectPage.compare.chart')}
                     empty={t('connectPage.compare.noSeries')}
                     none="–"

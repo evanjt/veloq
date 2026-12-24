@@ -153,6 +153,73 @@ fn removing_an_activity_redraws_the_ground_its_sweep_took() {
     );
 }
 
+/// Scenario: a plain file sits where one zoom's directory should be, so the
+/// pass cannot save that zoom's tile.
+///
+/// Expected behaviour: the set stays dirty after the pass, and the next pass,
+/// with the file gone, draws the tile and clears the mark.
+#[test]
+fn a_pass_that_could_not_save_a_tile_leaves_the_set_dirty_until_it_is_drawn() {
+    let _serial = serial_global_state();
+    settle();
+    let tmp = init_global_engine("unsaved-tile.db");
+    let tiles = tmp.path().join("tiles");
+    with_persistent_engine(|e| {
+        e.add_activity("east".into(), sion_east(), "Ride".into())
+            .expect("east stored");
+    })
+    .expect("engine");
+    std::fs::create_dir_all(&tiles).expect("tiles dir");
+    std::fs::write(tiles.join("version.txt"), TILE_FORMAT_VERSION).expect("version");
+    let tile = tile_at(46.23, 7.35, 5);
+    let in_the_way = tiles.join(tile.0.to_string());
+    std::fs::write(&in_the_way, b"not a directory").expect("blocker");
+    write_dirty_marker(&tiles);
+
+    set_tiles_path(&tiles);
+    settle();
+    let kept_dirty = tiles.join(DIRTY_MARKER).exists();
+    std::fs::remove_file(&in_the_way).expect("blocker removed");
+    set_tiles_path(&tiles);
+    settle();
+    turn_the_heatmap_off();
+
+    assert!(kept_dirty, "a pass that lost a tile cleared the dirty mark");
+    assert!(png(&tiles, tile).exists(), "the next pass did not draw it");
+    assert!(!tiles.join(DIRTY_MARKER).exists());
+}
+
+/// Scenario: a power loss left a drawn pass-zoom tile with no bytes.
+///
+/// Expected behaviour: it is not served as a blank tile, and the next pass
+/// draws it again.
+#[test]
+fn a_pass_zoom_tile_left_empty_is_not_served_and_is_drawn_by_the_next_pass() {
+    let _serial = serial_global_state();
+    settle();
+    let tmp = init_global_engine("empty-tile.db");
+    let tiles = tmp.path().join("tiles");
+    with_persistent_engine(|e| {
+        e.add_activity("east".into(), sion_east(), "Ride".into())
+            .expect("east stored");
+    })
+    .expect("engine");
+    set_tiles_path(&tiles);
+    settle();
+    let tile = tile_at(46.23, 7.35, 5);
+    assert!(png(&tiles, tile).exists(), "the first pass drew no tile");
+    std::fs::write(png(&tiles, tile), []).expect("emptied");
+
+    let served = heatmap_tile_bytes(tile.0, tile.1, tile.2);
+    set_tiles_path(&tiles);
+    settle();
+    turn_the_heatmap_off();
+
+    assert_eq!(served, None, "an empty tile was served as drawn");
+    let redrawn = std::fs::read(png(&tiles, tile)).expect("tile");
+    assert!(!redrawn.is_empty(), "the next pass did not draw it again");
+}
+
 /// An L: east along 46.20 from 7.30 to 7.40, then north along 7.40 to 46.30.
 /// Its box is a square whose north-west quarter it never goes near.
 fn l_ride() -> Vec<GpsPoint> {

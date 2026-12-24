@@ -430,6 +430,9 @@ fn refusal(method: &str, error: &Error) -> String {
         Some(switch) => format!(
             "{why}. In Veloq on the phone, open Linked devices, choose this computer and turn on {switch}."
         ),
+        None if why.starts_with("bad params") => format!(
+            "the phone refused {method}: {why}. veloq methods {method} lists its parameters."
+        ),
         None => format!("the phone refused {method}: {why}"),
     }
 }
@@ -506,5 +509,46 @@ pub(crate) mod tests {
         driven.status["failed"] = json!(2);
         assert!(matches!(fates(driven, &sent)[1], Fate::Unknown(_)));
         assert!(!summary.stored());
+    }
+
+    #[test]
+    fn a_bad_params_refusal_points_at_the_methods_command() {
+        let refused = refusal(
+            "routes.screen",
+            &Error::Remote("bad params: unknown field `grouping`".into()),
+        );
+        assert!(refused.ends_with("veloq methods routes.screen lists its parameters."));
+        let other = refusal("routes.screen", &Error::Remote("busy".into()));
+        assert!(!other.contains("veloq methods"));
+    }
+
+    #[test]
+    fn routes_screen_lists_its_sort_values_and_marks_nothing_required() {
+        let fields = methods::fields("routes.screen");
+        let sort = fields.iter().find(|f| f.name == "groupSort").unwrap();
+        assert!(sort.kind.contains("nearby, activities, distance, name"));
+        let away = fields.iter().find(|f| f.name == "maxAwayM").unwrap();
+        assert_eq!((away.unit.as_deref(), away.depth), (Some("metre"), 1));
+        assert!(fields.iter().any(|f| f.name == "userLat"));
+        assert!(fields.iter().filter(|f| f.depth == 0).all(|f| !f.required));
+    }
+
+    #[test]
+    fn nearby_places_marks_its_point_and_sport_required() {
+        let text = methods::describe(methods::find("nearby.places").unwrap());
+        for name in ["latitude", "longitude", "sport"] {
+            let line = text.lines().find(|l| l.trim_start().starts_with(name)).unwrap();
+            assert!(line.contains("required"), "{line}");
+        }
+        let kinds = text.lines().find(|l| l.trim_start().starts_with("kinds")).unwrap();
+        assert!(kinds.contains("optional"));
+        assert!(text.contains("veloq get nearby.places '{"));
+        assert!(text.contains("Answers: FfiLinkNearbyPlaces"));
+    }
+
+    #[test]
+    fn an_unknown_method_name_has_neighbours() {
+        assert!(methods::nearest("routes.scren").contains(&"routes.screen"));
+        assert!(methods::find("routes.scren").is_none());
     }
 }

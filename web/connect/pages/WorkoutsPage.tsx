@@ -183,36 +183,63 @@ function Failed({ error, retry }: { error: ReadError | null; retry: () => void }
 }
 
 /**
- * A number field that keeps what is typed, so `42.` stays while the next digit is on its way, and
- * hands the draft a value only when the text is one. A value changed from outside replaces the text.
+ * What a typed field shows and whether it is refused. The text is kept while it is unfinished, so
+ * `22,` or `1:` stays on screen until the next key completes it, and the draft takes a value only
+ * once the text reads as one; until then the draft keeps the value it had. A value changed from
+ * outside replaces the text. Leaving the field with text that still does not read marks it.
  */
+function useTypedField(
+  value: number | null,
+  read: (text: string) => number | null | undefined
+): {
+  text: string;
+  refused: boolean;
+  type: (next: string) => number | null | undefined;
+  leave: () => void;
+} {
+  const [typed, setTyped] = useState<{ text: string; from: number | null } | null>(null);
+  const [refused, setRefused] = useState(false);
+  const text =
+    typed !== null && typed.from === value ? typed.text : value === null ? '' : String(value);
+  return {
+    text,
+    refused,
+    type: (next) => {
+      const reads = read(next);
+      setRefused(false);
+      setTyped({ text: next, from: reads === undefined ? value : reads });
+      return reads;
+    },
+    leave: () => setRefused(read(text) === undefined),
+  };
+}
+
+/** A number field: keeps what is typed, and hands the draft a value only once the text reads. */
 function SetField(props: {
   id: string;
   label: string;
+  kind: SetKey;
   value: number | null;
   onCommit: (value: number | null) => void;
   onKey: (event: KeyboardEvent<HTMLInputElement>) => void;
 }) {
-  const [typedText, setText] = useState(props.value === null ? '' : String(props.value));
-  const text =
-    typedNumber(typedText) === props.value
-      ? typedText
-      : props.value === null
-        ? ''
-        : String(props.value);
+  const { t } = useTranslation();
+  const field = useTypedField(props.value, typedNumber);
+  const refusal =
+    props.kind === 'reps' ? 'strength.editSet.invalidReps' : 'strength.editSet.invalidWeight';
   return (
     <TextField
       id={props.id}
       hideLabel
       label={props.label}
       inputMode="decimal"
-      value={text}
+      value={field.text}
+      error={field.refused ? t(refusal) : null}
       onChange={(next) => {
-        const value = typedNumber(next);
-        if (value === undefined) return;
-        setText(next);
-        props.onCommit(value);
+        const value = field.type(next);
+        if (value !== undefined) props.onCommit(value);
       }}
+      onBlur={field.leave}
       onKeyDown={props.onKey}
     />
   );
@@ -225,26 +252,21 @@ function RestField(props: {
   value: number | null;
   onCommit: (secs: number | null) => void;
 }) {
-  const [typedText, setText] = useState(props.value === null ? '' : String(props.value));
-  const text =
-    typedRest(typedText) === props.value
-      ? typedText
-      : props.value === null
-        ? ''
-        : String(props.value);
+  const { t } = useTranslation();
+  const field = useTypedField(props.value, typedRest);
   return (
     <TextField
       id={props.id}
       hideLabel
       label={props.label}
       inputMode="numeric"
-      value={text}
+      value={field.text}
+      error={field.refused ? t('connectPage.workouts.restInvalid') : null}
       onChange={(next) => {
-        const secs = typedRest(next);
-        if (secs === undefined) return;
-        setText(next);
-        props.onCommit(secs);
+        const secs = field.type(next);
+        if (secs !== undefined) props.onCommit(secs);
       }}
+      onBlur={field.leave}
     />
   );
 }
@@ -1222,6 +1244,7 @@ function WorkoutBuilder({ route }: { route: Route }) {
                           <td key={key}>
                             <SetField
                               id={fieldId(at, index, key)}
+                              kind={key}
                               label={t(label as ParseKeys, { unit: symbol })}
                               value={set[key] ?? null}
                               onCommit={(value) =>

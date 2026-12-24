@@ -14,6 +14,8 @@ claims:
     proof: src/features/maps/lib/divergingStep.ts
   - says: The stat cards are load, power, heart rate, cadence, speed, new ground, energy and conditions, and a card whose stream is already drawn as a lane is left out.
     proof: src/features/activity/lib/statListLayout.ts
+  - says: When critical speed moves, the pace card of that run or swim gives the step, as the power card does for an eFTP step.
+    proof: src/features/activity/components/stats/useActivityStats.ts
   - says: The sections tab marks a section on the map on the first tap and opens it on the second.
     proof: src/features/activity/components/ActivitySectionsSection.tsx
   - says: A line at the foot names the source when it is not intervals.icu.
@@ -66,6 +68,8 @@ An activity that produced a notification shows, under the stat cards on its char
 ## Stat cards
 
 Under the charts sit cards for training load, power, heart rate, cadence, speed or pace, new ground, energy and conditions. A card appears when the activity has the figure, and one is left out when its stream is already a lane in the chart. Tap a card for the sheet behind it: the maximum, the figures that sit beside it, and for heart rate the resting heart rate and variability of that day.
+
+A run or swim that moved your critical speed shows the step on its pace card, in place of the maximum: **{{label statsScreen.criticalSpeed}}**, the pace it reached, and the seconds it moved the pace. A cycling activity's eFTP step appears the same way on its power card. A step that leaves the printed pace unchanged is not shown. A fall is shown as it is.
 
 A few of them say where they came from:
 

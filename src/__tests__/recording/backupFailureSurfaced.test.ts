@@ -29,6 +29,7 @@ jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
 jest.mock('@/shared/app/navigation', () => ({
   navigateTo: jest.fn(),
   replaceTo: jest.fn(),
+  returnTo: jest.fn(),
 }));
 
 jest.mock('expo-location', () => ({

@@ -144,6 +144,31 @@ describe('with-android-widget', () => {
         expect(names).toContain('.widget.VeloqWidgetProvider');
       });
 
+      it('has the Last activity receiver hear the day and the clock change, once', () => {
+        const ACTIVITY = '.widget.VeloqActivityWidgetProvider';
+        const app: { receiver: any[] } = {
+          receiver: [{ $: { 'android:name': ACTIVITY, 'android:exported': 'true' } }],
+        };
+        plugin.applyReceivers(app);
+        plugin.applyReceivers(app);
+        const actions = (name: string) =>
+          app.receiver
+            .find((r) => r.$['android:name'] === name)
+            ['intent-filter'][0].action.map((a: Entry) => a.$['android:name']);
+        const heard = actions(ACTIVITY);
+        expect(heard).toEqual(
+          expect.arrayContaining([
+            'android.intent.action.DATE_CHANGED',
+            'android.intent.action.TIME_SET',
+            'android.intent.action.TIMEZONE_CHANGED',
+          ])
+        );
+        expect(new Set(heard).size).toBe(heard.length);
+        expect(actions('.widget.VeloqWidgetProvider')).not.toContain(
+          'android.intent.action.DATE_CHANGED'
+        );
+      });
+
       it('registers no Record picker, and removes one an earlier prebuild left', () => {
         const app: { activity: Entry[] } = { activity: [{ $: { 'android:name': RECORD_PICKER } }] };
         plugin.applyActivities(app);

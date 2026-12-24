@@ -20,6 +20,9 @@ const ROOT = guardRoot(import.meta.url);
 const CRATE = 'modules/veloqrs/rust/veloqrs';
 const SCREENS = `${CRATE}/src/persistence/screens`;
 const TABLE = `${CRATE}/tests/screen_read_bytes.rs`;
+// Reads the front end polls that live beside the FFI exports rather than under
+// `screens`.
+const EXPORT_FILES = [`${CRATE}/src/ffi.rs`];
 
 // Reads whose lowered record the table has no field list for yet.
 export const NOT_YET_MEASURED = [];
@@ -60,7 +63,8 @@ const measured = new Set(
 const gated = (name) => measured.has(name) || [...measured].some((m) => m.startsWith(`${name}_`));
 
 const exported = new Set();
-for (const file of sourcesUnder(SCREENS)) {
+const files = [...sourcesUnder(SCREENS), ...EXPORT_FILES.filter((f) => existsSync(join(ROOT, f)))];
+for (const file of files) {
   for (const name of readsIn(readFileSync(join(ROOT, file), 'utf8'))) exported.add(name);
 }
 

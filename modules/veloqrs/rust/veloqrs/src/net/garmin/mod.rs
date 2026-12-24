@@ -341,9 +341,12 @@ impl GarminClient {
     ) -> Result<Vec<ListedActivity>, GarminError> {
         let dispatch = dispatch.into();
         let mut all = Vec::new();
+        // Entries the pages held, which index the next page. An entry that did
+        // not read is counted here and is not in `all`.
+        let mut listed_so_far = 0;
         loop {
             self.making(checks::RequestKind::List);
-            let start = all.len();
+            let start = listed_so_far;
             let page = self
                 .with_token(dispatch, |t| async move {
                     endpoints::fetch_activity_page(
@@ -357,8 +360,9 @@ impl GarminClient {
                     .await
                 })
                 .await?;
-            let full = page.len() >= endpoints::PAGE_SIZE;
-            all.extend(page);
+            let full = page.held >= endpoints::PAGE_SIZE;
+            listed_so_far += page.held;
+            all.extend(page.listed);
             if !full {
                 return Ok(all);
             }
@@ -368,43 +372,66 @@ impl GarminClient {
     /// Every wellness day from `start` to `end` (inclusive `YYYY-MM-DD`), the
     /// five answers folded into one record a day. The five fetches run one after
     /// another; pacing belongs to the caller.
+    ///
+    /// An answer that fails lastingly (a 403 or a 5xx, say) does not discard the
+    /// others: the days the rest gave are kept and the answer names the kinds
+    /// that failed, which the caller still owes. A pause, a rejected key or a
+    /// lost connection ends the step with the error, as nothing more can be
+    /// asked.
     pub async fn wellness_days(
         &self,
         start: &str,
         end: &str,
         dispatch: impl Into<Dispatch>,
-    ) -> Result<Vec<wellness::GarminDay>, GarminError> {
+    ) -> Result<wellness::WellnessAnswer, GarminError> {
         let dispatch = dispatch.into();
         let (start, end) = (start.to_string(), end.to_string());
         let (s, e) = (start.as_str(), end.as_str());
-        let summaries = self
-            .with_token(dispatch, |t| async move {
+        let mut failed: Vec<&'static str> = Vec::new();
+        let summaries = kept_or_owed(
+            "summaries",
+            self.with_token(dispatch, |t| async move {
                 endpoints::fetch_daily_summaries(&t, s, e, dispatch).await
             })
-            .await?;
-        let hrv = self
-            .with_token(dispatch, |t| async move {
+            .await,
+            &mut failed,
+        )?;
+        let hrv = kept_or_owed(
+            "hrv",
+            self.with_token(dispatch, |t| async move {
                 endpoints::fetch_hrv(&t, s, e, dispatch).await
             })
-            .await?;
-        let sleep = self
-            .with_token(dispatch, |t| async move {
+            .await,
+            &mut failed,
+        )?;
+        let sleep = kept_or_owed(
+            "sleep",
+            self.with_token(dispatch, |t| async move {
                 endpoints::fetch_sleep(&t, s, e, dispatch).await
             })
-            .await?;
-        let weight = self
-            .with_token(dispatch, |t| async move {
+            .await,
+            &mut failed,
+        )?;
+        let weight = kept_or_owed(
+            "weight",
+            self.with_token(dispatch, |t| async move {
                 endpoints::fetch_weight(&t, s, e, dispatch).await
             })
-            .await?;
-        let maxmet = self
-            .with_token(dispatch, |t| async move {
+            .await,
+            &mut failed,
+        )?;
+        let maxmet = kept_or_owed(
+            "maxmet",
+            self.with_token(dispatch, |t| async move {
                 endpoints::fetch_maxmet(&t, s, e, dispatch).await
             })
-            .await?;
-        Ok(wellness::fold_days(
-            &summaries, &hrv, &sleep, &weight, &maxmet,
-        ))
+            .await,
+            &mut failed,
+        )?;
+        Ok(wellness::WellnessAnswer {
+            days: wellness::fold_days(&summaries, &hrv, &sleep, &weight, &maxmet),
+            failed,
+        })
     }
 
     /// The original FIT of one activity, or `None` when Garmin holds none in
@@ -420,6 +447,25 @@ impl GarminClient {
             endpoints::fetch_original_fit(&t, activity_id, dispatch).await
         })
         .await
+    }
+}
+
+/// One wellness answer: what it gave, or nothing with `kind` added to `failed`
+/// when it failed in a way that leaves the other answers worth asking. An
+/// error that ends the pass ([`pull::ends_pass`]) is returned.
+fn kept_or_owed<T>(
+    kind: &'static str,
+    answer: Result<Vec<T>, GarminError>,
+    failed: &mut Vec<&'static str>,
+) -> Result<Vec<T>, GarminError> {
+    match answer {
+        Ok(days) => Ok(days),
+        Err(e) if pull::ends_pass(&e) => Err(e),
+        Err(e) => {
+            log::warn!("veloqrs: [garmin] the {kind} wellness answer failed: {e}");
+            failed.push(kind);
+            Ok(Vec::new())
+        }
     }
 }
 

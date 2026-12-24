@@ -23,6 +23,9 @@ const REASON_KINDS = new Set([
   'pass_end',
 ]);
 
+/** The sides of a hand-over between two sections the copy can word. */
+const HAND_OVER_ROLES = new Set(['replaced', 'took_over', 'merged_into', 'absorbed']);
+
 /** What a row carries beyond its summary that a headline can use. */
 interface ChangeSource {
   kind: string;
@@ -76,7 +79,7 @@ function reasonLine(
       return t(key);
     default:
       if (reason.count == null || reason.of == null) return null;
-      return t(key, { rides: reason.count, of: reason.of, name });
+      return t(key, { activities: reason.count, of: reason.of, name });
   }
 }
 
@@ -107,7 +110,7 @@ export function changeCopy(t: Translate, source: ChangeSource, isMetric: boolean
       return {
         headline: t('sectionHistory.headline_split_fork' as never, {
           distance,
-          rides: reason.count,
+          activities: reason.count,
           of: reason.of,
           name: reason.neighbour?.name?.trim() || t(NAME_FALLBACK as never),
         }),
@@ -117,16 +120,30 @@ export function changeCopy(t: Translate, source: ChangeSource, isMetric: boolean
     return { headline: t('sectionHistory.headline_split_at' as never, { distance }), reason: null };
   }
 
+  const handOver = handOverHeadline(t, summary);
+  if (handOver) return { headline: handOver, reason: null };
+
   return { headline: kindHeadline(t, source), reason: null };
+}
+
+/** The sentence for a row that names the other section it handed over to or from. */
+function handOverHeadline(
+  t: Translate,
+  summary: FfiSectionChangeSummary | undefined
+): string | null {
+  const role = summary?.role;
+  if (!role || !HAND_OVER_ROLES.has(role)) return null;
+  const name = summary?.other?.name?.trim() || t(NAME_FALLBACK as never);
+  return t(`sectionHistory.headline_${role}` as never, { name });
 }
 
 function kindHeadline(t: Translate, source: ChangeSource): string | null {
   const { kind } = source;
   switch (kind) {
-    case 'split':
-      return source.siblingCount != null
-        ? t('sectionHistory.kind_split' as never, { count: source.siblingCount })
-        : null;
+    case 'split': {
+      const count = source.siblingCount ?? source.summary?.pieceCount;
+      return count != null ? t('sectionHistory.kind_split' as never, { count }) : null;
+    }
     case 'reverted':
       return source.version != null
         ? t('sectionHistory.kind_reverted' as never, { version: source.version })

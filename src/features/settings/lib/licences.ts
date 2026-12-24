@@ -1,6 +1,7 @@
 import type { ParseKeys } from 'i18next';
 import { mapDataLicenceEntries } from '@/features/maps/light';
 import { COUNTRY_SOURCE_LICENCE } from '@/shared/format/countrySource.generated';
+import { LICENCE_NOTICES, LICENCE_TEXTS } from './licenceTexts.generated';
 
 export interface LicenseEntry {
   name: string;
@@ -223,6 +224,12 @@ export const LICENSE_DATA: LicenseSection[] = [
         repository: 'https://github.com/eemeli/intl-pluralrules',
       },
       { name: 'd3-shape', license: 'ISC', repository: 'https://github.com/d3/d3-shape' },
+      {
+        name: 'jpeg-js',
+        license: 'BSD-3-Clause',
+        repository: 'https://github.com/jpeg-js/jpeg-js',
+      },
+      { name: 'jsqr', license: 'Apache-2.0', repository: 'https://github.com/cozmo/jsQR' },
       {
         name: '@ubjs/core',
         license: 'MPL-2.0',
@@ -470,11 +477,6 @@ export const LICENSE_DATA: LicenseSection[] = [
       },
       { name: 'jni', license: 'MIT OR Apache-2.0', repository: 'https://github.com/jni-rs/jni-rs' },
       { name: 'oslog', license: 'MIT', repository: 'https://github.com/steven-joruk/oslog' },
-      {
-        name: 'polyline',
-        license: 'MIT',
-        repository: 'https://github.com/georust/polyline',
-      },
     ],
   },
   {
@@ -546,36 +548,18 @@ export const LICENSE_DATA: LicenseSection[] = [
   },
 ];
 
-export const LICENSE_TEXTS: Record<string, string> = {
-  MIT: `Permission is hereby granted, free of charge, to any person obtaining a copy of this software and associated documentation files (the "Software"), to deal in the Software without restriction, including without limitation the rights to use, copy, modify, merge, publish, distribute, sublicense, and/or sell copies of the Software, and to permit persons to whom the Software is furnished to do so, subject to the following conditions:
+/** What an entry shows when it is opened: its copyright lines and the full licence text. */
+interface LicenseNotice {
+  copyright: string[];
+  text: string;
+}
 
-The above copyright notice and this permission notice shall be included in all copies or substantial portions of the Software.
-
-THE SOFTWARE IS PROVIDED "AS IS", WITHOUT WARRANTY OF ANY KIND, EXPRESS OR IMPLIED.`,
-
-  'Apache-2.0': `Licensed under the Apache License, Version 2.0. You may obtain a copy of the License at http://www.apache.org/licenses/LICENSE-2.0`,
-
-  ISC: `Permission to use, copy, modify, and/or distribute this software for any purpose with or without fee is hereby granted, provided that the above copyright notice and this permission notice appear in all copies.`,
-
-  'BSD-3-Clause': `Redistribution and use in source and binary forms, with or without modification, are permitted provided that the conditions in the license are met.`,
-
-  'BSD-2-Clause': `Redistribution and use in source and binary forms, with or without modification, are permitted provided that the conditions in the license are met.`,
-
-  'MPL-2.0': `This Source Code Form is subject to the terms of the Mozilla Public License, v. 2.0. Source code is available at the linked repository.`,
-
-  'Unicode-3.0': `Licensed under the Unicode License Agreement. See https://www.unicode.org/license.txt`,
-
-  Zlib: `This software is provided 'as-is', without any express or implied warranty. Permission is granted to use this software for any purpose.`,
-
-  'CDLA-Permissive-2.0': `Community Data License Agreement - Permissive, Version 2.0. Permits use, modification, and sharing of data.`,
-
-  ODbL: `Open Database License. You are free to share, create, and adapt, as long as you attribute and share-alike.`,
-
-  'CC-BY-NC-SA 4.0': `Creative Commons Attribution-NonCommercial-ShareAlike 4.0 International License.`,
-
-  'Public Domain': `This data is in the public domain and free to use without restriction.`,
-
-  'CC BY 4.0': `Creative Commons Attribution 4.0 International License. You are free to share and adapt the material for any purpose, as long as you give appropriate credit. See https://creativecommons.org/licenses/by/4.0/`,
-
-  'CC0 1.0': `Creative Commons CC0 1.0 Universal Public Domain Dedication. The data may be used for any purpose without restriction. See https://creativecommons.org/publicdomain/zero/1.0/`,
-};
+/**
+ * The notice of an entry, or undefined when no licence file was read for it, in which case the
+ * row links to its repository and does not expand.
+ */
+export function licenseNotice(entry: LicenseEntry): LicenseNotice | undefined {
+  const notice = LICENCE_NOTICES[entry.name];
+  const text = notice ? LICENCE_TEXTS[notice.text] : undefined;
+  return notice && text ? { copyright: notice.copyright, text } : undefined;
+}

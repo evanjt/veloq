@@ -8,7 +8,8 @@ use super::{
 };
 use fitparser::profile::MesgNum;
 use veloq_import::fit::{
-    enum_number, finite_number, for_each_record, max_of, semicircles_to_degrees, sum_of,
+    enum_number, finite_number, for_each_record, for_each_record_keeping_developer, max_of,
+    semicircles_to_degrees, sum_of,
 };
 
 /// The developer field a watch's data field writes on the session message: the
@@ -79,7 +80,7 @@ pub fn parse_fit_set_sides(
 fn exercise_sets(data: &[u8]) -> Result<Vec<FitExerciseSet>, FitParseError> {
     let mut sets = Vec::new();
     let mut set_order: u32 = 0;
-    for_each_record(data, |record| {
+    for_each_record_keeping_developer(data, &[MesgNum::Set], |record| {
         if record.kind() == MesgNum::Set {
             sets.push(exercise_set(record, set_order));
             set_order += 1;
@@ -112,7 +113,7 @@ pub fn parse_fit_watch_lift(data: &[u8]) -> Result<Option<FitWatchLift>, FitPars
     let mut named_session = None;
     let mut active_sets = Vec::new();
     let mut set_order: u32 = 0;
-    for_each_record(data, |record| {
+    for_each_record_keeping_developer(data, &[MesgNum::Set, MesgNum::Session], |record| {
         match record.kind() {
             MesgNum::Set => {
                 let set = exercise_set(record, set_order);
@@ -279,7 +280,13 @@ fn exercise_set(record: &fitparser::FitDataRecord, set_order: u32) -> FitExercis
     let mut timestamp: Option<i64> = None;
     let mut side = None;
 
+    // Developer fields follow the native ones, so a native field's name is read once, first.
+    let mut seen: Vec<&str> = Vec::new();
     for field in record.fields() {
+        if seen.contains(&field.name()) {
+            continue;
+        }
+        seen.push(field.name());
         match field.name() {
             "category" | "exercise_category" => {
                 exercise_category = top_candidate(field.value());

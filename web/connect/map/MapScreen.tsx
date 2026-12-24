@@ -29,7 +29,6 @@ import {
   type Route,
   write,
 } from '../router';
-import { isDarkScheme } from '../appearance';
 import { newSectionAtRoute } from '../sectionsList';
 import { attemptTime, totalClock, dayText, dayTextOf, km } from '../format';
 import { useSportName } from '../names';
@@ -56,7 +55,8 @@ import {
 } from '../ui';
 import { PeriodPicker } from '../ui/PeriodPicker';
 import { LIST_PANE_PROPS } from '../ui/listPane';
-import { MapLayersPanel } from './MapControls';
+import { MapLayersPanel, useMapStyle } from './MapControls';
+import { clearMapChoice } from './mapChoice';
 import { useHeatmapVersion, useMapRead, useSearchDraft, useUnderPoint } from './mapHooks';
 import { MapPane } from './MapPane';
 import { MapTimeline } from './MapTimeline';
@@ -73,7 +73,7 @@ import {
   type UnderPointGroup,
   type UnderPointKind,
 } from './underPoint';
-import { baseForScheme, pagePalette, toneOf, type PageBase } from './style';
+import { pagePalette, toneOf, type PageBase } from './style';
 import {
   ACTIVITY_LIST,
   BANDS,
@@ -90,6 +90,7 @@ import {
   inView,
   isMetricSetting,
   isoDay,
+  keptSeconds,
   mapHash,
   mapQuery,
   monthMarks,
@@ -107,6 +108,7 @@ import {
   within,
   type Box,
   type Colouring,
+  type KeptSeconds,
   type Layer,
   type LineFeature,
   type ListKind,
@@ -146,9 +148,15 @@ export type SpecInput = {
   track?: string | null;
   /**
    * The filtered lines: the map's filters as the phone is asked, the stamp that moves when what
-   * they read changes, and how many activities the filters keep.
+   * they read changes, how many activities the filters keep over the whole period, and the days
+   * the timeline keeps, which the drawn lines are filtered to by their date.
    */
-  tracks?: { ask: object; stamp: number | string; count: number } | null;
+  tracks?: {
+    ask: object;
+    stamp: number | string;
+    count: number;
+    kept: KeptSeconds;
+  } | null;
   /** The chosen activities whose tracks draw, each in the compare colour of its place. */
   chosen?: readonly string[];
   /**
@@ -160,6 +168,20 @@ export type SpecInput = {
 
 /** The most lines the phone draws for one filter; a filter that keeps more draws none. */
 export const TRACKS_CAP = 2000;
+
+/** The layer id prefix of each full track, one layer per activity, named by the activity's id. */
+const FULL_TRACK_PREFIX = 'tracks-full-';
+
+/**
+ * The filter that keeps the lines whose `date` the timeline keeps, both ends as `keptSeconds`
+ * sets them. Null while every day is kept, so no filter is written.
+ */
+function dateFilter(kept: KeptSeconds | null): unknown[] | null {
+  const tests: unknown[][] = [];
+  if (kept?.from != null) tests.push(['>=', ['get', 'date'], kept.from]);
+  if (kept?.upTo != null) tests.push(['<', ['get', 'date'], kept.upTo]);
+  return tests.length > 0 ? ['all', ...tests] : null;
+}
 
 /** The spec for a base and what the phone lists. A layer that is off stays mounted, hidden. */
 export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
@@ -199,6 +221,7 @@ export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
             )}?v=${input.tracks.stamp}`
           : EMPTY_FEATURE_COLLECTION,
     };
+    const keep = dateFilter(input.tracks?.kept ?? null);
     layers.push({
       id: 'tracks',
       type: 'line',
@@ -209,18 +232,19 @@ export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
         'line-width': 3,
         'line-opacity': [...lit, 1, faint],
       },
+      ...(keep ? { filter: keep } : {}),
       visible: on('tracks') && full.length === 0,
     });
     interactiveLayers.push('tracks');
     for (const id of full) {
-      sources[`tracks-full-${id}`] = {
+      sources[`${FULL_TRACK_PREFIX}${id}`] = {
         kind: 'geojson',
         data: `veloq://geo/track/${encodeURIComponent(id)}`,
       };
       layers.push({
-        id: `tracks-full-${id}`,
+        id: `${FULL_TRACK_PREFIX}${id}`,
         type: 'line',
-        source: `tracks-full-${id}`,
+        source: `${FULL_TRACK_PREFIX}${id}`,
         layout: { 'line-cap': 'round', 'line-join': 'round' },
         paint: {
           'line-color': palette.route,
@@ -229,6 +253,7 @@ export function mapSpec(base: PageBase, input: SpecInput): MapSurfaceSpec {
         },
         visible: true,
       });
+      interactiveLayers.push(`${FULL_TRACK_PREFIX}${id}`);
     }
   }
   if (input.methods.includes('geo.sections')) {
@@ -431,7 +456,11 @@ export function MapScreen({
     past: 'refuse',
   });
   const state = useMemo(() => readMapQuery(route), [route]);
-  const base: PageBase = state.base ?? baseForScheme(isDarkScheme());
+  // The address names a base or terrain or it does not; what it does not name is the map style
+  // every other map draws, the kept choice first and then the phone's.
+  const style = useMapStyle();
+  const base: PageBase = state.base ?? style.base;
+  const terrain = state.terrain ?? style.terrain;
   const [hovered, setHovered] = useState<string | null>(null);
   const [view, setView] = useState<Box | null>(null);
   const [zoom, setZoom] = useState<number | null>(state.view?.zoom ?? null);
@@ -483,6 +512,12 @@ export function MapScreen({
   const change = (next: Partial<MapState>) => {
     latest.current = { ...latest.current, ...next };
     commit(latest.current);
+  };
+  // The reset forgets the choice kept in this browser and the base and terrain the address names,
+  // so the map follows the phone's style again, as on the other maps.
+  const resetStyle = () => {
+    clearMapChoice();
+    change({ base: null, terrain: null });
   };
 
   // The read is keyed by value, and the screen is empty while a new read loads. A scrub of the
@@ -555,11 +590,9 @@ export function MapScreen({
     if (isActivity(hovered)) return hovered;
     return selection?.kind === 'activity' ? selection.id : null;
   }, [hovered, selection, everyActivity]);
-  const fullTracks = useMemo(
-    () => fullTrackIds(everyActivity, view, zoom),
-    [everyActivity, view, zoom]
-  );
+  const fullTracks = useMemo(() => fullTrackIds(activities, view, zoom), [activities, view, zoom]);
   const tracksStamp = `${screen?.routeGeneration ?? 0}-${everyActivity.length}`;
+  const kept = useMemo(() => keptSeconds(state.since, state.until), [state.since, state.until]);
   const tracked = useMemo(() => trackedIds(chosen), [chosen]);
   const spec = useMemo(
     () =>
@@ -573,7 +606,7 @@ export function MapScreen({
         colouring: state.colour,
         dim: hovered !== null,
         track: listsTrack ? focused : null,
-        tracks: { ask, stamp: tracksStamp, count: everyActivity.length },
+        tracks: { ask, stamp: tracksStamp, count: everyActivity.length, kept },
         chosen: tracked,
         fullTracks,
       }),
@@ -592,6 +625,7 @@ export function MapScreen({
       ask,
       tracksStamp,
       everyActivity.length,
+      kept,
       tracked,
       fullTracks,
     ]
@@ -687,7 +721,7 @@ export function MapScreen({
   const kindOf = (feature: PickedFeature): 'activity' | 'route' | 'section' =>
     feature.layerId === 'starts'
       ? 'activity'
-      : feature.layerId === 'tracks'
+      : feature.layerId === 'tracks' || feature.layerId.startsWith(FULL_TRACK_PREFIX)
         ? 'activity'
         : feature.layerId === 'routes'
           ? 'route'
@@ -1162,7 +1196,7 @@ export function MapScreen({
               <MapPane
                 label={t('connectPage.screens.map')}
                 base={base}
-                terrain={state.terrain}
+                terrain={terrain}
                 spec={spec}
                 camera={camera}
                 overlays={overlays}
@@ -1207,8 +1241,9 @@ export function MapScreen({
             <MapLayersPanel
               base={base}
               onBase={(choice) => change({ base: choice })}
-              terrain={state.terrain}
-              onTerrain={(terrain) => change({ terrain })}
+              terrain={terrain}
+              onTerrain={(on) => change({ terrain: on })}
+              onReset={resetStyle}
               show={LAYERS.map((layer) => ({
                 id: layer,
                 label: layerLabel(layer),

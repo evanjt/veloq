@@ -10,6 +10,7 @@
 use std::collections::BTreeSet;
 use std::net::{IpAddr, SocketAddr};
 use std::path::PathBuf;
+use std::sync::atomic::{AtomicBool, Ordering};
 use std::sync::{Arc, Mutex, mpsc};
 use std::time::Duration;
 
@@ -114,6 +115,9 @@ fn hello_value(hello: &Hello) -> Value {
 struct Callbacks {
     progress: Option<Py<PyAny>>,
     raised: Option<PyErr>,
+    /// Set by `close`: the transfer reports and asks nothing more of Python,
+    /// so it does not wait for the interpreter `close` holds.
+    stop: Arc<AtomicBool>,
 }
 
 impl Callbacks {
@@ -121,7 +125,7 @@ impl Callbacks {
         let Some(callback) = &self.progress else {
             return;
         };
-        if self.raised.is_some() {
+        if self.raised.is_some() || self.stop.load(Ordering::SeqCst) {
             return;
         }
         let text = event(progress).to_string();
@@ -146,6 +150,9 @@ struct Call {
     method: String,
     params: Value,
     reply: Waiting,
+    /// Set by `ask` when its wait ends, so a call nobody waits for is never
+    /// sent to the phone.
+    withdrawn: Arc<AtomicBool>,
 }
 
 struct Opened {
@@ -222,6 +229,9 @@ struct Link {
     /// Calls queued here, not on `inner`, so that a new ask is never held
     /// behind the one the link is being driven for.
     calls: Arc<Mutex<Vec<Call>>>,
+    /// Set while `close` waits for the lock a transfer holds, which tells the
+    /// transfer to end.
+    stopping: Arc<AtomicBool>,
 }
 
 /// How long the idle service holds the link for one turn.
@@ -244,6 +254,9 @@ fn fail(waiting: Vec<Waiting>, error: &Error) {
 fn take_calls(calls: &Mutex<Vec<Call>>, asks: &mut Asks<Waiting>) {
     if let Ok(mut calls) = calls.lock() {
         for call in calls.drain(..) {
+            if call.withdrawn.load(Ordering::SeqCst) {
+                continue;
+            }
             asks.push(call.reply, call.method, call.params);
         }
     }
@@ -329,13 +342,22 @@ fn serve(inner: &std::sync::Weak<Mutex<Option<Opened>>>, calls: &Mutex<Vec<Call>
 
 impl Link {
     /// Run `step` on the open link, failing once it is closed.
-    fn with<T>(&self, step: impl FnOnce(&mut Opened) -> T) -> PyResult<T> {
-        let mut inner = self
-            .inner
-            .lock()
-            .map_err(|_| failed("an earlier call on this link panicked"))?;
-        let opened = inner.as_mut().ok_or_else(|| failed("the link is closed"))?;
-        Ok(step(opened))
+    ///
+    /// The lock is taken with the interpreter released, since a transfer holds
+    /// it while it waits for the interpreter at its next callback.
+    fn with<T: Send>(
+        &self,
+        py: Python<'_>,
+        step: impl FnOnce(&mut Opened) -> T + Send,
+    ) -> PyResult<T> {
+        py.detach(|| {
+            let mut inner = self
+                .inner
+                .lock()
+                .map_err(|_| failed("an earlier call on this link panicked"))?;
+            let opened = inner.as_mut().ok_or_else(|| failed("the link is closed"))?;
+            Ok(step(opened))
+        })
     }
 }
 
@@ -379,8 +401,8 @@ fn options(wait_limit: Option<f64>) -> PyResult<Options> {
 impl Link {
     /// The phone's answer to the hello: its version, its methods and its
     /// direct address, as JSON text.
-    fn hello(&self) -> PyResult<String> {
-        self.with(|opened| hello_value(&opened.hello).to_string())
+    fn hello(&self, py: Python<'_>) -> PyResult<String> {
+        self.with(py, |opened| hello_value(&opened.hello).to_string())
     }
 
     /// Ask one method with `params`, JSON text, and answer the phone's result
@@ -389,6 +411,7 @@ impl Link {
     fn ask(&self, py: Python<'_>, method: String, params: String) -> PyResult<String> {
         let params: Value = serde_json::from_str(&params).map_err(failed)?;
         let (reply, answer) = mpsc::channel();
+        let withdrawn = Arc::new(AtomicBool::new(false));
         self.calls
             .lock()
             .map_err(|_| failed("an earlier call on this link panicked"))?
@@ -396,10 +419,12 @@ impl Link {
                 method,
                 params,
                 reply,
+                withdrawn: Arc::clone(&withdrawn),
             });
         let inner = &self.inner;
-        py.detach(move || await_reply(&answer, ASK_DEADLINE, || inner.is_poisoned()))
-            .map_err(failed)
+        let reply = py.detach(move || await_reply(&answer, ASK_DEADLINE, || inner.is_poisoned()));
+        withdrawn.store(true, Ordering::SeqCst);
+        reply.map_err(failed)
     }
 
     /// Scan `paths` here, send the phone only the rides it does not hold, show
@@ -418,16 +443,17 @@ impl Link {
         let mut callbacks = Callbacks {
             progress,
             raised: None,
+            stop: Arc::clone(&self.stopping),
         };
-        let outcome = py.detach(|| {
-            self.with(|opened| {
+        let outcome = {
+            self.with(py, |opened| {
                 settle(opened);
                 still_up(opened)?;
                 let outcome = import_paths(opened, &paths, &confirm, &mut callbacks, options);
                 opened.ended |= disconnected(&outcome);
                 outcome
             })
-        })?;
+        }?;
         callbacks.finish(outcome).map(|summary| summary.to_string())
     }
 
@@ -448,9 +474,10 @@ impl Link {
         let mut callbacks = Callbacks {
             progress,
             raised: None,
+            stop: Arc::clone(&self.stopping),
         };
-        let outcome = py.detach(|| {
-            self.with(|opened| {
+        let outcome = {
+            self.with(py, |opened| {
                 settle(opened);
                 still_up(opened)?;
                 let exported = write_atomic(
@@ -472,20 +499,26 @@ impl Link {
                     "rides": exported.rides,
                 }))
             })
-        })?;
+        }?;
         callbacks.finish(outcome).map(|summary| summary.to_string())
     }
 
     /// Whether a connection to the phone is open now. False between a loss
     /// and the next ask, which opens a new one.
-    fn is_open(&self) -> PyResult<bool> {
-        self.with(|opened| opened.link.open.is_some())
+    fn is_open(&self, py: Python<'_>) -> PyResult<bool> {
+        self.with(py, |opened| opened.link.open.is_some())
     }
 
     /// Close the connection, ending the asks still waiting on it. A later call
     /// reconnects.
-    fn close(&self) -> PyResult<()> {
-        self.with(|opened| {
+    ///
+    /// A transfer running meanwhile is told to stop first, so close does not
+    /// wait out an import that is itself waiting on the interpreter.
+    fn close(&self, py: Python<'_>) -> PyResult<()> {
+        self.stopping.store(true, Ordering::SeqCst);
+        let stopping = Arc::clone(&self.stopping);
+        self.with(py, |opened| {
+            stopping.store(false, Ordering::SeqCst);
             opened.link.open = None;
             take_calls(&self.calls, &mut opened.asks);
             fail(opened.asks.drop_all(), &Error::Lost(None));
@@ -541,9 +574,13 @@ fn import_paths(
         return Ok(summary);
     }
     let mut raised = None;
+    let stop = Arc::clone(&callbacks.stop);
     let driven = driver.import(
         &path,
         |preview| {
+            if stop.load(Ordering::SeqCst) {
+                return false;
+            }
             let text = preview.to_string();
             Python::attach(|py| {
                 confirm
@@ -700,7 +737,11 @@ fn open(
     let calls = Arc::new(Mutex::new(Vec::new()));
     let queued = Arc::clone(&calls);
     std::thread::spawn(move || serve(&weak, &queued));
-    Ok(Link { inner, calls })
+    Ok(Link {
+        inner,
+        calls,
+        stopping: Arc::new(AtomicBool::new(false)),
+    })
 }
 
 fn now() -> i64 {
@@ -862,5 +903,34 @@ mod tests {
         assert!(!keeps::<Value>(&Err(Error::Lost(None))));
         assert!(keeps::<Value>(&Ok(Value::Null)));
         assert!(keeps::<Value>(&Err(Error::Remote("no such method".into()))));
+    }
+
+    /// Scenario: a call waited for 90 seconds, gave up, and was withdrawn while
+    /// an import held the link. Expected behaviour: when the transfer ends and
+    /// the queue is taken, that call is not sent; one still waited for is.
+    #[test]
+    fn a_call_whose_wait_has_ended_is_not_taken_onto_the_asks() {
+        let (gone, _gone_answer) = mpsc::channel();
+        let (kept, _kept_answer) = mpsc::channel();
+        let withdrawn = Arc::new(AtomicBool::new(false));
+        let calls = Mutex::new(vec![
+            Call {
+                method: "sections.rename".into(),
+                params: json!({}),
+                reply: gone,
+                withdrawn: Arc::clone(&withdrawn),
+            },
+            Call {
+                method: "activities.list".into(),
+                params: json!({}),
+                reply: kept,
+                withdrawn: Arc::new(AtomicBool::new(false)),
+            },
+        ]);
+        withdrawn.store(true, Ordering::SeqCst);
+        let mut asks = Asks::default();
+        take_calls(&calls, &mut asks);
+        assert!(calls.lock().unwrap().is_empty());
+        assert_eq!(asks.drop_all().len(), 1);
     }
 }

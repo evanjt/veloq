@@ -135,6 +135,10 @@ pub enum EntryKind {
     /// A TCX file held beside the ride's original, numbered with the other extras.
     #[serde(rename = "extra-original.tcx")]
     ExtraOriginalTcx(u16),
+    /// A health session's text held beside the ride's original, numbered with the
+    /// other extras. It is JSON, as [`EntryKind::OriginalHealth`] is.
+    #[serde(rename = "extra-original.health.json")]
+    ExtraOriginalHealth(u16),
     /// The recording as a GPX file, for a ride whose kept original is one. A
     /// pack written before this kind holds every original as `original.fit`.
     #[serde(rename = "original.gpx")]
@@ -158,6 +162,7 @@ impl EntryKind {
             EntryKind::ExtraOriginalFit(n) => format!("original-{n}.fit"),
             EntryKind::ExtraOriginalGpx(n) => format!("original-{n}.gpx"),
             EntryKind::ExtraOriginalTcx(n) => format!("original-{n}.tcx"),
+            EntryKind::ExtraOriginalHealth(n) => format!("original-{n}.health.json"),
             EntryKind::OriginalGpx => "original.gpx".to_string(),
             EntryKind::OriginalTcx => "original.tcx".to_string(),
             EntryKind::OriginalHealth => "original.health.json".to_string(),
@@ -178,15 +183,35 @@ impl EntryKind {
     }
 
     /// The kind that holds the `n`th file beside a ride's original, of `format`
-    /// (`fit`, `gpx` or `tcx`), and `None` for a format a pack has no entry for.
+    /// (`fit`, `gpx`, `tcx` or `health`), and `None` for a format a pack has no
+    /// entry for.
     #[must_use]
     pub fn extra_of_format(format: &str, n: u16) -> Option<EntryKind> {
         match format {
             "fit" => Some(EntryKind::ExtraOriginalFit(n)),
             "gpx" => Some(EntryKind::ExtraOriginalGpx(n)),
             "tcx" => Some(EntryKind::ExtraOriginalTcx(n)),
+            "health" => Some(EntryKind::ExtraOriginalHealth(n)),
             _ => None,
         }
+    }
+
+    /// The kind a file beside a ride's original is, from the name [`Self::file_name`]
+    /// gives it, `None` for any other name. The inverse of `file_name` for the
+    /// extras, so a listing's names are read back through the same owner that wrote
+    /// them.
+    #[must_use]
+    pub fn extra_named(name: &str) -> Option<EntryKind> {
+        let number = name
+            .strip_prefix("original-")?
+            .split('.')
+            .next()?
+            .parse::<u16>()
+            .ok()?;
+        ["fit", "gpx", "tcx", "health"]
+            .into_iter()
+            .filter_map(|format| EntryKind::extra_of_format(format, number))
+            .find(|kind| kind.file_name() == name)
     }
 
     /// The number and format of the file an entry holds beside the original,
@@ -197,7 +222,13 @@ impl EntryKind {
             EntryKind::ExtraOriginalFit(n) => Some((n, "fit")),
             EntryKind::ExtraOriginalGpx(n) => Some((n, "gpx")),
             EntryKind::ExtraOriginalTcx(n) => Some((n, "tcx")),
-            _ => None,
+            EntryKind::ExtraOriginalHealth(n) => Some((n, "health")),
+            EntryKind::OriginalFit
+            | EntryKind::OriginalGpx
+            | EntryKind::OriginalTcx
+            | EntryKind::OriginalHealth
+            | EntryKind::StreamsBin
+            | EntryKind::ActivityFit => None,
         }
     }
 
@@ -214,7 +245,8 @@ impl EntryKind {
             | EntryKind::ActivityFit
             | EntryKind::ExtraOriginalFit(_)
             | EntryKind::ExtraOriginalGpx(_)
-            | EntryKind::ExtraOriginalTcx(_) => None,
+            | EntryKind::ExtraOriginalTcx(_)
+            | EntryKind::ExtraOriginalHealth(_) => None,
         }
     }
 

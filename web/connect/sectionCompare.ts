@@ -6,7 +6,7 @@
 import type { ParseKeys } from 'i18next';
 
 import { readIds, writeIds } from './compare';
-import { attemptTime, km, localDateTime } from './format';
+import { attemptTime, dayText, km } from './format';
 import type { Detail, Performance } from './sectionDetail';
 
 export const MAX_SECTIONS = 4;
@@ -68,8 +68,6 @@ export type FigureRow = { key: FigureKey; label: ParseKeys; cells: FigureCell[] 
 const finite = (value: number | null | undefined): value is number =>
   typeof value === 'number' && Number.isFinite(value);
 
-const date = (seconds: number) => localDateTime(seconds * 1000);
-
 const SPECS: {
   key: FigureKey;
   label: ParseKeys;
@@ -109,7 +107,7 @@ const SPECS: {
     key: 'recordDate',
     label: 'connectPage.routes.records',
     value: (f) => f.recordDate,
-    text: date,
+    text: dayText,
     best: null,
   },
 ];

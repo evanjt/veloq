@@ -11,6 +11,7 @@ import { NOT_CONNECTED, STATUS, waitingKey, type PairView } from '../connection'
 import type { Notice, State } from '../link';
 import { ReadError, type ReadState } from '../query';
 import { toQR } from '../qr';
+import type { Woken } from '../wake';
 import { Alert } from '../ui/Alert';
 import { Button } from '../ui/Button';
 import { EmptyState, ErrorState, Skeleton, type SkeletonShape } from '../ui/States';
@@ -157,10 +158,16 @@ function drawCode(canvas: HTMLCanvasElement, text: string) {
 export function LinkBanner({
   state,
   onRetry,
+  onNotify,
+  woken,
   resting,
 }: {
   state: State;
   onRetry: () => void;
+  /** Ask the phone for a notification, offered once the athlete put it away or the wait ran long. */
+  onNotify?: () => void;
+  /** What the page knows of the wake it sent. */
+  woken?: Pick<Woken, 'answer'> | null;
   /** The page stopped trying after a long wait, and the retry starts it again. */
   resting?: boolean;
 }) {
@@ -178,6 +185,18 @@ export function LinkBanner({
       <Button id="link-retry" variant="secondary" size="sm" onClick={onRetry}>
         {t('connectPage.link.retry')}
       </Button>
+      {onNotify && state.name === 'waiting' && (state.reason !== undefined || state.long) ? (
+        <>
+          <Button id="link-notify" variant="secondary" size="sm" onClick={onNotify}>
+            {t('connectPage.sync.notifyPhone')}
+          </Button>
+          {woken?.answer === 'sent' ? (
+            <span id="link-notify-answer">{t('connectPage.sync.notifySent')}</span>
+          ) : woken?.answer === 'refused' ? (
+            <span id="link-notify-answer">{t('connectPage.sync.notifyRefused')}</span>
+          ) : null}
+        </>
+      ) : null}
     </div>
   );
 }

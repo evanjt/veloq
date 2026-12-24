@@ -126,7 +126,7 @@ function RecordingDetailScreenContent() {
   const handleShare = useCallback(async () => {
     if (!entry || !recordingActions(entry, uploadingId).canShare) return;
     try {
-      setFitAvailable(await shareRecordingFit(entry));
+      setFitAvailable(await shareRecordingFit(entry, t));
     } catch (error) {
       informShareFailed(error, t);
     }

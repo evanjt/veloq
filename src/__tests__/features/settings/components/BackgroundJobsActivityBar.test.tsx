@@ -10,6 +10,7 @@ import {
   FfiJobControl,
   FfiJobGroup,
   FfiJobState,
+  FfiFailedKind,
   FfiJobWait,
   FfiRunEnd,
   settings,
@@ -1401,6 +1402,7 @@ describe('BackgroundJobPage', () => {
         name: `Ride ${from + i}`,
         startDateLocal: '2026-03-14T08:00:00',
         sport: 'Ride',
+        kind: FfiFailedKind.Activity,
       }));
     }
 
@@ -1408,6 +1410,7 @@ describe('BackgroundJobPage', () => {
       failureActivities.mockReset();
       failureActivities.mockReturnValue([]);
       jobCommand.mockReset();
+      mockNavigateTo.mockReset();
     });
 
     it('draws a row a reason with its count, largest first, and none when no error stands', async () => {
@@ -1462,6 +1465,40 @@ describe('BackgroundJobPage', () => {
       expect(tree.getByTestId('job-error-activity-i-1')).toHaveTextContent(/Ride 1/);
       await fireEvent.press(tree.getByTestId('job-error-activity-i-1'));
       expect(mockNavigateTo).toHaveBeenCalledWith('/activity/i-1');
+    });
+
+    it('draws a file or a Garmin ride as a row that opens nothing', async () => {
+      failureActivities.mockReturnValue([
+        {
+          activityId: 'rides/b.fit',
+          name: 'b.fit',
+          startDateLocal: '',
+          sport: '',
+          kind: FfiFailedKind.File,
+        },
+        {
+          activityId: '4411',
+          name: '',
+          startDateLocal: '',
+          sport: '',
+          kind: FfiFailedKind.GarminRide,
+        },
+      ]);
+      getJobDetailData.mockReturnValue(detail());
+      const tree = await render(
+        <JobErrorActivities job="collectionImport" reason="unreadableFile" />
+      );
+
+      expect(tree.getByTestId('job-error-activity-rides/b.fit')).toHaveTextContent('b.fit');
+      await fireEvent.press(tree.getByTestId('job-error-activity-rides/b.fit'));
+      expect(tree.getByTestId('job-error-activity-4411')).toHaveTextContent(
+        'Garmin activity 4411'
+      );
+      expect(tree.getByTestId('job-error-activity-4411')).toHaveTextContent(
+        'Never stored on this device'
+      );
+      await fireEvent.press(tree.getByTestId('job-error-activity-4411'));
+      expect(mockNavigateTo).not.toHaveBeenCalled();
     });
 
     it('asks for the next page after the last row once, and stops on a short page', async () => {

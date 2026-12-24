@@ -1,4 +1,3 @@
-import { epochDayKeyUtc } from '@/shared/format/format';
 import { DEFAULT_ACTIVITY_DAYS } from '@/shared/native/activityWindow.generated';
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 
@@ -19,14 +18,16 @@ export function defaultWindowOldest(today: Date): string {
 /**
  * Opens the sync range at the window the athlete asked the device to hold. The oldest stored
  * activity is not that: a ride kept only because a section or record names it can be years
- * older, and a range opened at its date downloads the whole span in between.
+ * older, and a range opened at its date downloads the whole span in between. The newest end
+ * is always today and no stored day moves it: the last stored day can lag by weeks after a
+ * break, and a track pass bounded by it skips every activity since.
  */
 export function seedSyncRange(
   stats: LaunchWindowStats | undefined,
-  initialiseRange: (oldest: string, newest: string) => void
+  initialiseRange: (oldest: string) => void
 ): boolean {
   if (!stats?.newestDate || !stats.activityWindowOldest) return false;
-  initialiseRange(stats.activityWindowOldest, epochDayKeyUtc(Number(stats.newestDate)));
+  initialiseRange(stats.activityWindowOldest);
   return true;
 }
 

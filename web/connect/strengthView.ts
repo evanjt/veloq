@@ -125,7 +125,7 @@ const identifier = (text: string): number | null => {
 export function exerciseOf(id: string | null): ExerciseIdentity | null {
   if (id === null) return null;
   const [first, second, ...rest] = id.split('.');
-  const category = identifier(first);
+  const category = identifier(first ?? '');
   const name = second === undefined ? null : identifier(second);
   if (category === null || rest.length > 0 || (second !== undefined && name === null)) return null;
   return { category, name };

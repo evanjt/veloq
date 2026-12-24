@@ -20,19 +20,19 @@ function PermissionUpgradeBannerInner() {
   const dismissBanner = useUploadPermissionStore((s) => s.dismissBanner);
   const { upgradePermissions, isUpgrading, error, offersApiKey } = usePermissionUpgrade();
   const apiKey = useSwitchToApiKey();
-  const failure = error ?? apiKey.error;
 
   // Only show for OAuth users without confirmed write permission, and not dismissed
   if (!sourceFor({ authMethod })?.can.scoped || hasWritePermission === true || bannerDismissed)
     return null;
 
   return (
+    <>
     <InlineNotice
       testID="permission-upgrade-banner"
       tone="warning"
       icon="shield-lock-outline"
       title={t('recording.permissionNeeded', 'Permission needed to upload activities')}
-      detail={failure}
+      detail={error}
       action={
         <>
           <GrantAccessButton onPress={upgradePermissions} loading={isUpgrading} small />
@@ -42,6 +42,8 @@ function PermissionUpgradeBannerInner() {
       onDismiss={dismissBanner}
       style={styles.container}
     />
+    {apiKey.keySheet}
+    </>
   );
 }
 

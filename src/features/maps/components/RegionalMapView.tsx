@@ -61,11 +61,14 @@ import {
   type SpiderState,
 } from './regional';
 import {
+  activityMarksData,
   buildRegionalLayers,
   buildRegionalSources,
   REGIONAL_INTERACTIVE_LAYERS,
   selectedRouteColor,
 } from '../lib/regionalMapLayerSpecs';
+import type { OpeningFrame } from '../lib/openingFrame';
+import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import {
   EMPTY_FEATURE_COLLECTION,
   boundsOfLngLat,
@@ -84,14 +87,13 @@ import { useSetOwnParams } from '@/shared/app/useSetOwnParams';
 /**
  * Global map of every activity, clustered.
  *
- * Two things keep pan and zoom smooth with thousands of points:
+ * Two things keep pan, zoom and filtering smooth with thousands of points:
  *
- * 1. Activity centres are computed once in useRegionalMapCamera, so no format
- *    detection runs per frame.
+ * 1. The marks are the engine's, fetched by the page at the URL the map read
+ *    names, so no filter change builds or serialises a point here.
  *
- * 2. The marker collection never depend on selection. Selection is
- *    a paint expression over the selected id, so choosing an activity does not
- *    re-upload the point set.
+ * 2. Colour, age and selection are paint expressions over each mark's family,
+ *    date and id, so a selection or a theme change re-uploads nothing.
  */
 /** The control column's width from the map's right edge, which a fit keeps clear of. */
 const MAP_TAB_CONTROL_FOOTPRINT = MAP_CONTROL_EDGE + MAP_CONTROL_SIZE;
@@ -108,6 +110,10 @@ export interface RegionalMapViewProps {
   useJobsMark?: () => MapJobsMark | null;
   /** Activities to display */
   activities: ActivityBoundsItem[];
+  /** The engine's key for the activities' marks, which the page fetches by URL */
+  marksKey?: string | undefined;
+  /** Where the engine opens the map over the activities, null while there are none */
+  openingFrame?: OpeningFrame | null;
   /** The engine's name for the filter the heatmap is drawn under; none draws the whole library */
   heatmapToken?: string | undefined;
   /** Routes the map can draw, which decides whether the routes button shows */
@@ -150,6 +156,8 @@ export function RegionalMapView({
   useActivityPreview = withoutActivityPreview,
   useJobsMark = withoutJobsMark,
   activities,
+  marksKey,
+  openingFrame = null,
   routeCount = 0,
   routeLines,
   sectionCount = 0,
@@ -168,10 +176,11 @@ export function RegionalMapView({
   const { t } = useTranslation();
   const { getGlobalMapStyle, setGlobalMapStyle } = useMapPreferences();
   const insets = useSafeAreaInsets();
-  const [chosenStyle, setMapStyleLocal] = useState<MapStyleChoice>(getGlobalMapStyle());
+  // The preferences are the one owner of the chosen style. The map reads them on every render
+  // and writes only them, so a change made in Settings reaches a tab that is already open.
+  const chosenStyle: MapStyleChoice = getGlobalMapStyle();
   const chooseStyle = useCallback(
     (next: MapStyleType) => {
-      setMapStyleLocal(next);
       setGlobalMapStyle(next);
     },
     [setGlobalMapStyle]
@@ -269,9 +278,15 @@ export function RegionalMapView({
   const { camera: initialCamera, restored: cameraRestored } =
     useInitialRegionalCamera(cameraOnBlur);
 
-  // Camera, bounds, and pre-computed activity centers
-  const { activityCenters, mapCenter, currentZoomRef, currentCenterRef, markUserInteracted } =
-    useRegionalMapCamera({ activities, surfaceRef, cameraRestored, overviewPadding });
+  // Camera and bounds, from the frame the engine found over the kept activities
+  const { mapCenter, currentZoomRef, currentCenterRef, markUserInteracted } =
+    useRegionalMapCamera({
+      openingFrame,
+      surfaceRef,
+      cameraRestored,
+      initialCamera,
+      overviewPadding,
+    });
 
   // Imagery is judged once, at the ground the map opens on, and not again on pan.
   const imagerySharp = useOpenImagerySharp(mapCenter ?? null);
@@ -300,14 +315,18 @@ export function RegionalMapView({
   // The heat steps as the layer draws them on this base.
   const heatKeyColours = heatmapKeyColours(mapStyle);
 
-  // Camera position for satellite attribution (updated by onCameraSettled callback, not on every gesture)
+  // The camera the satellite credit is read at. It is the view the map last settled at on whatever
+  // base it drew, and the view it opened on until then, so a switch to satellite names the ground
+  // under the athlete rather than the cluster the map opened on.
   const [cameraForAttribution, setCameraForAttribution] = useState<{
     center: [number, number];
     zoom: number;
     bounds?: LngLatBounds;
-  } | null>(null);
+  } | null>(() =>
+    cameraRestored ? { center: initialCamera.center, zoom: initialCamera.zoom } : null
+  );
 
-  // Initialise satellite attribution from mapCenter when activities load
+  // Until a camera is known, satellite attribution starts from mapCenter when activities load
   useEffect(() => {
     if (mapCenter && !cameraForAttribution) {
       setCameraForAttribution({
@@ -317,9 +336,6 @@ export function RegionalMapView({
     }
   }, [mapCenter, cameraForAttribution, currentZoomRef]);
 
-  // Stable callback for camera settle notifications (uses ref to avoid dep changes)
-  const mapStyleRef = useRef(mapStyle);
-  mapStyleRef.current = mapStyle;
   // Where the surface was when the tab lost focus, so the rebuild on the way
   // back opens there. Null until the camera has actually settled once, which
   // leaves the first mount to the fit.
@@ -334,16 +350,26 @@ export function RegionalMapView({
       // camera the ground under this view is drawn last on a fresh install.
       // `center` is [longitude, latitude], MapLibre's order.
       reportHeatmapView(center, zoom);
-      if (mapStyleRef.current === 'satellite') {
-        setCameraForAttribution({
-          center,
-          zoom,
-          ...(bounds ? { bounds } : {}),
-        });
-      }
+      // Recorded on every base, not only satellite: the credit for a switch to satellite is read
+      // at the last settle, and no pan follows a style change to correct it.
+      setCameraForAttribution({
+        center,
+        zoom,
+        ...(bounds ? { bounds } : {}),
+      });
     },
     []
   );
+
+  // A restored camera gets no fit and no region event, so the view it opens on is
+  // reported here once, as a settle would report it. The tile pass and the attribution
+  // then learn the opening view too. The cluster counts are asked for now, since the page
+  // answers nothing until it is ready and no region event follows a restore.
+  const handleMapReady = useCallback(() => {
+    markUserInteracted();
+    if (cameraRestored) handleCameraSettled(initialCamera.center, initialCamera.zoom);
+    clusterOverlayRef.current?.refresh();
+  }, [markUserInteracted, cameraRestored, initialCamera, handleCameraSettled]);
 
   // Dynamic attribution based on visible satellite sources at current location.
   // Shared with ActivityMapView via `computeAttribution` so both maps stay in sync
@@ -424,14 +450,16 @@ export function RegionalMapView({
   // activity this map lists is a catalogue row, so the engine holds its track.
   const selectedTrackUrl = useStoredTrackUrl(selected?.activity.id, !!selected);
 
-  // All GeoJSON data for map layers
-  const { markersGeoJSON, userLocationGeoJSON, routeGeoJSON, routeHasData } = useMapGeoJSON({
-    allActivities: activities,
-    activityCenters,
+  // The page fetches the marks itself, so a read that keeps what the last one kept hands it
+  // the same URL and nothing is sent.
+  const markersGeoJSON = useMemo(() => activityMarksData(marksKey), [marksKey]);
+  // The marks fade by their age against one clock read per mount, so a layer rebuild does not
+  // move every opacity stop by the seconds since the last.
+  const [nowWallSeconds] = useState(() => localWallClockToEpochSeconds(new Date(Date.now())));
+  const { userLocationGeoJSON, routeGeoJSON, routeHasData } = useMapGeoJSON({
     userLocation,
     selected,
     selectedTrackUrl,
-    isDark,
   });
 
   // The markers are drawn into the canvas, so a link names the activity whose
@@ -639,6 +667,8 @@ export function RegionalMapView({
         selectedSectionId: selectedSection?.id ?? null,
         selectedRouteId: selectedRoute?.routeId ?? null,
         routeColor,
+        isDark,
+        nowWallSeconds,
         terrain: show3D,
         chooserEmphasis: emphasis,
         chooserTap,
@@ -659,6 +689,8 @@ export function RegionalMapView({
       selectedSection,
       selectedRoute,
       routeColor,
+      isDark,
+      nowWallSeconds,
       show3D,
     ]
   );
@@ -696,7 +728,7 @@ export function RegionalMapView({
           layers={layers}
           interactiveLayers={REGIONAL_INTERACTIVE_LAYERS}
           terrain={terrain}
-          onMapReady={markUserInteracted}
+          onMapReady={handleMapReady}
           onPress={handleSurfacePress}
           onRegionIsChanging={handleRegionIsChanging}
           onRegionDidChange={handleRegionDidChange}
@@ -708,7 +740,11 @@ export function RegionalMapView({
       {/* Accessibility and test handle for cluster counts. Invisible to users -
           the map draws the glyphs itself, inside a canvas nothing else can see. */}
       {isMapFocused ? (
-        <ClusterCountOverlay surfaceRef={surfaceRef} ref={clusterOverlayRef} />
+        <ClusterCountOverlay
+          surfaceRef={surfaceRef}
+          ref={clusterOverlayRef}
+          drawnKey={`${marksKey ?? ''}:${showActivities}`}
+        />
       ) : null}
 
       {/* Same idea for the sections layer: something outside the canvas that

@@ -79,6 +79,29 @@ describe('leftovers after Delete library', () => {
     ]);
   });
 
+  it('reports a heatmap tile of the athlete left in the cache, and passes the two root files', () => {
+    const real: Rules = JSON.parse(
+      fs.readFileSync(path.join(REPO, 'scripts/wipe-leftover-allowlist.json'), 'utf8')
+    );
+    expect(
+      judge({ 'cache/heatmap-tiles/14/8580/5737.png': 'png' }, [], real).left
+    ).toEqual(['left after Delete library (path): cache/heatmap-tiles/14/8580/5737.png']);
+    expect(
+      judge({ 'cache/heatmap-tiles/version.txt': '3', 'cache/heatmap-tiles/.dirty': '' }, [], real)
+        .left
+    ).toEqual([]);
+  });
+
+  it('reports a key-value store key the app does not write back', () => {
+    const real: Rules = JSON.parse(
+      fs.readFileSync(path.join(REPO, 'scripts/wipe-leftover-allowlist.json'), 'utf8')
+    );
+    expect(judge({}, ['RKStorage:veloq-theme-preference'], real).left).toEqual([]);
+    expect(judge({}, ['RKStorage:veloq-unowned-recording-owner'], real).left).toEqual([
+      'left after Delete library (key): RKStorage:veloq-unowned-recording-owner',
+    ]);
+  });
+
   it('passes a clean pull, with a marker only in an exempt recording', () => {
     const result = judge(
       {

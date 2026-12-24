@@ -198,8 +198,12 @@ pub(crate) trait PullStore: Send + Sync {
     /// Follow the name, and the sport when Garmin's type for it changed, of the
     /// listed activities the library holds under their Garmin keys. What the
     /// athlete edited in Veloq is left. A held activity absent from the list is
-    /// never removed.
-    fn follow(&self, listed: &[&ListedActivity]);
+    /// never removed. Answers how many rows changed.
+    fn follow(&self, listed: &[&ListedActivity]) -> usize;
+    /// Tell the feed that a window changed rides the library already held: a
+    /// join that took figures or a track, or a followed name or sport. Called
+    /// once for the window, and only when something changed.
+    fn changed(&self);
     /// Work out what the rides stored since the last call owe the library,
     /// once for all of them.
     fn finish(&self, keys: &[String]);
@@ -302,8 +306,12 @@ impl PullStore for InstallStore {
         super::ingest::ingest_typed(self.0, listed)
     }
 
-    fn follow(&self, listed: &[&ListedActivity]) {
-        super::ingest::follow_listed(self.0, listed);
+    fn follow(&self, listed: &[&ListedActivity]) -> usize {
+        super::ingest::follow_listed(self.0, listed)
+    }
+
+    fn changed(&self) {
+        crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
     }
 
     fn finish(&self, keys: &[String]) {
@@ -396,12 +404,7 @@ pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<H
             held.insert(id);
         }
     }
-    let mut joined = conn.prepare_cached("SELECT gone_key FROM merged_rides")?;
-    for gone in joined.query_map([], |row| row.get::<_, String>(0))? {
-        if let Some(id) = crate::persistence::origin::garmin_id_of_source_key(&gone?) {
-            held.insert(id);
-        }
-    }
+    held.extend(crate::persistence::ride_sources::merged_garmin_ids(conn)?);
     Ok(held)
 }
 
@@ -536,6 +539,11 @@ pub(crate) fn body_is_from_garmin(raw: &str) -> bool {
 
 /// How a failed Garmin call ends the pass, or `None` when only the ride it
 /// was for is lost.
+/// Whether a failed call ends the pass, as [`halt_of`] says.
+pub(super) fn ends_pass(e: &GarminError) -> bool {
+    halt_of(e).is_some()
+}
+
 fn halt_of(e: &GarminError) -> Option<Halt> {
     match e {
         GarminError::KeyRejected | GarminError::KeyMalformed => Some(Halt::KeyRejected),
@@ -685,6 +693,9 @@ async fn pull_window(
     let mut stored_keys: Vec<String> = Vec::new();
     let mut stored_rides: Vec<&ListedActivity> = Vec::new();
     let mut followed: Vec<&ListedActivity> = Vec::new();
+    // Whether a ride joined one the library already held, which can change the
+    // row's figures, track, laps and sets without storing a new one.
+    let mut joined = false;
     let mut failures = 0u32;
     // Rides whose download failed in this pass, with the count they held
     // before it, so a pass that halts on an outage can hand the counts back.
@@ -771,7 +782,8 @@ async fn pull_window(
                 failures = 0;
                 skipped.remove(&ride.activity_id);
             }
-            Ok(Ingested::AlreadyStored | Ingested::Linked { .. }) => {
+            Ok(ingested @ (Ingested::AlreadyStored | Ingested::Linked { .. })) => {
+                joined |= matches!(ingested, Ingested::Linked { .. });
                 failures = 0;
                 skipped.remove(&ride.activity_id);
             }
@@ -789,13 +801,19 @@ async fn pull_window(
             }
         }
     }
-    if !followed.is_empty() {
-        store.follow(&followed);
-    }
+    let renamed = if followed.is_empty() {
+        0
+    } else {
+        store.follow(&followed)
+    };
     if walk.counts_skips && skipped != before {
         write_skipped(store, &skipped);
     }
-    if !stored_keys.is_empty() {
+    if stored_keys.is_empty() {
+        if joined || renamed > 0 {
+            store.changed();
+        }
+    } else {
         store.finish(&stored_keys);
         for ride in &stored_rides {
             if store.announce(ride) {
@@ -1012,13 +1030,23 @@ async fn pull_wellness_days(
     to: NaiveDate,
 ) -> Result<Option<NaiveDate>, Halt> {
     let day = |d: NaiveDate| d.format("%Y-%m-%d").to_string();
-    let days = client
+    let answer = client
         .wellness_days(&day(from), &day(to), dispatch())
         .await
         .map_err(|e| halt_of(&e).unwrap_or(Halt::Unreachable))?;
-    let days: Vec<GarminDay> = days.into_iter().filter(holds_a_figure).collect();
+    let days: Vec<GarminDay> = answer.days.into_iter().filter(holds_a_figure).collect();
     if !days.is_empty() && !store.store_vitals(&days) {
         return Err(Halt::Unstorable);
+    }
+    if !answer.failed.is_empty() {
+        // What the answers that came back gave is kept. The days the failed
+        // kinds owe are asked for again, so the caller's checkpoint stays
+        // where it was.
+        log::warn!(
+            "veloqrs: [garmin] wellness answers failed and are owed: {}",
+            answer.failed.join(", ")
+        );
+        return Err(Halt::Unreachable);
     }
     Ok(days
         .iter()
@@ -1057,9 +1085,21 @@ async fn pull_trailing_wellness(
         .map_or(week_from, |mark| mark.min(week_from))
         .max(look_back);
     let newest = pull_wellness_days(client, store, from, today).await?;
-    if let Some(newest) = newest {
-        let mark = date_setting(store, WELLNESS_WATERMARK).map_or(newest, |mark| mark.max(newest));
-        set_date(store, WELLNESS_WATERMARK, mark);
+    let held = date_setting(store, WELLNESS_WATERMARK);
+    match (newest, held) {
+        (Some(newest), held) => {
+            set_date(
+                store,
+                WELLNESS_WATERMARK,
+                held.map_or(newest, |m| m.max(newest)),
+            );
+        }
+        // A pass that asked and found no figure still answered for its days,
+        // so the next starts from the first of them. Without a mark it would
+        // start from its own trailing week, and the days between the two
+        // would be asked for by nobody.
+        (None, None) => set_date(store, WELLNESS_WATERMARK, from),
+        (None, Some(_)) => {}
     }
     Ok(())
 }

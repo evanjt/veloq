@@ -9,6 +9,7 @@
 import { useEffect, useState } from 'react';
 import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'react-test-renderer';
 
+import { saveText } from '../../../web/connect/download';
 import { exportRequestOf } from '../../../web/connect/exportBuilder';
 import { FeedPage } from '../../../web/connect/pages/Feed';
 import { parse } from '../../../web/connect/router';
@@ -34,6 +35,7 @@ jest.mock('react-i18next', () => ({
 jest.mock('../../../web/connect/download', () => ({
   ...jest.requireActual('../../../web/connect/download'),
   saveBytes: jest.fn(),
+  saveText: jest.fn(),
 }));
 
 const results = demoResults() as unknown as Record<string, unknown>;
@@ -44,12 +46,14 @@ const ROWS = Array.from({ length: MATCHES }, (_, at) => ({
   id: `ride-${at}`,
 }));
 
+let editCard: ((row: ReturnType<typeof card>) => ReturnType<typeof card>) | null = null;
+
 const handler = (method: string, params: object) => {
   if (method === 'feed.page') {
     const { offset, limit } = params as { offset: number; limit: number };
     const slice = ROWS.slice(offset, offset + Math.min(limit, PAGE));
     return {
-      cards: slice.map(card),
+      cards: slice.map(card).map((row) => (editCard ? editCard(row) : row)),
       previews: [],
       hasMore: offset + slice.length < MATCHES,
       matchedCount: MATCHES,
@@ -193,6 +197,39 @@ describe('select all on a paged feed', () => {
     });
     await settle();
     expect(exportedIds(stand)).toHaveLength(PAGE - 1);
+    root.unmount();
+  });
+});
+
+describe('the table saved as CSV', () => {
+  afterEach(() => {
+    editCard = null;
+  });
+
+  it('writes the name, the sport and the labels of each row, with a label guarded as text', async () => {
+    editCard = (row) => ({
+      ...row,
+      name: 'Morning loop',
+      sportType: 'Run',
+      labels: ['=1+1', 'Race'],
+    });
+    hash = '#/activities?columns=name,sport,labels';
+    const stand = fakePhone(handler);
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(stand.wrap(<Shell />), { createNodeMock: inertNode });
+    });
+    await settle();
+    await act(async () => {
+      buttonNamed(root, 'connectPage.table.saveCsv').props.onClick();
+    });
+    await settle();
+    const text = jest.mocked(saveText).mock.calls.at(-1)![2];
+    const [head, first] = text.split('\r\n');
+    expect(head).toBe(
+      'connectPage.columns.name,connectPage.columns.sport,connectPage.columns.labels'
+    );
+    expect(first).toBe('Morning loop,activityTypes.Run,"\'=1+1, Race"');
     root.unmount();
   });
 });

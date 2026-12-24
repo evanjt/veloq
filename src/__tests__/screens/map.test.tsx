@@ -28,6 +28,7 @@ import {
   mockSetApplyFilterToHeatmap,
   mockTranslate,
   mockUseMap,
+  setTabFocused,
 } from '../__shared__/mapScreenHarness';
 import { holdSources } from '../__shared__/librarySources';
 
@@ -72,6 +73,8 @@ type MockSliderProps = {
   climbPerKm: unknown;
 };
 const mockSliders = { props: {} as MockSliderProps };
+// Each read the screen makes of the feed's span, with the arguments it passed.
+const mockSpanReads: unknown[][] = [];
 const mockSliderSpan = {
   oldestTs: 1_600_000_000,
   newestTs: 1_760_000_000,
@@ -86,7 +89,10 @@ const mockSliderSpan = {
 };
 jest.mock('@/features/activity', () => ({
   ...jest.requireActual('@/features/activity/lib/feedFilter'),
-  useFeedFilterBounds: () => ({ data: mockSliderSpan }),
+  useFeedFilterBounds: (...args: unknown[]) => {
+    mockSpanReads.push(args);
+    return { data: mockSliderSpan };
+  },
   FilterSliders: (props: MockSliderProps) => {
     mockSliders.props = props;
     return require('react').createElement(require('react-native').View, {
@@ -132,6 +138,7 @@ beforeEach(() => {
   useBottomPills.setState(useBottomPills.getInitialState(), true);
   useRecordingStore.getState().reset();
   useMapSheetCreditStore.setState(useMapSheetCreditStore.getInitialState(), true);
+  mockSpanReads.length = 0;
 });
 
 /**
@@ -777,6 +784,47 @@ describe('the map tab over its library read', () => {
         expect.objectContaining({ climbRange: null, climbPerKmRange: null })
       );
       expect(view.queryByTestId('map-filter-summary')).toBeNull();
+    });
+
+    describe('the feed span the sliders are fitted to', () => {
+      // The span is one read over every stored body, so the Map tab asks for it only while a
+      // slider on the sheet can show it: the sheet raised, or a climb range set.
+      const lastSpanEnabled = () => mockSpanReads[mockSpanReads.length - 1]?.[1];
+
+      it('does not read the span with the sheet lowered and no climb range set', async () => {
+        await renderStaged(mapScreen());
+        expect(lastSpanEnabled()).toBe(false);
+      });
+
+      it('reads the span once the sheet is raised', async () => {
+        const view = await renderStaged(mapScreen());
+        await fireEvent.press(view.getByTestId('map-filter-handle'));
+        expect(lastSpanEnabled()).toBe(true);
+      });
+
+      it('does not read the span for a distance or duration range alone', async () => {
+        const view = await renderStaged(mapScreen());
+        await fireEvent.press(view.getByTestId('map-filter-handle'));
+        await release('onDistance', DISTANCE);
+        await release('onDuration', DURATION);
+        await fireEvent.press(view.getByTestId('map-filter-handle'));
+        expect(lastSpanEnabled()).toBe(false);
+      });
+
+      it('reads the span with the sheet lowered while a climb range is set', async () => {
+        const view = await renderStaged(mapScreen());
+        await fireEvent.press(view.getByTestId('map-filter-handle'));
+        await release('onClimb', { low: 100, high: 800 });
+        await fireEvent.press(view.getByTestId('map-filter-handle'));
+        expect(lastSpanEnabled()).toBe(true);
+      });
+
+      it('does not read the span while the tab is out of front, even with the sheet raised', async () => {
+        const view = await renderStaged(mapScreen());
+        await fireEvent.press(view.getByTestId('map-filter-handle'));
+        await act(async () => setTabFocused(false));
+        expect(lastSpanEnabled()).toBe(false);
+      });
     });
 
     it('reads a custom date range, names it on the period button and drops it for a period', async () => {

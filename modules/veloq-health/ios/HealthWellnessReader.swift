@@ -192,34 +192,34 @@ final class HealthWellnessReader {
 
   /// One reading per local day, the day's step total, naming its day. The
   /// store's own sum counts steps two sources recorded once, which adding
-  /// samples would not. A day `zones` holds is summed over its 24 hours at the
-  /// held offset, one query per run of days; any other day is a day of the
-  /// phone's calendar.
+  /// samples would not. The days are the windows `HealthStepDays` cuts: a day
+  /// `zones` holds runs from its midnight at the held offset, any other from
+  /// its midnight in the phone's zone, and each ends where the next begins.
   private func dailySteps(
     from start: Date?,
     zones: [WellnessZoneRun],
     _ done: @escaping (Result<[WellnessReading], Error>) -> Void
   ) {
+    let zone = TimeZone.current
+    let first = start.map { HealthStepDays.text(of: $0, in: zone) } ?? "1970-01-01"
+    let last = HealthStepDays.text(of: Date(), in: zone)
+    let windows = HealthStepDays.windows(from: first, through: last, held: zones, zone: zone)
     let group = DispatchGroup()
     let lock = NSLock()
     var failure: Error?
     var found: [WellnessReading] = []
 
-    func collect(_ result: Result<[WellnessReading], Error>) {
-      lock.lock()
-      switch result {
-      case let .success(days): found.append(contentsOf: days)
-      case let .failure(error): failure = failure ?? error
-      }
-      lock.unlock()
-      group.leave()
-    }
-
-    group.enter()
-    calendarSteps(from: start, skipping: zones, collect)
-    for run in zones {
+    for stretch in HealthStepDays.stretches(windows) {
       group.enter()
-      heldSteps(run, collect)
+      steps(in: stretch) { result in
+        lock.lock()
+        switch result {
+        case let .success(days): found.append(contentsOf: days)
+        case let .failure(error): failure = failure ?? error
+        }
+        lock.unlock()
+        group.leave()
+      }
     }
     group.notify(queue: .global(qos: .utility)) {
       if let failure { return done(.failure(failure)) }
@@ -227,90 +227,59 @@ final class HealthWellnessReader {
     }
   }
 
-  /// The step totals of the phone's calendar days from `start`, leaving out the
-  /// days a run holds.
-  private func calendarSteps(
-    from start: Date?,
-    skipping zones: [WellnessZoneRun],
+  /// The step total of each window of one stretch: consecutive 24-hour windows
+  /// in one query, an irregular window alone.
+  private func steps(
+    in stretch: [HealthStepWindow],
     _ done: @escaping (Result<[WellnessReading], Error>) -> Void
   ) {
-    let calendar = Calendar.current
-    let anchor = calendar.startOfDay(for: start ?? Date(timeIntervalSince1970: 0))
+    guard let head = stretch.first, let tail = stretch.last, head.start < Date() else {
+      return done(.success([]))
+    }
+    func reading(_ window: HealthStepWindow, _ sum: HKQuantity) -> WellnessReading {
+      WellnessReading(
+        unix: window.start.addingTimeInterval(window.length / 2).timeIntervalSince1970,
+        value: sum.doubleValue(for: .count()),
+        utcOffsetSecs: window.utcOffsetSecs,
+        date: window.date
+      )
+    }
+    let predicate = HKQuery.predicateForSamples(withStart: head.start, end: tail.end, options: [])
+    if stretch.count == 1 {
+      let query = HKStatisticsQuery(
+        quantityType: Self.stepCount, quantitySamplePredicate: predicate, options: .cumulativeSum
+      ) { _, stats, error in
+        if let error, !Self.holdsNothing(error) { return done(.failure(error)) }
+        guard let sum = stats?.sumQuantity() else { return done(.success([])) }
+        done(.success([reading(head, sum)]))
+      }
+      return store.execute(query)
+    }
     let query = HKStatisticsCollectionQuery(
       quantityType: Self.stepCount,
-      quantitySamplePredicate: nil,
+      quantitySamplePredicate: predicate,
       options: .cumulativeSum,
-      anchorDate: anchor,
-      intervalComponents: DateComponents(day: 1)
+      anchorDate: head.start,
+      // Hours, not a calendar day: every window of the stretch is 24 hours.
+      intervalComponents: DateComponents(hour: 24)
     )
     query.initialResultsHandler = { _, collection, error in
       if let error { return done(.failure(error)) }
       var found: [WellnessReading] = []
-      collection?.enumerateStatistics(from: anchor, to: Date()) { stats, _ in
+      collection?.enumerateStatistics(from: head.start, to: min(tail.end, Date())) { stats, _ in
         guard let sum = stats.sumQuantity() else { return }
-        let parts = calendar.dateComponents([.year, .month, .day], from: stats.startDate)
-        guard let year = parts.year, let month = parts.month, let day = parts.day else { return }
-        let date = String(format: "%04ld-%02ld-%02ld", year, month, day)
-        if zones.contains(where: { $0.from <= date && date <= $0.to }) { return }
-        let noon = stats.startDate.addingTimeInterval(12 * 3600)
-        found.append(
-          WellnessReading(
-            unix: noon.timeIntervalSince1970,
-            value: sum.doubleValue(for: .count()),
-            utcOffsetSecs: calendar.timeZone.secondsFromGMT(for: noon),
-            date: date
-          )
-        )
+        let index = Int((stats.startDate.timeIntervalSince(head.start) / 86400).rounded())
+        guard stretch.indices.contains(index) else { return }
+        found.append(reading(stretch[index], sum))
       }
       done(.success(found))
     }
     store.execute(query)
   }
 
-  /// The step totals of the days of one run, each the 24 hours from its
-  /// midnight at the run's offset.
-  private func heldSteps(
-    _ run: WellnessZoneRun,
-    _ done: @escaping (Result<[WellnessReading], Error>) -> Void
-  ) {
-    guard let first = Self.utcMidnight(of: run.from), let last = Self.utcMidnight(of: run.to),
-      first <= last
-    else { return done(.success([])) }
-    let offset = TimeInterval(run.utcOffsetSecs)
-    let runStart = first.addingTimeInterval(-offset)
-    let runEnd = last.addingTimeInterval(86400 - offset)
-    let now = Date()
-    if runStart >= now { return done(.success([])) }
-    let query = HKStatisticsCollectionQuery(
-      quantityType: Self.stepCount,
-      quantitySamplePredicate: HKQuery.predicateForSamples(
-        withStart: runStart, end: runEnd, options: []),
-      options: .cumulativeSum,
-      anchorDate: runStart,
-      // Hours, not a calendar day: a held day is 24 hours at its offset.
-      intervalComponents: DateComponents(hour: 24)
-    )
-    query.initialResultsHandler = { _, collection, error in
-      if let error { return done(.failure(error)) }
-      var found: [WellnessReading] = []
-      let until = min(runEnd.addingTimeInterval(-1), now)
-      collection?.enumerateStatistics(from: runStart, to: until) { stats, _ in
-        guard let sum = stats.sumQuantity() else { return }
-        let index = Int((stats.startDate.timeIntervalSince(runStart) / 86400).rounded())
-        let midnight = first.addingTimeInterval(TimeInterval(index) * 86400)
-        guard midnight <= last else { return }
-        found.append(
-          WellnessReading(
-            unix: stats.startDate.addingTimeInterval(12 * 3600).timeIntervalSince1970,
-            value: sum.doubleValue(for: .count()),
-            utcOffsetSecs: run.utcOffsetSecs,
-            date: Self.dayFormat.string(from: midnight)
-          )
-        )
-      }
-      done(.success(found))
-    }
-    store.execute(query)
+  /// A statistics query over a window with no samples answers no data.
+  private static func holdsNothing(_ error: Error) -> Bool {
+    (error as? HKError)?.code == .errorNoData
   }
 
   private func samples(

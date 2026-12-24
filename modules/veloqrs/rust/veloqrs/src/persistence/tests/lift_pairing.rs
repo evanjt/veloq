@@ -751,6 +751,7 @@ fn set_weight(
         set_order,
         reps: Some(10),
         weight_kg: Some(weight_kg),
+        duration_secs: None,
         side: None,
     }
 }

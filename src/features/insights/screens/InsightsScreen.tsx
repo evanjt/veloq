@@ -266,10 +266,15 @@ function InsightsScreenContent() {
   const reopenInsight = useCallback((id: string) => setParams({ insightId: id }), [setParams]);
   useReopenInsightOnFocus(reopenInsight);
 
+  // The list is marked seen when the tab loses focus, so a new row stays new
+  // while the athlete is looking at it.
   useFocusEffect(
-    useCallback(() => {
-      markAsSeen();
-    }, [markAsSeen])
+    useCallback(
+      () => () => {
+        markAsSeen();
+      },
+      [markAsSeen]
+    )
   );
 
   // A category or sport family switched off from a card's sheet or a category page changes the

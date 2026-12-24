@@ -42,8 +42,8 @@ fn region_of(e: &catalogue::Exercise) -> Option<Region> {
     e.region.or_else(|| catalogue::category_region(e.category))
 }
 
-fn works_muscle(category: u16, slug: &str) -> bool {
-    crate::strength::muscles::exercise_muscle_groups(category)
+fn works_muscle(category: u16, name: u16, slug: &str) -> bool {
+    crate::strength::muscles::exercise_muscle_groups(category, Some(name))
         .iter()
         .any(|m| m.intensity == 2 && m.slug == slug)
 }
@@ -52,7 +52,7 @@ fn works_muscle(category: u16, slug: &str) -> bool {
 /// followed the exercise just done (empty outside a session).
 pub fn pick(
     filter: &PickerFilter,
-    search: &ExerciseSearch,
+    search: &dyn Fn(&str, &HashMap<String, f64>) -> Vec<&'static str>,
     ranked: &[RankedExercise],
     followers: &[FollowingExercise],
 ) -> Vec<PickerRow> {
@@ -98,17 +98,19 @@ pub fn pick(
             })
             .or_insert(e);
     }
-    search
-        .search(&filter.query, &relevance)
+    // A muscle alone settles the list: its region is the body's label for it, and an exercise
+    // that works the muscle may sit in another region.
+    search(&filter.query, &relevance)
         .into_iter()
         .filter_map(|key| by_key.get(key))
         .filter(|e| {
             (filter.equipment.is_empty() || filter.equipment.contains(&e.equipment))
-                && filter.region.is_none_or(|r| region_of(e) == Some(r))
+                && (filter.muscle.is_some()
+                    || filter.region.is_none_or(|r| region_of(e) == Some(r)))
                 && filter
                     .muscle
                     .as_deref()
-                    .is_none_or(|m| works_muscle(e.category, m))
+                    .is_none_or(|m| works_muscle(e.category, e.name, m))
         })
         .map(|e| PickerRow {
             category: e.category,
@@ -146,9 +148,10 @@ mod tests {
         ranked: &[RankedExercise],
         followers: &[FollowingExercise],
     ) -> Vec<PickerRow> {
+        let search = ExerciseSearch::new(&HashMap::new());
         pick(
             &filter,
-            &ExerciseSearch::new(&HashMap::new()),
+            &|query, relevance| search.search(query, relevance),
             ranked,
             followers,
         )
@@ -251,7 +254,11 @@ mod tests {
                 .iter()
                 .all(|r| equipment_of(r) == Equipment::Dumbbell)
         );
-        assert!(biceps.iter().all(|r| works_muscle(r.category, "biceps")));
+        assert!(
+            biceps
+                .iter()
+                .all(|r| works_muscle(r.category, r.name, "biceps"))
+        );
         assert!(arms.iter().all(|r| {
             region_of(&catalogue::lookup(r.category, r.name).unwrap()) == Some(Region::Arms)
         }));
@@ -311,6 +318,52 @@ mod tests {
         );
         assert!(!rows.is_empty());
         assert!(rows.iter().all(|r| r.label_key.contains("curl")));
+    }
+
+    /// Every muscle some category works as a main one, held with its own region as the body
+    /// sends it, lists every exercise that works it, whatever region that exercise sits in.
+    #[test]
+    fn a_muscle_lists_every_exercise_that_works_it_whatever_the_region() {
+        for muscle in MUSCLES {
+            let expected: std::collections::HashSet<_> = catalogue::all()
+                .filter(|e| works_muscle(e.category, e.name, muscle))
+                .map(|e| e.label_key)
+                .collect();
+            if expected.is_empty() {
+                continue;
+            }
+            let rows = run(
+                PickerFilter {
+                    region: muscle_region(muscle),
+                    muscle: Some((*muscle).into()),
+                    ..Default::default()
+                },
+                &[],
+                &[],
+            );
+            let listed: std::collections::HashSet<_> = rows.iter().map(|r| r.label_key).collect();
+            assert_eq!(listed, expected, "{muscle}");
+        }
+        let forearm = run(
+            PickerFilter {
+                region: muscle_region("forearm"),
+                muscle: Some("forearm".into()),
+                ..Default::default()
+            },
+            &[],
+            &[],
+        );
+        assert!(!forearm.is_empty());
+        let lower_back = run(
+            PickerFilter {
+                region: muscle_region("lower-back"),
+                muscle: Some("lower-back".into()),
+                ..Default::default()
+            },
+            &[],
+            &[],
+        );
+        assert!(lower_back.iter().any(|r| r.label_key.contains("deadlift")));
     }
 
     #[test]

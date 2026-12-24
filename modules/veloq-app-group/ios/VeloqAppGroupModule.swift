@@ -42,15 +42,23 @@ public final class VeloqAppGroupModule: Module {
       VeloqBackgroundTasks.end(id)
     }
 
-    // Stop the engine writing and wait up to `deadlineMs` for the writes in
+    // Stop the engine writing, unless a wake still holds it and stops it when
+    // it ends, and wait up to `deadlineMs` for the writes in
     // flight to end, answering whether none is left open. An async function
     // runs off the main thread, so the wait blocks neither it nor JavaScript.
     AsyncFunction("prepareEngineForSuspension") { (deadlineMs: Int) -> Bool in
-      veloq_engine_prepare_for_suspension(UInt32(clamping: max(deadlineMs, 0)))
+      veloq_engine_stop_unless_held(UInt32(clamping: max(deadlineMs, 0)))
+    }
+
+    // A wake out of front is done: give back the hold `resumeEngineForWake`
+    // took and stop the engine unless another wake holds it. `stopNow` stops it
+    // regardless, for a wake the system cut short.
+    AsyncFunction("releaseEngineWake") { (deadlineMs: Int, stopNow: Bool) -> Bool in
+      veloq_engine_release_wake(UInt32(clamping: max(deadlineMs, 0)), stopNow)
     }
 
     // Open the stopped engine for a wake out of front, which stops it again
-    // through `prepareEngineForSuspension` before its task ends. It only
+    // through `releaseEngineWake` before its task ends. It only
     // changes the engine's state, so it does not block.
     Function("resumeEngineForWake") { () -> Bool in
       veloq_engine_resume_for_wake()

@@ -43,6 +43,17 @@ fn nowhere() -> Vec<GpsPoint> {
     line_at(47.0, 40)
 }
 
+/// The second corridor cut `n` points long. Every ride on it runs the whole
+/// of the longest cut.
+fn ridge_line(n: u32) -> Vec<GpsPoint> {
+    line_at(45.5, n)
+}
+
+/// Ground the seed forms a section on and the ingest dissolves.
+fn hill() -> Vec<GpsPoint> {
+    line_at(45.0, 40)
+}
+
 /// A raw detection cut on `line`, each member passing the whole of it.
 fn cut(line: Vec<GpsPoint>, members: &[&str]) -> FrequentSection {
     let distance = tracematch::matching::calculate_route_distance(&line);
@@ -93,14 +104,35 @@ const fn day(n: i64) -> i64 {
 
 const SEED: [&str; 2] = ["seed-1", "seed-2"];
 
-/// The ingest's rides, each with its date and track. In date order: the two
-/// rides that form the new section, three that ride nothing, and last the one
-/// ride that proposes cutting the corridor short. One sync per ride would have
-/// shown that re-cut once, so it waits.
+/// The seed's rides on the second corridor, which it cuts short.
+const RIDGE_SEED: [&str; 2] = ["ridge-seed-1", "ridge-seed-2"];
+
+/// The seed's rides on the hill.
+const HILL_SEED: [&str; 2] = ["hill-seed-1", "hill-seed-2"];
+
+/// Each seed ride's track.
+fn seed_track(id: &str) -> Vec<GpsPoint> {
+    if RIDGE_SEED.contains(&id) {
+        ridge_line(46)
+    } else if HILL_SEED.contains(&id) {
+        hill()
+    } else {
+        long_line()
+    }
+}
+
+/// The ingest's rides, each with its date and track. In date order: the ride
+/// that leaves the hill uncut, the two rides that form the new section, the
+/// two that each lengthen the second corridor, three that ride nothing, and
+/// last the one ride that proposes cutting the corridor short. One sync per
+/// ride would have shown that re-cut once, so it waits.
 fn ride(id: &str) -> (i64, Vec<GpsPoint>) {
     match id {
+        "hill-off" => (day(3), hill()),
         "away-1" => (day(5), elsewhere()),
         "away-2" => (day(6), elsewhere()),
+        "ridge-1" => (day(7), ridge_line(46)),
+        "ridge-2" => (day(8), ridge_line(46)),
         "idle-1" => (day(10), nowhere()),
         "idle-2" => (day(11), nowhere()),
         "idle-3" => (day(12), nowhere()),
@@ -112,14 +144,18 @@ fn ride(id: &str) -> (i64, Vec<GpsPoint>) {
 
 /// The download's order: the newest two the feed shows first, then the rest
 /// as the sync listed them. Each chunk is stored before one conditioning run.
+/// The second corridor gains a rider in each of the first two, so the line
+/// adopted for it moves from one provisional run to the next.
 const CHUNKS: [&[&str]; 3] = [
-    &["corridor", "idle-3"],
-    &["away-1", "away-2"],
+    &["corridor", "idle-3", "ridge-1", "hill-off"],
+    &["away-1", "away-2", "ridge-2"],
     &["idle-1", "idle-2"],
 ];
 
 /// What detection cuts once `stored` are in the pool: the corridor cut short
-/// with its one new rider, and the new ground once both its rides are there.
+/// with its one new rider, the second corridor three points longer for each
+/// new rider, the hill until the ride that leaves it uncut, and the new ground
+/// once both its rides are there.
 fn catalogue(stored: &BTreeSet<&str>) -> Vec<FrequentSection> {
     let mut sections = Vec::new();
     let mut corridor: Vec<&str> = SEED.to_vec();
@@ -128,6 +164,17 @@ fn catalogue(stored: &BTreeSet<&str>) -> Vec<FrequentSection> {
         sections.push(cut(short_line(), &corridor));
     } else {
         sections.push(cut(long_line(), &corridor));
+    }
+    let mut ridge: Vec<&str> = RIDGE_SEED.to_vec();
+    ridge.extend(
+        ["ridge-1", "ridge-2"]
+            .into_iter()
+            .filter(|id| stored.contains(id)),
+    );
+    let grown = 3 * (ridge.len() - RIDGE_SEED.len()) as u32;
+    sections.push(cut(ridge_line(40 + grown), &ridge));
+    if !stored.contains("hill-off") {
+        sections.push(cut(hill(), &HILL_SEED));
     }
     if stored.contains("away-1") && stored.contains("away-2") {
         sections.push(cut(elsewhere(), &["away-1", "away-2"]));
@@ -162,26 +209,40 @@ fn detect(engine: &mut PersistentEngine, stored: &BTreeSet<&str>) {
     engine.save_processed_activity_ids(&ids).expect("processed");
 }
 
-/// An engine holding the corridor cut long from the two seed rides.
+/// An engine holding the corridor cut long, the second corridor cut short and
+/// the hill, each from its two seed rides.
 fn seeded(dir: &TempDir) -> (PersistentEngine, std::path::PathBuf, BTreeSet<&'static str>) {
     let path = dir.path().join("ingest.db");
     let mut engine = open(&path);
-    for (i, id) in SEED.iter().enumerate() {
-        engine
-            .add_activity((*id).into(), long_line(), "Ride".into())
-            .expect("add_activity");
-        engine
-            .update_activity_metadata(id, Some(day(i as i64)), None, None, None)
-            .expect("update_activity_metadata");
+    for seed in [SEED, RIDGE_SEED, HILL_SEED] {
+        for (i, id) in seed.iter().enumerate() {
+            engine
+                .add_activity((*id).into(), seed_track(id), "Ride".into())
+                .expect("add_activity");
+            engine
+                .update_activity_metadata(id, Some(day(i as i64)), None, None, None)
+                .expect("update_activity_metadata");
+        }
     }
-    let stored: BTreeSet<&str> = SEED.into_iter().collect();
+    let stored: BTreeSet<&str> = [SEED, RIDGE_SEED, HILL_SEED].concat().into_iter().collect();
     detect(&mut engine, &stored);
     assert_eq!(
         engine.get_sections().len(),
-        1,
-        "the seed holds the corridor"
+        3,
+        "the seed holds the corridor, the second corridor and the hill"
     );
     (engine, path, stored)
+}
+
+/// The id of the section the seed formed on the first corridor.
+fn corridor_id(engine: &PersistentEngine) -> String {
+    engine
+        .get_sections()
+        .iter()
+        .find(|s| s.activity_ids.iter().any(|id| id == SEED[0]))
+        .expect("the seed formed the corridor")
+        .id
+        .clone()
 }
 
 /// Every ingest ride stored, then one detect.
@@ -205,8 +266,8 @@ struct Outcome {
     view: BTreeMap<String, Shown>,
     /// The registry, birth stamps cleared.
     registry: Vec<u8>,
-    /// Each ledger row's section and kind, in the order written.
-    history: Vec<(String, String)>,
+    /// Each ledger row's section, kind and details, in the order written.
+    history: Vec<(String, String, Option<String>)>,
     /// Each geometry version kept, by section.
     geometry: Vec<(String, i64)>,
 }
@@ -257,9 +318,12 @@ fn outcome(engine: &PersistentEngine) -> Outcome {
     for grave in identity.graves.values_mut() {
         grave.created_at = None;
     }
-    let rows = |sql: &str| -> Vec<(String, String)> {
-        let mut stmt = engine.db.prepare(sql).expect("prepare");
-        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+    let history = {
+        let mut stmt = engine
+            .db
+            .prepare("SELECT section_id, kind, details FROM section_history ORDER BY id")
+            .expect("prepare");
+        stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
             .expect("query")
             .map(|r| r.expect("row"))
             .collect()
@@ -279,7 +343,7 @@ fn outcome(engine: &PersistentEngine) -> Outcome {
     Outcome {
         view,
         registry: codec::serialize_named(&identity).expect("encode"),
-        history: rows("SELECT section_id, kind FROM section_history ORDER BY id"),
+        history,
         geometry,
     }
 }
@@ -312,9 +376,14 @@ fn backfill(dir: &TempDir, kill_after: Option<usize>) -> PersistentEngine {
 /// Scenario: the ingest stored in download order with a conditioning run
 /// after each chunk. Counted chunk by chunk, the re-cut that only the latest
 /// ride proposes is confirmed once per run and applies on the third, and the
-/// section the second run forms is minted again by the third.
-/// Expected behaviour: the view, the ids, the registry and the ledger are
-/// those of one detect over the same rides, where the re-cut waits.
+/// section the second run forms is minted again by the third. The second
+/// corridor's line is adopted longer by the first run and longer again by the
+/// second, and the first run dissolves the hill, whose row is gone by the
+/// runs after it.
+/// Expected behaviour: the view, the ids, the registry and the ledger, every
+/// row's details included, are those of one detect over the same rides, where
+/// the re-cut waits, the adoption runs from the length the seed cut and the
+/// dissolve records the hill's passes.
 #[test]
 fn a_backfill_run_by_run_ends_where_one_detect_of_its_rides_ends() {
     let reference = TempDir::new().expect("tempdir");
@@ -322,11 +391,41 @@ fn a_backfill_run_by_run_ends_where_one_detect_of_its_rides_ends() {
     let reference = one_detect(&reference);
     let chunked = backfill(&chunked, None);
 
+    let expected = outcome(&reference);
     assert_eq!(
-        outcome(&reference).view.len(),
-        2,
-        "the corridor held long and the new ground"
+        expected.view.len(),
+        3,
+        "the corridor held long, the second corridor and the new ground"
     );
+    let details = |kind: &str, reason: Option<&str>| -> Vec<serde_json::Value> {
+        expected
+            .history
+            .iter()
+            .filter(|(_, k, _)| k == kind)
+            .filter_map(|(_, _, d)| serde_json::from_str::<serde_json::Value>(d.as_deref()?).ok())
+            .filter(|d| reason.is_none_or(|r| d["reason"] == r))
+            .collect()
+    };
+    let adopted = details("recut", Some("adopted"));
+    assert_eq!(
+        adopted.len(),
+        1,
+        "one detect adopts the second corridor once"
+    );
+    assert_eq!(
+        adopted[0]["from_distance_m"],
+        tracematch::matching::calculate_route_distance(&ridge_line(40)),
+        "from the length the seed cut"
+    );
+    let dissolved = details("dissolved", None);
+    assert_eq!(dissolved.len(), 1, "one detect dissolves the hill");
+    assert_eq!(dissolved[0]["visit_count"], 2, "with the passes it showed");
+    assert!(
+        dissolved[0]["name"].is_string(),
+        "under the name it showed: {}",
+        dissolved[0]
+    );
+
     assert_same(&chunked, &reference);
     assert!(!chunked.section_identity_ingest_base_held());
 }
@@ -416,14 +515,14 @@ fn outgoing_of(
 fn an_extended_line_is_adopted_into_the_ledger_once() {
     let dir = TempDir::new().expect("tempdir");
     let (mut engine, _, _) = seeded(&dir);
-    let id = engine.get_sections()[0].id.clone();
+    let id = corridor_id(&engine);
     let (recuts_before, versions_before) = recuts_and_versions(&engine, &id);
 
     let mut longer = cut(line_at(46.0, 60), &SEED);
     longer.id = id.clone();
     let held = outgoing_of(&cut(long_line(), &SEED), long_line());
-    crate::persistence::sections::record_adoption(&engine.db, &longer, &held)
-        .expect("record_adoption");
+    crate::persistence::sections::write_adoption_on(&engine.db, &longer, &held, None)
+        .expect("adoption");
 
     let (recuts, versions) = recuts_and_versions(&engine, &id);
     assert_eq!(
@@ -444,8 +543,8 @@ fn an_extended_line_is_adopted_into_the_ledger_once() {
     assert_eq!(details["to_distance_m"], longer.distance_meters);
 
     let held = outgoing_of(&longer, longer.polyline.clone());
-    crate::persistence::sections::record_adoption(&engine.db, &longer, &held)
-        .expect("record_adoption again");
+    crate::persistence::sections::write_adoption_on(&engine.db, &longer, &held, None)
+        .expect("adoption again");
     assert_eq!(
         recuts_and_versions(&engine, &id),
         (recuts, versions),
@@ -460,14 +559,14 @@ fn an_extended_line_is_adopted_into_the_ledger_once() {
 fn an_unchanged_line_is_never_recorded_as_adopted() {
     let dir = TempDir::new().expect("tempdir");
     let (engine, _, _) = seeded(&dir);
-    let id = engine.get_sections()[0].id.clone();
+    let id = corridor_id(&engine);
     let before = recuts_and_versions(&engine, &id);
 
     let mut same = cut(long_line(), &SEED);
     same.id = id.clone();
     let held = outgoing_of(&same, long_line());
-    crate::persistence::sections::record_adoption(&engine.db, &same, &held)
-        .expect("record_adoption");
+    crate::persistence::sections::write_adoption_on(&engine.db, &same, &held, None)
+        .expect("adoption");
 
     assert_eq!(recuts_and_versions(&engine, &id), before);
 }
