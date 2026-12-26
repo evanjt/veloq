@@ -4551,6 +4551,8 @@
       "runUnderSecond": "Under a second",
       "rebuildKept": "Library rebuilt, everything kept",
       "rebuildLost": "Library rebuilt, {{lost}} could not be read",
+      "rebuildHideLost": "Showing the rides lost",
+      "rebuildLostNoDay": "Day unknown",
       "checkSound": "Checked {{time}}. Nothing wrong found.",
       "checkIndexRebuilt": "Checked {{time}}. An index was rebuilt.",
       "checkRulesBroken": "Checked {{time}}. Some rows break the library's rules.",

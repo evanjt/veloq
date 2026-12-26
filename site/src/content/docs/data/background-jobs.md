@@ -191,6 +191,8 @@ A run recorded before Veloq kept the end of each run says "{{label backgroundJob
 
 The library check's page opens with a sentence on the last check: when it ran and whether it found nothing wrong, rebuilt an index, found rows that break the library's rules, found damage, or could not run and will try again. The indexes it rebuilt and the lines SQLite reported sit behind **Technical details**.
 
+A library rebuild that could not keep some activities has a row on that page. Press it to list what was lost, each by day, sport and source.
+
 ## The full log
 
 **{{label backgroundJobs.log.open}}**, the last row on the screen, opens everything Veloq has been up to, newest first and grouped by day. A run and the sections, routes and activities it changed make one entry. A change no run made stands on its own: a section you renamed, an activity your source took away. The alerts for new activities, the Garmin checks, a rebuilt library file, an app update, a restored backup and a clear of derived data each get a line too.

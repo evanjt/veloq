@@ -3121,6 +3121,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiLinkActivityPreview',
       'FfiLinkSectionAttempt',
       'FfiLinkSectionBest',
+      'FfiLostRide',
       'FfiNearbyPlace',
       'FfiRetiredSection',
       'FfiRoutePerformance',

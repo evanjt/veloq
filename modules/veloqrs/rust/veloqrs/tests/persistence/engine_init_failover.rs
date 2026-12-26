@@ -1486,6 +1486,19 @@ fn a_quarantine_that_reads_no_ride_keeps_the_originals_and_frees_the_rest() {
         ],
         "the lost rides are listed by start, sport and source, and the synced ones are not"
     );
+    let read = veloqrs::persistence::library_rebuild::rebuilds(&fresh).unwrap();
+    assert_eq!(
+        read[0]
+            .lost
+            .iter()
+            .map(|ride| (ride.start_local.map(|n| n.0), ride.sport.clone(), ride.source_label_key.clone()))
+            .collect::<Vec<_>>(),
+        vec![
+            (Some(1_700_500_000), Some("Run".to_string()), "sources.kind.phone".to_string()),
+            (Some(1_700_000_000), Some("Ride".to_string()), "sources.kind.files".to_string()),
+        ],
+        "the status read carries the lost rides, newest first"
+    );
     assert_eq!(
         fresh
             .query_row("SELECT COUNT(*) FROM removed_rides", [], |row| row

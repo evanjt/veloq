@@ -51,7 +51,7 @@ pub(crate) fn job_detail(
     job: BackgroundJob,
     live: &LiveJobs,
 ) -> rusqlite::Result<FfiJobDetail> {
-    let owed = OwedWork::read(conn, live)?;
+    let owed = OwedWork::read_for(conn, live, job)?;
     let runs = job_runs(conn)?;
     let row = job_rows(live, &owed, &runs)
         .into_iter()

@@ -411,7 +411,7 @@ pub(crate) fn run_row_retry(
     use crate::net::stream_backfill as stream;
     let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let live = super::LiveJobs::now(conn);
-    let owed = super::OwedWork::read(conn, &live).map_err(database)?;
+    let owed = super::OwedWork::read_for(conn, &live, job).map_err(database)?;
     let runs = crate::persistence::job_runs::job_runs(conn).map_err(database)?;
     let rows = super::job_rows(&live, &owed, &runs);
     if let Err(reason) = check_command(&rows, job, FfiJobControl::RetryFailed) {
@@ -587,7 +587,7 @@ pub(crate) fn run_command(
 ) -> Result<FfiJobCommandOutcome, crate::error::VeloqError> {
     let database = |error: rusqlite::Error| crate::error::VeloqError::database(error.to_string());
     let live = super::LiveJobs::now(conn);
-    let owed = super::OwedWork::read(conn, &live).map_err(database)?;
+    let owed = super::OwedWork::read_for(conn, &live, job).map_err(database)?;
     let runs = crate::persistence::job_runs::job_runs(conn).map_err(database)?;
     let rows = super::job_rows(&live, &owed, &runs);
     if let Err(reason) = check_command(&rows, job, control) {

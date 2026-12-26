@@ -160,6 +160,22 @@ pub struct FfiLibraryRebuild {
     pub quarantined_file: String,
     /// What the salvage carried across, and what it could not read.
     pub salvaged: FfiQuarantineReport,
+    /// The rides this rebuild lost, newest first.
+    pub lost: Vec<FfiLostRide>,
+}
+
+/// One ride a rebuild could not keep, as the status screen lists it.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLostRide {
+    /// When the ride started on the athlete's wall clock, in epoch seconds.
+    /// None where the library kept no start for it.
+    /// Unit: seconds.
+    pub start_local: Option<crate::WholeNumber>,
+    pub sport: Option<String>,
+    /// The i18next key of the source's name, empty for a source this build
+    /// does not know.
+    pub source_label_key: String,
 }
 
 /// The version records of the quarantined file: `schema_info` and
@@ -515,25 +531,47 @@ fn report_of(row: &rusqlite::Row<'_>, from: usize) -> SqlResult<FfiQuarantineRep
 /// The kept rebuilds, newest first.
 pub fn rebuilds(conn: &Connection) -> SqlResult<Vec<FfiLibraryRebuild>> {
     let mut stmt = conn.prepare(&format!(
-        "SELECT at_ms, cause, sqlite_code, message, migration, old_schema_version, \
+        "SELECT id, at_ms, cause, sqlite_code, message, migration, old_schema_version, \
          old_user_version, build, quarantined_file, {REPORT_COLUMNS} \
          FROM library_rebuilds ORDER BY id DESC"
     ))?;
-    stmt.query_map([], |row| {
-        Ok(FfiLibraryRebuild {
-            at: row.get::<_, i64>(0)?.into(),
-            cause: FfiRebuildCause::from_token(&row.get::<_, String>(1)?),
-            sqlite_code: row.get(2)?,
-            message: row.get(3)?,
-            migration: row.get(4)?,
-            old_schema_version: row.get(5)?,
-            old_user_version: row.get(6)?,
-            build: row.get(7)?,
-            quarantined_file: row.get(8)?,
-            salvaged: report_of(row, 9)?,
+    let rows = stmt
+        .query_map([], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                FfiLibraryRebuild {
+                    at: row.get::<_, i64>(1)?.into(),
+                    cause: FfiRebuildCause::from_token(&row.get::<_, String>(2)?),
+                    sqlite_code: row.get(3)?,
+                    message: row.get(4)?,
+                    migration: row.get(5)?,
+                    old_schema_version: row.get(6)?,
+                    old_user_version: row.get(7)?,
+                    build: row.get(8)?,
+                    quarantined_file: row.get(9)?,
+                    salvaged: report_of(row, 10)?,
+                    lost: Vec::new(),
+                },
+            ))
+        })?
+        .collect::<SqlResult<Vec<_>>>()?;
+    rows.into_iter()
+        .map(|(id, mut rebuild)| {
+            rebuild.lost = losses_of(conn, id)?
+                .into_iter()
+                .map(|ride| FfiLostRide {
+                    start_local: ride.start_local.map(Into::into),
+                    sport: ride.sport,
+                    source_label_key: crate::persistence::source_kind::SourceKind::parse_any(
+                        &ride.source_kind,
+                    )
+                    .map(|kind| kind.label_key().to_string())
+                    .unwrap_or_default(),
+                })
+                .collect();
+            Ok(rebuild)
         })
-    })?
-    .collect()
+        .collect()
 }
 
 /// What the app is still owed: the newest rebuild it was not told of. Every

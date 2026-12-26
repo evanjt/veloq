@@ -1395,6 +1395,7 @@ describe('BackgroundJobPage', () => {
         build: '0.5.0',
         quarantinedFile: 'library.db.quarantined',
         salvaged: report(salvaged),
+        lost: [],
       }) as never;
     getJobDetailData.mockReturnValue(
       detail({
@@ -1412,6 +1413,38 @@ describe('BackgroundJobPage', () => {
     );
     expect(tree.getByTestId('background-job-rebuild-1700000200000')).toHaveTextContent(
       /Library rebuilt, 2 of your own sections could not be read/
+    );
+  });
+
+  it('opens the rides a rebuild lost, by day, sport and source', async () => {
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'libraryCheck' },
+        rebuilds: [
+          {
+            at: 1_700_000_300_000,
+            cause: 'damageFound',
+            message: '',
+            build: '0.5.0',
+            quarantinedFile: 'library.db.quarantined',
+            salvaged: { anythingLost: true, sectionsUnread: 1 },
+            lost: [
+              { startLocal: 1_700_500_000, sport: 'Run', sourceLabelKey: 'sources.kind.phone' },
+              { startLocal: null, sport: null, sourceLabelKey: '' },
+            ],
+          },
+        ] as never,
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="libraryCheck" />);
+
+    expect(tree.queryByTestId('background-job-rebuild-1700000300000-lost-0')).toBeNull();
+    await fireEvent.press(tree.getByTestId('background-job-rebuild-1700000300000'));
+    expect(tree.getByTestId('background-job-rebuild-1700000300000-lost-0')).toHaveTextContent(
+      /2023.*Run.*phone/i
+    );
+    expect(tree.getByTestId('background-job-rebuild-1700000300000-lost-1')).toHaveTextContent(
+      'Day unknown'
     );
   });
 

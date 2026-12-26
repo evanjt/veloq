@@ -846,7 +846,6 @@ thread_local! {
 
 impl OwedWork {
     /// Nothing owed and nothing held.
-    #[cfg(test)]
     pub(crate) fn none() -> Self {
         Self {
             detection: 0,
@@ -881,31 +880,189 @@ impl OwedWork {
     /// of the library, and the running import's counts are read only while
     /// one runs.
     pub(crate) fn read(conn: &Connection, live: &LiveJobs) -> rusqlite::Result<Self> {
-        // A running import's counts come from its run's own rows and move
-        // with it, so a read while one runs is never held.
-        let import_running = live.import.as_ref().is_some_and(import_in_flight);
-        let stamp = if import_running {
+        let stamp = Self::stamp_of(conn, live);
+        if let Some(owed) = Self::held(conn, stamp) {
+            return Ok(owed);
+        }
+        let owed = Self::count(conn, live)?;
+        if let Some(stamp) = stamp {
+            *HELD_OWED.lock_recover() = Some((stamp, owed.clone()));
+        }
+        Ok(owed)
+    }
+
+    /// What one job's row and controls read, and nothing of any other job's.
+    /// A held whole count serves it when the stamp still stands, and a count
+    /// taken here is never held, since the other jobs' fields are blank.
+    pub(crate) fn read_for(
+        conn: &Connection,
+        live: &LiveJobs,
+        job: BackgroundJob,
+    ) -> rusqlite::Result<Self> {
+        if let Some(owed) = Self::held(conn, Self::stamp_of(conn, live)) {
+            return Ok(owed);
+        }
+        Self::count_for(conn, live, job)
+    }
+
+    /// The database stamp a count is held under. A running import's counts
+    /// come from its run's own rows and move with it, so a read while one runs
+    /// has none and is never held.
+    fn stamp_of(conn: &Connection, live: &LiveJobs) -> Option<u64> {
+        if live.import.as_ref().is_some_and(import_in_flight) {
             None
         } else {
             crate::persistence::read_cache::stamp(conn)
-        };
-        let Some(stamp) = stamp else {
-            return Self::count(conn, live);
-        };
-        let held = HELD_OWED.lock_recover().clone();
-        if let Some((held_stamp, mut owed)) = held
-            && held_stamp == stamp
-        {
-            // Due by the clock rather than by a commit, so it is asked again.
+        }
+    }
+
+    fn held(conn: &Connection, stamp: Option<u64>) -> Option<Self> {
+        let stamp = stamp?;
+        let (held_stamp, mut owed) = HELD_OWED.lock_recover().clone()?;
+        if held_stamp != stamp {
+            return None;
+        }
+        // Due by the clock rather than by a commit, so it is asked again.
+        owed.library_check = crate::persistence::library_check::check_due(
+            conn,
+            crate::persistence::attempts::now_ms(),
+        );
+        Some(owed)
+    }
+
+    /// The counts `job`'s status function and controls read, with the library
+    /// catalogue copy that holds six jobs and the other stage a download
+    /// waits behind. A job reading a field must be listed here for it.
+    fn count_for(conn: &Connection, live: &LiveJobs, job: BackgroundJob) -> rusqlite::Result<Self> {
+        use BackgroundJob as J;
+        let whole = |n: i64| u64::try_from(n).unwrap_or(0);
+        let is = |jobs: &[BackgroundJob]| jobs.contains(&job);
+        let mut owed = Self::none();
+        let failed = crate::persistence::job_failures::failed_activities(conn, job)?;
+        if failed > 0 {
+            owed.failed.push((job, failed));
+        }
+        if is(&[
+            J::Sync,
+            J::Detection,
+            J::ElevationBackfill,
+            J::StreamBackfill,
+            J::OriginalFiles,
+            J::ActivityFigures,
+            J::LibraryCopy,
+        ]) {
+            owed.library_copy = crate::persistence::library::carry::is_owed(conn);
+        }
+        if is(&[J::Detection]) {
+            owed.detection =
+                crate::persistence::sections::pooled::activities_awaiting_detection(conn)?;
+        }
+        if is(&[J::Detection, J::Cutover, J::StreamBackfill]) {
+            owed.cutover = crate::persistence::cutover::pooled::cutover_is_owed(conn);
+        }
+        if is(&[J::Cutover]) {
+            owed.staged_history = crate::persistence::cutover::pooled::staged_history(conn);
+        }
+        if is(&[J::ElevationBackfill, J::StreamBackfill]) {
+            owed.elevation =
+                crate::net::elevation_backfill::pooled_elevation_backfill_remaining(conn)?;
+        }
+        if is(&[J::StreamBackfill]) {
+            owed.series = crate::persistence::streams::pooled::backfill_remaining(
+                conn,
+                crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT,
+            )? as u64;
+        }
+        if is(&[J::StreamBackfill, J::OriginalFiles]) {
+            owed.series_permission = crate::net::stream_backfill::series_permission(
+                crate::net::stream_backfill::autostart_held(conn)?,
+            );
+        }
+        if is(&[J::OriginalFiles]) {
+            owed.originals = crate::persistence::originals::originals_owed_count(conn)?
+                + crate::persistence::originals::garmin_originals_owed_count(conn)?;
+            owed.originals_paused = crate::net::original_backfill::originals_paused(conn)?;
+        }
+        if is(&[J::LibraryCheck]) {
             owed.library_check = crate::persistence::library_check::check_due(
                 conn,
                 crate::persistence::attempts::now_ms(),
             );
-            return Ok(owed);
         }
-        let owed = Self::count(conn, live)?;
-        *HELD_OWED.lock_recover() = Some((stamp, owed.clone()));
+        if is(&[J::PartRepair]) {
+            owed.part_repairs = whole(crate::persistence::part_repairs::owed_count(conn)?);
+        }
+        if is(&[J::TemperatureBackfill]) {
+            owed.temperature = whole(crate::net::import::rebuild::temperature::owed_count(conn)?);
+        }
+        if is(&[J::KeptFileRestore]) {
+            owed.kept_file_restore =
+                whole(crate::net::import::rebuild::restore_owed_count(conn)?);
+        }
+        if is(&[J::PartRederive]) {
+            owed.rederive_paused = crate::net::import::rebuild::rederive::paused_on(conn);
+            owed.rederive = whole(crate::persistence::ride_parts::below_current_count(conn)?);
+            owed.rederive_awaiting_originals =
+                whole(crate::persistence::ride_parts::awaiting_original_count(conn)?);
+        }
+        if is(&[J::GarminPull]) {
+            owed.garmin_paused = crate::net::garmin::pull::paused_on(conn);
+        }
+        if is(&[J::CollectionImport]) {
+            owed.import_seen = Self::import_seen(conn, live)?;
+        }
+        if is(&[J::RecordingUpload]) {
+            owed.pending_uploads = u64::from(
+                crate::persistence::recordings::pooled::pending_count(conn)?,
+            );
+        }
+        if is(&[J::NewGround]) {
+            owed.new_ground = crate::persistence::new_ground::owed_count(conn)?;
+        }
+        if is(&[J::ActivityFigures]) {
+            owed.activity_figures = crate::persistence::activity_figures::owed_count(conn)?;
+        }
+        if is(&[J::Backup]) {
+            owed.backup_failures = crate::persistence::backup_destinations::failures(conn)?
+                .into_iter()
+                .collect();
+            owed.backup_owed = crate::persistence::backup_destinations::owed_destinations(conn)?;
+        }
+        match job {
+            J::ElevationBackfill => {
+                owed.given_up.elevation =
+                    crate::persistence::PersistentEngine::withheld_elevation_count(conn)?;
+            }
+            J::StreamBackfill => {
+                owed.given_up.series = crate::persistence::streams::given_up_stream_count(conn)?;
+            }
+            J::OriginalFiles => {
+                owed.given_up.originals =
+                    crate::persistence::originals::given_up_originals_count(conn)?;
+            }
+            J::TrackDownload => {
+                owed.given_up.tracks =
+                    crate::persistence::PersistentEngine::given_up_track_count(conn)?;
+            }
+            _ => {}
+        }
         Ok(owed)
+    }
+
+    /// The running import's entries read, from its run's own counts.
+    fn import_seen(conn: &Connection, live: &LiveJobs) -> rusqlite::Result<Option<Counted>> {
+        Ok(match live.import.as_ref() {
+            Some(snapshot) if import_in_flight(snapshot) => match snapshot.progress.run_id {
+                Some(run_id) => {
+                    crate::persistence::import_runs::run(conn, run_id)?.map(|run| Counted {
+                        done: run.counts.seen(),
+                        total: run.total_entries.unwrap_or(0),
+                    })
+                }
+                None => None,
+            },
+            _ => None,
+        })
     }
 
     #[cfg(test)]
@@ -923,18 +1080,7 @@ impl OwedWork {
         )? as u64;
         let originals = crate::persistence::originals::originals_owed_count(conn)?
             + crate::persistence::originals::garmin_originals_owed_count(conn)?;
-        let import_seen = match live.import.as_ref() {
-            Some(snapshot) if import_in_flight(snapshot) => match snapshot.progress.run_id {
-                Some(run_id) => {
-                    crate::persistence::import_runs::run(conn, run_id)?.map(|run| Counted {
-                        done: run.counts.seen(),
-                        total: run.total_entries.unwrap_or(0),
-                    })
-                }
-                None => None,
-            },
-            _ => None,
-        };
+        let import_seen = Self::import_seen(conn, live)?;
         let mut failed = Vec::new();
         for job in BackgroundJob::ALL {
             let count = crate::persistence::job_failures::failed_activities(conn, job)?;

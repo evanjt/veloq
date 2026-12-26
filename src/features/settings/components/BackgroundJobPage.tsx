@@ -52,6 +52,7 @@ import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { useJobDetail } from '../hooks/useBackgroundJobs';
 import { useGarminAccountShown } from '../lib/experimental';
 import { JOB_ERROR_REASONS, jobErrorToken } from '../lib/jobErrorReasons';
+import { sportName } from '@/features/fitness/lib/weekPlanView';
 import { quarantineLossText } from '../lib/backup/quarantineNotice';
 import { sendOwedAgain } from '../lib/autobackup/autoBackup';
 import { runEndLine, runLeftLine } from '../lib/runEnd';
@@ -350,6 +351,7 @@ function RebuildRow({ rebuild }: { rebuild: FfiLibraryRebuild }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const secondary = { color: (isDark ? darkColors : colors).textSecondary };
+  const [open, setOpen] = useState(false);
   const lost = quarantineLossText(rebuild.salvaged);
   const line = [
     formatClockOrDate(rebuild.at),
@@ -357,12 +359,44 @@ function RebuildRow({ rebuild }: { rebuild: FfiLibraryRebuild }) {
       ? t('backgroundJobs.page.rebuildKept')
       : t('backgroundJobs.page.rebuildLost', { lost }),
   ].join(' · ');
+  const testID = `background-job-rebuild-${rebuild.at}`;
+  const text = (
+    <View style={styles.rowText}>
+      <Text style={[styles.detail, secondary]}>{line}</Text>
+    </View>
+  );
+  if (rebuild.lost.length === 0) return <Row testID={testID}>{text}</Row>;
   return (
-    <Row testID={`background-job-rebuild-${rebuild.at}`}>
-      <View style={styles.rowText}>
-        <Text style={[styles.detail, secondary]}>{line}</Text>
-      </View>
-    </Row>
+    <>
+      <Row
+        testID={testID}
+        behaviour="act"
+        accessibilityLabel={line}
+        accessibilityValue={open ? t('backgroundJobs.page.rebuildHideLost') : undefined}
+        onPress={() => setOpen(!open)}
+      >
+        {text}
+      </Row>
+      {open
+        ? rebuild.lost.map((ride, index) => (
+            <Row key={`${index}-${ride.startLocal ?? 'none'}`} testID={`${testID}-lost-${index}`}>
+              <View style={styles.rowText}>
+                <Text style={[styles.detail, secondary]}>
+                  {[
+                    ride.startLocal === null
+                      ? t('backgroundJobs.page.rebuildLostNoDay')
+                      : formatFullDate(new Date(ride.startLocal * 1000).toISOString().slice(0, 10)),
+                    ride.sport === null ? null : sportName(ride.sport, t),
+                    ride.sourceLabelKey === '' ? null : t(ride.sourceLabelKey),
+                  ]
+                    .filter((part) => part !== null)
+                    .join(' · ')}
+                </Text>
+              </View>
+            </Row>
+          ))
+        : null}
+    </>
   );
 }
 
