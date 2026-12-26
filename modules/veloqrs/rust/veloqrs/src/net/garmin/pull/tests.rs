@@ -93,6 +93,8 @@ struct MemoryStore {
     ends: Mutex<Vec<String>>,
     /// Each light check's record, in the order they were written.
     checks: Mutex<Vec<CheckRecord>>,
+    /// The cause kept for each ride passed over, the last pass's.
+    causes: Mutex<HashMap<i64, FfiJobFailureReason>>,
     /// What every original stored through this store fails with, until cleared.
     fault: Mutex<Option<Fault>>,
 }
@@ -219,6 +221,14 @@ impl PullStore for MemoryStore {
             .unwrap()
             .push(format!("announce:{}", listed.activity_id));
         true
+    }
+
+    fn note_cause(&self, ride: &ListedActivity, reason: FfiJobFailureReason) {
+        self.causes.lock().unwrap().insert(ride.activity_id, reason);
+    }
+
+    fn forget_cause(&self, garmin_id: i64) {
+        self.causes.lock().unwrap().remove(&garmin_id);
     }
 
     fn record_check(&self, record: &CheckRecord) {
@@ -2232,4 +2242,35 @@ fn a_full_pass_notes_the_rides_it_found_held() {
     run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
 
     assert!(HELD_THIS_RUN.lock_recover().contains(&7_000_001));
+}
+
+/// Scenario: Garmin holds no original for one ride and its file for another
+/// does not decode.
+///
+/// Expected behaviour: each ride keeps the cause that passed it over, so the
+/// error list can tell "not on Garmin" from "would not read".
+#[test]
+fn a_ride_passed_over_keeps_the_cause_that_passed_it_over() {
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[1]);
+    let absent = refuses_download(&garmin, 1);
+    let store = MemoryStore::with_backfill_done();
+
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    absent.assert();
+    assert_eq!(
+        store.causes.lock().unwrap().get(&1),
+        Some(&FfiJobFailureReason::NotFound)
+    );
+
+    let garmin = Garmin::new();
+    garmin.lists("2026-09-25", "2026-10-25", &[2]);
+    garmin.serves(2);
+    let store = MemoryStore::with_backfill_done();
+    *store.fault.lock().unwrap() = Some(Fault::Unreadable);
+    run(&garmin, &store, day(2026, 10, 25), &never()).unwrap();
+    assert_eq!(
+        store.causes.lock().unwrap().get(&2),
+        Some(&FfiJobFailureReason::UnreadableFile)
+    );
 }

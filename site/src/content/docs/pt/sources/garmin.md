@@ -3,7 +3,7 @@ title: Garmin
 description: Lendo suas atividades e seu bem-estar da Garmin com uma chave criada no Garmin Connect, sozinha ou junto com o intervals.icu.
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ Você cria a chave no Garmin Connect. A folha da Garmin no Veloq leva até a pá
 
 ## Sozinha ou junto com o intervals.icu
 
-Ela não precisa de conta no intervals.icu. Se você também entrar com o intervals.icu, a chave é adicionada ao lado e nunca o substitui, então os alertas e o calendário do intervals.icu continuam ligados. Se as duas fontes têm atividades nos mesmos dias mas quase nenhuma corresponde, a lista de Fontes avisa que cada atividade pode aparecer duas vezes.
+Ela não precisa de conta no intervals.icu. Se você também entrar com o intervals.icu, a chave é adicionada ao lado e nunca o substitui, então os alertas e o calendário do intervals.icu continuam ligados. As atividades que o intervals.icu não tem ficam na tua biblioteca e aparecem nas tuas listas, mas não mudam os números de condição física. Se as duas fontes têm atividades nos mesmos dias mas quase nenhuma corresponde, a lista de Fontes avisa que cada atividade pode aparecer duas vezes.
 
 ## Quando atualiza
 

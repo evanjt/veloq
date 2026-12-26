@@ -36,10 +36,17 @@ export function reportHealthReadStarted(
  */
 export function stampHealthSource(
   kind: FfiSourceKind.HealthConnect | FfiSourceKind.AppleHealth,
-  failure?: { error: unknown }
+  failure?: { error: unknown },
+  wellnessFailure?: { error: unknown }
 ): void {
   try {
-    settings.stampSource(kind, failure ? healthReadReason(failure.error) : null);
+    if (wellnessFailure) {
+      settings.stampSource(
+        kind,
+        failure ? healthReadReason(failure.error) : null,
+        healthReadReason(wellnessFailure.error)
+      );
+    } else settings.stampSource(kind, failure ? healthReadReason(failure.error) : null);
   } catch {
     // empty-on-error: the stamp is a report, and the next read stamps again.
   }

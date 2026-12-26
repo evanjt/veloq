@@ -29,6 +29,7 @@ export const ENGINE_ERROR_TAGS = [
   'Refused',
   'Cancelled',
   'WeekPlanFull',
+  'WeekPlanChanged',
 ] as const;
 
 type EngineErrorTag = (typeof ENGINE_ERROR_TAGS)[number];
@@ -103,6 +104,8 @@ const KEYS: Record<EngineErrorTag, EngineFailureKey> = {
   // A refusal, not a failure. The week plan card reads the tag and says the week is full, and
   // this line is for the ones that cannot.
   WeekPlanFull: 'engine.failure.database',
+  // The week plan card reads the tag and names the entry, as it does for a full week.
+  WeekPlanChanged: 'engine.failure.database',
 };
 
 /**

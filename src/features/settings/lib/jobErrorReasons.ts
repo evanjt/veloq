@@ -33,6 +33,10 @@ export const JOB_ERROR_REASONS = {
     reason: FfiJobFailureReason.StorageFull,
     key: 'backgroundJobs.errors.reason.storageFull',
   },
+  permissionWithdrawn: {
+    reason: FfiJobFailureReason.PermissionWithdrawn,
+    key: 'backgroundJobs.errors.reason.permissionWithdrawn',
+  },
   other: { reason: FfiJobFailureReason.Other, key: 'backgroundJobs.errors.reason.other' },
 } as const;
 

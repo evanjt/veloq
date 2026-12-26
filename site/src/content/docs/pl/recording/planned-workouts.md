@@ -17,6 +17,8 @@ claims:
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
+  - says: A target typed in a line's steps, such as 95-100% on a ride, becomes the step's target, converted by the threshold stored for the sport, and with none stored the percentage stands alone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_steps.rs
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
@@ -44,6 +46,8 @@ Linie twojego własnego planu tygodnia na dziś i te bez dnia są wylistowane po
 ### Kroki w linii
 
 Gdy słowa linii czytają się jako kroki dla jej sportu, na przykład `4x8min hard, 2min easy`, arkusz wylicza kroki z ich czasami i dystansami pod tekstem, obok **Podążaj za tymi krokami**. Przełącznik jest wyłączony dla nowej linii. Gdy jest włączony, nagranie zaczęte z linii przechodzi te kroki jak trening z kalendarza. Linia, której słowa nie czytają się jako kroki, zapisany trening siłowy i sport bez odczytu zostają tekstem i nie pokazują ani listy, ani przełącznika. Zmiana słów tak, żeby czytały się inaczej, wyłącza to tak.
+
+Cel w słowach staje się celem kroku. Tak więc `4x8min @ 95-100%, 2min easy` na jeździe rowerem to cztery kroki po 8 minut przy 95 do 100 % FTP, a nagranie pokazuje pasek kroków. Veloq czyta `% FTP`, waty, strefę mocy, `% LTHR`, `% tętna maks.`, bpm, strefę tętna i tempo takie jak `4:30/km`. Procent albo strefa bez nazwanej miary to moc, i tylko na jeździe rowerem. Procent jest przeliczany na waty albo bpm według progu zapisanego dla sportu. Gdy żaden nie jest zapisany, procent zostaje sam. Słowa nazywające dwa cele, albo cel, którego Veloq nie umie umieścić, zostają słowami.
 
 ## Jak przebiegają kroki
 

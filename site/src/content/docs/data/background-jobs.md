@@ -48,6 +48,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity_figures.rs#owed_count
   - says: While the library copy is owed or running, the sync, section finding, the downloads and the figures wait on it by name, and the copy cannot be stopped.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/job_registry.rs#copy_holds
+  - says: The library check's page says when the last check ran and what it found, with the rebuilt indexes and SQLite's report lines behind Technical details.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#LibraryCheckSummary
   - says: The full log opens from the last row of the screen and lists every run with the changes it made, every change no run made, the alerts for new activities, the Garmin checks, the rebuilds, the updates, the restores and the clears of derived data, newest first, by day.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/full_log.rs#library_log
   - says: The full log narrows to sections, routes, activities, downloads, backups or problems, and hides what changed nothing until its switch is on.
@@ -114,8 +116,9 @@ What each control does:
 
 - **{{label backgroundJobs.controls.pause}}** stops the job asking for more until you resume it.
 - **{{label backgroundJobs.controls.resume}}** carries on from where it stopped.
-- **{{label backgroundJobs.controls.runNow}}** starts the job now rather than waiting for its turn.
-- **{{label backgroundJobs.controls.cancelRun}}** ends the run at its next safe point. What a cancel loses depends on the job. A cancelled section search discards its work so far, a cancelled backup discards the file being written, a cancelled rebuild runs again at the next launch, and a cancelled import keeps what is already stored.
+- **{{label backgroundJobs.controls.runNow}}** starts the job now rather than waiting for its turn. It is offered after a cancel too, on the rebuild, the offline map and the recording uploads.
+- **{{label backgroundJobs.controls.cancelRun}}** ends the run at its next safe point. What a cancel loses depends on the job. A cancelled section search discards its work so far, a cancelled backup discards the file being written, a cancelled rebuild waits until you press **{{label backgroundJobs.controls.runNow}}** or the next launch, and a cancelled import keeps what is already stored.
+- **{{label backgroundJobs.controls.slowerPace}}** returns an upgrade's catch-up to the slower pace that stays within the daily allowance.
 - **{{label backgroundJobs.controls.retryFailed}}** asks again for the activities the job gave up on.
 - **{{label backgroundJobs.controls.downloadMoreToday}}** lets the original files job draw on what is left of today's requests, past its usual daily amount, and starts a pass at once. The line under it says how many more it uses. When today has no room it is greyed out with the time the day resets. It is on the original files page and under Catching up in Backup & restore.
 
@@ -169,6 +172,10 @@ A run ends in one of these ways:
 - It failed, with the reason named.
 
 A run recorded before Veloq kept the end of each run says "{{label backgroundJobs.run.end.unknown}}".
+
+## What the library check found
+
+The library check's page opens with a sentence on the last check: when it ran and whether it found nothing wrong, rebuilt an index, found rows that break the library's rules, found damage, or could not run and will try again. The indexes it rebuilt and the lines SQLite reported sit behind **Technical details**.
 
 ## The full log
 

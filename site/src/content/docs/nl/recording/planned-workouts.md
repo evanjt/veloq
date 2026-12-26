@@ -17,6 +17,8 @@ claims:
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/features/fitness/screens/PlanLineSheet.tsx
+  - says: A target typed in a line's steps, such as 95-100% on a ride, becomes the step's target, converted by the threshold stored for the sport, and with none stored the percentage stands alone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_steps.rs
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A line holding a strength workout keeps its own copy, taken when the workout was put on it, and starts from that copy, so a later change to the saved workout never alters a line already planned.
@@ -46,6 +48,8 @@ De sessies en wedstrijden van je eigen weekplan voor vandaag, en die op geen enk
 ### Stappen in een regel
 
 Lezen de woorden van een regel als stappen voor zijn sport, zoals `4x8min hard, 2min easy`, dan toont het blad de stappen met hun tijden en afstanden onder de tekst, naast **Deze stappen volgen**. De schakelaar staat bij een nieuwe regel uit. Staat hij aan, dan voert een opname die vanuit de regel is gestart die stappen uit zoals die van een kalendertraining. Een regel waarvan de woorden niet als stappen lezen, een opgeslagen krachttraining en een sport zonder leesregel blijven tekst, en tonen noch de lijst noch de schakelaar. De woorden zo veranderen dat ze anders lezen zet de schakelaar weer uit.
+
+Een doel in de woorden wordt het doel van de stap. Zo volgt `4x8min @ 95-100%, 2min easy` op een rit vier stappen van 8 minuten op 95 tot 100 % van de FTP, en toont de opname de stappenbalk. Veloq leest `% FTP`, watt, een vermogenszone, `% LTHR`, `% max. hartslag`, bpm, een hartslagzone en een tempo zoals `4:30/km`. Een percentage of zone zonder genoemde maat is vermogen, en alleen op een rit. Een percentage wordt omgerekend naar watt of bpm met de drempel die voor de sport is opgeslagen. Is er geen opgeslagen, dan staat het percentage alleen. Woorden die twee doelen noemen, of een doel dat Veloq niet kan plaatsen, blijven woorden.
 
 ## Hoe de stappen lopen
 

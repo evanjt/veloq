@@ -256,6 +256,38 @@ fn a_batch_of_files_commits_once_with_its_checkpoints() {
     );
 }
 
+/// Scenario: the same collection is imported twice.
+///
+/// Expected behaviour: the second run's record counts the files the library
+/// already held as skipped and none as changed, and names its import run.
+#[test]
+fn a_repeat_import_records_held_files_as_skipped_not_changed() {
+    use crate::persistence::job_runs::{
+        BackgroundJob, RunItemKind, job_run_history_of, job_run_items,
+    };
+    let _serial = crate::test_globals::serial_global_state();
+    let _dir = crate::test_globals::init_global_engine("import_skipped.db");
+    let install = crate::persistence::engine_install();
+    let files = TempDir::new().unwrap();
+    collection(files.path());
+    run(install, files.path());
+    let again = run(install, files.path());
+
+    let (entry, items) = test_engine(install, |e| {
+        let entry = job_run_history_of(&e.db, BackgroundJob::CollectionImport, 1)
+            .unwrap()
+            .remove(0);
+        let items = job_run_items(&e.db, entry.id.0 as i64).unwrap().unwrap();
+        (entry, items)
+    })
+    .unwrap();
+
+    assert_eq!(entry.changed, 0);
+    assert_eq!(items.skipped, again.already_stored);
+    assert!(items.skipped > 0);
+    assert!(items.items.iter().any(|i| i.kind == RunItemKind::Import));
+}
+
 /// Scenario: the same collection is imported again.
 ///
 /// Expected behaviour: nothing new is stored, every ride that was stored is

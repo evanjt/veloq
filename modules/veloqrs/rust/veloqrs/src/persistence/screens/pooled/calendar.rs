@@ -155,10 +155,19 @@ pub fn calendar_screen_data(
                     if with_activities {
                         event
                     } else {
+                        // The athlete's own steps would otherwise travel inside the line.
+                        let line = event.line.map(|line| {
+                            crate::persistence::week_plan::WeekPlanLine {
+                                lines: Vec::new(),
+                                bar: Vec::new(),
+                                ..line
+                            }
+                        });
                         crate::persistence::calendar::FfiPlannedEvent {
                             lines: Vec::new(),
                             bar: Vec::new(),
                             description: None,
+                            line,
                             ..event
                         }
                     }
@@ -176,6 +185,12 @@ pub fn calendar_screen_data(
     {
         undated.entry(line.week.clone()).or_default().push(line);
     }
+    let week_count = u32::try_from((last_week - first_week).num_days() / 7 + 1).unwrap_or(1);
+    let mut plan_heads: HashMap<String, crate::persistence::week_plan::PlanWeekHead> =
+        crate::persistence::week_plan::build_weeks(conn, first_week, week_count, today)?
+            .into_iter()
+            .map(|week| (week.week, week.head))
+            .collect();
     let mut weeks = Vec::new();
     let mut monday = first_week;
     while monday <= last_week {
@@ -191,24 +206,15 @@ pub fn calendar_screen_data(
             conn,
             (start, through, start - 7 * DAY, previous_through),
         )?;
-        // The athlete's own lines carry no planned time or load, and the week's
-        // totals are the source's plan alone.
-        let planned = events.iter().filter(|event| {
-            event.owner == crate::persistence::calendar::FfiPlanOwner::Source
-                && matches!(
-                    event.category,
-                    crate::persistence::calendar::FfiPlannedCategory::Workout
-                        | crate::persistence::calendar::FfiPlannedCategory::Race
-                )
-                && event.day.as_str() >= iso(monday).as_str()
-                && event.day.as_str() <= iso(sunday).as_str()
-        });
-        let (planned_duration, planned_load) = planned.fold((0.0, 0.0), |(time, load), event| {
-            (
-                time + event.moving_time.unwrap_or(0.0),
-                load + event.training_load.unwrap_or(0.0),
-            )
-        });
+        // The Plan screen's head for the week: every session and race with a
+        // time, whoever wrote it, each once in the week it starts. Load is the
+        // source's alone, since only a source gives one.
+        let head = plan_heads.remove(&iso(monday));
+        let planned_duration = head.as_ref().map_or(0.0, |head| head.planned_seconds);
+        let planned_load = head
+            .as_ref()
+            .and_then(|head| head.planned_load.as_ref())
+            .map_or(0.0, |load| load.load);
         weeks.push(crate::FfiCalendarWeek {
             undated: undated.remove(&iso(monday)).unwrap_or_default(),
             start: iso(monday),

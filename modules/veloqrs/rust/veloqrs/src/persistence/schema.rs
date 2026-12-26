@@ -332,6 +332,7 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261225_195000_run_detail.sql"),
     include_str!("../migrations/m20261225_200224_link_feed_gate.sql"),
     include_str!("../migrations/m20261225_225216_restored_intent_prefixes.sql"),
+    include_str!("../migrations/m20261225_192601_garmin_skip_causes.sql"),
 ];
 }
 

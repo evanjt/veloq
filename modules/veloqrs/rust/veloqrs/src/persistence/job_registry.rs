@@ -20,7 +20,7 @@ use crate::poison::Recover;
 use rusqlite::Connection;
 
 use super::job_now::JobMark;
-use super::job_runs::{BackgroundJob, JobRun, RunOutcome};
+use super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome};
 use crate::ffi::{FfiCutoverPhase, FfiElevationBackfillPhase, FfiStreamBackfillPhase};
 use crate::net::resume::{DownloadsHold, HoldCause};
 use crate::net::stream_backfill::SeriesPermission;
@@ -207,6 +207,9 @@ pub enum FfiJobNeeds {
     Failed,
     /// The Garmin key was refused, so a new one has to be entered.
     NewGarminKey,
+    /// The athlete withdrew the permission a health read goes through, so it
+    /// is granted again on the source's page.
+    GrantPermission,
 }
 
 /// What a run's count is a count of.
@@ -1657,6 +1660,17 @@ pub(crate) fn job_rows(live: &LiveJobs, owed: &OwedWork, runs: &[JobRun]) -> Vec
         .collect()
 }
 
+/// Whether the job's last run ended because a permission was withdrawn.
+pub(super) fn permission_withdrawn(last: Option<&JobRun>) -> bool {
+    use crate::persistence::job_failures::FfiJobFailureReason as Failure;
+    last.is_some_and(|run| {
+        run.ended_because
+            == Some(FfiRunEnd::Error {
+                reason: Failure::PermissionWithdrawn,
+            })
+    })
+}
+
 fn job_row(
     group: FfiJobGroup,
     job: BackgroundJob,
@@ -1668,6 +1682,11 @@ fn job_row(
     let facts = Facts { live, owed, last };
     let status = status_of(job)(&facts);
     let needs = match (job, status.state) {
+        (BackgroundJob::HealthRead, state)
+            if state != FfiJobState::Running && permission_withdrawn(last) =>
+        {
+            Some(FfiJobNeeds::GrantPermission)
+        }
         (_, FfiJobState::Failed) => Some(FfiJobNeeds::Failed),
         // The pull holds only when the key is refused.
         (BackgroundJob::GarminPull, FfiJobState::Held) => Some(FfiJobNeeds::NewGarminKey),

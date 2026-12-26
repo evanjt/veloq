@@ -10,11 +10,13 @@ import {
   FfiJobSource,
   FfiJobState,
   FfiJobWait_Tags,
+  FfiLibraryCheckVerdict,
   settings,
   type FfiControlReason,
   type FfiJobDetail,
   type FfiJobDetailRun,
   type FfiJobUnits,
+  type FfiLibraryCheckReport,
   type FfiLibraryRebuild,
 } from 'veloqrs';
 
@@ -335,6 +337,60 @@ function RebuildRow({ rebuild }: { rebuild: FfiLibraryRebuild }) {
   );
 }
 
+const CHECK_SENTENCE = {
+  [FfiLibraryCheckVerdict.Sound]: 'backgroundJobs.page.checkSound',
+  [FfiLibraryCheckVerdict.IndexRebuilt]: 'backgroundJobs.page.checkIndexRebuilt',
+  [FfiLibraryCheckVerdict.RulesBroken]: 'backgroundJobs.page.checkRulesBroken',
+  [FfiLibraryCheckVerdict.Damaged]: 'backgroundJobs.page.checkDamaged',
+  [FfiLibraryCheckVerdict.CouldNotRun]: 'backgroundJobs.page.checkCouldNotRun',
+} as const;
+
+/** What the last library check found, with SQLite's report behind a toggle. */
+function LibraryCheckSummary({ check }: { check: FfiLibraryCheckReport }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const [open, setOpen] = useState(false);
+  const secondary = { color: (isDark ? darkColors : colors).textSecondary };
+  const technical = [...check.repaired, ...check.report.split('\n')].filter(
+    (line) => line.trim() !== ''
+  );
+  return (
+    <View style={styles.section} testID="background-job-check">
+      <Text style={[styles.detail, secondary]} testID="background-job-check-sentence">
+        {t(CHECK_SENTENCE[check.verdict], { time: formatClockOrDate(check.checkedAt) })}
+      </Text>
+      {technical.length > 0 ? (
+        <>
+          <Button
+            testID="background-job-check-toggle"
+            label={
+              open
+                ? t('backgroundJobs.page.checkHideTechnical')
+                : t('backgroundJobs.page.checkShowTechnical')
+            }
+            variant="ghost"
+            size="sm"
+            expanded={open}
+            onPress={() => setOpen(!open)}
+          />
+          {open
+            ? technical.map((line, index) => (
+                <Text
+                  key={`${index}-${line}`}
+                  style={[styles.detail, secondary]}
+                  testID="background-job-check-line"
+                  selectable
+                >
+                  {line}
+                </Text>
+              ))
+            : null}
+        </>
+      ) : null}
+    </View>
+  );
+}
+
 type RunListEntry =
   | { kind: 'run'; at: number; entry: FfiJobDetailRun }
   | { kind: 'rebuild'; at: number; rebuild: FfiLibraryRebuild };
@@ -550,7 +606,8 @@ export function BackgroundJobPage({ job }: { job: string }) {
   };
   const onControl = (control: FfiJobControl) => {
     if (control === FfiJobControl.OpenSource) {
-      openGarminConnector();
+      if (job === 'healthRead') navigateTo('/sources');
+      else openGarminConnector();
       return;
     }
     const question =
@@ -622,6 +679,7 @@ export function BackgroundJobPage({ job }: { job: string }) {
         )}
         {detail ? <Source detail={detail} /> : null}
         {detail ? <Facts job={job} detail={detail} /> : null}
+        {detail?.libraryCheck ? <LibraryCheckSummary check={detail.libraryCheck} /> : null}
         {detail ? (
           <JobControls
             row={detail.row}
@@ -676,6 +734,20 @@ export function BackgroundJobPage({ job }: { job: string }) {
               </RowGroup>
             </SettingsCard>
           </View>
+        ) : null}
+        {detail && job === 'recordingUpload' ? (
+          <SettingsCard>
+            <RowGroup inset="edge">
+              <Row
+                testID="background-job-recordings"
+                behaviour="navigate"
+                accessibilityLabel={t('backgroundJobs.page.openRecordings')}
+                onPress={() => navigateTo(routeFromData({ pathname: '/recordings' }))}
+              >
+                <Text style={styles.value}>{t('backgroundJobs.page.openRecordings')}</Text>
+              </Row>
+            </RowGroup>
+          </SettingsCard>
         ) : null}
         {detail ? (
           <SettingsCard>

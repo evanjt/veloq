@@ -398,6 +398,11 @@ impl SyncService {
         inner.in_flight = 1;
     }
 
+    /// What started the run in flight.
+    pub(super) fn run_cause(&self) -> SyncCause {
+        self.inner.lock_recover().run_cause
+    }
+
     /// Name the step about to run, for the line that says what is happening.
     ///
     /// Set on entry rather than on completion, because the step an athlete is

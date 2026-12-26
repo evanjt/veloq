@@ -4,6 +4,7 @@ import * as FileSystem from 'expo-file-system/legacy';
 
 import { debug } from '@/shared/debug/debug';
 import { isActivityType } from '@/types';
+import { readPlanAnswer } from '../planAnswer';
 import type { ReviewDraft, RecordingBackup } from '../../types';
 import { replaceFile } from '@/shared/native/replaceFile';
 import { safeJsonParse } from '@/shared/validation/validation';
@@ -228,6 +229,8 @@ function parseReviewDraft(value: unknown): ReviewDraft | null {
   if (typeof raw.reviewedType === 'string' && isActivityType(raw.reviewedType)) {
     draft.reviewedType = raw.reviewedType;
   }
+  const planAnswer = readPlanAnswer(raw.planAnswer);
+  if (planAnswer) draft.planAnswer = planAnswer;
   if (isIndex(raw.trimStart) && isIndex(raw.trimEnd) && raw.trimStart < raw.trimEnd) {
     draft.trimStart = raw.trimStart;
     draft.trimEnd = raw.trimEnd;

@@ -1042,9 +1042,12 @@ pub fn stamp_platform_source(
 
 /// One read of a phone health store under way: when it began and what the
 /// pages it stored have added, changed and removed so far.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct HealthRead {
     kind: FfiSourceKind,
+    /// The run's key, when its start was recorded: a read the app never closes
+    /// then stays in the history as ended with the app.
+    key: Option<crate::persistence::job_runs::RunKey>,
     started_ms: i64,
     handled: u32,
     added: u32,
@@ -1057,14 +1060,71 @@ pub(crate) struct HealthRead {
 /// reports its end clears it. The engine counts what each stored page did, so
 /// the app sends no count, and the end records the run.
 #[derive(Debug, Default)]
-pub struct PlatformReads(Mutex<Vec<HealthRead>>);
+pub struct PlatformReads {
+    reading: Mutex<Vec<HealthRead>>,
+    asked: Mutex<Vec<FfiHealthReadRequest>>,
+}
+
+/// What the athlete asked of the app's health read from the jobs page, which
+/// only the app can carry out.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiHealthReadRequest {
+    /// Read the phone's health stores now.
+    Run,
+    /// Stop the reads under way.
+    Cancel,
+}
 
 /// The reads under way in this process.
 pub static PLATFORM_READS: PlatformReads = PlatformReads::new();
 
 impl PlatformReads {
     pub const fn new() -> Self {
-        Self(Mutex::new(Vec::new()))
+        Self {
+            reading: Mutex::new(Vec::new()),
+            asked: Mutex::new(Vec::new()),
+        }
+    }
+
+    /// Queue a request for the app, which takes it with [`Self::take_asked`].
+    pub fn ask(&self, request: FfiHealthReadRequest) {
+        let mut asked = self.asked.lock_recover();
+        if !asked.contains(&request) {
+            asked.push(request);
+        }
+        drop(asked);
+        crate::observer::notify(crate::observer::Announcement::SyncSettled);
+    }
+
+    /// The requests queued since the app last took them, oldest first.
+    pub fn take_asked(&self) -> Vec<FfiHealthReadRequest> {
+        std::mem::take(&mut *self.asked.lock_recover())
+    }
+
+    /// [`Self::begin`], and the read's start written as a run that ended with
+    /// the app, which [`Self::finish`] replaces. A process that dies mid-read
+    /// leaves that run, so the next launch reads "the app closed".
+    pub fn begin_recorded(
+        &self,
+        conn: &Connection,
+        kind: FfiSourceKind,
+    ) -> Result<(), crate::VeloqError> {
+        let opened = self.is_reading(kind);
+        self.begin(kind)?;
+        if !opened {
+            let mut reading = self.reading.lock_recover();
+            if let Some(read) = reading.iter_mut().find(|read| read.kind == kind) {
+                let key = crate::persistence::job_runs::RunKey::mint();
+                record_health_read_as(conn, read, &key, None);
+                read.key = Some(key);
+            }
+        }
+        Ok(())
+    }
+
+    fn is_reading(&self, kind: FfiSourceKind) -> bool {
+        self.reading.lock_recover().iter().any(|read| read.kind == kind)
     }
 
     /// The read of `kind` started. A kind the engine pulls is refused.
@@ -1074,10 +1134,11 @@ impl PlatformReads {
                 msg: format!("{} runs in the engine", kind.as_str()),
             });
         }
-        let mut reading = self.0.lock_recover();
+        let mut reading = self.reading.lock_recover();
         if !reading.iter().any(|read| read.kind == kind) {
             reading.push(HealthRead {
                 kind,
+                key: None,
                 started_ms: crate::persistence::attempts::now_ms(),
                 handled: 0,
                 added: 0,
@@ -1114,37 +1175,42 @@ impl PlatformReads {
     }
 
     fn with_read(&self, kind: FfiSourceKind, count: impl FnOnce(&mut HealthRead)) {
-        if let Some(read) = self.0.lock_recover().iter_mut().find(|r| r.kind == kind) {
+        if let Some(read) = self.reading.lock_recover().iter_mut().find(|r| r.kind == kind) {
             count(read);
         }
     }
 
     /// The read of `kind` is over.
     pub(crate) fn end(&self, kind: FfiSourceKind) -> Option<HealthRead> {
-        let mut reading = self.0.lock_recover();
+        let mut reading = self.reading.lock_recover();
         let at = reading.iter().position(|read| read.kind == kind)?;
         Some(reading.remove(at))
     }
 
     /// End the read of `kind`, record its run and stamp its row, see
-    /// [`stamp_platform_source`]. A read that failed after it stored something
-    /// ends partly done, one that stored nothing ends failed.
+    /// [`stamp_platform_source`]. `reason` is why the workout read failed and
+    /// `wellness` why the wellness read did. A workout read that failed after
+    /// it stored something ends partly done, one that stored nothing ends
+    /// failed, and a wellness failure alone ends partly done, since the
+    /// workouts it stored stand. The row carries the workout reason first.
     pub fn finish(
         &self,
         conn: &Connection,
         kind: FfiSourceKind,
         reason: Option<FfiSyncErrorReason>,
+        wellness: Option<FfiSyncErrorReason>,
         now: i64,
     ) -> Result<(), crate::VeloqError> {
         if let Some(read) = self.end(kind) {
-            record_health_read(conn, &read, reason);
+            let key = read.key.clone().unwrap_or_else(crate::persistence::job_runs::RunKey::mint);
+            record_health_read_as(conn, &read, &key, Some((reason, wellness)));
         }
-        stamp_platform_source(conn, kind, reason, now)
+        stamp_platform_source(conn, kind, reason.or(wellness), now)
     }
 
     /// Where the read of `kind` stands, as a source's run.
     pub fn run(&self, kind: FfiSourceKind) -> FfiSourceRun {
-        if self.0.lock_recover().iter().any(|read| read.kind == kind) {
+        if self.reading.lock_recover().iter().any(|read| read.kind == kind) {
             FfiSourceRun::Running
         } else {
             FfiSourceRun::Idle
@@ -1153,12 +1219,12 @@ impl PlatformReads {
 
     /// Whether any health store is being read now.
     pub fn reading(&self) -> bool {
-        !self.0.lock_recover().is_empty()
+        !self.reading.lock_recover().is_empty()
     }
 
     /// The counts of the reads under way, as the jobs list draws a run.
     pub fn counted(&self) -> Option<(u32, u32)> {
-        let reading = self.0.lock_recover();
+        let reading = self.reading.lock_recover();
         if reading.is_empty() {
             return None;
         }
@@ -1168,28 +1234,39 @@ impl PlatformReads {
 }
 
 /// Write the run a health read made: the job's last run and its history row.
-fn record_health_read(conn: &Connection, read: &HealthRead, reason: Option<FfiSyncErrorReason>) {
+/// `ended` is the workout and wellness reasons of a read that is over, `None`
+/// for its start, which reads as ended with the app until the end replaces it.
+fn record_health_read_as(
+    conn: &Connection,
+    read: &HealthRead,
+    key: &crate::persistence::job_runs::RunKey,
+    ended: Option<(Option<FfiSyncErrorReason>, Option<FfiSyncErrorReason>)>,
+) {
     use crate::persistence::job_failures::FfiJobFailureReason as Failure;
-    use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome};
-    let (outcome, ended_because) = match reason {
-        None => (RunOutcome::Complete, FfiRunEnd::Finished),
-        Some(reason) => {
-            let outcome = if read.handled > 0 {
+    use crate::persistence::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_keyed_job_run,
+    };
+    let (outcome, ended_because) = match ended {
+        None => (RunOutcome::Stopped, FfiRunEnd::AppClosed),
+        Some((None, None)) => (RunOutcome::Complete, FfiRunEnd::Finished),
+        Some((reason, wellness)) => {
+            let outcome = if reason.is_none() || read.handled > 0 {
                 RunOutcome::Partial
             } else {
                 RunOutcome::Failed
             };
-            let failure = match reason {
-                FfiSyncErrorReason::Network => Failure::Offline,
-                FfiSyncErrorReason::Storage => Failure::UnreadableFile,
-                FfiSyncErrorReason::StorageFull => Failure::StorageFull,
+            let failure = match reason.or(wellness) {
+                Some(FfiSyncErrorReason::Network) => Failure::Offline,
+                Some(FfiSyncErrorReason::Storage) => Failure::UnreadableFile,
+                Some(FfiSyncErrorReason::StorageFull) => Failure::StorageFull,
+                Some(FfiSyncErrorReason::PermissionWithdrawn) => Failure::PermissionWithdrawn,
                 _ => Failure::Other,
             };
             (outcome, FfiRunEnd::error(failure))
         }
     };
     let now = crate::persistence::attempts::now_ms();
-    crate::persistence::job_runs::record_job_run(
+    record_keyed_job_run(
         conn,
         &JobRun {
             job: BackgroundJob::HealthRead,
@@ -1204,6 +1281,7 @@ fn record_health_read(conn: &Connection, read: &HealthRead, reason: Option<FfiSy
             left: None,
         },
         Some(read.started_ms),
+        key,
     );
 }
 

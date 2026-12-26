@@ -98,6 +98,9 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
         Library,
     ),
     (super::kept_ids::KEPT_IDS_KEY, Library),
+    // The calendar days a list read whole name the account and library that
+    // held them, so the next library reads its own.
+    (super::calendar_store::COVERAGE_KEY, Library),
     // The detector, the export privacy choices and the fitness and connector
     // choices decide what the next athlete sees, so they leave with the
     // library, and the record carries them.

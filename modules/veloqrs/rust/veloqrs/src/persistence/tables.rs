@@ -490,6 +490,11 @@ static TABLES: &[Table] = &[
         "the activities Garmin was asked for an original file and holds none for, a mark of its own so a ride intervals.icu also holds is still owed that source's answer; a derived clear empties it, and the next pass asks once more",
     ).feeds_none(),
     t(
+        "garmin_skip_causes",
+        Derived,
+        "why each Garmin ride the pull passed over was last passed over, with its name and start, so the error list says the real reason; a derived clear empties it, and a ride given up before this table reads as an unknown cause",
+    ).feeds_none(),
+    t(
         "recorded_climbs",
         Derived,
         "the climb total of each activity intervals.icu corrected from map heights, as its device recorded it; a derived clear empties it, and the next pass reads the files again",

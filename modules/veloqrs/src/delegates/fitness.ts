@@ -610,6 +610,35 @@ export function changeWeekPlan(host: DelegateHost, command: FfiWeekPlanCommand):
 }
 
 /**
+ * A list of writes to the week plan as one change in one transaction: one refusal throws and
+ * writes none. Answers every line and pair they touched as before and after, for one Undo.
+ */
+export function changeWeekPlanAll(
+  host: DelegateHost,
+  commands: FfiWeekPlanCommand[]
+): FfiWeekPlanChange {
+  if (!host.ready) return { before: [], after: [], pairsBefore: [], pairsAfter: [] };
+  const change = host.timed('changeWeekPlanAll', () =>
+    host.engine.fitness().changeWeekPlanAll(commands)
+  );
+  if (!change) return { before: [], after: [], pairsBefore: [], pairsAfter: [] };
+  host.notify('calendar');
+  return change;
+}
+
+/**
+ * Undoes a week plan change in one transaction. If an entry is no longer as the change left it,
+ * the engine throws naming it and writes nothing.
+ */
+export function undoWeekPlan(host: DelegateHost, change: FfiWeekPlanChange): FfiWeekPlanChange {
+  if (!host.ready) return { before: [], after: [], pairsBefore: [], pairsAfter: [] };
+  const undone = host.timed('undoWeekPlan', () => host.engine.fitness().undoWeekPlan(change));
+  if (!undone) return { before: [], after: [], pairsBefore: [], pairsAfter: [] };
+  host.notify('calendar');
+  return undone;
+}
+
+/**
  * What filling the week holding `week` from the week holding `fromWeek` would add, from its
  * planned lines or its done activities. Unset takes the lines when it held any. Writes nothing.
  */

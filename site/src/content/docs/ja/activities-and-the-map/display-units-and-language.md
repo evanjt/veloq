@@ -3,13 +3,13 @@ title: 表示、単位、言語
 description: ライトとダーク、メートル法とヤード・ポンド法、フォームの表示方法、メインのスポーツ、Veloq が使える言語。
 sidebar:
   order: 9
-translatedFrom: 4ca6225359a1e930ea7af8bedd45797e8977b4f0
+translatedFrom: be3a3ce3c6ea82b91d30db16b1d636d511f0a44c
 claims:
   - says: Appearance is System, Light or Dark.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: Units are Auto, Metric or Imperial, and Auto follows intervals.icu's setting when there is one and the phone's otherwise.
     proof: src/shared/app/UnitPreferenceStore.ts
-  - says: Form can be shown as Auto, Absolute or Percent.
+  - says: Form can be shown as Auto, Absolute or Percent, and its row is drawn only when a connected source brings fitness.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: The primary sport is Cycling, Running or Swimming.
     proof: src/features/settings/components/DisplaySettings.tsx
@@ -33,7 +33,7 @@ claims:
 
 ## フォーム
 
-**{{label settings.formDisplay}}** は、フォームの書き方を選びます。自動、絶対値、パーセントの3つです。フォームは intervals.icu から来る値なので、intervals.icu のアカウントがないと空欄になります。
+**{{label settings.formDisplay}}** は、フォームの書き方を選びます。自動、絶対値、パーセントの3つです。フォームは intervals.icu から来る値なので、接続されたソースがフィットネスを提供しているときだけこの行が表示されます。該当するソースがないライブラリには表示されません。
 
 ## メインのスポーツ
 

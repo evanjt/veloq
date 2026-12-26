@@ -66,8 +66,8 @@ function stepTarget(t: FfiStepTarget): StepTarget {
   return out;
 }
 
-/** An engine plan line in the shape a recording follows and freezes. */
-function planLine(line: FfiPlanLine): PlanLine {
+/** An engine plan line in the shape a recording follows and freezes. Only a rest is recovery. */
+export function planLine(line: FfiPlanLine): PlanLine {
   return {
     kind: line.kind === FfiPlanLineKind.Rest ? 'rest' : 'work',
     text: line.text,

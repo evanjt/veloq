@@ -15,8 +15,10 @@ pub(crate) const ACTIVITY_DAYS: i64 = 90;
 
 /// The steps `perform_sync` runs, for the progress counters TypeScript polls.
 /// The activity pull is two of them: the newest owed window ahead of the rest
-/// of the library, and the rest of the library behind the calendar.
-pub(super) const SYNC_STEPS: u32 = 10;
+/// of the library, and the rest of the library behind the calendar. The
+/// calendar is two as well: the routine window, and its history behind the
+/// activities.
+pub(super) const SYNC_STEPS: u32 = 11;
 
 /// [`perform_sync_from`] over the intervals.icu session a transport and an
 /// athlete make, the form the mock-server tests drive.
@@ -207,6 +209,19 @@ pub(crate) async fn perform_sync_from<S: Source>(
     let rest_landed = step!(
         FfiSyncStep::RemainingActivities,
         sync_activity_windows(install, source, rest, LIBRARY_HISTORY, &cancelled).await
+    );
+    // The calendar beyond the routine window, behind the activities: once a
+    // day, or when the athlete asks, and never in the run a launch starts.
+    step!(
+        FfiSyncStep::CalendarHistory,
+        sync_calendar_history(
+            install,
+            source,
+            force,
+            svc.run_cause() == SyncCause::Launch,
+            &cancelled
+        )
+        .await
     );
     // A cancel stops the windows without an error, so it is read here too: a
     // refetch that stopped part way has not brought every body up to the set.

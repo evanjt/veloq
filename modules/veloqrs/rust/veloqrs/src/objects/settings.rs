@@ -51,6 +51,9 @@ fn write_setting_and_start(
     if key == crate::persistence::settings::settings_keys::DETECTION_ENABLED && value == "1" {
         start_backfill();
     }
+    if crate::basemap::is_pass_setting(key) {
+        crate::basemap::end_passes_no_longer_allowed();
+    }
     Ok(())
 }
 
@@ -316,20 +319,33 @@ impl SettingsManager {
         &self,
         kind: crate::persistence::library_sources::FfiSourceKind,
     ) -> Result<(), VeloqError> {
-        crate::persistence::library_sources::PLATFORM_READS.begin(kind)
+        with_settings_writer_checked(|conn| {
+            crate::persistence::library_sources::PLATFORM_READS.begin_recorded(conn, kind)
+        })
+    }
+
+    /// What the athlete asked of the health read from the jobs page since the
+    /// app last took it. Only the app can ask the platform, so it carries
+    /// each one out.
+    fn take_health_read_requests(
+        &self,
+    ) -> Vec<crate::persistence::library_sources::FfiHealthReadRequest> {
+        crate::persistence::library_sources::PLATFORM_READS.take_asked()
     }
 
     /// Stamp a source the phone's own health store feeds with how its read
-    /// ended: no reason is a success, a reason is a failure. A source the
-    /// engine pulls is refused.
+    /// ended: no reason is a success, a reason is a failure. `wellness_reason`
+    /// is why the wellness read failed when the workout read did not. A source
+    /// the engine pulls is refused.
     fn stamp_source(
         &self,
         kind: crate::persistence::library_sources::FfiSourceKind,
         reason: Option<crate::net::sync::FfiSyncErrorReason>,
+        wellness_reason: Option<crate::net::sync::FfiSyncErrorReason>,
     ) -> Result<(), VeloqError> {
         use crate::persistence::library_sources::PLATFORM_READS;
         let now = chrono::Utc::now().timestamp();
-        with_settings_writer_checked(|conn| PLATFORM_READS.finish(conn, kind, reason, now))
+        with_settings_writer_checked(|conn| PLATFORM_READS.finish(conn, kind, reason, wellness_reason, now))
             // A writer that refused never reached the stamp, and the read is over.
             .inspect_err(|_| {
                 PLATFORM_READS.end(kind);
@@ -935,10 +951,15 @@ impl SettingsManager {
     /// whose value is already stored. Returns how many were written.
     fn set_settings(&self, pairs: Vec<SettingPair>) -> Result<u32, VeloqError> {
         let owned: Vec<(String, String)> = pairs.into_iter().map(|p| (p.key, p.value)).collect();
-        with_settings_writer(|conn| {
+        let touches_passes = owned.iter().any(|(key, _)| crate::basemap::is_pass_setting(key));
+        let written = with_settings_writer(|conn| {
             crate::persistence::settings::set_settings_on(conn, &owned)
                 .map(|written| written as u32)
-        })
+        })?;
+        if touches_passes {
+            crate::basemap::end_passes_no_longer_allowed();
+        }
+        Ok(written)
     }
 
     /// Hand the engine the notification templates for the locale the app is

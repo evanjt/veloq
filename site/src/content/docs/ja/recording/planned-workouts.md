@@ -17,6 +17,8 @@ claims:
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
+  - says: A target typed in a line's steps, such as 95-100% on a ride, becomes the step's target, converted by the threshold stored for the sport, and with none stored the percentage stands alone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_steps.rs
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
@@ -44,6 +46,8 @@ Veloqは、開始したときに計画をコピーします。途中でintervals
 ### 行の中のステップ
 
 行の文章が、その競技のステップとして読み取れるとき(たとえば`4x8min hard, 2min easy`)、シートには、文章の下にステップが時間や距離つきで並び、その横に**Follow these steps**があります。新しい行では、このスイッチはオフです。オンにすると、その行から始めた記録は、カレンダーのワークアウトと同じようにそのステップを進みます。ステップとして読み取れない文章の行、保存した筋トレのワークアウト、読み取りに対応しない競技の行は、文章のままで、一覧もスイッチも表示されません。読み方が変わるように文章を変えると、オンにしていたものはオフに戻ります。
+
+文章の中の目標は、そのステップの目標になります。たとえばライドで`4x8min @ 95-100%, 2min easy`と書くと、FTPの95〜100 %で8分のステップを4回たどり、記録にはステップのバーが表示されます。Veloqが読み取るのは`% FTP`、ワット、パワーゾーン、`% LTHR`、`% 最大心拍数`、bpm、心拍ゾーン、そして`4:30/km`のようなペースです。何の値かを書いていないパーセントやゾーンはパワーとして読み、ライドの場合だけです。パーセントは、その競技に保存されたしきい値からワットやbpmに換算されます。保存されたしきい値がなければ、パーセントのまま表示されます。目標を2つ含む文章や、Veloqが割り当てられない目標は、文章のまま残ります。
 
 ## ステップの進み方
 

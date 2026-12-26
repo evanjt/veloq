@@ -1,3 +1,4 @@
+import type { PlanAnswer } from '@/features/recording/lib/planAnswer';
 import type { ActivityType, DataFieldType } from '@/types';
 import type { NearbyRouteView } from './nearbyRouteView';
 
@@ -32,4 +33,18 @@ export interface StrengthSetSheetInput {
    * settles with it when confirmed.
    */
   ending?: boolean;
+}
+
+/** One entry the plan sheet offers: what it answers, its name and one line of detail. */
+export interface PlanEntryOption {
+  answer: PlanAnswer;
+  name: string;
+  detail: string;
+}
+
+export interface PlanEntrySheetInput {
+  /** This week's open entries, and the one the recording started from if it is answered now. */
+  entries: PlanEntryOption[];
+  /** What the review stands on, null when it stands on nothing. */
+  selected: PlanAnswer | null;
 }

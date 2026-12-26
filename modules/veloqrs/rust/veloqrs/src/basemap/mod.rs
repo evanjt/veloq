@@ -62,7 +62,10 @@ pub use preseed::{
     TERRAIN_ZOOMS, plan_area_preseed, plan_preseed, seed_preseed, seed_preseed_until,
     seed_ranked_preseed, seed_ranked_preseed_until, seed_terrain_background, start_ground_preseed,
 };
-pub(crate) use preseed::{cancel_offline_map, ground_pass_running};
+pub(crate) use preseed::{
+    cancel_offline_map, end_passes_no_longer_allowed, ground_pass_running, is_pass_setting,
+    run_ground_now,
+};
 pub use store::{SourceTileCounts, TileCounts, TileStore, is_kept_offline};
 
 use crate::atomic_file::write_atomically;

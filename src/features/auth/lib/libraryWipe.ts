@@ -8,6 +8,7 @@
 
 import { clearAccountData } from '@/shared/storage';
 import { engineErrorKey } from '@/shared/native/engineError';
+import { clearLastChange } from '@/features/plan/lib/lastChange';
 
 /** The library could not be emptied; `cause` is what the wipe threw. */
 class LibraryWipeFailed extends Error {
@@ -22,6 +23,7 @@ class LibraryWipeFailed extends Error {
 
 /** `clearAccountData`, with a failure marked as the wipe's own. */
 export async function clearLibraryForSignIn(queryClient: { clear: () => void }): Promise<void> {
+  clearLastChange();
   try {
     await clearAccountData(queryClient);
   } catch (cause) {

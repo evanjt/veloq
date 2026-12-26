@@ -33,7 +33,7 @@ At the top, the **{{label settings.account}}** row, which opens your account. An
 | {{label settings.groupKeeps}} | {{label settings.routesAndSections}}, {{label backup.title}}, {{label remoteLink.title}}, {{label importCollection.title}}, {{label settings.storage}} |
 | {{label settings.support}} | {{label support.review}}, {{label support.forum}}, and, when offered, {{label support.tipTitle}} and a link to subscribe to intervals.icu |
 | {{label settings.groupAbout}} | {{label settings.appTour}}, {{label settings.releaseNotes}}, {{label about.title}} |
-| {{label about.developer}} | {{label experimental.title}}, {{label support.shareCrashLog}}, {{label support.viewCrashLog}}, and with debug mode unlocked, the {{label settings.debugMode}} switch, and the developer dashboard once it is on |
+| {{label about.developer}} | {{label experimental.title}}, {{label support.viewCrashLog}}, and with debug mode unlocked, the {{label settings.debugMode}} switch, and the developer dashboard once it is on |
 
 Under the groups, the version line. {{fact debug.unlockTaps}} taps on it, each within {{fact debug.unlockSeconds}} seconds of the last, unlock the **{{label settings.debugMode}}** switch. Turning debug mode on adds the developer dashboard and diagnostics on activity, section and route pages.
 

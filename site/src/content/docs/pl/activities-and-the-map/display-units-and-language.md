@@ -3,13 +3,13 @@ title: "Wyświetlanie, jednostki i język"
 description: "Jasny i ciemny, metryczne i imperialne, jak pokazywana jest forma, twój główny sport i języki, którymi mówi Veloq."
 sidebar:
   order: 9
-translatedFrom: 4ca6225359a1e930ea7af8bedd45797e8977b4f0
+translatedFrom: be3a3ce3c6ea82b91d30db16b1d636d511f0a44c
 claims:
   - says: Appearance is System, Light or Dark.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: Units are Auto, Metric or Imperial, and Auto follows intervals.icu's setting when there is one and the phone's otherwise.
     proof: src/shared/app/UnitPreferenceStore.ts
-  - says: Form can be shown as Auto, Absolute or Percent.
+  - says: Form can be shown as Auto, Absolute or Percent, and its row is drawn only when a connected source brings fitness.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: The primary sport is Cycling, Running or Swimming.
     proof: src/features/settings/components/DisplaySettings.tsx
@@ -33,7 +33,7 @@ claims:
 
 ## Forma
 
-**{{label settings.formDisplay}}** wybiera, jak zapisywana jest forma: Auto, jako liczba bezwzględna albo jako procent. Forma pochodzi z intervals.icu, więc bez konta intervals.icu jest pusta.
+**{{label settings.formDisplay}}** wybiera, jak zapisywana jest forma: Auto, jako liczba bezwzględna albo jako procent. Forma pochodzi z intervals.icu, więc ten wiersz pojawia się tylko wtedy, gdy połączone źródło dostarcza kondycję. Biblioteka bez takiego źródła go nie pokazuje.
 
 ## Główny sport
 

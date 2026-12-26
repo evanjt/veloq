@@ -21,6 +21,7 @@ use crate::net::intervals::wire::{
 };
 use crate::net::transport::{NetError, Transport};
 use crate::net::types::{ActivityHistorySummary, ParsedStreams, StreamDto};
+use crate::persistence::calendar_store::IndexRow;
 use chrono::{DateTime, Utc};
 use std::future::Future;
 
@@ -216,6 +217,23 @@ pub trait Source: Send + Sync {
         newest: &str,
         dispatch: Dispatch,
     ) -> impl Future<Output = Result<Vec<(String, String, String)>, NetError>> + Send;
+
+    /// One calendar event's body by id, `None` when the source answers not
+    /// found.
+    fn calendar_event(
+        &self,
+        event_id: &str,
+        dispatch: Dispatch,
+    ) -> impl Future<Output = Result<Option<String>, NetError>> + Send;
+
+    /// The index of the calendar events in the window: id, `updated`, start
+    /// day and paired activity, with no body.
+    fn calendar_index(
+        &self,
+        oldest: &str,
+        newest: &str,
+        dispatch: Dispatch,
+    ) -> impl Future<Output = Result<Vec<IndexRow>, NetError>> + Send;
 
     fn power_curves(
         &self,

@@ -2,13 +2,15 @@
 //!
 //! The sync stores each event body as intervals.icu sent it. The today banner,
 //! its step bar and the recording's plan follow all read the same workout
-//! steps, and they read them here, through one walk, so a repeat, a rest step
-//! and a target mean the same thing on every surface.
+//! steps, and they read them through `plan_steps`, the athlete's own and a
+//! source's alike, so a repeat, a rest step and a target mean the same thing on
+//! every surface.
 
 use serde_json::Value;
 
 use super::calendar_store::EventDays;
 use super::fitness::sport_settings::SportSettings;
+use super::plan_steps;
 
 /// What kind of entry a calendar event is, one for each category the source
 /// publishes.
@@ -150,12 +152,17 @@ pub enum FfiPlanTarget {
     Pace,
 }
 
-/// Whether a plan line is effort or recovery.
+/// What part of a session a plan line is. Every kind but `Rest` is effort.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiPlanLineKind {
     Work,
+    /// Recovery between efforts.
     Rest,
+    WarmUp,
+    CoolDown,
+    /// Ridden or run as the athlete likes.
+    Open,
 }
 
 /// The measure one step target is set in.
@@ -187,6 +194,8 @@ pub struct FfiAbsoluteTarget {
 }
 
 /// A step's target as the plan supplied it, a single value being a range of one.
+/// A range reads low to high. A ramp reads from where it starts, `low`, to where
+/// it ends, `high`, so a ramp that falls has `low` above `high`.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiStepTarget {
@@ -197,7 +206,8 @@ pub struct FfiStepTarget {
     pub high: f64,
     /// The units as the plan wrote them: `%ftp`, `w`, `power_zone` and so on.
     pub units: String,
-    /// Present only when the plan carries a positive threshold to convert by.
+    /// Present only when there is a positive threshold to convert by: the one a
+    /// source's plan carries, or for the athlete's own the sport's stored one.
     pub absolute: Option<FfiAbsoluteTarget>,
 }
 
@@ -332,33 +342,6 @@ pub struct FfiPlannedEvent {
     pub changes: FfiEntryChanges,
 }
 
-/// The most lines one plan expands to. A repeat count past any real session
-/// is a corrupt body, not a workout to list.
-const MAX_LINES: usize = 500;
-
-/// The width a block takes when its step has no duration, so it still shows.
-const UNTIMED_BLOCK_SECONDS: f64 = 60.0;
-
-/// The highest training zone a block is coloured by.
-const TOP_ZONE: u32 = 7;
-
-/// The thresholds a plan carries, which its relative targets convert by.
-#[derive(Debug, Clone, Copy, Default)]
-struct PlanReferences {
-    ftp: Option<f64>,
-    lthr: Option<f64>,
-}
-
-/// What a plan's zones are judged against: the athlete's sport settings for
-/// the event's sport, and the thresholds the plan carries.
-struct ZoneBasis<'a> {
-    settings: &'a SportSettings,
-    /// The max HR the thresholds hold for the sport on the event's day.
-    max_hr: Option<f64>,
-    sport: &'a str,
-    refs: PlanReferences,
-}
-
 fn positive(value: Option<&Value>) -> Option<f64> {
     value
         .and_then(Value::as_f64)
@@ -369,245 +352,38 @@ fn finite(value: Option<&Value>) -> Option<f64> {
     value.and_then(Value::as_f64).filter(|v| v.is_finite())
 }
 
-/// A step is rest when the plan says so, or when its text starts with the word.
-fn is_rest(step: &Value) -> bool {
-    if step.get("intensity").and_then(Value::as_str) == Some("rest") {
-        return true;
-    }
-    let text = step.get("text").and_then(Value::as_str).unwrap_or("");
-    let lower = text.to_lowercase();
-    lower.strip_prefix("rest").is_some_and(|after| {
-        after
-            .chars()
-            .next()
-            .is_none_or(|c| !(c.is_alphanumeric() || c == '_'))
-    })
-}
-
-/// The low and high of a supplied target, a single value being a range of one.
-fn supplied_range(supplied: &Value) -> Option<(f64, f64)> {
-    if !supplied.is_object() {
-        return None;
-    }
-    let value = finite(supplied.get("value"));
-    let start = finite(supplied.get("start")).or(value);
-    let end = finite(supplied.get("end")).or(value).or(start);
-    let (start, end) = (start?, end?);
-    Some((start.min(end), start.max(end)))
-}
-
-fn target(
-    metric: FfiTargetMetric,
-    supplied: &Value,
-    refs: PlanReferences,
-) -> Option<FfiStepTarget> {
-    let (low, high) = supplied_range(supplied)?;
-    let units = supplied
-        .get("units")
-        .and_then(Value::as_str)
-        .unwrap_or("")
-        .to_string();
-    // Pace is left as supplied: converting it needs the threshold's unit and
-    // which way the percentage runs, and a wrong pace is worse than none.
-    let reference = match units.as_str() {
-        "%ftp" => refs.ftp.map(|ftp| (ftp, FfiAbsoluteUnits::Watts)),
-        "%lthr" => refs.lthr.map(|lthr| (lthr, FfiAbsoluteUnits::Bpm)),
-        _ => None,
-    };
-    let absolute = reference.map(|(by, units)| FfiAbsoluteTarget {
-        low: (low * by / 100.0).round(),
-        high: (high * by / 100.0).round(),
-        units,
-    });
-    Some(FfiStepTarget {
-        metric,
-        low,
-        high,
-        units,
-        absolute,
-    })
-}
-
-fn step_targets(step: &Value, refs: PlanReferences) -> Vec<FfiStepTarget> {
-    [
-        (FfiTargetMetric::Power, "power"),
-        (FfiTargetMetric::HeartRate, "hr"),
-        (FfiTargetMetric::Pace, "pace"),
-    ]
-    .into_iter()
-    .filter_map(|(metric, key)| target(metric, step.get(key)?, refs))
-    .collect()
-}
-
-/// The midpoint of a supplied range, read as a number of the units it names.
-fn midpoint(supplied: Option<&Value>) -> Option<f64> {
-    let (low, high) = supplied_range(supplied?)?;
-    Some((low + high) / 2.0)
-}
-
-/// A zone the plan names outright, as `power_zone` or `hr_zone` units do.
-fn named_zone(supplied: Option<&Value>, units: &str) -> Option<u32> {
-    let supplied = supplied?;
-    if supplied.get("units").and_then(Value::as_str) != Some(units) {
-        return None;
-    }
-    let zone = midpoint(Some(supplied))?.round();
-    (zone >= 1.0).then(|| (zone as u32).min(TOP_ZONE))
-}
-
-/// A reading in the plan's own units, converted to absolute where the units
-/// are relative to a threshold the plan or the settings carry.
-fn absolute_reading(
-    supplied: Option<&Value>,
-    absolute: &[&str],
-    relative: (&str, Option<f64>),
-) -> Option<f64> {
-    let supplied = supplied?;
-    let units = supplied.get("units").and_then(Value::as_str).unwrap_or("");
-    let mid = midpoint(Some(supplied))?;
-    if absolute.contains(&units) {
-        return Some(mid);
-    }
-    let (relative_units, threshold) = relative;
-    (units == relative_units)
-        .then(|| threshold.map(|t| mid * t / 100.0))
-        .flatten()
-}
-
-/// The training zone a work step's target falls in for this athlete. Power
-/// comes first: the resolved watts the plan carries, else the target itself,
-/// placed in the sport's power zones at the plan's FTP, else the set one.
-/// Heart rate goes through the live heart rate lookup. Pace has no zone.
-fn step_zone(step: &Value, basis: &ZoneBasis) -> Option<u32> {
-    let entry = basis.settings.entry_for(basis.sport);
-    let ftp = basis.refs.ftp.or_else(|| {
-        entry
-            .and_then(|e| e.ftp)
-            .filter(|f| f.is_finite() && *f > 0.0)
-    });
-    let power = step.get("power");
-    let power_zone = named_zone(power, "power_zone").or_else(|| {
-        let watts = midpoint(step.get("_power"))
-            .filter(|w| *w > 0.0)
-            .or_else(|| absolute_reading(power, &["w", "W", "watts"], ("%ftp", ftp)))?;
-        entry?.zone_for_power(watts, ftp?)
-    });
-    if power_zone.is_some() {
-        return power_zone.map(|zone| zone.min(TOP_ZONE));
-    }
-    let lthr = basis.refs.lthr.or_else(|| {
-        entry
-            .and_then(|e| e.lthr)
-            .filter(|l| l.is_finite() && *l > 0.0)
-    });
-    let hr = step.get("hr");
-    named_zone(hr, "hr_zone")
-        .or_else(|| {
-            let bpm = midpoint(step.get("_hr"))
-                .filter(|b| *b > 0.0)
-                .or_else(|| absolute_reading(hr, &["bpm"], ("%lthr", lthr)))?;
-            super::screens::hr_zone_in(basis.settings, basis.max_hr, basis.sport, bpm)
-        })
-        .map(|zone| zone.min(TOP_ZONE))
-}
-
-fn walk(
-    steps: &[Value],
-    basis: &ZoneBasis,
-    lines: &mut Vec<FfiPlanLine>,
-    bar: &mut Vec<FfiStepBlock>,
-) {
-    for step in steps {
-        if lines.len() >= MAX_LINES {
-            return;
-        }
-        if !step.is_object() {
-            continue;
-        }
-        // A repeat's own duration and distance are its children's sum, not a step.
-        if let Some(children) = step
-            .get("steps")
-            .and_then(Value::as_array)
-            .filter(|c| !c.is_empty())
-        {
-            let reps = match step.get("reps") {
-                None | Some(Value::Null) => 1.0,
-                Some(reps) => reps.as_f64().unwrap_or(0.0),
-            };
-            let mut pass = 0.0;
-            while pass < reps && lines.len() < MAX_LINES {
-                let before = lines.len();
-                walk(children, basis, lines, bar);
-                // A pass that adds nothing adds nothing the next time either.
-                if lines.len() == before {
-                    break;
-                }
-                pass += 1.0;
-            }
-            continue;
-        }
-        let text = step
-            .get("text")
-            .and_then(Value::as_str)
-            .map(str::trim)
-            .unwrap_or("")
-            .to_string();
-        let duration_seconds = positive(step.get("duration"));
-        let distance_metres = positive(step.get("distance"));
-        let targets = step_targets(step, basis.refs);
-        if text.is_empty()
-            && duration_seconds.is_none()
-            && distance_metres.is_none()
-            && targets.is_empty()
-        {
-            continue;
-        }
-        let rest = is_rest(step);
-        bar.push(FfiStepBlock {
-            seconds: duration_seconds.unwrap_or(UNTIMED_BLOCK_SECONDS),
-            zone: if rest { None } else { step_zone(step, basis) },
-            rest,
-        });
-        lines.push(FfiPlanLine {
-            kind: if rest {
-                FfiPlanLineKind::Rest
-            } else {
-                FfiPlanLineKind::Work
-            },
-            text,
-            duration_seconds,
-            distance_metres,
-            targets,
-        });
-    }
-}
-
-/// A workout's steps as the flat list the athlete follows and the step bar
-/// beside it. Repeats expand in order, a repeat with no count runs once, and
-/// a step with no text, duration, distance or target is no line. A rest line
+/// A source's workout as the flat list the athlete follows and the step bar
+/// beside it. Repeats expand in order, a repeat with no count runs once, and a
+/// step with no text, duration, distance or target is no line. A rest line
 /// exists only where the plan has a rest step: the plan prescribes no rest
 /// between lines, so none is made up.
+#[cfg(test)]
 fn expand_plan(
     doc: &Value,
     settings: &SportSettings,
     max_hr: Option<f64>,
     sport: &str,
 ) -> (Vec<FfiPlanLine>, Vec<FfiStepBlock>) {
-    let (mut lines, mut bar) = (Vec::new(), Vec::new());
-    let Some(steps) = doc.get("steps").and_then(Value::as_array) else {
-        return (lines, bar);
-    };
-    let basis = ZoneBasis {
+    expand_plan_for(doc, settings, max_hr, sport, None)
+}
+
+/// A source's workout as lines and bar, each step keeping the target in the
+/// measure its event names where it has one.
+fn expand_plan_for(
+    doc: &Value,
+    settings: &SportSettings,
+    max_hr: Option<f64>,
+    sport: &str,
+    prefer: Option<plan_steps::Metric>,
+) -> (Vec<FfiPlanLine>, Vec<FfiStepBlock>) {
+    let items = plan_steps::received_items(doc, prefer);
+    let basis = plan_steps::Basis::received(
         settings,
-        max_hr,
         sport,
-        refs: PlanReferences {
-            ftp: positive(doc.get("ftp")),
-            lthr: positive(doc.get("lthr")),
-        },
-    };
-    walk(steps, &basis, &mut lines, &mut bar);
-    (lines, bar)
+        max_hr,
+        plan_steps::received_thresholds(doc),
+    );
+    plan_steps::lines_and_bar(&items, &basis)
 }
 
 /// The kind a received category names, and a race's level.
@@ -714,9 +490,13 @@ fn planned_event(
     let sport = text("type").unwrap_or("").to_string();
     let (category, race_level) = category(text("category"));
     let (lines, bar) = match (category, event.get("workout_doc")) {
-        (FfiPlannedCategory::Workout, Some(doc)) => {
-            expand_plan(doc, settings, max_hr_on(&sport, &day), &sport)
-        }
+        (FfiPlannedCategory::Workout, Some(doc)) => expand_plan_for(
+            doc,
+            settings,
+            max_hr_on(&sport, &day),
+            &sport,
+            plan_steps::received_metric(text("target")),
+        ),
         _ => (Vec::new(), Vec::new()),
     };
     let named = |key: &str| {
@@ -782,8 +562,9 @@ pub(crate) fn paired_activity_id(value: Option<&Value>) -> Option<String> {
 
 /// A dated line of the athlete's week plan as a planned entry: its text, or
 /// its saved workout's name, as the name, its kind as the category, its own
-/// time, distance and note, and the first activity paired with it as the one
-/// that answered it. Time away has no category of its own and reads as Other.
+/// time, distance, note, lines and bar, and the first activity paired with
+/// it as the one that answered it. Time away has no category of its own and
+/// reads as Other.
 fn line_event(line: crate::persistence::week_plan::WeekPlanLine) -> Option<FfiPlannedEvent> {
     use crate::persistence::week_plan::{WeekPlanKind, planned_seconds_of};
     let name = if line.text.is_empty() {
@@ -815,8 +596,8 @@ fn line_event(line: crate::persistence::week_plan::WeekPlanLine) -> Option<FfiPl
         target: None,
         moving_time: planned_seconds_of(&line),
         training_load: None,
-        lines: Vec::new(),
-        bar: Vec::new(),
+        lines: line.lines.clone(),
+        bar: line.bar.clone(),
         paired_activity_id: line.activity_ids.first().cloned(),
         distance: line.planned_metres,
         description: Some(line.note.clone()).filter(|note| !note.is_empty()),
@@ -850,11 +631,12 @@ pub(crate) mod pooled {
         chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.format("%Y-%m-%d").to_string())
     }
 
-    /// The first and last local day an offered event of the source falls on,
-    /// `None` when none is. The athlete's own lines are not in it: it says
-    /// which days the source's calendar was fetched for.
+    /// The first and last local day of the source's calendar that lists read
+    /// whole for the account it names now, `None` when none has. The athlete's
+    /// own lines are not in it: it says which days were fetched, not which
+    /// hold an event.
     pub(crate) fn stored_span(conn: &Connection) -> Result<Option<(String, String)>> {
-        Offer::now(conn)?.span(conn)
+        crate::persistence::calendar_store::covered(conn)
     }
 
     /// Both plans over an inclusive window: the source's stored calendar

@@ -728,3 +728,44 @@ fn each_typed_import_refusal_keeps_its_own_reason() {
     want.sort();
     assert_eq!(got, want);
 }
+
+#[test]
+fn a_given_up_garmin_ride_reads_its_kept_cause_and_an_old_count_reads_as_other() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .set_setting(crate::net::garmin::pull::SKIPPED, "11=3,13=3,14=3")
+        .unwrap();
+    super::super::job_failures::note_garmin_skip(
+        &engine.db,
+        13,
+        Reason::NotFound,
+        "Morning ride",
+        "2026-10-01 07:00:00",
+        1,
+    )
+    .unwrap();
+    super::super::job_failures::note_garmin_skip(&engine.db, 14, Reason::UnreadableFile, "", "", 1)
+        .unwrap();
+
+    let mut counted = counts(&engine, BackgroundJob::GarminPull);
+    counted.sort_by_key(|(reason, _)| reason.token());
+    assert_eq!(
+        counted,
+        vec![
+            (Reason::NotFound, 1),
+            (Reason::Other, 1),
+            (Reason::UnreadableFile, 1)
+        ]
+    );
+    let rows = job_failure_activities(
+        &engine.db,
+        BackgroundJob::GarminPull,
+        Reason::NotFound,
+        None,
+        50,
+    )
+    .unwrap();
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].name, "Morning ride");
+    assert_eq!(rows[0].start_date_local, "2026-10-01 07:00:00");
+}

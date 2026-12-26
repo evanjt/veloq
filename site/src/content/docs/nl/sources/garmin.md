@@ -3,7 +3,7 @@ title: Garmin
 description: Je Garmin-activiteiten en welzijn lezen met een sleutel uit Garmin Connect, alleen of naast intervals.icu.
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ Je maakt de sleutel in Garmin Connect. Het Garmin-blad van Veloq linkt naar die 
 
 ## Alleen, of naast intervals.icu
 
-Er is geen intervals.icu-account voor nodig. Log je ook in met intervals.icu, dan komt de sleutel ernaast en vervangt hem nooit, dus de meldingen en de agenda van intervals.icu blijven aan. Als beide activiteiten op dezelfde dagen hebben maar er bijna geen overeenkomen, waarschuwt de lijst Bronnen dat elke activiteit dubbel kan verschijnen.
+Er is geen intervals.icu-account voor nodig. Log je ook in met intervals.icu, dan komt de sleutel ernaast en vervangt hem nooit, dus de meldingen en de agenda van intervals.icu blijven aan. Activiteiten die intervals.icu niet heeft, blijven in je bibliotheek en staan in je lijsten, maar veranderen de fitnesscijfers niet. Als beide activiteiten op dezelfde dagen hebben maar er bijna geen overeenkomen, waarschuwt de lijst Bronnen dat elke activiteit dubbel kan verschijnen.
 
 ## Wanneer het bijwerkt
 

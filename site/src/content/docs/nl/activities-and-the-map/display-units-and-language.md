@@ -3,13 +3,13 @@ title: Weergave, eenheden en taal
 description: Licht en donker, metrisch en imperiaal, hoe vorm wordt getoond, je hoofdsport en de talen die Veloq spreekt.
 sidebar:
   order: 9
-translatedFrom: 4ca6225359a1e930ea7af8bedd45797e8977b4f0
+translatedFrom: be3a3ce3c6ea82b91d30db16b1d636d511f0a44c
 claims:
   - says: Appearance is System, Light or Dark.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: Units are Auto, Metric or Imperial, and Auto follows intervals.icu's setting when there is one and the phone's otherwise.
     proof: src/shared/app/UnitPreferenceStore.ts
-  - says: Form can be shown as Auto, Absolute or Percent.
+  - says: Form can be shown as Auto, Absolute or Percent, and its row is drawn only when a connected source brings fitness.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: The primary sport is Cycling, Running or Swimming.
     proof: src/features/settings/components/DisplaySettings.tsx
@@ -33,7 +33,7 @@ claims:
 
 ## Vorm
 
-**{{label settings.formDisplay}}** kiest hoe vorm wordt geschreven: Auto, als absoluut getal of als percentage. Vorm komt van intervals.icu, dus hij is leeg zonder intervals.icu-account.
+**{{label settings.formDisplay}}** kiest hoe vorm wordt geschreven: Auto, als absoluut getal of als percentage. Vorm komt van intervals.icu, dus de rij verschijnt alleen als een verbonden bron fitness levert. Heeft de bibliotheek geen zulke bron, dan wordt hij niet getoond.
 
 ## Hoofdsport
 

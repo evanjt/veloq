@@ -2781,6 +2781,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 conn,
                 &Ok(crate::net::import::Progress::default()),
                 Some(1_000),
+                None,
             );
         },
         BackgroundJob::Backup => |conn| {

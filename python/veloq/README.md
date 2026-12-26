@@ -2,7 +2,8 @@
 
 Pair with Veloq, read the library, import rides and export them, from Python over the link.
 One callable per published method, named as the method is (`phone.feed.page(...)` asks
-`feed.page`), and an activity's streams come back as a table.
+`feed.page`), and an activity's streams come back as a table. `help(phone.routes.screen)`
+lists a method's parameters, their units and which are required, with an example call.
 
 The package is the Rust link library (`modules/veloqrs/rust/veloq-link`) compiled as a
 module, so pairing, the protocol, the local scan and transfers that outlast the phone

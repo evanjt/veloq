@@ -61,6 +61,12 @@ pub struct WeekPlanScreen {
     /// Unit: iso_date.
     pub week: String,
     pub slots: Vec<WeekPlanSlot>,
+    /// The sport the library holds most activities of, `None` for an empty library.
+    pub usual_sport: Option<String>,
+    /// Whether an intervals.icu source is enabled.
+    pub has_intervals: bool,
+    /// Whether a Garmin source is enabled.
+    pub has_garmin: bool,
 }
 
 pub(super) fn activity_named(
@@ -210,8 +216,28 @@ pub fn week_screen(conn: &Connection, week: &str) -> Result<WeekPlanScreen, Stri
             slots[i].other_activities.push(activity);
         }
     }
+    let usual_sport: Option<String> = conn
+        .query_row(
+            "SELECT sport_type FROM activity_metrics WHERE TRIM(sport_type) != ''
+             GROUP BY sport_type ORDER BY COUNT(*) DESC, sport_type LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(|e| e.to_string())?;
+    let enabled = |kind: crate::persistence::source_kind::SourceKind| -> Result<bool, String> {
+        conn.query_row(
+            "SELECT EXISTS (SELECT 1 FROM library_sources WHERE kind = ?1 AND enabled = 1)",
+            [kind],
+            |row| row.get(0),
+        )
+        .map_err(|e| e.to_string())
+    };
     Ok(WeekPlanScreen {
         week: iso(monday),
         slots,
+        usual_sport,
+        has_intervals: enabled(crate::persistence::source_kind::SourceKind::Intervals)?,
+        has_garmin: enabled(crate::persistence::source_kind::SourceKind::Garmin)?,
     })
 }

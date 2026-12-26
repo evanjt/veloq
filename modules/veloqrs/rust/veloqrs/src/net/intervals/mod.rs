@@ -296,6 +296,24 @@ impl Source for IntervalsSession {
         .await
     }
 
+    async fn calendar_event(
+        &self,
+        event_id: &str,
+        dispatch: Dispatch,
+    ) -> Result<Option<String>, NetError> {
+        endpoints::fetch_calendar_event(&self.transport, &self.athlete_id, event_id, dispatch).await
+    }
+
+    async fn calendar_index(
+        &self,
+        oldest: &str,
+        newest: &str,
+        dispatch: Dispatch,
+    ) -> Result<Vec<crate::persistence::calendar_store::IndexRow>, NetError> {
+        endpoints::fetch_calendar_index(&self.transport, &self.athlete_id, oldest, newest, dispatch)
+            .await
+    }
+
     async fn power_curves(
         &self,
         sport: &str,

@@ -80,15 +80,48 @@ pub(super) fn day_start_timestamp(day: &str) -> Option<i64> {
     start_date_to_timestamp(Some(&format!("{}T00:00:00", day)))
 }
 
-/// The routine sync's calendar window: a fortnight back, so a pairing or an
-/// edit the source writes after the day reaches the phone, to a fortnight on.
+/// The days before today the routine sync reads in full, so a pairing or an
+/// edit the source writes after the day reaches the phone.
+pub(crate) const CALENDAR_DAYS_BACK: i64 = 14;
+
+/// The days after today the routine sync reads in full, so a block planned
+/// weeks ahead is held.
+pub(crate) const CALENDAR_DAYS_ON: i64 = 84;
+
+/// The routine sync's calendar window, from [`CALENDAR_DAYS_BACK`] before
+/// today to [`CALENDAR_DAYS_ON`] after it.
 pub(super) fn calendar_window() -> (String, String) {
     let today = chrono::Local::now().date_naive();
     (
-        (today - chrono::Duration::days(14)).to_string(),
-        (today + chrono::Duration::days(14)).to_string(),
+        (today - chrono::Duration::days(CALENDAR_DAYS_BACK)).to_string(),
+        (today + chrono::Duration::days(CALENDAR_DAYS_ON)).to_string(),
     )
 }
+
+/// The first day the index of all time asks for: before any calendar the
+/// source holds.
+const CALENDAR_INDEX_FIRST_DAY: &str = "2000-01-01";
+
+/// The days after today the index of all time asks for: past any plan an
+/// athlete builds.
+const CALENDAR_INDEX_DAYS_ON: i64 = 3653;
+
+/// How long an index of all time stands before the sync reads it again,
+/// unless the athlete pulls to refresh or asks to refresh the calendar.
+const CALENDAR_INDEX_EVERY_SECS: i64 = 24 * 60 * 60;
+
+/// The window the index of all time asks for.
+fn calendar_index_range() -> (String, String) {
+    let today = chrono::Local::now().date_naive();
+    (
+        CALENDAR_INDEX_FIRST_DAY.to_owned(),
+        (today + chrono::Duration::days(CALENDAR_INDEX_DAYS_ON)).to_string(),
+    )
+}
+
+/// Set by an ask to refresh the calendar, so the next sync reads the index
+/// of all time whatever its age.
+pub(super) static CALENDAR_INDEX_ASKED: AtomicBool = AtomicBool::new(false);
 
 /// The most days, both ends counted, one calendar fetch asks for.
 pub(crate) const MAX_CALENDAR_FETCH_DAYS: i64 = 400;
@@ -214,6 +247,10 @@ pub(crate) fn fetch_calendar_window(
     result
 }
 
+/// Fetch and store the calendar events of a window of local days. An event
+/// the window held and the answer does not list is marked absent, and the
+/// nearest absent events are then asked for by id. A failed list marks
+/// nothing.
 pub(super) async fn fetch_and_store_calendar(
     install: u64,
     source: &impl Source,
@@ -235,17 +272,198 @@ pub(super) async fn fetch_and_store_calendar(
         return Err(NetError::Decode("invalid calendar window".into()));
     };
     let account = source.account().to_owned();
+    let asked: Arc<Mutex<Vec<String>>> = Arc::default();
+    let ask_out = asked.clone();
     store_body_or_fail(install, "calendar", String::new(), move |engine| {
         match engine.store_calendar_and_refill(Some(&account), oldest_ts, newest_ts, &rows) {
+            Ok(ask) => {
+                *ask_out.lock_recover() = ask;
+                Ok(())
+            }
             // Another account connected while this one's answer was in flight:
             // the answer is dropped, and the new account's own sync fetches.
             Err(e) if crate::persistence::calendar_store::is_other_account(&e) => {
                 log::info!("[Sync] calendar answer dropped: {e}");
                 Ok(())
             }
-            stored => stored,
+            Err(e) => Err(e),
         }
     })
+    .await?;
+    let ask = std::mem::take(&mut *asked.lock_recover());
+    check_absent_events(install, source, ask, dispatch).await
+}
+
+/// Ask the source for each absent event by id and store what it answered: not
+/// found marks that event gone, found marks it hidden there with the rest of
+/// its calendar. Any other answer is asked again on the next pass. A refused
+/// credential or a refusal ends the checks, keeping what was answered.
+async fn check_absent_events(
+    install: u64,
+    source: &impl Source,
+    ask: Vec<String>,
+    dispatch: Dispatch,
+) -> Result<(), NetError> {
+    use crate::persistence::calendar_store::ById;
+    if ask.is_empty() {
+        return Ok(());
+    }
+    let mut answers = Vec::with_capacity(ask.len());
+    let mut stopped = None;
+    for event_id in ask {
+        let answer = match source.calendar_event(&event_id, dispatch).await {
+            Ok(Some(body)) => ById::There(body),
+            Ok(None) => ById::Gone,
+            Err(e) if matches!(e, NetError::Unauthorized) || e.is_refusal() => {
+                stopped = Some(e);
+                break;
+            }
+            Err(e) => {
+                log::info!("[Sync] calendar check of {event_id} left for the next pass: {e}");
+                ById::Unsure
+            }
+        };
+        answers.push((event_id, answer));
+    }
+    if !answers.is_empty() {
+        let account = source.account().to_owned();
+        store_body_or_fail(
+            install,
+            "calendar",
+            String::new(),
+            move |engine| match engine.store_calendar_checks(Some(&account), &answers) {
+                Err(e) if crate::persistence::calendar_store::is_other_account(&e) => {
+                    log::info!("[Sync] calendar checks dropped: {e}");
+                    Ok(())
+                }
+                stored => stored,
+            },
+        )
+        .await?;
+    }
+    match stopped {
+        Some(e) => Err(e),
+        None => Ok(()),
+    }
+}
+
+/// The sync's calendar history: once a day, on a pull to refresh, or after an
+/// ask to refresh the calendar, read the index of all time, mark what it no
+/// longer lists, and read in full each changed span outside the routine
+/// window. The index stands, and the coverage spans all of it, only once
+/// every span landed. Runs behind the activities, on the history lane, and
+/// not in a run a launch started unless the athlete asked.
+pub(super) async fn sync_calendar_history(
+    install: u64,
+    source: &impl Source,
+    force: bool,
+    at_launch: bool,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<(), NetError> {
+    let asked = CALENDAR_INDEX_ASKED.swap(false, Ordering::Relaxed);
+    if at_launch && !asked {
+        return Ok(());
+    }
+    let account = source.account().to_owned();
+    let now = chrono::Utc::now().timestamp();
+    if !force && !asked {
+        let held_account = account.clone();
+        let indexed =
+            crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
+                crate::persistence::calendar_store::indexed_at(&engine.db, Some(&held_account))
+            })
+            .await
+            .ok_or(NetError::EngineClosed)?
+            .map_err(|e| NetError::storage("calendar index read failed", &e))?;
+        if indexed.is_some_and(|at| now - at < CALENDAR_INDEX_EVERY_SECS) {
+            return Ok(());
+        }
+    }
+    let result = read_calendar_history(install, source, account, now, cancelled).await;
+    // An ask that did not land is still owed.
+    if asked && result.is_err() {
+        CALENDAR_INDEX_ASKED.store(true, Ordering::Relaxed);
+    }
+    result
+}
+
+async fn read_calendar_history(
+    install: u64,
+    source: &impl Source,
+    account: String,
+    now: i64,
+    cancelled: &(dyn Fn() -> bool + Sync),
+) -> Result<(), NetError> {
+    use crate::persistence::calendar_store::IndexPlan;
+    let (first, last) = calendar_index_range();
+    let (routine_first, routine_last) = calendar_window();
+    let index = source
+        .calendar_index(&first, &last, LIBRARY_HISTORY)
+        .await?;
+    let planned: Arc<Mutex<Option<(IndexPlan, Vec<String>)>>> = Arc::default();
+    let plan_out = planned.clone();
+    let range = (first.clone(), last.clone());
+    let plan_account = account.clone();
+    store_body_or_fail(
+        install,
+        "calendar",
+        String::new(),
+        move |engine| match engine.store_calendar_index(
+            Some(&plan_account),
+            &index,
+            (range.0.as_str(), range.1.as_str()),
+            (routine_first.as_str(), routine_last.as_str()),
+        ) {
+            Ok(plan) => {
+                *plan_out.lock_recover() = Some(plan);
+                Ok(())
+            }
+            Err(e) if crate::persistence::calendar_store::is_other_account(&e) => {
+                log::info!("[Sync] calendar index dropped: {e}");
+                Ok(())
+            }
+            Err(e) => Err(e),
+        },
+    )
+    .await?;
+    let Some((plan, ask)) = planned.lock_recover().take() else {
+        return Ok(());
+    };
+    check_absent_events(install, source, ask, LIBRARY_HISTORY).await?;
+
+    let mut last_error: Option<NetError> = None;
+    for (oldest, newest) in &plan.spans {
+        if cancelled() {
+            return Ok(());
+        }
+        match fetch_and_store_calendar(install, source, oldest, newest, LIBRARY_HISTORY).await {
+            Ok(()) => {}
+            Err(NetError::Unauthorized) => return Err(NetError::Unauthorized),
+            Err(e) if e.is_refusal() => return Err(e),
+            Err(e) => {
+                log::warn!("[Sync] calendar history {oldest} to {newest} failed: {e}");
+                last_error = Some(e);
+            }
+        }
+    }
+    if let Some(e) = last_error {
+        return Err(e);
+    }
+    let pairs_seen = plan.pairs_seen;
+    store_body_or_fail(
+        install,
+        "calendar",
+        String::new(),
+        move |engine| match engine.record_calendar_index(
+            Some(&account),
+            (first.as_str(), last.as_str()),
+            pairs_seen,
+            now,
+        ) {
+            Err(e) if crate::persistence::calendar_store::is_other_account(&e) => Ok(()),
+            stored => stored,
+        },
+    )
     .await
 }
 

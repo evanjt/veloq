@@ -17,6 +17,8 @@ claims:
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
+  - says: A target typed in a line's steps, such as 95-100% on a ride, becomes the step's target, converted by the threshold stored for the sport, and with none stored the percentage stands alone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_steps.rs
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
@@ -44,6 +46,8 @@ As linhas do seu próprio plano semanal para hoje, e as que não têm dia, apare
 ### Etapas numa linha
 
 Quando as palavras de uma linha se leem como etapas para o esporte dela, como `4x8min hard, 2min easy`, a folha lista as etapas com seus tempos e distâncias abaixo do texto, ao lado de **Seguir estas etapas**. A chave vem desligada numa linha nova. Ligada, uma gravação iniciada pela linha executa essas etapas como as de um treino do calendário. Uma linha cujas palavras não se leem como etapas, um treino de força salvo e um esporte sem leitura continuam como texto, e não mostram a lista nem a chave. Mudar as palavras de modo que se leiam diferente desliga a chave.
+
+Uma meta nas palavras vira a meta da etapa. Assim `4x8min @ 95-100%, 2min easy` num pedal segue quatro etapas de 8 minutos a 95 a 100 % do FTP, e a gravação mostra a barra das etapas. O Veloq lê `% FTP`, watts, uma zona de potência, `% LTHR`, `% FC máx.`, bpm, uma zona de frequência cardíaca e um ritmo como `4:30/km`. Uma porcentagem ou zona sem medida nomeada é potência, e só num pedal. Uma porcentagem é convertida em watts ou bpm pelo limiar salvo para o esporte. Sem nenhum salvo, a porcentagem fica sozinha. Palavras que nomeiam duas metas, ou uma que o Veloq não consegue situar, ficam como palavras.
 
 ## Como as etapas funcionam
 

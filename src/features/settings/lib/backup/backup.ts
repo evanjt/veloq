@@ -64,6 +64,7 @@ import {
   MIRRORED_PREFERENCE_KEYS,
 } from '@/shared/storage/settingsRegistry';
 import { plainPath } from '@/shared/native/plainPath';
+import { clearLastChange } from '@/features/plan/lib/lastChange';
 import { requestDeviceApproval } from '../deviceApproval';
 
 const log = debug.create('Backup');
@@ -810,6 +811,7 @@ export async function restoreBackup(json: string): Promise<RestoreResult> {
     return { refusal: 'signInRequired' };
   }
   const restored = await engine.restoreRecordJson(JSON.stringify(record));
+  clearLastChange();
   await settleRestoredRecord(restored);
   return { unplacedCount: restored.unplaced, drops: restored };
 }

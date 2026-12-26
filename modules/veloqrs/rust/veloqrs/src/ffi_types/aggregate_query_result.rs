@@ -159,7 +159,7 @@ pub struct FfiCalendarWeek {
     pub comparison: FfiSummaryComparison,
 }
 
-/// The first and last local day a stored calendar event falls on.
+/// The first and last local day of the calendar that lists read whole.
 #[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiCalendarCoverage {
@@ -179,9 +179,10 @@ pub struct FfiCalendarScreen {
     /// The day a week starts on, 1 for Monday, as the engine's week totals cut it.
     /// Unit: index.
     pub first_weekday: u32,
-    /// The days the stored planned events span. A day outside it has never had a
-    /// plan fetched, so the page asks `calendar.fetchWindow` for it before it
-    /// trusts an empty plan there. Absent when no event is stored.
+    /// The days of the source's calendar that lists read whole for the account
+    /// connected now. A day outside it has never had a plan fetched, so the page
+    /// asks `calendar.fetchWindow` for it before it trusts an empty plan there.
+    /// Absent when no list has landed since the account, a restore or a rebuild.
     pub planned_window: Option<FfiCalendarCoverage>,
     /// Whether the library has a source that serves a planned workout, which
     /// is intervals.icu alone. False when none does: the page owes no fetch of

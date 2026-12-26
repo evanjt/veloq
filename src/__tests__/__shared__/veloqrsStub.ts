@@ -331,6 +331,7 @@ export enum FfiSyncStep {
   FirstActivities = 9,
   RecordActivities = 10,
   Calendar = 11,
+  CalendarHistory = 12,
 }
 
 /** `FfiBackupScope` as generated, held to the source by the same test. */
@@ -521,10 +522,17 @@ export enum FfiJobSource {
   ThisDevice,
 }
 
+/** `FfiHealthReadRequest` as generated, what the jobs page asks of the health read. */
+export enum FfiHealthReadRequest {
+  Run,
+  Cancel,
+}
+
 /** `FfiJobNeeds` as generated, what a job asks of the athlete. */
 export enum FfiJobNeeds {
   Failed,
   NewGarminKey,
+  GrantPermission,
 }
 
 /** `FfiBackupFailureKind` as generated, why a backup destination did not take a copy. */
@@ -711,6 +719,7 @@ export enum FfiJobFailureReason {
   TooLarge,
   UnsupportedFormat,
   StorageFull,
+  PermissionWithdrawn,
   Other,
 }
 
@@ -1295,6 +1304,9 @@ export enum FfiPlanTarget {
 export enum FfiPlanLineKind {
   Work,
   Rest,
+  WarmUp,
+  CoolDown,
+  Open,
 }
 
 /** `FfiTargetMetric` as generated, held to the source by the same test. */
@@ -1615,6 +1627,7 @@ export const settings = {
   setWellnessConnectors: jest.fn(async () => undefined),
   addLibrarySource: jest.fn(() => FfiSourceAdd.Unchanged.new()),
   stampSource: jest.fn(),
+  takeHealthReadRequests: jest.fn(() => []),
   disconnectIntervalsApp: jest.fn(async () => ({ tag: FfiDisconnectApp_Tags.Ended })),
   removeLibrarySource: jest.fn(async () => ({
     removed: false,
@@ -1758,6 +1771,7 @@ export const sync = {
   syncPaceCurve: jest.fn(),
   syncActivityIntervals: jest.fn(),
   syncCalendarEvents: jest.fn(),
+  refreshCalendar: jest.fn(),
   syncActivityStreams: jest.fn(),
   syncActivityDetail: jest.fn(),
   syncTimeStreams: jest.fn(),
@@ -2115,6 +2129,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiSwapOutcome,
     SyncState,
     FfiSyncErrorReason,
+    FfiHealthReadRequest,
     FfiSyncStep,
     FfiBackupScope,
     FfiExportTrimAround,

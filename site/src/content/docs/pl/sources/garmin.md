@@ -3,7 +3,7 @@ title: "Garmin"
 description: "Czytanie twoich aktywności i samopoczucia z Garmina kluczem z Garmin Connect, samodzielnie albo obok intervals.icu."
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ Klucz robisz w Garmin Connect. Arkusz Garmina w Veloq odsyła na tę stronę, pr
 
 ## Samodzielnie albo obok intervals.icu
 
-Nie potrzebuje konta intervals.icu. Jeśli logujesz się też do intervals.icu, klucz jest dodawany obok i nigdy go nie zastępuje, więc alerty i kalendarz intervals.icu zostają włączone. Jeśli oba mają aktywności z tych samych dni, ale prawie żadna nie pasuje, lista Źródeł ostrzega, że każda aktywność może pokazać się dwa razy.
+Nie potrzebuje konta intervals.icu. Jeśli logujesz się też do intervals.icu, klucz jest dodawany obok i nigdy go nie zastępuje, więc alerty i kalendarz intervals.icu zostają włączone. Aktywności, których nie ma w intervals.icu, zostają w bibliotece i są widoczne na listach, ale nie zmieniają wskaźników kondycji. Jeśli oba mają aktywności z tych samych dni, ale prawie żadna nie pasuje, lista Źródeł ostrzega, że każda aktywność może pokazać się dwa razy.
 
 ## Kiedy się aktualizuje
 

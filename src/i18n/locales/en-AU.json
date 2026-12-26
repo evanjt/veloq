@@ -286,7 +286,8 @@
       "recordActivities": "Grabbing the activities your backup names",
       "remainingActivities": "Grabbing the rest of your activities",
       "sportSettings": "Grabbing your sport settings",
-      "wellness": "Grabbing your wellness data"
+      "wellness": "Grabbing your wellness data",
+      "calendarHistory": "Catching up on the rest of your calendar"
     },
     "tileCacheLimitHint": "Bump it up to keep more map tiles for offline and local browsing.",
     "cutoverFailed": "The section rebuild didn't finish. Your sections are unchanged and it has another go next launch.",

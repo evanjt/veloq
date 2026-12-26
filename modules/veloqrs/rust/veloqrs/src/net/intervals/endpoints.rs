@@ -380,6 +380,93 @@ pub async fn fetch_calendar_events_bodies(
     split_event_page(&bytes)
 }
 
+/// `GET /athlete/{id}/events/{event_id}`: the event's body, or `None` when
+/// the source answers not found.
+pub async fn fetch_calendar_event(
+    t: &Transport,
+    athlete_id: &str,
+    event_id: &str,
+    dispatch: impl Into<Dispatch>,
+) -> Result<Option<String>, NetError> {
+    match t
+        .get_bytes(
+            &format!("/athlete/{}/events/{}", athlete_id, event_id),
+            &[],
+            dispatch,
+        )
+        .await
+    {
+        Ok(bytes) => decode_body(bytes).map(Some),
+        Err(NetError::Http { status: 404, .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// The fields the calendar index asks for. The end and category come back
+/// with the rest, though the index is judged by its start day alone, as the
+/// list is.
+const CALENDAR_INDEX_FIELDS: &str =
+    "id,updated,start_date_local,end_date_local,category,paired_activity_id";
+
+/// `GET /athlete/{id}/events` with only the index fields: every event's id,
+/// `updated`, start day and paired activity over the window, a tenth of the
+/// bytes of the bodies.
+pub async fn fetch_calendar_index(
+    t: &Transport,
+    athlete_id: &str,
+    oldest: &str,
+    newest: &str,
+    dispatch: impl Into<Dispatch>,
+) -> Result<Vec<crate::persistence::calendar_store::IndexRow>, NetError> {
+    let bytes = t
+        .get_bytes(
+            &format!("/athlete/{}/events", athlete_id),
+            &[
+                ("oldest", oldest),
+                ("newest", newest),
+                ("fields", CALENDAR_INDEX_FIELDS),
+            ],
+            dispatch,
+        )
+        .await?;
+    split_calendar_index(&bytes)
+}
+
+/// An index page as one row per event. An event with no id is skipped, as
+/// the list skips it. A row that leaves out `paired_activity_id` is held as
+/// saying nothing of its pair, and one that sends it empty as unpaired.
+pub fn split_calendar_index(
+    bytes: &[u8],
+) -> Result<Vec<crate::persistence::calendar_store::IndexRow>, NetError> {
+    let items: Vec<serde_json::Map<String, serde_json::Value>> =
+        serde_json::from_slice(bytes).map_err(|e| NetError::Decode(e.to_string()))?;
+    // Read as the stored body's columns are, so an unchanged event compares
+    // equal.
+    let text = |value: &serde_json::Value| match value {
+        serde_json::Value::String(s) => Some(s.clone()),
+        serde_json::Value::Number(n) => Some(n.to_string()),
+        _ => None,
+    };
+    Ok(items
+        .into_iter()
+        .filter_map(|item| {
+            let event_id = item.get("id").map(value_to_id)?;
+            Some(crate::persistence::calendar_store::IndexRow {
+                event_id,
+                updated: item.get("updated").and_then(text),
+                first_day: item
+                    .get("start_date_local")
+                    .and_then(serde_json::Value::as_str)
+                    .and_then(|start| start.get(..10))
+                    .map(str::to_owned),
+                paired: item
+                    .get("paired_activity_id")
+                    .map(|pair| crate::persistence::calendar::paired_activity_id(Some(pair))),
+            })
+        })
+        .collect())
+}
+
 /// The two fields an event is stored under. Left as values so an event whose
 /// date is not a string is skipped like one with no date, rather than failing
 /// the page.

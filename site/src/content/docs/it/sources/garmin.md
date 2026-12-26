@@ -3,7 +3,7 @@ title: Garmin
 description: Leggere le tue attività e il benessere Garmin con una chiave creata in Garmin Connect, da sola o insieme a intervals.icu.
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ La chiave la crei in Garmin Connect. Il foglio Garmin di Veloq rimanda alla pagi
 
 ## Da sola, o insieme a intervals.icu
 
-Non serve nessun account intervals.icu. Se accedi anche con intervals.icu, la chiave viene aggiunta accanto e non lo sostituisce mai, quindi gli avvisi e il calendario di intervals.icu restano attivi. Se entrambi hanno attività negli stessi giorni ma quasi nessuna combacia, l'elenco Sources avverte che ogni attività può comparire due volte.
+Non serve nessun account intervals.icu. Se accedi anche con intervals.icu, la chiave viene aggiunta accanto e non lo sostituisce mai, quindi gli avvisi e il calendario di intervals.icu restano attivi. Le attività che intervals.icu non ha restano nella tua libreria e compaiono nelle tue liste, ma non cambiano i valori di condizione fisica. Se entrambi hanno attività negli stessi giorni ma quasi nessuna combacia, l'elenco Sources avverte che ogni attività può comparire due volte.
 
 ## Quando si aggiorna
 

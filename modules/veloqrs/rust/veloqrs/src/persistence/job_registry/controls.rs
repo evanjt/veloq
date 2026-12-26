@@ -120,6 +120,7 @@ fn cancellable(job: BackgroundJob) -> bool {
             | BackgroundJob::TemperatureBackfill
             | BackgroundJob::RecordingUpload
             | BackgroundJob::OfflineMap
+            | BackgroundJob::HealthRead
     )
 }
 
@@ -127,6 +128,8 @@ fn can_run_now(job: BackgroundJob) -> bool {
     matches!(
         job,
         BackgroundJob::Detection
+            | BackgroundJob::Cutover
+            | BackgroundJob::OfflineMap
             | BackgroundJob::ElevationBackfill
             | BackgroundJob::StreamBackfill
             | BackgroundJob::OriginalFiles
@@ -141,6 +144,7 @@ fn can_run_now(job: BackgroundJob) -> bool {
             | BackgroundJob::HeatmapTiles
             | BackgroundJob::RouteGrouping
             | BackgroundJob::ActivityRefetch
+            | BackgroundJob::HealthRead
     )
 }
 
@@ -157,6 +161,7 @@ fn downloads(job: BackgroundJob) -> bool {
 fn owes_work(job: BackgroundJob, f: &Facts<'_>) -> Option<u64> {
     match job {
         BackgroundJob::Detection => Some(f.owed.detection),
+        BackgroundJob::Cutover => Some(u64::from(f.owed.cutover)),
         BackgroundJob::ElevationBackfill => Some(f.owed.elevation),
         BackgroundJob::StreamBackfill => Some(f.owed.series),
         BackgroundJob::OriginalFiles => Some(f.owed.originals),
@@ -203,6 +208,7 @@ fn run_now_refusal(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason
                 | BackgroundJob::GarminPull
                 | BackgroundJob::RecordingUpload
                 | BackgroundJob::ActivityRefetch
+                | BackgroundJob::OfflineMap
         );
     if network && f.live.offline {
         return Some(FfiControlReason::Offline);
@@ -230,7 +236,7 @@ fn waits_for_another_stage(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiContr
         {
             Some(FfiControlReason::WaitsBehind)
         }
-        BackgroundJob::Detection | BackgroundJob::ElevationBackfill
+        BackgroundJob::Detection | BackgroundJob::Cutover | BackgroundJob::ElevationBackfill
             if f.live.route_matching_off =>
         {
             Some(FfiControlReason::RouteMatchingOff)
@@ -475,6 +481,10 @@ pub(super) fn controls_of(
             out.push(offered(FfiJobControl::OpenSource));
         }
     }
+    if job == BackgroundJob::HealthRead && !running && super::permission_withdrawn(f.last) {
+        // The permission is granted again on the source's page.
+        out.push(offered(FfiJobControl::OpenSource));
+    }
     if pausable(job) {
         if stopped {
             out.push(offered(FfiJobControl::Resume));
@@ -635,6 +645,20 @@ fn perform(
         }
         (BackgroundJob::Detection, CancelRun) => {
             crate::objects::DetectionManager::new().cancel();
+        }
+        (BackgroundJob::Cutover, RunNow) => {
+            // A cancelled cutover is still owed, and only a launch would
+            // otherwise start it again.
+            return outcome_of(
+                crate::persistence::cutover::start_cutover().into(),
+                FfiControlReason::RouteMatchingOff,
+            );
+        }
+        (BackgroundJob::OfflineMap, RunNow) => {
+            return started_or(
+                crate::basemap::run_ground_now(),
+                FfiControlReason::NothingOwed,
+            );
         }
         (BackgroundJob::Cutover, CancelRun) => crate::persistence::cutover::cancel_cutover(),
         (BackgroundJob::Sync, RunNow) => {
@@ -816,6 +840,16 @@ fn perform(
         }
         (BackgroundJob::TemperatureBackfill, CancelRun) => {
             crate::net::import::rebuild::temperature::cancel();
+        }
+        // Only the app can ask the platform, so the engine queues the request
+        // and the app takes it.
+        (BackgroundJob::HealthRead, RunNow) => {
+            crate::persistence::library_sources::PLATFORM_READS
+                .ask(crate::persistence::library_sources::FfiHealthReadRequest::Run);
+        }
+        (BackgroundJob::HealthRead, CancelRun) => {
+            crate::persistence::library_sources::PLATFORM_READS
+                .ask(crate::persistence::library_sources::FfiHealthReadRequest::Cancel);
         }
         (BackgroundJob::OfflineMap, CancelRun) => {
             crate::basemap::cancel_offline_map();

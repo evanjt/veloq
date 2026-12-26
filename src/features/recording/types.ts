@@ -1,6 +1,7 @@
 import type { ActivityType } from '@/features/activity';
 import type { FfiManualEntry, FfiRideUpload as RideUpload } from 'veloqrs';
 import type { WorkoutFollow } from '@/features/recording/lib/planFollow';
+import type { PlanAnswer } from '@/features/recording/lib/planAnswer';
 
 /** Recording mode determines the UI and data collection approach */
 export type RecordingMode = 'gps' | 'indoor' | 'manual';
@@ -116,6 +117,8 @@ export interface ReviewDraft {
   reviewedType?: ActivityType;
   trimStart?: number;
   trimEnd?: number;
+  /** The plan entry the athlete chose for the recording, apart from the one it started from. */
+  planAnswer?: PlanAnswer;
 }
 
 /** Crash recovery backup */

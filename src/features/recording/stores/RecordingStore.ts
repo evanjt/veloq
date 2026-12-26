@@ -275,6 +275,7 @@ function keptOnReopen(review: ReviewDraft | null): ReviewDraft | null {
   const kept: ReviewDraft = {
     ...(review.name !== undefined ? { name: review.name } : {}),
     ...(review.notes !== undefined ? { notes: review.notes } : {}),
+    ...(review.planAnswer !== undefined ? { planAnswer: review.planAnswer } : {}),
   };
   return Object.keys(kept).length > 0 ? kept : null;
 }

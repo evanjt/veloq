@@ -5,7 +5,7 @@ import json
 import os
 
 from ._link import LinkError, run
-from .methods import METHODS
+from .methods import METHODS, help_text
 from .tables import streams_table
 
 
@@ -23,7 +23,7 @@ class Group:
         async def call(params=None, /, **fields):
             return await self.phone.call(name, params if params is not None else fields or None)
 
-        call.__name__, call.__doc__ = leaf, METHODS[name]["doc"]
+        call.__name__, call.__doc__ = leaf, help_text(name)
         return call
 
 

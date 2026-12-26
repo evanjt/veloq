@@ -23,6 +23,18 @@ fn insights_week_bounds(now_wall_seconds: i64) -> (i64, i64, i64, i64, i64) {
     )
 }
 
+fn week_plan_error(refusal: crate::persistence::week_plan::WeekPlanRefusal) -> VeloqError {
+    use crate::persistence::week_plan::WeekPlanRefusal;
+    match refusal {
+        WeekPlanRefusal::WeekFull => VeloqError::WeekPlanFull,
+        WeekPlanRefusal::Changed(id) => VeloqError::WeekPlanChanged { id },
+        WeekPlanRefusal::PlanFull => VeloqError::Refused {
+            msg: refusal.to_string(),
+        },
+        WeekPlanRefusal::Other(msg) => VeloqError::Refused { msg },
+    }
+}
+
 #[derive(uniffi::Object)]
 pub struct FitnessManager {
     pub(crate) _private: (),
@@ -130,19 +142,30 @@ impl FitnessManager {
         &self,
         command: crate::persistence::week_plan::WeekPlanCommand,
     ) -> Result<crate::persistence::week_plan::WeekPlanChange, VeloqError> {
+        self.change_week_plan_all(vec![command])
+    }
+
+    /// Make a list of writes to the week plan as one change in one transaction:
+    /// one refusal writes none. Answers every line they touched as it stood
+    /// before and as it stands after, so one Undo puts them all back.
+    fn change_week_plan_all(
+        &self,
+        commands: Vec<crate::persistence::week_plan::WeekPlanCommand>,
+    ) -> Result<crate::persistence::week_plan::WeekPlanChange, VeloqError> {
         let now = crate::clock::Clock::now().now_seconds;
-        with_engine(|engine| crate::persistence::week_plan::apply(&engine.db, command, now))?
-            .map_err(|refusal| match refusal {
-                crate::persistence::week_plan::WeekPlanRefusal::WeekFull => {
-                    VeloqError::WeekPlanFull
-                }
-                crate::persistence::week_plan::WeekPlanRefusal::PlanFull => VeloqError::Refused {
-                    msg: refusal.to_string(),
-                },
-                crate::persistence::week_plan::WeekPlanRefusal::Other(msg) => {
-                    VeloqError::Refused { msg }
-                }
-            })
+        with_engine(|engine| crate::persistence::week_plan::apply_all(&engine.db, commands, now))?
+            .map_err(week_plan_error)
+    }
+
+    /// Undo a week plan change in one transaction. If any entry is not as the
+    /// change left it, nothing is written and the entry is named.
+    fn undo_week_plan(
+        &self,
+        change: crate::persistence::week_plan::WeekPlanChange,
+    ) -> Result<crate::persistence::week_plan::WeekPlanChange, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| crate::persistence::week_plan::undo(&engine.db, change, now))?
+            .map_err(week_plan_error)
     }
 
     /// The athlete's lines for the week holding `week`, any day of it, each on
@@ -163,6 +186,32 @@ impl FitnessManager {
         week: String,
     ) -> Result<crate::persistence::week_plan::WeekPlanScreen, VeloqError> {
         with_reader(|conn| crate::persistence::week_plan::week_screen(conn, &week))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// One week of the plan in full, `week` any day of it, read against the
+    /// athlete's `today`: planned beside done in its head, and the entries of
+    /// any day and each day, the athlete's and the source's, with the
+    /// activities that answered each.
+    fn get_plan_week(
+        &self,
+        week: String,
+        today: String,
+    ) -> Result<crate::persistence::week_plan::PlanWeek, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::plan_week(conn, &week, &today))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// `count` weeks from the one holding `from` as rows, read against the
+    /// athlete's `today`, with the next race, the first week held and the last
+    /// one planned.
+    fn get_plan_weeks(
+        &self,
+        from: String,
+        count: u32,
+        today: String,
+    ) -> Result<crate::persistence::week_plan::PlanWeeks, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::plan_weeks(conn, &from, count, &today))?
             .map_err(|msg| VeloqError::Refused { msg })
     }
 

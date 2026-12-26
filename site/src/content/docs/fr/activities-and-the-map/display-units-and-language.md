@@ -3,13 +3,13 @@ title: Affichage, unités et langue
 description: Clair et sombre, métrique et impérial, comment la forme est affichée, ton sport principal, et les langues que parle Veloq.
 sidebar:
   order: 9
-translatedFrom: 4ca6225359a1e930ea7af8bedd45797e8977b4f0
+translatedFrom: be3a3ce3c6ea82b91d30db16b1d636d511f0a44c
 claims:
   - says: Appearance is System, Light or Dark.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: Units are Auto, Metric or Imperial, and Auto follows intervals.icu's setting when there is one and the phone's otherwise.
     proof: src/shared/app/UnitPreferenceStore.ts
-  - says: Form can be shown as Auto, Absolute or Percent.
+  - says: Form can be shown as Auto, Absolute or Percent, and its row is drawn only when a connected source brings fitness.
     proof: src/features/settings/components/DisplaySettings.tsx
   - says: The primary sport is Cycling, Running or Swimming.
     proof: src/features/settings/components/DisplaySettings.tsx
@@ -33,7 +33,7 @@ claims:
 
 ## Forme
 
-**{{label settings.formDisplay}}** choisit comment la forme s'écrit : Auto, en nombre absolu, ou en pourcentage. La forme vient d'intervals.icu, elle est donc vide sans compte intervals.icu.
+**{{label settings.formDisplay}}** choisit comment la forme s'écrit : Auto, en nombre absolu, ou en pourcentage. La forme vient d'intervals.icu, donc la ligne n'apparaît que si une source connectée fournit la condition physique. Sans une telle source, la bibliothèque ne l'affiche pas.
 
 ## Sport principal
 

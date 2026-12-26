@@ -11,7 +11,14 @@ import { debug } from '@/shared/debug/debug';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { isDeviceLowOnSpace } from '@/shared/storage/freeSpace';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import { activities, fitness, FfiWeekPlanCommand } from 'veloqrs';
+import {
+  activities,
+  fitness,
+  FfiPairOrigin,
+  FfiPlanOwner,
+  FfiWeekPlanCommand,
+} from 'veloqrs';
+import type { PlanAnswer, PlanWrite } from '@/features/recording/lib/planAnswer';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
 import { keptReason } from '@/features/recording/lib/strengthFinish';
@@ -58,6 +65,8 @@ interface UseReviewSaveArgs {
   laps: RecordingLap[];
   pairedEventId: number | null;
   lineId?: string | null | undefined;
+  /** The entry the athlete chose in the review, when it is not the one started from. */
+  planAnswer?: PlanAnswer | null | undefined;
   getTrimmedStreams: () => RecordingStreams;
   /** Store index of the first sample `getTrimmedStreams` returns. */
   trimStartIndex: number;
@@ -103,6 +112,37 @@ interface UseReviewSave {
   lowStorage: boolean;
 }
 
+/** Writes a plan answer for a saved activity in one engine change, so it has one Undo. */
+function assignPlanWrite(activityId: string, write: PlanWrite): void {
+  if (write.kind === 'part') {
+    fitness.changeWeekPlan(FfiWeekPlanCommand.Part.new({ activityId }));
+    return;
+  }
+  const own = write.owner === 'athlete';
+  if (own && write.origin === 'recording') {
+    fitness.changeWeekPlan(FfiWeekPlanCommand.Record.new({ id: write.key, activityId }));
+  } else if (own) {
+    fitness.changeWeekPlan(
+      FfiWeekPlanCommand.Assign.new({ activityId, owner: FfiPlanOwner.Athlete, entry: write.key })
+    );
+  } else {
+    fitness.changeWeekPlan(
+      FfiWeekPlanCommand.AssignMany.new({
+        pairs: [
+          {
+            activityId,
+            owner: FfiPlanOwner.Source,
+            entry: write.key,
+            origin:
+              write.origin === 'recording' ? FfiPairOrigin.Recording : FfiPairOrigin.Athlete,
+            decidedAt: Math.floor(Date.now() / 1000), // true-instant: the moment the answer is decided
+          },
+        ],
+      })
+    );
+  }
+}
+
 /**
  * Orchestrates saving a recorded or manual activity - local-save-first.
  *
@@ -129,6 +169,7 @@ export function useReviewSave({
   laps,
   pairedEventId,
   lineId,
+  planAnswer,
   getTrimmedStreams,
   trimStartIndex,
   canTrim,
@@ -197,6 +238,7 @@ export function useReviewSave({
           laps,
           pairedEventId,
           lineId,
+          planAnswer,
           getTrimmedStreams,
           trimStartIndex,
           canTrim,
@@ -258,9 +300,7 @@ export function useReviewSave({
           writeProvisionalActivity,
           ownActivityId: (recordingId) => activities.provisionalActivityId(recordingId),
           attachEngineActivity,
-          joinWeekPlanLine: (id, activityId) => {
-            fitness.changeWeekPlan(FfiWeekPlanCommand.Record.new({ id, activityId }));
-          },
+          assignPlanEntry: assignPlanWrite,
           uploadNow: uploadRecordingNow,
           isDeviceLowOnSpace,
           isOAuthConfigured,
@@ -299,6 +339,7 @@ export function useReviewSave({
       laps,
       pairedEventId,
       lineId,
+      planAnswer,
       t,
       getTrimmedStreams,
       trimStartIndex,

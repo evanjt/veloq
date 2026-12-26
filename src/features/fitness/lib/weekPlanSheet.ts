@@ -2,6 +2,7 @@ import {
   FfiWeekPlanCommand,
   FfiWeekPlanField,
   type FfiWeekPlanDraft,
+  type FfiWeekPlanEntry,
   type FfiWeekPlanFill,
   type FfiWeekPlanLine,
   type FfiWeekPlanStep,
@@ -17,11 +18,34 @@ export interface PlanLineSheetInput {
   /** The day a new line starts on, when it was added from that day's row. */
   day?: string;
   workouts: readonly { id: string; name: string }[];
+  /** The sport the library holds most of, which a new line starts on. */
+  usualSport?: string | null;
+  /** Whether the library has an intervals.icu source, for the help line. */
+  hasIntervals?: boolean;
+  /** Whether the library has a Garmin source, for the help line. */
+  hasGarmin?: boolean;
 }
+
+/** What the day sheet opens on: a day, its entries as the engine read them, and what it names. */
+export interface PlanDaySheetInput {
+  /** The Monday of the week shown. */
+  week: string;
+  /** The day, or null for the lines on any day of the week. */
+  day: string | null;
+  entries: readonly FfiWeekPlanEntry[];
+}
+
+/** What the day sheet hands back: the entry to change, a move, or an add. */
+export type PlanDayAnswer =
+  | { kind: 'add' }
+  | { kind: 'edit'; line: FfiWeekPlanLine }
+  | { kind: 'next-day'; line: FfiWeekPlanLine };
 
 /** What the fill sheet opens on: the week filled and the preview the engine answered. */
 export interface PlanFillSheetInput {
   week: string;
+  /** The Monday of the current week, so the button names the week filled when it is another. */
+  thisWeek?: string;
   fill: FfiWeekPlanFill;
 }
 
@@ -34,7 +58,7 @@ export interface LineForm {
   dayOffset: number | null;
   /** The line goes to the week after the one the sheet was opened on. */
   nextWeek: boolean;
-  /** A moved line takes the later lines of its sport with it. */
+  /** A moved line takes every later dated line with it, of every sport. */
   withLater: boolean;
   /** The athlete's yes to the steps, or null while the switch is left as the line has it. */
   follow: boolean | null;
@@ -46,7 +70,7 @@ export const WEEK_PLAN_TEXT_LIMIT = 200;
 /** The sport of a line that holds a saved workout. */
 export const STRENGTH_SPORT = 'WeightTraining';
 
-/** The sport an added line starts on. */
+/** The sport an added line starts on when the library holds no activity. */
 export const DEFAULT_LINE_SPORT = 'Ride';
 
 function dayNumber(day: string): number {
@@ -72,10 +96,15 @@ export function dayOffsetOf(monday: string, day: string | undefined): number | n
 }
 
 /** The sheet's fields for `line`, or for a new line when there is none. */
-export function lineForm(monday: string, line: FfiWeekPlanLine | null, day?: string): LineForm {
+export function lineForm(
+  monday: string,
+  line: FfiWeekPlanLine | null,
+  day?: string,
+  usualSport?: string | null
+): LineForm {
   return {
     text: line?.text ?? '',
-    sport: line?.sport ?? DEFAULT_LINE_SPORT,
+    sport: line?.sport ?? usualSport ?? DEFAULT_LINE_SPORT,
     savedWorkoutId: line?.savedWorkoutId ?? null,
     dayOffset: dayOffsetOf(monday, line ? line.day : day),
     nextWeek: false,
@@ -176,6 +205,12 @@ export function saveCommands(
     );
   }
   return commands;
+}
+
+/** The command that moves `line` to the day after its own, or null for a line on no day. */
+export function nextDayCommand(line: FfiWeekPlanLine): FfiWeekPlanCommand | null {
+  if (line.day == null) return null;
+  return FfiWeekPlanCommand.Move.new({ id: line.id, days: 1, withLater: false }) as never;
 }
 
 /** The Fill that adds the lines of `fill` not in `dropped`, or null when none is kept. */

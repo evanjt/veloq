@@ -48,10 +48,12 @@ export const SCREEN_HEADERS: Record<string, ScreenHeader | null> = {
   'recording/[type]': null,
   routes: null,
   'sheets/activity-type': null,
+  'sheets/plan-entry': null,
   'sheets/insight': null,
   'sheets/tile-cache-budget': null,
   'sheets/param-editor': null,
   'sheets/rename': null,
+  'sheets/plan-day': null,
   'sheets/plan-line': null,
   'sheets/pick-date': null,
   'sheets/plan-fill': null,
@@ -248,10 +250,12 @@ type SheetEntry = SheetPurpose | ContentSheet;
  */
 export const SCREEN_SHEETS: Record<string, SheetEntry> = {
   'sheets/activity-type': 'choose',
+  'sheets/plan-entry': 'choose',
   'sheets/insight': { purpose: 'content', detents: [0.5, 1] },
   'sheets/tile-cache-budget': 'read',
   'sheets/param-editor': 'form',
   'sheets/rename': 'form',
+  'sheets/plan-day': 'choose',
   'sheets/plan-line': 'choose',
   'sheets/pick-date': 'choose',
   'sheets/plan-fill': 'choose',
@@ -319,6 +323,7 @@ const SCROLL_ROOT_SHEETS: ReadonlySet<string> = new Set([
   'sheets/activity-changes',
   'sheets/activity-edit',
   'sheets/activity-labels',
+  'sheets/plan-day',
   'sheets/plan-line',
   'sheets/plan-fill',
 ]);

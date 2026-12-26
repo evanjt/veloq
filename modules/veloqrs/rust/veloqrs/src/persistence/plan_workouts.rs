@@ -4,8 +4,9 @@
 //! workout: using one, copying an entry, repeating it or laying a plan each
 //! write a new row here, so changing or deleting the saved one never rewrites
 //! a week. `body` is versioned JSON. This build reads and writes `sets`, a
-//! strength workout as a saved lift holds it. A body of a version or shape it
-//! does not know is kept byte for byte and never rewritten.
+//! strength workout as a saved lift holds it, and `steps`, whose body
+//! `plan_steps` owns. A body of a version or shape it does not know is kept
+//! byte for byte and never rewritten.
 //!
 //! The plan has one byte budget, [`PLAN_BYTE_BUDGET`], read by
 //! [`bytes_used`]: a restore refuses a record far past it, so a write that
@@ -282,6 +283,31 @@ pub(crate) fn copy_saved(
     let workout = saved_as_workout(conn, saved_id, now)
         .map_err(|e| e.to_string())?
         .ok_or_else(|| "no such saved workout".to_owned())?;
+    put(conn, &workout).map_err(|e| e.to_string())?;
+    Ok(workout)
+}
+
+/// Write a new workout of steps for an entry to own, its body held to what
+/// this build writes and at most [`MAX_BODY_BYTES`]. A restore never comes
+/// here: a body it places is kept as it is, whatever its size or version.
+pub fn write_steps(
+    conn: &Connection,
+    sport: &str,
+    name: &str,
+    body: &str,
+    now: i64,
+) -> Result<PlanWorkout, String> {
+    let body = super::plan_steps::checked_body(body, MAX_BODY_BYTES)?;
+    let workout = PlanWorkout {
+        id: mint_id(),
+        shape: super::plan_steps::STEPS.to_owned(),
+        sport: sport.trim().to_owned(),
+        name: name.trim().to_owned(),
+        body,
+        from_workout_id: None,
+        created_at: now as f64,
+        updated_at: now as f64,
+    };
     put(conn, &workout).map_err(|e| e.to_string())?;
     Ok(workout)
 }

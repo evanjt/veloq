@@ -17,18 +17,23 @@ use chrono::{Datelike, Duration, NaiveDate};
 use rusqlite::{Connection, OptionalExtension, params};
 use serde_json::Value;
 
+use super::calendar::{FfiPlanLine, FfiStepBlock};
+use super::fitness::sport_settings::SportSettings;
 use super::name_fold::fold_name;
+use super::plan_steps::{self, endurance_sport};
 use super::plan_workouts::{self, PlanWorkout};
 use super::record_backup::RecordRow;
 use crate::strength::endurance_line::{
-    DistanceUnits, EnduranceLineReading, EnduranceSport, EnduranceStepKind, read_endurance_line,
+    DistanceUnits, EnduranceLineReading, EnduranceStepKind, read_endurance_line,
 };
 
 mod fill;
+mod plan_read;
 mod restore;
 mod screen;
 
 pub use fill::*;
+pub use plan_read::*;
 pub use restore::*;
 pub use screen::*;
 
@@ -174,6 +179,12 @@ pub struct WeekPlanLine {
     /// Whether the athlete accepted `steps`, so a recording of the line follows
     /// them. Never true for a line with no steps.
     pub follow: bool,
+    /// What a recording of the line follows: its own workout's steps, or its
+    /// words' once the athlete accepted them, with their targets, expanded.
+    /// Empty for a line with nothing to follow. Read each time, never stored.
+    pub lines: Vec<FfiPlanLine>,
+    /// The step bar, one block a line.
+    pub bar: Vec<FfiStepBlock>,
     pub kind: WeekPlanKind,
     /// The last day, inclusive: the line's own day for a one-day entry. `None`
     /// for a line on no day, and for time away that is still going.
@@ -791,20 +802,6 @@ fn draft_of_checked(line: &Checked) -> WeekPlanDraft {
     }
 }
 
-/// The endurance sport a line's activity type is read as, `None` for one with
-/// no reading.
-fn endurance_sport(sport: &str) -> Option<EnduranceSport> {
-    if crate::sport::is_running(sport) {
-        Some(EnduranceSport::Run)
-    } else if crate::sport::is_cycling(sport) {
-        Some(EnduranceSport::Bike)
-    } else if crate::sport::is_swimming(sport) {
-        Some(EnduranceSport::Swim)
-    } else {
-        None
-    }
-}
-
 fn distance_units(conn: &Connection) -> DistanceUnits {
     if super::settings::unit_system_on(conn) == "imperial" {
         DistanceUnits::Imperial
@@ -882,15 +879,48 @@ fn same_line(a: &Checked, b: &Checked) -> bool {
         }
 }
 
-/// The time an entry plans: the athlete's own, else the sum of the steps they
-/// accepted when every step is timed. Never worked out from anything else.
+/// The time an entry plans: the athlete's own, else the sum of the steps it
+/// follows when every step is timed. Never worked out from anything else.
 pub(crate) fn planned_seconds_of(line: &WeekPlanLine) -> Option<f64> {
     line.planned_seconds.or_else(|| {
-        if !line.follow || line.steps.is_empty() {
+        if line.lines.is_empty() {
             return None;
         }
-        line.steps.iter().map(|step| step.seconds).sum()
+        line.lines
+            .iter()
+            .map(|step| step.distance_metres.map_or(step.duration_seconds, |_| None))
+            .sum()
     })
+}
+
+/// The steps a line follows: its own workout's, or its words' once accepted.
+/// A workout of a later version is kept as it is and followed by nothing.
+fn followed_items(line: &WeekPlanLine, units: DistanceUnits) -> Vec<plan_steps::Item> {
+    match &line.workout {
+        Some(workout) if workout.shape == plan_steps::STEPS => {
+            plan_steps::read_body(&workout.body)
+                .map(|body| body.items)
+                .unwrap_or_default()
+        }
+        Some(_) => Vec::new(),
+        None if line.follow && line.workout_id.is_none() => {
+            plan_steps::typed_items(&line.sport, &line.text, units)
+        }
+        None => Vec::new(),
+    }
+}
+
+/// The start of the line's day, or of its week's Monday for a line on no day,
+/// as the thresholds read it.
+fn day_start(line: &WeekPlanLine) -> i64 {
+    let day = line.day.as_deref().unwrap_or(&line.week);
+    NaiveDate::parse_from_str(day, DAY_FORMAT)
+        .ok()
+        .and_then(|date| date.and_hms_opt(0, 0, 0))
+        .map_or_else(
+            || chrono::Utc::now().timestamp(),
+            |start| start.and_utc().timestamp(),
+        )
 }
 
 // The pairs come joined by the unit separator, which no key holds.
@@ -943,6 +973,8 @@ fn read(row: &rusqlite::Row<'_>) -> rusqlite::Result<WeekPlanLine> {
             .unwrap_or_default(),
         steps: Vec::new(),
         follow: row.get::<_, i64>(12)? != 0,
+        lines: Vec::new(),
+        bar: Vec::new(),
         kind,
         end_day,
         starts_at: row.get(15)?,
@@ -976,11 +1008,23 @@ fn query(
         .collect::<Result<_, _>>()?;
     if !lines.is_empty() {
         let units = distance_units(conn);
+        let mut settings: Option<SportSettings> = None;
         for line in &mut lines {
             if line.workout_id.is_none() && reads_steps(line.kind) {
                 line.steps = read_steps(&line.sport, &line.text, units);
             }
             line.follow = line.follow && !line.steps.is_empty();
+            let items = followed_items(line, units);
+            if items.is_empty() {
+                continue;
+            }
+            let settings = settings.get_or_insert_with(|| SportSettings::read(conn));
+            let max_hr =
+                super::screens::threshold_max_hr(conn, &line.sport, day_start(line));
+            let basis = plan_steps::Basis::own(settings, &line.sport, max_hr);
+            let (followed, bar) = plan_steps::lines_and_bar(&items, &basis);
+            line.lines = followed;
+            line.bar = bar;
         }
     }
     Ok(lines)
@@ -1051,6 +1095,52 @@ pub(crate) fn undated_between(
     )
 }
 
+/// The lines of the weeks whose Mondays are `first_monday` to `last_monday`,
+/// and every earlier line that reaches into the first of them: a span, or
+/// time away still going. By week, the lines on no day first, then by day in
+/// the order they were added. Each branch takes its own index.
+pub(crate) fn touching(
+    conn: &Connection,
+    first_monday: &str,
+    last_monday: &str,
+) -> rusqlite::Result<Vec<WeekPlanLine>> {
+    query(
+        conn,
+        "WHERE l.id IN (
+            SELECT id FROM week_plan_lines WHERE week_start BETWEEN ?1 AND ?2
+            UNION SELECT id FROM week_plan_lines
+                WHERE end_day > day AND end_day >= ?1 AND day < ?1
+            UNION SELECT id FROM week_plan_lines
+                WHERE kind = 'away' AND end_day IS NULL AND day < ?1)
+         ORDER BY l.week_start, l.day IS NOT NULL, l.day, l.position, l.id",
+        [first_monday, last_monday],
+    )
+}
+
+/// The first race the athlete planned on `from` or later.
+pub(crate) fn next_race_line(
+    conn: &Connection,
+    from: &str,
+) -> rusqlite::Result<Option<WeekPlanLine>> {
+    Ok(query(
+        conn,
+        "WHERE l.kind = 'race' AND l.day >= ?1 ORDER BY l.day, l.position, l.id LIMIT 1",
+        [from],
+    )?
+    .pop())
+}
+
+/// The Mondays of the first and the last week holding a line.
+pub(crate) fn held_weeks(conn: &Connection) -> rusqlite::Result<Option<(String, String)>> {
+    let (first, last): (Option<String>, Option<String>) = conn
+        .prepare_cached(
+            "SELECT (SELECT MIN(week_start) FROM week_plan_lines),
+                    (SELECT MAX(week_start) FROM week_plan_lines)",
+        )?
+        .query_row([], |row| Ok((row.get(0)?, row.get(1)?)))?;
+    Ok(first.zip(last))
+}
+
 fn count_in(conn: &Connection, week: &str) -> Result<usize, String> {
     conn.query_row(
         "SELECT COUNT(*) FROM week_plan_lines WHERE week_start = ?1",
@@ -1079,6 +1169,9 @@ pub enum WeekPlanRefusal {
     /// The plan would hold more than [`plan_workouts::PLAN_BYTE_BUDGET`] in
     /// notes and workouts.
     PlanFull,
+    /// An Undo found this entry changed since the change it would undo. The
+    /// id names it, and nothing was written.
+    Changed(String),
     /// Any other rule the write broke, in the engine's own words.
     Other(String),
 }
@@ -1102,6 +1195,7 @@ impl std::fmt::Display for WeekPlanRefusal {
             Self::PlanFull => f.write_str(
                 "The plan is full. Remove old entries or long notes and workouts to make room.",
             ),
+            Self::Changed(id) => write!(f, "the entry {id} has changed since"),
             Self::Other(msg) => f.write_str(msg),
         }
     }
@@ -1740,6 +1834,88 @@ fn refresh_lines(
     })
 }
 
+/// Fold a later change into the one before it: the first `before` each line
+/// or pair had, the last `after`, and no `after` for one that was removed.
+fn fold(into: &mut WeekPlanChange, next: WeekPlanChange) {
+    for line in &next.before {
+        let known = into.before.iter().any(|l| l.id == line.id)
+            || into.after.iter().any(|l| l.id == line.id);
+        if !known {
+            into.before.push(line.clone());
+        }
+    }
+    let gone: Vec<&str> = next
+        .before
+        .iter()
+        .map(|l| l.id.as_str())
+        .filter(|id| !next.after.iter().any(|l| l.id == *id))
+        .collect();
+    into.after.retain(|l| !gone.contains(&l.id.as_str()));
+    for line in next.after {
+        match into.after.iter_mut().find(|l| l.id == line.id) {
+            Some(held) => *held = line,
+            None => into.after.push(line),
+        }
+    }
+    let touched: Vec<String> = next
+        .pairs_before
+        .iter()
+        .chain(&next.pairs_after)
+        .map(|p| p.activity_id.clone())
+        .collect();
+    for pair in &next.pairs_before {
+        let known = into.pairs_before.iter().any(|p| p.activity_id == pair.activity_id)
+            || into.pairs_after.iter().any(|p| p.activity_id == pair.activity_id);
+        if !known {
+            into.pairs_before.push(pair.clone());
+        }
+    }
+    into.pairs_after.retain(|p| !touched.contains(&p.activity_id));
+    into.pairs_after.extend(next.pairs_after);
+}
+
+fn run_one(
+    tx: &Connection,
+    command: &WeekPlanCommand,
+    now: i64,
+) -> Result<WeekPlanChange, WeekPlanRefusal> {
+    Ok(match command {
+        WeekPlanCommand::Add { draft } => WeekPlanChange {
+            after: vec![add_line(tx, draft, now)?],
+            ..WeekPlanChange::default()
+        },
+        WeekPlanCommand::Edit { id, draft, clear } => edit_line(tx, id, draft, clear, now)?,
+        WeekPlanCommand::Remove { id } => remove_line(tx, id)?,
+        WeekPlanCommand::Restore { lines } => restore_lines(tx, lines)?,
+        WeekPlanCommand::Move {
+            id,
+            days,
+            with_later,
+        } => move_lines(tx, id, *days, *with_later, now)?,
+        WeekPlanCommand::Fill { week, drafts } => fill_week(tx, week, drafts, now)?,
+        WeekPlanCommand::Record { id, activity_id } => record_line(tx, id, activity_id, now)?,
+        WeekPlanCommand::Refresh { ids, today } => refresh_lines(tx, ids, today, now)?,
+        WeekPlanCommand::Assign {
+            activity_id,
+            owner,
+            entry,
+        } => assign_activity(tx, activity_id, *owner, entry, now)?,
+        WeekPlanCommand::Clear { activity_id } => {
+            let activity = activity_key(activity_id)?;
+            pairs_change(tx, &[activity.to_owned()], || {
+                crate::persistence::plan_pairs::clear(tx, activity)
+            })?
+        }
+        WeekPlanCommand::Part { activity_id } => {
+            let activity = activity_key(activity_id)?;
+            pairs_change(tx, &[activity.to_owned()], || {
+                crate::persistence::plan_pairs::part(tx, activity, now)
+            })?
+        }
+        WeekPlanCommand::AssignMany { pairs } => assign_many(tx, pairs)?,
+    })
+}
+
 /// Make one write to the week plan, in one transaction: refused whole, with
 /// the list as it was, or done whole.
 pub fn apply(
@@ -1747,56 +1923,38 @@ pub fn apply(
     command: WeekPlanCommand,
     now: i64,
 ) -> Result<WeekPlanChange, WeekPlanRefusal> {
+    apply_all(conn, vec![command], now)
+}
+
+/// Make a list of writes as one change, in one transaction: one refusal
+/// writes none of them. The change holds every line as it stood before the
+/// first write touched it and as it stands after the last.
+pub fn apply_all(
+    conn: &Connection,
+    commands: Vec<WeekPlanCommand>,
+    now: i64,
+) -> Result<WeekPlanChange, WeekPlanRefusal> {
     let tx = crate::persistence::WriteTxn::begin(conn).map_err(|e| e.to_string())?;
     // Only a write that can grow the plan is held to its budget: an Undo puts
     // back what was there, and a remove or a move adds nothing.
-    let budgeted = matches!(
-        command,
-        WeekPlanCommand::Add { .. }
-            | WeekPlanCommand::Edit { .. }
-            | WeekPlanCommand::Fill { .. }
-            | WeekPlanCommand::Refresh { .. }
-    );
+    let budgeted = commands.iter().any(|command| {
+        matches!(
+            command,
+            WeekPlanCommand::Add { .. }
+                | WeekPlanCommand::Edit { .. }
+                | WeekPlanCommand::Fill { .. }
+                | WeekPlanCommand::Refresh { .. }
+        )
+    });
     let bytes_before = if budgeted {
         plan_workouts::bytes_used(&tx).map_err(|e| e.to_string())?
     } else {
         0
     };
-    let change = match &command {
-        WeekPlanCommand::Add { draft } => WeekPlanChange {
-            after: vec![add_line(&tx, draft, now)?],
-            ..WeekPlanChange::default()
-        },
-        WeekPlanCommand::Edit { id, draft, clear } => edit_line(&tx, id, draft, clear, now)?,
-        WeekPlanCommand::Remove { id } => remove_line(&tx, id)?,
-        WeekPlanCommand::Restore { lines } => restore_lines(&tx, lines)?,
-        WeekPlanCommand::Move {
-            id,
-            days,
-            with_later,
-        } => move_lines(&tx, id, *days, *with_later, now)?,
-        WeekPlanCommand::Fill { week, drafts } => fill_week(&tx, week, drafts, now)?,
-        WeekPlanCommand::Record { id, activity_id } => record_line(&tx, id, activity_id, now)?,
-        WeekPlanCommand::Refresh { ids, today } => refresh_lines(&tx, ids, today, now)?,
-        WeekPlanCommand::Assign {
-            activity_id,
-            owner,
-            entry,
-        } => assign_activity(&tx, activity_id, *owner, entry, now)?,
-        WeekPlanCommand::Clear { activity_id } => {
-            let activity = activity_key(activity_id)?;
-            pairs_change(&tx, &[activity.to_owned()], || {
-                crate::persistence::plan_pairs::clear(&tx, activity)
-            })?
-        }
-        WeekPlanCommand::Part { activity_id } => {
-            let activity = activity_key(activity_id)?;
-            pairs_change(&tx, &[activity.to_owned()], || {
-                crate::persistence::plan_pairs::part(&tx, activity, now)
-            })?
-        }
-        WeekPlanCommand::AssignMany { pairs } => assign_many(&tx, pairs)?,
-    };
+    let mut change = WeekPlanChange::default();
+    for command in &commands {
+        fold(&mut change, run_one(&tx, command, now)?);
+    }
     if budgeted {
         let bytes_after = plan_workouts::bytes_used(&tx).map_err(|e| e.to_string())?;
         if bytes_after > plan_workouts::PLAN_BYTE_BUDGET && bytes_after > bytes_before {
@@ -1807,7 +1965,106 @@ pub fn apply(
     Ok(change)
 }
 
+/// Whether a line is still as a change left it. Its place among its week's
+/// lines is not compared, and neither are the activities paired to it, which
+/// the pairs compare.
+fn as_left(held: &WeekPlanLine, left: &WeekPlanLine) -> bool {
+    let mut held = held.clone();
+    held.position = left.position;
+    held.activity_ids = left.activity_ids.clone();
+    held == *left
+}
 
+/// Put the lines of a change back as they were, in one transaction. An entry
+/// that is not as the change left it, or is gone, refuses the whole Undo and
+/// is named. An added entry goes, a removed one returns under its id with its
+/// pairs and workout, and a pair follows its activity's current key.
+pub fn undo(
+    conn: &Connection,
+    change: WeekPlanChange,
+    now: i64,
+) -> Result<WeekPlanChange, WeekPlanRefusal> {
+    use crate::persistence::plan_pairs::rows_of;
+    let tx = crate::persistence::WriteTxn::begin(conn).map_err(|e| e.to_string())?;
+    let mut current = WeekPlanChange::default();
+    for left in &change.after {
+        match find(&tx, &left.id)? {
+            Some(held) if as_left(&held, left) => {}
+            _ => return Err(WeekPlanRefusal::Changed(left.id.clone())),
+        }
+    }
+    // A removed entry must still be gone, or it was put back another way.
+    for gone in change
+        .before
+        .iter()
+        .filter(|b| !change.after.iter().any(|a| a.id == b.id))
+    {
+        if find(&tx, &gone.id)?.is_some() {
+            return Err(WeekPlanRefusal::Changed(gone.id.clone()));
+        }
+    }
+    // A pair is compared by its activity's key. A key that has since moved
+    // has no row here, and the Undo leaves that pair to where it went.
+    let activities: Vec<String> = change
+        .pairs_before
+        .iter()
+        .chain(&change.pairs_after)
+        .map(|p| p.activity_id.clone())
+        .collect();
+    let rows = rows_of(&tx, &activities).map_err(|e| e.to_string())?;
+    let row_of = |activity: &str| rows.iter().find(|p| p.activity_id == activity);
+    let mut put = Vec::new();
+    let mut clear = Vec::new();
+    for activity in change
+        .pairs_before
+        .iter()
+        .chain(&change.pairs_after)
+        .map(|p| p.activity_id.as_str())
+        .collect::<std::collections::BTreeSet<_>>()
+    {
+        let left = change.pairs_after.iter().find(|p| p.activity_id == activity);
+        let was = change.pairs_before.iter().find(|p| p.activity_id == activity);
+        let now_row = row_of(activity);
+        match (left, now_row) {
+            (Some(left), Some(row)) if row != left => {
+                return Err(WeekPlanRefusal::Changed(activity.to_owned()));
+            }
+            (Some(_), None) => continue,
+            (None, Some(_)) => return Err(WeekPlanRefusal::Changed(activity.to_owned())),
+            _ => {}
+        }
+        match was {
+            Some(was) => put.push(was.clone()),
+            None => clear.push(activity.to_owned()),
+        }
+    }
+    for added in change
+        .after
+        .iter()
+        .filter(|a| !change.before.iter().any(|b| b.id == a.id))
+    {
+        let command = WeekPlanCommand::Remove {
+            id: added.id.clone(),
+        };
+        fold(&mut current, run_one(&tx, &command, now)?);
+    }
+    if !change.before.is_empty() {
+        let command = WeekPlanCommand::Restore {
+            lines: change.before.clone(),
+        };
+        fold(&mut current, run_one(&tx, &command, now)?);
+    }
+    if !put.is_empty() {
+        let command = WeekPlanCommand::AssignMany { pairs: put };
+        fold(&mut current, run_one(&tx, &command, now)?);
+    }
+    for activity_id in clear {
+        let command = WeekPlanCommand::Clear { activity_id };
+        fold(&mut current, run_one(&tx, &command, now)?);
+    }
+    tx.commit().map_err(|e| e.to_string())?;
+    Ok(current)
+}
 
 /// Follow an activity whose key changes, inside the caller's transaction.
 pub(crate) fn rehome(conn: &Connection, from: &str, to: &str) -> rusqlite::Result<()> {

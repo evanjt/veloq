@@ -3,7 +3,7 @@ title: Garmin
 description: Lire tes activités et ton bien-être Garmin avec une clé créée dans Garmin Connect, seule ou à côté d'intervals.icu.
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ Tu crées la clé dans Garmin Connect. La feuille Garmin de Veloq renvoie vers l
 
 ## Seule, ou à côté d'intervals.icu
 
-Elle n'a pas besoin de compte intervals.icu. Si tu te connectes aussi avec intervals.icu, la clé s'ajoute à côté et ne le remplace jamais, donc les alertes et le calendrier d'intervals.icu restent actifs. Si les deux détiennent des activités sur les mêmes jours mais que presque aucune ne correspond, la liste Sources avertit que chaque activité peut apparaître en double.
+Elle n'a pas besoin de compte intervals.icu. Si tu te connectes aussi avec intervals.icu, la clé s'ajoute à côté et ne le remplace jamais, donc les alertes et le calendrier d'intervals.icu restent actifs. Les activités qu'intervals.icu n'a pas restent dans ta bibliothèque et apparaissent dans tes listes, mais ne changent pas les chiffres de condition physique. Si les deux détiennent des activités sur les mêmes jours mais que presque aucune ne correspond, la liste Sources avertit que chaque activité peut apparaître en double.
 
 ## Quand elle se met à jour
 

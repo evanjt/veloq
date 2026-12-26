@@ -15,7 +15,7 @@
 //! An error shown is one still standing. The attempt store forgets a key when
 //! its work lands, so a failure that later succeeds is in no group.
 
-use rusqlite::{Connection, Result as SqlResult, params};
+use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
 use super::job_runs::BackgroundJob;
 
@@ -57,12 +57,15 @@ pub enum FfiJobFailureReason {
     UnsupportedFormat,
     /// The device has no space left.
     StorageFull,
+    /// The athlete withdrew a permission the source reads through, and
+    /// granting it again is the fix.
+    PermissionWithdrawn,
     /// A cause no other reason names.
     Other,
 }
 
 impl FfiJobFailureReason {
-    pub(crate) const ALL: [Self; 17] = [
+    pub(crate) const ALL: [Self; 18] = [
         Self::Offline,
         Self::ServerRefused,
         Self::SignInExpired,
@@ -79,6 +82,7 @@ impl FfiJobFailureReason {
         Self::TooLarge,
         Self::UnsupportedFormat,
         Self::StorageFull,
+        Self::PermissionWithdrawn,
         Self::Other,
     ];
 
@@ -101,6 +105,7 @@ impl FfiJobFailureReason {
             Self::TooLarge => "tooLarge",
             Self::UnsupportedFormat => "unsupportedFormat",
             Self::StorageFull => "storageFull",
+            Self::PermissionWithdrawn => "permissionWithdrawn",
             Self::Other => "other",
         }
     }
@@ -240,6 +245,32 @@ pub(crate) fn reason_of(refusal: Option<&str>, error: Option<&str>) -> FfiJobFai
     } else {
         R::Other
     }
+}
+
+/// Keep why Garmin ride `garmin_id` was passed over, its name and its start.
+pub(crate) fn note_garmin_skip(
+    conn: &Connection,
+    garmin_id: i64,
+    reason: FfiJobFailureReason,
+    name: &str,
+    started_at: &str,
+    noted_at: i64,
+) -> SqlResult<()> {
+    conn.execute(
+        "INSERT OR REPLACE INTO garmin_skip_causes (garmin_id, cause, name, started_at, noted_at)
+         VALUES (?1, ?2, ?3, ?4, ?5)",
+        params![garmin_id, reason.token(), name, started_at, noted_at],
+    )?;
+    Ok(())
+}
+
+/// Drop the cause kept for a ride that has since stored or is held.
+pub(crate) fn forget_garmin_skip(conn: &Connection, garmin_id: i64) -> SqlResult<()> {
+    conn.execute(
+        "DELETE FROM garmin_skip_causes WHERE garmin_id = ?1",
+        [garmin_id],
+    )?;
+    Ok(())
 }
 
 /// The reason an import file's refusal reads as.
@@ -466,13 +497,23 @@ fn sources_of(job: BackgroundJob, windowed: bool) -> Vec<Source> {
     sources
 }
 
+/// A Garmin ride the pull gave up on, with the cause, name and start kept
+/// when it was last passed over.
+struct GivenUpRide {
+    id: String,
+    reason: FfiJobFailureReason,
+    name: String,
+    started_at: String,
+}
+
 /// The Garmin rides a pull gave up on, from its setting, which holds the
-/// pull's own short list and no row per activity.
+/// pull's own short list and no row per activity, each with the cause kept
+/// beside it. A ride given up before the causes were kept has none.
 fn garmin_given_up(
     conn: &Connection,
     job: BackgroundJob,
     windowed: bool,
-) -> SqlResult<Vec<String>> {
+) -> SqlResult<Vec<GivenUpRide>> {
     if windowed
         || !stores_of(job)
             .iter()
@@ -482,11 +523,44 @@ fn garmin_given_up(
     }
     let text =
         super::settings::setting_from(conn, crate::net::garmin::pull::SKIPPED)?.unwrap_or_default();
-    Ok(crate::net::garmin::pull::parse_skipped(&text)
+    let given_up: Vec<i64> = crate::net::garmin::pull::parse_skipped(&text)
         .into_iter()
         .filter(|(_, passes)| *passes >= crate::net::garmin::pull::SKIPS_TO_GIVE_UP)
-        .map(|(id, _)| id.to_string())
-        .collect())
+        .map(|(id, _)| id)
+        .collect();
+    if given_up.is_empty() {
+        return Ok(Vec::new());
+    }
+    let mut stmt = conn
+        .prepare("SELECT cause, name, started_at FROM garmin_skip_causes WHERE garmin_id = ?1")?;
+    given_up
+        .into_iter()
+        .map(|id| {
+            let kept = stmt
+                .query_row([id], |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, String>(1)?,
+                        row.get::<_, String>(2)?,
+                    ))
+                })
+                .optional()?;
+            let (reason, name, started_at) = match kept {
+                Some((cause, name, started_at)) => (
+                    FfiJobFailureReason::from_token(&cause).unwrap_or(FfiJobFailureReason::Other),
+                    name,
+                    started_at,
+                ),
+                None => (FfiJobFailureReason::Other, String::new(), String::new()),
+            };
+            Ok(GivenUpRide {
+                id: id.to_string(),
+                reason,
+                name,
+                started_at,
+            })
+        })
+        .collect()
 }
 
 #[cfg(test)]
@@ -592,11 +666,9 @@ fn reason_counts(
             *by_reason.entry(reason).or_default() += n;
         }
     }
-    let rides = garmin_given_up(conn, job, window.is_some())?.len();
-    if rides > 0 {
-        // The pull keeps a count and no cause, so no reason is known.
-        *by_reason.entry(FfiJobFailureReason::Other).or_default() +=
-            u32::try_from(rides).unwrap_or(u32::MAX);
+    for ride in garmin_given_up(conn, job, window.is_some())? {
+        let n = by_reason.entry(ride.reason).or_default();
+        *n = n.saturating_add(1);
     }
     Ok(by_reason)
 }
@@ -652,23 +724,24 @@ pub fn failed_activities(conn: &Connection, job: BackgroundJob) -> SqlResult<u32
 }
 
 /// A page of Garmin rides given up, which have no activity row: Garmin's id
-/// is kept in `activity_id` and the start is empty, so the page orders by id,
-/// largest first, and the cursor carries the last id.
+/// is kept in `activity_id`, with the name and start kept beside its cause,
+/// empty for a ride given up before causes were kept. A start may be unknown,
+/// so the page orders by id, largest first, and the cursor carries the last id.
 fn page_of_rides(
-    mut rides: Vec<String>,
+    mut rides: Vec<GivenUpRide>,
     after: Option<&FfiFailureCursor>,
     limit: u32,
 ) -> Vec<FfiFailedActivity> {
-    rides.sort_by(|a, b| b.cmp(a));
+    rides.sort_by(|a, b| b.id.cmp(&a.id));
     rides
         .into_iter()
-        .filter(|key| after.is_none_or(|cursor| *key < cursor.activity_id))
+        .filter(|ride| after.is_none_or(|cursor| ride.id < cursor.activity_id))
         .take(limit.min(FAILURE_PAGE) as usize)
-        .map(|key| FfiFailedActivity {
-            activity_id: key,
+        .map(|ride| FfiFailedActivity {
+            activity_id: ride.id,
             kind: FfiFailedKind::GarminRide,
-            name: String::new(),
-            start_date_local: String::new(),
+            name: ride.name,
+            start_date_local: ride.started_at,
             sport: String::new(),
         })
         .collect()
@@ -686,11 +759,11 @@ pub fn job_failure_activities(
 ) -> SqlResult<Vec<FfiFailedActivity>> {
     let rides = garmin_given_up(conn, job, false)?;
     if !rides.is_empty() {
-        return Ok(if reason == FfiJobFailureReason::Other {
-            page_of_rides(rides, after, limit)
-        } else {
-            Vec::new()
-        });
+        let rides = rides
+            .into_iter()
+            .filter(|ride| ride.reason == reason)
+            .collect();
+        return Ok(page_of_rides(rides, after, limit));
     }
     let limit = limit.min(FAILURE_PAGE);
     let (after_start, after_id) = after.map_or((None, None), |cursor| {

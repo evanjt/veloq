@@ -3,8 +3,9 @@
 //! A step is a kind (work or rest), a time or a distance, and the words of the part of the line it
 //! came from. Every number has to be placed: a number the reader cannot place keeps the whole line
 //! as text. A target (a pace, a zone, a percentage, watts, a heart rate) is recognised so that its
-//! digits are not read as a duration, and stays in the step's words. No word for intensity sets
-//! anything, and the result is never stored: the reader runs on the stored text each time.
+//! digits are not read as a duration. A target the reader can place for the sport is the step's
+//! target, and every other one stays in the step's words. No word for intensity sets anything, and
+//! the result is never stored: the reader runs on the stored text each time.
 //!
 //! The rules, by example:
 //! - "4x8min hard, 2min easy" is four 8 minute work steps, each followed by a 2 minute rest.
@@ -22,6 +23,8 @@
 
 use std::rc::Rc;
 use unicode_normalization::UnicodeNormalization;
+
+use crate::persistence::plan_steps::{Cadence, Target};
 
 const MILE_METRES: f64 = 1609.344;
 const YARD_METRES: f64 = 0.9144;
@@ -52,6 +55,14 @@ pub enum EnduranceStepKind {
     Rest,
 }
 
+/// Which part of a session a step's words name.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum EndurancePart {
+    Main,
+    WarmUp,
+    CoolDown,
+}
+
 /// One step read from a line. With neither a time nor a distance it waits for the athlete.
 #[derive(Debug, Clone, PartialEq)]
 pub struct EnduranceStep {
@@ -60,6 +71,12 @@ pub struct EnduranceStep {
     pub metres: Option<f64>,
     /// The words of the part of the line this step came from, targets included.
     pub text: String,
+    /// The one target the step's own words name, `None` when they name none, more than one, or
+    /// one the reader cannot place for the sport. A rest that shares its work's words has none.
+    pub target: Option<Target>,
+    /// The one cadence the step's own words name.
+    pub cadence: Option<Cadence>,
+    pub part: EndurancePart,
 }
 
 /// What one typed line is.
@@ -67,6 +84,17 @@ pub struct EnduranceStep {
 pub enum EnduranceLineReading {
     Steps(Vec<EnduranceStep>),
     Text,
+}
+
+/// A line read with its repeats kept, one level deep: a repeat inside a repeat is expanded into
+/// the outer one's steps. Expanded, it is the same steps [`read_endurance_line`] answers.
+#[derive(Debug, Clone, PartialEq)]
+pub enum EnduranceItem {
+    Step(EnduranceStep),
+    Repeat {
+        count: u32,
+        steps: Vec<EnduranceStep>,
+    },
 }
 
 /// Reads a line for a sport in the athlete's units.
@@ -90,6 +118,24 @@ pub fn read_endurance_line(
     }
 }
 
+/// Reads a line as [`read_endurance_line`] does, keeping its repeats. `None` when it stays text.
+#[must_use]
+pub fn read_endurance_items(
+    line: &str,
+    sport: EnduranceSport,
+    units: DistanceUnits,
+) -> Option<Vec<EnduranceItem>> {
+    if line.chars().count() > MAX_LINE_CHARS {
+        return None;
+    }
+    let reader = Reader {
+        sport,
+        metric: units == DistanceUnits::Metric,
+        line: line.chars().collect(),
+    };
+    reader.items(line).ok()
+}
+
 /// The line stays text.
 struct Unread;
 type Res<T> = Result<T, Unread>;
@@ -103,6 +149,7 @@ type Size = (Option<f64>, Option<f64>);
 const NO_SIZE: Size = (None, None);
 
 mod scan;
+mod targets;
 mod words;
 use scan::*;
 use words::*;
@@ -170,7 +217,15 @@ struct Repeat {
     rest_text: Option<Rc<str>>,
 }
 
-type Flat = (Kind, Size, Rc<str>);
+/// A placed step: its kind, size and words, and whether the words are its own. A rest written
+/// inside its work's part shares the work's words, and so none of the work's targets.
+type Flat = (Kind, Size, Rc<str>, bool);
+
+/// A placed step or a repeat of placed steps, one level deep.
+enum Grouped {
+    Step(Flat),
+    Repeat(usize, Vec<Flat>),
+}
 
 /// Text being rewritten, each character remembering where it was in the line as typed.
 struct Text {
@@ -597,6 +652,48 @@ impl Reader {
     }
 
     fn read(&self, line: &str) -> Res<Vec<EnduranceStep>> {
+        let nodes = self.nodes(line)?;
+        let mut steps: Vec<Flat> = Vec::new();
+        expand(&nodes, &mut steps)?;
+        Ok(steps.into_iter().map(|flat| self.step(flat)).collect())
+    }
+
+    fn items(&self, line: &str) -> Res<Vec<EnduranceItem>> {
+        let nodes = self.nodes(line)?;
+        Ok(group(&nodes)?
+            .into_iter()
+            .map(|grouped| match grouped {
+                Grouped::Step(flat) => EnduranceItem::Step(self.step(flat)),
+                Grouped::Repeat(count, steps) => EnduranceItem::Repeat {
+                    count: u32::try_from(count).unwrap_or(u32::MAX),
+                    steps: steps.into_iter().map(|flat| self.step(flat)).collect(),
+                },
+            })
+            .collect())
+    }
+
+    fn step(&self, (kind, (secs, metres), text, own): Flat) -> EnduranceStep {
+        let (target, cadence) = if own {
+            targets::read(&text, self.sport)
+        } else {
+            (None, None)
+        };
+        EnduranceStep {
+            kind: match kind {
+                Kind::Work => EnduranceStepKind::Work,
+                Kind::Rest => EnduranceStepKind::Rest,
+            },
+            secs,
+            metres,
+            target,
+            cadence,
+            part: targets::part(&text),
+            text: text.to_string(),
+        }
+    }
+
+    /// The line as nodes, held to the step cap and to one step with a size.
+    fn nodes(&self, line: &str) -> Res<Vec<Node>> {
         let mut text = normalise(line);
         text.sub(warm_up, " warmup ");
         text.sub(cool_down, " cooldown ");
@@ -663,22 +760,11 @@ impl Reader {
         expand(&nodes, &mut steps)?;
         if !steps
             .iter()
-            .any(|(_, size, _)| size.0.is_some() || size.1.is_some())
+            .any(|(_, size, _, _)| size.0.is_some() || size.1.is_some())
         {
             return unread();
         }
-        Ok(steps
-            .into_iter()
-            .map(|(kind, (secs, metres), text)| EnduranceStep {
-                kind: match kind {
-                    Kind::Work => EnduranceStepKind::Work,
-                    Kind::Rest => EnduranceStepKind::Rest,
-                },
-                secs,
-                metres,
-                text: text.to_string(),
-            })
-            .collect())
+        Ok(nodes)
     }
 }
 
@@ -699,20 +785,36 @@ fn close_inner(node: &mut Repeat) {
     }
 }
 
+/// One pass of a repeat's work, its inner repeats expanded.
+fn repeat_body(repeat: &Repeat) -> Res<Vec<Flat>> {
+    let mut body: Vec<Flat> = Vec::new();
+    match &repeat.body {
+        Some(inner) => expand(inner, &mut body)?,
+        None => body.push((Kind::Work, repeat.work, repeat.text.clone(), true)),
+    }
+    Ok(body)
+}
+
+/// A repeat's rest, which waits when the line gives it no size.
+fn repeat_rest(repeat: &Repeat) -> Flat {
+    let own = repeat
+        .rest_text
+        .as_ref()
+        .is_some_and(|rest| **rest != *repeat.text);
+    let text = repeat
+        .rest_text
+        .clone()
+        .unwrap_or_else(|| repeat.text.clone());
+    (Kind::Rest, repeat.rest.unwrap_or(NO_SIZE), text, own)
+}
+
 fn expand(nodes: &[Node], out: &mut Vec<Flat>) -> Res<()> {
     for node in nodes {
         match node {
-            Node::Step(kind, size, text) => out.push((*kind, *size, text.clone())),
+            Node::Step(kind, size, text) => out.push((*kind, *size, text.clone(), true)),
             Node::Repeat(repeat) => {
-                let mut body: Vec<Flat> = Vec::new();
-                match &repeat.body {
-                    Some(inner) => expand(inner, &mut body)?,
-                    None => body.push((Kind::Work, repeat.work, repeat.text.clone())),
-                }
-                let rest_text = repeat
-                    .rest_text
-                    .clone()
-                    .unwrap_or_else(|| repeat.text.clone());
+                let body = repeat_body(repeat)?;
+                let rest = repeat_rest(repeat);
                 for i in 0..repeat.count {
                     out.extend(body.iter().cloned());
                     let last = i == repeat.count - 1;
@@ -721,14 +823,10 @@ fn expand(nodes: &[Node], out: &mut Vec<Flat>) -> Res<()> {
                     }
                     if repeat.rest.is_none() || repeat.between {
                         if !last {
-                            out.push((
-                                Kind::Rest,
-                                repeat.rest.unwrap_or(NO_SIZE),
-                                rest_text.clone(),
-                            ));
+                            out.push(rest.clone());
                         }
-                    } else if let Some(rest) = repeat.rest {
-                        out.push((Kind::Rest, rest, rest_text.clone()));
+                    } else {
+                        out.push(rest.clone());
                     }
                     if out.len() > MAX_STEPS {
                         return unread();
@@ -741,6 +839,43 @@ fn expand(nodes: &[Node], out: &mut Vec<Flat>) -> Res<()> {
         }
     }
     Ok(())
+}
+
+/// The nodes with each repeat kept as one repeat of its pass. A rest that falls only between
+/// passes makes a repeat of one pass fewer, then the last pass alone, so the steps expand to
+/// exactly what [`expand`] gives.
+fn group(nodes: &[Node]) -> Res<Vec<Grouped>> {
+    let mut out = Vec::new();
+    for node in nodes {
+        match node {
+            Node::Step(kind, size, text) => {
+                out.push(Grouped::Step((*kind, *size, text.clone(), true)));
+            }
+            Node::Repeat(repeat) => {
+                let mut body = repeat_body(repeat)?;
+                if repeat.body.is_some() && repeat.rest.is_none() {
+                    push_repeat(&mut out, repeat.count, body);
+                } else if repeat.rest.is_none() || repeat.between {
+                    let mut pass = body.clone();
+                    pass.push(repeat_rest(repeat));
+                    push_repeat(&mut out, repeat.count.saturating_sub(1), pass);
+                    out.extend(body.into_iter().map(Grouped::Step));
+                } else {
+                    body.push(repeat_rest(repeat));
+                    push_repeat(&mut out, repeat.count, body);
+                }
+            }
+        }
+    }
+    Ok(out)
+}
+
+fn push_repeat(out: &mut Vec<Grouped>, count: usize, pass: Vec<Flat>) {
+    match count {
+        0 => {}
+        1 => out.extend(pass.into_iter().map(Grouped::Step)),
+        _ => out.push(Grouped::Repeat(count, pass)),
+    }
 }
 
 fn normalise(line: &str) -> Text {

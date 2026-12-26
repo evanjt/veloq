@@ -17,6 +17,8 @@ claims:
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/features/fitness/screens/PlanLineSheet.tsx
+  - says: A target typed in a line's steps, such as 95-100% on a ride, becomes the step's target, converted by the threshold stored for the sport, and with none stored the percentage stands alone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_steps.rs
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A line holding a strength workout keeps its own copy, taken when the workout was put on it, and starts from that copy, so a later change to the saved workout never alters a line already planned.
@@ -46,6 +48,8 @@ Les séances et les courses de ton propre plan de la semaine pour aujourd'hui, e
 ### Les étapes d'une ligne
 
 Quand les mots d'une ligne se lisent comme des étapes pour son sport, par exemple `4x8min hard, 2min easy`, la feuille liste les étapes avec leurs durées et leurs distances sous le texte, à côté de **Follow these steps**. L'interrupteur est désactivé pour une nouvelle ligne. Une fois activé, un enregistrement lancé depuis la ligne déroule ces étapes comme celles d'une séance du calendrier. Une ligne dont les mots ne se lisent pas comme des étapes, une séance de musculation enregistrée, et un sport sans lecture restent du texte, et n'affichent ni la liste ni l'interrupteur. Modifier les mots pour qu'ils se lisent autrement remet l'interrupteur sur désactivé.
+
+Une cible dans les mots devient la cible de l'étape. Ainsi `4x8min @ 95-100%, 2min easy` sur une sortie vélo suit quatre étapes de 8 minutes à 95 à 100 % de la FTP, et l'enregistrement affiche la barre des étapes. Veloq lit `% FTP`, les watts, une zone de puissance, `% LTHR`, `% FC max`, les bpm, une zone de fréquence cardiaque et une allure comme `4:30/km`. Un pourcentage ou une zone sans mesure nommée est de la puissance, et seulement sur une sortie vélo. Un pourcentage est converti en watts ou en bpm par le seuil enregistré pour le sport. Sans seuil enregistré, le pourcentage reste seul. Des mots qui nomment deux cibles, ou une cible que Veloq ne sait pas placer, restent des mots.
 
 ## Comment les étapes se déroulent
 

@@ -1072,6 +1072,7 @@
     "statusSaveFailed": "Não foi possível salvar a chave neste dispositivo, por isso a Garmin não está conectada. Tente de novo.",
     "feedTitle": "Mostrar meus treinos Garmin no Veloq",
     "feedHint": "Os treinos da sua conta Garmin aparecem no feed do Veloq depois de conectada.",
+    "feedHintIntervals": "Os treinos da sua conta Garmin aparecem no feed do Veloq depois de conectada. Os treinos que o intervals.icu não tem ficam na sua biblioteca e aparecem nas suas listas, mas não mudam os números de forma.",
     "moreOptions": "Mais opções",
     "uploadTitle": "Enviar os originais da Garmin para o intervals.icu",
     "uploadHint": "Envia os arquivos originais da Garmin para o intervals.icu. As atividades chegam ao intervals.icu, ao treinador e às notificações somente enquanto o Veloq está em execução. A importação própria da Garmin no intervals.icu é o caminho mais rápido.",
@@ -2031,6 +2032,12 @@
       "running": "Corrida"
     },
     "changeType": "Alterar tipo de atividade",
+    "plan": {
+      "row": "Plano",
+      "choose": "Escolher",
+      "none": "Nenhum",
+      "sheetTitle": "Plano"
+    },
     "continue": "Continuar",
     "controls": {
       "finish": "Finalizar",
@@ -2771,7 +2778,8 @@
       "recordActivities": "Buscando as atividades citadas no backup",
       "remainingActivities": "Buscando o restante das suas atividades",
       "sportSettings": "Buscando suas configurações de esporte",
-      "wellness": "Buscando seus dados de bem-estar"
+      "wellness": "Buscando seus dados de bem-estar",
+      "calendarHistory": "Buscando o restante do seu calendário"
     },
     "syncStepProgress": "{{label}} (etapa {{completed}} de {{total}})",
     "syncStepItemsProgress": "{{label}} (etapa {{completed}} de {{total}}, {{itemsDone}} de {{itemsTotal}} atividades)",
@@ -4048,6 +4056,13 @@
     "page": {
       "rebuildKept": "Biblioteca reconstruída, tudo mantido",
       "rebuildLost": "Biblioteca reconstruída, não foi possível ler {{lost}}",
+      "checkSound": "Verificado {{time}}. Nada de errado encontrado.",
+      "checkIndexRebuilt": "Verificado {{time}}. Um índice foi reconstruído.",
+      "checkRulesBroken": "Verificado {{time}}. Algumas linhas violam as regras da biblioteca.",
+      "checkDamaged": "Verificado {{time}}. O arquivo da biblioteca está danificado.",
+      "checkCouldNotRun": "Não foi possível verificar às {{time}}. Vai tentar de novo.",
+      "checkShowTechnical": "Detalhes técnicos",
+      "checkHideTechnical": "Ocultar detalhes técnicos",
       "olderRuns": "Mostrar execuções anteriores"
     }
   },
@@ -6175,7 +6190,7 @@
   },
   "weekPlan": {
     "title": "Plano da semana",
-    "fill": "Preencher de outra semana",
+    "fill": "Copiar uma semana",
     "anyDay": "Qualquer dia",
     "source": "intervals.icu",
     "own": "Seu plano",
@@ -6191,22 +6206,38 @@
     "noWorkout": "Nenhum",
     "day": "Dia",
     "nextWeek": "Próxima semana",
-    "withLater": "Esta e todas as seguintes",
+    "withLater": "Mover também todas as linhas seguintes",
     "remove": "Remover",
     "followSteps": "Seguir estes passos",
     "stepRest": "Descanso",
-    "addHelp": "Esta lista fica guardada neste celular e no backup dele. Ela não é enviada para um relógio Garmin.",
-    "fillAdd": "Adicionar",
+    "addHelp": "Guardado no Veloq e no backup dele.",
+    "fillAdd": "Adicionar {{count}} a esta semana",
+    "fillAddOther": "Adicionar {{count}} à semana de {{week}}",
     "fillFrom": "Linhas de {{from}} a {{to}}",
     "fillFromActivities": "Atividades de {{from}} a {{to}}, porque essa semana não tinha lista",
     "fillEmpty": "Nada para adicionar dessa semana",
     "notSaved": "Não foi possível alterar o plano semanal",
     "weekFull": "O plano da semana está cheio. Remova uma linha primeiro.",
+    "changedSince": "{{name}} mudou desde então, então Desfazer não alterou nada.",
     "copy": "Copiar uma semana",
     "thisWeek": "Esta semana",
     "range": "{{from}} a {{to}}",
     "previousWeek": "Semana anterior",
-    "addTo": "Adicionar a {{day}}"
+    "addTo": "Adicionar a {{day}}",
+    "weekPick": "Semana a copiar",
+    "weekOption": "{{start}} a {{end}} · {{planned}} planejadas · {{done}} feitas",
+    "sourcePick": "O que copiar",
+    "sourcePlanned": "Planejado",
+    "sourceDone": "Feito",
+    "noEarlier": "Ainda não há semana anterior para copiar",
+    "add": "Adicionar",
+    "edit": "Editar",
+    "moveNextDay": "Mover para o dia seguinte",
+    "recorded": "Registrada: {{name}}",
+    "notSentIntervals": "Não é enviado para o intervals.icu.",
+    "notSentGarmin": "Não é enviado para um relógio Garmin.",
+    "yours": "Sua",
+    "what": "O quê"
   },
   "garminWatch": {
     "title": "Relógio Garmin",

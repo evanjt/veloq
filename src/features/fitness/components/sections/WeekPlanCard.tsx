@@ -6,6 +6,7 @@ import {
   strength,
   FfiWeekPlanCommand,
   type FfiWeekPlanChange,
+  type FfiWeekPlanEntry,
   type FfiWeekPlanLine,
   type FfiWeekPlanSlot,
 } from 'veloqrs';
@@ -32,7 +33,10 @@ import { useTheme } from '@/shared/app';
 import { showNotice } from '@/shared/ui/Notice';
 import { iconSize, layout, spacing } from '@/theme';
 
-import { lineName, undoOf, weekOf } from '../../lib/weekPlanView';
+import { clearLastChange, getLastChange, setLastChange } from '@/features/plan/lib/lastChange';
+
+import { nextDayCommand } from '../../lib/weekPlanSheet';
+import { lineName, weekOf } from '../../lib/weekPlanView';
 
 interface WeekPlanCardProps {
   /** The athlete's local day now, which names the week the card opens on. */
@@ -58,7 +62,7 @@ function shiftWeek(monday: string, weeks: number): string {
 
 /**
  * The week's plan in eight rows, one line high each, Monday to Sunday then Any day, for the
- * week the arrows have reached. A filled row opens its line and an empty row adds to its day.
+ * week the arrows have reached. A filled row opens its day and an empty row adds to it.
  * A line never prints a state. Add, a line and Copy a week each open a sheet that answers the
  * commands to write, and Undo puts the lines back as they were.
  */
@@ -83,55 +87,59 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
   }, []);
   const view = useMemo(() => read(() => fitness.getWeekPlanScreen(monday)), [read, monday]);
 
-  const write = useCallback((command: FfiWeekPlanCommand): FfiWeekPlanChange => {
-    const change = fitness.changeWeekPlan(command);
-    refresh();
-    return change;
-  }, []);
-
   /** Tells the athlete the engine refused a change, which leaves the plan as it was. */
   const refuse = useCallback(
     (error: unknown) => {
-      const full = engineErrorTag(error) === 'WeekPlanFull';
-      showNotice({ message: t(full ? 'weekPlan.weekFull' : 'weekPlan.notSaved') });
+      const tag = engineErrorTag(error);
+      if (tag === 'WeekPlanChanged') {
+        const id = (error as { inner?: { id?: string } }).inner?.id;
+        const kept = getLastChange()?.change;
+        const line = kept?.after.find((l) => l.id === id) ?? kept?.before.find((l) => l.id === id);
+        showNotice({
+          message: t('weekPlan.changedSince', { name: line ? lineName(line, t) : '' }),
+        });
+        return;
+      }
+      showNotice({ message: t(tag === 'WeekPlanFull' ? 'weekPlan.weekFull' : 'weekPlan.notSaved') });
     },
     [t]
   );
 
-  const undo = useCallback(
-    (change: FfiWeekPlanChange) => {
-      const { remove, restore, pairs, clear } = undoOf(change);
-      for (const id of remove) write(FfiWeekPlanCommand.Remove.new({ id }));
-      if (restore.length > 0) write(FfiWeekPlanCommand.Restore.new({ lines: restore }));
-      if (pairs.length > 0) write(FfiWeekPlanCommand.AssignMany.new({ pairs }));
-      for (const activityId of clear) write(FfiWeekPlanCommand.Clear.new({ activityId }));
-    },
-    [write]
-  );
+  /** Undoes the last change in one engine call, however long ago its notice went. */
+  const undoLast = useCallback(() => {
+    const last = getLastChange();
+    if (!last) return;
+    try {
+      fitness.undoWeekPlan(last.change);
+    } catch (error) {
+      refuse(error);
+      return;
+    } finally {
+      refresh();
+    }
+    clearLastChange();
+  }, [refuse]);
 
   const openSheet = useSheetOpener();
 
   const run = useCallback(
     (commands: readonly FfiWeekPlanCommand[], message: string) => {
-      const changes: FfiWeekPlanChange[] = [];
+      let change: FfiWeekPlanChange;
       try {
-        for (const command of commands) changes.push(write(command));
+        change = fitness.changeWeekPlanAll([...commands]);
       } catch (error) {
         refresh();
         refuse(error);
-        if (changes.length === 0) return;
+        return;
       }
+      refresh();
+      setLastChange(change, message);
       showNotice({
         message,
-        action: {
-          label: t('common.undo'),
-          onPress: () => {
-            for (const change of [...changes].reverse()) undo(change);
-          },
-        },
+        action: { label: t('common.undo'), onPress: undoLast },
       });
     },
-    [refuse, t, undo, write]
+    [refuse, t, undoLast]
   );
 
   const savedWorkouts = () =>
@@ -147,6 +155,9 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
         line,
         ...(day ? { day } : {}),
         workouts: savedWorkouts(),
+        usualSport: view?.usualSport ?? null,
+        hasIntervals: view?.hasIntervals ?? false,
+        hasGarmin: view?.hasGarmin ?? false,
       });
       if (answer.kind !== 'selected' || answer.value.length === 0) return;
       const removed = answer.value.some((c) => c.tag === 'Remove');
@@ -156,15 +167,32 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
         t(removed ? 'weekPlan.removed' : line ? 'weekPlan.saved' : 'weekPlan.added', { text })
       );
     },
-    [monday, openSheet, run, t]
+    [monday, openSheet, run, t, view]
+  );
+
+  const openDay = useCallback(
+    async (day: string | null, entries: readonly FfiWeekPlanEntry[]) => {
+      const answer = await openSheet('sheets/plan-day', { week: monday, day, entries });
+      if (answer.kind !== 'selected') return;
+      const pick = answer.value;
+      if (pick.kind === 'add') return openLine(null, day ?? undefined);
+      if (pick.kind === 'edit') return openLine(pick.line);
+      const move = nextDayCommand(pick.line);
+      if (move) run([move], t('weekPlan.saved', { text: lineName(pick.line, t) }));
+    },
+    [monday, openLine, openSheet, run, t]
   );
 
   const openCopy = useCallback(async () => {
     const fill = fitness.weekPlanFill(monday, shiftWeek(monday, -1));
     if (!fill) return;
-    const answer = await openSheet('sheets/plan-fill', { week: monday, fill });
+    const answer = await openSheet('sheets/plan-fill', {
+      week: monday,
+      thisWeek: thisMonday,
+      fill,
+    });
     if (answer.kind === 'selected') run([answer.value], t('weekPlan.filled'));
-  }, [monday, openSheet, run, t]);
+  }, [monday, thisMonday, openSheet, run, t]);
 
   const rows = rowsOf(monday, view?.slots ?? []);
   const ink = textTone('secondary', isDark);
@@ -272,29 +300,18 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
       </>
     );
 
-    // A source's workout is not the athlete's to change here, so its row only reads.
-    return first.line ? (
+    // A filled row opens its day, which reads every entry and offers what each allows.
+    return (
       <PressTarget
         key={key}
         style={styles.row}
-        testID={`week-plan-open-${first.line.id}`}
+        testID={first.line ? `week-plan-open-${first.line.id}` : `week-plan-source-${first.key}`}
         accessibilityRole="button"
         accessibilityLabel={spoken}
-        onPress={() => void openLine(first.line ?? null)}
+        onPress={() => void openDay(day, entries)}
       >
         {body}
       </PressTarget>
-    ) : (
-      <View
-        key={key}
-        style={styles.row}
-        testID={`week-plan-source-${first.key}`}
-        accessible
-        accessibilityRole="text"
-        accessibilityLabel={spoken}
-      >
-        {body}
-      </View>
     );
   };
 

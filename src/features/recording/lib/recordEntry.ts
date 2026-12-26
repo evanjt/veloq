@@ -8,7 +8,7 @@
  */
 import type { RoutePath } from '@/shared/app/navigation';
 import type { FfiPlannedEvent, FfiStepBlock, FfiWeekPlanLine } from 'veloqrs';
-import type { PlanLine } from './planFollow';
+import { planLine, type PlanLine } from './planFollow';
 import type { ActivityType } from '@/types';
 import type { LocationPrecision } from '@/shared/app/permissions/locationGrant';
 import { isAnsweredLine, isAnsweredWorkout, isDoableLine } from '@/features/home/light';
@@ -205,23 +205,21 @@ export function lineStrengthStart(line: FfiWeekPlanLine): LineStrengthStart | nu
 }
 
 /**
- * The steps a recording of an accepted line follows, null for a line the athlete has not
- * accepted or whose text no longer reads. A swim is listed by its steps and never counted down
- * by distance, so a step set by distance waits for the athlete.
+ * The steps a recording of a line follows, as the engine reads them with their targets and bar:
+ * its own workout's steps, or its words' once the athlete accepted them. Null for a line with
+ * nothing to follow. A swim is listed by its steps and never counted down by distance, so a step
+ * set by distance waits for the athlete.
  */
 export function followableLine(
   line: FfiWeekPlanLine | undefined
 ): { name: string; lines: PlanLine[]; bar: FfiStepBlock[] } | null {
-  if (!line?.follow || line.steps.length === 0) return null;
+  if (!line?.lines?.length) return null;
   const swim = line.sport === 'Swim' || line.sport === 'OpenWaterSwim';
-  const lines = line.steps.map((step): PlanLine => {
-    const byDistance = step.metres != null;
-    return {
-      kind: step.rest ? 'rest' : 'work',
-      text: step.text,
-      durationSeconds: byDistance ? null : (step.seconds ?? null),
-      ...(byDistance && !swim ? { distanceMetres: step.metres } : {}),
-    };
+  const lines = line.lines.map((step): PlanLine => {
+    const followed = planLine(step);
+    if (!swim || followed.distanceMetres == null) return followed;
+    const { distanceMetres: _byDistance, ...waits } = followed;
+    return { ...waits, durationSeconds: null };
   });
-  return { name: line.text, lines, bar: [] };
+  return { name: line.text || (line.savedWorkoutName ?? ''), lines, bar: line.bar ?? [] };
 }

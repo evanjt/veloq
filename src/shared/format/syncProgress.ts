@@ -39,6 +39,7 @@ const STEP_KEY = {
   [FfiSyncStep.RemainingActivities]: 'settings.syncStep.remainingActivities',
   [FfiSyncStep.RecordActivities]: 'settings.syncStep.recordActivities',
   [FfiSyncStep.Calendar]: 'settings.syncStep.calendar',
+  [FfiSyncStep.CalendarHistory]: 'settings.syncStep.calendarHistory',
 } as const satisfies Record<FfiSyncStep, string>;
 
 export function formatSyncProgress(status: SyncStatus | null, t: TFunction): string {

@@ -3,7 +3,7 @@ title: Het instellingenscherm, rij voor rij
 description: Waar elke instelling op de tab Instellingen staat, welke rijen er soms zijn en wat de keuzes bij Weergave, Kaarten en Opslag zijn.
 sidebar:
   order: 3
-translatedFrom: 9a22fb1b3d76c5f4e921c589db658e4a36c5adb8
+translatedFrom: 715a15c1a512d9a3b56473ec3605259fc0b23312
 claims:
   - says: The Settings tab is an account row, then the groups Appearance, Data and recording, Library and backup, Support, About and Developer, then the version line.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#SettingsScreenContent
@@ -15,7 +15,7 @@ claims:
     proof: src/features/maps/lib/cameraAngle.ts
   - says: The map tile limit is chosen from a short list and has a default.
     proof: src/features/maps/lib/tileCacheBudget.ts#TILE_CACHE_BUDGET_CHOICES_MB
-  - says: The Developer group holds Experimental features and the crash log, and the Debug mode switch and the dashboard appear once the version line is tapped enough times.
+  - says: The Developer group holds Experimental features and one crash log row, which opens the log and shares it from there, and the Debug mode switch and the dashboard appear once the version line is tapped enough times.
     proof: src/features/settings/components/DeveloperSection.tsx#useVersionUnlockTap
   - says: A pending backup shows on the Backup and restore row as paused until the recovery key is saved.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#lastBackupText
@@ -34,7 +34,7 @@ Bovenaan staat de rij **{{label settings.account}}**, die je account opent. Een 
 | {{label settings.groupKeeps}} | {{label settings.routesAndSections}}, {{label backup.title}}, {{label remoteLink.title}}, {{label importCollection.title}}, {{label settings.storage}} |
 | {{label settings.support}} | {{label support.review}}, {{label support.forum}} en, als ze worden aangeboden, {{label support.tipTitle}} en een link om je op intervals.icu te abonneren |
 | {{label settings.groupAbout}} | {{label settings.appTour}}, {{label settings.releaseNotes}}, {{label about.title}} |
-| {{label about.developer}} | {{label experimental.title}}, {{label support.shareCrashLog}}, {{label support.viewCrashLog}} en, met debugmodus ontgrendeld, de schakelaar {{label settings.debugMode}} en het ontwikkelaarsdashboard zodra die aanstaat |
+| {{label about.developer}} | {{label experimental.title}}, {{label support.viewCrashLog}} en, met debugmodus ontgrendeld, de schakelaar {{label settings.debugMode}} en het ontwikkelaarsdashboard zodra die aanstaat |
 
 Onder de groepen staat de versieregel. {{fact debug.unlockTaps}} tikken erop, elk binnen {{fact debug.unlockSeconds}} seconden na de vorige, ontgrendelen de schakelaar **{{label settings.debugMode}}**. Zet je debugmodus aan, dan komen het ontwikkelaarsdashboard en diagnostiek op activiteits-, sectie- en routepagina's.
 

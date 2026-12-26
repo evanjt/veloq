@@ -1946,6 +1946,10 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
         "lists what a rebuild of the library file lost, which a library that was never rebuilt holds none of",
     ),
     (
+        "garmin_skip_causes",
+        "records why the Garmin pull passed a ride over, which a library built from stored rides never meets",
+    ),
+    (
         "garmin_original_absent",
         "records a Garmin answer that held no file, which a library built from stored rides never meets",
     ),

@@ -293,6 +293,25 @@ impl Source for RecordingSource {
         Ok(Vec::new())
     }
 
+    async fn calendar_event(
+        &self,
+        event_id: &str,
+        dispatch: Dispatch,
+    ) -> Result<Option<String>, NetError> {
+        self.note("calendar_event", &[event_id], dispatch);
+        Ok(None)
+    }
+
+    async fn calendar_index(
+        &self,
+        oldest: &str,
+        newest: &str,
+        dispatch: Dispatch,
+    ) -> Result<Vec<crate::persistence::calendar_store::IndexRow>, NetError> {
+        self.note("calendar_index", &[oldest, newest], dispatch);
+        Ok(Vec::new())
+    }
+
     async fn power_curves(
         &self,
         sport: &str,

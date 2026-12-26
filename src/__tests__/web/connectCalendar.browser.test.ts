@@ -144,6 +144,8 @@ async function withOwnLine(): Promise<Script> {
       activityIds: [],
       steps: [],
       follow: false,
+      lines: [],
+      bar: [],
       kind: 'session',
       endDay: null,
       startsAt: null,

@@ -607,9 +607,9 @@ impl PersistentEngine {
         Ok(owed)
     }
 
-    /// Store a source's calendar answer for a window. Events are deleted
-    /// upstream as well as added, so an event the window held and the answer
-    /// does not list is removed. A listed event held as it is is not written.
+    /// Store a source's calendar answer for a window. An event the window
+    /// held and the answer does not list is marked absent and kept. A listed
+    /// event held as it is is not written.
     pub fn replace_calendar_events(
         &mut self,
         oldest_ts: i64,
@@ -624,21 +624,64 @@ impl PersistentEngine {
     /// Store a calendar answer the session of `account` fetched, as
     /// [`Self::replace_calendar_events`] does, then fill one batch of rows an
     /// older reader filled, in the same write. Refused, writing nothing, when
-    /// the calendar source holds another account by then.
+    /// the calendar source holds another account by then. Answers the absent
+    /// events to ask for by id.
     pub(crate) fn store_calendar_and_refill(
         &mut self,
         account: Option<&str>,
         oldest_ts: i64,
         newest_ts: i64,
         rows: &[(String, i64, String)],
-    ) -> SqlResult<()> {
+    ) -> SqlResult<Vec<String>> {
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        super::calendar_store::store_window(&tx, account, oldest_ts, newest_ts, rows)?;
+        let ask = super::calendar_store::store_window(&tx, account, oldest_ts, newest_ts, rows)?;
         super::calendar_store::refill_stale(
             &tx,
             super::calendar_store::READER_VERSION,
             super::calendar_store::REFILL_BATCH,
         )?;
+        tx.commit()?;
+        Ok(ask)
+    }
+
+    /// Store what the session of `account` was answered for absent events
+    /// asked by id. Refused when the calendar source holds another account.
+    pub(crate) fn store_calendar_checks(
+        &mut self,
+        account: Option<&str>,
+        answers: &[(String, super::calendar_store::ById)],
+    ) -> SqlResult<()> {
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        super::calendar_store::store_checks(&tx, account, answers)?;
+        tx.commit()
+    }
+
+    /// Plan what an index of all time owes and mark what it found absent, in
+    /// one write. Answers the plan and the absent events to ask for by id.
+    pub(crate) fn store_calendar_index(
+        &mut self,
+        account: Option<&str>,
+        index: &[super::calendar_store::IndexRow],
+        range: (&str, &str),
+        routine: (&str, &str),
+    ) -> SqlResult<(super::calendar_store::IndexPlan, Vec<String>)> {
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        let plan = super::calendar_store::index_plan(&tx, account, index, range, routine)?;
+        let ask = super::calendar_store::store_index_absences(&tx, account, &plan)?;
+        tx.commit()?;
+        Ok((plan, ask))
+    }
+
+    /// Record an index of all time whose changed spans all landed.
+    pub(crate) fn record_calendar_index(
+        &mut self,
+        account: Option<&str>,
+        range: (&str, &str),
+        pairs_seen: bool,
+        now: i64,
+    ) -> SqlResult<()> {
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        super::calendar_store::record_index(&tx, account, range, pairs_seen, now)?;
         tx.commit()
     }
 

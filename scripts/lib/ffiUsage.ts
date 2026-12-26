@@ -382,6 +382,12 @@ export const OWNED_ELSEWHERE: Record<string, string> = {
   // The page reads each section's choice from the list row, which carries it.
   'SectionManager.watchSectionChoices':
     'the page reads each choice from the list row, so only the Rust tests and a backup read this',
+  // The Plan screen's two reads land ahead of the screen that draws them.
+  'FitnessManager.getPlanWeek': 'the Plan screen draws it and is not built yet',
+  'FitnessManager.getPlanWeeks': 'the Plan screen draws it and is not built yet',
+  // The plan screen's pull down calls it, and that screen has not landed.
+  'SyncManager.refreshCalendar':
+    "the plan screen's pull down calls it, and that screen is built after the engine",
 };
 
 /**

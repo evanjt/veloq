@@ -2,6 +2,13 @@ import type { TFunction } from 'i18next';
 import { FfiUploadOutcome, type FfiUploadResult } from 'veloqrs';
 
 import { rebaseLaps } from '@/features/recording/lib/savedLaps';
+import {
+  planWrite,
+  sentEventId,
+  startedFrom,
+  type PlanAnswer,
+  type PlanWrite,
+} from '@/features/recording/lib/planAnswer';
 import { debug } from '@/shared/debug/debug';
 import { engineErrorKey } from '@/shared/native/engineError';
 import type { PauseInterval } from '@/features/recording/lib/pausedTime';
@@ -43,9 +50,12 @@ export interface ReviewedRecording {
   startTime: number | null;
   pausedSecondsInWindow: number;
   laps: RecordingLap[];
+  /** The received event the recording started from. */
   pairedEventId: number | null;
-  /** The week plan line the recording started from, joined to the activity once it is saved. */
+  /** The week plan line the recording started from. */
   lineId?: string | null | undefined;
+  /** The entry the athlete chose in the review, when it is not the one started from. */
+  planAnswer?: PlanAnswer | null | undefined;
   getTrimmedStreams: () => RecordingStreams;
   trimStartIndex: number;
   canTrim: boolean;
@@ -98,8 +108,8 @@ export type ReviewSaveEffects = {
     id: string,
     engineActivityId: string
   ) => Promise<RecordingLibraryEntry | null>;
-  /** Records the saved activity on its week plan line. Throws when the line is gone. */
-  joinWeekPlanLine: (lineId: string, engineActivityId: string) => void;
+  /** Writes the saved activity's plan answer, in the engine and with no network. Throws when the entry is gone. */
+  assignPlanEntry: (engineActivityId: string, write: PlanWrite) => void;
   uploadNow: (id: string) => Promise<FfiUploadResult>;
   isDeviceLowOnSpace: () => Promise<boolean>;
   isOAuthConfigured: () => boolean;
@@ -160,10 +170,13 @@ export async function saveReviewedRecording(
     laps,
     pairedEventId,
     lineId,
+    planAnswer,
     getTrimmedStreams,
     trimStartIndex,
     canTrim,
   } = review;
+  // The number goes to the source only while the entry answered is the event started from.
+  const sentEvent = sentEventId(planAnswer, pairedEventId, lineId);
   const { t, savedEntry, finish } = effects;
   const session = effects.readSession();
   const owner = session.athleteId;
@@ -266,7 +279,7 @@ export async function saveReviewedRecording(
         distanceMeters: summary.distance,
         elevationGain: summary.elevationGain,
         avgHeartrate: summary.avgHeartrate,
-        pairedEventId: pairedEventId ?? undefined,
+        pairedEventId: sentEvent,
         notes,
         uploadStatus: uploadable ? 'pending' : 'localOnly',
         ownerId: owner,
@@ -348,7 +361,7 @@ export async function saveReviewedRecording(
         distanceMeters: summary.distance,
         elevationGain: summary.elevationGain,
         avgHeartrate: summary.avgHeartrate,
-        pairedEventId: pairedEventId ?? undefined,
+        pairedEventId: sentEvent,
         notes,
         uploadStatus: uploadable ? 'pending' : 'localOnly',
         ownerId: owner,
@@ -380,12 +393,13 @@ export async function saveReviewedRecording(
     }
 
     const engineActivityId = savedEntry.current.engineActivityId;
-    if (lineId && engineActivityId) {
+    const write = planWrite(planAnswer, startedFrom(pairedEventId, lineId));
+    if (write && engineActivityId) {
       try {
-        effects.joinWeekPlanLine(lineId, engineActivityId);
+        effects.assignPlanEntry(engineActivityId, write);
       } catch (error) {
-        // A line removed meanwhile leaves the activity unjoined, and the save stands.
-        log.warn('Week plan line not joined', error);
+        // An entry removed meanwhile leaves the activity unassigned, and the save stands.
+        log.warn('Plan entry not assigned', error);
       }
     }
 

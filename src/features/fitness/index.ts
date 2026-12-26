@@ -1,6 +1,11 @@
 import type { SmoothingSheetInput } from '@/features/fitness/lib/smoothingSheet';
 import type { SmoothingWindow } from '@/shared/math/smoothing';
-import type { PlanFillSheetInput, PlanLineSheetInput } from '@/features/fitness/lib/weekPlanSheet';
+import type {
+  PlanDayAnswer,
+  PlanDaySheetInput,
+  PlanFillSheetInput,
+  PlanLineSheetInput,
+} from '@/features/fitness/lib/weekPlanSheet';
 import type { FfiWeekPlanCommand } from 'veloqrs';
 
 export {
@@ -63,9 +68,12 @@ export {
   followShown,
   lineForm,
   lineHasContent,
+  nextDayCommand,
   saveCommands,
   savedWeek,
   type LineForm,
+  type PlanDayAnswer,
+  type PlanDaySheetInput,
 } from './lib/weekPlanSheet';
 export { lineName, sportName } from './lib/weekPlanView';
 export type { SmoothingSheetInput } from './lib/smoothingSheet';
@@ -79,6 +87,7 @@ export type { CalendarPanelCell } from './hooks/useCalendarDayPanel';
 declare module '@/shared/app/sheetRequest' {
   interface SheetContracts {
     'sheets/smoothing': { input: SmoothingSheetInput; result: SmoothingWindow };
+    'sheets/plan-day': { input: PlanDaySheetInput; result: PlanDayAnswer };
     'sheets/plan-line': { input: PlanLineSheetInput; result: FfiWeekPlanCommand[] };
     'sheets/plan-fill': { input: PlanFillSheetInput; result: FfiWeekPlanCommand };
   }

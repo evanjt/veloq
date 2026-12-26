@@ -596,7 +596,7 @@ fn begin(
                 let started_at = crate::persistence::attempts::now_ms();
                 let ended = import_library_archive(&path);
                 let _ = write(install, |e| {
-                    record_import_run(&e.db, &ended, Some(started_at))
+                    record_import_run(&e.db, &ended, Some(started_at), None)
                 });
                 ended
             }
@@ -1248,7 +1248,7 @@ fn end_run(install: u64, run_id: i64, ended: &Result<Progress, Box<(Halt, Progre
         let tx = crate::persistence::WriteTxn::begin(&e.db)?;
         import_runs::end_run(&tx, run_id, state, reason.as_deref(), now())?;
         let started_at = import_runs::run(&tx, run_id)?.map(|run| run.started_at * 1000);
-        record_import_run(&tx, ended, started_at);
+        record_import_run(&tx, ended, started_at, Some(run_id));
         tx.commit()
     });
     if let Some(Err(e)) = written {
@@ -1263,10 +1263,12 @@ pub(crate) fn record_import_run(
     conn: &rusqlite::Connection,
     ended: &Result<Progress, Box<(Halt, Progress)>>,
     started_at: Option<i64>,
+    run_id: Option<i64>,
 ) {
     use crate::persistence::job_failures::FfiJobFailureReason as Reason;
     use crate::persistence::job_runs::{
-        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+        BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemKind, RunItemRole, RunOutcome,
+        record_job_run, record_job_run_items,
     };
     let (outcome, ended_because, progress) = match ended {
         Ok(progress) if progress.failed == 0 => {
@@ -1289,22 +1291,47 @@ pub(crate) fn record_import_run(
     let left = progress
         .total
         .map(|total| total.saturating_sub(progress.seen));
-    record_job_run(
-        conn,
-        &JobRun {
-            job: BackgroundJob::CollectionImport,
-            finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
-            outcome,
-            handled: progress.seen,
-            added: progress.stored,
-            changed: progress.already_stored,
-            retired: 0,
-            failed: progress.failed,
-            ended_because: Some(ended_because),
-            left,
-        },
-        started_at,
-    );
+    let run = JobRun {
+        job: BackgroundJob::CollectionImport,
+        finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+        outcome,
+        handled: progress.seen,
+        added: progress.stored,
+        // A file the library already held changed nothing: it is skipped.
+        changed: 0,
+        retired: 0,
+        failed: progress.failed,
+        ended_because: Some(ended_because),
+        left,
+    };
+    let Some(run_id) = run_id else {
+        record_job_run(conn, &run, started_at);
+        return;
+    };
+    // The run's own page opens its import run by this one item.
+    let mut items = vec![RunItem::new(
+        RunItemRole::Trigger,
+        RunItemKind::Import,
+        run_id.to_string(),
+    )];
+    items.extend(held_paths(conn, run_id).into_iter().map(|path| {
+        let name = path.rsplit(['/', '\\']).next().unwrap_or(&path).to_string();
+        RunItem::new(RunItemRole::Skipped, RunItemKind::File, path).with_label(name)
+    }));
+    record_job_run_items(conn, &run, started_at, &items);
+}
+
+/// The files run `run_id` read that the library already held.
+fn held_paths(conn: &rusqlite::Connection, run_id: i64) -> Vec<String> {
+    let read = || -> rusqlite::Result<Vec<String>> {
+        conn.prepare_cached(
+            "SELECT path FROM import_entries
+             WHERE run_id = ?1 AND outcome IN ('held', 'linked') ORDER BY idx",
+        )?
+        .query_map([run_id], |row| row.get(0))?
+        .collect()
+    };
+    read().unwrap_or_default()
 }
 
 mod batch;

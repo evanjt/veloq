@@ -261,6 +261,9 @@ pub enum FfiSyncStep {
     RecordActivities = 10,
     /// Planned workouts and notes in the forward calendar window.
     Calendar = 11,
+    /// The calendar beyond that window: the index of all time, and every span
+    /// of it that changed.
+    CalendarHistory = 12,
 }
 
 /// A terminal failure: the kind, and the message that describes it.

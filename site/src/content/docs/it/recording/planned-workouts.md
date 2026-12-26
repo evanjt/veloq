@@ -17,6 +17,8 @@ claims:
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
+  - says: A target typed in a line's steps, such as 95-100% on a ride, becomes the step's target, converted by the threshold stored for the sport, and with none stored the percentage stands alone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_steps.rs
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
@@ -44,6 +46,8 @@ Le sessioni e le gare del tuo piano settimanale per oggi, e quelle senza giorno,
 ### I passi in una riga
 
 Quando le parole di una riga si leggono come passi per il suo sport, come `4x8min hard, 2min easy`, il pannello elenca i passi con i loro tempi e le loro distanze sotto il testo, accanto a **Follow these steps**. L'interruttore è spento per una riga nuova. Se è acceso, una registrazione avviata dalla riga fa girare quei passi come quelli di un allenamento del calendario. Una riga le cui parole non si leggono come passi, un allenamento di forza salvato e uno sport senza lettura restano testo e non mostrano né l'elenco né l'interruttore. Cambiare le parole in modo che si leggano diversamente rimette l'interruttore su spento.
+
+Un obiettivo nelle parole diventa l'obiettivo del passo. Così `4x8min @ 95-100%, 2min easy` in un giro in bici segue quattro passi da 8 minuti al 95-100 % dell'FTP, e la registrazione mostra la barra dei passi. Veloq legge `% FTP`, i watt, una zona di potenza, `% LTHR`, `% FC max`, i bpm, una zona di frequenza cardiaca e un passo come `4:30/km`. Una percentuale o una zona senza misura indicata è potenza, e solo in bici. Una percentuale è convertita in watt o bpm dalla soglia salvata per lo sport. Senza soglia salvata, la percentuale resta da sola. Le parole che nominano due obiettivi, o uno che Veloq non sa collocare, restano parole.
 
 ## Come girano i passi
 

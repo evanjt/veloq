@@ -30,6 +30,7 @@ use super::wire::ListedActivity;
 use super::{GarminClient, GarminError, dispatch};
 use crate::net::transport::NetError;
 use crate::net::writer::FfiWriterHolder;
+use crate::persistence::job_failures::FfiJobFailureReason;
 use crate::poison::Recover;
 use chrono::{DateTime, Datelike, Duration, NaiveDate, Utc};
 use std::collections::{HashMap, HashSet};
@@ -224,6 +225,11 @@ pub(crate) trait PullStore: Send + Sync {
     fn notifications_on(&self) -> bool {
         true
     }
+    /// Keep why `ride` was passed over this pass, with its name and start, for
+    /// the error list. A ride stored or already held has nothing to keep.
+    fn note_cause(&self, _ride: &ListedActivity, _reason: FfiJobFailureReason) {}
+    /// Drop the cause kept for a ride that has stored, or is held.
+    fn forget_cause(&self, _garmin_id: i64) {}
     /// Keep the record of a light check that has ended.
     fn record_check(&self, _record: &CheckRecord) {}
     /// Keep the run record of a pull that has ended.
@@ -297,6 +303,25 @@ impl PullStore for InstallStore {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
             .remove(&self.0)
             .unwrap_or_default()
+    }
+
+    fn note_cause(&self, ride: &ListedActivity, reason: FfiJobFailureReason) {
+        let _ = crate::persistence::with_persistent_engine_for(self.0, |e| {
+            crate::persistence::job_failures::note_garmin_skip(
+                &e.db,
+                ride.activity_id,
+                reason,
+                ride.activity_name.as_deref().unwrap_or_default(),
+                ride.start_time_local.as_deref().unwrap_or_default(),
+                Utc::now().timestamp(),
+            )
+        });
+    }
+
+    fn forget_cause(&self, garmin_id: i64) {
+        let _ = crate::persistence::with_persistent_engine_for(self.0, |e| {
+            crate::persistence::job_failures::forget_garmin_skip(&e.db, garmin_id)
+        });
     }
 
     fn record_run(&self, run: &PullRun) {
@@ -685,6 +710,7 @@ async fn pull_window(
                 HELD_THIS_RUN.lock_recover().insert(ride.activity_id);
             }
             skipped.remove(&ride.activity_id);
+            store.forget_cause(ride.activity_id);
             followed.push(ride);
             continue;
         }
@@ -717,6 +743,7 @@ async fn pull_window(
                     // given up on this pass rather than after the third.
                     failures = 0;
                     skipped.insert(ride.activity_id, SKIPS_TO_GIVE_UP);
+                    store.note_cause(ride, FfiJobFailureReason::NotFound);
                     continue;
                 }
                 Err(e) => {
@@ -726,6 +753,10 @@ async fn pull_window(
                     }
                     log::warn!("veloqrs: [garmin] an original did not download: {e}");
                     failures += 1;
+                    store.note_cause(
+                        ride,
+                        crate::persistence::job_failures::reason_of(None, Some(&e.to_string())),
+                    );
                     download_failed.push((ride.activity_id, passes));
                     skip(&mut settled);
                     if failures >= FAILURES_TO_STOP {
@@ -755,11 +786,13 @@ async fn pull_window(
                 stored_rides.push(ride);
                 failures = 0;
                 skipped.remove(&ride.activity_id);
+                store.forget_cause(ride.activity_id);
             }
             Ok(ingested @ (Ingested::AlreadyStored | Ingested::Linked { .. })) => {
                 joined |= matches!(ingested, Ingested::Linked { .. });
                 failures = 0;
                 skipped.remove(&ride.activity_id);
+                store.forget_cause(ride.activity_id);
             }
             // A library that cannot be written fails every ride alike, so the
             // pass stops with nothing counted against this one: once there is
@@ -771,6 +804,7 @@ async fn pull_window(
             }
             Err(e) => {
                 log::warn!("veloqrs: [garmin] an original did not store: {e}");
+                store.note_cause(ride, FfiJobFailureReason::UnreadableFile);
                 skip(&mut settled);
             }
         }

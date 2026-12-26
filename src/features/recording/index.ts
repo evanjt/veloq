@@ -2,10 +2,12 @@ import type { DataFieldType } from '@/features/recording/types';
 import type {
   ActivityTypeSheetInput,
   FieldPickerSheetInput,
+  PlanEntrySheetInput,
   RouteOverlaySheetInput,
   StrengthSetSheetInput,
 } from '@/features/recording/lib/recordingSheetInputs';
 import type { ActivityType } from '@/shared/native/sportTaxonomy.generated';
+import type { PlanAnswer } from '@/features/recording/lib/planAnswer';
 
 export { crashRideSource } from './lib/crashRideSource';
 export {
@@ -76,6 +78,7 @@ export { TILE_COLUMNS, tileModeOf } from './lib/recordingColumnLayout';
 export type {
   ActivityTypeSheetInput,
   FieldPickerSheetInput,
+  PlanEntrySheetInput,
   RouteOverlaySheetInput,
 } from './lib/recordingSheetInputs';
 export { useRecordingHandlers } from './hooks/useRecordingHandlers';
@@ -180,6 +183,7 @@ export { RecordingDataFieldsScreen } from './screens/RecordingDataFieldsScreen';
 declare module '@/shared/app/sheetRequest' {
   interface SheetContracts {
     'sheets/activity-type': { input: ActivityTypeSheetInput; result: ActivityType };
+    'sheets/plan-entry': { input: PlanEntrySheetInput; result: PlanAnswer };
     'sheets/field-picker': { input: FieldPickerSheetInput; result: DataFieldType };
     'sheets/route-overlay': { input: RouteOverlaySheetInput; result: string | null };
     'sheets/strength-set': { input: StrengthSetSheetInput; result: true | number };

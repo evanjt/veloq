@@ -17,6 +17,8 @@ claims:
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
+  - says: A target typed in a line's steps, such as 95-100% on a ride, becomes the step's target, converted by the threshold stored for the sport, and with none stored the percentage stands alone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_steps.rs
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A planned strength line such as a lift with sets, reps and weight is read into an exercise, and a line that cannot be read becomes a note.
@@ -44,6 +46,8 @@ Træningerne og løbene i din egen ugeplan for i dag, og dem, der ikke ligger p�
 ### Trin i en linje
 
 Når ordene i en linje kan læses som trin for dens sport, for eksempel `4x8min hard, 2min easy`, viser arket trinnene med deres tider og distancer under teksten, ved siden af **Følg disse trin**. Kontakten er slået fra for en ny linje. Når den er slået til, kører en optagelse startet fra linjen de trin ligesom en kalendertræning. En linje, hvis ord ikke kan læses som trin, en gemt styrketræning og en sport uden aflæsning forbliver tekst og viser hverken listen eller kontakten. Ændrer du ordene, så de læses anderledes, bliver kontakten slået fra igen.
+
+Et mål i ordene bliver trinnets mål. Så `4x8min @ 95-100%, 2min easy` på en cykeltur følger fire trin på 8 minutter ved 95 til 100 % af FTP, og optagelsen viser trinbjælken. Veloq læser `% FTP`, watt, en effektzone, `% LTHR`, `% maks. puls`, bpm, en pulszone og et tempo som `4:30/km`. En procent eller zone uden et navngivet mål er effekt, og kun på en cykeltur. En procent regnes om til watt eller bpm ud fra den tærskel, der er gemt for sporten. Er der ingen gemt, står procenten alene. Ord, der nævner to mål, eller et mål Veloq ikke kan placere, forbliver ord.
 
 ## Sådan kører trinnene
 

@@ -50,6 +50,7 @@ import {
   useRecordingOwner,
 } from '@/features/recording';
 import { useAuthStore } from '@/shared/app/AuthStore';
+import { PlanEntryRow } from '../components/PlanEntryRow';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import type { ActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -104,6 +105,7 @@ function ReviewScreenContent() {
   const pauseIntervals = useRecordingStore((s) => s.pauseIntervals);
   const pairedEventId = useRecordingStore((s) => s.pairedEventId);
   const lineId = useRecordingStore((s) => s.lineId);
+  const planAnswer = useRecordingStore((s) => s.review?.planAnswer);
   const savedToLibrary = useRecordingStore((s) => s.savedToLibrary);
   // The stop handler's write failed and none has landed since, so an app kill
   // here loses the ride. Saving is the only way to keep it.
@@ -238,6 +240,7 @@ function ReviewScreenContent() {
     laps,
     pairedEventId,
     lineId,
+    planAnswer,
     getTrimmedStreams,
     trimStartIndex,
     canTrim,
@@ -400,6 +403,16 @@ function ReviewScreenContent() {
             accessibilityLabel={selectLabel(t('recording.changeType'), sportName)}
             disabled={isProcessing}
             onPress={openTypePicker}
+            style={styles.typeButton}
+          />
+
+          {/* The entry this recording answers. It never holds Save. */}
+          <PlanEntryRow
+            pairedEventId={pairedEventId}
+            lineId={lineId}
+            chosen={planAnswer}
+            onChoose={(answer) => editDraft({ planAnswer: answer })}
+            disabled={isProcessing}
             style={styles.typeButton}
           />
 

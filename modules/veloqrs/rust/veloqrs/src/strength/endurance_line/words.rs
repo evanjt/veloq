@@ -108,6 +108,40 @@ pub(super) const WARM_COOL: &[&str] = &[
     "usfahre",
 ];
 pub(super) const WARM_COOL_PARTS: &[&str] = &["アップ", "ダウン", "热身", "放松", "冷身"];
+/// The words of [`WARM_COOL`] that name a warm up.
+pub(super) const WARM: &[&str] = &[
+    "warmup",
+    "einlaufen",
+    "einfahren",
+    "aufwärmen",
+    "échauffement",
+    "echauffement",
+    "calentamiento",
+    "riscaldamento",
+    "inlopen",
+    "infietsen",
+    "opvarmning",
+    "rozgrzewka",
+    "aquecimento",
+    "iifahre",
+];
+pub(super) const WARM_PARTS: &[&str] = &["アップ", "热身"];
+/// The words of [`WARM_COOL`] that name a cool down.
+pub(super) const COOL: &[&str] = &[
+    "cooldown",
+    "auslaufen",
+    "ausfahren",
+    "enfriamiento",
+    "defaticamento",
+    "uitlopen",
+    "uitfietsen",
+    "nedkøling",
+    "afjog",
+    "schłodzenie",
+    "desaquecimento",
+    "usfahre",
+];
+pub(super) const COOL_PARTS: &[&str] = &["ダウン", "放松", "冷身"];
 pub(super) const SPORT_NAMES: &[&[&str]] = &[
     &["bike", "ride", "cycle", "cycling"],
     &["run", "running"],

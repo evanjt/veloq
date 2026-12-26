@@ -20,6 +20,7 @@ import type {
   FfiSportFamily,
   FfiPurposeState,
   FfiSyncErrorReason,
+  FfiHealthReadRequest,
   ExportPrivacyPreview as FfiExportPrivacyPreview,
   ExportTrimState as FfiExportTrimState,
   GpxFile as FfiGpxFile,
@@ -405,6 +406,17 @@ export function beginSourceRead(host: DelegateHost, kind: FfiSourceKind): void {
 }
 
 /**
+ * What the athlete asked of the health read from the jobs page since the app
+ * last took it, oldest first. Throws when the engine is not open.
+ */
+export function takeHealthReadRequests(host: DelegateHost): FfiHealthReadRequest[] {
+  if (!host.ready) throw new Error('The engine is not open');
+  return host.timed('takeHealthReadRequests', () =>
+    host.engine.settings().takeHealthReadRequests()
+  );
+}
+
+/**
  * Stamp a source the phone's own health store feeds: no reason is a read that ran
  * to its end, a reason is one that failed. The engine refuses a source it pulls.
  * Throws when the engine is not open.
@@ -412,10 +424,13 @@ export function beginSourceRead(host: DelegateHost, kind: FfiSourceKind): void {
 export function stampSource(
   host: DelegateHost,
   kind: FfiSourceKind,
-  reason: FfiSyncErrorReason | null
+  reason: FfiSyncErrorReason | null,
+  wellnessReason: FfiSyncErrorReason | null = null
 ): void {
   if (!host.ready) throw new Error('The engine is not open');
-  host.timed('stampSource', () => host.engine.settings().stampSource(kind, reason ?? undefined));
+  host.timed('stampSource', () =>
+    host.engine.settings().stampSource(kind, reason ?? undefined, wellnessReason ?? undefined)
+  );
 }
 
 /** How many activities widening the library's start from `from` to `to` (`YYYY-MM-DD`) would download. */

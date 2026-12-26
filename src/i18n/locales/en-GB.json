@@ -2153,6 +2153,12 @@
       "running": "Running"
     },
     "changeType": "Change activity type",
+    "plan": {
+      "row": "Plan",
+      "choose": "Choose",
+      "none": "None",
+      "sheetTitle": "Plan"
+    },
     "continue": "Continue",
     "controls": {
       "finish": "Finish",
@@ -2938,7 +2944,8 @@
       "recordActivities": "Fetching the activities your backup names",
       "remainingActivities": "Fetching the rest of your activities",
       "sportSettings": "Fetching your sport settings",
-      "wellness": "Fetching your wellness data"
+      "wellness": "Fetching your wellness data",
+      "calendarHistory": "Fetching the rest of your calendar"
     },
     "syncStepProgress": "{{label}} (step {{completed}} of {{total}})",
     "syncStepItemsProgress": "{{label}} (step {{completed}} of {{total}}, {{itemsDone}} of {{itemsTotal}} activities)",
@@ -4352,6 +4359,7 @@
       "destinationNone": "Nothing sent yet",
       "sendAgain": "Send again",
       "backupSettings": "Backup settings",
+      "openRecordings": "Open recordings",
       "purpose": {
         "detection": "Looks through your activities for places you go again and again, and names them as sections.",
         "elevationBackfill": "Downloads the height readings your activities are missing, so climbs and gradients are right.",
@@ -4410,6 +4418,13 @@
       "runUnderSecond": "Under a second",
       "rebuildKept": "Library rebuilt, everything kept",
       "rebuildLost": "Library rebuilt, {{lost}} could not be read",
+      "checkSound": "Checked {{time}}. Nothing wrong found.",
+      "checkIndexRebuilt": "Checked {{time}}. An index was rebuilt.",
+      "checkRulesBroken": "Checked {{time}}. Some rows break the library's rules.",
+      "checkDamaged": "Checked {{time}}. The library file is damaged.",
+      "checkCouldNotRun": "Could not check at {{time}}. It will try again.",
+      "checkShowTechnical": "Technical details",
+      "checkHideTechnical": "Hide technical details",
       "olderRuns": "Show older runs"
     },
     "errors": {
@@ -4423,6 +4438,7 @@
         "tooShort": "Track too short to use",
         "unreadableFile": "The file couldn't be read",
         "storageFull": "Not enough storage",
+        "permissionWithdrawn": "Allow access again in the source's page",
         "other": "Something else went wrong"
       },
       "importAgain": "Import the file again to bring it back.",
@@ -9375,7 +9391,7 @@
   },
   "weekPlan": {
     "title": "Week plan",
-    "fill": "Fill from another week",
+    "fill": "Copy a week",
     "anyDay": "Any day",
     "source": "intervals.icu",
     "own": "Your plan",
@@ -9384,6 +9400,7 @@
     "removed": "Removed {{text}}",
     "notSaved": "Could not change the week plan",
     "weekFull": "That week's plan is full. Remove a line first.",
+    "changedSince": "{{name}} has changed since, so Undo changed nothing.",
     "filled": "Added the lines to the week plan",
     "addLine": "Add to the week plan",
     "editLine": "Edit plan line",
@@ -9393,12 +9410,13 @@
     "noWorkout": "None",
     "day": "Day",
     "nextWeek": "Next week",
-    "withLater": "This and everything after",
+    "withLater": "Move all later lines too",
     "remove": "Remove",
     "followSteps": "Follow these steps",
     "stepRest": "Rest",
-    "addHelp": "This list is kept on this phone and in its backup. It is not sent to a Garmin watch.",
-    "fillAdd": "Add",
+    "addHelp": "Kept in Veloq and its backup.",
+    "fillAdd": "Add {{count}} to this week",
+    "fillAddOther": "Add {{count}} to the week of {{week}}",
     "fillFrom": "Lines from {{from}} to {{to}}",
     "fillFromActivities": "Activities from {{from}} to {{to}}, as that week held no list",
     "fillEmpty": "Nothing to add from that week",
@@ -9406,7 +9424,21 @@
     "thisWeek": "This week",
     "range": "{{from}} to {{to}}",
     "previousWeek": "Previous week",
-    "addTo": "Add to {{day}}"
+    "addTo": "Add to {{day}}",
+    "weekPick": "Week to copy",
+    "weekOption": "{{start}} to {{end}} · {{planned}} planned · {{done}} done",
+    "sourcePick": "What to copy",
+    "sourcePlanned": "Planned",
+    "sourceDone": "Done",
+    "noEarlier": "No earlier week to copy yet",
+    "add": "Add",
+    "edit": "Edit",
+    "moveNextDay": "Move to next day",
+    "recorded": "Recorded: {{name}}",
+    "notSentIntervals": "Not sent to intervals.icu.",
+    "notSentGarmin": "Not sent to a Garmin watch.",
+    "yours": "Yours",
+    "what": "What"
   },
   "garminWatch": {
     "title": "Garmin watch",

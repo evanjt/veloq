@@ -41,6 +41,10 @@ pub enum VeloqError {
     /// athlete moves or removes a line first, so a caller says the week is full.
     #[error("The week plan is full")]
     WeekPlanFull,
+    /// An Undo found an entry changed since the change it would undo, and wrote
+    /// nothing. `id` names the entry.
+    #[error("The week plan entry {id} has changed since")]
+    WeekPlanChanged { id: String },
 }
 
 impl VeloqError {

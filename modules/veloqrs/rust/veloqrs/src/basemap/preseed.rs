@@ -669,12 +669,31 @@ pub(super) fn is_ground_source(source: &str) -> bool {
 /// what a map pan asks for, since it is background work on someone else's
 /// servers.
 pub fn start_ground_preseed() {
+    start_ground();
+}
+
+/// Run the ground pass at the athlete's ask. Answers whether a pass started:
+/// not when no store is open, keeping areas is off, or a pass already runs, so
+/// the ask never queues a second one behind it.
+pub(crate) fn run_ground_now() -> bool {
+    if super::store().is_none() || ground_pass_running() {
+        return false;
+    }
+    if !read_allowance().is_some_and(|allowed| allowed.ground) {
+        return false;
+    }
+    start_ground()
+}
+
+/// Whether a ground pass holds its slot after this call. A trigger that finds
+/// the slot taken remembers a rerun and answers `false`.
+fn start_ground() -> bool {
     if super::store().is_none() {
-        return;
+        return false;
     }
     if !GROUND_PASS.begin() {
         log::info!("[basemap] A ground pre-seed is already running - it runs once more after");
-        return;
+        return false;
     }
     GROUND_CANCEL.store(false, Ordering::SeqCst);
     crate::threads::spawn_named("veloq-seed", move || {
@@ -691,6 +710,26 @@ pub fn start_ground_preseed() {
             }
         }
     });
+    true
+}
+
+/// End the passes that a map setting just written no longer allows, at their
+/// next tile. Called after any write of the tile cache or map preferences.
+pub(crate) fn end_passes_no_longer_allowed() {
+    let Some(allowed) = read_allowance() else {
+        return;
+    };
+    if !allowed.ground && ground_pass_running() {
+        GROUND_CANCEL.store(true, Ordering::SeqCst);
+    }
+    if !allowed.terrain && TERRAIN_RUNNING.load(Ordering::SeqCst) {
+        TERRAIN_CANCEL.store(true, Ordering::SeqCst);
+    }
+}
+
+/// Whether `key` is a setting that decides what the passes may do.
+pub(crate) fn is_pass_setting(key: &str) -> bool {
+    key == TILE_CACHE_KEY || key == MAP_PREFERENCES_KEY
 }
 
 /// One ground pass: plan from the activity bounds, fetch, pin.

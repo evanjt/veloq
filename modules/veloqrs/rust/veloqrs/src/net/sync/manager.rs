@@ -684,8 +684,17 @@ impl SyncManager {
         )
     }
 
-    /// Fetch and store the calendar events in a date window, replacing what
-    /// was there so an event cancelled upstream disappears here too.
+    /// Refresh the whole calendar: start a sync that reads the index of all
+    /// time whatever its age, and every changed span of it, as a pull down on
+    /// the plan does. Answers as `sync_now` does. An ask a held or busy sync
+    /// refuses is kept for the next sync that runs.
+    pub(super) fn refresh_calendar(&self) -> FfiStartResult {
+        CALENDAR_INDEX_ASKED.store(true, Ordering::Relaxed);
+        start_full_sync_for(false, SyncCause::Pull)
+    }
+
+    /// Fetch and store the calendar events in a date window. An event the
+    /// window held and the source no longer lists is marked absent and kept.
     pub(super) fn sync_calendar_events(&self, oldest: String, newest: String) -> FfiStartResult {
         spawn_once(
             JobKey::new("calendar", &[&oldest, &newest]),

@@ -3,7 +3,7 @@ title: L'écran Réglages, ligne par ligne
 description: Où se trouve chaque réglage dans l'onglet Réglages, quelles lignes n'apparaissent que parfois, et ce que sont les choix de Affichage, Cartes et Stockage.
 sidebar:
   order: 3
-translatedFrom: 9a22fb1b3d76c5f4e921c589db658e4a36c5adb8
+translatedFrom: 715a15c1a512d9a3b56473ec3605259fc0b23312
 claims:
   - says: The Settings tab is an account row, then the groups Appearance, Data and recording, Library and backup, Support, About and Developer, then the version line.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#SettingsScreenContent
@@ -15,7 +15,7 @@ claims:
     proof: src/features/maps/lib/cameraAngle.ts
   - says: The map tile limit is chosen from a short list and has a default.
     proof: src/features/maps/lib/tileCacheBudget.ts#TILE_CACHE_BUDGET_CHOICES_MB
-  - says: The Developer group holds Experimental features and the crash log, and the Debug mode switch and the dashboard appear once the version line is tapped enough times.
+  - says: The Developer group holds Experimental features and one crash log row, which opens the log and shares it from there, and the Debug mode switch and the dashboard appear once the version line is tapped enough times.
     proof: src/features/settings/components/DeveloperSection.tsx#useVersionUnlockTap
   - says: A pending backup shows on the Backup and restore row as paused until the recovery key is saved.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#lastBackupText
@@ -34,7 +34,7 @@ En haut, la ligne **{{label settings.account}}**, qui ouvre ton compte. Une lign
 | {{label settings.groupKeeps}} | {{label settings.routesAndSections}}, {{label backup.title}}, {{label remoteLink.title}}, {{label importCollection.title}}, {{label settings.storage}} |
 | {{label settings.support}} | {{label support.review}}, {{label support.forum}}, et, quand ils sont proposés, {{label support.tipTitle}} et un lien pour s'abonner à intervals.icu |
 | {{label settings.groupAbout}} | {{label settings.appTour}}, {{label settings.releaseNotes}}, {{label about.title}} |
-| {{label about.developer}} | {{label experimental.title}}, {{label support.shareCrashLog}}, {{label support.viewCrashLog}}, et, avec le mode débogage débloqué, l'interrupteur {{label settings.debugMode}}, puis le tableau de bord développeur une fois qu'il est activé |
+| {{label about.developer}} | {{label experimental.title}}, {{label support.viewCrashLog}}, et, avec le mode débogage débloqué, l'interrupteur {{label settings.debugMode}}, puis le tableau de bord développeur une fois qu'il est activé |
 
 Sous les groupes, la ligne de version. {{fact debug.unlockTaps}} touches dessus, chacune dans les {{fact debug.unlockSeconds}} secondes après la précédente, débloquent l'interrupteur **{{label settings.debugMode}}**. Activer le mode débogage ajoute le tableau de bord développeur et des diagnostics sur les pages d'activité, de section et de parcours.
 

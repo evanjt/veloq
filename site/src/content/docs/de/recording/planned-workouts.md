@@ -17,6 +17,8 @@ claims:
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/features/fitness/screens/PlanLineSheet.tsx
+  - says: A target typed in a line's steps, such as 95-100% on a ride, becomes the step's target, converted by the threshold stored for the sport, and with none stored the percentage stands alone.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/plan_steps.rs
   - says: An activity saved from a line is joined to it, and the line's key is never sent with the upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A line holding a strength workout keeps its own copy, taken when the workout was put on it, and starts from that copy, so a later change to the saved workout never alters a line already planned.
@@ -46,6 +48,8 @@ Die Einheiten und Rennen deines eigenen Wochenplans für heute und die, die auf 
 ### Schritte in einer Zeile
 
 Wenn sich die Worte einer Zeile für ihre Sportart als Schritte lesen lassen, etwa `4x8min hard, 2min easy`, listet das Blatt die Schritte mit ihren Zeiten und Distanzen unter dem Text auf, neben **Diesen Schritten folgen**. Der Schalter ist für eine neue Zeile aus. Ist er an, führt eine Aufzeichnung, die aus der Zeile gestartet wurde, diese Schritte aus wie bei einem Kalendertraining. Eine Zeile, deren Worte sich nicht als Schritte lesen lassen, ein gespeichertes Krafttraining und eine Sportart ohne Auswertung bleiben Text und zeigen weder die Liste noch den Schalter. Änderst du die Worte so, dass sie sich anders lesen, geht der Schalter wieder aus.
+
+Ein Ziel in den Worten wird zum Ziel des Schritts. So folgt `4x8min @ 95-100%, 2min easy` auf einer Radfahrt vier Schritten von 8 Minuten bei 95 bis 100 % der FTP, und die Aufzeichnung zeigt die Schrittleiste. Veloq liest `% FTP`, Watt, eine Leistungszone, `% LTHR`, `% max. HF`, bpm, eine Herzfrequenzzone und eine Pace wie `4:30/km`. Ein Prozentwert oder eine Zone ohne genanntes Maß ist Leistung, und nur auf einer Radfahrt. Ein Prozentwert wird mit der für die Sportart gespeicherten Schwelle in Watt oder bpm umgerechnet. Ist keine gespeichert, steht der Prozentwert allein. Worte mit zwei Zielen, oder mit einem, das Veloq nicht zuordnen kann, bleiben Worte.
 
 ## Wie die Schritte laufen
 

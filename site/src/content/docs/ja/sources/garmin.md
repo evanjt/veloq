@@ -3,7 +3,7 @@ title: Garmin
 description: Garmin Connect で作ったキーで、Garmin のアクティビティとウェルネスを読み込みます。単独でも、intervals.icu と並べても使えます。
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ Garmin のアクティビティの中には、intervals.icu に届かないも�
 
 ## 単独で、または intervals.icu と並べて
 
-intervals.icu のアカウントは要りません。intervals.icu にもサインインした場合、キーはその隣に追加され、置き換えることはないので、intervals.icu のアラートとカレンダーはそのまま使えます。両方に同じ日のアクティビティがあるのにほとんど一致しないときは、ソース一覧が、各アクティビティが二重に表示されるかもしれないと警告します。
+intervals.icu のアカウントは要りません。intervals.icu にもサインインした場合、キーはその隣に追加され、置き換えることはないので、intervals.icu のアラートとカレンダーはそのまま使えます。intervals.icu にないアクティビティは、ライブラリに残り、一覧にも表示されますが、フィットネスの数値は変わりません。両方に同じ日のアクティビティがあるのにほとんど一致しないときは、ソース一覧が、各アクティビティが二重に表示されるかもしれないと警告します。
 
 ## 更新のタイミング
 

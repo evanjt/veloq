@@ -159,6 +159,7 @@ pub(crate) mod setting_class;
 pub mod source_kind;
 pub use source_kind::{Origin, SourceKind};
 pub mod plan_pairs;
+pub mod plan_steps;
 pub mod plan_workouts;
 pub mod saved_views;
 pub mod seal;

@@ -3,7 +3,7 @@ title: Garmin
 description: Læs dine Garmin-aktiviteter og din wellness med en nøgle, du laver i Garmin Connect, alene eller ved siden af intervals.icu.
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ Du laver nøglen i Garmin Connect. Veloqs Garmin-ark linker til siden, tager imo
 
 ## Alene eller ved siden af intervals.icu
 
-Den kræver ingen intervals.icu-konto. Hvis du også logger ind med intervals.icu, bliver nøglen føjet til ved siden af og erstatter den aldrig, så intervals.icu's advarsler og kalender forbliver slået til. Hvis begge har aktiviteter på de samme dage, men næsten ingen matcher, advarer listen Kilder om, at hver aktivitet kan vises to gange.
+Den kræver ingen intervals.icu-konto. Hvis du også logger ind med intervals.icu, bliver nøglen føjet til ved siden af og erstatter den aldrig, så intervals.icu's advarsler og kalender forbliver slået til. Aktiviteter, som intervals.icu ikke har, gemmes i dit bibliotek og vises på dine lister, men ændrer ikke konditionstallene. Hvis begge har aktiviteter på de samme dage, men næsten ingen matcher, advarer listen Kilder om, at hver aktivitet kan vises to gange.
 
 ## Hvornår den opdaterer
 
