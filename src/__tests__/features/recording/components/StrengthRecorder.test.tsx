@@ -820,7 +820,7 @@ describe('the session screen', () => {
       ])
     );
 
-    fireEvent.press(screen.getByTestId('strength-set-0-1-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-1-chip'), 'longPress');
     fireEvent.press(screen.getByTestId('strength-set-0-1-add'));
 
     expect(editsSent()).toEqual([{ kind: 'AddSet', exercise: 0, set: 1 }]);
@@ -836,7 +836,7 @@ describe('the session screen', () => {
       ])
     );
 
-    fireEvent.press(screen.getByTestId('strength-set-0-1-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-1-chip'), 'longPress');
     fireEvent.press(screen.getByTestId('strength-set-0-1-select'));
 
     expect(screen.getByTestId('strength-set-0-0-reps').props.accessibilityLabel).toContain('19');
@@ -1047,7 +1047,7 @@ describe('the session screen', () => {
       'strength.recorder.markDone:strength.recorder.setNumber:1'
     );
 
-    fireEvent.press(screen.getByTestId('strength-set-0-1-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-1-chip'), 'longPress');
 
     expect(
       screen.getByText('strength.recorder.moreOnSet:strength.recorder.setNumber:1')
@@ -1179,10 +1179,10 @@ describe('the session screen', () => {
     renderRecorder();
     answerNextEditWith(BENCH_AND_ROW);
 
-    fireEvent.press(screen.getByTestId('strength-set-0-2-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-2-chip'), 'longPress');
     fireEvent.press(screen.getByTestId('strength-set-0-2-select'));
 
-    expect(editsSent()).toEqual([{ kind: 'SelectSet', exercise: 0, set: 2 }]);
+    expect(editsSent()).toEqual([{ kind: 'Focus', exercise: 0, set: 2 }]);
   });
 
   it('sets a warm-up and a side from the menu of the set chip of a set', () => {
@@ -1192,9 +1192,9 @@ describe('the session screen', () => {
     answerNextEditWith(oneArm);
     answerNextEditWith(oneArm);
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-0-chip'), 'longPress');
     fireEvent.press(screen.getByTestId('strength-set-0-0-warm-up'));
-    fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-0-chip'), 'longPress');
     fireEvent.press(screen.getByTestId('strength-set-0-0-side-left'));
 
     expect(editsSent()).toEqual([
@@ -1257,7 +1257,7 @@ describe('the session screen', () => {
     answerNextEditWith(BENCH_AND_ROW);
     answerNextEditWith(BENCH_AND_ROW);
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-0-chip'), 'longPress');
     fireEvent.press(screen.getByTestId('strength-set-0-0-remove'));
     fireEvent.press(screen.getByTestId('strength-exercise-1-menu'));
     fireEvent.press(screen.getByTestId('strength-exercise-1-remove'));
@@ -1291,7 +1291,7 @@ describe('the session screen', () => {
       throw new Error('no set 9 of exercise 0');
     });
 
-    fireEvent.press(screen.getByTestId('strength-set-0-0-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-0-chip'), 'longPress');
     fireEvent.press(screen.getByTestId('strength-set-0-0-remove'));
 
     expect(mockMedium).not.toHaveBeenCalled();
@@ -1303,7 +1303,7 @@ describe('the session screen', () => {
     );
 
     answerNextEditWith(BENCH_AND_ROW);
-    fireEvent.press(screen.getByTestId('strength-set-0-1-chip'));
+    fireEvent(screen.getByTestId('strength-set-0-1-chip'), 'longPress');
     fireEvent.press(screen.getByTestId('strength-set-0-1-remove'));
 
     expect(mockMedium).toHaveBeenCalledTimes(1);

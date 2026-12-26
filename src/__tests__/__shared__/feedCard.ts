@@ -14,6 +14,7 @@ export function feedCard(overrides: Partial<FeedCard> & Pick<FeedCard, 'id'>): F
     hasAltitude: false,
     stub: FfiStubVerdict.NotStub,
     heatmapHidden: false,
+    watchQuestionOpen: false,
     labels: [],
     computedHere: false,
     source: FfiSourceKind.Intervals,

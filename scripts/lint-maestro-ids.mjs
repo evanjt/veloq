@@ -140,17 +140,26 @@ export function collectTestIds(files) {
     }
   }
 
-  composedIds(files, tree, literals, (template, file) => readTemplate(template, file));
+  for (const prop of ID_PROPS) {
+    composedIds(files, tree, literals, (template, file) => readTemplate(template, file), prop);
+  }
 
   return { literals, patterns, unreadable };
 }
 
 /**
- * The `{ name, given, passed }` of each JSX element in a file that carries a `testID`: the
- * component it draws, the literal id it is given, and whether it hands on its own `testID` prop.
+ * The props a component builds its test ids from. `ChartCard` takes a `blockId` and renders it
+ * as the card's `testID` and `${blockId}-header`, so an id given as `blockId="hr-zones"` renders.
+ */
+const ID_PROPS = ['testID', 'blockId'];
+
+/**
+ * The `{ name, given, passed }` of each JSX element in a file that carries `prop`: the
+ * component it draws, the literal id it is given, and whether it hands on its own `prop`.
  * Only attributes of the element itself are read, not those of an element inside a prop.
  */
-export function testIdElements(source) {
+export function testIdElements(source, prop = 'testID') {
+  const handOn = new RegExp(`^\\{\\s*${prop}\\s*\\}`);
   const found = [];
   for (const open of source.matchAll(/<([A-Z]\w*)\b/g)) {
     let depth = 0;
@@ -159,11 +168,11 @@ export function testIdElements(source) {
     for (let i = open.index + open[0].length; i < source.length; i += 1) {
       const c = source[i];
       if (depth === 0 && c === '>') break;
-      if (depth === 0 && source.startsWith('testID=', i) && /\s/.test(source[i - 1] ?? '')) {
-        const value = source.slice(i + 7);
+      if (depth === 0 && source.startsWith(`${prop}=`, i) && /\s/.test(source[i - 1] ?? '')) {
+        const value = source.slice(i + prop.length + 1);
         const literal = /^"([^"]+)"/.exec(value);
         if (literal) given = literal[1];
-        else if (/^\{\s*testID\s*\}/.test(value)) passed = true;
+        else if (handOn.test(value)) passed = true;
       }
       if (c === '"' || c === "'" || c === '`') {
         const end = source.indexOf(c, i + 1);
@@ -178,11 +187,12 @@ export function testIdElements(source) {
 }
 
 /**
- * A component that builds its ids from the `testID` it is given, `${testID}-allow`, produces the
- * ids of every id passed to it, directly or through a component that hands its own `testID` on.
- * Each such id is resolved against the templates the component holds.
+ * A component that builds its ids from the `prop` it is given, `${testID}-allow`, produces the
+ * ids of every id passed to it, directly or through a component that hands its own `prop` on.
+ * Each such id is resolved against the templates the component holds, and a component that
+ * renders the prop itself as its `testID` produces the id unchanged.
  */
-function composedIds(files, tree, literals, readTemplate) {
+function composedIds(files, tree, literals, readTemplate, prop) {
   const nameOf = (file) => file.slice(file.lastIndexOf('/') + 1).replace(/\.\w+$/, '');
   const templates = new Map();
   const given = new Map();
@@ -190,9 +200,15 @@ function composedIds(files, tree, literals, readTemplate) {
   for (const file of files) {
     const own = nameOf(file);
     const source = tree.text(file);
-    const found = [...source.matchAll(/`(\$\{testID\}[^`]*)`/g)].map((m) => m[1]);
+    const opener = '${' + prop + '}';
+    const found = [...source.matchAll(new RegExp(`\`(\\$\\{${prop}\\}[^\`]*)\``, 'g'))].map(
+      (m) => m[1]
+    );
+    if (prop !== 'testID' && new RegExp(`\\btestID=\\{\\s*${prop}\\s*\\}`).test(source)) {
+      found.push(opener);
+    }
     if (found.length > 0) templates.set(own, { file, found: [...new Set(found)] });
-    for (const element of testIdElements(source)) {
+    for (const element of testIdElements(source, prop)) {
       if (element.given !== undefined) {
         given.set(element.name, (given.get(element.name) ?? new Set()).add(element.given));
       }
@@ -213,7 +229,7 @@ function composedIds(files, tree, literals, readTemplate) {
   for (const [name, { file, found }] of templates) {
     for (const id of idsOf(name)) {
       for (const template of found) {
-        const expanded = id + template.slice('${testID}'.length);
+        const expanded = id + template.slice(prop.length + 3);
         if (expanded.includes('${')) readTemplate(expanded, file);
         else literals.add(expanded);
       }

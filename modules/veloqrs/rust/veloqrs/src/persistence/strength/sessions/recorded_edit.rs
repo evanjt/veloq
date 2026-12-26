@@ -31,6 +31,13 @@ pub enum RecordedSetEdit {
     Add {
         after: u32,
     },
+    /// A set only the watch's file holds: done at `end_at`, `duration_secs`
+    /// long, with the reps blank for the athlete to fill in. Placed below the
+    /// last done working set, the exercise it follows.
+    FromWatchFile {
+        end_at: i64,
+        duration_secs: f64,
+    },
 }
 
 /// Why a correction of a finished lift was not made. Nothing changes in any case.
@@ -96,10 +103,13 @@ pub(crate) fn working_sides(session: &StrengthSession) -> Vec<Option<String>> {
         .collect()
 }
 
-/// Make one correction to a finished session, or refuse it and change nothing.
+/// Make one correction to a finished session at `now`, or refuse it and change
+/// nothing. A changed count or weight is stamped with `now`, so a watch
+/// correction made before it is the older word.
 pub(crate) fn apply_recorded_edit(
     session: &mut StrengthSession,
     edit: &RecordedSetEdit,
+    now: i64,
 ) -> Result<(), RecordedEditError> {
     let working = working_positions(session);
     let at = |order: u32| {
@@ -124,6 +134,14 @@ pub(crate) fn apply_recorded_edit(
                 return Err(RecordedEditError::InvalidValue);
             }
             let set = &mut session.exercises[e].sets[i];
+            // A hold's seconds are its count, which a watch corrects as reps.
+            let hold = reps.is_none() && duration_secs.is_some();
+            if set.reps != *reps || (hold && set.duration_secs != *duration_secs) {
+                set.reps_edited_at = Some(now);
+            }
+            if set.weight_kg != *weight_kg {
+                set.weight_edited_at = Some(now);
+            }
             set.reps = *reps;
             set.weight_kg = *weight_kg;
             if duration_secs.is_some() {
@@ -143,8 +161,27 @@ pub(crate) fn apply_recorded_edit(
         }
         RecordedSetEdit::Add { after } => {
             let (e, i) = at(*after)?;
-            let copy = session.exercises[e].sets[i].clone();
+            let mut copy = session.exercises[e].sets[i].clone();
+            copy.key = 0;
             session.exercises[e].sets.insert(i + 1, copy);
+        }
+        RecordedSetEdit::FromWatchFile {
+            end_at,
+            duration_secs,
+        } => {
+            let &(e, i) = working.last().ok_or(RecordedEditError::UnknownSet(0))?;
+            let mut set = session.exercises[e].sets[i].clone();
+            set.reps = None;
+            set.done = true;
+            set.done_at = Some(*end_at);
+            set.duration_secs = Some(*duration_secs);
+            set.from_watch_file = true;
+            // A new set takes a key of its own, and the phone has not edited it.
+            set.key = 0;
+            set.done_edited_at = None;
+            set.reps_edited_at = None;
+            set.weight_edited_at = None;
+            session.exercises[e].sets.insert(i + 1, set);
         }
         RecordedSetEdit::Exercise {
             set_orders,

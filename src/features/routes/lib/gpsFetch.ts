@@ -104,7 +104,8 @@ async function waitForTilePass(
  */
 export async function fetchDemoGps(
   candidates: ActivitySportMapping[],
-  deps: FetchDeps
+  deps: FetchDeps,
+  reshape?: (activityId: string, coords: [number, number][]) => [number, number][]
 ): Promise<GpsFetchResult> {
   const { updateProgress } = deps;
   const owns = ownership(deps);
@@ -176,14 +177,17 @@ export async function fetchDemoGps(
     const startOfTrack = allCoords.length;
 
     // Add coordinates (latlngs are [[lat, lng], ...])
-    for (const [index, coord] of map.latlngs.entries()) {
+    const latlngs = reshape ? reshape(candidate.activityId, map.latlngs) : map.latlngs;
+    // Heights follow the fixture's index, so a reshaped track keeps none.
+    const reshaped = latlngs !== map.latlngs;
+    for (const [index, coord] of latlngs.entries()) {
       if (coord && coord.length >= 2) {
         const lat = coord[0];
         const lng = coord[1];
         // Validate coordinate bounds before passing to Rust
         if (isPositioned(lat, lng)) {
           allCoords.push(lat, lng);
-          heights.push(map.heights?.[index] ?? NaN);
+          heights.push(reshaped ? NaN : (map.heights?.[index] ?? NaN));
         } else {
           skippedInvalidCoords++;
         }

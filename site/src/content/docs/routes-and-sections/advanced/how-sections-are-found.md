@@ -38,7 +38,7 @@ The split sensitivity is the share of traffic a branch must carry before it coun
 
 ## 3. Only visible boundaries survive
 
-A cut between two stretches stays only where the branch is itself a section. A cut nobody could see on the map would end a section for no reason you could point to. Turnarounds, loop mouths and places where many activities start or stop are the exceptions, since each is a visible reason to end.
+A cut between two stretches stays only where the branch is itself a section. A cut nobody could see on the map would end a section for no reason you could point to. Turnarounds, loop mouths and places where many activities start or stop are the exceptions, since each is a visible reason to end. The section's page names the reason it kept for each end, as [Reading a section](../../reading-a-section/) describes.
 
 Sections are disjoint by construction. No overlap is removed afterwards.
 

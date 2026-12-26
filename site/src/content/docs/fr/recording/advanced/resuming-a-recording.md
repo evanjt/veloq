@@ -3,7 +3,7 @@ title: Reprendre un enregistrement
 description: À quelle fréquence un enregistrement en cours est sauvegardé, ce qui se passe quand le téléphone ferme Veloq en pleine sortie, et comment l'activité revient.
 sidebar:
   order: 2
-translatedFrom: 8f4a580ee8f549c692b23328f1024f4fe5501244
+translatedFrom: 64fa1774c2f0085fe630be4ef1b66cce237b231b
 claims:
   - says: A recording in progress is written to the phone on a timer, on each status change and each lap, and when the app leaves the screen.
     proof: src/features/recording/lib/recordingSession.ts#armBackups
@@ -11,11 +11,11 @@ claims:
     proof: src/features/recording/lib/backgroundLocation.ts
   - says: The interval between backups is a constant.
     proof: src/features/recording/lib/constants.ts#BACKUP_INTERVAL_MS
-  - says: The offer to resume is made only from the record screen, and only to a signed-in athlete.
+  - says: The offer to resume is a card on the record screen, made only there, and only to a signed-in athlete.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A backup of an activity the library already holds is deleted instead of offered.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
-  - says: Later leaves the backup and its notice in place, so the next launch offers the activity again.
+  - says: Later leaves the backup and its notice in place, so the next visit offers the activity again.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A restored activity comes back paused, with the time since the last save credited as paused time.
     proof: src/features/recording/lib/restoreRecordingBackup.ts#restoreRecordingBackup
@@ -52,7 +52,7 @@ L'intervalle est de {{fact recording.backupSeconds}} s parce qu'iOS ne laisse à
 
 ## Comment l'activité t'est reproposée
 
-À la prochaine ouverture de l'**écran d'enregistrement**, et seulement là, Veloq demande **{{label recording.resumePrevious}}** et indique quand l'activité a commencé et combien de temps de déplacement elle comptait. Tu as le choix entre :
+À la prochaine ouverture de l'**écran d'enregistrement**, et seulement là, une carte au-dessus du plan demande **{{label recording.resumePrevious}}** et indique quand l'activité a commencé et combien de temps de déplacement elle comptait. C'est une carte et pas une fenêtre surgissante, donc l'écran reste utilisable pendant que tu choisis. Tu as le choix entre :
 
 - **{{label recording.controls.resume}}**, qui ouvre l'activité.
 - **{{label recording.resumeLater}}**, qui ferme la question et garde l'activité. Le lancement suivant la redemande.

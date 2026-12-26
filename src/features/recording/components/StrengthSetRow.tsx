@@ -59,9 +59,10 @@ interface StrengthSetRowProps {
 
 /**
  * One set on one line: its chip, its weight, its reps or time and a tick, on the grid of
- * `strengthSetColumns`. The figures are fields that open the set editor; the chip opens the menu of
- * the set. The row is one element for a screen reader, a checkbox, with the editor and the menu as
- * its actions. Next, to do and done are states of the one row.
+ * `strengthSetColumns`. The figures are fields that open the set editor; a tap on the chip makes the
+ * set the one in hand and a hold opens its menu. The row is one element for a screen reader, a
+ * checkbox, with the editor and the menu as its actions. Next, to do and done are states of the
+ * one row.
  */
 export function StrengthSetRow({
   exerciseIndex,
@@ -234,7 +235,7 @@ export function StrengthSetRow({
           onDismiss={() => setMenuOpen(false)}
           closeOnSelect
         >
-          {/* press-area: the set number chip, which opens the set's menu and is drawn as a chip */}
+          {/* press-area: the set number chip, which holds the set's menu and is drawn as a chip */}
           <PressTarget
             testID={`${id}-chip`}
             accessible={false}

@@ -33,6 +33,7 @@ pub(crate) fn move_record_rows(conn: &Connection, from: &str, to: &str) -> SqlRe
     activity::labels::rehome(conn, from, to)?;
     super::week_plan::rehome(conn, from, to)?;
     super::plan_pairs::rehome(conn, from, to)?;
+    super::plan_step_logs::rehome(conn, from, to)?;
     originals::move_recording_original(conn, from, to)?;
     conn.execute(
         "INSERT INTO heatmap_hidden_activities (activity_id, hidden_at)
@@ -44,6 +45,7 @@ pub(crate) fn move_record_rows(conn: &Connection, from: &str, to: &str) -> SqlRe
         "DELETE FROM heatmap_hidden_activities WHERE activity_id = ?1",
         [from],
     )?;
+    super::job_skips::rehome(conn, from, to)?;
     move_corrections(conn, from, to)?;
     move_push_records(conn, from, to)?;
     conn.execute(

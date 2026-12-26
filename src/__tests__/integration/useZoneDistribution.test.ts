@@ -18,7 +18,7 @@ import {
   useSectionDetailPerformance,
 } from '@/features/routes/hooks/useSectionDetailData';
 import { useLedgerActivityNames } from '@/features/routes/hooks/useLedgerActivityNames';
-import { NO_EVENT_DETAILS } from '@/features/routes/lib/sectionLedger';
+import { NO_EVENT_DETAILS } from '@/shared/ledger/sectionLedger';
 import { useStrengthTabState } from '@/features/strength/hooks/useStrengthScreenData';
 import { useEngineMapActivities } from '@/features/maps/hooks/useEngineMapActivities';
 import { ffiActivityDetailData } from '@/__tests__/__shared__/ffiActivityDetailData';
@@ -223,6 +223,12 @@ describe('engineMemoSubscriptions', () => {
   });
 
   describe('useEngineSubscription', () => {
+    // A library open bumps the open count first, then the identity check marks it ready.
+    const openLibrary = () => {
+      useEngineStatus.getState().markEngineOpened();
+      useEngineStatus.getState().markEngineReady();
+    };
+
     it('bumps the trigger when the engine only appears after it mounted', async () => {
       (getEngine as jest.Mock).mockReturnValue(null);
 
@@ -230,11 +236,11 @@ describe('engineMemoSubscriptions', () => {
       expect(result.current).toBe(0);
 
       (getEngine as jest.Mock).mockReturnValue(engine);
-      await act(() => useEngineStatus.getState().markEngineReady());
+      await act(() => openLibrary());
       expect(result.current).toBe(1);
 
       // A reopen after a clear is a reason to read again, under the same handle.
-      await act(() => useEngineStatus.getState().markEngineReady());
+      await act(() => openLibrary());
       expect(result.current).toBe(2);
     });
 
@@ -249,7 +255,7 @@ describe('engineMemoSubscriptions', () => {
       expect(getZoneDistribution).not.toHaveBeenCalled();
 
       (getEngine as jest.Mock).mockReturnValue(engine);
-      await act(() => useEngineStatus.getState().markEngineReady());
+      await act(() => openLibrary());
 
       expect(getZoneDistribution).toHaveBeenCalledTimes(1);
     });

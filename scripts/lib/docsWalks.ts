@@ -558,8 +558,11 @@ function problemsOfWalk(
       }
       return;
     }
-    const unlabelledTap = typeof step['tap'] === 'string' && label === undefined;
-    if (typeof label !== 'string' && !unlabelledTap) {
+    // A tap or scroll may go unlabelled: it adds nothing to the caption.
+    const unlabelledStep =
+      (typeof step['tap'] === 'string' || typeof step['scroll'] === 'string') &&
+      label === undefined;
+    if (typeof label !== 'string' && !unlabelledStep) {
       problems.push(
         isRow ? `step ${at + 1} names no key for its row` : `step ${at + 1} names no label`
       );

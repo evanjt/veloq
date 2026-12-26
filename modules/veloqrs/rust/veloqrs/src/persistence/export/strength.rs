@@ -950,6 +950,7 @@ mod tests {
                 line_id: None,
                 heart_rate: vec![],
                 notes: vec![],
+                next_set_key: 0,
             })
             .unwrap();
         engine

@@ -3,7 +3,7 @@ title: Eine Quelle entfernen
 description: Was das Entfernen einer Quelle stoppt, was es behält und das eine, was es löscht.
 sidebar:
   order: 6
-translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
+translatedFrom: a22c3b9e0613afdae6a3437cc92ecb9dcf9d83c3
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -32,9 +32,10 @@ Jede Aktivität und jeder Wert, den die Quelle gebracht hat, bleibt und zählt w
 Die Seite der Quelle hat eine Zeile, **{{label sources.remove}}**, die sie entfernt. Sie fragt einmal und listet für diese Quelle auf:
 
 - was aufhört: geplante Workouts, Suche, Uploads, Benachrichtigungen, wie du dich gefühlt hast, und Wetter und andere Aktivitätswerte, wo sie nur von dieser Quelle kommen
-- geplante Workouts ab heute, die ausgeblendet werden, bis du intervals.icu wieder hinzufügst. Vergangene Tage behalten, was für sie geplant war
+- geplante Workouts ab heute, die nicht mehr gezeichnet werden, bis du intervals.icu wieder hinzufügst. Vergangene Tage behalten, was für sie geplant war, und die empfangenen Termine bleiben auf dem Telefon gespeichert
 - Aufzeichnungen, die auf den Upload warten und abgelehnt werden
 - wie viele Aktivitäten auch eine andere Quelle hat und wie viele in keiner anderen sind und auf dem Telefon bleiben
+- das Synchronhalten des Plans, das aufhört. Deine eigenen Einträge bleiben, ebenso die schon gesendeten Termine. Auf intervals.icu wird nichts entfernt
 - die Profildaten und Schwellenwerte, die sie geliefert hat, das Einzige, was gelöscht wird
 
 Wenn du Garmin entfernst, wird auch der Schlüssel vom Telefon gelöscht. Der Schlüssel funktioniert bei Garmin weiter, bis du ihn dort löschst. Wenn du eine intervals.icu-Anmeldung über OAuth entfernst, endet auch der Zugriff von Veloq bei intervals.icu, wodurch andere Telefone, die das Konto nutzen, abgemeldet werden. Lässt sich intervals.icu nicht erreichen, um ihn zu beenden, sagt Veloq das, und du kannst den Zugriff in den Einstellungen von intervals.icu entfernen.
@@ -46,5 +47,7 @@ Eine entfernte Quelle bleibt in der Liste stehen, als entfernt markiert, mit ihr
 ## Gesundheitsspeicher
 
 Wenn du Health Connect oder Apple Health entfernst, bleiben seine Workouts erhalten. Löschst du dagegen ein Workout in der Gesundheits-App, verschwindet es aus Veloq, außer du hast etwas dazugefügt.
+
+Eine Uhr am Kabel ist keine Quelle, die du hinzufügst oder entfernst. Schalte **{{label experimental.usbWatch.title}}** auf der Seite der experimentellen Funktionen aus, um sie zu stoppen, und was sie gebracht hat, bleibt, wie bei jeder Datei. Siehe [Eine Garmin-Uhr am Kabel](../garmin-watch-cable/).
 
 Was jede Quelle dir bringt, steht unter [intervals.icu](../intervals-icu/), [Garmin](../garmin/), [Dateien](../files-and-whole-exports/), [Apple Health](../apple-health/) und [Health Connect](../health-connect/).

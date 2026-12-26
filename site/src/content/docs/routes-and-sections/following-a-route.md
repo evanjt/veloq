@@ -2,7 +2,7 @@
 title: Following a route
 description: How the phone knows where you are on a saved route, and what it means by on, off and back.
 sidebar:
-  order: 5
+  order: 6
 claims:
   - says: Each fix is matched against a window of the route around the last match, so a route that crosses itself is followed along and not across.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs

@@ -433,6 +433,12 @@ jest.mock('@react-native-async-storage/async-storage', () =>
   )
 );
 
+// The native session deletes its staging folder on wipe; the set stands in for that folder.
+jest.mock('@/shared/native/usbWatch', () => ({
+  ...jest.requireActual('@/shared/native/usbWatch'),
+  wipeUsbWatch: () => mockUsbWatchStaged.clear(),
+}));
+
 jest.mock('@/features/home/lib/widgetBridge', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
     '@/features/home/lib/widgetBridge',
@@ -505,6 +511,8 @@ const mockTray = new Set<string>();
 const mockScheduled = new Set<string>();
 
 const mockPushJobs = new Set<string>();
+
+const mockUsbWatchStaged = new Set<string>();
 
 const mockClearTiles = jest.fn(async (): Promise<number> => {
   for (const uri of [...mockFiles.keys()]) {
@@ -659,6 +667,8 @@ interface Seeds {
   pushJobs?: true;
   /** The image loader's disk cache, cleared through the native module. */
   imageCache?: true;
+  /** The cable watch's staged files, deleted through the native module's wipe. */
+  usbWatch?: true;
   /** Taken through the Rust tile store's `clearTiles`, which has to be called. */
   basemap?: true;
   /**
@@ -730,12 +740,13 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'modules/veloq-app-group/ios/VeloqAppGroupModule.swift',
       'modules/veloq-widget/ios/WidgetSnapshotFile.swift',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityPushWorker.kt',
+      'modules/veloqrs/android/src/main/java/com/veloq/VeloqrsPrewarmPackage.kt',
       'modules/veloq-watch/android/src/main/java/com/veloq/watch/VeloqWatchSectionsPackage.kt',
       'modules/veloq-watch/android/src/main/java/com/veloq/watch/BackgroundWatchSync.kt',
       `${RUST}/persistence/library/check.rs`,
       `${RUST}/persistence/mod.rs`,
       `${RUST}/persistence/regroup.rs`,
-      `${RUST}/persistence/sections/detection.rs`,
+      `${RUST}/persistence/sections/detection/background.rs`,
       `${RUST}/persistence/sections/retired_map.rs`,
       `${RUST}/persistence/tiles/markers.rs`,
       `${RUST}/persistence/tiles/mod.rs`,
@@ -806,6 +817,17 @@ const DEVICE_WRITES: DeviceWrite[] = [
     writers: [`${RUST}/persistence/persistent_engine_ffi.rs`, `${RUST}/persistence/file_lock.rs`],
     holds: 'nothing: an empty file the init takes a lock on',
     kept: 'it holds no data, and the next open takes it again',
+  },
+  {
+    confirm: [],
+    where: 'routes.db.session beside the database, on Android',
+    deviceBackup: 'excluded',
+    leftover: 'library',
+    writers: [`${RUST}/persistence/session_mark.rs`],
+    holds: 'nothing: an empty file saying the last session opened this library',
+    wiped: {
+      engine: 'the clear-all wipe, which takes the mark (session_mark::library_wiped)',
+    },
   },
   {
     confirm: [],
@@ -1170,7 +1192,8 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
-    where: 'cache/heatmap-tiles/: tiles, version.txt, .dirty, corrupt-activities.json',
+    where:
+      'cache/heatmap-tiles/: tiles, version.txt, .dirty, corrupt-activities.json, and the .retired- folders a format change moves old zooms into',
     deviceBackup: 'system cache',
     leftover: 'replaced',
     writers: [
@@ -1261,12 +1284,44 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
-    where: 'a watch file copied to a part file in the staging directory the caller names',
-    deviceBackup: 'system cache',
+    where:
+      'watch-staging/ in filesDir on Android: the files copied from a watch on a cable, and their part files',
+    // Android only, and the app turns Android's own backup off.
+    deviceBackup: 'excluded',
     leftover: 'replaced',
-    writers: ['modules/veloq-usb-watch/android/src/main/java/com/veloq/usbwatch/WatchReader.kt'],
-    holds: 'an activity file copied from a watch on a cable, before the staged import takes it',
-    kept: 'the reader writes only where the caller points it, in a cache directory; a failed copy deletes its part file, and the caller owns the finished file',
+    writers: [
+      'modules/veloq-usb-watch/android/src/main/java/com/veloq/usbwatch/WatchHub.kt',
+      'modules/veloq-usb-watch/android/src/main/java/com/veloq/usbwatch/WatchReader.kt',
+    ],
+    holds:
+      "the athlete's activity files copied from a watch on a cable, until each is taken into the library",
+    wiped: { usbWatch: true },
+  },
+  {
+    confirm: [],
+    where:
+      'the veloq_usb_watch preferences on Android: the watch import switch, whether a read may still be talking to the watch, and the fault count',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: ['modules/veloq-usb-watch/android/src/main/java/com/veloq/usbwatch/WatchHub.kt'],
+    holds: 'a switch, a flag and a count, no athlete data',
+    kept: 'the switch is a preference of the device, and the wipe resets the flag and the count',
+  },
+  {
+    confirm: [],
+    where:
+      'the watch read progress notification on Android and the veloq_usb_watch channel it posts on',
+    deviceBackup: {
+      carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: [
+      'modules/veloq-usb-watch/android/src/main/java/com/veloq/usbwatch/WatchReadService.kt',
+    ],
+    holds: 'how many files of a read are done, with no name or date',
+    kept: 'it shows only while a read runs and ends with it, the wipe stops the read first, and a channel holds no athlete data',
   },
   {
     confirm: [],
@@ -1348,7 +1403,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       carried: 'a setting or credential the platform store keeps, holding no activity files',
     },
     leftover: 'replaced',
-    writers: ['src/app/recording-settings.tsx'],
+    writers: ['src/features/recording/screens/RecordingSettingsScreen.tsx'],
     holds: "whether a strength upload's description lists its sets",
     kept: 'a preference of the device, no athlete data',
   },
@@ -1359,9 +1414,39 @@ const DEVICE_WRITES: DeviceWrite[] = [
       carried: 'a setting or credential the platform store keeps, holding no activity files',
     },
     leftover: 'replaced',
-    writers: ['src/app/recording-settings.tsx'],
+    writers: ['src/features/recording/screens/RecordingSettingsScreen.tsx'],
     holds: 'the seconds of rest a new workout takes between sets',
     kept: 'a preference of the device, no athlete data',
+  },
+  {
+    confirm: [],
+    where: '__plan_reminder, __plan_step_vibrate and __plan_on_watch in the engine settings',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: [
+      'src/features/settings/lib/planReminder/planReminder.ts',
+      'src/features/recording/lib/stepCue.ts',
+      'src/features/settings/components/WatchPlanCard.tsx',
+    ],
+    holds:
+      "whether the daily plan reminder is on and its time, whether a followed step's change vibrates, and whether the plan goes to the watch",
+    wiped: {
+      engine:
+        'clear_leaves_only_the_preferences, which takes every key the setting classes call Athlete',
+    },
+  },
+  {
+    confirm: [],
+    where: 'watch_cable_offered, through setSetting',
+    deviceBackup: {
+      carried: 'a setting or credential the platform store keeps, holding no activity files',
+    },
+    leftover: 'replaced',
+    writers: ['src/features/settings/lib/notifications/watchCableNotice.ts'],
+    holds: 'that the watch import offer was posted once on this phone',
+    kept: 'a mark of the phone and the watch on its cable, no athlete data; the offer is posted once for good, so a dismissed entry never returns',
   },
   {
     confirm: [],
@@ -1527,18 +1612,19 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'src/features/settings/lib/notifications/panelNotice.ts',
       'src/features/settings/lib/autobackup/backupKeyReminder.ts',
       'src/features/recording/lib/liveActivity/restAlert.ts',
+      'src/features/settings/lib/planReminder/planReminder.ts',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityNotificationPoster.kt',
       'modules/veloqrs/android/src/main/java/com/veloq/ImportService.kt',
       'modules/veloq-widget/ios/VeloqImportTask.swift',
     ],
     holds:
-      "the recovery key reminder, ride names, PRs, route pictures, the next set of a strength rest, the athlete id a tap checks, a linked browser asking this phone to open, and an import's progress and outcome counts",
+      "the recovery key reminder, ride names, PRs, route pictures, the next set of a strength rest, the athlete id a tap checks, a linked browser asking this phone to open, an import's progress and outcome counts, and the names of the planned sessions each daily plan reminder holds",
     wiped: { tray: true },
   },
   {
     confirm: [],
     where:
-      'the per-kind activity, link wake and veloq-import channels and the background insight task registration',
+      'the per-kind activity, link wake, veloq-import and veloq-plan-reminder channels and the background insight task registration',
     deviceBackup: {
       carried: 'a preference, schedule or cache the platform keeps, holding no activity files',
     },
@@ -1547,6 +1633,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'src/features/insights/backgroundInsightTask.ts',
       'src/features/settings/lib/notifications/notificationService.ts',
       'src/features/settings/lib/notifications/panelNotice.ts',
+      'src/features/settings/lib/planReminder/planReminder.ts',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityChannels.kt',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityNotificationPoster.kt',
       'modules/veloqrs/android/src/main/java/com/veloq/ImportService.kt',
@@ -1896,7 +1983,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['backupSetup'],
     where:
-      'the backup folder the athlete picked: its tree grant or bookmark, its name, and whether the Android device copy is stopped',
+      'the backup folder the athlete picked: its tree grant or bookmark, the bookmark it was first held under, its name, and whether the Android device copy is stopped',
     deviceBackup: {
       carried: 'a setting or credential the platform store keeps, holding no activity files',
     },
@@ -1906,6 +1993,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
     wiped: {
       engineSettings: [
         '__backup_folder',
+        '__backup_folder_identity',
         '__backup_folder_name',
         '__backup_folder_on_phone',
         '__backup_folder_off',
@@ -2249,6 +2337,7 @@ function seed(entry: DeviceWrite) {
   if (seeds.tray) mockTray.add('activity-i999');
   if (seeds.pushJobs) mockPushJobs.add('activity-push-i12345-i999');
   if (seeds.imageCache) mockImageDiskCache = ['https://example.com/photos/athlete-a.jpg'];
+  if (seeds.usbWatch) mockUsbWatchStaged.add('watch-staging/GARMIN/Activity/2026-03-01.fit');
 }
 
 function survivors(entry: DeviceWrite): string[] {
@@ -2266,6 +2355,7 @@ function survivors(entry: DeviceWrite): string[] {
     ...(seeds.tray ? [...mockTray] : []),
     ...(seeds.pushJobs ? [...mockPushJobs] : []),
     ...(seeds.imageCache ? mockImageDiskCache : []),
+    ...(seeds.usbWatch ? [...mockUsbWatchStaged] : []),
   ];
 }
 
@@ -2611,6 +2701,7 @@ describe('backup.wipeLibraryForgetsTheBackupCarrier', () => {
     mockTray.clear();
     mockScheduled.clear();
     mockPushJobs.clear();
+    mockUsbWatchStaged.clear();
     mockImageDiskCache = [];
     jest.mocked(SecureStore.setItemAsync).mockImplementation(async (key, value) => {
       mockKeychain.set(key, value);

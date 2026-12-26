@@ -3,7 +3,7 @@ title: Passer à un autre téléphone
 description: Retrouver ta bibliothèque sur un nouveau téléphone, depuis une destination ou un fichier.
 sidebar:
   order: 4
-translatedFrom: 83d61349ec3a0d91b8f1a6056f387ad43d17904f
+translatedFrom: c0571691edff3f46b3a7d968af8dfe51dcf08441
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue

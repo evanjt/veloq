@@ -3,7 +3,7 @@ title: Repos et disques
 description: Comment le temps de repos est choisi et compté dans une séance de musculation en direct, comment une séance oubliée est repérée, et comment Veloq choisit les disques pour un poids.
 sidebar:
   order: 3
-translatedFrom: 251eb4acbe1f4fec9b62283f812b4f8e8abf49ba
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -12,12 +12,12 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -59,11 +59,11 @@ Les exercices d'un superset ou d'un circuit alternent série par série. Le repo
 
 ### Une séance oubliée
 
-Si {{fact recording.forgottenHours}} heures passent depuis le plus récent de ces trois moments, le début, la dernière série cochée et le début d'un repos, Veloq demande **{{label strength.recorder.forgottenTitle}}** (les doubles accolades remplacent la durée qu'il nomme), pour qu'une séance laissée en route n'enregistre pas toute une journée.
+Si {{fact recording.forgottenHours}} heures passent depuis le plus récent de ces trois moments, le début, la dernière série cochée et le début d'un repos, Veloq arrête la séance à ce moment-là, pour qu'une séance laissée en route n'enregistre pas toute une journée. Elle s'enregistre d'elle-même {{fact recording.assumedSaveHours}} heures après ce moment, jamais tant que son bilan est à l'écran.
 
 ### L'alerte de repos
 
-La fin d'un repos est une notification programmée ordinaire, intitulée **{{label strength.nowBar.restOver}}**, avec le son par défaut du système. Tant que l'appli est vivante, un minuteur affiche lui-même l'alerte à la place de la notification programmée. Il faut que les notifications soient autorisées.
+La fin d'un repos est une notification programmée ordinaire, intitulée **{{label strength.nowBar.restOver}}**, avec le son par défaut du système. Tant que l'appli est vivante, un minuteur affiche lui-même l'alerte à la place de la notification programmée. Il faut que les notifications soient autorisées. L'alerte part quand la série suivante commence, et quand la séance est terminée, enregistrée ou abandonnée.
 
 Le système décide du moment exact où il livre une notification programmée, et Android peut en livrer une en retard. Veloq l'a mesuré sur un émulateur seulement, pas sur un téléphone, alors prends l'alerte comme un signal et non comme un chronomètre.
 

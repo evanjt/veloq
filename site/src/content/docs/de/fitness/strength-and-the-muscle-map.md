@@ -3,7 +3,7 @@ title: Kraft und die Muskelkarte
 description: Was der Tab Kraft zeigt, wie du die Muskelkarte, die Ausgewogenheit und die Progression liest und wie du einen Satz korrigierst, den die Uhr falsch erfasst hat.
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ Tippe auf eine Übung für deinen besten Satz, dein geschätztes Ein-Wiederholun
 ## Wenn die Uhr es falsch erfasst hat
 
 Öffne die Aktivität, dann **{{label activityDetail.tabs.exercises}}**. Wähle die Sätze aus, die falsch benannt wurden, tippe auf **{{label strength.changeExercise}}** und wähle die richtige. **{{label strength.revertCorrection}}** stellt den Zustand wieder her.
+
+Hast du ein Krafttraining in Veloq aufgezeichnet, während nebenher eine Uhr lief, zeigt ein Satz, dessen Wiederholungen oder Gewicht von der Datei der Uhr abweichen, die Werte der Uhr darunter. Tippe darauf, um sie zu übernehmen. Bis dahin behält der Satz, was du protokolliert hast.
 
 ## Ausrüstung
 

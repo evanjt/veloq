@@ -3,10 +3,12 @@ title: 別のスマホに移る
 description: 新しいスマホで、バックアップ先またはファイルからライブラリを取り戻す方法。
 sidebar:
   order: 4
-translatedFrom: 83d61349ec3a0d91b8f1a6056f387ad43d17904f
+translatedFrom: c0571691edff3f46b3a7d968af8dfe51dcf08441
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue
+  - says: A sealed record from another library on the phone holds backups until you restore it or replace it, and is never offered on the feed.
+    proof: src/features/settings/lib/backup/foreignRecord.ts
   - says: Restoring replaces settings and section names with the backup's.
     proof: src/i18n/locales/en-GB.json#restoreInfo
   - says: A backup can be opened from a file with Import backup.
@@ -51,6 +53,10 @@ Google Drive は Android だけで使え、バックアップは Veloq だけが
 復元すると、設定とセクション名がバックアップの内容に置き換わります。アクティビティは、元のサービス(intervals.icu や Garmin)から再同期されて戻り、セクション名はアクティビティが届いた時点で結び付きます。接続中のどのソースにもないアクティビティは、**{{label backup.sectionDestinations}}** でアクティビティデータをオンにしていた場合にだけ、バックアップに含まれます。
 
 ライブラリはスマホごとに別々です。片方のスマホで変更した名前、セクション、ラベル、ペアにしたリフトは、もう片方には届きません。アクティビティは、接続しているサービスを通じて届きます。
+
+## 別のライブラリのバックアップが端末にあるとき
+
+端末にすでに別のライブラリで書かれたバックアップがあると、Veloq はそれを上書きしないように、自分のバックアップの書き込みを止めます。使用中のライブラリのフィードで、そのバックアップが提案されることはありません。設定の **{{label backup.title}}** を開くと、その記録は **{{label backup.foreignRecordTitle}}** という名前で出ています。**{{label backup.foreignRecordRestore}}** はその記録を開き、何かを置き換える前に確認します。**{{label backup.foreignRecordReplace}}** はもう一度確認したうえで、次のバックアップがそれを上書きできるようにします。
 
 ## 引き継がれないもの
 

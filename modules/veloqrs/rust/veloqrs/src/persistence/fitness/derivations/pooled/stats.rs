@@ -37,6 +37,66 @@ pub(crate) fn monthly_stats(
     .collect()
 }
 
+/// [`monthly_stats`] over the sport families chosen, every sport when none is.
+pub(crate) fn monthly_stats_in(
+    conn: &Connection,
+    start_ts: i64,
+    end_ts: i64,
+    families: &[crate::FfiSportFamily],
+) -> SqlResult<Vec<crate::FfiMonthlyStats>> {
+    if families.is_empty() {
+        return monthly_stats(conn, start_ts, end_ts);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT CAST(strftime('%Y', date, 'unixepoch') AS INTEGER),
+                CAST(strftime('%m', date, 'unixepoch') AS INTEGER),
+                sport_type, COUNT(*), COALESCE(SUM(moving_time), 0),
+                COALESCE(SUM(distance), 0), COALESCE(SUM(training_load), 0),
+                COALESCE(SUM(training_load IS NULL), 0)
+         FROM activity_metrics
+         WHERE date BETWEEN ?1 AND ?2
+         GROUP BY 1, 2, 3
+         ORDER BY 1, 2",
+    )?;
+    let mut months: Vec<crate::FfiMonthlyStats> = Vec::new();
+    let rows = stmt.query_map(params![start_ts, end_ts], |row| {
+        Ok((
+            row.get::<_, i32>(0)?,
+            row.get::<_, u32>(1)?,
+            row.get::<_, String>(2)?,
+            row.get::<_, i64>(3)? as u32,
+            row.get::<_, f64>(4)?,
+            row.get::<_, f64>(5)?,
+            row.get::<_, f64>(6)?,
+            row.get::<_, i64>(7)? as u32,
+        ))
+    })?;
+    for row in rows {
+        let (year, month, sport, count, duration, distance, tss, loadless) = row?;
+        if !families.contains(&crate::FfiSportFamily::of(&sport)) {
+            continue;
+        }
+        if months
+            .last()
+            .is_none_or(|last| (last.year, last.month) != (year, month))
+        {
+            months.push(crate::FfiMonthlyStats {
+                year,
+                month,
+                stats: crate::FfiPeriodStats::default(),
+            });
+        }
+        if let Some(last) = months.last_mut() {
+            last.stats.count += count;
+            last.stats.total_duration += duration;
+            last.stats.total_distance += distance;
+            last.stats.total_tss += tss;
+            last.stats.loadless_count += loadless;
+        }
+    }
+    Ok(months)
+}
+
 /// Zone seconds summed over a sport's family for the activities dated in
 /// `start_ts..=end_ts`, stamps in the wall-clock-as-UTC timebase
 /// `activity_metrics.date` holds. `zone_type` is `"power"` or `"hr"`, and
@@ -84,9 +144,10 @@ pub(crate) fn zone_distribution(
     }
 }
 
-/// How a zone series groups days: Monday weeks or calendar months.
+/// How a zone series groups days: single days, Monday weeks or calendar months.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(crate) enum ZoneBucket {
+    Day,
     Week,
     Month,
 }
@@ -94,6 +155,7 @@ pub(crate) enum ZoneBucket {
 impl ZoneBucket {
     pub(crate) fn parse(name: &str) -> Option<Self> {
         match name {
+            "day" => Some(Self::Day),
             "week" => Some(Self::Week),
             "month" => Some(Self::Month),
             _ => None,
@@ -104,6 +166,7 @@ impl ZoneBucket {
     fn start_of(self, day: chrono::NaiveDate) -> chrono::NaiveDate {
         use chrono::Datelike;
         match self {
+            Self::Day => day,
             Self::Week => day - chrono::Duration::days(day.weekday().num_days_from_monday() as i64),
             Self::Month => day.with_day(1).unwrap_or(day),
         }
@@ -112,6 +175,7 @@ impl ZoneBucket {
     fn next(self, start: chrono::NaiveDate) -> chrono::NaiveDate {
         use chrono::Datelike;
         match self {
+            Self::Day => start + chrono::Duration::days(1),
             Self::Week => start + chrono::Duration::days(7),
             Self::Month => {
                 let (year, month) = (start.year(), start.month());
@@ -143,15 +207,27 @@ pub(crate) fn zone_series(
     end_ts: i64,
     bucket: ZoneBucket,
 ) -> Result<crate::FfiZoneSeries, String> {
+    let sports = crate::sport::family_of(sport_type);
+    let settings = crate::persistence::fitness::sport_settings_from(conn);
+    let names = zone_names(settings.as_deref(), sport_type, zone_type);
+    let buckets = zone_buckets(conn, Some(&sports), zone_type, start_ts, end_ts, bucket)?;
+    Ok(crate::FfiZoneSeries { names, buckets })
+}
+
+/// The buckets of a zone series over `sports`, or over every sport when none
+/// is given, each activity counted in the zones it stored for its own sport.
+pub(crate) fn zone_buckets(
+    conn: &Connection,
+    sports: Option<&[&str]>,
+    zone_type: &str,
+    start_ts: i64,
+    end_ts: i64,
+    bucket: ZoneBucket,
+) -> Result<Vec<crate::FfiZoneBucket>, String> {
     let prefix = match zone_type {
         "power" => "power_z",
         "hr" => "hr_z",
-        _ => {
-            return Ok(crate::FfiZoneSeries {
-                names: Vec::new(),
-                buckets: Vec::new(),
-            });
-        }
+        _ => return Ok(Vec::new()),
     };
     let day_of = |ts: i64| {
         chrono::DateTime::from_timestamp(ts, 0)
@@ -171,19 +247,23 @@ pub(crate) fn zone_series(
     }
 
     let columns = crate::persistence::fitness::ZONE_COLUMNS;
-    let family = crate::sport::sql_list(&crate::sport::family_of(sport_type));
+    let sport_clause = sports.map_or_else(
+        || "1 = 1".to_string(),
+        |sports| format!("sport_type IN ({})", crate::sport::sql_list(sports)),
+    );
     let sums = (1..=columns)
         .map(|zone| format!("COALESCE(SUM({prefix}{zone}), 0)"))
         .collect::<Vec<_>>()
         .join(", ");
     let key = match bucket {
+        ZoneBucket::Day => "date(date, 'unixepoch')",
         ZoneBucket::Week => "date(date, 'unixepoch', 'weekday 0', '-6 days')",
         ZoneBucket::Month => "date(date, 'unixepoch', 'start of month')",
     };
     let query = format!(
         "SELECT {key}, {sums}
          FROM activity_metrics
-         WHERE sport_type IN ({family}) AND date BETWEEN ?1 AND ?2
+         WHERE {sport_clause} AND date BETWEEN ?1 AND ?2
          GROUP BY 1"
     );
     let mut seconds_by_day: std::collections::HashMap<String, Vec<f64>> =
@@ -203,8 +283,7 @@ pub(crate) fn zone_series(
         seconds_by_day.insert(day, seconds);
     }
 
-    let settings = crate::persistence::fitness::sport_settings_from(conn);
-    let buckets = starts
+    Ok(starts
         .into_iter()
         .map(|day| {
             let seconds = seconds_by_day
@@ -216,10 +295,90 @@ pub(crate) fn zone_series(
                 seconds,
             }
         })
-        .collect();
-    Ok(crate::FfiZoneSeries {
-        names: zone_names(settings.as_deref(), sport_type, zone_type),
-        buckets,
+        .collect())
+}
+
+/// The sports of the chosen families, none meaning every sport (`None`).
+/// A family name is any sport in it, as `Ride` or `Run`, and a family the
+/// engine groups wider than its own list is whole through [`crate::sport::FAMILIES`].
+fn sports_of_families(families: &[String]) -> Option<Vec<&'static str>> {
+    if families.is_empty() {
+        return None;
+    }
+    let mut sports: Vec<&'static str> = Vec::new();
+    for (name, members) in crate::sport::FAMILIES {
+        if families.iter().any(|f| f == name) {
+            sports.extend(members.iter().copied());
+        }
+    }
+    Some(sports)
+}
+
+/// Zone time over the chosen sport families for `start_ts..=end_ts`, none
+/// chosen meaning every sport, with `bucket` ("day" or "week", anything else
+/// none) answering the same time per bucket. The names are the athlete's
+/// own when one family is chosen and a sport of it has settings.
+pub(crate) fn family_zone_distribution(
+    conn: &Connection,
+    families: &[String],
+    zone_type: &str,
+    start_ts: i64,
+    end_ts: i64,
+    bucket: &str,
+) -> Result<crate::FfiZoneDistribution, String> {
+    let sports = sports_of_families(families);
+    let sports_ref = sports.as_deref();
+    let prefix = match zone_type {
+        "power" => "power_z",
+        "hr" => "hr_z",
+        _ => {
+            return Ok(crate::FfiZoneDistribution {
+                seconds: Vec::new(),
+                shares: Vec::new(),
+                names: Vec::new(),
+                series: Vec::new(),
+            });
+        }
+    };
+    let columns = crate::persistence::fitness::ZONE_COLUMNS;
+    let sums = (1..=columns)
+        .map(|zone| format!("COALESCE(SUM({prefix}{zone}), 0)"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    let sport_clause = sports_ref.map_or_else(
+        || "1 = 1".to_string(),
+        |sports| format!("sport_type IN ({})", crate::sport::sql_list(sports)),
+    );
+    let query = format!(
+        "SELECT {sums} FROM activity_metrics
+         WHERE {sport_clause} AND date BETWEEN ?1 AND ?2"
+    );
+    let seconds: Vec<f64> = conn
+        .query_row(&query, params![start_ts, end_ts], |row| {
+            (0..columns).map(|zone| row.get(zone)).collect()
+        })
+        .map_err(|e| e.to_string())?;
+    let names = match (families, sports_ref) {
+        ([_], Some(sports)) => {
+            let settings = crate::persistence::fitness::sport_settings_from(conn);
+            sports
+                .first()
+                .map(|sport| zone_names(settings.as_deref(), sport, zone_type))
+                .unwrap_or_default()
+        }
+        _ => Vec::new(),
+    };
+    let series = match ZoneBucket::parse(bucket) {
+        Some(bucket) if bucket != ZoneBucket::Month => {
+            zone_buckets(conn, sports_ref, zone_type, start_ts, end_ts, bucket)?
+        }
+        _ => Vec::new(),
+    };
+    Ok(crate::FfiZoneDistribution {
+        shares: crate::persistence::fitness::whole_shares(&seconds),
+        seconds,
+        names,
+        series,
     })
 }
 
@@ -264,6 +423,7 @@ pub(crate) fn zone_distribution_named(
         shares: crate::persistence::fitness::whole_shares(&seconds),
         seconds,
         names: zone_names(settings.as_deref(), sport_type, zone_type),
+        series: Vec::new(),
     }
 }
 

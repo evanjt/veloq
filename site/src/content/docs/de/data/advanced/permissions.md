@@ -3,7 +3,7 @@ title: Berechtigungen
 description: Jede Berechtigung, die Veloq beim Telefon erfragt, wann es fragt und was ohne sie funktioniert.
 sidebar:
   order: 4
-translatedFrom: 5c148f5308cf4f5d0679137d876484fd3e098b12
+translatedFrom: cb12437316414079ad3f8146a965fc3b4d644c1f
 claims:
   - says: Veloq installs on iOS and Android versions from a floor set in the build.
     proof: app.json#deploymentTarget
@@ -11,6 +11,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -42,6 +44,17 @@ Veloq läuft auf dem iPhone ab {{fact os.iosMin}} und auf Android ab {{fact os.a
 | Face ID, Fingerabdruck oder PIN | Face ID oder Touch ID, sonst der Code | Fingerabdruck oder PIN | Du den Wiederherstellungsschlüssel zeigst oder Veloq bei eingeschalteter App-Sperre öffnest. Auf einem Telefon ohne Sperre wird nichts gefragt |
 
 Ein neueres iPhone kann außerdem für jede App auf dem Home-Bildschirm Face ID verlangen. Das ist die eigene Sperre des Telefons und von der [App-Sperre](../../../backup-and-privacy/app-lock/) von Veloq getrennt.
+
+## intervals.icu
+
+Das ist eine Berechtigung für dein intervals.icu-Konto, nicht für das Telefon. Die Anmeldung mit OAuth bittet um Lesezugriff auf Aktivitäten, Wellness, den Kalender und die Einstellungen und um nichts weiter.
+
+| Berechtigung | Wann gefragt | Wofür sie ist |
+|---|---|---|
+| Aktivitäten schreiben | Bei deiner ersten Aufzeichnung oder beim Schalter unten | Eine Aufzeichnung hochladen und Zuordnungen senden |
+| Kalender schreiben | Beim Einschalten von **{{label planExchange.switch}}** | Deine eigenen Planeinträge und Änderungen senden |
+
+Beide werden zusammen auf einer Seite gefragt, durch das Tippen auf den Schalter. Lehnst du Kalender schreiben ab, bleibt der Schalter aus. Lehnst du Aktivitäten schreiben ab, gehen die Einträge hinaus, und Zuordnungen bleiben in Veloq. Ein persönlicher API-Schlüssel hat beide schon und zeigt keine Seite. Siehe [Pläne austauschen](../../../sources/exchanging-plans/).
 
 ## Standort
 

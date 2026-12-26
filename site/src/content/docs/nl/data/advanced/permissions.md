@@ -3,7 +3,7 @@ title: Toestemmingen
 description: Elke toestemming die Veloq aan de telefoon vraagt, wanneer hij erom vraagt en wat hij doet zonder.
 sidebar:
   order: 4
-translatedFrom: 5c148f5308cf4f5d0679137d876484fd3e098b12
+translatedFrom: cb12437316414079ad3f8146a965fc3b4d644c1f
 claims:
   - says: Veloq installs on iOS and Android versions from a floor set in the build.
     proof: app.json#deploymentTarget
@@ -11,6 +11,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -42,6 +44,17 @@ Veloq draait op {{fact os.iosMin}} en nieuwer op iPhone, en op Android {{fact os
 | Face ID, vingerafdruk of pincode | Face ID of Touch ID, anders de toegangscode | Vingerafdruk of pincode | Je toont de herstelsleutel, of opent Veloq met App lock aan. Op een telefoon zonder slot wordt niets gevraagd |
 
 Een recente iPhone kan ook Face ID eisen voor elke app vanaf het beginscherm. Dat is het eigen slot van de telefoon en staat los van de [App lock](../../../backup-and-privacy/app-lock/) van Veloq.
+
+## intervals.icu
+
+Dit is toestemming op je intervals.icu-account, niet op de telefoon. Inloggen met OAuth vraagt om leestoegang tot activiteiten, welzijn, de agenda en instellingen, en om niets anders.
+
+| Toestemming | Gevraagd wanneer | Waarvoor |
+|---|---|---|
+| Activiteiten schrijven | Je eerste opname, of de schakelaar hieronder | Een opname uploaden en koppelingen versturen |
+| Agenda schrijven | **{{label planExchange.switch}}** aanzetten | Je eigen planitems en wijzigingen versturen |
+
+De twee worden samen gevraagd, op één pagina, door de tik op de schakelaar zelf. Agenda schrijven weigeren laat de schakelaar uit. Activiteiten schrijven weigeren verstuurt de items en houdt koppelingen in Veloq. Een persoonlijke API-sleutel heeft beide al en toont geen pagina. Zie [plannen uitwisselen](../../../sources/exchanging-plans/).
 
 ## Locatie
 

@@ -293,6 +293,12 @@ fn is_owed(conn: &Connection, activity_id: &str) -> SqlResult<bool> {
     .query_row(params![activity_id], |row| row.get(0))
 }
 
+/// Whether any activity is owed rows, so a climbing best may still be unmeasured.
+pub(crate) fn any_owed(conn: &Connection) -> SqlResult<bool> {
+    conn.prepare_cached(&format!("SELECT EXISTS (SELECT 1 {})", owed_from_sql()))?
+        .query_row([], |row| row.get(0))
+}
+
 /// How many activities are owed rows. Reads through any connection, so the
 /// climb curve can report it from the read pool.
 pub(crate) fn owed_count(conn: &Connection) -> SqlResult<u64> {

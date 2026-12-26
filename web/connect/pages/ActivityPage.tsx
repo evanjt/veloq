@@ -630,12 +630,7 @@ function HeaderBody(props: HeaderProps) {
   const { t } = useTranslation();
   const { run } = useSingleExport();
   const mark = sportMark(record?.sportType);
-  const source = sourceTextOf(
-    detailData?.provenance,
-    detailData?.suppliedParts,
-    t,
-    detailData?.filledSeries
-  );
+  const source = sourceTextOf(detailData?.placesSummary, t);
   const intervalsId = detailData?.intervalsId;
   const exportItems = activityExportItems({
     t,
@@ -1852,7 +1847,7 @@ export function ActivityRoute({ snapshot, route }: PageProps) {
         id,
         summary.data?.movingTime,
         unitSystemNow() === 'imperial',
-        sourceTextOf(detail?.provenance, detail?.suppliedParts, t, detail?.filledSeries),
+        sourceTextOf(detail?.placesSummary, t),
         t
       )}
       exercises={sets.data}

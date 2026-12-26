@@ -37,7 +37,7 @@ export function Tabs(props: {
   value?: string;
   onChange?: (id: string) => void;
   /** The tab an address that names none opens on, in place of the first. */
-  fallback?: string;
+  fallback?: string | undefined;
   /** A class the page names for its own layout rules; the kit's class stays. */
   className?: string;
   /** The tab labels stay on one line. */

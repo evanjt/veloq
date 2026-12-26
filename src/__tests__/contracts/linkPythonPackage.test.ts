@@ -21,7 +21,7 @@ describe('veloq Python package', () => {
     expect(copy).toBe(published);
   });
 
-  it('lists each method\'s parameters, so the package\'s help reads them from its own table', () => {
+  it("lists each method's parameters, so the package's help reads them from its own table", () => {
     const table = JSON.parse(readFileSync(join(PACKAGE, 'src/veloq/methods.json'), 'utf8')) as {
       methods: {
         name: string;

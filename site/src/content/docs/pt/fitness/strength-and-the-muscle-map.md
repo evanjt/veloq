@@ -3,7 +3,7 @@ title: Força e o mapa muscular
 description: O que a aba Força mostra, como ler o mapa muscular, o equilíbrio e a progressão, e como corrigir uma série que o relógio errou.
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ Toque num exercício para ver a sua melhor série, a sua repetição máxima (1R
 ## Quando o relógio errou
 
 Abra a atividade e depois **{{label activityDetail.tabs.exercises}}**. Selecione as séries com o nome errado, toque em **{{label strength.changeExercise}}** e escolha o certo. **{{label strength.revertCorrection}}** desfaz.
+
+Num treino de musculação que você gravou no Veloq com um relógio gravando junto, uma série cujas repetições ou peso diferem do arquivo do relógio mostra os números do relógio embaixo. Toque neles para ficar com eles. Até lá, a série mantém o que você registrou.
 
 ## Equipamento
 

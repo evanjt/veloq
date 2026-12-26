@@ -3,7 +3,7 @@ title: Fitness
 description: De tal, Veloq giver dig om din træning, og hvor hvert af dem kommer fra.
 sidebar:
   order: 3
-translatedFrom: 6086abf490a86dd77b68de726eb84dc2281f7365
+translatedFrom: 4b70f1050e5286af8ee0f1865fa65f7b282b7c3c
 claims:
   - says: Load, intensity, fitness, fatigue and form are intervals.icu's, and Veloq works none of them out on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
@@ -21,6 +21,7 @@ Fitness, træthed, form, dine bedste indsatser, dine tærskler og kortene i Inds
 - [Tærskler og profil](thresholds-and-profile/): din FTP, dine pulsværdier og zoner.
 - [Fanen Indsigt](insights/): hvad kortene er, og hvorfor lige dem.
 - [Styrke og muskelkortet](strength-and-the-muscle-map/): sæt, balance, progression og rettelse af et sæt.
+- [Planskærmen](the-plan-screen/): en uge planlagt ved siden af det gjorte, og hvordan du tilføjer til den.
 
 ## Detaljerne
 

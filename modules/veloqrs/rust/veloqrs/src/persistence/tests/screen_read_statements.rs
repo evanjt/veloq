@@ -452,19 +452,40 @@ fn insights_data_enriches_only_the_sections_it_keeps() {
     let mut small = sectioned(20);
     let mut large = sectioned(200);
 
-    let mut kept = 0;
+    let mut within_cut = 0;
+    let mut past_cut_unnamed: Vec<String> = Vec::new();
     let a = statements_in(&mut small, |e| {
         let data = e.insights_data(&params);
-        eprintln!(
-            "DBG {:?} {} {:?}",
-            data.sport_types,
-            data.section_count,
-            data.ranked_sections.len()
-        );
-        kept = data.ranked_sections.iter().map(|b| b.sections.len()).sum();
+        // Past the cut, the read keeps only a section a record card names.
+        let named: std::collections::HashSet<&str> = data
+            .recent_prs
+            .iter()
+            .map(|pr| pr.section_id.as_str())
+            .chain(
+                data.stale_pr_opportunities
+                    .iter()
+                    .map(|pr| pr.section_id.as_str()),
+            )
+            .collect();
+        for batch in &data.ranked_sections {
+            within_cut += batch.sections.len().min(params.ranked_limit as usize);
+            past_cut_unnamed.extend(
+                batch
+                    .sections
+                    .iter()
+                    .skip(params.ranked_limit as usize)
+                    .filter(|s| !named.contains(s.section_id.as_str()))
+                    .map(|s| s.section_id.clone()),
+            );
+        }
         consume(data);
     });
-    assert_eq!(kept, 5, "the cut keeps five sections");
+    assert_eq!(within_cut, 5, "the cut keeps five sections");
+    assert_eq!(
+        past_cut_unnamed,
+        Vec::<String>::new(),
+        "past the cut, only a section a card names is kept"
+    );
     let b = statements_in(&mut large, |e| consume(e.insights_data(&params)));
     assert!(
         b <= a,

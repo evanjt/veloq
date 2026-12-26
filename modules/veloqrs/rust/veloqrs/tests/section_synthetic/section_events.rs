@@ -667,3 +667,66 @@ fn a_moved_line_stores_the_passes_on_each_line_and_its_confirmations() {
     assert_eq!(summary.confirmed, Some(3));
     assert_eq!(summary.confirmations_needed, Some(3));
 }
+
+/// A ride of the trunk corridor `length_m` long.
+fn trunk_ride_of(length_m: f64, jitter_m: f64) -> Vec<GpsPoint> {
+    let mut pts = Vec::new();
+    let mut d = 0.0;
+    while d <= length_m {
+        pts.push(pt(d, jitter_m));
+        d += STEP_M;
+    }
+    pts
+}
+
+/// Scenario: fifteen rides stop 2,000 m up a corridor and forty ride on to
+/// 3,000 m, all in one sync, so the detector ends a section where the fifteen
+/// stop and starts another beyond.
+/// Expected behaviour: the section's screen read says its far end stops where
+/// the fifteen do, a terminus with fifteen stopping and forty carrying on, the
+/// next section named, and says nothing of its start.
+#[test]
+fn a_section_says_why_its_far_end_stops_where_it_does() {
+    let (mut engine, _dir) = fresh_engine();
+    let jitter = |i: usize, n: usize| (i as f64 - (n as f64 - 1.0) / 2.0) * 1.5;
+    let mut rides: Vec<LifecycleActivity> = (0..15)
+        .map(|i| {
+            act(
+                format!("short_{i:02}"),
+                i as i64,
+                trunk_ride_of(TRUNK_LEN_M, jitter(i, 15)),
+            )
+        })
+        .collect();
+    rides.extend((0..40).map(|i| {
+        act(
+            format!("long_{i:02}"),
+            20 + i as i64,
+            trunk_ride_of(TRUNK_LEN_M * 1.5, jitter(i, 40)),
+        )
+    }));
+    ingest_step(&mut engine, "mix", &refs(&rides));
+
+    let short = engine
+        .get_sections()
+        .iter()
+        .filter(|s| (s.distance_meters - TRUNK_LEN_M).abs() < 150.0)
+        .map(|s| s.id.clone())
+        .next()
+        .expect("corpus fault: no section stops where the fifteen do");
+    let detail = engine.section_detail_data(&short);
+    let end = detail
+        .end_reason
+        .unwrap_or_else(|| panic!("{short}: its far end gives no reason"));
+    assert_eq!(end.kind, "terminus");
+    assert_eq!(end.count, Some(15), "the rides that stop there");
+    assert_eq!(end.of, Some(40), "the rides that carry on past the join");
+    let next = end.neighbour.expect("the section beyond is named");
+    assert_ne!(next.id, short);
+    assert!(
+        detail
+            .start_reason
+            .is_none_or(|start| start.kind != "terminus"),
+        "{short}: the start is where every ride begins, not a terminus"
+    );
+}

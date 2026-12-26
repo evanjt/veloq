@@ -3,8 +3,10 @@ title: 通知
 description: Veloq 可以发送的消息，如何开启，以及哪些完全不需要服务器。
 sidebar:
   order: 7
-translatedFrom: 6587648572dbe7779773f9c7ca9e0d5390e719bf
+translatedFrom: 9a6b15eca663fc088a02ec6a4f9194a01e5c5f56
 claims:
+  - says: The plan reminder is one notification a day for the next 14 days, none for an empty day.
+    proof: src/features/settings/lib/planReminder/planReminder.ts
   - says: Finish on the Android notification of a strength workout stops it and opens its review, as Finish on the workout screen does.
     proof: src/features/recording/lib/endStrengthSession.ts
   - says: Activity notifications need a library with a source that announces a new activity, and a personal API key, files only and the demo have none.
@@ -40,6 +42,7 @@ Veloq 会发几种通知。大多数都可以关掉，有几种甚至完全不�
 - **录制进行中。** 录制时，Android 上是通知，iPhone 上是实时活动。点它就能回到录制界面。在 Android 上，活动有暂停、分圈和结束，力量训练有结束，点它会停止训练并打开回顾。
 - **录制被中断。** 如果 Android 在活动中关闭了 Veloq，会有一条通知提示你继续。
 - **休息结束。** 在力量训练中，一次休息结束时会提醒你，并带上下一组。
+- **今天的计划。** 每天的计划提醒，在你到 **{{label planReminder.pageTitle}}** 页面打开 **{{label planReminder.switch}}** 之前都是关的。它列出当天计划的训练和比赛，空的一天什么也不说。手机里存着接下来 14 天的提醒，所以你 14 天不打开 Veloq，提醒就会停下，直到你再次打开。它出现在 **{{label planReminder.channelName}}** 下。更多内容见[安排你的训练](../../fitness/planning/)。
 
 ## 发一条通知需要发送什么
 

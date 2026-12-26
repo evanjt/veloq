@@ -19,6 +19,10 @@ pub struct FfiFitnessScreenWindows {
     /// recorded in.
     /// Unit: epoch_second.
     pub now_wall_seconds: f64,
+    /// The sport families the year comparison sums, every sport when empty.
+    /// The weekly card and the other calendar parts do not follow it.
+    #[serde(default)]
+    pub families: Vec<FfiSportFamily>,
 }
 
 /// One total of a period against the same elapsed part of the period before,

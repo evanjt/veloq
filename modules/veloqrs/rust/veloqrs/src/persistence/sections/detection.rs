@@ -52,7 +52,7 @@ use std::sync::mpsc;
 use tracematch::{Bounds, RouteSignature};
 use tracematch::{MatchConfig, RouteGroup};
 
-use super::super::job_runs::{record_job_mark, record_keyed_job_run};
+use super::super::job_runs::{record_job_mark, record_keyed_job_run, record_keyed_job_run_detail};
 #[cfg(test)]
 use super::super::regroup::recompute_and_save_groups;
 use super::super::regroup::{GroupSave, HeldCatalogue, recompute_and_save_groups_for_detection};
@@ -517,11 +517,13 @@ fn settle_on_worker(
     progress.seal_checkpoints();
     // Off the lock: a 1,000-activity cache is about 13 MB to encode and every
     // reader used to wait it out inside the apply.
+    let prepare_started = std::time::Instant::now();
     let batch = batch.map(|(sections, update)| {
         let encoded = encode_cache_for_apply(update.as_ref());
         let prepared = replay_off_lock(install, &sections, update.as_ref());
         (sections, update, encoded, prepared)
     });
+    progress.note_phase("writing", prepare_started.elapsed().as_millis());
     // The run's key, and what the worker measured of it. A run that applies
     // writes its history row in the transaction that writes its changes; an
     // idle one writes it on its own below.
@@ -530,6 +532,7 @@ fn settle_on_worker(
         handled: activity_ids.len().try_into().unwrap_or(u32::MAX),
         unreadable: progress.unreadable_ids(),
         started_at: Some(progress.started_at),
+        phases: progress.phases(),
     };
     // Stamped with the install the run started against. A cancel is
     // cooperative, so a worker past its last check still arrives here after a
@@ -804,6 +807,7 @@ pub(crate) fn record_applied_run(
         handled,
         unreadable,
         started_at: Some(started_at),
+        phases: Vec::new(),
     };
     let job = run.job_run(&super::identity::SectionChangeCounts::default());
     if idle {
@@ -825,9 +829,19 @@ pub(crate) struct DetectionRun {
     pub(crate) unreadable: Vec<String>,
     /// When the run started, in epoch milliseconds.
     pub(crate) started_at: Option<i64>,
+    /// Where the run's time went, tokens from `PHASE_TOKENS`.
+    pub(crate) phases: Vec<(&'static str, u64)>,
 }
 
 impl DetectionRun {
+    /// What the run says beyond its counts: where its time went.
+    pub(crate) fn detail(&self) -> super::super::job_runs::RunDetail {
+        super::super::job_runs::RunDetail {
+            phases: self.phases.clone(),
+            ..Default::default()
+        }
+    }
+
     /// A detect applied in one call, which measures nothing of its pool: it
     /// starts now and handles what its save counts.
     pub(crate) fn applied_now() -> Self {
@@ -836,6 +850,7 @@ impl DetectionRun {
             handled: 0,
             unreadable: Vec::new(),
             started_at: Some(super::super::attempts::now_ms()),
+            phases: Vec::new(),
         }
     }
 
@@ -1143,7 +1158,7 @@ impl PersistentEngine {
     }
 
     /// Returns whether the row now holds `cache`.
-    fn persist_evidence_blob(
+    pub(super) fn persist_evidence_blob(
         &mut self,
         cache: &SectionEvidenceCache,
         folded_ids: &HashSet<String>,

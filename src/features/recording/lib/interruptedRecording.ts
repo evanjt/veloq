@@ -9,8 +9,6 @@ import { endLocationService } from './backgroundLocation';
 import { clearInterruptedRecordingNotice } from './recordingNotification';
 import { resumeRecordingBackup, settleSavedBackup } from './restoreRecordingBackup';
 import { clearRecordingBackup, loadRecordingBackup } from './storage/recordingBackup';
-import { useRecordingVisitStore } from '../stores/RecordingVisitStore';
-import { chooseAction } from '@/shared/ui/dialog';
 
 /**
  * Whether the battery line is drawn on this visit. A visit that raised a system
@@ -69,16 +67,53 @@ function canOpenBackup(backup: RecordingBackup): boolean {
 }
 
 /**
- * Offer back the ride an app kill interrupted. A session in memory owns the
- * backup file, so there is nothing to offer while one runs. The backup is
- * loaded before the alert so the alert can name it, and an unreadable file can
- * be neither named nor resumed, so it raises nothing and stays on disk. A
- * backup of a ride the library already holds is deleted instead of offered.
- * Later, Android back and a scrim tap close the alert and leave the backup and
- * its notice untouched, since the backup is the only copy of the ride and the
- * next launch offers it again.
+ * The interrupted ride the Record screen offers back as a card above its map. The
+ * card is the athlete's to answer or close: Later leaves the backup and its
+ * notice, and the next visit offers the ride again.
+ */
+export interface InterruptedOffer {
+  /** Names the ride and how much of it Discard would delete. */
+  message: string;
+  discard: () => void;
+  resume: () => Promise<void>;
+  /** Closes the card and keeps the backup and its notice for the next visit. */
+  later: () => void;
+}
+
+let offer: InterruptedOffer | null = null;
+const listeners = new Set<() => void>();
+
+function publishOffer(next: InterruptedOffer | null): void {
+  if (offer === next) return;
+  offer = next;
+  listeners.forEach((listener) => listener());
+}
+
+export function getInterruptedOffer(): InterruptedOffer | null {
+  return offer;
+}
+
+export function subscribeInterruptedOffer(listener: () => void): () => void {
+  listeners.add(listener);
+  return () => listeners.delete(listener);
+}
+
+/** Takes the card down without touching the backup, as leaving the screen does. */
+export function withdrawInterruptedOffer(): void {
+  publishOffer(null);
+}
+
+/**
+ * Offer back the ride an app kill interrupted, as a card on the Record screen
+ * and never a dialog: nobody asked for it, and the backup is safe unanswered. A
+ * session in memory owns the backup file, so there is nothing to offer while
+ * one runs. The backup is loaded before the card so the card can name it, and
+ * an unreadable file can be neither named nor resumed, so it offers nothing and
+ * stays on disk. A backup of a ride the library already holds is deleted
+ * instead of offered.
  */
 export async function promptInterruptedRecording(): Promise<void> {
+  withdrawInterruptedOffer();
   if (useRecordingStore.getState().status !== 'idle') return;
   if (!useAuthStore.getState().isAuthenticated) return;
   const backup = await loadRecordingBackup();
@@ -89,35 +124,29 @@ export async function promptInterruptedRecording(): Promise<void> {
   }
   if (!canOpenBackup(backup)) return;
 
-  const t = i18n.t.bind(i18n);
-  const visit = useRecordingVisitStore.getState();
+  const visit = useRecordingStore.getState();
   visit.setInterruptedHeld(true);
-  chooseAction({
-    title: t('recording.resumePrevious'),
+  const offered: InterruptedOffer = {
     message: interruptedRecordingMessage(backup),
-    cancelLabel: t('recording.resumeLater'),
-    actions: [
-      {
-        label: t('recording.discard'),
-        destructive: true,
-        onPress: () => {
-          if (!canOpenBackup(backup)) return;
-          void clearRecordingBackup(backup.athleteId, backup);
-          void endLocationService();
-          clearInterruptedRecordingNotice();
-          visit.setInterruptedHeld(false);
-        },
-      },
-      {
-        label: t('recording.controls.resume'),
-        onPress: async () => {
-          if (!canOpenBackup(backup)) return;
-          const route = await resumeRecordingBackup();
-          if (!route) return;
-          visit.setInterruptedHeld(false);
-          navigateTo(route);
-        },
-      },
-    ],
-  });
+    discard: () => {
+      if (offer === offered) withdrawInterruptedOffer();
+      if (!canOpenBackup(backup)) return;
+      void clearRecordingBackup(backup.athleteId, backup);
+      void endLocationService();
+      clearInterruptedRecordingNotice();
+      visit.setInterruptedHeld(false);
+    },
+    resume: async () => {
+      if (offer === offered) withdrawInterruptedOffer();
+      if (!canOpenBackup(backup)) return;
+      const route = await resumeRecordingBackup();
+      if (!route) return;
+      visit.setInterruptedHeld(false);
+      navigateTo(route);
+    },
+    later: () => {
+      if (offer === offered) withdrawInterruptedOffer();
+    },
+  };
+  publishOffer(offered);
 }

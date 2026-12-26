@@ -3,7 +3,7 @@ title: Umbrales y perfil
 description: De dónde saca Veloq tu FTP, tus frecuencias cardíacas y tu ritmo de umbral, y qué pasa cuando nadie da una cifra.
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloq los toma de tus fuentes. No los escribes en Veloq. Abre **{{label threshol
 {{walk settings-thresholds}}
 
 Abre **{{label thresholds.changes.title}}** arriba de la página para ver una lista con fechas de cada cambio de tu FTP, frecuencia cardíaca de umbral, frecuencia cardíaca máxima y ritmo de umbral, agrupada por deporte y con lo más nuevo primero. Un cambio abre la actividad que lo trajo primero. Cuando algunas actividades no están descargadas, la lista avisa de que pueden faltar cambios anteriores.
+
+La primera actividad puntuada con un FTP, una frecuencia cardíaca de umbral o una frecuencia cardíaca máxima que cambiaron lo dice bajo **{{label activity.places.changes.scored.title}}** en su hoja **{{label activity.places.title}}**. Da la cifra y la anterior, y nada más.
 
 ## Qué hay en la página
 

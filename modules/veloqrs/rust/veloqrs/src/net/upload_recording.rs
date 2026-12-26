@@ -149,6 +149,11 @@ pub(crate) trait Uplink {
         manual: Option<&ManualEntry>,
         external_id: &str,
     ) -> FfiCallOutcome;
+    /// Look on the target for a lift that overlaps `ride`, which a watch
+    /// recorded of the same session. `Ok` with a reference is that lift,
+    /// `Ok` with none says the target holds none, and anything else is no
+    /// answer.
+    fn find_overlapping_lift(&self, ride: &FfiRecordingEntry, wall: (i64, i64)) -> FfiCallOutcome;
 }
 
 /// The uplink the app runs: the held credential and the shared transport.
@@ -265,6 +270,39 @@ impl Uplink for Live {
             move |listed| landed_match(&ride_id, manual.as_ref(), listed),
         ))
     }
+
+    fn find_overlapping_lift(&self, ride: &FfiRecordingEntry, wall: (i64, i64)) -> FfiCallOutcome {
+        let (oldest, newest) = search_window(ride, None);
+        crate::runtime::block_on(crate::net::sync::find_landed_activity(
+            ride.athlete_id.clone(),
+            oldest,
+            newest,
+            move |listed| overlapping_lift(wall, listed),
+        ))
+    }
+}
+
+/// The lift among `listed` that runs over the span `wall` (local start and
+/// length, in seconds), which a watch recorded of the session the phone did.
+fn overlapping_lift(wall: (i64, i64), listed: &[ListedUpload]) -> Option<String> {
+    let (start, length) = wall;
+    listed
+        .iter()
+        .find(|a| {
+            a.sport.as_deref() == Some("WeightTraining")
+                && a.start_local
+                    .as_deref()
+                    .and_then(|at| {
+                        chrono::NaiveDateTime::parse_from_str(at.get(..19)?, "%Y-%m-%dT%H:%M:%S")
+                            .ok()
+                    })
+                    .map(|at| at.and_utc().timestamp())
+                    .is_some_and(|at| {
+                        at >= start - crate::persistence::ride_identity::START_TOLERANCE_SECS
+                            && at <= start + length
+                    })
+        })
+        .map(|a| a.upstream_ref.clone())
 }
 
 mod naming;
@@ -426,6 +464,10 @@ fn upload_ride_under(
         return FfiUploadResult::bare(O::OtherAthlete);
     }
 
+    if let Some(result) = hold_gate(install, &ride, manual, uplink, now_ms) {
+        return result;
+    }
+
     // A ride that landed or began sending since the athlete asked is not sent
     // again; the athlete hears how that run ends instead.
     if manual && !moved(install, id, UploadTransition::Requeue, now_ms()) {
@@ -527,6 +569,87 @@ fn upload_ride_under(
     );
     flight.land(&result);
     result
+}
+
+/// What a lift a watch followed owes before its own file goes up: its wait for
+/// the watch's copy. `None` says to go on and send. The athlete's own word
+/// skips the wait. When the wait has ended, intervals.icu is asked once for a
+/// lift over the same span: one there is the watch's, so the upload closes
+/// under it and nothing is sent. With none there the wait lapsed, and the
+/// lifts that follow go at once until a copy next arrives.
+fn hold_gate(
+    install: u64,
+    ride: &FfiRecordingEntry,
+    manual: bool,
+    uplink: &dyn Uplink,
+    now_ms: &dyn Fn() -> i64,
+) -> Option<FfiUploadResult> {
+    use FfiUploadOutcome as O;
+
+    let key = ride
+        .engine_activity_id
+        .clone()
+        .unwrap_or_else(|| crate::persistence::recordings::provisional_activity_id(&ride.id));
+    let until = under(install, |e| {
+        crate::persistence::ride_uploads::hold_until(&e.db, &key)
+    })
+    .and_then(Result::ok)
+    .flatten()?;
+    if manual {
+        under(install, |e| {
+            crate::persistence::ride_uploads::clear_hold(&e.db, &key)
+        });
+        return None;
+    }
+    if now_ms() < until {
+        return Some(FfiUploadResult::bare(O::NotStarted));
+    }
+    if !uplink.writes().listing {
+        under(install, |e| settle_lapse(e, &key));
+        return None;
+    }
+    let wall = under(install, |e| {
+        e.db.query_row(
+            "SELECT start_local, elapsed_secs FROM ride_identity WHERE activity_id = ?1",
+            [&key],
+            |row| Ok((row.get::<_, i64>(0)?, row.get::<_, i64>(1)?)),
+        )
+        .ok()
+    })
+    .flatten()
+    .unwrap_or((
+        (ride.start_time / 1000.0) as i64,
+        ride.duration_seconds as i64,
+    ));
+    let found = uplink.find_overlapping_lift(ride, wall);
+    if found.kind != FfiCallKind::Ok {
+        return Some(FfiUploadResult::with(
+            O::Network,
+            "the watch's copy could not be looked for".to_string(),
+        ));
+    }
+    match found.id {
+        Some(held) => {
+            let closed = under(install, |e| {
+                crate::persistence::ride_uploads::close_as_held(&e.db, &key, &held, now_ms())
+            });
+            if !matches!(closed, Some(Ok(true))) {
+                return Some(FfiUploadResult::bare(O::NotStarted));
+            }
+            Some(FfiUploadResult::held())
+        }
+        None => {
+            under(install, |e| settle_lapse(e, &key));
+            None
+        }
+    }
+}
+
+/// Note that the wait ended with no copy: the upload goes now and so do the
+/// lifts after it, until a copy arrives.
+fn settle_lapse(e: &crate::persistence::PersistentEngine, key: &str) {
+    let _ = crate::persistence::ride_uploads::clear_hold(&e.db, key);
+    let _ = crate::persistence::ride_uploads::set_hold_lapsed(&e.db, true);
 }
 
 /// The rides a run has begun and not yet settled, each with whoever is waiting

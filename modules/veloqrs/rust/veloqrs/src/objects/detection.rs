@@ -1069,6 +1069,7 @@ mod tests {
             held_out: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
+            held_lines: None,
         };
 
         persist_checkpoint_with(install, &progress, checkpoint, || {
@@ -1100,6 +1101,7 @@ mod tests {
             held_out: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
+            held_lines: None,
         };
 
         persist_checkpoint(install, &progress, checkpoint);
@@ -1125,6 +1127,7 @@ mod tests {
             held_out: std::collections::HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
+            held_lines: None,
         };
 
         let progress = crate::persistence::SectionDetectionProgress::new();
@@ -1165,6 +1168,7 @@ mod tests {
                 held_out: std::collections::HashSet::new(),
                 checkpoint: true,
                 boundaries: Vec::new(),
+                held_lines: None,
             }
         }
 

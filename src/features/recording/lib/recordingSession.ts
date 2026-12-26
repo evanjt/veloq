@@ -21,6 +21,7 @@ import {
   updateRecordingNotification,
 } from './recordingNotification';
 import { sessionGuidanceCue } from './guidanceCue';
+import { readStepVibrate, stepBoundaries, vibrateIosForStep } from './stepCue';
 import { followChosenRoute } from './routeFollowing';
 import { getGpsWatchOptions } from './gpsConfig';
 import { ingestFix } from './fixIngestion';
@@ -41,6 +42,7 @@ import {
   refreshLiveActivity,
 } from './liveActivity/controller';
 import type { RecordingMode, RecordingStatus } from '../types';
+import type { WorkoutFollow } from './planFollow';
 
 /** What a session asks of the sensors: hold and connect them as it starts, let go as it ends. */
 export interface SensorSessionPort {
@@ -392,6 +394,23 @@ function stopSampling(): void {
   stopBackgroundLocation().catch((e) => log.error('Failed to stop background location:', e));
 }
 
+/**
+ * A followed step that ends closes a lap at its own boundary, whether or not the athlete wants the
+ * buzz. An update that crossed steps asks for one vibration, not one each. A restore or a resume
+ * moves no step through here, since the subscription starts after the state is read.
+ */
+function closeStepLaps(workout: WorkoutFollow | null, previous: WorkoutFollow | null): void {
+  if (!workout || !previous) return;
+  const boundaries = stepBoundaries(previous.follow, workout.follow);
+  if (boundaries.length === 0) return;
+  const store = useRecordingStore.getState();
+  for (const at of boundaries) store.addLap(at);
+  if (!readStepVibrate()) return;
+  sessionGuidanceCue.requestVibration();
+  updateRecordingNotification();
+  void vibrateIosForStep(AppState.currentState === 'active');
+}
+
 function startSession(): void {
   if (running) return;
   running = true;
@@ -417,6 +436,7 @@ function startSession(): void {
         // wrong the moment either changes rather than at the next fix.
         updateRecordingNotification();
       }
+      if (state.workout !== previous.workout) closeStepLaps(state.workout, previous.workout);
       // A pause has to reach the card now. Waiting out the tick leaves a lock
       // screen counting up through a stop the rider has already made.
       if (state.status !== previous.status) refreshLiveActivity();

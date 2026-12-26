@@ -30,6 +30,10 @@ class LiftApp extends Application.AppBase {
                     FieldVersion.VALUE, :version, null));
                 return [empty, new WatchUi.Menu2InputDelegate()];
             }
+            if (!field.inLift()) {
+                if (field.mWorkout != null) { LiftMenu.addFollowing(empty); }
+                empty.addItem(LiftMenu.planItem());
+            }
             empty.addItem(LiftMenu.statusItem());
             empty.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.Version) as String,
                 FieldVersion.VALUE, :version, null));

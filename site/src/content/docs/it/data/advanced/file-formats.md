@@ -3,7 +3,7 @@ title: File che Veloq legge e scrive
 description: Il formato di un'esportazione della libreria, come Veloq distingue un archivio dall'altro, cosa contiene un'esportazione GPX o FIT, e quali file di back-up accetta un ripristino.
 sidebar:
   order: 2
-translatedFrom: 0e710359ee8eb1891fb1565d0cc25f1b1f1335a2
+translatedFrom: ba6856ba2214bb69ed896aba5467a3c789cb74c9
 claims:
   - says: A library export comes in two forms, open files that any unzip tool reads and sealed objects that need the recovery key.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LibraryExportForm
@@ -95,7 +95,7 @@ Su un iPhone il file va al foglio di condivisione. Su Android scegli Condividi o
 | `.veloq` | Il back-up più vecchio, un file JSON di impostazioni | Una `{` |
 | `.veloqdb` | Una copia del database, convertita al ripristino | L'intestazione SQLite |
 
-Un singolo file ripristinato da solo porta nomi, sezioni e impostazioni. Le attività arrivano dai file accanto, quindi ripristina da una destinazione, tramite **{{label backup.history}}**, per riaverle.
+Un singolo file ripristinato da solo porta nomi, sezioni e impostazioni. Le attività arrivano dai file accanto, quindi configura la destinazione da cui viene, sotto **{{label backup.sectionDestinations}}**, poi ripristinalo tramite **{{label backup.history}}**, per riaverle.
 
 Un file `.veloqdb` è una copia del database, e le sue attività non fanno parte del ripristino. Con intervals.icu collegato si scaricano di nuovo da lì, quindi tieni il file finché non sono tornate. Senza intervals.icu non vengono portate dentro per niente, e il ripristino lo dice.
 

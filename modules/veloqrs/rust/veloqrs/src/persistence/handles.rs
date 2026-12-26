@@ -330,6 +330,7 @@ pub fn clear_all_background(heatmap_tiles_dir: Option<String>) -> ClearHandle {
         let result = wipe_with_persistent_engine_for(install, |engine| {
             let in_force = engine.heatmap_tiles_path().map(std::path::PathBuf::from);
             engine.clear().map_err(|e| format!("{}", e))?;
+            super::session_mark::library_wiped(&engine.db_path);
             read_pool::release_for_wipe();
             // The rows are gone once `clear` commits. A scrub that fails
             // leaves the old bytes in free pages, which no read reaches, so

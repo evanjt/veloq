@@ -3,7 +3,7 @@ title: Schwellenwerte und Profil
 description: Woher deine FTP, Herzfrequenzen und Zonen kommen, wessen Wert zählt und was angezeigt wird, wenn niemand einen angegeben hat.
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloq übernimmt diese aus deinen Quellen. Du tippst sie nicht in Veloq ein. Öf
 {{walk settings-thresholds}}
 
 Öffne oben auf der Seite **{{label thresholds.changes.title}}** für eine datierte Liste jeder Änderung deiner FTP, Schwellenherzfrequenz, maximalen Herzfrequenz und deines Schwellentempos, nach Sportart gruppiert und die neueste zuerst. Eine Änderung öffnet die Aktivität, die sie zuerst trug. Wenn manche Aktivitäten nicht heruntergeladen sind, sagt die Liste, dass frühere Änderungen fehlen können.
+
+Die erste Aktivität, die gegen eine geänderte FTP, Schwellenherzfrequenz oder maximale Herzfrequenz gewertet wurde, sagt das unter **{{label activity.places.changes.scored.title}}** in ihrem Blatt **{{label activity.places.title}}**. Es nennt den Wert und den davor, und nicht mehr.
 
 ## Was darauf steht
 

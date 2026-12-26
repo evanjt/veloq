@@ -18,6 +18,7 @@
 
 use rusqlite::{Connection, OptionalExtension, params};
 
+use super::history::{Change, write_on};
 use crate::types::ActivityMetrics;
 
 /// The longest a name may be, in characters after it is trimmed.
@@ -94,7 +95,54 @@ impl ActivityEdit {
 #[uniffi(name = "FfiActivityEdits")]
 pub struct ActivityEdits {
     pub edited: ActivityEdit,
+    /// Each edit the athlete or a pairing made, newest first. Filled by the
+    /// screen read only; empty everywhere else.
+    pub changes: Vec<ActivityEditChange>,
     pub source: ActivityEdit,
+    /// When the edit was last written, in epoch seconds. `None` with no edit.
+    /// Unit: epoch_second.
+    pub edited_at: Option<f64>,
+    /// Whether a paired lift set the sport, not the athlete.
+    pub joined: bool,
+}
+
+/// Who made an edit, as its history row names them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Editor {
+    /// The athlete on the phone, or what they typed when they saved a recording.
+    Athlete,
+    /// The athlete on a linked computer.
+    Linked,
+    /// A paired lift that set or cleared the sport.
+    Pairing,
+}
+
+impl Editor {
+    fn token(self) -> &'static str {
+        match self {
+            Editor::Athlete => "athlete",
+            Editor::Linked => "linked",
+            Editor::Pairing => "pairing",
+        }
+    }
+}
+
+/// One edit made to an activity, as the edit sheet names it.
+#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiActivityEditChange")]
+pub struct ActivityEditChange {
+    /// When the change was noticed, in epoch seconds.
+    /// Unit: epoch_second.
+    pub at: f64,
+    /// The field changed: `name`, `sport`, `description` or `rpe`.
+    pub field: String,
+    /// The value the athlete saw before, `None` when it had none.
+    pub before: Option<String>,
+    /// The value the athlete sees after, `None` when it has none.
+    pub after: Option<String>,
+    /// Who made it: `athlete`, `linked` or `pairing`.
+    pub actor: String,
 }
 
 /// Lay what the athlete typed at save onto the row a recording joined, as
@@ -136,7 +184,14 @@ pub(crate) fn lay_typed(
         return Ok(ActivityEdit::default());
     }
     let now = chrono::Utc::now().timestamp();
-    write(conn, activity_id, &merged, &ActivityEdit::default(), now)?;
+    write(
+        conn,
+        activity_id,
+        &merged,
+        &ActivityEdit::default(),
+        now,
+        Some(Editor::Athlete),
+    )?;
     settle_metrics_row(conn, activity_id)?;
     Ok(filled)
 }
@@ -199,7 +254,8 @@ pub fn of(conn: &Connection, activity_id: &str) -> rusqlite::Result<ActivityEdit
     let row = conn
         .query_row(
             "SELECT name, sport, description, rpe,
-                    source_name, source_sport, source_description, source_rpe
+                    source_name, source_sport, source_description, source_rpe,
+                    edited_at, joined
              FROM activity_edits WHERE activity_id = ?1",
             [activity_id],
             |row| {
@@ -210,12 +266,15 @@ pub fn of(conn: &Connection, activity_id: &str) -> rusqlite::Result<ActivityEdit
                         description: row.get(2)?,
                         rpe: row.get(3)?,
                     },
+                    changes: Vec::new(),
                     source: ActivityEdit {
                         name: row.get(4)?,
                         sport: row.get(5)?,
                         description: row.get(6)?,
                         rpe: rpe_of(number(row.get_ref(7)?)),
                     },
+                    edited_at: Some(row.get::<_, i64>(8)? as f64),
+                    joined: row.get(9)?,
                 })
             },
         )
@@ -225,8 +284,32 @@ pub fn of(conn: &Connection, activity_id: &str) -> rusqlite::Result<ActivityEdit
     }
     Ok(ActivityEdits {
         edited: ActivityEdit::default(),
+        changes: Vec::new(),
         source: body_values(conn, activity_id)?.unwrap_or_default(),
+        edited_at: None,
+        joined: false,
     })
+}
+
+/// `of` with the edits made to the activity's rides, for the screen that
+/// shows them. Every other reader takes `of`, which leaves the history out.
+pub fn of_with_changes(conn: &Connection, activity_id: &str) -> rusqlite::Result<ActivityEdits> {
+    let mut edits = of(conn, activity_id)?;
+    edits.changes = super::history::edit_rows_of(conn, activity_id)?
+        .into_iter()
+        .filter_map(|row| {
+            let at = chrono::NaiveDateTime::parse_from_str(&row.at, "%Y-%m-%d %H:%M:%S").ok()?;
+            let change = row.change;
+            Some(ActivityEditChange {
+                at: at.and_utc().timestamp() as f64,
+                field: change.field.unwrap_or_default(),
+                before: change.before_value,
+                after: change.after_value,
+                actor: change.actor.unwrap_or_else(|| "athlete".to_string()),
+            })
+        })
+        .collect();
+    Ok(edits)
 }
 
 /// The part of the athlete's edit that an upload of `ride` still carries.
@@ -346,14 +429,18 @@ pub(crate) struct Settled {
 ///
 /// `carried` is the source's values the caller already holds for the row, used
 /// only when the row starts here: a field it leaves `None` is read from the
-/// stored body instead.
+/// stored body instead. `by` names who made the change, and each field whose
+/// value the athlete sees change is written to the history. `None` writes no
+/// history, which is a restore: the backup carries its history rows.
 pub(crate) fn write(
     conn: &Connection,
     activity_id: &str,
     edit: &ActivityEdit,
     carried: &ActivityEdit,
     edited_at: i64,
+    by: Option<Editor>,
 ) -> rusqlite::Result<Settled> {
+    let before = of(conn, activity_id)?;
     let prior = conn
         .query_row(
             "SELECT name, sport FROM activity_edits WHERE activity_id = ?1",
@@ -426,7 +513,67 @@ pub(crate) fn write(
             [activity_id],
         )?;
     }
+    if let Some(by) = by {
+        note_changes(conn, activity_id, &before, &of(conn, activity_id)?, by)?;
+    }
     Ok(settled)
+}
+
+/// The value each field reads as the athlete sees it: their own, else the
+/// source's.
+fn seen(edits: &ActivityEdits) -> ActivityEdit {
+    ActivityEdit {
+        name: edits.edited.name.clone().or_else(|| edits.source.name.clone()),
+        sport: edits.edited.sport.clone().or_else(|| edits.source.sport.clone()),
+        description: edits
+            .edited
+            .description
+            .clone()
+            .or_else(|| edits.source.description.clone()),
+        rpe: edits.edited.rpe.or(edits.source.rpe),
+    }
+}
+
+/// Write a history row for each field whose seen value changed, inside the
+/// caller's transaction. Clearing a field writes its change back to the
+/// source's value, which is what the athlete now sees.
+fn note_changes(
+    conn: &Connection,
+    activity_id: &str,
+    before: &ActivityEdits,
+    after: &ActivityEdits,
+    by: Editor,
+) -> rusqlite::Result<()> {
+    let (was, now) = (seen(before), seen(after));
+    let fields = [
+        ("name", was.name, now.name),
+        ("sport", was.sport, now.sport),
+        ("description", was.description, now.description),
+        (
+            "rpe",
+            was.rpe.map(|rpe| rpe.to_string()),
+            now.rpe.map(|rpe| rpe.to_string()),
+        ),
+    ];
+    for (field, before_value, after_value) in fields {
+        if before_value == after_value {
+            continue;
+        }
+        write_on(
+            conn,
+            None,
+            &Change {
+                activity_id: activity_id.to_string(),
+                event: "edited".to_string(),
+                field: Some(field.to_string()),
+                before_value,
+                after_value,
+                actor: Some(by.token().to_string()),
+                ..Change::default()
+            },
+        )?;
+    }
+    Ok(())
 }
 
 /// Place an edit a record restore carries, unless this library holds a later
@@ -454,7 +601,7 @@ pub(crate) fn place(
     if held.is_some_and(|held| held > edited_at) {
         return Ok(());
     }
-    write(conn, activity_id, edit, source, edited_at)?;
+    write(conn, activity_id, edit, source, edited_at, None)?;
     if joined && edit.sport.is_some() {
         conn.execute(
             "UPDATE activity_edits SET joined = 1 WHERE activity_id = ?1",
@@ -507,7 +654,14 @@ pub(crate) fn join_sport(conn: &Connection, key: &str) -> rusqlite::Result<()> {
         ..edits.edited
     };
     let now = chrono::Utc::now().timestamp();
-    write(conn, key, &edit, &ActivityEdit::default(), now)?;
+    write(
+        conn,
+        key,
+        &edit,
+        &ActivityEdit::default(),
+        now,
+        Some(Editor::Pairing),
+    )?;
     conn.execute(
         "UPDATE activity_edits SET joined = 1 WHERE activity_id = ?1",
         [key],
@@ -563,7 +717,14 @@ pub(crate) fn release_joined_sport(conn: &Connection, key: &str) -> rusqlite::Re
         ..edits.edited
     };
     let now = chrono::Utc::now().timestamp();
-    let settled = write(conn, key, &edit, &ActivityEdit::default(), now)?;
+    let settled = write(
+        conn,
+        key,
+        &edit,
+        &ActivityEdit::default(),
+        now,
+        Some(Editor::Pairing),
+    )?;
     if let Some(sport) = settled.sport {
         conn.execute(
             "UPDATE activity_metrics SET sport_type = ?2 WHERE activity_id = ?1",
@@ -703,6 +864,18 @@ impl crate::persistence::PersistentEngine {
         fields: Option<&[ActivityEditField]>,
         edit: &ActivityEdit,
     ) -> Result<(), String> {
+        self.set_activity_edit_by(activity_id, fields, edit, Editor::Athlete)
+    }
+
+    /// Like [`Self::set_activity_edit_fields`], and names `by` as who made the
+    /// change in the activity's history.
+    pub(crate) fn set_activity_edit_by(
+        &mut self,
+        activity_id: &str,
+        fields: Option<&[ActivityEditField]>,
+        edit: &ActivityEdit,
+        by: Editor,
+    ) -> Result<(), String> {
         let now = chrono::Utc::now().timestamp();
         crate::persistence::begin_write_txn(&self.db).map_err(|e| e.to_string())?;
         let edit = match self.edit_to_store(activity_id, fields, edit) {
@@ -716,7 +889,14 @@ impl crate::persistence::PersistentEngine {
             let sport_before =
                 crate::persistence::activities::pooled::metrics_of(&self.db, activity_id)
                     .map(|m| m.sport_type);
-            let settled = write(&self.db, activity_id, &edit, &ActivityEdit::default(), now)?;
+            let settled = write(
+                &self.db,
+                activity_id,
+                &edit,
+                &ActivityEdit::default(),
+                now,
+                Some(by),
+            )?;
             let Some(mut metrics) =
                 crate::persistence::activities::pooled::metrics_of(&self.db, activity_id)
             else {

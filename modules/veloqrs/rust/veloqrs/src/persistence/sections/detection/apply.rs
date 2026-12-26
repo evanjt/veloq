@@ -47,7 +47,13 @@ impl PersistentEngine {
         if prepared.is_none() && self.take_idle_batch(&sections) {
             if let Some(run) = run {
                 let counts = super::super::identity::SectionChangeCounts::default();
-                record_keyed_job_run(&self.db, &run.job_run(&counts), run.started_at, &run.key);
+                record_keyed_job_run_detail(
+                    &self.db,
+                    &run.job_run(&counts),
+                    run.started_at,
+                    &run.key,
+                    &run.detail(),
+                );
             }
             return Ok(());
         }
@@ -79,6 +85,7 @@ impl PersistentEngine {
             raw: raw_for_convergence,
             arrived,
             adoptions,
+            ends,
         } = applied;
         // A section whose every portion belongs to an activity the pool no
         // longer holds gets zero junction rows, so no trigger fires and it renders
@@ -126,7 +133,7 @@ impl PersistentEngine {
             run,
             arrived: &arrived,
         });
-        match self.save_sections_over(&events, &adoptions, &old_sections, keyed.as_ref()) {
+        match self.save_sections_over(&events, &adoptions, &ends, &old_sections, keyed.as_ref()) {
             Ok(()) => {
                 // The prior catalogue and registry hold the payloads the new
                 // ones carried over, so they go before any edit below, which
@@ -262,9 +269,11 @@ impl PersistentEngine {
             .unwrap_or_default();
         self.apply_pool = update.as_ref().map(|u| u.pool.clone());
         self.apply_held_out = update.as_ref().map(|u| u.held_out.clone());
+        self.apply_held_lines = update.as_ref().and_then(|u| u.held_lines.clone());
         let saved = self.apply_sections_save_prepared(sections, prepared, run);
         self.apply_pool = None;
         self.apply_held_out = None;
+        self.apply_held_lines = None;
         self.boundary_records.clear();
         match saved {
             Ok(()) => {

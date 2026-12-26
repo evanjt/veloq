@@ -533,6 +533,12 @@
     "two-sources",
     "added-source"
   ],
+  "watch-import": [
+    "needs-tap",
+    "ready",
+    "reading",
+    "preparing-slow"
+  ],
   "wellness-connector-order": [
     "two-connectors"
   ],

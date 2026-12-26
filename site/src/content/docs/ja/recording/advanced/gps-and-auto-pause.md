@@ -3,7 +3,7 @@ title: GPS とオートポーズ
 description: スマホにどのくらいの頻度で位置を求めるか、どの位置を残すか、停止がいつ一時停止になるか。
 sidebar:
   order: 1
-translatedFrom: 1fae2ac87c0ff122d44c019bead5f7864d3a342a
+translatedFrom: 92cd0d08883ab58c271969e4d53eb0f409b7dd02
 claims:
   - says: The three presets differ in the accuracy asked of the phone and the time between fixes, and none has a distance filter.
     proof: src/features/recording/lib/gpsConfig.ts#GPS_MODE_OPTIONS
@@ -21,10 +21,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -40,7 +40,7 @@ claims:
 ---
 GPS のアクティビティは、測位の並びです。1 つ 1 つが、時刻と、たいていは精度を持つ位置です。このページでは、Veloq が測位をどのくらいの頻度で求め、どれを残し、停止がいつ一時停止になるかを説明します。
 
-ほとんどの設定は **{{label recording.settings}}** の **{{label recording.settingsGps}}** と **{{label recording.settingsAutoPause}}** のグループにあります。
+ほとんどの設定は **{{label recording.settings}}** の **{{label recording.settingsGps}}** と **{{label recording.settingsAutoPause}}** のグループにあります。精度フィルター、自動一時停止の遅れ、速度のしきい値は、ページの最後の 1 行の **{{label recording.fineTuning}}** の奥にあり、どれか 1 つを変えるまでは **{{label recording.fineTuningDefault}}** と表示されます。
 
 ## スマホにどのくらいの頻度で求めるか
 
@@ -58,7 +58,7 @@ GPS のアクティビティは、測位の並びです。1 つ 1 つが、時�
 
 次のような測位は捨てられます。
 
-- **ゆるすぎるもの。** **{{label recording.accuracyFilter}}** より精度が低いもの。変更するまでは {{fact recording.accuracyDefaultMetres}} m です。{{fact recording.accuracyBoundsMetres.min}} から {{fact recording.accuracyBoundsMetres.max}} m まで、5 m 刻み（ヤード・ポンド法なら 15 ft 刻み）で設定できます。<!-- figure: the stepper's step in src/app/recording-settings.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> 精度の数値を持たない測位は、ゆるいと言える材料がないので残します。{{fact recording.gpsGoodMetres}} m より良い測位は、信号インジケーターで良い測位として数えられます。
+- **ゆるすぎるもの。** **{{label recording.accuracyFilter}}** より精度が低いもの。変更するまでは {{fact recording.accuracyDefaultMetres}} m です。{{fact recording.accuracyBoundsMetres.min}} から {{fact recording.accuracyBoundsMetres.max}} m まで、5 m 刻み（ヤード・ポンド法なら 15 ft 刻み）で設定できます。<!-- figure: the stepper's step in src/features/recording/screens/RecordingSettingsScreen.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> 精度の数値を持たない測位は、ゆるいと言える材料がないので残します。{{fact recording.gpsGoodMetres}} m より良い測位は、信号インジケーターで良い測位として数えられます。
 - **アクティビティの開始より前の日付のもの。** スマホが以前や別の場所から覚えていた位置です。
 - **最後に残した測位より新しくないもの。** アプリが画面から離れる頃には、フォアグラウンドの監視もバックグラウンドのタスクも届けることがあり、使うのは新しいほうだけです。
 - **遠すぎて本当とは思えないもの。** 次のセクションを見てください。
@@ -83,7 +83,7 @@ GPS のアクティビティは、測位の並びです。1 つ 1 つが、時�
 
 Veloq は、測位の空白を監視します。
 
-- **開始してから一度も測位がないアクティビティ**では、{{fact recording.gpsWarningSeconds}} 秒後にバナーが、{{fact recording.gpsAlertSeconds}} 秒後にアラートが出ます。アラートには、**{{label recording.gpsAlertContinue}}**、**{{label recording.gpsAlertStop}}**、そして原因に向かうアクションが 1 つ出ます。スマホの設定を開く、位置情報をオンにする、正確な位置情報を許可する、のどれかです。原因が分かっていれば、それを示します。スマホの位置情報がオフ、または大まかな位置情報しか許可されていない、のどちらかです。許可が大まかなものの場合は、そのアラートが最初に出て、あとで繰り返されることはありません。
+- **開始してから一度も測位がないアクティビティ**では、{{fact recording.gpsWarningSeconds}} 秒後にバナーが出て、{{fact recording.gpsAlertSeconds}} 秒後にはそのバナーにボタンが付きます。**{{label recording.gpsAlertStop}}** と、原因に向かうアクションが 1 つです。スマホの設定を開く、位置情報をオンにする、正確な位置情報を許可する、のどれかです。原因が分かっていれば、それを示します。スマホの位置情報がオフ、または大まかな位置情報しか許可されていない、のどちらかです。バナーは記録画面の上部に出て、画面を覆うことはないので、アクティビティは見えたままで、**{{label recording.controls.pause}}** にも手が届きます。閉じれば GPS なしで続けられます。許可が大まかなものの場合は、そのバナーが最初に出て、あとで繰り返されることはありません。
 - **アクティビティの途中で失われた信号**では、測位のないまま {{fact recording.gpsWarningSeconds}} 秒でバナーが出て、アラートは出ません。測位が戻ると、バナーは消えます。
 
 位置情報の権限が拒否されると、アクティビティは一時停止します。大まかな許可では、トラックを描くには粗すぎるので、すべての測位が捨てられます。Android は、アプリの中から位置情報をオンにしたり、許可を引き上げたりできます。iOS は、自分の設定を開くことしかできません。
@@ -96,7 +96,7 @@ Veloq は、測位の空白を監視します。
 
 ### 何が停止とみなされるか
 
-停止のスピードは、スポーツの系統によって変わります。**{{label recording.settingsAutoPauseThreshold}}** で、{{fact recording.autoPauseSpeedBoundsKmh.min}} から {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h の範囲で変更できます。
+停止のスピードは、スポーツの系統によって変わります。**{{label recording.fineTuning}}** を開き、**{{label recording.settingsAutoPauseThreshold}}** で、{{fact recording.autoPauseSpeedBoundsKmh.min}} から {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h の範囲で変更できます。
 
 | スポーツの系統 | 停止のスピード |
 |---|---|

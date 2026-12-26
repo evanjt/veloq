@@ -13,7 +13,14 @@ import {
 import { planRecordingStart } from '@/features/recording/lib/armCountdown';
 import { locationGrant } from '@/shared/app/permissions/locationGrant';
 import type { LocationPermissionResponse } from 'expo-location';
-import { FfiWeekPlanKind, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
+import {
+  FfiPlanLineKind,
+  FfiWeekPlanKind,
+  type FfiPlanLine,
+  type FfiPlannedEvent,
+  type FfiStepBlock,
+  type FfiWeekPlanLine,
+} from 'veloqrs';
 import { plannedEvent } from '@/__tests__/__shared__/plannedEvent';
 import type { ActivityType } from '@/types';
 
@@ -43,6 +50,8 @@ function line(patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine {
     activityIds: [],
     steps: [],
     follow: false,
+    lines: [],
+    bar: [],
     kind: FfiWeekPlanKind.Session,
     note: '',
     onlyInVeloq: false,
@@ -219,30 +228,41 @@ describe('GPS readiness under an approximate location grant', () => {
 });
 
 describe('the steps a recording follows from a line', () => {
-  const steps = [
-    { rest: false, seconds: 480, text: '8min hard' },
-    { rest: true, seconds: 120, text: '2min easy' },
-    { rest: false, metres: 400, text: '400m' },
+  const engineLines: FfiPlanLine[] = [
+    { kind: FfiPlanLineKind.Work, text: '8min hard', durationSeconds: 480, targets: [] },
+    { kind: FfiPlanLineKind.Rest, text: '2min easy', durationSeconds: 120, targets: [] },
+    {
+      kind: FfiPlanLineKind.Work,
+      text: '400m',
+      durationSeconds: 90,
+      distanceMetres: 400,
+      targets: [],
+    },
+  ];
+  const bar: FfiStepBlock[] = [
+    { seconds: 480, zone: 5, rest: false },
+    { seconds: 120, rest: true },
+    { seconds: 90, rest: false },
   ];
 
-  it('follows the steps of an accepted line', () => {
-    const plan = followableLine(line({ text: '4x8min hard, 2min easy', steps, follow: true }));
+  it('follows the lines and bar the engine read for an accepted line', () => {
+    const plan = followableLine(line({ text: '4x8min hard, 2min easy', lines: engineLines, bar }));
     expect(plan?.name).toBe('4x8min hard, 2min easy');
+    expect(plan?.bar).toEqual(bar);
     expect(plan?.lines).toEqual([
       { kind: 'work', text: '8min hard', durationSeconds: 480 },
       { kind: 'rest', text: '2min easy', durationSeconds: 120 },
-      { kind: 'work', text: '400m', durationSeconds: null, distanceMetres: 400 },
+      { kind: 'work', text: '400m', durationSeconds: 90, distanceMetres: 400 },
     ]);
   });
 
-  it('follows nothing for a line that was read but not accepted, or has no steps', () => {
-    expect(followableLine(line({ steps, follow: false }))).toBeNull();
-    expect(followableLine(line({ steps: [], follow: true }))).toBeNull();
+  it('follows nothing for a line the engine gave no lines, as one not accepted', () => {
+    expect(followableLine(line({ lines: [], bar: [] }))).toBeNull();
     expect(followableLine(undefined)).toBeNull();
   });
 
-  it('lists a swim by its steps and never counts it down by distance', () => {
-    const plan = followableLine(line({ sport: 'Swim', steps, follow: true }));
+  it('lists a swim by its lines and never counts it down by distance', () => {
+    const plan = followableLine(line({ sport: 'Swim', lines: engineLines, bar }));
     expect(plan?.lines.map((l) => l.distanceMetres)).toEqual([undefined, undefined, undefined]);
     expect(plan?.lines[2].durationSeconds).toBeNull();
   });

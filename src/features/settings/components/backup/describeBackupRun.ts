@@ -60,6 +60,8 @@ export function describeBackupRun(
       missed.push({ id, state: 'failed', lines: [notWritten, t(failureMessageKeyFor(id, kind))] });
     } else if (outcome.status === 'skipped' && outcome.reason === 'no-radio') {
       missed.push({ id, state: 'owed', lines: [notWritten, t('backup.carrierSentWhenOnline')] });
+    } else if (outcome.status === 'skipped' && outcome.reason === 'unread') {
+      missed.push({ id, state: 'owed', lines: [notWritten, t('backup.carrierSetupUnread')] });
     }
   }
   return {

@@ -22,6 +22,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     exerciseGroups: [],
     strengthRecord: null,
     liftPairing: null,
+    watchQuestion: null,
     activityCount: 1,
     hasGpsTrack: false,
     terrainPose: null,
@@ -56,6 +57,7 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     summary: { cadenceUnit: RPM },
     ledgerChanges: [],
     routeChanges: [],
+    bestEfforts: [],
     changeState: 'unchanged',
     changedSectionCount: 0,
     intervalsId: null,
@@ -71,8 +73,11 @@ export function activityDetailBundle(overrides: Overrides = {}): ActivityDetailB
     serverFigures: false,
     heatmapHidden: false,
     replacedClimb: null,
-    edits: { edited: {}, source: {} },
+    edits: { edited: {}, changes: [], source: {}, joined: false },
     labels: [],
+    planSteps: [],
+    planEntry: null,
+    planStay: null,
     blocks: [],
   };
   const merged: Record<string, unknown> = { ...complete };

@@ -414,6 +414,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         exercise_groups => |v: &FfiActivityDetailData| v.exercise_groups.len(),
         strength_record,
         lift_pairing,
+        watch_question,
         fitness_impact,
         fitness_step,
         notification_claim,
@@ -444,6 +445,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         power_zone_seconds,
         ledger_changes => |v: &FfiActivityDetailData| v.ledger_changes.len(),
         route_changes => |v: &FfiActivityDetailData| v.route_changes.len(),
+        best_efforts => |v: &FfiActivityDetailData| v.best_efforts.len(),
         change_state,
         changed_section_count,
         intervals_id,
@@ -460,6 +462,9 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         replaced_climb,
         edits,
         labels => |v: &FfiActivityDetailData| v.labels.len(),
+        plan_steps => |v: &FfiActivityDetailData| v.plan_steps.len(),
+        plan_entry,
+        plan_stay,
         imagery_sharp,
         terrain_pose,
         terrain_pose_panel,
@@ -490,6 +495,9 @@ fn section_detail(v: FfiSectionDetailData) -> Lowered {
         pinned_version,
         blocks => |v: &FfiSectionDetailData| v.blocks.len(),
         imagery_sharp,
+        start_reason,
+        end_reason,
+        waiting => |v: &FfiSectionDetailData| v.waiting.len(),
     )
 }
 
@@ -646,6 +654,7 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         threshold_paces,
         sport_mix,
         sport_families,
+        sport_held,
         fitness_days,
         fatigue_days,
         cycling_ftp_setting,
@@ -658,7 +667,7 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         volume => |v: &FfiFitnessScreenData| v
             .volume
             .iter()
-            .map(|s| s.bars.len() + s.bars.iter().map(|b| b.cells.len()).sum::<usize>() + s.by_sport.len())
+            .map(|s| s.bars.len() + s.bars.iter().map(|b| b.cells.len()).sum::<usize>() + s.by_sport.len() + s.sport_averages.len())
             .sum::<usize>(),
         heatmap => |v: &FfiFitnessScreenData| v.heatmap.len(),
         calendar_first_day,
@@ -913,6 +922,8 @@ fn job_detail(v: FfiJobDetail) -> Lowered {
         backup_destinations => |v: &FfiJobDetail| v.backup_destinations.len(),
         source,
         brings_weather,
+        leaves_alone,
+        left_alone,
     )
 }
 
@@ -1061,18 +1072,18 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
                 performance,
             )
         }),
-        ("map_screen_data", Shape::Listing, |e, _| {
+        // The map folds its window into counts, bounds and the newest few
+        // results, so its work follows the library and not the rows it lists.
+        ("map_screen_data", Shape::Fold, |e, _| {
             measure(|| map(e, false, false), map_screen)
         }),
-        (
-            "map_screen_data_with_route_lines",
-            Shape::Listing,
-            |e, _| measure(|| map(e, true, false), map_screen),
-        ),
-        ("map_screen_data_with_sections", Shape::Listing, |e, _| {
+        ("map_screen_data_with_route_lines", Shape::Fold, |e, _| {
+            measure(|| map(e, true, false), map_screen)
+        }),
+        ("map_screen_data_with_sections", Shape::Fold, |e, _| {
             measure(|| map(e, false, true), map_screen)
         }),
-        ("map_screen_data_with_both", Shape::Listing, |e, _| {
+        ("map_screen_data_with_both", Shape::Fold, |e, _| {
             measure(|| map(e, true, true), map_screen)
         }),
         ("routes_screen_data", Shape::Listing, |e, _| {
@@ -1122,6 +1133,7 @@ fn reads() -> Vec<(&'static str, Shape, Read)> {
                             heatmap_last_day: "2025-09-04".into(),
                             months: span(730),
                             now_wall_seconds: NOW as f64,
+                            families: Vec::new(),
                         },
                     )
                     .expect("fitness screen")

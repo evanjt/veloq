@@ -46,6 +46,11 @@ pub(crate) fn feed_card_page_with_key(
                     card.sync_failure = crate::persistence::activity_sync_failures::of(conn, &key)
                         .unwrap_or_default();
                     card.heatmap_hidden = crate::persistence::tiles::is_heatmap_hidden(conn, &key);
+                    card.watch_question_open =
+                        crate::persistence::lift_pairing::watch_question_of(conn, &key)
+                            .ok()
+                            .flatten()
+                            .is_some();
                     card.labels =
                         crate::persistence::activity_labels::of(conn, &key).unwrap_or_default();
                     card.imagery_sharp = imagery_sharp(conn, &key);

@@ -95,6 +95,10 @@ A section's relevance blends four things. Recency counts most: it falls away wit
 
 The list keeps at most {{fact insights.maxTotal}} cards. No more than {{fact insights.maxPerCategory}} of one kind are kept, with room for a third section record. At most {{fact insights.sectionStories}} section stories appear in all, and a story about a section a recent record or a stronger story already covers is left out. If a kind has a decline in its slots and an improvement waiting outside them, the improvement takes the decline's place.
 
+## Seeing what was left out
+
+After each sync, Veloq stores which cards the list showed and which it left out, and the rule that left each one out. A card left out appears in the **{{label backgroundJobs.log.title}}** with the rule beside it. Cards that were shown are listed once you turn on the quiet entries. A backup carries these rows and signing out clears them.
+
 ## When a card appears
 
 Some of the triggers are plain thresholds:

@@ -140,7 +140,7 @@ jest.mock('@/shared/app/SyncDateRangeStore', () =>
 
 jest.mock('@/shared/native/useSyncStatus', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/useSyncStatus', [
-    () => ({ useTrackStage: () => null }),
+    () => ({ useTrackStage: () => null, useSyncState: () => null }),
     () => jest.requireActual('@/shared/native/useSyncStatus'),
   ])
 );

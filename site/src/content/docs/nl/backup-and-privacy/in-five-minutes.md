@@ -3,7 +3,7 @@ title: Back-up en privacy in vijf minuten
 description: Waar back-up in de app woont, de herstelsleutel waar hij eerst om vraagt en waar een back-up heen gaat.
 sidebar:
   order: 2
-translatedFrom: 4a1396b6c2133aa7fdb14281b4e6eb68d7c7f0b7
+translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope

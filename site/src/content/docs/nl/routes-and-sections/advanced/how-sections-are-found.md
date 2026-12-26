@@ -3,7 +3,7 @@ title: Hoe secties worden gevonden
 description: De regel van de detector voor wat een sectie is, stap voor stap.
 sidebar:
   order: 1
-translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
+translatedFrom: 0e6a3e2c783c5ddaffd388bc22fc1d7248612969
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -39,7 +39,7 @@ De splitsgevoeligheid is het aandeel verkeer dat een aftakking moet dragen voor 
 
 ## 3. Alleen zichtbare grenzen blijven
 
-Een knip tussen twee stukken blijft alleen staan als de aftakking zelf een sectie is. Een knip die niemand op de kaart kon zien zou een sectie beëindigen zonder reden die je kunt aanwijzen. Keerpunten, lusmonden en plekken waar veel activiteiten beginnen of stoppen zijn de uitzonderingen, want elk is een zichtbare reden om te eindigen.
+Een knip tussen twee stukken blijft alleen staan als de aftakking zelf een sectie is. Een knip die niemand op de kaart kon zien zou een sectie beëindigen zonder reden die je kunt aanwijzen. Keerpunten, lusmonden en plekken waar veel activiteiten beginnen of stoppen zijn de uitzonderingen, want elk is een zichtbare reden om te eindigen. De pagina van de sectie noemt de reden die hij voor elk uiteinde hield, zoals [Een sectie lezen](../../reading-a-section/) beschrijft.
 
 Secties sluiten per constructie op elkaar uit. Achteraf wordt geen overlap verwijderd.
 

@@ -35,7 +35,7 @@ import {
   type MapSheetCardParams,
   type MapSheetCardSubject,
 } from './mapSheetHost';
-import { navigateTo } from './navigation';
+import { navigateTo, registerScreenBack } from './navigation';
 import { useTheme } from './useTheme';
 import { Icon } from '@/shared/ui/Icon';
 import { SheetCardShownContext } from '@/shared/ui/pagerPageScroll';
@@ -143,7 +143,11 @@ export function MapSheetCards({
       popHostCard(hostKey);
       return true;
     });
-    return () => subscription.remove();
+    const unregister = registerScreenBack(() => popHostCard(hostKey));
+    return () => {
+      subscription.remove();
+      unregister();
+    };
   }, [popsOnBack, hostKey]);
 
   return (

@@ -35,6 +35,20 @@ fn week_plan_error(refusal: crate::persistence::week_plan::WeekPlanRefusal) -> V
     }
 }
 
+/// Run one write to the saved plans in its own transaction, so a refusal
+/// leaves them as they were.
+fn plan_template_write<T>(
+    write: impl FnOnce(&rusqlite::Connection) -> Result<T, String>,
+) -> Result<T, VeloqError> {
+    with_engine(|engine| {
+        let tx = crate::persistence::WriteTxn::begin(&engine.db).map_err(|e| e.to_string())?;
+        let done = write(&*tx)?;
+        tx.commit().map_err(|e| e.to_string())?;
+        Ok::<_, String>(done)
+    })?
+    .map_err(|msg| VeloqError::Refused { msg })
+}
+
 #[derive(uniffi::Object)]
 pub struct FitnessManager {
     pub(crate) _private: (),
@@ -134,6 +148,41 @@ impl FitnessManager {
         })
     }
 
+    /// The received sessions over an inclusive window that are not yet said to
+    /// be one of the athlete's own entries, for the list to choose from. No
+    /// illness or injury mark is in it.
+    fn get_unlinked_received(
+        &self,
+        oldest_ts: f64,
+        newest_ts: f64,
+    ) -> Result<Vec<crate::persistence::calendar::FfiUnlinkedReceived>, VeloqError> {
+        let oldest_ts = crate::ffi_types::int_from_wire(oldest_ts);
+        let newest_ts = crate::ffi_types::int_from_wire(newest_ts);
+        with_reader_try(|conn| {
+            crate::persistence::calendar::pooled::unlinked_received(conn, oldest_ts, newest_ts)
+        })
+    }
+
+    /// A week plan line's steps as a FIT workout file to share, with what the file could not
+    /// hold. A line with no steps is refused.
+    fn week_plan_steps_fit(
+        &self,
+        line_id: String,
+    ) -> Result<crate::persistence::week_plan::StepsFitFile, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::steps_fit_of(conn, &line_id))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// A workout file (FIT, ZWO, MRC or ERG) read for a preview: its steps, its sport where it
+    /// states one and what was not carried, or why it is refused. Writes nothing.
+    fn read_workout_file(
+        &self,
+        filename: String,
+        bytes: Vec<u8>,
+    ) -> crate::persistence::week_plan::WorkoutFileRead {
+        crate::persistence::week_plan::read_workout_file(&filename, &bytes)
+    }
+
     /// Make one write to the athlete's own week plan: add, edit, remove, move,
     /// fill or put lines back. Answers the lines it touched as they stood
     /// before and as they stand after, so an Undo restores the before. A write
@@ -153,8 +202,12 @@ impl FitnessManager {
         commands: Vec<crate::persistence::week_plan::WeekPlanCommand>,
     ) -> Result<crate::persistence::week_plan::WeekPlanChange, VeloqError> {
         let now = crate::clock::Clock::now().now_seconds;
-        with_engine(|engine| crate::persistence::week_plan::apply_all(&engine.db, commands, now))?
-            .map_err(week_plan_error)
+        let change = with_engine(|engine| {
+            crate::persistence::week_plan::apply_all(&engine.db, commands, now)
+        })?
+        .map_err(week_plan_error)?;
+        crate::net::sync::plan_exchange::after_change(crate::persistence::engine_install());
+        Ok(change)
     }
 
     /// Undo a week plan change in one transaction. If any entry is not as the
@@ -164,8 +217,293 @@ impl FitnessManager {
         change: crate::persistence::week_plan::WeekPlanChange,
     ) -> Result<crate::persistence::week_plan::WeekPlanChange, VeloqError> {
         let now = crate::clock::Clock::now().now_seconds;
-        with_engine(|engine| crate::persistence::week_plan::undo(&engine.db, change, now))?
-            .map_err(week_plan_error)
+        let undone =
+            with_engine(|engine| crate::persistence::week_plan::undo(&engine.db, change, now))?
+                .map_err(week_plan_error)?;
+        crate::net::sync::plan_exchange::after_change(crate::persistence::engine_install());
+        Ok(undone)
+    }
+
+    /// The saved workouts, endurance and strength together, the one used last
+    /// first.
+    fn get_plan_library(
+        &self,
+    ) -> Result<Vec<crate::persistence::plan_workouts::LibraryEntry>, VeloqError> {
+        with_reader(crate::persistence::plan_workouts::library)?
+            .map_err(|e| VeloqError::Refused { msg: e.to_string() })
+    }
+
+    /// One saved endurance workout with its steps, or `None` for an id that
+    /// is not one, so its page opens on what it holds.
+    fn get_plan_library_workout(
+        &self,
+        id: String,
+    ) -> Result<Option<crate::persistence::plan_workouts::PlanWorkout>, VeloqError> {
+        with_reader(|conn| crate::persistence::plan_workouts::library_row(conn, &id))?
+            .map_err(|e| VeloqError::Refused { msg: e.to_string() })
+    }
+
+    /// Keep an entry's workout of steps as a saved one under `name`. A plan
+    /// past its byte budget refuses it in plain words.
+    fn save_plan_workout_for_reuse(
+        &self,
+        workout_id: String,
+        name: String,
+    ) -> Result<crate::persistence::plan_workouts::PlanWorkout, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| {
+            let tx = crate::persistence::WriteTxn::begin(&engine.db).map_err(|e| e.to_string())?;
+            let saved =
+                crate::persistence::plan_workouts::save_for_reuse(&tx, &workout_id, &name, now)?;
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok::<_, String>(saved)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// Keep the steps of a workout file as a saved workout under `name`, with no entry
+    /// on any day. A plan past its byte budget refuses it in plain words.
+    fn save_steps_for_reuse(
+        &self,
+        sport: String,
+        name: String,
+        body: String,
+    ) -> Result<crate::persistence::plan_workouts::PlanWorkout, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| {
+            let tx = crate::persistence::WriteTxn::begin(&engine.db).map_err(|e| e.to_string())?;
+            let saved = crate::persistence::plan_workouts::save_steps_for_reuse(
+                &tx, &sport, &name, &body, now,
+            )?;
+            tx.commit().map_err(|e| e.to_string())?;
+            Ok::<_, String>(saved)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// Change a saved workout's name or steps, its own row alone, and answer
+    /// the coming entries copied from it that may take the change. `today` is
+    /// the athlete's local day.
+    fn change_plan_library_workout(
+        &self,
+        id: String,
+        name: Option<String>,
+        body: Option<String>,
+        today: String,
+    ) -> Result<crate::persistence::week_plan::LibraryChange, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| {
+            crate::persistence::week_plan::change_library(
+                &engine.db,
+                &id,
+                name.as_deref(),
+                body.as_deref(),
+                &today,
+                now,
+            )
+        })?
+        .map_err(week_plan_error)
+    }
+
+    /// Delete a saved workout, endurance or strength, its own row alone:
+    /// every copy keeps its steps or sets. A saved lift can be recovered from
+    /// the strength start page.
+    fn delete_plan_library_workout(&self, id: String) -> Result<(), VeloqError> {
+        with_engine(|engine| {
+            let endurance = crate::persistence::plan_workouts::library_row(&engine.db, &id)
+                .map_err(|e| e.to_string())?
+                .is_some();
+            if endurance {
+                crate::persistence::plan_workouts::delete_library(&engine.db, &id)
+            } else {
+                engine
+                    .delete_strength_workout(&id)
+                    .map(|_| ())
+                    .map_err(|e| e.to_string())
+            }
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// Give a saved workout, endurance or strength, a new name. Its steps or
+    /// sets are kept, and no entry copied from it changes.
+    fn rename_plan_library_workout(&self, id: String, name: String) -> Result<(), VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| {
+            let endurance = crate::persistence::plan_workouts::library_row(&engine.db, &id)
+                .map_err(|e| e.to_string())?
+                .is_some();
+            if endurance {
+                let tx =
+                    crate::persistence::WriteTxn::begin(&engine.db).map_err(|e| e.to_string())?;
+                crate::persistence::plan_workouts::change_library(
+                    &tx,
+                    &id,
+                    Some(name.as_str()),
+                    None,
+                    now,
+                )?;
+                tx.commit().map_err(|e| e.to_string())
+            } else {
+                engine
+                    .rename_strength_workout(&id, &name)
+                    .map_err(|e| e.to_string())
+            }
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// Copy a saved workout, endurance or strength, as a new saved one named
+    /// `name`, and answer its id.
+    fn duplicate_plan_library_workout(
+        &self,
+        id: String,
+        name: String,
+    ) -> Result<String, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| {
+            let endurance = crate::persistence::plan_workouts::library_row(&engine.db, &id)
+                .map_err(|e| e.to_string())?
+                .is_some();
+            if endurance {
+                let tx =
+                    crate::persistence::WriteTxn::begin(&engine.db).map_err(|e| e.to_string())?;
+                let copy =
+                    crate::persistence::plan_workouts::duplicate_library(&tx, &id, &name, now)?;
+                tx.commit().map_err(|e| e.to_string())?;
+                return Ok(copy.id);
+            }
+            let lift = crate::persistence::strength_saved::saved_workout_of(&engine.db, &id)
+                .map_err(|e| e.to_string())?
+                .ok_or_else(|| "no such saved workout".to_owned())?;
+            engine
+                .save_strength_draft(None, &name, lift.exercises, lift.groups, now)
+                .map(|copy| copy.id)
+                .map_err(|e| e.to_string())
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// The saved plans, the one changed last first.
+    fn get_plan_templates(
+        &self,
+    ) -> Result<Vec<crate::persistence::plan_templates::PlanTemplateSummary>, VeloqError> {
+        with_reader(crate::persistence::plan_templates::list)?
+            .map_err(|e| VeloqError::Refused { msg: e.to_string() })
+    }
+
+    /// One saved plan as its page draws it: every week, each entry a line of
+    /// a week with no date, as the entry sheet reads one.
+    fn get_plan_template(
+        &self,
+        id: String,
+    ) -> Result<crate::persistence::week_plan::PlanTemplateView, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::template_view(conn, &id))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// Make an empty saved plan of `weeks` weeks.
+    fn create_plan_template(
+        &self,
+        name: String,
+        weeks: u32,
+    ) -> Result<crate::persistence::plan_templates::PlanTemplate, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        plan_template_write(|conn| {
+            crate::persistence::plan_templates::create(conn, &name, weeks, now)
+        })
+    }
+
+    /// Save the weeks holding `weeks` as a new plan: their sessions and notes
+    /// on a day, each with a full copy of its workout.
+    fn save_weeks_as_plan(
+        &self,
+        weeks: Vec<String>,
+        name: String,
+    ) -> Result<crate::persistence::plan_templates::PlanTemplate, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        plan_template_write(|conn| {
+            crate::persistence::week_plan::save_weeks_as_plan(conn, &weeks, &name, now)
+        })
+    }
+
+    /// Give a saved plan a new name.
+    fn rename_plan_template(
+        &self,
+        id: String,
+        name: String,
+    ) -> Result<crate::persistence::plan_templates::PlanTemplate, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        plan_template_write(|conn| {
+            crate::persistence::plan_templates::rename(conn, &id, &name, now)
+        })
+    }
+
+    /// Copy a saved plan as a new one named `name`.
+    fn duplicate_plan_template(
+        &self,
+        id: String,
+        name: String,
+    ) -> Result<crate::persistence::plan_templates::PlanTemplate, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        plan_template_write(|conn| {
+            crate::persistence::plan_templates::duplicate(conn, &id, &name, now)
+        })
+    }
+
+    /// Delete a saved plan alone: the entries laid from it stay.
+    fn delete_plan_template(&self, id: String) -> Result<(), VeloqError> {
+        plan_template_write(|conn| crate::persistence::plan_templates::delete(conn, &id))
+    }
+
+    /// Change how many weeks a saved plan holds. Weeks taken off take their
+    /// entries with them.
+    fn set_plan_template_weeks(
+        &self,
+        id: String,
+        weeks: u32,
+    ) -> Result<crate::persistence::plan_templates::PlanTemplate, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        plan_template_write(|conn| {
+            crate::persistence::plan_templates::set_weeks(conn, &id, weeks, now)
+        })
+    }
+
+    /// Change week `number` of a saved plan by the commands the entry sheet
+    /// answered for it. No dated entry changes.
+    fn change_plan_template_week(
+        &self,
+        id: String,
+        number: u32,
+        commands: Vec<crate::persistence::week_plan::WeekPlanCommand>,
+    ) -> Result<crate::persistence::plan_templates::PlanTemplate, VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        plan_template_write(|conn| {
+            crate::persistence::week_plan::change_template_week(conn, &id, number, &commands, now)
+        })
+    }
+
+    /// What laying a saved plan at `anchor` would add to each week it fills,
+    /// with what is there already and the first week it would take past full.
+    /// Writes nothing. Laying it is `UsePlan` through `change_week_plan_all`.
+    fn plan_use_preview(
+        &self,
+        id: String,
+        anchor: crate::persistence::week_plan::PlanAnchor,
+    ) -> Result<crate::persistence::week_plan::PlanUse, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::plan_use_preview(conn, &id, &anchor))?
+            .map_err(|refusal| VeloqError::Refused {
+                msg: refusal.to_string(),
+            })
+    }
+
+    /// The races from `today` on, soonest first, that a plan can end on.
+    fn get_plan_use_races(
+        &self,
+        today: String,
+    ) -> Result<Vec<crate::persistence::week_plan::WeekPlanLine>, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::coming_races(conn, &today))?
+            .map_err(|msg| VeloqError::Refused { msg })
     }
 
     /// The athlete's lines for the week holding `week`, any day of it, each on
@@ -178,6 +516,19 @@ impl FitnessManager {
             .map_err(|msg| VeloqError::Refused { msg })
     }
 
+    /// The entries copied from the saved lift `saved_id` that a change to it
+    /// may still reach: coming from `today` and unanswered, soonest first.
+    fn get_plan_entries_from_saved(
+        &self,
+        saved_id: String,
+        today: String,
+    ) -> Result<Vec<crate::persistence::week_plan::WeekPlanLine>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::week_plan::coming_from_saved(conn, &saved_id, &today)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
     /// One week, any day of it, as the Plan card draws it: Any day, then Monday
     /// to Sunday, each with its workouts and races and the activity that
     /// answered each.
@@ -187,6 +538,90 @@ impl FitnessManager {
     ) -> Result<crate::persistence::week_plan::WeekPlanScreen, VeloqError> {
         with_reader(|conn| crate::persistence::week_plan::week_screen(conn, &week))?
             .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// The plan exchange as the Training plan page draws it: whether the
+    /// calendar's account allows it, whether it is on, and what waits.
+    fn get_plan_exchange(
+        &self,
+    ) -> Result<crate::persistence::plan_links::PlanExchange, VeloqError> {
+        with_reader(crate::persistence::plan_links::plan_exchange)?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// What turning the plan exchange on would send, read against the
+    /// athlete's `today`: entries from today on, earlier ones, ones changed
+    /// while it was off, and the pairings made before.
+    fn get_plan_exchange_offer(
+        &self,
+        today: String,
+    ) -> Result<crate::persistence::plan_links::ExchangeOffer, VeloqError> {
+        with_reader(|conn| crate::persistence::plan_links::exchange_offer(conn, &today))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// Turn the plan exchange on with what the athlete ticked, the switch and
+    /// every mark in one transaction, then start a pass.
+    fn turn_on_plan_exchange(
+        &self,
+        chosen: crate::persistence::plan_links::ExchangeTurnOn,
+    ) -> Result<(), VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| crate::persistence::plan_links::turn_on(&engine.db, &chosen, now))?
+            .map_err(|msg| VeloqError::Refused { msg })?;
+        crate::net::sync::plan_exchange::send_now(crate::persistence::engine_install());
+        Ok(())
+    }
+
+    /// Turn the plan exchange off, leaving what was sent there.
+    fn turn_off_plan_exchange(&self) -> Result<(), VeloqError> {
+        with_engine(|engine| crate::persistence::plan_links::turn_off(&engine.db))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// Turn the plan exchange off and remove the events Veloq added, then
+    /// start a pass.
+    fn turn_off_plan_exchange_and_remove(&self) -> Result<(), VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| {
+            crate::persistence::plan_links::turn_off_and_remove(&engine.db, now)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })?;
+        crate::net::sync::plan_exchange::send_now(crate::persistence::engine_install());
+        Ok(())
+    }
+
+    /// Answer an entry's line on its day sheet: use theirs, keep mine, send
+    /// it again, or send a change. A pass follows at once.
+    fn answer_plan_entry(
+        &self,
+        line_id: String,
+        answer: crate::persistence::plan_links::EntryExchangeAnswer,
+    ) -> Result<(), VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| {
+            crate::persistence::plan_links::answer_entry(&engine.db, &line_id, answer, now)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })?;
+        crate::net::sync::plan_exchange::send_now(crate::persistence::engine_install());
+        Ok(())
+    }
+
+    /// Answer a received event's line on its day sheet: send this change,
+    /// keep mine over a change made there, or use theirs. A pass follows at
+    /// once.
+    fn answer_plan_event(
+        &self,
+        event_id: String,
+        answer: crate::persistence::plan_links::EntryExchangeAnswer,
+    ) -> Result<(), VeloqError> {
+        let now = crate::clock::Clock::now().now_seconds;
+        with_engine(|engine| {
+            crate::persistence::plan_links::answer_event(&engine.db, &event_id, answer, now)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })?;
+        crate::net::sync::plan_exchange::send_now(crate::persistence::engine_install());
+        Ok(())
     }
 
     /// One week of the plan in full, `week` any day of it, read against the
@@ -202,6 +637,77 @@ impl FitnessManager {
             .map_err(|msg| VeloqError::Refused { msg })
     }
 
+    /// The days from `today` over the next `days` (at most 14) that hold a
+    /// session or race nothing has answered, with up to two names and a count.
+    fn get_plan_reminder_days(
+        &self,
+        today: String,
+        days: u32,
+    ) -> Result<Vec<crate::persistence::week_plan::PlanReminderDay>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::week_plan::plan_reminder_days(conn, &today, days)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// The plan from `first` to `last` as the text of a calendar file or a
+    /// spreadsheet. Notes and received entries are left out unless ticked, and an
+    /// entry on any day of a week is in the spreadsheet only. `today` is the
+    /// athlete's day.
+    fn share_plan_file(
+        &self,
+        first: String,
+        last: String,
+        format: crate::persistence::week_plan::PlanShareFormat,
+        notes: bool,
+        received: bool,
+        today: String,
+    ) -> Result<crate::persistence::week_plan::PlanShareResult, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::week_plan::plan_share_file(
+                conn, &first, &last, format, notes, received, &today,
+            )
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// The activities `entry` of `owner` can take, from the week holding
+    /// `week` or the entry's own week when none is given, its own day's first
+    /// and then the nearest. Writes nothing.
+    fn pair_candidates(
+        &self,
+        owner: crate::persistence::calendar::FfiPlanOwner,
+        entry: String,
+        week: Option<String>,
+        today: String,
+    ) -> Result<crate::persistence::week_plan::PairCandidates, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::week_plan::pair_candidates(
+                conn,
+                owner,
+                &entry,
+                week.as_deref(),
+                &today,
+            )
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// The past sessions and races no activity answers, from the `weeks` weeks
+    /// that end before `before`, newest first, each with the one activity the
+    /// page may suggest or how many it can choose from. Writes nothing.
+    fn open_past_entries(
+        &self,
+        before: String,
+        weeks: u32,
+        today: String,
+    ) -> Result<crate::persistence::week_plan::OpenPastEntries, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::week_plan::open_past_entries(conn, &before, weeks, &today)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
     /// `count` weeks from the one holding `from` as rows, read against the
     /// athlete's `today`, with the next race, the first week held and the last
     /// one planned.
@@ -212,6 +718,34 @@ impl FitnessManager {
         today: String,
     ) -> Result<crate::persistence::week_plan::PlanWeeks, VeloqError> {
         with_reader(|conn| crate::persistence::week_plan::plan_weeks(conn, &from, count, &today))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// The race `key` of `owner` in the week holding `week`, read against the
+    /// athlete's `today`: its days to go, goal, note, and the time it took
+    /// from the activities that answered it, legs summed. `None` when the
+    /// week holds no such race.
+    fn get_plan_race(
+        &self,
+        owner: crate::persistence::calendar::FfiPlanOwner,
+        key: String,
+        week: String,
+        today: String,
+    ) -> Result<Option<crate::persistence::week_plan::PlanRace>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::week_plan::plan_race(conn, owner, &key, &week, &today)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// What Start can begin on the Record screen: today's sessions and races
+    /// and the week's on no day, none that an activity answered, in the Plan's
+    /// order, each with its bar and planned time.
+    fn startable_entries(
+        &self,
+        today: String,
+    ) -> Result<Vec<crate::persistence::week_plan::StartableEntry>, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::startable_entries(conn, &today))?
             .map_err(|msg| VeloqError::Refused { msg })
     }
 
@@ -240,6 +774,38 @@ impl FitnessManager {
         .map_err(|msg| VeloqError::Refused { msg })
     }
 
+    /// What a move or copy command would change, counted before it is made:
+    /// entries moved and copied, equal copies left out, and what already lies
+    /// on the target days. Refused when a week would be full. Writes nothing.
+    fn week_plan_relocation(
+        &self,
+        command: crate::persistence::week_plan::WeekPlanCommand,
+    ) -> Result<crate::persistence::week_plan::WeekPlanRelocation, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::relocation_preview(conn, &command))?
+            .map_err(|refusal| VeloqError::Refused {
+                msg: refusal.to_string(),
+            })
+    }
+
+    /// What a repeat command would write: the entries it adds and the day and
+    /// week of the last. Refused when a week would be full. Writes nothing.
+    fn week_plan_repeat(
+        &self,
+        command: crate::persistence::week_plan::WeekPlanCommand,
+    ) -> Result<crate::persistence::week_plan::WeekPlanRepeatPreview, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::repeat_preview(conn, &command))?
+            .map_err(|refusal| VeloqError::Refused {
+                msg: refusal.to_string(),
+            })
+    }
+
+    /// How many entries "this and later ones" reaches for the entry `id`, the
+    /// entry itself included. `today` is the athlete's local day. Writes nothing.
+    fn week_plan_series_reach(&self, id: String, today: String) -> Result<u32, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::series_reach(conn, &id, &today))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
     /// The weeks before the one holding `week` that a fill can copy from,
     /// newest first, each with the lines planned and the activities done.
     fn week_plan_fill_weeks(
@@ -250,21 +816,24 @@ impl FitnessManager {
             .map_err(|msg| VeloqError::Refused { msg })
     }
 
-    /// Zone time over the chosen sport families, none meaning every sport.
+    /// Zone time over the chosen sport families, none meaning every sport, and
+    /// per `bucket` (`day` or `week`) when one is named.
     fn get_zone_distribution(
         &self,
         families: Vec<String>,
         zone_type: String,
         start_ts: f64,
         end_ts: f64,
+        bucket: String,
     ) -> Result<crate::FfiZoneDistribution, VeloqError> {
         let start_ts = crate::ffi_types::int_from_wire(start_ts);
         let end_ts = crate::ffi_types::int_from_wire(end_ts);
         with_reader(|conn| {
             crate::persistence::screens::pooled::family_zone_distribution(
-                conn, &families, &zone_type, start_ts, end_ts,
+                conn, &families, &zone_type, start_ts, end_ts, &bucket,
             )
-        })
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
     }
 
     /// Everything the fitness tab paints with that stays fixed while it is
@@ -459,6 +1028,30 @@ impl FitnessManager {
                 })?;
                 crate::persistence::activities::persist_refilled_signatures(install, &refilled);
                 Ok(data)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+    }
+
+    /// Store what the insights list decides now as an outcome batch, for the
+    /// full log, unless it is the batch stored last. The app calls it once a
+    /// sync has settled: the insights read itself never writes. Resolves to
+    /// whether a batch was stored.
+    async fn record_insight_outcomes(
+        &self,
+        params: crate::FfiInsightsParams,
+    ) -> Result<bool, VeloqError> {
+        let params = with_week_bounds(params);
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let data = with_reader(|conn| {
+                    crate::persistence::screens::pooled::insights_data(conn, &params)
+                })?;
+                crate::persistence::with_persistent_engine(|engine| {
+                    crate::persistence::insight_outcomes::record_read(&engine.db, None, &data)
+                        .map_err(|e| VeloqError::database(e.to_string()))
+                })
+                .ok_or(VeloqError::NotInitialized)?
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))?

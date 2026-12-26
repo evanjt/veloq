@@ -69,6 +69,7 @@ impl ReplaySource<'_> {
                 raw: None,
                 arrived: BTreeSet::new(),
                 adoptions: BTreeMap::new(),
+                ends: CutEnds::new(),
             };
         }
         // The records this run passed stand for the cuts it recomputed. An open
@@ -83,6 +84,7 @@ impl ReplaySource<'_> {
         let mut stepped = false;
         let mut arrived = BTreeSet::new();
         let mut adoptions = BTreeMap::new();
+        let mut ends = CutEnds::new();
         for step in replay.steps {
             for (key, block) in step.changed {
                 match block {
@@ -104,6 +106,7 @@ impl ReplaySource<'_> {
                 &step.arrival,
                 &mut events,
                 &mut adoptions,
+                &mut ends,
             ) {
                 stepped = true;
                 arrived.extend(arrivals);
@@ -128,6 +131,7 @@ impl ReplaySource<'_> {
             raw: Some(blocks.into_values().flatten().collect()),
             arrived,
             adoptions,
+            ends,
         }
     }
 
@@ -144,6 +148,7 @@ impl ReplaySource<'_> {
         arrival: &Arrival,
         events: &mut Vec<SectionLifecycleEvent>,
         adoptions: &mut BTreeMap<String, LineSupport>,
+        ends: &mut CutEnds,
     ) -> bool {
         let ctx = source.context;
         if identity.resumed {
@@ -744,6 +749,17 @@ impl ReplaySource<'_> {
                 confirmations,
             })
         };
+        // Each shown section keeps the records of the cut it now stands on, so
+        // the page can say why its ends stop where they do.
+        for res in &resolutions {
+            let Some(row) = new_rows.get(&res.id) else {
+                continue;
+            };
+            let cut = cut_records_of(&res.id, &new_rows);
+            if !cut.reasons.is_empty() {
+                ends.insert(row.real_id.clone(), cut.reasons);
+            }
+        }
         for res in &resolutions {
             let Some(row) = new_rows.get(&res.id) else {
                 continue;

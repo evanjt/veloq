@@ -570,6 +570,45 @@ export function getLibraryLog(
 }
 
 /**
+ * Leave one failed activity alone under a job: the job stops asking for it,
+ * counting it and listing it, and its retry leaves it out. False when the job
+ * does not offer it or no failure of the job stands for the activity.
+ */
+export function leaveJobFailureAlone(host: DelegateHost, job: string, activityId: string): boolean {
+  if (!host.ready) return false;
+  return host.timed('leaveJobFailureAlone', () =>
+    host.engine.settings().leaveJobFailureAlone(job, activityId)
+  );
+}
+
+/**
+ * Ask again for an activity left alone under a job, so its failure lists again
+ * and the job's retry asks for it. False when it was not left alone.
+ */
+export function askJobFailureAgain(host: DelegateHost, job: string, activityId: string): boolean {
+  if (!host.ready) return false;
+  return host.timed('askJobFailureAgain', () =>
+    host.engine.settings().askJobFailureAgain(job, activityId)
+  );
+}
+
+/**
+ * One page, 50 at most, of the activities left alone under a job, newest
+ * first. `after` is the last row of the page before.
+ */
+export function getJobLeftAloneActivities(
+  host: DelegateHost,
+  job: string,
+  after: FfiFailureCursor | undefined,
+  limit: number
+): FfiFailedActivity[] {
+  if (!host.ready) return [];
+  return host.timed('getJobLeftAloneActivities', () =>
+    host.engine.settings().jobLeftAloneActivities(job, after, limit)
+  );
+}
+
+/**
  * What a trim at this home and radius would reach, so the row can name rides
  * rather than metres. A read, so it returns null rather than queueing.
  */

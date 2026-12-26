@@ -50,7 +50,7 @@ export const ENGINE_KINDS: Record<BackupFailureKind, FfiBackupFailureKind> = {
 };
 
 /** Whether a failure of this kind is still there on the next attempt without the athlete acting. */
-export function isPermanentFailureKind(kind: BackupFailureKind): boolean {
+function isPermanentFailureKind(kind: BackupFailureKind): boolean {
   return settings.backupFailurePermanent(ENGINE_KINDS[kind]);
 }
 

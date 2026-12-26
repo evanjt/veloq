@@ -3,7 +3,7 @@ title: A demo
 description: Uma biblioteca de exemplo para dar uma olhada antes de entrar em qualquer conta, e como sair dela.
 sidebar:
   order: 3
-translatedFrom: 77d39d5a8a610824cb27401eb505d4805e68c229
+translatedFrom: 14ad99d269392653f74c420578ae50c2167b2ff9
 claims:
   - says: The demo is seeded from sample activities bundled in the app, with no credential and no network to a provider.
     proof: src/shared/app/seedDemoEngine.ts
@@ -27,7 +27,7 @@ As atividades são dados de exemplo embutidos no app, não vêm de conta nenhuma
 
 Não é um ambiente de testes para os seus dados. Se você já tem uma biblioteca com atividades reais no celular, iniciar a demo pergunta antes, porque ela substitui essa biblioteca. Diga que não, e nada muda.
 
-Enquanto ela roda, um banner **{{label demo.banner}}** a identifica, com um botão **{{label demo.signIn}}** para quando você estiver pronto.
+Enquanto ela roda, um banner **{{label demo.banner}}** a identifica, com um botão **{{label settings.leaveDemo}}** para quando você estiver pronto.
 
 ## Como sair
 

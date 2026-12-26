@@ -15,7 +15,7 @@ interface SessionStore {
 
 /** How a request for the watch's connection came out. */
 sealed interface Access {
-  data class Granted(val link: WatchLink) : Access
+  data class Granted(val link: WatchLink, val name: String? = null, val serial: String? = null) : Access
 
   /** The athlete has not granted the USB permission. */
   data object NeedsPermission : Access
@@ -23,6 +23,9 @@ sealed interface Access {
   /** Not an acceptable watch, or it would not open. */
   data object Refused : Access
 }
+
+/** What the last listing of the activity folder found, and on which watch. */
+data class WatchListing(val device: String, val files: List<WatchFile>)
 
 /**
  * The one owner of the watch session in the app's process, outside any screen. One request runs
@@ -50,9 +53,29 @@ class WatchSession(
 
   @Volatile private var cancelled = false
 
+  /** The folder the copies sit in, below the staging directory, so the engine reads each at its watch folder and name. */
+  private val activityDir = File(staging, ACTIVITY_PATH)
+
+  /** The watch's own name and a stable id for it, from its USB descriptor, while a session holds it. */
+  var watchName: String? = null
+    private set
+  var watchSerial: String? = null
+    private set
+
+  /** Where copies are staged, for the engine to scan. */
+  val stagingPath: String
+    get() = staging.absolutePath
+
+  /**
+   * The activity folder as last listed on the plugged-in watch, null before a listing and once the
+   * reader lets go. A pick or a single download names only files it holds.
+   */
+  @Volatile var listing: WatchListing? = null
+    private set
+
   /** Files the last import finished, by name. */
   val finishedFiles: List<String>
-    get() = staging.listFiles()?.filter { it.isFile && !it.name.endsWith(PART) }?.map { it.name }?.sorted() ?: emptyList()
+    get() = activityDir.listFiles()?.filter { it.isFile && !it.name.endsWith(PART) }?.map { it.name }?.sorted() ?: emptyList()
 
   /** Run once at process start. Deletes every `.part` and sends nothing. */
   @Synchronized
@@ -96,6 +119,7 @@ class WatchSession(
   fun detach() {
     val wasReady = state == WatchState.Ready
     cancelled = true
+    listing = null
     // A reading worker owns the reader; its next transfer fails and it lets go itself.
     if (state != WatchState.Reading) release()
     awaitingDetach = false
@@ -116,7 +140,10 @@ class WatchSession(
       cancelled = false
       move(WatchState.Reading)
     }
-    val outcome = copyAll(active)
+    return finishRead(copyAll(active))
+  }
+
+  private fun finishRead(outcome: Copied): Boolean {
     synchronized(this) {
       if (state != WatchState.Reading) return true
       when (outcome) {
@@ -135,6 +162,42 @@ class WatchSession(
     return true
   }
 
+  /** The watch's activity files, newest listed last as the watch gives them. Null when the session is not ready or the listing fails. */
+  fun list(): List<WatchFile>? {
+    val active: WatchReader
+    synchronized(this) {
+      if (state != WatchState.Ready) return null
+      active = reader ?: return null
+    }
+    return when (val folders = list(active)) {
+      is WatchResult.Done -> folders.value.also { listing = listingOf(active, it) }
+      WatchResult.Unsupported -> synchronized(this) {
+        release()
+        move(WatchState.Unsupported)
+        null
+      }
+      else -> synchronized(this) {
+        if (state == WatchState.Ready) fault()
+        null
+      }
+    }
+  }
+
+  /** Copies only the named files of the last listing that are not already finished. Same outcomes as [read]. */
+  fun readNamed(names: List<String>): Boolean {
+    val active: WatchReader
+    val wanted: List<WatchFile>
+    synchronized(this) {
+      if (state != WatchState.Ready) return false
+      active = reader ?: return false
+      val picked = names.toSet()
+      wanted = listing?.files.orEmpty().filter { it.name in picked }
+      cancelled = false
+      move(WatchState.Reading)
+    }
+    return finishRead(copyFiles(active, wanted))
+  }
+
   /** Takes effect between files. */
   fun cancel() {
     cancelled = true
@@ -145,7 +208,7 @@ class WatchSession(
   fun wipe() {
     cancelled = true
     stop()
-    staging.listFiles()?.forEach { it.delete() }
+    staging.listFiles()?.forEach { it.deleteRecursively() }
     awaitingDetach = false
     vanishedReady = false
     saved = SavedSession(enabled = saved.enabled)
@@ -156,7 +219,7 @@ class WatchSession(
   /** The athlete took a staged file into the library. */
   @Synchronized
   fun consumed(name: String) {
-    File(staging, name).takeIf { it.parentFile == staging && !name.endsWith(PART) }?.delete()
+    File(activityDir, name).takeIf { it.parentFile == activityDir && !name.endsWith(PART) }?.delete()
   }
 
   private sealed interface Copied {
@@ -173,7 +236,11 @@ class WatchSession(
     move(WatchState.Preparing)
     val granted =
       when (val result = access()) {
-        is Access.Granted -> result.link
+        is Access.Granted -> {
+          watchName = result.name
+          watchSerial = result.serial
+          result.link
+        }
         Access.NeedsPermission -> return move(WatchState.NeedsTap)
         Access.Refused -> return move(WatchState.Absent)
       }
@@ -184,7 +251,15 @@ class WatchSession(
     link = granted
     reader = fresh
     when (val opened = fresh.open()) {
-      is WatchResult.Done -> move(WatchState.Ready)
+      is WatchResult.Done -> {
+        when (val folders = list(fresh)) {
+          is WatchResult.Stalled -> fault()
+          else -> {
+            listing = (folders as? WatchResult.Done)?.value?.let { listingOf(fresh, it) }
+            move(WatchState.Ready)
+          }
+        }
+      }
       WatchResult.Busy -> {
         release()
         move(WatchState.Busy)
@@ -197,22 +272,67 @@ class WatchSession(
     }
   }
 
+  private fun list(active: WatchReader): WatchResult<List<WatchFile>> = active.list(ACTIVITY_PATH)
+
+  /** The watch is named by the same id the watch screen's imports record, else by the serial it reports itself. */
+  private fun listingOf(active: WatchReader, files: List<WatchFile>) = WatchListing(watchSerial ?: active.serial ?: "", files)
+
+  /**
+   * Copies the one listed file into staging, for an activity's own download. Returns its staged
+   * name, or null when the session is not ready or the file is not on the last listing.
+   */
+  fun readFile(folder: String, name: String): String? {
+    val active: WatchReader
+    val file: WatchFile
+    synchronized(this) {
+      if (state != WatchState.Ready || folder != ACTIVITY_PATH) return null
+      active = reader ?: return null
+      val held = listing ?: return null
+      file = held.files.firstOrNull { it.name == name } ?: return null
+      cancelled = false
+      move(WatchState.Reading)
+    }
+    activityDir.mkdirs()
+    val outcome = if (File(activityDir, file.name).exists()) WatchResult.Done(File(activityDir, file.name)) else active.copy(file, activityDir)
+    synchronized(this) {
+      if (state != WatchState.Reading) return null
+      return when (outcome) {
+        is WatchResult.Done -> {
+          move(WatchState.Ready)
+          file.name
+        }
+        is WatchResult.Stalled -> {
+          fault()
+          null
+        }
+        else -> {
+          // One refused file leaves the session whole, as in a full read.
+          if (active.stalled != null) fault() else move(WatchState.Ready)
+          null
+        }
+      }
+    }
+  }
+
   private fun copyAll(active: WatchReader): Copied {
-    staging.mkdirs()
     val listing =
-      when (val folders = active.list(ACTIVITY_PATH)) {
-        is WatchResult.Done -> folders.value
+      when (val folders = list(active)) {
+        is WatchResult.Done -> folders.value.also { this.listing = listingOf(active, it) }
         WatchResult.Unsupported -> return Copied.Unsupported
         else -> return Copied.Fault
       }
-    val todo = listing.filter { !File(staging, it.name).exists() }
+    return copyFiles(active, listing)
+  }
+
+  private fun copyFiles(active: WatchReader, listing: List<WatchFile>): Copied {
+    activityDir.mkdirs()
+    val todo = listing.filter { !File(activityDir, it.name).exists() }
     var done = listing.size - todo.size
     onProgress(done, listing.size)
     for (file in todo) {
       if (cancelled) return Copied.Cancelled
-      when (active.copy(file, staging)) {
+      when (active.copy(file, activityDir)) {
         is WatchResult.Done -> onProgress(++done, listing.size)
-        is WatchResult.Stalled -> return Copied.Fault
         else -> return Copied.Fault
       }
     }
@@ -236,6 +356,7 @@ class WatchSession(
 
   private fun finishClean() {
     reader?.finish()
+    listing = null
     link = null
     reader = null
     saved = saved.copy(faults = 0)
@@ -249,6 +370,7 @@ class WatchSession(
 
   private fun release() {
     val active = reader
+    listing = null
     link = null
     reader = null
     if (active != null) {
@@ -260,7 +382,7 @@ class WatchSession(
   }
 
   private fun sweepParts() {
-    staging.listFiles()?.filter { it.name.endsWith(PART) }?.forEach { it.delete() }
+    activityDir.listFiles()?.filter { it.name.endsWith(PART) }?.forEach { it.delete() }
   }
 
   private fun move(next: WatchState) {

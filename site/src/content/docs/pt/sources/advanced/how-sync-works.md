@@ -3,8 +3,10 @@ title: Como a sincronização funciona
 description: O que cada fonte busca, até onde volta, com que frequência pergunta de novo e o que a interrompe.
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ Cada fonte traz seus dados do próprio jeito. Nenhuma precisa de um servidor do 
 Uma sincronização roda no celular e informa o andamento por um status que o app lê. Ela tem etapas, e cada uma é independente: se uma requisição falha, as outras ainda guardam o que receberam. Uma recusa do seu login encerra a execução, já que nenhuma etapa seguinte teria sucesso.
 
 A etapa de atividades busca os últimos {{fact sync.activityDays}} dias por padrão, e pedir um período mais antigo amplia a janela. Os dados de bem-estar chegam em requisições de {{fact sync.wellnessDays}} dias e voltam até a sua atividade guardada mais antiga.
+
+A etapa do calendário lê {{fact sync.calendarDaysBack}} dias para trás e {{fact sync.calendarDaysOn}} dias para a frente por inteiro a cada sincronização, então um pareamento ou uma edição feita no intervals.icu chega ao celular. Uma vez por dia, ou quando você atualiza o calendário, um índice mais leve do calendário inteiro acha eventos fora dessa janela. Um evento que sumiu é mantido e deixa de ser desenhado adiante. Com **{{label planExchange.switch}}** ligada, uma passada então envia o que é devido e lê de volta o que mudou. Veja [trocar planos](../../exchanging-plans/).
 
 As cinco atividades mais novas ficam prontas primeiro, com o detalhe, o trajeto e os intervalos, para você abrir qualquer uma delas sem rede assim que a primeira tela aparece.
 

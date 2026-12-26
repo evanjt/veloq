@@ -30,6 +30,10 @@ pub(crate) mod synthetic;
 /// A saved strength workout written as a FIT workout file.
 pub(crate) mod workout;
 pub use workout::read_workout_steps;
+/// A workout file of any kind read to steps, with what it did not carry.
+pub(crate) mod workout_file;
+/// A run, bike or swim workout of steps as a FIT workout file, both ways.
+pub(crate) mod workout_steps;
 /// The binary layer shared by the FIT writers.
 pub(crate) mod write;
 

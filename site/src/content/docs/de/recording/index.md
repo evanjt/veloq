@@ -3,7 +3,7 @@ title: Aufzeichnen
 description: Wie Veloq eine Aktivität auf dem Telefon aufzeichnet, was es tut, wenn etwas schiefgeht, und was es außerhalb der App sendet.
 sidebar:
   order: 5
-translatedFrom: 1689fcdd6d0e2d399bab149a2641c43ba20866c8
+translatedFrom: 74b1aedfb60290e0c9c7bf82c7c27cc8acddb169
 claims:
   - says: Recording writes an activity to the phone first, and only intervals.icu is an upload target.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#INTERVALS
@@ -17,6 +17,7 @@ Veloq zeichnet Aktivitäten auf dem Telefon selbst auf: eine GPS-Strecke im Frei
 - [Sensoren](sensors/): einen Brustgurt, einen Leistungsmesser oder einen Trittfrequenzsensor koppeln.
 - [Geplantes Training und Routen](planned-workouts/): aus deinem Kalender starten und einer gespeicherten Route folgen.
 - [Krafteinheiten](strength-workouts/): Sätze, Pausen, Stangen und Scheiben.
+- [Die Garmin-Uhr](garmin-watch/): der Veloq-Bildschirm auf einer Uhr, der Plan, den sie hält, und einem Training folgen.
 - [Widgets und Kurzbefehle](widgets-and-shortcuts/): Widgets für den Home-Bildschirm und Einstiege mit einem Tipp.
 - [Benachrichtigungen](notifications/): was Veloq sendet und was es dafür braucht.
 

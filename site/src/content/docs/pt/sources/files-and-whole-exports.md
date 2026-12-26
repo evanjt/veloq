@@ -3,7 +3,7 @@ title: Arquivos e exportações completas
 description: Trazendo arquivos de atividade, pastas, arquivos compactados e a exportação completa de uma conta para o Veloq, e o que é ignorado.
 sidebar:
   order: 1
-translatedFrom: 64f4776454ecc78eab4cc6b3d9b953f9ef847701
+translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -27,7 +27,7 @@ Arquivos são a única fonte que não precisa de conta. Você traz o que já tem
 
 {{walk settings-import}}
 
-A tela fica nos Ajustes, no grupo **{{label settings.groupKeeps}}**, e abre como **{{label importCollection.title}}**. Um arquivo compartilhado com o Veloq a partir de outro app, ou aberto nele, segue o mesmo caminho.
+A tela fica nos Ajustes, no grupo **{{label settings.groupKeeps}}**, e abre como **{{label importCollection.title}}**. Um arquivo compartilhado com o Veloq a partir de outro app, ou aberto nele, segue o mesmo caminho. Arquivos copiados de um relógio Garmin no cabo também seguem o mesmo caminho: veja [Um relógio Garmin no cabo](../garmin-watch-cable/).
 
 ## Uma exportação completa da conta
 

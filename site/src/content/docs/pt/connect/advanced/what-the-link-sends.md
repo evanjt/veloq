@@ -3,7 +3,7 @@ title: O que o vínculo envia
 description: O que passa entre o seu celular e um computador, o que cada ajudante no caminho consegue ver e o que um dispositivo vinculado pode fazer.
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -64,7 +64,7 @@ Um celular e um computador na mesma rede podem se conectar sem o relay, e a cone
 
 Um navegador vinculado guarda a sua própria cópia e pode pedir ao celular que envie o que mudou mesmo com o Veloq fechado. Isso é um push, e o worker guarda a chave de despertar e o token de push do celular enquanto o vínculo durar. Ele limita um vínculo a dois despertares silenciosos por minuto e seis por hora, e a um despertar visível, uma notificação em que você toca, por dia. Um push espera no máximo um minuto pelo celular.
 
-O celular responde por alguns segundos, e só lê. Escrever exige o Veloq na sua frente, já que uma mudança pelo vínculo deve ser uma que você consiga ver. Uma escrita com o celular bloqueado é recusada, e a página diz para abrir o Veloq no celular.
+O celular responde por alguns segundos, e só lê. Escrever exige o Veloq na sua frente, já que uma mudança pelo vínculo deve ser uma que você consiga ver. Uma escrita com o celular bloqueado é recusada, e a página diz para abrir o Veloq no celular. Enquanto um computador está conectado, a tela do celular fica ligada.
 
 ## O que um dispositivo vinculado pode fazer
 

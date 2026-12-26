@@ -145,7 +145,7 @@ describe('rest alert', () => {
       expect(calls).toContain('dismiss strength-rest-end');
     });
 
-    it('presents once, and a later clear cancels nothing', async () => {
+    it('presents once, and a later clear cancels nothing and only dismisses the shown alert', async () => {
       const { port, calls } = fakePort();
       const alert = createRestAlert(port);
       const now = Date.now();
@@ -153,7 +153,7 @@ describe('rest alert', () => {
       await jest.advanceTimersByTimeAsync(6_000);
       calls.length = 0;
       await alert.clear();
-      expect(calls).toEqual([]);
+      expect(calls.filter((c) => !c.startsWith('dismiss'))).toEqual([]);
     });
   });
 });

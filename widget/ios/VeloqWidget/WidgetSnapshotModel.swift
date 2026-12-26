@@ -383,6 +383,9 @@ struct WidgetSnapshot: Codable {
   let insights: [WidgetInsight]?
   /// The strength diagram over the last 30 days. Nil on a snapshot written before schema 15.
   let strength: WidgetStrength?
+  /// Eight days of the plan from the day the file was written. Nil on a snapshot written before
+  /// schema 19, and when the plan holds nothing in those days.
+  let plan: WidgetPlan?
   /// Each summary measure's plot, with its change and its limits. Nil on a snapshot written
   /// before the plots.
   let plots: WidgetPlots?

@@ -19,7 +19,7 @@ import { useSectionDetailData } from '../hooks/useSectionDetailData';
 import { useSectionDataRefresh } from '../hooks/useSectionDataRefresh';
 import { useSectionLedger } from '../hooks/useSectionLedger';
 import { useSectionTrim } from '../hooks/useSectionTrim';
-import { ledgerDate } from '../lib/sectionLedger';
+import { ledgerDate } from '@/shared/ledger/sectionLedger';
 import { useRouteSettings } from '../stores/RouteSettingsStore';
 import {
   detailCardWriter,

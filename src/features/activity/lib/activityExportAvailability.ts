@@ -1,6 +1,7 @@
 /** Whether one file format can be written for an activity, and why not when it cannot. */
 type ExportFormatAvailability =
-  { available: true } | { available: false; reason: 'export.noTrack' | 'export.noSamples' | 'export.noTimes' };
+  | { available: true }
+  | { available: false; reason: 'export.noTrack' | 'export.noSamples' | 'export.noTimes' };
 
 interface ActivityExportAvailability {
   gpx: ExportFormatAvailability;

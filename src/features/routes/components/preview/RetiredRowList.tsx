@@ -14,7 +14,7 @@ import { PressTarget } from '@/shared/ui/PressTarget';
 import { useTheme, useMetricSystem } from '@/shared/app';
 import { formatDistance, formatFullDate } from '@/shared/format/format';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
-import { ledgerDate } from '../../lib/sectionLedger';
+import { ledgerDate } from '@/shared/ledger/sectionLedger';
 import { layout, spacing } from '@/theme';
 import { useSectionLedger } from '../../hooks/useSectionLedger';
 import type { RetiredLineRow } from '../../lib/retiredLineCollection';

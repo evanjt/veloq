@@ -3,10 +3,12 @@ title: Mudando para outro telefone
 description: Trazendo sua biblioteca de volta num telefone novo, a partir de um destino ou de um arquivo.
 sidebar:
   order: 4
-translatedFrom: 83d61349ec3a0d91b8f1a6056f387ad43d17904f
+translatedFrom: c0571691edff3f46b3a7d968af8dfe51dcf08441
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue
+  - says: A sealed record from another library on the phone holds backups until you restore it or replace it, and is never offered on the feed.
+    proof: src/features/settings/lib/backup/foreignRecord.ts
   - says: Restoring replaces settings and section names with the backup's.
     proof: src/i18n/locales/en-GB.json#restoreInfo
   - says: A backup can be opened from a file with Import backup.
@@ -51,6 +53,10 @@ O Google Drive é oferecido só no Android, e os backups dele ficam numa pasta q
 A restauração substitui suas configurações e os nomes das seções pelos do backup. Suas atividades voltam de onde vieram, intervals.icu ou Garmin, conforme sincronizam de novo, e os nomes das suas seções as encontram quando elas chegam. Atividades que nenhuma fonte conectada guarda só estão no backup se você ligou os dados de atividade em **{{label backup.sectionDestinations}}**.
 
 Cada telefone guarda a sua própria biblioteca. Nomes, seções, rótulos e levantamentos pareados que você muda num telefone não chegam ao outro. As atividades chegam, pelos serviços que você conecta.
+
+## Um backup de outra biblioteca no telefone
+
+Se o telefone já guarda um backup escrito sob outra biblioteca, o Veloq para de escrever os próprios backups para não sobrescrevê-lo. Ele nunca oferece esse backup no feed de uma biblioteca em uso. Abra **{{label backup.title}}** e o registro aparece como **{{label backup.foreignRecordTitle}}**. **{{label backup.foreignRecordRestore}}** abre esse registro e pergunta antes de substituir qualquer coisa. **{{label backup.foreignRecordReplace}}** pergunta mais uma vez e então deixa o próximo backup sobrescrevê-lo.
 
 ## Uma coisa que ele não leva
 

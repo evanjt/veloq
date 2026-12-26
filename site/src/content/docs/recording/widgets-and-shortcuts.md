@@ -18,9 +18,15 @@ claims:
     proof: modules/veloqrs/android/src/main/java/com/veloq/WidgetDataRefreshWorker.kt
   - says: Signed out or in the demo, a widget shows sample data marked as the demo.
     proof: src/features/home/lib/widgetSnapshot.ts
+  - says: The Plan widget picks its days by the phone's date, so it moves on at midnight without the app, and each row opens Plan on that day.
+    proof: widget/android/java/PlanWidgetModel.kt#dayUrl
+  - says: A note, and an illness or injury mark a source sent, never reach the Plan widget.
+    proof: modules/veloqrs/rust/veloqrs/src/widget_snapshot/plan.rs#shown
+  - says: A plan change asks for a widget refresh.
+    proof: src/features/home/hooks/usePlanWidgetRewrite.ts#scheduleWidgetSnapshot
 ---
 
-Veloq has four Home Screen widgets and a few ways to open the app ready to record. All of it is on the phone, with nothing sent to a server.
+Veloq has five Home Screen widgets and a few ways to open the app ready to record. All of it is on the phone, with nothing sent to a server.
 
 ## The widgets
 
@@ -28,6 +34,7 @@ Veloq has four Home Screen widgets and a few ways to open the app ready to recor
 - **Latest activity**: the last activity, how it compared on its route, and any records.
 - **Insights**: your top insights, and you choose which kinds.
 - **Strength**: a body diagram of the last thirty days.
+- **Plan**: what is planned today, and on a medium widget the next two days too. See below.
 
 On Android every widget resizes, and Summary and Insights have a setup screen where you pick up to four supporting figures. The Summary setup screen also has the fatigue line choice. On an iPhone widgets sit on the Home Screen only, not the Lock Screen. Choosing the figures, or the kinds of insight, needs iOS 17, and an older iPhone shows a fixed set.
 
@@ -48,6 +55,14 @@ Without a fitness source, the widget leads with the week's time, then the week's
 The plot's scale does not start at zero. It runs from the lowest to the highest value of the days shown, rounded out, and is never narrower than 10 points. Both limits are printed, and there is no fill under the line. A steady month can therefore look steep, so read the limits and the change in words. <!-- figure: LOAD_PLOT_SPAN in home/lib/plotScale.ts -->
 
 Widgets refresh after every sync. Android also refreshes them every six hours when it has network and battery to spare, and where you have turned on the background Garmin check, that runs first in the same pass. An iPhone reloads about every four hours, but iOS decides when. Past a day without a refresh, the age line turns amber on both. Signed out or in the demo, a widget shows sample figures marked as the demo.
+
+### What Plan shows
+
+Plan is your week on the Home Screen, minus the scrolling. Small shows today's first entry, with a count of anything else planned that day. Medium shows today, tomorrow and the day after, one row each. A day with nothing on it says so, and the rows hold their places either way.
+
+The widget keeps the coming week on the phone and picks today by the phone's own date, so it moves on at midnight without opening Veloq. Tap a row and Plan opens on that day.
+
+Races, sessions and your own time off show. Notes stay off it, and so does an illness or injury mark a connected source sent, since anyone can glance at a Home Screen. With nothing planned in the coming week, or when Veloq has not written the plan yet, the widget asks you to open Veloq. Signing out or deleting the library clears it.
 
 ## Starting to record from outside
 

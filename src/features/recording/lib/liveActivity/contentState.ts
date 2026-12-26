@@ -37,6 +37,11 @@ export interface LiveActivityContentState {
   trace: LiveActivityTrace | null;
   /** The off-route line of a followed route, written when the state changes. Null when there is none. */
   guidance: string | null;
+  /**
+   * The followed workout's current step, written when the state is built. Null with no plan, a
+   * finished plan or an ended card, and absent from a state an older build wrote.
+   */
+  step: string | null;
   /** The line an ended card shows in place of the controls, translated here. Null while live. */
   endedLabel: string | null;
   /**
@@ -58,6 +63,8 @@ interface ContentStateInput {
   gps: RouteTrack;
   /** The followed route's off-route line, when the ride is off it. */
   guidance?: string | null | undefined;
+  /** The followed workout's step line, when a plan is being followed. */
+  step?: string | null | undefined;
   /** Set for the final state of a stopped ride: the line it shows until it is dismissed. */
   endedLabel?: string | undefined;
 }
@@ -136,6 +143,7 @@ export function buildContentState(input: ContentStateInput): LiveActivityContent
     speedLabel: input.speedLabel,
     trace: preview ? { points: preview.points, aspect: preview.aspect } : null,
     guidance: ended ? null : (input.guidance ?? null),
+    step: ended ? null : (input.step ?? null),
     endedLabel: input.endedLabel ?? null,
     staleAt: input.now + (ended ? LIVE_ACTIVITY_ENDED_DISMISS_MS : LIVE_ACTIVITY_STALE_MS),
   });

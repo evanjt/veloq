@@ -108,6 +108,7 @@ fn planned_set(set: SessionSet) -> SessionSet {
         done: false,
         done_at: None,
         from_watch_file: false,
+        ..SessionSet::default()
     }
 }
 
@@ -131,6 +132,24 @@ fn known_exercises(exercises: &[SessionExercise]) -> Result<(), SavedError> {
     Ok(())
 }
 
+/// A builder's exercises and groups as a planned workout no row holds yet:
+/// the one check a saved lift and a plan entry's lift both pass, a known
+/// exercise and every set planned, none done.
+pub(crate) fn drafted_session(
+    exercises: Vec<SessionExercise>,
+    groups: Vec<SessionGroup>,
+) -> Result<StrengthSession, SavedError> {
+    known_exercises(&exercises)?;
+    Ok(drafted_workout(
+        String::new(),
+        "",
+        0,
+        None,
+        exercises,
+        groups,
+    ))
+}
+
 /// A saved workout from a builder's exercises and groups: every set planned,
 /// and only the groups some exercise belongs to.
 fn drafted_workout(
@@ -149,7 +168,7 @@ fn drafted_workout(
         })
         .collect();
     let (exercises, kept_groups) = settle_groups(exercises, groups);
-    StrengthSession {
+    let mut session = StrengthSession {
         id,
         kind: SessionKind::Saved,
         name: Some(name.to_string()),
@@ -170,7 +189,10 @@ fn drafted_workout(
         line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
-    }
+        next_set_key: 0,
+    };
+    session.key_sets();
+    session
 }
 
 /// The saved workouts on any connection, last started first, then the ones
@@ -473,7 +495,7 @@ mod tests {
 
     /// Squat then lunge grouped, a warm-up, a one-sided lunge, rest after both.
     fn finished(id: &str, key: &str) -> StrengthSession {
-        StrengthSession {
+        let mut session = StrengthSession {
             id: id.to_string(),
             kind: SessionKind::Finished,
             name: None,
@@ -522,7 +544,10 @@ mod tests {
             line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
-        }
+            next_set_key: 0,
+        };
+        session.key_sets();
+        session
     }
 
     fn seeded(dir: &TempDir) -> PersistentEngine {

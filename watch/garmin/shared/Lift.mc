@@ -80,6 +80,10 @@ class Lift {
     // How many sets the phone says are done outside the plan held: those before its first set.
     var before as Number = 0;
 
+    // The events made this session that the phone has not acknowledged, in order. A plan or a place
+    // that arrives behind them is laid under them again, so a press is never taken back.
+    var log as Array = [];
+
     var mPartsId as String or Null = null;
     var mPartsRev as Number = 0;
     var mParts as Array = [];
@@ -316,7 +320,95 @@ class Lift {
     }
 
     // Takes back the number of an event that could not be queued.
-    function unmake() as Void { made--; }
+    function unmake() as Void {
+        made--;
+        if (log.size() > 0) { log = log.slice(0, log.size() - 1); }
+    }
+
+    // The phone holds every event of the session up to `seq`, so they need no laying again.
+    function acknowledge(seq as Number) as Void {
+        var kept = [];
+        for (var i = 0; i < log.size(); i++) {
+            if ((log[i] as Array)[EV_SEQ] > seq) { kept.add(log[i]); }
+        }
+        log = kept;
+    }
+
+    // Whether the watch holds the plan, at that revision, that a message names.
+    function holds(message as Dictionary) as Boolean {
+        var named = message["id"];
+        return named instanceof String && named.equals(id) && whole(message["rev"]) == rev;
+    }
+
+    // Takes up the presses of the session, as a kept lift and a plan or place meet them. They work
+    // by set key, so a plan that moved the sets does not misplace one. The set in hand ends as the
+    // next undone set after the last press.
+    function replay(events as Array) as Void {
+        var mine = [];
+        for (var i = 0; i < events.size(); i++) {
+            var event = events[i] as Array;
+            if (id != null && id.equals(event[EV_ID])) { mine.add(event); }
+        }
+        log = mine;
+        lay(mine);
+    }
+
+    // Lays the unacknowledged presses beyond `q`, the last the phone's own place has heard.
+    function layAfter(q as Number) as Void {
+        var beyond = [];
+        for (var i = 0; i < log.size(); i++) {
+            if ((log[i] as Array)[EV_SEQ] > q) { beyond.add(log[i]); }
+        }
+        lay(beyond);
+    }
+
+    function lay(events as Array) as Void {
+        for (var i = 0; i < events.size(); i++) {
+            var event = events[i] as Array;
+            var meaning = event[EV_MEANING];
+            var at = find(whole(event[EV_EXERCISE]), whole(event[EV_SET]));
+            if (at < 0) { continue; }
+            var address = key(sets[at] as Array);
+            var time = whole(event[EV_TIME]);
+            if ("end".equals(meaning)) {
+                if (!done.hasKey(address)) { done.put(address, -1); }
+                var next = at + 1;
+                while (next < sets.size() && done.hasKey(key(sets[next] as Array))) { next++; }
+                index = next;
+                resting = next < sets.size();
+                if (resting) {
+                    restStart = time;
+                    var rest = whole((sets[at] as Array)[SET_REST]);
+                    restEnd = rest > 0 ? time + rest : 0;
+                }
+            } else if ("start".equals(meaning)) {
+                index = at;
+                resting = false;
+            } else if ("undoEnd".equals(meaning)) {
+                done.remove(address);
+                weights.remove(address);
+                index = at;
+                resting = false;
+            } else if ("undoStart".equals(meaning)) {
+                index = at;
+                resting = true;
+                if (restStart == 0) { restStart = time; }
+            } else if ("reps".equals(meaning) && event[EV_COUNT] != null) {
+                done.put(address, whole(event[EV_COUNT]));
+            } else if ("weight".equals(meaning) && event.size() > EV_WEIGHT && event[EV_WEIGHT] != null) {
+                weights.put(address, event[EV_WEIGHT]);
+            }
+        }
+    }
+
+    // The place of a set in the plan by exercise and set number, or -1.
+    function find(exercise as Number, set as Number) as Number {
+        for (var i = 0; i < sets.size(); i++) {
+            var row = sets[i] as Array;
+            if (whole(row[SET_EXERCISE]) == exercise && whole(row[SET_SET]) == set) { return i; }
+        }
+        return -1;
+    }
 
     // One part of a plan. True once a whole plan is in and in use.
     function takePlan(message as Dictionary) as Boolean {
@@ -359,12 +451,15 @@ class Lift {
             restStart = 0;
             restEnd = 0;
             place = 0;
+            log = [];
         }
         rev = planRev;
         sets = all;
         before = whole(message["done"]);
         index = 0;
+        resting = false;
         took(message);
+        layAfter(whole(message["q"]));
         return true;
     }
 
@@ -416,6 +511,8 @@ class Lift {
             restEnd = secs > 0 ? restStart + secs : 0;
         }
         took(message);
+        // Presses made after the last the phone heard stand on top of where it says the session is.
+        layAfter(whole(message["q"]));
         return true;
     }
 
@@ -457,6 +554,7 @@ class Lift {
         mPartsId = null;
         mPartsRev = 0;
         mParts = [];
+        log = [];
     }
 
     // Raises the last event number made, so a resumed lift never reuses a number still waiting.
@@ -502,7 +600,9 @@ class Lift {
         made++;
         var exercise = set == null ? 0 : set[SET_EXERCISE];
         var number = set == null ? 0 : set[SET_SET];
-        return [id, made, place, now, exercise, number, meaning, hr, count, null];
+        var built = [id, made, place, now, exercise, number, meaning, hr, count, null];
+        log.add(built);
+        return built;
     }
 
     // Whether the set carries a last-time line: the plan sends an empty string for none.

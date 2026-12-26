@@ -84,13 +84,6 @@ export const ZoneDistributionChart = React.memo(function ZoneDistributionChart({
         <EmptyState
           variant="chart"
           title={notDownloaded ? t('stats.rangeNotDownloaded') : t('stats.noZoneData')}
-          description={
-            notDownloaded
-              ? undefined
-              : type === 'power'
-                ? t('stats.completeActivitiesPower')
-                : t('stats.completeActivitiesHr')
-          }
         />
       </View>
     );

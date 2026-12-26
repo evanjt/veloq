@@ -3,7 +3,7 @@ title: Meldingen en wat ze versturen
 description: Welke meldingen Veloq kan plaatsen, welke bibliotheken ze kunnen krijgen, hoe de zin van een melding wordt gekozen en wat de telefoon verlaat om er een te maken.
 sidebar:
   order: 4
-translatedFrom: 2afa6b42bf0c15e5bbef496c9d13b8503b7980bd
+translatedFrom: b0585f916a2ec30018ccb43de0de7a857e8ac7cd
 claims:
   - says: A library that is signed in to intervals.icu with OAuth gets pushes from a server, and a Garmin library has local alerts only, when the phone itself pulls an activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/capabilities.rs
@@ -20,13 +20,13 @@ claims:
   - says: The usual counts only efforts within a number of days before the activity, and with fewer than three of them there is no finding.
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A section counts as found by an activity only when it was cut within a window after the activity arrived.
-    proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#NEW_SECTION_WINDOW_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/notifications/pooled.rs#NEW_SECTION_WINDOW_SECS
   - says: The body is cut to a number of characters, and a place name to a smaller number.
     proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#NOTIFICATION_BODY_MAX
   - says: A strength session says which muscles it worked, whatever the two switches say.
     proof: modules/veloqrs/rust/veloqrs/src/notifications.rs
   - says: A fitness step counts only when FTP rises by at least a number of watts over a trailing window, on the first activity of the day it first holds.
-    proof: modules/veloqrs/rust/veloqrs/src/notifications.rs#MIN_FTP_STEP_WATTS
+    proof: modules/veloqrs/rust/veloqrs/src/notifications/pooled.rs#MIN_FTP_STEP_WATTS
   - says: A second alert for one activity is posted only when it says something new.
     proof: modules/veloqrs/rust/veloqrs/src/push/runs.rs#posts_again
   - says: The server keeps the athlete id, platform and push token for a limited time, and at most a number of devices for each athlete.

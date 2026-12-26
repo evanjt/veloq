@@ -3,7 +3,7 @@ title: Apple Health
 description: Hent træninger og, hvis du vil, wellness fra Apple Health på en iPhone.
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Tilføj Apple Health fra listen **{{label sources.title}}** på din kontoside me
 ## Wellness er en ekstra kontakt
 
 Træninger følger med kilden. Wellness, altså hvilepuls, HRV, søvn, kropsvægt og skridt, er en kontakt på kildens side, fordi mange allerede får dem fra Garmin eller intervals.icu. Når den er slået til, er Apple Health én af de kilder, en wellnessdag kan hente et tal fra, rangeret efter intervals.icu, Garmin og Health Connect. [Hvilket tal vinder](../advanced/which-figure-wins/) har rækkefølgen.
+
+## Hver læsning er et job
+
+Mens Apple Health er forbundet, har joblisten under Synkronisering og downloads en række, der hedder Læser dine sundhedsdata. Hver læsning er én kørsel i dens historik, med hvor mange aktiviteter den tilføjede, ændrede eller fjernede. Hvis wellness-delen af en læsning fejler, efter træningerne er kommet ind, ender kørslen som delvist udført med sin grund, og kildens side viser den samme grund.
 
 ## At slette en træning
 

@@ -16,6 +16,8 @@ claims:
     proof: src/features/settings/components/BackgroundJobPage.tsx#Limits
   - says: Each error reason on a job's page opens the activities that failed for it.
     proof: src/features/settings/components/BackgroundJobPage.tsx#BackgroundJobErrors
+  - says: An activity a download failed on can be left alone from its row, and the ones left alone are counted at the foot of the errors, where each can be asked for again.
+    proof: src/features/settings/components/JobErrorActivities.tsx#JobLeftAloneActivities
   - says: Each run in the last runs opens a detail page for that run.
     proof: src/features/settings/components/BackgroundJobPage.tsx#RunRow
   - says: The backup reads running while it writes or sends a copy, waits while a destination is still owed one, and needs you only for a failure the Backup & restore screen names too.
@@ -33,7 +35,7 @@ claims:
   - says: A run's sections and routes are the changes written under its key, so a change made outside the run in the same second is not one of them.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/history/pooled.rs#run_changes
   - says: A run's failures are its own failed items, and stay after a later run gets them through.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/job_runs.rs#run_failures
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/job_runs/items.rs#run_failures
   - says: A job's page loads its older runs a page at a time.
     proof: src/features/settings/components/BackgroundJobPage.tsx#BackgroundJobPage
   - says: A run ends because it finished, the day's share was used up, the server asked it to wait, the connection was lost, it was stopped, the app closed, some items were out of reach, or it failed with a reason.
@@ -76,7 +78,7 @@ The screen opens with one line. **{{label backgroundJobs.headlineNothing}}** mea
 
 ## What each block asks of you
 
-- **{{label backgroundJobs.needsYou}}**: a job that stopped early, or one held for a Garmin key that was refused. Open it and use the control it offers. Nothing else on the screen asks you to act.
+- **{{label backgroundJobs.needsYou}}**: a job that stopped early, one held for a Garmin key that was refused, or the automatic Garmin swap after it switched itself off. Open it and use the control it offers. Nothing else on the screen asks you to act.
 - **{{label backgroundJobs.runningNow}}**: jobs working now, with a bar and a count. They need nothing from you.
 - **{{label backgroundJobs.waitingBlock}}**: jobs with work owed that start again by themselves, when the day's request share resets, when you are back online or when another job finishes. Each row says what it waits for.
 - **{{label backgroundJobs.recent}}**: the last three runs that added, changed or removed something. Pressing one opens that run.
@@ -110,7 +112,15 @@ A wait is said once, under the title, such as "Today's downloads are used up by 
 
 **{{label backgroundJobs.jobTitle.originalFiles}}** says why it exists: from version 0.5, Veloq keeps the original file of every activity on your phone, so your library is yours to back up. The files arrive a few at a time in the background, and nothing else waits for them.
 
+### Leaving a failed activity alone
+
+Some activities will never download: the server refuses them every time, or the file cannot be read. On the track, readings, elevation and original file downloads, each activity in an error list has **{{label backgroundJobs.errors.leaveAlone}}**. The job then stops asking for it and stops counting it as an error, and **{{label backgroundJobs.controls.retryFailed}}** leaves it out. Nothing is deleted.
+
+The activities left alone are counted at the foot of the errors. Pressing that line lists them, each with **{{label backgroundJobs.errors.askAgain}}**, which puts it back among the errors. A new version of the activity on intervals.icu puts it back by itself.
+
 The Garmin pull offers Pause and Cancel run while it runs. A pause lasts until you resume, and Resume carries on from the month the pull reached. Cancel run ends the pass and holds nothing. When Garmin refuses the key, the page offers a link to the Garmin page, where the key is replaced.
+
+**{{label backgroundJobs.jobTitle.garminSwap}}** has a row under **{{label backgroundJobs.group.syncAndDownloads}}** only while the Garmin update is chosen in the experimental features. **{{label backgroundJobs.controls.pause}}** and **{{label backgroundJobs.controls.resume}}** turn the automatic swap off and on, the same switch as on the Garmin page, and **{{label backgroundJobs.controls.runNow}}** looks over the last 48 hours of Garmin imports at once. When Garmin or intervals.icu refuses a swap, the switch goes off by itself, the row moves to **{{label backgroundJobs.needsYou}}** and its page says why. Resume turns it on again.
 
 What each control does:
 
@@ -146,6 +156,9 @@ Pressing a run opens its detail:
 - **{{label backgroundJobs.run.when}}**: when it started and finished, and how long it took.
 - **{{label backgroundJobs.run.counts}}**: what it took on, added, changed, retired and failed, each in the unit the job counts, such as activities, sections, tiles or files. A count the job does not measure is not shown. A rebuild whose counts wait on elevation shows **{{label backgroundJobs.run.countsOwed}}** in place of them, until the download is done.
 
+- **{{label backgroundJobs.run.size}}**: for a job that runs in parts, the **{{label backgroundJobs.run.partLabel}}** it took (the record, activities or wellness of a backup, the ground or terrain of an offline map) and the **{{label backgroundJobs.run.bytes}}**, in decimal units. The run's row on the job's page shows the same two on one line. A run from before Veloq kept them shows neither.
+- **{{label backgroundJobs.run.phases}}**: for a run that timed its steps, each step in the order it ran with the time it took. A step under a second says so.
+
 A sync names the activities it added and changed, counts the ones that left intervals.icu as retired, and leaves a run even when it only removed. The removed activities are named in the activity's own history.
 
 Under the counts, the run names what it touched, one group for each kind of thing and what it did to it. **{{label backgroundJobs.run.groups.trigger}}** names the activities that woke it up. The sections and routes it formed, re-cut, merged or dissolved come from their own histories, so a section you re-cut by hand in the same second stays yours and is not listed as the run's. Each group gives its full count and its first 50, and **{{label backgroundJobs.run.showMore}}** brings in the rest.
@@ -169,6 +182,7 @@ A run ends in one of these ways:
 - {{label backgroundJobs.run.end.stopped}}.
 - {{label backgroundJobs.run.end.appClosed}}.
 - {{label backgroundJobs.run.end.outOfReach}}.
+- {{label backgroundJobs.run.end.storageFull}}, for an offline map.
 - It failed, with the reason named.
 
 A run recorded before Veloq kept the end of each run says "{{label backgroundJobs.run.end.unknown}}".

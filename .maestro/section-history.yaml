@@ -1,6 +1,10 @@
 # Section history
-# Tests: a section's ledger opens from its screen, and a stored version can
-# be shown on the map.
+# Tests: a section's ledger opens from its screen, a re-cut shows its line
+# before and after on the map, and an activity the re-cut was around opens the
+# same entry from its own Sections tab, marked.
+#
+# Needs a demo library whose detector has re-cut the first section, so that
+# its history lists a change with a before and after.
 
 appId: ${APP_ID}
 tags:
@@ -53,15 +57,83 @@ tags:
       TARGET: "section-history-event-formed"
       DIRECTION: DOWN
 
-# A second stored version exists only after a re-cut or an edit, so the
-# overlay step runs when one is listed.
+- takeScreenshot: "screenshots/section-history"
+
+# A re-cut lists its two lines. Required: a history with no change to compare
+# has nothing for the athlete to read before and after.
+- runFlow:
+    file: helpers/sheet-scroll-to.yaml
+    env:
+      TARGET: "section-history-pair-.*"
+      DIRECTION: UP
+
+- tapOn:
+    id: "section-history-pair-.*"
+
+- waitForAnimationToEnd:
+    timeout: 3000
+- takeScreenshot: "screenshots/section-history-before-after"
+
+# The pair is drawn on the map from where History sits. A card that the draw
+# lowered out of view is raised again by the platform's back.
 - runFlow:
     when:
-      visible:
-        id: "section-version-1-show"
+      notVisible:
+        id: "section-history-panel"
     commands:
-      - tapOn:
-          id: "section-version-1-show"
-      - takeScreenshot: "screenshots/section-history-version-overlay"
+      - runFlow:
+          file: helpers/go-back.yaml
 
-- takeScreenshot: "screenshots/section-history"
+- extendedWaitUntil:
+    visible:
+      id: "section-history-panel"
+    timeout: 10000
+
+# The activities a change was around open from its entry.
+- runFlow:
+    file: helpers/sheet-scroll-to.yaml
+    env:
+      TARGET: "section-history-around-[0-9]+-.+"
+      DIRECTION: DOWN
+
+- tapOn:
+    id: "section-history-around-[0-9]+-.+"
+
+- extendedWaitUntil:
+    visible:
+      id: "activity-detail-screen"
+    timeout: 15000
+
+- tapOn:
+    id: "tab-sections"
+    optional: true
+
+- extendedWaitUntil:
+    visible:
+      id: "activity-sections-list"
+    timeout: 20000
+
+# The row of the changed section says what happened to it. A section the
+# activity has no row for lists the change in a card below instead, so the row
+# is what this asserts.
+- runFlow:
+    file: helpers/sheet-scroll-to.yaml
+    env:
+      TARGET: "section-inline-change-.*"
+      DIRECTION: DOWN
+
+- takeScreenshot: "screenshots/activity-section-change"
+
+- tapOn:
+    id: "section-inline-change-.*"
+
+# The entry the athlete came from is the one marked, which the row reports as
+# selected.
+- extendedWaitUntil:
+    visible:
+      id: "section-history-panel"
+    timeout: 10000
+- assertVisible:
+    id: "section-history-event-.*"
+    selected: true
+- takeScreenshot: "screenshots/section-history-marked-entry"

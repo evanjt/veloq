@@ -52,16 +52,13 @@ describe('footerExperimentalSwitch', () => {
     useDebugStore.setState({ experimentalFeatures: {} });
   });
 
-  describe('the crash log rows', () => {
-    it.each(['support.shareCrashLog', 'support.viewCrashLog'])(
-      'draw %s in the one hub row text style',
-      async (key) => {
-        const screen = await render(<DeveloperSection />);
-        const style = StyleSheet.flatten(screen.getByText(`t(${key})`).props.style);
-        expect(style.fontWeight).toBe(typography.body.fontWeight);
-        expect(style.fontSize).toBe(typography.body.fontSize);
-      }
-    );
+  describe('the crash log row', () => {
+    it('draws in the one hub row text style', async () => {
+      const screen = await render(<DeveloperSection />);
+      const style = StyleSheet.flatten(screen.getByText('t(support.viewCrashLog)').props.style);
+      expect(style.fontWeight).toBe(typography.body.fontWeight);
+      expect(style.fontSize).toBe(typography.body.fontSize);
+    });
   });
 
   describe('the experimental page', () => {

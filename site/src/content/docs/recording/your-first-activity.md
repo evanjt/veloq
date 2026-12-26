@@ -42,7 +42,7 @@ If you are not signed in to anything, the record screen asks you to sign in firs
 
 ## While you move
 
-The screen shows the clock and figures for the sport, and a map for a GPS activity. Until you choose otherwise, the figures are the ones your paired sensors and the recording itself can fill: speed or pace, distance, moving time and climb, with heart rate, power and cadence added when a sensor supplies them. Press and hold a figure to change which ones show. A change you make on a ride stays with rides, and runs keep their own. Pause, lap and finish are on the same screen, and a lock keeps a pocket from ending the session. Lock the phone or switch to another app and the recording carries on. Tap **{{label recording.returnToRecording}}** on any screen to get back to it.
+The screen shows the clock and figures for the sport, and a map for a GPS activity. Until you choose otherwise, the figures are the ones your paired sensors and the recording itself can fill: speed or pace, distance, moving time and climb, with heart rate, power and cadence added when a sensor supplies them. Press and hold a figure to change which ones show. A change you make to a cycling activity stays with cycling, and runs keep their own. Pause, lap and finish are on the same screen, and a lock keeps a pocket from ending the session. Lock the phone or switch to another app and the recording carries on. Tap **{{label recording.returnToRecording}}** on any screen to get back to it.
 
 [GPS and auto-pause](../advanced/gps-and-auto-pause/) says how the position is filtered and when a stop becomes a pause.
 

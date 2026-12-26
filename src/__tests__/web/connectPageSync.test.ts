@@ -373,6 +373,7 @@ describe('a copy of another library is emptied and filled again', () => {
       'route.detail',
       'route.performance',
       'route.attempts',
+      'route.history',
       'section.detail',
       'section.performance',
       'section.history',

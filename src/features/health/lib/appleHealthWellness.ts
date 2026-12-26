@@ -59,7 +59,8 @@ function coveredKinds(found: Record<string, number>): PlatformWellnessKind[] {
 function oldestDay(found: Record<string, number>): string | undefined {
   const unix = Object.values(found);
   if (unix.length === 0) return undefined;
-  return new Date(Math.min(...unix) * 1000).toISOString().slice(0, 10);
+  const oldest = Math.min(...unix);
+  return new Date(oldest * 1000).toISOString().slice(0, 10); // true-instant: a platform reading time
 }
 
 /** Run one read. A denied grant reads nothing and writes nothing. */

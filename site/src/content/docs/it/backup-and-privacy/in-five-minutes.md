@@ -3,7 +3,7 @@ title: Back-up e privacy in cinque minuti
 description: Dove sta il back-up nell'app, la chiave di recupero che chiede per prima e dove va a finire un back-up.
 sidebar:
   order: 2
-translatedFrom: 4a1396b6c2133aa7fdb14281b4e6eb68d7c7f0b7
+translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope
@@ -15,6 +15,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
   - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
+  - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
+    proof: src/features/settings/components/backup/CatchUpSection.tsx
 ---
 
 Apri **{{label backup.title}}** nelle Impostazioni.
@@ -34,6 +36,10 @@ Su un'installazione nuova vedi **{{label backup.pausedForKeyAction}}** e l'app t
 Un back-up va solo dove lo indirizzi tu: questo dispositivo, una cartella, un server WebDAV o Nextcloud, oppure Google Drive. Su iPhone c'è anche iCloud Drive, solo per nomi, sezioni e impostazioni, perché Apple non permette dati di salute e fitness in iCloud.
 
 La copia sul dispositivo è quella da ricordare. Su iPhone sta dentro l'app, quindi disinstallare Veloq la cancella, e il back-up dell'iPhone stesso la porta su un nuovo iPhone. Su Android il posto predefinito è Documents/Veloq, che sopravvive a una disinstallazione ma non a un telefono perso, e niente su un telefono Android passa a uno nuovo. Una cartella, un server o Drive è ciò che sopravvive alla perdita del telefono, quindi aggiungine uno. Drive c'è solo su Android e i suoi back-up non si ripristinano su iPhone, quindi scegli una cartella o un server se potresti cambiare piattaforma.
+
+## Recuperare il ritardo
+
+Dalla versione 0.5 Veloq tiene sul telefono il file originale di ogni attività, così la tua libreria è tua da salvare. Finché mancano dei file, **{{label backup.catchUpTitle}}** lo dice e indica il ritmo. Arrivano pochi alla volta in background e nient'altro li aspetta.
 
 ## Due cose da fare subito
 

@@ -2,30 +2,40 @@
 // status and the athlete's profile with where each value comes from.
 
 import type { ParseKeys } from 'i18next';
+import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import { groupedNumber, localDateTime, megabytes as megabytesOf } from './format';
 import { EXPORT_HREF } from './library';
+import { browserHolds } from './linkedDevices';
 import {
+  confirmKey,
+  controlLabelKey,
+  controlReasonLine,
   detectionOwed,
   downloadsHold,
+  groupKey,
   holdKey,
-  jobKey,
-  lastRuns,
+  jobGroups,
+  jobTitle,
+  lastRunLine,
   libraryCell,
-  type JobRun,
-  outcomeKey,
+  listedControls,
   reasonLine,
+  stateKey,
   stepKey,
+  waitLine,
   yearHref,
+  type JobRow,
 } from './libraryStatus';
-import type { FfiBackupScreenData, FfiLibraryStatus } from './schema';
+import { refusalText } from './notices';
+import type { FfiBackupScreenData, FfiDailyLimit, FfiJobControl, FfiLibraryStatus } from './schema';
 import { measurementKey, profileRows, syncStateKey } from './settings';
 import type { SettingsReads } from './settingsReads';
 import { ReadNotice } from './shell/StatePanes';
 import { SOURCE_IDS, SOURCE_NAMES } from './sources';
-import { useRead } from './useRead';
-import { Card, LinkButton } from './ui';
+import { useRead, useWrite } from './useRead';
+import { Button, Card, ConfirmDialog, LinkButton } from './ui';
 import { Alert } from './ui/Alert';
 import { StatStrip, StatTile } from './ui/StatTile';
 
@@ -134,50 +144,135 @@ function YearTable({ library }: { library: FfiLibraryStatus }) {
   );
 }
 
-/** One row a background job: its last run and what it did. */
-function JobsTable({ runs }: { runs: JobRun[] }) {
+/** The state of one job, the count so far, what it waits on and how many it has failed. */
+function JobState({ row, dailyLimit }: { row: JobRow; dailyLimit: FfiDailyLimit | null }) {
   const { t } = useTranslation();
-  if (runs.length === 0) return null;
-  const columns = [
-    'job',
-    'finished',
-    'outcome',
-    'handled',
-    'added',
-    'changed',
-    'retired',
-    'failed',
-  ];
+  const wait = row.state === 'running' ? null : waitLine(t, row, dailyLimit);
   return (
-    <table id="library-jobs" className="settings-table">
-      <thead>
-        <tr>
-          {columns.map((name) => (
-            <th key={name} scope="col">
-              {t(`connectPage.libraryStatus.columns.${name}` as ParseKeys)}
-            </th>
-          ))}
-        </tr>
-      </thead>
-      <tbody>
-        {runs.map((run) => {
-          const job = jobKey(run.job);
-          const outcome = outcomeKey(run.outcome);
+    <>
+      <span id={`job-state-${row.job}`}>{t(stateKey(row.state))}</span>
+      {row.total > 0 ? (
+        <span className="settings-source">
+          {' '}
+          {t('backgroundJobs.progressCount', { completed: row.done, total: row.total })}
+        </span>
+      ) : null}
+      {wait ? <div className="settings-source">{wait}</div> : null}
+      {row.failedActivities > 0 ? (
+        <div className="settings-source">
+          {t('backgroundJobs.withErrors', { count: row.failedActivities })}
+        </div>
+      ) : null}
+    </>
+  );
+}
+
+/**
+ * Every job the engine runs under the heading of its group, with its state and last run, and for a
+ * link that may edit the controls the engine lists for it. Cancelling a backup or a section run
+ * asks first, as the phone does.
+ */
+function JobsTable({
+  rows,
+  dailyLimit,
+  canEdit,
+}: {
+  rows: readonly JobRow[];
+  dailyLimit: FfiDailyLimit | null;
+  canEdit: boolean;
+}) {
+  const { t } = useTranslation();
+  const { run, pending, blocked } = useWrite();
+  const [notice, setNotice] = useState<string | null>(null);
+  const [asking, setAsking] = useState<{ job: string; control: FfiJobControl } | null>(null);
+  const why = blocked ? t(blocked) : undefined;
+  const send = async (job: string, control: FfiJobControl) => {
+    setNotice(null);
+    try {
+      const { result } = await run(
+        'jobs.command',
+        { job, control },
+        { invalidates: ['status.jobsList'] }
+      );
+      if (!result.done) setNotice(controlReasonLine(t, result.reason));
+    } catch (error) {
+      setNotice(refusalText(error, t));
+    }
+  };
+  const take = (job: string, control: FfiJobControl) => {
+    if (confirmKey(job, control) === null) void send(job, control);
+    else setAsking({ job, control });
+  };
+  const question = asking ? confirmKey(asking.job, asking.control) : null;
+  return (
+    <>
+      {notice ? (
+        <Alert tone="error" id="library-jobs-notice">
+          <strong>{t('backgroundJobs.controls.refused')}</strong> {notice}
+        </Alert>
+      ) : null}
+      <table id="library-jobs" className="settings-table">
+        <thead>
+          <tr>
+            <th scope="col">{t('connectPage.libraryStatus.columns.job')}</th>
+            <th scope="col">{t('connectPage.libraryStatus.columns.state')}</th>
+            <th scope="col">{t('connectPage.libraryStatus.columns.finished')}</th>
+            {canEdit ? <th scope="col">{t('backgroundJobs.controls.title')}</th> : null}
+          </tr>
+        </thead>
+        {jobGroups(rows).map(({ group, rows: inGroup }) => {
+          const heading = groupKey(group);
           return (
-            <tr key={run.job} id={`job-row-${run.job}`}>
-              <th scope="row">{job ? t(job) : run.job}</th>
-              <td>{instant(run.finishedAt)}</td>
-              <td>{outcome ? t(outcome) : run.outcome}</td>
-              <td>{groupedNumber(run.handled)}</td>
-              <td>{groupedNumber(run.added)}</td>
-              <td>{groupedNumber(run.changed)}</td>
-              <td>{groupedNumber(run.retired)}</td>
-              <td>{groupedNumber(run.failed)}</td>
-            </tr>
+            <tbody key={group}>
+              {heading ? (
+                <tr id={`job-group-${group}`}>
+                  <th scope="colgroup" colSpan={canEdit ? 4 : 3}>
+                    {t(heading)}
+                  </th>
+                </tr>
+              ) : null}
+              {inGroup.map((row) => (
+                <tr key={row.job} id={`job-row-${row.job}`}>
+                  <th scope="row">{t(jobTitle(row.job))}</th>
+                  <td>
+                    <JobState row={row} dailyLimit={dailyLimit} />
+                  </td>
+                  <td>{lastRunLine(t, row)}</td>
+                  {canEdit ? (
+                    <td>
+                      {listedControls(row).map((state) => (
+                        <Button
+                          key={state.control}
+                          id={`job-control-${row.job}-${state.control}`}
+                          size="sm"
+                          variant="secondary"
+                          disabled={pending}
+                          disabledReason={state.enabled ? why : controlReasonLine(t, state.reason)}
+                          onClick={() => take(row.job, state.control)}
+                        >
+                          {t(controlLabelKey(state.control))}
+                        </Button>
+                      ))}
+                    </td>
+                  ) : null}
+                </tr>
+              ))}
+            </tbody>
           );
         })}
-      </tbody>
-    </table>
+      </table>
+      {asking && question ? (
+        <ConfirmDialog
+          open
+          title={t('backgroundJobs.controls.confirm.title')}
+          description={t(question)}
+          confirmLabel={t('backgroundJobs.controls.confirm.cancelRun')}
+          cancelLabel={t('backgroundJobs.controls.confirm.keep')}
+          onConfirm={() => void send(asking.job, asking.control)}
+          onClose={() => setAsking(null)}
+        />
+      ) : null}
+    </>
   );
 }
 
@@ -191,7 +286,6 @@ export function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
   const coverage = reads['status.coverage'];
   const cache = reads['status.cache'];
   const jobs = reads['status.jobsList'];
-  const runs = jobs ? lastRuns(jobs.rows) : [];
   const awaiting = jobs ? detectionOwed(jobs.rows) : null;
   const holdOf = jobs ? downloadsHold(jobs.rows) : null;
   const sync = reads['status.sync'];
@@ -252,10 +346,14 @@ export function LibraryStatus({ reads }: { reads: Readonly<SettingsReads> }) {
           onRetry={library.retry}
         />
       ) : null}
-      {runs.length > 0 ? (
+      {jobs && jobs.rows.length > 0 ? (
         <>
           <h3 className="panel-title">{t('connectPage.libraryStatus.jobs')}</h3>
-          <JobsTable runs={runs} />
+          <JobsTable
+            rows={jobs.rows}
+            dailyLimit={jobs.dailyLimit}
+            canEdit={browserHolds(reads['status.linkedDevices'], 'edit') === true}
+          />
         </>
       ) : null}
     </>

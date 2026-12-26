@@ -3,7 +3,7 @@ title: La carte
 description: Toutes les activités sur une seule carte, ses filtres et ses calques, ce que fait un toucher, et ce qui passe sous un point.
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ Chaque activité est un point de la couleur de son sport, si bien qu'une boucle 
 
 La feuille du bas a deux hauteurs. Abaissée, elle montre des pastilles de sport avec leurs nombres, la période et une ligne de décompte. Relevée, avec **{{label mapScreen.showFilters}}**, elle ajoute une recherche par nom et des curseurs pour la date, la distance, la durée et le dénivelé. Un curseur applique le filtre quand tu relâches une poignée. **{{label mapScreen.applyFilterToHeatmap}}** règle si le filtre restreint aussi la carte de chaleur. Activé, la carte de chaleur ne montre que les activités que le filtre garde. Désactivé, elle montre toute la bibliothèque tandis que les points et les tracés suivent toujours le filtre. L'interrupteur est grisé, avec la raison, tant que la carte de chaleur est désactivée dans Réglages ou masquée dans **{{label maps.layers}}**.
 
+Avec la correspondance d'itinéraires activée et au moins un itinéraire ou une section dans la bibliothèque, la ligne de période se termine par **{{label settings.routesAndSections}}**, qui ouvre la liste des itinéraires.
+
 - **Période :** toute la période, cette année, six mois, trois mois, un mois, une semaine.
 - **Date :** une plage de jours personnalisée, que le bouton de période nomme alors. Choisir de nouveau une période la remplace.
 - **Distance et durée :** une borne basse et une borne haute, qui couvrent la plus courte et la plus longue des activités des sports choisis. La distance est en miles si les réglages sont impériaux.
@@ -43,13 +45,13 @@ La ligne de décompte se lit par exemple « 40 activities · 38 on the map ». T
 
 ## Calques
 
-**{{label maps.layers}}** active ou désactive la 3D, les activités, les sections, la carte de chaleur et les itinéraires, chacun avec une légende de ses couleurs. Il contient aussi **{{label maps.fitAll}}**. Les itinéraires sont désactivés au départ. Les activités, la carte de chaleur et les itinéraires sont retenus d'une visite à l'autre. Les sections et la 3D ne le sont pas.
+**{{label maps.layers}}** s'ouvre sur Clair, Sombre et Satellite côte à côte, et un toucher règle le style de carte voulu. Le satellite est grisé hors ligne. Dessous, il active ou désactive le relief 3D, les activités, les sections, la carte de chaleur et les itinéraires, chacun avec une légende de ses couleurs. Il contient aussi **{{label maps.fitAll}}**. Les itinéraires sont désactivés au départ. Les activités, la carte de chaleur et les itinéraires sont retenus d'une visite à l'autre. Les sections et la 3D ne le sont pas.
 
 {{walk map-layers}}
 
 Les sections s'activent d'elles-mêmes quand tu zoomes de près et se désactivent quand tu dézoomes, jusqu'à ce que tu les règles toi-même. Elles demandent que la correspondance d'itinéraires soit activée.
 
-Les autres boutons ronds changent le style de carte, te ramènent une fois là où tu es, et redressent une carte qui a tourné. La 3D incline la carte que tu regardes.
+Les autres boutons ronds te ramènent une fois là où tu es et redressent une carte qui a tourné. Le relief 3D incline la carte que tu regardes.
 
 ## Toucher la carte
 

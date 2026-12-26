@@ -53,7 +53,7 @@ export function ForeignRecordRow({ onAnswered }: { onAnswered: () => void }) {
       showRestoreNotice(outcome, t);
       onAnswered();
     } catch (error) {
-      const described = describeBackupFailure(error);
+      const described = describeBackupFailure(error, 'restore');
       inform({
         title: t('backup.notRestoredTitle'),
         message: described.kind === 'key' ? t(described.key) : described.message,

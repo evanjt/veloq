@@ -7,7 +7,7 @@ import type { TFunction } from 'i18next';
 import { Fragment, useEffect, useMemo, useState } from 'react';
 import { useTranslation } from 'react-i18next';
 
-import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
+import { changeCopy } from '@/shared/ledger/sectionChangeCopy';
 
 import { Chart } from '../charts/Chart';
 import { Histogram } from '../charts/Histogram';

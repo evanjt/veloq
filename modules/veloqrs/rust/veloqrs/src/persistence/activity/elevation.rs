@@ -723,12 +723,19 @@ impl PersistentEngine {
 }
 
 impl PersistentEngine {
-    /// Ask again for every withheld or unreachable track over `conn`.
+    /// Ask again for every withheld or unreachable track over `conn`, but
+    /// one the athlete left alone.
     pub(crate) fn release_withheld_elevation_on(conn: &rusqlite::Connection) -> SqlResult<u64> {
         let released = conn.execute(
-            "UPDATE gps_tracks SET elevation_state = ?1, elevation_attempts = 0, \
-                    elevation_settled_version = NULL \
-             WHERE elevation_state IN (?2, ?3)",
+            concat!(
+                "UPDATE gps_tracks SET elevation_state = ?1, elevation_attempts = 0, \
+                        elevation_settled_version = NULL \
+                 WHERE elevation_state IN (?2, ?3) AND NOT ",
+                crate::persistence::job_skips::left_alone_sql!(
+                    "elevationBackfill",
+                    "gps_tracks.activity_id"
+                )
+            ),
             params![
                 i64::from(ELEVATION_STATE_UNKNOWN),
                 i64::from(ELEVATION_STATE_WITHHELD),
@@ -758,10 +765,16 @@ impl PersistentEngine {
     }
 
     /// How many tracks the elevation download was refused or could not reach, which
-    /// Retry failed asks for again.
+    /// Retry failed asks for again: none the athlete left alone.
     pub(crate) fn withheld_elevation_count(conn: &rusqlite::Connection) -> SqlResult<u64> {
         let count: i64 = conn.query_row(
-            "SELECT COUNT(*) FROM gps_tracks WHERE elevation_state IN (?1, ?2)",
+            concat!(
+                "SELECT COUNT(*) FROM gps_tracks WHERE elevation_state IN (?1, ?2) AND NOT ",
+                crate::persistence::job_skips::left_alone_sql!(
+                    "elevationBackfill",
+                    "gps_tracks.activity_id"
+                )
+            ),
             params![
                 i64::from(ELEVATION_STATE_WITHHELD),
                 i64::from(ELEVATION_STATE_UNREACHABLE),

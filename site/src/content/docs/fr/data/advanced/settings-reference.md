@@ -3,10 +3,12 @@ title: L'écran Réglages, ligne par ligne
 description: Où se trouve chaque réglage dans l'onglet Réglages, quelles lignes n'apparaissent que parfois, et ce que sont les choix de Affichage, Cartes et Stockage.
 sidebar:
   order: 3
-translatedFrom: 715a15c1a512d9a3b56473ec3605259fc0b23312
+translatedFrom: 25c1ca6b7e04871e728c1b0287f81305fd1a1a02
 claims:
   - says: The Settings tab is an account row, then the groups Appearance, Data and recording, Library and backup, Support, About and Developer, then the version line.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#SettingsScreenContent
+  - says: The Training plan page holds the plan reminder and, with an intervals.icu account, the Keep my plan in step switch.
+    proof: src/features/settings/components/PlanSettingsPage.tsx
   - says: The Activity history row shows only while an intervals.icu source is connected.
     proof: src/shared/app/historyRange.ts#useHistoryRangeOffered
   - says: Display holds appearance, units, form, primary sport and language.
@@ -30,7 +32,7 @@ En haut, la ligne **{{label settings.account}}**, qui ouvre ton compte. Une lign
 | Groupe | Lignes |
 |---|---|
 | {{label settings.groupShows}} | {{label settings.display}}, {{label settings.maps}}, {{label settings.summaryCard}}, et **{{label layout.editScreens}}**, une ligne qui liste chaque écran que tu peux organiser |
-| {{label settings.groupCollects}} | {{label settings.activityHistory}} (parfois), {{label thresholds.title}}, {{label recording.settings}}, {{label sensors.title}}, {{label notifications.settings.title}} |
+| {{label settings.groupCollects}} | {{label settings.activityHistory}} (parfois), {{label thresholds.title}}, {{label planReminder.pageTitle}}, {{label recording.settings}}, {{label sensors.title}}, {{label notifications.settings.title}} |
 | {{label settings.groupKeeps}} | {{label settings.routesAndSections}}, {{label backup.title}}, {{label remoteLink.title}}, {{label importCollection.title}}, {{label settings.storage}} |
 | {{label settings.support}} | {{label support.review}}, {{label support.forum}}, et, quand ils sont proposés, {{label support.tipTitle}} et un lien pour s'abonner à intervals.icu |
 | {{label settings.groupAbout}} | {{label settings.appTour}}, {{label settings.releaseNotes}}, {{label about.title}} |
@@ -51,6 +53,10 @@ La ligne **Backup & restore** affiche une note à la place d'une date tant que l
 ## {{label settings.storage}}
 
 **{{label settings.tileCacheLimit}}** est l'une de {{fact maps.tileBudgetChoicesMb}} Mo, et démarre à {{fact maps.tileBudgetDefaultMb}}. Un mégaoctet ici vaut un million d'octets. **{{label settings.clearMapCaches}}**, affiché dès qu'il y a un cache de cartes à vider, supprime les tuiles de cartes, les tuiles de la carte de chaleur et les aperçus 3D, et elles reviennent au fil de ton usage des cartes. **{{label settings.clearAllReload}}** vide les activités, les tracés et la correspondance des parcours en cache et les télécharge de nouveau, et n'est pas disponible dans la démo. Les activités et les flux ne sont jamais supprimés selon leur ancienneté.
+
+## {{label planReminder.pageTitle}}
+
+La page contient le rappel de plan, **{{label planReminder.switch}}**, désactivé jusqu'à ce que tu l'actives. Il nomme chaque matin les séances et les courses du jour, ne dit rien un jour vide, et le téléphone en garde 14 jours, donc ils s'arrêtent si tu n'ouvres pas Veloq pendant 14 jours. Avec un compte intervals.icu, elle a aussi un groupe **{{label planExchange.group}}** avec **{{label planExchange.switch}}**, désactivé jusqu'à ce que tu l'actives, et dessous une ligne qui dit quand il a envoyé pour la dernière fois et combien d'entrées attendent. Une ligne de montres dit à quelles montres intervals.icu envoie les séances. Ce que l'interrupteur envoie, les deux autorisations qu'il demande et ce que fait sa désactivation sont dans [échanger les plans](../../../sources/exchanging-plans/).
 
 ## {{label settings.activityHistory}}
 

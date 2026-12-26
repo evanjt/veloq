@@ -30,6 +30,7 @@ let mockStatus: {
 } | null = null;
 jest.mock('@/shared/native/useSyncStatus', () => ({
   useSyncStatus: () => mockStatus,
+  useSyncState: () => mockStatus?.state ?? null,
 }));
 
 let mockGarminOffer: GarminOffer | null = null;

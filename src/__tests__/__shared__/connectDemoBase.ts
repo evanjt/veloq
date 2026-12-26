@@ -248,6 +248,30 @@ function demoVolume() {
             load: mean((t) => t.load),
           }
         : null,
+      sportAverages: whole.length
+        ? [...new Set(whole.flatMap((bar) => bar.cells.map((cell) => cell.family)))].map(
+            (family) => {
+              const of = (bar: (typeof whole)[number]) =>
+                bar.cells.find((cell) => cell.family === family)?.figures;
+              const sum = (pick: (t: ReturnType<typeof figures>) => number) =>
+                whole.reduce((total, bar) => {
+                  const cell = of(bar);
+                  return total + (cell ? pick(cell) : 0);
+                }, 0) / whole.length;
+              return {
+                family,
+                average: {
+                  bars: whole.length,
+                  count: sum((t) => t.count),
+                  movingSeconds: sum((t) => t.movingSeconds),
+                  metres: sum((t) => t.metres),
+                  climbMetres: 0,
+                  load: sum((t) => t.load),
+                },
+              };
+            }
+          )
+        : [],
       coverage: 'loaded' as const,
     };
   });
@@ -393,6 +417,7 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     syncFailure: null,
     stub: 'notStub',
     heatmapHidden: false,
+    watchQuestionOpen: false,
     labels: labelsOf(a),
     imagerySharp: null,
     averageSpeed: null,
@@ -914,6 +939,7 @@ const PROFILE: Result<'settings.profile'> = {
   garminSyncsActivities: true,
   garminDownloadsWellness: true,
   garminUploadsWorkouts: false,
+  workoutUploadServices: [],
 };
 
 // ── Fitness ──
@@ -997,6 +1023,15 @@ function fitnessScreen(): Result<'fitness.screen'> {
       dominant: 'ride',
     },
     sportFamilies: ['Ride', 'Run', 'Water', 'Foot', 'Strength'],
+    sportHeld: ['Ride', 'Run', 'Swim'].map((sport) => ({
+      sport,
+      activity: true,
+      heartRate: true,
+      power: sport === 'Ride',
+      curve: true,
+      threshold: true,
+      decoupling: sport === 'Ride',
+    })),
     fitnessDays: 42,
     fatigueDays: 7,
     cyclingFtpSetting: 252,
@@ -1175,6 +1210,7 @@ function fitnessAnswers() {
         'Anaerobic',
         'Neuromuscular',
       ],
+      series: [],
     } satisfies Result<'fitness.zones'>,
     'fitness.zoneSeries': {
       names: [

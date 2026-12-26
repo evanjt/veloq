@@ -1,4 +1,4 @@
-import React, { useCallback, useMemo } from 'react';
+import React, { useCallback, useMemo, useState } from 'react';
 import type { FfiPlannedEvent } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
 
@@ -25,6 +25,15 @@ const log = debug.create('PlanRow');
  * recording came from an entry or this week holds an open one. It never asks and never holds
  * Save: the choice is read when Save runs.
  */
+function readEntriesNow(): FfiPlannedEvent[] {
+  try {
+    return readWeekEntries(formatLocalDate(new Date()));
+  } catch (error) {
+    log.warn('Week entries not read', error);
+    return [];
+  }
+}
+
 export function PlanEntryRow({
   pairedEventId,
   lineId,
@@ -46,14 +55,7 @@ export function PlanEntryRow({
   const { t } = useTranslation();
   const openSheet = useSheetOpener();
   const started = useMemo(() => startedFrom(pairedEventId, lineId), [pairedEventId, lineId]);
-  const entries = useMemo<FfiPlannedEvent[]>(() => {
-    try {
-      return readWeekEntries(formatLocalDate(new Date()));
-    } catch (error) {
-      log.warn('Week entries not read', error);
-      return [];
-    }
-  }, []);
+  const [entries] = useState<FfiPlannedEvent[]>(readEntriesNow);
   const standing = standingAnswer(chosen, started);
 
   const options = useMemo<PlanEntryOption[]>(() => {

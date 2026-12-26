@@ -3,7 +3,6 @@
   "oauth-proxy/src": 1,
   "scripts/lib": 34,
   "src/features/activity/components": 6,
-  "src/features/activity/hooks": 7,
   "src/features/home/components": 3,
   "src/features/insights/components/content": 1,
   "src/features/maps/components": 1,

@@ -3,7 +3,7 @@ title: Ein Rundgang durch Connect
 description: Der Rahmen der Connect-Seite, die Seiten darin, was sie kann und das Telefon nicht kann, und was nur auf dem Telefon geht.
 sidebar:
   order: 3
-translatedFrom: 76f644718525a3553f20af2c3c4cc2dc2856e4fc
+translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -39,7 +39,7 @@ Jede Seite, jeder Filter und jede Auswahl steht in der Adresse, deshalb funktion
 - **Vergleichen** legt zwei oder mehr Aktivitäten, Abschnitte oder Übungen über dieselben Achsen.
 - **Fitness, Umfang, Kurven, Zonen und Zeiträume** nehmen einen Datumsbereich und zeichnen ihn größer, als ein Telefon es kann. Zeiträume stellt zwei Bereiche nebeneinander.
 - **Erkunden** trägt jede Zahl gegen jede andere auf und legt eine Gerade hindurch. [Die Analyseseiten](../advanced/the-analysis-pages/) sagen, wie.
-- **Abschnitte** und **Routen** haben die Listen und das Bearbeiten, und das [Erkennungslabor](../advanced/the-detection-lab/) probiert Abschnittseinstellungen auf einer Karte aus, bevor du sie behältst.
+- **Abschnitte** und **Routen** haben die Listen und das Bearbeiten. Die Seite eines Abschnitts hält ihren Verlauf unter dem Tab {{label connectPage.sections.history}}, und die Seite einer Route endet mit ihrem eigenen, eine Seite nach der anderen. Ein Abschnitt, den es nicht mehr gibt, zeigt seinen Verlauf trotzdem, und der Änderungslink einer Aktivität öffnet ihn an diesem Eintrag. Das [Erkennungslabor](../advanced/the-detection-lab/) probiert Abschnittseinstellungen auf einer Karte aus, bevor du sie behältst.
 - **Workouts** baut ein gespeichertes Krafttraining mit einer Tastatur.
 
 Ansichten, die du speicherst, liegen auf dem Telefon, jeder verknüpfte Browser sieht sie also.
@@ -51,6 +51,10 @@ Jedes Diagramm hat ein Menü, um es als Tabelle anzusehen, die CSV zu speichern 
 ## Dinge ändern
 
 Änderungen, die du hier machst, werden auf dem Telefon gemacht. Wo sich eine Änderung zurücknehmen lässt, bietet ihr Hinweis Rückgängig an, und `Ctrl Z` nimmt die letzte zurück. Eine Änderung braucht das Telefon: Wenn Veloq nicht offen und vor dir ist, sagt die Seite das und wartet. Lesen geht auch ohne.
+
+## Hintergrundaufgaben
+
+Die Bibliothek listet jede Aufgabe, die das Telefon ausführt, unter ihrer Gruppe. Jede Zeile zeigt den Zustand der Aufgabe, worauf sie wartet und ihren letzten Lauf. Ein Computer, den du mit Bearbeitungsrecht verknüpft hast, bekommt außerdem die Schaltflächen, die das Telefon für diese Aufgabe anbietet, etwa Pausieren und Jetzt ausführen. Ein Backup oder einen Abschnittslauf abzubrechen fragt zuerst nach, wie das Telefon es tut. Ein Computer, der nur zum Lesen verknüpft ist, sieht die Liste und keine Schaltflächen.
 
 ## Was auf dem Telefon bleibt
 

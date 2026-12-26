@@ -10,6 +10,8 @@ interface ReviewMapHeroProps {
   coordinates: [number, number][];
   mapHeight: number;
   topInset: number;
+  /** The header bar's bottom edge from the screen's top; it takes every touch on it. */
+  headerBottom: number;
   canTrim: boolean;
   /** A draft that already holds a trim opens the panel, so a shortened ride is never hidden. */
   trimInDraft: boolean;
@@ -32,6 +34,7 @@ function ReviewMapHeroInner({
   coordinates,
   mapHeight,
   topInset,
+  headerBottom,
   canTrim,
   trimInDraft,
   trimStart,
@@ -75,7 +78,7 @@ function ReviewMapHeroInner({
           size="sm"
           label={t('recording.trim', 'Trim')}
           onPress={openTrim}
-          style={[styles.trimButton, { top: topInset + spacing.sm }]}
+          style={[styles.trimButton, { top: headerBottom + spacing.sm }]}
         />
       ) : null}
 
@@ -105,7 +108,7 @@ const styles = StyleSheet.create({
   map: {
     flex: 1,
   },
-  // The corner of the map under the status bar, clear of the back and of the credit at the foot.
+  // Below the header bar, which takes the touch on Android even where it is clear.
   trimButton: {
     position: 'absolute',
     right: spacing.md,

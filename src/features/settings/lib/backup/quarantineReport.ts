@@ -46,7 +46,7 @@ export function captureQuarantineReport(): boolean {
  * library that opened has another, and no rebuild report explains it. A rebuild
  * posts its own warning, and no mirror means a fresh install or an upgrade.
  */
-export function libraryReplaced(
+function libraryReplaced(
   mirroredId: string | null,
   openedId: string | null,
   tookReport: boolean

@@ -190,6 +190,7 @@ fn a_run_killed_after_its_first_checkpoint_resumes_where_it_stopped() {
         held_out: std::collections::HashSet::new(),
         checkpoint: true,
         boundaries: Vec::new(),
+        held_lines: None,
     });
     drop(engine);
 

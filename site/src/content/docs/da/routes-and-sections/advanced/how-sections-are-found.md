@@ -3,7 +3,7 @@ title: Hvordan strækninger findes
 description: Detektorens regel for, hvad en strækning er, trin for trin.
 sidebar:
   order: 1
-translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
+translatedFrom: 0e6a3e2c783c5ddaffd388bc22fc1d7248612969
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -39,7 +39,7 @@ Delingsfølsomheden er den andel af trafikken, en gren skal bære, før den tæl
 
 ## 3. Kun synlige grænser overlever
 
-Et snit mellem to stykker bliver kun, hvor grenen selv er en strækning. Et snit, ingen kunne se på kortet, ville afslutte en strækning uden grund, du kunne pege på. Vendepunkter, sløjfemundinger og steder, hvor mange aktiviteter starter eller stopper, er undtagelserne, da hver er en synlig grund til at slutte.
+Et snit mellem to stykker bliver kun, hvor grenen selv er en strækning. Et snit, ingen kunne se på kortet, ville afslutte en strækning uden grund, du kunne pege på. Vendepunkter, sløjfemundinger og steder, hvor mange aktiviteter starter eller stopper, er undtagelserne, da hver er en synlig grund til at slutte. Strækningens side nævner den grund, den beholdt for hver ende, som [At læse en strækning](../../reading-a-section/) beskriver.
 
 Strækninger er adskilte pr. konstruktion. Ingen overlapning fjernes bagefter.
 

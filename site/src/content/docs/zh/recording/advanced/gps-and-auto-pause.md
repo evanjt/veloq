@@ -3,7 +3,7 @@ title: GPS 与自动暂停
 description: 多久向手机要一次位置，Veloq 保留哪些定位点，信号丢失时它怎么做，以及活动什么时候会自己暂停。
 sidebar:
   order: 1
-translatedFrom: 8a6cddae9d7ab6a96a856fe42604eba0e774ba80
+translatedFrom: 92cd0d08883ab58c271969e4d53eb0f409b7dd02
 claims:
   - says: The three presets differ in the accuracy asked of the phone and the time between fixes, and none has a distance filter.
     proof: src/features/recording/lib/gpsConfig.ts#GPS_MODE_OPTIONS
@@ -21,10 +21,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -59,7 +59,7 @@ GPS 活动就是一串定位点，每个点有位置、时间，通常还有精�
 
 遇到下面几种情况，定位点会被丢掉：
 
-- **太松。** 比 **{{label recording.accuracyFilter}}** 更不精确，这个值在你改动之前是 {{fact recording.accuracyDefaultMetres}} 米。你可以在 {{fact recording.accuracyBoundsMetres.min}} 到 {{fact recording.accuracyBoundsMetres.max}} 米之间设置，步长 5 米，用英制单位则是 15 英尺。 <!-- figure: the stepper's step in src/app/recording-settings.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> 没有精度数值的点会保留，因为没有任何依据说它不准。比 {{fact recording.gpsGoodMetres}} 米更好的点，在信号指示器上算作良好。
+- **太松。** 比 **{{label recording.accuracyFilter}}** 更不精确，这个值在你改动之前是 {{fact recording.accuracyDefaultMetres}} 米。你可以在 {{fact recording.accuracyBoundsMetres.min}} 到 {{fact recording.accuracyBoundsMetres.max}} 米之间设置，步长 5 米，用英制单位则是 15 英尺。 <!-- figure: the stepper's step in src/features/recording/screens/RecordingSettingsScreen.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> 没有精度数值的点会保留，因为没有任何依据说它不准。比 {{fact recording.gpsGoodMetres}} 米更好的点，在信号指示器上算作良好。
 - **时间早于活动开始。** 这是手机记着的更早之前或别处的位置。
 - **不比上一个保留的点更新。** 应用离开屏幕前后，前台监听和后台任务可能都会送来定位点，只用较新的那个。
 - **远得不真实。** 见下一节。
@@ -84,7 +84,7 @@ GPS 活动就是一串定位点，每个点有位置、时间，通常还有精�
 
 Veloq 会留意定位点之间的空档。
 
-- **活动开始后一直没有定位点**，{{fact recording.gpsWarningSeconds}} 秒后显示横幅，{{fact recording.gpsAlertSeconds}} 秒后弹出提醒。提醒里有 **{{label recording.gpsAlertContinue}}**、**{{label recording.gpsAlertStop}}**，还有一个针对原因的操作：打开手机设置、打开定位，或者允许精确位置。如果能判断出原因，提醒会说出来：手机上定位被关了，或者只授予了大致位置。授权为大致位置时，开始时就会显示那个提醒，之后不再重复。
+- **活动开始后一直没有定位点**，{{fact recording.gpsWarningSeconds}} 秒后显示横幅，{{fact recording.gpsAlertSeconds}} 秒后横幅上会出现按钮：**{{label recording.gpsAlertStop}}**，还有一个针对原因的操作：打开手机设置、打开定位，或者允许精确位置。如果能判断出原因，横幅会说出来：手机上定位被关了，或者只授予了大致位置。横幅在录制界面顶部，从不遮住界面，所以活动一直看得见，**{{label recording.controls.pause}}** 也随手可按。关掉它就能不带 GPS 继续。授权为大致位置时，开始时就会显示那个横幅，之后不再重复。
 - **活动进行中途丢失信号**，{{fact recording.gpsWarningSeconds}} 秒没有定位点后显示横幅，不弹提醒。定位点恢复后横幅消失。
 
 位置权限被拒绝时，活动会暂停。授权为大致位置时，每个点都会被丢掉，因为大致位置太粗，画不出轨迹。Android 可以在应用内打开定位或升级授权。iOS 只能打开它自己的“设置”。

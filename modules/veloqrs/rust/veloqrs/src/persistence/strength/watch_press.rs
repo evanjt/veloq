@@ -201,11 +201,66 @@ pub(crate) fn forget_settled(conn: &Connection, live: Option<&str>, now: i64) ->
                                  >= ?2)",
         params![live, cutoff],
     )?;
+    // Loose laps wait under no session until a lift takes them, so a lift's going never takes them.
     conn.execute(
         "DELETE FROM strength_watch_press
-         WHERE NOT EXISTS (SELECT 1 FROM strength_sessions s
+         WHERE NOT (meaning = 'loose' AND session_id = '')
+           AND NOT EXISTS (SELECT 1 FROM strength_sessions s
                            WHERE s.id = strength_watch_press.session_id)",
         [],
     )?;
+    conn.execute(
+        "DELETE FROM strength_watch_press
+         WHERE meaning = 'loose' AND session_id = '' AND received_at < ?1",
+        [cutoff],
+    )?;
+    Ok(())
+}
+
+/// Keep the laps a watch pressed with no plan, each under no lift until one
+/// takes it. A lap already stored for that activity, placed or not, is not
+/// stored again, so a resend after a lost answer places nothing twice.
+pub(crate) fn store_loose(
+    conn: &Connection,
+    activity: i64,
+    laps: &[i64],
+    now: i64,
+) -> SqlResult<()> {
+    for (index, at) in laps.iter().enumerate() {
+        conn.execute(
+            "INSERT INTO strength_watch_press
+                 (session_id, src, seq, at, meaning, activity, message, outcome, received_at)
+             SELECT '', '', ?1, ?2, 'loose', ?3, '', 'held', ?4
+             WHERE NOT EXISTS (SELECT 1 FROM strength_watch_press
+                               WHERE meaning = 'loose' AND activity = ?3 AND at = ?2)",
+            params![index as u32 + 1, at, activity, now],
+        )?;
+    }
+    Ok(())
+}
+
+/// The loose laps no lift has taken that were pressed in an activity begun at
+/// or before `began`, within a day of it, oldest first.
+pub(crate) fn unplaced_loose(conn: &Connection, began: i64) -> SqlResult<Vec<i64>> {
+    conn.prepare(
+        "SELECT at FROM strength_watch_press
+         WHERE meaning = 'loose' AND session_id = ''
+           AND activity <= ?1 AND activity > ?1 - 86400
+         ORDER BY at",
+    )?
+    .query_map([began], |row| row.get(0))?
+    .collect()
+}
+
+/// Give the loose laps pressed at `laps` to the lift `session_id`, so they are
+/// placed once and go with the lift.
+pub(crate) fn take_loose(conn: &Connection, session_id: &str, laps: &[i64]) -> SqlResult<()> {
+    for at in laps {
+        conn.execute(
+            "UPDATE strength_watch_press SET session_id = ?1, outcome = 'applied'
+             WHERE meaning = 'loose' AND session_id = '' AND at = ?2",
+            params![session_id, at],
+        )?;
+    }
     Ok(())
 }

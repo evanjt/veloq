@@ -3,7 +3,7 @@ title: Um tour pelo Connect
 description: A estrutura da página Connect, as páginas dentro dela, o que ela faz que o celular não faz e o que só existe no celular.
 sidebar:
   order: 3
-translatedFrom: 76f644718525a3553f20af2c3c4cc2dc2856e4fc
+translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -39,7 +39,7 @@ Cada página, filtro e seleção fica no endereço, então o botão Voltar funci
 - **Comparar** coloca duas ou mais atividades, seções ou exercícios sobre o mesmo conjunto de eixos.
 - **Fitness, Volume, Curvas, Zonas e Períodos** aceitam um intervalo de datas e desenham maior do que um celular consegue. Períodos coloca dois intervalos lado a lado.
 - **Explorar** coloca qualquer número contra qualquer outro e ajusta uma reta. [As páginas de análise](../advanced/the-analysis-pages/) explicam como.
-- **Seções** e **Rotas** têm as listas e a edição, e o [laboratório de detecção](../advanced/the-detection-lab/) testa ajustes de seções num mapa antes de você mantê-los.
+- **Seções** e **Rotas** têm as listas e a edição. A página de uma seção guarda o seu histórico na aba {{label connectPage.sections.history}}, e a página de uma rota termina com o dela, uma página por vez. Uma seção que já não existe ainda mostra o seu histórico, e o link de mudança de uma atividade o abre naquela entrada. O [laboratório de detecção](../advanced/the-detection-lab/) testa ajustes de seções num mapa antes de você mantê-los.
 - **Treinos** monta um treino de força salvo usando o teclado.
 
 As visualizações que você salva ficam no celular, então todo navegador vinculado as vê.
@@ -47,6 +47,10 @@ As visualizações que você salva ficam no celular, então todo navegador vincu
 ## Gráficos e tabelas como arquivos
 
 Cada gráfico tem um menu para vê-lo como tabela, salvar o CSV ou salvar uma imagem. A tabela salva as colunas que você está vendo.
+
+## Tarefas em segundo plano
+
+A Biblioteca lista cada tarefa que o celular executa, sob o seu grupo. Cada linha mostra o estado da tarefa, o que ela espera e a última execução. Um computador vinculado com o direito de edição também recebe os botões que o celular oferece para aquela tarefa, como Pausar e Executar agora. Cancelar um backup ou uma execução de seções pergunta antes, como o celular faz. Um computador vinculado só para leitura vê a lista e nenhum botão.
 
 ## Mudando as coisas
 

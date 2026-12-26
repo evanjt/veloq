@@ -213,22 +213,22 @@ describe('routeTimeBasis', () => {
       expect(within(getByTestId('section-calendar')).getByText('8:04 /mi')).toBeTruthy();
     });
 
-    it('counts a route calendar in activities, not traversals, in the year and month rows', () => {
+    it('counts a route calendar in activities, not times crossed, in the year and month rows', () => {
       const { getByTestId, getByLabelText } = calendar('route');
       fireEvent.press(getByLabelText('Year 2026'));
 
       const rows = within(getByTestId('section-calendar'));
       expect(rows.getByText('2 activities · best 25:00')).toBeTruthy();
       expect(rows.getByText('2 activities')).toBeTruthy();
-      expect(rows.queryByText(/traversal/)).toBeNull();
+      expect(rows.queryByText(/\d+ times?\b/)).toBeNull();
     });
 
-    it('counts a section calendar in traversals', () => {
+    it('counts a section calendar in times crossed', () => {
       const { getByTestId, getByLabelText } = calendar('section');
       fireEvent.press(getByLabelText('Year 2026'));
 
       const rows = within(getByTestId('section-calendar'));
-      expect(rows.getByText(/^3 traversals · best 8:04/)).toBeTruthy();
+      expect(rows.getByText(/^3 times · best 8:04/)).toBeTruthy();
       expect(rows.queryByText(/activit/)).toBeNull();
     });
   });

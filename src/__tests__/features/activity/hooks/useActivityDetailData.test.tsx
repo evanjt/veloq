@@ -265,7 +265,7 @@ jest.mock('@/shared/native/useSyncStatus', () =>
     '@/shared/native/useSyncStatus',
     [
       () => jest.requireActual('@/shared/native/useSyncStatus'),
-      () => ({ useLastSyncSuccessAt: () => null }),
+      () => ({ useLastSyncSuccessAt: () => null, useSyncState: () => null }),
     ],
     1
   )

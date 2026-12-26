@@ -682,6 +682,29 @@
       }
     },
     {
+      "name": "route.history",
+      "write": false,
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
+      "clock": [],
+      "hold": "held",
+      "description": "A page of one route's history, newest first, with quiet changes folded into one line. A route that merged away still answers with its own.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkRouteHistoryAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiRouteHistoryPage"
+      }
+    },
+    {
       "name": "section.detail",
       "write": false,
       "reads": [
@@ -2665,6 +2688,21 @@
       }
     },
     {
+      "name": "jobs.command",
+      "write": true,
+      "reads": [],
+      "item": null,
+      "clock": [],
+      "hold": null,
+      "description": "Takes one control on one background job, from the controls its row in `status.jobsList` offers: pause, resume, runNow, cancelRun, catchUpFaster or retryFailed. Answers whether it was done and, when not, the reason the row gives for a control it does not offer or cannot take now. It sets a flag or starts a thread and answers at once. Needs the edit scope.",
+      "params": {
+        "$ref": "#/$defs/FfiLinkJobCommandAsk"
+      },
+      "result": {
+        "$ref": "#/$defs/FfiLinkJobCommandAnswer"
+      }
+    },
+    {
       "name": "detection.settings",
       "write": false,
       "reads": [
@@ -3641,6 +3679,20 @@
             }
           ],
           "description": "`icu_garmin_upload_workouts`: intervals.icu sends planned workouts to Garmin."
+        },
+        "workoutUploadServices": {
+          "anyOf": [
+            {
+              "type": "array",
+              "items": {
+                "type": "string"
+              }
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The watch services intervals.icu sends planned workouts to: every\n`*_upload_workouts` switch that is on, named as the body names it\nwithout the `icu_` prefix (`garmin`). Empty when every switch is off,\nabsent when the body holds no such switch."
         }
       },
       "required": [
@@ -3660,7 +3712,8 @@
         "restingHr",
         "garminSyncsActivities",
         "garminDownloadsWellness",
-        "garminUploadsWorkouts"
+        "garminUploadsWorkouts",
+        "workoutUploadServices"
       ],
       "additionalProperties": false,
       "description": "The athlete's profile as the screens and the widget read it.\n\n[`crate::persistence::profile::athlete_profile`] answers it resolved: the\nname, sex and birth date the athlete set win, then the stored intervals.icu\nbody's, then the other sources'. Every other field is the body's, typed once\nhere. The body is stored as it arrived and carries far more. Each field is\nread leniently: missing, `null` or of another type reads as absent and costs\nthe record nothing else."
@@ -3770,6 +3823,118 @@
       "additionalProperties": false,
       "description": "The activities whose tracks pass under a point on the map, grouped by route."
     },
+    "FfiActivityBest": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "`power`, `pace` or `climb`."
+        },
+        "sport": {
+          "type": "string",
+          "description": "The sport the best counts in: `Ride`, `Run`, `Swim`, or the climbing\nread's sport for a climb."
+        },
+        "checkpoint": {
+          "type": "number",
+          "description": "The duration in seconds for power and climbing, the distance in metres\nfor pace.",
+          "unit": "varies"
+        },
+        "days": {
+          "type": "number",
+          "description": "The period: 365 for one year, 0 for all time.",
+          "unit": "day"
+        },
+        "figure": {
+          "type": "number",
+          "description": "The activity's own figure when it took the best: watts for power, the\ntime in seconds for pace, metres an hour for climbing.",
+          "unit": "varies"
+        },
+        "since": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When Veloq noticed the activity take it. None when it was first\nrecorded, which claims no day.",
+          "unit": "epoch_second"
+        },
+        "until": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When Veloq noticed it give the best up. None while it still holds it.",
+          "unit": "epoch_second"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why it gave it up: `beaten`, `removed`, `source_changed` or\n`aged_out`. None while it still holds it."
+        },
+        "nextActivityId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The library key of the activity that took it over."
+        },
+        "nextName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "That activity's name, None when the library no longer holds it."
+        },
+        "nextFigure": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "That activity's figure when it took it over, in the unit of `figure`.",
+          "unit": "varies"
+        }
+      },
+      "required": [
+        "kind",
+        "sport",
+        "checkpoint",
+        "days",
+        "figure",
+        "since",
+        "until",
+        "reason",
+        "nextActivityId",
+        "nextName",
+        "nextFigure"
+      ],
+      "additionalProperties": false,
+      "description": "One best effort an activity holds or held, as its detail lists it."
+    },
     "FfiActivityChangeState": {
       "type": "string",
       "enum": [
@@ -3877,6 +4042,17 @@
           ],
           "description": "Whether this lift the phone recorded is paired with a recording of it\nfrom elsewhere, and the recordings of its day it could be paired with.\nNone for an activity the phone did not record and for any other sport."
         },
+        "watchQuestion": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiWatchQuestion"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The sets a watch's file holds past the phone's, while the athlete has\nnot answered for that file. None for any other activity."
+        },
         "fitnessImpact": {
           "anyOf": [
             {
@@ -3917,6 +4093,10 @@
         "hasSamples": {
           "type": "boolean",
           "description": "Whether the FIT export has something to write for this activity: timed samples,\nwith or without a track, or strength sets."
+        },
+        "trackWithoutTimes": {
+          "type": "boolean",
+          "description": "Whether the stored track has no times, so the FIT export waits for them to download."
         },
         "fitSource": {
           "anyOf": [
@@ -4050,6 +4230,20 @@
           },
           "description": "Section changes whose ledger rows name this activity, newest first."
         },
+        "bestEfforts": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiActivityBest"
+          },
+          "description": "The one year and all time best efforts this activity holds or held,\nall time first, from the history Veloq keeps of each best's holders."
+        },
+        "routeChanges": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiActivityRouteChange"
+          },
+          "description": "Route changes whose history rows name this activity, newest first. The\nquiet rows and each route's baseline are left out."
+        },
         "changeState": {
           "$ref": "#/$defs/FfiActivityChangeState",
           "description": "Whether detection has changed a section of this activity: `Pending`\nuntil detection has processed it, then `Changed` when a change names\nit and `Unchanged` when none does."
@@ -4163,6 +4357,35 @@
           },
           "description": "The labels the athlete put on the activity, as the library spells\nthem, in the order they were added."
         },
+        "planSteps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStepRow"
+          },
+          "description": "Each step of the plan the recording followed, planned beside done, in\nthe plan's order. Empty for an activity that kept no step log, which is\nnever lined up with its plan by its laps."
+        },
+        "planEntry": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiActivityPlanEntry"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The held plan entry the activity answers, `None` when it answers none\nor its entry is not held."
+        },
+        "planStay": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPlanStay"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the activity's pairing stays in Veloq while the exchange is on,\n`None` when it is off or nothing stays."
+        },
         "imagerySharp": {
           "anyOf": [
             {
@@ -4267,11 +4490,13 @@
         "exerciseGroups",
         "strengthRecord",
         "liftPairing",
+        "watchQuestion",
         "fitnessImpact",
         "fitnessStep",
         "notificationClaim",
         "hasGpsTrack",
         "hasSamples",
+        "trackWithoutTimes",
         "fitSource",
         "fitKeptFrom",
         "routeGroups",
@@ -4293,6 +4518,8 @@
         "hrZoneSeconds",
         "powerZoneSeconds",
         "ledgerChanges",
+        "bestEfforts",
+        "routeChanges",
         "changeState",
         "changedSectionCount",
         "intervalsId",
@@ -4309,6 +4536,9 @@
         "replacedClimb",
         "edits",
         "labels",
+        "planSteps",
+        "planEntry",
+        "planStay",
         "imagerySharp",
         "terrainPose",
         "terrainPosePanel",
@@ -4382,6 +4612,55 @@
       "additionalProperties": false,
       "description": "What the athlete set on an activity. A `None` field is the source's value."
     },
+    "FfiActivityEditChange": {
+      "type": "object",
+      "properties": {
+        "at": {
+          "type": "number",
+          "description": "When the change was noticed, in epoch seconds.",
+          "unit": "epoch_second"
+        },
+        "field": {
+          "type": "string",
+          "description": "The field changed: `name`, `sport`, `description` or `rpe`."
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The value the athlete saw before, `None` when it had none."
+        },
+        "after": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The value the athlete sees after, `None` when it has none."
+        },
+        "actor": {
+          "type": "string",
+          "description": "Who made it: `athlete`, `linked` or `pairing`."
+        }
+      },
+      "required": [
+        "at",
+        "field",
+        "before",
+        "after",
+        "actor"
+      ],
+      "additionalProperties": false,
+      "description": "One edit made to an activity, as the edit sheet names it."
+    },
     "FfiActivityEditField": {
       "type": "string",
       "enum": [
@@ -4398,13 +4677,39 @@
         "edited": {
           "$ref": "#/$defs/FfiActivityEdit"
         },
+        "changes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiActivityEditChange"
+          },
+          "description": "Each edit the athlete or a pairing made, newest first. Filled by the\nscreen read only; empty everywhere else."
+        },
         "source": {
           "$ref": "#/$defs/FfiActivityEdit"
+        },
+        "editedAt": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "When the edit was last written, in epoch seconds. `None` with no edit.",
+          "unit": "epoch_second"
+        },
+        "joined": {
+          "type": "boolean",
+          "description": "Whether a paired lift set the sport, not the athlete."
         }
       },
       "required": [
         "edited",
-        "source"
+        "changes",
+        "source",
+        "editedAt",
+        "joined"
       ],
       "additionalProperties": false,
       "description": "An activity's edits as the edit sheet reads them: what the athlete set, and\nwhat the source says for each field, which a cleared field shows."
@@ -5098,6 +5403,60 @@
       "additionalProperties": false,
       "description": "How much of an activity's ground no earlier activity had covered, counted\nin z17 tiles. It is coverage of a fixed grid, not metres of new road."
     },
+    "FfiActivityPlanEntry": {
+      "type": "object",
+      "properties": {
+        "key": {
+          "type": "string",
+          "description": "The line's id, or the received event's id as text."
+        },
+        "owner": {
+          "$ref": "#/$defs/FfiPlanOwner"
+        },
+        "name": {
+          "type": "string"
+        },
+        "day": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`None` for an entry on any day of its week.",
+          "unit": "iso_date"
+        },
+        "week": {
+          "type": "string",
+          "description": "The Monday of the entry's week.",
+          "unit": "iso_date"
+        },
+        "pairedBySource": {
+          "type": "boolean",
+          "description": "True when the source paired it and the athlete has not said otherwise."
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWeekPlanStep"
+          },
+          "description": "The entry's planned steps in order, empty when it holds none. The page lists them beside\nthe activity's laps when the recording kept no step log, and never lines the two up."
+        }
+      },
+      "required": [
+        "key",
+        "owner",
+        "name",
+        "day",
+        "week",
+        "pairedBySource",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "description": "The held entry an activity answers."
+    },
     "FfiActivityPreview": {
       "type": "object",
       "properties": {
@@ -5627,6 +5986,82 @@
       "additionalProperties": false,
       "description": "One stored activity as the detail screen reads it, typed from the body\nintervals.icu sent. A figure the body does not carry is `None`; the three\nthe screen always draws are zero instead, as a manual entry sends them."
     },
+    "FfiActivityRouteChange": {
+      "type": "object",
+      "properties": {
+        "routeId": {
+          "type": "string"
+        },
+        "routeName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The route's name now, else the name its history row stored."
+        },
+        "available": {
+          "type": "boolean",
+          "description": "Whether the route still stands and can be opened."
+        },
+        "survivor": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiRouteLink"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The live route that took the ground of a route that is gone."
+        },
+        "relation": {
+          "type": "string",
+          "description": "How the row names the activity: joined, left or reference."
+        },
+        "matchPercentage": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The match the activity holds on the route now, when it holds one.",
+          "unit": "percent"
+        },
+        "referenceBefore": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiRouteHistoryActivity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The activity the route's line was drawn from before the change."
+        },
+        "event": {
+          "$ref": "#/$defs/FfiRouteHistoryEvent"
+        }
+      },
+      "required": [
+        "routeId",
+        "routeName",
+        "available",
+        "survivor",
+        "relation",
+        "matchPercentage",
+        "referenceBefore",
+        "event"
+      ],
+      "additionalProperties": false,
+      "description": "A route change that names an activity, as the activity's Route tab shows it."
+    },
     "FfiActivityRouteHighlight": {
       "type": "object",
       "properties": {
@@ -5749,6 +6184,10 @@
           "type": "number",
           "unit": "count"
         },
+        "hasRecentPr": {
+          "type": "boolean",
+          "description": "True when a counted PR is recent: its holder started inside the recent\nwindow, by the one rule in `persistence/records.rs`."
+        },
         "faster": {
           "type": "number",
           "description": "Sections whose best standing is a faster trend, not a PR.",
@@ -5764,6 +6203,7 @@
         "activityId",
         "sections",
         "prs",
+        "hasRecentPr",
         "faster",
         "slower"
       ],
@@ -6161,6 +6601,10 @@
     "FfiBackupScreenData": {
       "type": "object",
       "properties": {
+        "exportTrim": {
+          "$ref": "#/$defs/FfiExportTrim",
+          "description": "The cut an activity's exported track takes, as the engine applies it."
+        },
         "homeLat": {
           "anyOf": [
             {
@@ -6322,6 +6766,7 @@
         }
       },
       "required": [
+        "exportTrim",
         "homeLat",
         "homeLng",
         "radiusM",
@@ -6354,6 +6799,204 @@
         "barbell",
         "ezBar"
       ]
+    },
+    "FfiBesideDone": {
+      "type": "object",
+      "properties": {
+        "showPlanned": {
+          "type": "boolean",
+          "description": "False when the entry planned nothing but words: done figures stand alone."
+        },
+        "rows": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiBesideRow"
+          }
+        },
+        "steps": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStepRow"
+          },
+          "description": "One row a step from the first recording that kept a step log, empty when none did."
+        }
+      },
+      "required": [
+        "showPlanned",
+        "rows",
+        "steps"
+      ],
+      "additionalProperties": false,
+      "description": "An entry's rows as the screens draw them."
+    },
+    "FfiBesideFigure": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiBesideFigureKind"
+        },
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Seconds, metres or load by `kind`; `None` for the others.",
+          "unit": "varies"
+        },
+        "source": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The source a load came from, for `Load` alone."
+        },
+        "sets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiBesideSet"
+          },
+          "description": "The sets of an exercise, for `Sets` alone."
+        }
+      },
+      "required": [
+        "kind",
+        "value",
+        "source",
+        "sets"
+      ],
+      "additionalProperties": false,
+      "description": "One side of a row."
+    },
+    "FfiBesideFigureKind": {
+      "type": "string",
+      "enum": [
+        "blank",
+        "absent",
+        "seconds",
+        "metres",
+        "load",
+        "sets"
+      ],
+      "description": "What a figure is, on the wire."
+    },
+    "FfiBesideKind": {
+      "type": "string",
+      "enum": [
+        "time",
+        "distance",
+        "load",
+        "exercise"
+      ],
+      "description": "What a row is about, on the wire."
+    },
+    "FfiBesideRow": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiBesideKind"
+        },
+        "category": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The FIT category, for an exercise.",
+          "unit": "code"
+        },
+        "exerciseName": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The FIT name id, for an exercise that has one.",
+          "unit": "code"
+        },
+        "label": {
+          "type": "string",
+          "description": "The exercise's name, empty for a time, distance or load row."
+        },
+        "planned": {
+          "$ref": "#/$defs/FfiBesideFigure"
+        },
+        "done": {
+          "$ref": "#/$defs/FfiBesideFigure"
+        }
+      },
+      "required": [
+        "kind",
+        "category",
+        "exerciseName",
+        "label",
+        "planned",
+        "done"
+      ],
+      "additionalProperties": false,
+      "description": "One row, planned beside done."
+    },
+    "FfiBesideSet": {
+      "type": "object",
+      "properties": {
+        "reps": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "count"
+        },
+        "weightKg": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "kilogram"
+        },
+        "durationSecs": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        },
+        "warmUp": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "reps",
+        "weightKg",
+        "durationSecs",
+        "warmUp"
+      ],
+      "additionalProperties": false,
+      "description": "One set of an exercise, as planned or as done."
     },
     "FfiBestEffort": {
       "type": "object",
@@ -6701,6 +7344,17 @@
           ],
           "description": "The planned event that names this activity as the one that answered it.",
           "unit": "identifier"
+        },
+        "beside": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiBesideDone"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The planned event's figures beside this activity's, for an activity\nthat answered one. `None` otherwise, and under the weeks grain."
         }
       },
       "required": [
@@ -6713,7 +7367,8 @@
         "distance",
         "trainingLoad",
         "hasTrack",
-        "plannedEventId"
+        "plannedEventId",
+        "beside"
       ],
       "additionalProperties": false,
       "description": "An activity on a calendar day."
@@ -6735,7 +7390,7 @@
         "newest"
       ],
       "additionalProperties": false,
-      "description": "The first and last local day a stored calendar event falls on."
+      "description": "The first and last local day of the calendar that lists read whole."
     },
     "FfiCalendarDay": {
       "type": "object",
@@ -6902,7 +7557,7 @@
               "type": "null"
             }
           ],
-          "description": "The days the stored planned events span. A day outside it has never had a\nplan fetched, so the page asks `calendar.fetchWindow` for it before it\ntrusts an empty plan there. Absent when no event is stored."
+          "description": "The days of the source's calendar that lists read whole for the account\nconnected now. A day outside it has never had a plan fetched, so the page\nasks `calendar.fetchWindow` for it before it trusts an empty plan there.\nAbsent when no list has landed since the account, a restore or a rebuild."
         },
         "planSource": {
           "type": "boolean",
@@ -6986,6 +7641,14 @@
           ],
           "description": "The forward record's outing, absent when no outing holds the record"
         },
+        "forwardPrIsRecent": {
+          "type": "boolean",
+          "description": "The forward record's outing started no more than the recent record window\nbefore now. Never true when `forward_pr` is absent."
+        },
+        "reversePrIsRecent": {
+          "type": "boolean",
+          "description": "The reverse record's outing started no more than the recent record window\nbefore now. Never true when `reverse_pr` is absent."
+        },
         "reversePr": {
           "anyOf": [
             {
@@ -7006,6 +7669,8 @@
       "required": [
         "years",
         "forwardPr",
+        "forwardPrIsRecent",
+        "reversePrIsRecent",
         "reversePr",
         "sectionDistance"
       ],
@@ -7508,6 +8173,15 @@
         },
         {
           "const": "notOffered"
+        },
+        {
+          "const": "waitsBehind"
+        },
+        {
+          "const": "routeMatchingOff"
+        },
+        {
+          "const": "signedOut"
         }
       ],
       "description": "Why a control cannot be taken."
@@ -8214,6 +8888,36 @@
       "additionalProperties": false,
       "description": "Per-direction summary statistics."
     },
+    "FfiDroppedInsight": {
+      "type": "object",
+      "properties": {
+        "candidate": {
+          "$ref": "#/$defs/FfiInsightCandidate"
+        },
+        "reason": {
+          "type": "string",
+          "description": "Why it was left out: `hidden_category`, `too_old`, `category_cap`,\n`surface_cap`, `story_cap`, `covered_by_record` or `covered_by_story`."
+        },
+        "score": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiInsightScore"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Its score, or `None` where it was gated before scoring."
+        }
+      },
+      "required": [
+        "candidate",
+        "reason",
+        "score"
+      ],
+      "additionalProperties": false,
+      "description": "An insight the ranking left out, and why."
+    },
     "FfiEfficiencyComparison": {
       "type": "object",
       "properties": {
@@ -8566,6 +9270,74 @@
       ],
       "additionalProperties": false,
       "description": "The cycling eFTP over a window."
+    },
+    "FfiEntryChanges": {
+      "type": "object",
+      "properties": {
+        "moveDays": {
+          "$ref": "#/$defs/FfiMayChange",
+          "description": "Move it to other days."
+        },
+        "name": {
+          "$ref": "#/$defs/FfiMayChange"
+        },
+        "words": {
+          "$ref": "#/$defs/FfiMayChange",
+          "description": "Its words, steps and time."
+        },
+        "delete": {
+          "$ref": "#/$defs/FfiMayChange"
+        },
+        "pair": {
+          "$ref": "#/$defs/FfiMayChange",
+          "description": "Pair an activity with it."
+        },
+        "locked": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiLockReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why, when it cannot be moved, named, reworded or deleted."
+        }
+      },
+      "required": [
+        "moveDays",
+        "name",
+        "words",
+        "delete",
+        "pair",
+        "locked"
+      ],
+      "additionalProperties": false,
+      "description": "What the athlete may change of an entry on the source it came from."
+    },
+    "FfiEventAttachment": {
+      "type": "object",
+      "properties": {
+        "name": {
+          "type": "string"
+        },
+        "url": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "name",
+        "url"
+      ],
+      "additionalProperties": false,
+      "description": "A file attached to an event, opened by its address."
     },
     "FfiExcludedAttempt": {
       "type": "object",
@@ -8943,6 +9715,39 @@
       "additionalProperties": false,
       "description": "A single exercise set from a FIT file, exposed to TypeScript."
     },
+    "FfiExportTrim": {
+      "type": "object",
+      "properties": {
+        "around": {
+          "$ref": "#/$defs/FfiExportTrimAround"
+        },
+        "radiusM": {
+          "type": "number",
+          "description": "Metres cut from each end, zero when nothing is cut.",
+          "unit": "metre"
+        },
+        "chosen": {
+          "type": "boolean",
+          "description": "Whether the athlete answered, against the default cut while none was given."
+        }
+      },
+      "required": [
+        "around",
+        "radiusM",
+        "chosen"
+      ],
+      "additionalProperties": false,
+      "description": "The trim an activity's export applies, answered by the engine so no screen\nre-derives it from the stored rows."
+    },
+    "FfiExportTrimAround": {
+      "type": "string",
+      "enum": [
+        "nothing",
+        "home",
+        "ends"
+      ],
+      "description": "Where an exported activity track is cut."
+    },
     "FfiFeedCard": {
       "type": "object",
       "properties": {
@@ -9120,6 +9925,10 @@
         "heatmapHidden": {
           "type": "boolean",
           "description": "Whether the athlete hid the activity from the heatmap. The detail\nrecord carries the same flag; a list that offers a bulk hide marks the\nrows it hid from this one."
+        },
+        "watchQuestionOpen": {
+          "type": "boolean",
+          "description": "Whether a watch's file holds sets the phone's lift lacks and the athlete\nhas not answered for them, which the card marks."
         },
         "labels": {
           "type": "array",
@@ -9362,6 +10171,7 @@
         "syncFailure",
         "stub",
         "heatmapHidden",
+        "watchQuestionOpen",
         "labels",
         "imagerySharp",
         "averageSpeed",
@@ -9895,6 +10705,20 @@
           "$ref": "#/$defs/FfiSportMix",
           "description": "The rides, runs and swims among the latest activities, which the\nprimary sport defaults to until the athlete chooses one."
         },
+        "sportFamilies": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The family of every sport the library holds, each once, in the order\nthe families are drawn: the sports the Trends page offers."
+        },
+        "sportHeld": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSportHeld"
+          },
+          "description": "What the library has ever held for each of Ride, Run and Swim, over all\ntime and not the range read, so a range never moves a card. The pages\ndraw a card only for data held here."
+        },
         "fitnessDays": {
           "type": "number",
           "description": "The fitness time constant in days in effect today",
@@ -10018,6 +10842,8 @@
         "ftpTrendCoverage",
         "thresholdPaces",
         "sportMix",
+        "sportFamilies",
+        "sportHeld",
         "fitnessDays",
         "fatigueDays",
         "cyclingFtpSetting",
@@ -10057,6 +10883,13 @@
           "type": "number",
           "description": "The instant the weekly card's periods and the season card's year and\nmonth to date run to, in the wall-clock seconds an activity's date is\nrecorded in.",
           "unit": "epoch_second"
+        },
+        "families": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSportFamily"
+          },
+          "description": "The sport families the year comparison sums, every sport when empty.\nThe weekly card and the other calendar parts do not follow it."
         }
       },
       "required": [
@@ -10836,7 +11669,8 @@
       "enum": [
         "keyRejected",
         "unreachable",
-        "unstorable"
+        "unstorable",
+        "noActivityAccess"
       ],
       "description": "Why a Garmin pass stopped."
     },
@@ -12690,6 +13524,62 @@
       "additionalProperties": false,
       "description": "One thing an insight lists, a section or a route in one sport, in the\norder its sheet lists them."
     },
+    "FfiInsightScore": {
+      "type": "object",
+      "properties": {
+        "total": {
+          "type": "number",
+          "unit": "point"
+        },
+        "base": {
+          "type": "number",
+          "description": "What the candidate's priority is worth.",
+          "unit": "point"
+        },
+        "confidence": {
+          "type": "number",
+          "description": "What the population behind the claim is worth.",
+          "unit": "point"
+        },
+        "category": {
+          "type": "number",
+          "description": "What the category itself is worth.",
+          "unit": "point"
+        },
+        "specificity": {
+          "type": "number",
+          "description": "What a number, a place and a moment other than now are worth.",
+          "unit": "point"
+        },
+        "temporalSelf": {
+          "type": "number",
+          "description": "What comparing the athlete with their own past is worth.",
+          "unit": "point"
+        },
+        "signal": {
+          "type": "number",
+          "description": "What a change of a usable size is worth.",
+          "unit": "point"
+        },
+        "ranking": {
+          "type": "number",
+          "description": "What the engine's relevance of the section behind it is worth.",
+          "unit": "point"
+        }
+      },
+      "required": [
+        "total",
+        "base",
+        "confidence",
+        "category",
+        "specificity",
+        "temporalSelf",
+        "signal",
+        "ranking"
+      ],
+      "additionalProperties": false,
+      "description": "How one insight scored, term by term, so a reader can see why it landed\nwhere it did. `total` is the sum of the rest."
+    },
     "FfiInsightsData": {
       "type": "object",
       "properties": {
@@ -12867,12 +13757,30 @@
           "description": "How many rides of the active window intervals.icu served the figures of.",
           "unit": "count"
         },
+        "libraryEmpty": {
+          "type": "boolean",
+          "description": "Nothing is stored and nothing is filling the library, the one cause\nthat ends in recording or adding a source rather than waiting."
+        },
         "candidates": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/FfiInsightCandidate"
           },
-          "description": "The insights the engine found worth saying, in the order the ranking\nbreaks a tie of scores in: the app words and ranks them."
+          "description": "The insights the list shows, gated, scored, capped and merged, in the\norder it shows them: the app only words them."
+        },
+        "scores": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiInsightScore"
+          },
+          "description": "Each shown insight's score, one per `candidates` entry and in its order."
+        },
+        "dropped": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiDroppedInsight"
+          },
+          "description": "Every insight found and left out, with its reason."
         }
       },
       "required": [
@@ -12902,7 +13810,10 @@
         "recentSectionChanges",
         "stalePrOpportunities",
         "servedRides",
-        "candidates"
+        "libraryEmpty",
+        "candidates",
+        "scores",
+        "dropped"
       ],
       "additionalProperties": false,
       "description": "Batch insights data: combines period stats, trends, patterns, and recent PRs.\nReduces Insights hook FFI calls from 13-16 to 1."
@@ -13020,6 +13931,8 @@
         "runNow",
         "cancelRun",
         "catchUpFaster",
+        "slowerPace",
+        "downloadMoreToday",
         "retryFailed",
         "openSource"
       ],
@@ -13044,12 +13957,25 @@
             }
           ],
           "description": "Why it cannot be taken, when `enabled` is false."
+        },
+        "count": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How many more requests the control would use today, where it says.",
+          "unit": "count"
         }
       },
       "required": [
         "control",
         "enabled",
-        "reason"
+        "reason",
+        "count"
       ],
       "additionalProperties": false,
       "description": "A control a job offers, and whether it can be taken now."
@@ -13064,7 +13990,16 @@
         "noTrack",
         "tooShort",
         "unreadableFile",
+        "notActivity",
+        "route",
+        "changedSinceScan",
+        "leftOut",
+        "didNotDecode",
+        "encrypted",
+        "tooLarge",
+        "unsupportedFormat",
         "storageFull",
+        "permissionWithdrawn",
         "other"
       ],
       "description": "Why work failed, in terms the athlete can act on or understand.\n\nThe declared order breaks a tie between two reasons of one count."
@@ -13084,7 +14019,9 @@
       "type": "string",
       "enum": [
         "failed",
-        "newGarminKey"
+        "newGarminKey",
+        "grantPermission",
+        "swapStopped"
       ],
       "description": "What a job needs from the athlete before it can go on. A pause, a wait or\na stop the athlete asked for never sets it, so the mark does not turn red\nfor them."
     },
@@ -13182,6 +14119,10 @@
           "type": "boolean",
           "description": "The job must not be stopped, so it offers no pause or cancel and refuses\nboth: the pass recount rewrites every section's passes under one rule,\nthe library check is read only and short, and the library copy holds\nthe sync and the jobs that would fetch what it brings across."
         },
+        "quiet": {
+          "type": "boolean",
+          "description": "The job keeps off the jobs mark, since nothing in the app waits on it.\nA job that needs the athlete still shows there."
+        },
         "failedActivities": {
           "type": "number",
           "description": "The activities this job has a standing error for, each counted once\nwhatever its reason, zero when it has none or keeps no error store.",
@@ -13210,6 +14151,7 @@
         "lastRun",
         "controls",
         "notStoppable",
+        "quiet",
         "failedActivities",
         "failedDestinations"
       ],
@@ -13221,7 +14163,7 @@
       "properties": {
         "job": {
           "$ref": "#/$defs/BackgroundJob",
-          "description": "detection, elevationBackfill, streamBackfill, cutover, passRecount,\nlibraryCheck, partRepair, temperatureBackfill, rederive, sync,\noriginalFiles, garminPull, collectionImport, backup, trackDownload,\nactivityRefetch, recordingUpload, heatmapTiles, newGround, offlineMap,\nrouteGrouping, gpxExport, activityFigures or libraryCopy."
+          "description": "detection, elevationBackfill, streamBackfill, cutover, passRecount,\nlibraryCheck, partRepair, temperatureBackfill, rederive, sync,\noriginalFiles, garminPull, collectionImport, backup, trackDownload,\nactivityRefetch, recordingUpload, heatmapTiles, newGround, offlineMap,\nrouteGrouping, gpxExport, activityFigures, libraryCopy, restoreFromFiles,\nhealthRead, garminSwap or planExchange."
         },
         "finishedAt": {
           "$ref": "#/$defs/WholeNumber",
@@ -13372,6 +14314,44 @@
           ],
           "description": "Items the run left owed for a later one. `None` when not known.",
           "unit": "count"
+        },
+        "countsRecorded": {
+          "type": "boolean",
+          "description": "Whether the run recorded its counts. A route grouping run written\nbefore arrivals were kept holds zeros that mean nothing, so a screen\nmust not read them as \"no change\". Every other job always counts."
+        },
+        "countsOwed": {
+          "type": "boolean",
+          "description": "The counts are still owed to elevation, so the counts read as none\nuntil the run settles them."
+        },
+        "part": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiRunPart"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The part of the job that ran, `None` for a job with one part and for a\nrun written before parts were kept."
+        },
+        "bytes": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/WholeNumber"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the run wrote or fetched. `None` when not recorded.",
+          "unit": "byte"
+        },
+        "phases": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiRunPhase"
+          },
+          "description": "Where the run's time went, in the order the run took the phases. Empty\nwhen not recorded."
         }
       },
       "required": [
@@ -13387,7 +14367,12 @@
         "failed",
         "cause",
         "endedBecause",
-        "left"
+        "left",
+        "countsRecorded",
+        "countsOwed",
+        "part",
+        "bytes",
+        "phases"
       ],
       "additionalProperties": false,
       "description": "One past run, as the history lists it."
@@ -13513,6 +14498,9 @@
         },
         {
           "const": "nextLaunch"
+        },
+        {
+          "const": "nextTrigger"
         }
       ],
       "description": "What a job waits on while it rests."
@@ -14694,7 +15682,7 @@
       "properties": {
         "outcome": {
           "type": "string",
-          "description": "`ready`, `noRows` when the library holds no samples for the activity,\n`trimmedAway` when the trim leaves too little of its track, or `noOriginal`\nwhen the original was asked for and the activity keeps none."
+          "description": "`ready`, `noRows` when the library holds no samples for the activity,\n`noTimes` when its track has no stored times yet, `trimmedAway` when the trim\nleaves too little of its track, or `noOriginal` when the original was asked for\nand the activity keeps none."
         },
         "file": {
           "anyOf": [
@@ -18730,6 +19718,47 @@
       "additionalProperties": false,
       "description": "What `import.summary` answers: what importing the scanned archive would do,\nas the app's own preview reads it. `summary` is null until the import has\nbeen scanned."
     },
+    "FfiLinkJobCommandAnswer": {
+      "type": "object",
+      "properties": {
+        "done": {
+          "type": "boolean"
+        },
+        "reason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiControlReason"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "done",
+        "reason"
+      ],
+      "additionalProperties": false,
+      "description": "What `jobs.command` answers: whether the job took the control, and when it did not the reason\nits row gives, as `status.jobsList` words a control it cannot take."
+    },
+    "FfiLinkJobCommandAsk": {
+      "type": "object",
+      "properties": {
+        "job": {
+          "$ref": "#/$defs/BackgroundJob"
+        },
+        "control": {
+          "$ref": "#/$defs/FfiJobControl"
+        }
+      },
+      "required": [
+        "job",
+        "control"
+      ],
+      "additionalProperties": false,
+      "description": "What `jobs.command` is asked: one background job and the control to take on it, from the\ncontrols its row in `status.jobsList` offers."
+    },
     "FfiLinkLabelChanges": {
       "type": "object",
       "properties": {
@@ -19371,6 +20400,13 @@
         "screen": {
           "$ref": "#/$defs/FfiMapScreenData"
         },
+        "activities": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/MapActivityComplete"
+          },
+          "description": "Every activity the filters keep, which the page draws its own marks and list from."
+        },
         "routeGeneration": {
           "anyOf": [
             {
@@ -19398,6 +20434,7 @@
       },
       "required": [
         "screen",
+        "activities",
         "routeGeneration",
         "sectionStamp"
       ],
@@ -20447,6 +21484,42 @@
       ],
       "additionalProperties": false,
       "description": "What `route.detail` and `route.attempts` are asked about, and what\n`route.attempts` narrows by: the route, the activity being viewed and a sport."
+    },
+    "FfiLinkRouteHistoryAsk": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "before": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "identifier"
+        },
+        "limit": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Lines in the page; absent, twenty.",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "id"
+      ],
+      "additionalProperties": false,
+      "description": "What `route.history` is asked: the route and the page to read. `before` is\nthe `nextBefore` of the page before; absent, the read starts at the newest."
     },
     "FfiLinkRouteRenameAsk": {
       "type": "object",
@@ -23494,6 +24567,17 @@
           ],
           "description": "The week plan line the session was started from; none when it was not\nstarted from a line."
         },
+        "planAnswer": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPlanAnswer"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The plan entry the review chose for the session, apart from the one it\nwas started from; none until the athlete chooses, when it answers that one."
+        },
         "setsDone": {
           "type": "number",
           "description": "Sets done, warm-ups included.",
@@ -23537,6 +24621,14 @@
           ],
           "description": "The newest heart rate reading, from a strap or a watch, while it is recent enough to be\nthe live one; none once it is older or when none was kept."
         },
+        "heartRateTrace": {
+          "type": "array",
+          "items": {
+            "type": "number"
+          },
+          "description": "The last few minutes of readings, oldest first, thinned to a short line for the header's\ntrace; empty when none came in that time.",
+          "unit": "beat_per_minute"
+        },
         "lastDoneExercise": {
           "anyOf": [
             {
@@ -23568,12 +24660,14 @@
         "notes",
         "pairedEventId",
         "lineId",
+        "planAnswer",
         "setsDone",
         "setCount",
         "workingSetsDone",
         "volume",
         "heartRateAvg",
         "latestHeartRate",
+        "heartRateTrace",
         "lastDoneExercise"
       ],
       "additionalProperties": false,
@@ -23648,6 +24742,10 @@
           "type": "boolean",
           "description": "The set has neither reps nor a duration, so there is nothing to tick until a value is\nentered for it."
         },
+        "fromWatchFile": {
+          "type": "boolean",
+          "description": "The set was done on the watch and the phone never heard it, so its time came from the\nwatch's file and its reps and weight are the plan's. An edit clears it."
+        },
         "workingNo": {
           "anyOf": [
             {
@@ -23706,6 +24804,7 @@
         "warmUp",
         "done",
         "needsValue",
+        "fromWatchFile",
         "workingNo",
         "lastReps",
         "lastDisplayWeight",
@@ -23803,6 +24902,17 @@
       "additionalProperties": false,
       "description": "A least-squares line of load against day, with the spread of the points\nabout it."
     },
+    "FfiLockReason": {
+      "type": "string",
+      "enum": [
+        "healthMark",
+        "receivedOnly",
+        "coachLocked",
+        "readOnlySteps",
+        "sharedRace"
+      ],
+      "description": "Why an entry cannot be changed."
+    },
     "FfiMapCategoryCount": {
       "type": "object",
       "properties": {
@@ -23822,6 +24932,9 @@
     },
     "FfiMapEmptyReason": {
       "anyOf": [
+        {
+          "const": "libraryEmpty"
+        },
         {
           "const": "noActivities"
         },
@@ -23973,12 +25086,28 @@
           },
           "description": "Mapped activities by display group in the date window before filters"
         },
-        "activities": {
+        "keptCount": {
+          "type": "number",
+          "description": "How many activities inside the requested window pass the sport, distance\nband and name filters.",
+          "unit": "count"
+        },
+        "keptBounds": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiBounds"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The box around every kept activity, for fit all; `None` while none is kept."
+        },
+        "results": {
           "type": "array",
           "items": {
             "$ref": "#/$defs/MapActivityComplete"
           },
-          "description": "Activities inside the requested window that pass the sport, distance band\nand name filters"
+          "description": "The newest kept activities, at most `MAP_RESULT_LIMIT`: the list a name\nsearch shows. One activity beyond them is read by its id."
         },
         "routeCount": {
           "type": "number",
@@ -24021,11 +25150,11 @@
               "type": "null"
             }
           ],
-          "description": "Why the map draws no activity, from the date window's own counts.\n`None` while `activities` holds one."
+          "description": "Why the map draws no activity, from the date window's own counts.\n`None` while the filters keep one."
         },
         "unmapped": {
           "$ref": "#/$defs/FfiMapUnmapped",
-          "description": "The window's activities with no stored track that pass the same sport,\ndistance and name filters as `activities`, so the two together are\nevery activity in the period the filters keep."
+          "description": "The window's activities with no stored track that pass the same sport,\ndistance and name filters as the kept set, so the two together are\nevery activity in the period the filters keep."
         },
         "heatmapToken": {
           "anyOf": [
@@ -24036,11 +25165,11 @@
               "type": "null"
             }
           ],
-          "description": "Names the activities `activities` keeps in the heatmap's tile source,\nso a filter draws its own heat. `None` while the filter keeps every\nactivity the heatmap draws: the whole library's tiles are the answer.\nTwo filters keeping the same activities share a token."
+          "description": "Names the activities the filters keep in the heatmap's tile source,\nso a filter draws its own heat. `None` while the filter keeps every\nactivity the heatmap draws: the whole library's tiles are the answer.\nTwo filters keeping the same activities share a token."
         },
         "marksKey": {
           "type": "string",
-          "description": "The key the page asks `veloq-geo/activity-marks/<key>` under for the\nmarks of `activities`, one point per activity at its start. A read that\nkeeps what the last one kept answers the same key."
+          "description": "The key the page asks `veloq-geo/activity-marks/<key>` under for the\nmarks of the kept set, one point per activity at its start. A read that\nkeeps what the last one kept answers the same key."
         },
         "openingFrame": {
           "anyOf": [
@@ -24051,14 +25180,16 @@
               "type": "null"
             }
           ],
-          "description": "Where the map opens over `activities`; `None` while there are none."
+          "description": "Where the map opens over the kept set; `None` while there are none."
         }
       },
       "required": [
         "activityCount",
         "availableSportTypes",
         "categoryCounts",
-        "activities",
+        "keptCount",
+        "keptBounds",
+        "results",
         "routeCount",
         "routeLines",
         "sectionCount",
@@ -24255,6 +25386,15 @@
         "connector"
       ],
       "description": "Where an activity's max HR came from."
+    },
+    "FfiMayChange": {
+      "type": "string",
+      "enum": [
+        "yes",
+        "askFirst",
+        "no"
+      ],
+      "description": "Whether the athlete may make one change to an entry."
     },
     "FfiMergeCandidate": {
       "type": "object",
@@ -25019,6 +26159,25 @@
       "additionalProperties": false,
       "description": "A pace as whole minutes and whole seconds, the seconds under sixty."
     },
+    "FfiPaceSeriesPoint": {
+      "type": "object",
+      "properties": {
+        "date": {
+          "type": "number",
+          "unit": "epoch_second"
+        },
+        "speed": {
+          "type": "number",
+          "unit": "metre_per_second"
+        }
+      },
+      "required": [
+        "date",
+        "speed"
+      ],
+      "additionalProperties": false,
+      "description": "One stored critical speed, dated by the day it was stored for."
+    },
     "FfiPaceText": {
       "type": "object",
       "properties": {
@@ -25299,6 +26458,14 @@
       "additionalProperties": false,
       "description": "The best and the latest attempt a map sheet previews, from the read that\nserves the page itself."
     },
+    "FfiPairOrigin": {
+      "type": "string",
+      "enum": [
+        "recording",
+        "athlete"
+      ],
+      "description": "How a pair was made."
+    },
     "FfiPeriodComparison": {
       "type": "object",
       "properties": {
@@ -25408,6 +26575,7 @@
       "enum": [
         "notUploaded",
         "waiting",
+        "waitingForWatch",
         "uploading",
         "sentNotConfirmed",
         "needsPermission",
@@ -25451,6 +26619,39 @@
       "additionalProperties": false,
       "description": "The activity row's one line: the places it is held, or the one thing that\nneeds attention."
     },
+    "FfiPlanAnswer": {
+      "anyOf": [
+        {
+          "type": "object",
+          "properties": {
+            "entry": {
+              "type": "object",
+              "properties": {
+                "owner": {
+                  "$ref": "#/$defs/FfiPlanOwner"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "owner",
+                "key"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "required": [
+            "entry"
+          ],
+          "additionalProperties": false
+        },
+        {
+          "const": "none"
+        }
+      ],
+      "description": "A choice made in a lift's review: an entry of one plan, or none."
+    },
     "FfiPlanLine": {
       "type": "object",
       "properties": {
@@ -25488,6 +26689,17 @@
           "items": {
             "$ref": "#/$defs/FfiStepTarget"
           }
+        },
+        "ramp": {
+          "anyOf": [
+            {
+              "type": "boolean"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Present and true when the step ramps, so its targets read from where it starts to where\nit ends. Absent for a range or a single value."
         }
       },
       "required": [
@@ -25495,7 +26707,8 @@
         "text",
         "durationSeconds",
         "distanceMetres",
-        "targets"
+        "targets",
+        "ramp"
       ],
       "additionalProperties": false,
       "description": "One line of the flat list the athlete follows."
@@ -25504,9 +26717,12 @@
       "type": "string",
       "enum": [
         "work",
-        "rest"
+        "rest",
+        "warmUp",
+        "coolDown",
+        "open"
       ],
-      "description": "Whether a plan line is effort or recovery."
+      "description": "What part of a session a plan line is. Every kind but `Rest` is effort."
     },
     "FfiPlanOwner": {
       "type": "string",
@@ -25515,6 +26731,224 @@
         "athlete"
       ],
       "description": "Whose plan a planned entry is."
+    },
+    "FfiPlanPair": {
+      "type": "object",
+      "properties": {
+        "activityId": {
+          "type": "string"
+        },
+        "owner": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPlanOwner"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Whose entry the activity answered, `None` with `entry` when the athlete\nsaid it was in no plan."
+        },
+        "entry": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The line's id, or the received event's id as text."
+        },
+        "origin": {
+          "$ref": "#/$defs/FfiPairOrigin"
+        },
+        "decidedAt": {
+          "type": "number",
+          "unit": "epoch_second"
+        }
+      },
+      "required": [
+        "activityId",
+        "owner",
+        "entry",
+        "origin",
+        "decidedAt"
+      ],
+      "additionalProperties": false,
+      "description": "The athlete's row for one activity."
+    },
+    "FfiPlanStandIn": {
+      "type": "object",
+      "properties": {
+        "eventId": {
+          "type": "string",
+          "description": "The source's event id."
+        },
+        "accountRef": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The account the event came from."
+        },
+        "hidden": {
+          "type": "boolean"
+        },
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStandInField"
+          },
+          "description": "The fields changed. One listed with no value was emptied."
+        },
+        "day": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "iso_date"
+        },
+        "endDay": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "iso_date"
+        },
+        "startsAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "sport": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "priority": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiWeekPlanPriority"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "plannedSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        },
+        "plannedMetres": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre"
+        },
+        "wordsEdit": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiWordsSplice"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "workout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPlanWorkout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The entry's own steps, when they were replaced here."
+        },
+        "base": {
+          "$ref": "#/$defs/FfiStandInBase"
+        },
+        "updatedAt": {
+          "type": "number",
+          "unit": "epoch_second"
+        }
+      },
+      "required": [
+        "eventId",
+        "accountRef",
+        "hidden",
+        "fields",
+        "day",
+        "endDay",
+        "startsAt",
+        "name",
+        "sport",
+        "priority",
+        "plannedSeconds",
+        "plannedMetres",
+        "wordsEdit",
+        "workout",
+        "base",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "description": "What the athlete changed or hid of one received event, in Veloq only."
+    },
+    "FfiPlanStay": {
+      "type": "string",
+      "enum": [
+        "entryStays",
+        "notThere",
+        "unpaired",
+        "theirsStands"
+      ],
+      "description": "Why an activity's pairing stays in Veloq while the exchange is on."
     },
     "FfiPlanTarget": {
       "type": "string",
@@ -25525,17 +26959,75 @@
       ],
       "description": "The measure a planned workout is prescribed in."
     },
+    "FfiPlanWorkout": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "shape": {
+          "type": "string",
+          "description": "How `body` reads: `sets` for a strength workout."
+        },
+        "sport": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "body": {
+          "type": "string",
+          "description": "Versioned JSON, as stored."
+        },
+        "fromWorkoutId": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The saved workout it was copied from, kept when that one is deleted."
+        },
+        "createdAt": {
+          "type": "number",
+          "unit": "epoch_second"
+        },
+        "updatedAt": {
+          "type": "number",
+          "unit": "epoch_second"
+        }
+      },
+      "required": [
+        "id",
+        "shape",
+        "sport",
+        "name",
+        "body",
+        "fromWorkoutId",
+        "createdAt",
+        "updatedAt"
+      ],
+      "additionalProperties": false,
+      "description": "An entry's own workout."
+    },
     "FfiPlannedCategory": {
       "type": "string",
       "enum": [
         "workout",
         "race",
         "note",
+        "holiday",
+        "ill",
+        "injured",
         "target",
         "season",
+        "plan",
+        "fitnessSetting",
         "other"
       ],
-      "description": "What kind of entry a calendar event is."
+      "description": "What kind of entry a calendar event is, one for each category the source\npublishes."
     },
     "FfiPlannedEvent": {
       "type": "object",
@@ -25575,7 +27067,28 @@
         },
         "day": {
           "type": "string",
-          "description": "The local day the event is planned for, `YYYY-MM-DD`."
+          "description": "The first local day the event covers, `YYYY-MM-DD`.",
+          "unit": "iso_date"
+        },
+        "lastDay": {
+          "type": "string",
+          "description": "The last local day the event covers, inclusive. The first day for a\none-day event.",
+          "unit": "iso_date"
+        },
+        "startsAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The local start time, `HH:MM`, `None` for an event on its day alone."
+        },
+        "forWeek": {
+          "type": "boolean",
+          "description": "Whether the entry is its week's rather than its day's: a week note, or\na target."
         },
         "sport": {
           "type": "string",
@@ -25583,6 +27096,28 @@
         },
         "category": {
           "$ref": "#/$defs/FfiPlannedCategory"
+        },
+        "raceLevel": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiRaceLevel"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The level of a race. `None` for any other kind, or a race with none."
+        },
+        "sourceCategory": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The category as the source named it. `None` for the athlete's line."
         },
         "target": {
           "anyOf": [
@@ -25640,7 +27175,7 @@
               "type": "null"
             }
           ],
-          "description": "The id, as the library keys activities, of the activity that answered\nthis event. `None` when the event is unpaired or the id is empty or zero."
+          "description": "The id, as the library keys activities, of the first activity that\nanswered this event: the athlete's word, else the source's pairing.\n`None` when nothing answered it."
         },
         "distance": {
           "anyOf": [
@@ -25688,6 +27223,125 @@
           ],
           "description": "The fatigue the source projects for the event's day.",
           "unit": "tss"
+        },
+        "indoor": {
+          "type": "boolean",
+          "description": "Whether the session is planned indoors."
+        },
+        "targetSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A target's time.",
+          "unit": "second"
+        },
+        "targetMetres": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A target's distance.",
+          "unit": "metre"
+        },
+        "targetLoad": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A target's load, as the source counts it.",
+          "unit": "tss"
+        },
+        "availability": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiTrainingAvailability"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How much the athlete can train on the day."
+        },
+        "maxTrainingSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The most the athlete can train on the day.",
+          "unit": "second"
+        },
+        "canTrainSports": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The sports the athlete can train on the day, as the source names them."
+        },
+        "tags": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          }
+        },
+        "attachments": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiEventAttachment"
+          }
+        },
+        "planName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The name of the training plan the event came from."
+        },
+        "madeElsewhere": {
+          "type": "boolean",
+          "description": "Whether someone other than the athlete made the event. No name is\ngiven."
+        },
+        "figures": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSourceFigure"
+          },
+          "description": "The source's own figures on the event, each named as its."
+        },
+        "changes": {
+          "$ref": "#/$defs/FfiEntryChanges",
+          "description": "What the athlete may change of it on the source."
+        },
+        "changedHere": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiStandInMark"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "What the athlete changed of a received entry in Veloq only. `None` for\none drawn as the source holds it, and for the athlete's own."
         }
       },
       "required": [
@@ -25697,8 +27351,13 @@
         "line",
         "name",
         "day",
+        "lastDay",
+        "startsAt",
+        "forWeek",
         "sport",
         "category",
+        "raceLevel",
+        "sourceCategory",
         "target",
         "movingTime",
         "trainingLoad",
@@ -25708,7 +27367,21 @@
         "distance",
         "description",
         "fitness",
-        "fatigue"
+        "fatigue",
+        "indoor",
+        "targetSeconds",
+        "targetMetres",
+        "targetLoad",
+        "availability",
+        "maxTrainingSeconds",
+        "canTrainSports",
+        "tags",
+        "attachments",
+        "planName",
+        "madeElsewhere",
+        "figures",
+        "changes",
+        "changedHere"
       ],
       "additionalProperties": false,
       "description": "A planned entry as the screens read it: a source's calendar event, or a\ndated line of the athlete's own week plan."
@@ -26539,6 +28212,11 @@
           "description": "Rows of any other table of the athlete's own records the rebuild could\nnot read: thresholds, zones, profile values, saved views, week plans,\nforced matches.",
           "unit": "count"
         },
+        "unrefillableUnread": {
+          "type": "number",
+          "description": "Rows of the tables no sync fills again (wellness days from a file or a\nhealth platform, a removed account's planned workouts) the rebuild\ncould not read. Known only once the catalogue copy has ended.",
+          "unit": "count"
+        },
         "anythingLost": {
           "type": "boolean",
           "description": "Whether anything the athlete owns was lost: a recording, a file\nactivity with no original, a named route, an own section, a section\nevent, a pin, a removed corridor, a setting, an activity's edits, a lift, a kept file or any other record. The catalogue and the\ngeometry versions are never counted, since a sync refills them."
@@ -26567,10 +28245,20 @@
         "liftsUnread",
         "filesUnread",
         "othersUnread",
+        "unrefillableUnread",
         "anythingLost"
       ],
       "additionalProperties": false,
       "description": "One quarantine, and what came out of the file it replaced.\n\nEvery count is a row a rebuild cannot re-derive. The catalogue is not here\nbecause it is a cache the next sync refills, which is the whole reason a\nquarantine is safe."
+    },
+    "FfiRaceLevel": {
+      "type": "string",
+      "enum": [
+        "a",
+        "b",
+        "c"
+      ],
+      "description": "The level of a race, A the one the season builds to."
     },
     "FfiRangePace": {
       "type": "object",
@@ -27930,6 +29618,195 @@
       "additionalProperties": false,
       "description": "One proposed route group at a previewed strictness."
     },
+    "FfiRouteHistoryActivity": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "name"
+      ],
+      "additionalProperties": false,
+      "description": "An activity a route history row names, with the name it is shown under\nwhen the library still holds it."
+    },
+    "FfiRouteHistoryEvent": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "number",
+          "description": "The row's id; for a folded run, its oldest row's.",
+          "unit": "identifier"
+        },
+        "at": {
+          "type": "string"
+        },
+        "kind": {
+          "type": "string",
+          "description": "formed, joined, left, merged, absorbed, split, dissolved or\nreference_moved."
+        },
+        "quietCount": {
+          "type": "number",
+          "description": "How many quiet changes this line stands for, zero for a told one.",
+          "unit": "count"
+        },
+        "countBefore": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "count"
+        },
+        "countAfter": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "count"
+        },
+        "activitiesIn": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiRouteHistoryActivity"
+          }
+        },
+        "activitiesOut": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiRouteHistoryActivity"
+          }
+        },
+        "routes": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiRouteLink"
+          },
+          "description": "The other routes the change names."
+        },
+        "referenceAfter": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiRouteHistoryActivity"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The activity the route's line is drawn from after the change."
+        },
+        "lengthBefore": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The reference's distance before the change.",
+          "unit": "metre"
+        },
+        "lengthAfter": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre"
+        },
+        "nameBefore": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The route's typed name before and after."
+        },
+        "nameAfter": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        }
+      },
+      "required": [
+        "id",
+        "at",
+        "kind",
+        "quietCount",
+        "countBefore",
+        "countAfter",
+        "activitiesIn",
+        "activitiesOut",
+        "routes",
+        "referenceAfter",
+        "lengthBefore",
+        "lengthAfter",
+        "nameBefore",
+        "nameAfter"
+      ],
+      "additionalProperties": false,
+      "description": "One line of a route's history: a told change, or a run of quiet ones\nfolded into one."
+    },
+    "FfiRouteHistoryPage": {
+      "type": "object",
+      "properties": {
+        "events": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiRouteHistoryEvent"
+          }
+        },
+        "nextBefore": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `before` that reads the next page, `None` once the history ends.",
+          "unit": "identifier"
+        }
+      },
+      "required": [
+        "events",
+        "nextBefore"
+      ],
+      "additionalProperties": false,
+      "description": "A page of a route's history, newest first."
+    },
     "FfiRouteInsight": {
       "type": "object",
       "properties": {
@@ -28108,6 +29985,34 @@
       "additionalProperties": false,
       "description": "The route-line layer the map draws, with the generation it was built from\nso the front end can keep what it decoded while the generation is unchanged."
     },
+    "FfiRouteLink": {
+      "type": "object",
+      "properties": {
+        "id": {
+          "type": "string"
+        },
+        "name": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "available": {
+          "type": "boolean"
+        }
+      },
+      "required": [
+        "id",
+        "name",
+        "available"
+      ],
+      "additionalProperties": false,
+      "description": "Another route a history row names: its name as the row stored it, else as\nit is shown now, and whether it still stands."
+    },
     "FfiRoutePerformance": {
       "type": "object",
       "properties": {
@@ -28221,6 +30126,17 @@
           ],
           "description": "Seconds behind the fastest counted attempt in its sport and direction, 0\nfor that attempt. `None` for an attempt that is not counted.",
           "unit": "second"
+        },
+        "paceText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPaceText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`speed` as pace text for a sport read as a pace."
         }
       },
       "required": [
@@ -28240,7 +30156,8 @@
         "outsideDistanceBand",
         "isRecord",
         "rank",
-        "gap"
+        "gap",
+        "paceText"
       ],
       "additionalProperties": false,
       "description": "A single performance point for route comparison."
@@ -28870,6 +30787,36 @@
       ],
       "description": "Why a run ended."
     },
+    "FfiRunPart": {
+      "type": "string",
+      "enum": [
+        "record",
+        "activities",
+        "wellness",
+        "ground",
+        "terrain"
+      ],
+      "description": "The part of a job a run took, for a job that runs in parts."
+    },
+    "FfiRunPhase": {
+      "type": "object",
+      "properties": {
+        "phase": {
+          "type": "string",
+          "description": "One of [`PHASE_TOKENS`]."
+        },
+        "millis": {
+          "type": "number",
+          "unit": "millisecond"
+        }
+      },
+      "required": [
+        "phase",
+        "millis"
+      ],
+      "additionalProperties": false,
+      "description": "One phase of a run and the time it took."
+    },
     "FfiRunUnit": {
       "type": "string",
       "enum": [
@@ -28883,6 +30830,23 @@
         "recordings"
       ],
       "description": "What a run's count is a count of."
+    },
+    "FfiSameMark": {
+      "type": "object",
+      "properties": {
+        "lineId": {
+          "type": "string"
+        },
+        "eventId": {
+          "type": "string"
+        }
+      },
+      "required": [
+        "lineId",
+        "eventId"
+      ],
+      "additionalProperties": false,
+      "description": "An own entry and the received event the athlete said it is the same\nsession as."
     },
     "FfiSavedView": {
       "type": "object",
@@ -29877,6 +31841,35 @@
             }
           ],
           "description": "Whether a regional orthophoto covers any of this ground, so the map\nchoosing between imagery and the basemap knows the imagery is sharp\nthere. None when the ground has no bounds or no imagery providers are\nregistered."
+        },
+        "startReason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiChangeReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the line starts where it does, from the record the last detect kept\nfor that end. `None` for a section with no record there: a named, pinned\nor hand-made one, and any whose cut no detect has explained yet."
+        },
+        "endReason": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiChangeReason"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Why the line stops where it does, as `start_reason` reads."
+        },
+        "waiting": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSectionWaiting"
+          },
+          "description": "What the section's line is waiting on: a redraw its pin holds back, or\na change still being confirmed. Held rows first, empty when nothing is."
         }
       },
       "required": [
@@ -29892,7 +31885,10 @@
         "geometryVersions",
         "pinnedVersion",
         "blocks",
-        "imagerySharp"
+        "imagerySharp",
+        "startReason",
+        "endReason",
+        "waiting"
       ],
       "additionalProperties": false,
       "description": "The section detail reads that do not depend on time streams."
@@ -30571,7 +32567,7 @@
         },
         "kind": {
           "type": "string",
-          "description": "formed, restored, split, recut, dissolved, merged, superseded,\nreverted, pr_rebased, baseline, algorithm_changed, name_released or\nname_taken."
+          "description": "formed, restored, split, recut, dissolved, merged, superseded,\nreverted, pr_rebased, baseline, algorithm_changed, name_released,\nname_taken or quiet_redraws."
         },
         "details": {
           "anyOf": [
@@ -30594,6 +32590,33 @@
             }
           ],
           "unit": "identifier"
+        },
+        "quietCount": {
+          "type": "number",
+          "description": "How many quiet redraws a `quiet_redraws` entry folds, 0 on any other row.",
+          "unit": "count"
+        },
+        "quietFrom": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `at` of the oldest row a `quiet_redraws` entry folds. Absent on any\nother row."
+        },
+        "quietTo": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The `at` of the newest row a `quiet_redraws` entry folds. Absent on any\nother row."
         }
       },
       "required": [
@@ -30601,7 +32624,10 @@
         "at",
         "kind",
         "details",
-        "geometryVersion"
+        "geometryVersion",
+        "quietCount",
+        "quietFrom",
+        "quietTo"
       ],
       "additionalProperties": false,
       "description": "One ledger row of a section."
@@ -31052,6 +33078,10 @@
           "type": "boolean",
           "description": "This lap holds the section's record in its direction. Set by the\nsection read, false everywhere else."
         },
+        "isRecentRecord": {
+          "type": "boolean",
+          "description": "`is_record`, and the record's outing started no more than the recent\nrecord window before now. Never true when `is_record` is false."
+        },
         "estimated": {
           "type": "boolean",
           "description": "The lap's time was projected to a gate over ground the recording did\nnot cover, far enough that it is an estimate. It is charted and ranked,\nand never the record while a lap timed on the ground stands."
@@ -31079,6 +33109,17 @@
           ],
           "description": "Vertical power per kilogram at that climb rate, present with it.",
           "unit": "watt_per_kilogram"
+        },
+        "paceText": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPaceText"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "`pace` as pace text for a sport read as a pace."
         }
       },
       "required": [
@@ -31097,9 +33138,11 @@
         "outsideDistanceBand",
         "matchPercentage",
         "isRecord",
+        "isRecentRecord",
         "estimated",
         "vamMPerH",
-        "verticalWPerKg"
+        "verticalWPerKg",
+        "paceText"
       ],
       "additionalProperties": false,
       "description": "A single lap of a section."
@@ -31243,6 +33286,14 @@
           "type": "boolean",
           "description": "The same for the reverse best."
         },
+        "bestForwardIsRecentRecord": {
+          "type": "boolean",
+          "description": "True when the forward best is the record and its holder started inside\nthe recent window."
+        },
+        "bestReverseIsRecentRecord": {
+          "type": "boolean",
+          "description": "The same for the reverse best."
+        },
         "trendCurves": {
           "$ref": "#/$defs/FfiSectionTrendCurves",
           "description": "The trend curve and band over the counted attempts of the range, for\nthe scatter chart."
@@ -31364,6 +33415,8 @@
         "lapRecords",
         "bestForwardIsRecord",
         "bestReverseIsRecord",
+        "bestForwardIsRecentRecord",
+        "bestReverseIsRecentRecord",
         "trendCurves",
         "histograms",
         "correlations",
@@ -31831,6 +33884,83 @@
       ],
       "additionalProperties": false,
       "description": "The Gaussian kernel trend of a section's counted attempts, per direction\nand axis. `None` for a direction with fewer than two attempts. Excluded\nattempts are never in it."
+    },
+    "FfiSectionWaiting": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "type": "string",
+          "description": "`held_redraw`: the pin keeps the line the detector would redraw.\n`held_ground`: the pin keeps a new section off ground it claims.\n`pending_recut`: a re-cut waits for its confirmations.\n`pending_removal`: a removal waits for its confirmations."
+        },
+        "lengthMeters": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The length the line would take; `None` for a removal.",
+          "unit": "metre"
+        },
+        "currentLengthMeters": {
+          "type": "number",
+          "description": "The line's length as it stands.",
+          "unit": "metre"
+        },
+        "ends": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Which end the change moves: `start`, `end` or `both`; `None` when\nneither end moves far, or for a removal."
+        },
+        "confirmations": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Confirmations counted so far; `None` for a held row, which no count\nreleases. One confirmation can stand for several activities.",
+          "unit": "count"
+        },
+        "needed": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Confirmations the change needs before it applies.",
+          "unit": "count"
+        },
+        "firstSeenAt": {
+          "type": "number",
+          "description": "When the change was first seen.",
+          "unit": "epoch_second"
+        }
+      },
+      "required": [
+        "kind",
+        "lengthMeters",
+        "currentLengthMeters",
+        "ends",
+        "confirmations",
+        "needed",
+        "firstSeenAt"
+      ],
+      "additionalProperties": false,
+      "description": "One change a section's line is waiting on."
     },
     "FfiSectionWithPolyline": {
       "type": "object",
@@ -32537,6 +34667,41 @@
       "additionalProperties": false,
       "description": "A connected source that failed, why, and when it last answered in full."
     },
+    "FfiSourceFigure": {
+      "type": "object",
+      "properties": {
+        "kind": {
+          "$ref": "#/$defs/FfiSourceFigureKind"
+        },
+        "value": {
+          "type": "number",
+          "unit": {
+            "$ref": "#/$defs/FfiSourceFigureKind"
+          }
+        }
+      },
+      "required": [
+        "kind",
+        "value"
+      ],
+      "additionalProperties": false,
+      "description": "One of the source's figures on an event."
+    },
+    "FfiSourceFigureKind": {
+      "type": "string",
+      "enum": [
+        "intensity",
+        "strainScore",
+        "joules",
+        "joulesAboveFtp",
+        "ftp",
+        "wPrime",
+        "pMax",
+        "fitnessDays",
+        "fatigueDays"
+      ],
+      "description": "A figure the source works out or sets on an event. Each is the source's\nown, named as its, and never worked out here."
+    },
     "FfiSourceKind": {
       "type": "string",
       "enum": [
@@ -32656,12 +34821,28 @@
             }
           ],
           "description": "`None` when no setting, curve or stored speed names a swimming pace."
+        },
+        "runSeries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPaceSeriesPoint"
+          },
+          "description": "The stored running critical speeds inside the span, oldest first, from\nthe rows the insights read. Snapshots of another window length are left out."
+        },
+        "swimSeries": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPaceSeriesPoint"
+          },
+          "description": "The stored swimming critical speeds inside the span, oldest first."
         }
       },
       "required": [
         "days",
         "run",
-        "swim"
+        "swim",
+        "runSeries",
+        "swimSeries"
       ],
       "additionalProperties": false,
       "description": "The threshold pace the fitness cards print for one span of the range picker."
@@ -32725,6 +34906,50 @@
       ],
       "additionalProperties": false,
       "description": "A sport family a category's rows fall in, and whether the category keeps it."
+    },
+    "FfiSportHeld": {
+      "type": "object",
+      "properties": {
+        "sport": {
+          "type": "string",
+          "description": "`Ride`, `Run` or `Swim`."
+        },
+        "activity": {
+          "type": "boolean",
+          "description": "Any activity of the sport's family."
+        },
+        "heartRate": {
+          "type": "boolean",
+          "description": "An activity of the family with a heart rate reading."
+        },
+        "power": {
+          "type": "boolean",
+          "description": "An activity of the family with a power reading."
+        },
+        "curve": {
+          "type": "boolean",
+          "description": "A curve to draw: power for a ride, pace otherwise."
+        },
+        "threshold": {
+          "type": "boolean",
+          "description": "A threshold to draw: power for a ride, pace otherwise."
+        },
+        "decoupling": {
+          "type": "boolean",
+          "description": "A ride with power and heart rate, the pair decoupling reads."
+        }
+      },
+      "required": [
+        "sport",
+        "activity",
+        "heartRate",
+        "power",
+        "curve",
+        "threshold",
+        "decoupling"
+      ],
+      "additionalProperties": false,
+      "description": "What the library has ever held for one sport."
     },
     "FfiSportLoad": {
       "type": "object",
@@ -33152,6 +35377,163 @@
       "additionalProperties": false,
       "description": "One stale-PR opportunity: a section whose PR might be beatable because\nthe user's threshold fitness (FTP for cycling, critical speed for run/swim)\nhas improved since the PR was set, and the section hasn't been visited\nrecently. Pure pattern recognition - TS formats as an Insight."
     },
+    "FfiStandInBase": {
+      "type": "object",
+      "properties": {
+        "category": {
+          "type": "string",
+          "description": "The category as the source named it."
+        },
+        "firstDay": {
+          "type": "string",
+          "unit": "iso_date"
+        },
+        "lastDay": {
+          "type": "string",
+          "description": "Inclusive.",
+          "unit": "iso_date"
+        },
+        "startsAt": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Local `HH:MM`."
+        },
+        "sport": {
+          "type": "string"
+        },
+        "name": {
+          "type": "string"
+        },
+        "plannedSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        },
+        "plannedMetres": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre"
+        },
+        "load": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The source's planned load.",
+          "unit": "tss"
+        },
+        "planName": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ]
+        },
+        "wordsHash": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The SHA-256 of its words then, as hex."
+        }
+      },
+      "required": [
+        "category",
+        "firstDay",
+        "lastDay",
+        "startsAt",
+        "sport",
+        "name",
+        "plannedSeconds",
+        "plannedMetres",
+        "load",
+        "planName",
+        "wordsHash"
+      ],
+      "additionalProperties": false,
+      "description": "A received event as it stood when the athlete first changed it, less its\nwords, which are only hashed."
+    },
+    "FfiStandInField": {
+      "type": "string",
+      "enum": [
+        "day",
+        "startsAt",
+        "name",
+        "sport",
+        "priority",
+        "plannedSeconds",
+        "plannedMetres",
+        "words",
+        "steps"
+      ],
+      "description": "A field of a received event the athlete may change in Veloq only."
+    },
+    "FfiStandInMark": {
+      "type": "object",
+      "properties": {
+        "fields": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStandInField"
+          }
+        },
+        "originalDay": {
+          "type": "string",
+          "description": "The first day the source holds it on.",
+          "unit": "iso_date"
+        },
+        "moved": {
+          "type": "boolean",
+          "description": "Whether it is drawn on other days than the source's."
+        },
+        "originalChanged": {
+          "type": "boolean",
+          "description": "Whether the source changed the event since it was changed here."
+        },
+        "drawnFromBase": {
+          "type": "boolean",
+          "description": "Whether the event itself is not held yet, so it is drawn from what was\nkept of it."
+        }
+      },
+      "required": [
+        "fields",
+        "originalDay",
+        "moved",
+        "originalChanged",
+        "drawnFromBase"
+      ],
+      "additionalProperties": false,
+      "description": "What a read says of a received entry the athlete changed in Veloq only."
+    },
     "FfiStatTrend": {
       "type": "object",
       "properties": {
@@ -33185,6 +35567,54 @@
       "additionalProperties": false,
       "description": "One total of a period against the same elapsed part of the period before,\njudged once in the engine."
     },
+    "FfiStepAverage": {
+      "type": "object",
+      "properties": {
+        "value": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "Watts, beats a minute, or metres a second for pace. None where the\nstream holds no sample inside the step.",
+          "unit": {
+            "$ref": "#/$defs/FfiTargetMetric"
+          }
+        },
+        "paceMetricText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "A pace average as text per kilometre, per 100 m in the water, no unit.\nNone for any other measure and for a sport read as a speed."
+        },
+        "paceImperialText": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The same per mile, per 100 yd in the water."
+        }
+      },
+      "required": [
+        "value",
+        "paceMetricText",
+        "paceImperialText"
+      ],
+      "additionalProperties": false,
+      "description": "The plain average over one step of the stream in a target's measure."
+    },
     "FfiStepBlock": {
       "type": "object",
       "properties": {
@@ -33217,6 +35647,80 @@
       "additionalProperties": false,
       "description": "One block of the step bar, one per plan line."
     },
+    "FfiStepRow": {
+      "type": "object",
+      "properties": {
+        "text": {
+          "type": "string"
+        },
+        "rest": {
+          "type": "boolean"
+        },
+        "plannedSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "second"
+        },
+        "plannedMetres": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "unit": "metre"
+        },
+        "targets": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStepTarget"
+          }
+        },
+        "reached": {
+          "type": "boolean",
+          "description": "False for a step after the end of the recording."
+        },
+        "doneSeconds": {
+          "anyOf": [
+            {
+              "type": "number"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "How long the step lasted in the saved activity. None when not reached.",
+          "unit": "second"
+        },
+        "doneAverages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStepAverage"
+          },
+          "description": "What the step averaged in each target's measure, in the order of `targets`."
+        }
+      },
+      "required": [
+        "text",
+        "rest",
+        "plannedSeconds",
+        "plannedMetres",
+        "targets",
+        "reached",
+        "doneSeconds",
+        "doneAverages"
+      ],
+      "additionalProperties": false,
+      "description": "One step of an activity as its page shows it: what was planned and what was done."
+    },
     "FfiStepTarget": {
       "type": "object",
       "properties": {
@@ -33248,7 +35752,7 @@
               "type": "null"
             }
           ],
-          "description": "Present only when the plan carries a positive threshold to convert by."
+          "description": "Present only when there is a positive threshold to convert by: the one a\nsource's plan carries, or for the athlete's own the sport's stored one."
         }
       },
       "required": [
@@ -33259,7 +35763,7 @@
         "absolute"
       ],
       "additionalProperties": false,
-      "description": "A step's target as the plan supplied it, a single value being a range of one."
+      "description": "A step's target as the plan supplied it, a single value being a range of one.\nA range reads low to high. A ramp reads from where it starts, `low`, to where\nit ends, `high`, so a ramp that falls has `low` above `high`."
     },
     "FfiStrengthBalancePair": {
       "type": "object",
@@ -33985,7 +36489,8 @@
         "remainingActivities",
         "firstActivities",
         "recordActivities",
-        "calendar"
+        "calendar",
+        "calendarHistory"
       ],
       "description": "Which endpoint a running sync is on, so the line an athlete reads names the\nwork rather than a counter.\n\nThe step is the engine's to report. `completed` counts steps that landed,\nso a label derived from it in TypeScript lags by one for every step that\nfailed, and goes wrong outright the first time the order moves.\n\nThe wire carries the variant's position, so the order here is the contract:\nappend, never reorder. The discriminants start at one so no member is falsy."
     },
@@ -34137,13 +36642,25 @@
         "activityCoverage": {
           "$ref": "#/$defs/RangeCoverage",
           "description": "Whether the activities the figures are read from were downloaded."
+        },
+        "completeFrom": {
+          "anyOf": [
+            {
+              "type": "string"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "The first local day, `YYYY-MM-DD`, from which every activity in the window is\ndownloaded. Absent when the window is complete or nothing is known."
         }
       },
       "required": [
         "sports",
         "eftp",
         "thresholdPaces",
-        "activityCoverage"
+        "activityCoverage",
+        "completeFrom"
       ],
       "additionalProperties": false,
       "description": "What the thresholds settings read answers over a window."
@@ -34531,6 +37048,15 @@
       ],
       "description": "Which piece of the track work is running.\n\nThe wire carries the variant's position, so the order here is the contract:\nappend, never reorder. The discriminants start at one so no member is falsy."
     },
+    "FfiTrainingAvailability": {
+      "type": "string",
+      "enum": [
+        "normal",
+        "limited",
+        "unavailable"
+      ],
+      "description": "How much the athlete can train on a day, as they set it on the source."
+    },
     "FfiTrendBandPoint": {
       "type": "object",
       "properties": {
@@ -34832,6 +37358,13 @@
           ],
           "description": "The mean of the bars that have ended, so the running one neither lifts\nnor drags it. Absent when none has."
         },
+        "sportAverages": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiVolumeSportAverage"
+          },
+          "description": "The same mean for each sport family the ended bars hold, in the order\nthe families are drawn, so a card showing some sports adds theirs up.\nA family missing here averaged nothing."
+        },
         "coverage": {
           "$ref": "#/$defs/RangeCoverage",
           "description": "Whether the span's days were downloaded, so an empty chart says why."
@@ -34844,10 +37377,77 @@
         "bySport",
         "total",
         "average",
+        "sportAverages",
         "coverage"
       ],
       "additionalProperties": false,
       "description": "One span's volume: its bars, the sports across them and their average."
+    },
+    "FfiVolumeSportAverage": {
+      "type": "object",
+      "properties": {
+        "family": {
+          "$ref": "#/$defs/FfiSportFamily"
+        },
+        "average": {
+          "$ref": "#/$defs/FfiVolumeAverage"
+        }
+      },
+      "required": [
+        "family",
+        "average"
+      ],
+      "additionalProperties": false,
+      "description": "One sport family's mean over the whole bars of a span."
+    },
+    "FfiWatchExtra": {
+      "type": "object",
+      "properties": {
+        "endAt": {
+          "$ref": "#/$defs/WholeNumber",
+          "description": "When the set ended, on the athlete's wall clock.",
+          "unit": "epoch_second"
+        },
+        "durationSecs": {
+          "type": "number",
+          "unit": "second"
+        },
+        "afterSetOrder": {
+          "type": "number",
+          "description": "The `set_order` of the phone's last done working set, which it follows.",
+          "unit": "identifier"
+        }
+      },
+      "required": [
+        "endAt",
+        "durationSecs",
+        "afterSetOrder"
+      ],
+      "additionalProperties": false,
+      "description": "A finished set the watch's file holds and the phone's lift has no place for."
+    },
+    "FfiWatchQuestion": {
+      "type": "object",
+      "properties": {
+        "extras": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiWatchExtra"
+          },
+          "description": "The sets the watch's file holds past the phone's."
+        },
+        "phoneSets": {
+          "type": "number",
+          "description": "Done working sets the phone holds.",
+          "unit": "count"
+        }
+      },
+      "required": [
+        "extras",
+        "phoneSets"
+      ],
+      "additionalProperties": false,
+      "description": "What the activity page shows of an open [`WatchQuestion`]: the sets only\nthe watch's file holds, and the sets each side has."
     },
     "FfiWatchSetOffer": {
       "type": "object",
@@ -34902,14 +37502,63 @@
           "items": {
             "$ref": "#/$defs/FfiWeekPlanLine"
           }
+        },
+        "pairsBefore": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPlanPair"
+          }
+        },
+        "pairsAfter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPlanPair"
+          }
+        },
+        "standInsBefore": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPlanStandIn"
+          },
+          "description": "The athlete's changes to received events it touched, as they stood\nbefore and after. An event with no change on one side is missing from\nthat side."
+        },
+        "standInsAfter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPlanStandIn"
+          }
+        },
+        "sameBefore": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSameMark"
+          },
+          "description": "The entries the athlete said are a received event's same session, as\nthey stood before and after. An entry with none on one side is missing\nfrom that side."
+        },
+        "sameAfter": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiSameMark"
+          }
+        },
+        "resent": {
+          "type": "boolean",
+          "description": "Set by an Undo only: it brought back an entry whose deletion already\nwent to intervals.icu, so the entry is sent there again as a new event."
         }
       },
       "required": [
         "before",
-        "after"
+        "after",
+        "pairsBefore",
+        "pairsAfter",
+        "standInsBefore",
+        "standInsAfter",
+        "sameBefore",
+        "sameAfter",
+        "resent"
       ],
       "additionalProperties": false,
-      "description": "What a write did: the lines it touched as they stood before, and as they\nstand after. A line added has no before, a line removed no after."
+      "description": "What a write did: the lines it touched as they stood before, and as they\nstand after. A line added has no before, a line removed no after. The same\nfor the athlete's pairs of every activity it touched: an activity with no\nrow before, or none after, is missing from that side."
     },
     "FfiWeekPlanDraft": {
       "type": "object",
@@ -34945,7 +37594,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "A saved workout to copy into the line, as it stands now. In an edit the\none the line's copy came from, or none, changes nothing."
         },
         "copiedFromActivityId": {
           "anyOf": [
@@ -35052,7 +37702,8 @@
             {
               "type": "null"
             }
-          ]
+          ],
+          "description": "An entry's workout to copy into the line. In an edit the line's own\nchanges nothing, and `clear` takes the workout off."
         },
         "priority": {
           "anyOf": [
@@ -35195,12 +37846,18 @@
           "type": "number",
           "description": "Activities done in the week.",
           "unit": "count"
+        },
+        "received": {
+          "type": "number",
+          "description": "Sessions and dated notes the source planned in the week.",
+          "unit": "count"
         }
       },
       "required": [
         "week",
         "planned",
-        "done"
+        "done",
+        "received"
       ],
       "additionalProperties": false,
       "description": "A week a fill can copy from, with what it holds."
@@ -35245,7 +37902,7 @@
         },
         "text": {
           "type": "string",
-          "description": "What the athlete wrote, trimmed. Empty for a line that is only a saved\nworkout."
+          "description": "What the athlete wrote, trimmed. Empty for a line that is only a\nworkout."
         },
         "savedWorkoutId": {
           "anyOf": [
@@ -35256,7 +37913,7 @@
               "type": "null"
             }
           ],
-          "description": "The saved strength workout the line starts from."
+          "description": "The saved workout the line's own workout was copied from, kept when\nthat one changes or is deleted. An edit naming it again changes nothing."
         },
         "savedWorkoutName": {
           "anyOf": [
@@ -35267,7 +37924,7 @@
               "type": "null"
             }
           ],
-          "description": "The saved workout's name as it stands now, `None` when the line has no\nsaved workout or the workout was deleted."
+          "description": "The name of the line's own workout, as it was copied, `None` when the\nline holds no workout."
         },
         "copiedFromActivityId": {
           "anyOf": [
@@ -35280,16 +37937,12 @@
           ],
           "description": "The past activity a fill copied the line from, so a copied strength\nsession can start from its sets."
         },
-        "recordedActivityId": {
-          "anyOf": [
-            {
-              "type": "string"
-            },
-            {
-              "type": "null"
-            }
-          ],
-          "description": "The activity recorded from the line."
+        "activityIds": {
+          "type": "array",
+          "items": {
+            "type": "string"
+          },
+          "description": "The activities that answered the line, in the order the athlete paired\nthem. Read from the pairs, never written through the line."
         },
         "steps": {
           "type": "array",
@@ -35301,6 +37954,20 @@
         "follow": {
           "type": "boolean",
           "description": "Whether the athlete accepted `steps`, so a recording of the line follows\nthem. Never true for a line with no steps."
+        },
+        "lines": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiPlanLine"
+          },
+          "description": "What a recording of the line follows: its own workout's steps, or its\nwords' once the athlete accepted them, with their targets, expanded.\nEmpty for a line with nothing to follow. Read each time, never stored."
+        },
+        "bar": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiStepBlock"
+          },
+          "description": "The step bar, one block a line."
         },
         "kind": {
           "$ref": "#/$defs/FfiWeekPlanKind"
@@ -35379,6 +38046,17 @@
           ],
           "description": "The entry's own workout."
         },
+        "workout": {
+          "anyOf": [
+            {
+              "$ref": "#/$defs/FfiPlanWorkout"
+            },
+            {
+              "type": "null"
+            }
+          ],
+          "description": "That workout in full, so an Undo of a remove puts it back."
+        },
         "priority": {
           "anyOf": [
             {
@@ -35440,9 +38118,11 @@
         "savedWorkoutId",
         "savedWorkoutName",
         "copiedFromActivityId",
-        "recordedActivityId",
+        "activityIds",
         "steps",
         "follow",
+        "lines",
+        "bar",
         "kind",
         "endDay",
         "startsAt",
@@ -35451,6 +38131,7 @@
         "targetLoad",
         "note",
         "workoutId",
+        "workout",
         "priority",
         "goalSeconds",
         "seriesId",
@@ -35475,7 +38156,8 @@
       "type": "string",
       "enum": [
         "planned",
-        "done"
+        "done",
+        "received"
       ],
       "description": "Where a fill takes its lines from."
     },
@@ -36627,6 +39309,34 @@
       "additionalProperties": false,
       "description": "The wellness days of one source that it could not give back after a lost\nlibrary."
     },
+    "FfiWordsSplice": {
+      "type": "object",
+      "properties": {
+        "offset": {
+          "type": "number",
+          "unit": "byte"
+        },
+        "removed": {
+          "type": "number",
+          "unit": "byte"
+        },
+        "inserted": {
+          "type": "string"
+        },
+        "madeOn": {
+          "type": "string",
+          "description": "The SHA-256 of the words it was made on, as hex."
+        }
+      },
+      "required": [
+        "offset",
+        "removed",
+        "inserted",
+        "madeOn"
+      ],
+      "additionalProperties": false,
+      "description": "A change of words: where it starts, how many bytes go, the bytes put in,\nand the hash of the words it was made on. It is laid only on those words."
+    },
     "FfiWorkoutSection": {
       "type": "object",
       "properties": {
@@ -36815,12 +39525,20 @@
             "type": "string"
           },
           "description": "The names the cached sport settings give the zones, lowest first, never\nmore than `seconds` holds.\nEmpty when the settings do not name them."
+        },
+        "series": {
+          "type": "array",
+          "items": {
+            "$ref": "#/$defs/FfiZoneBucket"
+          },
+          "description": "The same time per day or week over the range, oldest first, when the\nread asks for a bucket, so a chart can line up under the volume bars.\nEmpty when it asks for none."
         }
       },
       "required": [
         "seconds",
         "shares",
-        "names"
+        "names",
+        "series"
       ],
       "additionalProperties": false,
       "description": "A sport's time in each zone, with the athlete's own name for each zone."

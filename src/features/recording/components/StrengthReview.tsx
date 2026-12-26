@@ -20,18 +20,22 @@ import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
 import { TextField } from '@/shared/ui/TextField';
 import { finishStrengthSession, savedNoticeKey } from '@/features/recording/lib/strengthFinish';
 import { manualPrefill } from '@/features/recording/lib/strengthFinishAsk';
+import { liftPlanAnswer, readLiftPlanAnswer } from '@/features/recording/lib/liftPlanAnswer';
+import type { PlanAnswer } from '@/features/recording/lib/planAnswer';
 import { discardStrengthSession } from '@/features/recording/lib/strengthSurfaces';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import type { ActivityType } from '@/types';
 
 import { ManualEntry } from './ManualEntry';
+import { PlanEntryRow } from './PlanEntryRow';
 import { StrengthReviewSummary } from './StrengthReviewSummary';
 import { styles } from '../RecordingScreen.styles';
 
 /**
- * The review of a stopped session: its summary and name. Saving finishes the session through the
- * engine, which writes the FIT of the sets done and queues it for upload. A session with no set
- * done has no file to write, so it falls back to the manual form, prefilled with its length.
+ * The review of a stopped session: its summary, name and plan entry. Saving finishes the session
+ * through the engine, which writes the FIT of the sets done, assigns it to the entry it answers
+ * and queues it for upload. A session with no set done has no file to write, so it falls back to
+ * the manual form, prefilled with its length.
  *
  * Leaving the review without saving returns to the workout through `onBack`, with every set kept.
  */
@@ -66,7 +70,7 @@ export function StrengthReview({
   // The lift this review opened on. Back resumes the live lift, so it is refused once another runs.
   const reviewedId = useRef(session.id).current;
   const reviewedFrom = formatClockAt(
-    new Date((session.startedAt ?? finishedAt) * 1000),
+    new Date((session.startedAt ?? finishedAt) * 1000), // true-instant: a recorded lift start
     i18n.language
   );
   const goBack = useCallback(() => {
@@ -76,6 +80,10 @@ export function StrengthReview({
     }
     onBack();
   }, [session.id, reviewedId, onBack]);
+  // The engine keeps the choice on the session, so a relaunch or a lift that saves itself keeps it.
+  const [planChoice, setPlanChoice] = useState<PlanAnswer | undefined>(() =>
+    readLiftPlanAnswer(session.planAnswer)
+  );
   // The engine keeps the line with the session, so a relaunch or a return from the pill keeps it
   // when the route no longer carries it.
   const sessionLineId = session.lineId ?? lineId;
@@ -158,6 +166,18 @@ export function StrengthReview({
             strength.keepLiftDraftName(session.id, value);
           }}
           error={error}
+        />
+        {/* The entry this lift answers. It never holds Save. */}
+        <PlanEntryRow
+          pairedEventId={session.pairedEventId ?? null}
+          lineId={sessionLineId}
+          chosen={planChoice}
+          onChoose={(answer) => {
+            setPlanChoice(answer);
+            strength.keepLiftPlanAnswer(session.id, liftPlanAnswer(answer));
+          }}
+          disabled={saving}
+          style={styles.field}
         />
         <View style={styles.buttonContainer}>
           <Button

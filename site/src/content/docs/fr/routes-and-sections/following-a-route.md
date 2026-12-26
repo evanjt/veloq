@@ -2,8 +2,8 @@
 title: Suivre un itinéraire
 description: Comment le téléphone sait où tu es sur un itinéraire enregistré, et ce qu'il entend par sur l'itinéraire, hors itinéraire et de retour.
 sidebar:
-  order: 5
-translatedFrom: 37890105e98add70172cf68bbc04a079235bebfe
+  order: 6
+translatedFrom: 17acafc4fe1dcc49028f2a605589594ba8db77a3
 claims:
   - says: Each fix is matched against a window of the route around the last match, so a route that crosses itself is followed along and not across.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs

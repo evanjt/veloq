@@ -3,7 +3,7 @@ title: リンクが送るもの
 description: スマホとコンピューターのあいだで何が行き来するか、途中の各ヘルパーに何が見えるか、リンクしたデバイスに何が許されるか。
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -64,7 +64,7 @@ Connect には、ライブラリを持つサーバーがありません。ペー
 
 リンクしたブラウザーは自分のコピーを持っていて、Veloq が開いていなくても、変わったものを送るようスマホに頼むことがあります。これはプッシュで、ウェイクキーとスマホのプッシュトークンは、リンクが続くあいだワーカーが持ちます。1 つのリンクには、静かなウェイクが 1 分に 2 回と 1 時間に 6 回、目に見えるウェイク（タップする通知）が 1 日に 1 回までと制限があります。プッシュがスマホを待つのは、最長 1 分です。
 
-スマホは数秒間だけ応答し、読み取りしかしません。書き込みには Veloq が目の前で開かれている必要があります。リンク経由の変更は、あなたに見えるものであるべきだからです。スマホがロックされているときの書き込みは拒否され、ページはスマホで Veloq を開くよう伝えます。
+スマホは数秒間だけ応答し、読み取りしかしません。書き込みには Veloq が目の前で開かれている必要があります。リンク経由の変更は、あなたに見えるものであるべきだからです。スマホがロックされているときの書き込みは拒否され、ページはスマホで Veloq を開くよう伝えます。コンピューターが接続しているあいだは、スマホの画面はついたままです。
 
 ## リンクしたデバイスにできること
 

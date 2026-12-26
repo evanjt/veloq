@@ -26,6 +26,8 @@ recovery key, and the library upgrades in place from 0.4.1.
   and when you pull to refresh.
 - Wellness shows on days that have no activity.
 - **Grade-adjusted pace**, an experimental Beta feature.
+- **Watch on a cable.** Plug a Garmin watch into an Android phone and read the activities Veloq lacks,
+  even with the app closed. It only reads from the watch. An experimental feature, off until turned on.
 - Section cards lead with their plot, and list five best efforts per direction.
 - Flat maps tilt into 3D, and the layers menu is shared with the Map tab.
 - Backups are sealed under platform and recovery keys. A recovery key screen shows the key, and no

@@ -86,6 +86,7 @@ pub(crate) fn job_detail(
         BackgroundJob::Backup => super::backup_destinations::job_destinations_at(conn, live.now_ms)?,
         _ => Vec::new(),
     };
+    let left_alone = super::job_skips::left_alone_count(conn, job)?;
     Ok(FfiJobDetail {
         row,
         progress,
@@ -100,6 +101,8 @@ pub(crate) fn job_detail(
         backup_destinations,
         source: super::job_registry::source_of(job),
         brings_weather: super::job_registry::brings_weather(job),
+        leaves_alone: super::job_skips::leaves_alone(job),
+        left_alone,
     })
 }
 

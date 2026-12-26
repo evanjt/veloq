@@ -172,18 +172,55 @@ impl PersistentEngine {
         identity_blob_for(&self.identity)
     }
 
-    /// The one owner of a push open's deferred restore: restore the registry,
-    /// or reseed it from the loaded sections when no blob stands, the first
-    /// time anything reads or writes it. A push's reseed stays in memory, as
-    /// it did when it ran at open.
+    /// The one owner of an open's deferred restore: restore the registry, or
+    /// reseed it from the loaded sections when no blob stands, the first time
+    /// anything reads or writes it. A push's reseed stays in memory, as it did
+    /// when it ran at open, and a launch's is written when its open loaded the
+    /// whole catalogue.
     pub(crate) fn identity_restore_if_owed(&mut self) {
         if !self.identity_unrestored {
             return;
         }
         self.identity_unrestored = false;
+        let persists = std::mem::take(&mut self.identity_reseed_persists);
         if !self.section_identity_restore() {
             self.section_identity_reseed();
+            if persists {
+                self.section_identity_persist();
+            }
         }
+    }
+
+    /// Whether the stored registry blob carries this build's version tag, read
+    /// without the blob, so a launch can leave its decode to the owed work.
+    pub(crate) fn section_identity_blob_current(&self) -> bool {
+        self.db
+            .query_row(
+                "SELECT hex(substr(blob, 1, 1)) FROM identity_state WHERE key = ?",
+                rusqlite::params![SECTION_IDENTITY_KEY],
+                |row| row.get::<_, String>(0),
+            )
+            .optional()
+            .ok()
+            .flatten()
+            .is_some_and(|tag| tag == format!("{SECTION_IDENTITY_BLOB_VERSION:02X}"))
+    }
+
+    /// Install a registry decoded off the engine lock from `stored`, if the
+    /// restore is still owed and the row still holds `stored`. A row that moved
+    /// since the read, or a restore already made, leaves the decode unused.
+    pub(crate) fn install_decoded_registry(&mut self, stored: &[u8], identity: SectionIdentity) {
+        if !self.identity_unrestored {
+            return;
+        }
+        match super::recut::stored_registry(&self.db) {
+            Ok(Some(now)) if now == stored => {}
+            _ => return,
+        }
+        self.identity_unrestored = false;
+        self.identity_reseed_persists = false;
+        self.identity = identity;
+        self.share_loaded_sections();
     }
 
     /// Restore the section registry from its persisted blob. Returns false, so

@@ -3,7 +3,7 @@ title: Bestanden die Veloq leest en schrijft
 description: De opbouw van een bibliotheekexport, hoe Veloq het ene archief van het andere onderscheidt, wat een GPX- of FIT-export bevat en welke back-upbestanden een herstel accepteert.
 sidebar:
   order: 2
-translatedFrom: 0e710359ee8eb1891fb1565d0cc25f1b1f1335a2
+translatedFrom: ba6856ba2214bb69ed896aba5467a3c789cb74c9
 claims:
   - says: A library export comes in two forms, open files that any unzip tool reads and sealed objects that need the recovery key.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LibraryExportForm
@@ -95,7 +95,7 @@ Op een iPhone gaat het bestand naar het deelblad. Op Android kies je Delen of Op
 | `.veloq` | De oudste back-up, een JSON-instellingenbestand | Een `{` |
 | `.veloqdb` | Een kopie van de database, bij het herstel omgezet | De SQLite-header |
 
-Een enkel bestand dat je los herstelt brengt namen, secties en instellingen terug. Activiteiten komen uit de bestanden ernaast, dus herstel vanaf een bestemming, via **{{label backup.history}}**, om ze terug te krijgen.
+Een enkel bestand dat je los herstelt brengt namen, secties en instellingen terug. Activiteiten komen uit de bestanden ernaast, dus stel de bestemming waar het vandaan kwam in onder **{{label backup.sectionDestinations}}** en herstel het dan via **{{label backup.history}}**, om ze terug te krijgen.
 
 Een `.veloqdb`-bestand is een kopie van de database, en de activiteiten erin zitten niet in het herstel. Met intervals.icu gekoppeld worden ze er opnieuw van gedownload, dus bewaar het bestand tot ze terug zijn. Zonder intervals.icu worden ze helemaal niet binnengehaald, en het herstel zegt dat.
 

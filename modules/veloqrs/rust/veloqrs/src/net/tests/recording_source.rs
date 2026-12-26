@@ -443,4 +443,57 @@ impl SourceWrites for RecordingSource {
         );
         Ok(())
     }
+
+    /// Records each event as its external id and its fields as JSON, and
+    /// answers each as made, its id counted from one.
+    async fn calendar_upsert(
+        &self,
+        batch: &crate::net::source::CalendarBatch,
+        dispatch: Dispatch,
+    ) -> Result<Vec<(String, String, String)>, NetError> {
+        let sent: Vec<String> = batch
+            .events()
+            .iter()
+            .flat_map(|send| {
+                [
+                    send.external_id.clone(),
+                    serde_json::to_string(&send.fields).unwrap_or_default(),
+                ]
+            })
+            .collect();
+        let args: Vec<&str> = sent.iter().map(String::as_str).collect();
+        self.note("calendar_upsert", &args, dispatch);
+        Ok(batch
+            .events()
+            .iter()
+            .enumerate()
+            .map(|(i, send)| {
+                let start = send
+                    .fields
+                    .get("start_date_local")
+                    .and_then(serde_json::Value::as_str)
+                    .unwrap_or_default()
+                    .to_owned();
+                let body = serde_json::to_string(&send.fields).unwrap_or_default();
+                (format!("e{}", i + 1), start, body)
+            })
+            .collect())
+    }
+
+    /// Records the event and its fields as JSON, and answers them as its body.
+    async fn calendar_patch(
+        &self,
+        event_id: &str,
+        fields: &std::collections::BTreeMap<String, serde_json::Value>,
+        dispatch: Dispatch,
+    ) -> Result<Option<String>, NetError> {
+        let body = serde_json::to_string(fields).unwrap_or_default();
+        self.note("calendar_patch", &[event_id, &body], dispatch);
+        Ok(Some(body))
+    }
+
+    async fn calendar_delete(&self, event_id: &str, dispatch: Dispatch) -> Result<bool, NetError> {
+        self.note("calendar_delete", &[event_id], dispatch);
+        Ok(true)
+    }
 }

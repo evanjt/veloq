@@ -101,6 +101,7 @@ pub fn snapshot_json(conn: &rusqlite::Connection, ctx: &FfiWidgetContext, clock:
     let ctx = with_stored_card_choice(conn, ctx);
     let mut snapshot = compose(&library_data_from(conn, clock), &ctx, clock);
     snapshot.garmin_check_wanted = crate::push::garmin_check::wanted_on(conn);
+    snapshot.plan = compose_plan(conn, clock);
     serialise(&snapshot)
 }
 
@@ -132,6 +133,7 @@ pub fn snapshot_json_as_of_last_sync(
     let ctx = with_stored_card_choice(conn, ctx);
     let mut snapshot = compose(&library_data_from(conn, clock), &ctx, clock);
     snapshot.garmin_check_wanted = crate::push::garmin_check::wanted_on(conn);
+    snapshot.plan = compose_plan(conn, clock);
     snapshot.data_as_of = last_sync_seconds(conn);
     snapshot.display.data_as_of_label = Some(translate(&ctx, "time.asOfLastSync").to_string());
     serialise(&snapshot)

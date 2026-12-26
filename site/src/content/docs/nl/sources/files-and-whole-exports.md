@@ -3,7 +3,7 @@ title: Bestanden en complete exports
 description: Activiteitenbestanden, mappen, archieven en een export van een heel account in Veloq binnenhalen, en wat wordt overgeslagen.
 sidebar:
   order: 1
-translatedFrom: 64f4776454ecc78eab4cc6b3d9b953f9ef847701
+translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -27,7 +27,7 @@ Bestanden zijn de ene bron waarvoor geen account nodig is. Je brengt binnen wat 
 
 {{walk settings-import}}
 
-Het scherm staat onder Instellingen, in de groep **{{label settings.groupKeeps}}**, en opent als **{{label importCollection.title}}**. Een bestand dat vanuit een andere app met Veloq wordt gedeeld, of erin wordt geopend, gaat op dezelfde manier.
+Het scherm staat onder Instellingen, in de groep **{{label settings.groupKeeps}}**, en opent als **{{label importCollection.title}}**. Een bestand dat vanuit een andere app met Veloq wordt gedeeld, of erin wordt geopend, gaat op dezelfde manier. Bestanden die van een Garmin-horloge aan een kabel zijn gekopieerd, gaan ook op dezelfde manier: zie [Een Garmin-horloge aan een kabel](../garmin-watch-cable/).
 
 ## Een export van een heel account
 

@@ -158,14 +158,20 @@ tags:
       - tapOn:
           id: "activity-map-layers"
       - tapOn:
-          id: "activity-map-style-toggle"
+          id: "activity-map-style-toggle-dark"
       - waitForAnimationToEnd:
           timeout: 2000
       - takeScreenshot: "screenshots/validation-activity-map-style-switched"
       - tapOn:
           id: "activity-map-layers"
       - tapOn:
-          id: "activity-map-style-toggle"
+          id: "activity-map-style-toggle-satellite"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - tapOn:
+          id: "activity-map-layers"
+      - tapOn:
+          id: "activity-map-style-toggle-light"
 
 # --- Gradient toggle ---
 - runFlow:
@@ -248,17 +254,9 @@ tags:
       id: "sections-list"
     timeout: 30000
 
-# Scroll to ensure first row is visible, then tap
-- scrollUntilVisible:
-    element:
-      id: "section-row-.*"
-    direction: DOWN
-    timeout: 10000
-    speed: 40
-    optional: true
-
+# Row 0 sits wholly on screen; a pattern also matches a row clipped by the tab bar.
 - tapOn:
-    id: "section-row-.*"
+    id: "section-row-0"
 
 - extendedWaitUntil:
     visible:
@@ -276,22 +274,34 @@ tags:
 - runFlow:
     when:
       visible:
-        id: "section-map-style-toggle"
+        id: "section-map-layers"
     commands:
       - tapOn:
-          id: "section-map-style-toggle"
+          id: "section-map-layers"
+      - tapOn:
+          id: "section-map-style-toggle-dark"
       - waitForAnimationToEnd:
           timeout: 2000
       - takeScreenshot: "screenshots/validation-section-map-style-switched"
       - tapOn:
-          id: "section-map-style-toggle"
+          id: "section-map-layers"
+      - tapOn:
+          id: "section-map-style-toggle-satellite"
+      - waitForAnimationToEnd:
+          timeout: 2000
+      - tapOn:
+          id: "section-map-layers"
+      - tapOn:
+          id: "section-map-style-toggle-light"
 
 # --- 3D toggle ---
 - runFlow:
     when:
       visible:
-        id: "section-map-3d-toggle"
+        id: "section-map-layers"
     commands:
+      - tapOn:
+          id: "section-map-layers"
       - tapOn:
           id: "section-map-3d-toggle"
       - extendedWaitUntil:
@@ -300,6 +310,8 @@ tags:
           timeout: 15000
       - takeScreenshot: "screenshots/validation-section-map-3d"
       # Toggle back
+      - tapOn:
+          id: "section-map-layers"
       - tapOn:
           id: "section-map-3d-toggle"
       - waitForAnimationToEnd:

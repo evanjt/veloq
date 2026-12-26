@@ -4,7 +4,7 @@
 
 import { useState } from 'react';
 import { useTranslation } from 'react-i18next';
-import { routeChangeCopy } from '@/features/routes/lib/routeChangeCopy';
+import { routeChangeCopy } from '@/shared/ledger/routeChangeCopy';
 import { dayTextOf } from '../format';
 import { Reading } from '../shell/StatePanes';
 import { useRead } from '../useRead';
@@ -14,7 +14,7 @@ import { Button, EmptyState } from '../ui';
 function HistoryPage({ id, before, first }: { id: string; before: number | null; first: boolean }) {
   const { t } = useTranslation();
   const [older, setOlder] = useState(false);
-  const read = useRead('route.history', before === null ? { id } : { id, before });
+  const read = useRead('route.history', { id, before, limit: null });
   return (
     <Reading read={read} subject="connectPage.read.subject.routes">
       {(page) => (

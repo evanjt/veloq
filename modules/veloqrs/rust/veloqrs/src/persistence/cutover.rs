@@ -16,8 +16,8 @@
 
 use crate::observer::Announcement;
 use crate::persistence::job_runs::{
-    BackgroundJob, FfiRunEnd, JobRun, RunKey, RunOutcome, record_job_run, record_keyed_job_run,
-    settle_keyed_job_run,
+    BackgroundJob, FfiRunEnd, JobRun, RunDetail, RunKey, RunOutcome, record_job_run,
+    record_keyed_job_run, record_keyed_job_run_detail, settle_keyed_job_run,
 };
 use crate::persistence::sections::{KIND_ARCHIVED, changes, geometry, history};
 use crate::persistence::start::FfiStartOutcome;
@@ -844,8 +844,20 @@ impl PersistentEngine {
         started_at: i64,
         key: &RunKey,
     ) {
+        self.record_rebuild_run_timed(outcome, diff, started_at, key, &RunDetail::default());
+    }
+
+    /// [`Self::record_rebuild_run`] with where the run's time went.
+    pub(crate) fn record_rebuild_run_timed(
+        &self,
+        outcome: RunOutcome,
+        diff: Option<&str>,
+        started_at: i64,
+        key: &RunKey,
+        detail: &RunDetail,
+    ) {
         let run = cutover_job_run(outcome, diff);
-        record_keyed_job_run(&self.db, &run, Some(started_at), key);
+        record_keyed_job_run_detail(&self.db, &run, Some(started_at), key, detail);
         self.keep_pending_run(&run, started_at, key, diff);
     }
 
@@ -1120,6 +1132,8 @@ fn run_cutover_claimed_with(
         /// How the run ended, set where the outcome is in hand. An owed run
         /// that leaves it unset ended on an error.
         ended: Option<(RunOutcome, Option<String>)>,
+        /// What the clock timed, written with the run.
+        timed: std::sync::Arc<std::sync::Mutex<Vec<(&'static str, u64)>>>,
     }
     impl Drop for RunGuard {
         fn drop(&mut self) {
@@ -1130,7 +1144,17 @@ fn run_cutover_claimed_with(
                 // it finds this run.
                 let (outcome, diff) = self.ended.take().unwrap_or((RunOutcome::Failed, None));
                 let _ = with_persistent_engine_for(self.install, |e| {
-                    e.record_rebuild_run(outcome, diff.as_deref(), self.started_at, &self.key);
+                    let detail = RunDetail {
+                        phases: self.timed.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+                        ..RunDetail::default()
+                    };
+                    e.record_rebuild_run_timed(
+                        outcome,
+                        diff.as_deref(),
+                        self.started_at,
+                        &self.key,
+                        &detail,
+                    );
                 });
                 // A store made while the run held the regroup slot found it
                 // taken and scheduled nothing, so the run asks for the regroup
@@ -1156,6 +1180,7 @@ fn run_cutover_claimed_with(
         started_at: crate::persistence::attempts::now_ms(),
         key: RunKey::mint(),
         ended: None,
+        timed: Default::default(),
     };
 
     // The cancel belongs to the run it stopped. Cleared here, where the slot
@@ -1171,6 +1196,7 @@ fn run_cutover_claimed_with(
     // covers every failure after it.
     set_phase(PHASE_FAILED);
     let mut clock = PhaseClock::new();
+    guard.timed = clock.timed();
 
     // Check whether the cutover is actually owed.
     // A library whose flip is done still owes its own sections an

@@ -26,7 +26,7 @@ Files are the one source that needs no account. You bring in what you already ha
 
 {{walk settings-import}}
 
-The screen is under Settings, in the group **{{label settings.groupKeeps}}**, and opens as **{{label importCollection.title}}**. A file shared with Veloq from another app, or opened in it, goes the same way.
+The screen is under Settings, in the group **{{label settings.groupKeeps}}**, and opens as **{{label importCollection.title}}**. A file shared with Veloq from another app, or opened in it, goes the same way. Files copied off a Garmin watch on a cable go the same way too: see [a Garmin watch on a cable](../garmin-watch-cable/).
 
 ## A whole account export
 

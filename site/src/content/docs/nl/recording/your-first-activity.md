@@ -3,7 +3,7 @@ title: Je eerste activiteit
 description: Een opname starten vanuit de feed, wat het scherm toont terwijl je beweegt en wat ermee gebeurt als je stopt.
 sidebar:
   order: 2
-translatedFrom: 2fe2e29756898bb9c70cf17900cc7f776d2a64d7
+translatedFrom: db2aa52b9a44cf4f142a78c7a21fb8b399514271
 claims:
   - says: The record button is on the feed and is not shown while a recording is under way.
     proof: src/features/recording/components/RecordFAB.tsx#RecordFAB
@@ -35,7 +35,7 @@ Kies een sport uit de chips. De laatste paar die je gebruikte staan vooraan, en 
 
 - **Met gps** (afstand, snelheid en een kaart).
 - **Binnen** (een trainer, een loopband, een zwembad): geen gps nodig, en de cijfers komen van sensoren als je die hebt.
-- **Met de hand gelogd**: de startknop opent een formulier in plaats van een klok.
+- **Met de hand gelogd**: de startknop opent een formulier in plaats van een klok. De lengte die je typt eindigt op het moment dat je op **{{label recording.continue}}** tikt, dus de activiteit begint zo lang daarvoor.
 
 Tik dan op de startknop, die de sport noemt die hij start.
 
@@ -43,13 +43,13 @@ Ben je nergens ingelogd, dan vraagt het opnamescherm je eerst in te loggen. Een 
 
 ## Terwijl je beweegt
 
-Het scherm toont de klok en cijfers voor de sport, en een kaart bij een gps-activiteit. Tot je iets anders kiest, zijn dat de cijfers die je gekoppelde sensoren en de opname zelf kunnen vullen: snelheid of tempo, afstand, bewegingstijd en klim, met hartslag, vermogen en cadans erbij als een sensor ze levert. Houd een cijfer ingedrukt om te wijzigen welke er staan. Een wijziging op een rit blijft bij ritten, en runs houden hun eigen. Pauze, ronde en afronden staan op hetzelfde scherm, en een slot voorkomt dat een zak de sessie beëindigt. Vergrendel de telefoon of schakel naar een andere app en de opname gaat door. Tik op een willekeurig scherm op **{{label recording.returnToRecording}}** om terug te gaan.
+Het scherm toont de klok en cijfers voor de sport, en een kaart bij een gps-activiteit. Tot je iets anders kiest, zijn dat de cijfers die je gekoppelde sensoren en de opname zelf kunnen vullen: snelheid of tempo, afstand, bewegingstijd en klim, met hartslag, vermogen en cadans erbij als een sensor ze levert. Houd een cijfer ingedrukt om te wijzigen welke er staan. Een wijziging bij een fietsactiviteit blijft bij fietsen, en runs houden hun eigen. Pauze, ronde en afronden staan op hetzelfde scherm, en een slot voorkomt dat een zak de sessie beëindigt. Vergrendel de telefoon of schakel naar een andere app en de opname gaat door. Tik op een willekeurig scherm op **{{label recording.returnToRecording}}** om terug te gaan.
 
 [Gps en auto-pauze](../advanced/gps-and-auto-pause/) zegt hoe de positie wordt gefilterd en wanneer een stop een pauze wordt.
 
 ## Als je stopt
 
-**{{label recording.reviewActivity}}** vult een naam in uit het tijdstip van de dag en de sport. Geef hem een type en notities, knip de uiteinden van een gps-track bij als je te laat stopte, en sla dan op, hervat of gooi weg.
+**{{label recording.reviewActivity}}** vult een naam in uit het tijdstip van de dag en de sport. Geef hem een type en notities. Stopte je te laat op een gps-track, tik dan op de kaart op **{{label recording.trim}}** om de uiteinden bij te knippen. Sla dan op, hervat of gooi weg.
 
 Veloq slaat eerst op de telefoon op. De eerste keer dat een opslag kon worden geüpload vraagt het **{{label recording.autoUploadQuestionTitle}}**. **{{label recording.autoUploadQuestionUpload}}** zet automatisch uploaden aan, en **{{label recording.autoUploadQuestionKeep}}** laat je opnames op de telefoon tot je er zelf een verstuurt.
 

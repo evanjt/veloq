@@ -380,6 +380,11 @@ impl<'a> Basis<'a> {
         }
     }
 
+    /// The figures the basis converts relative targets by.
+    pub(crate) fn thresholds(&self) -> Thresholds {
+        self.convert
+    }
+
     /// The athlete's own workout, converted by the sport's stored settings and the day's max HR.
     pub(crate) fn own(settings: &'a SportSettings, sport: &'a str, max_hr: Option<f64>) -> Self {
         let entry = settings.entry_for(sport);
@@ -436,6 +441,7 @@ fn line(step: &Step, basis: &Basis) -> FfiPlanLine {
             .iter()
             .map(|target| step_target(target, step.ramp, basis.convert))
             .collect(),
+        ramp: step.ramp.then_some(true),
     }
 }
 
@@ -819,3 +825,7 @@ pub(crate) fn typed_items(sport: &str, text: &str, units: DistanceUnits) -> Vec<
         })
         .collect()
 }
+
+#[cfg(test)]
+#[path = "tests/plan_steps.rs"]
+mod tests;

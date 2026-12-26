@@ -712,6 +712,8 @@ export const FACTS: FactSpec[] = [
   textFact('sections.sidewaysWaitMetres', IDENTITY, rustConst('RECUT_SIDEWAYS_M')),
   textFact('sections.endWaitMetres', IDENTITY, rustConst('RECUT_END_M')),
   textFact('sections.changeConfirmations', IDENTITY, rustConst('DEFAULT_K')),
+  textFact('sections.splitShedPercent', IDENTITY, rustConst('SPLIT_SHED_SHARE'), { times: 100 }),
+  textFact('sections.returnArrivals', IDENTITY, rustConst('TOMBSTONE_HORIZON_STEPS')),
   textFact('sections.visitTiers', UNIFIED, rustTiers('required_visits_for_length')),
   textFact(
     'sections.minTrimPoints',
@@ -1113,6 +1115,12 @@ export const FACTS: FactSpec[] = [
     }
   ),
   textFact(
+    'watch.gettingReadySeconds',
+    'src/features/settings/lib/watchImportLines.ts',
+    tsConst('PREPARING_SLOW_MS'),
+    { times: 1 / 1000 }
+  ),
+  textFact(
     'recording.watchKeepDays',
     `${ENGINE}/persistence/strength/watch_press.rs`,
     rustConst('KEEP_FOR_WATCH_SECS'),
@@ -1120,6 +1128,25 @@ export const FACTS: FactSpec[] = [
       times: 1 / 86_400,
     }
   ),
+  textFact(
+    'recording.watchPlanDays',
+    `${ENGINE}/persistence/watch_plan.rs`,
+    rustConst('WINDOW_DAYS')
+  ),
+  textFact(
+    'recording.watchPlanEntries',
+    `${ENGINE}/persistence/watch_plan.rs`,
+    rustConst('MOST_ENTRIES')
+  ),
+  textFact(
+    'sync.calendarDaysBack',
+    `${ENGINE}/net/sync/calendar.rs`,
+    rustConst('CALENDAR_DAYS_BACK')
+  ),
+  textFact('sync.calendarDaysOn', `${ENGINE}/net/sync/calendar.rs`, rustConst('CALENDAR_DAYS_ON')),
+  textFact('plan.exchangeBrake', `${ENGINE}/net/exchange.rs`, rustConst('BRAKE')),
+  textFact('plan.exchangeDayLimit', `${ENGINE}/net/exchange.rs`, rustConst('DAY_LIMIT')),
+  textFact('plan.exchangeUndoSeconds', `${ENGINE}/net/exchange.rs`, rustConst('UNDO_SECONDS')),
   textFact(
     'recording.inferredRestSeconds',
     `${ENGINE}/strength/live_edit/from_rows.rs`,

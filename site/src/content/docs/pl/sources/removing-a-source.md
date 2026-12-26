@@ -3,7 +3,7 @@ title: "Usuwanie źródła"
 description: "Co zatrzymuje usunięcie jednego źródła, co zachowuje i jedną rzecz, którą usuwa."
 sidebar:
   order: 6
-translatedFrom: ff4f0dce043b7bfa65d7403b1033b71738a5f209
+translatedFrom: a22c3b9e0613afdae6a3437cc92ecb9dcf9d83c3
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -46,5 +46,7 @@ Usunięte źródło zostaje na liście oznaczone jako usunięte, z zachowanymi a
 ## Sklepy zdrowia
 
 Usunięcie Health Connect albo Apple Health zachowuje jego treningi. Usunięcie treningu w aplikacji zdrowia natomiast usuwa go z Veloq, chyba że coś do niego dodałeś.
+
+Zegarek na kablu nie jest źródłem, które się dodaje albo usuwa. Wyłącz **{{label experimental.usbWatch.title}}** na stronie funkcji eksperymentalnych, żeby go zatrzymać, a to, co przyniósł, zostaje, jak przy każdym pliku. Zobacz [Zegarek Garmin na kablu](../garmin-watch-cable/).
 
 O tym, co daje każde źródło, zobacz [intervals.icu](../intervals-icu/), [Garmin](../garmin/), [pliki](../files-and-whole-exports/), [Apple Health](../apple-health/) i [Health Connect](../health-connect/).

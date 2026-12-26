@@ -1,8 +1,14 @@
-import { getSlidesSince, slideHolds } from '@/features/settings/components/whatsNew/slides';
+import {
+  WHATS_NEW_SLIDES,
+  getSlidesSince,
+  getTutorialSlidesFor,
+  slideHolds,
+} from '@/features/settings/components/whatsNew/slides';
 import enGB from '@/i18n/locales/en-GB.json';
 
 const GARMIN_SIGN_IN_TITLE = 'whatsNew.v050.garminSignInTitle';
 const CHANGES_TITLE = 'whatsNew.v050.changesTitle';
+const SECTIONS_REBUILT_TITLE = 'whatsNew.v040.rebuiltTitle';
 
 function offered(facts: Parameters<typeof slideHolds>[1]): string[] {
   return getSlidesSince('0.4.1')
@@ -26,6 +32,17 @@ describe('the slides an update from 0.4.1 offers', () => {
   it('holds the Garmin sign-in back while the fact is unread', () => {
     expect(offered({ backupKeyUnsaved: false, garminSignInUseful: null })).not.toContain(
       GARMIN_SIGN_IN_TITLE
+    );
+  });
+});
+
+describe('the first-run tour leaves out a slide that only explains a change', () => {
+  it('keeps the sections-rebuilt slide in the 0.4.0 release list and out of the tour', () => {
+    expect(getTutorialSlidesFor(null).map((slide) => slide.titleKey)).not.toContain(
+      SECTIONS_REBUILT_TITLE
+    );
+    expect(WHATS_NEW_SLIDES['0.4.0'].map((slide) => slide.titleKey)).toContain(
+      SECTIONS_REBUILT_TITLE
     );
   });
 });

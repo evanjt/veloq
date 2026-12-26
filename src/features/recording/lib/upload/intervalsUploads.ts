@@ -21,8 +21,11 @@ import { DOCUMENTS_ROOT } from '@/features/recording/lib/storage/recordingFiles'
  * A library that cannot write back has no account to send to, so nothing starts and
  * the ride keeps its status: marking it uploaded would claim a copy that exists
  * nowhere but this device.
+ *
+ * Only the athlete's own word (`byAthlete`) skips the wait a lift a watch followed has for the
+ * watch's copy, so the review save passes false and queues the upload.
  */
-export async function uploadRecordingNow(id: string): Promise<FfiUploadResult> {
+export async function uploadRecordingNow(id: string, byAthlete = true): Promise<FfiUploadResult> {
   if (!canWriteBack()) return { outcome: FfiUploadOutcome.NotStarted, heldUpstream: false };
-  return recordings.uploadRecording(id, true, DOCUMENTS_ROOT);
+  return recordings.uploadRecording(id, byAthlete, DOCUMENTS_ROOT);
 }

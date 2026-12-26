@@ -21,6 +21,7 @@ Both are worked out on your phone, from tracks you already have. Nothing is sent
 - [In five minutes](in-five-minutes/): what you will see, and what to tap.
 - [Reading a section](reading-a-section/): the times, the record, the trend.
 - [Fixing a section](fixing-a-section/): rename, trim, merge, switch off.
+- [When a section or route changes](when-a-section-changes/): why a line moves, splits, merges or leaves, and how to read it.
 - [Following a route](following-a-route/): riding a saved route with the phone keeping score.
 
 ## The detail

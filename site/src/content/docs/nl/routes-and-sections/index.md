@@ -3,7 +3,7 @@ title: Routes en secties
 description: Hoe Veloq de wegen vindt die je steeds weer rijdt, en wat het ermee doet.
 sidebar:
   order: 1
-translatedFrom: ff3547f94807a8dbf2445dd309441f3c779304f2
+translatedFrom: bd6185168579224bc0bbe2577f8edaa4b7092c10
 claims:
   - says: Routes and sections are found on the phone, from the GPS tracks already in your library.
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs
@@ -22,6 +22,7 @@ Beide worden op je telefoon uitgerekend, uit tracks die je al hebt. Er wordt nie
 - [In vijf minuten](in-five-minutes/): wat je ziet en waarop je tikt.
 - [Een sectie lezen](reading-a-section/): de tijden, het record, de trend.
 - [Een sectie herstellen](fixing-a-section/): hernoemen, bijsnijden, samenvoegen, uitzetten.
+- [Als een sectie of route verandert](when-a-section-changes/): waarom een lijn verschuift, splitst, samengaat of verdwijnt, en hoe je dat leest.
 - [Een route volgen](following-a-route/): een opgeslagen route rijden terwijl de telefoon de score bijhoudt.
 
 ## De details

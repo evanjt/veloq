@@ -24,7 +24,7 @@ const NO_ROWS: MapLayerRow[] = [];
 
 interface ActivityMapControlsProps {
   /** The drawn style and the setter for a named one; the menu's first row. */
-  style: MapStyleChoiceRow;
+  styleChoice: MapStyleChoiceRow;
   hasGradientData: boolean;
   /** The rows of the layers menu for the heatmap, sections and routes, none when there are none to offer. */
   contextRows?: MapLayerRow[];
@@ -49,7 +49,7 @@ interface ActivityMapControlsProps {
 }
 
 export function ActivityMapControls({
-  style,
+  styleChoice,
   hasGradientData,
   contextRows = NO_ROWS,
   gradientActive,
@@ -94,10 +94,10 @@ export function ActivityMapControls({
   const rows = detailMapLayerRows({
     testIDPrefix: 'activity-map',
     style: {
-      ...style,
+      ...styleChoice,
       onChoose: (next) => {
         layers.close();
-        style.onChoose(next);
+        styleChoice.onChoose(next);
       },
     },
     threeD: hasRoute

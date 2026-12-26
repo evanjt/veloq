@@ -36,6 +36,10 @@ pub struct CacheUpdate {
     /// record names the activities its branch collected, which the ledger
     /// attaches to a change at that join as what was around it.
     pub boundaries: Vec<tracematch::BoundaryRecord>,
+    /// The redraws the fold held back for the pinned sections the run
+    /// started with, as the rows `section_waiting` keeps. `None` when no fold
+    /// judged them: a checkpoint, or an update made without one.
+    pub held_lines: Option<Vec<crate::persistence::sections::waiting::Waiting>>,
 }
 
 /// The newest mid-fold checkpoint, and only the newest.

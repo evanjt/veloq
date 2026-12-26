@@ -26,6 +26,9 @@ struct VeloqRecordingAttributes: ActivityAttributes, Equatable {
     /// The followed route's off-route line, written when the state changes. Nil when the
     /// ride is on its route, follows none, or the card was started by an older build.
     let guidance: String?
+    /// The followed workout's current step, such as "Step 3 of 8 · 250 W · 2:40 left". Nil with
+    /// no plan, a finished plan, or a card started by an older build.
+    let step: String?
     /// The translated line a stopped ride's final card shows. Nil while recording.
     let endedLabel: String?
     /// Milliseconds since the epoch after which the card is stale. Every push moves it
@@ -53,6 +56,7 @@ struct VeloqRecordingAttributes: ActivityAttributes, Equatable {
       speedLabel = try c.decodeIfPresent(String.self, forKey: .speedLabel) ?? ""
       trace = try c.decodeIfPresent(Trace.self, forKey: .trace)
       guidance = try c.decodeIfPresent(String.self, forKey: .guidance)
+      step = try c.decodeIfPresent(String.self, forKey: .step)
       endedLabel = try c.decodeIfPresent(String.self, forKey: .endedLabel)
       staleAt = try c.decodeIfPresent(Double.self, forKey: .staleAt)
       kind = try c.decodeIfPresent(String.self, forKey: .kind)

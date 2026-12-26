@@ -166,7 +166,7 @@ pub enum FfiPlanLineKind {
 }
 
 /// The measure one step target is set in.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiTargetMetric {
     Power,
@@ -175,7 +175,7 @@ pub enum FfiTargetMetric {
 }
 
 /// The unit a relative target converts to.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiAbsoluteUnits {
     Watts,
@@ -183,7 +183,7 @@ pub enum FfiAbsoluteUnits {
 }
 
 /// A relative target converted by the threshold the plan carries.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiAbsoluteTarget {
     /// Unit: FfiAbsoluteUnits.
@@ -196,7 +196,7 @@ pub struct FfiAbsoluteTarget {
 /// A step's target as the plan supplied it, a single value being a range of one.
 /// A range reads low to high. A ramp reads from where it starts, `low`, to where
 /// it ends, `high`, so a ramp that falls has `low` above `high`.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, serde::Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiStepTarget {
     pub metric: FfiTargetMetric,
@@ -223,6 +223,9 @@ pub struct FfiPlanLine {
     /// Unit: metre.
     pub distance_metres: Option<f64>,
     pub targets: Vec<FfiStepTarget>,
+    /// Present and true when the step ramps, so its targets read from where it starts to where
+    /// it ends. Absent for a range or a single value.
+    pub ramp: Option<bool>,
 }
 
 /// One block of the step bar, one per plan line.
@@ -248,6 +251,22 @@ pub enum FfiPlanOwner {
     Source,
     /// A line of the athlete's own week plan.
     Athlete,
+}
+
+/// A received session the athlete has not said is one of their own entries,
+/// as the list to choose from reads it. Illness and injury marks are not in
+/// it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiUnlinkedReceived {
+    /// The event's key, what a same command names it by.
+    pub event_id: String,
+    /// Unit: iso_date.
+    pub day: String,
+    pub sport: String,
+    pub name: String,
+    /// The local start time, `HH:MM`, `None` for an event on its day alone.
+    pub starts_at: Option<String>,
 }
 
 /// A planned entry as the screens read it: a source's calendar event, or a
@@ -340,6 +359,9 @@ pub struct FfiPlannedEvent {
     pub figures: Vec<FfiSourceFigure>,
     /// What the athlete may change of it on the source.
     pub changes: FfiEntryChanges,
+    /// What the athlete changed of a received entry in Veloq only. `None` for
+    /// one drawn as the source holds it, and for the athlete's own.
+    pub changed_here: Option<crate::persistence::plan_stand_ins::StandInMark>,
 }
 
 fn positive(value: Option<&Value>) -> Option<f64> {
@@ -547,6 +569,57 @@ fn planned_event(
         made_elsewhere: super::calendar_fields::made_elsewhere(&event),
         figures: super::calendar_fields::figures(&event),
         changes: super::calendar_fields::changes(&event, category),
+        changed_here: None,
+    })
+}
+
+/// A received event not held yet, drawn from what the athlete's change kept
+/// of it: its kind, days, sport, name and figures. It has no words or steps
+/// until the event arrives.
+fn event_from_base(
+    stand_in: &crate::persistence::plan_stand_ins::PlanStandIn,
+) -> Option<FfiPlannedEvent> {
+    let base = &stand_in.base;
+    let id = stand_in.event_id.parse::<f64>().ok()?;
+    let (category, race_level) = category(Some(base.category.as_str()));
+    Some(FfiPlannedEvent {
+        id: Some(id),
+        owner: FfiPlanOwner::Source,
+        key: stand_in.event_id.clone(),
+        line: None,
+        name: base.name.clone(),
+        day: base.first_day.clone(),
+        last_day: base.last_day.clone(),
+        starts_at: base.starts_at.clone(),
+        for_week: category == FfiPlannedCategory::Target,
+        sport: base.sport.clone(),
+        category,
+        race_level,
+        source_category: Some(base.category.clone()),
+        target: None,
+        moving_time: base.planned_seconds.filter(|s| *s > 0.0),
+        training_load: base.load.filter(|l| *l > 0.0),
+        lines: Vec::new(),
+        bar: Vec::new(),
+        paired_activity_id: None,
+        distance: base.planned_metres.filter(|m| *m > 0.0),
+        description: None,
+        fitness: None,
+        fatigue: None,
+        indoor: false,
+        target_seconds: None,
+        target_metres: None,
+        target_load: None,
+        availability: None,
+        max_training_seconds: None,
+        can_train_sports: Vec::new(),
+        tags: Vec::new(),
+        attachments: Vec::new(),
+        plan_name: base.plan_name.clone().filter(|name| !name.is_empty()),
+        made_elsewhere: false,
+        figures: Vec::new(),
+        changes: super::calendar_fields::changes(&serde_json::json!({}), category),
+        changed_here: None,
     })
 }
 
@@ -616,19 +689,85 @@ fn line_event(line: crate::persistence::week_plan::WeekPlanLine) -> Option<FfiPl
         made_elsewhere: false,
         figures: Vec::new(),
         changes: super::calendar_fields::own_line_changes(),
+        changed_here: None,
         line: Some(line),
     })
+}
+
+/// Where an entry sorts within its day: race, session, time off, availability,
+/// note, then the kinds no athlete plans. Within a kind a start time comes
+/// first and earliest first, then received entries before the athlete's.
+pub(crate) fn plan_order(a: &FfiPlannedEvent, b: &FfiPlannedEvent) -> std::cmp::Ordering {
+    fn rank(event: &FfiPlannedEvent) -> u8 {
+        let limited = matches!(
+            event.availability,
+            Some(FfiTrainingAvailability::Limited | FfiTrainingAvailability::Unavailable)
+        );
+        match event.category {
+            FfiPlannedCategory::Race => 0,
+            FfiPlannedCategory::Workout => 1,
+            FfiPlannedCategory::Holiday | FfiPlannedCategory::Ill | FfiPlannedCategory::Injured => {
+                2
+            }
+            FfiPlannedCategory::Note | FfiPlannedCategory::Other if limited => 3,
+            FfiPlannedCategory::Note => 4,
+            _ => 5,
+        }
+    }
+    let key = |e: &FfiPlannedEvent| {
+        (
+            rank(e),
+            e.starts_at.is_none(),
+            e.starts_at.clone(),
+            matches!(e.owner, FfiPlanOwner::Athlete),
+        )
+    };
+    key(a).cmp(&key(b))
 }
 
 pub(crate) mod pooled {
     use rusqlite::{Connection, Result};
 
-    use super::{FfiPlannedEvent, SportSettings, line_event, planned_event};
+    use super::{
+        FfiPlannedCategory, FfiPlannedEvent, FfiUnlinkedReceived, SportSettings, event_from_base,
+        line_event, planned_event,
+    };
     use crate::persistence::calendar_store::Offer;
 
     /// The day a stored `date` falls on: local wall time kept as UTC seconds.
     fn iso_day(seconds: i64) -> Option<String> {
         chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.format("%Y-%m-%d").to_string())
+    }
+
+    /// The received workouts and races over a window the athlete has not said
+    /// are one of their own entries, in day and time order.
+    pub(crate) fn unlinked_received(
+        conn: &Connection,
+        oldest_ts: i64,
+        newest_ts: i64,
+    ) -> Result<Vec<FfiUnlinkedReceived>> {
+        let mut listed: Vec<FfiUnlinkedReceived> =
+            source_events_answered(conn, oldest_ts, newest_ts)?
+                .into_iter()
+                .map(|(event, _)| event)
+                .filter(|event| {
+                    matches!(
+                        event.category,
+                        FfiPlannedCategory::Workout | FfiPlannedCategory::Race
+                    ) && !event.for_week
+                })
+                .map(|event| FfiUnlinkedReceived {
+                    event_id: event.key,
+                    day: event.day,
+                    sport: event.sport,
+                    name: event.name,
+                    starts_at: event.starts_at,
+                })
+                .collect();
+        listed.sort_by(|a, b| {
+            (&a.day, &a.starts_at, &a.event_id).cmp(&(&b.day, &b.starts_at, &b.event_id))
+        });
+        Ok(listed)
     }
 
     /// The first and last local day of the source's calendar that lists read
@@ -652,19 +791,39 @@ pub(crate) mod pooled {
         oldest_ts: i64,
         newest_ts: i64,
     ) -> Result<Vec<FfiPlannedEvent>> {
-        let mut events: Vec<FfiPlannedEvent> = source_events_answered(conn, oldest_ts, newest_ts)?
-            .into_iter()
-            .map(|(event, _)| event)
-            .collect();
+        let same = crate::persistence::plan_links::same_lines(conn)?;
+        let mut events: Vec<FfiPlannedEvent> = Vec::new();
+        // An event the athlete said is one of their own entries is that entry:
+        // drawn once, and the entry takes the activity that answered it.
+        let mut adopted: std::collections::HashMap<String, String> =
+            std::collections::HashMap::new();
+        for (event, activities) in answered(conn, oldest_ts, newest_ts)? {
+            match same.get(&event.key) {
+                Some(line) => {
+                    if let Some(activity) = activities.first() {
+                        adopted
+                            .entry(line.clone())
+                            .or_insert_with(|| activity.clone());
+                    }
+                }
+                None => events.push(event),
+            }
+        }
         if let (Some(first), Some(last)) = (iso_day(oldest_ts), iso_day(newest_ts)) {
             events.extend(
                 crate::persistence::week_plan::dated_between(conn, &first, &last)?
                     .into_iter()
-                    .filter_map(line_event),
+                    .filter_map(line_event)
+                    .map(|mut event| {
+                        if event.paired_activity_id.is_none() {
+                            event.paired_activity_id = adopted.remove(&event.key);
+                        }
+                        event
+                    }),
             );
         }
-        // Stable, so each day keeps the source's order and then the lines'.
-        events.sort_by(|a, b| a.day.cmp(&b.day));
+        // Stable, so equal entries keep the order they were read in.
+        events.sort_by(|a, b| a.day.cmp(&b.day).then_with(|| super::plan_order(a, b)));
         Ok(events)
     }
 
@@ -672,6 +831,19 @@ pub(crate) mod pooled {
     /// activity that answered it: the athlete's pairs laid over the source's
     /// own, `paired_activity_id` the first of them.
     pub(crate) fn source_events_answered(
+        conn: &Connection,
+        oldest_ts: i64,
+        newest_ts: i64,
+    ) -> Result<Vec<(FfiPlannedEvent, Vec<String>)>> {
+        let same = crate::persistence::plan_links::same_lines(conn)?;
+        Ok(answered(conn, oldest_ts, newest_ts)?
+            .into_iter()
+            .filter(|(event, _)| !same.contains_key(&event.key))
+            .collect())
+    }
+
+    /// Every offered event with its answers, folded or not.
+    fn answered(
         conn: &Connection,
         oldest_ts: i64,
         newest_ts: i64,
@@ -719,23 +891,68 @@ pub(crate) mod pooled {
         let (Some(first), Some(last)) = (iso_day(oldest_ts), iso_day(newest_ts)) else {
             return Ok(Vec::new());
         };
-        let rows = Offer::now(conn)?.touching(conn, &first, &last)?;
+        use crate::persistence::plan_stand_ins::{self, lay_on_event, words_of};
+        let offer = Offer::now(conn)?;
+        let rows = offer.touching(conn, &first, &last)?;
+        // The athlete's changes in Veloq only: a hidden event left out, a moved
+        // one on its new days, one not held yet drawn from what was kept.
+        let (rows, from_base) = plan_stand_ins::over_bodies(conn, &offer, rows, &first, &last)?;
         let settings = SportSettings::read(conn);
-        let mut events: Vec<FfiPlannedEvent> = rows
-            .iter()
-            .filter_map(|row| {
-                planned_event(row, &settings, &|sport, day| {
-                    let at = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
-                        .ok()
-                        .and_then(|d| d.and_hms_opt(0, 0, 0))
-                        .map_or_else(
-                            || chrono::Utc::now().timestamp(),
-                            |d| d.and_utc().timestamp(),
-                        );
-                    crate::persistence::screens::threshold_max_hr(conn, sport, at)
-                })
-            })
-            .collect();
+        let max_hr_on = |sport: &str, day: &str| {
+            let at = chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+                .ok()
+                .and_then(|d| d.and_hms_opt(0, 0, 0))
+                .map_or_else(
+                    || chrono::Utc::now().timestamp(),
+                    |d| d.and_utc().timestamp(),
+                );
+            crate::persistence::screens::threshold_max_hr(conn, sport, at)
+        };
+        // Steps replaced here are the entry's own workout, drawn as the athlete's are.
+        let own_steps = |event: &mut FfiPlannedEvent, stand_in: &plan_stand_ins::PlanStandIn| {
+            let Some(workout) = &stand_in.workout else {
+                return;
+            };
+            let Some(body) = crate::persistence::plan_steps::read_body(&workout.body) else {
+                return;
+            };
+            let basis = crate::persistence::plan_steps::Basis::own(
+                &settings,
+                &event.sport,
+                max_hr_on(event.sport.as_str(), event.day.as_str()),
+            );
+            let (lines, bar) = crate::persistence::plan_steps::lines_and_bar(&body.items, &basis);
+            event.lines = lines;
+            event.bar = bar;
+        };
+        let window = (first.as_str(), last.as_str());
+        let mut events: Vec<FfiPlannedEvent> = Vec::with_capacity(rows.len());
+        for (row, stand_in) in &rows {
+            let Some(mut event) = planned_event(row, &settings, &max_hr_on) else {
+                continue;
+            };
+            if let Some(stand_in) = stand_in {
+                if !lay_on_event(
+                    &mut event,
+                    stand_in,
+                    Some(words_of(&row.raw).as_str()),
+                    window,
+                ) {
+                    continue;
+                }
+                own_steps(&mut event, stand_in);
+            }
+            events.push(event);
+        }
+        for stand_in in &from_base {
+            let Some(mut event) = event_from_base(stand_in) else {
+                continue;
+            };
+            if lay_on_event(&mut event, stand_in, None, window) {
+                own_steps(&mut event, stand_in);
+                events.push(event);
+            }
+        }
         // The source names its activity by the intervals.icu id. The library keys the
         // ride by the key that holds that id, so each id is translated here, once. An
         // id no key holds stays as the source sent it.

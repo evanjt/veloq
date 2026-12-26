@@ -91,12 +91,22 @@ pub(crate) fn stat_trend(
 /// the account never made.
 pub(crate) fn summary_comparison(
     conn: &rusqlite::Connection,
+    bounds: (i64, i64, i64, i64),
+) -> rusqlite::Result<crate::FfiSummaryComparison> {
+    summary_comparison_in(conn, bounds, &[])
+}
+
+/// [`summary_comparison`] over the sport families chosen, every sport when
+/// none is. Coverage is the account's, so it does not move with the sport.
+pub(crate) fn summary_comparison_in(
+    conn: &rusqlite::Connection,
     (current_start, current_end, previous_start, previous_end): (i64, i64, i64, i64),
+    families: &[crate::FfiSportFamily],
 ) -> rusqlite::Result<crate::FfiSummaryComparison> {
     use crate::persistence::activities::pooled::period_coverage;
-    use crate::persistence::fitness::derivations::pooled::try_period_stats;
-    let current = try_period_stats(conn, current_start, current_end)?;
-    let previous = try_period_stats(conn, previous_start, previous_end)?;
+    use crate::persistence::fitness::derivations::pooled::try_period_stats_in;
+    let current = try_period_stats_in(conn, current_start, current_end, families)?;
+    let previous = try_period_stats_in(conn, previous_start, previous_end, families)?;
     let current_coverage = period_coverage(conn, current_start, current_end);
     let previous_coverage = period_coverage(conn, previous_start, previous_end);
     let whole = current_coverage != crate::RangeCoverage::NotFetched

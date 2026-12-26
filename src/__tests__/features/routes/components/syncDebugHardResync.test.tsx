@@ -39,6 +39,7 @@ jest.mock('@/shared/native/engine', () => ({
 jest.mock('@/shared/native/useSyncStatus', () => ({
   useTrackStage: () => null,
   useLastSyncSuccessAt: () => null,
+  useSyncState: () => null,
 }));
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),

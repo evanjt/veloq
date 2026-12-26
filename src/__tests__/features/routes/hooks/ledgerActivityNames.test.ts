@@ -7,7 +7,7 @@
  */
 
 import { renderHook } from '@testing-library/react-native';
-import { ledgerChipIds, NO_EVENT_DETAILS } from '@/features/routes/lib/sectionLedger';
+import { ledgerChipIds, NO_EVENT_DETAILS } from '@/shared/ledger/sectionLedger';
 import { useLedgerActivityNames } from '@/features/routes/hooks/useLedgerActivityNames';
 import type { FfiSectionEventDetails } from 'veloqrs';
 import type { SectionHistoryEvent } from '@/features/routes/hooks/useSectionLedger';

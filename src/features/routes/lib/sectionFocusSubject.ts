@@ -29,7 +29,7 @@ export function versionPairId(before: number, after: number): string {
  * The versions the map draws: one stored line drawn behind the section, or a change's pair drawn
  * alone, `before` behind `after`.
  */
-export type FocusedVersions =
+type FocusedVersions =
   { kind: 'one'; version: number } | { kind: 'pair'; before: number; after: number };
 
 function versionsOf(id: string | undefined): FocusedVersions | null {

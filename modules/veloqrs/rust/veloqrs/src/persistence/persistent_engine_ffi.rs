@@ -99,6 +99,9 @@ pub fn persistent_engine_init_without_owed_work(db_path: String) -> bool {
 pub fn open_if_closed(db_path: String, owner_reopen: bool) -> Option<bool> {
     let swept_db = db_path.clone();
     let opened = open_if_closed_with_mode(db_path, owner_reopen, EngineOpenMode::Foreground, true);
+    if opened.is_some() {
+        super::session_mark::library_opened(&swept_db);
+    }
     if opened == Some(true) {
         crate::remote::service::sweep_spools_at_launch(&swept_db);
         crate::net::owed_work::ask();

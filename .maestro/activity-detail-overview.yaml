@@ -180,61 +180,44 @@ tags:
 
 - takeScreenshot: "screenshots/activity-map-3d-attempt"
 
-# Scroll down to stats (swipe up to scroll down, avoids panning map)
+# The chart is on screen when the page opens. Scrub it before any scroll
+- extendedWaitUntil:
+    visible:
+      id: "activity-plot"
+    timeout: 15000
 - swipe:
-    start: 50%, 75%
-    end: 50%, 25%
-    duration: 500
-- takeScreenshot: "screenshots/activity-detail-scroll-stats"
-
-# Scroll to charts
-- swipe:
-    start: 50%, 75%
-    end: 50%, 25%
-    duration: 500
-- takeScreenshot: "screenshots/activity-detail-scroll-charts"
-
-# Perform a horizontal swipe on the chart area to trigger scrub
-- swipe:
-    start: 30%, 50%
-    end: 70%, 50%
+    from:
+      id: "activity-plot"
+    direction: RIGHT
     duration: 1000
-
 - takeScreenshot: "screenshots/activity-chart-scrubbed"
 
-# Scroll further
-- swipe:
-    start: 50%, 75%
-    end: 50%, 25%
-    duration: 500
-- takeScreenshot: "screenshots/activity-detail-scroll-mid"
-
-# Check for the Zones row, which opens the zones card
-- assertVisible:
-    id: "activity-zones-row"
-    optional: true
-
-- takeScreenshot: "screenshots/activity-zone-distributions"
-
-# Scroll to bottom
-- swipe:
-    start: 50%, 75%
-    end: 50%, 25%
-    duration: 500
-- takeScreenshot: "screenshots/activity-detail-scroll-bottom"
-
-# Check for interval table
-- assertVisible:
-    id: "activity-interval-table"
-    optional: true
-
+# The interval table is on the demo activity
+- scrollUntilVisible:
+    element:
+      id: "activity-interval-table"
+    direction: DOWN
+    timeout: 15000
 - takeScreenshot: "screenshots/activity-interval-table"
 
-- swipe:
-    start: 50%, 75%
-    end: 50%, 25%
-    duration: 500
-- takeScreenshot: "screenshots/activity-detail-scroll-end"
+# The Zones row opens the zones card, and back returns to the page
+- scrollUntilVisible:
+    element:
+      id: "activity-zones-row"
+    direction: DOWN
+    timeout: 15000
+- takeScreenshot: "screenshots/activity-zone-distributions"
+- tapOn:
+    id: "activity-zones-row"
+- extendedWaitUntil:
+    visible:
+      id: "hr-zones"
+    timeout: 10000
+- back
+- extendedWaitUntil:
+    visible:
+      id: "activity-detail-screen"
+    timeout: 10000
 
 # Verify no NaN anywhere on page, and no crash after the interactions
 - assertNotVisible:

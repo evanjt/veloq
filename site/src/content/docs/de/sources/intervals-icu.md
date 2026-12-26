@@ -3,12 +3,14 @@ title: intervals.icu
 description: Was die Anmeldung mit intervals.icu bringt, wie es aktuell bleibt und OAuth im Vergleich zu einem API-Schlüssel.
 sidebar:
   order: 2
-translatedFrom: 7a548c2f12749b8dd4e62de81b4a41bd3aeea169
+translatedFrom: 5aa0b1cb49b90b1ed872cd2b92d8c773fcaef1ba
 claims:
   - says: The intervals.icu source brings activities, wellness, fitness and form, the training calendar, and profile and zones.
     proof: src/features/settings/components/SourcesList.tsx#BRINGS_NOUNS
-  - says: Signing in with intervals.icu asks for read access to activities, wellness, the calendar and settings, and asks for write access to activities when the first recording wants to upload.
+  - says: Signing in with intervals.icu asks for read access to activities, wellness, the calendar and settings, and asks for write access to activities when the first recording wants to upload, and for write access to the calendar when Keep my plan in step is turned on.
     proof: src/features/auth/constants.ts
+  - says: Keeping the plan in step sends your own entries to the intervals.icu calendar only when its switch is on, and is described on its own page.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: An API key is checked with intervals.icu before it is kept.
     proof: src/features/auth/hooks/useApiKeyLogin.ts
   - says: Push notifications are available with an OAuth sign-in and not with an API key.
@@ -37,7 +39,7 @@ intervals.icu ist die Quelle mit dem größten Umfang. Veloq hat kein eigenes Ko
 
 ## Was es bringt
 
-Aktivitäten, Wellness, Fitness und Form, den Trainingskalender sowie dein Profil und deine Zonen. Fitness, Ermüdung, Form und eFTP sind Werte, die intervals.icu berechnet, deshalb bleiben sie ohne intervals.icu leer. Neue Aktivitäten kommen an, wenn intervals.icu sie schickt, was die OAuth-Anmeldung braucht.
+Aktivitäten, Wellness, Fitness und Form, den Trainingskalender sowie dein Profil und deine Zonen. Der Kalender wird ganz gelesen und auf dem Telefon behalten. Was Veloq dorthin zurücksenden kann und wann, steht unter [Pläne austauschen](../exchanging-plans/). Fitness, Ermüdung, Form und eFTP sind Werte, die intervals.icu berechnet, deshalb bleiben sie ohne intervals.icu leer. Neue Aktivitäten kommen an, wenn intervals.icu sie schickt, was die OAuth-Anmeldung braucht.
 
 ## Wetter
 
@@ -45,11 +47,11 @@ Die Temperatur, die gefühlte Temperatur und der Wind bei einer Aktivität sind 
 
 Bei einer Aktivität zeigt die Zeile der Temperatur **{{label activity.stats.weatherFromIntervals}}**, wenn die Temperatur von intervals.icu stammt. Eine Temperatur, die als die deines Geräts gekennzeichnet ist, stammt vom eigenen Sensor der Aufzeichnung, und die Karte benennt sie entsprechend.
 
-Die Seite der Hintergrundaufgaben gibt für die Synchronisation und die Downloads dieselbe Antwort: **{{label backgroundJobs.page.source.weather}}**. Siehe [Hintergrundaufgaben](../data/background-jobs/).
+Die Seite der Hintergrundaufgaben gibt für die Synchronisation und die Downloads dieselbe Antwort: **{{label backgroundJobs.page.source.weather}}**. Siehe [Hintergrundaufgaben](../../data/background-jobs/).
 
 ## Zwei Arten, sich anzumelden
 
-- **OAuth** ist der übliche Weg. Du meldest dich auf der eigenen Seite von intervals.icu an, Veloq bittet um Lesezugriff auf deine Aktivitäten, Wellness, den Kalender und die Einstellungen und bittet nur dann um Schreibzugriff, wenn die erste Aufzeichnung hochgeladen werden soll. Der Austausch läuft über ein kleines Relay, das das Geheimnis der App aufbewahrt und keine Daten von dir. Damit kann intervals.icu Benachrichtigungen an das Telefon schicken.
+- **OAuth** ist der übliche Weg. Du meldest dich auf der eigenen Seite von intervals.icu an, Veloq bittet um Lesezugriff auf deine Aktivitäten, Wellness, den Kalender und die Einstellungen und bittet um Schreibzugriff auf Aktivitäten, wenn die erste Aufzeichnung hochgeladen werden soll, und um Schreibzugriff auf den Kalender, wenn du **{{label planExchange.switch}}** einschaltest. Bei der Anmeldung selbst wird nur Lesezugriff erbeten. Der Austausch läuft über ein kleines Relay, das das Geheimnis der App aufbewahrt und keine Daten von dir. Damit kann intervals.icu Benachrichtigungen an das Telefon schicken.
 - **Ein API-Schlüssel** ist ein Schlüssel, den du aus deinen intervals.icu-Einstellungen kopierst. Veloq prüft ihn bei intervals.icu, bevor es ihn behält. Er kann keine Push-Benachrichtigungen empfangen.
 
 Öffne die Quelle in deiner Liste **{{label sources.title}}**, um von einem zum anderen zu wechseln. Welchen du nutzt, steht auf der Seite der Quelle.

@@ -9,6 +9,7 @@ import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { createSharedEngineRead } from '../lib/sharedDetailRead';
 import { decodeCoords, routes, sections } from 'veloqrs';
 import type {
+  FfiChangeReason,
   FfiLayoutBlock,
   FfiMergeCandidate,
   Section as NativeSection,
@@ -44,6 +45,12 @@ export interface SectionDetailBundle {
   blocks: FfiLayoutBlock[];
   /** Whether a regional orthophoto covers the section's ground; undefined while unknown. */
   imagerySharp: boolean | undefined;
+  /** Why the line starts where it does, when the last detect kept a reason for that end. */
+  startReason: FfiChangeReason | undefined;
+  /** Why the line stops where it does. */
+  endReason: FfiChangeReason | undefined;
+  /** What the section's line is waiting on: a redraw its pin holds back, or a change being confirmed. */
+  waiting: SectionDetailData['waiting'];
 }
 
 /** How a section that no longer has a row left the catalogue. */
@@ -75,6 +82,9 @@ function fetchSectionDetailData(sectionId: string): SectionDetailRead {
       pinnedVersion: result.pinnedVersion,
       blocks: result.blocks,
       imagerySharp: result.imagerySharp,
+      startReason: result.startReason,
+      endReason: result.endReason,
+      waiting: result.waiting,
     }),
     (result) => !result.section
   );

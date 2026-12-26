@@ -73,6 +73,7 @@ mod migration_remote_spent;
 mod migration_ride_original_lost;
 mod migration_ride_part_derivation;
 mod migration_ride_part_looked;
+mod migration_watch_import;
 mod migration_wellness_hrv_method;
 mod migration_wellness_upstream_answer;
 
@@ -129,6 +130,7 @@ mod migration_route_list_counts;
 mod migration_retired_section_counts;
 mod migration_restored_intent_prefixes;
 mod migration_route_catalogue_figures;
+mod migration_insight_outcomes;
 mod migration_route_history;
 mod migration_routes_screen_lookups;
 mod migration_section_changes;
@@ -158,6 +160,7 @@ mod migration_push_runs_posted_entry;
 
 mod migration_garmin_checks;
 mod migration_watch_sections;
+mod migration_watch_settings;
 
 mod migration_section_rank_measures;
 

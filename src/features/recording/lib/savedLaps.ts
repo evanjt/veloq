@@ -1,5 +1,7 @@
+import type { FfiLoggedStep } from 'veloqrs';
 import type { RecordingLap, RecordingStreams } from '../types';
 import { pausedSecondsBetween, type PauseInterval } from './pausedTime';
+import { ffiStepTarget, type StepSpan } from './planFollow';
 
 /**
  * Store laps moved onto the saved window: the same time origin, distance
@@ -62,4 +64,54 @@ export function withClosingLap(
     });
   }
   return closed;
+}
+
+/**
+ * Elapsed seconds since the start at which the moving clock read `movingSeconds`: the moving
+ * time plus every pause that began before that moment. A moment on a pause's first instant is
+ * before it.
+ */
+function elapsedAtMoving(intervals: readonly PauseInterval[], movingSeconds: number): number {
+  let elapsed = movingSeconds;
+  for (const { start, end } of [...intervals].sort((a, b) => a.start - b.start)) {
+    if (start >= elapsed) break;
+    elapsed += Math.max(0, end - start);
+  }
+  return elapsed;
+}
+
+/**
+ * The followed steps moved onto the saved window, as laps are: seconds from the window's first
+ * sample. Step times are on the moving clock in milliseconds, so the pauses are given back first.
+ * The step under way closes at the window's end, a step never begun keeps no times, and a step the
+ * trim cut away whole is dropped. `timeBase` is the store time of the window's first sample.
+ */
+export function rebaseSteps(
+  spans: readonly StepSpan[],
+  streams: RecordingStreams,
+  timeBase: number,
+  pauseIntervals: readonly PauseInterval[]
+): FfiLoggedStep[] {
+  const end = streams.time.at(-1) ?? 0;
+  const saved: FfiLoggedStep[] = [];
+  for (const { line, startedAt, endedAt } of spans) {
+    const planned = {
+      text: line.text,
+      rest: line.kind === 'rest',
+      ...(line.durationSeconds != null ? { plannedSeconds: line.durationSeconds } : {}),
+      ...(line.distanceMetres != null ? { plannedMetres: line.distanceMetres } : {}),
+      targets: (line.targets ?? []).map(ffiStepTarget),
+    };
+    if (startedAt == null) {
+      saved.push(planned);
+      continue;
+    }
+    const at = (ms: number) => elapsedAtMoving(pauseIntervals, ms / 1000) - timeBase;
+    const from = at(startedAt);
+    const to = endedAt == null ? end : at(endedAt);
+    // Ended before the window opens or began once it had closed: the trim took it whole.
+    if (to <= 0 || from >= end) continue;
+    saved.push({ ...planned, startSeconds: Math.max(0, from), endSeconds: Math.min(end, to) });
+  }
+  return saved;
 }

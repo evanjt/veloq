@@ -8,7 +8,7 @@
 
 import { clearAccountData } from '@/shared/storage';
 import { engineErrorKey } from '@/shared/native/engineError';
-import { clearLastChange } from '@/features/plan/lib/lastChange';
+import { clearLastChange } from '@/features/plan';
 
 /** The library could not be emptied; `cause` is what the wipe threw. */
 class LibraryWipeFailed extends Error {

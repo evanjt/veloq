@@ -3,7 +3,7 @@ title: Een rondleiding door Connect
 description: Het kader van de pagina Connect, de pagina's erin, wat hij kan wat de telefoon niet kan en wat alleen op de telefoon staat.
 sidebar:
   order: 3
-translatedFrom: 76f644718525a3553f20af2c3c4cc2dc2856e4fc
+translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -39,7 +39,7 @@ Elke pagina, elk filter en elke selectie staat in het adres, dus Terug werkt, ee
 - **Vergelijken** zet twee of meer activiteiten, secties of oefeningen over één stel assen.
 - **Fitness, Volume, Curven, Zones en Periodes** nemen een datumbereik en tekenen het groter dan een telefoon kan. Periodes zet twee bereiken naast elkaar.
 - **Verkennen** zet elk cijfer uit tegen elk ander en past een lijn. [De analysepagina's](../advanced/the-analysis-pages/) zeggen hoe.
-- **Secties** en **Routes** hebben de lijsten en het bewerken, en het [detectielab](../advanced/the-detection-lab/) probeert sectie-instellingen op een kaart uit voordat je ze bewaart.
+- **Secties** en **Routes** hebben de lijsten en het bewerken. De pagina van een sectie bewaart zijn geschiedenis onder het tabblad {{label connectPage.sections.history}}, en de pagina van een route eindigt met een eigen geschiedenis, een pagina per keer. Een sectie die is verdwenen toont zijn geschiedenis nog steeds, en de wijzigingslink van een activiteit opent hem bij die vermelding. Het [detectielab](../advanced/the-detection-lab/) probeert sectie-instellingen op een kaart uit voordat je ze bewaart.
 - **Trainingen** bouwt een opgeslagen krachttraining met een toetsenbord.
 
 Weergaven die je bewaart blijven op de telefoon, dus elke gekoppelde browser ziet ze.
@@ -51,6 +51,10 @@ Elke grafiek heeft een menu om hem als tabel te bekijken, de CSV op te slaan of 
 ## Dingen wijzigen
 
 Bewerkingen die je hier doet worden op de telefoon gedaan. Waar een wijziging kan worden teruggedraaid biedt zijn toast ongedaan maken aan, en `Ctrl Z` draait de laatste terug. Een wijziging heeft de telefoon nodig: is Veloq niet open en voor je neus, dan zegt de pagina dat en wacht hij. Lezen werkt zonder.
+
+## Achtergrondtaken
+
+Bibliotheek toont elke taak die de telefoon draait, onder zijn groep. Elke rij toont de status van de taak, waar hij op wacht en zijn laatste run. Een computer die je met het bewerkingsrecht koppelde krijgt ook de knoppen die de telefoon voor die taak biedt, zoals Pauzeren en Nu uitvoeren. Een back-up of sectierun annuleren vraagt eerst om bevestiging, zoals op de telefoon. Een computer die alleen mag lezen ziet de lijst en geen knoppen.
 
 ## Wat op de telefoon blijft
 

@@ -170,6 +170,28 @@ pub(super) fn release_placed_auto_exclusions(
     write_held_auto_exclusions(tx, &waiting)
 }
 
+/// Keep the boundary records of the cut each section now stands on, in the
+/// catalogue's transaction. A section the run recorded nothing for keeps the
+/// records it had, which the read only trusts where they sit beside an end of
+/// its line; a section no longer in the catalogue keeps none.
+fn write_section_ends(tx: &rusqlite::Connection, ends: &identity::CutEnds) -> SqlResult<()> {
+    let mut clear = tx.prepare_cached("DELETE FROM section_ends WHERE section_id = ?")?;
+    let mut put = tx.prepare_cached(
+        "INSERT INTO section_ends (section_id, ord, record) VALUES (?, ?, ?)",
+    )?;
+    for (section_id, records) in ends {
+        clear.execute(params![section_id])?;
+        for (ord, record) in records.iter().enumerate() {
+            put.execute(params![section_id, ord as i64, record.to_string()])?;
+        }
+    }
+    tx.execute(
+        "DELETE FROM section_ends WHERE section_id NOT IN (SELECT id FROM sections)",
+        [],
+    )?;
+    Ok(())
+}
+
 /// Take the detected sections out of the catalogue, keeping every section
 /// the athlete touched, and hold what the athlete decided on the ones that
 /// go for the next apply. Returns how many sections went.
@@ -364,6 +386,7 @@ impl PersistentEngine {
         &mut self,
         events: &[identity::SectionLifecycleEvent],
         adoptions: &std::collections::BTreeMap<String, identity::LineSupport>,
+        ends: &identity::CutEnds,
         from_detect: bool,
         unchanged: &HashSet<String>,
         run: Option<&CatalogueRun<'_>>,
@@ -1067,7 +1090,10 @@ impl PersistentEngine {
                 draft = draft.lines(&before, after);
             }
             if let Some(retired) = undone {
-                draft = draft.details(Some(changes::undoes_details(retired)));
+                draft = draft.details(Some(changes::undoes_details(
+                    event.details.as_deref(),
+                    retired,
+                )));
                 draft.quiet = true;
             }
             changes::write_change_on(&tx, draft)?;
@@ -1122,6 +1148,15 @@ impl PersistentEngine {
                  ON CONFLICT(key) DO UPDATE SET blob = excluded.blob, updated_at = excluded.updated_at",
                 params![identity::SECTION_IDENTITY_KEY, blob],
             )?;
+            // What the registry just written is still counting, and what the
+            // fold this apply follows held back for a pin, beside the
+            // catalogue that leaves them waiting.
+            let held = if from_detect {
+                self.apply_held_lines.as_deref()
+            } else {
+                None
+            };
+            super::waiting::write_on(&tx, &self.identity.waiting_rows(), held)?;
         }
 
         // Provenance of the catalogue this transaction stores: which detector
@@ -1153,7 +1188,7 @@ impl PersistentEngine {
                     run.run.started_at,
                     key,
                     Some(&run.run.items(run.arrived)),
-                    None,
+                    Some(&run.run.detail()),
                 )?;
             }
             crate::persistence::job_runs::release_run_key(&tx)?;
@@ -1162,6 +1197,7 @@ impl PersistentEngine {
         if batch.is_some() {
             changes::release_batch(&tx)?;
         }
+        write_section_ends(&tx, ends)?;
         tx.execute(&format!("DELETE FROM {REWRITE_TABLE}"), [])?;
         tx.commit()?;
         if from_detect {

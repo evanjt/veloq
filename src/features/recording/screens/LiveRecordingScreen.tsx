@@ -131,8 +131,15 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
   // costs one point rather than a copy of the ride.
   const coordinates = useRecordingStore((s) => s.streams.latlng);
 
-  const { gpsWarning, gpsWarningOpensSettings, setGpsWarning, splitBanner, setSplitBanner } =
-    useRecordingScreenState();
+  const {
+    gpsWarning,
+    gpsWarningOpensSettings,
+    gpsWarningDetail,
+    gpsWarningActions,
+    setGpsWarning,
+    splitBanner,
+    setSplitBanner,
+  } = useRecordingScreenState();
 
   const { textPrimary, textSecondary, bg, surface } = useRecordingScreenColors();
   const { isDark } = useTheme();
@@ -398,6 +405,8 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
             backupWarning={backupFailing ? t('recording.backupFailing') : null}
             gpsWarning={gpsWarning}
             gpsWarningOpensSettings={gpsWarningOpensSettings}
+            gpsWarningDetail={gpsWarningDetail}
+            gpsWarningActions={gpsWarningActions}
             sensorIssue={sensorIssue}
             splitBanner={splitBanner}
             lapBanner={lapBanner}

@@ -3,7 +3,7 @@ title: Condicionamento
 description: Os números que o Veloq dá sobre o seu treino, e de onde vem cada um.
 sidebar:
   order: 3
-translatedFrom: 6086abf490a86dd77b68de726eb84dc2281f7365
+translatedFrom: 4b70f1050e5286af8ee0f1865fa65f7b282b7c3c
 claims:
   - says: Load, intensity, fitness, fatigue and form are intervals.icu's, and Veloq works none of them out on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
@@ -21,6 +21,7 @@ Condicionamento, fadiga, forma, seus melhores esforços, seus limiares e os cart
 - [Limiares e perfil](thresholds-and-profile/): seu FTP, frequências cardíacas e zonas.
 - [A aba Insights](insights/): o que são os cartões e por que estes.
 - [Força e o mapa muscular](strength-and-the-muscle-map/): séries, equilíbrio, progressão e como corrigir uma série.
+- [A tela Plano](the-plan-screen/): uma semana planejada ao lado do feito, e como acrescentar a ela.
 
 ## O detalhe
 

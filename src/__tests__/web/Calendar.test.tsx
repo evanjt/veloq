@@ -159,8 +159,8 @@ describe('the week fill', () => {
     fromActivities: false,
     lines: [],
     weeks: [
-      { week: '2026-06-01', planned: 2, done: 0 },
-      { week: older, planned: 1, done: 3 },
+      { week: '2026-06-01', planned: 2, done: 0, received: 0 },
+      { week: older, planned: 1, done: 3, received: 0 },
     ],
   });
 

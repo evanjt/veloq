@@ -227,6 +227,8 @@ pub(crate) fn session_to_ffi_at(
         notes: session.notes.clone(),
         paired_event_id: session.paired_event_id.map(|event| event as f64),
         line_id: session.line_id.clone(),
+        plan_answer: crate::persistence::strength_sessions::settle_state(conn, &session.id)?
+            .plan_answer,
         sets_done: count(
             session
                 .exercises
@@ -714,8 +716,20 @@ impl StrengthManager {
         with_engine_try(|engine| engine.keep_lift_draft_name(&session_id, Some(&name)))
     }
 
+    /// Keep the plan entry chosen in the review of the live lift `session_id`, which the lift
+    /// answers however it is saved. `None` forgets the choice, so it answers the entry it was
+    /// started from. Answers whether that lift is still the live one; an entry with no key is
+    /// refused.
+    fn keep_lift_plan_answer(
+        &self,
+        session_id: String,
+        answer: Option<crate::strength::plan_answer::FfiPlanAnswer>,
+    ) -> Result<bool, VeloqError> {
+        with_engine_try(|engine| engine.keep_lift_plan_answer(&session_id, answer.as_ref()))
+    }
+
     /// Save the live lift `session_id` from its review: its FIT under `files_root`, the session
-    /// finished, its recording row, its activity row and the plan line it came from, in the one
+    /// finished, its recording row, its activity row and the plan entry it answers, in the one
     /// save a lift that saves itself takes. `name_typed` says the athlete changed the suggested
     /// name, and `keep_on_device` keeps the row on the phone. `NoSets` when no set was done, with
     /// nothing changed. Refused as not found when that lift is no longer the live one.

@@ -3,7 +3,7 @@ title: Een bron verwijderen
 description: Wat het verwijderen van een bron stopt, wat het laat staan en het ene dat het wist.
 sidebar:
   order: 6
-translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
+translatedFrom: a22c3b9e0613afdae6a3437cc92ecb9dcf9d83c3
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -32,9 +32,10 @@ Elke activiteit en elk cijfer dat de bron bracht blijft staan en telt nog mee in
 De pagina van de bron heeft een rij, **{{label sources.remove}}**, die hem verwijdert. Hij vraagt één keer om bevestiging en noemt, voor die bron:
 
 - wat stopt: geplande trainingen, zoeken, uploads, meldingen, hoe je je voelde, en weer en andere activiteitscijfers, waar ze van alleen die bron komen
-- geplande trainingen vanaf vandaag, die verborgen zijn tot je intervals.icu weer toevoegt. Voorbije dagen houden wat ervoor gepland was
+- geplande trainingen vanaf vandaag, die niet meer worden getekend tot je intervals.icu weer toevoegt. Voorbije dagen houden wat ervoor gepland was, en de ontvangen evenementen blijven op de telefoon bewaard
 - opnames die op upload wachten, die worden geweigerd
 - hoeveel activiteiten een andere bron ook heeft, en hoeveel in geen andere zitten en op de telefoon blijven
+- het plan in de pas houden, dat stopt. Je eigen items blijven, en de al verstuurde evenementen ook. Op intervals.icu wordt niets verwijderd
 - de profielgegevens en drempels die hij leverde, het enige dat wordt gewist
 
 Garmin verwijderen wist ook de sleutel van de telefoon. De sleutel blijft bij Garmin werken tot je hem daar verwijdert. Een OAuth-aanmelding bij intervals.icu verwijderen beëindigt ook de toegang van Veloq bij intervals.icu, waardoor andere telefoons met het account worden uitgelogd. Is intervals.icu niet te bereiken om dat te beëindigen, dan zegt Veloq het en kun je de toegang verwijderen in de instellingen van intervals.icu.
@@ -46,5 +47,7 @@ Een verwijderde bron blijft in de lijst staan, gemarkeerd als verwijderd, met zi
 ## Gezondheidsopslag
 
 Health Connect of Apple Health verwijderen laat de trainingen staan. Een training in de gezondheidsapp verwijderen haalt hem daarentegen uit Veloq, tenzij je er iets aan hebt toegevoegd.
+
+Een horloge aan een kabel is geen bron die je toevoegt of verwijdert. Zet **{{label experimental.usbWatch.title}}** uit op de pagina met experimentele functies om het te stoppen, en wat het bracht blijft, zoals bij elk bestand. Zie [Een Garmin-horloge aan een kabel](../garmin-watch-cable/).
 
 Voor wat elke bron geeft, zie [intervals.icu](../intervals-icu/), [Garmin](../garmin/), [bestanden](../files-and-whole-exports/), [Apple Health](../apple-health/) en [Health Connect](../health-connect/).

@@ -3,10 +3,12 @@ title: アクティビティを編集する
 description: 名前、スポーツ、努力度の変更、ラベルの追加、エクスポート、ヒートマップから隠すこと、そして端末の中に残るもの。
 sidebar:
   order: 6
-translatedFrom: 140f79bb66b300c3dc635f25737a9b88f444b1d5
+translatedFrom: f172cea0b198402b0cb215bc0fb1505812fb0bcc
 claims:
   - says: Edit details changes the name, sport, description and effort, and the changes stay on the phone and are never sent to the source.
     proof: src/features/activity/lib/activityEdit.ts
+  - says: The edit sheet shows the day the activity was last edited, and lists each edit with what it was and who made it.
+    proof: src/features/activity/screens/ActivityEditSheet.tsx
   - says: A name takes up to 200 characters and a description up to 10,000.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity/edits.rs
   - says: A label takes up to 40 characters, an activity carries up to 20, and case does not matter.
@@ -28,6 +30,8 @@ claims:
 名前、スポーツ、説明、努力度（1 から 10）を変えられます。名前は 200 文字まで、説明は 10,000 文字までです。
 
 変更はこの端末の中に残ります。同期しても消えませんし、元のソースへ送り返されることもありません。元のソースと同じままにした項目は、これからもソースに追従します。だから、触っていない名前なら intervals.icu 側で付け替えても、このアクティビティに届きます。**元に戻す**で、あなたの編集を取り消せます。
+
+シートには、アクティビティを最後に変えた日が出ます。組になったリフトのセットが決めたスポーツには**ペアリングによる設定**と印が付くので、あなたが選んだのではないと分かります。フォームの下の**変更**には、編集が 1 件ずつ、内容と誰が行ったか（あなた、リンクしたパソコン、ペアリングのどれか）とともに並びます。
 
 {{walk activity-edit}}
 

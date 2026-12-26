@@ -175,6 +175,7 @@ mod tests {
             line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
+            next_set_key: 0,
         }
     }
 

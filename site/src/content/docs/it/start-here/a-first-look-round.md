@@ -3,7 +3,7 @@ title: Un primo giro
 description: Le cinque schede, cosa c'è in ognuna e dove sono le impostazioni.
 sidebar:
   order: 4
-translatedFrom: 3b823daee306dc51349bc81df4ef9ea38161eb37
+translatedFrom: fa62281cde224fa213e0a92ddd859caffb8d1345
 claims:
   - says: The app has five tabs, Feed, Map, Fitness, Insights and Settings.
     proof: src/shared/ui/BottomTabBar.tsx
@@ -13,8 +13,10 @@ claims:
     proof: src/features/maps/screens/MapScreen.tsx
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
-    proof: src/features/insights/lib/rules.ts
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
 ---
@@ -37,7 +39,7 @@ Ogni attività su un'unica mappa. I punti si raggruppano quando sono vicini, e l
 
 {{walk tab-fitness}}
 
-Quattro pagine tra cui scorrere: **Fitness** (forma e fatica nel tempo), **Calendar**, **Performance** (i tuoi migliori sforzi a ogni durata) e **Trends**. Vedi [scienza della forma](../../fitness/).
+Quattro pagine tra cui scorrere: **Fitness** (forma e fatica nel tempo), **Calendar**, **Performance** (i tuoi migliori sforzi a ogni durata) e **Trends**. Vedi [scienza della forma](../../fitness/). Una libreria senza un account intervals.icu né una fonte di benessere si apre su **Calendar**, che non ha bisogno di nessuno dei due.
 
 ## {{label navigation.insights}}
 

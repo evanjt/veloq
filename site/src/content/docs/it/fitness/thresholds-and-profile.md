@@ -3,7 +3,7 @@ title: Soglie e profilo
 description: Da dove arrivano FTP, frequenze cardiache e zone, di chi è la cifra che conta e cosa si vede quando nessuno ne ha data una.
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloq le prende dalle tue fonti. Non le digiti in Veloq. Apri **{{label threshol
 {{walk settings-thresholds}}
 
 Apri **{{label thresholds.changes.title}}** in cima alla pagina per un elenco datato di ogni cambiamento di FTP, frequenza cardiaca di soglia, frequenza cardiaca massima e passo di soglia, raggruppato per sport e dal più recente. Un cambiamento apre l'attività che l'ha portato per prima. Quando alcune attività non sono scaricate, l'elenco avverte che potrebbero mancare cambiamenti precedenti.
+
+La prima attività valutata con un FTP, una frequenza cardiaca di soglia o una frequenza cardiaca massima cambiati lo dice sotto **{{label activity.places.changes.scored.title}}** nella sua scheda **{{label activity.places.title}}**. Dà la cifra e quella precedente, e nient'altro.
 
 ## Cosa c'è
 

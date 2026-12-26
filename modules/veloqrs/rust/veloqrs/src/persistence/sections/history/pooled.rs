@@ -218,12 +218,31 @@ fn restand(id: &str) -> String {
     )
 }
 
+/// How many triggers [`ensure_retired_section_counts`] makes. Fewer on open
+/// means a rebuild dropped some, so the stored counts may have missed writes.
+const RETIRED_TRIGGER_COUNT: i64 = 9;
+
 /// The triggers that keep each section's retired standing and the two
-/// counts the retired screen's entry points show, and a fresh count of
-/// both. Made on every open, after every rebuild of `sections`: a trigger
-/// on the ledger reads `sections`, so a rebuild drops it before the
-/// rename, and the triggers on `sections` go with the old table.
-pub(crate) fn ensure_retired_section_counts(conn: &Connection) -> rusqlite::Result<()> {
+/// counts the retired screen's entry points show. Made on every open, after
+/// every rebuild of `sections`: a trigger on the ledger reads `sections`, so
+/// a rebuild drops it before the rename, and the triggers on `sections` go
+/// with the old table. Both are counted afresh only after a migration or when
+/// a trigger was missing, since the triggers keep them right otherwise and a
+/// recount steps through every retired section.
+pub(crate) fn ensure_retired_section_counts(
+    conn: &Connection,
+    migration_ran: bool,
+) -> rusqlite::Result<()> {
+    let held: i64 = conn.query_row(
+        "SELECT COUNT(*) FROM sqlite_master WHERE type = 'trigger' AND name IN (
+            'retired_section_history_ai', 'retired_section_history_ad',
+            'retired_section_history_au', 'retired_section_sections_ai',
+            'retired_section_sections_ad', 'retired_section_sections_au',
+            'retired_section_counts_ai', 'retired_section_counts_ad',
+            'retired_section_counts_au')",
+        [],
+        |row| row.get(0),
+    )?;
     conn.execute_batch(&format!(
         "CREATE TRIGGER IF NOT EXISTS retired_section_history_ai
 AFTER INSERT ON section_history BEGIN
@@ -270,17 +289,21 @@ AFTER UPDATE OF archived ON retired_section_ids BEGIN
     ON CONFLICT(archived) DO UPDATE SET n = n - 1;
     INSERT INTO retired_section_counts (archived, n) VALUES (NEW.archived, 1)
     ON CONFLICT(archived) DO UPDATE SET n = n + 1;
-END;
-
-DELETE FROM retired_section_ids;
-INSERT INTO retired_section_ids (section_id, archived) {all};
-DELETE FROM retired_section_counts;
-INSERT INTO retired_section_counts (archived, n)
-SELECT archived, COUNT(*) FROM retired_section_ids GROUP BY archived;",
+END;",
         new_history = restand("NEW.section_id"),
         old_history = restand("OLD.section_id"),
         new_section = restand("NEW.id"),
         old_section = restand("OLD.id"),
+    ))?;
+    if !migration_ran && held == RETIRED_TRIGGER_COUNT {
+        return Ok(());
+    }
+    conn.execute_batch(&format!(
+        "DELETE FROM retired_section_ids;
+INSERT INTO retired_section_ids (section_id, archived) {all};
+DELETE FROM retired_section_counts;
+INSERT INTO retired_section_counts (archived, n)
+SELECT archived, COUNT(*) FROM retired_section_ids GROUP BY archived;",
         all = ledger_retired_ids("1"),
     ))
 }
@@ -858,21 +881,55 @@ pub(crate) fn rides_on_line(
     line: &[GpsPoint],
     activity_ids: &[String],
 ) -> Vec<String> {
+    rides_on_line_cached(conn, line, activity_ids, &mut TrackCache::default())
+}
+
+/// Tracks decoded for [`rides_on_line_cached`], kept across its calls so a
+/// pass over many rows of one section decodes each ride once.
+#[derive(Default)]
+pub(crate) struct TrackCache {
+    tracks: std::collections::BTreeMap<String, Vec<GpsPoint>>,
+    /// Rides read and found with no stored track.
+    missing: std::collections::BTreeSet<String>,
+}
+
+/// [`rides_on_line`], reading each ride's track through `cache`.
+pub(crate) fn rides_on_line_cached(
+    conn: &Connection,
+    line: &[GpsPoint],
+    activity_ids: &[String],
+    cache: &mut TrackCache,
+) -> Vec<String> {
     if line.is_empty() || activity_ids.is_empty() {
         return Vec::new();
     }
-    let tracks: std::collections::BTreeMap<String, Vec<GpsPoint>> = activity_ids
-        .iter()
-        .filter_map(|id| {
-            crate::persistence::activities::pooled::gps_track(conn, id)
-                .map(|track| (id.clone(), track))
-        })
-        .collect();
+    // Moved out of the cache for the test and back after it, so no track is
+    // copied.
+    let mut tracks: std::collections::BTreeMap<String, Vec<GpsPoint>> =
+        std::collections::BTreeMap::new();
+    for id in activity_ids {
+        if tracks.contains_key(id) || cache.missing.contains(id) {
+            continue;
+        }
+        let track = cache
+            .tracks
+            .remove(id)
+            .or_else(|| crate::persistence::activities::pooled::gps_track(conn, id));
+        match track {
+            Some(track) => {
+                tracks.insert(id.clone(), track);
+            }
+            None => {
+                cache.missing.insert(id.clone());
+            }
+        }
+    }
     let on = crate::persistence::sections::identity::arrivals_on(
         &[line],
         &tracks,
         &tracematch::SectionConfig::default(),
     );
+    cache.tracks.append(&mut tracks);
     activity_ids
         .iter()
         .filter(|id| on.contains(id.as_str()))
@@ -986,6 +1043,9 @@ fn history_event(
         details,
         kind: event.kind,
         geometry_version: event.geometry_version.map(|v| v as f64),
+        quiet_count: 0,
+        quiet_from: None,
+        quiet_to: None,
     }
 }
 
@@ -1001,18 +1061,77 @@ pub(crate) fn listed_history_count(conn: &Connection, section_id: &str) -> u32 {
     .unwrap_or(0)
 }
 
+/// Why each end of a section's line stops where it does: the records the last
+/// detect kept for it, read through the ledger's own reason reader.
+pub(crate) fn end_reasons_of(
+    conn: &Connection,
+    section_id: &str,
+    line: &[crate::GpsPoint],
+    names: &impl crate::persistence::sections::named::pooled::SectionNames,
+) -> (Option<crate::FfiChangeReason>, Option<crate::FfiChangeReason>) {
+    let records: Vec<String> = conn
+        .prepare_cached("SELECT record FROM section_ends WHERE section_id = ? ORDER BY ord")
+        .and_then(|mut stmt| {
+            stmt.query_map(params![section_id], |row| row.get(0))?
+                .collect::<rusqlite::Result<_>>()
+        })
+        .unwrap_or_default();
+    let mut link = section_linker(conn, names);
+    crate::persistence::sections::ledger_details::end_reasons(&records, line, &mut link)
+}
+
 pub(crate) fn linked_section_history(
     conn: &Connection,
     section_id: &str,
     names: &impl crate::persistence::sections::named::pooled::SectionNames,
 ) -> Vec<crate::FfiSectionHistoryEvent> {
     let mut link = section_linker(conn, names);
-    let mut events: Vec<crate::FfiSectionHistoryEvent> = listed_history(conn, section_id)
-        .into_iter()
-        .map(|event| history_event(conn, section_id, event, &mut link))
-        .collect();
+    let quiet = quiet_row_ids(conn, section_id);
+    let mut events: Vec<crate::FfiSectionHistoryEvent> = Vec::new();
+    for event in listed_history(conn, section_id) {
+        if !quiet.contains(&event.id) {
+            events.push(history_event(conn, section_id, event, &mut link));
+            continue;
+        }
+        // A run of quiet rows reads as one entry, dated by its newest row and
+        // carrying the dates of its oldest and newest.
+        let at = event.at.clone();
+        match events.last_mut() {
+            Some(run) if run.kind == super::KIND_QUIET_REDRAWS => {
+                run.quiet_count += 1;
+                run.id = event.id as f64;
+                run.at = at.clone();
+                run.quiet_to = Some(at);
+                run.geometry_version = event.geometry_version.map(|v| v as f64);
+            }
+            _ => events.push(crate::FfiSectionHistoryEvent {
+                id: event.id as f64,
+                at: at.clone(),
+                details: None,
+                kind: super::KIND_QUIET_REDRAWS.to_string(),
+                geometry_version: event.geometry_version.map(|v| v as f64),
+                quiet_count: 1,
+                quiet_from: Some(at.clone()),
+                quiet_to: Some(at),
+            }),
+        }
+    }
+    // The folded entry is no re-cut, so a record move beside it stays its own row.
     crate::persistence::sections::ledger_details::fold_record_moves(&mut events);
     events
+}
+
+/// The ids of a section's rows stored quiet: a redraw that moved no ground
+/// worth telling.
+fn quiet_row_ids(conn: &Connection, section_id: &str) -> std::collections::HashSet<i64> {
+    let Ok(mut stmt) =
+        conn.prepare("SELECT id FROM section_history WHERE section_id = ? AND quiet = 1")
+    else {
+        return Default::default();
+    };
+    stmt.query_map(params![section_id], |row| row.get(0))
+        .map(|rows| rows.flatten().collect())
+        .unwrap_or_default()
 }
 
 /// The two stored lines a row is read between: the row's own version and

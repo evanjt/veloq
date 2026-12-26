@@ -3,7 +3,7 @@ title: Limiares e perfil
 description: De onde vêm o seu FTP, frequências cardíacas e zonas, de quem é o valor que vale e o que aparece quando ninguém forneceu um.
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ O Veloq pega esses valores das suas fontes. Você não digita nada no Veloq. Abr
 {{walk settings-thresholds}}
 
 Abra **{{label thresholds.changes.title}}** no topo da página para ver uma lista datada de cada mudança no seu FTP, na frequência cardíaca de limiar, na frequência cardíaca máxima e no ritmo de limiar, agrupada por esporte e com a mais recente primeiro. Uma mudança abre a atividade que a trouxe primeiro. Quando algumas atividades não foram baixadas, a lista avisa que mudanças anteriores podem estar faltando.
+
+A primeira atividade avaliada contra um FTP, uma frequência cardíaca de limiar ou uma frequência cardíaca máxima que mudou diz isso sob **{{label activity.places.changes.scored.title}}** na sua folha **{{label activity.places.title}}**. Ela dá o valor e o anterior, e nada mais.
 
 ## O que tem nela
 

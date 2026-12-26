@@ -42,6 +42,7 @@ import { formatLocalDate } from '@/shared/time/localDay';
 import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import {
   ChartSurface,
+  drawChartBar,
   lanesSummary,
   niceScale,
   seriesTable,
@@ -59,13 +60,15 @@ import {
   seasonValueText,
   type SeasonMetric,
 } from '@/features/stats/lib/seasonValue';
-import { BAR_RADIUS } from '@/shared/charts/chartMarks';
 
 interface SeasonComparisonProps {
   /** The card's part of the fitness screen read, which the screen makes once. */
   training: TrainingCardsRead;
   /** Height of the chart */
   height?: number;
+  /** The page's one measure, when a page shares it between cards; the card keeps its own otherwise. */
+  metric?: SeasonMetric | undefined;
+  onMetricChange?: ((metric: SeasonMetric) => void) | undefined;
 }
 
 /** The engine total each of the card's metrics reads. */
@@ -143,12 +146,19 @@ function monthCentreX(width: number, monthIndex: number): number {
   return groupWidth * monthIndex + groupWidth / 2;
 }
 
-export function SeasonComparison({ training, height = 200 }: SeasonComparisonProps) {
+export function SeasonComparison({
+  training,
+  height = 200,
+  metric: sharedMetric,
+  onMetricChange,
+}: SeasonComparisonProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const styles = themedStyles(makeStyles, isDark);
   const isMetric = useMetricSystem();
-  const [metric, setMetric] = useState<SeasonMetric>('hours');
+  const [ownMetric, setOwnMetric] = useState<SeasonMetric>('hours');
+  const metric = sharedMetric ?? ownMetric;
+  const setMetric = onMetricChange ?? setOwnMetric;
 
   // The two calendar years the chart draws, and no more: the totals come from
   // the engine's own GROUP BY rather than from a parsed year of bodies. The
@@ -374,35 +384,23 @@ export function SeasonComparison({ training, height = 200 }: SeasonComparisonPro
       // Opacity for non-selected months when a month is selected
       const barOpacity = selectedMonth !== null && !isSelected ? 0.4 : 1.0;
 
-      // Draw previous bar (left)
-      const previousHeight = (d.previous / axisMax) * barSpan;
+      // Last year's bar on the left, this year's on the right.
       barPaint.setColor(Skia.Color(colorPrevious));
       barPaint.setAlphaf(barOpacity);
-      if (previousHeight > 0) {
-        const barX = groupCenterX - BAR_WIDTH - BAR_GAP / 2;
-        const barY = barAreaHeight - previousHeight;
-        canvas.drawRRect(
-          Skia.RRectXY(
-            Skia.XYWHRect(barX, barY, BAR_WIDTH, previousHeight),
-            BAR_RADIUS,
-            BAR_RADIUS
-          ),
-          barPaint
-        );
-      }
-
-      // Draw current bar (right)
-      const currentHeight = (d.current / axisMax) * barSpan;
+      drawChartBar(canvas, barPaint, {
+        x: groupCenterX - BAR_GAP / 2 - BAR_WIDTH / 2,
+        from: barAreaHeight,
+        to: barAreaHeight - (d.previous / axisMax) * barSpan,
+        width: BAR_WIDTH,
+      });
       barPaint.setColor(Skia.Color(colorCurrent));
       barPaint.setAlphaf(barOpacity);
-      if (currentHeight > 0) {
-        const barX = groupCenterX + BAR_GAP / 2;
-        const barY = barAreaHeight - currentHeight;
-        canvas.drawRRect(
-          Skia.RRectXY(Skia.XYWHRect(barX, barY, BAR_WIDTH, currentHeight), BAR_RADIUS, BAR_RADIUS),
-          barPaint
-        );
-      }
+      drawChartBar(canvas, barPaint, {
+        x: groupCenterX + BAR_GAP / 2 + BAR_WIDTH / 2,
+        from: barAreaHeight,
+        to: barAreaHeight - (d.current / axisMax) * barSpan,
+        width: BAR_WIDTH,
+      });
 
       // Draw current month indicator dot (below label area)
       if (isCurrentMonth && !isSelected) {

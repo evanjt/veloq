@@ -3,7 +3,7 @@ title: Health Connect
 description: Importer séances et bien-être depuis les apps d'un téléphone Android via Health Connect.
 sidebar:
   order: 5
-translatedFrom: bca3fec3521cf8e0b85c7e3fb9baca57eb73fe46
+translatedFrom: 0824fc0c0f65880eb2a9f2b6297346ee99cad2bd
 claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Ajoute Health Connect depuis la liste **{{label sources.title}}** de la page de 
 ## Trente jours, sauf si tu en autorises plus
 
 Par défaut, Health Connect partage les 30 derniers jours. La page de la source l'indique tant que c'est la limite. Autorise les données passées dans les réglages du téléphone et reviens dans Veloq, qui relit l'autorisation, et l'historique plus ancien arrive.
+
+## Chaque lecture est une tâche
+
+Tant que Health Connect est connecté, la liste des tâches sous Synchronisation et téléchargements a une ligne appelée Lecture de vos données de santé. Chaque lecture est une exécution dans son historique, avec le nombre d'activités qu'elle a ajoutées, changées ou retirées. Si la partie bien-être d'une lecture échoue après l'arrivée des séances, l'exécution se termine comme faite en partie, avec sa raison, et la page de la source montre la même raison.
 
 ## Supprimer une séance
 

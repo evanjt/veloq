@@ -3,7 +3,7 @@ title: "Pliki, które Veloq czyta i zapisuje"
 description: "Układ eksportu biblioteki, jak Veloq odróżnia jedno archiwum od drugiego, co zawiera eksport GPX lub FIT i jakie pliki kopii przyjmuje przywracanie."
 sidebar:
   order: 2
-translatedFrom: 0e710359ee8eb1891fb1565d0cc25f1b1f1335a2
+translatedFrom: ba6856ba2214bb69ed896aba5467a3c789cb74c9
 claims:
   - says: A library export comes in two forms, open files that any unzip tool reads and sealed objects that need the recovery key.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LibraryExportForm
@@ -95,7 +95,7 @@ Na iPhonie plik trafia do arkusza udostępniania. Na Androidzie wybierasz Udost�
 | `.veloq` | Najstarsza kopia, plik ustawień JSON | Znak `{` |
 | `.veloqdb` | Kopia bazy danych, konwertowana przy przywracaniu | Nagłówek SQLite |
 
-Pojedynczy plik przywrócony samodzielnie przynosi nazwy, odcinki i ustawienia. Aktywności pochodzą z plików obok, więc żeby je odzyskać, przywracaj z miejsca docelowego, przez **{{label backup.history}}**.
+Pojedynczy plik przywrócony samodzielnie przynosi nazwy, odcinki i ustawienia. Aktywności pochodzą z plików obok, więc ustaw miejsce docelowe, z którego pochodził, w **{{label backup.sectionDestinations}}**, a potem przywróć go przez **{{label backup.history}}**, żeby je odzyskać.
 
 Plik `.veloqdb` to kopia bazy danych, a jej aktywności nie wchodzą do przywracania. Przy połączonym intervals.icu pobierają się stamtąd ponownie, więc zachowaj plik, dopóki nie wrócą. Bez intervals.icu w ogóle nie są wprowadzane, a przywracanie mówi o tym wprost.
 

@@ -68,7 +68,7 @@ pub(in crate::remote::protocol) fn strength_muscle(
     to_result(&detail)
 }
 
-pub(in crate::remote::protocol) fn draft_set(
+pub(crate) fn draft_set(
     set: &crate::persistence::strength_sessions::SessionSet,
     unit: WeightUnit,
 ) -> FfiLinkDraftSet {
@@ -286,7 +286,7 @@ pub(in crate::remote::protocol) fn strength_workout(
 }
 
 /// The engine's exercises and groups from the builder's.
-pub(in crate::remote::protocol) fn session_parts(
+pub(crate) fn session_parts(
     exercises: Vec<FfiLinkDraftExercise>,
     groups: Vec<FfiLinkDraftGroup>,
     unit: WeightUnit,

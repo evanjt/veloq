@@ -3,7 +3,7 @@ title: Der Tab Insights
 description: Was die Karten auf Insights sind, warum genau diese und keine anderen, und was du tun kannst, wenn dich eine überrascht.
 sidebar:
   order: 8
-translatedFrom: b8543026bf4c6aeddef99db47ff3dad85b078965
+translatedFrom: bb29320ce4a9f231a0fcaa0c52ca3583d56fb853
 claims:
   - says: Insights are chosen by rules in the app from your own library, with no model and no server.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank

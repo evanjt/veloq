@@ -19,6 +19,7 @@ class Face {
     var mSize as Number = 260;
     var mPen as Number = 6;
     var mRun as RunScreen = new RunScreen();
+    var mWorkoutScreen as WorkoutScreen = new WorkoutScreen();
 
     function text(id as ResourceId) as String {
         var found = mStrings.get(id);
@@ -112,7 +113,9 @@ class Face {
         var lift = field.mLift;
         mSize = dc.getWidth() < dc.getHeight() ? dc.getWidth() : dc.getHeight();
         mPen = mSize / 40 < 4 ? 4 : mSize / 40;
-        if (field.mRole == Lift.ROLE_SECTIONS && field.mSections.shows) {
+        if (field.mWorkout != null && !field.inLift()) {
+            drawWorkout(dc, field);
+        } else if (field.mRole == Lift.ROLE_SECTIONS && field.mSections.shows) {
             drawRun(dc, field, now);
         } else if (!field.inLift()) {
             status(dc, field, 0.21, head(field.mTimerState, field.mElapsedMs / 1000));
@@ -124,6 +127,9 @@ class Face {
             var hint = waitingHint(field.mStarts, field.mOver, now, field.mNewer, field.reachable());
             if (hint != null) {
                 lineWhole(dc, 0.58, text(hint), [Graphics.FONT_XTINY], mFront);
+            }
+            if (field.mLoose.size() > 0) {
+                lineWhole(dc, 0.72, field.mLoose.size().toString() + " " + text(Rez.Strings.LapsKept), [Graphics.FONT_XTINY], mFront);
             }
             versionLine(dc);
         } else if (lift.finished() && lift.doneCount() == 0) {
@@ -153,8 +159,20 @@ class Face {
     // fixed heights. A slot with no text is left blank.
     function drawRun(dc as Dc, field as LiftField, now as Number) as Void {
         var state = field.runState(now);
-        var rows = mRun.rows(state);
-        ring(dc, state["frac"] as Float, Graphics.COLOR_BLUE);
+        drawRows(dc, field, mRun.rows(state), state["frac"] as Float);
+    }
+
+    // The workout in hand: the same slots as a run, with the ring for how far through the step.
+    function drawWorkout(dc as Dc, field as LiftField) as Void {
+        var w = field.mWorkout as Workout;
+        var seconds = field.mElapsedMs / 1000;
+        drawRows(dc, field, mWorkoutScreen.rows(w, seconds, field.mMetres, field.mLive, Face.paused(field.mTimerState)),
+            field.stepFraction());
+    }
+
+    // Five rows at the run screen's heights under a head.
+    function drawRows(dc as Dc, field as LiftField, rows as Array, fraction as Float) as Void {
+        ring(dc, fraction, Graphics.COLOR_BLUE);
         status(dc, field, RunScreen.HEAD_AT, (rows[0] as Array)[RunScreen.ROW_TEXT] as String);
         var centres = RunScreen.centres(mSize);
         var measure = new DcMeasure(dc);
@@ -172,7 +190,18 @@ class Face {
     // A run in a shared layout: two lines when there is height for them, else one.
     function drawRunShared(dc as Dc, field as LiftField, now as Number, w as Number, h as Number,
             face as Number, flags as Number) as Void {
-        var lines = mRun.shared(field.runState(now));
+        drawLines(dc, mRun.shared(field.runState(now)), w, h, face, flags);
+    }
+
+    // A workout in a shared layout, as a run is.
+    function drawWorkoutShared(dc as Dc, field as LiftField, w as Number, h as Number, face as Number,
+            flags as Number) as Void {
+        drawLines(dc, mWorkoutScreen.shared(field.mWorkout as Workout, field.mElapsedMs / 1000, field.mMetres),
+            w, h, face, flags);
+    }
+
+    // Two lines when there is height for them, else the one that stands alone.
+    function drawLines(dc as Dc, lines as Array, w as Number, h as Number, face as Number, flags as Number) as Void {
         var second = lines[1];
         var two = second != null
             && h >= dc.getFontHeight(Graphics.FONT_SMALL) + dc.getFontHeight(Graphics.FONT_MEDIUM);
@@ -378,6 +407,10 @@ class Face {
         var placed = sharedMark(w, h, face, flags);
         var mark = placed[1] as Number;
         phone(dc, placed[0] as Number, h / 2, mark, field.phoneState(), field.mOutbox.size());
+        if (field.mWorkout != null && !field.inLift()) {
+            drawWorkoutShared(dc, field, w, h, face, flags);
+            return;
+        }
         if (field.mRole == Lift.ROLE_SECTIONS && field.mSections.shows) {
             drawRunShared(dc, field, now, w, h, face, flags);
             return;

@@ -3,7 +3,7 @@ title: Un giro in Connect
 description: La cornice della pagina Connect, le pagine al suo interno, cosa sa fare che il telefono non fa e cosa resta solo sul telefono.
 sidebar:
   order: 3
-translatedFrom: 76f644718525a3553f20af2c3c4cc2dc2856e4fc
+translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -39,7 +39,7 @@ Ogni pagina, filtro e selezione sta nell'indirizzo, quindi Indietro funziona, un
 - **Compare** mette due o più attività, sezioni o esercizi sugli stessi assi.
 - **Fitness, Volume, Curves, Zones e Periods** prendono un intervallo di date e lo disegnano più grande di quanto possa fare un telefono. Periods mette due intervalli uno accanto all'altro.
 - **Explore** traccia qualsiasi cifra contro qualsiasi altra e adatta una retta. [Le pagine di analisi](../advanced/the-analysis-pages/) spiegano come.
-- **Sections** e **Routes** hanno gli elenchi e la modifica, e il [laboratorio di rilevamento](../advanced/the-detection-lab/) prova le impostazioni delle sezioni su una mappa prima che tu le tenga.
+- **Sections** e **Routes** hanno gli elenchi e la modifica. La pagina di una sezione tiene la sua cronologia sotto la scheda {{label connectPage.sections.history}}, e quella di un percorso finisce con la propria, una pagina alla volta. Una sezione che non c'è più mostra comunque la sua cronologia, e il link di modifica di un'attività la apre a quella voce. Il [laboratorio di rilevamento](../advanced/the-detection-lab/) prova le impostazioni delle sezioni su una mappa prima che tu le tenga.
 - **Workouts** costruisce un allenamento di forza salvato usando la tastiera.
 
 Le viste che salvi restano sul telefono, quindi ogni browser collegato le vede.
@@ -51,6 +51,10 @@ Ogni grafico ha un menu per vederlo come tabella, salvare il CSV o salvare un'im
 ## Cambiare le cose
 
 Le modifiche fatte qui vengono fatte sul telefono. Dove una modifica si può annullare, il suo avviso offre di annullarla, e `Ctrl Z` annulla l'ultima. Una modifica ha bisogno del telefono: se Veloq non è aperto e davanti a te, la pagina lo dice e aspetta. Leggere funziona anche senza.
+
+## Lavori in background
+
+Library elenca ogni lavoro che il telefono esegue, sotto il suo gruppo. Ogni riga mostra lo stato del lavoro, cosa aspetta e la sua ultima esecuzione. Un computer collegato con il diritto di modifica ottiene anche i pulsanti che il telefono offre per quel lavoro, come Pause e Run now. Annullare un backup o un'esecuzione di sezioni chiede prima conferma, come fa il telefono. Un computer collegato in sola lettura vede l'elenco e nessun pulsante.
 
 ## Cosa resta sul telefono
 

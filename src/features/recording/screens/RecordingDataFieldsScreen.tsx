@@ -120,7 +120,7 @@ function RecordingDataFieldsScreenContent() {
           {cards.map(({ mode, sport, key }, cardIndex) => {
             // The first card of a mode keeps the mode's id, a later family adds its own.
             const id =
-              cardIndex > 0 && cards[cardIndex - 1].mode === mode ? key.replace(':', '-') : mode;
+              cardIndex > 0 && cards[cardIndex - 1]?.mode === mode ? key.replace(':', '-') : mode;
             const selectedFields = fieldsForMode(dataFields, mode, sport, supplied);
             const atCap = selectedFields.length >= MAX_DATA_FIELDS;
             const canRemove = selectedFields.length > 1;

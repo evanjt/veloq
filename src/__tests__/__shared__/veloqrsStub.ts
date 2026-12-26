@@ -18,6 +18,8 @@
 // The real check, not a copy: the delegate holds no native import.
 import { isRouteNameTakenError } from '../../../modules/veloqrs/src/delegates/routes';
 
+export { isRouteNameTakenError };
+
 /**
  * `FfiCallKind` as the generated binding declares it. The generated module
  * cannot be imported here, so this is a copy, and `ffiEnumStub.vault.test.ts` reads
@@ -105,6 +107,14 @@ export enum FfiActivityEditField {
   Rpe,
 }
 
+/** `FfiPlanStay` as generated, why a pairing stays in Veloq. */
+export enum FfiPlanStay {
+  EntryStays,
+  NotThere,
+  Unpaired,
+  TheirsStands,
+}
+
 /** `FfiSourceKind` as generated. */
 export enum FfiSourceKind {
   Intervals = 1,
@@ -119,6 +129,7 @@ export enum FfiSourceKind {
 export enum FfiPlaceStatus {
   NotUploaded,
   Waiting,
+  WaitingForWatch,
   Uploading,
   SentNotConfirmed,
   NeedsPermission,
@@ -201,16 +212,16 @@ export enum FfiGradeAdjustedWithheld {
 
 /** `FfiProfileField` as generated. */
 export enum FfiProfileField {
-  Name = 1,
-  Sex = 2,
-  BirthDate = 3,
+  Name,
+  Sex,
+  BirthDate,
 }
 
 /** `FfiSourceState` as generated. */
 export enum FfiSourceState {
-  Connected = 1,
-  SignInNeeded = 2,
-  Removed = 3,
+  Connected,
+  SignInNeeded,
+  Removed,
 }
 
 /** `FfiSourceScheme` as generated. */
@@ -278,8 +289,8 @@ export enum FfiStart {
 
 /** `FfiSkylineBasis` as generated, held to the source by the same test. */
 export enum FfiSkylineBasis {
-  Power = 1,
-  HeartRate = 2,
+  Power,
+  HeartRate,
 }
 
 /** `FfiStubVerdict` as generated, held to the source by the same test. */
@@ -302,6 +313,7 @@ export enum FfiSwapOutcome {
   Mismatch = 8,
   GarminUnavailable = 9,
   Restored = 10,
+  InDoubt = 11,
 }
 
 /** `FfiSyncErrorReason` as generated, held to the source by the same test. */
@@ -492,6 +504,7 @@ export enum FfiLogSource {
   GarminCheck,
   Rebuild,
   Library,
+  Insight,
 }
 
 /** `FfiJobState` as generated, where a job stands now. */
@@ -533,6 +546,7 @@ export enum FfiJobNeeds {
   Failed,
   NewGarminKey,
   GrantPermission,
+  SwapStopped,
 }
 
 /** `FfiBackupFailureKind` as generated, why a backup destination did not take a copy. */
@@ -576,7 +590,7 @@ export const FfiDestinationStep = {
   },
   Sent: class {
     readonly tag = FfiDestinationStep_Tags.Sent;
-    constructor(readonly inner: { target?: string; objects: number; bytes: bigint }) {}
+    constructor(readonly inner: { target?: string; objects: number; bytes: number }) {}
   },
   Failed: class {
     readonly tag = FfiDestinationStep_Tags.Failed;
@@ -689,9 +703,9 @@ export enum FfiJobControl {
   CancelRun,
   CatchUpFaster,
   SlowerPace,
+  DownloadMoreToday,
   RetryFailed,
   OpenSource,
-  DownloadMoreToday,
 }
 
 /** `FfiFailedKind` as generated, what a failed row is about and so what a press opens. */
@@ -839,6 +853,24 @@ export enum FfiFollowDirection {
   Reverse,
 }
 
+/** `FfiRunPart` as generated, the part of a job a run took. */
+export enum FfiRunPart {
+  Record,
+  Activities,
+  Wellness,
+  Ground,
+  Terrain,
+}
+
+/** `FfiLibraryCheckVerdict` as generated, what the last library check found. */
+export enum FfiLibraryCheckVerdict {
+  Sound,
+  IndexRebuilt,
+  RulesBroken,
+  Damaged,
+  CouldNotRun,
+}
+
 /** `FfiLoadMetric` as generated, the metric a period comparison was taken on. */
 export enum FfiLoadMetric {
   Tss = 0,
@@ -855,17 +887,20 @@ export enum FfiDayLoadStatus {
 
 /** `FfiBestEffortKind` as generated, what a best effort's checkpoint measures. */
 export enum FfiBestEffortKind {
-  Duration = 0,
-  Distance = 1,
-  HalfMarathon = 2,
+  Duration,
+  Distance,
+  Mile,
+  HalfMarathon,
+  Marathon,
 }
 
 /** `FfiMaxHrSource` as generated, where an activity's max HR came from. */
 export enum FfiMaxHrSource {
-  ActivityZones = 0,
-  SportSettings = 1,
-  Default = 2,
-  Connector = 3,
+  ActivityZones,
+  SportSettings,
+  File,
+  Default,
+  Connector,
 }
 
 /** `FfiThresholdField` as generated, a figure the thresholds screen sets. */
@@ -882,17 +917,16 @@ export enum ThresholdField {
 
 /** `FfiThresholdSource` as generated, where a threshold figure came from. */
 export enum ThresholdSource {
-  SportSettings = 1,
-  File = 2,
-  Profile = 3,
-  IntervalsIcu = 4,
-  Default = 5,
-  Garmin = 6,
-  Phone = 7,
-  HealthConnect = 8,
-  AppleHealth = 9,
-  Wellness = 10,
-  Estimate = 11,
+  SportSettings,
+  Profile,
+  File,
+  IntervalsIcu,
+  Default,
+  Garmin,
+  Phone,
+  HealthConnect,
+  AppleHealth,
+  Wellness,
 }
 
 /** `FfiZoneSource` as generated, where a sport's zone edges came from. */
@@ -986,6 +1020,14 @@ export enum FfiWatchStage {
   FieldNeedsUpdate = 10,
 }
 
+/** `FfiWatchEntryState` as generated, where one plan entry stands on a watch. */
+export enum FfiWatchEntryState {
+  Confirmed = 0,
+  NewerWaits = 1,
+  SentNotConfirmed = 2,
+  NotSent = 3,
+}
+
 /** `FfiWatchAction` as generated, the one thing the athlete can do about the link. */
 export enum FfiWatchAction {
   Nothing = 0,
@@ -1058,6 +1100,7 @@ export enum FfiPullTrigger {
   Refresh = 3,
   Wipe = 4,
   Connected = 5,
+  Background = 6,
 }
 
 /** `FfiRetiredPairLink` as generated, held to the source by the same test. */
@@ -1122,6 +1165,7 @@ export enum FfiImportPhase {
   Done,
   Cancelled,
   Stopped,
+  Scanning,
 }
 
 /** `FfiImportClass` as generated, held to the source by the same test. */
@@ -1174,6 +1218,15 @@ export enum FfiImportOrigin {
   Share,
   Link,
   Computer,
+  Watch,
+}
+
+/** `FfiWatchStanding` as generated, held to the source by the same test. */
+export enum FfiWatchStanding {
+  Held,
+  ProbablyHeld,
+  New,
+  Damaged,
 }
 
 /** `FfiImportRunState` as generated, held to the source by the same test. */
@@ -1202,6 +1255,7 @@ export enum FfiImportHalt_Tags {
   EndedUnexpectedly = 'EndedUnexpectedly',
   NoScan = 'NoScan',
   Unstorable = 'Unstorable',
+  Storage = 'Storage',
 }
 
 /** `FfiGarminHalt` as generated, held to the source by the same test. */
@@ -1234,16 +1288,83 @@ export enum FfiMayChange {
   No,
 }
 
+/** `FfiPlanShareFormat` as generated. */
+export enum FfiPlanShareFormat {
+  Calendar,
+  Spreadsheet,
+}
+
 /** `FfiPlanOwner` as generated, held to the source by the same test. */
 export enum FfiPlanOwner {
   Source,
   Athlete,
 }
 
+/** The tags of `FfiPlanAnswer` as generated. */
+export enum FfiPlanAnswer_Tags {
+  Entry = 'Entry',
+  None = 'None',
+}
+
+/** `FfiPlanAnswer` as generated: an entry of one plan in `inner`, or none. */
+export const FfiPlanAnswer = {
+  Entry: {
+    new: (inner: { owner: FfiPlanOwner; key: string }) => ({
+      tag: FfiPlanAnswer_Tags.Entry,
+      inner,
+    }),
+  },
+  None: { new: () => ({ tag: FfiPlanAnswer_Tags.None }) },
+};
+
+/** `FfiPlanEntryKind` as generated, held to the source by the same test. */
+export enum FfiPlanEntryKind {
+  Race,
+  Session,
+  Away,
+  Ill,
+  Injured,
+  Availability,
+  Note,
+  Target,
+  Marker,
+  Setting,
+  Other,
+}
+
 /** `FfiPairOrigin` as generated, held to the source by the same test. */
 export enum FfiPairOrigin {
   Recording,
   Athlete,
+}
+
+/** `FfiEntryExchangeState` as generated. */
+export enum FfiEntryExchangeState {
+  OnIntervals,
+  Waiting,
+  ChangedOnBoth,
+  RemovedThere,
+  Refused,
+  ChangedHere,
+  StaysPast,
+  StaysAnyDay,
+  StaysTarget,
+  StaysAway,
+  StaysOnlyHere,
+  StaysNotChosen,
+  Received,
+  Locked,
+  WordsStay,
+}
+
+/** `FfiEntryExchangeAnswer` as generated. */
+export enum FfiEntryExchangeAnswer {
+  UseTheirs,
+  KeepMine,
+  SendAgain,
+  SendChange,
+  LeaveItThere,
+  RemoveItThere,
 }
 
 /** `FfiWeekPlanKind` as generated, held to the source by the same test. */
@@ -1253,6 +1374,13 @@ export enum FfiWeekPlanKind {
   Note,
   Away,
   Target,
+}
+
+/** `FfiWeekPlanPriority` as generated, held to the source by the same test. */
+export enum FfiWeekPlanPriority {
+  A,
+  B,
+  C,
 }
 
 /** `FfiWeekPlanField` as generated, held to the source by the same test. */
@@ -1269,6 +1397,19 @@ export enum FfiWeekPlanField {
   SeriesId,
 }
 
+/** `FfiStandInField` as generated, held to the source by the same test. */
+export enum FfiStandInField {
+  Day,
+  StartsAt,
+  Name,
+  Sport,
+  Priority,
+  PlannedSeconds,
+  PlannedMetres,
+  Words,
+  Steps,
+}
+
 /** The tags of `FfiWeekPlanCommand` as generated, held to the source by the same test. */
 export enum FfiWeekPlanCommand_Tags {
   Add = 'Add',
@@ -1276,14 +1417,49 @@ export enum FfiWeekPlanCommand_Tags {
   Remove = 'Remove',
   Restore = 'Restore',
   Move = 'Move',
+  MoveTo = 'MoveTo',
+  CopyTo = 'CopyTo',
+  MoveWeeks = 'MoveWeeks',
+  CopyWeeks = 'CopyWeeks',
   Fill = 'Fill',
   Record = 'Record',
   Assign = 'Assign',
+  AddFor = 'AddFor',
   Clear = 'Clear',
   Part = 'Part',
   AssignMany = 'AssignMany',
+  AssignOpen = 'AssignOpen',
   Refresh = 'Refresh',
+  TimeOff = 'TimeOff',
+  Steps = 'Steps',
+  AddSteps = 'AddSteps',
+  Repeat = 'Repeat',
+  EditSeries = 'EditSeries',
+  MoveSeries = 'MoveSeries',
+  RemoveSeries = 'RemoveSeries',
+  StepsSeries = 'StepsSeries',
+  StandIn = 'StandIn',
+  Hide = 'Hide',
+  DeleteEvent = 'DeleteEvent',
+  UseOriginal = 'UseOriginal',
+  Same = 'Same',
+  NotSame = 'NotSame',
+  UsePlan = 'UsePlan',
 }
+
+/** The tags of `FfiPlanAnchor` as generated. */
+export enum FfiPlanAnchor_Tags {
+  StartOn = 'StartOn',
+  EndOnRace = 'EndOnRace',
+}
+
+/** `FfiPlanAnchor` as generated: each member builds a tagged value from its fields. */
+export const FfiPlanAnchor = Object.fromEntries(
+  Object.values(FfiPlanAnchor_Tags).map((tag) => [
+    tag,
+    { new: (inner: Record<string, unknown>) => ({ tag, inner }) },
+  ])
+) as Record<keyof typeof FfiPlanAnchor_Tags, { new: (inner: object) => object }>;
 
 /** `FfiWeekPlanCommand` as generated: each member builds a tagged value from its fields. */
 export const FfiWeekPlanCommand = Object.fromEntries(
@@ -1356,6 +1532,107 @@ export enum FfiDetectionHold_Tags {
   ElevationWaiting = 'ElevationWaiting',
   Cutover = 'Cutover',
 }
+
+/** `FfiBesideKind` as generated. */
+export enum FfiBesideKind {
+  Time,
+  Distance,
+  Load,
+  Exercise,
+}
+
+/** `FfiBesideFigureKind` as generated. */
+export enum FfiBesideFigureKind {
+  Blank,
+  Absent,
+  Seconds,
+  Metres,
+  Load,
+  Sets,
+}
+
+/** `FfiCorrelation_Tags` as generated. */
+export enum FfiCorrelation_Tags {
+  TooFew = 'TooFew',
+  Undefined = 'Undefined',
+  Inconclusive = 'Inconclusive',
+  Mover = 'Mover',
+}
+
+/** `FfiGarminUpdateState` as generated. */
+export enum FfiGarminUpdateState {
+  Hidden = 1,
+  Current = 2,
+  Owed = 3,
+  Undoable = 4,
+}
+
+/** `FfiPlanTargetMeasure` as generated. */
+export enum FfiPlanTargetMeasure {
+  Time,
+  Distance,
+  Load,
+}
+
+/** `FfiStartableGroup` as generated. */
+export enum FfiStartableGroup {
+  Today,
+  AnyDay,
+}
+
+/** `FfiTotalsBucket` as generated. */
+export enum FfiTotalsBucket {
+  Day,
+  Week,
+  Month,
+  Year,
+}
+
+/** `FfiWatchChoice` as generated. */
+export enum FfiWatchChoice {
+  Always,
+  Never,
+}
+
+/** `FfiWeekPlanSource` as generated. */
+export enum FfiWeekPlanSource {
+  Planned,
+  Done,
+  Received,
+}
+
+/**
+ * A generated tagged enum: each member a class whose `new` or constructor builds the tagged
+ * value, with `instanceOf` reading the tag.
+ */
+function taggedEnum<T extends string>(tags: Record<string, T>) {
+  type Member = new (inner?: object) => { tag: T; inner?: Readonly<object> };
+  const members = {} as Record<T, Member>;
+  for (const tag of Object.values(tags)) {
+    members[tag] = class {
+      readonly tag: T = tag;
+      readonly inner?: Readonly<object>;
+      constructor(inner?: object) {
+        if (inner !== undefined) this.inner = Object.freeze(inner);
+      }
+      static new(inner?: object) {
+        return new members[tag](inner);
+      }
+      static instanceOf(value: { tag?: string } | null | undefined) {
+        return value?.tag === tag;
+      }
+    };
+  }
+  return members;
+}
+
+/** `FfiImportHalt` as generated: each member a class over its tag. */
+export const FfiImportHalt = taggedEnum(FfiImportHalt_Tags);
+
+/** The generated names of the threshold enums, which suites also read by their short names. */
+export const FfiThresholdField = ThresholdField;
+export const FfiThresholdSource = ThresholdSource;
+export const FfiZoneSource = ZoneSource;
 
 export const startOutcome = (
   result: FfiStartOutcome | { outcome: FfiStartOutcome }
@@ -1507,6 +1784,17 @@ export const engine = {
   getStats: jest.fn(() => undefined),
 };
 
+/** `EngineClient` as the barrel exports it: its statics, and the one instance. */
+export const EngineClient = {
+  getInstance: () => engine,
+  setDebugEnabled: jest.fn(),
+  setMetricRecorder: jest.fn(),
+};
+
+/** The credential checks the sign-in forms call before the engine opens. */
+export const validateCredentials = jest.fn();
+export const checkGarminKey = jest.fn();
+
 /**
  * The delegate namespaces the barrel binds to the engine, closed like it. Each
  * function answers undefined, and a test that needs one to answer overrides
@@ -1524,6 +1812,9 @@ export const streamBackfill = {
 };
 
 export const settings = {
+  disregardExportHome: jest.fn(),
+  getHistoryRangeEstimate: jest.fn(() => undefined),
+  setBackupScope: jest.fn(),
   getEquipmentSetup: jest.fn(() => ({ bars: [], plates: [], fixed: [] })),
   replaceEquipmentSetup: jest.fn(),
   equipmentSetupJson: jest.fn(),
@@ -1555,6 +1846,9 @@ export const settings = {
   getJobRunsBefore: jest.fn(() => []),
   getLibraryLog: jest.fn(),
   getJobFailureActivities: jest.fn(() => []),
+  getJobLeftAloneActivities: jest.fn(() => []),
+  leaveJobFailureAlone: jest.fn(() => true),
+  askJobFailureAgain: jest.fn(() => true),
   exportPrivacyPreview: jest.fn(),
   getExportTrimState: jest.fn(),
   engineInstall: jest.fn(),
@@ -1709,6 +2003,7 @@ export const recordings = {
 };
 
 export const strength = {
+  answerWatchQuestion: jest.fn(() => false),
   getExerciseSets: jest.fn(),
   sessionJson: jest.fn(),
   sessionCsv: jest.fn(),
@@ -1718,6 +2013,10 @@ export const strength = {
   getExerciseDetailData: jest.fn(),
   getExercisePickerData: jest.fn(),
   getStrengthStartData: jest.fn(),
+  readPlanStrengthBuild: jest.fn(),
+  writePlanStrengthWorkout: jest.fn(),
+  discardUnusedPlanWorkout: jest.fn(),
+  saveStrengthWorkoutDraft: jest.fn(),
   strengthWorkoutFit: jest.fn(),
   strengthWorkoutJson: jest.fn(),
   recoverStrengthWorkout: jest.fn(),
@@ -1730,6 +2029,7 @@ export const strength = {
   discardUntickedStrengthLift: jest.fn(),
   setLiftReviewOpen: jest.fn(),
   keepLiftDraftName: jest.fn(() => true),
+  keepLiftPlanAnswer: jest.fn(() => true),
   recordLiveHeartRate: jest.fn(),
   watchJoin: jest.fn(),
   watchOwed: jest.fn(),
@@ -1752,11 +2052,36 @@ export const strength = {
 };
 
 export const sync = {
+  cancelImport: jest.fn(),
+  confirmImport: jest.fn(() => ({ started: false })),
+  connectGarmin: jest.fn(async () => GarminKeyStatus.Unreachable),
+  downloadEveryOriginalNow: jest.fn(),
+  garminAccount: jest.fn(async () => undefined),
+  garminSwapCheck: jest.fn(async () => FfiSwapState.Hidden),
+  garminSwapMatch: jest.fn(async () => undefined),
+  garminSwapReplace: jest.fn(async () => ({ outcome: FfiSwapOutcome.Failed })),
+  garminSwapState: jest.fn(async () => FfiSwapState.Hidden),
+  garminSwapUndo: jest.fn(async () => ({ outcome: FfiSwapOutcome.Failed })),
+  garminUpdateSend: jest.fn(async () => ({ outcome: FfiSwapOutcome.Failed })),
+  garminUpdateState: jest.fn(async () => FfiGarminUpdateState.Hidden),
+  holdGarminKey: jest.fn(),
+  importReadsName: jest.fn(() => false),
+  pullGarminForActivity: jest.fn(() => false),
+  scanWatchImport: jest.fn(),
+  searchRemoteActivities: jest.fn(async () => ({
+    status: FfiRemoteSearchStatus.Unavailable,
+    rows: [],
+    fetched: 0,
+    capped: false,
+  })),
+  setBackfillCapLifted: jest.fn(),
+  takeGarminReplacement: jest.fn(() => undefined),
   /** The development seed, answering the key of the ride it stored. */
   debugSeedSources: jest.fn((_kinds: FfiSourceKind[], _athleteId: string) => 'i90000001'),
   debugRejectSession: jest.fn(),
   setCatchUpFaster: jest.fn(),
   scanImport: jest.fn(),
+  watchFiles: jest.fn(async () => []),
   setSyncCredentials: jest.fn(),
   clearSyncCredentials: jest.fn(),
   /** Forgets the Garmin key the engine holds. */
@@ -1806,9 +2131,13 @@ export const sync = {
 
 /** Closed like the delegates: a read of a list answers an empty list, and the wellness window answers that nothing is known. */
 export const fitness = {
+  getPlanRace: jest.fn(() => undefined),
+  getPlanReminderDays: jest.fn(() => []),
+  startableEntries: jest.fn(() => []),
   getSummaryCardData: jest.fn(),
   getInsightsData: jest.fn(),
   getStartupData: jest.fn(),
+  recordInsightOutcomes: jest.fn(),
   composeWidgetSnapshot: jest.fn(),
   setWidgetContext: jest.fn(),
   getZoneDistribution: jest.fn(),
@@ -1835,16 +2164,73 @@ export const fitness = {
   seedDemoBestEffortsSeen: jest.fn(),
   getActivityIntervals: jest.fn(),
   getPlannedEvents: jest.fn(() => []),
+  getUnlinkedReceived: jest.fn(() => []),
   getWeekPlan: jest.fn(() => []),
+  weekPlanStepsFit: jest.fn(() => null),
   getWeekPlanScreen: jest.fn(() => null),
+  getPlanExchange: jest.fn(() => ({
+    hasAccount: false,
+    on: false,
+    leaving: false,
+    toSend: 0,
+    toRemove: 0,
+    couldNotRemove: 0,
+    alreadyThere: 0,
+  })),
+  getPlanExchangeOffer: jest.fn(() => ({
+    coming: [],
+    past: [],
+    changed: [],
+    pairings: 0,
+    alreadyThere: 0,
+  })),
+  turnOnPlanExchange: jest.fn(),
+  turnOffPlanExchange: jest.fn(),
+  turnOffPlanExchangeAndRemove: jest.fn(),
+  answerPlanEntry: jest.fn(),
+  answerPlanEvent: jest.fn(),
+  getPlanEntriesFromSaved: jest.fn(() => []),
+  getPlanWeek: jest.fn(() => null),
+  getPlanWeeks: jest.fn(() => null),
+  sharePlanFile: jest.fn(() => ({ content: '', entries: 0, notInCalendar: 0 })),
+  getPairCandidates: jest.fn(() => null),
+  getOpenPastEntries: jest.fn(() => null),
   readWeekPlanSteps: jest.fn(() => []),
+  getPlanLibrary: jest.fn(() => []),
+  getPlanLibraryWorkout: jest.fn(() => null),
+  savePlanWorkoutForReuse: jest.fn(() => null),
+  saveStepsForReuse: jest.fn(() => null),
+  readWorkoutFile: jest.fn(() => null),
+  changePlanLibraryWorkout: jest.fn(() => null),
+  deletePlanLibraryWorkout: jest.fn(),
+  renamePlanLibraryWorkout: jest.fn(),
+  duplicatePlanLibraryWorkout: jest.fn(() => null),
+  getPlanTemplates: jest.fn(() => []),
+  getPlanTemplate: jest.fn(() => null),
+  createPlanTemplate: jest.fn(() => null),
+  saveWeeksAsPlan: jest.fn(() => null),
+  renamePlanTemplate: jest.fn(() => null),
+  duplicatePlanTemplate: jest.fn(() => null),
+  deletePlanTemplate: jest.fn(),
+  setPlanTemplateWeeks: jest.fn(() => null),
+  changePlanTemplateWeek: jest.fn(() => null),
+  planUsePreview: jest.fn(() => null),
+  getPlanUseRaces: jest.fn(() => []),
   changeWeekPlan: jest.fn(() => ({ before: [], after: [] })),
+  changeWeekPlanAll: jest.fn(() => ({ before: [], after: [] })),
+  undoWeekPlan: jest.fn(() => ({ before: [], after: [] })),
   weekPlanFill: jest.fn(),
   weekPlanFillWeeks: jest.fn(),
+  weekPlanRelocation: jest.fn(),
+  weekPlanRepeat: jest.fn(),
+  weekPlanSeriesReach: jest.fn(),
   getWellnessSparklines: jest.fn(),
 };
 
 export const routes = {
+  advanceRouteFollower: jest.fn(),
+  followRoute: jest.fn(() => undefined),
+  getRouteHistory: jest.fn(() => undefined),
   getFilteredGroupSummaries: jest.fn(),
   setRouteName: jest.fn(),
   liveRouteOverlaps: jest.fn(),
@@ -1930,11 +2316,24 @@ export const remote = {
 
 /** The activity delegates a screen test feeds its own answer through `withOverrides`. */
 export const activities = {
+  activityPlaces: jest.fn(async () => undefined),
+  getGivenUpTracks: jest.fn(() => ({ tracks: [] })),
+  getLibraryLabels: jest.fn(() => []),
+  pairLift: jest.fn(async () => ({ ok: false, reason: 'notReady', detail: 'engine not ready' })),
+  partLift: jest.fn(async () => ({ ok: false, reason: 'notReady', detail: 'engine not ready' })),
+  recentHealthSessions: jest.fn(),
+  removeHealthSession: jest.fn(),
+  setActivityEdit: jest.fn(async () => false),
+  setActivityLabels: jest.fn(),
+  settleUnseenHealthSessions: jest.fn(),
+  storeHealthSession: jest.fn(),
+  storeHealthSessions: jest.fn(),
   getFeedFilterBounds: jest.fn(),
   getFeedDateSpan: jest.fn(),
   addActivities: jest.fn(),
   saveProvisionalActivity: jest.fn(),
   provisionalActivityId: jest.fn(),
+  storePlanStepLog: jest.fn(() => false),
   activityNotification: jest.fn(),
   pulledRideEntry: jest.fn(),
   confirmPulledRidePosted: jest.fn(),
@@ -1966,12 +2365,16 @@ export const activities = {
 
 /** The section delegates, answering what the closed handle does: empty lists and `false` for a write. */
 export const sections = {
+  getSectionAreas: jest.fn(() => []),
   watchSectionBatch: jest.fn(async () => undefined),
   watchSectionHeld: jest.fn(() => null),
   watchSectionCounts: jest.fn(async () => undefined),
   watchSectionSetChoice: jest.fn(),
   watchSectionChoices: jest.fn(() => []),
   watchSectionList: jest.fn(async () => []),
+  watchPlan: jest.fn(async () => undefined),
+  watchSettings: jest.fn(() => undefined),
+  setWatchSetting: jest.fn(() => false),
   getRetiredMapData: jest.fn(),
   getSectionCount: jest.fn(),
   getSectionSummaries: jest.fn(() => ({ totalCount: 0, summaries: [] })),
@@ -2107,6 +2510,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     Preset,
     FfiSourceAdd,
     FfiSourceKind,
+    FfiPlanStay,
     FfiPlaceStatus,
     FfiActivityEditField,
     FfiRecordAccount,
@@ -2170,6 +2574,8 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiDestinationStep_Tags,
     FfiRunEnd,
     FfiRunEnd_Tags,
+    FfiRunPart,
+    FfiLibraryCheckVerdict,
     FfiControlReason_Tags,
     FfiJobCommandOutcome_Tags,
     FfiFollowDirection,
@@ -2194,6 +2600,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiWatchLinkPhase,
     FfiWatchStage,
     FfiWatchAction,
+    FfiWatchEntryState,
     FfiBestEffortKind,
     FfiStartOutcome,
     FfiInitOutcome,
@@ -2219,11 +2626,16 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiPlannedCategory,
     FfiMayChange,
     FfiPlanOwner,
+    FfiPlanEntryKind,
     FfiPairOrigin,
     FfiWeekPlanCommand,
     FfiWeekPlanCommand_Tags,
+    FfiPlanAnchor,
+    FfiPlanAnchor_Tags,
     FfiWeekPlanKind,
+    FfiWeekPlanPriority,
     FfiWeekPlanField,
+    FfiStandInField,
     FfiPlanTarget,
     FfiPlanLineKind,
     FfiTargetMetric,
@@ -2231,6 +2643,25 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiCatalogueEmptyReason_Tags,
     FfiDetectionHold_Tags,
     FfiMapEmptyReason_Tags,
+    FfiPlanShareFormat,
+    FfiPlanAnswer,
+    FfiPlanAnswer_Tags,
+    FfiEntryExchangeState,
+    FfiEntryExchangeAnswer,
+    FfiWatchStanding,
+    FfiImportHalt,
+    FfiBesideKind,
+    FfiBesideFigureKind,
+    FfiCorrelation_Tags,
+    FfiGarminUpdateState,
+    FfiPlanTargetMeasure,
+    FfiStartableGroup,
+    FfiTotalsBucket,
+    FfiWatchChoice,
+    FfiWeekPlanSource,
+    EngineClient,
+    validateCredentials,
+    checkGarminKey,
     isRetryableInit,
     hasOpened,
     isRetryableStart,

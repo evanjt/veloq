@@ -448,6 +448,22 @@
     "route": "fitness",
     "crop": "fitness-performance-curve"
   },
+  "fitness-calendar": {
+    "steps": [
+      {
+        "tab": "fitness",
+        "label": "navigation.fitness"
+      },
+      {
+        "tap": "tab-calendar",
+        "label": "fitnessScreen.places.calendar"
+      },
+      {
+        "scroll": "week-plan-card"
+      }
+    ],
+    "route": "fitness"
+  },
   "fitness-best-efforts": {
     "steps": [
       {
@@ -643,6 +659,23 @@
     ],
     "route": "notification-settings"
   },
+  "settings-plan-exchange": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "group": "settings-group-collects",
+        "label": "settings.groupCollects"
+      },
+      {
+        "tap": "settings-nav-plan",
+        "label": "planReminder.pageTitle"
+      }
+    ],
+    "route": "plan-settings"
+  },
   "recording-equipment": {
     "steps": [
       {
@@ -714,6 +747,29 @@
       }
     ],
     "route": "activity/[id]"
+  },
+  "activity-places-row": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0",
+        "label": "activity.places.title"
+      }
+    ],
+    "route": "activity/[id]",
+    "crop": "activity-places-row"
+  },
+  "activity-places-sheet": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0"
+      },
+      {
+        "sheet": "activity-places-row",
+        "label": "activity.places.title"
+      }
+    ],
+    "route": "activity/[id]",
+    "crop": "activity-changes-sheet"
   },
   "activity-more-options": {
     "steps": [
@@ -875,5 +931,76 @@
     ],
     "route": "background-jobs/log",
     "title": "backgroundJobs.log.title"
+  },
+  "fitness-plan": {
+    "steps": [
+      {
+        "tab": "fitness",
+        "label": "navigation.fitness"
+      },
+      {
+        "tap": "fitness-overflow-menu",
+        "label": "activity.moreActions"
+      },
+      {
+        "tap": "fitness-menu-plan",
+        "label": "plan.title"
+      }
+    ],
+    "route": "plan"
+  },
+  "section-history": {
+    "steps": [
+      {
+        "tab": "insights",
+        "label": "navigation.insights"
+      },
+      {
+        "page": "sections",
+        "label": "trainingScreen.sections"
+      },
+      {
+        "row": "section-row",
+        "at": 0,
+        "names": "routes.sectionWord"
+      },
+      {
+        "sheet": "section-overflow-menu",
+        "label": "sectionHistory.title"
+      },
+      {
+        "choose": "history",
+        "label": "sectionHistory.title"
+      }
+    ],
+    "route": "section/[id]"
+  },
+  "activity-section-change": {
+    "steps": [
+      {
+        "link": "activity/demo-test-0"
+      },
+      {
+        "tap": "tab-sections",
+        "label": "activityDetail.tabs.sections"
+      },
+      {
+        "row": "section-inline-change",
+        "at": 0,
+        "names": "sectionHistory.changesTitle"
+      }
+    ],
+    "route": "section/history/[id]",
+    "crop": "section-history-panel"
+  },
+  "watch-import": {
+    "steps": [
+      {
+        "link": "watch-import",
+        "label": "watchImport.title"
+      }
+    ],
+    "route": "watch-import",
+    "crop": "watch-import-screen"
   }
 }

@@ -9,7 +9,7 @@ import {
   formatPower,
 } from '@/shared/format/format';
 import { readsAsPace } from '@/shared/activity/activityUtils';
-import { toActivityType } from '@/features/routes/types';
+import { toActivityType } from '@/features/routes/light';
 import { cardPrimaryStats } from './cardPrimaryStats';
 
 /** The average pace the engine wrote for an activity, in both unit systems. */

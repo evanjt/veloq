@@ -3,7 +3,7 @@ title: ソースを外す
 description: 1つのソースを外すと何が止まり、何が残り、唯一何が削除されるかです。
 sidebar:
   order: 6
-translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
+translatedFrom: a22c3b9e0613afdae6a3437cc92ecb9dcf9d83c3
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -46,5 +46,7 @@ Garmin を外すと、キーもスマホから削除されます。キーは、G
 ## ヘルスのストア
 
 Health Connect や Apple Health を外しても、そのワークアウトは残ります。一方、ヘルスのアプリでワークアウトを削除すると、あなたが手を加えていない限り、Veloq からも消えます。
+
+ケーブルでつなぐウォッチは、追加したり外したりするソースではありません。止めるには、試験的な機能のページで **{{label experimental.usbWatch.title}}** をオフにします。取り込んだものは、ほかのファイルと同じように残ります。[ケーブルでつなぐ Garmin ウォッチ](../garmin-watch-cable/)を見てください。
 
 各ソースで何が得られるかは、[intervals.icu](../intervals-icu/)、[Garmin](../garmin/)、[ファイル](../files-and-whole-exports/)、[Apple Health](../apple-health/)、[Health Connect](../health-connect/)を見てください。

@@ -4,10 +4,12 @@
  * Expected behaviour: the page reads the link's one status from the phone's link owner and holds
  * nothing of its own. It names the watch and the plan, offers the store only for a field the watch
  * lacks, opens the steps only when something is missing, and keeps its test's answer past leaving.
+ * A watch setting the athlete changes reads as waiting until the watch confirms the value, and a
+ * confirmed one reads plain.
  */
 import React from 'react';
 import { act, fireEvent, render } from '@testing-library/react-native';
-import { FfiWatchAction, FfiWatchStage, type FfiWatchStatus } from 'veloqrs';
+import { FfiWatchAction, FfiWatchStage, sections, type FfiWatchStatus } from 'veloqrs';
 
 import { GarminWatchPage } from '@/features/settings/components/GarminWatchPage';
 import { FIELD_STORE_IDS, LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
@@ -54,6 +56,7 @@ let mockSync: {
   phase: string;
   watchId: string | null;
   counts: { wanted: number; confirmed: number; unconfirmed: number } | null;
+  rows: unknown[];
 };
 const mockSyncNow = jest.fn();
 jest.mock('@/features/settings/lib/garmin/watchSectionSync', () => ({
@@ -65,6 +68,8 @@ jest.mock('@/features/settings/lib/garmin/watchSectionSync', () => ({
     };
   },
   syncSectionsToWatch: () => mockSyncNow(),
+  refreshWatchSections: jest.fn(async () => {}),
+  chooseWatchSection: jest.fn(),
 }));
 jest.mock('@/shared/native/garminLiftField', () => ({
   ...jest.requireActual<typeof import('@/shared/native/garminLiftField')>(
@@ -74,6 +79,10 @@ jest.mock('@/shared/native/garminLiftField', () => ({
 }));
 jest.mock('@/shared/native/garminWatch', () => ({
   openWatchStore: (id: string) => mockOpenStore(id),
+  addWatchMessageListener: jest.fn(() => () => {}),
+  holdWatchSync: jest.fn(() => 'held'),
+  releaseWatchSync: jest.fn(),
+  sendSyncToWatch: jest.fn(async () => 'unavailable'),
 }));
 
 function status(over: Partial<FfiWatchStatus> = {}): FfiWatchStatus {
@@ -108,7 +117,7 @@ function openHelp(screen: ReturnType<typeof render>) {
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockSync = { phase: 'idle', watchId: null, counts: null };
+  mockSync = { phase: 'idle', watchId: null, counts: null, rows: [] };
   mockListeners = [];
   mockHistory = [];
   mockTest = null;
@@ -171,6 +180,7 @@ describe('GarminWatchPage', () => {
       phase: 'confirmed',
       watchId: 'w',
       counts: { wanted: 27, confirmed: 24, unconfirmed: 3 },
+      rows: [],
     };
     const screen = render(<GarminWatchPage />);
     expect(screen.getByTestId('watch-sections-held').props.children).toBe(24);
@@ -182,6 +192,7 @@ describe('GarminWatchPage', () => {
       phase: 'sentNotConfirmed',
       watchId: 'w',
       counts: { wanted: 3, confirmed: 0, unconfirmed: 3 },
+      rows: [],
     };
     const screen = render(<GarminWatchPage />);
     expect(screen.queryByTestId('watch-sections-held')).toBeNull();
@@ -357,5 +368,47 @@ describe('GarminWatchPage', () => {
       fireEvent.press(screen.getByTestId('watch-test-send'));
     });
     expect(mockRun).toHaveBeenCalledTimes(1);
+  });
+
+  describe('watch settings', () => {
+    let chosen: Record<string, boolean>;
+    let confirmed: Set<string>;
+
+    beforeEach(() => {
+      chosen = { show_sections: true, buzz_finish: true, buzz_rest: true };
+      confirmed = new Set(Object.keys(chosen));
+      (sections.watchSettings as jest.Mock).mockImplementation(() =>
+        Object.entries(chosen).map(([key, on]) => ({ key, on, confirmed: confirmed.has(key) }))
+      );
+      (sections.setWatchSetting as jest.Mock).mockImplementation((key: string, on: boolean) => {
+        chosen[key] = on;
+        confirmed.delete(key);
+        return true;
+      });
+    });
+
+    it('reads a setting changed with the watch away as waiting, and the others plain', async () => {
+      const screen = render(<GarminWatchPage />);
+      await act(async () => {});
+      expect(screen.queryByTestId('watch-setting-waiting-buzz_finish')).toBeNull();
+
+      await act(async () => {
+        fireEvent.press(screen.getByTestId('watch-setting-buzz_finish'));
+      });
+
+      expect(sections.setWatchSetting).toHaveBeenCalledWith('buzz_finish', false);
+      expect(screen.getByTestId('watch-setting-waiting-buzz_finish')).toBeTruthy();
+      expect(screen.queryByTestId('watch-setting-waiting-buzz_rest')).toBeNull();
+      expect(screen.queryByTestId('watch-setting-waiting-show_sections')).toBeNull();
+    });
+
+    it('reads every setting as waiting until the watch has confirmed any', async () => {
+      confirmed.clear();
+      const screen = render(<GarminWatchPage />);
+      await act(async () => {});
+      for (const key of Object.keys(chosen)) {
+        expect(screen.getByTestId(`watch-setting-waiting-${key}`)).toBeTruthy();
+      }
+    });
   });
 });

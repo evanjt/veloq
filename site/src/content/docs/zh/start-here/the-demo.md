@@ -3,7 +3,7 @@ title: 演示模式
 description: 在登录任何账号之前先逛一逛的示例资料库，以及如何退出。
 sidebar:
   order: 3
-translatedFrom: 77d39d5a8a610824cb27401eb505d4805e68c229
+translatedFrom: 14ad99d269392653f74c420578ae50c2167b2ff9
 claims:
   - says: The demo is seeded from sample activities bundled in the app, with no credential and no network to a provider.
     proof: src/shared/app/seedDemoEngine.ts
@@ -27,7 +27,7 @@ claims:
 
 它不是用来试你自己数据的沙盒。如果手机上已经有包含真实活动的资料库，开始演示前会先询问，因为演示会替换掉那个资料库。选“不”，一切保持原样。
 
-演示运行期间，会有一条 **{{label demo.banner}}** 横幅作标记，旁边的 **{{label demo.signIn}}** 按钮供你准备好时使用。
+演示运行期间，会有一条 **{{label demo.banner}}** 横幅作标记，旁边的 **{{label settings.leaveDemo}}** 按钮供你准备好时使用。
 
 ## 退出
 

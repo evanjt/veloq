@@ -377,7 +377,7 @@
         </div>
 
         <div class="highlight-box">
-          <p data-i18n="overview">Veloq keeps your data on your device and the developer never receives it. The app takes your training data from the sources you add: intervals.icu, Garmin with your own key, Apple Health or Health Connect, files you import and activities you record. It goes straight from each source to your phone and is stored there. A copy leaves the phone only in a backup, an export, a link to your own computer or an upload to intervals.icu, each described below.</p>
+          <p data-i18n="overview">Veloq keeps your data on your device and the developer never receives it. The app takes your training data from the sources you add: intervals.icu, Garmin with your own key, Apple Health or Health Connect, files you import and activities you record. It goes straight from each source to your phone and is stored there. A copy leaves the phone only in a backup, an export, a link to your own computer, an upload to intervals.icu or, if you turn it on, your plan entries sent to your intervals.icu calendar, each described below.</p>
         </div>
 
         <h2 data-i18n="authMethods.title">Authentication Methods</h2>
@@ -405,7 +405,7 @@
         <ul>
           <li data-i18n="dataFetch.item1">Activities (routes, metrics, streams)</li>
           <li data-i18n="dataFetch.item2">Wellness data (HRV, sleep, weight)</li>
-          <li data-i18n="dataFetch.item3">Calendar and planned workouts</li>
+          <li data-i18n="dataFetch.item3">Calendar and planned workouts. The whole calendar is read, every event of every kind, and stored on your phone</li>
           <li data-i18n="dataFetch.item4">Sport settings (zones, thresholds)</li>
         </ul>
 
@@ -467,6 +467,15 @@
 
         <h3 data-i18n="thirdParty.intervals.title">intervals.icu</h3>
         <p data-i18n="thirdParty.intervals.desc">A source of your training data, if you connect it. See their <a href="https://intervals.icu/privacy-policy.html" target="_blank">Privacy Policy</a> and <a href="https://forum.intervals.icu/tos" target="_blank">Terms of Service</a>.</p>
+        <ul>
+          <li data-i18n="thirdParty.intervals.plan.off">Reading the calendar writes nothing to your account. While Keep my plan in step is off, which is how it starts, no plan entry, pairing or change is sent to intervals.icu</li>
+          <li data-i18n="thirdParty.intervals.plan.on">With Keep my plan in step on, Veloq sends the plan entries you chose to your own intervals.icu calendar. Each entry sends its kind, its day and start time, its sport, its name, its description with its steps, its planned time and its distance, and an id of Veloq's own so it is never made twice. A week's note also carries a flag saying it is for the week. Your later changes to those entries are sent the same way, field by field. Anyone who can see that calendar on intervals.icu sees them</li>
+          <li data-i18n="thirdParty.intervals.plan.pair">With it on, the pairing of an activity with a plan entry is sent too, as the event number on the activity</li>
+          <li data-i18n="thirdParty.intervals.plan.other">With it on, and only when you ask, Veloq can also change or delete an event made elsewhere on that calendar. A deletion cannot be put back there, and the confirmation says so</li>
+          <li data-i18n="thirdParty.intervals.plan.perm">Sending needs calendar writing and activity writing on your account, asked together on one page when you turn it on. Signing in asks for read access only</li>
+          <li data-i18n="thirdParty.intervals.plan.exc">One thing leaves with the switch off, as in 0.4.1: a recording started from an intervals.icu workout sends that workout's number with its upload</li>
+          <li data-i18n="thirdParty.intervals.plan.end">Turning it off stops sending. You can leave what was sent on your calendar, or have Veloq remove the events it added. Your entries stay on your phone either way. A restored library starts with it off</li>
+        </ul>
 
         <h3 data-i18n="thirdParty.garmin.title">Garmin (optional, with your own key)</h3>
         <ul>
@@ -661,7 +670,7 @@
           "version.older": "This is an older policy, kept as it was published from Veloq 0.5.0. <a href=\"/privacy/\">Read the current policy</a>.",
           "version.upcoming": "This policy takes effect with Veloq 0.5.0, which is not released yet. <a href=\"/privacy/\">Read the policy in effect now</a>.",
           "version.unreleased": "unreleased",
-          overview: "Veloq keeps your data on your device and the developer never receives it. The app takes your training data from the sources you add: intervals.icu, Garmin with your own key, Apple Health or Health Connect, files you import and activities you record. It goes straight from each source to your phone and is stored there. A copy leaves the phone only in a backup, an export, a link to your own computer or an upload to intervals.icu, each described below.",
+          overview: "Veloq keeps your data on your device and the developer never receives it. The app takes your training data from the sources you add: intervals.icu, Garmin with your own key, Apple Health or Health Connect, files you import and activities you record. It goes straight from each source to your phone and is stored there. A copy leaves the phone only in a backup, an export, a link to your own computer, an upload to intervals.icu or, if you turn it on, your plan entries sent to your intervals.icu calendar, each described below.",
           "authMethods.title": "Authentication Methods",
           "authMethods.intro": "Veloq works without an account, or with a Garmin key alone (see Garmin below). There are two ways to connect an intervals.icu account:",
           "authMethods.apiKey.title": "API Key Mode (Local Only)",
@@ -679,7 +688,7 @@
           "dataFetch.intro": "From intervals.icu, if you connect it. What is read from Garmin and from the health stores is listed under their own headings:",
           "dataFetch.item1": "Activities (routes, metrics, streams)",
           "dataFetch.item2": "Wellness data (HRV, sleep, weight)",
-          "dataFetch.item3": "Calendar and planned workouts",
+          "dataFetch.item3": "Calendar and planned workouts. The whole calendar is read, every event of every kind, and stored on your phone",
           "dataFetch.item4": "Sport settings (zones, thresholds)",
           "localStorage.title": "Local Storage",
           "localStorage.intro": "Data is stored on your device:",
@@ -720,6 +729,13 @@
           "thirdParty.title": "Third-Party Services",
           "thirdParty.intervals.title": "intervals.icu",
           "thirdParty.intervals.desc": "A source of your training data, if you connect it. See their <a href=\"https://intervals.icu/privacy-policy.html\" target=\"_blank\">Privacy Policy</a> and <a href=\"https://forum.intervals.icu/tos\" target=\"_blank\">Terms of Service</a>.",
+          "thirdParty.intervals.plan.off": "Reading the calendar writes nothing to your account. While Keep my plan in step is off, which is how it starts, no plan entry, pairing or change is sent to intervals.icu",
+          "thirdParty.intervals.plan.on": "With Keep my plan in step on, Veloq sends the plan entries you chose to your own intervals.icu calendar. Each entry sends its kind, its day and start time, its sport, its name, its description with its steps, its planned time and its distance, and an id of Veloq's own so it is never made twice. A week's note also carries a flag saying it is for the week. Your later changes to those entries are sent the same way, field by field. Anyone who can see that calendar on intervals.icu sees them",
+          "thirdParty.intervals.plan.pair": "With it on, the pairing of an activity with a plan entry is sent too, as the event number on the activity",
+          "thirdParty.intervals.plan.other": "With it on, and only when you ask, Veloq can also change or delete an event made elsewhere on that calendar. A deletion cannot be put back there, and the confirmation says so",
+          "thirdParty.intervals.plan.perm": "Sending needs calendar writing and activity writing on your account, asked together on one page when you turn it on. Signing in asks for read access only",
+          "thirdParty.intervals.plan.exc": "One thing leaves with the switch off, as in 0.4.1: a recording started from an intervals.icu workout sends that workout's number with its upload",
+          "thirdParty.intervals.plan.end": "Turning it off stops sending. You can leave what was sent on your calendar, or have Veloq remove the events it added. Your entries stay on your phone either way. A restored library starts with it off",
           "thirdParty.garmin.title": "Garmin (optional, with your own key)",
           "thirdParty.garmin.key": "Off until you add your own Personal key, which you make in your own Garmin account. You use it in your own capacity, on your own phone, to read your own data, under the terms you accept with Garmin when you make it",
           "thirdParty.garmin.noExchange": "Your phone talks to Garmin directly (personal.connectapi.garmin.com). The key goes only there. No server or API of Veloq's takes part, and none receives your key or your Garmin data",
@@ -821,7 +837,7 @@
           "version.older": "Esta es una política anterior, conservada tal como se publicó a partir de Veloq 0.5.0. <a href=\"/privacy/\">Leer la política actual</a>.",
           "version.upcoming": "Esta política entra en vigor con Veloq 0.5.0, que aún no se ha publicado. <a href=\"/privacy/\">Leer la política vigente</a>.",
           "version.unreleased": "sin publicar",
-          overview: "Veloq guarda tus datos en tu dispositivo y el desarrollador nunca los recibe. La app toma tus datos de entrenamiento de las fuentes que añades: intervals.icu, Garmin con tu propia clave, Apple Health o Health Connect, los archivos que importas y las actividades que grabas. Van directamente de cada fuente a tu teléfono y se guardan allí. Una copia sale del teléfono solo en una copia de seguridad, una exportación, un enlace con tu propio ordenador o un envío a intervals.icu, descritos más abajo.",
+          overview: "Veloq guarda tus datos en tu dispositivo y el desarrollador nunca los recibe. La app toma tus datos de entrenamiento de las fuentes que añades: intervals.icu, Garmin con tu propia clave, Apple Health o Health Connect, los archivos que importas y las actividades que grabas. Van directamente de cada fuente a tu teléfono y se guardan allí. Una copia sale del teléfono solo en una copia de seguridad, una exportación, un enlace con tu propio ordenador o un envío a intervals.icu o, si lo activas, el envío de las entradas de tu plan a tu calendario de intervals.icu, descritos más abajo.",
           "authMethods.title": "Métodos de Autenticación",
           "authMethods.intro": "Veloq funciona sin cuenta, o solo con una clave de Garmin (ver Garmin más abajo). Hay dos formas de conectar una cuenta de intervals.icu:",
           "authMethods.apiKey.title": "Modo Clave API (Solo Local)",
@@ -839,7 +855,7 @@
           "dataFetch.intro": "De intervals.icu, si lo conectas. Lo que se lee de Garmin y de los almacenes de salud se indica en sus propios apartados:",
           "dataFetch.item1": "Actividades (rutas, métricas, streams)",
           "dataFetch.item2": "Datos de bienestar (HRV, sueño, peso)",
-          "dataFetch.item3": "Calendario y entrenamientos planificados",
+          "dataFetch.item3": "Calendario y entrenamientos planificados. Se lee el calendario completo, todos los eventos de todo tipo, y se guarda en tu teléfono",
           "dataFetch.item4": "Configuración deportiva (zonas, umbrales)",
           "localStorage.title": "Almacenamiento Local",
           "localStorage.intro": "Los datos se almacenan en tu dispositivo:",
@@ -880,6 +896,13 @@
           "thirdParty.title": "Servicios de Terceros",
           "thirdParty.intervals.title": "intervals.icu",
           "thirdParty.intervals.desc": "Una fuente de tus datos de entrenamiento, si la conectas. Consulta su <a href=\"https://intervals.icu/privacy-policy.html\" target=\"_blank\">Política de Privacidad</a> y <a href=\"https://forum.intervals.icu/tos\" target=\"_blank\">Términos de Servicio</a>.",
+          "thirdParty.intervals.plan.off": "Leer el calendario no escribe nada en tu cuenta. Mientras “Keep my plan in step” esté desactivado, que es como empieza, ninguna entrada del plan, emparejamiento ni cambio se envía a intervals.icu",
+          "thirdParty.intervals.plan.on": "Con “Keep my plan in step” activado, Veloq envía las entradas del plan que elijas a tu propio calendario de intervals.icu. Cada entrada envía su tipo, su día y hora de inicio, su deporte, su nombre, su descripción con sus pasos, su tiempo planificado y su distancia, y un identificador propio de Veloq para que nunca se cree dos veces. La nota de una semana lleva además una marca que indica que es de la semana. Tus cambios posteriores en esas entradas se envían del mismo modo, campo por campo. Quien pueda ver ese calendario en intervals.icu las ve",
+          "thirdParty.intervals.plan.pair": "Con él activado, también se envía el emparejamiento de una actividad con una entrada del plan, como el número del evento en la actividad",
+          "thirdParty.intervals.plan.other": "Con él activado, y solo cuando lo pidas, Veloq también puede cambiar o borrar un evento creado en otro lugar de ese calendario. Un borrado no se puede deshacer allí, y la confirmación lo dice",
+          "thirdParty.intervals.plan.perm": "Enviar necesita permiso de escritura en el calendario y en las actividades de tu cuenta, que se piden juntos en una sola página al activarlo. Al iniciar sesión solo se pide acceso de lectura",
+          "thirdParty.intervals.plan.exc": "Una cosa sale con el interruptor desactivado, como en 0.4.1: una grabación iniciada desde un entrenamiento de intervals.icu envía el número de ese entrenamiento al subirse",
+          "thirdParty.intervals.plan.end": "Al desactivarlo se detiene el envío. Puedes dejar lo enviado en tu calendario o hacer que Veloq quite los eventos que añadió. Tus entradas se quedan en tu teléfono en ambos casos. Una biblioteca restaurada empieza con él desactivado",
           "thirdParty.garmin.title": "Garmin (opcional, con tu propia clave)",
           "thirdParty.garmin.key": "Desactivado hasta que añades tu propia clave personal, que creas en tu propia cuenta de Garmin. La usas a título personal, en tu propio teléfono, para leer tus propios datos, según las condiciones que aceptas con Garmin al crearla",
           "thirdParty.garmin.noExchange": "Tu teléfono habla directamente con Garmin (personal.connectapi.garmin.com). La clave solo va allí. Ningún servidor ni API de Veloq interviene, y ninguno recibe tu clave ni tus datos de Garmin",
@@ -981,7 +1004,7 @@
           "version.older": "Ceci est une ancienne politique, conservée telle qu'elle a été publiée à partir de Veloq 0.5.0. <a href=\"/privacy/\">Lire la politique actuelle</a>.",
           "version.upcoming": "Cette politique s'applique à partir de Veloq 0.5.0, qui n'est pas encore sortie. <a href=\"/privacy/\">Lire la politique en vigueur</a>.",
           "version.unreleased": "non publiée",
-          overview: "Veloq garde vos données sur votre appareil et le développeur ne les reçoit jamais. L'app prend vos données d'entraînement dans les sources que vous ajoutez : intervals.icu, Garmin avec votre propre clé, Apple Santé ou Health Connect, les fichiers que vous importez et les activités que vous enregistrez. Elles vont directement de chaque source à votre téléphone et y sont conservées. Une copie ne quitte le téléphone que par une sauvegarde, un export, une liaison avec votre propre ordinateur ou un envoi vers intervals.icu, décrits plus bas.",
+          overview: "Veloq garde vos données sur votre appareil et le développeur ne les reçoit jamais. L'app prend vos données d'entraînement dans les sources que vous ajoutez : intervals.icu, Garmin avec votre propre clé, Apple Santé ou Health Connect, les fichiers que vous importez et les activités que vous enregistrez. Elles vont directement de chaque source à votre téléphone et y sont conservées. Une copie ne quitte le téléphone que par une sauvegarde, un export, une liaison avec votre propre ordinateur ou un envoi vers intervals.icu ou, si vous l'activez, l'envoi des entrées de votre plan vers votre calendrier intervals.icu, décrits plus bas.",
           "authMethods.title": "Méthodes d'Authentification",
           "authMethods.intro": "Veloq fonctionne sans compte, ou avec une clé Garmin seule (voir Garmin ci-dessous). Il y a deux façons de connecter un compte intervals.icu :",
           "authMethods.apiKey.title": "Mode Clé API (Local Uniquement)",
@@ -999,7 +1022,7 @@
           "dataFetch.intro": "Depuis intervals.icu, si vous le connectez. Ce qui est lu dans Garmin et dans les services de santé figure sous leurs propres titres :",
           "dataFetch.item1": "Activités (parcours, métriques, flux)",
           "dataFetch.item2": "Données de bien-être (HRV, sommeil, poids)",
-          "dataFetch.item3": "Calendrier et entraînements planifiés",
+          "dataFetch.item3": "Calendrier et entraînements planifiés. Le calendrier entier est lu, chaque événement de tout type, et stocké sur votre téléphone",
           "dataFetch.item4": "Paramètres sportifs (zones, seuils)",
           "localStorage.title": "Stockage Local",
           "localStorage.intro": "Les données sont stockées sur votre appareil :",
@@ -1040,6 +1063,13 @@
           "thirdParty.title": "Services Tiers",
           "thirdParty.intervals.title": "intervals.icu",
           "thirdParty.intervals.desc": "Une source de vos données d'entraînement, si vous la connectez. Voir leur <a href=\"https://intervals.icu/privacy-policy.html\" target=\"_blank\">Politique de Confidentialité</a> et <a href=\"https://forum.intervals.icu/tos\" target=\"_blank\">Conditions d'Utilisation</a>.",
+          "thirdParty.intervals.plan.off": "Lire le calendrier n'écrit rien dans votre compte. Tant que « Keep my plan in step » est désactivé, ce qui est son état de départ, aucune entrée du plan, aucun appariement ni aucune modification n'est envoyé à intervals.icu",
+          "thirdParty.intervals.plan.on": "Avec « Keep my plan in step » activé, Veloq envoie les entrées du plan que vous avez choisies vers votre propre calendrier intervals.icu. Chaque entrée envoie son type, son jour et son heure de début, son sport, son nom, sa description avec ses étapes, sa durée planifiée et sa distance, ainsi qu'un identifiant propre à Veloq pour qu'elle ne soit jamais créée deux fois. La note d'une semaine porte aussi un indicateur disant qu'elle est pour la semaine. Vos modifications ultérieures de ces entrées sont envoyées de la même façon, champ par champ. Toute personne qui peut voir ce calendrier sur intervals.icu les voit",
+          "thirdParty.intervals.plan.pair": "Avec lui activé, l'appariement d'une activité avec une entrée du plan est aussi envoyé, sous la forme du numéro de l'événement sur l'activité",
+          "thirdParty.intervals.plan.other": "Avec lui activé, et seulement à votre demande, Veloq peut aussi modifier ou supprimer un événement créé ailleurs sur ce calendrier. Une suppression ne peut pas y être annulée, et la confirmation le dit",
+          "thirdParty.intervals.plan.perm": "L'envoi demande l'écriture du calendrier et des activités sur votre compte, demandée ensemble sur une page quand vous l'activez. La connexion ne demande que la lecture",
+          "thirdParty.intervals.plan.exc": "Une seule chose part avec l'interrupteur désactivé, comme dans la 0.4.1 : un enregistrement lancé depuis un entraînement intervals.icu envoie le numéro de cet entraînement avec son envoi",
+          "thirdParty.intervals.plan.end": "Le désactiver arrête l'envoi. Vous pouvez laisser ce qui a été envoyé dans votre calendrier, ou faire retirer par Veloq les événements qu'il a ajoutés. Vos entrées restent sur votre téléphone dans les deux cas. Une bibliothèque restaurée démarre avec lui désactivé",
           "thirdParty.garmin.title": "Garmin (facultatif, avec votre propre clé)",
           "thirdParty.garmin.key": "Désactivé tant que vous n'ajoutez pas votre propre clé personnelle, que vous créez dans votre propre compte Garmin. Vous l'utilisez à titre personnel, sur votre propre téléphone, pour lire vos propres données, selon les conditions que vous acceptez auprès de Garmin en la créant",
           "thirdParty.garmin.noExchange": "Votre téléphone communique directement avec Garmin (personal.connectapi.garmin.com). La clé ne va que là. Aucun serveur ni API de Veloq n'intervient, et aucun ne reçoit votre clé ni vos données Garmin",

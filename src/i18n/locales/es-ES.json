@@ -91,9 +91,6 @@
     "cutoverFailed": "El nuevo análisis no terminó. Tus tramos siguen igual y se ejecuta de nuevo al abrir la app.",
     "cutoverFailedAfterApply": "Tus tramos se han reconstruido, pero el resumen de los cambios no se ha guardado. Se vuelve a escribir al abrir la app."
   },
-  "stats": {
-    "completeActivitiesPower": "Completa actividades con potenciómetro para ver la distribución de zonas"
-  },
   "wellness": {
     "smoothingAverage_one": "Media de {{count}} día",
     "smoothingAverage_other": "Media de {{count}} días"

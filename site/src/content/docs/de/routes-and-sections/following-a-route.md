@@ -2,8 +2,8 @@
 title: Einer Route folgen
 description: Woher das Telefon weiß, wo du auf einer gespeicherten Route bist, und was es mit auf, abseits und zurück meint.
 sidebar:
-  order: 5
-translatedFrom: 37890105e98add70172cf68bbc04a079235bebfe
+  order: 6
+translatedFrom: 17acafc4fe1dcc49028f2a605589594ba8db77a3
 claims:
   - says: Each fix is matched against a window of the route around the last match, so a route that crosses itself is followed along and not across.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs

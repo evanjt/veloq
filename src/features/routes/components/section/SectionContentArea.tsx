@@ -21,6 +21,8 @@ interface SectionContentAreaProps {
   onToggleDisable?: (() => void) | undefined;
   /** Opens the merge sheet, offered by the banner. */
   onMergePress?: (() => void) | undefined;
+  /** Why the line starts and stops where it does, above everything else the area holds. */
+  ends?: React.ReactNode;
   /** The rows the athlete's layout ranks before the chart. */
   above?: React.ReactNode;
   /** The rows that open the pages and sheets the card keeps off its own scroll, below the chart. */
@@ -33,12 +35,14 @@ export function SectionContentArea({
   mergeCandidates,
   onToggleDisable,
   onMergePress,
+  ends,
   above,
   children,
 }: SectionContentAreaProps) {
   const { t } = useTranslation();
   return (
     <View style={styles.contentSection}>
+      {ends}
       {isSectionDisabled && onToggleDisable ? (
         <InlineNotice
           testID="section-disabled-banner"

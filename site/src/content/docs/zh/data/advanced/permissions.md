@@ -3,7 +3,7 @@ title: 权限
 description: Veloq 向手机要的每一项权限，什么时候要，以及没有它时 Veloq 能做什么。
 sidebar:
   order: 4
-translatedFrom: 5c148f5308cf4f5d0679137d876484fd3e098b12
+translatedFrom: cb12437316414079ad3f8146a965fc3b4d644c1f
 claims:
   - says: Veloq installs on iOS and Android versions from a floor set in the build.
     proof: app.json#deploymentTarget
@@ -11,6 +11,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -42,6 +44,17 @@ Veloq 在 iPhone 上需要 {{fact os.iosMin}} 及以上，在 Android 上需要 
 | Face ID、指纹或 PIN | Face ID 或 Touch ID，否则用锁屏密码 | 指纹或 PIN | 你显示恢复密钥，或者开着应用锁打开 Veloq。没有设锁的手机什么都不会问 |
 
 较新的 iPhone 还可以在主屏幕上要求任何应用都用 Face ID 打开。那是手机自己的锁，和 Veloq 的[应用锁](../../../backup-and-privacy/app-lock/)是分开的。
+
+## intervals.icu
+
+这是你 intervals.icu 账号上的权限，不是手机上的。用 OAuth 登录时，只会请求活动、健康数据、日历和设置的读取权限，别的都不要。
+
+| 权限 | 什么时候要 | 用来做什么 |
+|---|---|---|
+| 活动写入 | 你的第一次录制，或下面这个开关 | 上传录制，以及发送配对 |
+| 日历写入 | 打开 **{{label planExchange.switch}}** | 发送你自己的计划条目和修改 |
+
+这两项在同一页里一起请求，由开关自己的那一点触发。拒绝日历写入，开关就保持关闭。拒绝活动写入，条目照样发送，配对则留在 Veloq 里。个人 API 密钥已经同时拥有这两项，不会显示这一页。参见[交换计划](../../../sources/exchanging-plans/)。
 
 ## 位置
 

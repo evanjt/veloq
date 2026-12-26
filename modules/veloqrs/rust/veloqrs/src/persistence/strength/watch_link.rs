@@ -3,11 +3,14 @@
 //! and hand over what the phone owes it. The messages and what each does are
 //! in `strength::watch_link`.
 
+use std::collections::HashMap;
+
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 use serde_json::Value;
 
 use crate::persistence::PersistentEngine;
 use crate::persistence::climb_bests::in_connection_write_txn;
+use crate::persistence::plan_workouts::sets_of;
 use crate::persistence::strength::saved::SavedError;
 use crate::persistence::strength::saved::saved_workouts;
 use crate::persistence::strength::signature::{RECENT_GROUP_LIMIT, exercises_of, recent};
@@ -16,15 +19,21 @@ use crate::persistence::strength_live::last_times;
 use crate::persistence::strength_sessions::{
     SessionKind, StrengthSession, athlete_weight_unit_on, read_session,
 };
+use crate::persistence::watch_plan::line_handle;
+use crate::persistence::watch_sections::is_demo;
+use crate::persistence::week_plan::{self, STRENGTH_SPORT, WeekPlanKind, WeekPlanLine};
 use crate::strength::live_edit::LiveError;
 use crate::strength::live_edit::StartFrom;
 use crate::strength::muscles::exercise_display_name;
 use crate::strength::watch_link::{
-    HeldPlan, Hello, LinkFacts, LinkState, Meaning, Owed, StartChoice, StartEntry, StartKind,
-    Taken, WatchEvent, WatchPause, WatchReading, WatchSet, WatchStatus, ack_message, over_message,
-    plan_sets, read_hello, read_message, read_reading, read_start, start_list_message, take_press,
-    unknown_message, watch_status,
+    Addressing, ExerciseAddress, HeldPlan, Hello, KeptSet, LinkFacts, LinkState, Meaning, Owed,
+    StartChoice, StartEntry, StartKind, Taken, WatchEvent, WatchPause, WatchReading, WatchSet,
+    WatchStatus, ack_message, loose_ack_message, over_message, place_loose, plan_sets, read_hello,
+    read_loose, read_message, read_reading, read_start, start_list_message, take_press, unknown_message, watch_status,
 };
+
+/// The longest a plan entry's name is on the start list.
+const PLANNED_NAME_CHARS: usize = 40;
 
 /// What a message from the watch did.
 #[derive(Debug, Clone, PartialEq)]
@@ -40,16 +49,34 @@ pub struct WatchAnswer {
     pub owed: bool,
 }
 
+/// The addressings a link row holds: the list it writes, or, from a row
+/// written before the list, the one set of addresses in force from its
+/// address number.
+fn read_addressings(text: &str, address_no: u32) -> Vec<Addressing> {
+    if let Ok(list) = serde_json::from_str::<Vec<Addressing>>(text) {
+        return list;
+    }
+    match serde_json::from_str::<Vec<ExerciseAddress>>(text) {
+        Ok(exercises) if !exercises.is_empty() => vec![Addressing {
+            from: address_no,
+            exercises,
+        }],
+        _ => Vec::new(),
+    }
+}
+
 fn read_link(conn: &Connection, session_id: &str) -> SqlResult<Option<LinkState>> {
+    let unit = athlete_weight_unit_on(conn)?;
     conn.query_row(
         "SELECT last_seq, place_no, plan_rev, plan, place, owed, paused_at, heard_at,
-                address_no, addresses, moved_no
+                address_no, addresses, moved_no, kept
          FROM strength_watch_link WHERE session_id = ?1",
         [session_id],
         |row| {
             let plan: String = row.get(3)?;
             let place: String = row.get(4)?;
             let addresses: String = row.get(9)?;
+            let kept: String = row.get(11)?;
             Ok(LinkState {
                 last_seq: row.get(0)?,
                 place_no: row.get(1)?,
@@ -59,9 +86,10 @@ fn read_link(conn: &Connection, session_id: &str) -> SqlResult<Option<LinkState>
                 owed: Owed::from_code(row.get(5)?),
                 paused_at: row.get(6)?,
                 heard_at: row.get(7)?,
-                address_no: row.get(8)?,
-                addresses: serde_json::from_str(&addresses).unwrap_or_default(),
+                addressings: read_addressings(&addresses, row.get(8)?),
                 moved_no: row.get(10)?,
+                kept: serde_json::from_str(&kept).unwrap_or_default(),
+                unit: Some(unit),
             })
         },
     )
@@ -75,8 +103,8 @@ fn write_link(conn: &Connection, session_id: &str, link: &LinkState) -> SqlResul
     conn.execute(
         "INSERT OR REPLACE INTO strength_watch_link
              (session_id, last_seq, place_no, plan_rev, plan, place, owed,
-              paused_at, heard_at, address_no, addresses, moved_no)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
+              paused_at, heard_at, address_no, addresses, moved_no, kept)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
         params![
             session_id,
             link.last_seq,
@@ -87,9 +115,11 @@ fn write_link(conn: &Connection, session_id: &str, link: &LinkState) -> SqlResul
             link.owed.code(),
             link.paused_at,
             link.heard_at,
-            link.address_no,
-            text(serde_json::to_string(&link.addresses))?,
+            // The place number of the latest readdressing, as a row before the list held it.
+            link.addressings.last().map_or(0, |latest| latest.from),
+            text(serde_json::to_string(&link.addressings))?,
             link.moved_no,
+            text(serde_json::to_string(&link.kept))?,
         ],
     )?;
     Ok(())
@@ -169,21 +199,102 @@ fn plan_now(conn: &Connection, session: &StrengthSession) -> SqlResult<Vec<Watch
     ))
 }
 
-/// Take a change the phone made to the live session, when a watch follows
-/// it: a moved place or a changed list becomes owed to the watch. Called in
-/// the edit's own transaction, so an event the watch made before the change
-/// is judged stale from the moment the change is stored.
-pub(crate) fn note_phone_change(conn: &Connection, session: &StrengthSession) -> SqlResult<()> {
+/// The sets of `before` that `session` no longer holds, each with what it was.
+fn removed_sets(before: &StrengthSession, session: &StrengthSession) -> Vec<KeptSet> {
+    before
+        .exercises
+        .iter()
+        .flat_map(|found| found.sets.iter().map(move |row| (found, row)))
+        .filter(|(_, row)| row.key > 0 && session.set_keyed(row.key).is_none())
+        .map(|(found, row)| KeptSet {
+            key: row.key,
+            name: exercise_display_name(found.exercise_category, found.exercise_name),
+            reps: row.reps,
+            weight_kg: row.weight_kg,
+            duration_secs: row.duration_secs,
+            done: row.done,
+        })
+        .collect()
+}
+
+/// Take a change the phone made to the live session, from `before`, when a
+/// watch follows it: a moved place or a changed list becomes owed to the
+/// watch, and a removed set is kept with what it was. Called in the edit's own
+/// transaction, so an event the watch made before the change is judged
+/// against it from the moment the change is stored.
+pub(crate) fn note_phone_change(
+    conn: &Connection,
+    before: &StrengthSession,
+    session: &StrengthSession,
+) -> SqlResult<()> {
     let Some(mut link) = read_link(conn, &session.id)? else {
         return Ok(());
     };
+    link.keep_removed(removed_sets(before, session));
     link.phone_changed(session, &plan_now(conn, session)?);
     write_link(conn, &session.id, &link)
 }
 
-/// What the start screen offers, as the watch lists it: a blank lift, the saved
-/// workouts, then the lifts done the same way before.
-fn start_entries(conn: &Connection) -> SqlResult<Vec<StartEntry>> {
+/// The name a plan entry is listed under: its words, else its workout's name.
+fn planned_name(line: &WeekPlanLine) -> String {
+    let name = if line.text.is_empty() {
+        line.saved_workout_name.clone().unwrap_or_default()
+    } else {
+        line.text.clone()
+    };
+    name.chars().take(PLANNED_NAME_CHARS).collect()
+}
+
+/// Today in the athlete's timezone at `now`.
+fn today_at(now: i64) -> String {
+    chrono::DateTime::from_timestamp(now, 0)
+        .map(|at| at.with_timezone(&chrono::Local).date_naive().to_string())
+        .unwrap_or_else(crate::persistence::wellness::today_iso)
+}
+
+/// The unanswered strength entries that hold sets, today's first, then those on any day of this
+/// week, each with whether it is today's. An entry of words alone has no sets to start from. A
+/// handle that two entries share names neither. Empty in demo.
+fn planned_lines(conn: &Connection, now: i64) -> SqlResult<Vec<(WeekPlanLine, bool)>> {
+    if is_demo(conn) {
+        return Ok(Vec::new());
+    }
+    let today = today_at(now);
+    let Ok(week) = week_plan::week_of(&today) else {
+        return Ok(Vec::new());
+    };
+    let open = |line: &WeekPlanLine| {
+        line.kind == WeekPlanKind::Session
+            && line.sport == STRENGTH_SPORT
+            && line.activity_ids.is_empty()
+            && line
+                .workout
+                .as_ref()
+                .and_then(sets_of)
+                .is_some_and(|(exercises, _)| exercises.iter().any(|e| !e.sets.is_empty()))
+    };
+    let mut lines: Vec<(WeekPlanLine, bool)> = week_plan::dated_between(conn, &today, &today)?
+        .into_iter()
+        .map(|line| (line, true))
+        .chain(
+            week_plan::undated_between(conn, &week, &week)?
+                .into_iter()
+                .map(|line| (line, false)),
+        )
+        .filter(|(line, _)| open(line))
+        .collect();
+    let mut by_handle: HashMap<String, usize> = HashMap::new();
+    for (line, _) in &lines {
+        *by_handle.entry(line_handle(&line.id)).or_default() += 1;
+    }
+    lines.retain(|(line, _)| by_handle[&line_handle(&line.id)] == 1);
+    Ok(lines)
+}
+
+/// What the start screen offers, as the watch lists it: a blank lift, the strength entries of
+/// the plan, the saved workouts, then the lifts done the same way before. The plan's entries sit
+/// ahead of the rest so the cut to one message never drops them.
+fn start_entries(conn: &Connection, now: i64) -> SqlResult<Vec<StartEntry>> {
     let mut entries = vec![StartEntry {
         kind: StartKind::Blank,
         id: String::new(),
@@ -191,6 +302,15 @@ fn start_entries(conn: &Connection) -> SqlResult<Vec<StartEntry>> {
         detail: String::new(),
         counts: Vec::new(),
     }];
+    for (line, today) in planned_lines(conn, now)? {
+        entries.push(StartEntry {
+            kind: StartKind::Planned,
+            id: line_handle(&line.id),
+            name: planned_name(&line),
+            detail: if today { "Today" } else { "Any day" }.to_string(),
+            counts: vec![u32::from(!today)],
+        });
+    }
     for workout in saved_workouts(conn)? {
         entries.push(StartEntry {
             kind: StartKind::Workout,
@@ -228,7 +348,7 @@ impl PersistentEngine {
             let Some(session) = self.live_strength_session()? else {
                 forget_settled(&self.db, None, now)?;
                 return Ok(Ok::<_, LiveError>(vec![start_list_message(
-                    &start_entries(&self.db)?,
+                    &start_entries(&self.db, now)?,
                     now,
                 )]));
             };
@@ -298,6 +418,15 @@ impl PersistentEngine {
                 StartKind::Activity => {
                     self.start_live_strength_session(&StartFrom::Activity(choice.id.clone()), now)
                 }
+                StartKind::Planned => match planned_lines(&self.db, now)?
+                    .into_iter()
+                    .find(|(line, _)| line_handle(&line.id) == choice.id)
+                {
+                    Some((line, _)) => {
+                        self.start_live_strength_session(&StartFrom::Entry(line.id), now)
+                    }
+                    None => Err(LiveError::NoSuchSource(choice.id.clone())),
+                },
                 StartKind::Workout => {
                     self.start_strength_workout(&choice.id, now)
                         .map_err(|error| match error {
@@ -308,7 +437,7 @@ impl PersistentEngine {
             };
             let Ok(session) = started else {
                 return Ok(Ok(WatchAnswer {
-                    reply: Some(start_list_message(&start_entries(&self.db)?, now)),
+                    reply: Some(start_list_message(&start_entries(&self.db, now)?, now)),
                     session: None,
                     changed: false,
                     owed: false,
@@ -340,7 +469,7 @@ impl PersistentEngine {
                     Some(session)
                         if hello.holds.is_none() && lift_has_ended(&self.db, session, now)? =>
                     {
-                        reply = Some(start_list_message(&start_entries(&self.db)?, now));
+                        reply = Some(start_list_message(&start_entries(&self.db, now)?, now));
                     }
                     Some(session) => {
                         if let Some(mut link) = read_link(&self.db, &session.id)? {
@@ -356,14 +485,23 @@ impl PersistentEngine {
                         }
                     }
                     None => {
-                        reply = Some(start_list_message(&start_entries(&self.db)?, now));
+                        reply = Some(start_list_message(&start_entries(&self.db, now)?, now));
                     }
                 }
+            }
+            let mut session = session;
+            let mut changed = false;
+            if hello.is_lift_screen()
+                && let Some(placed) = self.place_loose_in_live(&session)?
+            {
+                session = Some(placed);
+                changed = true;
+                owed = true;
             }
             Ok(WatchAnswer {
                 reply,
                 session,
-                changed: false,
+                changed,
                 owed,
             })
         })
@@ -438,6 +576,60 @@ impl PersistentEngine {
         .map_err(LiveError::from)
     }
 
+    /// Keep the laps the watch pressed with no plan, answer so it drops them,
+    /// and place them in the live lift when one began in that activity.
+    fn watch_loose(
+        &self,
+        activity: i64,
+        laps: &[i64],
+        now: i64,
+    ) -> Result<WatchAnswer, LiveError> {
+        in_connection_write_txn(&self.db, |_| {
+            watch_press::store_loose(&self.db, activity, laps, now)?;
+            let live = self.live_strength_session()?;
+            let placed = self.place_loose_in_live(&live)?;
+            let changed = placed.is_some();
+            Ok(WatchAnswer {
+                reply: Some(loose_ack_message(activity, laps.len())),
+                session: placed.or(live),
+                changed,
+                owed: changed,
+            })
+        })
+        .map_err(LiveError::from)
+    }
+
+    /// Place the stored loose laps in the live lift when it began in their
+    /// activity, as sets done at the laps' times, and give each placed lap to
+    /// the lift. The lift after it, or none when nothing was placed. Laps with
+    /// no set left to take stay held for the athlete.
+    fn place_loose_in_live(
+        &self,
+        live: &Option<StrengthSession>,
+    ) -> SqlResult<Option<StrengthSession>> {
+        let Some(session) = live.as_ref().filter(|s| s.kind == SessionKind::Live) else {
+            return Ok(None);
+        };
+        let began = session.started_at.unwrap_or(session.created_at);
+        let laps = watch_press::unplaced_loose(&self.db, began)?;
+        if laps.is_empty() {
+            return Ok(None);
+        }
+        let mut session = session.clone();
+        let placed = place_loose(&mut session, &laps);
+        if placed == 0 {
+            return Ok(None);
+        }
+        self.save_strength_session(&session)?;
+        watch_press::take_loose(&self.db, &session.id, &laps[..placed])?;
+        if let Some(mut link) = read_link(&self.db, &session.id)? {
+            link.place = crate::strength::watch_link::place_of(&session);
+            link.owed = link.owed.max(Owed::Place);
+            write_link(&self.db, &session.id, &link)?;
+        }
+        Ok(Some(session))
+    }
+
     /// Apply one message from the watch and answer the acknowledgement to send
     /// with the session after it. A press keeps the watch's heart rate as a
     /// sensor reading is kept.
@@ -455,6 +647,9 @@ impl PersistentEngine {
         let hello = read.map_err(|e| LiveError::WatchMessage(e.0))?;
         if let Some(hello) = hello {
             return self.watch_hello(hello, now);
+        }
+        if let Some(loose) = read_loose(text).map_err(|e| LiveError::WatchMessage(e.0))? {
+            return self.watch_loose(loose.activity, &loose.laps, now);
         }
         if let Some(choice) = read_start(text).map_err(|e| LiveError::WatchMessage(e.0))? {
             return self.watch_start(&choice, now);
@@ -644,14 +839,16 @@ impl PersistentEngine {
             if session.id != before.id {
                 return Ok(Err(LiveError::NothingToUndo));
             }
+            let held = session.clone();
             session.exercises = before.exercises;
             session.rests = before.rests;
             session.current_exercise = before.current_exercise;
             session.current_set = before.current_set;
             session.rest_started_at = before.rest_started_at;
             session.rest_target_secs = before.rest_target_secs;
+            session.key_sets();
             self.save_strength_session(&session)?;
-            note_phone_change(&self.db, &session)?;
+            note_phone_change(&self.db, &held, &session)?;
             Ok(Ok(session))
         })??;
         undo.edits += 1;

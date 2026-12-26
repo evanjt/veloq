@@ -18,6 +18,8 @@ import { ChartXAxisSwitch, type ChartXAxisMode } from './ChartXAxisSwitch';
 import { IntervalsTable } from './IntervalsTable';
 import { ActivityPlacesRow } from './ActivityPlaces';
 import { ActivityNotificationClaim } from './ActivityNotificationClaim';
+import { ActivityBestEfforts } from './ActivityBestEfforts';
+import { ActivityPlanSteps, ActivityPlannedSteps } from './ActivityPlanSteps';
 import { useActivityLayoutEditor } from '../hooks/useActivityLayoutEditor';
 import { InsightfulStats } from './stats';
 import type { StatStream } from './stats/types';
@@ -50,6 +52,9 @@ import type {
   ActivitySummary,
   FfiMaxHrSource,
   FfiLayoutBlock,
+  FfiActivityBest,
+  FfiStepRow,
+  FfiWeekPlanStep,
 } from 'veloqrs';
 import type { EngineBodyStatus } from '@/shared/native/engineBodies';
 import type { IntervalsOutcome } from '../hooks/useActivities';
@@ -205,7 +210,16 @@ interface ActivityChartsSectionProps {
    * keeps its identity between renders.
    */
   trailing?: React.ReactNode | undefined;
+  /** The bests this activity holds or held, from the detail read. */
+  bestEfforts?: readonly FfiActivityBest[] | undefined;
+  /** Each step of the plan the recording followed, planned beside done, from the detail read. */
+  planSteps?: readonly FfiStepRow[] | undefined;
+  /** The paired entry's planned steps, drawn only when `planSteps` is empty. */
+  plannedSteps?: readonly FfiWeekPlanStep[] | undefined;
 }
+
+const NO_BESTS: readonly FfiActivityBest[] = [];
+const NO_STEPS: readonly FfiStepRow[] = [];
 
 export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   activity,
@@ -244,6 +258,9 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   onPointSelect,
   onInteractionChange,
   trailing,
+  bestEfforts = NO_BESTS,
+  planSteps = NO_STEPS,
+  plannedSteps,
 }: ActivityChartsSectionProps) {
   const { t } = useTranslation();
   const pageScroll = usePagerPageScrollProps();
@@ -716,6 +733,13 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
             ) : null}
 
             <ActivityNotificationClaim claim={notificationClaim} />
+
+            <ActivityPlanSteps steps={planSteps} swim={isSwimmingActivity(sport)} isDark={isDark} />
+            {planSteps.length === 0 && plannedSteps ? (
+              <ActivityPlannedSteps steps={plannedSteps} isDark={isDark} />
+            ) : null}
+
+            <ActivityBestEfforts bests={bestEfforts} isDark={isDark} />
 
             {hiddenCount > 0 ? (
               <Button

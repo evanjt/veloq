@@ -58,9 +58,15 @@ export function methodFields(schema, method) {
     for (const name of sortedKeys(record.properties)) {
       const property = record.properties[name];
       const { inner } = resolve(property);
-      const text = [property?.description, inner?.description, definition(property)?.def?.description];
+      const text = [
+        property?.description,
+        inner?.description,
+        definition(property)?.def?.description,
+      ];
       const doc = text.find((t) => typeof t === 'string');
-      const unit = [property?.unit, inner?.unit, inner?.items?.unit].find((u) => typeof u === 'string');
+      const unit = [property?.unit, inner?.unit, inner?.items?.unit].find(
+        (u) => typeof u === 'string'
+      );
       out.push({
         name,
         depth,

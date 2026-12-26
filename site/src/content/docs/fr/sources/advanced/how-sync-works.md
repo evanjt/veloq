@@ -3,8 +3,10 @@ title: Comment fonctionne la synchronisation
 description: Ce que chaque source récupère, jusqu'où elle remonte, à quelle fréquence elle redemande, et ce qui l'arrête.
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ Chaque source apporte ses données à sa façon. Aucune n'a besoin d'un serveur 
 Une synchronisation tourne sur le téléphone et rend compte par un état que l'appli lit. Elle a des étapes, et chacune est indépendante : si une requête échoue, les autres stockent quand même ce qu'elles ont reçu. Un refus de ta connexion met fin à l'exécution, puisqu'aucune étape suivante ne pourrait réussir.
 
 L'étape des activités récupère les {{fact sync.activityDays}} derniers jours par défaut, et demander une période plus ancienne élargit la fenêtre. Le bien-être arrive par requêtes de {{fact sync.wellnessDays}} jours, et remonte jusqu'à ton activité stockée la plus ancienne.
+
+L'étape du calendrier lit {{fact sync.calendarDaysBack}} jours en arrière et {{fact sync.calendarDaysOn}} jours en avant, en détail, à chaque synchronisation, pour qu'un appariement ou une modification faits sur intervals.icu arrivent sur le téléphone. Une fois par jour, ou quand tu actualises le calendrier, un index plus léger de tout le calendrier trouve les événements hors de cette fenêtre. Un événement disparu est gardé, et n'est plus dessiné à venir. Avec **{{label planExchange.switch}}** activé, une passe envoie ensuite ce qui est dû et relit ce qui a changé. Voir [échanger les plans](../../exchanging-plans/).
 
 Les cinq activités les plus récentes sont préparées en premier, avec leur détail, leur tracé et leurs intervalles, pour que tu puisses ouvrir n'importe laquelle sans réseau dès que le premier écran s'affiche.
 

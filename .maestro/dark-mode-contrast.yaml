@@ -107,7 +107,7 @@ tags:
       id: "section-row-.*"
     timeout: 30000
 - tapOn:
-    id: "section-row-.*"
+    id: "section-row-0"
 - extendedWaitUntil:
     visible:
       id: "section-detail-screen"

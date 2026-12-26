@@ -480,3 +480,297 @@ fn a_development_backups_recorded_line_restores_as_its_pair() {
     assert_eq!(pairs[0].entry.as_deref(), Some(copy.id.as_str()));
     assert_eq!(pairs[0].origin, FfiPairOrigin::Recording);
 }
+
+fn done_ride(id: &str, day: &str, seconds: u32, metres: f64, load: Option<f64>) -> ActivityMetrics {
+    ActivityMetrics {
+        moving_time: seconds,
+        distance: metres,
+        training_load: load,
+        ..ride(id, day, id)
+    }
+}
+
+fn done_lift(id: &str, day: &str) -> ActivityMetrics {
+    ActivityMetrics {
+        sport_type: "WeightTraining".into(),
+        distance: 0.0,
+        moving_time: 3_000,
+        ..ride(id, day, id)
+    }
+}
+
+fn stored_sets(engine: &PersistentEngine, id: &str, sets: &[(u16, u16, f64)]) {
+    let sets: Vec<crate::fit::FitExerciseSet> = sets
+        .iter()
+        .enumerate()
+        .map(|(order, (category, reps, kg))| crate::fit::FitExerciseSet {
+            set_order: order as u32,
+            exercise_category: *category,
+            exercise_name: None,
+            set_type: crate::fit::STORED_ACTIVE,
+            repetitions: Some(*reps),
+            weight_kg: (*kg > 0.0).then_some(*kg),
+            duration_secs: None,
+            start_time: None,
+            corrected_from: None,
+            side: None,
+        })
+        .collect();
+    engine.store_exercise_sets(id, &sets).unwrap();
+}
+
+fn lift_of(
+    exercises: &[(u16, u32, u32, f64)],
+) -> Vec<crate::persistence::strength_sessions::SessionExercise> {
+    use crate::persistence::strength_sessions::{SessionExercise, SessionSet};
+    exercises
+        .iter()
+        .map(|(category, count, reps, kg)| SessionExercise {
+            exercise_category: *category,
+            exercise_name: None,
+            sets: vec![
+                SessionSet {
+                    reps: Some(*reps),
+                    weight_kg: (*kg > 0.0).then_some(*kg),
+                    ..SessionSet::default()
+                };
+                *count as usize
+            ],
+            ..Default::default()
+        })
+        .collect()
+}
+
+fn seconds(value: f64) -> BesideFigureWire {
+    figure(FfiBesideFigureKind::Seconds, Some(value))
+}
+
+fn metres(value: f64) -> BesideFigureWire {
+    figure(FfiBesideFigureKind::Metres, Some(value))
+}
+
+fn figure(kind: FfiBesideFigureKind, value: Option<f64>) -> BesideFigureWire {
+    BesideFigureWire {
+        kind,
+        value,
+        source: None,
+        sets: Vec::new(),
+    }
+}
+
+fn sets_figure(sets: &[(u32, f64)]) -> BesideFigureWire {
+    BesideFigureWire {
+        sets: sets
+            .iter()
+            .map(|(reps, kg)| BesideSetWire {
+                reps: Some(*reps),
+                weight_kg: (*kg > 0.0).then_some(*kg),
+                duration_secs: None,
+                warm_up: false,
+            })
+            .collect(),
+        ..figure(FfiBesideFigureKind::Sets, None)
+    }
+}
+
+/// A load as the rows name it: from the calendar's source, or blank when no
+/// source supplies the calendar.
+fn load(value: f64) -> BesideFigureWire {
+    match crate::persistence::week_plan::load_source_name() {
+        Some(source) => BesideFigureWire {
+            source: Some(source),
+            ..figure(FfiBesideFigureKind::Load, Some(value))
+        },
+        None => figure(FfiBesideFigureKind::Blank, None),
+    }
+}
+
+fn blank() -> BesideFigureWire {
+    figure(FfiBesideFigureKind::Blank, None)
+}
+
+/// The entry's rows from the week screen, which must be the Plan screen's
+/// rows for the same entry.
+fn beside_of_entry(engine: &PersistentEngine, key: &str) -> BesideDoneWire {
+    let screen = week_screen(&engine.db, MONDAY).unwrap();
+    let from_screen = screen
+        .slots
+        .into_iter()
+        .flat_map(|slot| slot.entries)
+        .find(|entry| entry.key == key)
+        .and_then(|entry| entry.beside)
+        .expect("the week screen draws the entry's rows");
+    let from_plan = crate::persistence::week_plan::plan_week(&engine.db, MONDAY, MONDAY)
+        .unwrap()
+        .days
+        .into_iter()
+        .flat_map(|day| day.entries)
+        .find(|entry| entry.key == key)
+        .and_then(|entry| entry.beside)
+        .expect("the plan screen draws the entry's rows");
+    assert_eq!(from_screen, from_plan, "both screens read one answer");
+    from_plan
+}
+
+fn rows_named(beside: &BesideDoneWire) -> Vec<(FfiBesideKind, BesideFigureWire, BesideFigureWire)> {
+    beside
+        .rows
+        .iter()
+        .map(|row| (row.kind, row.planned.clone(), row.done.clone()))
+        .collect()
+}
+
+/// Scenario: an athlete plans a ride and rides it in two parts, rides once
+/// with one part's load missing, and plans a lift they then do differently.
+/// Expected behaviour: the rows sum what was done and leave a figure blank
+/// when a part has no source for it. A strength entry lines its exercises up
+/// by name, marks the one it skipped and the one it added, and a saved lift
+/// edited afterwards changes nothing already planned.
+#[test]
+fn planned_beside_done_reads_the_same_through_the_week_and_plan_screens() {
+    use FfiBesideKind as Kind;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let (oldest, newest) = week_window();
+    let event = |id: u64, day: &str, metres: f64| {
+        let mut row = workout(id, day, None);
+        let mut body: serde_json::Value = serde_json::from_str(&row.2).unwrap();
+        body["moving_time"] = json!(2_700);
+        body["distance"] = json!(metres);
+        body["icu_training_load"] = json!(60);
+        row.2 = body.to_string();
+        row
+    };
+    engine
+        .replace_calendar_events(
+            oldest,
+            newest,
+            &[
+                event(7101, MONDAY, 40_000.0),
+                event(7102, TUESDAY, 40_000.0),
+            ],
+        )
+        .unwrap();
+    engine
+        .set_activity_metrics(vec![
+            done_ride("i601", MONDAY, 1_200, 15_000.0, Some(30.0)),
+            done_ride("i602", MONDAY, 1_620, 20_000.0, Some(35.0)),
+            done_ride("i603", TUESDAY, 1_200, 15_000.0, Some(30.0)),
+            done_ride("i604", TUESDAY, 1_620, 20_000.0, None),
+            done_lift("i605", "2026-01-07"),
+        ])
+        .unwrap();
+    for (id, event) in [
+        ("i601", "7101"),
+        ("i602", "7101"),
+        ("i603", "7102"),
+        ("i604", "7102"),
+    ] {
+        write(&engine, assign(id, FfiPlanOwner::Source, event));
+    }
+
+    let split = beside_of_entry(&engine, "7101");
+    assert!(split.show_planned);
+    assert_eq!(
+        rows_named(&split),
+        [
+            (Kind::Time, seconds(2_700.0), seconds(2_820.0)),
+            (Kind::Distance, metres(40_000.0), metres(35_000.0)),
+            (Kind::Load, load(60.0), load(65.0)),
+        ],
+        "ride 45 against 20 and 27 minutes"
+    );
+
+    let missing = beside_of_entry(&engine, "7102");
+    let (_, _, done_load) = rows_named(&missing).pop().unwrap();
+    assert_eq!(
+        done_load,
+        blank(),
+        "one part with no load leaves the total blank"
+    );
+
+    let upper = engine
+        .save_strength_draft(
+            None,
+            "Upper",
+            lift_of(&[(28, 3, 5, 100.0), (23, 3, 8, 60.0), (19, 3, 6, 0.0)]),
+            vec![],
+            100,
+        )
+        .unwrap()
+        .id;
+    let entry = apply(
+        &engine.db,
+        WeekPlanCommand::Add {
+            draft: WeekPlanDraft {
+                week: MONDAY.into(),
+                day: Some("2026-01-07".into()),
+                sport: "WeightTraining".into(),
+                saved_workout_id: Some(upper.clone()),
+                ..WeekPlanDraft::default()
+            },
+        },
+        100,
+    )
+    .unwrap()
+    .after
+    .remove(0);
+    stored_sets(
+        &engine,
+        "i605",
+        &[
+            (28, 5, 100.0),
+            (28, 5, 100.0),
+            (28, 5, 100.0),
+            (19, 6, 0.0),
+            (19, 5, 0.0),
+            (8, 5, 140.0),
+        ],
+    );
+    write(&engine, assign("i605", FfiPlanOwner::Athlete, &entry.id));
+
+    let lifted = beside_of_entry(&engine, &entry.id);
+    assert_eq!(
+        rows_named(&lifted),
+        [
+            (
+                Kind::Exercise,
+                sets_figure(&[(5, 100.0); 3]),
+                sets_figure(&[(5, 100.0); 3])
+            ),
+            (
+                Kind::Exercise,
+                sets_figure(&[(8, 60.0); 3]),
+                figure(FfiBesideFigureKind::Absent, None)
+            ),
+            (
+                Kind::Exercise,
+                sets_figure(&[(6, 0.0); 3]),
+                sets_figure(&[(6, 0.0), (5, 0.0)])
+            ),
+            (
+                Kind::Exercise,
+                figure(FfiBesideFigureKind::Absent, None),
+                sets_figure(&[(5, 140.0)])
+            ),
+            (Kind::Time, blank(), seconds(3_000.0)),
+        ],
+        "squat as planned, row skipped, pull ups short, deadlift added"
+    );
+    let categories: Vec<_> = lifted.rows.iter().map(|row| row.category).collect();
+    assert_eq!(categories, [Some(28), Some(23), Some(19), Some(8), None]);
+
+    engine
+        .save_strength_draft(
+            Some(&upper),
+            "Upper",
+            lift_of(&[(28, 5, 3, 120.0)]),
+            vec![],
+            200,
+        )
+        .unwrap();
+    assert_eq!(
+        beside_of_entry(&engine, &entry.id),
+        lifted,
+        "a saved lift edited afterwards leaves the entry's own copy alone"
+    );
+}

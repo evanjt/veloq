@@ -343,10 +343,10 @@ describe('merge sheet keep direction', () => {
     expect(screen.queryByText('1287m')).toBeNull();
   });
 
-  it('counts each section in traversals', async () => {
+  it('counts each section in times crossed', async () => {
     await openMerge([OTHER]);
-    expect(screen.getByText(/5 traversals/)).toBeTruthy();
-    expect(screen.getByText(/2 traversals/)).toBeTruthy();
+    expect(screen.getByText(/5 times/)).toBeTruthy();
+    expect(screen.getByText(/2 times/)).toBeTruthy();
   });
 
   it('draws every sport of each section', async () => {

@@ -61,7 +61,7 @@ pub(crate) fn next_stoppable_run() -> u64 {
 /// A run held in its slot for as long as the work lasts, however it ends.
 pub(super) struct RunSlot<L: 'static> {
     slot: &'static std::sync::Mutex<StoppableRun<L>>,
-    run: u64,
+    pub(super) run: u64,
 }
 
 impl<L> RunSlot<L> {

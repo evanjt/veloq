@@ -3,7 +3,7 @@ title: Rust en plaatjes
 description: Hoe een rusttijd wordt gekozen en geteld in een live krachttraining, hoe een vergeten training wordt opgemerkt en hoe Veloq plaatjes kiest voor een gewicht.
 sidebar:
   order: 3
-translatedFrom: 251eb4acbe1f4fec9b62283f812b4f8e8abf49ba
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -12,12 +12,12 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -59,11 +59,11 @@ Oefeningen in een superset of circuit wisselen set voor set af. De rust wacht to
 
 ### Een training die je vergat
 
-Als er {{fact recording.forgottenHours}} uur voorbij is sinds de laatste van de start, de laatst afgevinkte set en het begin van een rust, vraagt Veloq **{{label strength.recorder.forgottenTitle}}** (de dubbele accolades staan voor de tijd die het noemt), zodat een training die blijft doorlopen geen hele dag opneemt.
+Als er {{fact recording.forgottenHours}} uur voorbij is sinds de laatste van de start, de laatst afgevinkte set en het begin van een rust, stopt Veloq de training op dat laatste moment, zodat een training die blijft doorlopen geen hele dag opneemt. Hij slaat zichzelf {{fact recording.assumedSaveHours}} uur na dat moment op, nooit terwijl zijn overzicht op het scherm staat.
 
 ### Het rustsignaal
 
-Het einde van een rust is een gewone geplande melding met de titel **{{label strength.nowBar.restOver}}** en het standaardgeluid van het systeem. Zolang de app leeft, toont een timer het signaal zelf in plaats van de geplande melding. Meldingen moeten daarvoor zijn toegestaan.
+Het einde van een rust is een gewone geplande melding met de titel **{{label strength.nowBar.restOver}}** en het standaardgeluid van het systeem. Zolang de app leeft, toont een timer het signaal zelf in plaats van de geplande melding. Meldingen moeten daarvoor zijn toegestaan. Het signaal gaat weg als de volgende set begint, en als de training is afgerond, opgeslagen of weggegooid.
 
 Het systeem bepaalt het precieze moment waarop het een geplande melding aflevert, en Android kan er een te laat afleveren. Veloq heeft dit alleen op een emulator gemeten, niet op een telefoon, dus zie het signaal als een seintje en niet als een stopwatch.
 

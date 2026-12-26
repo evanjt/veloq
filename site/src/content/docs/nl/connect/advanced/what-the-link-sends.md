@@ -3,7 +3,7 @@ title: "Wat de koppeling verstuurt"
 description: "Wat er tussen je telefoon en een computer gaat, wat elke helper onderweg kan zien en wat een gekoppeld apparaat mag doen."
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -65,7 +65,7 @@ Een telefoon en een computer op hetzelfde netwerk kunnen verbinden zonder de rel
 
 Een gekoppelde browser houdt een eigen kopie en kan de telefoon vragen te sturen wat er veranderd is, ook als Veloq niet open is. Dat is een push, en de worker houdt de weksleutel en het pushtoken van de telefoon zolang de koppeling duurt. Hij beperkt een koppeling tot twee stille wekberichten per minuut en zes per uur, en één zichtbaar wekbericht per dag, een melding waarop je tikt. Een push wacht hooguit een minuut op de telefoon.
 
-De telefoon antwoordt een paar seconden, en leest alleen. Schrijven vraagt dat Veloq voor je neus staat, want een wijziging over de koppeling moet er een zijn die je kunt zien. Een schrijfactie terwijl de telefoon vergrendeld is wordt geweigerd, en de pagina zegt dat je Veloq op je telefoon moet openen.
+De telefoon antwoordt een paar seconden, en leest alleen. Schrijven vraagt dat Veloq voor je neus staat, want een wijziging over de koppeling moet er een zijn die je kunt zien. Een schrijfactie terwijl de telefoon vergrendeld is wordt geweigerd, en de pagina zegt dat je Veloq op je telefoon moet openen. Zolang een computer verbonden is, blijft het scherm van de telefoon aan.
 
 ## Wat een gekoppeld apparaat mag doen
 

@@ -3,13 +3,13 @@ title: 数据源
 description: 你的活动和每日数据从哪里来，以及两个数据源有相同内容时 Veloq 怎么处理。
 sidebar:
   order: 2
-translatedFrom: 6925feb23a66eaa07b3305eebf31d1189a5e96f9
+translatedFrom: 968a4fe401296a078d1defea682961795825cfc0
 claims:
   - says: A library is filled from intervals.icu, a Garmin key, imported files, activities recorded on the phone, Health Connect and Apple Health, and removing a source keeps what it brought.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
 ---
 
-Veloq 把你的资料库放在手机上。填充它的东西叫**数据源**：intervals.icu 账号、Garmin 密钥、你导入的活动文件、你在手机上录制的活动，或者手机自带的健康存储。你可以同时有好几个。
+Veloq 把你的资料库放在手机上。填充它的东西叫**数据源**：intervals.icu 账号、Garmin 密钥、你导入的活动文件、你在手机上录制的活动、用数据线连接的手表，或者手机自带的健康存储。你可以同时有好几个。
 
 你的数据源列在账号页面的 **{{label sources.title}}** 下，那里的 **{{label feed.emptyLibrary.addSource}}** 可以再添加一个。选择某个数据源会打开它自己的页面。
 
@@ -20,6 +20,7 @@ Veloq 把你的资料库放在手机上。填充它的东西叫**数据源**：i
 - [文件和完整导出](files-and-whole-exports/)
 - [intervals.icu](intervals-icu/)
 - [Garmin](garmin/)
+- [用数据线连接的 Garmin 手表](garmin-watch-cable/)
 - [Apple Health](apple-health/)
 - [Health Connect](health-connect/)
 - [移除数据源](removing-a-source/)

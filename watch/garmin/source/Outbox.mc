@@ -11,6 +11,9 @@ class Outbox {
     // A lift of 30 sets makes about 60 events. Past this the phone has been away so long that
     // the saved file is what fills the gap.
     static const LIMIT = 120;
+    // Room kept past the presses for the timer's words, so a full outbox still takes a pause and a
+    // resume. The stop is never refused.
+    static const TIMER_RESERVE = 20;
 
     var items as Array = [];
     // When each was last sent, null for not yet.
@@ -23,8 +26,18 @@ class Outbox {
 
     function size() as Number { return items.size(); }
 
+    // Whether a press of the athlete's has room, which the field asks before it moves the place.
+    function roomForPress() as Boolean { return items.size() < LIMIT - TIMER_RESERVE; }
+
     function add(event as Array) as Boolean {
-        if (items.size() >= LIMIT) { return false; }
+        var meaning = event[Lift.EV_MEANING];
+        if ("stop".equals(meaning)) {
+            // The end of the session is the one word that is always kept.
+        } else if ("pause".equals(meaning) || "resume".equals(meaning)) {
+            if (items.size() >= LIMIT) { return false; }
+        } else if (!roomForPress()) {
+            return false;
+        }
         items.add(event);
         sentAt.add(null);
         return true;
@@ -70,6 +83,16 @@ class Outbox {
             if (id.equals(event[Lift.EV_ID]) && "stop".equals(event[Lift.EV_MEANING])) { return true; }
         }
         return false;
+    }
+
+    // The events waiting for the session, in the order made.
+    function eventsOf(id as String) as Array {
+        var found = [];
+        for (var i = 0; i < items.size(); i++) {
+            var event = items[i] as Array;
+            if (id.equals(event[Lift.EV_ID])) { found.add(event); }
+        }
+        return found;
     }
 
     // Every event of the session up to `seq` is in hand.

@@ -346,6 +346,8 @@ where
                         vertical_w_per_kg: portion
                             .climb_rate
                             .map(crate::metrics::vertical_power::watts_per_kg_of_vam),
+                        // The section read stamps pace text for its sport.
+                        pace_text: None,
                     })
                 })
                 .collect();
@@ -438,6 +440,7 @@ where
             estimated: false,
             vam_m_per_h: None,
             vertical_w_per_kg: None,
+            pace_text: None,
         };
         match by_activity
             .iter_mut()

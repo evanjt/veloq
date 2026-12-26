@@ -3,7 +3,7 @@ title: Apple Health
 description: Trainingen en, als je dat kiest, welzijn binnenhalen uit Apple Health op een iPhone.
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Voeg Apple Health toe via de lijst **{{label sources.title}}** op je accountpagi
 ## Welzijn is een tweede schakelaar
 
 Trainingen komen met de bron mee. Welzijn, dus rusthartslag, HRV, slaap, lichaamsgewicht en stappen, is een schakelaar op de pagina van de bron, omdat veel mensen die al van Garmin of intervals.icu krijgen. Met de schakelaar aan is Apple Health een van de bronnen waaruit een welzijnsdag een cijfer kan halen, gerangschikt na intervals.icu, Garmin en Health Connect. [Welk cijfer wint](../advanced/which-figure-wins/) heeft de volgorde.
+
+## Elke leesbeurt is een taak
+
+Zolang Apple Health verbonden is, heeft de takenlijst onder Synchronisatie en downloads een rij die Je gezondheidsgegevens lezen heet. Elke leesbeurt is één run in de geschiedenis ervan, met hoeveel activiteiten hij toevoegde, wijzigde of verwijderde. Mislukt het welzijnsdeel van een leesbeurt nadat de trainingen binnen waren, dan eindigt de run als gedeeltelijk gelukt met de reden, en de pagina van de bron toont dezelfde reden.
 
 ## Een training verwijderen
 

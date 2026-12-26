@@ -113,6 +113,23 @@ pub(super) fn pending(conn: &Connection, list: &[Migration]) -> SqlResult<Vec<us
         .collect())
 }
 
+/// How many leading migrations of `list` the record covers, or `None` for a
+/// file that keeps no record. A build that listed the unshipped migrations in
+/// another order leaves a count that is no prefix of this list, so this is
+/// what the count would be if it were.
+pub(super) fn recorded_prefix(conn: &Connection, list: &[Migration]) -> SqlResult<Option<usize>> {
+    let Some(recorded) = recorded(conn)? else {
+        return Ok(None);
+    };
+    Ok(Some(
+        coverage(&recorded, list)
+            .applied
+            .iter()
+            .take_while(|applied| **applied)
+            .count(),
+    ))
+}
+
 /// Apply each migration in `list[..through]` the file has not, in list order,
 /// in one transaction that records each beside it. A file with no record is
 /// given one from its count first, and `user_version` ends as the number of

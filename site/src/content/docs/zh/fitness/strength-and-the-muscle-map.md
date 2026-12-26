@@ -3,7 +3,7 @@ title: 力量与肌肉图
 description: 力量标签页显示什么，如何读肌肉图、平衡和进步，以及如何修正手表记错的一组动作。
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ claims:
 ## 手表记错了
 
 打开活动，再打开 **{{label activityDetail.tabs.exercises}}**。选中被错误命名的那些组，点 **{{label strength.changeExercise}}**，选择正确的动作。**{{label strength.revertCorrection}}** 可以把它改回去。
+
+在 Veloq 里录制、同时手表也在一起记录的力量训练中，如果某一组的次数或重量与手表文件里的不同，这一组下方会显示手表的数字。点它们就会采用。在你点之前，这一组保留你记录的内容。
 
 ## 器械
 

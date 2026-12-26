@@ -3,7 +3,7 @@ title: Eine Aktivität im Detail
 description: Die Karte hinter dem Sheet, die Tabs darauf, die Statistikkarten und woher jeder Wert kommt.
 sidebar:
   order: 4
-translatedFrom: 07b8343571ac2826c4b171c13dbf20924cb44351
+translatedFrom: fb03e07363bdcaddef42eaf1b1edc093a7e2e8da
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -13,6 +13,8 @@ claims:
     proof: src/features/maps/components/DetailMapLayers.tsx
   - says: Colour by gradient uses steps at 2, 5 and 10 percent, not a smooth ramp.
     proof: src/features/maps/lib/divergingStep.ts
+  - says: The overflow menu in the header holds Edit this screen once the charts have blocks to arrange, as the section, route and fitness screens do.
+    proof: src/features/activity/components/ActivityOverflowMenu.tsx
   - says: The stat cards are load, power, heart rate, cadence, speed, new ground, energy and conditions, and a card whose stream is already drawn as a lane is left out.
     proof: src/features/activity/lib/statListLayout.ts
   - says: When critical speed moves, the pace card of that run or swim gives the step, as the power card does for an eFTP step.
@@ -27,6 +29,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#changes_read
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
+  - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
+    proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
@@ -42,6 +46,8 @@ Die Strecke liegt auf der Karte, und darüber liegt ein Sheet. Das Sheet bleibt 
 {{walk activity-sheet}}
 
 Auf einem Tablet oder in einem ausreichend breiten Fenster liegt das Sheet neben der Karte statt darüber.
+
+Die drei Punkte in der Kopfzeile halten die Aktionen der Aktivität. **{{label layout.editTitle}}** öffnet den Editor für Diagramme, Statistikkarten und Zonen, sobald die Diagramme Blöcke zum Anordnen haben. Siehe [die Bildschirme zu deinen machen](../making-the-screens-yours/).
 
 ## Die Schaltflächen der Karte
 
@@ -72,6 +78,12 @@ Die Tabs für Route und Abschnitte erscheinen bei Aktivitäten mit GPS, und nur 
 
 Eine Aktivität, die eine Benachrichtigung ausgelöst hat, zeigt unter den Statistikkarten auf ihrem Diagramm-Tab **{{label activity.notificationClaim.title}}**. Dort steht die Benachrichtigung so, wie sie gesendet wurde, und die Werte, nach denen sie beurteilt wurde: deine Zeit auf einem Abschnitt gegen die Zeit, die es zu schlagen galt, oder die Watt einer Schwellenstufe. Wenn der Routenabgleich beim Senden der Benachrichtigung noch nicht abgeschlossen war, steht das dort. Eine Aktivität, die keine ausgelöst hat, zeigt nichts.
 
+## Der Plan, dem sie folgte
+
+Eine Aktivität, die Veloq aufgezeichnet hat, während sie einem Plan folgte, zeigt auf ihrem Diagramm-Tab **{{label activityDetail.planSteps.title}}**, eine Zeile pro Schritt in der Reihenfolge des Plans. **{{label activityDetail.planSteps.planned}}** ist die Zeit oder Distanz des Schritts und sein Ziel, wie der Plan es schrieb. **{{label activityDetail.planSteps.done}}** ist, wie lange der Schritt dauerte, und der schlichte Durchschnitt des Datenstroms im Maß des Ziels: Watt, Herzfrequenz oder Tempo. Ein Schritt, den die Aufzeichnung nie erreicht hat, liest **{{label activityDetail.planSteps.notReached}}**. Nichts wird gewertet, abgehakt oder eingefärbt.
+
+Nur eine Aufzeichnung, die ihren Schritten folgte, weiß, wo jeder lag. Jede andere Aktivität mit einem Planeintrag mit Schritten zeigt eine zweite Liste **{{label activityDetail.planSteps.title}}** nur mit den geplanten Schritten des Eintrags, jeweils mit Zeit oder Distanz, und ihre Runden bleiben in ihrer eigenen Liste. Keine Zeile verbindet einen Schritt mit einer Runde, auch wenn die Zahlen zufällig passen.
+
 ## Statistikkarten
 
 Unter den Diagrammen liegen Karten für Trainingsbelastung, Leistung, Herzfrequenz, Trittfrequenz, Geschwindigkeit oder Pace, neues Terrain, Energie und Bedingungen. Eine Karte erscheint, wenn die Aktivität den Wert hat, und eine fällt weg, wenn ihr Datenstrom schon als Spur im Diagramm läuft. Tippe auf eine Karte, um das Sheet dahinter zu öffnen: das Maximum, die Werte daneben und bei der Herzfrequenz die Ruheherzfrequenz und die Variabilität des Tages.
@@ -86,13 +98,20 @@ Einige davon sagen, woher sie kommen:
 
 ## Wo sie liegt
 
-Am Ende des ersten Tabs, unter den Diagrammen oder den Übungen eines Krafttrainings, steht eine Zeile: **{{label activity.places.title}}**. Sie nennt **{{label activity.places.thisPhone}}** und jeden Dienst, der die Aktivität hat, oder das eine, das einen Blick wert ist, etwa **{{label activity.places.status.notUploaded}}**. Tipp darauf für die ganze Geschichte.
+Am Ende des ersten Tabs, unter den Diagrammen oder den Übungen eines Krafttrainings, steht eine Zeile: **{{label activity.places.title}}**. Sie nennt **{{label activity.places.thisPhone}}** und jeden Dienst, der die Aktivität hat, oder das eine, das einen Blick wert ist, etwa **{{label activity.places.status.notUploaded}}**.
+
+{{walk activity-places-row}}
+
+Tipp darauf für die ganze Geschichte.
+
+{{walk activity-places-sheet}}
 
 Die Liste hat eine Zeile pro Ort, und jeder Ort behauptet nur, was Veloq gesehen hat:
 
 - **{{label activity.places.onThisPhone}}** ist deine Bibliothek. Sie sagt, wann die Originaldatei behalten wird und wann Veloq die Aktivität selbst aufgezeichnet hat.
 - **intervals.icu** ist geprüft an dem Tag, an dem seine ganze Liste die Aktivität zuletzt nannte, hochgeladen an dem Tag, an dem es einen Upload zurückgelesen hat, oder nicht mehr da ab dem Tag, an dem Veloq bemerkt hat, dass sie die Liste verlassen hat. Eine Kopie unter einem anderen Konto sagt nichts über jetzt.
 - **Garmin** ist gelesen an dem Tag, an dem Veloq es gelesen hat. Eine Aktivität, die intervals.icu von Garmin bekam, sagt, dass sie von Garmin kam, was nicht dasselbe ist, wie heute in Garmin zu sein.
+- **{{label activity.places.watch.name}}** ist eine Garmin-Uhr am Kabel, gelesen an dem Tag, an dem Veloq sie gelesen hat, oder jetzt, solange sie angeschlossen ist. Siehe [Eine Garmin-Uhr am Kabel](../../sources/garmin-watch-cable/).
 - **Health Connect**, **Apple Health** und **{{label activity.places.files}}** sagen, wann sie gelesen wurden.
 
 Unter jedem Ort steht, was er beigetragen hat, etwa die Karte, die Diagramme, die Runden oder die Sätze. Ein Ort, der nichts beigetragen hat, bekommt nichts gutgeschrieben, also wird die Herzfrequenz nur genannt, wenn eine Quelle für sie erfasst wurde.

@@ -28,6 +28,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#changes_read
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
+  - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
+    proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
@@ -75,6 +77,12 @@ The route and sections tabs appear for activities with GPS, and only with route 
 
 An activity that produced a notification shows, under the stat cards on its charts tab, **{{label activity.notificationClaim.title}}**. It holds the notification as it was sent and the figures it was judged on: your time on a section against the time to beat, or the watts of a threshold step. If the route match had not settled when the notification was sent, it says so. An activity that produced none shows nothing.
 
+## The plan it followed
+
+An activity Veloq recorded while following a plan shows **{{label activityDetail.planSteps.title}}** on its charts tab, one row a step in the plan's order. **{{label activityDetail.planSteps.planned}}** is the step's time or distance and its target as the plan wrote it. **{{label activityDetail.planSteps.done}}** is how long the step lasted and the plain average of the stream in the target's measure: watts, heart rate or pace. A step the recording never got to reads **{{label activityDetail.planSteps.notReached}}**. Nothing is scored, ticked or coloured.
+
+Only a recording that followed its steps knows where each one was. Any other activity that has a plan entry with steps shows a second **{{label activityDetail.planSteps.title}}** list of just the entry's planned steps, with each one's time or distance, and its laps stay in their own list. No row joins a step to a lap, even when the counts happen to match.
+
 ## Stat cards
 
 Under the charts sit cards for training load, power, heart rate, cadence, speed or pace, new ground, energy and conditions. A card appears when the activity has the figure, and one is left out when its stream is already a lane in the chart. Tap a card for the sheet behind it: the maximum, the figures that sit beside it, and for heart rate the resting heart rate and variability of that day.
@@ -89,13 +97,20 @@ A few of them say where they came from:
 
 ## Where it is
 
-At the foot of the first tab, the charts or the exercises of a lift, sits one row: **{{label activity.places.title}}**. It reads **{{label activity.places.thisPhone}}** and every service that holds the activity, or the one thing worth a look, such as **{{label activity.places.status.notUploaded}}**. Tap it for the whole story.
+At the foot of the first tab, the charts or the exercises of a lift, sits one row: **{{label activity.places.title}}**. It reads **{{label activity.places.thisPhone}}** and every service that holds the activity, or the one thing worth a look, such as **{{label activity.places.status.notUploaded}}**.
+
+{{walk activity-places-row}}
+
+Tap it for the whole story.
+
+{{walk activity-places-sheet}}
 
 The list has one line per place, and each place claims only what Veloq saw:
 
 - **{{label activity.places.onThisPhone}}** is your library. It says when the original file is kept, and when Veloq recorded the activity itself.
 - **intervals.icu** is checked on the day its whole list last named the activity, uploaded on the day it read an upload back, or no longer there from the day Veloq noticed it left the list. A copy under another account says nothing about now.
 - **Garmin** is read on the day Veloq read it. An activity intervals.icu got from Garmin says it came from Garmin, which is not the same as being in Garmin today.
+- **{{label activity.places.watch.name}}** is a Garmin watch on a cable, read on the day Veloq read it, or on it now while it is plugged in. See [a Garmin watch on a cable](../../sources/garmin-watch-cable/).
 - **Health Connect**, **Apple Health** and **{{label activity.places.files}}** say when they were read.
 
 Under each place is what it gave, such as the map, the charts, the laps or the sets. A place that gave nothing is credited with nothing, so heart rate is named only when a source was recorded for it.

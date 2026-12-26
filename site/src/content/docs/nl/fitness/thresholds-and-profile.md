@@ -3,7 +3,7 @@ title: Drempels en profiel
 description: Waar je FTP, hartslagen en zones vandaan komen, van wie het cijfer telt en wat er staat als niemand er een gaf.
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloq neemt deze uit je bronnen. Je typt ze niet in Veloq. Open **{{label thresh
 {{walk settings-thresholds}}
 
 Open bovenaan de pagina **{{label thresholds.changes.title}}** voor een gedateerde lijst van elke wijziging van je FTP, drempelhartslag, maximale hartslag en drempeltempo, per sport gegroepeerd en met de nieuwste eerst. Een wijziging opent de activiteit die hem als eerste droeg. Als sommige activiteiten niet zijn gedownload, zegt de lijst dat eerdere wijzigingen kunnen ontbreken.
+
+De eerste activiteit die wordt gescoord tegen een gewijzigde FTP, drempelhartslag of maximale hartslag zegt dat onder **{{label activity.places.changes.scored.title}}** in zijn blad **{{label activity.places.title}}**. Het geeft het cijfer en het cijfer ervoor, en verder niets.
 
 ## Wat erop staat
 

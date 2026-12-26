@@ -44,7 +44,7 @@ describe('fitness layout', () => {
       'thresholds',
       'decoupling',
     ]);
-    expect(fitnessBlocksOnPage(DEFAULT, 'trends')).toEqual(['trends', 'season']);
+    expect(fitnessBlocksOnPage(DEFAULT, 'trends')).toEqual(['volume', 'trends', 'season']);
   });
 
   it('follows a reordered layout within a page', () => {
@@ -71,7 +71,7 @@ describe('fitness layout', () => {
     );
 
     expect(fitnessBlocksOnPage(hidden, 'fitness')).toEqual(['chart']);
-    expect(fitnessBlocksOnPage(hidden, 'trends')).toEqual(['season']);
+    expect(fitnessBlocksOnPage(hidden, 'trends')).toEqual(['volume', 'season']);
     expect(hiddenFitnessBlocks(hidden)).toBe(2);
     expect(hiddenFitnessBlocks(DEFAULT)).toBe(0);
   });
@@ -91,11 +91,11 @@ describe('fitness layout', () => {
     ]);
   });
 
-  it('names every block the engine registry has, and leaves the volume block out of the editor until it has a card', () => {
+  it('names every block the engine registry has, and offers the volume card in the editor', () => {
     expect(Object.keys(LAYOUT_BLOCK_LABEL_KEYS.fitness).sort()).toEqual(
       DEFAULT.map((b) => b.id).sort()
     );
-    expect(editableFitnessBlocks(DEFAULT).map((b) => b.id)).not.toContain('volume');
+    expect(editableFitnessBlocks(DEFAULT).map((b) => b.id)).toContain('volume');
   });
 
   it('leaves the wellness card out of a library with no wellness source, and counts it hidden by nobody', () => {
@@ -115,9 +115,7 @@ describe('fitness layout', () => {
     expect(editableFitnessBlocks(DEFAULT, { wellness: false }).map((b) => b.id)).not.toContain(
       'wellness'
     );
-    expect(editableFitnessBlocks(DEFAULT, { wellness: true })).toEqual(
-      DEFAULT.filter((b) => b.id !== 'volume')
-    );
+    expect(editableFitnessBlocks(DEFAULT, { wellness: true })).toEqual(DEFAULT);
   });
 
   it('leaves the fitness chart off a library whose sources bring no fitness, keeping the other cards', () => {

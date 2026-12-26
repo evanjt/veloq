@@ -3,7 +3,7 @@ title: "Demo"
 description: "Przykładowa biblioteka do oglądania, zanim gdziekolwiek się zalogujesz, i jak z niej wyjść."
 sidebar:
   order: 3
-translatedFrom: 77d39d5a8a610824cb27401eb505d4805e68c229
+translatedFrom: 14ad99d269392653f74c420578ae50c2167b2ff9
 claims:
   - says: The demo is seeded from sample activities bundled in the app, with no credential and no network to a provider.
     proof: src/shared/app/seedDemoEngine.ts
@@ -27,7 +27,7 @@ To sposób, żeby zobaczyć aplikację. Nie używa konta i nie rozmawia z żadny
 
 To nie jest piaskownica na twoje własne dane. Jeśli na telefonie jest już biblioteka z prawdziwymi aktywnościami, uruchomienie dema najpierw poprosi o potwierdzenie, bo zastępuje tę bibliotekę. Powiedz nie, a nic się nie zmieni.
 
-Dopóki działa, oznacza je baner **{{label demo.banner}}**, z przyciskiem **{{label demo.signIn}}** na chwilę, gdy będziesz gotowy.
+Dopóki działa, oznacza je baner **{{label demo.banner}}**, z przyciskiem **{{label settings.leaveDemo}}** na chwilę, gdy będziesz gotowy.
 
 ## Wychodzenie
 

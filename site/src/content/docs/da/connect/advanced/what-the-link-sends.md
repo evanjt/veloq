@@ -3,7 +3,7 @@ title: Hvad linket sender
 description: Hvad der krydser mellem din telefon og en computer, hvad hver hjælper på vejen kan se, og hvad en koblet enhed må gøre.
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -65,7 +65,7 @@ En telefon og en computer på ét netværk kan forbinde helt uden relæet, og fo
 
 En koblet browser beholder sin egen kopi og kan bede telefonen sende, hvad der er ændret, også når Veloq ikke er åben. Det er et push, og arbejderen holder opvågningsnøglen og telefonens push-token, så længe linket varer. Den begrænser et link til to stille opvågninger i minuttet og seks i timen og én synlig opvågning, en notifikation, du trykker på, om dagen. Et push venter højst et minut på telefonen.
 
-Telefonen svarer i nogle få sekunder og læser kun. Skrivninger kræver, at Veloq er foran dig, da en ændring over linket skal være en, du kan se. En skrivning, mens telefonen er låst, afvises, og siden siger, at du skal åbne Veloq på din telefon.
+Telefonen svarer i nogle få sekunder og læser kun. Skrivninger kræver, at Veloq er foran dig, da en ændring over linket skal være en, du kan se. En skrivning, mens telefonen er låst, afvises, og siden siger, at du skal åbne Veloq på din telefon. Mens en computer er forbundet, forbliver telefonens skærm tændt.
 
 ## Hvad en koblet enhed må
 

@@ -519,6 +519,7 @@ fn backfill(dir: &TempDir, kill_after: Option<usize>) -> PersistentEngine {
 /// section's birth is explained by the records of its cut.
 #[test]
 fn a_backfill_run_by_run_ends_where_one_detect_of_its_rides_ends() {
+    let _serial = crate::test_globals::serial_global_state();
     let reference = TempDir::new().expect("tempdir");
     let chunked = TempDir::new().expect("tempdir");
     let reference = one_detect(&reference);
@@ -598,6 +599,7 @@ fn a_backfill_run_by_run_ends_where_one_detect_of_its_rides_ends() {
 /// so the end is the same as an uninterrupted backfill's.
 #[test]
 fn a_backfill_killed_mid_way_resumes_the_same_ingest() {
+    let _serial = crate::test_globals::serial_global_state();
     let reference = TempDir::new().expect("tempdir");
     let killed = TempDir::new().expect("tempdir");
     let reference = one_detect(&reference);
@@ -612,6 +614,7 @@ fn a_backfill_killed_mid_way_resumes_the_same_ingest() {
 /// closes after it.
 #[test]
 fn an_ingest_closes_only_once_every_stored_ride_is_detected() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = TempDir::new().expect("tempdir");
     let (mut engine, _, mut stored) = seeded(&dir);
     engine.ingest_download_started();
@@ -675,6 +678,7 @@ fn outgoing_of(
 /// held line already that long and writes nothing.
 #[test]
 fn an_extended_line_is_adopted_into_the_ledger_once() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = TempDir::new().expect("tempdir");
     let (mut engine, _, _) = seeded(&dir);
     let id = corridor_id(&engine);
@@ -721,6 +725,7 @@ fn an_extended_line_is_adopted_into_the_ledger_once() {
 /// the passes before the write and carries the records then held.
 #[test]
 fn an_adopted_line_names_the_activities_it_holds() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = TempDir::new().expect("tempdir");
     let (mut engine, _, _) = seeded(&dir);
     let id = corridor_id(&engine);
@@ -773,6 +778,7 @@ fn an_adopted_line_names_the_activities_it_holds() {
 /// Expected behaviour: nothing is written, no recut row and no version.
 #[test]
 fn an_unchanged_line_is_never_recorded_as_adopted() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = TempDir::new().expect("tempdir");
     let (engine, _, _) = seeded(&dir);
     let id = corridor_id(&engine);
@@ -809,6 +815,7 @@ fn ledger_run_keys(engine: &PersistentEngine) -> Vec<Option<String>> {
 /// rows the detect before it wrote name that detect, and none names no run.
 #[test]
 fn the_runs_of_one_download_are_one_run_that_every_row_they_left_names() {
+    let _serial = crate::test_globals::serial_global_state();
     use crate::persistence::job_runs::{BackgroundJob, run_keys_of};
     let dir = TempDir::new().expect("tempdir");
     let (mut engine, _, mut stored) = seeded(&dir);
@@ -940,6 +947,7 @@ fn arrived_of(engine: &PersistentEngine, run: &CountedRun) -> (u32, Vec<String>)
 /// names as arrived.
 #[test]
 fn a_detection_run_counts_the_ledger_rows_it_wrote_and_the_rides_that_arrived() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = TempDir::new().expect("tempdir");
     let (mut engine, _, mut stored) = seeded(&dir);
     engine.ingest_download_started();

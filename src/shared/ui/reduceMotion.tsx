@@ -18,7 +18,7 @@ import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 
 import { NavigationContext } from 'expo-router/react-navigation';
 
-import { motionPresets } from '@/theme/motion';
+import { motionPresets } from '@/theme';
 
 // Null until the first read answers.
 let setting: boolean | null = null;

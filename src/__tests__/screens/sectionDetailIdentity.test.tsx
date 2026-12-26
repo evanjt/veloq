@@ -371,6 +371,7 @@ function mockRoutes() {
     DataRangeFooter: component,
     DetailFallback: component,
     SectionOverflowMenu: () => null,
+    SectionWaitingNotice: () => null,
     SectionContentArea: (props: {
       children?: unknown;
       performance: {

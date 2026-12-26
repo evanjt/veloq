@@ -3,7 +3,7 @@ title: 读懂一个路段
 description: 路段页面上的用时是什么意思，以及为什么有些被标成估计值。
 sidebar:
   order: 3
-translatedFrom: fd27476e682fe477973a2efed1ccaa3277e45433
+translatedFrom: af4f7f3c366cedc5786e211acf7e4d74da480c32
 claims:
   - says: Every pass is timed between two gates, one across the start of the section and one across the end.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A pass that is further from a gate than the matcher's slack has no time and is never ranked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
+  - says: The page says why an end stops where it does from the reason the last detect kept nearest that end, and draws no line for an end with none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ledger_details.rs#end_reasons
 ---
 
 路段的页面，是你每一次经过它的用时列表，按顺序排好。
@@ -33,6 +35,10 @@ Veloq 会在路段的起点横跨道路画一条线，在终点再画一条。�
 
 从没有靠近计时线的活动没有用时。它仍然算作一次经过，但不参与排名。
 
+## 它从哪里开始、到哪里结束
+
+当你的许多活动在路段的某一端开始或结束时，页面会说明：这一段上有多少活动在那里开始或结束，有多少继续往前，往外延伸的路段只隔一次点按。路段只有在足够多的行驶继续往前时，才会终止在这样的地方，所以更多的行驶继续往前之后，可能会有一条更长的线。规则见[路段是怎么找到的](../advanced/how-sections-are-found/)。没有记录原因的一端不显示这一行，你命名、固定或手绘的路段也一样，直到之后的一次检测保留了原因。
+
 ## 最佳成绩
 
 页面按每个方向列出最快的 {{fact sections.bestEfforts}} 次成绩。反方向骑一个路段是另一个单独的列表，因为上坡和下坡不是同一个坡。
@@ -44,6 +50,10 @@ Veloq 会在路段的起点横跨道路画一条线，在终点再画一条。�
 趋势说明最近的几次成绩与之前相比如何。有六次或更多成绩时，它拿最近三次的中位数与之前三次的中位数比较。有三到五次时，它拿最近一次与第一次比较。少于三次时它什么也不说，因为两个点不构成趋势。 <!-- figure: the sentence counts efforts, not a constant -->
 
 页面读取你所选范围内的成绩，句子里会写出被比较的最早那次成绩所在的月份，比如“回到 2025 年 12 月”。洞察里该路段的卡片也这样往回数，但止于最近一次成绩之前的 {{fact routes.trendReachDays}} 天，所以多年前骑了很多次、这个月只骑一次的路段，不会因为那几年的成绩就被说成更快了。
+
+## 细小的重画
+
+检测器有时会重画路段的线，而地面几乎没有变动。历史不会把这些逐条列出。它把连续的一批折叠成一条淡色的行，写出这一批所跨的日期，数出重画的次数，并说明地面没有变。它只会讲述那些改动了地面或某一端的重画。
 
 ## 置信度
 

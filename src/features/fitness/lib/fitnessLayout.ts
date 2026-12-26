@@ -1,4 +1,4 @@
-import type { FfiLayoutBlock } from 'veloqrs';
+import type { FfiLayoutBlock, FfiSportHeld } from 'veloqrs';
 
 import type { FitnessPlace } from '@/shared/app/fitnessEntry';
 
@@ -12,6 +12,7 @@ const BLOCK_PAGE = {
   performance: 'performance',
   thresholds: 'performance',
   decoupling: 'performance',
+  volume: 'trends',
   trends: 'trends',
   season: 'trends',
 } as const satisfies Record<string, FitnessPlace>;
@@ -22,10 +23,30 @@ function isFitnessBlock(id: string): id is FitnessBlock {
   return Object.hasOwn(BLOCK_PAGE, id);
 }
 
-/** Which cards a library can draw: wellness needs a wellness source, the chart a fitness source. */
+/**
+ * Which cards a library can draw: wellness needs a wellness source, the chart a fitness source,
+ * and the zones, curve, thresholds and decoupling cards need the data they read to have been
+ * held, over all time, for some sport. A field left out is held.
+ */
 interface Availability {
   wellness: boolean;
   fitness?: boolean;
+  zones?: boolean;
+  curve?: boolean;
+  thresholds?: boolean;
+  decoupling?: boolean;
+}
+
+/** The cards the engine's all-time answer says the library can draw, for `Availability`. */
+export function heldAvailability(
+  held: readonly FfiSportHeld[]
+): Required<Pick<Availability, 'zones' | 'curve' | 'thresholds' | 'decoupling'>> {
+  return {
+    zones: held.some((sport) => sport.heartRate || sport.power),
+    curve: held.some((sport) => sport.curve),
+    thresholds: held.some((sport) => sport.threshold),
+    decoupling: held.some((sport) => sport.decoupling),
+  };
 }
 
 const ALL_AVAILABLE: Availability = { wellness: true, fitness: true };
@@ -33,14 +54,18 @@ const ALL_AVAILABLE: Availability = { wellness: true, fitness: true };
 function isAvailable(id: string, available: Availability): boolean {
   if (id === 'wellness') return available.wellness;
   if (id === 'chart') return available.fitness ?? true;
+  if (id === 'trends') return available.zones ?? true;
+  if (id === 'performance') return available.curve ?? true;
+  if (id === 'thresholds') return available.thresholds ?? true;
+  if (id === 'decoupling') return available.decoupling ?? true;
   return true;
 }
 
 /**
  * The cards `place` draws: those of the engine's layout that are shown and belong to the page,
  * in the order the engine returned them. An id the app has no card for is skipped, and the
- * wellness card is left out of a library with no wellness source and the chart card of one with
- * no fitness source.
+ * wellness card is left out of a library with no wellness source, the chart card of one with
+ * no fitness source, and a data card of a library that has never held its data.
  */
 export function fitnessBlocksOnPage(
   blocks: readonly FfiLayoutBlock[],

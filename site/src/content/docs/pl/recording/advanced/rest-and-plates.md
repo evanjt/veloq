@@ -3,7 +3,7 @@ title: "Odpoczynek i talerze"
 description: "Jak wybierany i liczony jest odpoczynek w treningu siłowym na żywo, jak wykrywany jest zapomniany trening i jak Veloq dobiera talerze do ciężaru."
 sidebar:
   order: 3
-translatedFrom: 251eb4acbe1f4fec9b62283f812b4f8e8abf49ba
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -12,12 +12,12 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -59,11 +59,11 @@ Dwa ćwiczenia robione na zmianę, z medianą odpoczynku między nimi poniżej {
 
 ### Zapomniany trening
 
-Jeśli minie {{fact recording.forgottenHours}} godzin od najnowszego z: startu, ostatniej odhaczonej serii i początku odpoczynku, Veloq pyta **{{label strength.recorder.forgottenTitle}}** (podwójne nawiasy klamrowe oznaczają czas, który wymienia), żeby trening zostawiony włączony nie nagrał całego dnia.
+Jeśli minie {{fact recording.forgottenHours}} godzin od najnowszego z: startu, ostatniej odhaczonej serii i początku odpoczynku, Veloq zatrzymuje trening w tym najnowszym momencie, żeby trening zostawiony włączony nie nagrał całego dnia. Zapisuje się sam {{fact recording.assumedSaveHours}} godzin po tym momencie, nigdy gdy jego podsumowanie jest na ekranie.
 
 ### Alert odpoczynku
 
-Koniec odpoczynku to zwykłe zaplanowane powiadomienie z tytułem **{{label strength.nowBar.restOver}}** i domyślnym dźwiękiem systemu. Gdy aplikacja żyje, timer sam pokazuje alert zamiast zaplanowanego. Potrzebuje zezwolenia na powiadomienia.
+Koniec odpoczynku to zwykłe zaplanowane powiadomienie z tytułem **{{label strength.nowBar.restOver}}** i domyślnym dźwiękiem systemu. Gdy aplikacja żyje, timer sam pokazuje alert zamiast zaplanowanego. Potrzebuje zezwolenia na powiadomienia. Alert znika, gdy zaczyna się następna seria i gdy trening zostaje zakończony, zapisany albo odrzucony.
 
 System decyduje o dokładnym momencie dostarczenia zaplanowanego powiadomienia, a Android może dostarczyć je z opóźnieniem. Veloq zmierzył to tylko na emulatorze, a nie na telefonie, więc traktuj alert jak szturchnięcie, a nie stoper.
 

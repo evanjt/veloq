@@ -25,6 +25,7 @@ import { PERIOD_DAYS } from '@/shared/app/period';
 import type { TimeRange } from '@/shared/app/timeRange';
 import { useScrubActivation } from '@/shared/charts/useScrubPan';
 import { formatDurationHuman, formatShortDateWithWeekday } from '@/shared/format/format';
+import { addDaysToDay } from '@/shared/time/startDate';
 import { trailingDays } from '@/shared/time/trailingWeeks';
 import { useMotion } from '@/shared/ui/reduceMotion';
 import { IconButton, PeriodPicker, TextLink, type PeriodPickerOption } from '@/shared/ui';
@@ -73,6 +74,8 @@ interface PeriodDayBarProps {
   onDaySelect: (date: string | null) => void;
   /** True while a drag runs, which holds the page and the pager still. */
   onInteractionChange: (interacting: boolean) => void;
+  /** The Monday of a week a chart below chose, whose column the grid outlines. */
+  outlinedWeek?: string | null | undefined;
 }
 
 /** What a day states: its date, and its activities and moving time when the grid draws it. */
@@ -94,6 +97,7 @@ export function PeriodDayBar({
   selectedDate,
   onDaySelect,
   onInteractionChange,
+  outlinedWeek = null,
 }: PeriodDayBarProps) {
   const { t } = useTranslation();
   const overlayMotion = useMotion('overlay');
@@ -157,6 +161,7 @@ export function PeriodDayBar({
         selectedDate={selectedDate}
         onDaySelect={onDaySelect}
         onInteractionChange={onInteractionChange}
+        outlinedWeek={outlinedWeek}
       />
     </View>
   );
@@ -217,6 +222,7 @@ const DayGrid = React.memo(function DayGrid({
   selectedDate,
   onDaySelect,
   onInteractionChange,
+  outlinedWeek,
 }: {
   training: TrainingCardsRead;
   days: ReadonlyMap<string, HeatmapDay>;
@@ -225,6 +231,7 @@ const DayGrid = React.memo(function DayGrid({
   selectedDate: string | null;
   onDaySelect: (date: string | null) => void;
   onInteractionChange: (interacting: boolean) => void;
+  outlinedWeek: string | null;
 }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -388,6 +395,12 @@ const DayGrid = React.memo(function DayGrid({
   };
 
   const markSize = cellSize + 2 * MARK_GROWTH;
+  // The column of the chosen week: the first drawn day from its Monday to its Sunday.
+  const weekColumn = useMemo(() => {
+    if (!ready || !outlinedWeek) return -1;
+    const sunday = addDaysToDay(outlinedWeek, 6);
+    return cells.find((cell) => cell.date >= outlinedWeek && cell.date <= sunday)?.col ?? -1;
+  }, [ready, outlinedWeek, cells]);
   return (
     <View testID="fitness-range-grid" onLayout={onLayout} style={[styles.grid, { height }]}>
       <View
@@ -408,6 +421,20 @@ const DayGrid = React.memo(function DayGrid({
           <Canvas style={[styles.placed, { width, height }]}>
             <Picture picture={picture} />
           </Canvas>
+        ) : null}
+        {weekColumn >= 0 ? (
+          <View
+            testID="fitness-range-week"
+            style={[
+              styles.week,
+              {
+                left: start + weekColumn * pitch - MARK_GROWTH,
+                width: markSize,
+                height: height + 2 * MARK_GROWTH,
+                borderColor: themePalette(isDark).textPrimary,
+              },
+            ]}
+          />
         ) : null}
         <Animated.View
           testID="fitness-range-mark"
@@ -458,6 +485,12 @@ const styles = StyleSheet.create({
   },
   placed: {
     position: 'absolute',
+  },
+  week: {
+    position: 'absolute',
+    top: -MARK_GROWTH,
+    borderWidth: stroke.two,
+    borderRadius: layout.borderRadiusXs,
   },
   mark: {
     position: 'absolute',

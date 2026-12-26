@@ -3,9 +3,9 @@ title: はじめ方
 description: アクティビティを Veloq に取り込むすべての方法と、それぞれで得られるもの。
 sidebar:
   order: 2
-translatedFrom: 42596268298c8b1650fa03d55e9c00b7387bd441
+translatedFrom: fb7bf0d474c955f6b7dcf59472edf68f25cf8281
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -25,9 +25,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-最初の画面には入口がいくつかあります。どれも行き着く先は同じ、スマホの中のライブラリで、違うのは、それを新しく保つ仕組みです。ソースはあとから追加できるので、最初の選択で一生が決まるわけではありません。
+最初の画面は、何も保存しないサンプルのライブラリ **{{label login.tryDemo}}** から始まり、そのあと入口がいくつか並びます。どれも行き着く先は同じ、スマホの中のライブラリで、違うのは、それを新しく保つ仕組みです。ソースはあとから追加できるので、最初の選択で一生が決まるわけではありません。
 
 ## 始め方
+
+**{{label login.startRecord}}** は、記録画面で空のライブラリを開きます。アカウントは要らず、すべての記録はスマホの中に残ります。
 
 **{{label login.loginWithIntervals}}** は、いちばん機能が充実した入口です。新しいアクティビティが自動で届き、ウェルネスの数値、予定のカレンダー、intervals.icu 独自の数値も付いてきます。Veloq が求めるのは、アクティビティ、ウェルネス、カレンダー、設定の読み取り権限です。書き込み権限は、最初の記録をアップロードしようとしたときにはじめて、あらためて求めます。コードの交換は `auth.veloq.fit` を通ります。アプリの秘密情報を持つだけで、あなたのデータは何も持たない小さな中継です。ネットワークが必要です。まだアカウントがありませんか。**{{label login.createAccount}}** で、intervals.icu の登録ページが開きます。
 
@@ -60,20 +62,20 @@ FIT、GPX、TCX のファイル(それぞれ gzip 圧縮も可)とそのアー�
 
 ## パソコンから
 
-**{{label login.importFromComputer}}** もアカウントなしで始まりますが、開くのは **{{label remoteLink.title}}** です。パソコンのブラウザをスマホにリンクして、アクティビティを送れます。そのページは[接続](../../connect/)にあります。
+**{{label login.importFromComputer}}** は、**{{label login.otherWays}}** の下にあり、これもアカウントなしで始まりますが、開くのは **{{label remoteLink.title}}** です。パソコンのブラウザをスマホにリンクして、アクティビティを送れます。そのページは[接続](../../connect/)にあります。
 
 {{walk settings-linked-devices}}
 
 ## そのほかのサインイン方法
 
-**{{label login.otherWays}}** の下には、さらに 2 つあります。
+**{{label login.otherWays}}** の下には、復元とキーがあり、**{{label login.startBoth}}**、パソコンからの取り込み、**{{label login.createAccount}}** と並んでいます。
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** は、Veloq のバックアップからライブラリを戻します。[バックアップとプライバシー](../../data/)を参照してください。
 - **{{label login.useApiKey}}** は、intervals.icu の開発者設定からコピーしたキーでサインインします。Veloq は保存する前に intervals.icu で確認します。OAuth がうまく動かないときの入口で、代わりにプッシュ通知は使えません。
 
-Android の Health Connect と iPhone の Apple Health は、サインイン画面にはありません。あとから **{{label settings.account}}** で追加してください。
+ヘルスストアのない端末には、ヘルスストアから始める入口は出ません。Health Connect や Apple Health は、あとから **{{label settings.account}}** で追加してください。
 
 ## すでにライブラリがありますか
 

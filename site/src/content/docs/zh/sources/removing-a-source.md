@@ -3,7 +3,7 @@ title: 移除数据源
 description: 移除一个数据源会停止什么，保留什么，以及它唯一会删除的东西。
 sidebar:
   order: 6
-translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
+translatedFrom: a22c3b9e0613afdae6a3437cc92ecb9dcf9d83c3
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -46,5 +46,7 @@ claims:
 ## 健康存储
 
 移除 Health Connect 或 Apple Health 会保留它们的训练。相比之下，在健康应用里删除一次训练，会把它从 Veloq 里移除，除非你已经在它上面添加过内容。
+
+用数据线连接的手表不是你添加或移除的数据源。要停用它，在实验性功能页面关闭 **{{label experimental.usbWatch.title}}**，它带来的内容会保留，和任何文件一样。见[用数据线连接的 Garmin 手表](../garmin-watch-cable/)。
 
 想了解每个数据源能给你什么，见 [intervals.icu](../intervals-icu/)、[Garmin](../garmin/)、[文件](../files-and-whole-exports/)、[Apple Health](../apple-health/) 和 [Health Connect](../health-connect/)。

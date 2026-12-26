@@ -6,6 +6,8 @@ sidebar:
 claims:
   - says: The Settings tab is an account row, then the groups Appearance, Data and recording, Library and backup, Support, About and Developer, then the version line.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#SettingsScreenContent
+  - says: The Training plan page holds the plan reminder and, with an intervals.icu account, the Keep my plan in step switch.
+    proof: src/features/settings/components/PlanSettingsPage.tsx
   - says: The Activity history row shows only while an intervals.icu source is connected.
     proof: src/shared/app/historyRange.ts#useHistoryRangeOffered
   - says: Display holds appearance, units, form, primary sport and language.
@@ -29,7 +31,7 @@ At the top, the **{{label settings.account}}** row, which opens your account. An
 | Group | Rows |
 |---|---|
 | {{label settings.groupShows}} | {{label settings.display}}, {{label settings.maps}}, {{label settings.summaryCard}}, and **{{label layout.editScreens}}**, one row that lists each screen you can arrange |
-| {{label settings.groupCollects}} | {{label settings.activityHistory}} (sometimes), {{label thresholds.title}}, {{label recording.settings}}, {{label sensors.title}}, {{label notifications.settings.title}} |
+| {{label settings.groupCollects}} | {{label settings.activityHistory}} (sometimes), {{label thresholds.title}}, {{label planReminder.pageTitle}}, {{label recording.settings}}, {{label sensors.title}}, {{label notifications.settings.title}} |
 | {{label settings.groupKeeps}} | {{label settings.routesAndSections}}, {{label backup.title}}, {{label remoteLink.title}}, {{label importCollection.title}}, {{label settings.storage}} |
 | {{label settings.support}} | {{label support.review}}, {{label support.forum}}, and, when offered, {{label support.tipTitle}} and a link to subscribe to intervals.icu |
 | {{label settings.groupAbout}} | {{label settings.appTour}}, {{label settings.releaseNotes}}, {{label about.title}} |
@@ -50,6 +52,10 @@ The **Backup & restore** row carries a note instead of a date while backups are 
 ## {{label settings.storage}}
 
 **{{label settings.tileCacheLimit}}** is one of {{fact maps.tileBudgetChoicesMb}} MB, and starts at {{fact maps.tileBudgetDefaultMb}}. A megabyte here is a million bytes. **{{label settings.clearMapCaches}}**, shown once there is a map cache to clear, removes map tiles, heatmap tiles and 3D previews, and they come back as you use the maps. **{{label settings.clearAllReload}}** clears cached activities, tracks and route matching and downloads them again, and is not available in the demo. Activities and streams are never deleted by age.
+
+## {{label planReminder.pageTitle}}
+
+The page holds the plan reminder, **{{label planReminder.switch}}**, off until you turn it on. It names the day's sessions and races each morning, says nothing on an empty day, and the phone holds 14 days of them, so they stop if you do not open Veloq for 14 days. With an intervals.icu account it also has an **{{label planExchange.group}}** group with **{{label planExchange.switch}}**, off until you turn it on, and under it one line saying when it last sent and how many entries wait. A watch line says which watches intervals.icu sends workouts to. What the switch sends, the two permissions it asks for and what turning it off does are on [exchanging plans](../../../sources/exchanging-plans/).
 
 ## {{label settings.activityHistory}}
 

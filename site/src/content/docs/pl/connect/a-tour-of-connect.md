@@ -3,7 +3,7 @@ title: "Wycieczka po Connect"
 description: "Rama strony Connect, strony w niej, co potrafi to, czego nie potrafi telefon, i co jest tylko na telefonie."
 sidebar:
   order: 3
-translatedFrom: 76f644718525a3553f20af2c3c4cc2dc2856e4fc
+translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -39,7 +39,7 @@ Każda strona, filtr i zaznaczenie są w adresie, więc Wstecz działa, zakładk
 - **Porównaj** kładzie dwie lub więcej aktywności, odcinków albo ćwiczeń na jednym zestawie osi.
 - **Kondycja, Wolumen, Krzywe, Strefy i Okresy** biorą zakres dat i rysują go większy, niż pomieści telefon. Okresy ustawiają dwa zakresy obok siebie.
 - **Eksploruj** wykreśla dowolną liczbę względem dowolnej innej i dopasowuje linię. [Strony analiz](../advanced/the-analysis-pages/) mówią jak.
-- **Odcinki** i **Trasy** mają listy i edycję, a [laboratorium detekcji](../advanced/the-detection-lab/) próbuje ustawień odcinków na mapie, zanim je zachowasz.
+- **Odcinki** i **Trasy** mają listy i edycję. Strona odcinka trzyma jego historię pod kartą {{label connectPage.sections.history}}, a strona trasy kończy się własną, po stronie naraz. Odcinek, który zniknął, nadal pokazuje historię, a odnośnik zmiany w aktywności otwiera ją przy tym wpisie. [Laboratorium detekcji](../advanced/the-detection-lab/) próbuje ustawień odcinków na mapie, zanim je zachowasz.
 - **Treningi** buduje zapisany trening siłowy klawiaturą.
 
 Widoki, które zapisujesz, są trzymane na telefonie, więc widzi je każda połączona przeglądarka.
@@ -51,6 +51,10 @@ Każdy wykres ma menu, żeby zobaczyć go jako tabelę, zapisać CSV albo zapisa
 ## Zmienianie rzeczy
 
 Edycje zrobione tutaj są robione na telefonie. Tam, gdzie zmianę można cofnąć, jej komunikat oferuje cofnięcie, a `Ctrl Z` cofa najnowszą. Zmiana potrzebuje telefonu: jeśli Veloq nie jest otwarty i na wierzchu, strona o tym mówi i czeka. Czytanie działa bez niego.
+
+## Zadania w tle
+
+Biblioteka wymienia każde zadanie, które telefon wykonuje, pod jego grupą. Każdy wiersz pokazuje stan zadania, na co czeka i ostatnie uruchomienie. Komputer połączony z prawem edycji dostaje też przyciski, które telefon oferuje dla tego zadania, takie jak Wstrzymaj i Uruchom teraz. Anulowanie kopii zapasowej albo przebiegu odcinków pyta najpierw, tak jak telefon. Komputer połączony tylko do odczytu widzi listę i żadnych przycisków.
 
 ## Co zostaje na telefonie
 

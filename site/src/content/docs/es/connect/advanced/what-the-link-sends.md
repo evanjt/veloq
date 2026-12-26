@@ -3,7 +3,7 @@ title: Qué envía el vínculo
 description: Qué cruza entre tu teléfono y un ordenador, qué puede ver cada ayudante del camino y qué puede hacer un dispositivo vinculado.
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -65,7 +65,7 @@ Un teléfono y un ordenador en una misma red pueden conectarse sin el relé, y e
 
 Un navegador vinculado guarda su propia copia y puede pedirle al teléfono que envíe lo que cambió aunque Veloq no esté abierto. Eso es una notificación push, y el worker guarda la clave de despertar y el token de notificaciones del teléfono mientras dure el vínculo. Limita un vínculo a dos despertares silenciosos por minuto y seis por hora, y un despertar visible, una notificación que tocas, al día. Un push espera como máximo un minuto al teléfono.
 
-El teléfono responde durante unos segundos, y solo lee. Las escrituras necesitan Veloq al frente, porque un cambio por el vínculo debería ser uno que puedas ver. Una escritura con el teléfono bloqueado se rechaza, y la página dice que abras Veloq en tu teléfono.
+El teléfono responde durante unos segundos, y solo lee. Las escrituras necesitan Veloq al frente, porque un cambio por el vínculo debería ser uno que puedas ver. Una escritura con el teléfono bloqueado se rechaza, y la página dice que abras Veloq en tu teléfono. Mientras un ordenador está conectado, la pantalla del teléfono se queda encendida.
 
 ## Qué puede hacer un dispositivo vinculado
 

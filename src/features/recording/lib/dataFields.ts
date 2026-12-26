@@ -1,7 +1,7 @@
 import { isPaceSport, measuresPower } from '@/shared/activity/activityUtils';
 import type { DataFieldType, RecordingMode } from '../types';
 import type { ActivityType } from '@/types';
-import type { SensorMetric } from '@/features/sensors/types';
+import type { SensorMetric } from '@/features/sensors';
 import { getActivityCategory } from '@/shared/activity/sportCategories';
 
 import { getRecordingMode } from './recordingModes';

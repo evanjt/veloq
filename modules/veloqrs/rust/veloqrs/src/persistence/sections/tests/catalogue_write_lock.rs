@@ -31,6 +31,7 @@ fn a_detect_write_waits_out_a_writer_that_commits_under_it() {
     let written = engine.write_catalogue(
         &[],
         &std::collections::BTreeMap::new(),
+        &crate::persistence::sections::identity::CutEnds::new(),
         true,
         &std::collections::HashSet::new(),
         None,

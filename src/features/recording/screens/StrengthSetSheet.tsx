@@ -12,6 +12,7 @@ import { SegmentedSwitch, SheetActions, SheetHeader, Stack } from '@/shared/ui';
 import { Button } from '@/shared/ui/Button';
 import { Icon } from '@/shared/ui/Icon';
 import { IconButton } from '@/shared/ui/IconButton';
+import { SetKeypad } from '../components/SetKeypad';
 import {
   useLiveStrengthSession,
   emptyEntry,
@@ -35,13 +36,6 @@ const END_TIME_STEP_SECS = 5;
  * in the sheet ends the wait for good.
  */
 const ENDING_COUNTDOWN_SECS = 10;
-
-const KEY_ROWS: KeypadKey[][] = [
-  ['1', '2', '3'],
-  ['4', '5', '6'],
-  ['7', '8', '9'],
-  ['.', '0', 'back'],
-];
 
 const clock = (seconds: number) => {
   const whole = Math.max(0, Math.floor(seconds));
@@ -404,49 +398,7 @@ export function StrengthSetSheet() {
             {carried}
           </Text>
         ) : null}
-        <View style={styles.keypad}>
-          {KEY_ROWS.map((row) => (
-            <View key={row.join('')} style={styles.keyRow}>
-              {row.map((key) => {
-                const hidden = key === '.' && field !== 'weight';
-                const label =
-                  key === 'back'
-                    ? t('strength.recorder.setBackspace')
-                    : key === '.'
-                      ? t('strength.recorder.setDecimal')
-                      : key;
-                return key === 'back' ? (
-                  <IconButton
-                    key={key}
-                    testID={`strength-set-key-${key}`}
-                    accessibilityLabel={label}
-                    ground={palette.fillNeutral}
-                    ink={palette.textPrimary}
-                    onPress={() => press(key)}
-                    style={styles.key}
-                  >
-                    <Icon name="backspace-outline" size={iconSize.md} color={palette.textPrimary} />
-                  </IconButton>
-                ) : (
-                  <Button
-                    key={key}
-                    testID={`strength-set-key-${key}`}
-                    variant="ghost"
-                    label={key}
-                    accessibilityLabel={label}
-                    disabled={hidden}
-                    onPress={() => press(key)}
-                    style={[
-                      styles.key,
-                      { backgroundColor: palette.fillNeutral },
-                      hidden && styles.hiddenKey,
-                    ]}
-                  />
-                );
-              })}
-            </View>
-          ))}
-        </View>
+        <SetKeypad field={field} onPress={press} />
       </View>
       <SheetActions {...actions} />
     </View>
@@ -458,14 +410,4 @@ const styles = StyleSheet.create({
   body: { paddingHorizontal: layout.screenPadding, gap: spacing.md },
   value: { ...typography.headlineNumber, flex: 1, textAlign: 'center' },
   caption: { ...typography.caption, textAlign: 'center' },
-  keypad: { gap: spacing.sm },
-  keyRow: { flexDirection: 'row', gap: spacing.sm },
-  key: {
-    flex: 1,
-    minHeight: layout.largeControl,
-    alignItems: 'center',
-    justifyContent: 'center',
-    borderRadius: layout.borderRadiusMd,
-  },
-  hiddenKey: { opacity: 0 },
 });

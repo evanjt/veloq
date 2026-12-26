@@ -3,9 +3,9 @@ title: Måder at komme ind på
 description: Alle måder at få dine aktiviteter ind i Veloq på, og hvad hver især giver dig.
 sidebar:
   order: 2
-translatedFrom: 42596268298c8b1650fa03d55e9c00b7387bd441
+translatedFrom: fb7bf0d474c955f6b7dcf59472edf68f25cf8281
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -25,9 +25,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-Den første skærm tilbyder flere døre. De ender alle det samme sted, i et bibliotek på din telefon, og de adskiller sig i, hvad der holder det opdateret. Du kan tilføje flere kilder senere, så det første valg er ikke for livet.
+Den første skærm fører med **{{label login.tryDemo}}**, et eksempelbibliotek, der ikke beholder noget, og tilbyder så flere døre. De ender alle det samme sted, i et bibliotek på din telefon, og de adskiller sig i, hvad der holder det opdateret. Du kan tilføje flere kilder senere, så det første valg er ikke for livet.
 
 ## Startmulighederne
+
+**{{label login.startRecord}}** åbner et tomt bibliotek på optagelsesskærmen. Den kræver ingen konto og beholder hver optagelse på telefonen.
 
 **{{label login.loginWithIntervals}}** er den, der har mest i sig. Nye aktiviteter kommer af sig selv, sammen med dine wellnesstal, den planlagte kalender og intervals.icu's egne tal. Veloq beder om læseadgang til dine aktiviteter, din wellness, kalender og dine indstillinger, og beder kun igen om skriveadgang, når den første optagelse vil uploade. Kodeudvekslingen går gennem `auth.veloq.fit`, et lille relæ, der holder appens hemmelighed og ingen af dine data. Det kræver netværk. Har du ingen konto endnu? **{{label login.createAccount}}** åbner intervals.icu's tilmeldingsside.
 
@@ -60,20 +62,20 @@ Den tager FIT-, GPX- og TCX-filer, også gzippede, og arkiver med dem, alt samme
 
 ## Fra en computer
 
-**{{label login.importFromComputer}}** starter også uden konto, men åbner **{{label remoteLink.title}}**: en måde at koble en computers browser til telefonen og sende aktiviteter over. Siden om det findes under [Connect](../../connect/).
+**{{label login.importFromComputer}}**, under **{{label login.otherWays}}**, starter også uden konto, men åbner **{{label remoteLink.title}}**: en måde at koble en computers browser til telefonen og sende aktiviteter over. Siden om det findes under [Connect](../../connect/).
 
 {{walk settings-linked-devices}}
 
 ## Andre måder at logge ind på
 
-Under **{{label login.otherWays}}** ligger to til:
+Under **{{label login.otherWays}}** ligger gendannelsen og nøglen ved siden af **{{label login.startBoth}}**, computerimporten og **{{label login.createAccount}}**:
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** henter et bibliotek tilbage fra en Veloq-backup. Se [backup og privatliv](../../data/).
 - **{{label login.useApiKey}}** logger ind på intervals.icu med en nøgle, du kopierer fra dens udviklerindstillinger. Veloq tjekker den hos intervals.icu, før den gemmer den. Det er vejen ind, når OAuth ikke vil virke, med én ulempe: ingen push-notifikationer.
 
-Health Connect på Android og Apple Health på iPhone er ikke på loginskærmen. Tilføj dem bagefter fra **{{label settings.account}}**.
+En telefon uden et sundhedslager får ingen start med sundhedslager. Tilføj Health Connect eller Apple Health bagefter fra **{{label settings.account}}**.
 
 ## Har du allerede et bibliotek?
 

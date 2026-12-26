@@ -3,8 +3,10 @@ title: Cómo funciona la sincronización
 description: Qué trae cada fuente, hasta dónde atrás, cada cuánto vuelve a preguntar y qué la detiene.
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ Cada fuente trae sus datos a su manera. Ninguna necesita un servidor propio de V
 Una sincronización corre en el teléfono e informa mediante un estado que lee la app. Tiene pasos, y cada uno es independiente: si una petición falla, las demás guardan igualmente lo que obtuvieron. Un rechazo de tu inicio de sesión termina la ejecución, porque ningún paso posterior podría tener éxito.
 
 El paso de actividades trae por defecto los últimos {{fact sync.activityDays}} días, y pedir un rango más antiguo amplía la ventana. El bienestar llega en peticiones de {{fact sync.wellnessDays}} días, y retrocede hasta tu actividad guardada más antigua.
+
+El paso del calendario lee {{fact sync.calendarDaysBack}} días hacia atrás y {{fact sync.calendarDaysOn}} días hacia delante en su totalidad en cada sincronización, de modo que un emparejamiento o una edición hecha en intervals.icu llegue al teléfono. Una vez al día, o cuando actualizas el calendario, un índice más ligero de todo el calendario encuentra los eventos fuera de esa ventana. Un evento que ya no está se conserva y deja de dibujarse hacia delante. Con **{{label planExchange.switch}}** activado, una pasada envía entonces lo pendiente y vuelve a leer lo que cambió. Consulta [intercambiar planes](../../exchanging-plans/).
 
 Las cinco actividades más recientes se preparan primero, con su detalle, su trazado y sus intervalos, para que puedas abrir cualquiera sin red en cuanto aparece la primera pantalla.
 

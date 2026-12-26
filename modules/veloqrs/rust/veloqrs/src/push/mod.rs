@@ -96,14 +96,14 @@ pub fn open_native_engine(db_path: &str) -> Result<(), String> {
         .ok_or_else(|| format!("the engine did not open at {db_path}"))
 }
 
-/// Records one `held` message from a watch against the library at `db_path`, opening the engine
-/// when the process has none. Runs with no JavaScript, so an acknowledgement that arrives while
+/// Records one `held` or `daysHeld` message from a watch against the library at `db_path`,
+/// opening the engine when the process has none. Runs with no JavaScript, so an acknowledgement that arrives while
 /// Veloq is closed is kept.
 pub fn record_watch_held(db_path: &str, message: &str) -> Result<usize, String> {
     open_native_engine(db_path)?;
     let now = chrono::Utc::now().timestamp();
     crate::error::with_engine(|engine| {
-        crate::persistence::watch_sections::apply_held_message(&engine.db, message, now)
+        crate::persistence::watch_sections::apply_answer(&engine.db, message, now)
     })
     .map_err(|e| e.to_string())?
 }

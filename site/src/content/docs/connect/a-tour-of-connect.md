@@ -51,6 +51,10 @@ Each chart has a menu to view it as a table, save the CSV, or save an image. A t
 
 Edits made here are made on the phone. Where a change can be taken back, its toast offers undo, and `Ctrl Z` takes back the latest. A change needs the phone: if Veloq is not open and in front of you, the page says so and waits. Reading works without it.
 
+## Background jobs
+
+Library lists every job the phone runs, under its group. Each row shows the job's state, what it waits on and its last run. A computer you linked with the edit right also gets the buttons the phone offers for that job, such as Pause and Run now. Cancelling a backup or a section run asks first, as the phone does. A computer linked to read only sees the list and no buttons.
+
 ## What stays on the phone
 
 Some settings are read here and changed on the phone: maps, the summary card and notifications, and the backup page only reports. Sensors, recording, your account, backup and restore and clearing the cache are phone-only. There is no way to delete a single activity, here or on the phone outside a debug panel. Hiding it from the heatmap, leaving it out of a route and deleting the whole library are the options that exist.

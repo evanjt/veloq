@@ -261,6 +261,7 @@ jest.mock('@/shared/native/useSyncStatus', () =>
       () => jest.requireActual('@/shared/native/useSyncStatus'),
       () => ({
         useSyncStatus: () => null,
+        useSyncState: () => null,
         useTrackStage: () => mockTrackStage,
       }),
     ],

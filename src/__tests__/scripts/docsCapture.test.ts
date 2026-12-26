@@ -31,7 +31,11 @@ const signIn = { start: 'login-screen', label: 'login.otherWays', open: 'login-o
 
 it('judges a start step with a control on the screen itself, not the control below the fold', () => {
   const screen = node('login-screen', FULL, '', [
-    node('login-garmin-start-button', { left: 84, top: 900, right: 996, bottom: 1030 }, 'Add your Garmin key'),
+    node(
+      'login-garmin-start-button',
+      { left: 84, top: 900, right: 996, bottom: 1030 },
+      'Add your Garmin key'
+    ),
   ]);
 
   expect(judgeStep(signIn, [screen], context)).toEqual({ node: screen });
@@ -39,7 +43,11 @@ it('judges a start step with a control on the screen itself, not the control bel
 
 it('still checks the label of a start step that opens no control', () => {
   const screen = node('login-screen', FULL, '', [
-    node('login-garmin-start-button', { left: 84, top: 900, right: 996, bottom: 1030 }, 'Add your Garmin key'),
+    node(
+      'login-garmin-start-button',
+      { left: 84, top: 900, right: 996, bottom: 1030 },
+      'Add your Garmin key'
+    ),
   ]);
 
   expect(judgeStep({ start: 'login-screen', label: 'login.otherWays' }, [screen], context)).toEqual(

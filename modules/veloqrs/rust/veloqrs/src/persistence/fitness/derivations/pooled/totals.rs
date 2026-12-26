@@ -245,8 +245,8 @@ pub(crate) fn totals_series(
 /// by the one statement over `activity_metrics`. A span of 30 days or fewer
 /// answers days, a longer one weeks that open on the Monday of the span's
 /// first day, so its first bar is whole. The read opens at the earliest
-/// such bar, the longest span's. The average takes the bars that have
-/// ended.
+/// such bar, the longest span's. The average, overall and for each sport,
+/// takes the bars that have ended.
 pub(crate) fn volume_spans(
     conn: &Connection,
     today: chrono::NaiveDate,
@@ -334,6 +334,8 @@ pub(crate) fn volume_spans(
                 }
             }
             let mut by_sport = [FfiTotalsFigures::default(); crate::FfiSportFamily::ALL.len()];
+            let mut whole_by_sport =
+                [FfiTotalsFigures::default(); crate::FfiSportFamily::ALL.len()];
             let mut total = FfiTotalsFigures::default();
             let mut bars = Vec::with_capacity(starts.len());
             for (start, row) in starts.iter().zip(&cells) {
@@ -345,6 +347,9 @@ pub(crate) fn volume_spans(
                     }
                     sum_figures(&mut bar_total, figures);
                     sum_figures(&mut by_sport[slot], figures);
+                    if next_bucket(*start, bucket) <= today {
+                        sum_figures(&mut whole_by_sport[slot], figures);
+                    }
                     bar_cells.push(FfiTotalsCell {
                         family: crate::FfiSportFamily::ALL[slot],
                         figures: *figures,
@@ -371,6 +376,22 @@ pub(crate) fn volume_spans(
                 climb_metres: mean(|t| t.climb_metres),
                 load: mean(|t| t.load),
             });
+            let sport_averages = whole_by_sport
+                .iter()
+                .enumerate()
+                .filter(|(_, figures)| !whole.is_empty() && figures.count > 0)
+                .map(|(slot, figures)| crate::FfiVolumeSportAverage {
+                    family: crate::FfiSportFamily::ALL[slot],
+                    average: crate::FfiVolumeAverage {
+                        bars: whole.len() as u32,
+                        count: f64::from(figures.count) / n,
+                        moving_seconds: figures.moving_seconds / n,
+                        metres: figures.metres / n,
+                        climb_metres: figures.climb_metres / n,
+                        load: figures.load / n,
+                    },
+                })
+                .collect();
             crate::FfiVolumeSpan {
                 days,
                 bucket,
@@ -386,6 +407,7 @@ pub(crate) fn volume_spans(
                     .collect(),
                 total,
                 average,
+                sport_averages,
                 coverage: crate::persistence::activities::pooled::period_coverage(
                     conn,
                     at(first, 0, 0, 0),

@@ -3,7 +3,7 @@ title: Come si trovano le sezioni
 description: La regola del rilevatore su cosa è una sezione, passo per passo.
 sidebar:
   order: 1
-translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
+translatedFrom: 0e6a3e2c783c5ddaffd388bc22fc1d7248612969
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -39,7 +39,7 @@ La sensibilità di divisione è la quota di traffico che un ramo deve portare pr
 
 ## 3. Sopravvivono solo i confini visibili
 
-Un taglio tra due tratti resta solo dove il ramo è a sua volta una sezione. Un taglio che nessuno potrebbe vedere sulla mappa chiuderebbe una sezione senza un motivo che tu possa indicare. Le inversioni a U, le bocche degli anelli e i posti dove molte attività partono o si fermano sono le eccezioni, perché ognuno è un motivo visibile per chiudere.
+Un taglio tra due tratti resta solo dove il ramo è a sua volta una sezione. Un taglio che nessuno potrebbe vedere sulla mappa chiuderebbe una sezione senza un motivo che tu possa indicare. Le inversioni a U, le bocche degli anelli e i posti dove molte attività partono o si fermano sono le eccezioni, perché ognuno è un motivo visibile per chiudere. La pagina della sezione nomina il motivo che ha tenuto per ciascuna estremità, come descrive [Leggere una sezione](../../reading-a-section/).
 
 Le sezioni sono disgiunte per costruzione. Nessuna sovrapposizione viene tolta dopo.
 

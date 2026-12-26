@@ -174,7 +174,7 @@ describe('query cache reclaimer', () => {
 // name its feature registers it under. A step missing here is a feature that leaves
 // something behind, or leaves it out of a figure, and the name says which.
 const EXPECTED_STEPS: Record<string, string[]> = {
-  'session.holdOutgoing': ['recording-outgoing-queue'],
+  'session.holdOutgoing': ['recording-outgoing-queue', 'settings-usb-watch'],
   'session.holdIncoming': ['recording-incoming-queue'],
   'session.clearPendingSignIn': ['auth-pending-key'],
   'session.resetUploadPermission': ['recording-upload-permission'],
@@ -185,7 +185,11 @@ const EXPECTED_STEPS: Record<string, string[]> = {
   'session.disconnectGarmin': ['settings-garmin'],
   'session.removeAppleHealth': ['health-apple-health'],
   'session.removeHealthConnect': ['health-connect'],
-  'wipe.beforeEngine': ['health-reads-cancel', 'recording-ownerless-adoptions'],
+  'wipe.beforeEngine': [
+    'health-reads-cancel',
+    'recording-ownerless-adoptions',
+    'settings-usb-watch',
+  ],
   'wipe.parallel': [
     'maps-terrain-previews',
     'maps-camera-overrides',

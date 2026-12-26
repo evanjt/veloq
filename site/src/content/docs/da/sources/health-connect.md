@@ -3,7 +3,7 @@ title: Health Connect
 description: Hent træninger og wellness fra apps på en Android-telefon via Health Connect.
 sidebar:
   order: 5
-translatedFrom: bca3fec3521cf8e0b85c7e3fb9baca57eb73fe46
+translatedFrom: 0824fc0c0f65880eb2a9f2b6297346ee99cad2bd
 claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Tilføj Health Connect fra listen **{{label sources.title}}** på din kontoside 
 ## Tredive dage, medmindre du tillader mere
 
 Som standard deler Health Connect de seneste 30 dage. Kildens side siger det, så længe det er grænsen. Tillad ældre data i telefonens indstillinger, og gå tilbage til Veloq, som læser tilladelsen igen, så kommer den ældre historik ind.
+
+## Hver læsning er et job
+
+Mens Health Connect er forbundet, har joblisten under Synkronisering og downloads en række, der hedder Læser dine sundhedsdata. Hver læsning er én kørsel i dens historik, med hvor mange aktiviteter den tilføjede, ændrede eller fjernede. Hvis wellness-delen af en læsning fejler, efter træningerne er kommet ind, ender kørslen som delvist udført med sin grund, og kildens side viser den samme grund.
 
 ## At slette en træning
 

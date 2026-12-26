@@ -13,7 +13,9 @@ import { SheetScrollView } from '@/shared/ui/SheetScrollView';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { toActivityType } from '@/types';
 import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
+import { formatEpochDayUtc } from '@/shared/format/format';
 import {
+  activityEditChangeLine,
   activityEditForm,
   activityEditOf,
   activityEditSourceForm,
@@ -100,6 +102,12 @@ export function ActivityEditSheet() {
   const sportDiffers = source.sport !== undefined && form.sport !== sourceForm.sport;
   const descriptionDiffers = form.description !== sourceForm.description;
   const edited = isActivityEdited(input.edits);
+  // A sport a paired lift set is the pairing's, until the athlete picks another.
+  const pairedSport =
+    input.edits.joined &&
+    input.edits.edited.sport != null &&
+    form.sport === input.edits.edited.sport;
+  const changes = input.edits.changes ?? [];
 
   const chooseSport = async () => {
     const result = await openSheet('sheets/activity-type', {
@@ -168,6 +176,14 @@ export function ActivityEditSheet() {
           onUse={() => setForm({ ...form, sport: sourceForm.sport })}
         />
       ) : null}
+      {pairedSport ? (
+        <Text
+          testID="activity-edit-sport-pairing"
+          style={[styles.source, { color: textSecondary }]}
+        >
+          {t('activityDetail.edit.setByPairing')}
+        </Text>
+      ) : null}
       <TextField
         testID="activity-edit-description"
         label={t('activityDetail.edit.description')}
@@ -205,6 +221,24 @@ export function ActivityEditSheet() {
       <Text style={[styles.note, { color: textSecondary }]}>
         {t('activityDetail.edit.kept', { name: sourceName })}
       </Text>
+      {input.edits.editedAt != null ? (
+        <Text testID="activity-edit-edited-at" style={[styles.note, { color: textSecondary }]}>
+          {t('activityDetail.edit.editedOn', { day: formatEpochDayUtc(input.edits.editedAt) })}
+        </Text>
+      ) : null}
+      {changes.length > 0 ? (
+        <Stack gap="xs" testID="activity-edit-changes" style={styles.field}>
+          <Text style={styles.label}>{t('activityDetail.edit.changes.title')}</Text>
+          {changes.map((change) => (
+            <Text
+              key={`${change.at}-${change.field}-${change.actor}-${change.after ?? ''}`}
+              style={[styles.source, { color: textSecondary }]}
+            >
+              {activityEditChangeLine(change, t)}
+            </Text>
+          ))}
+        </Stack>
+      ) : null}
       {edited ? (
         <Button
           testID="activity-edit-restore"

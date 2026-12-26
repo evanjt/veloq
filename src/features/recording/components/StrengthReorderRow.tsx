@@ -1,16 +1,15 @@
-import { useMemo } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
-import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
+import { GestureDetector } from 'react-native-gesture-handler';
+import Animated from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import type { LiveStrengthEdit, FfiLiveStrengthExercise } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { Icon } from '@/shared/ui/Icon';
 import { Txt } from '@/shared/ui/Txt';
-import { useGestureCallback } from '@/shared/ui/useGestureCallback';
-import { colors, darkColors, iconSize, layers, layout, spacing, typography } from '@/theme';
+import { useDragLift } from '@/shared/ui/useDragLift';
+import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 
 interface StrengthReorderRowProps {
   index: number;
@@ -46,37 +45,12 @@ export function StrengthReorderRow({
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const id = `strength-exercise-${index}`;
-  const dragY = useSharedValue(0);
-  const startOnJS = useGestureCallback(onDragStart);
-  const dropOnJS = useGestureCallback(onDrop);
-  const endOnJS = useGestureCallback(onDragEnd);
-
-  const drag = useMemo(
-    () =>
-      Gesture.Pan()
-        .withTestId(`${id}-drag`)
-        // At touch down, so the list stops scrolling before its own gesture can claim the touch.
-        .onBegin(() => {
-          runOnJS(startOnJS)();
-        })
-        .onUpdate((event) => {
-          dragY.set(event.translationY);
-        })
-        // A cancelled pan ends too, with success false, and its travel is not a drop.
-        .onEnd((event, success) => {
-          dragY.set(0);
-          if (success) runOnJS(dropOnJS)(event.translationY);
-        })
-        .onFinalize(() => {
-          dragY.set(0);
-          runOnJS(endOnJS)();
-        }),
-    [id, dragY, startOnJS, dropOnJS, endOnJS]
-  );
-  const lift = useAnimatedStyle(() => ({
-    transform: [{ translateY: dragY.get() }],
-    zIndex: dragY.get() === 0 ? layers.base : layers.raised,
-  }));
+  const { drag, lift } = useDragLift({
+    testID: `${id}-drag`,
+    onDragStart,
+    onDragEnd,
+    onDrop,
+  });
 
   const actions = [
     ...(hasPrevious ? [{ name: 'moveUp', label: t('strength.recorder.moveUp') }] : []),

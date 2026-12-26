@@ -19,11 +19,12 @@ import { getIsMetric } from '@/shared/app/UnitPreferenceStore';
 import { isPositioned } from '@/shared/geo/routePreview';
 import { debug } from '@/shared/debug/debug';
 import { formatDistance, formatDuration } from '@/shared/format/format';
-import { liveFigures } from '@/features/recording/lib/recordingClock';
+import { liveFigures, workoutAt } from '@/features/recording/lib/recordingClock';
 import { FfiFocusPhase, type FfiFocusState } from 'veloqrs';
 import { sessionGuidanceCue } from '@/features/recording/lib/guidanceCue';
 import { endRecordingSession } from '@/features/recording/lib/endRecordingSession';
 import { endStrengthSession } from '@/features/recording/lib/endStrengthSession';
+import { workoutStepLine, type StepLineTranslate } from '@/features/recording/lib/workoutStepLine';
 import { formatRecordingSpeed } from '@/features/recording/lib/formatRecordingSpeed';
 import { movingMsAt, useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import {
@@ -84,6 +85,8 @@ export interface RecordingNotificationPayload {
   actions: { id: RecordingNotificationAction; label: string }[];
   /** The followed route's off-route line, or null when the ride has none. */
   guidance: string | null;
+  /** The followed workout's current step, or null with no plan or a finished one. */
+  step: string | null;
   /** True on the one payload that follows a departure from the route: the module vibrates once. */
   vibrate: boolean;
   /** The card is colourised with this. */
@@ -219,7 +222,7 @@ export function decimateTrace(
 }
 
 interface PayloadOptions {
-  translate: (key: string, fallback: string) => string;
+  translate: StepLineTranslate;
   isMetric: boolean;
   now: number;
   guidance?: { line: string | null; vibrate: boolean };
@@ -227,7 +230,7 @@ interface PayloadOptions {
 
 type PayloadState = Pick<
   ReturnType<typeof useRecordingStore.getState>,
-  'status' | 'activityType' | 'startTime' | 'pausedDuration' | 'streams'
+  'status' | 'activityType' | 'startTime' | 'pausedDuration' | 'streams' | 'workout' | 'mode'
 > & { _pauseStart: number | null; sessionId?: number | null };
 
 function isLive(status: RecordingStatus): status is 'recording' | 'paused' {
@@ -268,6 +271,7 @@ export function buildRecordingNotificationPayload(
     ownChannel: translate('recording.backgroundNotificationTitle', 'Recording activity'),
     actions,
     guidance: guidance?.line ?? null,
+    step: workoutStepLine(workoutAt(state, now), translate, isMetric),
     vibrate: guidance?.vibrate ?? false,
     accentColor: recording.light,
     traceColor: colors.textOnFill,
@@ -321,6 +325,7 @@ export function buildStrengthNotificationPayload(
     ownChannel: translate('activityTypes.WeightTraining', 'Weight Training'),
     actions: [{ id: 'finishLift', label: translate('recording.controls.finish', 'Finish') }],
     guidance: null,
+    step: null,
     vibrate: false,
     accentColor: recording.light,
     traceColor: colors.textOnFill,
@@ -355,6 +360,7 @@ export function buildHeldStrengthPayload(
     held: true,
     actions: [],
     guidance: null,
+    step: null,
     vibrate: false,
     accentColor: recording.light,
     traceColor: colors.textOnFill,
@@ -439,11 +445,15 @@ export function updateRecordingNotification(now = Date.now()): void {
   if (!VeloqRecordingNotification) return;
   try {
     // i18n.t is typed to a finite key union; these are plain keys at runtime.
-    const t = i18n.t as unknown as (key: string, fallback: string) => string;
+    const t = i18n.t as unknown as (
+      key: string,
+      fallback: string,
+      values?: Record<string, string | number>
+    ) => string;
     const payload = buildRecordingNotificationPayload(
       useRecordingStore.getState() as PayloadState,
       {
-        translate: (key, fallback) => t(key, fallback),
+        translate: (key, fallback, values) => t(key, fallback, values),
         isMetric: getIsMetric(),
         now,
         guidance: { line: sessionGuidanceCue.line, vibrate: sessionGuidanceCue.vibrationPending },

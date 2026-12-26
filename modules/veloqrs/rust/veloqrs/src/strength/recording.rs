@@ -11,9 +11,11 @@ use crate::persistence::export::strength::{
 use crate::persistence::recordings::{FfiRecordingEntry, provisional_activity_id};
 use crate::persistence::ride_door::{Placed, place_by_identity};
 use crate::persistence::ride_identity::{RideIdentity, START_TOLERANCE_SECS};
+use crate::persistence::ride_uploads::{self, UploadKey};
 use crate::persistence::strength::saved::clean_name;
 use crate::persistence::strength_sessions::claims;
 use crate::persistence::strength_sessions::{SessionKind, SessionRest, StrengthSession};
+use crate::strength::plan_answer::PlanWrite;
 use chrono::{DateTime, Local, SecondsFormat};
 use rusqlite::OptionalExtension;
 use std::path::{Path, PathBuf};
@@ -125,6 +127,51 @@ impl SettleContext {
     }
 }
 
+/// The one engine change that writes a saved lift's plan answer for its activity `activity_id`.
+fn plan_command(
+    plan: PlanWrite,
+    activity_id: &str,
+    now: i64,
+) -> crate::persistence::week_plan::WeekPlanCommand {
+    use crate::persistence::calendar::FfiPlanOwner;
+    use crate::persistence::plan_pairs::{FfiPairOrigin, PlanPair};
+    use crate::persistence::week_plan::WeekPlanCommand;
+    let activity_id = activity_id.to_string();
+    match plan {
+        PlanWrite::Part => WeekPlanCommand::Part { activity_id },
+        PlanWrite::Assign {
+            owner: FfiPlanOwner::Athlete,
+            key,
+            origin: FfiPairOrigin::Recording,
+        } => WeekPlanCommand::Record {
+            id: key,
+            activity_id,
+        },
+        PlanWrite::Assign {
+            owner: FfiPlanOwner::Athlete,
+            key,
+            origin: FfiPairOrigin::Athlete,
+        } => WeekPlanCommand::Assign {
+            activity_id,
+            owner: FfiPlanOwner::Athlete,
+            entry: key,
+        },
+        PlanWrite::Assign {
+            owner: FfiPlanOwner::Source,
+            key,
+            origin,
+        } => WeekPlanCommand::AssignMany {
+            pairs: vec![PlanPair {
+                activity_id,
+                owner: Some(FfiPlanOwner::Source),
+                entry: Some(key),
+                origin,
+                decided_at: now as f64,
+            }],
+        },
+    }
+}
+
 /// What the athlete's own save in the review gives the lift it saves.
 #[derive(Debug, Clone, Copy)]
 pub struct Reviewed<'a> {
@@ -177,18 +224,18 @@ pub enum Settled {
     /// It is finished as this recording, whose activity row is written after the transaction.
     Saved {
         entry: Box<FfiRecordingEntry>,
-        line_id: Option<String>,
+        plan: Option<PlanWrite>,
     },
     /// No set was done, so it is kept as dropped, where a late press still finds it.
     Dropped,
 }
 
-/// A saved lift whose activity row and plan line wait for the transaction that saved it.
+/// A saved lift whose activity row and plan entry wait for the transaction that saved it.
 #[derive(Debug, Clone)]
 pub(crate) struct SettledLift {
     pub(crate) entry: FfiRecordingEntry,
     pub(crate) file: Option<PathBuf>,
-    pub(crate) line_id: Option<String>,
+    pub(crate) plan: Option<PlanWrite>,
 }
 
 impl PersistentEngine {
@@ -211,7 +258,7 @@ impl PersistentEngine {
             }
             _ => None,
         };
-        let result = self.finish_in_txn(input, &mut written);
+        let result = self.finish_in_txn(input, &mut written, followed.is_some());
         if matches!(result, Ok(StrengthFinish::Finished(_))) {
             if followed.is_some() {
                 self.live_undo().over = followed;
@@ -226,6 +273,7 @@ impl PersistentEngine {
         &self,
         input: &FinishRecording<'_>,
         written: &mut Option<PathBuf>,
+        followed: bool,
     ) -> Result<StrengthFinish, FinishError> {
         crate::persistence::climb_bests::in_connection_write_txn(&self.db, |_| {
             let Some(session) = self.live_strength_session()? else {
@@ -252,6 +300,17 @@ impl PersistentEngine {
             };
             if let Some(name) = workout_name {
                 self.write_saved_copy(&session, name, input.now)?;
+            }
+            // The watch's copy comes through intervals.icu, so the phone's file waits for it,
+            // unless an earlier wait ran out with no copy.
+            if followed && !input.keep_on_device && !ride_uploads::hold_lapsed(&self.db)? {
+                let end_ms = entry.start_time as i64 + (entry.duration_seconds as i64) * 1000;
+                let key = UploadKey::new(
+                    entry.engine_activity_id.as_deref().unwrap_or_default(),
+                    ride_uploads::INTERVALS,
+                    entry.athlete_id.as_deref().unwrap_or_default(),
+                );
+                ride_uploads::set_hold(&self.db, &key, end_ms + ride_uploads::HOLD_MS)?;
             }
             Ok(Ok(StrengthFinish::Finished(Box::new(entry))))
         })?
@@ -316,7 +375,15 @@ impl PersistentEngine {
             distance_meters: 0.0,
             elevation_gain: None,
             avg_heartrate: session.average_heart_rate().map(f64::from),
-            paired_event_id: session.paired_event_id.map(|event| event as f64),
+            // The source hears of the event only while it is still the entry the lift answers.
+            paired_event_id: crate::strength::plan_answer::sent_event(
+                crate::persistence::strength_sessions::settle_state(&self.db, &session.id)?
+                    .plan_answer
+                    .as_ref(),
+                session.paired_event_id,
+                session.line_id.as_deref(),
+            )
+            .map(|event| event as f64),
             created_at: input.now as f64 * 1000.0,
             upload_status: if keep_on_device {
                 "localOnly"
@@ -424,6 +491,11 @@ impl PersistentEngine {
             recording_id = format!("{}-{attempt}", session.id);
         }
         let state = crate::persistence::strength_sessions::settle_state(&self.db, &session.id)?;
+        let plan = crate::strength::plan_answer::plan_write(
+            state.plan_answer.as_ref(),
+            session.paired_event_id,
+            session.line_id.as_deref(),
+        );
         let (name, name_typed) = match (reviewed, state.draft_name) {
             (Some(reviewed), _) => (reviewed.name.to_string(), reviewed.name_typed),
             (None, Some(draft)) => (draft, true),
@@ -438,7 +510,6 @@ impl PersistentEngine {
         };
         // A lift from before the account was kept goes to the library's.
         let owner = state.account_id.or_else(|| context.library_account.clone());
-        let line_id = session.line_id.clone();
         let input = FinishRecording {
             recording_id: &recording_id,
             name: &name,
@@ -459,7 +530,7 @@ impl PersistentEngine {
                 entry.name_typed = Some(name_typed);
                 Ok(Settled::Saved {
                     entry: Box::new(entry),
-                    line_id,
+                    plan,
                 })
             }
             Err(error) => Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
@@ -482,18 +553,17 @@ impl PersistentEngine {
                     continue;
                 }
             };
-            if let (Some(line), Some(row)) = (lift.line_id, placed.engine_activity_id.as_deref()) {
-                let joined = crate::persistence::week_plan::apply(
+            if let (Some(plan), Some(row)) = (lift.plan, placed.engine_activity_id.as_deref()) {
+                let now = chrono::Utc::now().timestamp();
+                let assigned = crate::persistence::week_plan::apply(
                     &self.db,
-                    crate::persistence::week_plan::WeekPlanCommand::Record {
-                        id: line,
-                        activity_id: row.to_string(),
-                    },
-                    chrono::Utc::now().timestamp(),
+                    plan_command(plan, row, now),
+                    now,
                 );
-                if let Err(error) = joined {
+                // An entry removed meanwhile leaves the activity unassigned, and the save stands.
+                if let Err(error) = assigned {
                     log::warn!(
-                        "veloqrs: [strength] plan line not joined for {recording}: {error:?}"
+                        "veloqrs: [strength] plan entry not assigned for {recording}: {error:?}"
                     );
                 }
             }
@@ -506,6 +576,20 @@ impl PersistentEngine {
     /// While it is open the lift waits for the athlete's own save or a new start.
     pub fn set_lift_review_open(&self, session_id: Option<String>) {
         self.live_undo().review_open = session_id;
+    }
+
+    /// Keep the plan entry chosen in the review of the live lift `session_id`, which the lift
+    /// answers however it is saved, or forget the choice with `None`. An entry with no key is
+    /// refused. Answers whether that lift is live.
+    pub fn keep_lift_plan_answer(
+        &self,
+        session_id: &str,
+        answer: Option<&crate::strength::plan_answer::FfiPlanAnswer>,
+    ) -> rusqlite::Result<bool> {
+        if answer.is_some_and(|answer| !answer.is_valid()) {
+            return Ok(false);
+        }
+        crate::persistence::strength_sessions::keep_plan_answer(&self.db, session_id, answer)
     }
 
     /// Keep the name typed in the review of the live lift `session_id`, which the lift is saved
@@ -553,7 +637,10 @@ impl PersistentEngine {
                     &session.id,
                     false,
                 )?;
-                crate::persistence::strength::watch_link::note_phone_change(&self.db, &session)?;
+                // Ending a forgotten lift removes no set.
+                crate::persistence::strength::watch_link::note_phone_change(
+                    &self.db, &session, &session,
+                )?;
             }
             if crate::persistence::strength::watch_link::pause_holds(&self.db, &session, now)? {
                 return Ok(None);
@@ -623,8 +710,8 @@ impl PersistentEngine {
 
     /// Save the live lift `session_id` as the athlete's review asks: under the name in its field,
     /// to the account it was started under, through the same save a lift saving itself takes, so
-    /// its activity row and plan line are written here too. Refused when that lift is no longer
-    /// the live one, since a start or its own time saved it already.
+    /// its activity row and plan entry are written here too, before any upload. Refused when that
+    /// lift is no longer the live one, since a start or its own time saved it already.
     pub fn save_reviewed_lift(
         &mut self,
         session_id: &str,
@@ -732,11 +819,11 @@ impl PersistentEngine {
         written: Option<PathBuf>,
     ) -> rusqlite::Result<Option<Settled>> {
         match &settled {
-            Ok(Some(Settled::Saved { entry, line_id })) => {
+            Ok(Some(Settled::Saved { entry, plan })) => {
                 self.live_undo().settled.push(SettledLift {
                     entry: (**entry).clone(),
                     file: written,
-                    line_id: line_id.clone(),
+                    plan: plan.clone(),
                 });
             }
             Ok(_) => {}
@@ -1098,6 +1185,7 @@ fn session_of(
         line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
+        next_set_key: 0,
     })
 }
 

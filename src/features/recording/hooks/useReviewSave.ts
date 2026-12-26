@@ -11,13 +11,8 @@ import { debug } from '@/shared/debug/debug';
 import { requestSyncRefresh } from '@/shared/native/syncRefresh';
 import { isDeviceLowOnSpace } from '@/shared/storage/freeSpace';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import {
-  activities,
-  fitness,
-  FfiPairOrigin,
-  FfiPlanOwner,
-  FfiWeekPlanCommand,
-} from 'veloqrs';
+import { syncedWorkout } from '@/features/recording/lib/recordingClock';
+import { activities, fitness, FfiPairOrigin, FfiPlanOwner, FfiWeekPlanCommand } from 'veloqrs';
 import type { PlanAnswer, PlanWrite } from '@/features/recording/lib/planAnswer';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
@@ -133,8 +128,7 @@ function assignPlanWrite(activityId: string, write: PlanWrite): void {
             activityId,
             owner: FfiPlanOwner.Source,
             entry: write.key,
-            origin:
-              write.origin === 'recording' ? FfiPairOrigin.Recording : FfiPairOrigin.Athlete,
+            origin: write.origin === 'recording' ? FfiPairOrigin.Recording : FfiPairOrigin.Athlete,
             decidedAt: Math.floor(Date.now() / 1000), // true-instant: the moment the answer is decided
           },
         ],
@@ -301,6 +295,9 @@ export function useReviewSave({
           ownActivityId: (recordingId) => activities.provisionalActivityId(recordingId),
           attachEngineActivity,
           assignPlanEntry: assignPlanWrite,
+          followedPlan: () =>
+            syncedWorkout(useRecordingStore.getState(), Date.now())?.follow ?? null,
+          storeStepLog: (activityId, steps) => activities.storePlanStepLog(activityId, steps),
           uploadNow: uploadRecordingNow,
           isDeviceLowOnSpace,
           isOAuthConfigured,

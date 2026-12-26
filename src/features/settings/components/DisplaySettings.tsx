@@ -3,7 +3,13 @@ import { View, StyleSheet } from 'react-native';
 import { useTheme } from '@/shared/app';
 import { useTranslation } from 'react-i18next';
 import { colors, darkColors, iconSize, spacing, typography } from '@/theme';
-import { type PrimarySport, useHasFitnessSource } from '@/features/fitness';
+// Not the fitness barrel: it loads this file mid-cycle, before its stores, and the cells read at load.
+import {
+  PRIMARY_SPORT_FAMILY,
+  PRIMARY_SPORT_OF_FAMILY,
+  type PrimarySport,
+  useHasFitnessSource,
+} from '@/features/fitness/light';
 import { languageLabel } from '@/shared/app/LanguageStore';
 import { navigateTo } from '@/shared/app/navigation';
 import { type ThemePreference } from '@/shared/app/ThemeProvider';
@@ -11,11 +17,25 @@ import { type UnitPreference, type ResolvedUnitSystem } from '@/shared/app/UnitP
 import { NavRow, ToggleButtonRow, Txt } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { RowDivider } from '@/shared/ui/RowGroup';
+import { SportIconRow } from '@/shared/ui/SportIconRow';
 import { SettingsCard } from './SettingsCard';
 import type { FormDisplay } from '../hooks/useFormDisplay';
 
 // LanguageChoice from useLanguageStore: 'system' or an explicit locale
 type LanguageChoice = string;
+
+const PRIMARY_SPORT_LABELS = {
+  Cycling: 'filters.cycling',
+  Running: 'filters.running',
+  Swimming: 'filters.swimming',
+} as const satisfies Record<PrimarySport, string>;
+
+/** One icon cell per primary sport, in its family's glyph and colour. */
+const PRIMARY_SPORT_CELLS = (Object.keys(PRIMARY_SPORT_FAMILY) as PrimarySport[]).map((sport) => ({
+  family: PRIMARY_SPORT_FAMILY[sport],
+  label: PRIMARY_SPORT_LABELS[sport],
+  testID: `settings-primary-sport-${sport}`,
+}));
 
 interface DisplaySettingsProps {
   themePreference: ThemePreference;
@@ -163,7 +183,7 @@ function DisplaySettingsComponent({
         </>
       ) : null}
 
-      {/* Primary sport */}
+      {/* Primary sport: the icon row, with the chosen sport's name beside the heading. */}
       <View style={styles.subsectionHeader}>
         <Icon
           name="run"
@@ -173,16 +193,15 @@ function DisplaySettingsComponent({
         <Txt role="captionBold" tone="secondary">
           {t('settings.primarySport')}
         </Txt>
+        <Txt role="captionBold" tone="secondary" testID="settings-primary-sport-name">
+          {t(PRIMARY_SPORT_LABELS[primarySport])}
+        </Txt>
       </View>
       <View style={styles.themePickerContainer}>
-        <ToggleButtonRow
-          value={primarySport}
-          onValueChange={onSportChange}
-          options={[
-            { value: 'Cycling', label: t('filters.cycling') },
-            { value: 'Running', label: t('filters.running') },
-            { value: 'Swimming', label: t('filters.swimming') },
-          ]}
+        <SportIconRow
+          cells={PRIMARY_SPORT_CELLS}
+          selected={new Set([PRIMARY_SPORT_FAMILY[primarySport]])}
+          onToggle={(family) => onSportChange(PRIMARY_SPORT_OF_FAMILY[family] ?? primarySport)}
         />
       </View>
 

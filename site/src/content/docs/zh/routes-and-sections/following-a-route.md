@@ -2,8 +2,8 @@
 title: 跟随路线
 description: 手机如何知道你在已保存路线上的位置，以及“在路线上”“离开路线”和“回到路线”分别指什么。
 sidebar:
-  order: 5
-translatedFrom: 37890105e98add70172cf68bbc04a079235bebfe
+  order: 6
+translatedFrom: 17acafc4fe1dcc49028f2a605589594ba8db77a3
 claims:
   - says: Each fix is matched against a window of the route around the last match, so a route that crosses itself is followed along and not across.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/routes/follower.rs

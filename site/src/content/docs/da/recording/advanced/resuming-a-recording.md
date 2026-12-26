@@ -3,7 +3,7 @@ title: At genoptage en optagelse
 description: Hvor ofte en optagelse i gang gemmes, hvad der sker, når telefonen lukker Veloq midt på turen, og hvordan aktiviteten kommer tilbage.
 sidebar:
   order: 2
-translatedFrom: 8f4a580ee8f549c692b23328f1024f4fe5501244
+translatedFrom: 64fa1774c2f0085fe630be4ef1b66cce237b231b
 claims:
   - says: A recording in progress is written to the phone on a timer, on each status change and each lap, and when the app leaves the screen.
     proof: src/features/recording/lib/recordingSession.ts#armBackups
@@ -11,11 +11,11 @@ claims:
     proof: src/features/recording/lib/backgroundLocation.ts
   - says: The interval between backups is a constant.
     proof: src/features/recording/lib/constants.ts#BACKUP_INTERVAL_MS
-  - says: The offer to resume is made only from the record screen, and only to a signed-in athlete.
+  - says: The offer to resume is a card on the record screen, made only there, and only to a signed-in athlete.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A backup of an activity the library already holds is deleted instead of offered.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
-  - says: Later leaves the backup and its notice in place, so the next launch offers the activity again.
+  - says: Later leaves the backup and its notice in place, so the next visit offers the activity again.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A restored activity comes back paused, with the time since the last save credited as paused time.
     proof: src/features/recording/lib/restoreRecordingBackup.ts#restoreRecordingBackup
@@ -52,7 +52,7 @@ Intervallet er {{fact recording.backupSeconds}} s, fordi iOS giver en app kort t
 
 ## Hvordan aktiviteten tilbydes igen
 
-Næste gang du åbner **optageskærmen**, og kun der, spørger Veloq **{{label recording.resumePrevious}}** og siger, hvornår aktiviteten startede, og hvor megen bevægelsestid den havde. Du får tilbudt:
+Næste gang du åbner **optageskærmen**, og kun der, spørger et kort over kortet **{{label recording.resumePrevious}}** og siger, hvornår aktiviteten startede, og hvor megen bevægelsestid den havde. Det er et kort og ikke en pop-up, så skærmen kan bruges, mens du beslutter dig. Du får tilbudt:
 
 - **{{label recording.controls.resume}}**, som åbner aktiviteten.
 - **{{label recording.resumeLater}}**, som lukker spørgsmålet og beholder aktiviteten. Næste opstart spørger igen.

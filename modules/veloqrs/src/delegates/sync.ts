@@ -19,6 +19,7 @@
 import {
   FfiStartOutcome,
   FfiSwapOutcome,
+  FfiGarminUpdateState,
   FfiSwapState,
   GarminKeyStatus,
   type GarminAccount,
@@ -36,6 +37,8 @@ import {
   type FfiImportProgress,
   FfiImportPhase,
   type FfiImportOrigin,
+  type FfiWatchFile,
+  type FfiWatchListedFile,
   type FfiImportHistoryRun,
   type FfiImportEntriesPage,
   type FfiImportFilter,
@@ -203,6 +206,22 @@ export function startImport(host: DelegateHost, path: string): ImportStart {
   return { started: heldBy === undefined, heldBy };
 }
 
+function unstorableScan(): FfiImportScan {
+  return {
+    halt: new FfiImportHalt.Unstorable(),
+    totals: {
+      new: 0,
+      enhances: 0,
+      held: 0,
+      notActivity: 0,
+      unsupported: 0,
+      unreadable: 0,
+      copies: 0,
+    },
+    imported: false,
+  };
+}
+
 /** Scan the file, directory or zip at `path`, storing nothing, for the preview to read. A
  *  single opened or shared file that scans as new is stored straight away. `displayName` is the
  *  name the athlete picked it under, which labels the run. Unstorable while
@@ -213,24 +232,36 @@ export async function scanImport(
   origin: FfiImportOrigin,
   displayName?: string
 ): Promise<FfiImportScan> {
-  if (!host.ready) {
-    return {
-      halt: new FfiImportHalt.Unstorable(),
-      totals: {
-        new: 0,
-        enhances: 0,
-        held: 0,
-        notActivity: 0,
-        unsupported: 0,
-        unreadable: 0,
-        copies: 0,
-      },
-      imported: false,
-    };
-  }
+  if (!host.ready) return unstorableScan();
   return host.timedAsync('scanImport', () =>
     host.engine.sync().scanImport(path, origin, displayName)
   );
+}
+
+/** Scan the watch's FIT at `path` for the preview, storing nothing. Unstorable while the engine is
+ *  closed. */
+export async function scanWatchImport(
+  host: DelegateHost,
+  path: string,
+  device: string,
+  displayName: string | undefined,
+  files: FfiWatchListedFile[]
+): Promise<FfiImportScan> {
+  if (!host.ready) return unstorableScan();
+  return host.timedAsync('scanWatchImport', () =>
+    host.engine.sync().scanWatchImport(path, device, displayName, files)
+  );
+}
+
+/** What the library has of each file the watch `device` lists, newest first. Nothing while the
+ *  engine is closed. */
+export async function watchFiles(
+  host: DelegateHost,
+  device: string,
+  files: FfiWatchListedFile[]
+): Promise<FfiWatchFile[]> {
+  if (!host.ready) return [];
+  return host.timedAsync('watchFiles', () => host.engine.sync().watchFiles(device, files));
 }
 
 /** What importing a scanned run would do, in one read. Nothing while the engine is closed or when
@@ -399,6 +430,28 @@ export async function garminSwapUndo(
 ): Promise<FfiSwapResult> {
   if (!host.ready) return { outcome: FfiSwapOutcome.Failed };
   return host.timedAsync('garminSwapUndo', () => host.engine.sync().garminSwapUndo(activityId));
+}
+
+/** What the lift offers for its Garmin copy on intervals.icu: nothing, an
+ *  update owed, current, or an undo. It makes no request. */
+export async function garminUpdateState(
+  host: DelegateHost,
+  activityId: string
+): Promise<FfiGarminUpdateState> {
+  if (!host.ready) return FfiGarminUpdateState.Hidden;
+  return host.timedAsync('garminUpdateState', () =>
+    host.engine.sync().garminUpdateState(activityId)
+  );
+}
+
+/** Put the phone's sets into intervals.icu's Garmin copy of the lift, on the
+ *  athlete's tap. Undo is `garminSwapUndo`. */
+export async function garminUpdateSend(
+  host: DelegateHost,
+  activityId: string
+): Promise<FfiSwapResult> {
+  if (!host.ready) return { outcome: FfiSwapOutcome.Failed };
+  return host.timedAsync('garminUpdateSend', () => host.engine.sync().garminUpdateSend(activityId));
 }
 
 /** Start the pull of every source the library has connected, naming the ones

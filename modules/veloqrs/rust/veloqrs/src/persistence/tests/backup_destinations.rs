@@ -26,7 +26,7 @@ fn sent() -> FfiDestinationStep {
     FfiDestinationStep::Sent {
         target: None,
         objects: 0,
-        bytes: 0,
+        bytes: crate::WholeNumber(0),
     }
 }
 
@@ -322,7 +322,7 @@ fn a_sent_copy_writes_the_destinations_stamp_for_its_target() {
     let to = |target: &str| FfiDestinationStep::Sent {
         target: Some(target.to_string()),
         objects: 0,
-        bytes: 0,
+        bytes: crate::WholeNumber(0),
     };
     step(&engine, "webdav", to("https://dav.example.net"), NOW);
     step(&engine, "folder", to("content://tree/a"), NOW + 1);
@@ -340,7 +340,7 @@ fn a_closing_step_adds_its_objects_and_bytes_to_the_run_tally() {
     let sent = |objects, bytes| FfiDestinationStep::Sent {
         target: None,
         objects,
-        bytes,
+        bytes: crate::WholeNumber(bytes),
     };
     step(&engine, "tally_a:objects", FfiDestinationStep::Started, NOW);
     step(&engine, "tally_a:objects", sent(12, 3_000_000_000), NOW);

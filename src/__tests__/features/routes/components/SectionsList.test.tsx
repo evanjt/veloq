@@ -627,8 +627,8 @@ describe('SectionsList', () => {
           </PaperProvider>
         );
         await openOverflow('sections-overflow');
-        fireEvent.press(screen.getByText('Accept all'));
-        const confirm = alert.mock.calls[0][2]?.find((button) => button.text === 'Accept all');
+        fireEvent.press(screen.getByText('Keep all'));
+        const confirm = alert.mock.calls[0][2]?.find((button) => button.text === 'Keep all');
         await act(async () => {
           await confirm?.onPress?.();
         });

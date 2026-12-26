@@ -115,6 +115,9 @@ pub struct PlanWeekActivity {
     pub distance: f64,
     /// Unit: tss.
     pub training_load: Option<f64>,
+    /// `Some(true)` when the source paired it with its entry, `None` when the
+    /// athlete did or it is on no entry.
+    pub source_paired: Option<bool>,
 }
 
 /// A load a source gave, named by the source.
@@ -177,6 +180,16 @@ pub struct PlanWeekEntry {
     /// The athlete's line in full, `None` for a received entry. Its steps are
     /// read from its words, and a received entry's when its day is opened.
     pub line: Option<WeekPlanLine>,
+    /// What the athlete changed of a received entry in Veloq only, `None`
+    /// when it is drawn as the source holds it.
+    pub changed_here: Option<crate::persistence::plan_stand_ins::StandInMark>,
+    /// Planned beside done, read for the one week the Plan screen opens and
+    /// the day sheet draws. `None` in a read of many weeks.
+    pub beside: Option<crate::persistence::plan_pairs::BesideDoneWire>,
+    /// The name of the received event the athlete said this own entry is the
+    /// same session as. That event is not drawn, and the entry takes the
+    /// activities that answered it.
+    pub same_as: Option<String>,
 }
 
 /// One day of a week, or the entries on any day of it.
@@ -212,6 +225,11 @@ pub struct PlanWeekTarget {
     /// when none carries one.
     /// Unit: FfiPlanTargetMeasure.
     pub done: Option<f64>,
+    /// The week's sessions and races of that sport that carry a figure in the
+    /// measure, summed. `None` for a received target, whose units are unread,
+    /// and for a load no named source gave.
+    /// Unit: FfiPlanTargetMeasure.
+    pub planned: Option<f64>,
     pub may_change: bool,
     pub locked: Option<PlanEntryLock>,
 }
@@ -272,6 +290,9 @@ pub struct PlanWeek {
     pub head: PlanWeekHead,
     /// Any day, then Monday to Sunday.
     pub days: Vec<PlanWeekDay>,
+    /// The sport the library holds most activities of, which an entry added
+    /// from the Plan screen starts on. `None` in a run of weeks.
+    pub usual_sport: Option<String>,
 }
 
 /// One week as a row of the weeks list. Every figure is its week read's.
@@ -431,11 +452,11 @@ impl Run {
     }
 }
 
-fn midnight(day: NaiveDate) -> i64 {
+pub(super) fn midnight(day: NaiveDate) -> i64 {
     day.and_time(chrono::NaiveTime::MIN).and_utc().timestamp()
 }
 
-fn activity_rows(
+pub(super) fn activity_rows(
     conn: &Connection,
     filter: &str,
     args: impl rusqlite::Params,
@@ -454,6 +475,7 @@ fn activity_rows(
                 moving_time: row.get(4)?,
                 distance: row.get(5)?,
                 training_load: row.get(6)?,
+                source_paired: None,
             },
             row.get::<_, i64>(3)?,
         ))
@@ -518,7 +540,7 @@ fn line_kind(kind: WeekPlanKind) -> PlanEntryKind {
     }
 }
 
-fn line_name(line: &WeekPlanLine) -> String {
+pub(super) fn line_name(line: &WeekPlanLine) -> String {
     if line.text.is_empty() {
         line.saved_workout_name.clone().unwrap_or_default()
     } else {
@@ -556,6 +578,27 @@ fn target_done(target: &PlanWeekTarget, activities: &[&PlanWeekActivity]) -> Opt
     }
 }
 
+/// The week's planned entries of the target's sport family, summed in its measure.
+fn target_planned(
+    target: &PlanWeekTarget,
+    asked: &[(String, Option<f64>, Option<f64>, Option<f64>)],
+) -> Option<f64> {
+    let family = (!target.sport.is_empty()).then(|| crate::sport::sport_family_key(&target.sport));
+    let sum: f64 = asked
+        .iter()
+        .filter(|(sport, ..)| match &family {
+            None => true,
+            Some(family) => *family == crate::sport::sport_family_key(sport),
+        })
+        .filter_map(|(_, seconds, metres, load)| match target.measure {
+            PlanTargetMeasure::Time => *seconds,
+            PlanTargetMeasure::Distance => *metres,
+            PlanTargetMeasure::Load => *load,
+        })
+        .sum();
+    Some(sum)
+}
+
 fn received_targets(event: &OfferedColumns, locked: Option<PlanEntryLock>) -> Vec<PlanWeekTarget> {
     [
         (
@@ -574,6 +617,7 @@ fn received_targets(event: &OfferedColumns, locked: Option<PlanEntryLock>) -> Ve
             measure,
             target: target?,
             done: None,
+            planned: None,
             may_change: false,
             locked,
         })
@@ -595,6 +639,7 @@ fn line_target(line: &WeekPlanLine) -> Option<PlanWeekTarget> {
         measure,
         target,
         done: None,
+        planned: None,
         may_change: true,
         locked: None,
     })
@@ -616,7 +661,17 @@ pub(crate) fn build_weeks(
     let (first_iso, last_iso, today_iso) = (iso(first), iso(last), iso(today));
 
     let offer = Offer::on(conn, &today_iso)?;
-    let events = offer.columns(conn, &first_iso, &last_iso)?;
+    // The athlete's changes in Veloq only are laid on here, so the week, its
+    // totals and every reader of it count a changed entry once and a hidden
+    // one not at all.
+    let drawn = crate::persistence::plan_stand_ins::over_columns(
+        conn,
+        &offer,
+        offer.columns(conn, &first_iso, &last_iso)?,
+        &first_iso,
+        &last_iso,
+    )?;
+    let (events, marks): (Vec<OfferedColumns>, Vec<_>) = drawn.into_iter().unzip();
     let lines = touching(conn, &first_iso, &iso(last_monday))?;
     let window = activity_rows(
         conn,
@@ -652,8 +707,12 @@ pub(crate) fn build_weeks(
         .collect();
     let mut answered: HashMap<String, Vec<String>> = HashMap::new();
     let mut on_entry: HashSet<String> = HashSet::new();
+    let mut by_source: HashSet<String> = HashSet::new();
     for answer in plan_pairs::answers(conn, &source, &keys)? {
         on_entry.insert(answer.activity_id.clone());
+        if answer.paired_by == plan_pairs::PairedBy::Source {
+            by_source.insert(answer.activity_id.clone());
+        }
         answered
             .entry(handle(answer.owner, &answer.entry))
             .or_default()
@@ -693,9 +752,29 @@ pub(crate) fn build_weeks(
             .get(&handle(owner, key))
             .into_iter()
             .flatten()
-            .filter_map(|id| known.get(id).cloned())
+            .filter_map(|id| {
+                let mut activity = known.get(id).cloned()?;
+                activity.source_paired = by_source.contains(id).then_some(true);
+                Some(activity)
+            })
             .collect()
     };
+
+    // A received event the athlete said is one of their own entries is that
+    // entry: drawn once, by the line, with the activities that answered it.
+    let same = crate::persistence::plan_links::same_lines(conn)?;
+    let mut adopted: HashMap<&str, (&str, &str)> = HashMap::new();
+    for event in &events {
+        if let Some(line) = same.get(&event.event_id) {
+            adopted.insert(
+                line.as_str(),
+                (
+                    event.event_id.as_str(),
+                    event.name.as_deref().unwrap_or_default(),
+                ),
+            );
+        }
+    }
 
     let mut run = Run {
         first,
@@ -703,7 +782,10 @@ pub(crate) fn build_weeks(
         weeks: (0..weeks).map(|_| Gathered::new()).collect(),
     };
 
-    for (order, event) in events.iter().enumerate() {
+    for (order, (event, mark)) in events.iter().zip(marks).enumerate() {
+        if same.contains_key(&event.event_id) {
+            continue;
+        }
         let kind = received_kind(event);
         let locked = Some(
             if matches!(kind, PlanEntryKind::Ill | PlanEntryKind::Injured) {
@@ -744,6 +826,9 @@ pub(crate) fn build_weeks(
             may_change: false,
             locked,
             line: None,
+            changed_here: mark,
+            beside: None,
+            same_as: None,
         };
         let key = sort_key(&entry, order as i64);
         if kind == PlanEntryKind::Note && event.for_week {
@@ -762,7 +847,13 @@ pub(crate) fn build_weeks(
             }
             continue;
         }
-        let activities = answering(FfiPlanOwner::Athlete, &line.id);
+        let mut activities = answering(FfiPlanOwner::Athlete, &line.id);
+        let same_as = adopted.get(line.id.as_str()).map(|(event, name)| {
+            if activities.is_empty() {
+                activities = answering(FfiPlanOwner::Source, event);
+            }
+            (*name).to_owned()
+        });
         let (done_seconds, done_metres, done_load) = done_of(&activities);
         let from = line.day.as_deref().and_then(|day| parse_day(day).ok());
         // Time away still going is drawn up to today.
@@ -793,6 +884,9 @@ pub(crate) fn build_weeks(
             may_change: true,
             locked: None,
             line: Some(line),
+            changed_here: None,
+            beside: None,
+            same_as,
         };
         let key = sort_key(&entry, position);
         match (from, to, week) {
@@ -822,6 +916,8 @@ pub(crate) fn build_weeks(
         let (mut planned_seconds, mut planned_metres) = (0.0, 0.0);
         let (mut timed, mut sessions) = (0_u32, 0_u32);
         let mut planned_load: Option<f64> = None;
+        // What each planned entry asks for, kept for a target's own planned.
+        let mut asked: Vec<(String, Option<f64>, Option<f64>, Option<f64>)> = Vec::new();
         let mut days = Vec::with_capacity(8);
         for (slot, mut entries) in gathered.slots.into_iter().enumerate() {
             entries.sort_by(|a, b| a.0.cmp(&b.0));
@@ -830,6 +926,12 @@ pub(crate) fn build_weeks(
                     continue;
                 }
                 sessions += 1;
+                asked.push((
+                    entry.sport.clone(),
+                    entry.planned_seconds,
+                    entry.planned_metres,
+                    entry.planned_load,
+                ));
                 if let Some(seconds) = entry.planned_seconds {
                     timed += 1;
                     planned_seconds += seconds;
@@ -861,9 +963,25 @@ pub(crate) fn build_weeks(
         let targets = gathered
             .targets
             .into_iter()
-            .map(|target| PlanWeekTarget {
-                done: target_done(&target, &in_week),
-                ..target
+            .map(|target| {
+                if target.owner == FfiPlanOwner::Source {
+                    return target;
+                }
+                let named = load_source.is_some();
+                let blank = target.measure == PlanTargetMeasure::Load && !named;
+                PlanWeekTarget {
+                    done: if blank {
+                        None
+                    } else {
+                        target_done(&target, &in_week)
+                    },
+                    planned: if blank {
+                        None
+                    } else {
+                        target_planned(&target, &asked)
+                    },
+                    ..target
+                }
             })
             .collect();
         let head = PlanWeekHead {
@@ -890,6 +1008,7 @@ pub(crate) fn build_weeks(
             today: today_iso.clone(),
             head,
             days,
+            usual_sport: None,
         });
     }
     Ok(built)
@@ -901,10 +1020,92 @@ pub(crate) fn build_weeks(
 pub fn plan_week(conn: &Connection, week: &str, today: &str) -> Result<PlanWeek, String> {
     let monday = parse_day(&week_of(week)?)?;
     let today = parse_day(today)?;
-    build_weeks(conn, monday, 1, today)
+    let mut week = build_weeks(conn, monday, 1, today)
         .map_err(|e| e.to_string())?
         .pop()
-        .ok_or_else(|| "no week was read".to_owned())
+        .ok_or_else(|| "no week was read".to_owned())?;
+    week.usual_sport = usual_sport(conn)?;
+    let load_source = super::screen::load_source_name();
+    for entry in week.days.iter_mut().flat_map(|day| day.entries.iter_mut()) {
+        entry.beside = Some(super::screen::beside_of(conn, entry, load_source.as_deref())?);
+    }
+    Ok(week)
+}
+
+/// The most days the reminder looks ahead.
+pub const PLAN_REMINDER_DAYS_MAX: u32 = 14;
+
+/// A day with open sessions or races, as the reminder names it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiPlanReminderDay")]
+pub struct PlanReminderDay {
+    /// Unit: iso_date.
+    pub day: String,
+    /// Up to two names, in the day's order.
+    pub names: Vec<String>,
+    /// Every open entry of the day, named or not.
+    /// Unit: count.
+    pub count: u32,
+}
+
+/// The days from `today` over the next `days` (at most 14) that hold a
+/// session or race no activity has answered, received ones included. Only
+/// sessions and races count, so an illness or injury mark is never named.
+pub fn plan_reminder_days(
+    conn: &Connection,
+    today: &str,
+    days: u32,
+) -> Result<Vec<PlanReminderDay>, String> {
+    let today = parse_day(today)?;
+    let days = days.clamp(1, PLAN_REMINDER_DAYS_MAX);
+    let last = iso(today + Duration::days(i64::from(days) - 1));
+    let first = iso(today);
+    let weeks = (days / 7) + 2;
+    let built = build_weeks(conn, today, weeks, today).map_err(|e| e.to_string())?;
+    let mut out = Vec::new();
+    for day in built.iter().flat_map(|week| week.days.iter()) {
+        let Some(date) = day.day.as_deref() else {
+            continue;
+        };
+        if date < first.as_str() || date > last.as_str() {
+            continue;
+        }
+        let open: Vec<&PlanWeekEntry> = day
+            .entries
+            .iter()
+            .filter(|entry| {
+                matches!(entry.kind, PlanEntryKind::Race | PlanEntryKind::Session)
+                    && entry.activities.is_empty()
+                    && entry.first_day.as_deref() == Some(date)
+            })
+            .collect();
+        if open.is_empty() {
+            continue;
+        }
+        out.push(PlanReminderDay {
+            day: date.to_owned(),
+            names: open
+                .iter()
+                .take(2)
+                .map(|entry| entry.name.clone())
+                .collect(),
+            count: open.len() as u32,
+        });
+    }
+    Ok(out)
+}
+
+/// The sport the library holds most activities of, `None` with none held.
+fn usual_sport(conn: &Connection) -> Result<Option<String>, String> {
+    conn.query_row(
+        "SELECT sport_type FROM activity_metrics WHERE TRIM(sport_type) != ''
+         GROUP BY sport_type ORDER BY COUNT(*) DESC, sport_type LIMIT 1",
+        [],
+        |row| row.get(0),
+    )
+    .optional()
+    .map_err(|e| e.to_string())
 }
 
 /// `count` weeks from the one holding `from` as rows, at most
@@ -1030,4 +1231,16 @@ fn either(
         (a, b) => a.or(b),
     };
     picked.map(iso)
+}
+
+/// The Monday of the first week the plan holds, from the athlete's lines or
+/// the source's received entries, `None` when it holds none.
+pub(super) fn first_held_week(conn: &Connection, today: &str) -> rusqlite::Result<Option<String>> {
+    let offer = Offer::on(conn, today)?;
+    let received = offer
+        .span(conn)?
+        .and_then(|(first, _)| parse_day(&first).ok())
+        .map(monday_of);
+    let own = held_weeks(conn)?.and_then(|(first, _)| parse_day(&first).ok());
+    Ok(either(own, received, std::cmp::min::<NaiveDate>))
 }

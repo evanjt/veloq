@@ -20,7 +20,7 @@ import { initialiseWhatsNewStore } from '@/features/settings/stores/WhatsNewStor
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { initialiseLanguage } from '@/shared/app/LanguageStore';
 import { initialiseSupportStore } from '@/shared/app/SupportStore';
-import { loadTrackFetchNotice } from '@/features/routes';
+import { loadTrackFetchNotice } from '@/features/routes/lib/trackFetchNotice';
 import { initialiseTheme } from '@/shared/app/ThemeProvider';
 import { initialiseUnitPreference } from '@/shared/app/UnitPreferenceStore';
 import * as FileSystem from 'expo-file-system/legacy';
@@ -44,14 +44,14 @@ import {
   isEngineReady,
   resolveRouteDbPath,
 } from '@/shared/native/engine';
+import { captureQuarantineReport } from '@/features/settings/lib/backup/quarantineReport';
 import {
-  captureQuarantineReport,
   excludeLocalBackupsFromDeviceBackup,
   moveOlderBackupsToSharedFolder,
-  cleanUpRetiredBackupSettings,
-  resumePausedRecordImport,
-  sweepIdleBackupFiles,
-} from '@/features/settings';
+} from '@/features/settings/lib/autobackup/backends/localBackend';
+import { cleanUpRetiredBackupSettings } from '@/features/settings/lib/autobackup/autoBackup';
+import { resumePausedRecordImport } from '@/features/settings/lib/backup/pausedImport';
+import { sweepIdleBackupFiles } from '@/features/settings/lib/backup/backupCache';
 import { migrateSettingsToSqlite } from '@/shared/storage/migrateSettingsToSqlite';
 import { forgetLegacyAthleteIdMirror, forgetRetiredCaches } from '@/shared/storage/libraryMirror';
 import { i18n, initialiseI18n } from '@/i18n';

@@ -200,7 +200,11 @@ async function readWellness(ticket: HealthReadTicket): Promise<ReadFailure | nul
 function stampRead(workouts: WorkoutEnd, wellness: ReadFailure | null): void {
   if (!workouts) return;
   if (workouts.failure || wellness) {
-    stampHealthSource(FfiSourceKind.AppleHealth, workouts.failure ?? undefined, wellness ?? undefined);
+    stampHealthSource(
+      FfiSourceKind.AppleHealth,
+      workouts.failure ?? undefined,
+      wellness ?? undefined
+    );
   } else stampHealthSource(FfiSourceKind.AppleHealth);
 }
 

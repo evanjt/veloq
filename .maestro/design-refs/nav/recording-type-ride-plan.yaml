@@ -7,9 +7,9 @@ appId: ${APP_ID}
     file: record-entry.yaml
 # The row only draws the plan, and its button starts the ride.
 - extendedWaitUntil:
-    visible: { id: "record-event-start-.*" }
+    visible: { id: "record-entry-start-.*" }
     timeout: 10000
-- tapOn: { id: "record-event-start-.*" }
+- tapOn: { id: "record-entry-start-.*" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "recording-type-ride-plan", ID: "workout-guide" }

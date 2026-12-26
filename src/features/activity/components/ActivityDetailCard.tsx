@@ -52,6 +52,8 @@ import {
   useSectionMatches,
 } from '@/features/routes';
 import { ActivityAbsenceNotice } from './ActivityAbsenceNotice';
+import { useWeekPlanActions, weekOf } from '@/features/fitness';
+import { formatLocalDate } from '@/shared/time/localDay';
 import { useWellnessForDate } from '@/features/wellness';
 import { useDebugStore } from '@/features/settings';
 import { MuscleGroupView, useExerciseSets } from '@/features/strength';
@@ -84,6 +86,7 @@ import type { SectionsSummaryCounts } from '../lib/sectionsSummaryParts';
 import { isActivityEdited, openActivityEditSheet } from '../lib/activityEdit';
 import { openActivityLabelsSheet } from '../lib/activityLabels';
 import { ActivityLabelRow } from './ActivityLabelRow';
+import { ActivityPlanRow, ActivityPlanStay } from './ActivityPlanRow';
 import { ActivityChartsSection } from './ActivityChartsSection';
 import { ActivityOverflowMenu } from './ActivityOverflowMenu';
 import { useActivityLayoutEditor } from '../hooks/useActivityLayoutEditor';
@@ -407,6 +410,32 @@ export function ActivityDetailCard({
     [id, labels, refreshDetail, refetch]
   );
 
+  // The plan entry the activity answers is drawn only once the detail read has said so.
+  const planEntry = detail?.planEntry ?? null;
+  const planToday = formatLocalDate(new Date());
+  const planActions = useWeekPlanActions({
+    monday: weekOf(planEntry?.week ?? activityDate ?? planToday).monday,
+    today: planToday,
+    refresh: refreshDetail,
+  });
+  const activityName = activity?.name ?? '';
+  const activitySport = activity?.sportType ?? '';
+  const { openActivityPlan, openEntryDay } = planActions;
+  const handlePlan = useMemo(
+    () =>
+      detail && activityDate
+        ? () =>
+            void openActivityPlan(
+              { id, name: activityName, sport: activitySport, day: activityDate },
+              planEntry
+            )
+        : undefined,
+    [detail, activityDate, id, activityName, activitySport, planEntry, openActivityPlan]
+  );
+  const handleOpenPlanEntry = useCallback(() => {
+    if (planEntry) void openEntryDay(planEntry);
+  }, [planEntry, openEntryDay]);
+
   const hasTrack = detail?.hasGpsTrack ?? coordinates.length > 0;
   const hasSamples = detail?.hasSamples ?? (streams?.time?.length ?? 0) > 0;
   const fitSource = detail?.fitSource ?? null;
@@ -492,6 +521,8 @@ export function ActivityDetailCard({
           onEditLayout={hasLayoutBlocks ? editLayoutFromMenu : undefined}
           onEdit={handleEdit}
           onLabels={handleLabels}
+          onPlan={handlePlan}
+          hasPlanEntry={planEntry !== null}
           onCreateSection={enterTool}
           onToggleHeatmapHidden={handleToggleHeatmapHidden}
           onOpenOnIntervals={openOnIntervals}
@@ -515,6 +546,8 @@ export function ActivityDetailCard({
     handleExport,
     handleEdit,
     handleLabels,
+    handlePlan,
+    planEntry,
     hasLayoutBlocks,
     editLayoutFromMenu,
     enterTool,
@@ -631,6 +664,8 @@ export function ActivityDetailCard({
         />
       )}
       <ActivityLabelRow labels={labels ?? NO_LABELS} />
+      {planEntry ? <ActivityPlanRow entry={planEntry} onOpen={handleOpenPlanEntry} /> : null}
+      {detail?.planStay != null ? <ActivityPlanStay stay={detail.planStay} /> : null}
       {detailReadFailed ? (
         <ActivityDetailReadFailed
           variant="inline"
@@ -726,6 +761,9 @@ export function ActivityDetailCard({
             onPointSelect={handlePointSelect}
             onInteractionChange={setChartInteracting}
             trailing={trailing}
+            bestEfforts={detail?.bestEfforts}
+            planSteps={detail?.planSteps}
+            plannedSteps={planEntry?.steps}
           />
 
           {isStrength ? (
@@ -737,6 +775,7 @@ export function ActivityDetailCard({
               exerciseGroups={detail?.exerciseGroups}
               strengthRecord={detail?.strengthRecord}
               liftPairing={detail?.liftPairing}
+              watchQuestion={detail?.watchQuestion}
               placesSummary={detail?.placesSummary}
               onPairingChanged={(key) => {
                 // Pairing moves the lift onto its partner's row, so the page follows it.

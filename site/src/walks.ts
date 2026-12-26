@@ -51,6 +51,11 @@
  *       the screen's header search field, pressed by the control the platform draws for it, which
  *       carries no testID; `label` is the placeholder the field shows once it is open
  *
+ *   { "scroll": "week-plan-card" }
+ *       the page is dragged until the element's top sits under the pinned bar at the head of the
+ *       page, or at the head of the page when it has none, so a card taller than the screen shows
+ *       from its first row. It presses nothing and has no label, so it adds nothing to the caption
+ *
  * A walk that reaches a page of the Connect site instead is `{ "connect": PAGE, "crop": TESTID }`:
  * PAGE is the name of one of its captures (scripts/connect-screenshots.ts) and `crop` the
  * `data-testid` of the element the picture is cut to. It has no steps, since the page is drawn
@@ -81,11 +86,13 @@ export type WalkStep =
   | { family: string; label: string }
   | { choose: string; label: string }
   | { field: string; label: string }
-  | { link: string; label?: string };
+  | { link: string; label?: string }
+  | { scroll: string };
 
 /** The key a step is captioned by: what it shows, or for a row of data, what it names. */
 export function stepCaptionKey(step: WalkStep): string | undefined {
-  return 'names' in step ? step.names : step.label;
+  if ('names' in step) return step.names;
+  return 'label' in step ? step.label : undefined;
 }
 
 /**
@@ -99,6 +106,7 @@ export function stepTestId(step: WalkStep): string | undefined {
   if ('page' in step) return `tab-${step.page}`;
   if ('row' in step) return `${step.row}-${step.at}`;
   if ('sheet' in step) return step.sheet;
+  if ('scroll' in step) return step.scroll;
   return undefined;
 }
 

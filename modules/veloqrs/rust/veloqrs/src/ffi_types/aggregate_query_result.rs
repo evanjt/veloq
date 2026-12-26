@@ -115,6 +115,9 @@ pub struct FfiCalendarActivity {
     /// The planned event that names this activity as the one that answered it.
     /// Unit: identifier.
     pub planned_event_id: Option<f64>,
+    /// The planned event's figures beside this activity's, for an activity
+    /// that answered one. `None` otherwise, and under the weeks grain.
+    pub beside: Option<crate::persistence::plan_pairs::BesideDoneWire>,
 }
 
 /// One local day of the calendar.
@@ -275,6 +278,10 @@ pub struct FfiZoneDistribution {
     /// more than `seconds` holds.
     /// Empty when the settings do not name them.
     pub names: Vec<String>,
+    /// The same time per day or week over the range, oldest first, when the
+    /// read asks for a bucket, so a chart can line up under the volume bars.
+    /// Empty when it asks for none.
+    pub series: Vec<FfiZoneBucket>,
 }
 
 /// One calendar month's totals, for the season chart's month bars.

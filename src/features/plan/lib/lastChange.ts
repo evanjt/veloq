@@ -1,7 +1,7 @@
 import type { FfiWeekPlanChange } from 'veloqrs';
 
 /** The last week plan change the athlete made, as the engine answered it. */
-export interface LastChange {
+interface LastChange {
   change: FfiWeekPlanChange;
   /** What it did, such as "Moved 6 entries". */
   label: string;

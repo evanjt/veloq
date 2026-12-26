@@ -64,7 +64,7 @@ export async function finishStrengthSession(input: {
   if (!entry) return { kind: 'noSets' };
   endStrengthSurfaces();
   if (kept) return { kind: 'saved', entry, kept, upload: null };
-  return { kind: 'saved', entry, kept: null, upload: await uploadRecordingNow(entry.id) };
+  return { kind: 'saved', entry, kept: null, upload: await uploadRecordingNow(entry.id, false) };
 }
 
 /** The translation keys a saved session's notice takes. */

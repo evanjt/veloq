@@ -102,6 +102,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     }
   }
   const [testingConnection, setTestingConnection] = useState(false);
+  const [saving, setSaving] = useState(false);
   const [connectionResult, setConnectionResult] = useState<'success' | 'error' | null>(null);
   const [connectionError, setConnectionError] = useState<string | null>(null);
   // Whether the shown error is a certificate the phone does not trust. Every path that
@@ -325,8 +326,18 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
     webdavPass !== (storedNow?.password ?? '');
   useDiscardGuard(draftEdited);
 
+  const savingRef = useRef(false);
   const handleDone = useCallback(async () => {
-    await commit();
+    // A second tap while the probe runs would commit the same draft twice.
+    if (savingRef.current) return;
+    savingRef.current = true;
+    setSaving(true);
+    try {
+      await commit();
+    } finally {
+      savingRef.current = false;
+      setSaving(false);
+    }
   }, [commit]);
 
   const handleCancel = useCallback(() => {
@@ -340,7 +351,14 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
   }, []);
 
   const handleRemoveWebdav = useCallback(async () => {
-    await clearWebdavConfig();
+    try {
+      await clearWebdavConfig();
+    } catch (error) {
+      // Kept stored: the credentials are still there, so say so rather than reject unhandled.
+      setConnectionResult('error');
+      setConnectionError(error instanceof Error ? error.message : String(error));
+      return;
+    }
     setWebdavStored(false);
     setWebdavUrl('');
     setWebdavUser('');
@@ -515,6 +533,7 @@ export function WebdavConfigForm({ onConfigChange, onRemoved, ref }: WebdavConfi
               variant="primary"
               size="sm"
               onPress={handleDone}
+              loading={saving}
             />
           </View>
         ) : null}

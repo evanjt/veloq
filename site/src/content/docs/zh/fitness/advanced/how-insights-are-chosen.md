@@ -3,7 +3,7 @@ title: 洞察是如何挑选的
 description: 什么会让一张卡片出现在“洞察”里，卡片之间怎么排名，以及为什么有些会被省掉。
 sidebar:
   order: 5
-translatedFrom: 5ce0fe1a01eed5ca5c9d3ebd775318a1d8992b73
+translatedFrom: 38a0e1f0e61a1960e74d8ecee1d5c799e91a855b
 claims:
   - says: Insights are chosen by rules in the app's engine from your own library, with no model and no server.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
@@ -30,7 +30,7 @@ claims:
   - says: A card that compares you with yourself earns a bonus.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#temporal_self
   - says: A section's relevance is a weighted blend of recency, improvement, unusualness and engagement.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#compose
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking/pooled.rs#compose
   - says: Recency falls off with the days since the section was last ridden.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#recency_score
   - says: The total and the number per kind of card are capped, and an improvement waiting outside a kind's slots takes the place of a decline inside them.
@@ -96,6 +96,10 @@ claims:
 
 清单最多保留 {{fact insights.maxTotal}} 张卡片。同一种类最多保留 {{fact insights.maxPerCategory}} 张，路段纪录可以多留第三张。路段故事总共最多出现 {{fact insights.sectionStories}} 条，如果某个路段已经被最近的纪录或更强的故事覆盖，关于它的故事就被省掉。如果某一种类的名额里有一条下降，而名额之外有一条进步在等着，进步就取代下降的位置。
 
+## 看看被略去的内容
+
+每次同步之后，Veloq 会存下列表展示了哪些卡片、略去了哪些，以及每一张被略去的卡片所依据的规则。被略去的卡片会出现在 **{{label backgroundJobs.log.title}}** 里，旁边写着那条规则。展示过的卡片，在你打开静默条目之后会列出来。备份会带上这些行，退出登录会清除它们。
+
 ## 卡片什么时候出现
 
 有些触发条件就是简单的阈值：
@@ -103,7 +107,7 @@ claims:
 - 体能里程碑：你的估算 FTP 相比 30 到 112 天前的读数上升了 {{fact insights.ftpRiseWatts}} 瓦或下降了 {{fact insights.ftpFallWatts}}。卡片的日期是读数越过阈值的那一天，28 天后消失。对跑步和游泳，超过配速死区的任何进步都算，或者下降 {{fact insights.paceFallPercent}} %。
 - 路段纪录：在一个路段上创下新的最佳。这一行会说明它是多少次努力中最快的，如果被它超过的最佳成绩是一年多以前创下的，还会写出那个成绩的月份和年份。路线纪录需要三次尝试。
 - 这周对比上周：变化达到 {{fact insights.volumeChangePercent}} %。
-- 心率趋势：变化要超过它 95 % 区间的 {{fact insights.efficiencyMargins}} 倍，超过你平均心率的 {{fact insights.efficiencyChangePercent}} %，取整后至少 {{fact insights.efficiencyMinHrChangeBpm}} bpm。只有最近 {{fact insights.efficiencyNewClaimDays}} 天内有活动落在这个路段上，而且 {{fact insights.efficiencyNewClaimDays}} 天前并没有同样的变化，才算新的。心率趋势按证据的强弱排序，不管指向哪个方向。
+- 心率趋势：变化要超过它百分之九十五区间的 {{fact insights.efficiencyMargins}} 倍，超过你平均心率的 {{fact insights.efficiencyChangePercent}} %，取整后至少 {{fact insights.efficiencyMinHrChangeBpm}} bpm。只有最近 {{fact insights.efficiencyNewClaimDays}} 天内有活动落在这个路段上，而且 {{fact insights.efficiencyNewClaimDays}} 天前并没有同样的变化，才算新的。心率趋势按证据的强弱排序，不管指向哪个方向。
 - 心率变异性：读取最近 {{fact insights.hrvWindowDays}} 天，它总会说点什么，包括“没有明显变化”。
 - 力量：一个月里至少有 {{fact insights.strengthMinSets}} 组加权组数。平衡和进步怎么读，见[力量图表](../strength-figures/)。
 

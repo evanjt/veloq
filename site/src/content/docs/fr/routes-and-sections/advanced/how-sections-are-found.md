@@ -3,7 +3,7 @@ title: Comment les sections sont trouvées
 description: La règle du détecteur pour ce qu'est une section, étape par étape.
 sidebar:
   order: 1
-translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
+translatedFrom: 0e6a3e2c783c5ddaffd388bc22fc1d7248612969
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -39,7 +39,7 @@ La sensibilité de coupure est la part de trafic qu'une branche doit porter pour
 
 ## 3. Seules les limites visibles survivent
 
-Une coupure entre deux tronçons ne reste que là où la branche est elle-même une section. Une coupure que personne ne verrait sur la carte arrêterait une section sans raison que tu puisses désigner. Les demi-tours, les entrées de boucle et les endroits où beaucoup d'activités démarrent ou s'arrêtent font exception, puisque chacun est une raison visible de s'arrêter.
+Une coupure entre deux tronçons ne reste que là où la branche est elle-même une section. Une coupure que personne ne verrait sur la carte arrêterait une section sans raison que tu puisses désigner. Les demi-tours, les entrées de boucle et les endroits où beaucoup d'activités démarrent ou s'arrêtent font exception, puisque chacun est une raison visible de s'arrêter. La page de la section nomme la raison gardée pour chaque extrémité, comme le décrit [Lire une section](../../reading-a-section/).
 
 Les sections sont disjointes par construction. Aucun chevauchement n'est retiré après coup.
 

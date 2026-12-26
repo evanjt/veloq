@@ -16,6 +16,8 @@ use crate::persistence::PersistentEngine;
 use crate::persistence::calendar::FfiPlanOwner;
 use crate::persistence::calendar::pooled::{planned_events, stored_span};
 use crate::persistence::library_sources::{self, FfiSourceKind};
+use crate::persistence::plan_stand_ins::StandInChange;
+use crate::persistence::week_plan::{StartableGroup, startable_entries};
 use crate::strength::live_edit::{PlanStep, StartFrom};
 use crate::types::ActivityMetrics;
 
@@ -488,12 +490,14 @@ fn a_week_holding_lines_and_activities_offers_either_and_is_listed_with_both_cou
             WeekPlanFillWeek {
                 week: LAST_MONDAY.into(),
                 planned: 2,
-                done: 3
+                done: 3,
+                received: 0
             },
             WeekPlanFillWeek {
                 week: "2025-12-15".into(),
                 planned: 0,
-                done: 1
+                done: 1,
+                received: 0
             },
         ],
         "newest first, the open week and empty weeks left out"
@@ -516,6 +520,42 @@ fn a_week_holding_lines_and_activities_offers_either_and_is_listed_with_both_cou
     assert!(!planned.from_activities);
     assert_eq!(planned.lines.len(), 2);
     assert!(list_week(&engine.db, MONDAY).unwrap().is_empty());
+}
+
+/// Scenario: intervals.icu planned a one-hour ride on last Tuesday.
+/// Expected behaviour: the received source offers one session on this Tuesday with an hour
+/// planned, and the week is counted as holding one received entry.
+#[test]
+fn a_fill_copies_what_intervals_planned() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    library_sources::add(&engine.db, FfiSourceKind::Intervals, None, Some("i1"), 1).unwrap();
+    let last_tuesday = "2025-12-30";
+    engine
+        .replace_calendar_events(
+            midnight(LAST_MONDAY),
+            midnight("2026-01-04") + 86_399,
+            &[event_body(7101, last_tuesday, "WORKOUT", None)],
+        )
+        .unwrap();
+
+    let fill = fill_preview(
+        &engine.db,
+        MONDAY,
+        LAST_MONDAY,
+        Some(WeekPlanSource::Received),
+    )
+    .unwrap();
+
+    assert!(!fill.from_activities);
+    assert_eq!(fill.lines.len(), 1);
+    assert_eq!(fill.lines[0].day.as_deref(), Some(TUESDAY));
+    assert_eq!(fill.lines[0].planned_seconds, Some(3600.0));
+    let weeks = fill_weeks(&engine.db, MONDAY).unwrap();
+    assert_eq!(weeks.len(), 1);
+    assert_eq!(
+        (weeks[0].planned, weeks[0].done, weeks[0].received),
+        (0, 0, 1)
+    );
 }
 
 #[test]
@@ -1382,4 +1422,88 @@ fn a_lift_saved_from_its_review_writes_its_row_and_joins_its_line() {
         engine.save_reviewed_lift(&lift, &reviewed, 1_400, &context),
         Err(crate::strength::recording::FinishError::NoLiveSession)
     ));
+}
+
+/// Scenario: on Tuesday the athlete has a session, one already recorded from, a note and time
+/// away. The source has a workout, one changed in Veloq, one paired with a ride, a note, and a
+/// workout on Wednesday. A session has no day.
+/// Expected behaviour: Start offers the open session on the day, the source's workout with its
+/// event number, the changed workout with none, and the session on no day, today's group first.
+/// Start leaves out a line already recorded from, a note, time away, a paired workout and a
+/// workout on another day.
+#[test]
+fn start_leaves_out_what_an_activity_answered_or_a_note_or_another_day_holds() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let wednesday = "2026-01-07";
+    let open = add(&engine, draft(Some(TUESDAY), "Run", "Easy run"));
+    let recorded = add(&engine, draft(Some(TUESDAY), "Run", "Tempo"));
+    let anytime = add(&engine, draft(None, "Run", "Anytime"));
+    add(&engine, entry(WeekPlanKind::Note, Some(TUESDAY), "", "Rest up"));
+    add(&engine, entry(WeekPlanKind::Away, Some(TUESDAY), "", "Holiday"));
+
+    let (oldest, newest) = week_window();
+    engine
+        .replace_calendar_events(
+            oldest,
+            newest,
+            &[
+                event_body(9001, TUESDAY, "WORKOUT", None),
+                event_body(9002, TUESDAY, "WORKOUT", None),
+                event_body(9003, TUESDAY, "WORKOUT", Some("i-paired")),
+                event_body(9004, TUESDAY, "NOTE", None),
+                event_body(9005, wednesday, "WORKOUT", None),
+            ],
+        )
+        .unwrap();
+    apply(
+        &engine.db,
+        WeekPlanCommand::StandIn {
+            event_id: "9002".into(),
+            change: StandInChange {
+                name: Some("Threshold 3x10".into()),
+                ..StandInChange::default()
+            },
+            restore: vec![],
+        },
+        150,
+    )
+    .unwrap();
+    engine
+        .set_activity_metrics(vec![
+            ride("i-rec", TUESDAY, "Run", "Tempo"),
+            ride("i-paired", TUESDAY, "Ride", "Hill reps"),
+        ])
+        .unwrap();
+    apply(
+        &engine.db,
+        WeekPlanCommand::Record {
+            id: recorded.id.clone(),
+            activity_id: "i-rec".into(),
+        },
+        300,
+    )
+    .unwrap();
+
+    let offered = startable_entries(&engine.db, TUESDAY).unwrap();
+
+    let first_any = offered
+        .iter()
+        .position(|e| e.group == StartableGroup::AnyDay)
+        .unwrap_or(offered.len());
+    assert!(offered[..first_any].iter().all(|e| e.group == StartableGroup::Today));
+    assert!(offered[first_any..].iter().all(|e| e.group == StartableGroup::AnyDay));
+
+    let mut seen: Vec<(String, StartableGroup, Option<f64>)> = offered
+        .iter()
+        .map(|e| (e.key.clone(), e.group, e.event_id))
+        .collect();
+    let mut want = vec![
+        (open.id.clone(), StartableGroup::Today, None),
+        ("9001".to_owned(), StartableGroup::Today, Some(9001.0)),
+        ("9002".to_owned(), StartableGroup::Today, None),
+        (anytime.id.clone(), StartableGroup::AnyDay, None),
+    ];
+    seen.sort_by(|a, b| a.0.cmp(&b.0));
+    want.sort_by(|a, b| a.0.cmp(&b.0));
+    assert_eq!(seen, want);
 }

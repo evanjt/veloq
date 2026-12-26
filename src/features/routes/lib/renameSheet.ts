@@ -8,6 +8,8 @@ export interface RenameSheetInput {
   label: string;
   /** The name the field opens on, empty for a subject with no name. */
   initial: string;
+  /** One line under the field saying what the name is given to, where the title alone does not. */
+  help?: string;
   /**
    * Called with the typed name, untrimmed. The sheet closes once it is saved
    * and stays open with the reason when it is not.

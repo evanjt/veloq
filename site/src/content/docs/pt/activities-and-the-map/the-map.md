@@ -3,7 +3,7 @@ title: O mapa
 description: Todas as atividades em um só mapa, seus filtros e camadas, o que um toque faz e o que passa por um ponto.
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ Cada atividade é um ponto na cor do esporte dela, então um circuito de corrida
 
 A folha na parte de baixo tem duas alturas. Abaixada, mostra chips de esporte com contagens, o período e uma linha de contagem. Levantada, com **{{label mapScreen.showFilters}}**, ganha uma busca por nome e controles deslizantes de data, distância, duração e subida. Um controle só move o filtro quando você solta a alça. **{{label mapScreen.applyFilterToHeatmap}}** define se o filtro também reduz o mapa de calor. Ligado, o mapa de calor mostra só as atividades que o filtro mantém. Desligado, o mapa de calor mostra a biblioteca inteira enquanto os pontos e trajetos ainda seguem o filtro. O interruptor fica esmaecido, com o motivo, enquanto o mapa de calor está desligado nos Ajustes ou escondido em **{{label maps.layers}}**.
 
+Com a correspondência de rotas ligada e uma rota ou seção na biblioteca, a linha do período termina com **{{label settings.routesAndSections}}**, que abre a lista de Rotas.
+
 - **Período:** todo o tempo, este ano, seis meses, três meses, um mês, uma semana.
 - **Data:** um intervalo de dias à sua escolha, que o botão de período passa a nomear. Escolher um período de novo o substitui.
 - **Distância e duração:** uma ponta baixa e uma alta, cobrindo da menor à maior dos esportes escolhidos. A distância fica em milhas em um ajuste imperial.
@@ -43,13 +45,13 @@ A linha de contagem aparece como "40 atividades · 38 no mapa". Toque nela para 
 
 ## Camadas
 
-**{{label maps.layers}}** liga ou desliga 3D, Atividades, Seções, Mapa de calor e Rotas, cada um com uma legenda do que as cores significam. Também reúne **{{label maps.fitAll}}**. As rotas começam desligadas. Atividades, mapa de calor e rotas são lembrados entre uma visita e outra. Seções e 3D não.
+**{{label maps.layers}}** abre com Claro, Escuro e Satélite lado a lado, e um toque define o estilo de mapa que você quer. O satélite fica esmaecido offline. Abaixo disso, liga ou desliga o terreno em 3D, Atividades, Seções, Mapa de calor e Rotas, cada um com uma legenda do que as cores significam. Também reúne **{{label maps.fitAll}}**. As rotas começam desligadas. Atividades, mapa de calor e rotas são lembrados entre uma visita e outra. Seções e 3D não.
 
 {{walk map-layers}}
 
 As seções se ligam sozinhas quando você aproxima bastante e se desligam quando você afasta, até você mexer nelas. Elas precisam da correspondência de rotas ligada.
 
-Os outros botões redondos mudam o estilo do mapa, levam uma vez até onde você está e endireitam um mapa girado. O 3D inclina o mapa que você está vendo.
+Os outros botões redondos levam uma vez até onde você está e endireitam um mapa girado. O terreno em 3D inclina o mapa que você está vendo.
 
 ## Tocar no mapa
 

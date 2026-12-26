@@ -89,6 +89,7 @@ pub(crate) const SECTION_ID_COLUMNS: &[IdColumn] = &[
     column("watch_section_choices", "section_id"),
     column("section_rank_inputs", "section_id"),
     column("section_rank_measures", "section_id"),
+    column("section_ends", "section_id"),
     column("retired_ground_lines", "section_id"),
     column("retired_ground_pairs", "current_id"),
     column("retired_ground_pairs", "retired_id"),

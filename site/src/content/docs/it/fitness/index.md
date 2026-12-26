@@ -3,7 +3,7 @@ title: Forma fisica
 description: I numeri che Veloq ti dà sul tuo allenamento, e da dove arriva ciascuno.
 sidebar:
   order: 3
-translatedFrom: 6086abf490a86dd77b68de726eb84dc2281f7365
+translatedFrom: 4b70f1050e5286af8ee0f1865fa65f7b282b7c3c
 claims:
   - says: Load, intensity, fitness, fatigue and form are intervals.icu's, and Veloq works none of them out on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
@@ -21,6 +21,7 @@ Fitness, fatica, forma, i tuoi migliori risultati, le tue soglie e le schede di 
 - [Soglie e profilo](thresholds-and-profile/): il tuo FTP, le frequenze cardiache e le zone.
 - [La scheda Approfondimenti](insights/): cosa sono le schede e perché proprio queste.
 - [Forza e mappa muscolare](strength-and-the-muscle-map/): serie, equilibrio, progressione e correzione di una serie.
+- [La schermata Piano](the-plan-screen/): una settimana pianificata accanto al fatto, e come aggiungerci qualcosa.
 
 ## Il dettaglio
 

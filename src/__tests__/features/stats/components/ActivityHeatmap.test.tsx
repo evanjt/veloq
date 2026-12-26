@@ -56,7 +56,8 @@ jest.mock('@expo/vector-icons/MaterialCommunityIcons', () =>
   require('@/__tests__/__shared__/moduleVariants').variants(
     '@expo/vector-icons/MaterialCommunityIcons',
     [
-      () => jest.requireActual('@expo/vector-icons/MaterialCommunityIcons'),
+      // The shared stand-in: a real icon set loads a font the Jest asset registry does not hold.
+      () => ({ __esModule: true, default: require('@expo/vector-icons').MaterialCommunityIcons }),
       () => 'MaterialCommunityIcons',
     ],
     1

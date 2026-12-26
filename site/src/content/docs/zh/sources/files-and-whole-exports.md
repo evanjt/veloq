@@ -3,7 +3,7 @@ title: 文件和完整导出
 description: 把活动文件、文件夹、压缩包和整个账号的导出导入 Veloq，以及哪些会被跳过。
 sidebar:
   order: 1
-translatedFrom: 64f4776454ecc78eab4cc6b3d9b953f9ef847701
+translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -27,7 +27,7 @@ claims:
 
 {{walk settings-import}}
 
-这个界面在设置里，位于 **{{label settings.groupKeeps}}** 组下，打开后标题是 **{{label importCollection.title}}**。从别的应用分享给 Veloq 或用 Veloq 打开的文件，走的是同一条路。
+这个界面在设置里，位于 **{{label settings.groupKeeps}}** 组下，打开后标题是 **{{label importCollection.title}}**。从别的应用分享给 Veloq 或用 Veloq 打开的文件，走的是同一条路。 从用数据线连接的 Garmin 手表复制出来的文件，走的也是同一条路：见[用数据线连接的 Garmin 手表](../garmin-watch-cable/)。
 
 ## 整个账号的导出
 

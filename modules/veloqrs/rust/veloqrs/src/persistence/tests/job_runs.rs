@@ -1370,7 +1370,7 @@ fn a_run_lists_the_activity_whose_figure_it_changed_and_not_one_changed_outside_
     let key = RunKey::mint();
     let (was, now) = (r#"{"distance":10000.0}"#, r#"{"distance":12000.0}"#);
     hold_run_key(&engine.db, &key).unwrap();
-    note_figure_changes(&engine.db, "ride-in", was, now, Cause::Measured).unwrap();
+    note_figure_changes(&engine.db, "ride-in", was, now, Cause::Measured, None).unwrap();
     write_keyed_run(
         &engine.db,
         &detection_run(1_796_133_720_000, 1, 0, 1),
@@ -1381,7 +1381,7 @@ fn a_run_lists_the_activity_whose_figure_it_changed_and_not_one_changed_outside_
     )
     .unwrap();
     release_run_key(&engine.db).unwrap();
-    note_figure_changes(&engine.db, "ride-out", was, now, Cause::Measured).unwrap();
+    note_figure_changes(&engine.db, "ride-out", was, now, Cause::Measured, None).unwrap();
 
     let id = job_run_history(&engine.db, 1).unwrap()[0].id;
     let detail = job_run_data(&engine.db, id).unwrap().expect("the run");
@@ -1427,6 +1427,8 @@ fn a_garmin_pull_names_its_stored_and_given_up_rides_after_a_later_pull_stores_o
             end: Ok(()),
             stored_keys: vec![garmin_source_key(101)],
             given_up: vec![202],
+            held: Vec::new(),
+            left: 0,
         },
     );
     record_pull_run(
@@ -1438,6 +1440,8 @@ fn a_garmin_pull_names_its_stored_and_given_up_rides_after_a_later_pull_stores_o
             end: Ok(()),
             stored_keys: vec![garmin_source_key(202)],
             given_up: Vec::new(),
+            held: Vec::new(),
+            left: 0,
         },
     );
 

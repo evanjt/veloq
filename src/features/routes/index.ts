@@ -137,9 +137,9 @@ export {
   type SectionHideFlags,
   sectionSortFor,
 } from './lib/routesScreenQuery';
-export { ledgerDate } from './lib/sectionLedger';
-export { changeCopy } from './lib/sectionChangeCopy';
-export { routeChangeCopy } from './lib/routeChangeCopy';
+export { ledgerDate } from '@/shared/ledger/sectionLedger';
+export { changeCopy } from '@/shared/ledger/sectionChangeCopy';
+export { routeChangeCopy } from '@/shared/ledger/routeChangeCopy';
 export { TrackFetchPill } from './components/TrackFetchPill';
 export { loadTrackFetchNotice } from './lib/trackFetchNotice';
 export {

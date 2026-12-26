@@ -3,7 +3,7 @@ title: De schermen naar je hand zetten
 description: Welke blokken elk scherm toont, in welke volgorde en hoe je dat verandert.
 sidebar:
   order: 8
-translatedFrom: a42044c0268cfb6aba4ce61d2cc015d2da125d95
+translatedFrom: f471fc9df6c14534e9c8b25cebe0ed82408382d9
 claims:
   - says: Edit screens turns blocks on or off and moves them up or down, and Done saves, Cancel leaves and Reset to default restores.
     proof: src/features/settings/screens/EditLayoutSheet.tsx
@@ -25,7 +25,7 @@ Open Instellingen en dan **{{label layout.editScreens}}**. Kies een scherm, zet 
 
 {{walk tab-settings}}
 
-Je kunt er ook vanaf het scherm zelf komen: het menu van een ingedrukte feedkaart, een opmerking onderaan de grafieken die zegt hoeveel blokken verborgen zijn, en de schermen voor sectie, route en fitness hebben elk een ingang.
+Je kunt er ook vanaf het scherm zelf komen: het menu van een ingedrukte feedkaart, een opmerking onderaan de grafieken die zegt hoeveel blokken verborgen zijn, en de schermen voor sectie, route, fitness en activiteit hebben elk een ingang, die van de activiteit in het menu bovenaan.
 
 Wat je kunt bewerken:
 

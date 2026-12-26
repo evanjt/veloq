@@ -89,6 +89,17 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
         })
     };
 
+    let (start_reason, end_reason) = match section.as_ref() {
+        Some(s) if s.section_type == "auto" && pinned_version.is_none() => {
+            let line =
+                crate::persistence::codec::decode_polyline(&s.encoded_polyline).unwrap_or_default();
+            crate::persistence::sections::history::pooled::end_reasons_of(
+                conn, section_id, &line, &names,
+            )
+        }
+        _ => (None, None),
+    };
+
     crate::FfiSectionDetailData {
         activity_count: activity_count(conn),
         retirement,
@@ -124,6 +135,9 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
                 east: bounds.max_lng,
             })
         }),
+        start_reason,
+        end_reason,
+        waiting: crate::persistence::sections::waiting::read(conn, section_id),
         section,
     }
 }

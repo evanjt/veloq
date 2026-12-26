@@ -3,7 +3,7 @@ title: Health Connect
 description: Android スマホのアプリから、Health Connect を通してワークアウトとウェルネスを取り込みます。
 sidebar:
   order: 5
-translatedFrom: bca3fec3521cf8e0b85c7e3fb9baca57eb73fe46
+translatedFrom: 0824fc0c0f65880eb2a9f2b6297346ee99cad2bd
 claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Android では、Health Connect がスマホ上のアプリのワークアウト
 ## 30 日間、許可すればそれ以上
 
 初期設定では、Health Connect は直近 30 日分を共有します。それが上限である間は、ソースのページにそう表示されます。スマホの設定で過去のデータを許可して Veloq に戻ると、Veloq は許可を読み直し、古い履歴が入ってきます。
+
+## 読み取りのたびにジョブになる
+
+Health Connect が接続しているあいだ、同期とダウンロードの下にあるジョブ一覧に「健康データの読み取り」という行があります。読み取りは1回ごとに、その履歴の1回の実行になり、アクティビティをいくつ追加、変更、削除したかが付きます。ワークアウトが入ったあとで読み取りのウェルネス部分が失敗した場合、実行は理由とともに一部完了として終わり、ソースのページにも同じ理由が出ます。
 
 ## ワークアウトを削除する
 

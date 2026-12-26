@@ -15,5 +15,6 @@
   "FfiSectionChange": "The copy adds the name the athlete is shown and the section's current encoded line, resolved when the feed is read.",
   "FfiSectionGeometryVersion": "The copy adds whether the version is the pinned one, read per section when the history is served.",
   "FfiSectionHistoryEvent": "The domain row holds the ledger's stored payload as JSON; the copy carries it parsed into its typed fields.",
-  "FfiWatchAnswer": "The domain answer holds the reply as JSON and the session as the engine's own struct; the copy carries the reply as the text the phone sends and the session as the screen's outcome read."
+  "FfiWatchAnswer": "The domain answer holds the reply as JSON and the session as the engine's own struct; the copy carries the reply as the text the phone sends and the session as the screen's outcome read.",
+  "FfiWatchQuestion": "The domain question carries the key its answer is stored under, which only the engine reads; the copy drops it and adds the count of done sets the phone holds, which the page shows beside the watch's."
 }

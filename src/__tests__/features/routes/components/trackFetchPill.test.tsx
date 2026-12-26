@@ -13,11 +13,12 @@ import { router } from 'expo-router';
 import { initialiseI18n } from '@/i18n';
 import { TrackFetchPill } from '@/features/routes/components/TrackFetchPill';
 import { useTrackFetchNotice } from '@/features/routes/lib/trackFetchNotice';
-import { elevation, FfiHoldCause } from 'veloqrs';
+import { activities, elevation, FfiHoldCause } from 'veloqrs';
 
 const retryDownloadsNow = elevation.retryDownloadsNow as jest.Mock;
+const getGivenUpTracks = activities.getGivenUpTracks as jest.Mock;
 
-// The notice reads the engine on mount; a closed engine leaves the held list as the test set it.
+// The notice reads the engine on mount; a failed read leaves the held list as the test set it.
 jest.mock('@/shared/native/engine', () => ({ isEngineReady: () => true, getEngine: () => null }));
 
 jest.mock('@/shared/app/useTheme', () => ({ useTheme: () => ({ isDark: false }) }));
@@ -34,6 +35,9 @@ describe('the missing-tracks notice', () => {
 
   beforeEach(() => {
     jest.clearAllMocks();
+    getGivenUpTracks.mockImplementation(() => {
+      throw new Error('engine read failed');
+    });
     useTrackFetchNotice.setState({
       failedIds: [],
       failedNames: [],

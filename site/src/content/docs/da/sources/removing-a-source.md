@@ -3,7 +3,7 @@ title: At fjerne en kilde
 description: Hvad det stopper at fjerne én kilde, hvad det beholder, og den ene ting, det sletter.
 sidebar:
   order: 6
-translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
+translatedFrom: a22c3b9e0613afdae6a3437cc92ecb9dcf9d83c3
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -46,5 +46,7 @@ En fjernet kilde bliver stående på listen, markeret som fjernet, med dens akti
 ## Sundhedslagre
 
 Når du fjerner Health Connect eller Apple Health, bliver deres træninger. Hvis du derimod sletter en træning i sundhedsappen, fjernes den fra Veloq, medmindre du selv har føjet noget til den.
+
+Et ur på et kabel er ikke en kilde, du tilføjer eller fjerner. Slå **{{label experimental.usbWatch.title}}** fra på siden for eksperimentelle funktioner for at stoppe det, og det, det bragte, bliver, som med enhver fil. Se [Et Garmin-ur på et kabel](../garmin-watch-cable/).
 
 Hvad hver kilde giver, kan du se under [intervals.icu](../intervals-icu/), [Garmin](../garmin/), [filer](../files-and-whole-exports/), [Apple Health](../apple-health/) og [Health Connect](../health-connect/).

@@ -4,7 +4,11 @@ import { haversineDistance } from '@/shared/geo/distance';
 import { create } from 'zustand';
 
 import { getMaxPlausibleSpeed } from '@/features/recording/lib/sportCategoryDetector';
-import { pausedSecondsBetween, type PauseInterval } from '@/features/recording/lib/pausedTime';
+import {
+  pausedSecondsBetween,
+  wallSecondsAtMoving,
+  type PauseInterval,
+} from '@/features/recording/lib/pausedTime';
 import {
   readFixClock,
   stepFixClock,
@@ -216,12 +220,24 @@ interface RecordingState {
   setSensorSample: (kind: SensorStreamKind, value: number) => void;
   /** Indoor mode has no GPS points; a 1 Hz tick appends aligned sensor samples instead. */
   addIndoorSample: () => void;
-  addLap: () => void;
+  /**
+   * Closes a lap. With no argument it ends now. A followed step passes its boundary as moving
+   * milliseconds, and the lap ends there: its wall time and stream index come from the pauses. A
+   * boundary at or before the last lap's end closes nothing.
+   */
+  addLap: (atMovingMs?: number) => void;
   /** Mark the session saved, only while the store still holds that athlete's ride. */
   markSavedToLibrary: (athleteId: string, sessionId: number) => void;
   /** Merge an edit into the review draft, only while the ride is stopped and unsaved. */
   editReview: (edit: ReviewDraft) => void;
   reset: () => void;
+  /** Veloq raised a system permission dialog during this visit to the record screen. */
+  dialogRaised: boolean;
+  /** An interrupted ride is held and offered on this visit. */
+  interruptedHeld: boolean;
+  raiseDialog: () => void;
+  setInterruptedHeld: (held: boolean) => void;
+  endVisit: () => void;
 }
 
 /** Both clocks at the last look; never persisted, so a restored ride takes a new one. */
@@ -329,6 +345,13 @@ function idleState() {
 
 export const useRecordingStore = create<RecordingState>((set, get) => ({
   ...idleState(),
+
+  // Visit flags sit outside idleState: a reset or a start must not clear them mid-visit.
+  dialogRaised: false,
+  interruptedHeld: false,
+  raiseDialog: () => set({ dialogRaised: true }),
+  setInterruptedHeld: (interruptedHeld) => set({ interruptedHeld }),
+  endVisit: () => set({ dialogRaised: false }),
 
   startRecording: (type, mode, pairedEventId, lineId, startTime) => {
     lastClockLook = null;
@@ -668,25 +691,42 @@ export const useRecordingStore = create<RecordingState>((set, get) => ({
     });
   },
 
-  addLap: () => {
+  addLap: (atMovingMs) => {
     get().observeClock();
-    const { status, startTime, pausedDuration, streams, laps } = get();
-    if (status !== 'recording' || !startTime) return;
+    const { status, startTime, pausedDuration, streams, laps, pauseIntervals } = get();
+    if (!startTime) return;
+    if (
+      atMovingMs === undefined ? status !== 'recording' : status === 'idle' || status === 'stopped'
+    )
+      return;
 
-    const now = Date.now();
     // Laps carry two clocks. startTime/endTime are wall clock so they index the
     // streams and the FIT lap timestamps; movingEndTime is the moving clock the
     // timer and the lap duration are measured on. Mixing them made lap distance
     // and average speed roughly double after any pause.
-    const elapsed = (now - startTime) / 1000;
-    const movingElapsed = (now - startTime - pausedDuration) / 1000;
     const lastLap = laps[laps.length - 1];
+    let elapsed: number;
+    let movingElapsed: number;
+    let endIndex: number;
+    if (atMovingMs === undefined) {
+      const now = Date.now();
+      elapsed = (now - startTime) / 1000;
+      movingElapsed = (now - startTime - pausedDuration) / 1000;
+      endIndex = streams.time.length - 1;
+    } else {
+      movingElapsed = atMovingMs / 1000;
+      if (movingElapsed <= (lastLap?.movingEndTime ?? 0)) return;
+      elapsed = wallSecondsAtMoving(movingElapsed, pauseIntervals);
+      endIndex = streams.time.length - 1;
+      while (endIndex >= 0 && (streams.time[endIndex] ?? 0) > elapsed) endIndex -= 1;
+      endIndex = Math.max(endIndex, lastLap ? lastLap.endIndex : -1);
+    }
     const lap: RecordingLap = {
       index: laps.length,
       startTime: lastLap ? lastLap.endTime : 0,
       endTime: elapsed,
       startIndex: lastLap ? lastLap.endIndex + 1 : 0,
-      endIndex: streams.time.length - 1,
+      endIndex,
       movingEndTime: movingElapsed,
     };
 

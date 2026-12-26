@@ -29,6 +29,7 @@ fn windows() -> crate::FfiFitnessScreenWindows {
         heatmap_last_day: TODAY.into(),
         months: today.clone(),
         now_wall_seconds: 1_788_609_600.0,
+        families: Vec::new(),
     }
 }
 

@@ -3,7 +3,7 @@ title: Rutas y secciones
 description: Cómo encuentra Veloq los caminos que recorres una y otra vez, y qué hace con ellos.
 sidebar:
   order: 1
-translatedFrom: ff3547f94807a8dbf2445dd309441f3c779304f2
+translatedFrom: bd6185168579224bc0bbe2577f8edaa4b7092c10
 claims:
   - says: Routes and sections are found on the phone, from the GPS tracks already in your library.
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs
@@ -22,6 +22,7 @@ Ambas se calculan en tu teléfono, a partir de recorridos que ya tienes. No se e
 - [En cinco minutos](in-five-minutes/): qué vas a ver y qué tocar.
 - [Leer una sección](reading-a-section/): los tiempos, el récord, la tendencia.
 - [Arreglar una sección](fixing-a-section/): renombrar, recortar, fusionar, desactivar.
+- [Cuando cambia una sección o una ruta](when-a-section-changes/): por qué una línea se mueve, se divide, se fusiona o desaparece, y cómo leerlo.
 - [Seguir una ruta](following-a-route/): recorrer una ruta guardada con el teléfono llevando la cuenta.
 
 ## El detalle

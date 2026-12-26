@@ -3,7 +3,7 @@ title: "Trasy i odcinki"
 description: "Jak Veloq znajduje drogi, którymi jeździsz w kółko, i co z nimi robi."
 sidebar:
   order: 1
-translatedFrom: ff3547f94807a8dbf2445dd309441f3c779304f2
+translatedFrom: bd6185168579224bc0bbe2577f8edaa4b7092c10
 claims:
   - says: Routes and sections are found on the phone, from the GPS tracks already in your library.
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs
@@ -22,6 +22,7 @@ Jedno i drugie jest liczone na twoim telefonie, z tras, które już masz. Nic ni
 - [W pięć minut](in-five-minutes/): co zobaczysz i co stuknąć.
 - [Czytanie odcinka](reading-a-section/): czasy, rekord, trend.
 - [Poprawianie odcinka](fixing-a-section/): zmiana nazwy, przycinanie, łączenie, wyłączanie.
+- [Gdy odcinek albo trasa się zmienia](when-a-section-changes/): dlaczego linia się przesuwa, dzieli, łączy albo znika i jak to czytać.
 - [Podążanie za trasą](following-a-route/): jazda zapisaną trasą, podczas której telefon liczy punkty.
 
 ## Szczegóły

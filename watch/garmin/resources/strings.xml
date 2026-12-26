@@ -17,6 +17,7 @@
         <string id="StartTitle">Start a lift</string>
         <string id="Version">Version</string>
         <string id="Waiting">No lift yet</string>
+        <string id="LapsKept">laps kept</string>
         <string id="WaitingHint">Start one in Veloq</string>
         <string id="UpdateField">Update the Veloq screen</string>
         <string id="UpdateFieldHint">Update it from the Connect IQ store</string>
@@ -50,6 +51,19 @@
         <string id="SetsMany">$1$ sets</string>
         <string id="TimesOne">$1$ time</string>
         <string id="TimesMany">$1$ times</string>
+        <string id="StartToday">Today</string>
+        <string id="StartAnyDay">Any day</string>
+        <string id="PlanTitle">Plan</string>
+        <string id="PlanNone">Nothing planned</string>
+        <string id="PlanFollowed">Followed</string>
+        <string id="StepSkip">Skip step</string>
+        <string id="StepUndo">Previous step</string>
+        <string id="StepStop">Stop following</string>
+        <string id="StepOf">Step $1$ of $2$</string>
+        <string id="StepLeft">$1$ left</string>
+        <string id="StepNext">Next: $1$</string>
+        <string id="StepLap">Press LAP</string>
+        <string id="StepsDone">Workout done</string>
         <string id="PhoneAway">Phone not in reach</string>
         <string id="PhoneAwayHint">Bring it near, Bluetooth on</string>
         <string id="OpenVeloq">Open Veloq</string>

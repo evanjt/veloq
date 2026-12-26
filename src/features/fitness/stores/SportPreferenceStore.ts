@@ -15,6 +15,14 @@ export const PRIMARY_SPORT_FAMILY: Record<PrimarySport, SportFamily> = {
   Swimming: 'Water',
 };
 
+/** The preference a family's mark stands for, the inverse of `PRIMARY_SPORT_FAMILY`. */
+export const PRIMARY_SPORT_OF_FAMILY: Record<string, PrimarySport> = Object.fromEntries(
+  (Object.keys(PRIMARY_SPORT_FAMILY) as PrimarySport[]).map((sport) => [
+    PRIMARY_SPORT_FAMILY[sport],
+    sport,
+  ])
+);
+
 /** The engine's activity type for each preference. */
 export const PRIMARY_SPORT_ENGINE_TYPE = {
   Cycling: 'Ride',

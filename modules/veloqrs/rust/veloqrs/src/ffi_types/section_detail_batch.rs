@@ -91,6 +91,45 @@ pub struct FfiSectionDetailData {
     /// there. None when the ground has no bounds or no imagery providers are
     /// registered.
     pub imagery_sharp: Option<bool>,
+    /// Why the line starts where it does, from the record the last detect kept
+    /// for that end. `None` for a section with no record there: a named, pinned
+    /// or hand-made one, and any whose cut no detect has explained yet.
+    pub start_reason: Option<FfiChangeReason>,
+    /// Why the line stops where it does, as `start_reason` reads.
+    pub end_reason: Option<FfiChangeReason>,
+    /// What the section's line is waiting on: a redraw its pin holds back, or
+    /// a change still being confirmed. Held rows first, empty when nothing is.
+    pub waiting: Vec<FfiSectionWaiting>,
+}
+
+/// One change a section's line is waiting on.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSectionWaiting {
+    /// `held_redraw`: the pin keeps the line the detector would redraw.
+    /// `held_ground`: the pin keeps a new section off ground it claims.
+    /// `pending_recut`: a re-cut waits for its confirmations.
+    /// `pending_removal`: a removal waits for its confirmations.
+    pub kind: String,
+    /// The length the line would take; `None` for a removal.
+    /// Unit: metre.
+    pub length_meters: Option<f64>,
+    /// The line's length as it stands.
+    /// Unit: metre.
+    pub current_length_meters: f64,
+    /// Which end the change moves: `start`, `end` or `both`; `None` when
+    /// neither end moves far, or for a removal.
+    pub ends: Option<String>,
+    /// Confirmations counted so far; `None` for a held row, which no count
+    /// releases. One confirmation can stand for several activities.
+    /// Unit: count.
+    pub confirmations: Option<u32>,
+    /// Confirmations the change needs before it applies.
+    /// Unit: count.
+    pub needed: Option<u32>,
+    /// When the change was first seen.
+    /// Unit: epoch_second.
+    pub first_seen_at: f64,
 }
 
 /// The purpose preset in force and how the athlete's layouts stand against it.

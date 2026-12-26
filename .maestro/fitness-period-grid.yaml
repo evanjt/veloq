@@ -76,6 +76,12 @@ tags:
     duration: 300
 - assertNotVisible:
     id: "fitness-range-day-line"
+# A second drag from below the grid carries the readout off the page, so a soft landing of the first
+# one cannot leave it counted as visible behind the pinned header.
+- swipe:
+    start: 50%, 85%
+    end: 50%, 40%
+    duration: 300
 - assertNotVisible:
     id: "fitness-chart-day"
 - swipe:

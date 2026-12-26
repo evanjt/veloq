@@ -17,6 +17,10 @@
 //! cell never held, so a best that ages out, a window that empties or a
 //! half-rebuilt table never lowers the bar. `latest` is the figures as the last
 //! judgement found them, which the next visit takes as seen.
+//!
+//! The same judgement records each one year and all time cell's holders in the
+//! activity history ([`record_holders`]), so an activity keeps the bests it
+//! held after another beats them ([`activity_bests`]).
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult};
 use serde::{Deserialize, Serialize};
@@ -156,6 +160,10 @@ pub(crate) struct Cell {
     holder: Option<String>,
     /// Watts rise, a time falls.
     higher_is_better: bool,
+    /// Whether its holder goes into the activity history: a period that
+    /// history keeps, whose curve is fetched or whose climb rows are all
+    /// measured, so a half-built library names no false holder.
+    recordable: bool,
 }
 
 /// The sport part of a climbing cell's key, which no power or pace sport shares.
@@ -292,6 +300,7 @@ fn current_cells(conn: &Connection, clock: Clock) -> SqlResult<Vec<Cell>> {
                         figure,
                         holder: effort.activity_id.clone(),
                         higher_is_better,
+                        recordable: sport.fetched && HISTORY_PERIOD_DAYS.contains(&days),
                     });
                 }
             }
@@ -302,6 +311,7 @@ fn current_cells(conn: &Connection, clock: Clock) -> SqlResult<Vec<Cell>> {
         .iter()
         .map(|&days| (days > 0).then(|| clock.now_wall_seconds - days * 86_400))
         .collect();
+    let climbs_measured = !crate::persistence::climb_bests::any_owed(conn)?;
     for sport in CLIMB_SPORTS {
         let by_period = climb_best_windows(conn, sport, &sinces, None)?;
         for (days, bests) in PERIOD_DAYS.into_iter().zip(by_period) {
@@ -311,6 +321,7 @@ fn current_cells(conn: &Connection, clock: Clock) -> SqlResult<Vec<Cell>> {
                     figure: vam,
                     holder: Some(holder),
                     higher_is_better: true,
+                    recordable: climbs_measured && HISTORY_PERIOD_DAYS.contains(&days),
                 });
             }
         }
@@ -319,8 +330,10 @@ fn current_cells(conn: &Connection, clock: Clock) -> SqlResult<Vec<Cell>> {
 }
 
 /// Judge the stored curves and climb rows against the row and write it, which
-/// settles a judgement a writer left owed. Run after curves are stored and
-/// where a batch of climb rows ends, and before a read that finds one owed.
+/// settles a judgement a writer left owed, and record each kept cell whose
+/// holder moved in the activity history ([`record_holders`]). The history
+/// rows and the row commit together. Run after curves are stored and where a
+/// batch of climb rows ends, and before a read that finds one owed.
 pub(crate) fn refresh(conn: &Connection, clock: Clock) -> SqlResult<()> {
     let current = current_cells(conn, clock)?;
     let mut starts = BTreeMap::new();
@@ -339,12 +352,385 @@ pub(crate) fn refresh(conn: &Connection, clock: Clock) -> SqlResult<()> {
         &|id| starts.get(id).copied().flatten(),
         clock.now_wall_seconds - clock.now_seconds,
     );
+    drop(lookup);
+    let txn = crate::persistence::WriteTxn::begin(conn)?;
+    record_holders(&txn, &current, clock)?;
     // An unchanged state writes nothing, so a store that moves no best does
     // not mark the settings domain.
     if state != stored {
-        write(conn, &state)?;
+        write(&txn, &state)?;
     }
-    settings::delete_setting_on(conn, crate::persistence::climb_bests::JUDGEMENT_OWED_KEY)
+    settings::delete_setting_on(&txn, crate::persistence::climb_bests::JUDGEMENT_OWED_KEY)?;
+    txn.commit()
+}
+
+/// The periods whose holders an activity's history keeps: one year and all
+/// time. The shorter ones pass by age alone, so they would record the
+/// calendar rather than the athlete.
+pub(crate) const HISTORY_PERIOD_DAYS: [i64; 2] = [365, 0];
+
+/// The history event of a cell taking a new holder.
+pub(crate) const BEST_HELD_EVENT: &str = "best_held";
+
+/// Why a cell's former holder gave it up.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum Passed {
+    /// No holder was recorded before: the first pass, or a cell first held.
+    FirstRecorded,
+    /// The new holder's figure beats the one the former holder had.
+    Beaten,
+    /// The former holder left the library.
+    Removed,
+    /// The former holder is still held but no longer holds the figure it had.
+    SourceChanged,
+    /// The former holder started more than a year ago.
+    AgedOut,
+}
+
+impl Passed {
+    pub(crate) fn token(self) -> &'static str {
+        match self {
+            Passed::FirstRecorded => "first_recorded",
+            Passed::Beaten => "beaten",
+            Passed::Removed => "removed",
+            Passed::SourceChanged => "source_changed",
+            Passed::AgedOut => "aged_out",
+        }
+    }
+}
+
+/// The holder a cell's history last recorded, with its figure then.
+#[derive(Debug, Clone, PartialEq)]
+pub(crate) struct Recorded {
+    holder: String,
+    figure: Option<f64>,
+}
+
+/// What the former holder looks like now, as [`passed_reason`] weighs it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub(crate) struct Former {
+    /// The library still holds it.
+    held: bool,
+    /// It started inside the last year.
+    in_year: bool,
+}
+
+/// The history field of a cell: `best:` and its key, `best:Ride:1200:0`.
+fn history_field(key: &str) -> String {
+    format!("best:{}", key.replace('|', ":"))
+}
+
+/// Why `former` gave the cell up to the holder of `cell`. A former holder that
+/// left the library is removed, one that started over a year ago is aged out
+/// of the year, and only a figure that beats the former one is beaten.
+pub(crate) fn passed_reason(cell: &Cell, recorded: &Recorded, former: Former) -> Passed {
+    if !former.held {
+        return Passed::Removed;
+    }
+    if !former.in_year && cell.key.ends_with("|365") {
+        return Passed::AgedOut;
+    }
+    let beats = recorded.figure.is_some_and(|was| {
+        if cell.higher_is_better {
+            cell.figure > was
+        } else {
+            cell.figure < was
+        }
+    });
+    if beats {
+        Passed::Beaten
+    } else {
+        Passed::SourceChanged
+    }
+}
+
+/// The holder each cell's history last recorded, by history field.
+fn recorded_holders(conn: &Connection) -> SqlResult<BTreeMap<String, Recorded>> {
+    let mut statement = conn.prepare_cached(
+        "SELECT field, activity_id, after_value FROM activity_history
+         WHERE id IN (SELECT MAX(id) FROM activity_history
+                      WHERE event = ?1 AND field IS NOT NULL GROUP BY field)",
+    )?;
+    let rows = statement.query_map([BEST_HELD_EVENT], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            Recorded {
+                holder: row.get(1)?,
+                figure: row
+                    .get::<_, Option<String>>(2)?
+                    .and_then(|text| text.parse().ok()),
+            },
+        ))
+    })?;
+    rows.collect()
+}
+
+/// Whether the library removed `activity_id`, by its tombstone or, after a
+/// restore that carries no tombstone, by the removal its history recorded.
+fn was_removed(conn: &Connection, activity_id: &str) -> SqlResult<bool> {
+    conn.prepare_cached(
+        "SELECT EXISTS (SELECT 1 FROM removed_rides WHERE activity_id = ?1)
+             OR EXISTS (SELECT 1 FROM activity_history
+                        WHERE activity_id = ?1 AND event = 'removed')",
+    )?
+    .query_row([activity_id], |row| row.get(0))
+}
+
+/// The unit a cell's figure is in.
+fn cell_unit(cell: &Cell) -> &'static str {
+    if cell.key.starts_with("climb:") {
+        "m/h"
+    } else if cell.higher_is_better {
+        "W"
+    } else {
+        "s"
+    }
+}
+
+/// Record in the activity history each kept cell whose holder moved since the
+/// history last named one, inside the caller's transaction: one row under the
+/// new holder naming the former, with both figures and why it changed hands.
+/// It compares with the history, never with what the athlete last saw, so
+/// three bests between two visits keep the middle holder. A cell that is not
+/// recordable, or holds nothing, writes nothing and keeps its last holder. A
+/// former holder that joined the new one is the same ride and writes nothing.
+/// So does a former holder the library lacks but never removed, as a restored
+/// history names one until the sync brings the ride back, and a new holder
+/// that only ties the former's figure, which the former keeps.
+fn record_holders(conn: &Connection, current: &[Cell], clock: Clock) -> SqlResult<usize> {
+    let recorded = recorded_holders(conn)?;
+    // Activity dates hold the wall clock.
+    let year_ago = clock.now_wall_seconds - 365 * 86_400;
+    let mut written = 0;
+    for cell in current.iter().filter(|cell| cell.recordable) {
+        let Some(holder) = cell.holder.as_deref() else {
+            continue;
+        };
+        let field = history_field(&cell.key);
+        let last = recorded.get(&field);
+        if last.is_some_and(|last| last.holder == holder) {
+            continue;
+        }
+        let reason = match last {
+            None => Passed::FirstRecorded,
+            Some(last) => {
+                let keys = crate::persistence::ride_sources::keys_of_ride(conn, holder)?;
+                if keys.iter().any(|key| *key == last.holder) {
+                    continue;
+                }
+                let start: Option<Option<i64>> = conn
+                    .prepare_cached("SELECT start_date FROM activities WHERE id = ?1")?
+                    .query_row([&last.holder], |row| row.get(0))
+                    .optional()?;
+                // A restore brings the history back before the sync brings the rides.
+                if start.is_none() && !was_removed(conn, &last.holder)? {
+                    continue;
+                }
+                let former = Former {
+                    held: start.is_some(),
+                    in_year: start.flatten().is_none_or(|start| start >= year_ago),
+                };
+                let reason = passed_reason(cell, last, former);
+                // The tie-break between equal figures moves with the order rides arrive in.
+                if reason == Passed::SourceChanged && last.figure == Some(cell.figure) {
+                    continue;
+                }
+                reason
+            }
+        };
+        crate::persistence::activity::history::write_on(
+            conn,
+            None,
+            &crate::persistence::activity::history::Change {
+                activity_id: holder.to_string(),
+                event: BEST_HELD_EVENT.to_string(),
+                field: Some(field),
+                before_value: last.and_then(|last| last.figure).map(|f| f.to_string()),
+                after_value: Some(cell.figure.to_string()),
+                other_activity_id: last.map(|last| last.holder.clone()),
+                actor: Some("sync".to_string()),
+                // The activity's own best efforts list shows these, not its changes.
+                quiet: true,
+                details: Some(serde_json::json!({
+                    "cause": reason.token(),
+                    "unit": cell_unit(cell),
+                })),
+                ..crate::persistence::activity::history::Change::default()
+            },
+        )?;
+        written += 1;
+    }
+    Ok(written)
+}
+
+/// One best effort an activity holds or held, as its detail lists it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiActivityBest {
+    /// `power`, `pace` or `climb`.
+    pub kind: String,
+    /// The sport the best counts in: `Ride`, `Run`, `Swim`, or the climbing
+    /// read's sport for a climb.
+    pub sport: String,
+    /// The duration in seconds for power and climbing, the distance in metres
+    /// for pace.
+    /// Unit: varies.
+    pub checkpoint: f64,
+    /// The period: 365 for one year, 0 for all time.
+    /// Unit: day.
+    pub days: u32,
+    /// The activity's own figure when it took the best: watts for power, the
+    /// time in seconds for pace, metres an hour for climbing.
+    /// Unit: varies.
+    pub figure: f64,
+    /// When Veloq noticed the activity take it. None when it was first
+    /// recorded, which claims no day.
+    /// Unit: epoch_second.
+    pub since: Option<f64>,
+    /// When Veloq noticed it give the best up. None while it still holds it.
+    /// Unit: epoch_second.
+    pub until: Option<f64>,
+    /// Why it gave it up: `beaten`, `removed`, `source_changed` or
+    /// `aged_out`. None while it still holds it.
+    pub reason: Option<String>,
+    /// The library key of the activity that took it over.
+    pub next_activity_id: Option<String>,
+    /// That activity's name, None when the library no longer holds it.
+    pub next_name: Option<String>,
+    /// That activity's figure when it took it over, in the unit of `figure`.
+    /// Unit: varies.
+    pub next_figure: Option<f64>,
+}
+
+/// Split a history field back into kind, sport, checkpoint and days.
+fn parse_field(field: &str) -> Option<(&'static str, String, f64, u32)> {
+    let rest = field.strip_prefix("best:")?;
+    let mut parts = rest.rsplitn(3, ':');
+    let days: u32 = parts.next()?.parse().ok()?;
+    let checkpoint: f64 = parts.next()?.parse().ok()?;
+    let sport = parts.next()?;
+    let (kind, sport) = match sport.strip_prefix("climb:") {
+        Some(sport) => ("climb", sport),
+        None if sport == "Ride" => ("power", sport),
+        None => ("pace", sport),
+    };
+    Some((kind, sport.to_string(), checkpoint, days))
+}
+
+/// One `best_held` row as [`activity_bests`] reads it.
+struct HeldRow {
+    field: String,
+    holder: String,
+    before: Option<f64>,
+    after: Option<f64>,
+    /// When Veloq noticed, none for a first recorded holder.
+    at: Option<f64>,
+    cause: Option<String>,
+}
+
+/// The best efforts history names `activity_id` on either side of, one per
+/// cell, all time before one year. The newest row of a cell naming the ride
+/// decides: as the new holder it still holds the best, as the former one it
+/// gave it up that day, and the older row naming it the holder gives the day
+/// it took it.
+pub(crate) fn activity_bests(
+    conn: &Connection,
+    activity_id: &str,
+) -> SqlResult<Vec<FfiActivityBest>> {
+    let keys = crate::persistence::ride_sources::keys_of_ride(conn, activity_id)?;
+    let marks = vec!["?"; keys.len()].join(", ");
+    let mut statement = conn.prepare(&format!(
+        "SELECT field, activity_id, before_value, after_value,
+                CAST(strftime('%s', at) AS INTEGER), details
+         FROM activity_history
+         WHERE event = '{BEST_HELD_EVENT}' AND field IS NOT NULL
+           AND (activity_id IN ({marks}) OR other_activity_id IN ({marks}))
+         ORDER BY id DESC"
+    ))?;
+    let figure = |text: Option<String>| text.and_then(|t| t.parse::<f64>().ok());
+    let rows = statement
+        .query_map(
+            rusqlite::params_from_iter(keys.iter().chain(keys.iter())),
+            |row| {
+                let cause = row
+                    .get::<_, Option<String>>(5)?
+                    .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+                    .and_then(|details| details.get("cause")?.as_str().map(str::to_string));
+                let first = cause.as_deref() == Some(Passed::FirstRecorded.token());
+                Ok(HeldRow {
+                    field: row.get(0)?,
+                    holder: row.get(1)?,
+                    before: figure(row.get(2)?),
+                    after: figure(row.get(3)?),
+                    at: row
+                        .get::<_, Option<i64>>(4)?
+                        .filter(|_| !first)
+                        .map(|at| at as f64), // true-instant: when Veloq noticed
+                    cause,
+                })
+            },
+        )?
+        .collect::<SqlResult<Vec<_>>>()?;
+    // Each cell's entry, and whether the day it was taken is still to find.
+    let mut decided: BTreeMap<String, (usize, bool)> = BTreeMap::new();
+    let mut out: Vec<FfiActivityBest> = Vec::new();
+    for row in rows {
+        let holds = keys.contains(&row.holder);
+        if let Some((at, open)) = decided.get_mut(&row.field) {
+            if *open && holds {
+                out[*at].since = row.at;
+                *open = false;
+            }
+            continue;
+        }
+        let Some((kind, sport, checkpoint, days)) = parse_field(&row.field) else {
+            continue;
+        };
+        let best = if holds {
+            let Some(figure) = row.after else { continue };
+            FfiActivityBest {
+                kind: kind.to_string(),
+                sport,
+                checkpoint,
+                days,
+                figure,
+                since: row.at,
+                until: None,
+                reason: None,
+                next_activity_id: None,
+                next_name: None,
+                next_figure: None,
+            }
+        } else {
+            let Some(figure) = row.before else { continue };
+            let next_name: Option<String> = conn
+                .prepare_cached("SELECT name FROM activity_metrics WHERE activity_id = ?1")?
+                .query_row([&row.holder], |r| r.get(0))
+                .optional()?
+                .flatten();
+            FfiActivityBest {
+                kind: kind.to_string(),
+                sport,
+                checkpoint,
+                days,
+                figure,
+                since: None,
+                until: row.at,
+                reason: row.cause,
+                next_activity_id: Some(row.holder),
+                next_name,
+                next_figure: row.after,
+            }
+        };
+        decided.insert(row.field, (out.len(), !holds));
+        out.push(best);
+    }
+    out.sort_by(|a, b| {
+        (a.days != 0, a.kind.as_str(), a.sport.as_str())
+            .cmp(&(b.days != 0, b.kind.as_str(), b.sport.as_str()))
+            .then(a.checkpoint.total_cmp(&b.checkpoint))
+    });
+    Ok(out)
 }
 
 /// Begin a visit to the page: see [`visit`]. One row write.
@@ -392,6 +778,7 @@ mod tests {
             figure: watts,
             holder: Some(holder.to_string()),
             higher_is_better: true,
+            recordable: true,
         }
     }
 
@@ -401,6 +788,7 @@ mod tests {
             figure: seconds,
             holder: Some(holder.to_string()),
             higher_is_better: false,
+            recordable: true,
         }
     }
 
@@ -717,5 +1105,100 @@ mod tests {
         visit(&mut state, 6000);
         assert!(state.showing_periods().is_empty());
         assert_eq!(cell_of(&state, "Ride|300|90"), 300.0);
+    }
+
+    /// What one judgement writes when the history names `former` at 300 W and
+    /// `holder` now holds the cell at `watts`, with `former` held or not and
+    /// removed or not.
+    #[test]
+    fn a_holder_change_is_written_only_when_the_former_left_or_was_beaten() {
+        let cases: [(&str, bool, &str, f64, Option<&str>); 6] = [
+            ("held, beaten", true, "", 310.0, Some("beaten")),
+            ("held, tied", true, "", 300.0, None),
+            ("held, below", true, "", 290.0, Some("source_changed")),
+            ("absent, not yet synced", false, "", 310.0, None),
+            (
+                "absent, removal in history",
+                false,
+                "history",
+                290.0,
+                Some("removed"),
+            ),
+            (
+                "absent, tombstone",
+                false,
+                "tombstone",
+                300.0,
+                Some("removed"),
+            ),
+        ];
+        for (case, held, removed, watts, written) in cases {
+            let dir = tempfile::tempdir().unwrap();
+            let engine = crate::persistence::PersistentEngine::new(
+                dir.path().join("bests.db").to_str().unwrap(),
+            )
+            .unwrap();
+            let conn = &engine.db;
+            let now = 400 * DAY;
+            for (id, present) in [("former", held), ("holder", true)] {
+                if present {
+                    conn.execute(
+                        "INSERT INTO activities
+                             (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                         VALUES (?1, 'Ride', 0, 0, 0, 0, ?2)",
+                        rusqlite::params![id, now - DAY],
+                    )
+                    .unwrap();
+                }
+            }
+            let first = power(0, 300.0, "former");
+            assert_eq!(
+                record_holders(conn, &[first], clock(now)).unwrap(),
+                1,
+                "{case}"
+            );
+            match removed {
+                "history" => {
+                    crate::persistence::activity::history::write_on(
+                        conn,
+                        None,
+                        &crate::persistence::activity::history::Change {
+                            activity_id: "former".to_string(),
+                            event: "removed".to_string(),
+                            ..Default::default()
+                        },
+                    )
+                    .unwrap();
+                }
+                "tombstone" => {
+                    conn.execute(
+                        "INSERT INTO removed_rides (activity_id, removed_at) VALUES ('former', 1)",
+                        [],
+                    )
+                    .unwrap();
+                }
+                _ => {}
+            }
+
+            record_holders(conn, &[power(0, watts, "holder")], clock(now)).unwrap();
+
+            let cause: Option<String> = conn
+                .query_row(
+                    "SELECT json_extract(details, '$.cause') FROM activity_history
+                     WHERE event = ?1 AND activity_id = 'holder'",
+                    [BEST_HELD_EVENT],
+                    |row| row.get(0),
+                )
+                .optional()
+                .unwrap();
+            assert_eq!(cause.as_deref(), written, "{case}");
+        }
+    }
+
+    fn clock(now: i64) -> Clock {
+        Clock {
+            now_seconds: now,
+            now_wall_seconds: now,
+        }
     }
 }

@@ -10,11 +10,11 @@ claims:
     proof: src/features/recording/lib/backgroundLocation.ts
   - says: The interval between backups is a constant.
     proof: src/features/recording/lib/constants.ts#BACKUP_INTERVAL_MS
-  - says: The offer to resume is made only from the record screen, and only to a signed-in athlete.
+  - says: The offer to resume is a card on the record screen, made only there, and only to a signed-in athlete.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A backup of an activity the library already holds is deleted instead of offered.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
-  - says: Later leaves the backup and its notice in place, so the next launch offers the activity again.
+  - says: Later leaves the backup and its notice in place, so the next visit offers the activity again.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A restored activity comes back paused, with the time since the last save credited as paused time.
     proof: src/features/recording/lib/restoreRecordingBackup.ts#restoreRecordingBackup
@@ -51,10 +51,10 @@ The interval is {{fact recording.backupSeconds}} s because iOS gives an app a sh
 
 ## How the activity is offered back
 
-The next time you open the **record screen**, and only there, Veloq asks **{{label recording.resumePrevious}}** and says when the activity started and how much moving time it had. You are offered:
+The next time you open the **record screen**, and only there, a card above the map asks **{{label recording.resumePrevious}}** and says when the activity started and how much moving time it had. It is a card and not a pop-up, so the screen stays usable while you decide. You are offered:
 
 - **{{label recording.controls.resume}}**, which opens the activity.
-- **{{label recording.resumeLater}}**, which closes the question and keeps the activity. The next launch asks again.
+- **{{label recording.resumeLater}}**, which closes the card and keeps the activity. The next visit asks again.
 - **{{label recording.discard}}**, which deletes the backup.
 
 Veloq asks only while you are signed in and no other recording is under way. A backup of an activity the library already holds, which means the activity did save before the app closed, is deleted instead of offered.

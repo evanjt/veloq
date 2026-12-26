@@ -182,6 +182,21 @@ impl PersistentEngine {
                 .map_err(|e| e.to_string())?;
                 Ok(true)
             }
+            "job_skips" => {
+                let (Some(job), Some(subject)) =
+                    (string(&row.values, "job"), string(&row.values, "subject"))
+                else {
+                    return Ok(false);
+                };
+                super::super::job_skips::place(
+                    &self.db,
+                    job,
+                    subject,
+                    integer(&row.values, "skipped_at").unwrap_or_default(),
+                    string(&row.values, "version"),
+                )
+                .map_err(|e| e.to_string())
+            }
             "activity_edits" => {
                 let Some(activity_id) = string(&row.values, "activity_id") else {
                     return Ok(false);
@@ -274,6 +289,32 @@ impl PersistentEngine {
                 .map_err(|e| e.to_string())?;
                 Ok(true)
             }
+            "insight_outcomes" => {
+                let (Some(category), Some(key)) = (
+                    string(&row.values, "category"),
+                    string(&row.values, "message_key"),
+                ) else {
+                    return Ok(false);
+                };
+                let owned = |column: &str| string(&row.values, column).map(str::to_owned);
+                super::super::insight_outcomes::place(
+                    &self.db,
+                    &super::super::insight_outcomes::Placed {
+                        at_ms: integer(&row.values, "at_ms").unwrap_or(0),
+                        category: category.to_owned(),
+                        message_key: key.to_owned(),
+                        args: owned("args").unwrap_or_else(|| "[]".to_owned()),
+                        section_id: owned("section_id"),
+                        route_id: owned("route_id"),
+                        sport_type: owned("sport_type"),
+                        kept: integer(&row.values, "kept").is_some_and(|kept| kept != 0),
+                        reason: owned("reason"),
+                        score: row.values.get("score").and_then(Value::as_f64),
+                    },
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(true)
+            }
             "saved_views" => {
                 let (Some(id), Some(name), Some(address)) = (
                     string(&row.values, "id"),
@@ -293,7 +334,14 @@ impl PersistentEngine {
                     ),
                 )
             }
-            "plan_workouts" => Ok(plan.hold_workout(row)),
+            "plan_workouts" => plan.hold_workout(&self.db, row),
+            "plan_templates" => super::super::plan_templates::place(&self.db, &row.values),
+            "plan_stand_ins" => {
+                let workout =
+                    string(&row.values, "workout_id").and_then(|id| plan.held_workout(id));
+                super::super::plan_stand_ins::place(&self.db, &row.values, workout)
+            }
+            "plan_links" => super::super::plan_links::place(&self.db, &row.values),
             "week_plan_lines" => {
                 let (Some(id), Some(week), Some(sport)) = (
                     string(&row.values, "id"),
@@ -421,6 +469,22 @@ impl PersistentEngine {
                 .map_err(|e| e.to_string())?;
                 Ok(true)
             }
+            "plan_step_logs" => {
+                let (Some(activity_id), Some(body)) = (
+                    string(&row.values, "activity_id"),
+                    string(&row.values, "body"),
+                ) else {
+                    return Ok(false);
+                };
+                super::super::plan_step_logs::place(
+                    &self.db,
+                    activity_id,
+                    body,
+                    integer(&row.values, "updated_at").unwrap_or(0),
+                )
+                .map_err(|e| e.to_string())?;
+                Ok(true)
+            }
             "library_sources" => {
                 use super::super::library_sources::{FfiSourceScheme, PlacedSource};
                 // A kind this build does not know is dropped as placed.
@@ -525,6 +589,8 @@ impl PersistentEngine {
                     recording,
                     integer(&row.values, "parted_at"),
                     string(&row.values, "partner_sets"),
+                    string(&row.values, "watch_answer")
+                        .zip(string(&row.values, "watch_answer_key")),
                 )
                 .map_err(|e| e.to_string())?;
                 Ok(true)

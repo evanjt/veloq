@@ -3,7 +3,7 @@ title: 自宅を除く
 description: アクティビティのスタートとゴール、つまり自宅の場所を、共有するトラックから除く方法です。
 sidebar:
   order: 6
-translatedFrom: c2558ea2fa8434f3701bb0432ddbff2b3d3ccf13
+translatedFrom: 87ebba184ddbac39fc38a5dde9823dffbc2790e3
 claims:
   - says: With a home set and a radius, GPX and FIT files leave out every part of each track inside a displaced circle that holds the radius around home, and only the exported copy is shortened.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
@@ -16,7 +16,7 @@ claims:
   - says: A home that was chosen and is not held trims around where each track starts and stops.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
   - says: With no radius chosen yet, each activity file leaves out its start and end.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#UNANSWERED_RADIUS_M
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export/privacy.rs#UNANSWERED_RADIUS_M
 ---
 
 玄関から始まるアクティビティは、玄関を見せてしまいます。トラックを共有したりファイルを投稿したりすると、そこがあなたの家だと分かってしまいます。

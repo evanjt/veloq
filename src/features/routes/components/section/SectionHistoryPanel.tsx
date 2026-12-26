@@ -20,8 +20,8 @@ import {
   FIXED_LABEL_LEDGER_KINDS,
   ledgerDate,
   NO_EVENT_DETAILS,
-} from '@/features/routes/lib/sectionLedger';
-import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
+} from '@/shared/ledger/sectionLedger';
+import { changeCopy } from '@/shared/ledger/sectionChangeCopy';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { ActivityChips, ChangeEventRow } from './ChangeEventRow';
 
@@ -219,6 +219,25 @@ export function SectionHistoryPanel({
         <EmptyState variant="inline" title={t('sectionHistory.empty')} />
       ) : (
         history.map((e, index) => {
+          if (e.kind === 'quiet_redraws') {
+            return (
+              <ChangeEventRow
+                key={e.id}
+                isDark={isDark}
+                date={formatFullDate(ledgerDate(e.at))}
+                headline={t('sectionHistory.quietRedraws', {
+                  count: e.quietCount ?? 1,
+                  from: formatFullDate(ledgerDate(e.quietFrom ?? e.at)),
+                  to: formatFullDate(ledgerDate(e.quietTo ?? e.at)),
+                })}
+                muted
+                marked={false}
+                ruled={index > 0}
+                testID="section-history-event-quiet_redraws"
+                reasonTestID={`section-history-reason-${e.id}`}
+              />
+            );
+          }
           const d = e.details ?? NO_EVENT_DETAILS;
           const copy = changeCopy(
             t,

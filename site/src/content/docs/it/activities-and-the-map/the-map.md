@@ -3,7 +3,7 @@ title: La mappa
 description: Tutte le attività su un'unica mappa, i suoi filtri e livelli, cosa fa un tocco e cosa passa sotto un punto.
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ Ogni attività è un punto nel colore del suo sport, quindi un giro a piedi e un
 
 Il pannello in basso ha due altezze. Abbassato, mostra i chip degli sport con i conteggi, il periodo e una riga di conteggio. Alzato, con **{{label mapScreen.showFilters}}**, aggiunge una ricerca per nome e cursori per data, distanza, durata e dislivello. Un cursore sposta il filtro quando lasci la maniglia. **{{label mapScreen.applyFilterToHeatmap}}** decide se il filtro restringe anche la heatmap. Attivo, la heatmap mostra solo le attività che il filtro tiene. Disattivo, la heatmap mostra l'intera libreria mentre i punti e i tracciati seguono comunque il filtro. L'interruttore è attenuato, con il motivo, mentre la heatmap è spenta in Settings o nascosta in **{{label maps.layers}}**.
 
+Con il riconoscimento dei percorsi attivo e un percorso o una sezione in libreria, la riga del periodo finisce con **{{label settings.routesAndSections}}**, che apre l'elenco dei percorsi.
+
 - **Periodo:** tutto il periodo, quest'anno, sei mesi, tre mesi, un mese, una settimana.
 - **Data:** un intervallo di giorni a tua scelta, che il pulsante del periodo poi nomina. Scegliere di nuovo un periodo lo sostituisce.
 - **Distanza e durata:** un estremo basso e uno alto, che coprono dal più corto al più lungo degli sport scelti. La distanza è in miglia con le unità imperiali.
@@ -43,13 +45,13 @@ La riga del conteggio si legge come "40 activities · 38 on the map". Toccala pe
 
 ## Livelli
 
-**{{label maps.layers}}** attiva o disattiva 3D, Activities, Sections, Heatmap e Routes, ognuno con una legenda di cosa significano i suoi colori. Contiene anche **{{label maps.fitAll}}**. I percorsi partono spenti. Attività, heatmap e percorsi vengono ricordati da una visita all'altra. Sezioni e 3D no.
+**{{label maps.layers}}** si apre con Light, Dark e Satellite affiancati, e un tocco imposta lo stile di mappa che vuoi. Satellite è in grigio offline. Sotto attiva o disattiva il terreno 3D, Activities, Sections, Heatmap e Routes, ognuno con una legenda di cosa significano i suoi colori. Contiene anche **{{label maps.fitAll}}**. I percorsi partono spenti. Attività, heatmap e percorsi vengono ricordati da una visita all'altra. Sezioni e 3D no.
 
 {{walk map-layers}}
 
 Le sezioni si accendono da sole quando ingrandisci e si spengono quando rimpicciolisci, finché non le gestisci tu. Richiedono che il riconoscimento dei percorsi sia attivo.
 
-Gli altri pulsanti rotondi cambiano lo stile della mappa, ti portano una volta dove sei e raddrizzano una mappa ruotata. Il 3D inclina la mappa che stai guardando.
+Gli altri pulsanti rotondi ti portano una volta dove sei e raddrizzano una mappa ruotata. Il terreno 3D inclina la mappa che stai guardando.
 
 ## Toccare la mappa
 

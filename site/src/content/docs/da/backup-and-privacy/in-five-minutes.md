@@ -3,7 +3,7 @@ title: Backup og privatliv på fem minutter
 description: Hvor backup findes i appen, gendannelsesnøglen den spørger om først, og hvor en backup havner.
 sidebar:
   order: 2
-translatedFrom: 4a1396b6c2133aa7fdb14281b4e6eb68d7c7f0b7
+translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope
@@ -15,6 +15,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
   - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
+  - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
+    proof: src/features/settings/components/backup/CatchUpSection.tsx
 ---
 
 Åbn **{{label backup.title}}** i Indstillinger.
@@ -34,6 +36,10 @@ En ny installation viser **{{label backup.pausedForKeyAction}}** og fortæller, 
 En backup går kun derhen, du peger på: denne enhed, en mappe, en WebDAV- eller Nextcloud-server eller Google Drev. På en iPhone er iCloud Drive også med, men kun til navne, strækninger og indstillinger, da Apple ikke tillader sundheds- og fitnessdata i iCloud.
 
 Enhedskopien er den, du skal huske. På en iPhone ligger den inde i appen, så afinstallerer du Veloq, slettes den, og det er iPhones egen backup, der bærer den over på en ny iPhone. På Android er standardstedet Documents/Veloq, som overlever en afinstallation men ikke en mistet telefon, og intet på en Android-telefon flytter med over på en ny. En mappe, en server eller Drev er det, der overlever, at du mister telefonen, så tilføj en af dem. Drev findes kun på Android, og dets backups kan ikke gendannes på en iPhone, så vælg en mappe eller en server, hvis du måske skifter platform.
+
+## Indhentning
+
+Fra version 0.5 gemmer Veloq originalfilen til hver aktivitet på din telefon, så dit bibliotek er dit at tage backup af. Mens der stadig mangler filer, siger **{{label backup.catchUpTitle}}** det og angiver tempoet. De kommer et par stykker ad gangen i baggrunden, og intet andet venter på dem.
 
 ## To ting, der er værd at gøre først
 

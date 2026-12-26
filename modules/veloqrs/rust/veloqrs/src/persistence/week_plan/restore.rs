@@ -36,8 +36,14 @@ impl PlanRestore {
     }
 
     /// Keep a workout the backup carried until the line that owns it is
-    /// placed, or answer that the row can never be read.
-    pub(crate) fn hold_workout(&mut self, row: &RecordRow) -> bool {
+    /// placed, or answer that the row can never be read. A saved workout has
+    /// no line to wait for: it is placed under its id at once, unless a row
+    /// already holds that id, so every copy still names it.
+    pub(crate) fn hold_workout(
+        &mut self,
+        conn: &Connection,
+        row: &RecordRow,
+    ) -> Result<bool, String> {
         let text = |column: &str| {
             row.values
                 .get(column)
@@ -47,22 +53,37 @@ impl PlanRestore {
         let stamp =
             |column: &str| row.values.get(column).and_then(Value::as_i64).unwrap_or(0) as f64;
         let (Some(id), Some(shape), Some(body)) = (text("id"), text("shape"), text("body")) else {
-            return false;
+            return Ok(false);
         };
-        self.workouts.insert(
-            id.clone(),
-            PlanWorkout {
-                id,
-                shape,
-                sport: text("sport").unwrap_or_default(),
-                name: text("name").unwrap_or_default(),
-                body,
-                from_workout_id: text("from_workout_id"),
-                created_at: stamp("created_at"),
-                updated_at: stamp("updated_at"),
-            },
-        );
-        true
+        let saved = row.values.get("library").and_then(Value::as_i64) == Some(1);
+        let workout = PlanWorkout {
+            id,
+            shape,
+            sport: text("sport").unwrap_or_default(),
+            name: text("name").unwrap_or_default(),
+            body,
+            from_workout_id: text("from_workout_id"),
+            created_at: stamp("created_at"),
+            updated_at: stamp("updated_at"),
+        };
+        if saved {
+            if plan_workouts::read(conn, &workout.id)
+                .map_err(|e| e.to_string())?
+                .is_none()
+            {
+                plan_workouts::put(conn, &workout).map_err(|e| e.to_string())?;
+                plan_workouts::mark_saved(conn, &workout.id).map_err(|e| e.to_string())?;
+            }
+        } else {
+            self.workouts.insert(workout.id.clone(), workout);
+        }
+        Ok(true)
+    }
+
+    /// The entry workout the backup carried under `id`, for a change to a
+    /// received event whose steps were replaced, which owns it as a line would.
+    pub(crate) fn held_workout(&self, id: &str) -> Option<PlanWorkout> {
+        self.workouts.get(id).cloned()
     }
 
     /// Once every row is placed, a line an older build wrote, which names a
@@ -103,6 +124,8 @@ impl PlanRestore {
                     .insert(placed.id.to_owned(), held_id.clone());
                 crate::persistence::plan_pairs::rename_line(conn, placed.id, held_id)
                     .map_err(|e| e.to_string())?;
+                crate::persistence::plan_links::rename_line(conn, placed.id, held_id)
+                    .map_err(|e| e.to_string())?;
             }
             return Ok(Some(held_id.clone()));
         }
@@ -127,13 +150,15 @@ impl PlanRestore {
     }
 
     /// A session started from a line that merged into a held one, and a pair
-    /// on it, name the held line, so they follow the athlete's copy.
+    /// and a link on it, name the held line, so they follow the athlete's copy.
+    /// A row that waits for its activity keeps the held id it was given here.
     pub(crate) fn follow(&self, row: &mut RecordRow) {
         let column = match row.table.as_str() {
             "strength_sessions" => "line_id",
             "plan_pairs" if row.values.get("owner").and_then(Value::as_str) == Some("athlete") => {
                 "entry"
             }
+            "plan_links" => "subject",
             _ => return,
         };
         let held = row

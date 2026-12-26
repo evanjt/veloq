@@ -3,7 +3,7 @@ title: 路线和路段
 description: Veloq 如何找出你一再骑过的道路，以及它拿这些做什么。
 sidebar:
   order: 1
-translatedFrom: ff3547f94807a8dbf2445dd309441f3c779304f2
+translatedFrom: bd6185168579224bc0bbe2577f8edaa4b7092c10
 claims:
   - says: Routes and sections are found on the phone, from the GPS tracks already in your library.
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs
@@ -22,6 +22,7 @@ claims:
 - [五分钟了解](in-five-minutes/)：你会看到什么，该点哪里。
 - [读懂一个路段](reading-a-section/)：用时、纪录、趋势。
 - [修正一个路段](fixing-a-section/)：重命名、裁剪、合并、关闭。
+- [当路段或路线改变时](when-a-section-changes/)：一条线为什么会移动、拆分、合并或消失，以及怎么看懂它。
 - [跟随路线](following-a-route/)：骑一条已保存的路线，由手机来计分。
 
 ## 详细说明

@@ -160,9 +160,6 @@ export async function syncPlatformWellness(
   const newKind = kinds !== undefined && !!store.loadKinds && kinds.some((k) => !held?.includes(k));
   const sinceDate =
     watermark === null || newKind ? null : shiftDate(watermark, -TRAILING_WINDOW_DAYS);
-  // A night that ends on `sinceDate` began the day before, so the read starts a day earlier
-  // and the engine drops the days before `sinceDate`.
-  const readFrom = sinceDate === null ? null : shiftDate(sinceDate, -1);
   const scoped = !!scope && scope.kinds.length > 0;
   // A whole read pages from the oldest reading; without one it is a single page.
   let first = sinceDate ?? (await scope?.oldest?.()) ?? null;
@@ -177,7 +174,8 @@ export async function syncPlatformWellness(
     const end = start === null ? null : shiftDate(start, WELLNESS_PAGE_DAYS);
     const untilDate = end !== null && end <= today ? end : null;
     // A night that ends on the first day kept began the day before, so a page reads from a day earlier.
-    const readFrom = (keepFrom ?? start) === null ? null : shiftDate((keepFrom ?? start)!, -1);
+    const readStart = keepFrom ?? start;
+    const readFrom = readStart === null ? null : shiftDate(readStart, -1);
     const readUntil = untilDate === null ? null : shiftDate(untilDate, 1);
     const covered = heldRuns
       .filter((run) => readFrom === null || run.to >= readFrom)

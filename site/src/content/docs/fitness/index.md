@@ -20,6 +20,7 @@ Fitness, fatigue, form, your best efforts, your thresholds and the cards on Insi
 - [Thresholds and profile](thresholds-and-profile/): your FTP, heart rates and zones.
 - [The Insights tab](insights/): what the cards are and why these ones.
 - [Strength and the muscle map](strength-and-the-muscle-map/): sets, balance, progression and fixing a set.
+- [The Plan screen](the-plan-screen/): a week planned beside done, and how to add to it.
 
 ## The detail
 

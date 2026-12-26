@@ -66,6 +66,14 @@ fn page_the_caller_gets_in(caller: impl FnOnce() + Send + 'static) -> usize {
                 "the pass returned from its yield with a caller still queued"
             );
         }
+        // A caller past the lock but not yet returned is waiting on the scheduler, not the pass,
+        // so the next page waits for it to finish or queue again, never for a clock.
+        while got_in.load(Ordering::Acquire) == usize::MAX
+            && super::ENGINE_WAITERS.load(Ordering::Acquire) == 0
+            && !handle.as_ref().is_some_and(|h| h.is_finished())
+        {
+            std::thread::yield_now();
+        }
         if got_in.load(Ordering::Acquire) != usize::MAX {
             handle.take().unwrap().join().unwrap();
             break;

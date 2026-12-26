@@ -3,8 +3,10 @@ title: Sådan virker synkronisering
 description: Hvad hver kilde henter, hvor langt tilbage, hvor ofte den spørger igen, og hvad der stopper den.
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ Hver kilde henter sine data på sin egen måde. Ingen af dem har brug for en ser
 En synkronisering kører på telefonen og melder sig gennem en status, appen læser. Den har trin, og hvert er uafhængigt: hvis én forespørgsel mislykkes, gemmer de andre stadig det, de fik. En afvisning af dit login afslutter kørslen, da intet senere trin kunne lykkes.
 
 Aktivitetstrinnet henter som standard de seneste {{fact sync.activityDays}} dage, og et ønske om et ældre interval udvider vinduet. Wellness kommer i forespørgsler på {{fact sync.wellnessDays}} dage og går tilbage til din ældste gemte aktivitet.
+
+Kalendertrinnet læser {{fact sync.calendarDaysBack}} dage tilbage og {{fact sync.calendarDaysOn}} dage frem i fuldt omfang ved hver synkronisering, så en parring eller en redigering på intervals.icu når telefonen. Én gang om dagen, eller når du opdaterer kalenderen, finder et lettere indeks over hele kalenderen begivenheder uden for det vindue. En begivenhed, der er væk, bliver beholdt og tegnes ikke længere frem. Med **{{label planExchange.switch}}** slået til sender en runde så det, der skyldes, og læser tilbage, hvad der er ændret. Se [udveksling af planer](../../exchanging-plans/).
 
 De fem nyeste aktiviteter gøres klar først, med deres detaljer, deres spor og deres intervaller, så du kan åbne enhver af dem uden netværk, i det øjeblik den første skærm vises.
 

@@ -3,7 +3,7 @@ title: Ce que la liaison envoie
 description: Ce qui passe entre ton téléphone et un ordinateur, ce que chaque assistant du chemin peut voir, et ce qu'un appareil lié a le droit de faire.
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -65,7 +65,7 @@ Un téléphone et un ordinateur sur un même réseau peuvent se connecter sans l
 
 Un navigateur lié garde sa propre copie et peut demander au téléphone d'envoyer ce qui a changé même quand Veloq n'est pas ouvert. C'est une notification push, et le worker détient la clé de réveil et le jeton de notification du téléphone aussi longtemps que dure la liaison. Il limite une liaison à deux réveils discrets par minute et six par heure, et un réveil visible, une notification sur laquelle tu appuies, par jour. Une notification attend au plus une minute le téléphone.
 
-Le téléphone répond quelques secondes, et ne fait que lire. Les écritures demandent Veloq devant toi, puisqu'un changement par la liaison doit être un changement que tu peux voir. Une écriture pendant que le téléphone est verrouillé est refusée, et la page dit d'ouvrir Veloq sur ton téléphone.
+Le téléphone répond quelques secondes, et ne fait que lire. Les écritures demandent Veloq devant toi, puisqu'un changement par la liaison doit être un changement que tu peux voir. Une écriture pendant que le téléphone est verrouillé est refusée, et la page dit d'ouvrir Veloq sur ton téléphone. Tant qu'un ordinateur est connecté, l'écran du téléphone reste allumé.
 
 ## Ce qu'un appareil lié peut faire
 

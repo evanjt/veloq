@@ -3,9 +3,9 @@ title: Formas de entrar
 description: Todas as formas de trazer suas atividades para o Veloq, e o que cada uma oferece.
 sidebar:
   order: 2
-translatedFrom: 42596268298c8b1650fa03d55e9c00b7387bd441
+translatedFrom: fb7bf0d474c955f6b7dcf59472edf68f25cf8281
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -25,9 +25,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-A primeira tela oferece várias portas. Todas levam ao mesmo lugar, uma biblioteca no seu celular, e a diferença está no que a mantém abastecida. Você pode adicionar mais fontes depois, então a primeira escolha não é um casamento.
+A primeira tela abre com **{{label login.tryDemo}}**, uma biblioteca de exemplo que não guarda nada, e depois oferece várias portas. Todas levam ao mesmo lugar, uma biblioteca no seu celular, e a diferença está no que a mantém abastecida. Você pode adicionar mais fontes depois, então a primeira escolha não é um casamento.
 
 ## As formas de começar
+
+**{{label login.startRecord}}** abre uma biblioteca vazia na tela de gravação. Não exige conta e guarda cada gravação no celular.
 
 **{{label login.loginWithIntervals}}** é a que traz mais coisas. As atividades novas chegam sozinhas, junto com seus dados de bem-estar, o calendário planejado e os números do próprio intervals.icu. O Veloq pede acesso de leitura às suas atividades, bem-estar, calendário e ajustes, e só pede acesso de escrita quando a primeira gravação quiser enviar. A troca do código passa por `auth.veloq.fit`, um relay pequeno que guarda o segredo do app e nenhum dado seu. Precisa de rede. Ainda sem conta? **{{label login.createAccount}}** abre a página de cadastro do intervals.icu.
 
@@ -60,20 +62,20 @@ Ela aceita arquivos FIT, GPX e TCX, cada um também compactado em gzip, e arquiv
 
 ## De um computador
 
-**{{label login.importFromComputer}}** também começa sem conta, mas abre **{{label remoteLink.title}}**: um jeito de vincular o navegador de um computador ao celular e enviar atividades. A página sobre isso está em [Connect](../../connect/).
+**{{label login.importFromComputer}}**, em **{{label login.otherWays}}**, também começa sem conta, mas abre **{{label remoteLink.title}}**: um jeito de vincular o navegador de um computador ao celular e enviar atividades. A página sobre isso está em [Connect](../../connect/).
 
 {{walk settings-linked-devices}}
 
 ## Outras formas de entrar
 
-Em **{{label login.otherWays}}** ficam mais duas:
+Em **{{label login.otherWays}}** ficam a restauração e a chave, ao lado de **{{label login.startBoth}}**, da importação por computador e de **{{label login.createAccount}}**:
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** traz de volta uma biblioteca a partir de um backup do Veloq. Veja [backup e privacidade](../../data/).
 - **{{label login.useApiKey}}** entra no intervals.icu com uma chave que você copia das configurações de desenvolvedor dele. O Veloq confere a chave com o intervals.icu antes de guardá-la. É o caminho quando o OAuth não funciona, com um custo: sem notificações push.
 
-Health Connect no Android e Apple Saúde no iPhone não estão na tela de entrada. Adicione depois, em **{{label settings.account}}**.
+Um celular sem repositório de saúde não tem início por ele. Adicione o Health Connect ou o Apple Saúde depois, em **{{label settings.account}}**.
 
 ## Já tem uma biblioteca?
 

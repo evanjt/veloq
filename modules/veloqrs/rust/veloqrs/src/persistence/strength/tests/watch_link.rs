@@ -56,6 +56,7 @@ fn with_live_lift_of(sets: usize) -> (TempDir, PersistentEngine) {
         line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
+        next_set_key: 0,
     };
     session.settle_position();
     engine.save_strength_session(&session).unwrap();
@@ -106,6 +107,65 @@ fn an_event_sent_again_after_a_restart_is_applied_once() {
             .map(|r| (r.at, r.bpm))
             .collect::<Vec<_>>(),
         vec![(T0 + 40, 131)]
+    );
+}
+
+/// Scenario: a watch follows a lift of three sets. The athlete removes the
+/// second set on the phone, while the watch, out of reach, ends that set and
+/// then the third, the third from a field that names it by its key.
+///
+/// Expected behaviour: both presses are stored and acknowledged. The press for
+/// the removed set changes nothing, is held, and the link keeps the set's
+/// name and figures. The keyed press ends the third set where it now sits.
+#[test]
+fn a_press_for_a_removed_set_is_held_with_what_the_set_was() {
+    let (_dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+    engine
+        .edit_live_strength_session(
+            &LiveEdit::RemoveSet {
+                exercise: 0,
+                set: 1,
+            },
+            T0 + 10,
+        )
+        .unwrap();
+
+    let removed = engine
+        .watch_message(&event(1, 1, T0 + 40, 1, "end"))
+        .unwrap();
+    assert_eq!(removed.reply.unwrap()["q"], 1);
+    assert!(!removed.changed);
+    assert_eq!(done_count(&engine), 0);
+    let outcome: String = engine
+        .db
+        .query_row(
+            "SELECT outcome FROM strength_watch_press WHERE seq = 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(outcome, "held");
+    let link = read_link(&engine.db, "lift-1").unwrap().unwrap();
+    assert_eq!(
+        link.kept
+            .iter()
+            .map(|kept| (kept.key, kept.reps, kept.weight_kg, kept.done))
+            .collect::<Vec<_>>(),
+        vec![(2, Some(8), Some(40.0), false)]
+    );
+    assert!(!link.kept[0].name.is_empty());
+
+    let keyed = event(2, 1, T0 + 130, 2, "end").replace(r#""hr":131"#, r#""hr":131,"i":3"#);
+    assert!(engine.watch_message(&keyed).unwrap().changed);
+    let session = engine.live_strength_session().unwrap().unwrap();
+    assert_eq!(
+        session.exercises[0]
+            .sets
+            .iter()
+            .map(|set| (set.key, set.done))
+            .collect::<Vec<_>>(),
+        vec![(1, false), (3, true)]
     );
 }
 
@@ -726,6 +786,10 @@ fn a_field_heard_with_no_lift_is_open_with_no_lift() {
 }
 
 fn finish_lift(dir: &TempDir, engine: &PersistentEngine, now: i64) {
+    finish_lift_keeping(dir, engine, now, true);
+}
+
+fn finish_lift_keeping(dir: &TempDir, engine: &PersistentEngine, now: i64, keep: bool) {
     let mut lifted = engine.live_strength_session().unwrap().unwrap();
     lifted.exercises[0].sets[0].done = true;
     engine.save_strength_session(&lifted).unwrap();
@@ -736,7 +800,7 @@ fn finish_lift(dir: &TempDir, engine: &PersistentEngine, now: i64) {
             athlete_id: None,
             now,
             rpe: None,
-            keep_on_device: true,
+            keep_on_device: keep,
             files_root: dir.path(),
             save_as_workout: false,
         })
@@ -763,6 +827,25 @@ fn finishing_a_followed_lift_owes_the_watch_one_over() {
     assert_eq!(over[0]["k"], "over");
     assert_eq!(over[0]["id"], "lift-1");
     assert!(engine.watch_over(T0 + 302).unwrap().is_empty());
+}
+
+/// Scenario: the athlete saves a lift a watch followed, and one no watch followed.
+///
+/// Expected behaviour: only the followed lift's upload waits for the watch's copy.
+#[test]
+fn only_a_followed_lift_saved_by_hand_holds_its_upload() {
+    let held = |engine: &PersistentEngine| {
+        crate::persistence::ride_uploads::hold_until(&engine.db, "local-recording-rec-over")
+            .unwrap()
+    };
+    let (dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+    finish_lift_keeping(&dir, &engine, T0 + 300, false);
+    assert!(held(&engine).is_some_and(|until| until > T0 * 1000));
+
+    let (dir, engine) = with_live_lift();
+    finish_lift_keeping(&dir, &engine, T0 + 300, false);
+    assert_eq!(held(&engine), None);
 }
 
 /// Scenario: the athlete discards the lift on the phone while a watch follows it.
@@ -1257,6 +1340,8 @@ fn recording_of(engine: &PersistentEngine, session: &StrengthSession) -> Option<
 /// file, so the review never blocks the next lift.
 #[test]
 fn a_watch_start_over_an_ended_lift_saves_it_and_starts_the_next() {
+    // The save reads the process-wide documents directory, so no other test may set it meanwhile.
+    let _serial = crate::test_globals::serial_global_state();
     let (dir, engine) = with_ended_lift(2);
 
     let answer = engine

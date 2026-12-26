@@ -3,7 +3,7 @@ title: 把家的位置去掉
 description: 怎么让你活动的起点和终点，也就是你住的地方，不出现在分享的轨迹里。
 sidebar:
   order: 6
-translatedFrom: c2558ea2fa8434f3701bb0432ddbff2b3d3ccf13
+translatedFrom: 87ebba184ddbac39fc38a5dde9823dffbc2790e3
 claims:
   - says: With a home set and a radius, GPX and FIT files leave out every part of each track inside a displaced circle that holds the radius around home, and only the exported copy is shortened.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
@@ -16,7 +16,7 @@ claims:
   - says: A home that was chosen and is not held trims around where each track starts and stops.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
   - says: With no radius chosen yet, each activity file leaves out its start and end.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#UNANSWERED_RADIUS_M
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export/privacy.rs#UNANSWERED_RADIUS_M
 ---
 
 从你家门口出发的活动，会显示你的家门口。如果你分享轨迹或发布文件，那里就是你住的地方。

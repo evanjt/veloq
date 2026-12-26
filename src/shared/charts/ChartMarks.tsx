@@ -355,6 +355,44 @@ export function chartLinePaint(color: string, width: number = chartStroke.series
   return paint;
 }
 
+/**
+ * `ChartBar` recorded into a picture, for a chart of many bars that draws them as one picture.
+ * `paint` carries the colour and opacity, and is left filled.
+ */
+export function drawChartBar(
+  canvas: SkCanvas,
+  paint: SkPaint,
+  { x, from, to, width, outline = false }: Omit<BarProps, 'color' | 'opacity'>
+): void {
+  const top = Math.min(from, to);
+  const height = Math.abs(to - from);
+  if (height <= 0 || width <= 0) return;
+  const r = Math.min(barRadiusFor(width), height / 2);
+  if (outline) {
+    // The stroke straddles the edge, so the outline is set in by half of it to keep the bar's size.
+    const inset = chartStroke.ring / 2;
+    paint.setStyle(PaintStyle.Stroke);
+    paint.setStrokeWidth(chartStroke.ring);
+    canvas.drawRRect(
+      Skia.RRectXY(
+        Skia.XYWHRect(
+          x - width / 2 + inset,
+          top + inset,
+          Math.max(0, width - 2 * inset),
+          Math.max(0, height - 2 * inset)
+        ),
+        r,
+        r
+      ),
+      paint
+    );
+    paint.setStyle(PaintStyle.Fill);
+    return;
+  }
+  paint.setStyle(PaintStyle.Fill);
+  canvas.drawRRect(Skia.RRectXY(Skia.XYWHRect(x - width / 2, top, width, height), r, r), paint);
+}
+
 /** `ChartDot` recorded into a picture: the surface ring, then the fill. */
 export function drawChartDot(canvas: SkCanvas, at: XY, color: string, surface: string): void {
   const { ring, fill } = dotDisks();

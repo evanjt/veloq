@@ -1,6 +1,6 @@
 import React, { useState, useCallback, useEffect, useMemo, useRef } from 'react';
 import type { ScrollView } from 'react-native';
-import { View, StyleSheet } from 'react-native';
+import { Platform, View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { FfiSourceKind } from 'veloqrs';
@@ -30,7 +30,7 @@ import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { useTheme } from '@/shared/app';
 import { clearAccountData } from '@/shared/storage';
-import { GARMIN_KEY_PAGE, RestoreChooser } from '@/features/settings';
+import { GARMIN_KEY_PAGE, RestoreChooser, useDebugStore } from '@/features/settings';
 import {
   useAuthStore,
   INTERVALS_URLS,
@@ -54,12 +54,13 @@ import { useEngineStatus } from '@/shared/native/engineStatus';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
+// Written as `testID:` entries so the Maestro id guard can read each id.
 const TILE_TEST_ID = {
-  record: 'login-record-start-button',
-  intervals: 'login-oauth-button',
-  store: 'login-store-start-button',
-  garmin: 'login-garmin-start-button',
-  local: 'login-start-without-account-button',
+  record: { testID: 'login-record-start-button' },
+  intervals: { testID: 'login-oauth-button' },
+  store: { testID: 'login-store-start-button' },
+  garmin: { testID: 'login-garmin-start-button' },
+  local: { testID: 'login-start-without-account-button' },
 } as const;
 
 function LoginScreenContent() {
@@ -205,6 +206,12 @@ function LoginScreenContent() {
       .filter(Boolean)
       .join(' ');
 
+  const setExperimentalFeature = useDebugStore((s) => s.setExperimentalFeature);
+  const handleWatchStart = () => {
+    void setExperimentalFeature('usbWatch', true);
+    handleFilesEntry('/watch-import');
+  };
+
   const handleCreateAccount = () => {
     void openExternal(INTERVALS_URLS.signup);
   };
@@ -241,7 +248,12 @@ function LoginScreenContent() {
   // One tile for each start in the engine's table, so none is drawn without a start.
   const busy = isLoading || isApiKeyLoading;
   const tileFor = (row: (typeof startRows)[number]): StartTile => {
-    const base = { id: row.id, testID: TILE_TEST_ID[row.id], hint: tileHint(row), disabled: busy };
+    const base = {
+      id: row.id,
+      testID: TILE_TEST_ID[row.id].testID,
+      hint: tileHint(row),
+      disabled: busy,
+    };
     switch (row.id) {
       case 'record':
         return {
@@ -273,7 +285,7 @@ function LoginScreenContent() {
           disabled: busy || isGarminLoading,
           onPress: () => setGarminSheetOpen(true),
         };
-      case 'local':
+      default:
         return {
           ...base,
           label: t('login.startWithoutAccount'),
@@ -282,7 +294,19 @@ function LoginScreenContent() {
         };
     }
   };
+  // The watch is not in the engine's table: it is an experimental start the athlete's own tap turns on.
   const tiles = startRows.map(tileFor);
+  if (Platform.OS === 'android') {
+    tiles.push({
+      id: 'watch',
+      testID: 'login-watch-start-button',
+      hint: t('login.watchBrings'),
+      disabled: busy,
+      label: t('login.startWatch'),
+      icon: 'watch-variant',
+      onPress: handleWatchStart,
+    });
+  }
 
   return (
     <ScreenSafeAreaView testID="login-screen">

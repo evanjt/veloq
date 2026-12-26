@@ -27,6 +27,7 @@ function response(status: number, body = ''): Response {
 }
 
 jest.mock('expo-secure-store', () => ({
+  ...jest.requireActual('expo-secure-store'),
   getItemAsync: jest.fn(async () => {
     throw new Error('keychain locked');
   }),

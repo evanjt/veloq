@@ -71,8 +71,10 @@ pub(crate) fn set_aside_partner_sets(
         .filter(|session| !session.sets.is_empty())
         .map(|session| session.to_fit());
     conn.execute(
-        "INSERT OR REPLACE INTO lift_pairs (recording_id, partner_sets, parted_at)
-         VALUES (?1, ?2, NULL)",
+        // An upsert: the answer to a watch's question outlives a re-pair.
+        "INSERT INTO lift_pairs (recording_id, partner_sets, parted_at) VALUES (?1, ?2, NULL)
+         ON CONFLICT (recording_id) DO UPDATE SET partner_sets = excluded.partner_sets,
+            parted_at = NULL",
         params![recording, sets],
     )?;
     Ok(())
@@ -83,7 +85,7 @@ pub(crate) fn set_aside_partner_sets(
 /// parting and sets stand over a carried one.
 ///
 /// `sets_hex` is the sets as the backup writes them, hex text. Text that is not
-/// hex places no sets.
+/// hex places no sets. The answer to a watch's question travels with its key.
 ///
 /// # Errors
 ///
@@ -93,14 +95,20 @@ pub(crate) fn place(
     recording: &str,
     parted_at: Option<i64>,
     sets_hex: Option<&str>,
+    answer: Option<(&str, &str)>,
 ) -> SqlResult<()> {
     let sets = sets_hex.and_then(from_hex);
+    let (answer, answer_key) = answer.unzip();
     conn.execute(
-        "INSERT INTO lift_pairs (recording_id, partner_sets, parted_at) VALUES (?1, ?2, ?3)
+        "INSERT INTO lift_pairs (recording_id, partner_sets, parted_at, watch_answer, watch_answer_key)
+         VALUES (?1, ?2, ?3, ?4, ?5)
          ON CONFLICT (recording_id) DO UPDATE SET
             partner_sets = COALESCE(lift_pairs.partner_sets, excluded.partner_sets),
-            parted_at = COALESCE(lift_pairs.parted_at, excluded.parted_at)",
-        params![recording, sets, parted_at],
+            parted_at = COALESCE(lift_pairs.parted_at, excluded.parted_at),
+            watch_answer = COALESCE(lift_pairs.watch_answer, excluded.watch_answer),
+            watch_answer_key = CASE WHEN lift_pairs.watch_answer IS NULL
+                THEN excluded.watch_answer_key ELSE lift_pairs.watch_answer_key END",
+        params![recording, sets, parted_at, answer, answer_key],
     )?;
     Ok(())
 }
@@ -238,6 +246,204 @@ fn all_holders(conn: &Connection, key: &str) -> SqlResult<Vec<Holding>> {
         Ok((row.get(0)?, row.get(1)?, row.get(2)?))
     })?
     .collect()
+}
+
+/// The question a watch's file raises about a lift: it holds finished sets
+/// after every set the phone has.
+#[derive(Debug, Clone, PartialEq)]
+pub struct WatchQuestion {
+    /// Names the file's extra sets, so an answer is given once for them.
+    pub key: String,
+    pub extras: Vec<crate::strength::watch_link::WatchExtra>,
+}
+
+/// What the activity page shows of an open [`WatchQuestion`]: the sets only
+/// the watch's file holds, and the sets each side has.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWatchQuestion {
+    /// The sets the watch's file holds past the phone's.
+    pub extras: Vec<crate::strength::watch_link::WatchExtra>,
+    /// Done working sets the phone holds.
+    /// Unit: count.
+    pub phone_sets: u32,
+}
+
+/// The open question of the lift `key` as the page reads it.
+///
+/// # Errors
+///
+/// A read of the library that failed.
+pub fn ffi_watch_question_of(conn: &Connection, key: &str) -> SqlResult<Option<FfiWatchQuestion>> {
+    let Some(question) = watch_question_of(conn, key)? else {
+        return Ok(None);
+    };
+    let phone_sets = crate::persistence::strength_sessions::finished_session_claiming(conn, key)?
+        .map_or(0, |session| {
+            session
+                .exercises
+                .iter()
+                .flat_map(|e| e.sets.iter())
+                .filter(|set| set.done && !set.warm_up)
+                .count()
+        });
+    Ok(Some(FfiWatchQuestion {
+        extras: question.extras,
+        phone_sets: u32::try_from(phone_sets).unwrap_or(u32::MAX),
+    }))
+}
+
+/// Count one more correction to the lift `key` that the intervals.icu copy
+/// Garmin supplied lacks. A lift with no phone recording owes nothing.
+///
+/// # Errors
+///
+/// A write of the library that failed.
+pub(crate) fn mark_garmin_owed(conn: &Connection, key: &str) -> SqlResult<()> {
+    let Some(recording) = phone_recording_of(conn, key)? else {
+        return Ok(());
+    };
+    conn.execute(
+        "INSERT INTO lift_pairs (recording_id, garmin_owed) VALUES (?1, 1)
+         ON CONFLICT (recording_id) DO UPDATE SET garmin_owed = lift_pairs.garmin_owed + 1",
+        params![recording],
+    )?;
+    Ok(())
+}
+
+/// How many corrections to the lift `key` its Garmin copy on intervals.icu
+/// lacks, the revision a send is settled against. Zero when none.
+///
+/// # Errors
+///
+/// A read of the library that failed.
+pub fn garmin_owed_of(conn: &Connection, key: &str) -> SqlResult<i64> {
+    let Some(recording) = phone_recording_of(conn, key)? else {
+        return Ok(0);
+    };
+    Ok(conn
+        .prepare_cached("SELECT garmin_owed FROM lift_pairs WHERE recording_id = ?1")?
+        .query_row(params![recording], |row| row.get(0))
+        .optional()?
+        .unwrap_or(0))
+}
+
+/// A file built at `revision` landed: the Garmin copy of the lift `key` owes
+/// nothing, unless a correction made since counted it on.
+///
+/// # Errors
+///
+/// A write of the library that failed.
+pub(crate) fn settle_garmin_owed(conn: &Connection, key: &str, revision: i64) -> SqlResult<bool> {
+    let Some(recording) = phone_recording_of(conn, key)? else {
+        return Ok(false);
+    };
+    Ok(conn.execute(
+        "UPDATE lift_pairs SET garmin_owed = 0 WHERE recording_id = ?1 AND garmin_owed = ?2",
+        params![recording, revision],
+    )? > 0)
+}
+
+/// The word stored when the athlete keeps the phone's sets.
+pub const ANSWER_KEPT: &str = "kept";
+/// The word stored when the athlete adds the watch's sets.
+pub const ANSWER_ADDED: &str = "added";
+
+/// Record the answer to the question of the lift `key`, for the file whose
+/// extra sets `answer_key` names. A lift with no phone recording records
+/// nothing.
+///
+/// # Errors
+///
+/// A write of the library that failed.
+pub(crate) fn record_watch_answer(
+    conn: &Connection,
+    key: &str,
+    answer: &str,
+    answer_key: &str,
+) -> SqlResult<()> {
+    let Some(recording) = phone_recording_of(conn, key)? else {
+        return Ok(());
+    };
+    conn.execute(
+        "INSERT INTO lift_pairs (recording_id, watch_answer, watch_answer_key)
+         VALUES (?1, ?2, ?3)
+         ON CONFLICT (recording_id) DO UPDATE SET
+            watch_answer = excluded.watch_answer, watch_answer_key = excluded.watch_answer_key",
+        params![recording, answer, answer_key],
+    )?;
+    Ok(())
+}
+
+/// The open question of the lift `key`: the sets the watch's file holds past
+/// the phone's, unless the athlete already answered for that file. None for a
+/// lift no watch followed, one with no such sets, or one answered. Nothing is
+/// asked while the lift holds an undone working set, since the athlete's word
+/// stands when they un-ticked one.
+///
+/// # Errors
+///
+/// A read of the library that failed.
+pub fn watch_question_of(conn: &Connection, key: &str) -> SqlResult<Option<WatchQuestion>> {
+    let Some(session) =
+        crate::persistence::strength_sessions::finished_session_claiming(conn, key)?
+    else {
+        return Ok(None);
+    };
+    watch_question_for(conn, key, &session, false)
+}
+
+/// The question the watch's file raises about `session`, the lift under `key`
+/// as it stands now or as an edit would leave it. With `ignore_answer` the
+/// answer already stored is not read, so the key an edit must answer is found.
+pub(crate) fn watch_question_for(
+    conn: &Connection,
+    key: &str,
+    session: &crate::persistence::strength_sessions::StrengthSession,
+    ignore_answer: bool,
+) -> SqlResult<Option<WatchQuestion>> {
+    let lift = super::originals::kept_files_of(conn, key)?
+        .into_iter()
+        .filter(|(source, _)| *source != SourceKind::Phone)
+        .filter_map(|(_, bytes)| {
+            crate::fit::parse::parse_fit_watch_lift(&bytes)
+                .ok()
+                .flatten()
+        })
+        .find(|lift| lift.session_id == session.id);
+    let Some(lift) = lift else {
+        return Ok(None);
+    };
+    let unticked = session
+        .exercises
+        .iter()
+        .flat_map(|e| e.sets.iter())
+        .any(|set| !set.done && !set.warm_up);
+    if unticked {
+        return Ok(None);
+    }
+    let extras = crate::strength::watch_link::extra_file_sets(session, &lift.active_sets);
+    let Some(first) = extras.first() else {
+        return Ok(None);
+    };
+    let question_key = format!("{}:{}", first.end_at.0, extras.len());
+    let answered: Option<String> = match phone_recording_of(conn, key)?.filter(|_| !ignore_answer) {
+        Some(recording) => conn
+            .prepare_cached(
+                "SELECT watch_answer_key FROM lift_pairs
+                 WHERE recording_id = ?1 AND watch_answer IS NOT NULL",
+            )?
+            .query_row(params![recording], |row| row.get(0))
+            .optional()?
+            .flatten(),
+        None => None,
+    };
+    Ok(
+        (answered.as_deref() != Some(question_key.as_str())).then_some(WatchQuestion {
+            key: question_key,
+            extras,
+        }),
+    )
 }
 
 /// A recording of the day the athlete can pair a phone lift with.
@@ -550,7 +756,13 @@ struct Carried {
     edit: super::activity::edits::ActivityEdit,
     /// Label text, its key and when it was added.
     labels: Vec<(String, String, i64)>,
+    /// The plan lines a note made before pairs were carried whole names.
+    #[serde(default)]
     recorded: Vec<String>,
+    /// What the phone row's pairs said, whoever's entry and a word that it was
+    /// in no plan included.
+    #[serde(default)]
+    pairs: Vec<super::plan_pairs::Word>,
     copied: Vec<String>,
 }
 
@@ -598,6 +810,7 @@ fn lay_recording_values(conn: &Connection, recording: &str, phone_key: &str) -> 
         &edit,
         &super::activity::edits::ActivityEdit::default(),
         chrono::Utc::now().timestamp(),
+        Some(super::activity::edits::Editor::Athlete),
     )?;
     Ok(())
 }
@@ -639,11 +852,8 @@ fn note_carried(
     let carried = Carried {
         edit,
         labels,
-        recorded: super::plan_pairs::rows_of(conn, &[phone_key.to_owned()])?
-            .into_iter()
-            .filter(|pair| pair.owner == Some(super::calendar::FfiPlanOwner::Athlete))
-            .filter_map(|pair| pair.entry)
-            .collect(),
+        recorded: Vec::new(),
+        pairs: super::plan_pairs::words_of(conn, phone_key)?,
         copied: ids_of(
             conn,
             "SELECT id FROM week_plan_lines WHERE copied_from_activity_id = ?1",
@@ -714,6 +924,9 @@ fn hand_back_rows(conn: &Connection, carried: &Carried, from: &str, to: &str) ->
     for id in &carried.recorded {
         super::plan_pairs::hand_back(conn, from, to, id)?;
     }
+    for word in &carried.pairs {
+        super::plan_pairs::hand_back_word(conn, from, to, word)?;
+    }
     for id in &carried.copied {
         conn.execute(
             "UPDATE week_plan_lines SET copied_from_activity_id = ?2
@@ -725,6 +938,42 @@ fn hand_back_rows(conn: &Connection, carried: &Carried, from: &str, to: &str) ->
 }
 
 impl PersistentEngine {
+    /// Answer the open question of the lift `key`: keep the phone's sets, or
+    /// add the watch's extra sets with their reps blank. Either closes the
+    /// question for that file. Answers whether a set was added. Nothing is
+    /// recorded when no question is open.
+    ///
+    /// # Errors
+    ///
+    /// The lift's file could not be written, or the library failed.
+    pub fn answer_watch_question(
+        &self,
+        key: &str,
+        add: bool,
+        files_root: &std::path::Path,
+    ) -> Result<bool, crate::persistence::strength_sessions::RecordedEditError> {
+        let Some(question) = watch_question_of(&self.db, key)? else {
+            return Ok(false);
+        };
+        let edits: Vec<_> = if add {
+            question
+                .extras
+                .iter()
+                .map(|extra| {
+                    crate::persistence::strength_sessions::RecordedSetEdit::FromWatchFile {
+                        end_at: extra.end_at.0,
+                        duration_secs: extra.duration_secs,
+                    }
+                })
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let word = if add { ANSWER_ADDED } else { ANSWER_KEPT };
+        self.edit_recorded_strength_sets(key, &edits, files_root, Some((word, &question.key)))?;
+        Ok(add)
+    }
+
     /// Pair the lift `phone_key` this phone recorded with the recording
     /// `partner` of the same workout from elsewhere: the phone's session, its
     /// sets, its sources and its file move to `partner`, and its own row goes.

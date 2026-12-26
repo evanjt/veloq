@@ -3,7 +3,7 @@ title: Was die Verknüpfung sendet
 description: Was zwischen deinem Telefon und einem Computer übertragen wird, was jeder Helfer auf dem Weg sehen kann und was ein verknüpftes Gerät darf.
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -65,7 +65,7 @@ Ein Telefon und ein Computer im selben Netzwerk können sich ganz ohne das Relay
 
 Ein verknüpfter Browser hält seine eigene Kopie und darf das Telefon bitten, zu senden, was sich geändert hat, auch wenn Veloq nicht geöffnet ist. Das ist ein Push, und der Worker hält den Weckschlüssel und den Push-Token des Telefons, solange die Verknüpfung besteht. Er begrenzt eine Verknüpfung auf zwei leise Weckrufe pro Minute und sechs pro Stunde und auf einen sichtbaren Weckruf am Tag, eine Benachrichtigung, auf die du tippst. Ein Push wartet höchstens eine Minute auf das Telefon.
 
-Das Telefon antwortet einige Sekunden lang und liest nur. Schreiben braucht Veloq vor dir, denn eine Änderung über die Verknüpfung soll eine sein, die du sehen kannst. Ein Schreibzugriff bei gesperrtem Telefon wird abgelehnt, und die Seite sagt, du sollst Veloq auf deinem Telefon öffnen.
+Das Telefon antwortet einige Sekunden lang und liest nur. Schreiben braucht Veloq vor dir, denn eine Änderung über die Verknüpfung soll eine sein, die du sehen kannst. Ein Schreibzugriff bei gesperrtem Telefon wird abgelehnt, und die Seite sagt, du sollst Veloq auf deinem Telefon öffnen. Solange ein Computer verbunden ist, bleibt der Bildschirm des Telefons an.
 
 ## Was ein verknüpftes Gerät darf
 

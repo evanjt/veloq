@@ -34,6 +34,7 @@ import type {
   FfiHealthSessionOutcome,
   FfiLabelChange,
   FfiLibraryLabel,
+  FfiLoggedStep,
   FfiPreviewTrack,
   FfiSourceKind,
   FfiStrengthCardSummary,
@@ -91,6 +92,24 @@ export function provisionalActivityId(host: DelegateHost, recordingId: string): 
   return host.timed('provisionalActivityId', () =>
     host.engine.activities().provisionalId(recordingId)
   );
+}
+
+/**
+ * Keeps when each followed step of a saved recording began and ended. Answers false when the log
+ * was too large to keep, and the activity stands either way.
+ */
+export function storePlanStepLog(
+  host: DelegateHost,
+  activityId: string,
+  steps: FfiLoggedStep[]
+): boolean {
+  if (!host.ready) return false;
+  validateId(activityId, 'activity ID');
+  const kept = host.timed('storePlanStepLog', () =>
+    host.engine.activities().storePlanStepLog(activityId, steps)
+  );
+  host.notifyAll('activities');
+  return kept;
 }
 
 export function getActivityIds(host: DelegateHost): string[] {

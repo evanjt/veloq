@@ -86,11 +86,12 @@ onFlowComplete:
 
 - takeScreenshot: "screenshots/recording-settings-threshold-adjusted"
 
-# The data fields page is still its own screen, opened from the foot of the hub.
+# The data fields page is its own screen, opened from the first row of the hub,
+# which sits above the open Fine-tuning group.
 - scrollUntilVisible:
     element:
       id: "settings-data-fields-link"
-    direction: DOWN
+    direction: UP
 
 - tapOn:
     id: "settings-data-fields-link"

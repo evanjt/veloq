@@ -3,16 +3,16 @@ title: A aba Insights
 description: O que são os cartões do Insights, por que estes e não outros, e o que fazer quando um deles te surpreende.
 sidebar:
   order: 8
-translatedFrom: 916302e6750a8abc4da5c51a36f4756d5ab35a2a
+translatedFrom: bb29320ce4a9f231a0fcaa0c52ca3583d56fb853
 claims:
   - says: Insights are chosen by rules in the app from your own library, with no model and no server.
-    proof: src/features/insights/lib/rules.ts
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: The Insights tab has an About insights button whose text changes with the sub-tab.
     proof: src/features/insights/lib/aboutCopy.ts
   - says: The total and the number per kind of card are capped.
-    proof: src/features/insights/lib/rules.ts#applyMixAndCap
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#MAX_TOTAL
   - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/pooled/trends.rs#INSIGHT_STEP_LIFE_DAYS
   - says: A route record needs three attempts.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: Given enough readings, a heart rate variability card is always shown, including when the week shows no clear change.
@@ -44,7 +44,7 @@ Você verá alguns destes, dependendo do que fez:
 - **VFC:** como esta semana se compara com a anterior. Quando há leituras suficientes na semana, este cartão sempre dá uma resposta, e "sem mudança clara" é uma resposta justa.
 - **Esta semana contra a anterior:** quando a diferença é grande o bastante para importar.
 - **Uma tendência de seção ou um cartão de rota:** você está ficando mais rápido ou mais lento num trecho a que sempre volta.
-- **Uma seção mudou:** você recortou, dividiu ou juntou uma recentemente.
+- **Uma seção mudou:** o detector recortou, dividiu, juntou, desfez ou substituiu uma das suas seções nas últimas duas semanas, ou uma rota se fundiu a outra ou foi desfeita. O cartão diz o que mudou e, quando sabe, por quê, e abre essa entrada no histórico. Recortes minúsculos e primeiras detecções ficam de fora.
 - **Equilíbrio e progressão de força:** veja [Força e o mapa muscular](../strength-and-the-muscle-map/).
 
 ## Por que estes

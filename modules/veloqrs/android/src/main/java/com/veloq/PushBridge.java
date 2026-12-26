@@ -51,6 +51,17 @@ public final class PushBridge {
   }
 
   /**
+   * Open the library for the foreground before JavaScript asks, when the last
+   * session opened it and it owes no upgrade. Answers what it did, as the
+   * position of Rust's {@code Prewarm}. Blocks for the open, so call it off the
+   * main thread.
+   */
+  public static int prewarm(String dbPath) {
+    load();
+    return nativePrewarm(dbPath);
+  }
+
+  /**
    * One activity push end to end: the gate, the detail body, the track and
    * its index, then the sentence. Returns {@code {"title","body"}} as JSON, or
    * {@code {"skip":true}} when the gate says to post nothing or the push is
@@ -196,6 +207,8 @@ public final class PushBridge {
   private static native void nativeHoldGarminKey(String garminKey);
 
   private static native boolean nativeOpen(String dbPath);
+
+  private static native int nativePrewarm(String dbPath);
 
   private static native String nativeActivityPush(
       String activityId, String athleteId, String eventType);

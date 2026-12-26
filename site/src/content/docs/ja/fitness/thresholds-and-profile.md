@@ -3,7 +3,7 @@ title: しきい値とプロフィール
 description: FTP、心拍数、ゾーンがどこから来るか、どの数値が採用されるか、誰も値を与えていないときに何が表示されるか。
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloqはこれらをソースから受け取ります。Veloqで入力する必�
 {{walk settings-thresholds}}
 
 ページの上にある**{{label thresholds.changes.title}}**を開くと、FTP、しきい値心拍数、最大心拍数、しきい値ペースの変更が、競技ごとにまとまり、新しい順に日付つきで並びます。変更をタップすると、その値を最初に持ったアクティビティが開きます。ダウンロードされていないアクティビティがあるときは、それ以前の変更が欠けているかもしれないと一覧に出ます。
+
+変わった FTP、しきい値心拍数、最大心拍数で最初に採点されたアクティビティは、その **{{label activity.places.title}}** シートの **{{label activity.places.changes.scored.title}}** にそう書かれます。数字と、その前の数字が出るだけで、それ以上は何も書かれません。
 
 ## 載っているもの
 

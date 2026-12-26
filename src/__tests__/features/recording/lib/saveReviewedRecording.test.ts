@@ -74,9 +74,15 @@ function harness(overrides: Partial<ReviewSaveEffects> = {}, sessionPatch = {}) 
     writeProvisionalActivity: async () => null,
     ownActivityId: () => 'local-rec-1',
     attachEngineActivity: async () => null,
-    joinWeekPlanLine: (lineId, activityId) => {
-      calls.push(`join:${lineId}:${activityId}`);
+    assignPlanEntry: (activityId, write) => {
+      calls.push(
+        write.kind === 'assign'
+          ? `assign:${write.owner}:${write.key}:${write.origin}:${activityId}`
+          : `part:${activityId}`
+      );
     },
+    followedPlan: () => null,
+    storeStepLog: () => undefined,
     uploadNow: async () => {
       calls.push('upload');
       return { outcome: FfiUploadOutcome.Uploaded } as never;
@@ -123,7 +129,7 @@ describe('saveReviewedRecording', () => {
       attachEngineActivity: async () => ({ ...entry, engineActivityId: 'eng-7' }) as never,
     };
 
-    it('joins the saved activity to the line and sends no paired event', async () => {
+    it('assigns the saved activity to the line and sends no paired event', async () => {
       const saved: { pairedEventId?: number | undefined }[] = [];
       const { effects, calls } = harness({
         ...withEngineId,
@@ -133,33 +139,34 @@ describe('saveReviewedRecording', () => {
         },
       });
       await saveReviewedRecording({ ...review, lineId: 'line-1' }, effects);
-      expect(calls).toContain('join:line-1:eng-7');
+      expect(calls).toContain('assign:athlete:line-1:recording:eng-7');
       expect(saved[0].pairedEventId).toBeUndefined();
     });
 
-    it('joins nothing for a ride started from no line', async () => {
+    it('assigns nothing for a ride started from no line', async () => {
       const { effects, calls } = harness(withEngineId);
       await saveReviewedRecording(review, effects);
-      expect(calls.some((c) => c.startsWith('join:'))).toBe(false);
+      expect(calls.some((c) => c.startsWith('assign:') || c.startsWith('part:'))).toBe(false);
     });
 
-    it('keeps a source workout paired beside a line', async () => {
+    it('keeps the source workout it started from paired, and assigns the activity to it', async () => {
       const saved: { pairedEventId?: number | undefined }[] = [];
-      const { effects } = harness({
+      const { effects, calls } = harness({
         ...withEngineId,
         saveRecording: async (params) => {
           saved.push(params);
           return entry;
         },
       });
-      await saveReviewedRecording({ ...review, pairedEventId: 42, lineId: 'line-1' }, effects);
+      await saveReviewedRecording({ ...review, pairedEventId: 42 }, effects);
       expect(saved[0].pairedEventId).toBe(42);
+      expect(calls).toContain('assign:source:42:recording:eng-7');
     });
 
     it('still saves when the join is refused', async () => {
       const { effects, calls } = harness({
         ...withEngineId,
-        joinWeekPlanLine: () => {
+        assignPlanEntry: () => {
           throw new Error('line is gone');
         },
       });

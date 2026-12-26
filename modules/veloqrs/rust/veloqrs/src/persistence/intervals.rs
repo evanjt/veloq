@@ -166,6 +166,41 @@ pub fn lap_body(activity: &crate::fit::FitActivity) -> Option<String> {
     )
 }
 
+/// A followed step as the file's records ran it: seconds from the start, and the positions of
+/// its first and last sample in the activity's `time` series.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct StepSpan {
+    pub start: f64,
+    pub end: f64,
+    pub first: usize,
+    pub last: usize,
+}
+
+/// The spans the file's step runs make. A run with no sample inside it is left out.
+pub fn step_spans(activity: &crate::fit::FitActivity) -> Vec<StepSpan> {
+    let offsets: Vec<i64> = activity
+        .samples
+        .iter()
+        .map(|sample| sample.timestamp - activity.start_unix)
+        .collect();
+    activity
+        .steps
+        .iter()
+        .filter_map(|run| {
+            let start = run.start_unix - activity.start_unix;
+            let end = run.end_unix - activity.start_unix;
+            let first = offsets.iter().position(|&at| at >= start)?;
+            let last = offsets.iter().rposition(|&at| at <= end)?;
+            (start >= 0 && end >= start && last >= first).then_some(StepSpan {
+                start: start as f64,
+                end: end as f64,
+                first,
+                last,
+            })
+        })
+        .collect()
+}
+
 #[derive(Debug, Deserialize)]
 struct RawBody {
     icu_intervals: Option<Vec<serde_json::Value>>,

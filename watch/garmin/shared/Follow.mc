@@ -474,7 +474,8 @@ class Follow {
         if (following || pick == null) { return; }
         for (var m = 0; m < marks.size(); m++) {
             var mark = marks[m] as Array;
-            (mark[0] as FollowLine).announced = (mark[0] as FollowLine).announced | (mark[1] as Number);
+            var marked = mark[0] as FollowLine;
+            marked.announced = marked.announced | (mark[1] as Number);
         }
         if (!alerts || t - mAlertAt < ALERT_GAP_S) { return; }
         var chosen = pick as FollowLine;

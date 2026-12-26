@@ -29,10 +29,17 @@ const { writeAndroidStrings } = require('./nativeStrings');
 const { writeWidgetPreviews } = require('./widgetPreviews');
 
 // Summary (all sizes, hero chosen when placed, the record button from Medium up),
-// Latest Activity, Insights (kinds chosen when placed) and Strength (the trailing
-// 30 days). Excluded receivers are actively removed so an incremental prebuild
-// can't keep a stale registration. A label names the widget in the gallery; one
-// without it would show the application name, so every receiver carries one.
+// Latest Activity, Insights (kinds chosen when placed), Strength (the trailing
+// 30 days) and Plan (today and the next two days). Excluded receivers are
+// actively removed so an incremental prebuild can't keep a stale registration.
+// A label names the widget in the gallery; one without it would show the
+// application name, so every receiver carries one.
+const CLOCK_ACTIONS = [
+  'android.intent.action.DATE_CHANGED',
+  'android.intent.action.TIME_SET',
+  'android.intent.action.TIMEZONE_CHANGED',
+];
+
 const RECEIVERS = [
   {
     name: '.widget.VeloqWidgetProvider',
@@ -46,11 +53,7 @@ const RECEIVERS = [
     label: '@string/widget_activity_label',
     include: true,
     // Its day word is drawn from the phone's day, so it redraws when the day or the clock changes.
-    clockActions: [
-      'android.intent.action.DATE_CHANGED',
-      'android.intent.action.TIME_SET',
-      'android.intent.action.TIMEZONE_CHANGED',
-    ],
+    clockActions: CLOCK_ACTIONS,
   },
   {
     name: '.widget.VeloqInsightsWidgetProvider',
@@ -63,6 +66,14 @@ const RECEIVERS = [
     info: '@xml/widget_strength_info',
     label: '@string/widget_strength_label',
     include: true,
+  },
+  {
+    name: '.widget.VeloqPlanWidgetProvider',
+    info: '@xml/widget_plan_info',
+    label: '@string/widget_plan_label',
+    include: true,
+    // Its rows are picked by the phone's day, so it turns over at midnight with no app.
+    clockActions: CLOCK_ACTIONS,
   },
   {
     // Retired: the Summary widget carries the record button. A placed one shows

@@ -39,7 +39,7 @@ fn reopen(path: &Path) -> PersistentEngine {
 }
 
 fn session() -> StrengthSession {
-    StrengthSession {
+    let mut session = StrengthSession {
         id: "session-1".to_string(),
         kind: SessionKind::Finished,
         name: None,
@@ -72,7 +72,10 @@ fn session() -> StrengthSession {
         line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
-    }
+        next_set_key: 0,
+    };
+    session.key_sets();
+    session
 }
 
 fn upgrade_and_record(path: &Path) {
@@ -162,4 +165,55 @@ fn an_upgrade_from_the_schema_before_the_tables_keeps_every_row() {
     drop(seed_at_version(&path, SCHEMA_BEFORE_TABLES));
 
     upgrade_and_record(&path);
+}
+
+const SET_KEYS: &str = include_str!("../../src/migrations/m20261225_214620_strength_set_keys.sql");
+
+/// Scenario: a library holds a lift of two exercises whose sets were stored
+/// before sets had keys, written out of their order, and this build opens it.
+///
+/// Expected behaviour: every set keeps its figures and takes a key of its own
+/// in the order the sets are stored, the lift's next key follows the last, and
+/// a set added after the upgrade takes that next key.
+#[test]
+fn sets_stored_before_keys_take_them_in_stored_order() {
+    let _serial = super::serial_state();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("library.db");
+    let conn = seed_at_version(&path, version_before(SET_KEYS));
+    conn.execute_batch(
+        "INSERT INTO strength_sessions (id, kind, created_at) VALUES ('lift-k', 'live', 900);
+         INSERT INTO strength_session_exercises
+             (session_id, position, exercise_category, exercise_name)
+         VALUES ('lift-k', 0, 0, 1), ('lift-k', 1, 28, 1);
+         INSERT INTO strength_session_sets
+             (session_id, exercise_position, set_index, reps, weight_kg, done)
+         VALUES ('lift-k', 1, 1, 12, 20.0, 0), ('lift-k', 0, 1, 8, 65.0, 1),
+                ('lift-k', 1, 0, 12, 20.0, 1), ('lift-k', 0, 0, 8, 60.0, 1);",
+    )
+    .unwrap();
+    drop(conn);
+
+    let engine = reopen(&path);
+    let mut lift = engine.get_strength_session("lift-k").unwrap().unwrap();
+    let sets: Vec<(u32, Option<u32>, Option<f64>, bool)> = lift
+        .exercises
+        .iter()
+        .flat_map(|exercise| exercise.sets.iter())
+        .map(|set| (set.key, set.reps, set.weight_kg, set.done))
+        .collect();
+    assert_eq!(
+        sets,
+        vec![
+            (1, Some(8), Some(60.0), true),
+            (2, Some(8), Some(65.0), true),
+            (3, Some(12), Some(20.0), true),
+            (4, Some(12), Some(20.0), false),
+        ]
+    );
+    assert_eq!(lift.next_set_key, 5);
+
+    lift.exercises[0].sets.push(SessionSet::default());
+    lift.key_sets();
+    assert_eq!(lift.exercises[0].sets[2].key, 5);
 }

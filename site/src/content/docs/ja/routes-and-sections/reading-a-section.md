@@ -3,7 +3,7 @@ title: 区間の読み方
 description: 区間のページにあるタイムの意味と、一部が推定と印されている理由。
 sidebar:
   order: 3
-translatedFrom: fd27476e682fe477973a2efed1ccaa3277e45433
+translatedFrom: af4f7f3c366cedc5786e211acf7e4d74da480c32
 claims:
   - says: Every pass is timed between two gates, one across the start of the section and one across the end.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A pass that is further from a gate than the matcher's slack has no time and is never ranked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
+  - says: The page says why an end stops where it does from the reason the last detect kept nearest that end, and draws no line for an end with none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ledger_details.rs#end_reasons
 ---
 
 区間のページは、その区間を通ったすべての記録を順に並べたリストです。
@@ -33,6 +35,10 @@ Veloq は、区間のスタートと終わりに、道を横切る線を1本ず�
 
 ゲートに十分近づかなかったアクティビティには、タイムがありません。訪問としては数えますが、順位は付きません。
 
+## 始まりと終わり
+
+あなたの多くのアクティビティがセクションの端で始まる、または終わるとき、ページはそう書きます。その区間にあるアクティビティのうち、そこで始まる、または終わるものがいくつか、先へ続くものがいくつかが出て、その先のセクションはタップ 1 回で見られます。セクションがそのような場所で終わるのは、十分な数の通行がその先へ続かないあいだだけなので、より多くが続くようになれば、より長い線があとに続くことがあります。規則は[セクションの見つけ方](../advanced/how-sections-are-found/)にあります。理由の記録がない端には、行が出ません。名前を付けた、固定した、手で描いたセクションも、あとの検出が理由を残すまでは同じです。
+
 ## ベストエフォート
 
 ページには、方向ごとに速い方から {{fact sections.bestEfforts}} 件の記録が並びます。区間を逆向きに走るときは別のリストになります。上りと下りは同じ坂ではないからです。
@@ -44,6 +50,10 @@ Veloq は、区間のスタートと終わりに、道を横切る線を1本ず�
 トレンドは、最近の記録がそれ以前と比べてどうかを示します。記録が6件以上あれば、最新の3件の中央値を、その前の3件の中央値と比べます。3件から5件なら、最新を最初と比べます。3件未満では何も言いません。2点ではトレンドとは呼べないからです。 <!-- figure: the sentence counts efforts, not a constant -->
 
 ページは選んだ期間の記録を読み、文には比べた中でいちばん古い記録の月が「2025年12月まで遡って」のように入ります。インサイトにある区間のカードも同じように遡りますが、最新の記録の {{fact routes.trendReachDays}} 日前で止まります。何年も前によく走って今月に1回だけ走った区間が、その何年分を根拠に「速くなった」と言われることはありません。
+
+## 小さな引き直し
+
+検出器がセクションの線を引き直しても、地面がほとんど動かないことがときどきあります。履歴は、そのたびに行を出しません。続けて起きたものを、目立たない 1 行にまとめ、その期間の日付、引き直しの回数、地面が同じであることを書きます。履歴が伝えるのは、地面や端が動いた引き直しだけです。
 
 ## 信頼度
 

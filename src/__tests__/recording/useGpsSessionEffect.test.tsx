@@ -1,7 +1,7 @@
 import { Alert, Platform, Linking } from 'react-native';
 import { act, renderHook, fireEvent, render } from '@testing-library/react-native';
 import { useGpsSessionEffect } from '@/features/recording/hooks/useGpsSessionEffect';
-import { GPS_ALERT_MS } from '@/features/recording/lib/constants';
+import { GPS_ALERT_MS, GPS_WARNING_MS } from '@/features/recording/lib/constants';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import * as Location from 'expo-location';
 import { useGpsWarningClearEffect } from '@/features/recording/hooks/useGpsWarningClearEffect';
@@ -100,6 +100,7 @@ const mockNavigateTo = jest.fn();
 const mockRouterReplace = jest.fn();
 
 function useRecordingScreenGps() {
+  const screen = useRecordingScreenState();
   const status = useRecordingStore((s) => s.status);
   useGpsSessionEffect({
     mode: 'gps',
@@ -108,28 +109,49 @@ function useRecordingScreenGps() {
     precision: 'precise',
     requestPermission: async () => true,
     upgradePrecision: async () => {},
-    setGpsWarning: () => {},
+    setGpsWarning: screen.setGpsWarning,
   });
+  return screen;
 }
 
-type AlertButton = { text?: string; style?: string; onPress?: () => void };
+type LineAction = { label: string; destructive?: boolean; onPress: () => void };
 
-function destructiveOption(): AlertButton {
-  const calls = (Alert.alert as jest.Mock).mock.calls;
-  expect(calls).toHaveLength(1);
-  const buttons = calls[0][2] as AlertButton[];
-  const option = buttons.find((b) => b.style === 'destructive');
-  expect(option).toBeDefined();
-  return option as AlertButton;
-}
-
-async function openNoFixAlert() {
-  await renderHook(() => useRecordingScreenGps());
+/** The line the recorder shows after 60 s with no fix, as the screen holds it. */
+async function openNoFixLine() {
+  const { result } = await renderHook(() => useRecordingScreenGps());
   await act(async () => {
     for (let i = 0; i < 4; i++) await Promise.resolve();
     jest.advanceTimersByTime(GPS_ALERT_MS);
     for (let i = 0; i < 4; i++) await Promise.resolve();
   });
+  return result;
+}
+
+async function stopFromLine() {
+  const line = await openNoFixLine();
+  const stop = line.current.gpsWarningActions.find((a) => a.destructive);
+  expect(stop).toBeDefined();
+  await act(async () => {
+    stop?.onPress();
+    await Promise.resolve();
+  });
+}
+
+/** The line a mocked setter was last given: its text and what it carries. */
+function lastLine(set: jest.Mock): {
+  text: string | null;
+  detail?: string;
+  actions?: readonly LineAction[];
+} {
+  const call = set.mock.calls.at(-1) as
+    [string | null, { detail?: string; actions?: readonly LineAction[] }?] | undefined;
+  return { text: call?.[0] ?? null, ...(call?.[1] ?? {}) };
+}
+
+function lineAction(set: jest.Mock, label: string): LineAction {
+  const action = lastLine(set).actions?.find((a) => a.label === label);
+  expect(action).toBeDefined();
+  return action as LineAction;
 }
 
 const location = Location as jest.Mocked<typeof Location>;
@@ -204,12 +226,6 @@ function lastWarning(): string | null {
   return calls.length ? (calls[calls.length - 1][0] as string | null) : null;
 }
 
-function alertButtons(): AlertButton[] {
-  const calls = (Alert.alert as jest.Mock).mock.calls;
-  expect(calls).toHaveLength(1);
-  return calls[0][2] as AlertButton[];
-}
-
 afterAll(settleVariants);
 
 describe('gpsAlertStopKeepsTheRide', () => {
@@ -229,12 +245,13 @@ describe('gpsAlertStopKeepsTheRide', () => {
 
   /**
    * Scenario: a GPS ride starts indoors on a trainer, or with the phone in a
-   * jersey pocket. After 60 s with no fix the alert opens and the ride keeps
-   * recording under it. Forty minutes later the athlete takes "Stop Recording".
+   * jersey pocket. After 60 s with no fix the recorder's line offers Stop and
+   * the ride keeps recording under it. Forty minutes later the athlete takes
+   * "Stop Recording".
    *
-   * Expected behaviour: the ride stops and goes to review with its streams and
-   * its crash backup intact, exactly as the screen's own stop does. Nothing is
-   * discarded.
+   * Expected behaviour: no dialog covers the recorder. The ride stops and goes
+   * to review with its streams and its crash backup intact, exactly as the
+   * screen's own stop does. Nothing is discarded.
    */
 
   /** The recording screen's GPS session, as it mounts it for a GPS ride. */
@@ -261,32 +278,41 @@ describe('gpsAlertStopKeepsTheRide', () => {
     jest.useRealTimers();
   });
 
-  describe('the no-GPS alert', () => {
-    // Android shows the last button as the positive one and the second last as
-    // the negative, whatever their style says.
-    it('never puts Stop in the positive slot, and can be dismissed as Continue', async () => {
-      await openNoFixAlert();
+  describe('the no-GPS line', () => {
+    it('opens no dialog, and leaves the warning with its Stop on the recorder', async () => {
+      const line = await openNoFixLine();
 
-      const [, , buttons, options] = (Alert.alert as jest.Mock).mock.calls[0] as [
-        string,
-        string,
-        AlertButton[],
-        { cancelable?: boolean; onDismiss?: () => void },
-      ];
-      expect(buttons.at(-1)?.style).not.toBe('destructive');
-      expect(buttons.at(-2)?.style).toBe('cancel');
-      expect(options.cancelable).toBe(true);
-      act(() => options.onDismiss?.());
+      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(line.current.gpsWarning).toBe('recording.gpsAlertTitle');
+      expect(line.current.gpsWarningDetail).toBe('recording.gpsAlertMessage');
+      expect(line.current.gpsWarningActions.map((a) => [a.label, a.destructive ?? false])).toEqual([
+        ['recording.gpsAlertStop', true],
+        ['common.openSettings', false],
+      ]);
+      expect(useRecordingStore.getState().status).toBe('recording');
+    });
+
+    it('draws Stop on the status slot, and closing the line keeps the ride', async () => {
+      const line = await openNoFixLine();
+      const slot = await render(
+        <StatusSlot
+          backgroundTrackingWarning={null}
+          gpsWarning={line.current.gpsWarning}
+          gpsWarningDetail={line.current.gpsWarningDetail}
+          gpsWarningActions={line.current.gpsWarningActions}
+          sensorIssue={null}
+          splitBanner={null}
+          onDismissGpsWarning={() => line.current.setGpsWarning(null)}
+        />
+      );
+      expect(slot.getByTestId('status-slot-gps-stop')).toBeTruthy();
+      await fireEvent.press(slot.getByLabelText('Close'));
+      expect(line.current.gpsWarning).toBeNull();
       expect(useRecordingStore.getState().status).toBe('recording');
     });
 
     it('keeps every stream when its stop option is taken', async () => {
-      await openNoFixAlert();
-
-      await act(async () => {
-        destructiveOption().onPress?.();
-        await Promise.resolve();
-      });
+      await stopFromLine();
 
       const { streams, status } = useRecordingStore.getState();
       expect(status).toBe('stopped');
@@ -296,12 +322,7 @@ describe('gpsAlertStopKeepsTheRide', () => {
     });
 
     it('writes the stopped ride to the crash backup rather than clearing it', async () => {
-      await openNoFixAlert();
-
-      await act(async () => {
-        destructiveOption().onPress?.();
-        await Promise.resolve();
-      });
+      await stopFromLine();
 
       expect(mockClearBackup).not.toHaveBeenCalled();
       expect(mockSaveBackup).toHaveBeenCalledTimes(1);
@@ -309,12 +330,7 @@ describe('gpsAlertStopKeepsTheRide', () => {
     });
 
     it('goes to review, not home', async () => {
-      await openNoFixAlert();
-
-      await act(async () => {
-        destructiveOption().onPress?.();
-        await Promise.resolve();
-      });
+      await stopFromLine();
 
       expect(mockNavigateTo).toHaveBeenCalledWith('/recording/review');
       expect(mockRouterReplace).not.toHaveBeenCalled();
@@ -340,7 +356,8 @@ describe('gpsApproximateLocation', () => {
    *
    * Expected behaviour: the recording screen says the location is approximate
    * from the start rather than blaming the signal, a coarse fix does not clear
-   * that, and the no-fix alert names approximate location and offers precise.
+   * that, and the line names approximate location and offers precise, with no
+   * dialog over the recorder.
    */
 
   beforeEach(() => {
@@ -366,56 +383,57 @@ describe('gpsApproximateLocation', () => {
       'asks for precise location as recording starts, before any no-fix wait, on %s',
       async (os) => {
         jest.replaceProperty(Platform, 'OS', os);
-        mountGps('approximate');
+        const set = mountGps('approximate');
         await flush();
 
-        const calls = (Alert.alert as jest.Mock).mock.calls;
-        expect(calls).toHaveLength(1);
-        expect(calls[0][0]).toBe('recording.gpsApproximateAlertTitle');
+        expect(Alert.alert).not.toHaveBeenCalled();
+        expect(lastLine(set).text).toBe('recording.gpsApproximateAlertTitle');
       }
     );
 
-    it('asks once: the no-fix alert does not repeat the offer', async () => {
-      mountGps('approximate');
+    it('asks once: no wait after the offer replaces it', async () => {
+      const set = mountGps('approximate');
+      await flush();
+      const offers = set.mock.calls.length;
       await advance(GPS_ALERT_MS);
-      expect((Alert.alert as jest.Mock).mock.calls).toHaveLength(1);
+      expect(set.mock.calls).toHaveLength(offers);
+      expect(lastLine(set).text).toBe('recording.gpsApproximateAlertTitle');
     });
 
     it('does not ask a precise grant for anything at the start', async () => {
-      mountGps('precise');
+      const set = mountGps('precise');
       await flush();
       expect(Alert.alert).not.toHaveBeenCalled();
+      expect(set).not.toHaveBeenCalled();
     });
 
     it.each([
       ['android', 'recording.gpsApproximateAllow'],
       ['ios', 'common.openSettings'],
     ] as const)(
-      'names approximate location in the no-fix alert and offers precise on %s',
+      'names approximate location in the line and offers precise on %s',
       async (os, action) => {
         jest.replaceProperty(Platform, 'OS', os);
         const upgradePrecision = jest.fn().mockResolvedValue(undefined);
-        mountGps('approximate', upgradePrecision);
+        const set = mountGps('approximate', upgradePrecision);
         await advance(GPS_ALERT_MS);
 
-        const calls = (Alert.alert as jest.Mock).mock.calls;
-        expect(calls).toHaveLength(1);
-        expect(calls[0][0]).toBe('recording.gpsApproximateAlertTitle');
-        expect(calls[0][1]).toBe('recording.gpsApproximateAlertMessage');
-        const buttons = calls[0][2] as AlertButton[];
-        const offer = buttons.find((b) => b.text === action);
-        expect(offer).toBeDefined();
-        offer?.onPress?.();
+        expect(Alert.alert).not.toHaveBeenCalled();
+        expect(lastLine(set).text).toBe('recording.gpsApproximateAlertTitle');
+        expect(lastLine(set).detail).toBe('recording.gpsApproximateAlertMessage');
+        lineAction(set, action).onPress();
         expect(upgradePrecision).toHaveBeenCalledTimes(1);
       }
     );
 
     it('keeps the signal advice for a precise grant', async () => {
       const setGpsWarning = mountGps('precise');
-      await advance(GPS_ALERT_MS);
+      await advance(GPS_WARNING_MS);
+      await advance(GPS_ALERT_MS - GPS_WARNING_MS);
       expect(setGpsWarning).not.toHaveBeenCalledWith('recording.gpsApproximateWarning');
       expect(setGpsWarning).toHaveBeenCalledWith('recording.gpsWaiting');
-      expect((Alert.alert as jest.Mock).mock.calls[0][0]).toBe('recording.gpsAlertTitle');
+      expect(lastLine(setGpsWarning).text).toBe('recording.gpsAlertTitle');
+      expect(Alert.alert).not.toHaveBeenCalled();
     });
 
     it('names the location switch over the grant when the switch is off', async () => {
@@ -423,7 +441,8 @@ describe('gpsApproximateLocation', () => {
       const setGpsWarning = mountGps('approximate');
       await advance(GPS_ALERT_MS);
       expect(setGpsWarning).not.toHaveBeenCalledWith('recording.gpsApproximateWarning');
-      expect((Alert.alert as jest.Mock).mock.calls[0][0]).toBe('recording.gpsServicesOffTitle');
+      expect(lastLine(setGpsWarning).text).toBe('recording.gpsServicesOffTitle');
+      expect(Alert.alert).not.toHaveBeenCalled();
     });
   });
 
@@ -521,8 +540,8 @@ describe('gpsSessionServicesOff', () => {
    *
    * Expected behaviour: the ride names the switch at once and keeps recording,
    * rather than waiting 20 s to call the signal weak or pausing on a denial. The
-   * no-fix alert names the switch and never offers the app's settings page,
-   * which does not hold it: Android turns it on from the alert, iOS says where
+   * no-fix line names the switch and never offers the app's settings page,
+   * which does not hold it: Android turns it on from the line, iOS says where
    * it is.
    */
 
@@ -565,17 +584,16 @@ describe('gpsSessionServicesOff', () => {
       });
       await flush();
       location.hasServicesEnabledAsync.mockResolvedValue(true);
+      const turnOn = lineAction(setGpsWarning, 'recording.gpsServicesTurnOn');
       await act(async () => {
-        alertButtons()
-          .find((b) => b.text === 'recording.gpsServicesTurnOn')
-          ?.onPress?.();
+        turnOn.onPress();
       });
       await flush();
 
       expect(ensureLocationWatch).toHaveBeenCalledTimes(2);
     });
 
-    it('offers to turn the switch on from the no-fix alert, and not the app settings', async () => {
+    it('offers to turn the switch on from the no-fix line, and not the app settings', async () => {
       await mountRide(true);
       await flush();
       await act(async () => {
@@ -583,17 +601,16 @@ describe('gpsSessionServicesOff', () => {
       });
       await flush();
 
-      const calls = (Alert.alert as jest.Mock).mock.calls;
-      expect(calls[0][0]).toBe('recording.gpsServicesOffTitle');
-      expect(calls[0][1]).toBe('recording.gpsServicesOffAndroid');
-      const texts = alertButtons().map((b) => b.text);
-      expect(texts).not.toContain('common.openSettings');
+      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(lastLine(setGpsWarning).text).toBe('recording.gpsServicesOffTitle');
+      expect(lastLine(setGpsWarning).detail).toBe('recording.gpsServicesOffAndroid');
+      const labels = lastLine(setGpsWarning).actions?.map((a) => a.label);
+      expect(labels).not.toContain('common.openSettings');
 
       location.hasServicesEnabledAsync.mockResolvedValue(true);
+      const turnOn = lineAction(setGpsWarning, 'recording.gpsServicesTurnOn');
       await act(async () => {
-        alertButtons()
-          .find((b) => b.text === 'recording.gpsServicesTurnOn')
-          ?.onPress?.();
+        turnOn.onPress();
       });
       await flush();
 

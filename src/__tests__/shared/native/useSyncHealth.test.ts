@@ -31,6 +31,7 @@ jest.mock('@/shared/native/engine', () => ({
 let mockStatus: SyncStatus | null = null;
 let mockState: FfiLibraryState | undefined;
 jest.mock('@/shared/native/useSyncStatus', () => ({
+  useSyncState: () => mockStatus?.state ?? null,
   useSyncLastError: () => mockStatus?.lastError,
   useSyncLastErrorReason: () => mockStatus?.lastErrorReason ?? null,
   useSyncRetryAtMs: () => mockStatus?.retryAtMs ?? null,

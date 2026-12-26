@@ -1,6 +1,8 @@
 import { FitnessSourceNote } from '../components/FitnessSourceNote';
 import { TrendsSportRow } from '../components/TrendsSportRow';
+import { VolumeCard } from '../components/VolumeCard';
 import { PRIMARY_SPORT_FAMILY } from '../stores';
+import { Txt } from '@/shared/ui/Txt';
 import { useHasFitnessSource } from '../hooks/useHasFitnessSource';
 import { useTabFirstFrame } from '@/shared/debug/tabSwitchTiming';
 import React, { useState, useEffect, useLayoutEffect, useRef, useCallback, useMemo } from 'react';
@@ -39,6 +41,7 @@ import {
   useValueWhileActive,
   useSportPreference,
   fitnessBlocksOnPage,
+  heldAvailability,
   hiddenFitnessBlocks,
   editableFitnessBlocks,
   type PrimarySport,
@@ -46,6 +49,7 @@ import {
 import { formatLocalDate } from '@/shared/time/localDay';
 import { isSportFamily, type SportFamily } from '@/shared/activity/sportCategories';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
+import { navigateTo } from '@/shared/app/navigation';
 import { layoutBlockLabels } from '@/shared/app/layoutBlockLabels';
 import { timeRangeToDays, useHasWellnessSource } from '@/features/wellness';
 import {
@@ -57,6 +61,8 @@ import {
   useCalendarPartlyDownloaded,
 } from '@/features/stats';
 import { useTheme } from '@/shared/app';
+import { FfiTotalsBucket } from 'veloqrs';
+import type { SeasonMetric } from '@/features/stats/light';
 import { spacing, layout, chartHeight, themedStyles, type Palette } from '@/theme';
 
 import {
@@ -110,6 +116,18 @@ const CURVE_SPORT_OF_FAMILY: ReadonlyMap<SportFamily, PrimarySport> = new Map(
 );
 
 const EVERY_SPORT: readonly SportFamily[] = [];
+
+/** The engine's name for each curve sport, as `FfiSportHeld` carries it. */
+const ENGINE_SPORT: Record<PrimarySport, string> = {
+  Cycling: 'Ride',
+  Running: 'Run',
+  Swimming: 'Swim',
+};
+const PRIMARY_SPORT_OF_ENGINE: Record<string, PrimarySport> = {
+  Ride: 'Cycling',
+  Run: 'Running',
+  Swim: 'Swimming',
+};
 
 /** Each page's tab label. */
 const PLACE_LABELS = {
@@ -202,7 +220,27 @@ function FitnessScreenContent() {
       const curveSport = CURVE_SPORT_OF_FAMILY.get(family);
       if (!chosen && curveSport) setSportMode(curveSport);
     },
-    [trendsFamilies]
+    [trendsFamilies, setSportMode]
+  );
+
+  // Hours, distance or load is one choice for the Trends page, shared by its volume cards.
+  const [measure, setMeasure] = useState<SeasonMetric>('hours');
+
+  // A week bar chosen on the volume card, its Monday, which the day grid outlines. A day picked
+  // anywhere takes over from it, and a new range drops it.
+  const [volumeWeek, setVolumeWeek] = useState<string | null>(null);
+  const [volumeWeekRange, setVolumeWeekRange] = useState(timeRange);
+  if (volumeWeekRange !== timeRange) {
+    setVolumeWeekRange(timeRange);
+    setVolumeWeek(null);
+  }
+  if (selectedDate && volumeWeek) setVolumeWeek(null);
+  const selectVolumeWeek = useCallback(
+    (week: string | null) => {
+      if (week) selectDay(null);
+      setVolumeWeek(week);
+    },
+    [selectDay]
   );
 
   // A metric linked here names its chart: bring its page to the front, on the
@@ -274,20 +312,23 @@ function FitnessScreenContent() {
     wellnessCoverage,
     wellnessHeld,
     loadDots,
-    powerZones,
-    hrZones,
+    powerRead,
+    hrRead,
     periodCoverage,
     eftpTrend,
     eftpCoverage,
     eftpChanges,
     thresholdPace,
+    thresholdSeries,
     librarySport,
     sportFamilies,
+    sportHeld,
     fitnessDays,
     fatigueDays,
     currentFTP,
     runLthr,
     decouplingSource,
+    volumeSpan,
     training,
     isLoading,
     isError,
@@ -296,6 +337,21 @@ function FitnessScreenContent() {
     newBestEffortsDays,
     servedRides,
   } = useFitnessScreenData({ timeRange, sportMode, trendsFamilies, place });
+
+  // Cards draw for what the library has ever held, so a range never moves the page.
+  const heldAvailable = useMemo(() => heldAvailability(sportHeld), [sportHeld]);
+  const heldSports = useMemo(
+    () => sportHeld.filter((held) => held.activity).map((held) => held.sport),
+    [sportHeld]
+  );
+  const noPerformanceSports = blocks.length > 0 && heldSports.length === 0;
+  // A curve sport the library never held gives way to one it holds.
+  const heldSport = ENGINE_SPORT[sportMode];
+  const firstHeld = heldSports[0];
+  if (firstHeld && !heldSports.includes(heldSport)) {
+    const heldMode = PRIMARY_SPORT_OF_ENGINE[firstHeld] ?? 'Cycling';
+    if (heldMode !== sportMode) setSportMode(heldMode);
+  }
 
   // Until the athlete picks a sport, it follows what the library is mostly
   // made of. Taken before paint, so the tab never shows the old sport's cards.
@@ -325,12 +381,14 @@ function FitnessScreenContent() {
       blocks: editableFitnessBlocks(blocks, {
         wellness: hasWellnessSource,
         fitness: hasFitnessSource,
+        ...heldAvailable,
       }),
       labels: layoutBlockLabels('fitness', t),
     }).then((changed) => {
       if (changed) retryRead();
     });
-  }, [blocks, hasWellnessSource, hasFitnessSource, t, retryRead]);
+  }, [blocks, hasWellnessSource, hasFitnessSource, heldAvailable, t, retryRead]);
+  const openPlan = useCallback(() => navigateTo('/plan'), []);
   const hiddenBlocks = hiddenFitnessBlocks(blocks);
   const calendarShown = fitnessBlocksOnPage(blocks, 'calendar');
   const calendarPartial = useCalendarPartlyDownloaded(training, {
@@ -338,7 +396,10 @@ function FitnessScreenContent() {
     calendar: calendarShown.includes('calendar'),
     season: false,
   });
-  const trendsShown = fitnessBlocksOnPage(blocks, 'trends');
+  const trendsShown = fitnessBlocksOnPage(blocks, 'trends', {
+    wellness: hasWellnessSource,
+    ...heldAvailable,
+  });
   const seasonPartial = useCalendarPartlyDownloaded(training, {
     week: false,
     calendar: false,
@@ -362,7 +423,7 @@ function FitnessScreenContent() {
     () => ({
       headerRight: () => (
         <TabHeaderActions trailing={<BackgroundJobsHeaderItem />}>
-          <FitnessHeaderMenu onEditLayout={editLayout} />
+          <FitnessHeaderMenu onEditLayout={editLayout} onOpenPlan={openPlan} />
           <BestEffortsHeaderButton
             testID="fitness-best-efforts-button"
             period={timeRange}
@@ -371,7 +432,7 @@ function FitnessScreenContent() {
         </TabHeaderActions>
       ),
     }),
-    [timeRange, newBestEffortsDays, editLayout]
+    [timeRange, newBestEffortsDays, editLayout, openPlan]
   );
 
   const tabs = useMemo<SwipeableTab[]>(
@@ -455,12 +516,17 @@ function FitnessScreenContent() {
       selectedDate={selectedDate}
       onDaySelect={selectDay}
       onInteractionChange={handleInteractionChange}
+      outlinedWeek={
+        place === 'trends' && volumeSpan?.bucket === FfiTotalsBucket.Week ? volumeWeek : null
+      }
     />
   );
   const rangeAndSport = (
     <>
       {dayBar}
-      <FitnessSportRow sportMode={sportMode} onSportModeChange={setSportMode} />
+      {noPerformanceSports ? null : (
+        <FitnessSportRow sportMode={sportMode} onSportModeChange={setSportMode} held={heldSports} />
+      )}
     </>
   );
   const rangeAndFamilies = (
@@ -627,6 +693,7 @@ function FitnessScreenContent() {
           eftpTrend={eftpTrend}
           eftpCoverage={eftpCoverage}
           thresholdPace={thresholdPace}
+          thresholdSeries={thresholdSeries}
           runLthr={runLthr ?? undefined}
           selectedDate={selectedDate}
           onDateSelect={handleDateSelect}
@@ -651,35 +718,69 @@ function FitnessScreenContent() {
       {(stage) => (
         <>
           {stage >= SECTION_STAGE
-            ? fitnessBlocksOnPage(blocks, 'performance').map((id) =>
-                performanceCards[id as keyof typeof performanceCards]()
-              )
+            ? fitnessBlocksOnPage(blocks, 'performance', {
+                wellness: hasWellnessSource,
+                ...heldAvailable,
+              }).map((id) => performanceCards[id as keyof typeof performanceCards]())
             : null}
+          {noPerformanceSports ? (
+            <Txt role="caption" tone="secondary" testID="fitness-performance-none">
+              {t('fitnessScreen.noPerformanceSports')}
+            </Txt>
+          ) : null}
           {hiddenFooter}
         </>
       )}
     </StagedPage>
   );
 
-  // The zones, then the year comparison.
-  const trendsCards: Record<'trends' | 'season', (stage: number) => React.ReactNode> = {
+  // The volume, the zones, then the year comparison.
+  const trendsCards: Record<'volume' | 'trends' | 'season', (stage: number) => React.ReactNode> = {
+    volume: (stage) =>
+      stage >= SECTION_STAGE ? (
+        <View key="volume" style={styles.frame}>
+          <Card variant="flat">
+            <VolumeCard
+              span={volumeSpan}
+              chosenFamilies={trendsFamilies}
+              measure={measure}
+              onMeasureChange={setMeasure}
+              selectedDate={selectedDate}
+              selectedWeek={volumeWeek}
+              onDateSelect={handleDateSelect}
+              onWeekSelect={selectVolumeWeek}
+              onInteractionChange={handleInteractionChange}
+              readError={training.error}
+              onRetry={retryRead}
+            />
+          </Card>
+        </View>
+      ) : null,
     trends: (stage) =>
       stage >= SECTION_STAGE ? (
         <FitnessTrendSections
           key="trends"
           heldFamilies={sportFamilies}
+          sportHeld={sportHeld}
           chosenFamilies={trendsFamilies}
           timeRange={timeRange}
-          powerZones={powerZones}
-          hrZones={hrZones}
+          powerRead={powerRead}
+          hrRead={hrRead}
+          volumeSpan={volumeSpan}
           periodCoverage={periodCoverage}
+          onInteractionChange={handleInteractionChange}
         />
       ) : null,
     season: (stage) =>
       stage >= YEAR_STAGE ? (
         <View key="season" style={styles.frame}>
           <Card variant="flat">
-            <SeasonComparison training={training} height={chartHeight.detail} />
+            <SeasonComparison
+              training={training}
+              height={chartHeight.detail}
+              metric={measure}
+              onMetricChange={setMeasure}
+            />
           </Card>
         </View>
       ) : null,

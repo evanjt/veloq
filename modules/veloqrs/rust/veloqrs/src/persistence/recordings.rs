@@ -290,6 +290,11 @@ fn listed_rows() -> String {
     )
 }
 
+/// A parked upload the athlete left alone is not owed, so no queue read or
+/// wake of the schedule counts it.
+const UPLOAD_LEFT_ALONE: &str =
+    super::job_skips::left_alone_sql!("recordingUpload", "u.activity_id");
+
 /// The listed row `r` joined to the `ride_uploads` row `u` of its ride's
 /// upload to intervals.icu, preferring the row under the row's own athlete. A
 /// recording with no row reads as `localOnly` with nothing sent.
@@ -493,6 +498,17 @@ fn placed(conn: &Connection, entry: &FfiRecordingEntry) -> SqlResult<bool> {
                 .unwrap_or_else(|| provisional_activity_id(&entry.id))
         ],
         |row| row.get(0),
+    )
+}
+
+/// When the wait for a watch's copy ends for `entry`, `None` when it is not held.
+fn held_until(conn: &Connection, entry: &FfiRecordingEntry) -> SqlResult<Option<i64>> {
+    ride_uploads::hold_until(
+        conn,
+        &entry
+            .engine_activity_id
+            .clone()
+            .unwrap_or_else(|| provisional_activity_id(&entry.id)),
     )
 }
 
@@ -1044,8 +1060,8 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result as SqlResult, params};
 
     use super::{
-        FfiRecordingEntry, attach_uploads, eligible_at, list_recordings_on, placed, retry_eligible,
-        row_to_entry, select_as_sent, select_entries,
+        FfiRecordingEntry, UPLOAD_LEFT_ALONE, attach_uploads, eligible_at, list_recordings_on,
+        placed, retry_eligible, row_to_entry, select_as_sent, select_entries,
     };
 
     /// Every recording, newest first.
@@ -1069,8 +1085,9 @@ pub(crate) mod pooled {
     pub(crate) fn pending_count(conn: &Connection) -> SqlResult<u32> {
         conn.query_row(
             &format!(
-                "SELECT COUNT(*) FROM {} WHERE u.state = 'pending'",
-                super::from_recordings()
+                "SELECT COUNT(*) FROM {} WHERE u.state = 'pending' AND NOT {}",
+                super::from_recordings(),
+                UPLOAD_LEFT_ALONE
             ),
             [],
             |row| row.get::<_, i64>(0).map(|n| n as u32),
@@ -1094,13 +1111,16 @@ pub(crate) mod pooled {
         now: i64,
     ) -> SqlResult<Option<FfiRecordingEntry>> {
         let mut stmt = conn.prepare(&format!(
-            "{} WHERE u.state = 'pending' ORDER BY r.created_at ASC",
+            "{} WHERE u.state = 'pending' AND NOT {UPLOAD_LEFT_ALONE} ORDER BY r.created_at ASC",
             select_as_sent()
         ))?;
         let rows = stmt.query_map([], row_to_entry)?;
         for row in rows {
             let entry = row?;
-            if retry_eligible(&entry, now) && placed(conn, &entry)? {
+            if retry_eligible(&entry, now)
+                && super::held_until(conn, &entry)?.is_none_or(|until| now >= until)
+                && placed(conn, &entry)?
+            {
                 return attach_uploads(conn, entry, false).map(Some);
             }
         }
@@ -1111,7 +1131,10 @@ pub(crate) mod pooled {
     /// a value at or before now means one is due already, `None` that nothing is
     /// pending. The upload schedule sleeps until this.
     pub(crate) fn next_due_at(conn: &Connection) -> SqlResult<Option<i64>> {
-        let mut stmt = conn.prepare(&format!("{} WHERE u.state = 'pending'", select_entries()))?;
+        let mut stmt = conn.prepare(&format!(
+            "{} WHERE u.state = 'pending' AND NOT {UPLOAD_LEFT_ALONE}",
+            select_entries()
+        ))?;
         let rows = stmt.query_map([], row_to_entry)?;
         let mut earliest: Option<i64> = None;
         for row in rows {
@@ -1120,6 +1143,7 @@ pub(crate) mod pooled {
                 continue;
             }
             if let Some(at) = eligible_at(&entry) {
+                let at = at.max(super::held_until(conn, &entry)?.unwrap_or(0));
                 earliest = Some(earliest.map_or(at, |best| best.min(at)));
             }
         }

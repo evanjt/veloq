@@ -20,6 +20,9 @@ pub enum FfiPlaceStatus {
     NotUploaded,
     /// The upload is queued and waits its turn, a sign-in or a connection.
     Waiting,
+    /// The upload is held until the watch's copy of the lift arrives, or the
+    /// wait runs out.
+    WaitingForWatch,
     /// A request is in flight.
     Uploading,
     /// The target took it and has not yet read it back, or an attempt may
@@ -48,7 +51,8 @@ pub enum FfiPlaceStatus {
 }
 
 /// One service or store an activity sits in, was read from or was sent to.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiActivityPlace {
     pub kind: SourceKind,
     pub status: FfiPlaceStatus,
@@ -76,7 +80,8 @@ pub struct FfiActivityPlace {
 }
 
 /// This library's own copy of the activity.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiPlaceHere {
     /// The source whose original file is kept here, none when none is.
     pub original_from: Option<SourceKind>,
@@ -104,11 +109,29 @@ pub struct FfiPlacesSummary {
     pub attention: Option<FfiPlaceStatus>,
 }
 
+/// The watch a file of this activity was read from, when one was.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWatchPlace {
+    /// The watch's serial, which the listing is answered under.
+    pub device: String,
+    /// The day the file was read from the watch. Unit: epoch_second.
+    pub read_at: f64,
+}
+
 /// Every place of one activity, for its "Where it is" sheet.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiActivityPlaces {
     pub summary: FfiPlacesSummary,
     pub here: FfiPlaceHere,
+    /// The watch the activity's file was read from, none when none was. A
+    /// watch is no holder: it is read from the digest of a file the library
+    /// holds, and a watch no longer on the cable claims nothing about now.
+    pub watch: Option<FfiWatchPlace>,
+    /// Whether the library keeps an original file of the activity, which is
+    /// what a download from the watch would fill.
+    pub original_kept: bool,
     /// Each service or store, in the sheet's order.
     pub places: Vec<FfiActivityPlace>,
     /// The sources that share this one activity. Two or more are linked.
@@ -119,10 +142,14 @@ pub struct FfiActivityPlaces {
     pub lift_can_part: Option<bool>,
     /// What changed on it, newest first, a day's repeats folded.
     pub changes: Vec<FfiActivityChange>,
+    /// The threshold figures this activity was first scored against, each
+    /// with the reading before it. Empty when it changed none.
+    pub scored_against: Vec<crate::persistence::threshold_history::FfiScoredAgainst>,
 }
 
 /// One change to an activity, folded by day, field and cause.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiActivityChange {
     /// When the day's last change was noticed. Unit: epoch_second.
     pub day: f64,
@@ -166,14 +193,20 @@ fn changes_read(conn: &Connection, activity_id: &str) -> SqlResult<Vec<FfiActivi
                 .map(str::to_string)
         };
         let cause = text("cause");
-        let key = format!(
-            "{}|{}|{}|{}|{:?}",
-            at.date(),
-            change.event,
-            change.field.as_deref().unwrap_or(""),
-            cause.as_deref().unwrap_or(""),
-            change.source
-        );
+        // An edit is one choice the athlete or a pairing made, so it keeps its
+        // own row and who made it, rather than folding into the day's others.
+        let key = if change.event == "edited" {
+            format!("edited|{}", row.id)
+        } else {
+            format!(
+                "{}|{}|{}|{}|{:?}",
+                at.date(),
+                change.event,
+                change.field.as_deref().unwrap_or(""),
+                cause.as_deref().unwrap_or(""),
+                change.source
+            )
+        };
         if let Some((_, held)) = out.iter_mut().find(|(k, _)| *k == key) {
             held.before = change.before_value;
             continue;
@@ -358,6 +391,14 @@ fn upload_in_progress(upload: &RideUpload) -> Option<FfiPlaceStatus> {
     }
 }
 
+/// Whether the pending upload is still inside its wait for the watch's copy.
+fn held_for_watch(conn: &Connection, activity_id: &str) -> bool {
+    ride_uploads::hold_until(conn, activity_id)
+        .ok()
+        .flatten()
+        .is_some_and(|until| crate::persistence::attempts::now_ms() < until)
+}
+
 /// The intervals.icu place, or none when nothing ties the activity to it and
 /// no account is connected. `kept` is whether the activity's original is kept,
 /// which is what an upload of a ride the phone did not record sends.
@@ -393,7 +434,15 @@ fn intervals_place(
         can_connect: false,
         writer: None,
     };
-    let in_progress = upload.as_ref().and_then(upload_in_progress);
+    let in_progress = upload
+        .as_ref()
+        .and_then(upload_in_progress)
+        .map(|status| match status {
+            FfiPlaceStatus::Waiting if held_for_watch(conn, activity_id) => {
+                FfiPlaceStatus::WaitingForWatch
+            }
+            other => other,
+        });
     let confirmed = upload
         .as_ref()
         .filter(|upload| upload.state == "uploaded" && !upload.held)
@@ -457,6 +506,7 @@ fn intervals_place(
         && match place.status {
             FfiPlaceStatus::NotUploaded
             | FfiPlaceStatus::Waiting
+            | FfiPlaceStatus::WaitingForWatch
             | FfiPlaceStatus::UploadFailed
             | FfiPlaceStatus::NeedsPermission => recorded_here || kept,
             FfiPlaceStatus::Gone => kept,
@@ -533,6 +583,24 @@ fn own_upload(uploads: &[RideUpload], holder: &HolderRow) -> bool {
     })
 }
 
+/// The watch the library first read a file of `activity_id` from. A file
+/// marked damaged on the watch was never the activity's.
+fn watch_of(conn: &Connection, activity_id: &str) -> SqlResult<Option<FfiWatchPlace>> {
+    conn.prepare_cached(
+        "SELECT w.device, w.read_at FROM watch_files w
+         JOIN import_seen s ON s.sha256 = w.sha256
+         WHERE s.activity_id = ?1 AND w.damaged = 0
+         ORDER BY w.read_at, w.device LIMIT 1",
+    )?
+    .query_row(params![activity_id], |row| {
+        Ok(FfiWatchPlace {
+            device: row.get(0)?,
+            read_at: seconds(row.get(1)?),
+        })
+    })
+    .optional()
+}
+
 /// Every place of `activity_id`.
 ///
 /// # Errors
@@ -595,9 +663,13 @@ pub fn activity_places(conn: &Connection, activity_id: &str) -> SqlResult<FfiAct
     let lift_can_part = crate::persistence::lift_pairing::lift_pairing_of(conn, activity_id)?
         .filter(|pairing| pairing.paired)
         .map(|pairing| pairing.can_part);
+    let watch = watch_of(conn, activity_id)?;
+    let original_kept = here.original_from.is_some();
     Ok(FfiActivityPlaces {
         summary: summary_of(&here, &places),
         here,
+        watch,
+        original_kept,
         places,
         linked_sources: u32::try_from(linked.len()).unwrap_or(u32::MAX),
         garmin_unresolved: crate::persistence::garmin_link::unresolved_candidates(
@@ -607,6 +679,7 @@ pub fn activity_places(conn: &Connection, activity_id: &str) -> SqlResult<FfiAct
         .is_some(),
         lift_can_part,
         changes: changes_read(conn, activity_id)?,
+        scored_against: crate::persistence::threshold_history::scored_against(conn, activity_id),
     })
 }
 
@@ -619,6 +692,7 @@ fn summary_of(here: &FfiPlaceHere, places: &[FfiActivityPlace]) -> FfiPlacesSumm
         .filter(|status| match status {
             FfiPlaceStatus::NotUploaded => here.recorded_here,
             FfiPlaceStatus::Waiting
+            | FfiPlaceStatus::WaitingForWatch
             | FfiPlaceStatus::Uploading
             | FfiPlaceStatus::SentNotConfirmed
             | FfiPlaceStatus::NeedsPermission

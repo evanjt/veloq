@@ -657,6 +657,7 @@ jest.mock('@/features/fitness/hooks/useZoneDistribution', () =>
     () => jest.requireActual('@/features/fitness/hooks/useZoneDistribution'),
     () => ({
       useZoneDistribution: () => undefined,
+      useZoneRead: () => ({ rows: undefined, series: [] }),
     }),
   ])
 );

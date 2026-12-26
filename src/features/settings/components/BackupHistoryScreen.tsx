@@ -47,7 +47,7 @@ export function BackupHistoryScreen({ carrier }: { carrier?: string | undefined 
 
   const describeBackupError = useCallback(
     (error: unknown): string => {
-      const described = describeBackupFailure(error);
+      const described = describeBackupFailure(error, 'restore');
       return described.kind === 'key' ? t(described.key) : described.message;
     },
     [t]

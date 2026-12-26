@@ -239,13 +239,15 @@ impl PersistentEngine {
     /// stored body of `id` and its metrics row, in one transaction. Each of
     /// `keys` takes its value in `measured`, a body the current decoder built,
     /// or leaves the body when `measured` has none. Every other key of the
-    /// body stays as stored. False when the body already holds them, or the
-    /// ride has no body or no metrics row.
+    /// body stays as stored. A figure that moves is noted under `run_key`.
+    /// False when the body already holds them, or the ride has no body or no
+    /// metrics row.
     pub(crate) fn rewrite_measured_figures(
         &mut self,
         id: &str,
         measured: &serde_json::Map<String, serde_json::Value>,
         keys: &[&str],
+        run_key: &RunKey,
     ) -> SqlResult<bool> {
         let Some(held) = self.get_activity_body(id) else {
             return Ok(false);
@@ -260,7 +262,13 @@ impl PersistentEngine {
                 None => raw.remove(*key),
             };
         }
-        self.store_body_fields(id, &before, raw, Some(history::Cause::Measured))
+        self.store_body_fields(
+            id,
+            &before,
+            raw,
+            Some(history::Cause::Measured),
+            Some(run_key),
+        )
     }
 
     /// Fill the name and description the stored body of `id` takes from an
@@ -278,7 +286,7 @@ impl PersistentEngine {
         let Some((before, raw)) = listed_text_fill(&self.db, id, name, description)? else {
             return Ok(false);
         };
-        self.store_body_fields(id, &before, raw, None)
+        self.store_body_fields(id, &before, raw, None, None)
     }
 
     /// Follow the name and sport Garmin's list gives the Garmin row `id`. The
@@ -345,7 +353,7 @@ impl PersistentEngine {
             }
         }
         let retyped = raw.get("type") != before.get("type");
-        let stored = self.store_body_fields(id, &before, raw, None)?;
+        let stored = self.store_body_fields(id, &before, raw, None, None)?;
         if stored && retyped {
             self.settle_after_retype(id);
         }
@@ -355,13 +363,15 @@ impl PersistentEngine {
     /// Store `raw` as the body of `id`, with the metrics row it makes, in one
     /// transaction, when it differs from `before`. False when it does not, or
     /// the ride has no metrics row. A figure that moves is noted in the
-    /// ride's history under `cause`, when one is given.
+    /// ride's history under `cause`, when one is given, naming `run_key`
+    /// when a run makes the change.
     pub(super) fn store_body_fields(
         &mut self,
         id: &str,
         before: &serde_json::Map<String, serde_json::Value>,
         raw: serde_json::Map<String, serde_json::Value>,
         cause: Option<history::Cause>,
+        run_key: Option<&RunKey>,
     ) -> SqlResult<bool> {
         if raw == *before {
             return Ok(false);
@@ -389,7 +399,7 @@ impl PersistentEngine {
             super::super::body_check::stamp(&self.db, id)?;
             if let Some(cause) = cause {
                 let was = serde_json::Value::Object(before.clone()).to_string();
-                history::note_figure_changes(&self.db, id, &was, &raw, cause)?;
+                history::note_figure_changes(&self.db, id, &was, &raw, cause, run_key)?;
             }
             self.write_activity_metrics(&[&metrics], true).map(|_| ())
         })();
@@ -467,7 +477,7 @@ impl PersistentEngine {
         {
             raw.insert("description".to_string(), description.into());
         }
-        self.store_body_fields(id, &before, raw, Some(history::Cause::File))
+        self.store_body_fields(id, &before, raw, Some(history::Cause::File), None)
     }
 
     /// Give the stored body of `id` the measured figures of `fields` it lacks
@@ -497,7 +507,7 @@ impl PersistentEngine {
             }
         }
         crate::net::garmin::ingest::note_file_figures(&mut raw, fields, false);
-        self.store_body_fields(id, &before, raw, Some(history::Cause::File))
+        self.store_body_fields(id, &before, raw, Some(history::Cause::File), None)
     }
 
     /// Whether a body and a metrics row are stored under `id`.

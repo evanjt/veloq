@@ -17,6 +17,7 @@ import {
   subscribeRidePackProgress,
   carryStagedPacks,
   dropOwedUnderKey,
+  forgetOwedObjectsOutside,
   readRetiredKeys,
   retireBackupKey,
   chooseDeleteAnyway,
@@ -232,6 +233,21 @@ describe('carrying staged packs', () => {
 
     const owed = JSON.parse(mockSettings.get('__backup_owed_objects') ?? '{}');
     expect(owed.stuck).toEqual({ packs: [PACK], manifest: MANIFEST });
+  });
+});
+
+describe('objects owed to a destination that was removed', () => {
+  it('drops them and the staged files nothing else is owed', async () => {
+    mockSettings.set(
+      '__backup_owed_objects',
+      JSON.stringify({ gone: { packs: [PACK], manifest: MANIFEST } })
+    );
+    mockFiles.set(`${DIR}${PACK}`, 'x');
+    await forgetOwedObjectsOutside({ activity: true, wellness: true }, [
+      carrier('dav', { fraction: 1 }),
+    ]);
+    expect(mockSettings.get('__backup_owed_objects') ?? '').toBe('');
+    expect(mockFiles.has(`${DIR}${PACK}`)).toBe(false);
   });
 });
 

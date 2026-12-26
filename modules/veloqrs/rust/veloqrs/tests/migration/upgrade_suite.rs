@@ -709,6 +709,56 @@ fn every_upgraded_release_keeps_its_received_events_and_fills_the_readable_one()
 /// were, fills the workout's columns under the account the source names, even
 /// a removed one, and keeps the two unreadable events with empty columns. No
 /// event departs, so the account offers them as it did before.
+/// Scenario: every shipped release, each storing a ride FTP of 250 W, is upgraded, then the
+/// athlete accepts the steps of a typed ride and plans a swim they do not accept.
+/// Expected behaviour: the ride reads as eight lines and a bar of eight blocks with a power
+/// target of 95 to 100 % of FTP on each work line, converted by the stored FTP to 238 to
+/// 250 W, and the swim follows nothing.
+#[test]
+fn every_upgraded_release_reads_a_followed_line_as_steps_and_an_unaccepted_one_as_none() {
+    use veloqrs::persistence::calendar::{FfiAbsoluteTarget, FfiAbsoluteUnits};
+    use veloqrs::persistence::week_plan::{WeekPlanCommand, WeekPlanDraft, apply, list_week};
+    for upgraded in upgraded_releases() {
+        let dir = TempDir::new().expect("tempdir");
+        let path = upgraded.copy_after_into(dir.path());
+        let conn = Connection::open(&path).expect("open the copy");
+        for (day, sport, text, follow) in [
+            ("2026-01-08", "Ride", "4x8min @ 95-100%, 2min easy", true),
+            ("2026-01-09", "Swim", "4x100m easy", false),
+        ] {
+            let draft = WeekPlanDraft {
+                week: "2026-01-05".into(),
+                day: Some(day.into()),
+                sport: sport.into(),
+                text: text.into(),
+                follow: Some(follow),
+                ..WeekPlanDraft::default()
+            };
+            apply(&conn, WeekPlanCommand::Add { draft }, 1).expect("add a line");
+        }
+        let lines = list_week(&conn, "2026-01-05").expect("list the week");
+        let ride = lines.iter().find(|l| l.sport == "Ride").expect("the ride");
+        let swim = lines.iter().find(|l| l.sport == "Swim").expect("the swim");
+        let name = upgraded.name;
+        assert_eq!(ride.lines.len(), 8, "{name}");
+        assert_eq!(ride.bar.len(), 8, "{name}");
+        for work in ride.lines.iter().step_by(2) {
+            let target = &work.targets[0];
+            assert_eq!((target.low, target.high), (95.0, 100.0), "{name}");
+            assert_eq!(
+                target.absolute,
+                Some(FfiAbsoluteTarget {
+                    low: 238.0,
+                    high: 250.0,
+                    units: FfiAbsoluteUnits::Watts,
+                }),
+                "{name}"
+            );
+        }
+        assert!(swim.lines.is_empty() && swim.bar.is_empty(), "{name}");
+    }
+}
+
 #[test]
 fn a_development_library_keeps_its_plan_lines_and_events_and_fills_the_events() {
     let present = "INSERT INTO library_sources (kind, scheme, account_ref, enabled, added_at)
@@ -997,6 +1047,157 @@ fn an_upgrade_drops_apple_health_days_under_a_wrong_year() {
     let kept = vec!["2025-03-04".to_string(), "2569-03-05".to_string()];
     assert_eq!(dates("wellness_upstream"), kept);
     assert_eq!(dates("wellness"), kept);
+}
+
+/// Scenario: the latest release's library was opened by a development build
+/// whose list ended on the migration before `m20261225_192601_garmin_skip_causes.sql`,
+/// recording each name it ran.
+/// Expected behaviour: the open applies the rest in the order this build lists
+/// them, records every name, and every table keeps every row unless the ledger
+/// names it a cache or dropped.
+#[test]
+fn a_development_library_from_before_the_unshipped_tail_keeps_every_row() {
+    let release = super::migration_support::latest_release();
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    let stood = super::migration_support::version_before(include_str!(
+        "../../src/migrations/m20261225_192601_garmin_skip_causes.sql"
+    ));
+    let before = {
+        let mut conn = super::migration_support::open_seed(&path);
+        conn.execute_batch(release.library.expect("the release keeps its library"))
+            .expect("restore the release library");
+        let listed: Vec<(&'static str, &'static str)> = PersistentEngine::migration_names()
+            .into_iter()
+            .zip(PersistentEngine::migration_scripts())
+            .take(stood as usize)
+            .collect();
+        PersistentEngine::migrate_with(&mut conn, &listed).expect("the development build");
+        super::migration_support::stamp_app_schema_version(&conn, stood);
+        snapshot(&conn)
+    };
+
+    drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
+
+    let conn = Connection::open(&path).expect("reopen");
+    let recorded: Vec<String> = conn
+        .prepare("SELECT name FROM schema_migrations ORDER BY name")
+        .expect("the record")
+        .query_map([], |row| row.get(0))
+        .expect("the record")
+        .collect::<Result<_, _>>()
+        .expect("the record");
+    let mut listed: Vec<&str> = PersistentEngine::migration_names();
+    listed.sort_unstable();
+    assert_eq!(recorded, listed);
+    let after = snapshot(&conn);
+    let lost: Vec<String> = before
+        .iter()
+        .filter(|(name, _)| {
+            !CHANGES.iter().any(|c| {
+                c.table == name.as_str() && matches!(c.kind, Kind::Cache | Kind::TableDropped)
+            })
+        })
+        .filter_map(|(name, was)| {
+            let now = after.get(name).map_or(0, |table| table.rows.len());
+            (now < was.rows.len()).then(|| format!("{name}: {} rows, now {now}", was.rows.len()))
+        })
+        .collect();
+    assert!(
+        lost.is_empty(),
+        "the upgrade lost rows:\n{}",
+        lost.join("\n")
+    );
+}
+
+/// Scenario: a 0.5.0 development library was opened by a build that listed
+/// the unshipped migrations in another order and stopped short of the one
+/// giving each plan entry its own workout, at the same count that migration
+/// now takes. It holds a line naming a saved lift.
+/// Expected behaviour: the upgrade applies the missing migration and the line
+/// owns a copy of the lift, as from any count below it.
+#[test]
+fn a_development_library_stamped_at_the_plan_workouts_count_still_copies_its_saved_lift() {
+    use std::collections::BTreeMap;
+    use veloqrs::persistence::week_plan::list_week;
+    let by_name: BTreeMap<&'static str, &'static str> = PersistentEngine::migration_names()
+        .into_iter()
+        .zip(PersistentEngine::migration_scripts())
+        .collect();
+    let plan_workouts = "m20261225_224251_plan_workouts.sql";
+    let at = PersistentEngine::migration_names()
+        .iter()
+        .position(|name| *name == plan_workouts)
+        .expect("listed")
+        + 1;
+    let prefix = super::migration_support::version_before(include_str!(
+        "../../src/migrations/m20261225_192601_garmin_skip_causes.sql"
+    )) as usize;
+    let mut listed: Vec<(&'static str, &'static str)> = PersistentEngine::migration_names()
+        .into_iter()
+        .take(prefix)
+        .map(|name| (name, by_name[name]))
+        .collect();
+    for name in [
+        "m20261225_203000_job_run_log_job_index.sql",
+        "m20261225_215053_strength_sets_corrected.sql",
+        "m20261225_225850_watch_section_choices.sql",
+        "m20261225_235504_lift_settle_state.sql",
+        "m20261225_225322_route_usual_time_counted.sql",
+        "m20261226_012413_library_events.sql",
+        "m20261225_234514_library_rebuilds_unrefillable_unread.sql",
+        "m20261225_234500_health_platform_wrong_year_days.sql",
+        "m20261225_235921_ride_source_checked_at.sql",
+    ] {
+        if listed.len() == at {
+            break;
+        }
+        listed.push((name, by_name[name]));
+    }
+    assert_eq!(
+        listed.len(),
+        at,
+        "the development list reaches the same count"
+    );
+    assert!(listed.iter().all(|(name, _)| *name != plan_workouts));
+
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    {
+        let mut conn = super::migration_support::open_seed(&path);
+        PersistentEngine::migrate_with(&mut conn, &listed).expect("the development build");
+        super::migration_support::stamp_app_schema_version(&conn, at as u32);
+        conn.execute_batch(
+            r#"
+            INSERT INTO week_plan_lines
+                (id, week_start, day, sport, text, saved_workout_id, copied_from_activity_id,
+                 position, created_at, updated_at, follow)
+            VALUES ('line-saved', '2026-12-21', '2026-12-25', 'WeightTraining', '',
+                    'saved-upper-b', NULL, 0, 10, 10, 0);
+            INSERT INTO strength_sessions (id, kind, name, created_at)
+                VALUES ('saved-upper-b', 'saved', 'Upper B', 3);
+            INSERT INTO strength_session_exercises
+                (session_id, position, exercise_category, exercise_name, rest_secs)
+                VALUES ('saved-upper-b', 0, 28, 1, 90);
+            INSERT INTO strength_session_sets
+                (session_id, exercise_position, set_index, reps, weight_kg, planned_reps,
+                 planned_weight_kg)
+                VALUES ('saved-upper-b', 0, 0, 8, 60.0, 8, 60.0);
+            "#,
+        )
+        .expect("seed the development library");
+    }
+
+    drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
+
+    let conn = Connection::open(&path).expect("reopen");
+    let lines = list_week(&conn, "2026-12-21").expect("list the week");
+    let line = lines
+        .iter()
+        .find(|line| line.id == "line-saved")
+        .expect("the line");
+    let workout = line.workout.as_ref().expect("the line owns a copy");
+    assert_eq!(workout.name, "Upper B");
 }
 
 /// Scenario: a 0.5.0 development library holds lines an activity was recorded

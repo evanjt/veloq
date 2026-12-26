@@ -71,6 +71,7 @@ pub(crate) mod track_pool;
 #[cfg(test)]
 #[path = "tests/watch_follow.rs"]
 mod watch_follow_tests;
+pub(crate) mod waiting;
 
 use crate::persistence::schema_info;
 use crate::persistence::sql::question_marks;
@@ -1109,7 +1110,13 @@ impl PersistentEngine {
         &mut self,
         events: &[identity::SectionLifecycleEvent],
     ) -> SqlResult<()> {
-        self.save_sections_over(events, &std::collections::BTreeMap::new(), &[], None)
+        self.save_sections_over(
+            events,
+            &std::collections::BTreeMap::new(),
+            &identity::CutEnds::new(),
+            &[],
+            None,
+        )
     }
 
     /// Save the catalogue plus the lifecycle events the identity apply fired
@@ -1130,6 +1137,7 @@ impl PersistentEngine {
         &mut self,
         events: &[identity::SectionLifecycleEvent],
         adoptions: &std::collections::BTreeMap<String, identity::LineSupport>,
+        ends: &identity::CutEnds,
         prior: &[Arc<FrequentSection>],
         run: Option<&catalogue::CatalogueRun<'_>>,
     ) -> SqlResult<()> {
@@ -1137,7 +1145,7 @@ impl PersistentEngine {
         self.anchor_unranged_sections();
         let unchanged = self.held_since(prior);
         self.restate_unsaved_lines(&unchanged)?;
-        let skipped = self.write_catalogue(events, adoptions, true, &unchanged, run)?;
+        let skipped = self.write_catalogue(events, adoptions, ends, true, &unchanged, run)?;
         self.drop_unwritten(&skipped);
         self.refresh_superseded_ids();
         Ok(())

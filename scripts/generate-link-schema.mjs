@@ -94,6 +94,9 @@ const DATA_ENUMS = new Map([
         "  | 'offline'",
         "  | 'notStoppable'",
         "  | 'notOffered'",
+        "  | 'waitsBehind'",
+        "  | 'routeMatchingOff'",
+        "  | 'signedOut'",
       ].join('\n'),
       refs: ['WholeNumber'],
     },
@@ -110,6 +113,7 @@ const DATA_ENUMS = new Map([
         '  | { anotherJob: { job: BackgroundJob } }',
         "  | 'athlete'",
         "  | 'nextLaunch'",
+        "  | 'nextTrigger'",
       ].join('\n'),
       refs: ['BackgroundJob'],
     },
@@ -278,11 +282,14 @@ const CAMEL_FIELD_ENUMS = new Set(['FfiSourceRun']);
  * variant with no fields is its name as a string, one with fields is an object
  * with the name as its one key. The variants and their fields are read off the
  * enum's converter in the bindings, and a field of any type but a scalar stops
- * the run, since the scalar converters are the shapes known to match.
+ * the run, except a variant-only enum of the bindings, which serde writes as a string
+ * and which the link says by its own name.
  * @param {string} name
  * @param {string} bindings
+ * @param {Map<string, { kind: string }>} declared
+ * @param {Set<string>} refs the types the fields name
  */
-function dataEnumType(name, bindings) {
+function dataEnumType(name, bindings, declared, refs) {
   const start = bindings.indexOf(`const FfiConverterType${name} = (() => {`);
   const end = bindings.indexOf('\n})();', start);
   if (start < 0 || end < 0) throw new Error(`${name}: no converter in ${BINDINGS_FILE}`);
@@ -300,7 +307,12 @@ function dataEnumType(name, bindings) {
       .map((part) => part.trim())
       .filter(Boolean)) {
       const parsed = /^(\w+): (\w+)\.readFromCursor\(c\)$/.exec(field);
-      const type = parsed && SCALAR_CONVERTERS.get(parsed[2]);
+      let type = parsed && SCALAR_CONVERTERS.get(parsed[2]);
+      const named = parsed && /^FfiConverterType(\w+)$/.exec(parsed[2])?.[1];
+      if (!type && named && declared.get(named)?.kind === 'enum') {
+        type = named;
+        refs.add(named);
+      }
       if (!parsed || !type || (/[A-Z]/.test(parsed[1]) && !CAMEL_FIELD_ENUMS.has(name))) {
         throw new Error(`${name}.${variant}: cannot say the field \`${field}\` in JSON`);
       }
@@ -488,7 +500,10 @@ export function renderSchema(table, bindings) {
       found.kind === 'other' ||
       (found.kind === 'alias' && /InstanceType/.test(found.body[0]))
     ) {
-      rendered.set(key, `${doc}export type ${key} = ${dataEnumType(name, bindings)};\n`);
+      rendered.set(
+        key,
+        `${doc}export type ${key} = ${dataEnumType(name, bindings, declared, refs)};\n`
+      );
     } else {
       throw new Error(
         `${name} is a data-carrying enum or an object, which the link does not yet say in JSON`

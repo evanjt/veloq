@@ -13,30 +13,79 @@ pub(super) fn library_holds(
     sport: &str,
     metered: bool,
 ) -> rusqlite::Result<bool> {
+    if metered {
+        return library_reads(conn, sport, "avg_power");
+    }
+    let list = family_list(sport);
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM activity_metrics WHERE sport_type IN ({list}))
+                 OR EXISTS(SELECT 1 FROM activities WHERE sport_type IN ({list}))"
+        ),
+        [],
+        |row| row.get(0),
+    )
+}
+
+fn family_list(sport: &str) -> String {
     let family = match sport {
         "Run" => crate::sport::RUNNING,
         "Swim" => crate::sport::SWIMMING,
         _ => crate::sport::CYCLING,
     };
-    let list = family
+    family
         .iter()
         .map(|s| format!("'{s}'"))
         .collect::<Vec<_>>()
-        .join(", ");
-    if metered {
-        return conn.query_row(
-            &format!(
-                "SELECT EXISTS(SELECT 1 FROM activity_metrics
-                               WHERE sport_type IN ({list}) AND avg_power > 0)"
-            ),
-            [],
-            |row| row.get(0),
-        );
-    }
+        .join(", ")
+}
+
+/// Whether the library holds an activity of `sport`'s family whose `column`
+/// (`avg_power` or `avg_hr`) is positive.
+fn library_reads(
+    conn: &rusqlite::Connection,
+    sport: &str,
+    column: &str,
+) -> rusqlite::Result<bool> {
+    let list = family_list(sport);
     conn.query_row(
         &format!(
-            "SELECT EXISTS(SELECT 1 FROM activity_metrics WHERE sport_type IN ({list}))
-                 OR EXISTS(SELECT 1 FROM activities WHERE sport_type IN ({list}))"
+            "SELECT EXISTS(SELECT 1 FROM activity_metrics
+                           WHERE sport_type IN ({list}) AND {column} > 0)"
+        ),
+        [],
+        |row| row.get(0),
+    )
+}
+
+/// What the library has ever held for `sport`: the one answer the fitness
+/// pages draw their cards by.
+pub(in crate::persistence) fn sport_held(
+    conn: &rusqlite::Connection,
+    sport: &str,
+) -> rusqlite::Result<crate::FfiSportHeld> {
+    let ride = sport == "Ride";
+    let activity = library_holds(conn, sport, false)?;
+    let power = library_reads(conn, sport, "avg_power")?;
+    let heart_rate = library_reads(conn, sport, "avg_hr")?;
+    let metered = if ride { power } else { activity };
+    Ok(crate::FfiSportHeld {
+        sport: sport.to_string(),
+        activity,
+        heart_rate,
+        power,
+        curve: metered,
+        threshold: metered,
+        decoupling: ride && library_decouples(conn)?,
+    })
+}
+
+fn library_decouples(conn: &rusqlite::Connection) -> rusqlite::Result<bool> {
+    let list = family_list("Ride");
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM activity_metrics
+                           WHERE sport_type IN ({list}) AND avg_power > 0 AND avg_hr > 0)"
         ),
         [],
         |row| row.get(0),

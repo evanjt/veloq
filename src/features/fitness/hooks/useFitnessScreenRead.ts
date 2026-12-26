@@ -3,6 +3,7 @@ import {
   fitness,
   RangeCoverage,
   type FfiLayoutBlock,
+  type FfiSportHeld,
   type FitnessScreenData,
   type SpanThresholdPaces,
 } from 'veloqrs';
@@ -19,11 +20,13 @@ import {
 } from '@/features/stats/light';
 import { PERIOD_DAYS, SPAN_PERIODS } from '@/shared/app/period';
 import { isSportFamily, type SportFamily } from '@/shared/activity/sportCategories';
+import { toEngineSportFamily } from '@/shared/activity/engineSportFamily';
 import { epochDayKeyUtc, parseDayString } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import type { EftpChange } from '../lib/eftpChanges';
 import { ftpTrendView, type FtpTrendView } from '../lib/ftpTrendView';
+import type { VolumeSpan } from '../lib/volumeView';
 import { useBestEffortsVisits } from './useBestEffortsVisit';
 
 /** The parts of the fitness screen read the screen paints itself. */
@@ -40,6 +43,8 @@ interface FitnessParts {
   librarySport: string | null;
   /** The family of every sport the library holds, in the order the families are drawn. */
   sportFamilies: readonly SportFamily[];
+  /** What the library has ever held for each of Ride, Run and Swim, whatever the range. */
+  sportHeld: readonly FfiSportHeld[];
   /** The fitness and fatigue time constants in days in effect today, null without a read. */
   fitnessDays: number | null;
   fatigueDays: number | null;
@@ -55,6 +60,8 @@ interface FitnessParts {
   servedRides: number;
   /** The period in days Best efforts opens on to show what is new, absent when nothing is. */
   newBestEffortsDays: number | undefined;
+  /** The volume card's bars and figures, by the span's length in days. */
+  volume: ReadonlyMap<number, VolumeSpan>;
 }
 
 /** What the fitness tab paints with that stays fixed while it is mounted. */
@@ -69,6 +76,7 @@ interface FitnessScreenRead extends FitnessParts {
 const SPAN_DAYS = SPAN_PERIODS.map((period) => PERIOD_DAYS[period]);
 
 const NO_BLOCKS: readonly FfiLayoutBlock[] = [];
+const NO_FAMILIES: readonly SportFamily[] = [];
 
 const NO_FITNESS_PARTS: FitnessParts = {
   eftpTrend: undefined,
@@ -77,6 +85,7 @@ const NO_FITNESS_PARTS: FitnessParts = {
   thresholdPaces: new Map(),
   librarySport: null,
   sportFamilies: [],
+  sportHeld: [],
   fitnessDays: null,
   fatigueDays: null,
   cyclingFtp: null,
@@ -85,6 +94,7 @@ const NO_FITNESS_PARTS: FitnessParts = {
   loadDots: [],
   servedRides: 0,
   newBestEffortsDays: undefined,
+  volume: new Map(),
 };
 
 function fitnessPartsView(read: FitnessScreenData): FitnessParts {
@@ -101,6 +111,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
     thresholdPaces: new Map(read.thresholdPaces.map((span) => [span.days, span])),
     librarySport: read.sportMix.dominant ?? null,
     sportFamilies: read.sportFamilies.filter(isSportFamily),
+    sportHeld: read.sportHeld,
     // Zero is the closed handle's stand-in, never a time constant.
     fitnessDays: read.fitnessDays || null,
     fatigueDays: read.fatigueDays || null,
@@ -126,6 +137,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
     ),
     servedRides: read.servedRides,
     newBestEffortsDays: read.newBestEffortsDays,
+    volume: new Map(read.volume.map((span) => [span.days, span])),
     loadDots: read.loadDots.map((dot) => ({
       id: dot.activityId,
       name: dot.name,
@@ -161,7 +173,8 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
  * fetched, as the hooks that download them report it.
  */
 export function useFitnessScreenRead(
-  curveFetches: readonly (number | null)[] = []
+  curveFetches: readonly (number | null)[] = [],
+  families: readonly SportFamily[] = NO_FAMILIES
 ): FitnessScreenRead {
   // The trend and the calendar windows are measured back from today, so a new
   // day is a new read.
@@ -174,9 +187,16 @@ export function useFitnessScreenRead(
   // from the curve of its span, so the time of each fetch is a reason to read again.
   // A visit to the Best Efforts page clears the new-best marker the read carries.
   const bestEffortsVisits = useBestEffortsVisits((s) => s.count);
+  // The year comparison sums the chosen sports, so a different choice is a new read.
+  const familyKey = families.join(',');
+  const engineFamilies = useMemo(
+    () =>
+      familyKey ? familyKey.split(',').map((name) => toEngineSportFamily(name as SportFamily)) : [],
+    [familyKey]
+  );
   const readActivities = useEngineRead(
     ['activities'],
-    [day, attempt, bestEffortsVisits, ...curveFetches]
+    [day, attempt, bestEffortsVisits, familyKey, ...curveFetches]
   );
 
   return useMemo(() => {
@@ -184,7 +204,10 @@ export function useFitnessScreenRead(
     let error: unknown = null;
     try {
       read = readActivities(() =>
-        fitness.getFitnessScreenData(SPAN_DAYS, trainingEngineWindows(windows, new Date()))
+        fitness.getFitnessScreenData(
+          SPAN_DAYS,
+          trainingEngineWindows(windows, new Date(), engineFamilies)
+        )
       );
     } catch (err) {
       error = err;
@@ -206,5 +229,5 @@ export function useFitnessScreenRead(
         retry,
       },
     };
-  }, [readActivities, windows, retry]);
+  }, [readActivities, windows, retry, engineFamilies]);
 }

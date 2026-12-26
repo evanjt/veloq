@@ -3,7 +3,7 @@ title: GPS en auto-pauze
 description: Hoe vaak de telefoon om een positie wordt gevraagd, welke posities Veloq bewaart, wat het doet als het signaal wegvalt en wanneer een activiteit zichzelf pauzeert.
 sidebar:
   order: 1
-translatedFrom: 1fae2ac87c0ff122d44c019bead5f7864d3a342a
+translatedFrom: 92cd0d08883ab58c271969e4d53eb0f409b7dd02
 claims:
   - says: The three presets differ in the accuracy asked of the phone and the time between fixes, and none has a distance filter.
     proof: src/features/recording/lib/gpsConfig.ts#GPS_MODE_OPTIONS
@@ -21,10 +21,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -41,7 +41,7 @@ claims:
 
 Een GPS-activiteit is een lijst met metingen, elk een positie met een tijd en meestal een nauwkeurigheid. Deze pagina zegt hoe vaak Veloq om een meting vraagt, welke het bewaart en wanneer een stop een pauze wordt.
 
-Het meeste stel je in onder **{{label recording.settings}}**, in de groepen **{{label recording.settingsGps}}** en **{{label recording.settingsAutoPause}}**.
+Het meeste stel je in onder **{{label recording.settings}}**, in de groepen **{{label recording.settingsGps}}** en **{{label recording.settingsAutoPause}}**. Het nauwkeurigheidsfilter, de auto-pauzevertraging en de snelheidsdrempels staan achter één rij onderaan de pagina, **{{label recording.fineTuning}}**, die **{{label recording.fineTuningDefault}}** toont tot je er een verandert.
 
 ## Hoe vaak de telefoon het wordt gevraagd
 
@@ -59,7 +59,7 @@ Geen van drieën filtert op afstand, dus de telefoon levert elk interval een met
 
 Een meting valt weg als die:
 
-- **Te onnauwkeurig is.** Minder nauwkeurig dan het **{{label recording.accuracyFilter}}**, dat {{fact recording.accuracyDefaultMetres}} m is tot je het verandert. Je kunt het instellen van {{fact recording.accuracyBoundsMetres.min}} tot {{fact recording.accuracyBoundsMetres.max}} m, in stappen van 5 m, of 15 ft als je imperiale eenheden gebruikt. <!-- figure: the stepper's step in src/app/recording-settings.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> Een meting zonder nauwkeurigheidscijfer wordt bewaard, want niets zegt dat hij onnauwkeurig is. Een meting beter dan {{fact recording.gpsGoodMetres}} m telt als goed op de signaalindicator.
+- **Te onnauwkeurig is.** Minder nauwkeurig dan het **{{label recording.accuracyFilter}}**, dat {{fact recording.accuracyDefaultMetres}} m is tot je het verandert. Je kunt het instellen van {{fact recording.accuracyBoundsMetres.min}} tot {{fact recording.accuracyBoundsMetres.max}} m, in stappen van 5 m, of 15 ft als je imperiale eenheden gebruikt. <!-- figure: the stepper's step in src/features/recording/screens/RecordingSettingsScreen.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> Een meting zonder nauwkeurigheidscijfer wordt bewaard, want niets zegt dat hij onnauwkeurig is. Een meting beter dan {{fact recording.gpsGoodMetres}} m telt als goed op de signaalindicator.
 - **Van voor de start van de activiteit is.** Dat is een positie die de telefoon nog van eerder of ergens anders onthield.
 - **Niet nieuwer is dan de laatste bewaarde meting.** De voorgrondwatch en de achtergrondtaak kunnen allebei leveren rond het moment dat de app van het scherm verdwijnt, en alleen de nieuwste wordt gebruikt.
 - **Te ver weg is om waar te zijn.** Zie de volgende sectie.
@@ -84,7 +84,7 @@ Afstand is de som van de rechte stappen tussen bewaarde metingen. De snelheid op
 
 Veloq let op een gat in de metingen.
 
-- **Een activiteit die sinds de start nog geen meting heeft gehad** toont een banner na {{fact recording.gpsWarningSeconds}} s en een waarschuwing na {{fact recording.gpsAlertSeconds}} s. De waarschuwing biedt **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}** en één actie die de oorzaak aanpakt: de instellingen van de telefoon openen, locatie aanzetten of nauwkeurige locatie toestaan. Ze noemt de oorzaak als Veloq die kent: locatie staat uit op de telefoon, of alleen bij benadering toegestaan. Is de toestemming bij benadering, dan verschijnt die waarschuwing meteen bij de start, en wordt de latere niet herhaald.
+- **Een activiteit die sinds de start nog geen meting heeft gehad** toont een banner na {{fact recording.gpsWarningSeconds}} s, en na {{fact recording.gpsAlertSeconds}} s krijgt de banner knoppen: **{{label recording.gpsAlertStop}}** en één actie die de oorzaak aanpakt: de instellingen van de telefoon openen, locatie aanzetten of nauwkeurige locatie toestaan. Hij noemt de oorzaak als Veloq die kent: locatie staat uit op de telefoon, of alleen bij benadering toegestaan. Hij staat bovenaan het opnamescherm en bedekt het nooit, dus de activiteit blijft in beeld en **{{label recording.controls.pause}}** binnen bereik. Sluit hem om zonder GPS verder te gaan. Is de toestemming bij benadering, dan verschijnt die banner meteen bij de start, en wordt de latere niet herhaald.
 - **Een signaal dat later in de activiteit wegvalt** toont de banner na {{fact recording.gpsWarningSeconds}} s zonder meting, en geen waarschuwing. De banner verdwijnt als er weer een meting komt.
 
 Een geweigerde locatietoestemming pauzeert de activiteit. Bij toestemming bij benadering valt elke meting weg, omdat locatie bij benadering te grof is om een spoor te tekenen. Android kan locatie aanzetten of de toestemming verhogen vanuit de app zelf. iOS kan alleen zijn eigen Instellingen openen.
@@ -97,7 +97,7 @@ Auto-pauze staat standaard aan en werkt alleen voor een GPS-activiteit. Ze zet d
 
 ### Wat telt als een stop
 
-De stopsnelheid hangt af van de sportfamilie. Je kunt hem veranderen onder **{{label recording.settingsAutoPauseThreshold}}**, van {{fact recording.autoPauseSpeedBoundsKmh.min}} tot {{fact recording.autoPauseSpeedBoundsKmh.max}} km/u.
+De stopsnelheid hangt af van de sportfamilie. Open **{{label recording.fineTuning}}** en verander hem onder **{{label recording.settingsAutoPauseThreshold}}**, van {{fact recording.autoPauseSpeedBoundsKmh.min}} tot {{fact recording.autoPauseSpeedBoundsKmh.max}} km/u.
 
 | Sportfamilie | Stopsnelheid |
 |---|---|

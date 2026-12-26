@@ -10,14 +10,23 @@ pub struct FfiSectionHistoryEvent {
     pub id: f64,
     pub at: String,
     /// formed, restored, split, recut, dissolved, merged, superseded,
-    /// reverted, pr_rebased, baseline, algorithm_changed, name_released or
-    /// name_taken.
+    /// reverted, pr_rebased, baseline, algorithm_changed, name_released,
+    /// name_taken or quiet_redraws.
     pub kind: String,
     /// What the row recorded, read from the stored payload. Absent when the
     /// row stored none or stored something unreadable.
     pub details: Option<FfiSectionEventDetails>,
     /// Unit: identifier.
     pub geometry_version: Option<f64>,
+    /// How many quiet redraws a `quiet_redraws` entry folds, 0 on any other row.
+    /// Unit: count.
+    pub quiet_count: u32,
+    /// The `at` of the oldest row a `quiet_redraws` entry folds. Absent on any
+    /// other row.
+    pub quiet_from: Option<String>,
+    /// The `at` of the newest row a `quiet_redraws` entry folds. Absent on any
+    /// other row.
+    pub quiet_to: Option<String>,
 }
 
 /// The fixed fields of a ledger row's stored payload. Keys a row does not

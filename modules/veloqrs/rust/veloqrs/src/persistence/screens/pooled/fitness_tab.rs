@@ -3,6 +3,8 @@
 
 use super::*;
 
+pub(crate) use crate::persistence::fitness::derivations::pooled::family_zone_distribution;
+
 /// The days the fitness chart draws; its eFTP step uses the shared comparison window.
 pub const FITNESS_FTP_LOOKBACK_DAYS: i64 = 90;
 
@@ -40,7 +42,7 @@ pub fn fitness_screen_data(
     windows: &crate::FfiFitnessScreenWindows,
 ) -> rusqlite::Result<crate::FfiFitnessScreenData> {
     use crate::persistence::fitness::derivations::pooled as fitness;
-    use crate::persistence::fitness::derivations::pooled::{activity_heatmap, monthly_stats};
+    use crate::persistence::fitness::derivations::pooled::{activity_heatmap, monthly_stats_in};
     use crate::persistence::fitness::sport_settings;
     let today_date = chrono::NaiveDate::parse_from_str(today, "%Y-%m-%d").ok();
     let window_start = today_date
@@ -80,8 +82,16 @@ pub fn fitness_screen_data(
             &window_start,
             today,
         ),
-        threshold_paces: threshold_paces(conn, span_days),
+        threshold_paces: threshold_paces(conn, Some(today), span_days),
         sport_mix: sport_mix(conn),
+        sport_families: crate::persistence::insights_sport_filter::library_families(conn)
+            .into_iter()
+            .map(|family| family.name().to_string())
+            .collect(),
+        sport_held: super::super::bests::BEST_EFFORT_SPORTS
+            .iter()
+            .map(|sport| super::super::bests::sport_held(conn, sport))
+            .collect::<rusqlite::Result<_>>()?,
         fitness_days,
         fatigue_days,
         cycling_ftp_setting: sport_settings::cycling_ftp(conn, now_wall_seconds),
@@ -93,8 +103,8 @@ pub fn fitness_screen_data(
         heatmap: activity_heatmap(conn, &calendar_first_day, &windows.heatmap_last_day)?,
         calendar_first_day,
         calendar_older_owed,
-        months: monthly_stats(conn, months_start, months_end)?,
-        season_year: super::super::summary_comparison(
+        months: monthly_stats_in(conn, months_start, months_end, &windows.families)?,
+        season_year: super::super::summary_comparison_in(
             conn,
             (
                 season.year_current.0,
@@ -102,6 +112,7 @@ pub fn fitness_screen_data(
                 season.year_previous.0,
                 season.year_previous.1,
             ),
+            &windows.families,
         )?,
         season_months: super::super::season_month_bounds(
             season.year_current,
@@ -109,7 +120,7 @@ pub fn fitness_screen_data(
             season.month_previous,
         )
         .into_iter()
-        .map(|bounds| super::super::summary_comparison(conn, bounds))
+        .map(|bounds| super::super::summary_comparison_in(conn, bounds, &windows.families))
         .collect::<rusqlite::Result<_>>()?,
         comparisons: crate::FfiSummaryComparisons {
             week: week?,
@@ -130,7 +141,11 @@ pub fn fitness_screen_data(
 /// stands in offline and before a session's first download, so the figure
 /// does not vanish. A speed that is not a positive number is absent at
 /// every step.
-fn threshold_paces(conn: &Connection, span_days: &[u32]) -> Vec<crate::FfiSpanThresholdPaces> {
+fn threshold_paces(
+    conn: &Connection,
+    today: Option<&str>,
+    span_days: &[u32],
+) -> Vec<crate::FfiSpanThresholdPaces> {
     use crate::persistence::curves::pooled::pace_curve;
     use crate::persistence::fitness::derivations::pooled::pace_trend;
     use crate::persistence::fitness::sport_settings::{ThresholdField, thresholds_now};
@@ -163,14 +178,53 @@ fn threshold_paces(conn: &Connection, span_days: &[u32]) -> Vec<crate::FfiSpanTh
             })
     };
     let (run, swim) = (fixed("Run"), fixed("Swim"));
+    let today_date = today.and_then(|t| chrono::NaiveDate::parse_from_str(t, "%Y-%m-%d").ok());
+    let series = |sport: &str, days: u32| {
+        today_date.map_or_else(Vec::new, |day| {
+            let (start, end) = span_bounds(day, days);
+            pace_series(conn, sport, start, end)
+        })
+    };
     span_days
         .iter()
         .map(|&days| crate::FfiSpanThresholdPaces {
             days,
             run: chosen("Run", days, run, format_pace_compact),
             swim: chosen("Swim", days, swim, format_swim_pace),
+            run_series: series("Run", days),
+            swim_series: series("Swim", days),
         })
         .collect()
+}
+
+/// The critical speeds stored for the sport's family inside `start..=end`,
+/// oldest first. Only the sync's window length is read, as the insights do.
+fn pace_series(
+    conn: &Connection,
+    sport: &str,
+    start: i64,
+    end: i64,
+) -> Vec<crate::FfiPaceSeriesPoint> {
+    use crate::persistence::fitness::derivations::pooled::SYNC_PACE_WINDOW_DAYS;
+    let family = crate::sport::sql_list(&crate::sport::family_of(sport));
+    let sql = format!(
+        "SELECT date, critical_speed FROM pace_history
+         WHERE sport_type IN ({family}) AND window_days = {SYNC_PACE_WINDOW_DAYS}
+           AND date BETWEEN ?1 AND ?2 AND critical_speed > 0
+         ORDER BY date ASC"
+    );
+    let Ok(mut stmt) = conn.prepare_cached(&sql) else {
+        return Vec::new();
+    };
+    let Ok(rows) = stmt.query_map(rusqlite::params![start, end], |row| {
+        Ok(crate::FfiPaceSeriesPoint {
+            date: row.get::<_, i64>(0)? as f64,
+            speed: row.get(1)?,
+        })
+    }) else {
+        return Vec::new();
+    };
+    rows.flatten().collect()
 }
 
 /// The shortest ride the decoupling card reports, in seconds."""

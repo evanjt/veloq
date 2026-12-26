@@ -1,16 +1,19 @@
-import React from 'react';
+import React, { useCallback, useMemo, useReducer } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
-import { FfiPlanTarget, type FfiPlannedEvent } from 'veloqrs';
+import { fitness, FfiPlanTarget, type FfiPlannedEvent } from 'veloqrs';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useTodayWorkout } from '@/features/home';
-import { lineName } from '@/features/fitness';
+import { lineName, useWeekPlanActions, weekOf } from '@/features/fitness';
+import { queryClient } from '@/shared/query/QueryProvider';
+import { queryKeys } from '@/shared/query/queryKeys';
+import { formatLocalDate } from '@/shared/time/localDay';
 import { formatDuration, formatLoad } from '@/shared/format/format';
 import { SportIcon } from '@/shared/activity/SportIcon';
 import { WorkoutStepBar } from '@/shared/ui/WorkoutStepBar';
 import { colors, darkColors, iconSize, spacing, typography, stroke } from '@/theme';
-import { Row, Txt } from '@/shared/ui';
+import { PressTarget, Row, Txt } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
 import { Card } from '@/shared/ui/Card';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -45,6 +48,34 @@ export const TodayRows = React.memo(function TodayRows({
   const { isDark } = useTheme();
   const { todayWorkout, tomorrowWorkout, todayLines = [], isLoading } = useTodayWorkout();
 
+  const today = formatLocalDate(new Date());
+  const monday = weekOf(today).monday;
+  const [version, bump] = useReducer((n: number) => n + 1, 0);
+  const refresh = useCallback(() => {
+    bump();
+    void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.eventsAll });
+    void queryClient.invalidateQueries({ queryKey: queryKeys.calendar.todayPlanLinesAll });
+  }, []);
+  // Read when a row is pressed, so a day sheet shows the plan as it stands then.
+  // eslint-disable-next-line react-hooks/exhaustive-deps -- A write bumps the version to read again.
+  const view = useMemo(() => fitness.getWeekPlanScreen(monday), [monday, version]);
+  const { openDay } = useWeekPlanActions({
+    monday,
+    today,
+    usualSport: view?.usualSport,
+    hasIntervals: view?.hasIntervals,
+    hasGarmin: view?.hasGarmin,
+    exchangeOn: view?.exchangeOn,
+    refresh,
+  });
+  const openDayOf = useCallback(
+    (day: string) => {
+      const slot = fitness.getWeekPlanScreen(monday)?.slots.find((s) => s.day === day);
+      void openDay(day, slot?.entries ?? [], slot?.otherActivities ?? []);
+    },
+    [monday, openDay]
+  );
+
   const sportType = todayWorkout?.sport ?? tomorrowWorkout?.sport;
   const prCount = (sportType ? recentPrCounts?.[sportType] : undefined) ?? 0;
 
@@ -57,7 +88,13 @@ export const TodayRows = React.memo(function TodayRows({
   const rows = (
     <>
       {workout ? (
-        <View style={styles.row} testID="insights-workout-row">
+        <PressTarget
+          style={styles.row}
+          testID="insights-workout-row"
+          accessibilityRole="button"
+          accessibilityLabel={workout.name}
+          onPress={() => openDayOf(workout.day)}
+        >
           <WorkoutCard workout={workout} isTomorrow={isTomorrow} isDark={isDark} />
           {!isTomorrow ? (
             <Txt role="caption" tone="secondary" testID="insights-workout-owner">
@@ -72,10 +109,17 @@ export const TodayRows = React.memo(function TodayRows({
               isDark={isDark}
             />
           )}
-        </View>
+        </PressTarget>
       ) : null}
       {todayLines.map((line) => (
-        <View key={line.id} style={styles.row} testID={`insights-plan-line-${line.id}`}>
+        <PressTarget
+          key={line.id}
+          style={styles.row}
+          testID={`insights-plan-line-${line.id}`}
+          accessibilityRole="button"
+          accessibilityLabel={lineName(line, t)}
+          onPress={() => openDayOf(line.day ?? today)}
+        >
           <Txt role="bodyBold">
             <SportIcon
               type={line.sport}
@@ -87,7 +131,7 @@ export const TodayRows = React.memo(function TodayRows({
           <Txt role="caption" tone="secondary">
             {t('weekPlan.own')}
           </Txt>
-        </View>
+        </PressTarget>
       ))}
     </>
   );

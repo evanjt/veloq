@@ -8,6 +8,10 @@ import type {
 } from '@/features/recording/lib/recordingSheetInputs';
 import type { ActivityType } from '@/shared/native/sportTaxonomy.generated';
 import type { PlanAnswer } from '@/features/recording/lib/planAnswer';
+import type {
+  StrengthBuildResult,
+  StrengthBuildSheetInput,
+} from '@/features/recording/screens/StrengthBuildSheet';
 
 export { crashRideSource } from './lib/crashRideSource';
 export {
@@ -52,6 +56,7 @@ export {
 } from './hooks/useActivityNameGeneration';
 export { restClock, restOptions } from './lib/strengthRest';
 export { followLiveLiftOnWatch } from './lib/liftWatch';
+export { readStepVibrate, writeStepVibrate } from './lib/stepCue';
 export { useActivitySummary } from './hooks/useActivitySummary';
 export type { ActivitySummary } from './hooks/useActivitySummary';
 export { useAlwaysLocationPrompt } from './hooks/useAlwaysLocationPrompt';
@@ -143,6 +148,7 @@ export {
   recordingFitExists,
 } from './lib/storage/recordingLibrary';
 export { startUploadQueue } from './lib/upload/startUploadQueue';
+export { uploadRecordingNow } from './lib/upload/intervalsUploads';
 export { useRecordingLiveStore } from './stores/RecordingLiveStore';
 export {
   ACCURACY_REJECT_BOUNDS_M,
@@ -177,6 +183,11 @@ export {
 export { StrengthImportSheet } from './components/StrengthImportSheet';
 export { StrengthWatchSheet } from './components/StrengthWatchSheet';
 export { StrengthSetSheet } from './screens/StrengthSetSheet';
+export {
+  StrengthBuildSheet,
+  type StrengthBuildResult,
+  type StrengthBuildSheetInput,
+} from './screens/StrengthBuildSheet';
 export { RecordingDataFieldsScreen } from './screens/RecordingDataFieldsScreen';
 
 /** The sheet routes this feature opens, merged into the shared contract map. */
@@ -187,5 +198,6 @@ declare module '@/shared/app/sheetRequest' {
     'sheets/field-picker': { input: FieldPickerSheetInput; result: DataFieldType };
     'sheets/route-overlay': { input: RouteOverlaySheetInput; result: string | null };
     'sheets/strength-set': { input: StrengthSetSheetInput; result: true | number };
+    'sheets/strength-build': { input: StrengthBuildSheetInput; result: StrengthBuildResult };
   }
 }

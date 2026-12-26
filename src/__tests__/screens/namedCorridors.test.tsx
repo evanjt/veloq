@@ -252,7 +252,7 @@ function openEngine() {
     mockEngine.open = true;
     useEngineStatus.getState().setInitFailed(false);
     useEngineStatus.getState().setInitFailureReason(null);
-    useEngineStatus.getState().markEngineReady();
+    useEngineStatus.getState().markEngineOpened();
   });
 }
 

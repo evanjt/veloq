@@ -3,7 +3,7 @@ title: "Jak znajdowane są odcinki"
 description: "Reguła detektora, czym jest odcinek, krok po kroku."
 sidebar:
   order: 1
-translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
+translatedFrom: 0e6a3e2c783c5ddaffd388bc22fc1d7248612969
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -39,7 +39,7 @@ Czułość podziału to udział ruchu, który musi nieść odnoga, żeby liczył
 
 ## 3. Przeżywają tylko widoczne granice
 
-Cięcie między dwoma pasami zostaje tylko tam, gdzie odnoga sama jest odcinkiem. Cięcie, którego nikt nie widzi na mapie, kończyłoby odcinek bez powodu, który dałoby się wskazać. Wyjątkiem są nawroty, wejścia w pętle i miejsca, gdzie wiele aktywności się zaczyna lub kończy, bo każde z nich jest widocznym powodem, żeby skończyć.
+Cięcie między dwoma pasami zostaje tylko tam, gdzie odnoga sama jest odcinkiem. Cięcie, którego nikt nie widzi na mapie, kończyłoby odcinek bez powodu, który dałoby się wskazać. Wyjątkiem są nawroty, wejścia w pętle i miejsca, gdzie wiele aktywności się zaczyna lub kończy, bo każde z nich jest widocznym powodem, żeby skończyć. Strona odcinka nazywa powód, który zachowała dla każdego końca, jak opisuje [Czytanie odcinka](../../reading-a-section/).
 
 Odcinki są rozłączne z założenia. Żadne nakładanie się nie jest usuwane później.
 

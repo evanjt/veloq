@@ -47,6 +47,7 @@ const SHARE_KINDS = {
   fit: { mimeType: 'application/vnd.ant.fit', extension: 'fit' },
   json: { mimeType: 'application/json', extension: 'json' },
   csv: { mimeType: 'text/csv', extension: 'csv' },
+  ics: { mimeType: 'text/calendar', extension: 'ics' },
   text: { mimeType: 'text/plain', extension: 'txt' },
 } as const;
 

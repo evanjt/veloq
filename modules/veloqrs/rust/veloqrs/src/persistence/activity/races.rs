@@ -58,7 +58,24 @@ impl PersistentEngine {
                 crate::persistence::commit_write_txn(&self.db)?;
                 return Ok(false);
             }
+            let pair = crate::persistence::plan_pairs::rows_of(&self.db, &[race.to_owned()])?
+                .into_iter()
+                .next();
+            let legs = match ride_identity::identity_of(&self.db, race)? {
+                Some(identity) => ride_identity::covering_legs(&self.db, &identity)?,
+                None => Vec::new(),
+            };
             ride_rows::move_athlete_rows(self, race, leg)?;
+            if let Some(pair) = pair {
+                crate::persistence::plan_pairs::give_legs(
+                    &self.db,
+                    &crate::persistence::plan_pairs::PlanPair {
+                        activity_id: leg.to_owned(),
+                        ..pair
+                    },
+                    &legs,
+                )?;
+            }
             ride_door::hold_race_row(&self.db, race, leg)?;
             originals::set_files_beside(&self.db, race, leg)?;
             let memory =

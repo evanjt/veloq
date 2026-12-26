@@ -54,8 +54,11 @@ internal const val SYNC_MESSAGE_LIMIT_BYTES = 4_000
 /** The kind of message the field sends to name the sections it holds. */
 internal const val SECTION_ACKNOWLEDGEMENT = "held"
 
-/** The kinds of message from the watch that belong to the section sync, which the engine reads. */
-internal val SECTION_MESSAGE_KINDS = setOf(SECTION_ACKNOWLEDGEMENT)
+/** The kind of message the field sends to name the plan entries and settings it holds. */
+internal const val DAYS_ACKNOWLEDGEMENT = "daysHeld"
+
+/** The kinds of message from the watch that belong to the sync, which the engine reads. */
+internal val SECTION_MESSAGE_KINDS = setOf(SECTION_ACKNOWLEDGEMENT, DAYS_ACKNOWLEDGEMENT)
 
 /** The kind of message the field opens with, which names its role and starts a section sync. */
 internal const val HELLO = "hello"

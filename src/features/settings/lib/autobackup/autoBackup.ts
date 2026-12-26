@@ -517,12 +517,7 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     await inBackupSlot(() =>
       libraryMoved()
         ? Promise.resolve()
-        : engine.runRecordBackup(
-            plainPath(recordPath),
-            RecordScope.Automatic,
-            seal,
-            writer
-          )
+        : engine.runRecordBackup(plainPath(recordPath), RecordScope.Automatic, seal, writer)
     );
     if (libraryMoved()) return NOTHING_WRITTEN;
     // This library wrote the zip, so a later launch never offers it back.
@@ -628,6 +623,19 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         continue;
       }
       await removeCopyInHand(carrier);
+      // A refused delete keeps the name noted, and this run's upload would write over it.
+      if (copyInHand(carrier.id) !== null) {
+        carriers[carrier.id] = { status: 'failed', kind: 'unknown' };
+        anyFailed = true;
+        anyOwedPassing = true;
+        // A failure that passes keeps the destination on the engine's owed list.
+        const kept = new BackupTransferError('Back up', 'unverified', 'Earlier copy not removed');
+        if (!recordBackupFailure(carrier.id, kept, force)) {
+          stopped = true;
+          break;
+        }
+        continue;
+      }
       // The engine is told each upload opens and how it ends, so the jobs row reads it running,
       // and a stop the athlete asks for meanwhile ends the loop once this destination ends.
       if (!startDestination(carrier.id)) {
@@ -664,6 +672,8 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         }
         if (libraryMoved()) return NOTHING_WRITTEN;
         await pruneCarrier(carrier, backupId);
+        // A wipe while pruning must not leave this date in the next library.
+        if (libraryMoved()) return NOTHING_WRITTEN;
         end(destinationSent(carrier.id));
         carriers[carrier.id] = { status: 'written' };
         anyWritten = true;

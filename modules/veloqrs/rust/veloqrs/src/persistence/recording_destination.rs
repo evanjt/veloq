@@ -82,6 +82,54 @@ pub fn calendar_write_held_from(conn: &rusqlite::Connection) -> Option<bool> {
     write_held(permission.as_deref(), "CALENDAR", personal_key)
 }
 
+/// Whether activity writing is held, for the exchange's pairings: without it
+/// they stay in Veloq.
+pub fn activity_write_held_from(conn: &rusqlite::Connection) -> Option<bool> {
+    let permission = setting_from(conn, PERMISSION_KEY).ok().flatten();
+    let personal_key =
+        crate::net::sync::held_auth_kind() == Some(crate::net::sync::AuthKind::ApiKey);
+    write_held(permission.as_deref(), "ACTIVITY", personal_key)
+}
+
+/// Lower one category's writing to reading in the stored grant, after the
+/// source refused a write of that category. Every other category stays as
+/// held. A record with no list, and a personal key, are left alone.
+pub(crate) fn lower_write_on(conn: &rusqlite::Connection, category: &str) -> rusqlite::Result<()> {
+    let Some(raw) = setting_from(conn, PERMISSION_KEY)? else {
+        return Ok(());
+    };
+    let Ok(mut value) = serde_json::from_str::<serde_json::Value>(&raw) else {
+        return Ok(());
+    };
+    let Some(list) = value.get("grantedScopes").and_then(|list| list.as_str()) else {
+        return Ok(());
+    };
+    let wanted = format!("{category}:WRITE");
+    let lowered = list
+        .split(',')
+        .map(|entry| {
+            if entry.trim().eq_ignore_ascii_case(&wanted) {
+                format!("{category}:READ")
+            } else {
+                entry.trim().to_owned()
+            }
+        })
+        .collect::<Vec<_>>()
+        .join(",");
+    if !list
+        .split(',')
+        .any(|entry| entry.trim().eq_ignore_ascii_case(&wanted))
+    {
+        return Ok(());
+    }
+    value["grantedScopes"] = serde_json::Value::from(lowered);
+    conn.prepare_cached(
+        "UPDATE settings SET value = ?2, updated_at = strftime('%s', 'now') WHERE key = ?1",
+    )?
+    .execute(rusqlite::params![PERMISSION_KEY, value.to_string()])?;
+    Ok(())
+}
+
 /// The stored auto-upload switch: on when the record is absent, unparsable or
 /// holds no boolean.
 fn stored_auto_upload(raw: Option<&str>) -> bool {

@@ -820,6 +820,7 @@ fn the_write_table_is_exactly_these_methods() {
             "labels.remove",
             "activity.readyMany",
             "activity.stopReadyMany",
+            "jobs.command",
             "detection.setEnabled",
             "detection.setStrictness",
             "detection.setSectionConfig",
@@ -948,6 +949,7 @@ fn sample_params(method: &str) -> &'static str {
         "heatmap.setHiddenMany" => r#"{"activityIds":["r1","r2"],"hidden":true}"#,
         "activity.readyMany" => r#"{"activityIds":["r1","r2"]}"#,
         "activity.stopReadyMany" => "{}",
+        "jobs.command" => r#"{"job":"streamBackfill","control":"pause"}"#,
         "detection.settings" => "{}",
         "detection.setEnabled" => r#"{"enabled":false}"#,
         "detection.setStrictness" => r#"{"minMatchPct":60.0,"endpointThreshold":200.0}"#,
@@ -4745,6 +4747,13 @@ fn the_catalogue_carries_the_four_fields_on_every_row() {
 /// session and a saved workout, a planned event and a setting.
 fn engine_with_every_domain() -> PersistentEngine {
     let mut engine = engine_with_a_route_and_a_section();
+    crate::persistence::route_changes::write_athlete_change_on(
+        &engine.db,
+        "g1",
+        crate::persistence::route_changes::KIND_RENAMED,
+        json!({"name": {"before": null, "after": "Valley loop"}}),
+    )
+    .expect("a route history row");
     engine
         .set_activity_labels(&["i1".to_owned()], &["Commute".to_owned()], &[])
         .expect("a label");
@@ -5867,4 +5876,106 @@ fn a_key_that_joined_another_is_answered_with_the_row_that_stays() {
     let got = result_of(&engine, "activity.record", r#"{"id":"local-ab12"}"#);
 
     assert_eq!(got["record"]["id"], "i1");
+}
+
+use crate::persistence::job_registry::FfiJobControl;
+use crate::persistence::job_runs::BackgroundJob;
+
+/// Stores `count` activities that each owe a stream series, so the series download has work and
+/// offers a pause.
+fn engine_owing_streams(scope: &[&str], count: u32) -> PersistentEngine {
+    let engine = engine_linked_with(scope);
+    engine.db.execute_batch("BEGIN").unwrap();
+    for i in 0..count {
+        let id = format!("owed-{i}");
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                 VALUES (?, 'Ride', 0, 0, 0, 0, strftime('%s', 'now') - 86400)",
+                [&id],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO gps_tracks (activity_id, track_data, point_count) VALUES (?, X'00', 10)",
+                [&id],
+            )
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_metrics
+                     (activity_id, name, date, distance, moving_time, elapsed_time,
+                      elevation_gain, sport_type)
+                 VALUES (?, 'r', 0, 0, 600, 600, 0, 'Ride')",
+                [&id],
+            )
+            .unwrap();
+    }
+    crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+    engine.db.execute_batch("COMMIT").unwrap();
+    engine
+}
+
+const PAUSE_STREAMS: &str = r#"{"job":"streamBackfill","control":"pause"}"#;
+
+fn command_on(engine: &PersistentEngine, ask: &str) -> Result<FfiLinkJobCommandAnswer, String> {
+    job_command(
+        &engine.db,
+        serde_json::from_str(ask).expect("an ask is JSON"),
+    )
+}
+
+/// Scenario: a linked page pauses the activity data download while nothing runs.
+///
+/// Expected behaviour: the hold the phone's own Pause stores is stored and the answer says it was
+/// done. The line the phone's list of recent writes shows names the job and the command.
+#[test]
+fn pausing_the_activity_data_download_over_the_link_stores_the_phones_hold() {
+    let engine = engine_owing_streams(&["read", "edit"], 3);
+    assert!(!crate::net::stream_backfill::autostart_held(&engine.db).unwrap());
+
+    let outcome = command_on(&engine, PAUSE_STREAMS).unwrap();
+
+    assert!(outcome.done, "{outcome:?}");
+    assert!(crate::net::stream_backfill::autostart_held(&engine.db).unwrap());
+    assert_eq!(
+        job_command_summary(BackgroundJob::StreamBackfill, FfiJobControl::Pause),
+        "Downloading activity data: paused"
+    );
+}
+
+#[test]
+fn a_read_only_device_is_refused_a_job_command_and_nothing_is_held() {
+    let mut engine = engine_owing_streams(&["read"], 3);
+    let request = format!(r#"{{"id":1,"method":"jobs.command","params":{PAUSE_STREAMS}}}"#);
+
+    let got = written(&mut engine, &request);
+
+    assert_eq!(got["error"], "not permitted: this device has no edit scope");
+    assert!(!crate::net::stream_backfill::autostart_held(&engine.db).unwrap());
+    assert_eq!(writes_logged(&engine), 0);
+}
+
+#[test]
+fn a_job_command_the_row_does_not_offer_answers_the_reason_and_holds_nothing() {
+    let engine = engine_owing_streams(&["read", "edit"], 3);
+
+    let outcome = command_on(&engine, r#"{"job":"passRecount","control":"pause"}"#).unwrap();
+
+    assert_eq!(
+        serde_json::to_value(outcome).unwrap(),
+        json!({ "done": false, "reason": "notStoppable" })
+    );
+}
+
+#[test]
+fn a_job_command_naming_a_job_the_engine_does_not_run_is_refused() {
+    let engine = engine_owing_streams(&["read", "edit"], 0);
+
+    let refusal = command_on(&engine, r#"{"job":"notAJob","control":"pause"}"#).unwrap_err();
+
+    assert!(refusal.contains("notAJob"), "{refusal}");
 }

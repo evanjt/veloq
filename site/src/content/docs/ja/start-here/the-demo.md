@@ -3,7 +3,7 @@ title: デモ
 description: 何かにサインインする前に、サンプルのライブラリで中を見て回れます。終わらせる方法もここにあります。
 sidebar:
   order: 3
-translatedFrom: 77d39d5a8a610824cb27401eb505d4805e68c229
+translatedFrom: 14ad99d269392653f74c420578ae50c2167b2ff9
 claims:
   - says: The demo is seeded from sample activities bundled in the app, with no credential and no network to a provider.
     proof: src/shared/app/seedDemoEngine.ts
@@ -27,7 +27,7 @@ claims:
 
 あなた自身のデータを試す砂場ではありません。実際のアクティビティが入ったライブラリがすでにスマホにある場合、デモを始めると、そのライブラリが置き換わるので、先に確認が出ます。「いいえ」を選べば、何も変わりません。
 
-デモの間は、**{{label demo.banner}}** のバナーが表示され、準備ができたときのための **{{label demo.signIn}}** ボタンがあります。
+デモの間は、**{{label demo.banner}}** のバナーが表示され、準備ができたときのための **{{label settings.leaveDemo}}** ボタンがあります。
 
 ## 終わらせる
 

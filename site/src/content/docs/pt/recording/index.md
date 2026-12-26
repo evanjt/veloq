@@ -3,7 +3,7 @@ title: Gravação
 description: Como o Veloq grava uma atividade no celular, o que ele faz quando algo dá errado e o que envia para fora do app.
 sidebar:
   order: 5
-translatedFrom: 1689fcdd6d0e2d399bab149a2641c43ba20866c8
+translatedFrom: 74b1aedfb60290e0c9c7bf82c7c27cc8acddb169
 claims:
   - says: Recording writes an activity to the phone first, and only intervals.icu is an upload target.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#INTERVALS
@@ -17,6 +17,7 @@ O Veloq grava atividades no próprio celular: uma trilha de GPS ao ar livre, sen
 - [Sensores](sensors/): parear uma cinta, um medidor de potência ou um sensor de cadência.
 - [Treinos planejados e rotas](planned-workouts/): começar pelo seu calendário e seguir uma rota salva.
 - [Treinos de força](strength-workouts/): séries, descanso, barras e anilhas.
+- [O relógio Garmin](garmin-watch/): a tela do Veloq num relógio, o plano que ele guarda e seguir um treino.
 - [Widgets e atalhos](widgets-and-shortcuts/): widgets da tela inicial e formas de entrar com um toque.
 - [Notificações](notifications/): o que o Veloq publica e o que ele precisa para isso.
 

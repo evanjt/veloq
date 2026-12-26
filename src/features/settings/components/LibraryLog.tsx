@@ -31,6 +31,7 @@ import {
 import { formatClockAt, formatFullDate, formatFullDateWithWeekday } from '@/shared/format/format';
 import { getIntlLocale } from '@/shared/format/locale';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
+import { FitText } from '@/shared/ui/FitText';
 import { jobPath, jobTitle, runLine } from './BackgroundJobsActivityBar';
 import { SettingsCard } from './SettingsCard';
 
@@ -89,6 +90,17 @@ const LIBRARY_KEYS: Partial<Record<string, ParseKeys>> = {
   clear: 'backgroundJobs.log.event.clear',
 };
 
+const INSIGHT_REASON_KEYS: Partial<Record<string, ParseKeys>> = {
+  hidden_category: 'backgroundJobs.log.insightReason.hidden_category',
+  too_old: 'backgroundJobs.log.insightReason.too_old',
+  category_cap: 'backgroundJobs.log.insightReason.category_cap',
+  surface_cap: 'backgroundJobs.log.insightReason.surface_cap',
+  story_cap: 'backgroundJobs.log.insightReason.story_cap',
+  covered_by_record: 'backgroundJobs.log.insightReason.covered_by_record',
+  covered_by_story: 'backgroundJobs.log.insightReason.covered_by_story',
+  shown: 'backgroundJobs.log.insightReason.shown',
+};
+
 /** What an entry is: the job that ran, the section, route or activity it is about, or the event. */
 function entryTitle(t: TFunction, entry: FfiLogEntry): string {
   switch (entry.source) {
@@ -110,6 +122,8 @@ function entryTitle(t: TFunction, entry: FfiLogEntry): string {
       return t('backgroundJobs.log.source.rebuild');
     case FfiLogSource.Library:
       return t(LIBRARY_KEYS[entry.kind] ?? 'backgroundJobs.log.event.unknown');
+    default:
+      return t('backgroundJobs.log.source.insight');
   }
 }
 
@@ -157,6 +171,10 @@ function entryDetail(t: TFunction, entry: FfiLogEntry): string {
       return entry.fromVersion !== undefined && entry.toVersion !== undefined
         ? t('backgroundJobs.log.upgradeDetail', { from: entry.fromVersion, to: entry.toVersion })
         : '';
+    default: {
+      const reason = INSIGHT_REASON_KEYS[entry.kind];
+      return reason === undefined ? '' : t(reason);
+    }
   }
 }
 
@@ -234,11 +252,9 @@ function LogRow({ entry }: { entry: FfiLogEntry }) {
   const onPress = entryPress(entry, openDetail);
   const text = (
     <View style={styles.rowText}>
-      <Text style={styles.value} numberOfLines={1}>
-        {`${time} ${title}`}
-      </Text>
+      <FitText style={styles.value}>{`${time} ${title}`}</FitText>
       {detail !== '' ? (
-        <Text style={[styles.detail, secondary]} numberOfLines={1} testID={`${testID}-detail`}>
+        <Text style={[styles.detail, secondary]} testID={`${testID}-detail`}>
           {detail}
         </Text>
       ) : null}

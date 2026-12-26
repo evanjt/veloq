@@ -101,10 +101,12 @@ export function SectionOverflowMenu({
     });
   }
   if (onOpenHistory) {
-    const history = t('sectionHistory.title');
     entries.push({
       key: 'history',
-      label: historyCount > 0 ? `${history} · ${historyCount}` : history,
+      label:
+        historyCount > 0
+          ? `${t('sectionHistory.title')} · ${historyCount}`
+          : t('sectionHistory.title'),
       icon: 'history',
       testID: 'section-open-history',
       onPress: onOpenHistory,

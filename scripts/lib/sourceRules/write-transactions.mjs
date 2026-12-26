@@ -24,7 +24,8 @@ const PERSISTENCE = 'modules/veloqrs/rust/veloqrs/src/persistence';
 const OWNERS = new Set(['mod.rs', 'read_pool.rs', 'record_backup.rs', 'schema.rs']);
 
 const CALL = /\.(?:unchecked_transaction|transaction|transaction_with_behavior)\s*\(/g;
-const STATEMENT = /"\s*(?:BEGIN|COMMIT|END|ROLLBACK(?!\s+TO\b))\b/g;
+// A SQL statement, not a calendar line: `BEGIN:VEVENT` and `END:VCALENDAR` carry a colon.
+const STATEMENT = /"\s*(?:BEGIN|COMMIT|END|ROLLBACK(?!\s+TO\b))\b(?!:)/g;
 
 // Comments blanked, offsets kept, so a comment naming a call is not one.
 function withoutComments(source) {

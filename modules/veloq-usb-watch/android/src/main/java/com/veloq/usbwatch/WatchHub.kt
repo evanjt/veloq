@@ -28,6 +28,7 @@ class PreferenceStore(context: Context) : SessionStore {
 object WatchHub {
   @Volatile private var session: WatchSession? = null
   @Volatile var listener: ((String) -> Unit)? = null
+  @Volatile var progressListener: ((Int, Int) -> Unit)? = null
   private val worker = Executors.newSingleThreadExecutor { Thread(it, "veloq-usb-watch").apply { isDaemon = true } }
   private var detachReceiver: BroadcastReceiver? = null
 
@@ -43,13 +44,24 @@ object WatchHub {
           listener?.invoke(state.name.replaceFirstChar { it.lowercase() })
           if (state == WatchState.Reading) WatchReadService.start(app) else if (state != WatchState.Preparing) WatchReadService.stop(app)
         },
-        onProgress = { done, total -> WatchReadService.progress(done, total) },
+        onProgress = { done, total ->
+          WatchReadService.progress(done, total)
+          progressListener?.invoke(done, total)
+        },
       )
     session = created
     created.launch()
     registerDetach(app)
     return created
   }
+
+  /** Runs a request on the worker in turn with the others and waits for its answer. */
+  fun <T> call(block: () -> T): T? =
+    try {
+      worker.submit<T> { block() }.get()
+    } catch (_: Exception) {
+      null
+    }
 
   fun run(block: () -> Unit) {
     worker.execute {
@@ -77,6 +89,12 @@ object WatchHub {
     run { hub.tap { access(app, device ?: firstDevice(app)) } }
   }
 
+  /** Whether the device list holds a watch the matcher accepts. */
+  fun listed(context: Context): Boolean {
+    val manager = context.applicationContext.getSystemService(Context.USB_SERVICE) as UsbManager
+    return manager.deviceList.values.any { WatchMatch.accepts(UsbWatchTransport.describe(it)) }
+  }
+
   private fun firstDevice(context: Context): UsbDevice? = (context.getSystemService(Context.USB_SERVICE) as UsbManager).deviceList.values.firstOrNull()
 
   private fun access(context: Context, device: UsbDevice?): Access {
@@ -88,7 +106,9 @@ object WatchHub {
       manager.requestPermission(device, PendingIntent.getBroadcast(context, 0, Intent(PERMISSION).setPackage(context.packageName), flags))
       return Access.NeedsPermission
     }
-    return UsbWatchTransport.open(manager, device)?.let { Access.Granted(it) } ?: Access.Refused
+    // The serial needs the permission the athlete just granted, and is absent on some watches.
+    val serial = (try { device.serialNumber } catch (_: SecurityException) { null }) ?: "${device.vendorId}:${device.productId}"
+    return UsbWatchTransport.open(manager, device)?.let { Access.Granted(it, device.productName, serial) } ?: Access.Refused
   }
 
   private fun registerDetach(app: Context) {

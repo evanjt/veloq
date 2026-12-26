@@ -3,7 +3,7 @@ title: Wie Abschnitte gefunden werden
 description: Die Regel der Erkennung dafür, was ein Abschnitt ist, Schritt für Schritt.
 sidebar:
   order: 1
-translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
+translatedFrom: 0e6a3e2c783c5ddaffd388bc22fc1d7248612969
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -39,7 +39,7 @@ Die Teilungsempfindlichkeit ist der Anteil am Verkehr, den ein Ast tragen muss, 
 
 ## 3. Nur sichtbare Grenzen bleiben
 
-Ein Schnitt zwischen zwei Stücken bleibt nur dort, wo der Ast selbst ein Abschnitt ist. Ein Schnitt, den auf der Karte niemand sehen könnte, würde einen Abschnitt ohne Grund beenden, auf den du zeigen könntest. Wendepunkte, Schleifenmünder und Stellen, an denen viele Aktivitäten starten oder enden, sind die Ausnahmen, denn jede ist ein sichtbarer Grund zu enden.
+Ein Schnitt zwischen zwei Stücken bleibt nur dort, wo der Ast selbst ein Abschnitt ist. Ein Schnitt, den auf der Karte niemand sehen könnte, würde einen Abschnitt ohne Grund beenden, auf den du zeigen könntest. Wendepunkte, Schleifenmünder und Stellen, an denen viele Aktivitäten starten oder enden, sind die Ausnahmen, denn jede ist ein sichtbarer Grund zu enden. Die Seite des Abschnitts nennt für jedes Ende den Grund, den sie behalten hat, wie [Einen Abschnitt lesen](../../reading-a-section/) beschreibt.
 
 Abschnitte überschneiden sich von der Konstruktion her nicht. Es wird hinterher keine Überlappung entfernt.
 

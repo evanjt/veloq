@@ -3,9 +3,9 @@ title: "Sposoby wejścia"
 description: "Każdy sposób, żeby wprowadzić aktywności do Veloq, i co daje każdy z nich."
 sidebar:
   order: 2
-translatedFrom: 42596268298c8b1650fa03d55e9c00b7387bd441
+translatedFrom: fb7bf0d474c955f6b7dcf59472edf68f25cf8281
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -25,9 +25,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-Pierwszy ekran oferuje kilka drzwi. Wszystkie prowadzą w to samo miejsce, do biblioteki na twoim telefonie, a różnią się tym, co ją na bieżąco uzupełnia. Źródła możesz dodać później, więc pierwszy wybór to nie ślub.
+Pierwszy ekran zaczyna od **{{label login.tryDemo}}**, przykładowej biblioteki, która niczego nie zachowuje, a potem oferuje kilka drzwi. Wszystkie prowadzą w to samo miejsce, do biblioteki na twoim telefonie, a różnią się tym, co ją na bieżąco uzupełnia. Źródła możesz dodać później, więc pierwszy wybór to nie ślub.
 
 ## Starty
+
+**{{label login.startRecord}}** otwiera pustą bibliotekę na ekranie nagrywania. Nie potrzebuje konta i trzyma każde nagranie na telefonie.
 
 **{{label login.loginWithIntervals}}** to ten, w którym jest najwięcej. Nowe aktywności przychodzą same, razem z liczbami samopoczucia, zaplanowanym kalendarzem i własnymi liczbami intervals.icu. Veloq prosi o dostęp do odczytu twoich aktywności, samopoczucia, kalendarza i ustawień, a o dostęp do zapisu pyta ponownie dopiero wtedy, gdy pierwsze nagranie będzie chciało się wysłać. Wymiana kodu idzie przez `auth.veloq.fit`, mały przekaźnik, który trzyma sekret aplikacji i żadnych twoich danych. Potrzebuje sieci. Nie masz jeszcze konta? **{{label login.createAccount}}** otwiera stronę rejestracji intervals.icu.
 
@@ -60,20 +62,20 @@ Przyjmuje pliki FIT, GPX i TCX, każdy także spakowany gzipem, oraz ich archiwa
 
 ## Z komputera
 
-**{{label login.importFromComputer}}** też zaczyna bez konta, ale otwiera **{{label remoteLink.title}}**: sposób, żeby połączyć przeglądarkę komputera z telefonem i przesłać aktywności. Strona o tym jest w [Connect](../../connect/).
+**{{label login.importFromComputer}}**, pod **{{label login.otherWays}}**, też zaczyna bez konta, ale otwiera **{{label remoteLink.title}}**: sposób, żeby połączyć przeglądarkę komputera z telefonem i przesłać aktywności. Strona o tym jest w [Connect](../../connect/).
 
 {{walk settings-linked-devices}}
 
 ## Inne sposoby logowania
 
-Pod **{{label login.otherWays}}** są jeszcze dwa:
+Pod **{{label login.otherWays}}** są przywracanie i klucz, obok **{{label login.startBoth}}**, importu z komputera i **{{label login.createAccount}}**:
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** przywraca bibliotekę z kopii zapasowej Veloq. Zobacz [kopia zapasowa i prywatność](../../data/).
 - **{{label login.useApiKey}}** loguje do intervals.icu kluczem skopiowanym z jego ustawień dla deweloperów. Veloq sprawdza go w intervals.icu, zanim go zachowa. To wejście na wypadek, gdy OAuth nie działa, z jednym kosztem: bez powiadomień push.
 
-Health Connect na Androidzie i Apple Health na iPhonie nie są na ekranie logowania. Dodaj je później z **{{label settings.account}}**.
+Telefon bez magazynu zdrowia nie dostaje startu z magazynu zdrowia. Dodaj Health Connect albo Apple Health później z **{{label settings.account}}**.
 
 ## Masz już bibliotekę?
 

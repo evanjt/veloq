@@ -4,7 +4,7 @@ import {
   formatDuration,
   formatElevation,
 } from '@/shared/format/format';
-import { toActivityType } from '@/features/routes/types';
+import { toActivityType } from '@/features/routes/light';
 import type { FfiLayoutBlock } from 'veloqrs';
 import type { FeedCard } from '@/types';
 

@@ -59,6 +59,7 @@ fn engine_with_route(dir: &TempDir) -> (PersistentEngine, String) {
 
 #[test]
 fn test_get_route_performances_counts_attempts_and_ranks_the_current_one() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (engine, group_id) = engine_with_route(&dir);
 
@@ -74,6 +75,7 @@ fn test_get_route_performances_counts_attempts_and_ranks_the_current_one() {
 
 #[test]
 fn test_get_route_performances_drops_an_excluded_attempt() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (mut engine, group_id) = engine_with_route(&dir);
 
@@ -89,6 +91,7 @@ fn test_get_route_performances_drops_an_excluded_attempt() {
 
 #[test]
 fn test_get_route_performances_has_no_percentile_for_an_activity_off_the_route() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (engine, group_id) = engine_with_route(&dir);
 
@@ -100,6 +103,7 @@ fn test_get_route_performances_has_no_percentile_for_an_activity_off_the_route()
 
 #[test]
 fn test_get_route_performances_counts_nothing_for_an_unknown_group() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (engine, _) = engine_with_route(&dir);
 
@@ -157,6 +161,7 @@ fn engine_with_attempts(
 
 #[test]
 fn test_route_standing_separates_directions_and_prefers_forward_best() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (engine, group_id) = engine_with_attempts(
         &dir,
@@ -192,6 +197,7 @@ fn test_route_standing_separates_directions_and_prefers_forward_best() {
 
 #[test]
 fn test_route_standing_excludes_untimed_attempt_and_ties_from_first_rank() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (engine, group_id) = engine_with_attempts(
         &dir,
@@ -213,6 +219,7 @@ fn test_route_standing_excludes_untimed_attempt_and_ties_from_first_rank() {
 
 #[test]
 fn test_route_standing_separates_sports() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (engine, group_id) = engine_with_attempts(
         &dir,
@@ -234,6 +241,7 @@ fn test_route_standing_separates_sports() {
 
 #[test]
 fn test_route_standing_ignores_an_attempt_without_distance() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (mut engine, group_id) =
         engine_with_attempts(&dir, &[(300, "Ride", false), (320, "Ride", false)]);
@@ -253,6 +261,7 @@ fn test_route_standing_ignores_an_attempt_without_distance() {
 
 #[test]
 fn test_reverse_only_route_still_has_a_best() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (mut engine, group_id) =
         engine_with_attempts(&dir, &[(610, "Ride", false), (600, "Ride", true)]);
@@ -270,6 +279,7 @@ fn test_reverse_only_route_still_has_a_best() {
 
 #[test]
 fn test_single_sport_route_read_without_an_activity_has_both_bests() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().unwrap();
     let (engine, group_id) = engine_with_attempts(
         &dir,

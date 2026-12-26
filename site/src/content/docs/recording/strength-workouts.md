@@ -24,12 +24,20 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
   - says: On Android a Garmin watch running Veloq's data field follows the live workout, its presses move the workout on the phone, and the last one can be undone.
     proof: src/features/recording/lib/strengthWatch.ts
+  - says: A lift the watch pauses shows how far in it paused and your sets, can be finished at the pause or resumed on the phone, and offers to finish once the watch has gone quiet.
+    proof: src/features/recording/components/StrengthWatchPaused.tsx
+  - says: The watch sheet names the watch, says when it was last heard and whether the plan is on it, and offers the fix, such as sending the plan again, when something is wrong.
+    proof: src/features/recording/components/StrengthWatchSheet.tsx
+  - says: A strength entry of today's plan, or one on any day of this week, that holds sets and is not yet answered heads the watch's start list, and a lift begun from it uses the entry's own sets and answers the entry when finished.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/watch_link.rs
   - says: A stopped workout left on its review is saved when the watch starts the next one, and one with no set ticked is put aside instead.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs#start_live_strength_session_with
   - says: A stopped workout saves itself a while after its stop, or once the watch's copy is stored, and one left running is stopped at the last thing done and saved later, never while its review is on screen.
     proof: modules/veloqrs/rust/veloqrs/src/strength/recording.rs#settle_due_lift
   - says: A stopped workout's review offers Start another workout, which saves the stopped one, and a lift that ended with no set ticked waits on the start screen for a day to be logged by hand or discarded.
     proof: modules/veloqrs/rust/veloqrs/src/objects/strength_live.rs#start_data
+  - says: A watch press lands on the set it was made for after sets are added or removed on the phone, and of one set changed on both, the later change to its reps or weight stands.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/watch_link/apply.rs#take_press
   - says: A workout is finished with a name, and one line per exercise can be written into the activity's description.
     proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
   - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with.
@@ -46,6 +54,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#holds_parted
   - says: When intervals.icu already holds the watch's copy, the phone's lift upload is closed as landed and nothing is sent; otherwise it is owed under the paired workout.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#settle_on_join
+  - says: When the watch's file holds finished sets after every set the phone has, the lift's page asks once whether to keep the phone's sets or add the watch's with blank reps, and the answer is kept.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#watch_question_of
 ---
 
 A strength session is recorded set by set, not as a clock and a map. Veloq keeps the weight, the reps and the rest for every set, and a heart rate if a sensor is paired.
@@ -55,6 +65,7 @@ A strength session is recorded set by set, not as a clock and a map. Veloq keeps
 Open **{{label recording.startActivity}}**, choose Weight Training and start it. The start screen offers:
 
 - **{{label strength.recorder.startEmpty}}**.
+- **{{label strength.build.title}}**, which saves a workout without starting one. See below.
 - **{{label recording.startWithPlan}}**, when your calendar has a strength workout for today.
 - **{{label strength.recorder.logPast}}**, a form for a session you did not record live.
 - **{{label strength.recorder.import}}**, for a workout file.
@@ -62,6 +73,14 @@ Open **{{label recording.startActivity}}**, choose Weight Training and start it.
 - **{{label strength.recorder.savedWorkouts}}**, and **{{label strength.recorder.removedWorkouts}}**, which you can restore. A saved workout can be started and shared from the phone. Renaming or deleting one is done in the linked browser, not on the phone.
 
 {{gallery strength-start history}}
+
+## Building a workout
+
+**{{label strength.build.title}}** lists your exercises in order. Each exercise has its sets, and a tap on a set opens its reps or time, weight and warm-up on a keypad. **{{label strength.recorder.addExercise}}** opens the exercise picker. Two buttons move an exercise up or down, and **{{label strength.recorder.groupWithNext}}** makes it a group with the next one. The rest after an exercise, or after its group, has its own stepper. Nothing needs a drag.
+
+Every set you build is a planned set. Nothing is done until you do it. A saved workout needs a name, and it appears under **{{label strength.recorder.savedWorkouts}}**.
+
+The same page opens from a plan entry on a Weight Training day: **{{label weekPlan.buildWorkout}}** builds the entry's own copy, and **{{label strength.build.saveForReuse}}** also keeps it as a saved workout. Changing a saved workout later never changes an entry that was built from it. The entry's time stays blank unless you type it, since Veloq does not work one out from the sets.
 
 ## During the workout
 
@@ -85,19 +104,37 @@ When you end a set, its sheet shows the count you did and counts down in its con
 
 {{gallery strength-focus rest}}
 
-On Android, a Garmin watch running Veloq's data field follows the workout with you. It gets the plan when the workout starts and after every change you make on the phone, and a lap press on the watch ticks the set here too. A small watch mark in the header says whether the watch is connected, still waiting for the plan, or no longer answering. **{{label strength.watch.undo}}** takes back the last press from the watch and moves the watch back with it. With no watch, nothing changes. A set the watch sends late still counts: it lands in the workout even after you stopped or finished it on the phone, and a workout you discard here is kept out of sight for {{fact recording.watchKeepDays}} days in case the watch has more to say.
+On Android, a Garmin watch running Veloq's data field follows the workout with you. It gets the plan when the workout starts and after every change you make on the phone, and a lap press on the watch ticks the set here too. A small watch mark in the header says whether the watch is connected, still waiting for the plan, or no longer answering. **{{label strength.watch.undo}}** takes back the last press from the watch and moves the watch back with it. With no watch, nothing changes. A set the watch sends late still counts: it lands in the workout even after you stopped or finished it on the phone, and a workout you discard here is kept out of sight for {{fact recording.watchKeepDays}} days in case the watch has more to say. Each press finds the set it was made for, even if you added or removed sets here in the meantime. Change the same set's reps or weight on both and the later change wins.
+
+The header holds the clock and the sets done. With a heart rate coming in, it also shows the latest reading beside a trace of the last few minutes.
+
+{{gallery strength-live-header heart-rate}}
+
+Tap the watch mark to open **{{label strength.watch.sheet.title}}**. It names the watch, says how long ago Veloq last heard from it, and says whether the plan is on the watch or still on its way. When something is wrong, a button offers the fix, such as sending the plan again. A row at the bottom opens the Garmin watch page.
+
+{{gallery strength-watch-sheet plan-on-watch}}
+
+{{gallery strength-watch-sheet plan-on-its-way}}
+
+Pause the lift on the watch and the phone follows. The screen gives way to **{{label strength.recorder.pausedOnWatch}}**, with how far into the lift it paused and your sets as they stood. **{{label strength.recorder.resumePaused}}** hands the lift back to the phone. **{{label strength.recorder.finishPaused}}** goes on to the review, which ends the lift at the pause. If the watch then goes quiet, Veloq offers to finish the lift at the time it paused.
+
+{{gallery strength-watch-paused paused}}
+
+{{gallery strength-watch-paused offer}}
+
+Planned a strength session for today, or for any day this week? With no lift running, it heads the watch's start list, straight after the empty lift, marked Today or Any day. Start it there and the lift runs from the entry's own sets, then answers the entry when you finish it. Discard the lift and the entry stays open. An entry that is only words has no sets, so it is not listed. One you answered or deleted since the list went out starts nothing, and the watch gets the list again.
 
 Started the next workout on the watch while the last one sat on its review? No harm done. Veloq saves the stopped workout under its usual name, with every set you ticked, and the new one carries on. A stopped workout with no set ticked is put aside rather than saved.
 
 Everything about the link lives on one page: **{{label remoteLink.title}}**, then **{{label garminWatch.title}}** under **{{label remoteLink.groupWatches}}**. The top card names the watch, says where the link stands (connected, plan on its way, plan on the watch, out of reach) and offers the next step when one is needed, such as **{{label garminWatch.action.sendPlanAgain}}**. **{{label garminWatch.sections.title}}** lists what the watch holds and what was sent but not confirmed yet. **{{label garminWatch.syncNow}}** sends the sections the watch is missing and asks it what it holds. **{{label garminWatch.helpTitle}}** folds away the setup steps, the lift screen's install state, a test button and the recent activity of the link.
 
-Veloq cannot add the screen to the watch or start an activity there. Only the watch can, and the Veloq screen is added once for each sport, because a watch keeps data screens per activity. Install the field from Garmin Connect, then for each sport open that activity's settings on the watch, choose Data Screens, add a screen and set one of its fields to the Veloq field. Do it for Strength, then again for Run. Scroll to the screen: it reads Veloq, then your plan or your sections. The Garmin watch page in Veloq marks a sport as set up once the screen has said hello in it, and shows the steps for the others. To remove an old copy, delete the extra screen from that activity's Data Screens. Menu names differ a little between models, so check them against your watch's manual.
+The Veloq screen is added on the watch, once for each sport. The steps are on [The Garmin watch](../garmin-watch/).
 
 To keep hearing the watch with the phone locked, Android needs Veloq to have nearby devices. Say no and the watch still follows while Veloq is on screen.
 
 Rest is off until you turn it on. Choose a default under **{{label recording.settings}}**, or set it for one exercise. When a rest ends you get a notification with the next set, on Android and iPhone, so you can leave the screen. On Android a notification can arrive late, because Veloq does not ask for exact alarms.
 
-Forgot to save? Veloq has you covered. A workout you stopped saves itself {{fact recording.forgottenHours}} hours later, or as soon as your watch's own copy of it arrives. One left running with nothing ticked for {{fact recording.forgottenHours}} hours is stopped at the last thing you did, and saves itself {{fact recording.assumedSaveHours}} hours after that. Nothing saves itself while its review is on screen, a name you typed there is the one it gets, and with the app closed it all happens the next time you open it. Every change is kept as you make it, so closing the app loses nothing.
+Forgot to save? Veloq has you covered. A workout you stopped saves itself {{fact recording.forgottenHours}} hours later, or as soon as your watch's own copy of it arrives. One left running with nothing ticked for {{fact recording.forgottenHours}} hours is stopped at the last thing you did, and saves itself {{fact recording.assumedSaveHours}} hours after that. Nothing saves itself while its review is on screen, a name you typed there is the one it gets, the plan entry you chose there is the one it answers, and with the app closed it all happens the next time you open it. Every change is kept as you make it, so closing the app loses nothing.
 
 ## Bars and plates
 
@@ -117,7 +154,9 @@ When the two run at once for at least half of the shorter one, Veloq makes them 
 
 A pair made by hand stays paired through later syncs, and a parting stays parted. Veloq does not pair a parted recording again by itself.
 
-The phone's lift is sent to intervals.icu as any recording is. If intervals.icu already holds the watch's copy, nothing more is sent for the phone's lift. Otherwise the lift is sent under the paired workout.
+A lift your watch followed waits for the watch's copy to arrive through intervals.icu before the phone's file is sent. If the copy arrives, nothing more is sent for the phone's lift. If a day passes with none, Veloq looks at that day on intervals.icu once. A lift of the same session there is kept and nothing is sent. Otherwise the phone's lift is sent under the paired workout, and so is each later lift until a watch copy next arrives. While it waits, the lift's **{{label activity.places.title}}** list reads "Waiting for your watch's copy". **Upload now** skips the wait. A lift no watch followed is sent at once.
+
+A watch can hold a set your phone never heard, such as one done after the last press. When its file has finished sets after every set the phone has, the lift's page asks once: **{{label strength.watchQuestion.keep}}** or **{{label strength.watchQuestion.add}}**. Adding puts each set in with its time and the reps blank, for you to fill in. Your answer is kept for that file, so Veloq does not ask again, even after an unpair and a pair.
 
 ## Finishing
 

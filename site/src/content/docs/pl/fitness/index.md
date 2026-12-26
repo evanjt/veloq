@@ -3,7 +3,7 @@ title: "Kondycja"
 description: "Liczby, które Veloq podaje o twoim treningu, i skąd pochodzi każda z nich."
 sidebar:
   order: 3
-translatedFrom: 6086abf490a86dd77b68de726eb84dc2281f7365
+translatedFrom: 4b70f1050e5286af8ee0f1865fa65f7b282b7c3c
 claims:
   - says: Load, intensity, fitness, fatigue and form are intervals.icu's, and Veloq works none of them out on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
@@ -21,6 +21,7 @@ Kondycja, zmęczenie, forma, twoje najlepsze wysiłki, twoje progi i karty w Ana
 - [Progi i profil](thresholds-and-profile/): twoje FTP, tętna i strefy.
 - [Karta Analizy](insights/): czym są karty i dlaczego akurat te.
 - [Siła i mapa mięśni](strength-and-the-muscle-map/): serie, równowaga, progresja i poprawianie serii.
+- [Ekran Plan](the-plan-screen/): zaplanowany tydzień obok zrobionego i jak do niego dodawać.
 
 ## Szczegóły
 

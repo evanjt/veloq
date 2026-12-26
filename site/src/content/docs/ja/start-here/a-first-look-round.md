@@ -3,7 +3,7 @@ title: まずはひと通り見て回る
 description: 5つのタブ、それぞれにあるもの、設定の場所。
 sidebar:
   order: 4
-translatedFrom: 3b823daee306dc51349bc81df4ef9ea38161eb37
+translatedFrom: fa62281cde224fa213e0a92ddd859caffb8d1345
 claims:
   - says: The app has five tabs, Feed, Map, Fitness, Insights and Settings.
     proof: src/shared/ui/BottomTabBar.tsx
@@ -13,8 +13,10 @@ claims:
     proof: src/features/maps/screens/MapScreen.tsx
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
-    proof: src/features/insights/lib/rules.ts
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
 ---
@@ -37,7 +39,7 @@ claims:
 
 {{walk tab-fitness}}
 
-スワイプで切り替える4つのページがあります。**Fitness**(フィットネスと疲労の推移)、**Calendar**、**Performance**(各時間でのベストエフォート)、**Trends** です。[フィットネスの科学](../../fitness/)を見てください。
+スワイプで切り替える4つのページがあります。**Fitness**(フィットネスと疲労の推移)、**Calendar**、**Performance**(各時間でのベストエフォート)、**Trends** です。[フィットネスの科学](../../fitness/)を見てください。intervals.icu のアカウントもウェルネスのソースもないライブラリは、どちらも要らない **Calendar** で開きます。
 
 ## {{label navigation.insights}}
 

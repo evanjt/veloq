@@ -6,9 +6,14 @@
  * last with what it holds. A section counts as on the watch only from that answer. With no answer
  * the sync ends and the sections read sent and not confirmed.
  *
- * A sync starts on the screen's hello in the sections role, when Veloq opens, and from Sync now.
- * It never sends while a lift is live, and the link's sync lane holds a batch while a lift holds
- * the link.
+ * The coming week's plan goes first, in batches of its own kind, and sections only once no plan
+ * batch is owed. One batch is out at a time across both. A field that never answers a plan batch
+ * holds the plan back only until the wait ends: the sync goes on with sections, and a plan batch
+ * is not tried again in that sync.
+ *
+ * A sync starts on the screen's hello in any role, on a plan change, when Veloq opens, and from
+ * Sync now. It never sends while a lift is live, and the link's sync lane holds a batch while a
+ * lift holds the link.
  *
  * Each sync reads the phone's position once, only when location is already allowed and never by
  * asking, so the engine sends the sections of the area the athlete is in first.
@@ -30,6 +35,7 @@ import { debug } from '@/shared/debug/debug';
 import type { LatLngShort } from '@/shared/geo/distance';
 import { getEngine } from '@/shared/native/engine';
 import { LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
+import { formatLocalDate } from '@/shared/time/localDay';
 import {
   addWatchMessageListener,
   askBackgroundWatchSync,
@@ -40,6 +46,8 @@ import {
 } from '@/shared/native/garminWatch';
 
 const log = debug.create('WatchSectionSync');
+
+const PLAN_KIND = 'days';
 
 /** How long a batch or a hello waits for the screen's answer before the sync ends, in ms. */
 export const WATCH_ANSWER_WAIT_MS = 60_000;
@@ -68,6 +76,10 @@ interface Sync {
   place: number;
   /** A batch is out and its answer has not come. */
   awaiting: boolean;
+  /** The kind of the batch that is out, `days` for the plan and `sec` for sections. */
+  kind: string | null;
+  /** The plan went unanswered for the wait, so the rest of this sync sends sections only. */
+  planGivenUp: boolean;
   /** The phone's position as the sync began, the same for every batch so the pick holds still. */
   here: LatLngShort | null;
 }
@@ -179,8 +191,14 @@ function waitForAnswer(): void {
   clearAnswerWait();
   answerTimer = setTimeout(() => {
     answerTimer = null;
-    if (current?.awaiting) end(false);
-    else if (current == null) release();
+    const sync = current;
+    if (sync?.awaiting && sync.kind === PLAN_KIND && !sync.planGivenUp) {
+      // An old field never answers the plan: sections go on once the wait is up.
+      sync.planGivenUp = true;
+      sync.awaiting = false;
+      void sendNext(sync);
+    } else if (sync?.awaiting) end(false);
+    else if (sync == null) release();
   }, WATCH_ANSWER_WAIT_MS);
 }
 
@@ -208,7 +226,8 @@ async function sendNext(sync: Sync): Promise<void> {
       sync.place,
       nowSeconds(),
       sync.here?.lat,
-      sync.here?.lng
+      sync.here?.lng,
+      sync.planGivenUp ? undefined : formatLocalDate(new Date())
     );
   } catch (e) {
     log.warn('section batch read failed:', e);
@@ -224,6 +243,7 @@ async function sendNext(sync: Sync): Promise<void> {
     end(false);
     return;
   }
+  sync.kind = typeof batch.k === 'string' ? batch.k : null;
   publish({ phase: 'sending', watchId: sync.watchId });
   waitForAnswer();
   const result = await sendSyncToWatch(batch);
@@ -246,7 +266,15 @@ async function readHere(): Promise<LatLngShort | null> {
 
 async function begin(watchId: string): Promise<void> {
   if (liftIsLive() || !hold()) return;
-  const sync: Sync = { watchId, number: nextNumber(), place: 0, awaiting: true, here: null };
+  const sync: Sync = {
+    watchId,
+    number: nextNumber(),
+    place: 0,
+    awaiting: true,
+    kind: null,
+    planGivenUp: false,
+    here: null,
+  };
   current = sync;
   sync.here = await readHere();
   if (current !== sync) return;
@@ -269,8 +297,8 @@ function onHeld(message: WatchMessage): void {
 }
 
 function onMessage(message: WatchMessage): void {
-  if (message.k === 'held') onHeld(message);
-  else if (message.k === 'hello' && message.role === 'sections' && typeof message.w === 'string') {
+  if (message.k === 'held' || message.k === 'daysHeld') onHeld(message);
+  else if (message.k === 'hello' && typeof message.w === 'string') {
     void begin(message.w);
   }
 }
@@ -283,6 +311,8 @@ function followEngine(): void {
   followingEngine = true;
   engine.subscribe('detectionApplied', askBackgroundWatchSync);
   engine.subscribe('sections', askBackgroundWatchSync);
+  // A plan change that owes the watch something starts a sync once the field says hello.
+  engine.subscribe('calendar', () => void syncSectionsToWatch());
 }
 
 /**

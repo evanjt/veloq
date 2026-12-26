@@ -3,7 +3,7 @@ title: "Apple Health"
 description: "Wprowadzanie treningów i, jeśli zechcesz, samopoczucia z Apple Health na iPhonie."
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Dodaj Apple Health z listy **{{label sources.title}}** na stronie konta, przez *
 ## Samopoczucie to drugi przełącznik
 
 Treningi przychodzą ze źródłem. Samopoczucie, czyli tętno spoczynkowe, HRV, sen, waga i kroki, to przełącznik na stronie źródła, bo wielu ludzi już ma je z Garmina albo intervals.icu. Gdy jest włączony, Apple Health jest jednym ze źródeł, z których dzień samopoczucia może wziąć liczbę, w rankingu po intervals.icu, Garminie i Health Connect. [Która liczba wygrywa](../advanced/which-figure-wins/) ma kolejność.
+
+## Każdy odczyt to zadanie
+
+Dopóki Apple Health jest połączone, lista zadań w Synchronizacji i pobieraniu ma wiersz o nazwie Odczyt twoich danych zdrowotnych. Każdy odczyt to jedno uruchomienie w jej historii, z liczbą aktywności, które dodał, zmienił albo usunął. Jeśli część odczytu dotycząca samopoczucia zawiedzie po tym, jak treningi już przyszły, uruchomienie kończy się jako częściowo wykonane z podaniem powodu, a strona źródła pokazuje ten sam powód.
 
 ## Usuwanie treningu
 

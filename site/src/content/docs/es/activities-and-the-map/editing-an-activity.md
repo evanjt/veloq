@@ -3,10 +3,12 @@ title: Editar una actividad
 description: Cambiar el nombre, el deporte y el esfuerzo, añadir etiquetas, exportar, ocultar una del mapa de calor y qué se queda en tu teléfono.
 sidebar:
   order: 6
-translatedFrom: 140f79bb66b300c3dc635f25737a9b88f444b1d5
+translatedFrom: f172cea0b198402b0cb215bc0fb1505812fb0bcc
 claims:
   - says: Edit details changes the name, sport, description and effort, and the changes stay on the phone and are never sent to the source.
     proof: src/features/activity/lib/activityEdit.ts
+  - says: The edit sheet shows the day the activity was last edited, and lists each edit with what it was and who made it.
+    proof: src/features/activity/screens/ActivityEditSheet.tsx
   - says: A name takes up to 200 characters and a description up to 10,000.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity/edits.rs
   - says: A label takes up to 40 characters, an activity carries up to 20, and case does not matter.
@@ -30,6 +32,8 @@ Cambia el nombre, el deporte, la descripción y el esfuerzo, de 1 a 10. Un nombr
 Tus cambios se quedan en este teléfono. Sobreviven a una sincronización y nunca se devuelven a la fuente. Un campo que dejas igual que en la fuente sigue a la fuente, así que un cambio de nombre en intervals.icu aún llega a una actividad cuyo nombre no tocaste. **Restore original** deshace tu edición.
 
 {{walk activity-edit}}
+
+La hoja muestra el día en que cambiaste la actividad por última vez. Un deporte que fijó una serie de pesas emparejada queda marcado como **set by pairing**, para que veas que no fue elección tuya. Bajo el formulario, **Changes** lista cada edición con qué fue y quién la hizo: tú, un ordenador vinculado o un emparejamiento.
 
 ## Etiquetas
 

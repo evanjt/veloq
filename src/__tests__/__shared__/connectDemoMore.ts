@@ -400,6 +400,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     exerciseGroups: sets,
     strengthRecord: null,
     liftPairing: null,
+    watchQuestion: null,
     fitnessImpact: day
       ? {
           fitness: day.fitness,
@@ -451,6 +452,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     powerZoneSeconds: a.avgPower ? sumSeconds(powerBands(a)) : 0,
     ledgerChanges: [],
     routeChanges: [],
+    bestEfforts: [],
     changeState: 'unchanged',
     changedSectionCount: 0,
     intervalsId: a.id,
@@ -475,9 +477,15 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     replacedClimb: null,
     edits: {
       edited: { name: null, sport: null, description: null, rpe: null },
+      changes: [],
       source: { name: a.name, sport: a.sport.type, description: null, rpe: null },
+      editedAt: null,
+      joined: false,
     },
     labels: labelsOf(a),
+    planSteps: [],
+    planEntry: null,
+    planStay: null,
     imagerySharp: null,
     terrainPose: null,
     terrainPosePanel: null,
@@ -774,6 +782,7 @@ function performanceData(
         outsideDistanceBand: a.id === shortcutId,
         matchPercentage: 96,
         isRecord: false,
+        isRecentRecord: false,
         estimated: false,
         vamMPerH: null,
         verticalWPerKg: null,
@@ -888,6 +897,8 @@ function performanceData(
       }),
       forwardPr: bestOf(attempts),
       reversePr: null,
+      forwardPrIsRecent: false,
+      reversePrIsRecent: false,
       sectionDistance: distance,
     },
     performances: {
@@ -1221,7 +1232,6 @@ function activityPreview(a: DemoActivity): Result<'activity.preview'> {
     trainingLoad: a.load,
     hasGpsTrack: a.sport.gps,
     hasSamples: true,
-    trackWithoutTimes: false,
     fitSource: 'rebuilt',
     fitKeptFrom: null,
     track: track.length < 2 ? '' : encodeTrack(track.filter((_, at) => at % step === 0)),
@@ -1373,6 +1383,9 @@ function sectionHistory(index: number): Result<'section.history'> {
         kind: 'formed',
         details: null,
         geometryVersion: 1,
+        quietCount: 0,
+        quietFrom: null,
+        quietTo: null,
       },
       {
         id: index * 10 + 2,
@@ -1380,6 +1393,9 @@ function sectionHistory(index: number): Result<'section.history'> {
         kind: 'recut',
         details: sectionEventDetails({ version: 2, moved: false }),
         geometryVersion: 2,
+        quietCount: 0,
+        quietFrom: null,
+        quietTo: null,
       },
       {
         id: index * 10 + 3,
@@ -1393,6 +1409,9 @@ function sectionHistory(index: number): Result<'section.history'> {
           prDirection: 'forward',
         }),
         geometryVersion: 2,
+        quietCount: 0,
+        quietFrom: null,
+        quietTo: null,
       },
     ],
     geometryVersions: [
@@ -1483,7 +1502,10 @@ function sectionDetail(index: number): Result<'section.detail'> {
     historyCount: history.history.length,
     geometryVersions: history.geometryVersions,
     imagerySharp: null,
+    startReason: null,
+    endReason: null,
     pinnedVersion: null,
+    waiting: [],
     blocks: [
       { id: 'performance', shown: true, anchor: true, sportFamilies: [] },
       { id: 'calendar', shown: true, anchor: false, sportFamilies: [] },
@@ -1783,6 +1805,7 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
     lastDoneExercise: 1,
     pairedEventId: null,
     lineId: null,
+    planAnswer: null,
   };
 }
 
@@ -1996,6 +2019,7 @@ type ReceivedFacts = Pick<
   | 'madeElsewhere'
   | 'figures'
   | 'changes'
+  | 'changedHere'
 >;
 
 /** What an event the athlete made on the source carries beyond its name and figures, on one day. */
@@ -2026,6 +2050,7 @@ function receivedFacts(day: string, sourceCategory: string, takesActivity = true
       pair: takesActivity ? 'yes' : 'no',
       locked: null,
     },
+    changedHere: null,
   };
 }
 
@@ -2123,6 +2148,45 @@ function calendarEvents(): CalendarEvent[] {
   ];
 }
 
+const blankFigure = { kind: 'blank' as const, value: null, source: null, sets: [] };
+
+/** One figure of a demo row: blank when nothing gave it. */
+function figureOf(kind: 'seconds' | 'metres' | 'load', value: number | null | undefined) {
+  return value == null
+    ? blankFigure
+    : { kind, value, source: kind === 'load' ? 'intervals' : null, sets: [] };
+}
+
+/** The rows the engine reads for a demo pair: time, distance and load, planned beside done. */
+function besideOf(
+  event: ReturnType<typeof calendarEvents>[number] | undefined,
+  a: DemoActivity
+): Result<'calendar.screen'>['days'][number]['activities'][number]['beside'] {
+  if (!event) return null;
+  const row = (
+    kind: 'time' | 'distance' | 'load',
+    figure: 'seconds' | 'metres' | 'load',
+    planned: number | null,
+    done: number
+  ) => ({
+    kind,
+    category: null,
+    exerciseName: null,
+    label: '',
+    planned: figureOf(figure, planned),
+    done: figureOf(figure, done),
+  });
+  return {
+    showPlanned: true,
+    steps: [],
+    rows: [
+      row('time', 'seconds', event.movingTime, a.seconds),
+      row('distance', 'metres', event.distance, a.distance),
+      row('load', 'load', event.trainingLoad, a.load),
+    ],
+  };
+}
+
 /**
  * The demo library's calendar over every day it holds: each day's activities and planned events,
  * and each Monday-to-Sunday week with its totals against the week before. The scripted phone cuts
@@ -2164,6 +2228,10 @@ function calendarScreen(): Result<'calendar.screen'> {
         trainingLoad: a.load,
         hasTrack: a.sport.gps,
         plannedEventId: pairedWith.get(a.id) ?? null,
+        beside: besideOf(
+          events.find((event) => event.pairedActivityId === a.id),
+          a
+        ),
       })),
       events: events.filter((event) => event.day === date),
     };
@@ -2248,6 +2316,7 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
             text: '15m warm-up',
             durationSeconds: 900,
             distanceMetres: null,
+            ramp: null,
             targets: [],
           },
           {
@@ -2255,6 +2324,7 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
             text: '3x10m threshold',
             durationSeconds: 1_800,
             distanceMetres: null,
+            ramp: null,
             targets: [
               {
                 metric: 'power',
@@ -2270,6 +2340,7 @@ function plannedEvents(): Result<'insights.plannedEvents'> {
             text: '5m easy',
             durationSeconds: 300,
             distanceMetres: null,
+            ramp: null,
             targets: [],
           },
         ],
@@ -3039,7 +3110,7 @@ export function moreResults(
       eftp: { history: [], historyDays: [], changes: [], coverage: 'empty' },
       thresholdPaces: [],
       activityCoverage: 'loaded',
-      completeFrom: undefined,
+      completeFrom: null,
     },
     'section.rename': done,
     'section.removeName': done,
@@ -3071,13 +3142,17 @@ export function moreResults(
     'heatmap.setHiddenMany': done,
     'activity.setEdit': {
       edited: { name: null, sport: null, description: null, rpe: null },
+      changes: [],
       source: { name: null, sport: null, description: null, rpe: null },
+      editedAt: null,
+      joined: false,
     },
     'activity.setLabels': { changes: [] },
     'labels.rename': { activityIds: [] },
     'labels.remove': { activityIds: [] },
     'activity.readyMany': done,
     'activity.stopReadyMany': done,
+    'jobs.command': { done: true, reason: null },
     'detection.setEnabled': done,
     'detection.setStrictness': done,
     'detection.setSectionConfig': done,
@@ -3145,19 +3220,69 @@ export function moreResults(
     'views.reorder': done,
     'views.remove': done,
     'link.unlink': done,
-    'calendar.weekAdd': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
-    'calendar.weekEdit': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
-    'calendar.weekMove': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
-    'calendar.weekRemove': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
-    'calendar.weekFillAccept': { before: [], after: [], pairsBefore: [], pairsAfter: [] },
+    'calendar.weekAdd': {
+      before: [],
+      after: [],
+      pairsBefore: [],
+      pairsAfter: [],
+      standInsBefore: [],
+      standInsAfter: [],
+      sameBefore: [],
+      sameAfter: [],
+      resent: false,
+    },
+    'calendar.weekEdit': {
+      before: [],
+      after: [],
+      pairsBefore: [],
+      pairsAfter: [],
+      standInsBefore: [],
+      standInsAfter: [],
+      sameBefore: [],
+      sameAfter: [],
+      resent: false,
+    },
+    'calendar.weekMove': {
+      before: [],
+      after: [],
+      pairsBefore: [],
+      pairsAfter: [],
+      standInsBefore: [],
+      standInsAfter: [],
+      sameBefore: [],
+      sameAfter: [],
+      resent: false,
+    },
+    'calendar.weekRemove': {
+      before: [],
+      after: [],
+      pairsBefore: [],
+      pairsAfter: [],
+      standInsBefore: [],
+      standInsAfter: [],
+      sameBefore: [],
+      sameAfter: [],
+      resent: false,
+    },
+    'calendar.weekFillAccept': {
+      before: [],
+      after: [],
+      pairsBefore: [],
+      pairsAfter: [],
+      standInsBefore: [],
+      standInsAfter: [],
+      sameBefore: [],
+      sameAfter: [],
+      resent: false,
+    },
     'calendar.weekFillPreview': {
       fromWeek: '2026-01-05',
       fromEnd: '2026-01-11',
       fromActivities: false,
       lines: [],
       weeks: [
-        { week: '2026-01-05', planned: 2, done: 3 },
-        { week: '2025-12-29', planned: 0, done: 4 },
+        { week: '2026-01-05', planned: 2, done: 3, received: 0 },
+        { week: '2025-12-29', planned: 0, done: 4, received: 0 },
       ],
     },
     'calendar.fetchWindow': {

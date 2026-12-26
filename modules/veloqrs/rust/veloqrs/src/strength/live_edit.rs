@@ -37,8 +37,10 @@ use crate::strength::focus::last_done_exercise;
 use crate::strength::weight::{WeightUnit, step_sizes, step_weight_kg};
 
 mod from_rows;
+mod prepared;
 
 pub(crate) use from_rows::{inferred_rest, merged_lifts};
+pub(crate) use prepared::*;
 
 /// Why a live-session call did nothing.
 #[derive(Debug, PartialEq)]
@@ -449,6 +451,56 @@ impl StrengthSession {
         self.started_at.is_none()
     }
 
+    /// Whether every set holds a key of its own below the next key to give.
+    pub(crate) fn keys_given(&self) -> bool {
+        let mut seen = std::collections::HashSet::new();
+        self.exercises
+            .iter()
+            .flat_map(|found| found.sets.iter())
+            .all(|row| row.key > 0 && row.key < self.next_set_key && seen.insert(row.key))
+    }
+
+    /// Give every set with no key, or a key an earlier set already holds, the
+    /// next key, in the order the sets are stored. A copy of a set is stored
+    /// after it, so the copy takes the new key and the set keeps its own.
+    pub fn key_sets(&mut self) {
+        let highest = self
+            .exercises
+            .iter()
+            .flat_map(|found| found.sets.iter())
+            .map(|row| row.key)
+            .max()
+            .unwrap_or(0);
+        let mut next = self.next_set_key.max(highest + 1).max(1);
+        let mut seen = std::collections::HashSet::new();
+        for row in self
+            .exercises
+            .iter_mut()
+            .flat_map(|found| found.sets.iter_mut())
+        {
+            if row.key == 0 || !seen.insert(row.key) {
+                row.key = next;
+                seen.insert(next);
+                next += 1;
+            }
+        }
+        self.next_set_key = next;
+    }
+
+    /// The exercise and set the key names, wherever it sits now.
+    pub(crate) fn set_keyed(&self, key: u32) -> Option<(u32, u32)> {
+        if key == 0 {
+            return None;
+        }
+        self.exercises.iter().enumerate().find_map(|(e, found)| {
+            found
+                .sets
+                .iter()
+                .position(|row| row.key == key)
+                .map(|s| (e as u32, s as u32))
+        })
+    }
+
     pub(crate) fn first_undone(&self, exercise: usize, from: usize) -> Option<(u32, u32)> {
         let sets = &self.exercises.get(exercise)?.sets;
         (from..sets.len())
@@ -516,7 +568,7 @@ impl StrengthSession {
 
     /// Every set in the order the workout is done: an exercise's sets in turn,
     /// a group's by rounds from where its first member sits.
-    fn done_order(&self) -> Vec<(u32, u32)> {
+    pub(crate) fn done_order(&self) -> Vec<(u32, u32)> {
         let mut order = Vec::new();
         let mut walked = Vec::new();
         for (e, exercise) in self.exercises.iter().enumerate() {
@@ -754,6 +806,10 @@ impl StrengthSession {
         added.done = false;
         added.done_at = None;
         added.from_watch_file = false;
+        added.key = 0;
+        added.done_edited_at = None;
+        added.reps_edited_at = None;
+        added.weight_edited_at = None;
         self.exercises[exercise as usize].sets.insert(index, added);
         if self.current_exercise == Some(exercise)
             && let Some(current) = self.current_set
@@ -1244,6 +1300,54 @@ impl StrengthSession {
     /// Apply one edit and answer the indexes of the sets a value change carried
     /// to, empty for any other edit.
     pub(crate) fn apply(&mut self, edit: &LiveEdit, now: i64) -> Result<Vec<u32>, LiveError> {
+        let carried_to = self.apply_unstamped(edit, now)?;
+        self.stamp(edit, now);
+        self.key_sets();
+        Ok(carried_to)
+    }
+
+    /// Stamp the set an edit names with when the phone changed it. Only the set
+    /// the athlete touched is stamped: a value carried down is the plan.
+    fn stamp(&mut self, edit: &LiveEdit, now: i64) {
+        let (exercise, set) = match *edit {
+            LiveEdit::SetReps { exercise, set, .. }
+            | LiveEdit::StepReps { exercise, set, .. }
+            | LiveEdit::SetWeight { exercise, set, .. }
+            | LiveEdit::StepWeight { exercise, set, .. }
+            | LiveEdit::SetDuration { exercise, set, .. }
+            | LiveEdit::StepDuration { exercise, set, .. }
+            | LiveEdit::CompleteSet { exercise, set, .. }
+            | LiveEdit::ReopenSet { exercise, set } => (exercise, set),
+            _ => return,
+        };
+        let Some(row) = self
+            .exercises
+            .get_mut(exercise as usize)
+            .and_then(|found| found.sets.get_mut(set as usize))
+        else {
+            return;
+        };
+        match *edit {
+            LiveEdit::SetReps { .. } | LiveEdit::StepReps { .. } => row.reps_edited_at = Some(now),
+            // A hold's seconds are its count, which a watch corrects as reps.
+            LiveEdit::SetDuration { .. } | LiveEdit::StepDuration { .. } if row.reps.is_none() => {
+                row.reps_edited_at = Some(now);
+            }
+            LiveEdit::SetWeight { .. } | LiveEdit::StepWeight { .. } => {
+                row.weight_edited_at = Some(now);
+            }
+            LiveEdit::CompleteSet { done, .. } => {
+                row.done_edited_at = Some(now);
+                if done.is_some() {
+                    row.reps_edited_at = Some(now);
+                }
+            }
+            LiveEdit::ReopenSet { .. } => row.done_edited_at = Some(now),
+            _ => {}
+        }
+    }
+
+    fn apply_unstamped(&mut self, edit: &LiveEdit, now: i64) -> Result<Vec<u32>, LiveError> {
         Ok(match edit {
             LiveEdit::Begin => {
                 self.begin(now);
@@ -1392,106 +1496,4 @@ impl StrengthSession {
             }
         })
     }
-}
-
-/// The length of a set that is carried to a later session: only a timed set's, one with no
-/// reps on a hold or planned by time. A rep set's length is how long it took, which the next
-/// session measures for itself.
-pub(crate) fn carried_duration(
-    category: u16,
-    name: Option<u16>,
-    reps: Option<u32>,
-    duration: Option<f64>,
-    planned_by_time: bool,
-) -> Option<f64> {
-    duration.filter(|_| reps.is_none() && (planned_by_time || catalogue::is_hold(category, name)))
-}
-
-/// The sets of an exercise added from an earlier session, as planned sets when
-/// the session is still being prepared.
-pub(crate) fn prefilled_sets(
-    category: u16,
-    name: Option<u16>,
-    last: &LastTime,
-    preparing: bool,
-) -> Vec<SessionSet> {
-    last.sets
-        .iter()
-        .map(|set| {
-            let duration = carried_duration(category, name, set.reps, set.duration_secs, false);
-            SessionSet {
-                reps: set.reps,
-                weight_kg: set.weight_kg,
-                duration_secs: duration,
-                planned_reps: set.reps.filter(|_| preparing),
-                planned_weight_kg: set.weight_kg.filter(|_| preparing),
-                planned_duration_secs: duration.filter(|_| preparing),
-                ..SessionSet::default()
-            }
-        })
-        .collect()
-}
-
-/// A copy of a session to start from: every set as a planned set, none done,
-/// and nothing of the recording it came from.
-pub(crate) fn prepared_from(source: &StrengthSession, id: String, now: i64) -> StrengthSession {
-    let exercises = source
-        .exercises
-        .iter()
-        .map(|exercise| SessionExercise {
-            sets: exercise
-                .sets
-                .iter()
-                .map(|set| {
-                    let reps = set.reps.or(set.planned_reps);
-                    let weight = set.weight_kg.or(set.planned_weight_kg);
-                    let duration = carried_duration(
-                        exercise.exercise_category,
-                        exercise.exercise_name,
-                        reps,
-                        set.duration_secs.or(set.planned_duration_secs),
-                        set.planned_duration_secs.is_some(),
-                    );
-                    SessionSet {
-                        reps,
-                        weight_kg: weight,
-                        duration_secs: duration,
-                        side: set.side.clone(),
-                        warm_up: set.warm_up,
-                        planned_reps: reps,
-                        planned_weight_kg: weight,
-                        planned_duration_secs: duration,
-                        done: false,
-                        done_at: None,
-                        from_watch_file: false,
-                    }
-                })
-                .collect(),
-            ..exercise.clone()
-        })
-        .collect();
-    let mut session = StrengthSession {
-        id,
-        kind: SessionKind::Live,
-        name: None,
-        activity_key: None,
-        intervals_id: None,
-        started_at: None,
-        ended_at: None,
-        last_used_at: None,
-        created_at: now,
-        exercises,
-        groups: source.groups.clone(),
-        rests: Vec::new(),
-        current_exercise: None,
-        current_set: None,
-        rest_started_at: None,
-        rest_target_secs: None,
-        paired_event_id: None,
-        line_id: None,
-        heart_rate: Vec::new(),
-        notes: Vec::new(),
-    };
-    session.settle_position();
-    session
 }

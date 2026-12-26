@@ -3,7 +3,7 @@ title: Health Connect
 description: 通过 Health Connect 导入 Android 手机上各个应用的训练和健康数据。
 sidebar:
   order: 5
-translatedFrom: bca3fec3521cf8e0b85c7e3fb9baca57eb73fe46
+translatedFrom: 0824fc0c0f65880eb2a9f2b6297346ee99cad2bd
 claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ claims:
 ## 三十天，除非你允许更多
 
 默认情况下，Health Connect 共享最近 30 天。只要这是上限，数据源的页面就会这样说明。在手机的设置里允许读取过去的数据，再回到 Veloq，它会重新读取这项授权，更早的历史就会进来。
+
+## 每次读取都是一个任务
+
+Health Connect 连接期间，Sync and downloads 下的任务列表里有一行，叫 Reading your health data。每次读取是它历史里的一次运行，写明它新增、修改或移除了多少个活动。如果训练已经进来之后，读取中健康数据的部分失败了，这次运行会以部分完成结束并写明原因，数据源页面也会显示同样的原因。
 
 ## 删除一次训练
 

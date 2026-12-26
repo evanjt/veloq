@@ -74,7 +74,12 @@ tags:
     element: { id: "background-job-runs" }
     direction: DOWN
     timeout: 20000
-- tapOn: { id: "background-job-run-.*" }
+# The newest run may have changed nothing, so the run that names new sections is opened.
+- scrollUntilVisible:
+    element: { text: ".*[0-9]+ sections? new.*" }
+    direction: DOWN
+    timeout: 20000
+- tapOn: { text: ".*[0-9]+ sections? new.*" }
 - extendedWaitUntil:
     visible: { id: "job-run-screen" }
     timeout: 10000

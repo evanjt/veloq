@@ -3,7 +3,7 @@ title: Un premier tour d'horizon
 description: Les cinq onglets, ce qu'il y a dans chacun, et où se trouvent les réglages.
 sidebar:
   order: 4
-translatedFrom: f7fd3af31f2df2b0eb26414b9305e6c15b7ac4f3
+translatedFrom: fa62281cde224fa213e0a92ddd859caffb8d1345
 claims:
   - says: The app has five tabs, Feed, Map, Fitness, Insights and Settings.
     proof: src/shared/ui/BottomTabBar.tsx
@@ -13,6 +13,8 @@ claims:
     proof: src/features/maps/screens/MapScreen.tsx
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
@@ -37,7 +39,7 @@ Toutes tes activités sur une seule carte. Les points se regroupent quand ils so
 
 {{walk tab-fitness}}
 
-Quatre pages entre lesquelles tu glisses : **Fitness** (forme et fatigue dans le temps), **Calendar**, **Performance** (tes meilleurs efforts pour chaque durée) et **Trends**. Voir [la science de la forme](../../fitness/).
+Quatre pages entre lesquelles tu glisses : **Fitness** (forme et fatigue dans le temps), **Calendar**, **Performance** (tes meilleurs efforts pour chaque durée) et **Trends**. Voir [la science de la forme](../../fitness/). Une bibliothèque sans compte intervals.icu ni source de bien-être s'ouvre sur **Calendar**, qui n'a besoin ni de l'un ni de l'autre.
 
 ## {{label navigation.insights}}
 

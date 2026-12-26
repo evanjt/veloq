@@ -26,9 +26,11 @@ use crate::{
 };
 
 mod format;
+mod plan;
 mod storage;
 mod summary;
 mod types;
+pub use plan::*;
 pub use storage::*;
 pub use summary::*;
 pub use types::*;
@@ -37,7 +39,7 @@ pub use types::*;
 mod tests;
 
 /// Bumped when the shape changes, so a native can tell a snapshot it cannot read.
-pub const SCHEMA_VERSION: u32 = 18;
+pub const SCHEMA_VERSION: u32 = 19;
 
 /// Trailing wellness window the sparklines cover.
 pub const SPARKLINE_DAYS: u32 = 30;
@@ -247,6 +249,7 @@ pub fn compose(
             })
             .collect(),
         strength: compose_strength(data, ctx),
+        plan: None,
     }
 }
 

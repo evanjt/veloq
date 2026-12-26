@@ -328,6 +328,44 @@ pub fn covering_first_leg(conn: &Connection, identity: &RideIdentity) -> SqlResu
     Ok(legs.into_iter().next().map(|leg| leg.key))
 }
 
+/// The identity the stored row `key` is compared by, or none when the row
+/// holds no body. The distance is the body's own.
+pub fn identity_of(conn: &Connection, key: &str) -> SqlResult<Option<RideIdentity>> {
+    conn.prepare_cached(
+        "SELECT i.device_serial, i.created_unix, i.start_local, i.start_utc, i.sport,
+                i.elapsed_secs, COALESCE(i.multisport, 0),
+                CASE WHEN json_valid(b.raw)
+                     THEN CAST(json_extract(b.raw, '$.distance') AS REAL) END
+         FROM ride_identity i
+         JOIN activity_bodies b ON b.activity_id = i.activity_id
+         WHERE i.activity_id = ?1",
+    )?
+    .query_row(params![key], |row| {
+        Ok(RideIdentity {
+            device_serial: row.get::<_, Option<i64>>(0)?.map(|n| n as u64),
+            created_unix: row.get(1)?,
+            start_local: row.get(2)?,
+            start_utc: row.get(3)?,
+            sport: row.get::<_, Option<String>>(4)?.unwrap_or_default(),
+            elapsed_secs: row.get(5)?,
+            multisport: row.get(6)?,
+            distance_m: row.get(7)?,
+            zone_inferred: false,
+        })
+    })
+    .optional()
+}
+
+/// Every leg of the multisport ride `identity`, in start order, when the legs
+/// the library holds cover it. Empty for any other ride.
+pub fn covering_legs(conn: &Connection, identity: &RideIdentity) -> SqlResult<Vec<String>> {
+    let legs = held_legs(conn, identity)?;
+    if !legs_cover(identity, &legs) {
+        return Ok(Vec::new());
+    }
+    Ok(legs.into_iter().map(|leg| leg.key).collect())
+}
+
 /// Each stored multisport row the legs the library holds now cover, with its
 /// first leg: a race stored before its legs, whose row a leg's arrival leaves
 /// counting the event twice.

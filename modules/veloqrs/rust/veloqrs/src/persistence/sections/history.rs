@@ -87,6 +87,9 @@ pub const KIND_SUPERSEDED: &str = "superseded";
 /// different extent, so the PR is re-based on the current one.
 pub const KIND_PR_REBASED: &str = "pr_rebased";
 
+/// Not a stored kind: the history read's one entry for a run of quiet rows.
+pub const KIND_QUIET_REDRAWS: &str = "quiet_redraws";
+
 /// The user put a stored geometry version back and pinned it there.
 pub const KIND_REVERTED: &str = "reverted";
 
@@ -1223,11 +1226,13 @@ impl PersistentEngine {
 
     /// Drop the pin; the formerly pinned version becomes prunable on the
     /// next geometry write like any other.
+    #[doc(hidden)]
     pub fn unpin_section_geometry(&mut self, section_id: &str) -> rusqlite::Result<()> {
         self.db.execute(
             "DELETE FROM section_pins WHERE section_id = ?",
             params![section_id],
         )?;
+        super::waiting::clear_held(&self.db, section_id)?;
         Ok(())
     }
 
@@ -1304,6 +1309,7 @@ impl PersistentEngine {
             "DELETE FROM section_pins WHERE section_id = ?",
             params![section_id],
         );
+        let _ = super::waiting::clear_held(&self.db, section_id);
     }
 
     /// Copy every readable row a rebuild cannot re-derive out of a quarantined

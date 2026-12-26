@@ -402,6 +402,72 @@ pub async fn fetch_calendar_event(
     }
 }
 
+/// `POST /athlete/{id}/events/bulk?upsert=true`: each event made, or replaced
+/// where its external id is already there. `events` is the array the
+/// connector built. Answers `(id, start_date_local, body)` for each event the
+/// server answered.
+pub async fn upsert_calendar_events(
+    t: &Transport,
+    athlete_id: &str,
+    events: &serde_json::Value,
+    dispatch: impl Into<Dispatch>,
+) -> Result<Vec<(String, String, String)>, NetError> {
+    let bytes = t
+        .post_json(
+            &format!("/athlete/{}/events/bulk?upsert=true", athlete_id),
+            events,
+            dispatch,
+        )
+        .await?;
+    split_event_page(&bytes)
+}
+
+/// `PUT /athlete/{id}/events/{event_id}` with only the fields given, so every
+/// other field stays as the server holds it. Answers the event's body as it
+/// now stands, `None` when the source answers not found.
+pub async fn update_calendar_event(
+    t: &Transport,
+    athlete_id: &str,
+    event_id: &str,
+    fields: &serde_json::Value,
+    dispatch: impl Into<Dispatch>,
+) -> Result<Option<String>, NetError> {
+    match t
+        .put_json(
+            &format!("/athlete/{}/events/{}", athlete_id, event_id),
+            fields,
+            dispatch,
+        )
+        .await
+    {
+        Ok(bytes) => decode_body(bytes).map(Some),
+        Err(NetError::Http { status: 404, .. }) => Ok(None),
+        Err(e) => Err(e),
+    }
+}
+
+/// `DELETE /athlete/{id}/events/{event_id}`, that event alone. It never asks
+/// for `others`, so the events made with it stay, and there is no range
+/// delete. `false` when the source answers not found.
+pub async fn delete_calendar_event(
+    t: &Transport,
+    athlete_id: &str,
+    event_id: &str,
+    dispatch: impl Into<Dispatch>,
+) -> Result<bool, NetError> {
+    match t
+        .delete(
+            &format!("/athlete/{}/events/{}", athlete_id, event_id),
+            dispatch,
+        )
+        .await
+    {
+        Ok(_) => Ok(true),
+        Err(NetError::Http { status: 404, .. }) => Ok(false),
+        Err(e) => Err(e),
+    }
+}
+
 /// The fields the calendar index asks for. The end and category come back
 /// with the rest, though the index is judged by its start day alone, as the
 /// list is.

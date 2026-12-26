@@ -15,6 +15,9 @@ pub(super) struct PhaseClock {
     /// Whether the new catalogue has replaced the old one, so a failure from
     /// here on is not one that left the sections unchanged.
     applied: bool,
+    /// The time of each phase that has a run token, shared with the run's
+    /// guard so a failed run still writes what it timed.
+    timed: std::sync::Arc<std::sync::Mutex<Vec<(&'static str, u64)>>>,
 }
 
 impl PhaseClock {
@@ -25,7 +28,12 @@ impl PhaseClock {
             started: now,
             run_started: now,
             applied: false,
+            timed: Default::default(),
         }
+    }
+
+    pub(super) fn timed(&self) -> std::sync::Arc<std::sync::Mutex<Vec<(&'static str, u64)>>> {
+        self.timed.clone()
     }
 
     /// Close the phase in progress and open `next`.
@@ -48,11 +56,17 @@ impl PhaseClock {
         if self.phase == PHASE_IDLE {
             return;
         }
+        let millis = crate::elapsed_ms(self.started);
         info!(
             "veloqrs: [cutover] Phase {} took {}ms",
             self.phase.name(),
-            crate::elapsed_ms(self.started)
+            millis
         );
+        if let Some(token) = run_token(self.phase) {
+            let mut held = self.timed.lock().unwrap_or_else(|e| e.into_inner());
+            held.retain(|(noted, _)| *noted != token);
+            held.push((token, millis));
+        }
     }
 
     pub(super) fn mark_applied(&mut self) {
@@ -78,5 +92,17 @@ impl Drop for PhaseClock {
                 PHASE_FAILED
             });
         }
+    }
+}
+
+/// The run token a phase is written under. The draining and idle phases have
+/// none: they are waits, not work.
+fn run_token(phase: crate::ffi::FfiCutoverPhase) -> Option<&'static str> {
+    use super::{PHASE_ARCHIVING, PHASE_DETECTING, PHASE_DIFFING};
+    match phase {
+        p if p == PHASE_ARCHIVING => Some("writing"),
+        p if p == PHASE_DETECTING => Some("detection"),
+        p if p == PHASE_DIFFING => Some("rebuild"),
+        _ => None,
     }
 }

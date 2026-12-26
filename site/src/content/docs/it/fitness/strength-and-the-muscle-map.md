@@ -3,7 +3,7 @@ title: Forza e mappa muscolare
 description: Cosa mostra la scheda Strength, come leggere la mappa muscolare, l'equilibrio e la progressione, e come correggere una serie che l'orologio ha sbagliato.
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ Tocca un esercizio per vedere la tua serie migliore, il massimale stimato a una 
 ## Quando l'orologio ha sbagliato
 
 Apri l'attività, poi **{{label activityDetail.tabs.exercises}}**. Seleziona le serie nominate male, tocca **{{label strength.changeExercise}}** e scegli quella giusta. **{{label strength.revertCorrection}}** rimette tutto com'era.
+
+Su una seduta di forza registrata in Veloq con un orologio acceso accanto, una serie le cui ripetizioni o il cui peso differiscono dal file dell'orologio mostra sotto le cifre dell'orologio. Toccale per prenderle. Finché non lo fai, la serie tiene ciò che hai registrato.
 
 ## Attrezzatura
 

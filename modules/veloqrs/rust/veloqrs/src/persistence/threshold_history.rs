@@ -5,7 +5,7 @@
 //! snapshots already carry and stores nothing new. The figures the athlete set
 //! by hand, each from its own day, are answered by `sport_settings`.
 
-use rusqlite::{Connection, params};
+use rusqlite::{Connection, OptionalExtension, params};
 
 use crate::persistence::fitness::derivations::pooled::{SYNC_PACE_WINDOW_DAYS, ftp_trend_over};
 use crate::persistence::screens::THRESHOLD_SPORTS;
@@ -99,6 +99,14 @@ fn body_number(path: &str) -> String {
     )
 }
 
+/// The figures a body carries, in the order `Scored::figures` holds them, with
+/// the body path each is read from.
+const FIGURES: [(FfiThresholdField, &str); 3] = [
+    (FfiThresholdField::Ftp, "icu_ftp"),
+    (FfiThresholdField::ThresholdHr, "lthr"),
+    (FfiThresholdField::MaxHr, "athlete_max_hr"),
+];
+
 /// A stored activity's sport and the figures its body carries.
 struct Scored {
     activity_id: String,
@@ -115,9 +123,9 @@ fn scored_figures(conn: &Connection, until: i64) -> rusqlite::Result<Vec<Scored>
                 {}, {}, {}
          FROM activity_bodies WHERE date <= ?1
          ORDER BY date ASC, activity_id ASC",
-        body_number("icu_ftp"),
-        body_number("lthr"),
-        body_number("athlete_max_hr"),
+        body_number(FIGURES[0].1),
+        body_number(FIGURES[1].1),
+        body_number(FIGURES[2].1),
     ))?;
     let rows = stmt.query_map(params![until], |row| {
         Ok(Scored {
@@ -135,19 +143,14 @@ fn sport_lanes(conn: &Connection, window: Window) -> Vec<FfiSportThresholdHistor
         log::warn!("veloqrs: [threshold_history] activity read failed: {e}");
         Vec::new()
     });
-    const FIELDS: [FfiThresholdField; 3] = [
-        FfiThresholdField::Ftp,
-        FfiThresholdField::ThresholdHr,
-        FfiThresholdField::MaxHr,
-    ];
     THRESHOLD_SPORTS
         .iter()
         .map(|sport| {
             let family = crate::sport::family_of(sport);
-            let lanes = FIELDS
+            let lanes = FIGURES
                 .iter()
                 .enumerate()
-                .map(|(slot, field)| {
+                .map(|(slot, (field, _))| {
                     let readings: Vec<Reading> = rows
                         .iter()
                         .filter(|row| family.contains(&row.sport.as_str()))
@@ -168,6 +171,85 @@ fn sport_lanes(conn: &Connection, window: Window) -> Vec<FfiSportThresholdHistor
             }
         })
         .collect()
+}
+
+/// A figure an activity was scored against, and the reading before it.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiScoredAgainst {
+    pub field: FfiThresholdField,
+    pub before: f64,
+    pub after: f64,
+}
+
+/// What one activity was scored against that differs from the last earlier
+/// reading of the same figure in its sport family.
+///
+/// Reads the activity's own body and, for each figure it carries, the newest
+/// earlier reading, so it never parses the library. Readings order as the full
+/// read orders them (date, then id) and a figure with no earlier reading or no
+/// change answers nothing.
+pub(crate) fn scored_against(conn: &Connection, activity_id: &str) -> Vec<FfiScoredAgainst> {
+    scored_against_read(conn, activity_id).unwrap_or_else(|e| {
+        log::warn!("veloqrs: [threshold_history] scored-against read failed: {e}");
+        Vec::new()
+    })
+}
+
+fn scored_against_read(
+    conn: &Connection,
+    activity_id: &str,
+) -> rusqlite::Result<Vec<FfiScoredAgainst>> {
+    let own = conn
+        .prepare_cached(&format!(
+            "SELECT date, json_extract(raw, '$.type'), {}, {}, {}
+             FROM activity_bodies WHERE activity_id = ?1",
+            body_number(FIGURES[0].1),
+            body_number(FIGURES[1].1),
+            body_number(FIGURES[2].1),
+        ))?
+        .query_row(params![activity_id], |row| {
+            Ok((
+                row.get::<_, i64>(0)?,
+                row.get::<_, Option<String>>(1)?.unwrap_or_default(),
+                [row.get(2)?, row.get(3)?, row.get(4)?],
+            ))
+        })
+        .optional()?;
+    let Some((date, sport, figures)) = own else {
+        return Ok(Vec::new());
+    };
+    let figures: [Option<f64>; 3] = figures;
+    let in_a_lane = THRESHOLD_SPORTS
+        .iter()
+        .any(|lane| crate::sport::family_of(lane).contains(&sport.as_str()));
+    if !in_a_lane {
+        return Ok(Vec::new());
+    }
+    let family = crate::sport::sql_list(&crate::sport::family_of(&sport));
+    let mut out = Vec::new();
+    for (slot, (field, path)) in FIGURES.iter().enumerate() {
+        let Some(after) = figures[slot] else { continue };
+        let value = body_number(path);
+        let before: Option<f64> = conn
+            .prepare_cached(&format!(
+                "SELECT {value} AS v FROM activity_bodies
+                 WHERE (date < ?1 OR (date = ?1 AND activity_id < ?2))
+                   AND json_extract(raw, '$.type') IN ({family})
+                   AND v IS NOT NULL
+                 ORDER BY date DESC, activity_id DESC LIMIT 1"
+            ))?
+            .query_row(params![date, activity_id], |row| row.get(0))
+            .optional()?;
+        if let Some(before) = before.filter(|before| *before != after) {
+            out.push(FfiScoredAgainst {
+                field: *field,
+                before,
+                after,
+            });
+        }
+    }
+    Ok(out)
 }
 
 /// The day the first stored wellness row falls on, which is how far back

@@ -258,12 +258,42 @@ function strength(sample) {
   return b;
 }
 
+/**
+ * The Plan widget at four by two: the sample's first three days, each with its first entry. The
+ * day words are the phone's and no sample can carry them, so a row names its entry alone. A
+ * sample with no plan keeps the layout's own face, the widget's name.
+ */
+function plan(sample) {
+  const b = binding();
+  const days = sample.plan?.days ?? [];
+  if (days.length === 0) {
+    for (let i = 0; i < 3; i++) b.gone.add(`plan_row${i}`);
+    b.line('plan_updated', sample.display?.demoLabel);
+    return b;
+  }
+  b.gone.add('plan_message');
+  for (let i = 0; i < 3; i++) {
+    const first = days[i]?.entries?.[0];
+    b.gone.add(`plan_day${i}`);
+    b.gone.add(`plan_more${i}`);
+    if (!first) {
+      b.set(`plan_row${i}`, 'visibility', 'invisible');
+      continue;
+    }
+    b.line(`plan_entry${i}`, [first.name, first.time].filter(Boolean).join(' · '));
+  }
+  // The Plan widget has no refresh control, so only the sample's label goes under it.
+  b.line('plan_updated', sample.display?.demoLabel);
+  return b;
+}
+
 /** Each preview: the layout it is written from, the name it is written to, and its binding. */
 const PREVIEWS = [
   { layout: 'widget_medium', preview: 'widget_preview_summary', bind: summary },
   { layout: 'widget_activity_medium', preview: 'widget_preview_activity', bind: activity },
   { layout: 'widget_insights', preview: 'widget_preview_insights', bind: insights },
   { layout: 'widget_strength', preview: 'widget_preview_strength', bind: strength },
+  { layout: 'widget_plan', preview: 'widget_preview_plan', bind: plan },
 ];
 
 /** A layout file's root element, without the declaration, the comments before it or the namespace. */

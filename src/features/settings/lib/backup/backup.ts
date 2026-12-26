@@ -64,7 +64,7 @@ import {
   MIRRORED_PREFERENCE_KEYS,
 } from '@/shared/storage/settingsRegistry';
 import { plainPath } from '@/shared/native/plainPath';
-import { clearLastChange } from '@/features/plan/lib/lastChange';
+import { clearLastChange } from '@/features/plan';
 import { requestDeviceApproval } from '../deviceApproval';
 
 const log = debug.create('Backup');

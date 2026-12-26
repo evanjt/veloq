@@ -32,6 +32,9 @@ export function useSectionHistory(
         kind: e.kind,
         details: e.details ?? undefined,
         geometryVersion: e.geometryVersion == null ? null : Number(e.geometryVersion),
+        quietCount: e.quietCount,
+        quietFrom: e.quietFrom ?? undefined,
+        quietTo: e.quietTo ?? undefined,
       }))
       .reverse();
   }, [sectionId, read]);

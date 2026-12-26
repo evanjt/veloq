@@ -3,7 +3,7 @@ title: 关联发送的内容
 description: 手机和电脑之间传输什么，途中的每个辅助服务能看到什么，以及一台已关联的设备被允许做什么。
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -65,7 +65,7 @@ Connect 没有保存你资料库的服务器。页面、`veloq` 命令和 Python
 
 已关联的浏览器保存着它自己的副本，即使 Veloq 没有打开，也可以请手机发送有变化的内容。这是通过推送实现的，在关联持续期间，服务端的 worker 保存着唤醒密钥和手机的推送令牌。它限制每个关联每分钟两次静默唤醒、每小时六次，以及每天一次可见唤醒，也就是一条你点一下的通知。一次推送最多等手机一分钟。
 
-手机会回应几秒钟，而且只读取。写入需要 Veloq 在你面前，因为经过关联做出的更改应该是你能看到的。手机锁屏时的写入会被拒绝，页面会提示在手机上打开 Veloq。
+手机会回应几秒钟，而且只读取。写入需要 Veloq 在你面前，因为经过关联做出的更改应该是你能看到的。手机锁屏时的写入会被拒绝，页面会提示在手机上打开 Veloq。电脑连接期间，手机屏幕会保持常亮。
 
 ## 已关联的设备可以做什么
 

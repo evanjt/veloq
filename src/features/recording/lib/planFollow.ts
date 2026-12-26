@@ -16,7 +16,7 @@ import { formatDurationHuman } from '@/shared/format/format';
  * convert a relative target by. This is the shape a recording freezes, so a
  * backup written by an earlier build reads back.
  */
-interface StepTarget {
+export interface StepTarget {
   metric: 'power' | 'hr' | 'pace';
   low: number;
   high: number;
@@ -31,13 +31,23 @@ export interface PlanLine {
   /** A prescribed distance. Any duration beside it is an estimate, not a countdown. */
   distanceMetres?: number;
   targets?: StepTarget[];
+  /** A ramp's targets run from `low` at the start of the step to `high` at its end. */
+  ramp?: boolean;
+}
+
+/** When one step of the plan began and ended, on the clock the follow runs on. */
+interface StepMark {
+  index: number;
+  startedAt: number;
+  endedAt: number;
 }
 
 /**
  * Progress through the plan. Every time is a reading of the clock the caller
  * follows on: the wall clock for a strength session, the recording's moving
  * clock for a ride or run, so a pause never counts. A distance is the recorded
- * distance, null where there is none to read.
+ * distance, null where there is none to read. `log` holds every step that has
+ * ended, in order, so the saved activity can say where each one was.
  */
 export interface FollowState {
   lines: readonly PlanLine[];
@@ -46,6 +56,7 @@ export interface FollowState {
   lineStartedAt: number;
   lineStartDistance: number | null;
   finishedAt: number | null;
+  log: readonly StepMark[];
 }
 
 const METRICS: Record<FfiTargetMetric, StepTarget['metric']> = {
@@ -53,6 +64,31 @@ const METRICS: Record<FfiTargetMetric, StepTarget['metric']> = {
   [FfiTargetMetric.HeartRate]: 'hr',
   [FfiTargetMetric.Pace]: 'pace',
 };
+
+const FFI_METRICS: Record<StepTarget['metric'], FfiTargetMetric> = {
+  power: FfiTargetMetric.Power,
+  hr: FfiTargetMetric.HeartRate,
+  pace: FfiTargetMetric.Pace,
+};
+
+/** A followed step's target in the shape the engine keeps it. */
+export function ffiStepTarget(t: StepTarget): FfiStepTarget {
+  return {
+    metric: FFI_METRICS[t.metric],
+    low: t.low,
+    high: t.high,
+    units: t.units,
+    ...(t.absolute
+      ? {
+          absolute: {
+            low: t.absolute.low,
+            high: t.absolute.high,
+            units: t.absolute.units === 'W' ? FfiAbsoluteUnits.Watts : FfiAbsoluteUnits.Bpm,
+          },
+        }
+      : {}),
+  };
+}
 
 function stepTarget(t: FfiStepTarget): StepTarget {
   const out: StepTarget = { metric: METRICS[t.metric], low: t.low, high: t.high, units: t.units };
@@ -74,6 +110,7 @@ export function planLine(line: FfiPlanLine): PlanLine {
     durationSeconds: line.durationSeconds ?? null,
     ...(line.distanceMetres != null ? { distanceMetres: line.distanceMetres } : {}),
     ...(line.targets.length ? { targets: line.targets.map(stepTarget) } : {}),
+    ...(line.ramp ? { ramp: true } : {}),
   };
 }
 
@@ -109,6 +146,11 @@ export function formatTarget(t: StepTarget): string {
   return `${text} (${targetRange(t.absolute.low, t.absolute.high)} ${t.absolute.units})`;
 }
 
+/** A target the engine kept, in the units the plan supplied it in. */
+export function formatFfiTarget(t: FfiStepTarget): string {
+  return formatTarget(stepTarget(t));
+}
+
 /** A plan line's duration as the screen shows it, in the locale's units. */
 export function formatLineDuration(seconds: number): string {
   return formatDurationHuman(seconds);
@@ -138,12 +180,43 @@ export function startFollow(
     lineStartedAt: now,
     lineStartDistance: distance,
     finishedAt: lines.length === 0 ? now : null,
+    log: [],
   };
 }
 
 function next(state: FollowState, at: number, distance: number | null): FollowState {
-  if (state.index + 1 >= state.lines.length) return { ...state, finishedAt: at };
-  return { ...state, index: state.index + 1, lineStartedAt: at, lineStartDistance: distance };
+  const log = [
+    ...state.log,
+    {
+      index: state.index,
+      startedAt: state.lineStartedAt,
+      endedAt: Math.max(state.lineStartedAt, at),
+    },
+  ];
+  if (state.index + 1 >= state.lines.length) return { ...state, finishedAt: at, log };
+  return { ...state, index: state.index + 1, lineStartedAt: at, lineStartDistance: distance, log };
+}
+
+/** One step of the plan with its times on the follow clock, null where it never began or ended. */
+export interface StepSpan {
+  line: PlanLine;
+  startedAt: number | null;
+  endedAt: number | null;
+}
+
+/**
+ * Every step of the plan in order with the times the log holds. The step under way has its start
+ * and no end, since the recording's own end closes it, and a step never reached has neither.
+ */
+export function stepSpans(state: FollowState): StepSpan[] {
+  return state.lines.map((line, index) => {
+    const mark = state.log.find((m) => m.index === index);
+    if (mark) return { line, startedAt: mark.startedAt, endedAt: mark.endedAt };
+    if (state.finishedAt == null && index === state.index) {
+      return { line, startedAt: state.lineStartedAt, endedAt: null };
+    }
+    return { line, startedAt: null, endedAt: null };
+  });
 }
 
 /** The athlete ticked the current line off. */
@@ -212,6 +285,58 @@ export function remainingMetres(state: FollowState, distance: number | null): nu
   return Math.max(0, from + metres - distance);
 }
 
+/**
+ * How far through the current step the recording is, 0 to 1, read as the step is
+ * prescribed: by distance where it has one, else by the moving clock. Null when there is
+ * nothing to read, so a step set by neither waits.
+ */
+function progressThrough(
+  state: FollowState,
+  line: PlanLine,
+  now: number,
+  distance: number | null
+): number | null {
+  let fraction: number | null = null;
+  if (line.distanceMetres != null) {
+    if (distance != null && state.lineStartDistance != null) {
+      fraction = (distance - state.lineStartDistance) / line.distanceMetres;
+    }
+  } else if (line.durationSeconds != null) {
+    fraction = (now - state.lineStartedAt) / (line.durationSeconds * 1000);
+  }
+  return fraction == null ? null : Math.min(1, Math.max(0, fraction));
+}
+
+/** A ramp's target at `fraction` of the way from its start to its end, held at one value. */
+function targetAt(target: StepTarget, fraction: number): StepTarget {
+  const value = Math.round(target.low + (target.high - target.low) * fraction);
+  const out: StepTarget = { ...target, low: value, high: value };
+  if (target.absolute) {
+    const { low, high } = target.absolute;
+    const absolute = Math.round(low + (high - low) * fraction);
+    out.absolute = { ...target.absolute, low: absolute, high: absolute };
+  }
+  return out;
+}
+
+/**
+ * The targets the athlete holds now. A ramp reads the target it has reached, so the
+ * athlete sees what to hold at this point. A range, or a ramp with no progress to read,
+ * reads as the plan wrote it. `now` is on the same clock as the state.
+ */
+export function targetsNow(
+  state: FollowState,
+  now: number,
+  distance: number | null = null
+): StepTarget[] {
+  const line = state.lines[state.index];
+  if (!line?.targets) return [];
+  if (!line.ramp || state.finishedAt != null) return [...line.targets];
+  const fraction = progressThrough(state, line, now, distance);
+  if (fraction == null) return [...line.targets];
+  return line.targets.map((target) => targetAt(target, fraction));
+}
+
 /** The lines of a planned workout, null when the event has nothing to follow. */
 export function followablePlan(
   events: readonly FfiPlannedEvent[],
@@ -260,6 +385,19 @@ function isBlock(value: unknown): value is FfiStepBlock {
   );
 }
 
+function isMark(value: unknown, lines: number): value is StepMark {
+  if (!value || typeof value !== 'object') return false;
+  const m = value as Record<string, unknown>;
+  return (
+    typeof m.index === 'number' &&
+    Number.isInteger(m.index) &&
+    m.index >= 0 &&
+    m.index < lines &&
+    finite(m.startedAt) != null &&
+    finite(m.endedAt) != null
+  );
+}
+
 function isLine(value: unknown): value is PlanLine {
   if (!value || typeof value !== 'object') return false;
   const l = value as Record<string, unknown>;
@@ -290,6 +428,10 @@ export function readWorkoutFollow(value: unknown): WorkoutFollow | null {
   if (f.lineStartDistance !== null && finite(f.lineStartDistance) == null) return null;
   if (f.finishedAt !== null && finite(f.finishedAt) == null) return null;
   const bar = Array.isArray(w.bar) && w.bar.every(isBlock) ? (w.bar as FfiStepBlock[]) : [];
+  // A backup from before the log, or one whose log does not read, follows on with none.
+  const count = f.lines.length;
+  const log =
+    Array.isArray(f.log) && f.log.every((m) => isMark(m, count)) ? (f.log as StepMark[]) : [];
   return {
     name: w.name,
     bar,
@@ -300,6 +442,7 @@ export function readWorkoutFollow(value: unknown): WorkoutFollow | null {
       lineStartedAt: f.lineStartedAt as number,
       lineStartDistance: f.lineStartDistance as number | null,
       finishedAt: f.finishedAt as number | null,
+      log,
     },
   };
 }

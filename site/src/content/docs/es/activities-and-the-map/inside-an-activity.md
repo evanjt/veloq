@@ -3,7 +3,7 @@ title: Dentro de una actividad
 description: El mapa detrás de la hoja, las pestañas, las tarjetas de datos y de dónde sale cada cifra.
 sidebar:
   order: 4
-translatedFrom: 07b8343571ac2826c4b171c13dbf20924cb44351
+translatedFrom: fb03e07363bdcaddef42eaf1b1edc093a7e2e8da
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -13,6 +13,8 @@ claims:
     proof: src/features/maps/components/DetailMapLayers.tsx
   - says: Colour by gradient uses steps at 2, 5 and 10 percent, not a smooth ramp.
     proof: src/features/maps/lib/divergingStep.ts
+  - says: The overflow menu in the header holds Edit this screen once the charts have blocks to arrange, as the section, route and fitness screens do.
+    proof: src/features/activity/components/ActivityOverflowMenu.tsx
   - says: The stat cards are load, power, heart rate, cadence, speed, new ground, energy and conditions, and a card whose stream is already drawn as a lane is left out.
     proof: src/features/activity/lib/statListLayout.ts
   - says: When critical speed moves, the pace card of that run or swim gives the step, as the power card does for an eFTP step.
@@ -23,8 +25,12 @@ claims:
     proof: src/features/activity/components/ActivityPlaces.tsx
   - says: intervals.icu reads as checked on the day its whole list last named the activity, uploaded on the day it read an upload back, and no longer there from the day the activity left its list.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#activity_places
+  - says: Under the places the list shows a Changes group of what Veloq recorded about the activity, a day's repeats of one figure folded into the first value before and the last after, and says none have been recorded when it holds none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#changes_read
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
+  - says: An activity recorded from a followed plan shows, on its charts tab, one row a step with what it planned and what was done, its time and the plain average in each target's measure, and a step after the end reads Not reached. An activity that kept no step log lists its paired entry's planned steps on their own, and its laps are never lined up with them.
+    proof: src/features/activity/components/ActivityPlanSteps.tsx#ActivityPlanSteps
   - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
     proof: src/features/activity/components/stats/useActivityStats.ts
 ---
@@ -40,6 +46,8 @@ El recorrido está en el mapa y encima hay una hoja. La hoja descansa en tres al
 {{walk activity-sheet}}
 
 En una tableta, o en una ventana lo bastante ancha, la hoja va junto al mapa en vez de encima.
+
+Los tres puntos de la cabecera contienen las acciones de la actividad. **{{label layout.editTitle}}** abre el editor de los gráficos, las tarjetas de datos y las zonas, una vez que los gráficos tienen bloques que ordenar. Consulta [hacer tuyas las pantallas](../making-the-screens-yours/).
 
 ## Los botones del mapa
 
@@ -61,7 +69,7 @@ El estilo, el 3D o la cámara con los que dejes una actividad se guardan para es
 - **{{label activityDetail.tabs.charts}}** siempre está. Mira [leer los gráficos](../reading-the-charts/).
 - **Ejercicios** es la primera pestaña en una sesión de fuerza.
 - **Largos** es para una natación en piscina: una tabla por estilo y cada largo.
-- **{{label activityDetail.tabs.route}}** compara esta actividad con tus otras en la misma ruta, o dice que todavía no hay coincidencia.
+- **{{label activityDetail.tabs.route}}** compara esta actividad con tus otras en la misma ruta, o dice que todavía no hay coincidencia. Bajo ella, **{{label routeHistory.changesTitle}}** lista cada cambio de una ruta que nombra esta actividad, como unirse a una ruta o moverse la ruta de la que se trazó, con la coincidencia cuando se unió. Una ruta que luego se fusionó sigue listando sus cambios. Toca uno para abrirlo en el historial de esa ruta.
 - **{{label activityDetail.tabs.sections}}** tiene una tarjeta por cada sección que cruza la actividad, cada una con un pequeño gráfico de tus tiempos. La línea de arriba cuenta los récords, más rápidos y más lentos, y luego dice cuántas secciones cambiaron, que ninguna cambió o que aún está comprobando. Toca una tarjeta una vez para marcarla en el mapa y otra vez para abrirla. Desliza una para quitarla de esta actividad, con opción de deshacer. Cuando el trazado de una sección se recortó de nuevo o su récord se movió en torno a esta actividad, su tarjeta lo dice en una línea bajo el gráfico. Toca la línea para abrir el historial de esa sección en esa entrada. Debajo de las tarjetas, **{{label sectionHistory.changesTitle}}** guarda los cambios que no tienen tarjeta arriba, como una sección que ya no existe, con el motivo y el récord. Dice dónde estaba la actividad en torno al cambio, nunca que lo causó.
 
 Las pestañas de ruta y secciones aparecen en actividades con GPS, y solo con la coincidencia de rutas activada. Mira [rutas y secciones](../../routes-and-sections/).
@@ -69,6 +77,12 @@ Las pestañas de ruta y secciones aparecen en actividades con GPS, y solo con la
 ## Por qué recibiste una notificación
 
 Una actividad que produjo una notificación muestra, bajo las tarjetas de datos de su pestaña de gráficos, **{{label activity.notificationClaim.title}}**. Contiene la notificación tal como se envió y las cifras con las que se juzgó: tu tiempo en una sección frente al tiempo a batir, o los vatios de un escalón de umbral. Si la coincidencia de ruta no se había resuelto cuando se envió la notificación, lo dice. Una actividad que no produjo ninguna no muestra nada.
+
+## El plan que seguía
+
+Una actividad que Veloq grabó mientras seguía un plan muestra **{{label activityDetail.planSteps.title}}** en su pestaña de gráficos, una fila por paso en el orden del plan. **{{label activityDetail.planSteps.planned}}** es el tiempo o la distancia del paso y su objetivo tal como lo escribió el plan. **{{label activityDetail.planSteps.done}}** es lo que duró el paso y el promedio simple del flujo en la medida del objetivo: vatios, frecuencia cardíaca o ritmo. Un paso al que la grabación no llegó dice **{{label activityDetail.planSteps.notReached}}**. Nada se puntúa, se marca ni se colorea.
+
+Solo una grabación que siguió sus pasos sabe dónde estaba cada uno. Cualquier otra actividad que tenga una entrada del plan con pasos muestra una segunda lista **{{label activityDetail.planSteps.title}}** con solo los pasos planificados de la entrada, con el tiempo o la distancia de cada uno, y sus vueltas se quedan en su propia lista. Ninguna fila une un paso con una vuelta, aunque los conteos coincidan.
 
 ## Tarjetas de datos
 
@@ -84,18 +98,27 @@ Algunas dicen de dónde vienen:
 
 ## Dónde está
 
-Al pie de la primera pestaña, los gráficos o los ejercicios de una sesión de pesas, hay una fila: **{{label activity.places.title}}**. Dice **{{label activity.places.thisPhone}}** y cada servicio que guarda la actividad, o lo único que merece una mirada, como **{{label activity.places.status.notUploaded}}**. Tócala para ver la historia completa.
+Al pie de la primera pestaña, los gráficos o los ejercicios de una sesión de pesas, hay una fila: **{{label activity.places.title}}**. Dice **{{label activity.places.thisPhone}}** y cada servicio que guarda la actividad, o lo único que merece una mirada, como **{{label activity.places.status.notUploaded}}**.
+
+{{walk activity-places-row}}
+
+Tócala para ver la historia completa.
+
+{{walk activity-places-sheet}}
 
 La lista tiene una línea por lugar, y cada lugar afirma solo lo que Veloq vio:
 
 - **{{label activity.places.onThisPhone}}** es tu biblioteca. Dice cuándo se conserva el archivo original, y cuándo grabó Veloq la actividad por su cuenta.
 - **intervals.icu** figura como comprobada el día en que su lista completa nombró la actividad por última vez, como subida el día en que leyó de vuelta una subida, o como ya no está desde el día en que Veloq notó que salió de la lista. Una copia en otra cuenta no dice nada sobre el presente.
 - **Garmin** se lee el día en que Veloq lo leyó. Una actividad que intervals.icu recibió de Garmin dice que vino de Garmin, lo que no es lo mismo que estar en Garmin hoy.
+- **{{label activity.places.watch.name}}** es un reloj Garmin con cable, leído el día en que Veloq lo leyó, o ahora mismo mientras está conectado. Mira [Un reloj Garmin con cable](../../sources/garmin-watch-cable/).
 - **Health Connect**, **Apple Health** y **{{label activity.places.files}}** dicen cuándo se leyeron.
 
 Bajo cada lugar está lo que aportó, como el mapa, los gráficos, las vueltas o las series. Un lugar que no aportó nada no figura con nada, así que la frecuencia cardíaca solo se nombra cuando se registró una fuente para ella.
 
-Desde la lista puedes abrir la actividad en intervals.icu, subir o reintentar una grabación que hizo Veloq, conectar Garmin o desemparejar una sesión de pesas.
+Bajo los lugares, **{{label activity.places.changes.title}}** lista lo que Veloq notó que cambió, lo más nuevo primero, cada uno con su día y su motivo. Una cifra que se movió muestra el valor anterior y el nuevo, y dice si intervals.icu envió un valor nuevo, Veloq lo midió otra vez o un archivo unido dio un registro más completo. Una fuente que la actividad dejó dice por qué la actividad se quedó. Varios cambios de una misma cifra en un día se muestran como una sola línea. Sin nada registrado, el grupo dice **{{label activity.places.changes.none}}**, lo cual no afirma que nunca haya cambiado nada.
+
+Desde la lista puedes abrir la actividad en intervals.icu, subir o reintentar una grabación que hizo Veloq, conectar Garmin o desemparejar una sesión de pesas. Cualquier actividad cuyo archivo Veloq conservó, una importación incluida, también puede subir a intervals.icu, y volver a subir cuando intervals.icu ya no la tiene. Nada sube hasta que tocas.
 
 Si no se pudo leer una parte de la actividad, un aviso dice cuál, el recorrido o los flujos.
 

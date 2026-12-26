@@ -54,6 +54,7 @@ fn grouping(engine: &mut PersistentEngine) -> Vec<Vec<String>> {
 
 #[test]
 fn tightening_the_strictness_regroups_without_an_intervening_import() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine(&dir);
 
@@ -71,6 +72,7 @@ fn tightening_the_strictness_regroups_without_an_intervening_import() {
 
 #[test]
 fn a_changed_strictness_marks_the_grouping_for_recompute() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().expect("tempdir");
     let mut engine = engine(&dir);
     let _ = grouping(&mut engine);
@@ -92,6 +94,7 @@ fn together(grouping: &[Vec<String>], a: &str, b: &str) -> bool {
 
 #[test]
 fn a_strictness_change_survives_a_restart_before_any_regroup() {
+    let _serial_state = crate::serial_state();
     let dir = TempDir::new().expect("tempdir");
     {
         let mut engine = engine(&dir);

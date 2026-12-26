@@ -3,7 +3,7 @@ title: "Pliki i całe eksporty"
 description: "Wprowadzanie plików aktywności, folderów, archiwów i eksportu całego konta do Veloq oraz co jest pomijane."
 sidebar:
   order: 1
-translatedFrom: 64f4776454ecc78eab4cc6b3d9b953f9ef847701
+translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -27,7 +27,7 @@ Pliki to jedyne źródło, które nie potrzebuje konta. Wprowadzasz to, co już 
 
 {{walk settings-import}}
 
-Ekran jest w Ustawieniach, w grupie **{{label settings.groupKeeps}}**, i otwiera się jako **{{label importCollection.title}}**. Plik udostępniony Veloq z innej aplikacji albo w nim otwarty idzie tą samą drogą.
+Ekran jest w Ustawieniach, w grupie **{{label settings.groupKeeps}}**, i otwiera się jako **{{label importCollection.title}}**. Plik udostępniony Veloq z innej aplikacji albo w nim otwarty idzie tą samą drogą. Pliki skopiowane z zegarka Garmin na kablu idą tą samą drogą: zobacz [Zegarek Garmin na kablu](../garmin-watch-cable/).
 
 ## Eksport całego konta
 

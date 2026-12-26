@@ -514,6 +514,7 @@ pub(super) async fn swap_recorded(
     let id = activity_id.clone();
     let result = match how {
         SwapHow::Undo => swap_off_thread(activity_id, crate::net::garmin_swap::undo).await,
+        SwapHow::Update => swap_off_thread(activity_id, crate::net::garmin_swap::update).await,
         _ => swap_off_thread(activity_id, crate::net::garmin_swap::replace).await,
     };
     crate::net::garmin_swap::record_swap_run(install, started_at, how, &[(id, result.outcome)]);

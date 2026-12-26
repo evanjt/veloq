@@ -3,7 +3,7 @@ title: Apple Health
 description: Workouts und, wenn du willst, Wellness aus Apple Health auf einem iPhone holen.
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Füge Apple Health aus der Liste **{{label sources.title}}** auf deiner Kontosei
 ## Wellness ist ein zweiter Schalter
 
 Workouts kommen mit der Quelle. Wellness, also Ruheherzfrequenz, HRV, Schlaf, Körpergewicht und Schritte, ist ein Schalter auf der Seite der Quelle, denn viele bekommen diese Werte schon von Garmin oder intervals.icu. Ist er an, ist Apple Health eine der Quellen, aus denen ein Wellness-Tag einen Wert nehmen kann, gereiht nach intervals.icu, Garmin und Health Connect. [Welcher Wert gewinnt](../advanced/which-figure-wins/) nennt die Reihenfolge.
+
+## Jedes Lesen ist eine Aufgabe
+
+Solange Apple Health verbunden ist, hat die Aufgabenliste unter „Synchronisierung und Downloads“ eine Zeile namens „Gesundheitsdaten werden gelesen“. Jedes Lesen ist ein Lauf in ihrem Verlauf, mit der Zahl der Aktivitäten, die es hinzugefügt, geändert oder entfernt hat. Scheitert der Wellness-Teil eines Lesens, nachdem die Workouts schon da sind, endet der Lauf als teilweise erledigt, mit seinem Grund, und die Seite der Quelle zeigt denselben Grund.
 
 ## Ein Workout löschen
 

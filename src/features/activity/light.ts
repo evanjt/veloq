@@ -10,3 +10,4 @@ export { useActivityPreview } from './hooks/useActivityPreview';
 export { CARD_HEIGHT, CARD_MARGIN } from './lib/cardLayout';
 export { garminAutoSwapStoppedNotice } from './lib/garminSwapNotice';
 export type { WellnessData } from './types';
+export { planStepLines } from './lib/planStepRows';

@@ -3,7 +3,7 @@ title: 五分钟了解备份与隐私
 description: 备份在应用里的哪个位置，它最先要的恢复密钥，以及备份会去哪里。
 sidebar:
   order: 2
-translatedFrom: 4a1396b6c2133aa7fdb14281b4e6eb68d7c7f0b7
+translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope
@@ -15,6 +15,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
   - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
+  - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
+    proof: src/features/settings/components/backup/CatchUpSection.tsx
 ---
 
 在设置里打开 **{{label backup.title}}**。
@@ -34,6 +36,10 @@ claims:
 备份只去你指定的地方：这部设备、一个文件夹、一台 WebDAV 或 Nextcloud 服务器，或者 Google Drive。在 iPhone 上还有 iCloud Drive，只放名称、路段和设置，因为 Apple 不允许把健康和健身数据放进 iCloud。
 
 要记住的是设备上的那份副本。在 iPhone 上它保存在应用内部，所以卸载 Veloq 就会把它删掉，把它带到新 iPhone 上的是 iPhone 自己的备份。在 Android 上默认位置是 Documents/Veloq，卸载后还在，但手机丢了就没了，而且 Android 手机上的东西不会自动搬到新手机。文件夹、服务器或 Drive 才能在手机丢失后留下来，所以请添加一个。Drive 只在 Android 上有，它的备份没法在 iPhone 上恢复，所以如果你可能换平台，请选文件夹或服务器。
+
+## 追赶进度
+
+从 0.5 版起，Veloq 会把每项活动的原始文件保存在你的手机上，所以你的资料库由你自己来备份。文件还没到齐时，**{{label backup.catchUpTitle}}** 会说明这一点，并给出速度。它们在后台一次来几个，其他事情都不用等它们。
 
 ## 先做好这两件事
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, ScrollView, StyleSheet } from 'react-native';
+import { Platform, StyleSheet } from 'react-native';
 import {
   act,
   fireEvent,
@@ -25,8 +25,7 @@ import {
   releaseSensors,
   requestBlePermissions,
 } from '@/features/sensors/lib/sensorManager';
-import { FfiWeekPlanKind, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
-import { plannedEvent } from '../__shared__/plannedEvent';
+import { FfiPlanOwner, FfiStartableGroup, type FfiStartableEntry } from 'veloqrs';
 import RecordingScreen from '@/app/recording/[type]';
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
@@ -77,8 +76,7 @@ jest.mock('@/shared/native/engine', () =>
       isEngineReady: () => true,
       getEngine: () => ({
         getSetting: (key: string) => (key === '__library_id' ? 'lib-9' : undefined),
-        getPlannedEvents: () => mockEvents,
-        getWeekPlan: () => mockLines,
+        startableEntries: () => mockEntries,
         getNearbyPlaces: () => [],
         getRecordScreenData: () => undefined,
         getLiveFocusState: () => mockStrengthFocus,
@@ -345,17 +343,28 @@ type Listener = (payload?: unknown) => void;
 
 const mockListeners: Record<string, Listener[]> = {};
 
-let mockEvents: FfiPlannedEvent[] = [];
-let mockLines: FfiWeekPlanLine[] = [];
+let mockEntries: FfiStartableEntry[] = [];
 
 const mockOpenedSheets: { route: string; input: unknown; settle: (result: unknown) => void }[] = [];
 
-const planned = plannedEvent({
-  id: 77,
-  day: '2026-01-02',
+/** An entry as the engine's startable read returns it. */
+function startable(fields: Partial<FfiStartableEntry> & Pick<FfiStartableEntry, 'key'>) {
+  return {
+    group: FfiStartableGroup.Today,
+    owner: FfiPlanOwner.Source,
+    name: '',
+    sport: 'Ride',
+    bar: [],
+    ...fields,
+  } as FfiStartableEntry;
+}
+
+const planned = startable({
+  key: '77',
+  eventId: 77,
   name: 'Threshold 3 x 4 min',
   sport: 'Run',
-  movingTime: 2400,
+  plannedSeconds: 2400,
 });
 
 const askRequested = () => (Notifications.requestPermissionsAsync as jest.Mock).mock.calls.length;
@@ -428,8 +437,7 @@ describe('recordEntryScreen', () => {
     });
     mockOpenedSheets.length = 0;
     for (const key of Object.keys(mockListeners)) delete mockListeners[key];
-    mockEvents = [];
-    mockLines = [];
+    mockEntries = [];
     useRecordingStore.getState().reset();
     useRecordingPreferences.setState({
       isLoaded: true,
@@ -578,84 +586,84 @@ describe('recordEntryScreen', () => {
   });
 
   describe("the athlete's own lines", () => {
-    const weekLine = (patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine =>
-      ({
-        id: 'line-1',
-        activityIds: [],
-        week: '2026-01-05',
-        day: null,
+    const weekLine = () =>
+      startable({
+        key: 'line-1',
+        owner: FfiPlanOwner.Athlete,
+        group: FfiStartableGroup.AnyDay,
+        name: 'Easy run',
         sport: 'Run',
-        text: 'Easy run',
-        kind: FfiWeekPlanKind.Session,
-        position: 0,
-        createdAt: 0,
-        updatedAt: 0,
-        ...patch,
-      }) as FfiWeekPlanLine;
+      });
 
     it('starts a line with its key and no paired event', async () => {
-      mockLines = [weekLine({})];
+      mockEntries = [weekLine()];
       await render(<RecordScreen />);
 
-      await fireEvent.press(screen.getByTestId('record-line-start-line-1'));
+      await fireEvent.press(screen.getByTestId('record-entry-start-line-1'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/Run?from=entry&lineId=line-1');
     });
 
     it('lists a source workout beside a line, each starting by its own key', async () => {
-      mockEvents = [planned];
-      mockLines = [weekLine({})];
+      mockEntries = [planned, weekLine()];
       await render(<RecordScreen />);
 
-      expect(screen.getByTestId('record-event-77')).toBeTruthy();
-      expect(screen.getByTestId('record-line-line-1')).toBeTruthy();
-      await fireEvent.press(screen.getByTestId('record-event-start-77'));
+      expect(screen.getByTestId('record-entry-77')).toBeTruthy();
+      expect(screen.getByTestId('record-entry-line-1')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('record-entry-start-77'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/Run?from=entry&pairedEventId=77');
     });
 
+    // The engine leaves out an entry an activity answered, so a saved ride reads the list again.
     it('does not offer a line already recorded from', async () => {
-      mockLines = [weekLine({ activityIds: ['i1'] })];
+      mockEntries = [weekLine()];
       await render(<RecordScreen />);
+      expect(screen.getByTestId('record-entry-line-1')).toBeTruthy();
 
-      expect(screen.queryByTestId('record-line-line-1')).toBeNull();
+      mockEntries = [];
+      await act(() => {
+        for (const listener of mockListeners.activities ?? []) listener();
+      });
+
+      expect(screen.queryByTestId('record-entry-line-1')).toBeNull();
     });
   });
 
   describe("today's planned workout", () => {
     it('follows a planned workout on the armed route with its event', async () => {
-      mockEvents = [planned];
+      mockEntries = [planned];
       await render(<RecordScreen />);
 
-      await fireEvent.press(screen.getByTestId('record-event-start-77'));
+      await fireEvent.press(screen.getByTestId('record-entry-start-77'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/Run?from=entry&pairedEventId=77');
     });
 
     vaultIt('starts the sport tapped in the plan family, with the plan attached', async () => {
       useRecordingPreferences.setState({ recentActivityTypes: ['Ride', 'Treadmill'] });
-      mockEvents = [planned];
+      mockEntries = [planned];
       await render(<RecordScreen />);
 
       await fireEvent.press(screen.getByTestId('record-type-Treadmill'));
-      await fireEvent.press(screen.getByTestId('record-event-start-77'));
+      await fireEvent.press(screen.getByTestId('record-entry-start-77'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/Treadmill?from=entry&pairedEventId=77');
     });
 
     vaultIt('names the sport it starts in the spoken label of Start with plan', async () => {
       useRecordingPreferences.setState({ recentActivityTypes: ['Ride', 'Treadmill'] });
-      mockEvents = [planned];
+      mockEntries = [planned];
       await render(<RecordScreen />);
 
       await fireEvent.press(screen.getByTestId('record-type-Treadmill'));
-      expect(screen.getByTestId('record-event-start-77').props.accessibilityLabel).toContain(
+      expect(screen.getByTestId('record-entry-start-77').props.accessibilityLabel).toContain(
         'Treadmill'
       );
     });
 
     it('puts Start with plan under the title at large text', async () => {
       mockFontScale = 2;
-      mockEvents = [planned];
+      mockEntries = [planned];
       try {
         await render(<RecordScreen />);
-        const row = screen.getByTestId('record-event-77');
+        const row = screen.getByTestId('record-entry-77');
 
         expect(StyleSheet.flatten(row.props.style)?.flexDirection).not.toBe('row');
       } finally {
@@ -664,30 +672,30 @@ describe('recordEntryScreen', () => {
     });
 
     it('keeps Start with plan beside the title at the default size', async () => {
-      mockEvents = [planned];
+      mockEntries = [planned];
       await render(<RecordScreen />);
 
       expect(
-        StyleSheet.flatten(screen.getByTestId('record-event-77').props.style)?.flexDirection
+        StyleSheet.flatten(screen.getByTestId('record-entry-77').props.style)?.flexDirection
       ).toBe('row');
     });
 
     it('starts nothing when the row itself is pressed', async () => {
-      mockEvents = [planned];
+      mockEntries = [planned];
       await render(<RecordScreen />);
 
-      await fireEvent.press(screen.getByTestId('record-event-77'));
+      await fireEvent.press(screen.getByTestId('record-entry-77'));
       expect(replaceTo).not.toHaveBeenCalled();
     });
 
     it('draws the step bar with one block per entry of the event bar', async () => {
-      mockEvents = [
-        plannedEvent({
-          id: 77,
-          day: '2026-01-02',
+      mockEntries = [
+        startable({
+          key: '77',
+          eventId: 77,
           name: 'Threshold 3 x 4 min',
           sport: 'Run',
-          movingTime: 2400,
+          plannedSeconds: 2400,
           bar: [
             { seconds: 600, rest: false, zone: 2 },
             { seconds: 240, rest: false, zone: 4 },
@@ -697,21 +705,21 @@ describe('recordEntryScreen', () => {
       ];
       await render(<RecordScreen />);
 
-      const bar = within(screen.getByTestId('record-event-77')).getByTestId('workout-step-bar');
+      const bar = within(screen.getByTestId('record-entry-77')).getByTestId('workout-step-bar');
       expect(bar.children).toHaveLength(3);
     });
 
     it('drops the stored workout when a source is removed and the engine stops offering it', async () => {
-      mockEvents = [planned];
+      mockEntries = [planned];
       await render(<RecordScreen />);
-      expect(screen.getByTestId('record-event-77')).toBeTruthy();
+      expect(screen.getByTestId('record-entry-77')).toBeTruthy();
 
-      mockEvents = [];
+      mockEntries = [];
       await act(() => {
         for (const listener of mockListeners.settings ?? []) listener();
       });
 
-      expect(screen.queryByTestId('record-event-77')).toBeNull();
+      expect(screen.queryByTestId('record-entry-77')).toBeNull();
     });
   });
 

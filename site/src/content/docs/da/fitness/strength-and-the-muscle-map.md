@@ -3,7 +3,7 @@ title: Styrke og muskelkortet
 description: Hvad fanen Styrke viser, hvordan du læser muskelkortet, balance og progression, og hvordan du retter et sæt, som uret tog fejl af.
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ Tryk på en øvelse for at se dit bedste sæt, din estimerede 1RM, dit bedste vo
 ## Når uret tog fejl
 
 Åbn aktiviteten og derefter **{{label activityDetail.tabs.exercises}}**. Vælg de sæt, der fik det forkerte navn, tryk på **{{label strength.changeExercise}}** og vælg den rigtige. **{{label strength.revertCorrection}}** sætter det tilbage.
+
+På et løft, du optog i Veloq med et ur kørende ved siden af, viser et sæt, hvis gentagelser eller vægt afviger fra urets fil, urets tal under sig. Tryk på dem for at tage dem. Indtil du gør det, beholder sættet det, du loggede.
 
 ## Udstyr
 

@@ -3,7 +3,7 @@ title: Cosa invia il collegamento
 description: Cosa passa tra il telefono e un computer, cosa può vedere ogni aiutante lungo la strada, e cosa può fare un dispositivo collegato.
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -65,7 +65,7 @@ Un telefono e un computer sulla stessa rete possono connettersi senza passare da
 
 Un browser collegato tiene una sua copia e può chiedere al telefono di inviare ciò che è cambiato anche quando Veloq non è aperta. Questo è un push, e il worker tiene la chiave di risveglio e il token push del telefono finché dura il collegamento. Limita un collegamento a due risvegli silenziosi al minuto e sei all'ora, e a un risveglio visibile, una notifica che tocchi, al giorno. Un push aspetta il telefono al massimo un minuto.
 
-Il telefono risponde per qualche secondo, e solo in lettura. Le scritture richiedono Veloq davanti a te, perché una modifica sul collegamento dovrebbe essere una che puoi vedere. Una scrittura a telefono bloccato viene rifiutata, e la pagina dice di aprire Veloq sul telefono.
+Il telefono risponde per qualche secondo, e solo in lettura. Le scritture richiedono Veloq davanti a te, perché una modifica sul collegamento dovrebbe essere una che puoi vedere. Una scrittura a telefono bloccato viene rifiutata, e la pagina dice di aprire Veloq sul telefono. Mentre un computer è collegato, lo schermo del telefono resta acceso.
 
 ## Cosa può fare un dispositivo collegato
 

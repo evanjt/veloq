@@ -67,6 +67,10 @@ struct Fake {
     pair_answer: FfiCallKind,
     /// Each pairing sent: the activity and the planned event.
     paired: Mutex<Vec<(String, i64)>>,
+    /// The lift intervals.icu holds over the phone's, `None` for none.
+    watch_copy: Mutex<Option<String>>,
+    /// How many times the day was listed for an overlapping lift.
+    overlap_looks: Mutex<usize>,
 }
 
 impl Fake {
@@ -118,6 +122,8 @@ impl Fake {
             described: Mutex::new(Vec::new()),
             pair_answer: FfiCallKind::Ok,
             paired: Mutex::new(Vec::new()),
+            watch_copy: Mutex::new(None),
+            overlap_looks: Mutex::new(0),
         }
     }
 
@@ -236,6 +242,16 @@ impl Uplink for Fake {
         }
         let found = landed_match(external_id, manual, &self.server.lock().unwrap());
         answer(FfiCallKind::Ok, found.as_deref(), None)
+    }
+
+    fn find_overlapping_lift(
+        &self,
+        _ride: &FfiRecordingEntry,
+        _wall: (i64, i64),
+    ) -> FfiCallOutcome {
+        *self.overlap_looks.lock().unwrap() += 1;
+        let copy = self.watch_copy.lock().unwrap().clone();
+        answer(FfiCallKind::Ok, copy.as_deref(), None)
     }
 
     fn send_rpe(&self, _athlete: Option<&str>, intervals_id: &str, rpe: u32) -> FfiCallOutcome {
@@ -2031,6 +2047,7 @@ fn a_recorded_strength_session_keeps_its_own_sets_when_the_upload_lands() {
             line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
+            next_set_key: 0,
         })
         .unwrap()
     })
@@ -2143,6 +2160,7 @@ fn corrected_landed_lift(dir: &tempfile::TempDir, account: &str) {
             line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
+            next_set_key: 0,
         })
         .unwrap();
         e.db.execute(
@@ -2887,6 +2905,7 @@ fn finished_strength_session(key: &str) -> crate::persistence::strength_sessions
         line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
+        next_set_key: 0,
     }
 }
 
@@ -3763,4 +3782,104 @@ fn a_kept_original_is_sent_on_request_and_again_only_once_intervals_icu_lost_it(
     assert_eq!(*again.sent_bytes.lock().unwrap(), vec![Some(fit)]);
     assert_eq!(live_intervals_ref_of(&key).as_deref(), Some("i78"));
     passes_send_nothing("the second upload is sent once");
+}
+
+const DAY_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// A followed lift saved by hand: its row exists and its upload waits a day
+/// past the lift's end, as the save leaves it.
+fn insert_followed(entry: &FfiRecordingEntry) {
+    insert(entry);
+    with_persistent_engine(|e| {
+        let key = crate::persistence::ride_uploads::UploadKey::new(
+            &crate::persistence::recordings::provisional_activity_id(&entry.id),
+            "intervals",
+            ATHLETE,
+        );
+        crate::persistence::ride_uploads::set_hold(&e.db, &key, NOW + DAY_MS).unwrap();
+    })
+    .unwrap();
+}
+
+/// Scenario: a lift a watch followed is saved by hand, then the watch's copy
+/// arrives through intervals.icu and joins the lift's row.
+/// Expected behaviour: nothing is sent while the copy is awaited, and nothing
+/// is sent once it has joined, even after the hold's day has passed.
+#[test]
+fn a_followed_lift_is_not_sent_when_the_watch_copy_arrives() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_followed_copy_arrives.db");
+    insert_followed(&ride(&dir, "r1", 1_000));
+    let fake = Fake::answering(vec![landed("i9")]);
+
+    drain(&fake, &now);
+    assert!(fake.sent().is_empty(), "sent while the copy was awaited");
+    assert_eq!(
+        with_persistent_engine(
+            |e| crate::persistence::recordings::pooled::next_due_at(&e.db).unwrap()
+        )
+        .unwrap(),
+        Some(NOW + DAY_MS),
+        "the schedule wakes for the end of the wait"
+    );
+
+    with_persistent_engine(|e| {
+        let key = "local-recording-r1";
+        e.db.execute(
+            "INSERT OR IGNORE INTO activity_bodies (activity_id, date, raw) VALUES ('i200', 0, '{}')",
+            [],
+        )
+        .unwrap();
+        crate::persistence::ride_sources::link_intervals(&e.db, "i200", "i200", 1).unwrap();
+        crate::persistence::ride_uploads::settle_on_join(&e.db, key, "i200", 5).unwrap();
+        e.db.execute(
+            "UPDATE recordings SET engine_activity_id = 'i200' WHERE id = 'r1'",
+            [],
+        )
+        .unwrap();
+    })
+    .unwrap();
+    drain(&fake, &|| NOW + 2 * DAY_MS);
+
+    assert!(fake.sent().is_empty(), "the joined lift was sent");
+    assert_eq!(row("r1").upload_status, "uploaded");
+}
+
+/// Scenario: the app opens a week after a followed lift, and intervals.icu
+/// lists the watch's copy, which has not synced yet.
+/// Expected behaviour: nothing is sent and the upload closes under the copy.
+#[test]
+fn a_followed_lift_is_not_sent_when_a_copy_is_listed_a_week_later() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_followed_copy_listed.db");
+    insert_followed(&ride(&dir, "r1", 1_000));
+    let fake = Fake::answering(vec![landed("i9")]);
+    *fake.watch_copy.lock().unwrap() = Some("i77".to_string());
+
+    drain(&fake, &|| NOW + 7 * DAY_MS);
+
+    assert!(fake.sent().is_empty(), "the phone's file went up");
+    assert_eq!(*fake.overlap_looks.lock().unwrap(), 1);
+    assert_eq!(row("r1").upload_status, "uploaded");
+}
+
+/// Scenario: the same week later with no copy listed, then another lift.
+/// Expected behaviour: the lift is sent once after one look, and the next
+/// followed lift goes with no hold until a copy next arrives.
+#[test]
+fn a_followed_lift_with_no_copy_is_sent_once_and_the_next_goes_at_once() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("upload_followed_no_copy.db");
+    insert_followed(&ride(&dir, "r1", 1_000));
+    let fake = Fake::answering(vec![landed("i9"), landed("i10")]);
+
+    drain(&fake, &|| NOW + 7 * DAY_MS);
+    drain(&fake, &|| NOW + 7 * DAY_MS);
+
+    assert_eq!(fake.sent(), vec!["r1"], "sent once");
+    assert_eq!(*fake.overlap_looks.lock().unwrap(), 1);
+    assert!(
+        with_persistent_engine(|e| crate::persistence::ride_uploads::hold_lapsed(&e.db).unwrap())
+            .unwrap()
+    );
 }

@@ -706,6 +706,7 @@ const ALLOWED: &[Allowed] = &[
     ("job_run_items", ROWS, RAN_HERE),
     ("job_run_log", "finished_at", RAN_HERE),
     ("job_run_log", "started_at", RAN_HERE),
+    ("job_run_log", "phases", RAN_HERE),
     ("library_events", ROWS, RAN_HERE),
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
@@ -854,6 +855,7 @@ fn round_trip(replayed: &[Upstream]) {
     let mut found = BTreeSet::new();
     let mut gone_with_the_rides = 0;
     let mut census_read_again = 0;
+    let mut calendar_indexed_again = 0;
     for difference in row_differences(&source, &restored, &|_| true) {
         // The upstream rows the read named are checked above; the shown day of a
         // date only one of them gave goes with it, whole when nothing else
@@ -889,6 +891,17 @@ fn round_trip(replayed: &[Upstream]) {
             census_read_again += 1;
             continue;
         }
+        // When this device last indexed the athlete's whole calendar, which
+        // the sync after the restore indexes again.
+        if difference.difference.table == "settings"
+            && difference.difference.column == "value"
+            && difference
+                .line
+                .contains(&format!("text \"{}\"", super::calendar_store::COVERAGE_KEY))
+        {
+            calendar_indexed_again += 1;
+            continue;
+        }
         if difference
             .held
             .iter()
@@ -907,6 +920,10 @@ fn round_trip(replayed: &[Upstream]) {
     assert_eq!(
         census_read_again, 1,
         "the sync after the restore did not read the whole list again"
+    );
+    assert_eq!(
+        calendar_indexed_again, 1,
+        "the sync after the restore did not index the calendar again"
     );
     let allowed: BTreeSet<Difference> = ALLOWED
         .iter()

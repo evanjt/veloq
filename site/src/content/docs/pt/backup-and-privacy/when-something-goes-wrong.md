@@ -3,7 +3,7 @@ title: Quando algo dá errado
 description: O que significam as mensagens de backup e restauração, e o que fazer em cada caso.
 sidebar:
   order: 8
-translatedFrom: 162f04c2b51ce0c73daea7ec3fa9dbe238b85830
+translatedFrom: 7b6635bd70463dba5a1b765c50c1e8dc372394dc
 claims:
   - says: A failed backup says why on the Backup & restore screen, with the time of the last failed attempt.
     proof: src/features/settings/lib/backup/backupFailure.ts
@@ -36,7 +36,7 @@ Abra **{{label backup.title}}**. Uma falha aparece no destino que falhou, com o 
 
 **O servidor não respondeu** e **O Veloq não conseguiu alcançar o servidor** não são culpa sua e não pedem nada de você. O Veloq tenta de novo mais tarde. O mesmo vale para um backup que ele gravou mas não conseguiu reler para conferir.
 
-Uma queda curta não aparece. Se um destino não responde há três dias ou mais, a tela de backup e restauração o cita numa linha própria com o dia em que ele respondeu pela última vez, e a falha aparece nesse destino. A linha de cima cita só os lugares que guardam a cópia mais recente. Quando o destino volta a responder, a linha dele e a falha somem.
+Uma queda curta não aparece. Se um destino não responde há três dias ou mais, a tela de backup e restauração o cita numa linha própria com o dia em que ele respondeu pela última vez, e a falha aparece nesse destino. A linha de cima cita só os lugares que guardam a cópia mais recente. Quando o destino volta a responder, a linha dele e a falha somem. A linha de backup na tela de tarefas em segundo plano dá a mesma resposta: ela espera enquanto uma cópia está devida e só precisa de você numa falha que esta tela nomeia.
 
 ## Uma restauração não deu certo
 

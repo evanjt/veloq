@@ -220,7 +220,8 @@ fn stores_of(job: BackgroundJob) -> &'static [Store] {
         | BackgroundJob::GpxExport
         | BackgroundJob::ActivityFigures
         | BackgroundJob::LibraryCopy
-        | BackgroundJob::GarminSwap => &[],
+        | BackgroundJob::GarminSwap
+        | BackgroundJob::PlanExchange => &[],
     }
 }
 
@@ -494,6 +495,17 @@ fn sources_of(job: BackgroundJob, windowed: bool) -> Vec<Source> {
         };
         sources.push(source);
     }
+    if super::job_skips::leaves_alone(job) {
+        // What the athlete left alone under the job is no failure of it.
+        for source in &mut sources {
+            source.sql = format!(
+                "SELECT id, t1, t2 FROM ({}) WHERE NOT EXISTS (
+                     SELECT 1 FROM job_skips js WHERE js.job = '{}' AND js.subject = id)",
+                source.sql,
+                job.token()
+            );
+        }
+    }
     sources
 }
 
@@ -506,10 +518,52 @@ struct GivenUpRide {
     started_at: String,
 }
 
+/// Whether a failure of `job` stands for the subject `subject`, one the
+/// athlete left alone standing no more.
+pub(crate) fn stands(conn: &Connection, job: BackgroundJob, subject: &str) -> SqlResult<bool> {
+    if garmin_given_up(conn, job, false)?
+        .iter()
+        .any(|ride| ride.id == subject)
+    {
+        return Ok(true);
+    }
+    let sources = sources_of(job, false);
+    if sources.is_empty() {
+        return Ok(false);
+    }
+    let union = sources
+        .iter()
+        .map(|source| format!("SELECT id FROM ({})", source.sql))
+        .collect::<Vec<_>>()
+        .join(" UNION ");
+    conn.query_row(
+        &format!("SELECT EXISTS (SELECT 1 FROM ({union}) WHERE id = ?3)"),
+        params![None::<i64>, None::<i64>, subject],
+        |row| row.get(0),
+    )
+}
+
 /// The Garmin rides a pull gave up on, from its setting, which holds the
 /// pull's own short list and no row per activity, each with the cause kept
 /// beside it. A ride given up before the causes were kept has none.
 fn garmin_given_up(
+    conn: &Connection,
+    job: BackgroundJob,
+    windowed: bool,
+) -> SqlResult<Vec<GivenUpRide>> {
+    let mut rides = garmin_given_up_all(conn, job, windowed)?;
+    if !rides.is_empty() && super::job_skips::leaves_alone(job) {
+        // A ride the athlete left alone is no failure of the pull.
+        let left: std::collections::HashSet<String> = super::job_skips::left_alone(conn, job)?
+            .into_iter()
+            .collect();
+        rides.retain(|ride| !left.contains(&ride.id));
+    }
+    Ok(rides)
+}
+
+/// Every ride the pull gave up on, the ones left alone included.
+fn garmin_given_up_all(
     conn: &Connection,
     job: BackgroundJob,
     windowed: bool,
@@ -826,40 +880,118 @@ pub fn job_failure_activities(
     note_rows(page.len());
     page.into_iter()
         .map(|(id, start)| match kind {
-            SubjectKind::File => Ok(FfiFailedActivity {
-                name: id.rsplit(['/', '\\']).next().unwrap_or(&id).to_string(),
-                activity_id: id,
-                kind: FfiFailedKind::File,
-                start_date_local: String::new(),
-                sport: String::new(),
-            }),
-            SubjectKind::Activity => {
-                // A body is read for the rows of this page only; an activity
-                // with none, as a recording not yet stored, takes the
-                // recording's name.
-                let (name, sport) = conn
-                    .query_row(
-                        "SELECT COALESCE(
-                                    (SELECT json_extract(b.raw, '$.name') FROM activity_bodies b
-                                     WHERE b.activity_id = ?1 AND json_valid(b.raw)),
-                                    (SELECT r.name FROM recordings r
-                                     WHERE r.engine_activity_id = ?1 OR r.id = ?1 LIMIT 1),
-                                    ''),
-                                COALESCE((SELECT json_extract(b.raw, '$.type') FROM activity_bodies b
-                                          WHERE b.activity_id = ?1 AND json_valid(b.raw)), '')",
-                        [&id],
-                        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
-                    )?;
-                Ok(FfiFailedActivity {
-                    activity_id: id,
-                    kind: FfiFailedKind::Activity,
-                    name,
-                    start_date_local: start,
-                    sport,
-                })
-            }
+            SubjectKind::File => Ok(file_row(id)),
+            SubjectKind::Activity => activity_row(conn, id, start),
         })
         .collect()
+}
+
+/// The activities the athlete left alone under `job`, newest start first with
+/// the id breaking a tie, one page after `after`, each to be asked for again.
+/// `limit` is capped at [`FAILURE_PAGE`].
+pub fn left_alone_activities(
+    conn: &Connection,
+    job: BackgroundJob,
+    after: Option<&FfiFailureCursor>,
+    limit: u32,
+) -> SqlResult<Vec<FfiFailedActivity>> {
+    let (after_start, after_id) = after.map_or((None, None), |cursor| {
+        (
+            Some(cursor.start_date_local.as_str()),
+            Some(cursor.activity_id.as_str()),
+        )
+    });
+    // A file or a Garmin ride has no activity: it is named as the error list
+    // names it, and ordered by the start kept beside its cause.
+    let start_of = match job {
+        BackgroundJob::CollectionImport => "''",
+        BackgroundJob::GarminPull => {
+            "COALESCE((SELECT g.started_at FROM garmin_skip_causes g
+                       WHERE CAST(g.garmin_id AS TEXT) = js.subject), '')"
+        }
+        _ => {
+            "COALESCE((SELECT c.start_date_local FROM activity_census c
+                       WHERE c.intervals_id = js.subject LIMIT 1), '')"
+        }
+    };
+    let mut stmt = conn.prepare(&format!(
+        "WITH keyed AS (
+             SELECT js.subject AS id, {start_of} AS start
+             FROM job_skips js WHERE js.job = ?1)
+         SELECT id, start FROM keyed
+         WHERE ?2 IS NULL OR start < ?2 OR (start = ?2 AND id < ?3)
+         ORDER BY start DESC, id DESC
+         LIMIT ?4"
+    ))?;
+    let page = stmt
+        .query_map(
+            params![job.token(), after_start, after_id, limit.min(FAILURE_PAGE)],
+            |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+        )?
+        .collect::<SqlResult<Vec<_>>>()?;
+    note_rows(page.len());
+    page.into_iter()
+        .map(|(id, start)| match job {
+            BackgroundJob::CollectionImport => Ok(file_row(id)),
+            BackgroundJob::GarminPull => garmin_row(conn, id, start),
+            _ => activity_row(conn, id, start),
+        })
+        .collect()
+}
+
+/// The row of an import file, named by the last part of its path.
+fn file_row(id: String) -> FfiFailedActivity {
+    FfiFailedActivity {
+        name: id.rsplit(['/', '\\']).next().unwrap_or(&id).to_string(),
+        activity_id: id,
+        kind: FfiFailedKind::File,
+        start_date_local: String::new(),
+        sport: String::new(),
+    }
+}
+
+/// The row of a Garmin ride, with the name its cause kept.
+fn garmin_row(conn: &Connection, id: String, start: String) -> SqlResult<FfiFailedActivity> {
+    let name = conn
+        .query_row(
+            "SELECT name FROM garmin_skip_causes WHERE CAST(garmin_id AS TEXT) = ?1",
+            [&id],
+            |row| row.get::<_, String>(0),
+        )
+        .optional()?
+        .unwrap_or_default();
+    Ok(FfiFailedActivity {
+        activity_id: id,
+        kind: FfiFailedKind::GarminRide,
+        name,
+        start_date_local: start,
+        sport: String::new(),
+    })
+}
+
+/// One activity row of a page, with the name and sport its stored body holds.
+fn activity_row(conn: &Connection, id: String, start: String) -> SqlResult<FfiFailedActivity> {
+    // A body is read for the rows of this page only; an activity with none, as
+    // a recording not yet stored, takes the recording's name.
+    let (name, sport) = conn.query_row(
+        "SELECT COALESCE(
+                    (SELECT json_extract(b.raw, '$.name') FROM activity_bodies b
+                     WHERE b.activity_id = ?1 AND json_valid(b.raw)),
+                    (SELECT r.name FROM recordings r
+                     WHERE r.engine_activity_id = ?1 OR r.id = ?1 LIMIT 1),
+                    ''),
+                COALESCE((SELECT json_extract(b.raw, '$.type') FROM activity_bodies b
+                          WHERE b.activity_id = ?1 AND json_valid(b.raw)), '')",
+        [&id],
+        |row| Ok((row.get::<_, String>(0)?, row.get::<_, String>(1)?)),
+    )?;
+    Ok(FfiFailedActivity {
+        activity_id: id,
+        kind: FfiFailedKind::Activity,
+        name,
+        start_date_local: start,
+        sport,
+    })
 }
 
 #[cfg(test)]

@@ -3,7 +3,7 @@ title: Rimuovere una fonte
 description: Cosa smette di fare la rimozione di una fonte, cosa tiene e l'unica cosa che elimina.
 sidebar:
   order: 6
-translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
+translatedFrom: a22c3b9e0613afdae6a3437cc92ecb9dcf9d83c3
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -46,5 +46,7 @@ Una fonte rimossa resta nell'elenco segnata come rimossa, con le sue attività c
 ## Archivi salute
 
 Rimuovere Health Connect o Apple Health conserva i suoi allenamenti. Eliminare un allenamento nell'app salute, invece, lo rimuove da Veloq a meno che tu non gli abbia aggiunto qualcosa.
+
+Un orologio con il cavo non è una fonte che si aggiunge o si rimuove. Spegni **{{label experimental.usbWatch.title}}** nella pagina delle funzioni sperimentali per fermarlo, e ciò che ha portato resta, come con qualsiasi file. Vedi [Un orologio Garmin con il cavo](../garmin-watch-cable/).
 
 Per cosa ti dà ogni fonte, vedi [intervals.icu](../intervals-icu/), [Garmin](../garmin/), [file](../files-and-whole-exports/), [Apple Health](../apple-health/) e [Health Connect](../health-connect/).

@@ -84,6 +84,10 @@ class Starts {
         if (kind.equals("activity") && counts.size() == 1) {
             return countText(counts[0], Rez.Strings.TimesOne, Rez.Strings.TimesMany);
         }
+        // One count: 0 for an entry of today, 1 for one on any day of the week.
+        if (kind.equals("planned") && counts.size() == 1) {
+            return WatchUi.loadResource(counts[0] == 0 ? Rez.Strings.StartToday : Rez.Strings.StartAnyDay) as String;
+        }
         return entry[START_DETAIL] as String;
     }
 

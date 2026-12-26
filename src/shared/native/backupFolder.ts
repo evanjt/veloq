@@ -18,6 +18,11 @@ const log = debug.create('BackupFolder');
 const SETTING_FOLDER = '__backup_folder';
 const SETTING_FOLDER_NAME = '__backup_folder_name';
 /**
+ * The bookmark the folder was first held under. The system refreshes a bookmark without the
+ * folder changing, so the date kept for the folder follows this one, not the current bookmark.
+ */
+const SETTING_FOLDER_IDENTITY = '__backup_folder_identity';
+/**
  * Whether the held iOS folder is on the phone's own storage: '1' when the system said so
  * when it was picked, '0' when it said another provider holds it. Absent for a folder held
  * before the answer was kept, which is judged on its next run.
@@ -127,7 +132,9 @@ export function isBackupFolderOnPhone(): boolean {
  * or null when there is neither.
  */
 export function backupFolderTarget(): string | null {
-  return heldBackupFolder() ?? (isSharedBackupFolder() ? SHARED_BACKUP_FOLDER : null);
+  const held = heldBackupFolder();
+  if (held) return settings.getSetting(SETTING_FOLDER_IDENTITY) || held;
+  return isSharedBackupFolder() ? SHARED_BACKUP_FOLDER : null;
 }
 
 /** The display name of the folder a run writes to, or null when there is none. */
@@ -161,6 +168,7 @@ export function holdBackupFolder(uri: string, name: string, onPhone?: boolean): 
           [SETTING_FOLDER_ON_PHONE]: onPhone ? '1' : '0',
         });
   if (!written) return false;
+  settings.deleteSetting(SETTING_FOLDER_IDENTITY);
   if (onPhone === undefined) settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
   settings.deleteSetting(SETTING_FOLDER_OFF);
   if (previous && previous !== reference) releaseFolderGrant(previous);
@@ -175,6 +183,7 @@ export function holdBackupFolder(uri: string, name: string, onPhone?: boolean): 
 export function forgetBackupFolder(): void {
   const folder = heldBackupFolder();
   settings.deleteSetting(SETTING_FOLDER);
+  settings.deleteSetting(SETTING_FOLDER_IDENTITY);
   settings.deleteSetting(SETTING_FOLDER_NAME);
   settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
   settings.deleteSetting(SETTING_FOLDER_OFF);
@@ -191,6 +200,7 @@ export function stopBackupFolder(): boolean {
   if (!writeSettingNow(SETTING_FOLDER_OFF, '1')) return false;
   const folder = heldBackupFolder();
   settings.deleteSetting(SETTING_FOLDER);
+  settings.deleteSetting(SETTING_FOLDER_IDENTITY);
   settings.deleteSetting(SETTING_FOLDER_NAME);
   settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
   if (folder) releaseFolderGrant(folder);
@@ -252,7 +262,8 @@ async function throughBookmark<T extends BookmarkedResult>(
   if (!bookmark) throw new Error('No backup folder chosen');
   const result = await call(bookmark);
   if (result.bookmark && result.bookmark !== bookmark) {
-    writeSettingNow(SETTING_FOLDER, result.bookmark);
+    const identity = settings.getSetting(SETTING_FOLDER_IDENTITY) || bookmark;
+    writeSettingsNow({ [SETTING_FOLDER]: result.bookmark, [SETTING_FOLDER_IDENTITY]: identity });
   }
   return result;
 }

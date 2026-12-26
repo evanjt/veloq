@@ -14,6 +14,11 @@ const NOT_BACK_GLYPHS = {
   'src/features/fitness/components/sections/WeekPlanCard.tsx': 'chevron-left',
   // Steps the date picker's shown month one earlier.
   'src/shared/ui/DatePicker.tsx': 'chevron-left',
+  // Step the plan screens, and the two activity pickers, to the week or screenful before.
+  'src/features/plan/screens/PlanScreen.tsx': 'chevron-left',
+  'src/features/plan/screens/PlanWeeksView.tsx': 'chevron-left',
+  'src/features/plan/screens/PlanActivitySheet.tsx': 'chevron-left',
+  'src/features/plan/screens/PlanForActivitySheet.tsx': 'chevron-left',
   // A labelled pill that returns to the feature tour, not down the stack.
   'src/features/settings/components/whatsNew/TourReturnPill.tsx': 'arrow-left',
   // The `headerLeft` of a map-hero header: the native stack draws the header,

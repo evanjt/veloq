@@ -3,8 +3,10 @@ title: 同期のしくみ
 description: 各ソースが何を取り込むか、どこまでさかのぼるか、どのくらいの頻度で再び問い合わせるか、何が止めるか。
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -47,6 +49,8 @@ claims:
 同期はスマホ上で動き、アプリが読むステータスを通じて報告します。複数のステップがあり、それぞれ独立しています。1 つのリクエストが失敗しても、ほかのステップは、受け取ったものを保存します。サインインが拒否されると、あとのステップは成功しないので、実行は終わります。
 
 アクティビティのステップは、既定で直近 {{fact sync.activityDays}} 日を取り込み、もっと古い期間を求めるとウィンドウが広がります。ウェルネスは {{fact sync.wellnessDays}} 日分ずつのリクエストで取り込まれ、保存されている最も古いアクティビティまでさかのぼります。
+
+カレンダーのステップは、同期のたびに、{{fact sync.calendarDaysBack}} 日前から {{fact sync.calendarDaysOn}} 日先までを丸ごと読むので、intervals.icu で行った対応づけや編集がスマホに届きます。1 日に 1 回、またはカレンダーを更新したときに、カレンダー全体の軽い索引が、その範囲の外のイベントを見つけます。なくなったイベントは残り、これから先のものとしては描かれなくなります。**{{label planExchange.switch}}** がオンなら、そのあとのパスで、送るべきものを送り、変わったものを読み戻します。[計画のやりとり](../../exchanging-plans/)をご覧ください。
 
 最新の 5 件のアクティビティは、詳細、トラック、インターバルとあわせて先に準備されるので、最初の画面が出た時点で、どれもネットワークなしで開けます。
 

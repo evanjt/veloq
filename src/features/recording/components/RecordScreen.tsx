@@ -1,4 +1,11 @@
-import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
+import React, {
+  useState,
+  useEffect,
+  useCallback,
+  useMemo,
+  useRef,
+  useSyncExternalStore,
+} from 'react';
 import { View, ScrollView, StyleSheet, Platform } from 'react-native';
 import { Text } from 'react-native-paper';
 import {
@@ -9,12 +16,11 @@ import {
   PressTarget,
   useBottomClearance,
   Spinner,
-  WorkoutStepBar,
-  composeAccessibilityLabel,
 } from '@/shared/ui';
 import { selectedChipPaint } from '@/shared/ui/Button';
 import { Stack as UiStack } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
+import { InlineNotice } from '@/shared/ui/InlineNotice';
 import {
   OpenSettingsButton,
   SIGNAL_LINE_RADIUS,
@@ -26,7 +32,6 @@ import { Stack } from 'expo-router';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
 import * as haptics from '@/shared/ui/haptics';
 import { useTranslation } from 'react-i18next';
-import { lineName } from '@/features/fitness';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
@@ -49,24 +54,29 @@ import {
   entrySportChips,
   planStartSport,
   recordingEntryHref,
-  startableLines,
-  startableWorkouts,
   type EntryGpsState,
 } from '../lib/recordEntry';
 import { locationServicesOffMessage } from '../lib/locationServicesCopy';
 import { useRecordingStore } from '../stores/RecordingStore';
 import { useRecordingLiveStore } from '../stores/RecordingLiveStore';
 import { useRecordingPreferences } from '../stores/RecordingPreferencesStore';
-import { useRecordingVisitStore } from '../stores/RecordingVisitStore';
 import { useUploadPermissionStore } from '../stores/UploadPermissionStore';
 import { useEntryLocation } from '../hooks/useEntryLocation';
 import { useForgetAbandonedRouteChoice } from '../hooks/useForgetAbandonedRouteChoice';
 import { useCanRecord } from '../hooks/useCanRecord';
 import { useLibrarySports } from '../hooks/useLibrarySports';
+import { useStartableEntries } from '../hooks/useStartableEntries';
+import { StartableRow } from './StartableRow';
 import { useHeldEntrySport } from '../hooks/useHeldEntrySport';
 import { usePermissionUpgrade } from '../hooks/usePermissionUpgrade';
 import { useSwitchToApiKey } from '../hooks/useSwitchToApiKey';
-import { promptInterruptedRecording } from '../lib/interruptedRecording';
+import {
+  getInterruptedOffer,
+  promptInterruptedRecording,
+  subscribeInterruptedOffer,
+  withdrawInterruptedOffer,
+  type InterruptedOffer,
+} from '../lib/interruptedRecording';
 import { sessionReturnRoute } from '../lib/sessionReturnRoute';
 import { useLargeText } from '@/shared/ui/useLargeText';
 import { BatteryOptimisationNudge } from './BatteryOptimisationNudge';
@@ -75,21 +85,57 @@ import { RecordingGate } from './RecordingGate';
 import { MAP_OVERLAY_RIGHT_INSET, RecordingMap } from './RecordingMap';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
 import { useNearbyRouteOverlay } from '../hooks/useNearbyRouteOverlay';
-import { getEngine } from '@/shared/native/engine';
-import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
-import { readPlannedWorkouts, refreshPlannedWorkouts } from '@/features/home/light';
 import { replaceTo, navigateTo, returnTo } from '@/shared/app/navigation';
-import { formatDuration, formatElevation } from '@/shared/format/format';
-import { formatLocalDate } from '@/shared/time/localDay';
+import { formatElevation } from '@/shared/format/format';
 import { AddSensorChip, SessionSensorList, useEntrySensors } from '@/features/sensors';
-import { fitness, strength, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
+import { strength, FfiPlanOwner, FfiStartableGroup } from 'veloqrs';
 import type { ActivityType } from '@/types';
 import { toActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-import { NameText } from '@/shared/ui/NameText';
 import { SectionTitle } from '@/shared/ui/SectionTitle';
 
 const NO_TRACK: [number, number][] = [];
+
+/**
+ * The ride an app kill interrupted, offered back above the map with the choices the old prompt
+ * had. Its text says Discard deletes the ride for good, as the prompt's did.
+ */
+function InterruptedRecordingCard({ offer }: { offer: InterruptedOffer }) {
+  const { t } = useTranslation();
+  return (
+    <InlineNotice
+      testID="record-interrupted"
+      tone="warning"
+      icon="history"
+      title={t('recording.resumePrevious')}
+      detail={offer.message}
+    >
+      <UiStack row gap="sm" justify="end" wrap>
+        <Button
+          testID="record-interrupted-later"
+          label={t('recording.resumeLater')}
+          variant="ghost"
+          size="sm"
+          onPress={offer.later}
+        />
+        <Button
+          testID="record-interrupted-discard"
+          label={t('recording.discard')}
+          variant="destructiveText"
+          size="sm"
+          onPress={offer.discard}
+        />
+        <Button
+          testID="record-interrupted-resume"
+          label={t('recording.controls.resume')}
+          variant="primary"
+          size="sm"
+          onPress={() => void offer.resume()}
+        />
+      </UiStack>
+    </InlineNotice>
+  );
+}
 
 /**
  * The record entry screen: the recording, before it begins.
@@ -140,18 +186,9 @@ function RecordScreenContent() {
   );
   const [gpsWarningDismissed, setGpsWarningDismissed] = useState(false);
 
-  // Read at first render rather than in an effect. An engine that is not open
-  // yet answers empty either way, and the subscriptions below recover it.
-  const [todayEvents, setTodayEvents] = useState<FfiPlannedEvent[]>(() => {
-    const today = formatLocalDate(new Date());
-    return startableWorkouts(readPlannedWorkouts(today, today));
-  });
-
-  // The athlete's own lines for today and the week, read apart from the source's
-  // workouts: a start from one carries its key and no paired event.
-  const [todayLines, setTodayLines] = useState<FfiWeekPlanLine[]>(() =>
-    startableLines(fitness.getWeekPlan(formatLocalDate(new Date())), formatLocalDate(new Date()))
-  );
+  // One engine read answers both plans, so a source's workout and the athlete's own entry
+  // are drawn alike and a start from either names only its own id.
+  const entries = useStartableEntries();
 
   const gps = useEntryLocation(mode === 'gps' && sessionStatus === 'idle');
   useEntrySensors(gps.promptSettled);
@@ -185,42 +222,15 @@ function RecordScreenContent() {
     }
   }, [isLoaded]);
 
-  // Crash recovery check
+  // A ride an app kill interrupted is offered back as a card, and leaving the screen takes it down.
+  const interrupted = useSyncExternalStore(subscribeInterruptedOffer, getInterruptedOffer);
   useEffect(() => {
     void promptInterruptedRecording();
+    return withdrawInterruptedOffer;
   }, []);
 
   // A visit's dialogs end with it, so the next visit's battery line is not held back by them.
-  useEffect(() => () => useRecordingVisitStore.getState().endVisit(), []);
-
-  // Today's planned workouts. The stored day is read in the initialiser above,
-  // so the first paint has it; this asks Rust to refresh the day. The refresh
-  // stores a `calendar` body and announces that alone, and a full sync rewrites
-  // the calendar and settles on `activities`, so both re-read. A source connected
-  // or removed announces `settings`, which changes whether the stored plan is offered.
-  useEffect(() => {
-    const today = formatLocalDate(new Date());
-    const engine = getEngine();
-    if (!engine) return undefined;
-    const reread = () => {
-      setTodayEvents(startableWorkouts(readPlannedWorkouts(today, today)));
-      setTodayLines(startableLines(fitness.getWeekPlan(today), today));
-    };
-    const offCalendar = engine.subscribe(BODY_STORED_CHANNEL, (payload) => {
-      if (payloadKind(payload) !== 'calendar') return;
-      reread();
-    });
-    const offActivities = engine.subscribe('activities', reread);
-    const offSettings = engine.subscribe('settings', reread);
-    const offPlan = engine.subscribe('calendar', reread);
-    refreshPlannedWorkouts(today, today);
-    return () => {
-      offCalendar();
-      offActivities();
-      offSettings();
-      offPlan();
-    };
-  }, []);
+  useEffect(() => () => useRecordingStore.getState().endVisit(), []);
 
   const started = useRef(false);
   useForgetAbandonedRouteChoice(started);
@@ -262,7 +272,6 @@ function RecordScreenContent() {
 
   const chipPaint = selectedChipPaint(isDark);
   const chipPalette = isDark ? darkColors : colors;
-  const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const surface = isDark ? darkColors.surface : colors.surface;
   const border = isDark ? darkColors.border : colors.border;
@@ -351,6 +360,7 @@ function RecordScreenContent() {
 
         {/* Notices over the map: one line each, only when true */}
         <View style={styles.warnings}>
+          {interrupted ? <InterruptedRecordingCard offer={interrupted} /> : null}
           {/* Android 13+ drops the foreground-service notification without the
               permission. The notice asks on arrival once the location question
               is behind the athlete, and never by Start: a dialog raised by the
@@ -395,101 +405,55 @@ function RecordScreenContent() {
             style={styles.panelScroll}
             contentContainerStyle={styles.panelScrollContent}
           >
-            {/* Today's planned workout - only when something is planned */}
-            {todayEvents.map((event) => (
-              <UiStack
-                key={event.id}
-                row={!stacked}
-                align={stacked ? 'stretch' : undefined}
-                gap="sm"
-                testID={`record-event-${event.id}`}
-              >
-                <UiStack row gap="sm" style={!stacked && styles.eventDetails}>
-                  <SportIcon
-                    type={planRowSport(event.sport)}
-                    size={iconSize.lg}
-                    color={sportMarkColour(planRowSport(event.sport), isDark)}
-                    style={styles.eventIcon}
-                  />
-                  <View style={styles.eventDetails}>
-                    <UiStack row={!stacked} gap="sm" align={stacked ? 'start' : 'baseline'}>
-                      <NameText
-                        style={[styles.eventName, { color: textPrimary }]}
-                        {...(stacked && { numberOfLines: 0 })}
-                      >
-                        {event.name}
-                      </NameText>
-                      {event.movingTime != null && (
-                        <Text style={[styles.eventMeta, { color: textSecondary }]}>
-                          {formatDuration(event.movingTime)}
-                        </Text>
-                      )}
-                    </UiStack>
-                    <WorkoutStepBar blocks={event.bar} height={spacing.md} />
-                  </View>
-                </UiStack>
-                <Button
-                  testID={`record-event-start-${event.id}`}
-                  label={t('recording.startWithPlan')}
-                  variant="secondary"
-                  size="sm"
-                  onPress={() => start(planRowSport(event.sport), event.id)}
-                  accessibilityLabel={composeAccessibilityLabel(
-                    event.name,
-                    event.movingTime != null ? formatDuration(event.movingTime) : undefined,
-                    t('recording.startWithPlan'),
-                    sportNameOf(planRowSport(event.sport))
-                  )}
-                />
-              </UiStack>
-            ))}
-
-            {/* The athlete's own lines for today and the week */}
-            {todayLines.map((line) => {
-              const name = lineName(line, t);
+            {(['today', 'anyDay'] as const).map((group) => {
+              const rows = entries.filter(
+                (e) =>
+                  e.group ===
+                  (group === 'today' ? FfiStartableGroup.Today : FfiStartableGroup.AnyDay)
+              );
+              if (rows.length === 0) return null;
               return (
-                <UiStack
-                  key={line.id}
-                  row={!stacked}
-                  align={stacked ? 'stretch' : undefined}
-                  gap="sm"
-                  testID={`record-line-${line.id}`}
-                >
-                  <UiStack row gap="sm" style={!stacked && styles.eventDetails}>
-                    <SportIcon
-                      type={planRowSport(line.sport)}
-                      size={iconSize.lg}
-                      color={sportMarkColour(planRowSport(line.sport), isDark)}
-                      style={styles.eventIcon}
-                    />
-                    <View style={styles.eventDetails}>
-                      <NameText
-                        style={[styles.eventName, { color: textPrimary }]}
-                        {...(stacked && { numberOfLines: 0 })}
-                      >
-                        {name}
-                      </NameText>
-                    </View>
-                  </UiStack>
-                  <Button
-                    testID={`record-line-start-${line.id}`}
-                    label={t('recording.startWithPlan')}
-                    variant="secondary"
-                    size="sm"
-                    onPress={() => start(planRowSport(line.sport), undefined, line.id)}
-                    accessibilityLabel={composeAccessibilityLabel(
-                      name,
-                      t('recording.startWithPlan'),
-                      sportNameOf(planRowSport(line.sport))
-                    )}
-                  />
-                </UiStack>
+                <View key={group} testID={`record-group-${group}`} style={styles.entryGroup}>
+                  <SectionTitle>
+                    {group === 'today' ? t('time.today') : t('weekPlan.anyDay')}
+                  </SectionTitle>
+                  {rows.map((entry) => {
+                    const rowSport = planRowSport(entry.sport);
+                    return (
+                      <StartableRow
+                        key={`${entry.owner}:${entry.key}`}
+                        entry={entry}
+                        sport={rowSport}
+                        sportName={sportNameOf(rowSport)}
+                        isDark={isDark}
+                        stacked={stacked}
+                        onStart={() =>
+                          start(
+                            rowSport,
+                            entry.owner === FfiPlanOwner.Source && entry.eventId != null
+                              ? entry.eventId
+                              : undefined,
+                            entry.owner === FfiPlanOwner.Athlete ? entry.key : undefined
+                          )
+                        }
+                      />
+                    );
+                  })}
+                </View>
               );
             })}
 
             {/* The paired sensors, when there are any */}
             <SessionSensorList />
           </ScrollView>
+          {/* Fixed at the foot, with entries or without, so the rest of the week is one tap away */}
+          <Button
+            testID="record-open-plan"
+            label={t('plan.open')}
+            variant="secondary"
+            size="sm"
+            onPress={() => navigateTo('/plan')}
+          />
         </View>
 
         {/* Choice: the sport, recent ones as chips with the full list behind More, and Start */}
@@ -770,17 +734,8 @@ const styles = StyleSheet.create({
   readinessGps: {
     flex: 1,
   },
-  eventIcon: {
-    marginRight: spacing.sm,
-  },
-  eventDetails: {
-    flex: 1,
-  },
-  eventName: {
-    ...typography.bodyBold,
-  },
-  eventMeta: {
-    ...typography.caption,
+  entryGroup: {
+    gap: spacing.sm,
   },
   chipRow: {
     flexGrow: 1,

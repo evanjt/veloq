@@ -235,7 +235,7 @@ describe('the exercise history page', () => {
 
     mockEngineOpen = true;
     act(() => {
-      useEngineStatus.getState().markEngineReady();
+      useEngineStatus.getState().markEngineOpened();
     });
 
     await screen.findByTestId('exercise-session-act-1');

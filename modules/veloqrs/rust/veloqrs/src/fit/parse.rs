@@ -80,7 +80,7 @@ pub fn parse_fit_set_sides(
 fn exercise_sets(data: &[u8]) -> Result<Vec<FitExerciseSet>, FitParseError> {
     let mut sets = Vec::new();
     let mut set_order: u32 = 0;
-    for_each_record_keeping_developer(data, &[MesgNum::Set], |record| {
+    for_each_record_keeping_developer(data, &[MesgNum::Set], &[SET_SIDE_FIELD], |record| {
         if record.kind() == MesgNum::Set {
             sets.push(exercise_set(record, set_order));
             set_order += 1;
@@ -113,26 +113,42 @@ pub fn parse_fit_watch_lift(data: &[u8]) -> Result<Option<FitWatchLift>, FitPars
     let mut named_session = None;
     let mut active_sets = Vec::new();
     let mut set_order: u32 = 0;
-    for_each_record_keeping_developer(data, &[MesgNum::Set, MesgNum::Session], |record| {
-        match record.kind() {
-            MesgNum::Set => {
-                let set = exercise_set(record, set_order);
-                set_order += 1;
-                if set.set_type == STORED_ACTIVE {
-                    active_sets.push(set);
+    for_each_record_keeping_developer(
+        data,
+        &[MesgNum::Set, MesgNum::Session],
+        &[SET_SIDE_FIELD, VELOQ_SESSION_FIELD],
+        |record| {
+            match record.kind() {
+                MesgNum::Set => {
+                    let set = exercise_set(record, set_order);
+                    set_order += 1;
+                    if set.set_type == STORED_ACTIVE {
+                        active_sets.push(set);
+                    } else if let (Some(last), Some(rest_start)) =
+                        (active_sets.last_mut(), set.start_time)
+                    {
+                        // A set the watch ended by a rest has no length of its own: it ran
+                        // until the rest began.
+                        if let Some(start) = last.start_time
+                            && last.duration_secs.is_none()
+                            && rest_start > start
+                        {
+                            last.duration_secs = Some((rest_start - start) as f64);
+                        }
+                    }
                 }
+                MesgNum::Session if named_session.is_none() => {
+                    named_session = record
+                        .fields()
+                        .iter()
+                        .find(|field| field.name() == VELOQ_SESSION_FIELD)
+                        .map(|field| session_id_text(field.value()));
+                }
+                _ => {}
             }
-            MesgNum::Session if named_session.is_none() => {
-                named_session = record
-                    .fields()
-                    .iter()
-                    .find(|field| field.name() == VELOQ_SESSION_FIELD)
-                    .map(|field| session_id_text(field.value()));
-            }
-            _ => {}
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
     let Some(session_id) = named_session.flatten() else {
         return Ok(None);
     };

@@ -665,7 +665,8 @@ describe('check-name-lists', () => {
 describe('check-name-lists on the nested widget snapshot objects', () => {
   const guard = join(ROOT, 'scripts/check-name-lists.mjs');
   const sources = [
-    'modules/veloqrs/rust/veloqrs/src/widget_snapshot.rs',
+    'modules/veloqrs/rust/veloqrs/src/widget_snapshot/types.rs',
+    'modules/veloqrs/rust/veloqrs/src/widget_snapshot/summary.rs',
     'widget/android/java/WidgetSnapshot.kt',
     'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
     'widget/ios/VeloqWidget/StrengthWidgetModel.swift',
@@ -737,7 +738,7 @@ describe('check-name-lists on the nested widget snapshot objects', () => {
 
   it('names a nested field the engine adds that neither platform reads', () => {
     const root = copyOf((file, text) =>
-      file.endsWith('widget_snapshot.rs')
+      file.endsWith('widget_snapshot/types.rs')
         ? text.replace('pub struct Weekly {', 'pub struct Weekly {\n    pub best_day: u32,')
         : text
     );

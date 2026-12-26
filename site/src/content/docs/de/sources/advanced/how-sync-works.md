@@ -3,8 +3,10 @@ title: Wie die Synchronisierung funktioniert
 description: Was jede Quelle abholt, wie weit zurück, wie oft sie wieder fragt und was sie stoppt.
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ Jede Quelle bringt ihre Daten auf eigene Weise. Keine braucht einen eigenen Serv
 Eine Synchronisierung läuft auf dem Telefon und meldet sich über einen Status, den die App liest. Sie hat Schritte, und jeder ist unabhängig: Schlägt eine Anfrage fehl, speichern die anderen trotzdem, was sie bekommen haben. Wird deine Anmeldung abgelehnt, endet der Durchlauf, denn kein späterer Schritt könnte gelingen.
 
 Der Aktivitätsschritt holt standardmäßig die letzten {{fact sync.activityDays}} Tage, und wer einen älteren Zeitraum anfragt, weitet das Fenster. Wellness kommt in Anfragen über {{fact sync.wellnessDays}} Tage und reicht so weit zurück wie deine älteste gespeicherte Aktivität.
+
+Der Kalenderschritt liest bei jedem Sync {{fact sync.calendarDaysBack}} Tage zurück und {{fact sync.calendarDaysOn}} Tage voraus vollständig, damit eine Zuordnung oder Änderung auf intervals.icu das Telefon erreicht. Einmal am Tag, oder wenn du den Kalender aktualisierst, findet ein leichterer Index des ganzen Kalenders Ereignisse außerhalb dieses Fensters. Ein Ereignis, das weg ist, bleibt gespeichert und wird nicht mehr nach vorn gezeichnet. Ist **{{label planExchange.switch}}** an, sendet ein Durchlauf danach, was aussteht, und liest zurück, was sich geändert hat. Siehe [Pläne austauschen](../../exchanging-plans/).
 
 Die fünf neuesten Aktivitäten werden zuerst bereitgemacht, mit Details, Spur und Intervallen, damit du jede davon ohne Netz öffnen kannst, sobald der erste Bildschirm erscheint.
 

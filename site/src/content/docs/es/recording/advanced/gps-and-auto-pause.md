@@ -3,7 +3,7 @@ title: GPS y autopausa
 description: Cada cuánto se le pide una posición al teléfono, qué posiciones conserva Veloq, qué hace cuando se pierde la señal y cuándo se pausa sola una actividad.
 sidebar:
   order: 1
-translatedFrom: 8a6cddae9d7ab6a96a856fe42604eba0e774ba80
+translatedFrom: 92cd0d08883ab58c271969e4d53eb0f409b7dd02
 claims:
   - says: The three presets differ in the accuracy asked of the phone and the time between fixes, and none has a distance filter.
     proof: src/features/recording/lib/gpsConfig.ts#GPS_MODE_OPTIONS
@@ -21,10 +21,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -59,7 +59,7 @@ Ninguno filtra por distancia, así que el teléfono entrega una posición en cad
 
 Una posición se descarta cuando es:
 
-- **Demasiado imprecisa.** Menos precisa que el **{{label recording.accuracyFilter}}**, que es {{fact recording.accuracyDefaultMetres}} m hasta que lo cambies. Puedes fijarlo de {{fact recording.accuracyBoundsMetres.min}} a {{fact recording.accuracyBoundsMetres.max}} m, en pasos de 5 m, o de 15 ft si usas unidades imperiales. <!-- figure: the stepper's step in src/app/recording-settings.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> Una posición que no trae cifra de precisión se conserva, porque nada dice que sea imprecisa. Una posición mejor que {{fact recording.gpsGoodMetres}} m cuenta como buena en el indicador de señal.
+- **Demasiado imprecisa.** Menos precisa que el **{{label recording.accuracyFilter}}**, que es {{fact recording.accuracyDefaultMetres}} m hasta que lo cambies. Puedes fijarlo de {{fact recording.accuracyBoundsMetres.min}} a {{fact recording.accuracyBoundsMetres.max}} m, en pasos de 5 m, o de 15 ft si usas unidades imperiales. <!-- figure: the stepper's step in src/features/recording/screens/RecordingSettingsScreen.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> Una posición que no trae cifra de precisión se conserva, porque nada dice que sea imprecisa. Una posición mejor que {{fact recording.gpsGoodMetres}} m cuenta como buena en el indicador de señal.
 - **Anterior al comienzo de la actividad**, que es una posición que el teléfono recordaba de antes o de otro lugar.
 - **No más reciente que la última posición conservada.** La vigilancia en primer plano y la tarea en segundo plano pueden entregar las dos justo cuando la app deja la pantalla, y solo se usa la más reciente.
 - **Demasiado lejana para ser cierta.** Mira la sección siguiente.
@@ -84,7 +84,7 @@ La distancia es la suma de los tramos en línea recta entre posiciones conservad
 
 Veloq vigila si hay un hueco en las posiciones.
 
-- **Una actividad que no ha tenido ninguna posición desde que empezó** muestra un aviso a los {{fact recording.gpsWarningSeconds}} s y una alerta a los {{fact recording.gpsAlertSeconds}} s. La alerta ofrece **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}**, y una acción que va a la causa: abrir los ajustes del teléfono, activar la ubicación o permitir la ubicación precisa. Nombra la causa si la conoce: la ubicación desactivada en el teléfono, o solo la ubicación aproximada concedida. Cuando el permiso es aproximado, esa alerta se muestra al principio, y la posterior no se repite.
+- **Una actividad que no ha tenido ninguna posición desde que empezó** muestra un aviso a los {{fact recording.gpsWarningSeconds}} s, y a los {{fact recording.gpsAlertSeconds}} s el aviso suma botones: **{{label recording.gpsAlertStop}}**, y una acción que va a la causa: abrir los ajustes del teléfono, activar la ubicación o permitir la ubicación precisa. Nombra la causa si la conoce: la ubicación desactivada en el teléfono, o solo la ubicación aproximada concedida. Está arriba en la pantalla de grabación y nunca la tapa, así que la actividad sigue a la vista y **{{label recording.controls.pause}}** sigue a mano. Ciérralo para seguir sin GPS. Cuando el permiso es aproximado, ese aviso se muestra al principio, y el posterior no se repite.
 - **Una señal perdida más tarde en la actividad** muestra el aviso a los {{fact recording.gpsWarningSeconds}} s sin posición, y ninguna alerta. El aviso desaparece cuando vuelve una posición.
 
 Un permiso de ubicación rechazado pausa la actividad. Con un permiso aproximado se descarta cada posición, porque la ubicación aproximada es demasiado burda para dibujar un trazado. Android puede activar la ubicación, o mejorar el permiso, desde dentro de la app. iOS solo puede abrir sus propios Ajustes.

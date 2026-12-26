@@ -64,8 +64,7 @@ export function useSectionOverlays(
     const prDirections = new Set<string>();
     const recentDirections = new Set<string>();
 
-    for (let index = 0; index < activeSectionEncounters.length; index += 1) {
-      const encounter = activeSectionEncounters[index];
+    for (const [index, encounter] of activeSectionEncounters.entries()) {
       const directionKey = makeDirectionKey(encounter);
       if (encounter.isPr) prDirections.add(directionKey);
       if (encounter.isRecentPr) recentDirections.add(directionKey);

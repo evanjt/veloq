@@ -412,16 +412,10 @@ export const googleDriveBackend: BackupBackend = {
   async upload(localPath: string, metadata: Omit<BackupEntry, 'id'>): Promise<string> {
     const operation = 'Upload backup';
     const name = backupFileName(metadata.timestamp, metadata.sealed);
-    await createWithContent(
-      operation,
-      name,
-      localPath,
-      backupMimeType(metadata.sealed),
-      {
-        ...(metadata.deviceName ? { deviceName: metadata.deviceName } : {}),
-        ...(metadata.installId ? { installId: metadata.installId } : {}),
-      }
-    );
+    await createWithContent(operation, name, localPath, backupMimeType(metadata.sealed), {
+      ...(metadata.deviceName ? { deviceName: metadata.deviceName } : {}),
+      ...(metadata.installId ? { installId: metadata.installId } : {}),
+    });
     return name;
   },
 

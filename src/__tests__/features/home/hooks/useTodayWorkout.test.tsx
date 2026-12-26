@@ -5,7 +5,12 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useTodayWorkout } from '@/features/home/hooks/useTodayWorkout';
 import { useClosedScreenInvalidation } from '@/shared/query/useClosedScreenInvalidation';
 import { getEngine } from '@/shared/native/engine';
-import { FfiWeekPlanKind, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
+import {
+  FfiStartableGroup,
+  FfiWeekPlanKind,
+  type FfiPlannedEvent,
+  type FfiWeekPlanLine,
+} from 'veloqrs';
 import { CLOCK_EDGES, localDay } from '@/__tests__/__shared__/clockEdges';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { plannedEvent } from '@/__tests__/__shared__/plannedEvent';
@@ -49,6 +54,11 @@ jest.mock('@tanstack/react-query', () => {
 
 const mockedGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
 
+/** The engine's answer of what is still to do: the entries under `keys`, each in today's group. */
+function startable(keys: () => string[]) {
+  return () => keys().map((key) => ({ group: FfiStartableGroup.Today, key }));
+}
+
 beforeEach(() => {
   mockSyncRead = false;
 });
@@ -65,6 +75,7 @@ describe('a calendar window the engine stores', () => {
         oldest = start;
         return events;
       },
+      startableEntries: startable(() => events.map((e) => e.key)),
       syncCalendarEvents,
       getBodiesStored: () => 0,
       subscribe: (event: string, listener: (payload?: unknown) => void) => {
@@ -116,6 +127,7 @@ describe('a calendar window the engine stores', () => {
         oldest = start;
         return events;
       },
+      startableEntries: startable(() => events.map((e) => e.key)),
       syncCalendarEvents: jest.fn(),
       getBodiesStored: () => 0,
       subscribe: (event: string, listener: (payload?: unknown) => void) => {
@@ -164,6 +176,7 @@ describe('a line the athlete plans for today', () => {
     mockedGetEngine.mockReturnValue({
       getWeekPlan: () => lines,
       getPlannedEvents: () => [],
+      startableEntries: startable(() => lines.map((l) => l.id)),
       syncCalendarEvents: jest.fn(),
       getBodiesStored: () => 0,
       subscribe: (event: string, listener: (payload?: unknown) => void) => {
@@ -231,12 +244,17 @@ describe('the window the banner reads', () => {
     mockSyncRead = true;
     jest.clearAllMocks();
     readWindows.length = 0;
+    // Built on the first read, so the days follow the clock each case sets.
+    let built: FfiPlannedEvent[] | undefined;
+    const held = () =>
+      (built ??= [workout(day(0), 'today'), workout(day(1), 'tomorrow'), workout(day(9), 'later')]);
     mockedGetEngine.mockReturnValue({
       getWeekPlan: () => [],
       getPlannedEvents: (oldest: number, newest: number) => {
         readWindows.push([oldest, newest]);
-        return [workout(day(0), 'today'), workout(day(1), 'tomorrow'), workout(day(9), 'later')];
+        return held();
       },
+      startableEntries: startable(() => held().map((e) => e.key)),
     } as never);
   });
 
@@ -267,6 +285,8 @@ describe('an answered workout and line on the banner', () => {
   const today = formatLocalDate(new Date());
   let events: FfiPlannedEvent[] = [];
   let weekLines: FfiWeekPlanLine[] = [];
+  // The keys the engine says no activity has answered.
+  let open: string[] = [];
 
   function planLine(patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine {
     return {
@@ -291,9 +311,11 @@ describe('an answered workout and line on the banner', () => {
     jest.clearAllMocks();
     events = [];
     weekLines = [];
+    open = [];
     mockedGetEngine.mockReturnValue({
       getWeekPlan: () => weekLines,
       getPlannedEvents: () => events,
+      startableEntries: startable(() => open),
     } as never);
   });
 
@@ -302,6 +324,7 @@ describe('an answered workout and line on the banner', () => {
       plannedEvent({ id: 1, name: 'answered', day: today, pairedActivityId: 'i1' }),
       plannedEvent({ id: 2, name: 'open', day: today }),
     ];
+    open = ['2'];
     const { result } = renderHook(() => useTodayWorkout());
     expect(result.current.todayWorkout?.name).toBe('open');
   });
@@ -317,6 +340,7 @@ describe('an answered workout and line on the banner', () => {
       planLine({ id: 'done', activityIds: ['i1'] }),
       planLine({ id: 'open', text: 'Hills' }),
     ];
+    open = ['open'];
     const { result } = renderHook(() => useTodayWorkout());
     expect(result.current.todayLines.map((l) => l.id)).toEqual(['open']);
   });

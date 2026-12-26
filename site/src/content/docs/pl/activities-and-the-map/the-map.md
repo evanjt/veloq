@@ -3,7 +3,7 @@ title: "Mapa"
 description: "Wszystkie aktywności na jednej mapie, jej filtry i warstwy, co robi stuknięcie i co przechodzi pod punktem."
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ Każda aktywność to kropka w kolorze jej sportu, więc pętla biegowa i kolars
 
 Arkusz na dole ma dwie wysokości. Opuszczony pokazuje chipy sportów z liczbami, okres i linię z liczbą. Podniesiony, przez **{{label mapScreen.showFilters}}**, dodaje wyszukiwanie po nazwie i suwaki daty, dystansu, czasu i podjazdu. Suwak przesuwa filtr dopiero po puszczeniu uchwytu. **{{label mapScreen.applyFilterToHeatmap}}** ustawia, czy filtr zawęża też mapę cieplną. Włączone: mapa cieplna pokazuje tylko aktywności, które filtr zostawia. Wyłączone: mapa cieplna pokazuje całą bibliotekę, a kropki i ślady nadal idą za filtrem. Przełącznik jest przyciemniony, z powodem, gdy mapa cieplna jest wyłączona w Ustawieniach albo ukryta w **{{label maps.layers}}**.
 
+Gdy dopasowywanie tras jest włączone, a w bibliotece jest trasa lub odcinek, wiersz okresu kończy się przyciskiem **{{label settings.routesAndSections}}**, który otwiera listę Tras.
+
 - **Okres:** cały czas, ten rok, sześć miesięcy, trzy miesiące, miesiąc, tydzień.
 - **Data:** własny zakres dni, który przycisk okresu potem nazywa. Ponowny wybór okresu go zastępuje.
 - **Dystans i czas:** dolny i górny koniec, obejmujące najkrótszy i najdłuższy z wybranych sportów. Dystans jest w milach przy ustawieniu imperialnym.
@@ -43,13 +45,13 @@ Linia z liczbą czyta się jak „40 aktywności · 38 na mapie”. Stuknij ją,
 
 ## Warstwy
 
-**{{label maps.layers}}** włącza i wyłącza 3D, Aktywności, Odcinki, Mapę cieplną i Trasy, każde z kluczem do tego, co znaczą jego kolory. Zawiera też **{{label maps.fitAll}}**. Trasy zaczynają wyłączone. Aktywności, mapa cieplna i trasy są pamiętane między wizytami. Odcinki i 3D nie są.
+**{{label maps.layers}}** otwiera się ze stylami Jasny, Ciemny i Satelita obok siebie, a jedno stuknięcie ustawia styl mapy, jaki chcesz. Satelita jest wyszarzony offline. Pod spodem włącza i wyłącza teren 3D, Aktywności, Odcinki, Mapę cieplną i Trasy, każde z kluczem do tego, co znaczą jego kolory. Zawiera też **{{label maps.fitAll}}**. Trasy zaczynają wyłączone. Aktywności, mapa cieplna i trasy są pamiętane między wizytami. Odcinki i 3D nie są.
 
 {{walk map-layers}}
 
 Odcinki włączają się same, gdy mocno przybliżysz, i wyłączają, gdy oddalisz, dopóki sam ich nie przełączysz. Wymagają włączonego dopasowywania tras.
 
-Pozostałe okrągłe przyciski zmieniają styl mapy, skaczą raz do miejsca, w którym jesteś, i prostują obróconą mapę. 3D przechyla mapę, na którą patrzysz.
+Pozostałe okrągłe przyciski skaczą raz do miejsca, w którym jesteś, i prostują obróconą mapę. Teren 3D przechyla mapę, na którą patrzysz.
 
 ## Stukanie w mapę
 

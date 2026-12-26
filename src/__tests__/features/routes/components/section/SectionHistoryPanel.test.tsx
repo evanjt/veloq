@@ -1,7 +1,7 @@
 import React from 'react';
 import { fireEvent, render } from '@testing-library/react-native';
 import { SectionHistoryPanel } from '@/features/routes/components/section/SectionHistoryPanel';
-import { NO_EVENT_DETAILS } from '@/features/routes/lib/sectionLedger';
+import { NO_EVENT_DETAILS } from '@/shared/ledger/sectionLedger';
 import type { FfiChangeReason, FfiSectionChangeSummary, FfiSectionEventDetails } from 'veloqrs';
 
 jest.mock('react-i18next', () => ({

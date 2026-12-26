@@ -458,6 +458,33 @@ fn measure_lines(
     (summary, index)
 }
 
+/// Why each end of `line` stops where it does, from the stored records of the
+/// cut the line stands on: the record nearest that end, within the matcher's
+/// reach, read as a change reason is. `(start, end)`; an end no record sits
+/// beside has none, and so does a line too short to have two.
+pub(crate) fn end_reasons(
+    raw: &[String],
+    line: &[GpsPoint],
+    link: &mut dyn FnMut(&str) -> FfiSectionLink,
+) -> (Option<FfiChangeReason>, Option<FfiChangeReason>) {
+    let stored: Vec<Value> = raw
+        .iter()
+        .filter_map(|record| serde_json::from_str(record).ok())
+        .collect();
+    let (Some(first), Some(last)) = (line.first(), line.last()) else {
+        return (None, None);
+    };
+    if line.len() < 2 || stored.is_empty() {
+        return (None, None);
+    }
+    let records: Vec<&Value> = stored.iter().collect();
+    let mut at = |end: &GpsPoint| {
+        nearest_to_ends(&records, &[(end, end)]).and_then(|record| reason(record, link))
+    };
+    let start = at(first);
+    (start, at(last))
+}
+
 /// The record nearest any of the places an end moved between, `(now, was)`.
 /// Records are tried in the detector's order, so two at one distance read as
 /// the first.
@@ -795,7 +822,7 @@ mod tests {
         assert_eq!(reason_of(&summary).kind, "seam_clip");
     }
 
-    /// Scenario: a told re-cut moved the line 28 m beside the old one with
+    /// Scenario: a told re-cut moved the line beside the old one by 28 m with
     /// both ends staying put, and a quiet redraw stored the same offset.
     /// Expected behaviour: the told row reads its offset and says the line
     /// moved to the side; the quiet one states the offset and no move; a row

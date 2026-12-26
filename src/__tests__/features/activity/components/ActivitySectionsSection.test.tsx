@@ -123,8 +123,8 @@ jest.mock('@/features/routes', () =>
     () => ({
       ...jest.requireActual('@/features/routes/components/SectionSwipeAction'),
       DataRangeFooter: () => null,
-      changeCopy: jest.requireActual('@/features/routes/lib/sectionChangeCopy').changeCopy,
-      ledgerDate: jest.requireActual('@/features/routes/lib/sectionLedger').ledgerDate,
+      changeCopy: jest.requireActual('@/shared/ledger/sectionChangeCopy').changeCopy,
+      ledgerDate: jest.requireActual('@/shared/ledger/sectionLedger').ledgerDate,
       removeSectionWithUndo: jest.requireActual('@/features/routes/lib/sectionVisibility')
         .removeSectionWithUndo,
     }),

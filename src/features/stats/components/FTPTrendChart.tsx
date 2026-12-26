@@ -11,6 +11,9 @@ import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { useTranslation } from 'react-i18next';
 import { chartHeight, typography, spacing, chartStyles, themedStyles, type Palette } from '@/theme';
 import { formatMonth, formatPower, formatShortDate } from '@/shared/format/format';
+import { formatPaceText } from '@/shared/format/thresholdPace';
+import { paceUnitLabel, swimPaceUnitLabel } from '@/shared/format/paceUnits';
+import { useMetricSystem } from '@/shared/app/useMetricSystem';
 import { spokenVerdict } from '@/shared/format/spoken';
 import { glyphMove, verdictRung, type TrendGlyph } from '@/shared/format/trend';
 import {
@@ -36,8 +39,15 @@ import { Badge, verdictTone } from '@/shared/ui/Badge';
 import { useLinkedDateSelection } from '@/shared/charts/useLinkedDateSelection';
 import type { FtpSeriesPoint } from '@/features/fitness';
 
+/** What the series measures: watts, a running pace or a swimming pace. A pace series holds speeds. */
+type ThresholdMeasure = 'power' | 'run' | 'swim';
+
 interface FTPTrendChartProps {
-  /** The engine's daily eFTP series, oldest first */
+  /** The sport's measure. Absent, watts. */
+  measure?: ThresholdMeasure | undefined;
+  /** The name the card gives the figure, which names its source. Absent, the estimated FTP. */
+  label?: string | undefined;
+  /** The engine's daily series, oldest first: eFTP in watts, or a critical speed in metres per second */
   data?: FtpSeriesPoint[] | undefined;
   /** The engine's step in watts over the window the caption names, with its sign */
   change?: number | undefined;
@@ -82,6 +92,8 @@ const SERIES = { y: (d: FtpPoint) => d.y };
 const xOf = (d: FtpPoint) => d.x;
 
 export function FTPTrendChart({
+  measure = 'power',
+  label,
   data,
   change: ftpChange = 0,
   glyph = '→',
@@ -96,6 +108,24 @@ export function FTPTrendChart({
   const { isDark } = useTheme();
   const styles = themedStyles(makeStyles, isDark);
   const chartColors = useChartColors();
+  const isMetric = useMetricSystem();
+  const isPower = measure === 'power';
+  const name = label ?? t('stats.estimatedFtp');
+  // A faster pace is a higher speed, so the line draws it higher as it stands.
+  const formatValue = useCallback(
+    (value: number) =>
+      isPower
+        ? formatPower(value)
+        : `${formatPaceText(value, isMetric, measure === 'swim')}${
+            measure === 'swim' ? swimPaceUnitLabel(isMetric) : paceUnitLabel(isMetric)
+          }`,
+    [isPower, isMetric, measure]
+  );
+  const formatTick = useCallback(
+    (value: number) =>
+      isPower ? String(value) : formatPaceText(value, isMetric, measure === 'swim'),
+    [isPower, isMetric, measure]
+  );
 
   // All hooks must be called before any conditional returns
   const chartData = useMemo<FtpPoint[]>(() => {
@@ -118,12 +148,13 @@ export function FTPTrendChart({
 
     const values = chartData.map((d) => d.y);
 
+    const pad = isPower ? 10 : Math.max(...values) * 0.05;
     return {
-      minFTP: Math.min(...values) - 10,
-      maxFTP: Math.max(...values) + 10,
+      minFTP: Math.min(...values) - pad,
+      maxFTP: Math.max(...values) + pad,
       latestFTP: values.at(-1) ?? 0,
     };
-  }, [chartData]);
+  }, [chartData, isPower]);
 
   const { verdict, direction } = glyphMove('ftp', glyph);
   const rung = verdictRung(verdict);
@@ -139,16 +170,19 @@ export function FTPTrendChart({
     // The unit is printed once, on the top label.
     return yScale.ticks.map((value, i) => ({
       value,
-      label: i === top ? formatPower(value) : String(value),
+      label: i === top ? formatValue(value) : formatTick(value),
     }));
-  }, [yScale]);
+  }, [yScale, formatValue, formatTick]);
   const reading = useMemo(() => {
-    const watts = t('units.watts');
     const series: SummarySeries = {
-      name: t('stats.estimatedFtp'),
-      unit: watts,
+      name,
+      unit: isPower
+        ? t('units.watts')
+        : measure === 'swim'
+          ? swimPaceUnitLabel(isMetric)
+          : paceUnitLabel(isMetric),
       points: chartData.map((d) => ({ label: formatShortDate(d.date), key: d.date, value: d.y })),
-      format: formatPower,
+      format: formatValue,
     };
     return {
       summary: seriesSummary(series, t),
@@ -157,11 +191,11 @@ export function FTPTrendChart({
         lookbackDays ? t('stats.fromDaysAgo', { count: lookbackDays }) : undefined
       ),
     };
-  }, [chartData, lookbackDays, t]);
+  }, [chartData, lookbackDays, t, isPower, measure, isMetric, name, formatValue]);
 
   const describePoint = useCallback(
-    (d: FtpPoint) => `${formatShortDate(d.date)}, ${formatPower(d.y)}`,
-    []
+    (d: FtpPoint) => `${formatShortDate(d.date)}, ${formatValue(d.y)}`,
+    [formatValue]
   );
   // The point this chart shows: the one a scrub selects here, or the day pinned elsewhere.
   const [selectedPoint, setSelectedPoint] = useState<FtpPoint | null>(null);
@@ -176,7 +210,7 @@ export function FTPTrendChart({
   const { gesture, crosshairStyle, syncBounds, syncXCoords, accessibilityProps, scrubIndex } =
     useChartGestures<FtpPoint>({
       data: chartData,
-      accessibilityLabel: t('stats.estimatedFtp'),
+      accessibilityLabel: name,
       describePoint,
       onSelect: handleSelect,
       onInteractionChange: handleInteractionChange,
@@ -200,12 +234,19 @@ export function FTPTrendChart({
     return above >= bounds.top ? above : y + spacing.xs;
   }, [plot, latestFTP, yDomain]);
 
-  // Show empty state if no data
-  if (!data || data.length === 0) {
-    const notDownloaded = coverage === RangeCoverage.NotFetched;
+  // A line needs two points. The card keeps its height and says when it fills in.
+  if (!data || data.length < 2) {
+    const notDownloaded = isPower && coverage === RangeCoverage.NotFetched;
     return (
-      <View style={styles.container}>
-        {notDownloaded ? (
+      <View style={[styles.container, { height }]}>
+        {!isPower || (data && data.length === 1) ? (
+          <EmptyState
+            variant="chart"
+            testID="threshold-trend-empty"
+            title={t('stats.noThresholdTrend')}
+            description={t('stats.thresholdTrendFillsIn')}
+          />
+        ) : notDownloaded ? (
           <EmptyState
             variant="chart"
             testID="ftp-trend-not-downloaded"
@@ -228,22 +269,22 @@ export function FTPTrendChart({
       <View style={styles.header}>
         <View>
           <Txt role="caption" tone="secondary">
-            {selectedPoint
-              ? `${t('stats.estimatedFtp')} · ${formatShortDate(selectedPoint.date)}`
-              : t('stats.estimatedFtp')}
+            {selectedPoint ? `${name} · ${formatShortDate(selectedPoint.date)}` : name}
           </Txt>
           <Stack row gap="sm">
             <Txt role="headlineNumber" testID="ftp-trend-value">
-              {shown ? formatPower(shown.y) : null}
+              {shown ? formatValue(shown.y) : null}
             </Txt>
-            <Badge
-              tone={verdictTone(rung)}
-              text={`${arrow}${changeText}`}
-              label={changeLabel}
-              isDark={isDark}
-            />
+            {isPower ? (
+              <Badge
+                tone={verdictTone(rung)}
+                text={`${arrow}${changeText}`}
+                label={changeLabel}
+                isDark={isDark}
+              />
+            ) : null}
           </Stack>
-          {lookbackDays ? (
+          {isPower && lookbackDays ? (
             <Text style={styles.changeSubtext}>
               {t('stats.fromDaysAgo', { count: lookbackDays })}
             </Text>
@@ -304,7 +345,7 @@ export function FTPTrendChart({
                   ]}
                   pointerEvents="none"
                 >
-                  {formatPower(latestFTP)}
+                  {formatValue(latestFTP)}
                 </Text>
               ) : null}
 

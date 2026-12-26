@@ -3,7 +3,7 @@ title: Apple Health
 description: Importer les séances et, si tu le choisis, le bien-être depuis Apple Health sur un iPhone.
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Ajoute Apple Health depuis la liste **{{label sources.title}}** de la page de to
 ## Le bien-être est un second interrupteur
 
 Les séances viennent avec la source. Le bien-être, c'est-à-dire la fréquence cardiaque au repos, la VFC, le sommeil, le poids et les pas, est un interrupteur sur la page de la source, parce que beaucoup de gens les reçoivent déjà de Garmin ou d'intervals.icu. Activé, Apple Health devient l'une des sources où un jour de bien-être peut prendre une valeur, classée après intervals.icu, Garmin et Health Connect. [Quelle valeur l'emporte](../advanced/which-figure-wins/) donne l'ordre.
+
+## Chaque lecture est une tâche
+
+Tant que Apple Health est connecté, la liste des tâches sous Synchronisation et téléchargements a une ligne appelée Lecture de vos données de santé. Chaque lecture est une exécution dans son historique, avec le nombre d'activités qu'elle a ajoutées, changées ou retirées. Si la partie bien-être d'une lecture échoue après l'arrivée des séances, l'exécution se termine comme faite en partie, avec sa raison, et la page de la source montre la même raison.
 
 ## Supprimer une séance
 

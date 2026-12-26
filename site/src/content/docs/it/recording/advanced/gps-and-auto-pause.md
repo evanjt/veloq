@@ -3,7 +3,7 @@ title: GPS e pausa automatica
 description: Ogni quanto si chiede una posizione al telefono, quali posizioni tiene Veloq, cosa fa quando il segnale se ne va e quando un'attività si mette in pausa da sola.
 sidebar:
   order: 1
-translatedFrom: 1fae2ac87c0ff122d44c019bead5f7864d3a342a
+translatedFrom: 92cd0d08883ab58c271969e4d53eb0f409b7dd02
 claims:
   - says: The three presets differ in the accuracy asked of the phone and the time between fixes, and none has a distance filter.
     proof: src/features/recording/lib/gpsConfig.ts#GPS_MODE_OPTIONS
@@ -21,10 +21,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -41,7 +41,7 @@ claims:
 
 Un'attività GPS è un elenco di rilevamenti, ciascuno con una posizione, un orario e di solito una precisione. Questa pagina spiega ogni quanto Veloq ne chiede uno, quali tiene e quando una sosta diventa una pausa.
 
-Quasi tutto si imposta sotto **{{label recording.settings}}**, nei gruppi **{{label recording.settingsGps}}** e **{{label recording.settingsAutoPause}}**.
+Quasi tutto si imposta sotto **{{label recording.settings}}**, nei gruppi **{{label recording.settingsGps}}** e **{{label recording.settingsAutoPause}}**. Il filtro di precisione, il ritardo dell'auto-pausa e le soglie di velocità stanno dietro un'unica riga in fondo alla pagina, **{{label recording.fineTuning}}**, che mostra **{{label recording.fineTuningDefault}}** finché non ne cambi una.
 
 ## Ogni quanto si chiede la posizione
 
@@ -59,7 +59,7 @@ Nessuno filtra per distanza, quindi il telefono consegna un rilevamento a ogni i
 
 Un rilevamento viene scartato quando è:
 
-- **Troppo impreciso.** Meno preciso del **{{label recording.accuracyFilter}}**, che vale {{fact recording.accuracyDefaultMetres}} m finché non lo cambi. Puoi impostarlo da {{fact recording.accuracyBoundsMetres.min}} a {{fact recording.accuracyBoundsMetres.max}} m, a passi di 5 m, o di 15 ft se usi le unità imperiali. <!-- figure: the stepper's step in src/app/recording-settings.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> Un rilevamento senza valore di precisione viene tenuto, perché nulla dice che sia impreciso. Un rilevamento migliore di {{fact recording.gpsGoodMetres}} m conta come buono nell'indicatore del segnale.
+- **Troppo impreciso.** Meno preciso del **{{label recording.accuracyFilter}}**, che vale {{fact recording.accuracyDefaultMetres}} m finché non lo cambi. Puoi impostarlo da {{fact recording.accuracyBoundsMetres.min}} a {{fact recording.accuracyBoundsMetres.max}} m, a passi di 5 m, o di 15 ft se usi le unità imperiali. <!-- figure: the stepper's step in src/features/recording/screens/RecordingSettingsScreen.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> Un rilevamento senza valore di precisione viene tenuto, perché nulla dice che sia impreciso. Un rilevamento migliore di {{fact recording.gpsGoodMetres}} m conta come buono nell'indicatore del segnale.
 - **Datato prima dell'inizio dell'attività**, cioè una posizione che il telefono ricordava da prima o da un altro posto.
 - **Non più recente dell'ultimo rilevamento tenuto.** Il controllo in primo piano e l'attività in background possono consegnare entrambi nel momento in cui l'app lascia lo schermo, e si usa solo il più recente.
 - **Troppo lontano per essere vero.** Vedi la sezione successiva.
@@ -84,7 +84,7 @@ La distanza è la somma dei tratti in linea retta tra i rilevamenti tenuti. La v
 
 Veloq controlla se nei rilevamenti si apre un buco.
 
-- **Un'attività che non ha avuto nessun rilevamento dall'inizio** mostra un banner dopo {{fact recording.gpsWarningSeconds}} s e un avviso dopo {{fact recording.gpsAlertSeconds}} s. L'avviso offre **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}**, e un'azione che va alla causa: aprire le impostazioni del telefono, attivare la posizione o consentire la posizione precisa. Se la conosce, ne indica la causa: posizione disattivata sul telefono, o concessa solo la posizione approssimativa. Quando il permesso è approssimativo, quell'avviso compare subito all'inizio e il successivo non viene ripetuto.
+- **Un'attività che non ha avuto nessun rilevamento dall'inizio** mostra un banner dopo {{fact recording.gpsWarningSeconds}} s, e dopo {{fact recording.gpsAlertSeconds}} s il banner si arricchisce di pulsanti: **{{label recording.gpsAlertStop}}**, e un'azione che va alla causa: aprire le impostazioni del telefono, attivare la posizione o consentire la posizione precisa. Se la conosce, ne indica la causa: posizione disattivata sul telefono, o concessa solo la posizione approssimativa. Sta in cima alla schermata di registrazione e non la copre mai, così l'attività resta in vista e **{{label recording.controls.pause}}** resta a portata. Chiudilo per continuare senza GPS. Quando il permesso è approssimativo, quel banner compare subito all'inizio e il successivo non viene ripetuto.
 - **Un segnale perso più avanti nell'attività** mostra il banner dopo {{fact recording.gpsWarningSeconds}} s senza un rilevamento, e nessun avviso. Il banner sparisce quando torna un rilevamento.
 
 Un permesso di posizione rifiutato mette in pausa l'attività. Con un permesso approssimativo ogni rilevamento viene scartato, perché la posizione approssimativa è troppo grossolana per disegnare una traccia. Android può attivare la posizione, o migliorare il permesso, dall'interno dell'app. iOS può solo aprire le proprie Impostazioni.
@@ -97,7 +97,7 @@ La pausa automatica è attiva di default e funziona solo per un'attività GPS. F
 
 ### Cosa conta come sosta
 
-La velocità di sosta dipende dalla famiglia di sport. Puoi cambiarla sotto **{{label recording.settingsAutoPauseThreshold}}**, da {{fact recording.autoPauseSpeedBoundsKmh.min}} a {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h.
+La velocità di sosta dipende dalla famiglia di sport. Apri **{{label recording.fineTuning}}** e cambiala sotto **{{label recording.settingsAutoPauseThreshold}}**, da {{fact recording.autoPauseSpeedBoundsKmh.min}} a {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h.
 
 | Famiglia di sport | Velocità di sosta |
 |---|---|

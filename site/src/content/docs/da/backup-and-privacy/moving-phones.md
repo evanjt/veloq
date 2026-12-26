@@ -3,10 +3,12 @@ title: Flyt til en anden telefon
 description: Få dit bibliotek tilbage på en ny telefon, fra en destination eller en fil.
 sidebar:
   order: 4
-translatedFrom: 83d61349ec3a0d91b8f1a6056f387ad43d17904f
+translatedFrom: c0571691edff3f46b3a7d968af8dfe51dcf08441
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue
+  - says: A sealed record from another library on the phone holds backups until you restore it or replace it, and is never offered on the feed.
+    proof: src/features/settings/lib/backup/foreignRecord.ts
   - says: Restoring replaces settings and section names with the backup's.
     proof: src/i18n/locales/en-GB.json#restoreInfo
   - says: A backup can be opened from a file with Import backup.
@@ -51,6 +53,10 @@ Google Drev findes kun på Android, og dets backups ligger i en mappe, som kun V
 Gendannelsen erstatter dine indstillinger og strækningsnavne med backuppens. Dine aktiviteter kommer tilbage fra det sted, de kom fra, intervals.icu eller Garmin, efterhånden som de synkroniseres igen, og dine strækningsnavne finder dem, når de er ankommet. Aktiviteter, som ingen forbundet kilde har, er kun med i backuppen, hvis du slog aktivitetsdata til under **{{label backup.sectionDestinations}}**.
 
 Hver telefon har sit eget bibliotek. Navne, strækninger, labels og parrede løft, du ændrer på den ene telefon, når ikke den anden. Aktiviteter gør, via de tjenester, du forbinder.
+
+## En backup fra et andet bibliotek på telefonen
+
+Holder telefonen allerede en backup, der er skrevet under et andet bibliotek, holder Veloq op med at skrive sine egne backups, så den ikke overskriver den. Den tilbyder aldrig den backup på feedet i et bibliotek, der er i brug. Åbn **{{label backup.title}}**, og posten hedder **{{label backup.foreignRecordTitle}}**. **{{label backup.foreignRecordRestore}}** åbner posten og spørger, før den erstatter noget. **{{label backup.foreignRecordReplace}}** spørger endnu en gang og lader derefter den næste backup overskrive den.
 
 ## Én ting, den ikke tager med
 

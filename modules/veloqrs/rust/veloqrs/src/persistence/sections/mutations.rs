@@ -1042,6 +1042,7 @@ impl PersistentEngine {
     /// strict bar. Idempotent: a pair that already holds junction rows is left
     /// alone, detection's per-lap rows must not gain a stacked duplicate at a
     /// different start index.
+    #[doc(hidden)]
     pub fn rematch_activity_to_section(
         &mut self,
         activity_id: &str,

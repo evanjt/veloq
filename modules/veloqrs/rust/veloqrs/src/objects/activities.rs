@@ -232,6 +232,26 @@ impl ActivityManager {
         crate::persistence::recordings::provisional_activity_id(&recording_id)
     }
 
+    /// Keep when each followed step of a saved recording began and ended, in
+    /// seconds of the saved activity, beside what each step planned. Answers
+    /// false when no log was kept, past its bound even without its words, and
+    /// the activity stands either way.
+    fn store_plan_step_log(
+        &self,
+        activity_id: String,
+        steps: Vec<crate::persistence::plan_step_logs::FfiLoggedStep>,
+    ) -> Result<bool, VeloqError> {
+        with_engine_try(|e| {
+            crate::persistence::plan_step_logs::store(
+                &e.db,
+                &activity_id,
+                &steps,
+                crate::clock::Clock::now().now_seconds,
+            )
+            .map_err(|err| VeloqError::database(err.to_string()))
+        })
+    }
+
     /// The bearing and pitch an activity's 3D picture is drawn at: the stored
     /// pose, or one chosen now on the elevation tiles around its track and
     /// stored. None when it has no track or a tile cannot be had, and then a
@@ -2387,7 +2407,8 @@ pub(crate) mod tests {
                     recording_id: "r1",
                     name: "Strength",
                     athlete_id: None,
-                    now: START + 700,
+                    // After the watch's last set: a file set begun after the finish fills nothing.
+                    now: START + 900,
                     rpe: None,
                     keep_on_device: false,
                     files_root: dir,
@@ -2477,7 +2498,7 @@ pub(crate) mod tests {
                 PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
             let (session_id, watch_row) = live_lift_with_stored_watch_file(&mut engine);
             engine
-                .edit_live_strength_session(&LiveEdit::Stop { at_last_set: false }, START + 700)
+                .edit_live_strength_session(&LiveEdit::Stop { at_last_set: false }, START + 900)
                 .unwrap();
             let context = crate::strength::recording::SettleContext {
                 files_root: dir.path().to_path_buf(),
@@ -2487,7 +2508,7 @@ pub(crate) mod tests {
                 default_name: "Strength".to_string(),
             };
 
-            let settled = engine.settle_due_lift(START + 760, &context).unwrap();
+            let settled = engine.settle_due_lift(START + 960, &context).unwrap();
             engine.place_settled_lifts();
 
             assert!(settled.is_some());

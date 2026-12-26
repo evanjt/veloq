@@ -6,7 +6,7 @@ import { SafeAreaProvider } from 'react-native-safe-area-context';
 import { BaseMapView, type BaseMapViewProps } from '@/features/maps/components/BaseMapView';
 import { MapSurface, type MapCameraState } from '@/features/maps/components/MapSurface';
 import { CompassArrow } from '@/shared/ui';
-import { TERRAIN_3D_CONFIG } from '@/features/maps/components/mapStyles';
+import { TERRAIN_3D_CONFIG, type MapStyleType } from '@/features/maps/components/mapStyles';
 import { MapPreferencesProvider } from '@/features/settings/stores/MapPreferencesContext';
 import { RouteMapView } from '@/features/routes/components/RouteMapView';
 import { SectionMapView } from '@/features/routes/components/SectionMapView';
@@ -296,14 +296,21 @@ const views: Record<string, () => React.ReactElement> = {
   route: () => <RouteMapView routeGroup={ROUTEDetailMapOfflineStyle} selectedSportType="Ride" />,
 };
 
-/** A detail map's style toggle is a row of its layers menu, which a press closes. */
-async function pressStyle(testID: string) {
+/**
+ * A detail map's styles are named in its layers menu, one tap setting the one wanted and closing
+ * the menu. The full-screen map's round button still steps to the next style, so `style` names the
+ * one a press there reaches.
+ */
+async function pressStyle(testID: string, style: MapStyleType) {
+  if (testID === 'map-style-toggle') {
+    await fireEvent.press(screen.getByTestId(testID));
+    return;
+  }
   const prefix = testID.replace(/-style-toggle$/, '');
-  const menu = `${prefix}-layers-menu`;
-  if (testID !== 'map-style-toggle' && !screen.queryByTestId(menu)) {
+  if (!screen.queryByTestId(`${prefix}-layers-menu`)) {
     await fireEvent.press(screen.getByTestId(`${prefix}-layers`));
   }
-  await fireEvent.press(screen.getByTestId(testID));
+  await fireEvent.press(screen.getByTestId(`${testID}-${style}`));
 }
 
 const toggles: Record<string, { view: () => React.ReactElement; toggle: string }> = {
@@ -616,8 +623,9 @@ describe('BaseMapView', () => {
      *
      * Expected behaviour: the inline section and route detail maps hand the
      * theme's vector basemap to their surface, and satellite again once online.
-     * The style toggle steps on from the basemap drawn, so a tap offline changes
-     * what is on screen rather than re-choosing the base already shown.
+     * A detail map's layers menu names the styles and one tap sets the one named, with
+     * satellite shown disabled offline. The full-screen round button steps on from the basemap
+     * drawn, so a tap offline changes what is on screen rather than re-choosing the base shown.
      */
 
     // The stubbed connection is not a context, so a fresh prop is what re-renders the memoised view.
@@ -653,24 +661,46 @@ describe('BaseMapView', () => {
         <SafeAreaProvider initialMetrics={METRICS}>{toggles[name].view()}</SafeAreaProvider>
       );
 
-      it('steps on from the drawn basemap with satellite chosen', async () => {
+      it('changes the drawn basemap with satellite chosen', async () => {
         await render(tree());
         expect(mockSurfaceStyles.at(-1)).toBe('light');
 
-        await pressStyle(toggles[name].toggle);
+        await pressStyle(toggles[name].toggle, 'dark');
         expect(mockSurfaceStyles.at(-1)).toBe('dark');
 
-        await pressStyle(toggles[name].toggle);
-        // Satellite is chosen again and drawn as the theme's basemap while offline.
+        // The full-screen button chooses satellite again, drawn as the theme's basemap offline.
+        await pressStyle(toggles[name].toggle, 'light');
         expect(mockSurfaceStyles.at(-1)).toBe('light');
       });
 
       it('draws the chosen style once back online', async () => {
         const { rerender } = await render(tree());
-        await pressStyle(toggles[name].toggle);
+        await pressStyle(toggles[name].toggle, 'dark');
         mockOnline = true;
         await rerender(tree());
         expect(mockSurfaceStyles.at(-1)).toBe('dark');
+      });
+    });
+
+    describe.each(['section', 'route'])('%s map layers menu offline', (name) => {
+      beforeEach(() => {
+        mockOnline = false;
+        mockSurfaceStyles.length = 0;
+      });
+
+      it('marks the drawn basemap and shows satellite disabled', async () => {
+        await render(
+          <SafeAreaProvider initialMetrics={METRICS}>{toggles[name].view()}</SafeAreaProvider>
+        );
+        await fireEvent.press(screen.getByTestId(`${name}-map-layers`));
+
+        const segment = (style: MapStyleType) =>
+          screen.getByTestId(`${toggles[name].toggle}-${style}`).props.accessibilityState;
+        expect(segment('light')).toMatchObject({ selected: true });
+        expect(segment('satellite')).toMatchObject({ disabled: true });
+
+        await fireEvent.press(screen.getByTestId(`${toggles[name].toggle}-satellite`));
+        expect(mockSurfaceStyles.at(-1)).toBe('light');
       });
     });
 
@@ -684,17 +714,17 @@ describe('BaseMapView', () => {
         <SafeAreaProvider initialMetrics={METRICS}>{toggles[name].view()}</SafeAreaProvider>
       );
 
-      it('steps from satellite through the basemaps and back to satellite', async () => {
+      it('sets each basemap and satellite again', async () => {
         await render(tree());
         expect(mockSurfaceStyles.at(-1)).toBe('satellite');
 
-        await pressStyle(toggles[name].toggle);
+        await pressStyle(toggles[name].toggle, 'light');
         expect(mockSurfaceStyles.at(-1)).toBe('light');
 
-        await pressStyle(toggles[name].toggle);
+        await pressStyle(toggles[name].toggle, 'dark');
         expect(mockSurfaceStyles.at(-1)).toBe('dark');
 
-        await pressStyle(toggles[name].toggle);
+        await pressStyle(toggles[name].toggle, 'satellite');
         expect(mockSurfaceStyles.at(-1)).toBe('satellite');
       });
     });

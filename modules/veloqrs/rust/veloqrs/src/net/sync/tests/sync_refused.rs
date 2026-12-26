@@ -271,6 +271,7 @@ fn read_every_screen(now: i64) -> Rows {
         heatmap_last_day: "2099-12-31".into(),
         months: range(now, 730),
         now_wall_seconds: now as f64,
+        families: Vec::new(),
     };
     let feed = with_reader(|conn| {
         crate::persistence::activities::pooled::feed_card_page(

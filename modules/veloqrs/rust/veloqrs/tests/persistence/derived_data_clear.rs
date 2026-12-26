@@ -283,19 +283,24 @@ fn a_clear_leaves_the_record_tables_alone() {
     let path = seed(&dir);
     let mut engine = open(&path);
     let db = Connection::open(&path).expect("raw open");
-
-    engine.clear_derived().expect("clear");
-
-    for table in [
+    // Drawing the seed's own section writes a history row of its own, so each
+    // table is held to what it had before the clear.
+    let records = [
         "section_geometry",
         "section_pins",
         "section_history",
         "section_intents",
         "route_names",
-    ] {
+    ]
+    .map(|table| (table, count(&db, &format!("SELECT COUNT(*) FROM {table}"))));
+
+    engine.clear_derived().expect("clear");
+
+    for (table, before) in records {
+        assert!(before > 0, "{table} was not seeded");
         assert_eq!(
             count(&db, &format!("SELECT COUNT(*) FROM {table}")),
-            1,
+            before,
             "{table} is the athlete's and was touched"
         );
     }
@@ -645,6 +650,15 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "INSERT INTO activity_history (activity_id, event) VALUES (?1, 'seeded')",
         ),
         (
+            "plan_pairs",
+            "INSERT INTO plan_pairs (activity_id, owner, entry, origin, decided_at)
+             VALUES (?1, 'athlete', 'line-1', 'athlete', 0)",
+        ),
+        (
+            "plan_step_logs",
+            "INSERT INTO plan_step_logs (activity_id, body, updated_at) VALUES (?1, '[]', 0)",
+        ),
+        (
             "route_history_activity",
             "INSERT INTO route_history (route_id, kind, details)
              VALUES ('r_kept', 'seeded', json_object('activities_in', json_array(?1)))",
@@ -674,8 +688,8 @@ const REACHED_OTHERWISE: &[&str] = &[
 
 /// The seeded tables whose row for a removed activity is the athlete's own
 /// decision: a ride attached to a section by hand, an attempt taken out of a
-/// route, a ride hidden from the heatmap and an exercise chosen over the
-/// watch's, or what the athlete brought in: the scan's entry for a file. The
+/// route, a ride hidden from the heatmap, an exercise chosen over the
+/// watch's and the plan entry the athlete said it answered, or what the athlete brought in: the scan's entry for a file. The
 /// activity returns when the range widens, and the decision must still be
 /// there. `ride_sources` and `import_seen` are not
 /// among them: a row naming a removed ride would make a pull or an import
@@ -685,12 +699,14 @@ const REACHED_OTHERWISE: &[&str] = &[
 /// what it is still owed, which the recording's own files answer for, and the
 /// ledger's index of the ids each history row names, which the ledger keeps.
 /// The activity history and the route history's index of ids are kept the same
-/// way, as the record of what happened to a ride.
+/// way, as the record of what happened to a ride, and so is the log of a
+/// followed plan's steps, which the phone alone holds.
 const OUTLIVES_THE_RIDE: &[&str] = &[
     "ride_uploads",
     "section_history_activity",
     "activity_history",
     "route_history_activity",
+    "plan_step_logs",
 ];
 
 const ATHLETE_DECISIONS: &[&str] = &[
@@ -702,6 +718,7 @@ const ATHLETE_DECISIONS: &[&str] = &[
     "activity_edits",
     "activity_labels",
     "manual_entries",
+    "plan_pairs",
 ];
 
 fn keyed_rows(db: &Connection, table: &str, id: &str) -> i64 {
@@ -776,10 +793,17 @@ fn a_clear_takes_every_row_keyed_on_a_removed_activity() {
         }
     }
 
+    // The kept activity's rows are held to what they were before the clear:
+    // drawing the seed's section from it already wrote it a history row.
+    let kept_before: Vec<i64> = activity_keyed_seeds()
+        .iter()
+        .map(|(table, _)| keyed_rows(&db, table, "rep"))
+        .collect();
+
     engine.clear_derived().expect("clear");
     drop(engine);
 
-    for (table, _) in activity_keyed_seeds() {
+    for ((table, _), kept) in activity_keyed_seeds().into_iter().zip(kept_before) {
         let athlete_decision = ATHLETE_DECISIONS.contains(&table);
         let outlives = OUTLIVES_THE_RIDE.contains(&table);
         assert_eq!(
@@ -794,9 +818,10 @@ fn a_clear_takes_every_row_keyed_on_a_removed_activity() {
                 "still holds the removed activity"
             }
         );
+        assert!(kept > 0, "{table} was not seeded for the kept activity");
         assert_eq!(
             keyed_rows(&db, table, "rep"),
-            1,
+            kept,
             "{table} lost a row of the activity the clear keeps"
         );
     }

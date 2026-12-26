@@ -357,7 +357,13 @@ fn routine_sync_of_upgraded_library() -> RequestCounts {
     let wellness = answer(format!("{athlete}/wellness"), false, json!([]));
     let census = answer(format!("{athlete}/activities"), true, rides.clone());
     let listing = answer(format!("{athlete}/activities"), false, rides);
-    let calendar = answer(format!("{athlete}/events"), false, json!([]));
+    let calendar = answer(
+        format!("{athlete}/events"),
+        false,
+        json!([{"id": "lib-event-1", "category": "WORKOUT", "type": "Ride",
+                "name": "Hill repeats", "start_date_local": "2025-10-27T00:00:00",
+                "moving_time": 3600, "icu_training_load": 55}]),
+    );
     let power_curves = answer(format!("{athlete}/power-curves.json"), false, curve_body());
     let pace_curves = answer(format!("{athlete}/pace-curves.json"), false, curve_body());
     let bodies = server
@@ -430,13 +436,14 @@ fn routine_sync_of_upgraded_library() -> RequestCounts {
     }
 }
 
-/// Scenario: the 0.4.1 library holds four rides and the server holds the same
-/// four.
+/// Scenario: the 0.4.1 library holds four rides and a planned workout, and the
+/// server holds the same.
 ///
 /// Expected behaviour: one request each for the profile, the sport settings,
-/// the fitness events, the wellness, the census and the calendar, two
-/// listings, one bulk body read, one detail and one interval read for each
-/// ride, and no curve, no streams and no other request.
+/// the fitness events, the wellness and the census, the calendar's routine
+/// window and its index of all time, two listings, one bulk body read, one
+/// detail and one interval read for each ride, and no curve, no streams and
+/// no other request.
 #[test]
 fn a_routine_sync_of_the_upgraded_library_asks_the_listed_endpoints() {
     assert_eq!(
@@ -448,7 +455,7 @@ fn a_routine_sync_of_the_upgraded_library_asks_the_listed_endpoints() {
             wellness: 1,
             census: 1,
             listing: 2,
-            calendar: 1,
+            calendar: 2,
             power_curves: 0,
             pace_curves: 0,
             bodies: 1,

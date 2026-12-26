@@ -1,7 +1,7 @@
 import React from 'react';
 import { render, screen, act, fireEvent, renderHook, waitFor } from '@testing-library/react-native';
 import { FfiThresholdPaceSource, RangeCoverage, settings } from 'veloqrs';
-import { initialiseI18n } from '@/i18n';
+import { i18n, initialiseI18n } from '@/i18n';
 import {
   useUnitPreference,
   resolveIsMetric,
@@ -51,7 +51,6 @@ import { setThemePreference, useThemePreferenceStore } from '@/shared/app/ThemeP
 import { watchRefusedSettings } from '@/shared/app/refusedSettingNotice';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { navigateTo } from '@/shared/app/navigation';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -143,6 +142,10 @@ jest.mock('@/features/activity/hooks/useActivities', () =>
     ]
   )
 );
+
+/** The curve's threshold label as the chart composes it: the locale's name, then the engine's text. */
+const cs = (text: string) => `${i18n.t('statsScreen.criticalSpeed')} ${text}`;
+const css = (text: string) => `${i18n.t('statsScreen.criticalSwimSpeed')} ${text}`;
 
 const ENGINE_PACE = {
   speed: 4.2,
@@ -418,8 +421,8 @@ describe('fitnessThresholdSection', () => {
    * Scenario: with no run pace and no LTHR the Running block was not rendered at
    * all, which reads as a broken screen rather than as data that has not arrived.
    *
-   * Expected behaviour: the section stays, and names the inputs the threshold
-   * comes from rather than blaming a run count it never checks.
+   * Expected behaviour: the section stays, with both cells in place and a note
+   * of when the trend fills in, rather than blaming a run count it never checks.
    */
 
   /** Text that differs from what the formatter would print, so only the engine's can match. */
@@ -429,12 +432,13 @@ describe('fitnessThresholdSection', () => {
       await initialiseI18n('en-GB');
     });
 
-    it('opens the threshold settings from the empty state', async () => {
+    it('keeps the card and its two cells with nothing to draw, and says when it fills in', async () => {
       const tree = await renderRunning({});
 
-      fireEvent.press(tree.getByTestId('fitness-threshold-empty'));
-
-      expect(navigateTo).toHaveBeenCalledWith('/athlete-thresholds');
+      expect(tree.getByTestId('fitness-section-threshold')).toBeTruthy();
+      expect(tree.getByTestId('fitness-threshold-pace')).toBeTruthy();
+      expect(tree.getByTestId('fitness-threshold-hr')).toBeTruthy();
+      expect(tree.getByTestId('threshold-trend-empty')).toBeTruthy();
     });
 
     it("prints the engine's kilometre text when metric", async () => {
@@ -513,8 +517,8 @@ describe('curvePaceText', () => {
 
       expect(screen.getByText(/^7:31\/km$/)).toBeTruthy();
       expect(described(1000)).toMatch(/7:21\/km$/);
-      expect(chartProps.current!.referenceLine!.label).toBe('CS 9:41/km');
-      expect(screen.queryByText(/^CS 9:41\/km/)).toBeNull();
+      expect(chartProps.current!.referenceLine!.label).toBe(cs('9:41/km'));
+      expect(screen.queryByText(cs('9:41/km'), { exact: false })).toBeNull();
     });
 
     it("lists the fit's D' and R² in the Show data notes, not under the plot", async () => {
@@ -532,7 +536,7 @@ describe('curvePaceText', () => {
 
       expect(screen.getByText(/^7:32\/mi$/)).toBeTruthy();
       expect(described(1000)).toMatch(/7:22\/mi$/);
-      expect(chartProps.current!.referenceLine!.label).toBe('CS 9:42/mi');
+      expect(chartProps.current!.referenceLine!.label).toBe(cs('9:42/mi'));
     });
 
     it('prints the absent mark where the engine wrote no text', async () => {
@@ -541,7 +545,7 @@ describe('curvePaceText', () => {
 
       expect(screen.getByText(/^--:--\/km$/)).toBeTruthy();
       expect(described(1000)).toMatch(/--:--\/km$/);
-      expect(chartProps.current!.referenceLine!.label).toBe('CS --:--/km');
+      expect(chartProps.current!.referenceLine!.label).toBe(cs('--:--/km'));
     });
   });
 
@@ -550,7 +554,7 @@ describe('curvePaceText', () => {
       await render(<PaceCurveChart sport="Swim" />);
 
       expect(described(100)).toMatch(/5:11\/100m$/);
-      expect(chartProps.current!.referenceLine!.label).toBe('CSS 6:41/100m');
+      expect(chartProps.current!.referenceLine!.label).toBe(css('6:41/100m'));
     });
 
     it('prints the imperial text per 100 yd when imperial', async () => {
@@ -558,7 +562,7 @@ describe('curvePaceText', () => {
       await render(<PaceCurveChart sport="Swim" />);
 
       expect(described(200)).toMatch(/5:22\/100yd$/);
-      expect(chartProps.current!.referenceLine!.label).toBe('CSS 6:42/100yd');
+      expect(chartProps.current!.referenceLine!.label).toBe(css('6:42/100yd'));
     });
 
     it('prints the header pace of the longest effort, the absent mark where it has no text', async () => {
@@ -618,7 +622,7 @@ describe('curveThresholdLabel', () => {
       const tree = await render(<PaceCurveChart />);
       await layoutViews(tree, 320, 200);
 
-      expect(screen.getByTestId('pace-curve-cs-label')).toHaveTextContent(/^CS 6:26\/mi$/);
+      expect(screen.getByTestId('pace-curve-cs-label')).toHaveTextContent(cs('6:26/mi'));
     });
 
     it('draws no rule and no label for a curve with no critical speed', async () => {

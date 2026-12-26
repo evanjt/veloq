@@ -197,6 +197,8 @@ pub enum FfiImportOrigin {
     Link,
     /// Files sent from a computer.
     Computer,
+    /// Files copied from a watch on the cable.
+    Watch,
 }
 
 impl From<FfiImportOrigin> for crate::net::import::Origin {
@@ -208,6 +210,7 @@ impl From<FfiImportOrigin> for crate::net::import::Origin {
             FfiImportOrigin::Share => Self::Share,
             FfiImportOrigin::Link => Self::Link,
             FfiImportOrigin::Computer => Self::Computer,
+            FfiImportOrigin::Watch => Self::Watch,
         }
     }
 }
@@ -305,6 +308,120 @@ pub struct FfiImportScan {
     /// Whether a single opened or shared file that scanned as new was stored
     /// straight away, with no preview to confirm.
     pub imported: bool,
+}
+
+impl FfiImportScan {
+    /// What a scan that ended as `scanned` answers. A single file that was
+    /// stored straight away tells the library's readers.
+    pub(crate) fn of(
+        scanned: Result<crate::net::import::Scanned, crate::net::import::Halt>,
+    ) -> Self {
+        use crate::net::import::Halt;
+        match scanned {
+            Ok(scanned) => {
+                if scanned.imported {
+                    crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+                }
+                Self {
+                    run_id: u32::try_from(scanned.scan.run_id).ok(),
+                    halt: None,
+                    totals: scanned.scan.counts.into(),
+                    imported: scanned.imported,
+                }
+            }
+            Err(halt) => Self {
+                run_id: None,
+                halt: Some(match halt {
+                    Halt::Cancelled => FfiImportHalt::Cancelled,
+                    Halt::Unreadable(unread) => FfiImportHalt::unreadable(unread),
+                    Halt::Unstorable => FfiImportHalt::Unstorable,
+                    Halt::Storage => FfiImportHalt::Storage,
+                }),
+                totals: FfiImportTotals::default(),
+                imported: false,
+            },
+        }
+    }
+}
+
+/// One file as a watch on the cable lists it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWatchListedFile {
+    /// The folder the watch keeps it in, such as `GARMIN/Activity`.
+    pub folder: String,
+    pub name: String,
+    /// Its size in bytes.
+    pub size: f64,
+    /// When the watch says the file last changed, in Unix seconds, if it says.
+    pub modified: Option<f64>,
+}
+
+impl From<FfiWatchListedFile> for crate::net::import::watch::ListedFile {
+    fn from(file: FfiWatchListedFile) -> Self {
+        // The casts saturate, and a size no file has matches no copy.
+        Self {
+            folder: file.folder,
+            name: file.name,
+            size: file.size as u64,
+            modified: file
+                .modified
+                .filter(|secs| secs.is_finite())
+                .map(|secs| secs as i64),
+        }
+    }
+}
+
+impl From<crate::net::import::watch::ListedFile> for FfiWatchListedFile {
+    fn from(file: crate::net::import::watch::ListedFile) -> Self {
+        Self {
+            folder: file.folder,
+            name: file.name,
+            size: file.size as f64,
+            modified: file.modified.map(|secs| secs as f64),
+        }
+    }
+}
+
+/// What the library has of one file a watch lists.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiWatchStanding {
+    /// Read from this watch before, and the library holds its bytes.
+    Held,
+    /// Not read yet, and its name starts within a minute of a ride the library
+    /// holds. Not counted among the new: the import decides once it is read.
+    ProbablyHeld,
+    /// The library lacks it.
+    New,
+    /// Read before as a whole file whose closing checksum did not match it.
+    Damaged,
+}
+
+/// One file a watch lists, and what the library has of it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWatchFile {
+    pub file: FfiWatchListedFile,
+    pub standing: FfiWatchStanding,
+    /// The activity that holds it, or probably holds it.
+    pub activity_id: Option<String>,
+}
+
+impl From<crate::net::import::watch::Answer> for FfiWatchFile {
+    fn from(answer: crate::net::import::watch::Answer) -> Self {
+        use crate::net::import::watch::Standing;
+        Self {
+            file: answer.file.into(),
+            standing: match answer.standing {
+                Standing::Held => FfiWatchStanding::Held,
+                Standing::ProbablyHeld => FfiWatchStanding::ProbablyHeld,
+                Standing::New => FfiWatchStanding::New,
+                Standing::Damaged => FfiWatchStanding::Damaged,
+            },
+            activity_id: answer.activity_id,
+        }
+    }
 }
 
 /// A sport among the entries of one class, with how many.
@@ -599,6 +716,7 @@ impl From<crate::persistence::import_runs::HistoryRun> for FfiImportHistoryRun {
                 Some(Origin::Share) => FfiImportOrigin::Share,
                 Some(Origin::Link) => FfiImportOrigin::Link,
                 Some(Origin::Computer) => FfiImportOrigin::Computer,
+                Some(Origin::Watch) => FfiImportOrigin::Watch,
                 Some(Origin::Picker) | None => FfiImportOrigin::Picker,
             },
             label: run.label,

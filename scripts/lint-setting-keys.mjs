@@ -102,6 +102,9 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__last_auto_backup_sealed', 'Engine backup history: whether the stamped record was sealed'],
   ['__backup_backend', 'Engine-only backup preference'],
   ['__auto_backup_enabled', 'Engine-only backup preference'],
+  ['__plan_reminder', 'Plan reminder choice and time, carried by a record backup'],
+  ['__plan_step_vibrate', 'Vibrate at each followed step, carried by a record backup'],
+  ['__plan_on_watch', 'Plan on the watch switch, carried by a record backup'],
   [
     '__garmin_connector_enabled',
     'Engine library state: a Garmin key was connected, carried by a record backup',
@@ -139,6 +142,10 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__pack_restore_owed', 'Engine restore state: the ride packs a carrier still owes this restore'],
   ['__last_backup_by_destination', 'Engine backup history, per destination'],
   ['__backup_folder', 'Engine-only backup folder grant, bound to this device'],
+  [
+    '__backup_folder_identity',
+    'Engine-only backup folder grant: the bookmark the folder was first held under, bound to this device',
+  ],
   ['__backup_folder_name', 'Engine-only backup folder grant, bound to this device'],
   ['__backup_folder_on_phone', 'Engine-only backup folder grant, bound to this device'],
   ['__backup_folder_off', 'Engine-only device copy switch, bound to this device'],
@@ -180,6 +187,10 @@ const ENGINE_ONLY_KEYS = new Map([
   [
     'veloq-sections-changed-dismissed',
     'The sections-changed card answer, first written after the migration, never in AsyncStorage',
+  ],
+  [
+    'watch_cable_offered',
+    'Device-only mark that the watch import offer was posted, first written after the migration, so no stored value predates it',
   ],
   ['__settings_migrated', 'Migration completion marker'],
   ['veloq-terrain-override-cleanup-done', 'Migration completion marker'],

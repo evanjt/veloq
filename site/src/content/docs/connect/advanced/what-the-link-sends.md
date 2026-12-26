@@ -64,7 +64,7 @@ A phone and a computer on one network can connect without the relay at all, and 
 
 A linked browser keeps its own copy and may ask the phone to send what changed even when Veloq is not open. That is a push, and the worker holds the wake key and the phone's push token for as long as the link lasts. It limits a link to two quiet wakes a minute and six an hour, and one visible wake, a notification you tap, a day. A push waits at most a minute for the phone.
 
-The phone answers for a few seconds, and only reads. Writes need Veloq in front of you, since a change over the link should be one you can see. A write while the phone is locked is refused, and the page says to open Veloq on your phone.
+The phone answers for a few seconds, and only reads. Writes need Veloq in front of you, since a change over the link should be one you can see. A write while the phone is locked is refused, and the page says to open Veloq on your phone. While a computer is connected, the phone's screen stays on.
 
 ## What a linked device may do
 

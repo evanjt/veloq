@@ -87,18 +87,18 @@ export interface RoutePoint {
 }
 
 /** A reading of a rate (heart rate, power, speed) at the millisecond it was taken. */
-export interface Reading {
+interface Reading {
   startMs: number;
   value: number;
 }
 
 /** A cadence reading, with the platform record type it came from. */
-export interface CadenceReading extends Reading {
+interface CadenceReading extends Reading {
   recordType: string;
 }
 
 /** The metres covered over an interval. */
-export interface DistanceInterval {
+interface DistanceInterval {
   startMs: number;
   endMs: number;
   metres: number;
@@ -703,7 +703,8 @@ async function oldestRecordDay(
   );
   const unix = firsts.filter((u): u is number => u !== undefined);
   if (unix.length === 0) return undefined;
-  return new Date(Math.min(...unix) * 1000).toISOString().slice(0, 10);
+  const oldest = Math.min(...unix);
+  return new Date(oldest * 1000).toISOString().slice(0, 10); // true-instant: a platform reading time
 }
 
 /**

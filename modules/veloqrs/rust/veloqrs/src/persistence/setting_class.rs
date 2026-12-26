@@ -42,6 +42,10 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     (super::cutover::CUTOVER_PREVIOUS_CONFIG_KEY, Library),
     (super::cutover::CUTOVER_ARCHIVE_KEY, Library),
     (keys::DEMO_LIBRARY, Library),
+    (keys::PLAN_EXCHANGE_QUESTION, Library),
+    (keys::PLAN_EXCHANGE_PERMISSION, Library),
+    (keys::PLAN_PAIRING_PERMISSION, Library),
+    (keys::PLAN_DELETE_REFUSED, Library),
     (keys::LIBRARY_ID, Library),
     (keys::PLATFORM_RECORD_ANSWERED, Library),
     (keys::SECTION_HEALTH_CHECK_DONE, Library),
@@ -101,6 +105,9 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     // The calendar days a list read whole name the account and library that
     // held them, so the next library reads its own.
     (super::calendar_store::COVERAGE_KEY, Library),
+    // The plan exchange names the account it sends to, so a restore or the
+    // next library starts with it off and nothing sent.
+    (super::plan_links::EXCHANGE_KEY, Library),
     // The detector, the export privacy choices and the fitness and connector
     // choices decide what the next athlete sees, so they leave with the
     // library, and the record carries them.
@@ -124,6 +131,13 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     // alone: what each wellness day shows.
     (super::wellness_order::ORDER_KEY, Athlete),
     (super::wellness_order::EXCLUSIVE_KEY, Athlete),
+    // The daily plan reminder: whether it is on and at what time. A restore
+    // brings the choice back and schedules nothing without permission.
+    (keys::PLAN_REMINDER, Athlete),
+    // Vibrate at each followed step: off when absent, so a restore of an older backup reads off.
+    (keys::PLAN_STEP_VIBRATE, Athlete),
+    // Whether the plan goes to the watch: off when absent, so a restore of an older backup reads off.
+    (keys::PLAN_ON_WATCH, Athlete),
     ("__detection_enabled", Preference),
     ("__auto_backup_enabled", Preference),
     // An absent key reads as on, so a restore that dropped a switch the
@@ -138,6 +152,8 @@ pub(crate) const INTERNAL_SETTING_PREFIXES: &[(&str, SettingClass)] = &[
     // departed activities of the library that went.
     (keys::CURVE_REMOVED_AT_PREFIX, Library),
     (keys::CURVE_DEPARTED_PREFIX, Library),
+    // What a watch named as held of the plan's settings describes a watch of this handset.
+    (keys::WATCH_DAYS_SETTINGS_PREFIX, Library),
     (keys::FITNESS_MILESTONE_ANNOUNCED_PREFIX, Library),
     // A remembered Garmin check names the file the swap kept for it.
     (crate::net::garmin_swap::CHECK_KEY_PREFIX, Library),

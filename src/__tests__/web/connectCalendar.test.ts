@@ -320,13 +320,23 @@ describe('planned against done', () => {
     ).toBeNull();
   });
 
-  it('sets planned beside done for time, distance and load, with the difference where planned', () => {
-    const rows = pairRows(event(7, { distance: null }), activity('i1'));
-    expect(rows).toEqual([
-      { key: 'time', planned: 3_000, done: 3_600, difference: 600 },
-      { key: 'distance', planned: null, done: 30_000, difference: null },
-      { key: 'load', planned: 50, done: 60, difference: 10 },
-    ]);
+  it('reads the rows of a pair from the engine, with no difference', () => {
+    const rows = [
+      {
+        kind: 'time',
+        category: null,
+        exerciseName: null,
+        label: '',
+        planned: { kind: 'seconds', value: 3_000, source: null, sets: [] },
+        done: { kind: 'seconds', value: 3_600, source: null, sets: [] },
+      },
+    ];
+    const paired = {
+      ...activity('i1'),
+      beside: { showPlanned: true, rows, steps: [] },
+    } as CalendarActivity;
+    expect(pairRows(paired)).toEqual(rows);
+    expect(pairRows(activity('i2'))).toEqual([]);
   });
 
   it('reads the week planned time and load from the read, none when nothing is planned', () => {

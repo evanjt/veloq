@@ -3,7 +3,7 @@ title: GPS und Auto-Pause
 description: Wie oft das Telefon nach einer Position gefragt wird, welche Positionen Veloq behält, was bei Signalverlust passiert und wann sich eine Aktivität selbst pausiert.
 sidebar:
   order: 1
-translatedFrom: 1fae2ac87c0ff122d44c019bead5f7864d3a342a
+translatedFrom: 92cd0d08883ab58c271969e4d53eb0f409b7dd02
 claims:
   - says: The three presets differ in the accuracy asked of the phone and the time between fixes, and none has a distance filter.
     proof: src/features/recording/lib/gpsConfig.ts#GPS_MODE_OPTIONS
@@ -21,10 +21,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -41,7 +41,7 @@ claims:
 
 Eine GPS-Aktivität ist eine Liste von Positionen, jede mit einer Uhrzeit und meist einer Genauigkeit. Diese Seite sagt, wie oft Veloq danach fragt, welche es behält und wann aus einem Halt eine Pause wird.
 
-Das meiste davon stellst du unter **{{label recording.settings}}** ein, in den Gruppen **{{label recording.settingsGps}}** und **{{label recording.settingsAutoPause}}**.
+Das meiste davon stellst du unter **{{label recording.settings}}** ein, in den Gruppen **{{label recording.settingsGps}}** und **{{label recording.settingsAutoPause}}**. Der Genauigkeitsfilter, die Auto-Pause-Verzögerung und die Geschwindigkeitsschwellen liegen hinter einer Zeile am Ende der Seite, **{{label recording.fineTuning}}**, die **{{label recording.fineTuningDefault}}** zeigt, bis du eines davon änderst.
 
 ## Wie oft das Telefon gefragt wird
 
@@ -84,7 +84,7 @@ Die Distanz ist die Summe der geraden Schritte zwischen behaltenen Positionen. D
 
 Veloq achtet auf Lücken in den Positionen.
 
-- **Eine Aktivität, die seit ihrem Beginn noch keine Position hatte**, zeigt nach {{fact recording.gpsWarningSeconds}} s ein Banner und nach {{fact recording.gpsAlertSeconds}} s eine Meldung. Die Meldung bietet **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}** und eine Aktion, die der Ursache nachgeht: die Einstellungen des Telefons öffnen, die Ortung einschalten oder genauen Standort erlauben. Sie nennt die Ursache, wenn sie sie kennt: Ortung am Telefon ausgeschaltet oder nur ungefährer Standort erlaubt. Ist nur der ungefähre Standort erlaubt, wird diese Meldung stattdessen gleich zu Beginn gezeigt, und die spätere wird nicht wiederholt.
+- **Eine Aktivität, die seit ihrem Beginn noch keine Position hatte**, zeigt nach {{fact recording.gpsWarningSeconds}} s ein Banner, und nach {{fact recording.gpsAlertSeconds}} s bekommt das Banner Schaltflächen: **{{label recording.gpsAlertStop}}** und eine Aktion, die der Ursache nachgeht: die Einstellungen des Telefons öffnen, die Ortung einschalten oder genauen Standort erlauben. Es nennt die Ursache, wenn es sie kennt: Ortung am Telefon ausgeschaltet oder nur ungefährer Standort erlaubt. Es sitzt oben auf dem Aufzeichnungsbildschirm und verdeckt ihn nie, sodass die Aktivität sichtbar und **{{label recording.controls.pause}}** in Reichweite bleibt. Schließ es, um ohne GPS weiterzumachen. Ist nur der ungefähre Standort erlaubt, wird dieses Banner stattdessen gleich zu Beginn gezeigt, und das spätere wird nicht wiederholt.
 - **Ein Signal, das später in der Aktivität verloren geht**, zeigt das Banner nach {{fact recording.gpsWarningSeconds}} s ohne Position, aber keine Meldung. Das Banner verschwindet, sobald wieder eine Position kommt.
 
 Eine verweigerte Ortungsberechtigung pausiert die Aktivität. Bei einer ungefähren Freigabe wird jede Position verworfen, weil ein ungefährer Standort zu grob ist, um eine Spur zu zeichnen. Android kann die Ortung einschalten oder die Freigabe erweitern, ohne die App zu verlassen. iOS kann nur seine eigenen Einstellungen öffnen.
@@ -97,7 +97,7 @@ Auto-Pause ist standardmäßig an und funktioniert nur bei einer GPS-Aktivität.
 
 ### Was als Halt zählt
 
-Die Haltegeschwindigkeit hängt von der Sportfamilie ab. Du kannst sie unter **{{label recording.settingsAutoPauseThreshold}}** ändern, von {{fact recording.autoPauseSpeedBoundsKmh.min}} bis {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h.
+Die Haltegeschwindigkeit hängt von der Sportfamilie ab. Öffne **{{label recording.fineTuning}}** und ändere sie unter **{{label recording.settingsAutoPauseThreshold}}**, von {{fact recording.autoPauseSpeedBoundsKmh.min}} bis {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h.
 
 | Sportfamilie | Haltegeschwindigkeit |
 |---|---|

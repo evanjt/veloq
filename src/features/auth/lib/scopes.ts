@@ -66,7 +66,7 @@ export function signInScopeRequest(held: string, needs: readonly ScopeNeed[]): s
     if (NEVER_ASKED.has(category)) return;
     if (level === 'WRITE' || !wanted.has(category)) wanted.set(category, level);
   };
-  for (const scope of SIGN_IN) raise(scope.split(':')[0], 'READ');
+  for (const scope of SIGN_IN) raise(scope.split(':')[0] ?? scope, 'READ');
   for (const [category, level] of parseScopes(held)) raise(category, level);
   for (const need of needs) raise(need.category.toUpperCase(), need.level);
   return [...wanted].map(([category, level]) => `${category}:${level}`);

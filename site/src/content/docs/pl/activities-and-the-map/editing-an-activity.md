@@ -3,10 +3,12 @@ title: "Edycja aktywności"
 description: "Zmiana nazwy, sportu i wysiłku, dodawanie etykiet, eksport, ukrywanie z mapy cieplnej i to, co zostaje na telefonie."
 sidebar:
   order: 6
-translatedFrom: 140f79bb66b300c3dc635f25737a9b88f444b1d5
+translatedFrom: f172cea0b198402b0cb215bc0fb1505812fb0bcc
 claims:
   - says: Edit details changes the name, sport, description and effort, and the changes stay on the phone and are never sent to the source.
     proof: src/features/activity/lib/activityEdit.ts
+  - says: The edit sheet shows the day the activity was last edited, and lists each edit with what it was and who made it.
+    proof: src/features/activity/screens/ActivityEditSheet.tsx
   - says: A name takes up to 200 characters and a description up to 10,000.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity/edits.rs
   - says: A label takes up to 40 characters, an activity carries up to 20, and case does not matter.
@@ -30,6 +32,8 @@ Zmień nazwę, sport, opis i wysiłek, od 1 do 10. Nazwa może mieć do 200 znak
 Twoje zmiany zostają na tym telefonie. Przeżywają synchronizację i nigdy nie wracają do źródła. Pole, które zostawisz takie jak w źródle, nadal za nim idzie, więc zmiana nazwy w intervals.icu dalej dociera do aktywności, której nazwy nie ruszyłeś. **Przywróć oryginał** cofa twoją edycję.
 
 {{walk activity-edit}}
+
+Arkusz pokazuje dzień, w którym ostatnio zmieniłeś aktywność. Sport z sparowanego zestawu podnoszenia jest oznaczony jako **ustawiony przez parowanie**, więc widać, że nie był twoim wyborem. Pod formularzem **Zmiany** wymienia każdą edycję, co to było i kto ją zrobił: ty, połączony komputer albo parowanie.
 
 ## Etykiety
 

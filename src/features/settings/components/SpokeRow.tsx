@@ -13,6 +13,7 @@ type SpokeRoute =
   | 'recording-settings'
   | 'sensor-settings'
   | 'notification-settings'
+  | 'plan-settings'
   | 'detection-settings'
   | 'backup-settings'
   | 'linked-devices'

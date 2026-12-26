@@ -3,7 +3,7 @@ title: Cómo se eligen los insights
 description: Qué hace que aparezca una tarjeta en Insights, cómo se ordenan las tarjetas entre sí y por qué algunas se dejan fuera.
 sidebar:
   order: 5
-translatedFrom: 5ce0fe1a01eed5ca5c9d3ebd775318a1d8992b73
+translatedFrom: 38a0e1f0e61a1960e74d8ecee1d5c799e91a855b
 claims:
   - says: Insights are chosen by rules in the app's engine from your own library, with no model and no server.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
@@ -30,7 +30,7 @@ claims:
   - says: A card that compares you with yourself earns a bonus.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#temporal_self
   - says: A section's relevance is a weighted blend of recency, improvement, unusualness and engagement.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#compose
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking/pooled.rs#compose
   - says: Recency falls off with the days since the section was last ridden.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#recency_score
   - says: The total and the number per kind of card are capped, and an improvement waiting outside a kind's slots takes the place of a decline inside them.
@@ -110,3 +110,7 @@ Algunos de los desencadenantes son umbrales simples:
 La hoja de cualquier tarjeta tiene **{{label insights.howCalculated}}**, que da el método detrás de esa tarjeta.
 
 {{walk insight-sheet}}
+
+## Ver lo que se dejó fuera
+
+Tras cada sincronización, Veloq guarda qué tarjetas mostró la lista y cuáles dejó fuera, y la regla que dejó fuera a cada una. Una tarjeta dejada fuera aparece en **{{label backgroundJobs.log.title}}** con la regla al lado. Las tarjetas que se mostraron se listan cuando activas las entradas silenciosas. Una copia de seguridad lleva estas filas y cerrar sesión las borra.

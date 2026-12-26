@@ -11,7 +11,10 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
 import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
-import { promptInterruptedRecording } from '@/features/recording/lib/interruptedRecording';
+import {
+  getInterruptedOffer,
+  promptInterruptedRecording,
+} from '@/features/recording/lib/interruptedRecording';
 import { initialiseI18n } from '@/i18n';
 
 const mockLoadBackup = jest.fn();
@@ -110,12 +113,12 @@ describe('an interrupted ride of a files library is offered back', () => {
   it('offers a ride backed up under the library id', async () => {
     mockLoadBackup.mockResolvedValue(backupFor('lib-9'));
     await promptInterruptedRecording();
-    expect(Alert.alert).toHaveBeenCalledTimes(1);
+    expect(getInterruptedOffer()).not.toBeNull();
   });
 
   it('offers nothing of another library', async () => {
     mockLoadBackup.mockResolvedValue(backupFor('lib-other'));
     await promptInterruptedRecording();
-    expect(Alert.alert).not.toHaveBeenCalled();
+    expect(getInterruptedOffer()).toBeNull();
   });
 });

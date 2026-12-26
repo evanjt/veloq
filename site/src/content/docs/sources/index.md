@@ -8,7 +8,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
 ---
 
-Veloq holds your library on the phone. What fills it is a **source**: an intervals.icu account, a Garmin key, activity files you import, activities you record on the phone, or the health store of the phone itself. You can have several at once.
+Veloq holds your library on the phone. What fills it is a **source**: an intervals.icu account, a Garmin key, activity files you import, activities you record on the phone, a watch on a cable, or the health store of the phone itself. You can have several at once.
 
 Your sources are listed on your account page under **{{label sources.title}}**, and **{{label feed.emptyLibrary.addSource}}** there adds another. Choosing a source opens its own page.
 
@@ -19,6 +19,7 @@ Your sources are listed on your account page under **{{label sources.title}}**, 
 - [Files and whole exports](files-and-whole-exports/)
 - [intervals.icu](intervals-icu/)
 - [Garmin](garmin/)
+- [A Garmin watch on a cable](garmin-watch-cable/)
 - [Apple Health](apple-health/)
 - [Health Connect](health-connect/)
 - [Removing a source](removing-a-source/)

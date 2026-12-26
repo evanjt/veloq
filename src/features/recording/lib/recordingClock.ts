@@ -6,7 +6,9 @@ import {
   remainingMetres,
   remainingSeconds,
   syncFollow,
+  targetsNow,
   type FollowState,
+  type StepTarget,
   type WorkoutFollow,
 } from './planFollow';
 
@@ -106,6 +108,8 @@ export interface WorkoutView {
   follow: FollowState;
   remainingSeconds: number | null;
   remainingMetres: number | null;
+  /** The current step's targets as they stand now, a ramp at the point it has reached. */
+  targets: StepTarget[];
 }
 
 /**
@@ -124,6 +128,7 @@ export function workoutAt(state: WorkoutClockState, now: number): WorkoutView | 
     follow: workout.follow,
     remainingSeconds: remainingSeconds(workout.follow, clock),
     remainingMetres: remainingMetres(workout.follow, distance),
+    targets: targetsNow(workout.follow, clock, distance),
   };
 }
 

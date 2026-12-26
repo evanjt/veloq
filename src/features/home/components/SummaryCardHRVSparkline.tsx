@@ -30,7 +30,7 @@ export function hrvSparklineHeight(withRhr: boolean): number {
 }
 
 /** Whether a resting heart rate series is drawn: one reading for every HRV day. */
-export function drawsRhr(hrvData: number[], rhrData: number[] | undefined): boolean {
+function drawsRhr(hrvData: number[], rhrData: number[] | undefined): boolean {
   return rhrData !== undefined && rhrData.length === hrvData.length;
 }
 /** The row label column holds one short word, "HRV" or "RHR", at the cap. */

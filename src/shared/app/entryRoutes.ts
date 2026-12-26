@@ -63,17 +63,19 @@ function linkAthlete(query: string | undefined): string | undefined | null {
  */
 const ENTRY_ROUTES: readonly RegExp[] = [
   /^$/,
-  /^(fitness|insights|map)$/,
+  /^(fitness|insights|map|plan)$/,
   /^(activity|route|recordings)\/[^/]+$/,
   /^section\/((history|laps)\/)?[^/]+$/,
   /^background-jobs\/[^/]+(\/runs\/[^/]+)?$/,
   RECORDING_ENTRY_SCREEN,
-  /^(record|recordings|routes)$/,
+  /^(record|recordings|routes|plan)$/,
   /^oauth\/callback$/,
   /^(settings|account|about|display-settings|cache-settings|summary-card-settings)$/,
-  /^(notification-settings|backup-settings|linked-devices|recording-data-fields)$/,
+  /^(notification-settings|backup-settings|linked-devices|recording-data-fields|plan-settings)$/,
   // The Garmin key refusal notice, which opens the connector to replace the key.
   /^garmin-connector$/,
+  // The watch screen, which reads and imports only on a tap.
+  /^watch-import$/,
   // The page Health Connect's permission intents open, which MainActivity links to (no athlete).
   /^health-data$/,
 ];

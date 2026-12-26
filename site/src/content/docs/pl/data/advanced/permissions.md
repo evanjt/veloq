@@ -3,7 +3,7 @@ title: "Uprawnienia"
 description: "Każde uprawnienie, o które Veloq prosi telefon, kiedy prosi i co robi bez każdego z nich."
 sidebar:
   order: 4
-translatedFrom: 5c148f5308cf4f5d0679137d876484fd3e098b12
+translatedFrom: cb12437316414079ad3f8146a965fc3b4d644c1f
 claims:
   - says: Veloq installs on iOS and Android versions from a floor set in the build.
     proof: app.json#deploymentTarget
@@ -11,6 +11,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -42,6 +44,17 @@ Veloq działa na {{fact os.iosMin}} i nowszym na iPhonie oraz na Androidzie {{fa
 | Face ID, odcisk palca albo PIN | Face ID lub Touch ID, a w ostateczności kod | Odcisk palca lub PIN | Pokazujesz klucz odzyskiwania albo otwierasz Veloq z włączoną blokadą aplikacji. Na telefonie bez blokady o nic się nie pyta |
 
 Nowszy iPhone może też wymagać Face ID dla dowolnej aplikacji z ekranu początkowego. To własna blokada telefonu, osobna od [blokady aplikacji](../../../backup-and-privacy/app-lock/) Veloq.
+
+## intervals.icu
+
+To uprawnienie na twoim koncie intervals.icu, a nie na telefonie. Logowanie przez OAuth prosi o dostęp do odczytu aktywności, samopoczucia, kalendarza i ustawień, i o nic więcej.
+
+| Uprawnienie | Kiedy o nie pytamy | Do czego służy |
+|---|---|---|
+| Zapis aktywności | Twoje pierwsze nagranie albo przełącznik poniżej | Wysyłanie nagrania i wysyłanie parowań |
+| Zapis kalendarza | Włączenie **{{label planExchange.switch}}** | Wysyłanie własnych wpisów planu i zmian |
+
+Oba uprawnienia są proszone razem, na jednej stronie, przez stuknięcie samego przełącznika. Odmowa zapisu kalendarza zostawia przełącznik wyłączony. Odmowa zapisu aktywności wysyła wpisy i zostawia parowania w Veloq. Klucz API osobisty ma już oba i nie pokazuje strony. Zobacz [wymianę planów](../../../sources/exchanging-plans/).
 
 ## Lokalizacja
 

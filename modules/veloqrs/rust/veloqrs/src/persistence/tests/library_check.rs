@@ -82,6 +82,7 @@ fn overwrite_page(path: &str, target_page: u64) {
 
 #[test]
 fn a_page_of_noise_is_recorded_as_damage_and_reaches_the_library_status() {
+    let _serial = serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
     overwrite_page(&path, stream_leaf_page(&path));
@@ -111,6 +112,7 @@ fn the_library_status_carries_the_last_check() {
 
 #[test]
 fn a_clean_library_records_clean_and_is_not_due_again_inside_a_week() {
+    let _serial = serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
     let conn = Connection::open(&path).unwrap();
@@ -128,6 +130,7 @@ fn a_clean_library_records_clean_and_is_not_due_again_inside_a_week() {
 
 #[test]
 fn a_damaged_state_survives_a_clean_check_until_a_repair_clears_it() {
+    let _serial = serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
     let conn = Connection::open(&path).unwrap();
@@ -263,6 +266,7 @@ fn each_kind_of_report_line_has_its_verdict() {
 
 #[test]
 fn a_check_that_cannot_run_leaves_the_library_undamaged_and_owed() {
+    let _serial = serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
     let conn = Connection::open(&path).unwrap();
@@ -324,6 +328,7 @@ fn drop_index_entry(path: &str) {
 
 #[test]
 fn an_index_missing_a_row_is_repaired_in_the_file_and_the_library_is_not_rebuilt() {
+    let _serial = serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
     drop_index_entry(&path);
@@ -466,6 +471,7 @@ fn one_slot_covers_every_start_and_the_row_reads_running_from_it() {
 
 #[test]
 fn a_check_that_cannot_run_is_owed_even_after_a_recent_clean_one() {
+    let _serial = serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
     let conn = Connection::open(&path).unwrap();

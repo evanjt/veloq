@@ -3,7 +3,7 @@ title: Cómo se encuentran las secciones
 description: La regla del detector para saber qué es una sección, paso a paso.
 sidebar:
   order: 1
-translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
+translatedFrom: 0e6a3e2c783c5ddaffd388bc22fc1d7248612969
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -39,7 +39,7 @@ La sensibilidad de división es la parte del tráfico que debe llevar una rama p
 
 ## 3. Solo sobreviven los límites visibles
 
-Un corte entre dos tramos se mantiene solo donde la rama es en sí misma una sección. Un corte que nadie podría ver en el mapa terminaría una sección sin una razón que señalar. Los cambios de sentido, las bocas de los circuitos y los lugares donde empiezan o terminan muchas actividades son las excepciones, porque cada uno es una razón visible para terminar.
+Un corte entre dos tramos se mantiene solo donde la rama es en sí misma una sección. Un corte que nadie podría ver en el mapa terminaría una sección sin una razón que señalar. Los cambios de sentido, las bocas de los circuitos y los lugares donde empiezan o terminan muchas actividades son las excepciones, porque cada uno es una razón visible para terminar. La página de la sección nombra la razón que conservó para cada extremo, como describe [Leer una sección](../../reading-a-section/).
 
 Las secciones son disjuntas por construcción. Después no se quita ningún solapamiento.
 

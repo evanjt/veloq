@@ -7,7 +7,9 @@ import { answerForEntry, sameAnswer, type PlanAnswer } from './planAnswer';
 
 /** A sheet row offers sessions and races, never a note, a target or a season. */
 function isAnswerable(event: FfiPlannedEvent): boolean {
-  return event.category === FfiPlannedCategory.Workout || event.category === FfiPlannedCategory.Race;
+  return (
+    event.category === FfiPlannedCategory.Workout || event.category === FfiPlannedCategory.Race
+  );
 }
 
 /**

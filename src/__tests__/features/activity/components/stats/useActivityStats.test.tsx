@@ -143,6 +143,7 @@ jest.mock('@/features/fitness/hooks/useZoneDistribution', () =>
       () => jest.requireActual('@/features/fitness/hooks/useZoneDistribution'),
       () => ({
         useZoneDistribution: () => ({ data: undefined }),
+        useZoneRead: () => ({ rows: undefined, series: [] }),
       }),
     ]
   )
@@ -270,7 +271,7 @@ jest.mock('@/shared/native/useSyncStatus', () =>
     '@/shared/native/useSyncStatus',
     [
       () => jest.requireActual('@/shared/native/useSyncStatus'),
-      () => ({ useLastSyncSuccessAt: () => null }),
+      () => ({ useLastSyncSuccessAt: () => null, useSyncState: () => null }),
     ],
     1
   )
@@ -521,6 +522,7 @@ const mockEngine = {
     fatigueDays: 7,
     decouplingSources: mockSources,
     loadDots: [],
+    volume: [],
     ...require('@/__tests__/__shared__/fitnessScreenRead').noCalendarParts(),
   })),
 };

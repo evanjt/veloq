@@ -3,7 +3,7 @@ title: 恢复录制
 description: 录制进行中多久保存一次，手机在骑行途中关掉 Veloq 时会发生什么，以及活动怎么回来。
 sidebar:
   order: 2
-translatedFrom: 8f4a580ee8f549c692b23328f1024f4fe5501244
+translatedFrom: 64fa1774c2f0085fe630be4ef1b66cce237b231b
 claims:
   - says: A recording in progress is written to the phone on a timer, on each status change and each lap, and when the app leaves the screen.
     proof: src/features/recording/lib/recordingSession.ts#armBackups
@@ -11,11 +11,11 @@ claims:
     proof: src/features/recording/lib/backgroundLocation.ts
   - says: The interval between backups is a constant.
     proof: src/features/recording/lib/constants.ts#BACKUP_INTERVAL_MS
-  - says: The offer to resume is made only from the record screen, and only to a signed-in athlete.
+  - says: The offer to resume is a card on the record screen, made only there, and only to a signed-in athlete.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A backup of an activity the library already holds is deleted instead of offered.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
-  - says: Later leaves the backup and its notice in place, so the next launch offers the activity again.
+  - says: Later leaves the backup and its notice in place, so the next visit offers the activity again.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A restored activity comes back paused, with the time since the last save credited as paused time.
     proof: src/features/recording/lib/restoreRecordingBackup.ts#restoreRecordingBackup
@@ -52,7 +52,7 @@ claims:
 
 ## 活动怎么还给你
 
-下次你打开 **录制界面**，而且只在那里，Veloq 会问 **{{label recording.resumePrevious}}**，并说明这个活动是什么时候开始的、有多少移动时间。你有这些选择：
+下次你打开 **录制界面**，而且只在那里，地图上方会出现一张卡片问 **{{label recording.resumePrevious}}**，并说明这个活动是什么时候开始的、有多少移动时间。它是卡片而不是弹窗，所以你考虑时界面照样能用。你有这些选择：
 
 - **{{label recording.controls.resume}}**，打开这个活动。
 - **{{label recording.resumeLater}}**，关掉这个问题，保留活动。下次启动会再问。

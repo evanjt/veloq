@@ -98,6 +98,7 @@ const state = (over: Partial<LiveActivityContentState> = {}): LiveActivityConten
   timerFrom: 1_700_000_000_000,
   frozenElapsedS: 0,
   guidance: null,
+  step: null,
   distanceLabel: '12.4 km',
   speedLabel: '28.1 km/h',
   trace: null,

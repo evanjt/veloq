@@ -221,7 +221,9 @@ pub(crate) const STREAM_GAP_FROM_WHERE: &str = concat!(
                 AND COALESCE(b.attempts, 0) < ?1
                 AND COALESCE(b.withheld, 0) = 0
                 AND NOT EXISTS (
-                        SELECT 1 FROM activity_held_back hb WHERE hb.activity_id = a.id)"
+                        SELECT 1 FROM activity_held_back hb WHERE hb.activity_id = a.id)
+                AND NOT ",
+    crate::persistence::job_skips::left_alone_sql!("streamBackfill", "a.id")
 );
 
 /// The version of the activity bound to `?1` that the census names now, under
@@ -1094,9 +1096,17 @@ mod tests {
 }
 
 /// The series Retry failed asks for again: refused, unreachable, or failed until
-/// the attempts ran out. One test shared by the release and its count.
-const STREAM_GIVEN_UP: &str = "(withheld = 1 OR unreachable = 1
-     OR (failure IS NOT NULL AND attempts >= ?1))";
+/// the attempts ran out, and not left alone by the athlete. One test shared by
+/// the release and its count.
+const STREAM_GIVEN_UP: &str = concat!(
+    "(withheld = 1 OR unreachable = 1
+     OR (failure IS NOT NULL AND attempts >= ?1))
+     AND NOT ",
+    crate::persistence::job_skips::left_alone_sql!(
+        "streamBackfill",
+        "activity_stream_backfill.activity_id"
+    )
+);
 
 /// Ask again for every given-up series over `conn`.
 pub(crate) fn release_withheld_streams_on(conn: &Connection) -> SqlResult<u64> {

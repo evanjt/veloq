@@ -51,6 +51,21 @@ pub(crate) mod remote_search;
 /// The intervals.icu sync service and its pipeline.
 pub mod sync;
 
+/// What one pass of the plan exchange owes a calendar: one pure answer.
+pub(crate) mod exchange;
+
+#[cfg(test)]
+#[path = "tests/fake_calendar.rs"]
+pub(crate) mod fake_calendar;
+
+#[cfg(test)]
+#[path = "tests/exchange.rs"]
+mod exchange_pass_tests;
+
+#[cfg(test)]
+#[path = "tests/exchange_two_phones.rs"]
+mod exchange_two_phones_tests;
+
 /// The track download queue, fetcher and fetch-and-store runner.
 pub mod tracks;
 

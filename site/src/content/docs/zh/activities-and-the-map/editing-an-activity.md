@@ -3,10 +3,12 @@ title: 编辑活动
 description: 修改名称、运动类型和强度，添加标签、导出、从热力图中隐藏，以及哪些内容只留在你的手机上。
 sidebar:
   order: 6
-translatedFrom: 140f79bb66b300c3dc635f25737a9b88f444b1d5
+translatedFrom: f172cea0b198402b0cb215bc0fb1505812fb0bcc
 claims:
   - says: Edit details changes the name, sport, description and effort, and the changes stay on the phone and are never sent to the source.
     proof: src/features/activity/lib/activityEdit.ts
+  - says: The edit sheet shows the day the activity was last edited, and lists each edit with what it was and who made it.
+    proof: src/features/activity/screens/ActivityEditSheet.tsx
   - says: A name takes up to 200 characters and a description up to 10,000.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity/edits.rs
   - says: A label takes up to 40 characters, an activity carries up to 20, and case does not matter.
@@ -28,6 +30,8 @@ claims:
 可以修改名称、运动类型、描述和强度（1 到 10）。名称最长 200 个字符，描述最长 10,000 个字符。
 
 你的修改只保存在这部手机上。它们会在同步后保留，也绝不会回传给来源。你没改动的字段会继续跟随来源，所以在 intervals.icu 上重命名，仍会传到一个你没动过名称的活动上。**恢复原样**会撤销你的编辑。
+
+面板会显示你上次修改这项活动的日期。由配对的力量组定下的运动类型会标上**由配对设定**，让你看得出那不是你的选择。表单下方的**更改**按条列出每次修改，写明改了什么、是谁改的：你、已关联的电脑，或者一次配对。
 
 {{walk activity-edit}}
 

@@ -15,6 +15,7 @@ import {
   TROPHY_BOX,
   TROPHY_PATH,
 } from '@/shared/ui/goldTrophyShape';
+// Deep imports: the connect page bundles this module, and the theme index reaches react-native.
 import { colorWithOpacity, opacity, trophyMetal } from '@/theme/colors';
 import { durationTokens } from '@/theme/tokens.generated';
 

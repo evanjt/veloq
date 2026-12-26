@@ -83,7 +83,8 @@ fn every_job_in_the_registry_reads_exactly_one_row_in_its_order() {
     // athletes who chose Garmin writes.
     let listed: Vec<BackgroundJob> = BackgroundJob::ALL
         .into_iter()
-        .filter(|job| *job != BackgroundJob::HealthRead && *job != BackgroundJob::GarminSwap)
+        .filter(|job| *job != BackgroundJob::HealthRead && *job != BackgroundJob::GarminSwap
+                && *job != BackgroundJob::PlanExchange)
         .collect();
     assert_eq!(sorted, listed);
     for token in ["originalFiles", "garminPull", "collectionImport", "backup"] {
@@ -1372,6 +1373,26 @@ mod controls {
                 temperature: true,
                 ..live
             },
+            BackgroundJob::KeptFileRestore => LiveJobs {
+                kept_file_restore: true,
+                ..live
+            },
+            BackgroundJob::HealthRead => LiveJobs {
+                health_read: Some(counted),
+                ..live
+            },
+            BackgroundJob::GarminSwap => LiveJobs {
+                swap: Some(crate::net::garmin_auto_swap::SwapNow {
+                    on: true,
+                    running: true,
+                    stopped: false,
+                }),
+                ..live
+            },
+            BackgroundJob::PlanExchange => LiveJobs {
+                plan_exchange: true,
+                ..live
+            },
             BackgroundJob::PartRederive => LiveJobs {
                 rederive: Some(4),
                 ..live
@@ -2397,6 +2418,14 @@ const THREAD_NAMES: &[(&str, Thread)] = &[
     ("veloq-spools", Thread::Sweep),
     ("veloq-carry", Thread::Job(BackgroundJob::LibraryCopy)),
     ("veloq-recount", Thread::Job(BackgroundJob::PassRecount)),
+    ("plan-exchange", Thread::Job(BackgroundJob::PlanExchange)),
+    ("plan-exch-wait", Thread::Timer),
+    ("veloq-owed", Thread::Timer),
+    ("veloq-retired", Thread::Sweep),
+    (
+        "veloq-ledgernr",
+        Thread::HelperOf(BackgroundJob::Detection),
+    ),
 ];
 
 /// The process state each job's own threads set while they run, as the
@@ -2445,7 +2474,14 @@ fn while_running(job: BackgroundJob) -> LiveJobs {
         BackgroundJob::LibraryCheck => live.library_check = true,
         BackgroundJob::OriginalFiles => live.originals = true,
         BackgroundJob::LibraryCopy => live.library_copy = true,
-        BackgroundJob::GarminSwap => {}
+        BackgroundJob::GarminSwap => {
+            live.swap = Some(crate::net::garmin_auto_swap::SwapNow {
+                on: true,
+                running: true,
+                stopped: false,
+            });
+        }
+        BackgroundJob::PlanExchange => live.plan_exchange = true,
         BackgroundJob::PassRecount => live.pass_recount = true,
         BackgroundJob::Sync => live.sync = counted,
         BackgroundJob::ActivityRefetch => live.refetch = counted,
@@ -2923,6 +2959,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                     conn,
                     FfiSourceKind::HealthConnect,
                     Some(crate::net::sync::FfiSyncErrorReason::Internal),
+                    None,
                     1,
                 )
                 .unwrap();
@@ -2935,6 +2972,15 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
             )
             .unwrap();
             crate::persistence::job_runs::record_job_run_items(conn, &run, Some(900), &items);
+        },
+        BackgroundJob::PlanExchange => |conn| {
+            let run = crate::net::sync::plan_exchange::exchange_run(
+                &crate::net::sync::plan_exchange::Ended::Done,
+                &crate::net::sync::plan_exchange::Counts::default(),
+                1_000,
+            )
+            .unwrap();
+            crate::persistence::job_runs::record_job_run_items(conn, &run, Some(900), &[]);
         },
     }
 }
@@ -3281,7 +3327,7 @@ mod health_read {
         let kind = FfiSourceKind::HealthConnect;
         reads.begin(kind).unwrap();
         reads.note_outcomes(kind, &[stored("a"), stored("b"), Outcome::AlreadyHeld]);
-        reads.finish(&engine.db, kind, None, 1_790_000_000).unwrap();
+        reads.finish(&engine.db, kind, None, None, 1_790_000_000).unwrap();
 
         let runs = job_run_history_of(&engine.db, BackgroundJob::HealthRead, 10).unwrap();
         assert_eq!(runs.len(), 1);
@@ -3300,7 +3346,7 @@ mod health_read {
         reads.note_outcomes(kind, &[stored("a")]);
         reads.note_removed(kind, 1);
         reads
-            .finish(&engine.db, kind, Some(FfiSyncErrorReason::Storage), 1_790_000_000)
+            .finish(&engine.db, kind, Some(FfiSyncErrorReason::Storage), None, 1_790_000_000)
             .unwrap();
 
         let runs = job_run_history_of(&engine.db, BackgroundJob::HealthRead, 10).unwrap();

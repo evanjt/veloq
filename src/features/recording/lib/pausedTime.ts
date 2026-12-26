@@ -39,3 +39,13 @@ export function movingSecondsAtIndex(
   const elapsed = Math.max(0, last - first);
   return Math.max(0, elapsed - pausedSecondsBetween(intervals, first, last));
 }
+
+/** The wall elapsed seconds at which `moving` seconds of moving time had passed, given the pauses. */
+export function wallSecondsAtMoving(moving: number, intervals: readonly PauseInterval[]): number {
+  let wall = moving;
+  for (const { start, end } of intervals) {
+    if (start >= wall) break;
+    wall += end - start;
+  }
+  return wall;
+}

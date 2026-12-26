@@ -1998,9 +1998,7 @@ for (const [file, bytes] of sources) {
   }
 }
 const workflows = new Map(
-  [...parsed]
-    .filter(([, { isAction }]) => !isAction)
-    .map(([file, { doc }]) => [file, doc])
+  [...parsed].filter(([, { isAction }]) => !isAction).map(([file, { doc }]) => [file, doc])
 );
 
 for (const [file, { doc, isAction }] of parsed) {

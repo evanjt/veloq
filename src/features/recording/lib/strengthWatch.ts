@@ -124,7 +124,7 @@ export interface StrengthWatchView {
   heard: WatchHeard;
 }
 
-export interface WatchHeard {
+interface WatchHeard {
   lift: boolean;
   sections: boolean;
 }

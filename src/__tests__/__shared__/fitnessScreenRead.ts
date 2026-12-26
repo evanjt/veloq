@@ -9,6 +9,7 @@
  */
 import {
   RangeCoverage,
+  type FfiSportFamily,
   type FitnessScreenData,
   type FitnessScreenWindows,
   type HeatmapDay,
@@ -32,8 +33,9 @@ interface Parts {
    */
   calendarFirstDay?: (capDay: string) => string;
   calendarOlderOwed?: number;
-  months?: (startTs: number, endTs: number) => MonthlyStats[];
-  period?: (startTs: number, endTs: number) => PeriodStats;
+  /** The families the year comparison was asked for, empty meaning every sport. */
+  months?: (startTs: number, endTs: number, families: FfiSportFamily[]) => MonthlyStats[];
+  period?: (startTs: number, endTs: number, families: FfiSportFamily[]) => PeriodStats;
   /** The weekly card's ranges, given the instant the read runs to. */
   comparisons?: (nowWallSeconds: number) => Partial<Comparisons>;
   /**
@@ -228,7 +230,17 @@ export const NO_FITNESS_PARTS = {
   ftpTrendCoverage: RangeCoverage.NotFetched,
   thresholdPaces: [],
   sportMix: { rides: 0, runs: 0, swims: 0 },
-  sportFamilies: [],
+  // The families of the sports held below, so Trends offers each one.
+  sportFamilies: ['Ride', 'Run', 'Water'],
+  sportHeld: ['Ride', 'Run', 'Swim'].map((sport) => ({
+    sport,
+    activity: true,
+    heartRate: true,
+    power: sport === 'Ride',
+    curve: true,
+    threshold: true,
+    decoupling: sport === 'Ride',
+  })),
   fitnessDays: 42,
   fatigueDays: 7,
   decouplingSources: [],
@@ -238,10 +250,11 @@ export const NO_FITNESS_PARTS = {
 };
 
 export function fitnessScreenRead(parts: Parts) {
-  const totals = (range: Range) => parts.period?.(range.startTs, range.endTs) ?? NO_TOTALS;
   const coverage = (range: Range) =>
     parts.coverage?.(range.startTs, range.endTs) ?? RangeCoverage.Loaded;
   return jest.fn((_spanDays: number[], w: FitnessScreenWindows): FitnessScreenData => {
+    const totals = (range: Range) =>
+      parts.period?.(range.startTs, range.endTs, w.families) ?? NO_TOTALS;
     const now = w.nowWallSeconds;
     const firstDay = parts.calendarFirstDay?.(w.heatmapFirstDay) ?? w.heatmapFirstDay;
     return {
@@ -254,7 +267,7 @@ export function fitnessScreenRead(parts: Parts) {
       heatmap: parts.heatmap?.(firstDay, w.heatmapLastDay) ?? [],
       calendarFirstDay: firstDay,
       calendarOlderOwed: parts.calendarOlderOwed ?? 0,
-      months: parts.months?.(w.months.startTs, w.months.endTs) ?? [],
+      months: parts.months?.(w.months.startTs, w.months.endTs, w.families) ?? [],
       seasonYear: seasonComparison(
         seasonWindows(now).year.current,
         seasonWindows(now).year.previous,

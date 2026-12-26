@@ -10,6 +10,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -41,6 +43,17 @@ Veloq runs on {{fact os.iosMin}} and later on iPhone, and on Android {{fact os.a
 | Face ID, fingerprint or PIN | Face ID or Touch ID, else the passcode | Fingerprint or PIN | You show the recovery key, or open Veloq with App lock on. Nothing is asked on a phone with no lock |
 
 A recent iPhone can also require Face ID for any app from its Home Screen. That is the phone's own lock and is separate from Veloq's [App lock](../../../backup-and-privacy/app-lock/).
+
+## intervals.icu
+
+This is permission on your intervals.icu account, not on the phone. Signing in with OAuth asks for read access to activities, wellness, the calendar and settings, and nothing else.
+
+| Permission | When it is asked | What it is for |
+|---|---|---|
+| Activity writing | Your first recording, or the switch below | Uploading a recording, and sending pairings |
+| Calendar writing | Turning on **{{label planExchange.switch}}** | Sending your own plan entries and changes |
+
+The two are asked together, on one page, by the switch's own tap. Refusing calendar writing leaves the switch off. Refusing activity writing sends the entries and keeps pairings in Veloq. A personal API key holds both already and shows no page. See [exchanging plans](../../../sources/exchanging-plans/).
 
 ## Location
 

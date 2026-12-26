@@ -1165,6 +1165,40 @@ pub struct FfiLinkBestEffortsAsk {
     pub end_ts: Option<f64>,
 }
 
+/// What `jobs.command` is asked: one background job and the control to take on it, from the
+/// controls its row in `status.jobsList` offers.
+#[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkJobCommandAsk {
+    pub job: crate::persistence::job_runs::BackgroundJob,
+    pub control: crate::persistence::job_registry::FfiJobControl,
+}
+
+/// What `jobs.command` answers: whether the job took the control, and when it did not the reason
+/// its row gives, as `status.jobsList` words a control it cannot take.
+#[derive(Debug, Clone, PartialEq, Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLinkJobCommandAnswer {
+    pub done: bool,
+    pub reason: Option<crate::persistence::job_registry::FfiControlReason>,
+}
+
+impl From<crate::persistence::job_registry::FfiJobCommandOutcome> for FfiLinkJobCommandAnswer {
+    fn from(outcome: crate::persistence::job_registry::FfiJobCommandOutcome) -> Self {
+        use crate::persistence::job_registry::FfiJobCommandOutcome as Outcome;
+        match outcome {
+            Outcome::Done => Self {
+                done: true,
+                reason: None,
+            },
+            Outcome::Refused { reason } => Self {
+                done: false,
+                reason: Some(reason),
+            },
+        }
+    }
+}
+
 /// How a method is answered: a read from a pooled connection, or a write
 /// under the engine lock.
 #[derive(Clone, Copy)]

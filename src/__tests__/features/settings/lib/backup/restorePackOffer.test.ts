@@ -150,6 +150,23 @@ describe('offerRestoredPacks', () => {
     expect(opened).toEqual(['secret']);
   });
 
+  it('keeps a held entry when the offer fails', async () => {
+    const { e } = engine();
+    const owed = store();
+    owed.value = { carrierId: 'webdav', entryId: 'old', consented: false, held: true, keyId: 'ab' };
+    await offerRestoredPacks({
+      engine: e,
+      carrier: carrier(true),
+      entryId: 'rec.sealed',
+      recordPath: '/r',
+      files,
+      platformKey: platform,
+      recoveryKey: typedRecoveryKey,
+      owed,
+    });
+    expect(owed.value).toMatchObject({ held: true, entryId: 'old' });
+  });
+
   it('owes the offer from the moment it is made, so a restart finds it again', async () => {
     const { e } = engine();
     const owed = store();
@@ -634,6 +651,28 @@ describe('resumeOwedPackOffer', () => {
 
       expect(result).toBeNull();
       expect(owed.value).toBeNull();
+    });
+
+    it('keeps an entry whose destination listing cannot be read', async () => {
+      const { e } = engine();
+      const owed = store();
+      owed.value = { carrierId: 'webdav', entryId: 'rec-1', consented: true, keyId: SEAL_KEY_ID };
+      const { c } = missingCarrier(['rec-1']);
+      c.listBackups = async () => {
+        throw new Error('offline');
+      };
+
+      await resumeOwedPackOffer({
+        engine: e,
+        carriers: [c],
+        files,
+        platformKey: platform,
+        holdsKey: async () => true,
+        owed,
+        restoreCopy: async () => '/r',
+      });
+
+      expect(owed.value).toMatchObject({ entryId: 'rec-1', consented: true });
     });
 
     it('keeps a held entry when no other record is left', async () => {

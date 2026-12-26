@@ -59,7 +59,7 @@ export function thisWriter(): { deviceName: string | null; installId: string | n
 }
 
 /** Which phone wrote a backup: this one, another by name, or none named. */
-export type BackupWriterAnswer = { thisPhone: true } | { thisPhone: false; name: string } | null;
+type BackupWriterAnswer = { thisPhone: true } | { thisPhone: false; name: string } | null;
 
 /**
  * Which phone wrote a backup, for the list and the restore question alike. Two

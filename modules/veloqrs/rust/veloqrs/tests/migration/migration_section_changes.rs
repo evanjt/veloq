@@ -182,6 +182,8 @@ fn an_upgrade_fills_section_changes_only_where_the_stored_lines_prove_them() {
         upgrade(&path);
 
         let conn = Connection::open(&path).unwrap();
+        // The open measures and leaves the `around` lists to the pass after it.
+        PersistentEngine::judge_section_changes(&conn).unwrap();
         let after = ledger(&conn);
         let name = release.name;
         assert_eq!(

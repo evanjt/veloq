@@ -3,7 +3,7 @@ title: De demo
 description: Een voorbeeldbibliotheek om rond te kijken voordat je ergens inlogt, en hoe je hem weer verlaat.
 sidebar:
   order: 3
-translatedFrom: 77d39d5a8a610824cb27401eb505d4805e68c229
+translatedFrom: 14ad99d269392653f74c420578ae50c2167b2ff9
 claims:
   - says: The demo is seeded from sample activities bundled in the app, with no credential and no network to a provider.
     proof: src/shared/app/seedDemoEngine.ts

@@ -195,7 +195,8 @@ pub fn eligible_at(state: &str, attempts: u32, last_attempt_at: Option<i64>) -> 
 pub fn pending(conn: &Connection, target: &str, now: i64) -> SqlResult<Vec<RideUpload>> {
     let rows = conn
         .prepare_cached(&format!(
-            "{SELECT} WHERE target = ?1 AND state = ?2 ORDER BY rowid"
+            "{SELECT} WHERE target = ?1 AND state = ?2 AND NOT {} ORDER BY rowid",
+            super::job_skips::left_alone_sql!("recordingUpload", "ride_uploads.activity_id")
         ))?
         .query_map(
             params![target, UploadStatus::Pending.as_str()],
@@ -323,6 +324,7 @@ pub(crate) fn settle_on_join(conn: &Connection, from: &str, to: &str, now: i64) 
             params![from, INTERVALS, held, now],
         )?;
         if closed > 0 {
+            set_hold_lapsed(conn, false)?;
             closed_by_join()
                 .lock()
                 .unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -439,6 +441,88 @@ pub fn paired_sent(conn: &Connection, key: &UploadKey) -> SqlResult<bool> {
     .map(|sent| sent.unwrap_or(false))
 }
 
+/// How long a followed lift waits for its watch's copy. Unit: milliseconds.
+pub const HOLD_MS: i64 = 24 * 60 * 60 * 1000;
+
+/// Device-local: set when a held upload ran out its wait with no copy, and
+/// cleared when a copy next arrives, so the lifts between go at once.
+const HOLD_LAPSED: &str = "__upload_hold_lapsed";
+
+/// Hold the upload until `until`, in epoch milliseconds.
+pub fn set_hold(conn: &Connection, key: &UploadKey, until: i64) -> SqlResult<()> {
+    conn.execute(
+        &format!("UPDATE ride_uploads SET hold_until = ?4 WHERE {KEY}"),
+        params![key.activity_id, key.target, key.account_ref, until],
+    )?;
+    Ok(())
+}
+
+/// When the pending upload of the ride `activity_id` to intervals.icu stops
+/// waiting, `None` when it is not held.
+pub fn hold_until(conn: &Connection, activity_id: &str) -> SqlResult<Option<i64>> {
+    Ok(conn
+        .query_row(
+            "SELECT hold_until FROM ride_uploads
+             WHERE activity_id = ?1 AND target = ?2 AND state = 'pending'",
+            params![activity_id, INTERVALS],
+            |row| row.get::<_, Option<i64>>(0),
+        )
+        .optional()?
+        .flatten())
+}
+
+/// Let the upload go, its wait over or skipped by the athlete.
+pub fn clear_hold(conn: &Connection, activity_id: &str) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE ride_uploads SET hold_until = NULL WHERE activity_id = ?1 AND target = ?2",
+        params![activity_id, INTERVALS],
+    )?;
+    Ok(())
+}
+
+/// Whether a followed lift ran out its wait with no copy and no copy has come
+/// since.
+pub fn hold_lapsed(conn: &Connection) -> SqlResult<bool> {
+    conn.query_row(
+        "SELECT EXISTS(SELECT 1 FROM settings WHERE key = ?1)",
+        [HOLD_LAPSED],
+        |row| row.get(0),
+    )
+}
+
+/// Record that a wait ran out with no copy, or that a copy arrived.
+pub fn set_hold_lapsed(conn: &Connection, lapsed: bool) -> SqlResult<()> {
+    if lapsed {
+        conn.execute(
+            "INSERT OR REPLACE INTO settings (key, value, updated_at)
+             VALUES (?1, '1', strftime('%s', 'now'))",
+            [HOLD_LAPSED],
+        )?;
+    } else {
+        conn.execute("DELETE FROM settings WHERE key = ?1", [HOLD_LAPSED])?;
+    }
+    Ok(())
+}
+
+/// Close the pending upload of `activity_id` under `held`, a lift another
+/// source brought that is the same session. Nothing was sent, so the next sync
+/// joins the two. Answers whether it was closed.
+pub fn close_as_held(
+    conn: &Connection,
+    activity_id: &str,
+    held: &str,
+    now: i64,
+) -> SqlResult<bool> {
+    let closed = conn.execute(
+        "UPDATE ride_uploads
+         SET state = 'uploaded', upstream_ref = ?3, in_doubt = 0, held = 1, hold_until = NULL,
+             last_error = NULL, confirmed_at = COALESCE(confirmed_at, ?4)
+         WHERE activity_id = ?1 AND target = ?2 AND state = 'pending'",
+        params![activity_id, INTERVALS, held, now],
+    )?;
+    Ok(closed > 0)
+}
+
 /// Release every upload the last launch left mid-flight, counting the attempt
 /// and leaving it in doubt, and answer how many.
 pub fn release_stranded(conn: &Connection, now: i64) -> SqlResult<usize> {
@@ -504,8 +588,9 @@ pub fn release_permission_blocked(
     conn.execute(
         &format!(
             "UPDATE ride_uploads SET state = 'pending', attempts = 0, last_attempt_at = NULL
-             WHERE target = ?1 AND account_ref = ?2 AND {}",
-            UploadMove::ReleasePermissionBlocked.leaving_clause()
+             WHERE target = ?1 AND account_ref = ?2 AND {} AND NOT {}",
+            UploadMove::ReleasePermissionBlocked.leaving_clause(),
+            super::job_skips::left_alone_sql!("recordingUpload", "ride_uploads.activity_id")
         ),
         params![target, account_ref],
     )

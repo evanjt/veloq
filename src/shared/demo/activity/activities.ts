@@ -658,7 +658,7 @@ function generateWellness(activities: readonly ApiActivity[]): ApiWellness[] {
     ctl += (load - ctl) / 42;
     atl += (load - atl) / 7;
     ctlHistory.push(ctl);
-    const weekAgo = ctlHistory[ctlHistory.length - 8] ?? ctlHistory[0];
+    const weekAgo = ctlHistory[ctlHistory.length - 8] ?? ctlHistory[0] ?? ctl;
 
     // Stand-in for recent load, from the day's plan rather than the fold.
     const recentLoad = ctx.targetCTL * ctx.volumeMultiplier * ctx.intensityMultiplier;

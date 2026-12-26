@@ -2282,10 +2282,10 @@ mod tests {
         );
     }
 
-    /// Scenario: an upgrade changes the tile format and one zoom directory of
-    /// old-format tiles cannot be removed. The version file was stamped
-    /// current anyway, so the next launch saw a current set and served the
-    /// old tiles for good.
+    /// Scenario: an upgrade changes the tile format and the old-format zoom
+    /// directories cannot be moved out of the tile set. The version file was
+    /// stamped current anyway, so the next launch saw a current set and served
+    /// the old tiles for good.
     ///
     /// Expected behaviour: the version file stays stale while the clear fails,
     /// so the next launch retries, and stamps it once the clear succeeds.
@@ -2301,7 +2301,8 @@ mod tests {
         let read_version =
             || std::fs::read_to_string(tiles.join("version.txt")).unwrap_or_default();
 
-        let unlock = lock_dir(stuck.parent().expect("column"), 0o555);
+        // The old zooms are moved aside within the set, which a locked set refuses.
+        let unlock = lock_dir(&tiles, 0o555);
         crate::persistence::with_persistent_engine(|e| e.set_heatmap_tiles_path(path.clone()))
             .expect("engine");
         assert!(stuck.exists(), "the staged failure did not hold");
@@ -2590,6 +2591,7 @@ mod tests {
         // `plan_pairs` is the athlete's word on which entry the activity
         // answered: `plan_pairs::forget` takes it on a removal that does not
         // keep the athlete's rows, and one that does keeps it for the return.
+        // `plan_step_logs` the same, through `plan_step_logs::forget`.
         let cascaded = [
             "gps_tracks",
             "signatures",
@@ -2615,6 +2617,7 @@ mod tests {
             "activity_history",
             "activity_sports",
             "plan_pairs",
+            "plan_step_logs",
         ];
         let uncovered: Vec<&String> = tables
             .iter()

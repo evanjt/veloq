@@ -3,7 +3,7 @@ title: 地图
 description: 所有活动在同一张地图上、它的筛选和图层、点一下会发生什么，以及一个点上经过了哪些活动。
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ claims:
 
 底部的面板有两种高度。放低时，它显示带数量的运动标签、时间段和一行计数。用 **{{label mapScreen.showFilters}}** 升高后，会多出名称搜索，以及日期、距离、时长和爬升的滑杆。松开滑块后，滑杆才会生效。**{{label mapScreen.applyFilterToHeatmap}}** 决定筛选是否也会收窄热力图。打开时，热力图只显示筛选保留的活动。关闭时，热力图显示整个资料库，而点和轨迹仍跟随筛选。如果热力图在“设置”里被关闭，或在 **{{label maps.layers}}** 里被隐藏，这个开关会变灰，并写明原因。
 
+开启路线匹配，并且资料库里有路线或路段时，时间段这一行的末尾会多出 **{{label settings.routesAndSections}}**，点它会打开路线列表。
+
 - **时间段：** 全部时间、今年、六个月、三个月、一个月、一周。
 - **日期：** 自定义的日期范围，时间段按钮随后会显示它。再次选择时间段会替换它。
 - **距离和时长：** 有下限和上限，范围涵盖所选运动中最短和最长的。英制设置下距离以英里计。
@@ -43,13 +45,13 @@ claims:
 
 ## 图层
 
-**{{label maps.layers}}** 可以打开或关闭 3D、活动、路段、热力图和路线，每一项都带着一个说明颜色含义的图例。它还包含 **{{label maps.fitAll}}**。路线起初是关闭的。活动、热力图和路线会在两次访问之间被记住。路段和 3D 不会。
+**{{label maps.layers}}** 打开时，浅色、深色和卫星并排摆着，点一下就能设定你想要的地图样式。卫星在离线时是灰的。再往下，可以打开或关闭 3D 地形、活动、路段、热力图和路线，每一项都带着一个说明颜色含义的图例。它还包含 **{{label maps.fitAll}}**。路线起初是关闭的。活动、热力图和路线会在两次访问之间被记住。路段和 3D 不会。
 
 {{walk map-layers}}
 
 放大到很近时，路段会自动打开，缩小时自动关闭，直到你自己去切换它。它们需要开启路线匹配。
 
-其他圆形按钮可以更换地图样式、一次性跳到你的位置，以及把转过的地图摆正。3D 会让你正在看的地图倾斜。
+其他圆形按钮可以一次性跳到你的位置，以及把转过的地图摆正。3D 地形会让你正在看的地图倾斜。
 
 ## 点击地图
 

@@ -36,6 +36,7 @@ import { StackActions, useNavigationState } from 'expo-router/react-navigation';
 import type { NativeStackNativeProps } from 'expo-router/native-stack';
 
 import { MapHeroStatusBar } from './MapHeroStatusBar';
+import { registerScreenBack } from './navigation';
 import {
   closeHost,
   mapSheetHostKey,
@@ -405,11 +406,19 @@ export function MapSheetHostSheet({ children }: { children: React.ReactNode }) {
 
   useEffect(() => {
     if (!leavesHost) return undefined;
-    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+    const leave = () => {
       if (!lowerToMap()) navigation.getParent()?.goBack();
+    };
+    const subscription = BackHandler.addEventListener('hardwareBackPress', () => {
+      leave();
       return true;
     });
-    return () => subscription.remove();
+    // The header's back chip takes the same way out as the system back.
+    const unregister = registerScreenBack(leave);
+    return () => {
+      subscription.remove();
+      unregister();
+    };
   }, [leavesHost, lowerToMap, navigation]);
 
   return (

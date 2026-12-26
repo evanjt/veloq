@@ -16,6 +16,7 @@ Veloq records activities on the phone itself: a GPS track outdoors, sensors indo
 - [Sensors](sensors/): pairing a strap, a power meter or a cadence sensor.
 - [Planned workouts and routes](planned-workouts/): starting from your calendar, and following a saved route.
 - [Strength workouts](strength-workouts/): sets, rest, bars and plates.
+- [The Garmin watch](garmin-watch/): the Veloq screen on a watch, the plan it holds and following a workout.
 - [Widgets and shortcuts](widgets-and-shortcuts/): Home Screen widgets and one-tap ways in.
 - [Notifications](notifications/): what Veloq posts, and what it needs to do it.
 

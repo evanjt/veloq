@@ -41,6 +41,7 @@ fn setup_engine(activity_count: usize) -> (PersistentEngine, TempDir) {
 
 #[test]
 fn match_percentages_nonzero_after_full_grouping() {
+    let _serial_state = crate::serial_state();
     let (mut engine, dir) = setup_engine(5);
 
     let groups = engine.get_groups();
@@ -98,6 +99,7 @@ fn match_percentages_nonzero_after_full_grouping() {
 
 #[test]
 fn excluded_flags_preserved_across_recompute() {
+    let _serial_state = crate::serial_state();
     let (mut engine, dir) = setup_engine(5);
 
     // First grouping
@@ -156,6 +158,7 @@ fn excluded_flags_preserved_across_recompute() {
 
 #[test]
 fn save_groups_failure_preserves_previous_rows() {
+    let _serial_state = crate::serial_state();
     let (mut engine, dir) = setup_engine(5);
 
     // First grouping pass persists route_groups + activity_matches.
@@ -208,6 +211,7 @@ fn save_groups_failure_preserves_previous_rows() {
 /// that already carries a real percentage is left exactly as it stands.
 #[test]
 fn the_member_backfill_fills_gaps_without_touching_what_is_there() {
+    let _serial_state = crate::serial_state();
     let (mut engine, dir) = setup_engine(5);
     let groups = engine.get_groups();
     let group = groups.first().expect("one group").clone();

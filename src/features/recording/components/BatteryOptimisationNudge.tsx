@@ -5,7 +5,7 @@ import { useTranslation } from 'react-i18next';
 import { batteryOptimisationExempt } from '@/features/recording/lib/recordingNotification';
 import { batteryLineShows } from '@/features/recording/lib/interruptedRecording';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
-import { useRecordingVisitStore } from '@/features/recording/stores/RecordingVisitStore';
+import { useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { Button } from '@/shared/ui/Button';
 import { InlineNotice } from '@/shared/ui/InlineNotice';
 
@@ -23,8 +23,8 @@ export function BatteryOptimisationNudge({ settled }: { settled: boolean }) {
   const isLoaded = useRecordingPreferences((s) => s.isLoaded);
   const dismiss = useRecordingPreferences((s) => s.dismissBatteryOptNudge);
   const exempt = useBatteryOptimisationExempt();
-  const dialogRaised = useRecordingVisitStore((s) => s.dialogRaised);
-  const interrupted = useRecordingVisitStore((s) => s.interruptedHeld);
+  const dialogRaised = useRecordingStore((s) => s.dialogRaised);
+  const interrupted = useRecordingStore((s) => s.interruptedHeld);
 
   if (Platform.OS !== 'android' || !isLoaded || !settled) return null;
   if (!batteryLineShows({ exempt, dismissed, interrupted, dialogRaised })) return null;

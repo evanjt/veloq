@@ -268,6 +268,8 @@ pub(crate) async fn perform_sync_from<S: Source>(
     start_garmin_after_run(svc, athlete_id, install, force);
     if success {
         crate::net::garmin_auto_swap::start(install);
+        // The calendar window was stored by this run, so the exchange reads it.
+        super::plan_exchange::after_sync(install);
     }
 }
 

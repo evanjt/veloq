@@ -3,7 +3,7 @@ title: Riprendere una registrazione
 description: Ogni quanto si salva una registrazione in corso, cosa succede quando il telefono chiude Veloq a metà uscita e come torna l'attività.
 sidebar:
   order: 2
-translatedFrom: 8f4a580ee8f549c692b23328f1024f4fe5501244
+translatedFrom: 64fa1774c2f0085fe630be4ef1b66cce237b231b
 claims:
   - says: A recording in progress is written to the phone on a timer, on each status change and each lap, and when the app leaves the screen.
     proof: src/features/recording/lib/recordingSession.ts#armBackups
@@ -11,11 +11,11 @@ claims:
     proof: src/features/recording/lib/backgroundLocation.ts
   - says: The interval between backups is a constant.
     proof: src/features/recording/lib/constants.ts#BACKUP_INTERVAL_MS
-  - says: The offer to resume is made only from the record screen, and only to a signed-in athlete.
+  - says: The offer to resume is a card on the record screen, made only there, and only to a signed-in athlete.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A backup of an activity the library already holds is deleted instead of offered.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
-  - says: Later leaves the backup and its notice in place, so the next launch offers the activity again.
+  - says: Later leaves the backup and its notice in place, so the next visit offers the activity again.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A restored activity comes back paused, with the time since the last save credited as paused time.
     proof: src/features/recording/lib/restoreRecordingBackup.ts#restoreRecordingBackup
@@ -52,7 +52,7 @@ L'intervallo è di {{fact recording.backupSeconds}} s perché iOS concede a un'a
 
 ## Come ti viene riproposta l'attività
 
-La prossima volta che apri la **schermata di registrazione**, e solo lì, Veloq chiede **{{label recording.resumePrevious}}** e dice quando era iniziata l'attività e quanto tempo in movimento aveva. Ti vengono offerte tre scelte:
+La prossima volta che apri la **schermata di registrazione**, e solo lì, una scheda sopra la mappa chiede **{{label recording.resumePrevious}}** e dice quando era iniziata l'attività e quanto tempo in movimento aveva. È una scheda e non un pop-up, quindi la schermata resta utilizzabile mentre decidi. Ti vengono offerte tre scelte:
 
 - **{{label recording.controls.resume}}**, che apre l'attività.
 - **{{label recording.resumeLater}}**, che chiude la domanda e conserva l'attività. Al prossimo avvio la chiede di nuovo.

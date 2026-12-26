@@ -394,3 +394,137 @@ fn a_registry_that_moved_during_the_cut_is_not_written_over() {
     assert!(!marked(&path));
     assert_eq!(stored_spans(&engine, "m1"), vec![(40, 120)]);
 }
+
+/// What the section page reads the section's line is waiting on: the kind,
+/// the length it would take, and the confirmations counted and needed.
+fn waiting(
+    engine: &PersistentEngine,
+    id: &str,
+) -> Vec<(String, Option<f64>, Option<u32>, Option<u32>)> {
+    engine
+        .section_detail_data(id)
+        .waiting
+        .into_iter()
+        .map(|w| (w.kind, w.length_meters, w.confirmations, w.needed))
+        .collect()
+}
+
+/// The first `points` of the kept line, cut with fresh portions for both
+/// members: the same ground drawn materially shorter.
+fn shorter_cut(engine: &PersistentEngine, points: usize) -> tracematch::FrequentSection {
+    let polyline: Vec<GpsPoint> = northbound()[..points].to_vec();
+    let distance = tracematch::matching::calculate_route_distance(&polyline);
+    let mut portions = Vec::new();
+    for id in ["m1", "m2"] {
+        portions.extend(tracematch::track_portions(
+            id,
+            &northbound(),
+            &polyline,
+            &engine.section_config,
+        ));
+    }
+    let mut section = (*engine.sections[0]).clone();
+    section.id = "batch-0".into();
+    section.representative_range = Some((0, points as u32 - 1));
+    section.point_density = vec![1; points];
+    section.distance_meters = distance;
+    section.activity_portions = portions;
+    section.polyline = polyline;
+    section
+}
+
+/// Scenario: a detection draws a kept section at half its length, a re-cut
+/// the debounce holds until three detections agree.
+/// Expected behaviour: the section page says a re-cut waits, at one of three
+/// confirmations, with the length it would take; once the third lands the
+/// line takes it and the page says nothing waits.
+#[test]
+fn a_large_redraw_waits_for_its_confirmations_and_says_so_until_it_lands() {
+    let mut engine = engine_with_stale_member();
+    engine.recut_registry_portions();
+    let cut = shorter_cut(&engine, POINTS / 2);
+    let shorter = cut.distance_meters;
+
+    engine.apply_sections(vec![cut.clone()]).unwrap();
+
+    let rows = waiting(&engine, SECTION);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let (kind, length, confirmations, needed) = &rows[0];
+    assert_eq!(kind, "pending_recut");
+    assert!(
+        (length.unwrap() - shorter).abs() < 1.0,
+        "{length:?} against {shorter}"
+    );
+    assert_eq!((*confirmations, *needed), (Some(1), Some(3)));
+
+    engine.apply_sections(vec![cut.clone()]).unwrap();
+    assert_eq!(waiting(&engine, SECTION)[0].2, Some(2));
+    engine.apply_sections(vec![cut]).unwrap();
+
+    let section = engine.sections.iter().find(|s| s.id == SECTION).unwrap();
+    assert_eq!(section.polyline.len(), POINTS / 2, "the re-cut landed");
+    assert_eq!(waiting(&engine, SECTION), Vec::new());
+}
+
+/// The kept line run on `extra` points past its end, as a fold draws it once
+/// later rides carry on beyond where the line stops.
+fn ran_on(section: &tracematch::FrequentSection, extra: usize) -> tracematch::FrequentSection {
+    let mut longer = section.clone();
+    longer.polyline = (0..POINTS + extra)
+        .map(|i| GpsPoint::new(LAT + i as f64 * STEP_DEG, LNG))
+        .collect();
+    longer.distance_meters = tracematch::matching::calculate_route_distance(&longer.polyline);
+    longer
+}
+
+/// Scenario: a pinned section whose later rides run on past its end, so the
+/// detect's fold would draw it longer and the pin holds the line back.
+/// Expected behaviour: the line stays as pinned, the section page says the
+/// pin is holding back a longer line, and once the pin goes nothing is said
+/// to be held.
+#[test]
+fn a_pin_holding_back_a_longer_line_says_so_while_the_line_stays() {
+    let mut engine = engine_with_stale_member();
+    engine.recut_registry_portions();
+    engine.pin_at_current_geometry(SECTION).unwrap();
+    let pinned = (*engine.sections[0]).clone();
+    let longer = ran_on(&pinned, 80);
+    let fold_held = vec![tracematch::SectionGeometryChange {
+        previous: pinned.clone(),
+        endpoint_shift_m: longer.distance_meters - pinned.distance_meters,
+        length_delta_m: longer.distance_meters - pinned.distance_meters,
+        current: longer.clone(),
+        withheld_ground: false,
+    }];
+    let pins: std::collections::HashSet<String> = engine.pinned_section_ids().into_iter().collect();
+    let update = crate::persistence::CacheUpdate {
+        cache: tracematch::SectionEvidenceCache::new(),
+        folded_ids: Default::default(),
+        pool: ["m1".to_string(), "m2".to_string()].into(),
+        held_out: Default::default(),
+        checkpoint: false,
+        boundaries: Vec::new(),
+        held_lines: Some(crate::persistence::sections::waiting::held_rows(
+            &fold_held, &pins,
+        )),
+    };
+
+    engine
+        .apply_sections_with_cache(vec![pinned.clone()], Some(update))
+        .unwrap();
+
+    let kept = engine.sections.iter().find(|s| s.id == SECTION).unwrap();
+    assert_eq!(kept.polyline, pinned.polyline, "the pin keeps the line");
+    let rows = waiting(&engine, SECTION);
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    let (kind, length, confirmations, _) = &rows[0];
+    assert_eq!(kind, "held_redraw");
+    assert!(
+        (length.unwrap() - longer.distance_meters).abs() < 1.0,
+        "{length:?}"
+    );
+    assert_eq!(*confirmations, None, "no count releases a pin");
+
+    engine.unpin_section_geometry(SECTION).unwrap();
+    assert_eq!(waiting(&engine, SECTION), Vec::new());
+}

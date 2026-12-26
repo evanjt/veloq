@@ -3,8 +3,10 @@ title: Hoe synchroniseren werkt
 description: Wat elke bron ophaalt, hoe ver terug, hoe vaak hij opnieuw vraagt en wat hem tegenhoudt.
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ Elke bron brengt zijn gegevens op zijn eigen manier binnen. Geen ervan heeft een
 Een synchronisatie draait op de telefoon en meldt zich via een status die de app leest. Ze bestaat uit stappen, en elke stap staat op zichzelf: faalt één verzoek, dan slaan de andere nog steeds op wat ze kregen. Een weigering van je aanmelding beëindigt de run, want geen enkele latere stap zou nog lukken.
 
 De activiteitenstap haalt standaard de laatste {{fact sync.activityDays}} dagen op, en een vraag naar een ouder bereik verbreedt het venster. Welzijn komt in verzoeken van {{fact sync.wellnessDays}} dagen en gaat terug tot je oudste opgeslagen activiteit.
+
+De agendastap leest bij elke synchronisatie {{fact sync.calendarDaysBack}} dagen terug en {{fact sync.calendarDaysOn}} dagen vooruit volledig, zodat een koppeling of wijziging op intervals.icu de telefoon bereikt. Eén keer per dag, of wanneer je de agenda ververst, vindt een lichtere index van de hele agenda gebeurtenissen buiten dat venster. Een verdwenen gebeurtenis blijft bewaard en wordt niet meer vooruit getekend. Staat **{{label planExchange.switch}}** aan, dan verstuurt een ronde daarna wat openstaat en leest terug wat er veranderd is. Zie [plannen uitwisselen](../../exchanging-plans/).
 
 De vijf nieuwste activiteiten worden als eerste klaargemaakt, met hun detail, hun track en hun intervallen. Zo open je ze zonder netwerk zodra het eerste scherm verschijnt.
 

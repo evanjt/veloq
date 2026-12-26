@@ -4,6 +4,8 @@ description: The messages Veloq can send, how to turn them on, and which ones ne
 sidebar:
   order: 7
 claims:
+  - says: The plan reminder is one notification a day for the next 14 days, none for an empty day.
+    proof: src/features/settings/lib/planReminder/planReminder.ts
   - says: Finish on the Android notification of a strength workout stops it and opens its review, as Finish on the workout screen does.
     proof: src/features/recording/lib/endStrengthSession.ts
   - says: Activity notifications need a library with a source that announces a new activity, and a personal API key, files only and the demo have none.
@@ -39,6 +41,7 @@ These need only the phone's own permission, and no server is involved:
 - **Recording in progress.** The Android notification, or the iPhone Live Activity, while you record. Press it to land back on the recording. On Android, an activity has Pause, Lap and Finish, and a strength workout has Finish, which stops it and opens the review.
 - **Recording interrupted.** If Android closes Veloq during an activity, a notification offers to resume it.
 - **Rest over.** In a strength workout, when a rest ends, with the next set.
+- **Planned today.** The daily plan reminder, off until you turn it on under **{{label planReminder.switch}}** on the **{{label planReminder.pageTitle}}** page. It names the sessions and races planned for the day and says nothing on an empty day. The phone holds the next 14 days of them, so if you do not open Veloq for 14 days they stop until you do. It arrives under **{{label planReminder.channelName}}**. More on [planning your training](../../fitness/planning/).
 
 ## What is sent to make one
 

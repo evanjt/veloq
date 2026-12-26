@@ -18,6 +18,7 @@ import {
 import { formatClockOrDate, formatDuration } from '@/shared/format/format';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { runEndLine, runLeftLine } from '../lib/runEnd';
+import { runBytesLabel, runPartLabel, runPhaseRows } from '../lib/runPart';
 import { navigateTo } from '@/shared/app/navigation';
 import { BackgroundJobErrors } from './BackgroundJobPage';
 import { comparesPool, jobPath, jobTitle, runGlyph, unitCount } from './BackgroundJobsActivityBar';
@@ -55,6 +56,9 @@ export function JobRunDetail({ job, id }: { job: string; id: string }) {
   const glyph = runGlyph(run.outcome);
   const left = runLeftLine(t, run.left);
   const { units } = detail;
+  const partLabel = runPartLabel(t, run.part);
+  const bytesLabel = runBytesLabel(run.bytes);
+  const phaseRows = runPhaseRows(t, run.phases);
   const counts: [key: string, label: string, value: string][] = (
     [
       [
@@ -123,6 +127,47 @@ export function JobRunDetail({ job, id }: { job: string; id: string }) {
             </RowGroup>
           </SettingsCard>
         </View>
+        {partLabel !== null || bytesLabel !== null ? (
+          <View>
+            <SectionTitle level="group">{t('backgroundJobs.run.size')}</SectionTitle>
+            <SettingsCard>
+              <RowGroup inset="edge">
+                {partLabel !== null ? (
+                  <Row testID="job-run-part" value={partLabel}>
+                    <Text style={styles.value}>{t('backgroundJobs.run.partLabel')}</Text>
+                  </Row>
+                ) : null}
+                {bytesLabel !== null ? (
+                  <Row testID="job-run-bytes" value={bytesLabel}>
+                    <Text style={styles.value}>{t('backgroundJobs.run.bytes')}</Text>
+                  </Row>
+                ) : null}
+              </RowGroup>
+            </SettingsCard>
+          </View>
+        ) : null}
+        {phaseRows.length > 0 ? (
+          <View>
+            <SectionTitle level="group">{t('backgroundJobs.run.phases')}</SectionTitle>
+            <SettingsCard>
+              <RowGroup inset="edge">
+                {phaseRows.map(({ phase, label, millis }) => (
+                  <Row
+                    key={phase}
+                    testID={`job-run-phase-${phase}`}
+                    value={
+                      millis < 1000
+                        ? t('backgroundJobs.page.runUnderSecond')
+                        : formatDuration(millis / 1000)
+                    }
+                  >
+                    <Text style={styles.value}>{label}</Text>
+                  </Row>
+                ))}
+              </RowGroup>
+            </SettingsCard>
+          </View>
+        ) : null}
         <View>
           <SectionTitle level="group">{t('backgroundJobs.run.counts')}</SectionTitle>
           {run.countsOwed ? (

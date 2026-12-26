@@ -24,6 +24,10 @@ class WatchReader(private val link: WatchLink) {
   private var root: Map<Int, String>? = null
   private val folderNames = HashMap<Int, Map<Int, String>>()
 
+  /** The watch's serial number from its device info, once opened. */
+  var serial: String? = null
+    private set
+
   private val inbox = ByteArray(RECEIVE_CHUNK)
   private var inboxAt = 0
   private var inboxEnd = 0
@@ -50,8 +54,10 @@ class WatchReader(private val link: WatchLink) {
         }
         claimed = true
       }
-      val info = transact(OP_GET_DEVICE_INFO, intArrayOf(), MAX_REPLY, null)
+      val infoBytes = ByteArrayOutputStream()
+      val info = transact(OP_GET_DEVICE_INFO, intArrayOf(), MAX_REPLY) { chunk, from, count -> infoBytes.write(chunk, from, count) }
       if (info.result != RESULT_OK) throw Refused("the watch refused its device info")
+      serial = parseSerial(infoBytes.toByteArray())
       val opened = transact(OP_OPEN_SESSION, intArrayOf(1), MAX_REPLY, null)
       if (opened.result != RESULT_OK) throw Refused("the watch refused the session", opened.result)
       sessionOpen = true
@@ -76,7 +82,9 @@ class WatchReader(private val link: WatchLink) {
   fun list(path: String): WatchResult<List<WatchFile>> =
     guarded {
       needOpen()
-      val files = entries(resolve(path)).filter { !it.isFolder }.map { WatchFile(it.handle, it.name, it.size) }
+      val folder = resolve(path)
+      val modified = modifiedDates(folder)
+      val files = entries(folder).filter { !it.isFolder }.map { WatchFile(it.handle, it.name, it.size, modified[it.handle] ?: "") }
       WatchResult.Done(files)
     }
 
@@ -208,12 +216,38 @@ class WatchReader(private val link: WatchLink) {
     }
   }
 
-  private fun propertyStrings(handle: Int, depth: Int): Map<Int, String> {
-    val cursor = propertyList(handle, PROP_OBJECT_FILE_NAME, depth)
+  /** The modified stamps as the watch writes them. A watch that will not give them leaves them blank, and the file still lists. */
+  private fun modifiedDates(folder: Int): Map<Int, String> =
+    try {
+      propertyStrings(folder, 1, PROP_DATE_MODIFIED)
+    } catch (_: Stop) {
+      emptyMap()
+    }
+
+  /** The serial is the last string of the device info dataset, after five arrays and three strings. */
+  private fun parseSerial(data: ByteArray): String? =
+    try {
+      val cursor = Cursor(data)
+      cursor.u16()
+      cursor.u32()
+      cursor.u16()
+      cursor.string()
+      cursor.u16()
+      repeat(5) { cursor.skipU16s() }
+      cursor.string()
+      cursor.string()
+      cursor.string()
+      cursor.string().takeIf { it.isNotEmpty() }
+    } catch (_: Stall) {
+      null
+    }
+
+  private fun propertyStrings(handle: Int, depth: Int, property: Int = PROP_OBJECT_FILE_NAME): Map<Int, String> {
+    val cursor = propertyList(handle, property, depth)
     val out = LinkedHashMap<Int, String>()
     repeat(cursor.u32()) {
       val item = cursor.u32()
-      cursor.expectProperty(PROP_OBJECT_FILE_NAME, TYPE_STRING)
+      cursor.expectProperty(property, TYPE_STRING)
       out[item] = cursor.string()
     }
     cursor.expectEnd()
@@ -365,6 +399,12 @@ class WatchReader(private val link: WatchLink) {
       return u32(bytes, at).also { at += 4 }
     }
 
+    fun skipU16s() {
+      val count = u32()
+      need(count * 2)
+      at += count * 2
+    }
+
     fun u64(): Long = (u32().toLong() and 0xFFFFFFFFL) or (u32().toLong() shl 32)
 
     fun expectProperty(property: Int, type: Int) {
@@ -408,6 +448,7 @@ class WatchReader(private val link: WatchLink) {
     const val PROP_OBJECT_FORMAT = 0xDC02
     const val PROP_OBJECT_SIZE = 0xDC04
     const val PROP_OBJECT_FILE_NAME = 0xDC07
+    const val PROP_DATE_MODIFIED = 0xDC09
     const val TYPE_UINT16 = 0x0004
     const val TYPE_UINT64 = 0x0008
     const val TYPE_STRING = 0xFFFF

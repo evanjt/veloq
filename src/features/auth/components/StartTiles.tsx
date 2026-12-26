@@ -7,7 +7,7 @@ import { PressTarget } from '@/shared/ui/PressTarget';
 import { Txt } from '@/shared/ui/Txt';
 import { useLargeText } from '@/shared/ui/useLargeText';
 import { useTheme } from '@/shared/app';
-import { iconSize, layout, spacing } from '@/theme';
+import { iconSize, layout, spacing, stroke } from '@/theme';
 
 export interface StartTile {
   /** The start's id from the engine's table, which is also the test id's suffix. */
@@ -30,6 +30,7 @@ interface StartTilesProps {
 function Tile({ tile }: { tile: StartTile }) {
   const { colors: themeColors } = useTheme();
   return (
+    // press-area: a tile holds an icon above its label, which a Button cannot draw
     <PressTarget
       testID={tile.testID}
       accessibilityRole="button"
@@ -72,10 +73,25 @@ export function StartTiles({ tiles }: StartTilesProps) {
     </View>
   );
 
+  const watch = tiles.some((tile) => tile.id === 'watch');
+  const cable = watch ? (
+    <View
+      testID="login-start-watch-cable"
+      accessible
+      accessibilityRole="image"
+      accessibilityLabel={t('login.watchIllustration')}
+      style={styles.cable}
+    >
+      <View style={[styles.cableLine, { backgroundColor: themeColors.border }]} />
+      <Icon name="watch-variant" size={iconSize.md} color={themeColors.text} />
+    </View>
+  ) : null;
+
   if (largeText) {
     return (
       <View style={styles.stack} testID="login-start-tiles">
         {phone}
+        {cable}
         {tiles.map((tile) => (
           <Tile key={tile.id} tile={tile} />
         ))}
@@ -92,7 +108,10 @@ export function StartTiles({ tiles }: StartTilesProps) {
           <Tile key={tile.id} tile={tile} />
         ))}
       </View>
-      <View style={styles.phoneColumn}>{phone}</View>
+      <View style={styles.phoneColumn}>
+        {phone}
+        {cable}
+      </View>
       <View style={styles.column}>
         {right.map((tile) => (
           <Tile key={tile.id} tile={tile} />
@@ -125,7 +144,7 @@ const styles = StyleSheet.create({
   phone: {
     width: '100%',
     aspectRatio: 0.5,
-    borderWidth: spacing.xs,
+    borderWidth: stroke.three,
     borderRadius: layout.borderRadiusLg,
     padding: spacing.xs,
     alignSelf: 'center',
@@ -133,6 +152,13 @@ const styles = StyleSheet.create({
   phoneScreen: {
     flex: 1,
     borderRadius: layout.borderRadiusMd,
+  },
+  cable: {
+    alignItems: 'center',
+  },
+  cableLine: {
+    width: spacing.xs,
+    height: spacing.md,
   },
   label: {
     textAlign: 'center',
@@ -142,7 +168,7 @@ const styles = StyleSheet.create({
     justifyContent: 'center',
     gap: spacing.xs,
     padding: spacing.sm,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: stroke.hairline,
     borderRadius: layout.borderRadiusMd,
   },
 });

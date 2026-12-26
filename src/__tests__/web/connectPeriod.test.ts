@@ -329,8 +329,8 @@ describe('connectPeriodsModel', () => {
 
     it('pairs the share of each zone and names it once', () => {
       const rows = zoneRows(
-        { seconds: [10, 30], shares: [25, 75], names: ['Z1', 'Z2'] },
-        { seconds: [], shares: [], names: [] }
+        { seconds: [10, 30], shares: [25, 75], names: ['Z1', 'Z2'], series: [] },
+        { seconds: [], shares: [], names: [], series: [] }
       );
       expect(rows).toEqual([
         { name: 'Z1', a: 25, b: null },

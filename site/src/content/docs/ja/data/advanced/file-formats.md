@@ -3,7 +3,7 @@ title: Veloq が読み書きするファイル
 description: ライブラリのエクスポートの構成、アーカイブの見分け方、GPX と FIT のエクスポートの中身、復元が受け付けるバックアップファイル。
 sidebar:
   order: 2
-translatedFrom: 0e710359ee8eb1891fb1565d0cc25f1b1f1335a2
+translatedFrom: ba6856ba2214bb69ed896aba5467a3c789cb74c9
 claims:
   - says: A library export comes in two forms, open files that any unzip tool reads and sealed objects that need the recovery key.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LibraryExportForm
@@ -94,7 +94,7 @@ iPhone ではファイルが共有シートに渡されます。Android では�
 | `.veloq` | いちばん古いバックアップ。JSON の設定ファイル | `{` |
 | `.veloqdb` | データベースのコピー。復元時に変換される | SQLite ヘッダー |
 
-1 つのファイルだけを復元すると、名前、セクション、設定が戻ります。アクティビティは隣にあるファイルから来るので、取り戻すには、**{{label backup.history}}** からバックアップ先の復元を行ってください。
+1 つのファイルだけを復元すると、名前、セクション、設定が戻ります。アクティビティは隣にあるファイルから来るので、取り戻すには、元のバックアップ先を **{{label backup.sectionDestinations}}** で設定してから、**{{label backup.history}}** から復元してください。
 
 `.veloqdb` ファイルはデータベースのコピーで、そのアクティビティは復元に含まれません。intervals.icu に接続していれば、そこから再びダウンロードされるので、戻るまでファイルを取っておいてください。intervals.icu がなければ取り込まれず、復元がそう伝えます。
 

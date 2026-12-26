@@ -89,7 +89,8 @@ impl FfiBackupFailureKind {
 }
 
 /// One step of an upload to a destination.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum FfiDestinationStep {
     /// The upload to the destination begins.
     Started,
@@ -103,7 +104,7 @@ pub enum FfiDestinationStep {
         objects: u32,
         /// The bytes this step sent.
         /// Unit: byte.
-        bytes: u64,
+        bytes: crate::WholeNumber,
     },
     /// The destination did not take it. With no kind the upload ended on an
     /// error no kind names, and the failure on record is left as it was. The
@@ -383,7 +384,7 @@ pub fn destination_step_at(
                 let mut sent = SENT.lock_recover();
                 let tally = sent.entry(destination_of(id).to_string()).or_default();
                 tally.0 = tally.0.saturating_add(*objects);
-                tally.1 = tally.1.saturating_add(*bytes);
+                tally.1 = tally.1.saturating_add(u64::try_from(bytes.0).unwrap_or(0));
             }
             let mut uploads = UPLOADING.lock_recover();
             uploads.remove(id);

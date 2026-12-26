@@ -707,6 +707,14 @@ pub(crate) fn jobs_list_data_under(
     if !health_store_connected(conn).map_err(database)? {
         rows.retain(|row| row.job != crate::persistence::job_runs::BackgroundJob::HealthRead);
     }
+    // The swap has a row only while the Garmin update is chosen.
+    if live.swap.is_none() {
+        rows.retain(|row| row.job != crate::persistence::job_runs::BackgroundJob::GarminSwap);
+    }
+    // The exchange has a row only while its switch is on.
+    if crate::persistence::plan_links::exchange(conn).map_err(database)?.is_none() {
+        rows.retain(|row| row.job != crate::persistence::job_runs::BackgroundJob::PlanExchange);
+    }
     let recent = crate::persistence::job_runs::job_run_history_that_changed(conn, RECENT_RUNS)
         .map_err(database)?;
     Ok(crate::FfiJobsListData {

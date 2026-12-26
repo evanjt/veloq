@@ -191,11 +191,13 @@ jest.mock('expo-router', () =>
         canGoBack: () => true,
       },
       useFocusEffect: (effect: () => void | (() => void)) => mockUseFocusEffect(effect),
+      useIsFocused: () => true,
     }),
     () => ({
       ...jest.requireActual('expo-router'),
       useFocusEffect: (effect: () => void | (() => void)) =>
         require('react').useEffect(effect, [effect]),
+      useIsFocused: () => true,
     }),
     () => {
       const router = {
@@ -242,8 +244,11 @@ jest.mock('@/shared/app/explainer', () =>
 
 jest.mock('@/shared/native/useSyncStatus', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/useSyncStatus', [
-    () => ({ useSyncStatus: () => mockSyncStatus }),
-    () => ({ useSyncStatus: () => null }),
+    () => ({
+      useSyncStatus: () => mockSyncStatus,
+      useSyncState: () => mockSyncStatus?.state ?? null,
+    }),
+    () => ({ useSyncStatus: () => null, useSyncState: () => null }),
   ])
 );
 
@@ -637,6 +642,8 @@ jest.mock('@/shared/native/engine', () =>
           cancelRun: (run: number) => mockCancelRun(run),
           getWellnessSource: () => undefined,
           getLibrarySources: () => undefined,
+          // The page's catch-up control reads the jobs list, which listens on the engine's channels.
+          subscribe: () => () => {},
         }),
         getRouteDbPath: () => '/data/veloq.db',
         getNativeModule: () => ({}),

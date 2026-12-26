@@ -3,8 +3,10 @@ title: Notifikationer
 description: De beskeder, Veloq kan sende, hvordan du slår dem til, og hvilke der ikke har brug for noget fra en server.
 sidebar:
   order: 7
-translatedFrom: 6587648572dbe7779773f9c7ca9e0d5390e719bf
+translatedFrom: 9a6b15eca663fc088a02ec6a4f9194a01e5c5f56
 claims:
+  - says: The plan reminder is one notification a day for the next 14 days, none for an empty day.
+    proof: src/features/settings/lib/planReminder/planReminder.ts
   - says: Finish on the Android notification of a strength workout stops it and opens its review, as Finish on the workout screen does.
     proof: src/features/recording/lib/endStrengthSession.ts
   - says: Activity notifications need a library with a source that announces a new activity, and a personal API key, files only and the demo have none.
@@ -40,6 +42,7 @@ Disse kræver kun telefonens egen tilladelse, og ingen server er involveret:
 - **Optagelse i gang.** Android-notifikationen eller iPhones Live Activity, mens du optager. Tryk på den for at komme tilbage til optagelsen. På Android har en aktivitet Pause, Omgang og Afslut, og en styrketræning har Afslut, som stopper den og åbner gennemgangen.
 - **Optagelse afbrudt.** Hvis Android lukker Veloq under en aktivitet, tilbyder en notifikation at genoptage den.
 - **Hvilen er slut.** I en styrketræning, når en hvile slutter, med det næste sæt.
+- **Planlagt i dag.** Den daglige planpåmindelse, slået fra, indtil du slår den til under **{{label planReminder.switch}}** på siden **{{label planReminder.pageTitle}}**. Den nævner de pas og løb, der er planlagt for dagen, og siger intet på en tom dag. Telefonen rummer de næste 14 dage af dem, så hvis du ikke åbner Veloq i 14 dage, stopper de, til du gør det. Den kommer under **{{label planReminder.channelName}}**. Mere under [at planlægge din træning](../../fitness/planning/).
 
 ## Hvad der sendes for at lave en
 

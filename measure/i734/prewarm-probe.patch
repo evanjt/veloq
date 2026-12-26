@@ -1,0 +1,53 @@
+diff --git a/modules/veloqrs/android/src/main/AndroidManifest.xml b/modules/veloqrs/android/src/main/AndroidManifest.xml
+index f683b26842..a9359ffcb0 100644
+--- a/modules/veloqrs/android/src/main/AndroidManifest.xml
++++ b/modules/veloqrs/android/src/main/AndroidManifest.xml
+@@ -2,6 +2,11 @@
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
+   <uses-permission android:name="android.permission.FOREGROUND_SERVICE_DATA_SYNC" />
+   <application>
++    <provider
++      android:name="com.veloq.PrewarmProbeProvider"
++      android:authorities="${applicationId}.prewarmprobe"
++      android:exported="false"
++      android:initOrder="1000" />
+     <!-- Keeps an import's process running while the app is out of the foreground. -->
+     <service
+       android:name="com.veloq.ImportService"
+diff --git a/src/composition/launch.ts b/src/composition/launch.ts
+index dd96796409..9fb823e5b6 100644
+--- a/src/composition/launch.ts
++++ b/src/composition/launch.ts
+@@ -341,10 +341,12 @@ export async function initialiseApp(): Promise<StartupArea[] | null> {
+   markLaunch('auth');
+   await useAuthStore.getState().initialise();
+   markLaunch('engine');
++  console.error(`[probe] engine-ask ${Math.round(performance.now())}`);
+   // Before the engine, never after: the move is only a consistent snapshot of
+   // the database and its journal while no connection is open.
+   await resolveRouteDbPath();
+   await openEngine();
++  console.error(`[probe] engine-open ${Math.round(performance.now())}`);
+   // A library kept without an intervals.icu credential opens as itself; its
+   // sources, which only the open engine lists, say whether it is more.
+   await useAuthStore.getState().settleWithLibrary();
+@@ -382,6 +384,7 @@ export async function initialiseApp(): Promise<StartupArea[] | null> {
+     console.warn('[launch] aged folder sweep failed:', errorMessage(reason, UNKNOWN_STARTUP_ERROR));
+   });
+   markLaunch('stores');
++  console.error(`[probe] stores ${Math.round(performance.now())}`);
+   const failed = await runStoreInitialisers(null);
+   resumePausedImport();
+   return mergeAreas(preStoreFailed, failed);
+diff --git a/src/shared/app/splash.ts b/src/shared/app/splash.ts
+index 1ea5ef3e78..31ef2e345b 100644
+--- a/src/shared/app/splash.ts
++++ b/src/shared/app/splash.ts
+@@ -28,6 +28,7 @@ export function afterSplash(work: () => void): void {
+ export function releaseSplash(): void {
+   if (released) return;
+   released = true;
++  console.error(`[probe] splash-released ${Math.round(performance.now())}`);
+   void SplashScreen.hideAsync().catch(() => {});
+   for (const work of afterRelease.splice(0)) work();
+ }

@@ -18,6 +18,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
   - says: A new best shines on its row, and a line under the period chips names the sports with something new.
     proof: src/features/fitness/screens/BestEffortsScreen.tsx
+  - says: An activity's page lists the one year and all time bests it holds or held, and a best it gave up says when and why.
+    proof: src/features/activity/lib/activityBests.ts
 ---
 
 The {{label fitnessScreen.places.performance}} page answers "what is the best I can do?", for every length of effort at once.
@@ -58,6 +60,10 @@ Cycling leads with watts, running and swimming with time. A row opens the activi
 A best that is new since you last looked is marked: the trophy shines, the period chip is picked out, the value on its row shines in gold, and the date takes the record colour. A screen reader hears "{{label common.newBest}}" on that row. A line under the chips reads "{{label bestEffortsScreen.newSince_other}}" with the sports that have one, or "{{label bestEffortsScreen.nothingNew}}". A best is new only when a different activity now holds it, that activity started within a week of your last visit or later, and its figure beats the one you saw. Older history that reaches the phone later is not marked, and a best that ages out of its window, a figure worked out higher, or a window that empties does not lower the figure you saw.
 
 An experimental **{{label bestEffortsScreen.climbingBests}}** card can be switched on under experimental features. See [experimental features](../../data/advanced/experimental-features/).
+
+## On the activity
+
+An activity that holds a one year or all time best, or once did, lists it on its first page under **{{label activityDetail.bestHeld.title}}**. Each line gives the checkpoint and the figure, then whether the activity still holds it. A best it gave up says on which day and why: beaten, the activity removed, its data source changed, or the best aged out of the year. A beaten best names the activity that took it and opens it. A best Veloq first saw already held claims no start day.
 
 ## The detail
 

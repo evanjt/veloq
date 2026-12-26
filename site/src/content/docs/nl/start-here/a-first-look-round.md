@@ -3,7 +3,7 @@ title: Een eerste rondkijkje
 description: De vijf tabs, wat er op elk staat en waar de instellingen zitten.
 sidebar:
   order: 4
-translatedFrom: f7fd3af31f2df2b0eb26414b9305e6c15b7ac4f3
+translatedFrom: fa62281cde224fa213e0a92ddd859caffb8d1345
 claims:
   - says: The app has five tabs, Feed, Map, Fitness, Insights and Settings.
     proof: src/shared/ui/BottomTabBar.tsx
@@ -13,6 +13,8 @@ claims:
     proof: src/features/maps/screens/MapScreen.tsx
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
@@ -37,7 +39,7 @@ Elke activiteit op één kaart. Stippen vormen groepjes als ze dicht bij elkaar 
 
 {{walk tab-fitness}}
 
-Vier pagina's waartussen je veegt: **Fitness** (fitness en vermoeidheid in de tijd), **Kalender**, **Prestaties** (je beste inspanningen bij elke duur) en **Trends**. Zie [fitnesswetenschap](../../fitness/).
+Vier pagina's waartussen je veegt: **Fitness** (fitness en vermoeidheid in de tijd), **Kalender**, **Prestaties** (je beste inspanningen bij elke duur) en **Trends**. Zie [fitnesswetenschap](../../fitness/). Een bibliotheek met noch een intervals.icu-account noch een welzijnsbron opent op **Kalender**, die geen van beide nodig heeft.
 
 ## {{label navigation.insights}}
 

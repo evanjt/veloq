@@ -318,6 +318,83 @@ pub(crate) fn import_fit_sets_under(
     Ok(count)
 }
 
+/// A strength workout a builder page holds: what a saved lift or an entry's own
+/// lift reads and writes, weights in the athlete's unit, each exercise named.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiStrengthBuild {
+    /// The athlete's weight unit as a symbol, `kg` or `lb`.
+    pub weight_symbol: String,
+    pub name: String,
+    pub exercises: Vec<crate::remote::protocol::FfiLinkDraftExercise>,
+    pub groups: Vec<crate::remote::protocol::FfiLinkDraftGroup>,
+    /// The name of each exercise, in the order of `exercises`.
+    pub labels: Vec<String>,
+}
+
+fn refusal(error: String) -> VeloqError {
+    VeloqError::Refused { msg: error }
+}
+
+/// The builder's read of the entry workout `id`, or an empty one for none.
+/// A workout of another shape or a version this build cannot read is an empty
+/// build, never rewritten until the athlete saves.
+fn plan_sets_build(
+    conn: &rusqlite::Connection,
+    id: Option<&str>,
+) -> Result<FfiStrengthBuild, VeloqError> {
+    let unit = crate::persistence::strength_sessions::athlete_weight_unit_on(conn)
+        .map_err(|e| VeloqError::database(e.to_string()))?;
+    let held = match id {
+        Some(id) => crate::persistence::plan_workouts::read(conn, id)
+            .map_err(|e| VeloqError::database(e.to_string()))?,
+        None => None,
+    };
+    let (name, exercises, groups) = match &held {
+        Some(workout) => match crate::persistence::plan_workouts::sets_of(workout) {
+            Some((exercises, groups)) => (workout.name.clone(), exercises, groups),
+            None => (workout.name.clone(), Vec::new(), Vec::new()),
+        },
+        None => (String::new(), Vec::new(), Vec::new()),
+    };
+    let labels = exercises
+        .iter()
+        .map(|exercise| {
+            crate::strength::muscles::exercise_display_name(
+                exercise.exercise_category,
+                exercise.exercise_name,
+            )
+        })
+        .collect();
+    use crate::remote::protocol::{FfiLinkDraftExercise, FfiLinkDraftGroup, draft_set};
+    Ok(FfiStrengthBuild {
+        weight_symbol: unit.symbol().to_string(),
+        name,
+        exercises: exercises
+            .iter()
+            .map(|exercise| FfiLinkDraftExercise {
+                category: exercise.exercise_category,
+                name: exercise.exercise_name,
+                group_no: exercise.group_no,
+                rest_secs: exercise.rest_secs,
+                sets: exercise
+                    .sets
+                    .iter()
+                    .map(|set| draft_set(set, unit))
+                    .collect(),
+            })
+            .collect(),
+        groups: groups
+            .iter()
+            .map(|group| FfiLinkDraftGroup {
+                group_no: group.group_no,
+                rest_secs: group.rest_secs,
+            })
+            .collect(),
+        labels,
+    })
+}
+
 #[cfg(test)]
 impl StrengthManager {
     fn new() -> std::sync::Arc<Self> {
@@ -420,6 +497,87 @@ impl StrengthManager {
         })?
     }
 
+    /// The builder's read of an entry's own strength workout, or an empty build
+    /// for no id. Nothing is stored.
+    fn read_plan_strength_build(
+        &self,
+        workout_id: Option<String>,
+    ) -> Result<FfiStrengthBuild, VeloqError> {
+        with_reader(|conn| plan_sets_build(conn, workout_id.as_deref()))?
+    }
+
+    /// Write a strength workout a plan entry will own, from the builder's
+    /// exercises and groups, and answer its id. The entry takes it through its
+    /// draft's `workout_id`. A built one no entry takes is dropped by
+    /// `discard_unused_plan_workout`. `now` is epoch seconds.
+    fn write_plan_strength_workout(
+        &self,
+        name: String,
+        exercises: Vec<crate::remote::protocol::FfiLinkDraftExercise>,
+        groups: Vec<crate::remote::protocol::FfiLinkDraftGroup>,
+        now: f64,
+    ) -> Result<String, VeloqError> {
+        with_engine(|engine| {
+            let unit = crate::persistence::strength_sessions::athlete_weight_unit_on(&engine.db)
+                .map_err(|e| VeloqError::database(e.to_string()))?;
+            let (exercises, groups) =
+                crate::remote::protocol::session_parts(exercises, groups, unit);
+            crate::persistence::plan_workouts::write_sets(
+                &engine.db,
+                &name,
+                exercises,
+                groups,
+                crate::ffi_types::int_from_wire(now),
+            )
+            .map(|workout| workout.id)
+            .map_err(refusal)
+        })?
+    }
+
+    /// Drop a workout built for an entry that did not take it. One an entry
+    /// holds is kept.
+    fn discard_unused_plan_workout(&self, workout_id: String) -> Result<(), VeloqError> {
+        with_engine(|engine| {
+            crate::persistence::plan_workouts::discard_unused(&engine.db, &workout_id)
+                .map_err(|e| VeloqError::database(e.to_string()))
+        })?
+    }
+
+    /// Save a workout built on the phone as a saved lift and answer its id.
+    /// With `id` it replaces that one. Every set is planned and none done, a
+    /// known exercise and a name are needed, and no live session is touched.
+    /// `now` is epoch seconds.
+    fn save_strength_workout_draft(
+        &self,
+        id: Option<String>,
+        name: String,
+        exercises: Vec<crate::remote::protocol::FfiLinkDraftExercise>,
+        groups: Vec<crate::remote::protocol::FfiLinkDraftGroup>,
+        now: f64,
+    ) -> Result<String, VeloqError> {
+        with_engine(|engine| {
+            let unit = crate::persistence::strength_sessions::athlete_weight_unit_on(&engine.db)
+                .map_err(|e| VeloqError::database(e.to_string()))?;
+            let (exercises, groups) =
+                crate::remote::protocol::session_parts(exercises, groups, unit);
+            match engine.save_strength_draft(
+                id.as_deref(),
+                &name,
+                exercises,
+                groups,
+                crate::ffi_types::int_from_wire(now),
+            ) {
+                Ok(saved) => Ok(saved.id),
+                Err(
+                    error @ (SavedError::EmptyName
+                    | SavedError::UnknownExercise { .. }
+                    | SavedError::NoSuchWorkout(_)),
+                ) => Err(refusal(error.to_string())),
+                Err(error) => Err(VeloqError::database(error.to_string())),
+            }
+        })?
+    }
+
     /// One exercise's best set per session and estimated one-rep-max trend. The exercise is
     /// its category and name; `exercise_name` is absent for sets recorded with none.
     fn get_exercise_detail_data(
@@ -483,6 +641,42 @@ impl StrengthManager {
         with_engine(|engine| {
             correct_session(&engine.db, &activity_id, &set_orders, category, name)
         })?
+    }
+
+    /// Answer the open question of the lift `activity_id`: `add` puts the
+    /// watch's extra sets in with their reps blank, otherwise the phone's sets
+    /// are kept. Either closes the question for that file. Answers whether a
+    /// set was added.
+    fn answer_watch_question(
+        &self,
+        activity_id: String,
+        add: bool,
+        files_root: String,
+    ) -> Result<bool, VeloqError> {
+        use crate::persistence::strength_sessions::RecordedEditError as E;
+        crate::net::upload_recording::set_files_root(&files_root);
+        let files_root = crate::net::transport::strip_file_scheme(&files_root).to_string();
+        let answer = with_engine(|engine| {
+            engine.answer_watch_question(&activity_id, add, std::path::Path::new(&files_root))
+        })?;
+        match answer {
+            Ok(added) => {
+                observer::notify(Announcement::ActivitiesStored);
+                if added {
+                    crate::net::upload_schedule::ask_for_sweep();
+                }
+                Ok(added)
+            }
+            Err(error @ E::NotRecorded) => Err(VeloqError::NotFound {
+                msg: error.to_string(),
+            }),
+            Err(error @ (E::UnknownSet(_) | E::InvalidValue | E::LastSet)) => {
+                Err(VeloqError::Refused {
+                    msg: error.to_string(),
+                })
+            }
+            Err(error) => Err(VeloqError::database(error.to_string())),
+        }
     }
 
     /// Correct a lift recorded on the phone: a set's reps, weight or side, the

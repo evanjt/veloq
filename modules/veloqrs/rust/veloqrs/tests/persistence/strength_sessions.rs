@@ -40,7 +40,7 @@ fn done(reps: u32, weight_kg: f64) -> SessionSet {
 /// Bench with two working sets, a warm-up and a set left undone, then a
 /// one-sided curl, grouped with the bench and rested after.
 fn recorded(key: &str) -> StrengthSession {
-    StrengthSession {
+    let mut session = StrengthSession {
         id: "session-1".to_string(),
         kind: SessionKind::Finished,
         name: None,
@@ -97,7 +97,10 @@ fn recorded(key: &str) -> StrengthSession {
         line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
-    }
+        next_set_key: 0,
+    };
+    session.key_sets();
+    session
 }
 
 fn open(dir: &TempDir) -> PersistentEngine {

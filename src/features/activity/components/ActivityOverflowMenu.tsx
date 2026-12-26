@@ -19,6 +19,10 @@ interface ActivityOverflowMenuProps {
   onEdit?: (() => void) | undefined;
   /** Opens the sheet that sets the activity's labels. Absent before the read answers. */
   onLabels?: (() => void) | undefined;
+  /** Opens the sheet that adds the activity to a plan entry or changes its entry. Absent before the read answers. */
+  onPlan?: (() => void) | undefined;
+  /** The activity answers a held plan entry, so the row says Change. */
+  hasPlanEntry?: boolean;
   /** Starts the section tool on the map. Absent while it already runs. */
   onCreateSection?: (() => void) | undefined;
   onToggleHeatmapHidden: () => void;
@@ -31,7 +35,7 @@ interface ActivityOverflowMenuProps {
 }
 
 /**
- * The activity page's actions, in the native header's overflow menu: the edit sheet, the labels sheet, the export
+ * The activity page's actions, in the native header's overflow menu: the edit sheet, the labels sheet, Add to plan or Change plan entry, the export
  * sheet, the layout editor, Create section, the heatmap choice, then the link to the activity's page on
  * intervals.icu. A row the activity cannot use is not drawn.
  */
@@ -40,8 +44,11 @@ export function ActivityOverflowMenu({
   canExport,
   heatmapHidden,
   onExport,
+  onEditLayout,
   onEdit,
   onLabels,
+  onPlan,
+  hasPlanEntry = false,
   onCreateSection,
   onToggleHeatmapHidden,
   onOpenOnIntervals,
@@ -66,6 +73,14 @@ export function ActivityOverflowMenu({
       label: t('activityDetail.labels.menu'),
       icon: 'tag-outline',
       onPress: onLabels,
+    });
+  }
+  if (onPlan) {
+    entries.push({
+      key: 'plan',
+      label: hasPlanEntry ? t('weekPlan.changePlanEntry') : t('weekPlan.addToPlan'),
+      icon: 'calendar-check-outline',
+      onPress: onPlan,
     });
   }
   if (canExport) {

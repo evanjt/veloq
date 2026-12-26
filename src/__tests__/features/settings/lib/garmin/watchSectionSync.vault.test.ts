@@ -186,7 +186,7 @@ describe('the section sync to the watch', () => {
     await jest.advanceTimersByTimeAsync(0);
 
     expect(getWatchSectionSync().phase).toBe('confirmed');
-    const positions = mockBatch.mock.calls.map((call) => call.slice(4));
+    const positions = mockBatch.mock.calls.map((call) => call.slice(4, 6));
     expect(positions.length).toBeGreaterThan(1);
     for (const position of positions) expect(position).toEqual([-33.86, 151.21]);
     expect(mockCounts).toHaveBeenLastCalledWith(WATCH, expect.any(Number), -33.86, 151.21);

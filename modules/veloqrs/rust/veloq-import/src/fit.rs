@@ -81,24 +81,41 @@ pub fn for_each_record(
     data: &[u8],
     each: impl FnMut(&fitparser::FitDataRecord) -> Result<(), FitParseError>,
 ) -> Result<(), FitParseError> {
-    walk_records(data, &[], each)
+    walk_records(data, &[], &[], each)
 }
 
-/// [`for_each_record`] with the developer fields kept on the messages of the `keep` types, for
-/// a reader that looks a developer field up by the name an app gave it. The reader must key
-/// on a name no native field of that message has, since the decoder lists developer fields
-/// after the native ones.
+/// [`for_each_record`] with the developer fields named in `names` kept on the messages of the
+/// `keep` types, for a reader that looks a developer field up by the name an app gave it.
+/// Every other developer field is dropped, so one an app named after a native field never
+/// replaces or fills the device's reading.
 pub fn for_each_record_keeping_developer(
     data: &[u8],
     keep: &[fitparser::profile::MesgNum],
+    names: &[&str],
     each: impl FnMut(&fitparser::FitDataRecord) -> Result<(), FitParseError>,
 ) -> Result<(), FitParseError> {
-    walk_records(data, keep, each)
+    walk_records(data, keep, names, each)
+}
+
+/// The name a `field_description` record gives its developer field, keyed by the developer
+/// index and field number its values are written under.
+fn described_field(record: &fitparser::FitDataRecord) -> Option<((u8, u8), String)> {
+    let (mut index, mut number, mut name) = (None, None, None);
+    for field in record.fields() {
+        match (field.name(), field.value()) {
+            ("developer_data_index", fitparser::Value::UInt8(v)) => index = Some(*v),
+            ("field_definition_number", fitparser::Value::UInt8(v)) => number = Some(*v),
+            ("field_name", fitparser::Value::String(v)) => name = Some(v.clone()),
+            _ => {}
+        }
+    }
+    Some(((index?, number?), name?))
 }
 
 fn walk_records(
     data: &[u8],
     keep: &[fitparser::profile::MesgNum],
+    names: &[&str],
     mut each: impl FnMut(&fitparser::FitDataRecord) -> Result<(), FitParseError>,
 ) -> Result<(), FitParseError> {
     use fitparser::de::{DecodeOption, FitObject, FitStreamProcessor};
@@ -111,11 +128,15 @@ fn walk_records(
         processor.add_option(DecodeOption::DropUnknownFields);
         let mut input = data;
         let mut messages = 0usize;
+        let mut described = std::collections::HashMap::new();
         while !input.is_empty() {
             let (rest, object) = processor.deserialize_next(input).map_err(failed)?;
             input = rest;
             match object {
-                FitObject::Crc(_) => processor.reset(),
+                FitObject::Crc(_) => {
+                    processor.reset();
+                    described.clear();
+                }
                 FitObject::DataMessage(message) => {
                     messages += 1;
                     if messages > MAX_MESSAGES {
@@ -127,11 +148,22 @@ fn walk_records(
                     // header's time offset reads against the last full time.
                     let kind = fitparser::profile::MesgNum::from(message.global_message_number());
                     let record = if keep.contains(&kind) {
+                        let mut message = message;
+                        message.developer_fields.retain(|key, _| {
+                            described
+                                .get(key)
+                                .is_some_and(|name: &String| names.contains(&name.as_str()))
+                        });
                         processor.decode_message(message)
                     } else {
                         decode_native(&mut processor, message)
                     }
                     .map_err(failed)?;
+                    if kind == fitparser::profile::MesgNum::FieldDescription
+                        && let Some((key, name)) = described_field(&record)
+                    {
+                        described.insert(key, name);
+                    }
                     if fitparser::profile::MesgNum::is_named_variant(record.kind().as_i64()) {
                         each(&record)?;
                     }
@@ -259,6 +291,70 @@ fn refuse_short_header(data: &[u8]) -> Result<(), FitParseError> {
         )));
     }
     Ok(())
+}
+
+/// The FIT CRC-16 the SDK specifies.
+pub fn crc(bytes: &[u8]) -> u16 {
+    const TABLE: [u16; 16] = [
+        0x0000, 0xCC01, 0xD801, 0x1400, 0xF001, 0x3C00, 0x2800, 0xE401, 0xA001, 0x6C00, 0x7800,
+        0xB401, 0x5000, 0x9C01, 0x8801, 0x4400,
+    ];
+    bytes.iter().fold(0u16, |crc, byte| {
+        let tmp = TABLE[(crc & 0xF) as usize];
+        let crc = (crc >> 4) & 0x0FFF;
+        let crc = crc ^ tmp ^ TABLE[(byte & 0xF) as usize];
+        let tmp = TABLE[(crc & 0xF) as usize];
+        let crc = (crc >> 4) & 0x0FFF;
+        crc ^ tmp ^ TABLE[((byte >> 4) & 0xF) as usize]
+    })
+}
+
+/// How a FIT file ends, against the size each header declares and the
+/// checksum that closes it.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum Closing {
+    /// Each file in the bytes, one or several chained, is whole and its
+    /// closing checksum matches.
+    Whole,
+    /// The bytes end before a header's declared size and its checksum: a copy
+    /// that stopped early, at a message boundary or not.
+    Cut,
+    /// A file is whole and its checksum does not match its bytes, or a header
+    /// is not a FIT header.
+    Mismatch,
+}
+
+/// How the FIT bytes `data` end. [`walk_records`] resets on a checksum and
+/// never requires one, so a file cut at a message boundary decodes. This is the
+/// check that does require it.
+pub fn closing(data: &[u8]) -> Closing {
+    const SHORTEST_HEADER: usize = 12;
+    if data.is_empty() {
+        return Closing::Cut;
+    }
+    let mut rest = data;
+    while !rest.is_empty() {
+        let header = usize::from(rest[0]);
+        if rest.len() < SHORTEST_HEADER.max(header) {
+            return Closing::Cut;
+        }
+        if header < SHORTEST_HEADER || &rest[8..12] != b".FIT" {
+            return Closing::Mismatch;
+        }
+        let size = u32::from_le_bytes([rest[4], rest[5], rest[6], rest[7]]) as usize;
+        let Some(end) = header.checked_add(size).and_then(|n| n.checked_add(2)) else {
+            return Closing::Cut;
+        };
+        if rest.len() < end {
+            return Closing::Cut;
+        }
+        let stored = u16::from_le_bytes([rest[end - 2], rest[end - 1]]);
+        if crc(&rest[..end - 2]) != stored {
+            return Closing::Mismatch;
+        }
+        rest = &rest[end..];
+    }
+    Closing::Whole
 }
 
 /// What a FIT file says about the ride it holds, read without decoding its
@@ -596,6 +692,22 @@ pub struct FitActivity {
     /// engine resolves it to a sport through the one table every label is read
     /// by, since this crate does not own that table.
     pub track_type: Option<String>,
+    /// The handle of the plan entry a watch's data field followed, from the
+    /// developer field [`PLAN_FIELD`] on the first lap or session that names one.
+    pub plan_handle: Option<String>,
+    /// The runs of one step number the watch's data field wrote on the records, in file order.
+    pub steps: Vec<FitStepRun>,
+}
+
+/// A stretch of records that carried one followed step number.
+#[derive(Debug, Clone, Copy, PartialEq)]
+pub struct FitStepRun {
+    /// The step's number as the watch counted it, from 1.
+    pub step: u8,
+    /// Unix seconds of the run's first record.
+    pub start_unix: i64,
+    /// Unix seconds of the record after the run, or of its last when none follows.
+    pub end_unix: i64,
 }
 
 /// One `lap` message: a stretch of the recording the device closed, by the
@@ -658,6 +770,15 @@ pub const FIT_EPOCH_UNIX: i64 = 631_065_600;
 /// does not mean what it says.
 const MAX_UTC_OFFSET_SECS: i64 = 18 * 3600;
 
+/// The developer field a watch's data field writes on its lap messages: the handle of the plan
+/// entry the athlete followed. The session message has no room for it beside the session id, and
+/// an older file carries it there.
+pub const PLAN_FIELD: &str = "veloq_plan";
+
+/// The developer field a watch's data field writes on every record: the number of the plan step
+/// being followed, 0 when none is.
+pub const STEP_FIELD: &str = "veloq_step";
+
 /// The activity a FIT file records, from one decode.
 ///
 /// The totals are every session message's, because the samples are: a
@@ -678,39 +799,64 @@ pub fn parse_fit_activity(data: &[u8]) -> Result<FitActivity, FitParseError> {
     let mut sessions = Vec::new();
     let mut clock = (None, None);
     let mut thresholds = FitThresholds::default();
-    for_each_record(data, |record| {
-        match record.kind() {
-            fitparser::profile::MesgNum::ZonesTarget
-            | fitparser::profile::MesgNum::UserProfile
-            | fitparser::profile::MesgNum::TimeInZone => thresholds.read(record),
-            fitparser::profile::MesgNum::Record => {
-                if let Some(sample) = sample_of(record) {
-                    if activity.samples.len() >= MAX_SAMPLES {
-                        return Err(FitParseError::Decode(format!(
-                            "the file holds more than {MAX_SAMPLES} samples"
-                        )));
+    let mut plan_handle = None;
+    let mut marks: Vec<(i64, u8)> = Vec::new();
+    // Sessions, laps and records keep their developer fields, for the plan handle and step alone.
+    for_each_record_keeping_developer(
+        data,
+        &[
+            fitparser::profile::MesgNum::Session,
+            fitparser::profile::MesgNum::Lap,
+            fitparser::profile::MesgNum::Record,
+        ],
+        &[PLAN_FIELD, STEP_FIELD],
+        |record| {
+            match record.kind() {
+                fitparser::profile::MesgNum::ZonesTarget
+                | fitparser::profile::MesgNum::UserProfile
+                | fitparser::profile::MesgNum::TimeInZone => thresholds.read(record),
+                fitparser::profile::MesgNum::Record => {
+                    if let Some(sample) = sample_of(record) {
+                        if activity.samples.len() >= MAX_SAMPLES {
+                            return Err(FitParseError::Decode(format!(
+                                "the file holds more than {MAX_SAMPLES} samples"
+                            )));
+                        }
+                        marks.push((sample.timestamp, step_of(record)));
+                        activity.samples.push(sample);
                     }
-                    activity.samples.push(sample);
                 }
-            }
-            fitparser::profile::MesgNum::Session => sessions.push(read_session(record)),
-            fitparser::profile::MesgNum::Lap => activity.laps.extend(read_lap(record)),
-            fitparser::profile::MesgNum::FileId => read_file_id(&mut activity, record),
-            fitparser::profile::MesgNum::Activity => {
-                for field in record.fields() {
-                    if let fitparser::Value::Timestamp(at) = field.value() {
-                        match field.name() {
-                            "timestamp" => clock.0 = Some(*at),
-                            "local_timestamp" => clock.1 = Some(*at),
-                            _ => {}
+                fitparser::profile::MesgNum::Session => {
+                    if plan_handle.is_none() {
+                        plan_handle = plan_handle_of(record);
+                    }
+                    sessions.push(read_session(record));
+                }
+                fitparser::profile::MesgNum::Lap => {
+                    if plan_handle.is_none() {
+                        plan_handle = plan_handle_of(record);
+                    }
+                    activity.laps.extend(read_lap(record));
+                }
+                fitparser::profile::MesgNum::FileId => read_file_id(&mut activity, record),
+                fitparser::profile::MesgNum::Activity => {
+                    for field in record.fields() {
+                        if let fitparser::Value::Timestamp(at) = field.value() {
+                            match field.name() {
+                                "timestamp" => clock.0 = Some(*at),
+                                "local_timestamp" => clock.1 = Some(*at),
+                                _ => {}
+                            }
                         }
                     }
                 }
+                _ => {}
             }
-            _ => {}
-        }
-        Ok(())
-    })?;
+            Ok(())
+        },
+    )?;
+    activity.plan_handle = plan_handle;
+    activity.steps = step_runs(&marks);
     activity.thresholds = (!thresholds.is_empty()).then_some(thresholds);
     let session_start = sessions.first().and_then(|session| session.start);
     activity.sport = common_sport(&sessions);
@@ -987,12 +1133,65 @@ struct SessionReading {
     totals: FitTotals,
 }
 
+/// The plan handle a session or lap message names, its padding taken off.
+fn plan_handle_of(record: &fitparser::FitDataRecord) -> Option<String> {
+    let field = record.fields().iter().find(|f| f.name() == PLAN_FIELD)?;
+    let fitparser::Value::String(text) = field.value() else {
+        return None;
+    };
+    let handle = text.trim_end_matches('\0').trim();
+    (!handle.is_empty()).then(|| handle.to_string())
+}
+
+/// The followed step a record names, 0 for none or no field.
+fn step_of(record: &fitparser::FitDataRecord) -> u8 {
+    record
+        .fields()
+        .iter()
+        .find(|f| f.name() == STEP_FIELD)
+        .and_then(|f| finite_number(f.value()))
+        .filter(|n| *n <= f64::from(u8::MAX))
+        .map_or(0, |n| n as u8)
+}
+
+/// Each unbroken run of one step number among the records, a run closing where the next record
+/// begins so that steps meet without a gap.
+fn step_runs(marks: &[(i64, u8)]) -> Vec<FitStepRun> {
+    let mut runs: Vec<FitStepRun> = Vec::new();
+    let mut open: Option<usize> = None;
+    for (at, &(time, step)) in marks.iter().enumerate() {
+        if let Some(index) = open
+            && marks[at - 1].1 != step
+        {
+            runs[index].end_unix = time;
+            open = None;
+        }
+        if step != 0 && open.is_none() {
+            runs.push(FitStepRun {
+                step,
+                start_unix: time,
+                end_unix: time,
+            });
+            open = Some(runs.len() - 1);
+        }
+    }
+    if let (Some(index), Some(&(last, _))) = (open, marks.last()) {
+        runs[index].end_unix = last;
+    }
+    runs
+}
+
 fn read_session(record: &fitparser::FitDataRecord) -> SessionReading {
     let mut session = SessionReading::default();
+    // Developer fields follow the native ones, so the first of a name is the device's.
+    let mut seen = std::collections::HashSet::new();
     let totals = &mut session.totals;
     let (mut max_speed, mut enhanced_max_speed) = (None, None);
     let (mut avg_speed, mut enhanced_avg_speed) = (None, None);
     for field in record.fields() {
+        if !seen.insert(field.name()) {
+            continue;
+        }
         let value = field.value();
         match field.name() {
             "start_time" => session.start = timestamp_of(value),
@@ -1198,6 +1397,59 @@ pub fn semicircles_to_degrees(value: &fitparser::Value) -> Option<f64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    /// A FIT of one `file_id` definition and `records` data messages, with a
+    /// 14-byte header and its closing checksum.
+    fn tiny_fit(records: u8) -> Vec<u8> {
+        let mut data = vec![0x40, 0, 0, 0, 0, 1, 0, 1, 0];
+        for record in 0..records {
+            data.extend([0x00, record]);
+        }
+        let mut file = vec![14, 0x20, 0x54, 0x08];
+        file.extend((data.len() as u32).to_le_bytes());
+        file.extend(b".FIT");
+        let header_crc = crc(&file);
+        file.extend(header_crc.to_le_bytes());
+        file.extend(data);
+        let file_crc = crc(&file);
+        file.extend(file_crc.to_le_bytes());
+        file
+    }
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn a_file_closes_whole_only_on_every_declared_byte_and_a_matching_checksum() {
+        let whole = tiny_fit(3);
+        let len = whole.len();
+        let mut chained = tiny_fit(2);
+        chained.extend(tiny_fit(1));
+        let mut chained_cut = tiny_fit(2);
+        chained_cut.extend(&tiny_fit(1)[..10]);
+        let mut bad_checksum = whole.clone();
+        bad_checksum[len - 1] ^= 0x01;
+        let mut bad_byte = whole.clone();
+        bad_byte[20] ^= 0x01;
+        let mut not_fit = whole.clone();
+        not_fit[8..12].copy_from_slice(b"FIT.");
+        let mut padded = whole.clone();
+        padded.push(0);
+        let cases: [(&str, &[u8], Closing); 11] = [
+            ("whole", &whole, Closing::Whole),
+            ("two chained files", &chained, Closing::Whole),
+            ("empty", &[], Closing::Cut),
+            ("inside the header", &whole[..9], Closing::Cut),
+            ("at a message boundary", &whole[..len - 2], Closing::Cut),
+            ("inside a message", &whole[..len - 3], Closing::Cut),
+            ("inside a chained file", &chained_cut, Closing::Cut),
+            ("a wrong checksum", &bad_checksum, Closing::Mismatch),
+            ("a wrong byte", &bad_byte, Closing::Mismatch),
+            ("no FIT signature", &not_fit, Closing::Mismatch),
+            ("a byte past the end", &padded, Closing::Cut),
+        ];
+        for (case, bytes, expected) in cases {
+            assert_eq!(closing(bytes), expected, "{case}");
+        }
+    }
 
     const HIKING: Option<u8> = Some(17);
     const SWIMMING: Option<u8> = Some(5);

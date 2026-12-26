@@ -1569,3 +1569,17 @@ function everyWaitingAndEndedLineFitsItsPlaceUncut(logger as Logger) as Boolean 
     }
     return true;
 }
+
+(:test)
+function lapsWithNoPlanWaitAsLooseLapsUnderTheActivityStart(logger as Logger) as Boolean {
+    var loose = new Loose();
+    Test.assert(loose.add(1000, 100));
+    Test.assert(loose.add(1060, 160));
+    Test.assertEqual(loose.size(), 2);
+    Test.assertEqual(loose.started, 900);
+    var again = new Loose();
+    again.restore(loose.keep());
+    Test.assertEqual(again.size(), 2);
+    Test.assertEqual(again.started, 900);
+    return true;
+}

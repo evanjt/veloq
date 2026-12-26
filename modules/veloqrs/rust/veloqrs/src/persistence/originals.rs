@@ -1021,7 +1021,9 @@ macro_rules! owed_from_sql {
                              WHERE b.activity_id = a.id
                                AND (b.withheld = 1 OR b.attempts >= ",
             original_attempt_limit!(),
-            "))"
+            "))
+            AND NOT ",
+            crate::persistence::job_skips::left_alone_sql!("originalFiles", "a.id")
         )
     };
 }
@@ -1191,7 +1193,9 @@ macro_rules! garmin_owed_from_sql {
             "
                      OR EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id))
                 AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
-                AND NOT EXISTS (SELECT 1 FROM garmin_original_absent n WHERE n.activity_id = a.id)"
+                AND NOT EXISTS (SELECT 1 FROM garmin_original_absent n WHERE n.activity_id = a.id)
+                AND NOT ",
+            crate::persistence::job_skips::left_alone_sql!("originalFiles", "a.id")
         )
     };
 }

@@ -3,7 +3,7 @@ title: Apple Health
 description: Portare dentro gli allenamenti e, se vuoi, il benessere da Apple Health su un iPhone.
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Aggiungi Apple Health dall'elenco **{{label sources.title}}** nella pagina del t
 ## Il benessere è un secondo interruttore
 
 Gli allenamenti arrivano con la fonte. Il benessere, cioè frequenza cardiaca a riposo, HRV, sonno, peso e passi, è un interruttore nella pagina della fonte, perché molte persone li ricevono già da Garmin o intervals.icu. Se è attivo, Apple Health è una delle fonti da cui un giorno di benessere può prendere una cifra, in classifica dopo intervals.icu, Garmin e Health Connect. [Quale cifra vince](../advanced/which-figure-wins/) ha l'ordine.
+
+## Ogni lettura è un lavoro
+
+Finché Apple Health è collegato, l'elenco dei lavori sotto Sync and downloads ha una riga chiamata Reading your health data. Ogni lettura è un'esecuzione nella sua cronologia, con quante attività ha aggiunto, cambiato o rimosso. Se la parte di benessere di una lettura fallisce dopo che gli allenamenti sono arrivati, l'esecuzione finisce come parzialmente riuscita con il suo motivo, e la pagina della fonte mostra lo stesso motivo.
 
 ## Cancellare un allenamento
 

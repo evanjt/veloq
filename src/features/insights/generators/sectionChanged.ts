@@ -8,8 +8,8 @@ import {
 import type { LatLngShort } from '@/shared/geo/distance';
 import type { FfiSectionChangeSummary } from 'veloqrs';
 import type { RoutePath } from '@/shared/app/navigation';
-import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
-import { routeChangeCopy, type RouteHistoryEvent } from '@/features/routes/lib/routeChangeCopy';
+import { changeCopy } from '@/shared/ledger/sectionChangeCopy';
+import { routeChangeCopy, type RouteHistoryEvent } from '@/shared/ledger/routeChangeCopy';
 
 /**
  * Section changed insights.

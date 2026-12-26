@@ -30,12 +30,14 @@ export {
   SelectionRing,
   TriangleMark,
   chartLinePaint,
+  drawChartBar,
   drawChartDot,
 } from './ChartMarks';
 export { ChartKey } from './ChartKey';
 export type { ChartKeyEntry } from './ChartKey';
 export {
   BAR_GAP,
+  barWidthFor,
   DOT_RADIUS,
   GRID_DASH,
   LINE_CAP,

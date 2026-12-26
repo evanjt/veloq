@@ -27,6 +27,7 @@ export const BACKGROUND_JOB_TOKENS = [
   'restoreFromFiles',
   'healthRead',
   'garminSwap',
+  'planExchange',
 ] as const;
 
 export type BackgroundJobToken = (typeof BACKGROUND_JOB_TOKENS)[number];

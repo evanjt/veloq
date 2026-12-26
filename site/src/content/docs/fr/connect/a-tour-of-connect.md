@@ -3,7 +3,7 @@ title: Une visite de Connect
 description: Le cadre de la page Connect, les pages qu'elle contient, ce qu'elle sait faire et que le téléphone ne sait pas, et ce qui reste sur le téléphone.
 sidebar:
   order: 3
-translatedFrom: 76f644718525a3553f20af2c3c4cc2dc2856e4fc
+translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -39,7 +39,7 @@ Chaque page, chaque filtre et chaque sélection est dans l'adresse : Retour fonc
 - **Comparer** place deux activités, sections ou exercices ou plus sur un même jeu d'axes.
 - **Forme, Volume, Courbes, Zones et Périodes** prennent une plage de dates et la dessinent plus grande qu'un téléphone ne le peut. Périodes met deux plages côte à côte.
 - **Explorer** trace n'importe quelle mesure contre n'importe quelle autre et ajuste une droite. [Les pages d'analyse](../advanced/the-analysis-pages/) expliquent comment.
-- **Sections** et **Routes** ont les listes et l'édition, et le [laboratoire de détection](../advanced/the-detection-lab/) essaie des réglages de sections sur une carte avant que tu les gardes.
+- **Sections** et **Routes** ont les listes et l'édition. La page d'une section garde son historique sous l'onglet {{label connectPage.sections.history}}, et celle d'un itinéraire se termine par le sien, une page à la fois. Une section disparue montre toujours son historique, et le lien de changement d'une activité l'ouvre à cette entrée. Le [laboratoire de détection](../advanced/the-detection-lab/) essaie des réglages de sections sur une carte avant que tu les gardes.
 - **Séances** construit une séance de renforcement enregistrée avec un clavier.
 
 Les vues que tu enregistres sont gardées sur le téléphone, donc tous les navigateurs liés les voient.
@@ -51,6 +51,10 @@ Chaque graphique a un menu pour l'afficher en tableau, enregistrer le CSV ou enr
 ## Modifier des choses
 
 Les modifications faites ici sont faites sur le téléphone. Quand un changement peut être annulé, sa notification propose d'annuler, et `Ctrl Z` annule le dernier. Un changement a besoin du téléphone : si Veloq n'est pas ouvert et devant toi, la page le dit et attend. La lecture fonctionne sans.
+
+## Tâches d'arrière-plan
+
+Library liste chaque tâche que le téléphone exécute, sous son groupe. Chaque ligne montre l'état de la tâche, ce qu'elle attend et sa dernière exécution. Un ordinateur lié avec le droit de modification reçoit aussi les boutons que le téléphone offre pour cette tâche, comme Pause et Run now. Annuler une sauvegarde ou une exécution de sections demande d'abord confirmation, comme sur le téléphone. Un ordinateur lié en lecture seule voit la liste et aucun bouton.
 
 ## Ce qui reste sur le téléphone
 

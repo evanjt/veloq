@@ -147,6 +147,7 @@ fn test_rows_of_a_table_this_build_does_not_declare_are_counted_as_skipped() {
                 saved_workout_id: None,
                 copied_from_activity_id: None,
                 follow: None,
+                ..Default::default()
             },
         },
         100,
@@ -1605,6 +1606,38 @@ fn test_the_hidden_heatmap_activities_survive_a_backup_and_restore() {
         reopened.heatmap_hidden_activity_ids(),
         restored.heatmap_hidden_activity_ids(),
         "the restored choice was not stored"
+    );
+}
+
+/// An activity the athlete left alone under a job stays left alone in the
+/// library a backup restores, with the version it was left at.
+#[test]
+fn test_an_activity_left_alone_survives_a_backup_and_restore() {
+    use crate::persistence::job_runs::BackgroundJob;
+    use crate::persistence::job_skips;
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = TempDir::new().unwrap();
+    let source =
+        PersistentEngine::new(dir.path().join("skip-source.db").to_str().unwrap()).unwrap();
+    source.withhold_stream_backfill("ride-7").unwrap();
+    assert!(
+        job_skips::leave_alone(&source.db, BackgroundJob::StreamBackfill, "ride-7", 5_000).unwrap()
+    );
+    let payload = crate::persistence::record_backup::collect_record_payload(&source.db).unwrap();
+
+    let mut restored =
+        PersistentEngine::new(dir.path().join("skip-restored.db").to_str().unwrap()).unwrap();
+    let json = serde_json::to_string(&payload).unwrap();
+    let result = restored.restore_record_json(&json).unwrap();
+
+    assert_eq!(result.unplaced, 0);
+    assert_eq!(
+        job_skips::left_alone_count(&restored.db, BackgroundJob::StreamBackfill).unwrap(),
+        1
+    );
+    assert_eq!(
+        job_skips::left_alone_count(&restored.db, BackgroundJob::ElevationBackfill).unwrap(),
+        0
     );
 }
 

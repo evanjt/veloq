@@ -1,4 +1,6 @@
 use super::*;
+use crate::persistence::calendar::FfiPlanOwner;
+use crate::persistence::library_sources::FfiSourceKind;
 
 pub(super) fn fill_week(
     conn: &Connection,
@@ -94,6 +96,44 @@ pub(super) fn activity_drafts(
         .collect())
 }
 
+/// The received sessions and dated notes that start in `week`, as the week
+/// builder drew them, each as an ordinary line: sport, name cut to what a line
+/// holds, time, distance and day. Steps and words beyond the name stay behind.
+fn received_lines(week: &PlanWeek) -> Vec<Checked> {
+    let Ok(monday) = parse_day(&week.week) else {
+        return Vec::new();
+    };
+    week.days
+        .iter()
+        .flat_map(|day| day.entries.iter())
+        .filter(|entry| entry.owner == FfiPlanOwner::Source)
+        .filter(|entry| matches!(entry.kind, PlanEntryKind::Session | PlanEntryKind::Note))
+        .filter_map(|entry| {
+            let day = parse_day(entry.first_day.as_deref()?).ok()?;
+            if monday_of(day) != monday {
+                return None;
+            }
+            let note = entry.kind == PlanEntryKind::Note;
+            let draft = WeekPlanDraft {
+                week: iso(monday),
+                day: Some(iso(day)),
+                sport: if note { String::new() } else { entry.sport.clone() },
+                text: entry.name.trim().chars().take(MAX_TEXT_CHARS).collect(),
+                kind: Some(if note {
+                    WeekPlanKind::Note
+                } else {
+                    WeekPlanKind::Session
+                }),
+                starts_at: entry.starts_at.clone(),
+                planned_seconds: entry.planned_seconds,
+                planned_metres: entry.planned_metres,
+                ..WeekPlanDraft::default()
+            };
+            checked(&draft).ok()
+        })
+        .collect()
+}
+
 /// The most weeks a fill offers to copy from.
 pub const MAX_FILL_WEEKS: usize = 12;
 
@@ -101,7 +141,7 @@ pub const MAX_FILL_WEEKS: usize = 12;
 /// newest first and at most [`MAX_FILL_WEEKS`], with how many of each.
 pub fn fill_weeks(conn: &Connection, week: &str) -> Result<Vec<WeekPlanFillWeek>, String> {
     let open = monday_of(parse_day(week)?);
-    let mut held: BTreeMap<NaiveDate, (u32, u32)> = BTreeMap::new();
+    let mut held: BTreeMap<NaiveDate, (u32, u32, u32)> = BTreeMap::new();
     let mut lines = conn
         .prepare_cached(
             "SELECT week_start, COUNT(*) FROM week_plan_lines
@@ -138,21 +178,35 @@ pub fn fill_weeks(conn: &Connection, week: &str) -> Result<Vec<WeekPlanFillWeek>
         };
         held.entry(monday_of(date.date_naive())).or_default().1 += count;
     }
+    if crate::persistence::library::sources::is_enabled(conn, FfiSourceKind::Intervals)
+        .map_err(|e| e.to_string())?
+    {
+        let back = open - Duration::days(7 * i64::from(PLAN_WEEKS_MAX));
+        for week in build_weeks(conn, back, PLAN_WEEKS_MAX, open).map_err(|e| e.to_string())? {
+            let count = received_lines(&week).len() as u32;
+            if count > 0 {
+                held.entry(parse_day(&week.week)?).or_default().2 = count;
+            }
+        }
+    }
     Ok(held
         .into_iter()
         .rev()
-        .filter(|(_, (planned, done))| planned + done > 0)
+        .filter(|(start, (planned, done, received))| {
+            *start < open && planned + done + received > 0
+        })
         .take(MAX_FILL_WEEKS)
-        .map(|(start, (planned, done))| WeekPlanFillWeek {
+        .map(|(start, (planned, done, received))| WeekPlanFillWeek {
             week: iso(start),
             planned,
             done,
+            received,
         })
         .collect())
 }
 
 /// What filling `week` from `from_week` would add, each any day of its week:
-/// that week's lines or its activities as `source` says, each moved to the
+/// that week's lines, its activities or what intervals.icu planned as `source` says, each moved to the
 /// same weekday and none already on the list. With no source the lines are
 /// taken when the week had any and the activities when it had none. Writes
 /// nothing.
@@ -170,7 +224,10 @@ pub fn fill_preview(
         Some(source) => source == WeekPlanSource::Done,
         None => source_lines.is_empty(),
     };
-    let offered: Vec<Checked> = if from_activities {
+    let offered: Vec<Checked> = if source == Some(WeekPlanSource::Received) {
+        let read = build_weeks(conn, from, 1, from).map_err(|e| e.to_string())?;
+        read.first().map(received_lines).unwrap_or_default()
+    } else if from_activities {
         activity_drafts(conn, from)?
             .into_iter()
             .map(|(_, line)| line)

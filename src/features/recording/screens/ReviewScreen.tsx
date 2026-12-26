@@ -14,7 +14,7 @@ import { useTheme } from '@/shared/app';
 import { replaceTo, navigateTo } from '@/shared/app/navigation';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
 import { useDiscardGuard } from '@/shared/app/useDiscardGuard';
-import { overMapHeaderOptions } from '@/shared/app/screenHeaders';
+import { mapHostHeaderBottom, overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import {
   Button,
@@ -299,7 +299,7 @@ function ReviewScreenContent() {
   );
   // Save and Discard return to the root, which the guard lets through as the app's own navigation.
   useDiscardGuard(ownedReview && edited && !isProcessing && !leaving);
-  const { height: windowHeight } = useWindowDimensions();
+  const { height: windowHeight, width: windowWidth } = useWindowDimensions();
   const keyboardUp = useKeyboardUp();
   const mapHeight = reviewMapHeight({ windowHeight, hasGps, keyboardUp });
   const bottomClearance = useBottomClearance();
@@ -363,6 +363,12 @@ function ReviewScreenContent() {
           coordinates={streams.latlng}
           mapHeight={mapHeight}
           topInset={insets.top}
+          headerBottom={mapHostHeaderBottom(Platform.OS, {
+            height: windowHeight,
+            width: windowWidth,
+            topInset: insets.top,
+            bottomInset: insets.bottom,
+          })}
           canTrim={canTrim}
           trimInDraft={draft.trimStart !== undefined}
           trimStart={trimStart}

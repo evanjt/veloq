@@ -18,8 +18,8 @@ import type { LocationPrecision } from '@/shared/app/permissions/locationGrant';
 import { GPS_WARNING_MS, GPS_ALERT_MS } from '../lib/constants';
 import { locationServicesOffMessage } from '../lib/locationServicesCopy';
 import type { RecordingMode, RecordingStatus } from '../types';
+import type { StatusAction } from '../lib/statusSlot';
 import type { SetGpsWarning } from './useRecordingScreenState';
-import { chooseAction } from '@/shared/ui/dialog';
 
 const log = debug.create('RecordingScreen');
 
@@ -29,12 +29,12 @@ const log = debug.create('RecordingScreen');
  * the session to keep, so the warnings name that instead of the signal. The
  * watch itself belongs to the recording session, so
  * leaving the screen does not end the ride. The one thing here that does is the
- * no-fix alert's stop, which is the stop every surface uses, so it reaches
+ * no-fix line's Stop, which is the stop every surface uses, so it reaches
  * review with the ride and its backup intact.
  *
  * The device's location switch is read before either and again whenever the
  * app comes back, so a switch that is off is named at once, and the no-fix
- * alert offers the switch rather than the app's settings page.
+ * line offers the switch rather than the app's settings page.
  */
 export function useGpsSessionEffect({
   mode,
@@ -61,6 +61,9 @@ export function useGpsSessionEffect({
   // The timers below outlive the render that armed them, so they read the
   // grant through a ref: an upgrade mid-ride changes what they say.
   const approximateRef = useRef(precision === 'approximate');
+  // The line with buttons, once shown, outranks the plain lines that would replace it, so a
+  // later wait or a settling read never takes Stop away from under the athlete.
+  const lineOfferedRef = useRef(false);
 
   /**
    * The line a ride with no fix shows: the switch when it is off, then an
@@ -83,6 +86,7 @@ export function useGpsSessionEffect({
     if (!gpsSessionActive || services.enabled == null) return;
     if (!services.enabled) {
       servicesWereOff.current = true;
+      lineOfferedRef.current = false;
       setGpsWarning(locationServicesOffMessage(t));
     } else if (servicesWereOff.current) {
       servicesWereOff.current = false;
@@ -95,7 +99,12 @@ export function useGpsSessionEffect({
     approximateRef.current = precision === 'approximate';
     // A switch that is off is the cause to name, so the grant waits for the
     // switch to read on, and is said again when it comes back on.
-    if (gpsSessionActive && precision === 'approximate' && services.enabled === true) {
+    if (
+      gpsSessionActive &&
+      precision === 'approximate' &&
+      services.enabled === true &&
+      !lineOfferedRef.current
+    ) {
       setGpsWarning(t('recording.gpsApproximateWarning'));
     }
   }, [gpsSessionActive, precision, services.enabled]); // eslint-disable-line react-hooks/exhaustive-deps -- Said once per session, per change of grant and per change of switch.
@@ -119,7 +128,7 @@ export function useGpsSessionEffect({
     let cancelled = false;
     let gpsWarningTimer: ReturnType<typeof setTimeout> | null = null;
     let gpsAlertTimer: ReturnType<typeof setTimeout> | null = null;
-    let gpsAlertShown = false;
+    lineOfferedRef.current = false;
 
     (async () => {
       try {
@@ -146,7 +155,7 @@ export function useGpsSessionEffect({
           }
         }
         // Recording needs precise location, so an approximate grant is offered
-        // the upgrade once as the ride starts, and the no-fix alert after it
+        // the upgrade once as the ride starts, and the no-fix line after it
         // does not repeat the offer.
         if (!cancelled && servicesOn) {
           const approximate = hasPermission
@@ -154,37 +163,37 @@ export function useGpsSessionEffect({
             : (await readLocationGrant()).precision === 'approximate';
           if (!cancelled && approximate) {
             approximateRef.current = true;
-            gpsAlertShown = true;
-            showApproximateAlert();
+            showApproximateLine();
           }
         }
         // The session starts the watch itself when the permission was already
         // granted; this covers the run where the rider has just granted it.
         await ensureLocationWatch();
 
-        // Stage 1: Warning banner after 20s without GPS
+        // Stage 1: Warning banner after 20s without GPS. An approximate grant
+        // already holds its line with the offer, which this must not replace.
         if (!cancelled) {
           gpsWarningTimer = setTimeout(() => {
             const loc = useRecordingStore.getState().streams.latlng;
-            if (!loc.some(([lat, lng]) => isPositioned(lat, lng))) {
+            if (!loc.some(([lat, lng]) => isPositioned(lat, lng)) && !lineOfferedRef.current) {
               void noFixWarning().then((warning) => {
-                if (!cancelled) setGpsWarning(warning);
+                if (!cancelled && !lineOfferedRef.current) setGpsWarning(warning);
               });
             }
           }, GPS_WARNING_MS);
         }
 
-        // Stage 2: Alert dialog after 60s without GPS
+        // Stage 2: the line takes its buttons after 60s without GPS
         if (!cancelled) {
           gpsAlertTimer = setTimeout(() => {
             const loc = useRecordingStore.getState().streams.latlng;
-            if (!loc.some(([lat, lng]) => isPositioned(lat, lng)) && !gpsAlertShown) {
-              gpsAlertShown = true;
+            if (!loc.some(([lat, lng]) => isPositioned(lat, lng)) && !lineOfferedRef.current) {
+              lineOfferedRef.current = true;
               void readLocationServices().then((on) => {
                 if (cancelled) return;
-                if (!on) showServicesOffAlert();
-                else if (approximateRef.current) showApproximateAlert();
-                else showNoFixAlert();
+                if (!on) showServicesOffLine();
+                else if (approximateRef.current) showApproximateLine();
+                else showNoFixLine();
               });
             }
           }, GPS_ALERT_MS);
@@ -197,31 +206,37 @@ export function useGpsSessionEffect({
       }
     })();
 
-    // Stop goes first in each alert below so Android never makes it the
-    // positive button: a tap meant for the primary slot must not end the ride.
-    const stopAction = {
+    // Each no-fix question is a line on the recorder with its buttons, never a dialog: the ride
+    // stays in view and Pause stays in reach while it waits for an answer, and closing the line
+    // is the old Continue.
+    const stopAction: StatusAction = {
       label: t('recording.gpsAlertStop'),
       destructive: true,
       onPress: () => void endRecordingSession(),
+      testID: 'status-slot-gps-stop',
     };
 
-    function showNoFixAlert() {
-      chooseAction({
-        title: t('recording.gpsAlertTitle'),
-        message: t('recording.gpsAlertMessage'),
-        cancelLabel: t('recording.gpsAlertContinue'),
-        onCancel: () => setGpsWarning(null),
-        actions: [stopAction, { label: t('common.openSettings'), onPress: openAppSettings }],
+    function showNoFixLine() {
+      lineOfferedRef.current = true;
+      setGpsWarning(t('recording.gpsAlertTitle'), {
+        detail: t('recording.gpsAlertMessage'),
+        actions: [
+          stopAction,
+          {
+            label: t('common.openSettings'),
+            onPress: openAppSettings,
+            testID: 'status-slot-gps-open-settings',
+          },
+        ],
       });
     }
 
     // Every fix under an approximate grant is dropped, so the cause is the
     // grant and not the sky. Android upgrades in place; iOS opens Settings.
-    function showApproximateAlert() {
-      chooseAction({
-        title: t('recording.gpsApproximateAlertTitle'),
-        message: t('recording.gpsApproximateAlertMessage'),
-        cancelLabel: t('recording.gpsAlertContinue'),
+    function showApproximateLine() {
+      lineOfferedRef.current = true;
+      setGpsWarning(t('recording.gpsApproximateAlertTitle'), {
+        detail: t('recording.gpsApproximateAlertMessage'),
         actions: [
           stopAction,
           {
@@ -229,22 +244,26 @@ export function useGpsSessionEffect({
               Platform.OS === 'android' ? 'recording.gpsApproximateAllow' : 'common.openSettings'
             ),
             onPress: () => void upgradePrecision(),
+            testID: 'status-slot-gps-precise',
           },
         ],
       });
     }
 
-    // The app's settings page does not hold the switch, so this alert never
+    // The app's settings page does not hold the switch, so this line never
     // offers it. Android turns the switch on from here; iOS names where it is.
-    function showServicesOffAlert() {
-      chooseAction({
-        title: t('recording.gpsServicesOffTitle'),
-        message: locationServicesOffMessage(t),
-        cancelLabel: t('recording.gpsAlertContinue'),
+    function showServicesOffLine() {
+      lineOfferedRef.current = true;
+      setGpsWarning(t('recording.gpsServicesOffTitle'), {
+        detail: locationServicesOffMessage(t),
         actions: canTurnOnLocationServices()
           ? [
               stopAction,
-              { label: t('recording.gpsServicesTurnOn'), onPress: () => void services.turnOn() },
+              {
+                label: t('recording.gpsServicesTurnOn'),
+                onPress: () => void services.turnOn(),
+                testID: 'status-slot-gps-turn-on',
+              },
             ]
           : [stopAction],
       });

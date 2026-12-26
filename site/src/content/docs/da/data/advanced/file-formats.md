@@ -3,7 +3,7 @@ title: Filer, Veloq læser og skriver
 description: Opbygningen af en bibliotekseksport, hvordan Veloq skelner ét arkiv fra et andet, hvad en GPX- eller FIT-eksport rummer, og hvilke backupfiler en gendannelse accepterer.
 sidebar:
   order: 2
-translatedFrom: 0e710359ee8eb1891fb1565d0cc25f1b1f1335a2
+translatedFrom: ba6856ba2214bb69ed896aba5467a3c789cb74c9
 claims:
   - says: A library export comes in two forms, open files that any unzip tool reads and sealed objects that need the recovery key.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LibraryExportForm
@@ -95,7 +95,7 @@ På en iPhone går filen til delingsarket. På Android vælger du Del eller Gem 
 | `.veloq` | Den ældste backup, en JSON-indstillingsfil | Et `{` |
 | `.veloqdb` | En kopi af databasen, omdannet ved gendannelsen | SQLite-headeren |
 
-En enkelt fil, der gendannes alene, bringer navne, strækninger og indstillinger. Aktiviteter kommer fra filerne ved siden af, så gendan fra en destination, gennem **{{label backup.history}}**, for at få dem tilbage.
+En enkelt fil, der gendannes alene, bringer navne, strækninger og indstillinger. Aktiviteter kommer fra filerne ved siden af, så sæt den destination op, den kom fra, under **{{label backup.sectionDestinations}}**, og gendan den derefter gennem **{{label backup.history}}**, for at få dem tilbage.
 
 En `.veloqdb`-fil er en kopi af databasen, og dens aktiviteter er ikke med i gendannelsen. Med intervals.icu forbundet hentes de igen derfra, så behold filen, til de er tilbage. Uden intervals.icu bringes de slet ikke ind, og gendannelsen siger det.
 

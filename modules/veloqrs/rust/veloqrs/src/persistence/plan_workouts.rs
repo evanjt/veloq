@@ -217,6 +217,13 @@ pub fn read(conn: &Connection, id: &str) -> SqlResult<Option<PlanWorkout>> {
         .optional()
 }
 
+/// Every row, oldest first.
+pub(crate) fn all(conn: &Connection) -> SqlResult<Vec<PlanWorkout>> {
+    conn.prepare_cached(&format!("{SELECT} ORDER BY created_at, id"))?
+        .query_map([], read_row)?
+        .collect()
+}
+
 pub(crate) fn mint_id() -> String {
     format!("workout-{}", super::mint_local_activity_id())
 }
@@ -251,13 +258,22 @@ pub(crate) fn remove(conn: &Connection, id: &str) -> SqlResult<()> {
     Ok(())
 }
 
-/// The saved lift `saved_id` as a workout no row holds yet, `None` when no
-/// saved lift has that id.
+/// The saved workout `saved_id`, a library row or a saved lift, as a workout
+/// no row holds yet, `None` when none has that id.
 pub(crate) fn saved_as_workout(
     conn: &Connection,
     saved_id: &str,
     now: i64,
 ) -> SqlResult<Option<PlanWorkout>> {
+    if let Some(library) = library_row(conn, saved_id)? {
+        return Ok(Some(PlanWorkout {
+            id: mint_id(),
+            from_workout_id: Some(saved_id.to_owned()),
+            created_at: now as f64,
+            updated_at: now as f64,
+            ..library
+        }));
+    }
     let Some(saved) = read_session(conn, saved_id)?.filter(|s| s.kind == SessionKind::Saved) else {
         return Ok(None);
     };
@@ -273,8 +289,8 @@ pub(crate) fn saved_as_workout(
     }))
 }
 
-/// Copy the saved lift `saved_id` as it stands now into a new row, the
-/// entry's own. Refused when no saved lift has that id.
+/// Copy the saved workout `saved_id` as it stands now into a new row, the
+/// entry's own. Refused when no saved workout has that id.
 pub(crate) fn copy_saved(
     conn: &Connection,
     saved_id: &str,
@@ -312,6 +328,56 @@ pub fn write_steps(
     Ok(workout)
 }
 
+/// Write a new workout of sets for an entry to own, from a builder's
+/// exercises and groups. The checks a saved lift gets run here too: a known
+/// exercise, and every set planned and none done. It needs one exercise with
+/// one set, and its body is at most [`MAX_BODY_BYTES`]. The entry's time is
+/// never worked out from the sets.
+pub fn write_sets(
+    conn: &Connection,
+    name: &str,
+    exercises: Vec<SessionExercise>,
+    groups: Vec<SessionGroup>,
+    now: i64,
+) -> Result<PlanWorkout, String> {
+    let session =
+        super::strength_saved::drafted_session(exercises, groups).map_err(|e| e.to_string())?;
+    if session
+        .exercises
+        .iter()
+        .all(|exercise| exercise.sets.is_empty())
+    {
+        return Err("a workout needs an exercise with a set".to_owned());
+    }
+    let body = sets_body(&session);
+    if body.len() > MAX_BODY_BYTES {
+        return Err("this workout is too long to keep in the plan".to_owned());
+    }
+    let workout = PlanWorkout {
+        id: mint_id(),
+        shape: SETS.to_owned(),
+        sport: super::week_plan::STRENGTH_SPORT.to_owned(),
+        name: name.trim().to_owned(),
+        body,
+        from_workout_id: None,
+        created_at: now as f64,
+        updated_at: now as f64,
+    };
+    put(conn, &workout).map_err(|e| e.to_string())?;
+    Ok(workout)
+}
+
+/// Remove the row `id` when no entry holds it: a workout built and then never
+/// used. A row an entry holds is kept.
+pub fn discard_unused(conn: &Connection, id: &str) -> SqlResult<()> {
+    conn.execute(
+        "DELETE FROM plan_workouts WHERE id = ?1
+           AND NOT EXISTS (SELECT 1 FROM week_plan_lines WHERE workout_id = ?1)",
+        [id],
+    )?;
+    Ok(())
+}
+
 /// Copy the row `id`, body byte for byte, into a new row for another entry.
 /// It keeps the saved workout it came from. Refused when no row has that id.
 pub(crate) fn copy_row(conn: &Connection, id: &str, now: i64) -> Result<PlanWorkout, String> {
@@ -328,8 +394,8 @@ pub(crate) fn copy_row(conn: &Connection, id: &str, now: i64) -> Result<PlanWork
     Ok(workout)
 }
 
-/// Take the saved lift's sets and name as they stand now into the copy `id`
-/// made from it. Refused when the copy came from no saved lift, or that lift
+/// Take the saved workout's body and name as they stand now into the copy `id`
+/// made from it. Refused when the copy came from no saved workout, or that one
 /// is gone.
 pub(crate) fn refresh_from_saved(conn: &Connection, id: &str, now: i64) -> Result<(), String> {
     let held = read(conn, id)
@@ -353,15 +419,234 @@ pub(crate) fn refresh_from_saved(conn: &Connection, id: &str, now: i64) -> Resul
     .map_err(|e| e.to_string())
 }
 
-/// The bytes the plan holds in the athlete's notes and in its workouts, names
-/// and bodies. Every kind of plan text that may grow large is counted here and
-/// nowhere else.
+/// A saved workout of the athlete's library: a row that no entry owns.
+pub(crate) fn library_row(conn: &Connection, id: &str) -> SqlResult<Option<PlanWorkout>> {
+    conn.prepare_cached(&format!("{SELECT} WHERE id = ?1 AND library = 1"))?
+        .query_row([id], read_row)
+        .optional()
+}
+
+/// Make the row `id` a saved workout, one no entry owns.
+pub(crate) fn mark_saved(conn: &Connection, id: &str) -> SqlResult<()> {
+    conn.execute("UPDATE plan_workouts SET library = 1 WHERE id = ?1", [id])?;
+    Ok(())
+}
+
+/// A saved workout as the list of them reads, endurance and strength alike.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiPlanLibraryEntry")]
+pub struct LibraryEntry {
+    pub id: String,
+    /// How the workout reads: `steps` or `sets`.
+    pub shape: String,
+    pub sport: String,
+    pub name: String,
+    /// The last time an entry took a copy of it, or when it was made.
+    /// Unit: epoch_second.
+    pub last_used_at: f64,
+}
+
+/// The saved workouts, the one used last first. A strength workout is read
+/// from the saved lifts, an endurance one from its library row.
+pub fn library(conn: &Connection) -> SqlResult<Vec<LibraryEntry>> {
+    let mut entries: Vec<LibraryEntry> = conn
+        .prepare(
+            "SELECT w.id, w.shape, w.sport, w.name,
+                    COALESCE((SELECT MAX(c.created_at) FROM plan_workouts c
+                              WHERE c.from_workout_id = w.id), w.created_at)
+             FROM plan_workouts w WHERE w.library = 1",
+        )?
+        .query_map([], |row| {
+            Ok(LibraryEntry {
+                id: row.get(0)?,
+                shape: row.get(1)?,
+                sport: row.get(2)?,
+                name: row.get(3)?,
+                last_used_at: row.get::<_, i64>(4)? as f64,
+            })
+        })?
+        .collect::<SqlResult<_>>()?;
+    for lift in super::strength::saved::saved_workouts(conn)? {
+        entries.push(LibraryEntry {
+            id: lift.id,
+            shape: SETS.to_owned(),
+            sport: super::week_plan::STRENGTH_SPORT.to_owned(),
+            name: lift.name,
+            last_used_at: lift.last_used_at.unwrap_or(lift.created_at) as f64,
+        });
+    }
+    entries.sort_by(|a, b| {
+        b.last_used_at
+            .total_cmp(&a.last_used_at)
+            .then_with(|| a.name.cmp(&b.name))
+            .then_with(|| a.id.cmp(&b.id))
+    });
+    Ok(entries)
+}
+
+/// Keep the endurance workout `id` of an entry as a saved one under `name`,
+/// a row of its own that no entry shares.
+pub fn save_for_reuse(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    now: i64,
+) -> Result<PlanWorkout, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a saved workout needs a name".to_owned());
+    }
+    let held = read(conn, id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no such workout".to_owned())?;
+    if held.shape != super::plan_steps::STEPS {
+        return Err("only a workout of steps is saved here".to_owned());
+    }
+    let before = bytes_used(conn).map_err(|e| e.to_string())?;
+    let saved = PlanWorkout {
+        id: mint_id(),
+        name: name.to_owned(),
+        from_workout_id: None,
+        created_at: now as f64,
+        updated_at: now as f64,
+        ..held
+    };
+    put(conn, &saved).map_err(|e| e.to_string())?;
+    mark_saved(conn, &saved.id).map_err(|e| e.to_string())?;
+    let after = bytes_used(conn).map_err(|e| e.to_string())?;
+    if after > PLAN_BYTE_BUDGET && after > before {
+        return Err(super::week_plan::WeekPlanRefusal::PlanFull.to_string());
+    }
+    Ok(saved)
+}
+
+/// Keep `body`, a workout of steps read from a file, as a saved workout under `name`.
+pub fn save_steps_for_reuse(
+    conn: &Connection,
+    sport: &str,
+    name: &str,
+    body: &str,
+    now: i64,
+) -> Result<PlanWorkout, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a saved workout needs a name".to_owned());
+    }
+    if super::plan_steps::endurance_sport(sport).is_none() {
+        return Err("only a run, ride or swim holds steps".to_owned());
+    }
+    let before = bytes_used(conn).map_err(|e| e.to_string())?;
+    let saved = write_steps(conn, sport, name, body, now)?;
+    mark_saved(conn, &saved.id).map_err(|e| e.to_string())?;
+    let after = bytes_used(conn).map_err(|e| e.to_string())?;
+    if after > PLAN_BYTE_BUDGET && after > before {
+        return Err(super::week_plan::WeekPlanRefusal::PlanFull.to_string());
+    }
+    Ok(saved)
+}
+
+/// Change the saved workout `id`: its name, its steps, or both. Only its own
+/// row is written. Answers the row as it now stands.
+pub fn change_library(
+    conn: &Connection,
+    id: &str,
+    name: Option<&str>,
+    body: Option<&str>,
+    now: i64,
+) -> Result<PlanWorkout, String> {
+    let held = library_row(conn, id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no such saved workout".to_owned())?;
+    let name = match name.map(str::trim) {
+        Some("") => return Err("a saved workout needs a name".to_owned()),
+        Some(name) => name.to_owned(),
+        None => held.name.clone(),
+    };
+    let body = match body {
+        Some(body) => super::plan_steps::checked_body(body, MAX_BODY_BYTES)?,
+        None => held.body.clone(),
+    };
+    let before = bytes_used(conn).map_err(|e| e.to_string())?;
+    let changed = PlanWorkout {
+        name,
+        body,
+        updated_at: now as f64,
+        ..held
+    };
+    put(conn, &changed).map_err(|e| e.to_string())?;
+    let after = bytes_used(conn).map_err(|e| e.to_string())?;
+    if after > PLAN_BYTE_BUDGET && after > before {
+        return Err(super::week_plan::WeekPlanRefusal::PlanFull.to_string());
+    }
+    Ok(changed)
+}
+
+/// Copy the saved workout `id`, body byte for byte, as a new saved one named
+/// `name`. Refused when no saved workout of steps has that id.
+pub fn duplicate_library(
+    conn: &Connection,
+    id: &str,
+    name: &str,
+    now: i64,
+) -> Result<PlanWorkout, String> {
+    let name = name.trim();
+    if name.is_empty() {
+        return Err("a saved workout needs a name".to_owned());
+    }
+    let held = library_row(conn, id)
+        .map_err(|e| e.to_string())?
+        .ok_or_else(|| "no such saved workout".to_owned())?;
+    let before = bytes_used(conn).map_err(|e| e.to_string())?;
+    let copy = PlanWorkout {
+        id: mint_id(),
+        name: name.to_owned(),
+        from_workout_id: None,
+        created_at: now as f64,
+        updated_at: now as f64,
+        ..held
+    };
+    put(conn, &copy).map_err(|e| e.to_string())?;
+    mark_saved(conn, &copy.id).map_err(|e| e.to_string())?;
+    let after = bytes_used(conn).map_err(|e| e.to_string())?;
+    if after > PLAN_BYTE_BUDGET && after > before {
+        return Err(super::week_plan::WeekPlanRefusal::PlanFull.to_string());
+    }
+    Ok(copy)
+}
+
+/// Delete the saved workout `id`, its own row alone: every copy keeps its
+/// steps. Refused when no saved workout has that id.
+pub fn delete_library(conn: &Connection, id: &str) -> Result<(), String> {
+    let gone = conn
+        .execute("DELETE FROM plan_workouts WHERE id = ?1 AND library = 1", [id])
+        .map_err(|e| e.to_string())?;
+    if gone == 0 {
+        return Err("no such saved workout".to_owned());
+    }
+    Ok(())
+}
+
+/// The bytes the plan holds in the athlete's notes, in its workouts, names
+/// and bodies, in their changes to received events, in what its links to a
+/// calendar hold, and in their saved plans. Every kind of plan text that may
+/// grow large is counted here and nowhere else.
 pub fn bytes_used(conn: &Connection) -> SqlResult<u64> {
     conn.query_row(
-        "SELECT
+        &format!(
+            "SELECT
              (SELECT COALESCE(SUM(LENGTH(CAST(note AS BLOB))), 0) FROM week_plan_lines)
            + (SELECT COALESCE(SUM(LENGTH(CAST(body AS BLOB)) + LENGTH(CAST(name AS BLOB))), 0)
-              FROM plan_workouts)",
+              FROM plan_workouts)
+           + (SELECT COALESCE(SUM(LENGTH(CAST(fields AS BLOB)) + LENGTH(CAST(base AS BLOB))
+                 + COALESCE(LENGTH(CAST(words_edit AS BLOB)), 0)
+                 + COALESCE(LENGTH(CAST(name AS BLOB)), 0)), 0)
+              FROM plan_stand_ins)
+           + (SELECT COALESCE(SUM(LENGTH(CAST(entries AS BLOB)) + LENGTH(CAST(name AS BLOB))), 0)
+              FROM plan_templates)
+           + ({})",
+            super::plan_links::BYTES_SQL
+        ),
         [],
         |row| row.get::<_, i64>(0),
     )

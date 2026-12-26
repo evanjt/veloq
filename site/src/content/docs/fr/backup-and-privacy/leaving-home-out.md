@@ -3,7 +3,7 @@ title: Laisser ton domicile de côté
 description: Comment garder le début et la fin de tes activités, là où tu habites, hors d'un tracé partagé.
 sidebar:
   order: 6
-translatedFrom: c2558ea2fa8434f3701bb0432ddbff2b3d3ccf13
+translatedFrom: 87ebba184ddbac39fc38a5dde9823dffbc2790e3
 claims:
   - says: With a home set and a radius, GPX and FIT files leave out every part of each track inside a displaced circle that holds the radius around home, and only the exported copy is shortened.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim

@@ -1,4 +1,4 @@
-import { act, fireEvent, render } from '@testing-library/react-native';
+import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
 import {
   FfiPairOrigin,
   FfiPlanOwner,
@@ -9,6 +9,7 @@ import {
   type FfiWeekPlanLine,
 } from 'veloqrs';
 import { WeekPlanCard } from '@/features/fitness/components/sections/WeekPlanCard';
+import { useWeekPlanActions } from '@/features/fitness/hooks/useWeekPlanActions';
 import * as Notice from '@/shared/ui/Notice';
 
 const mockOpen = jest.fn();
@@ -94,7 +95,12 @@ function showWeek(opts: {
 describe('WeekPlanCard', () => {
   beforeEach(() => {
     jest.mocked(fitness.getWeekPlanScreen).mockReset().mockReturnValue(null);
-    jest.mocked(fitness.changeWeekPlan).mockReset();
+    jest.mocked(fitness.changeWeekPlanAll).mockReset();
+    jest
+      .mocked(fitness.undoWeekPlan)
+      .mockReset()
+      // An undo that sent nothing again, so it raises no notice of its own.
+      .mockImplementation((change) => ({ ...change, resent: false }));
     jest.mocked(fitness.weekPlanFill).mockReset();
     jest
       .mocked(strength.getStrengthStartData)
@@ -210,16 +216,21 @@ describe('WeekPlanCard', () => {
     expect(queryByTestId('week-plan-activity-a1')).toBeNull();
   });
 
-  it('prints the source event and the own line of one day, and presses the source for nothing', () => {
+  it('prints the source event and the own line of one day, and pressing them opens the day and writes nothing', async () => {
     showWeek({ lines: [line({ day: TUESDAY })], source: { [TUESDAY]: [sourceEntry({})] } });
+    mockOpen.mockResolvedValue({ kind: 'cancelled' });
 
-    const { getByText, getByTestId, queryByTestId } = render(<WeekPlanCard today={TUESDAY} />);
+    const { getByText, getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
 
     expect(getByText('Threshold 4 x 8')).toBeTruthy();
     expect(getByText('+1')).toBeTruthy();
     expect(getByTestId('week-plan-source-77')).toBeTruthy();
-    fireEvent.press(getByTestId('week-plan-source-77'));
-    expect(fitness.changeWeekPlan).not.toHaveBeenCalled();
+    await act(async () => fireEvent.press(getByTestId('week-plan-source-77')));
+    expect(mockOpen).toHaveBeenCalledWith(
+      'sheets/plan-day',
+      expect.objectContaining({ week: MONDAY, day: TUESDAY })
+    );
+    expect(fitness.changeWeekPlanAll).not.toHaveBeenCalled();
   });
 
   it('opens the line sheet from Add and writes what it answers', async () => {
@@ -228,12 +239,18 @@ describe('WeekPlanCard', () => {
       inner: { draft: { week: MONDAY, sport: 'Run', text: 'Long run' } },
     };
     mockOpen.mockResolvedValue({ kind: 'selected', value: [added] });
-    jest.mocked(fitness.changeWeekPlan).mockReturnValue({
+    const change = {
       before: [],
       after: [line({ id: 'n1' })],
       pairsBefore: [],
       pairsAfter: [],
-    });
+      standInsBefore: [],
+      standInsAfter: [],
+      sameBefore: [],
+      sameAfter: [],
+      resent: false,
+    };
+    jest.mocked(fitness.changeWeekPlanAll).mockReturnValue(change);
     const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
 
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
@@ -243,9 +260,10 @@ describe('WeekPlanCard', () => {
       'sheets/plan-line',
       expect.objectContaining({ week: MONDAY, line: null })
     );
-    expect(fitness.changeWeekPlan).toHaveBeenCalledWith(added);
+    expect(fitness.changeWeekPlanAll).toHaveBeenCalledWith([added]);
     act(() => raised.mock.calls.at(-1)![0].action!.onPress());
-    expect(fitness.changeWeekPlan).toHaveBeenLastCalledWith({ tag: 'Remove', inner: { id: 'n1' } });
+    // Undo hands the engine the change it answered, which takes the added line off again.
+    expect(fitness.undoWeekPlan).toHaveBeenCalledWith(change);
   });
 
   it('removes a line from its sheet and Undo restores it with the ride that answered it', async () => {
@@ -260,13 +278,24 @@ describe('WeekPlanCard', () => {
       },
     ];
     showWeek({ lines: before, recorded: { a1: easySpin } });
-    mockOpen.mockResolvedValue({
-      kind: 'selected',
-      value: [{ tag: 'Remove', inner: { id: 'l1' } }],
-    });
-    jest
-      .mocked(fitness.changeWeekPlan)
-      .mockReturnValue({ before, after: [], pairsBefore: pairs, pairsAfter: [] });
+    // The row opens its day, whose Edit opens the line sheet, which answers the Remove.
+    mockOpen.mockImplementation(async (sheet: string) =>
+      sheet === 'sheets/plan-day'
+        ? { kind: 'selected', value: { kind: 'edit', line: before[0] } }
+        : { kind: 'selected', value: [{ tag: 'Remove', inner: { id: 'l1' } }] }
+    );
+    const change = {
+      before,
+      after: [],
+      pairsBefore: pairs,
+      pairsAfter: [],
+      standInsBefore: [],
+      standInsAfter: [],
+      sameBefore: [],
+      sameAfter: [],
+      resent: false,
+    };
+    jest.mocked(fitness.changeWeekPlanAll).mockReturnValue(change);
     const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
 
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
@@ -276,54 +305,21 @@ describe('WeekPlanCard', () => {
       'sheets/plan-line',
       expect.objectContaining({ line: before[0] })
     );
-    expect(fitness.changeWeekPlan).toHaveBeenCalledWith({ tag: 'Remove', inner: { id: 'l1' } });
+    expect(fitness.changeWeekPlanAll).toHaveBeenCalledWith([
+      { tag: 'Remove', inner: { id: 'l1' } },
+    ]);
     act(() => raised.mock.calls.at(-1)![0].action!.onPress());
-    expect(fitness.changeWeekPlan).toHaveBeenCalledWith({
-      tag: 'Restore',
-      inner: { lines: before },
-    });
-    expect(fitness.changeWeekPlan).toHaveBeenLastCalledWith({
-      tag: 'AssignMany',
-      inner: { pairs },
-    });
+    // The change carries the line and the ride it was paired with, so one undo restores both.
+    expect(fitness.undoWeekPlan).toHaveBeenCalledWith(
+      expect.objectContaining({ before, pairsBefore: pairs })
+    );
   });
 
   it('writes nothing when the sheet is cancelled', async () => {
     mockOpen.mockResolvedValue({ kind: 'cancelled' });
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
     await act(async () => fireEvent.press(getByTestId('week-plan-row-any')));
-    expect(fitness.changeWeekPlan).not.toHaveBeenCalled();
-  });
-
-  it('previews the fill from the week before and writes the Fill it answers', async () => {
-    const fill = {
-      fromWeek: '2026-12-14',
-      fromEnd: '2026-12-20',
-      fromActivities: false,
-      weeks: [],
-      lines: [],
-    };
-    jest.mocked(fitness.weekPlanFill).mockReturnValue(fill as never);
-    const command = { tag: 'Fill', inner: { week: MONDAY, drafts: [] } };
-    mockOpen.mockResolvedValue({ kind: 'selected', value: command });
-    jest
-      .mocked(fitness.changeWeekPlan)
-      .mockReturnValue({ before: [], after: [], pairsBefore: [], pairsAfter: [] });
-    jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
-
-    const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
-    await act(async () => fireEvent.press(getByTestId('week-plan-copy')));
-
-    expect(fitness.weekPlanFill).toHaveBeenCalledWith(MONDAY, '2026-12-14');
-    expect(mockOpen).toHaveBeenCalledWith('sheets/plan-fill', { week: MONDAY, fill });
-    expect(fitness.changeWeekPlan).toHaveBeenCalledWith(command);
-  });
-
-  it('opens no fill sheet when the engine has no preview', async () => {
-    jest.mocked(fitness.weekPlanFill).mockReturnValue(undefined);
-    const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
-    await act(async () => fireEvent.press(getByTestId('week-plan-copy')));
-    expect(mockOpen).not.toHaveBeenCalled();
+    expect(fitness.changeWeekPlanAll).not.toHaveBeenCalled();
   });
 
   it('names a line with no text by its translated sport', () => {
@@ -346,7 +342,7 @@ describe('WeekPlanCard', () => {
       kind: 'selected',
       value: [{ tag: 'Add', inner: { draft: {} } }],
     });
-    jest.mocked(fitness.changeWeekPlan).mockImplementation(() => {
+    jest.mocked(fitness.changeWeekPlanAll).mockImplementation(() => {
       throw new Error('the week is full');
     });
     const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
@@ -360,7 +356,7 @@ describe('WeekPlanCard', () => {
       kind: 'selected',
       value: [{ tag: 'Add', inner: { draft: {} } }],
     });
-    jest.mocked(fitness.changeWeekPlan).mockImplementation(() => {
+    jest.mocked(fitness.changeWeekPlanAll).mockImplementation(() => {
       throw Object.assign(new Error('VeloqError.WeekPlanFull'), { tag: 'WeekPlanFull' });
     });
     const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
@@ -376,7 +372,7 @@ describe('WeekPlanCard', () => {
       kind: 'selected',
       value: [{ tag: 'Add', inner: { draft: {} } }],
     });
-    jest.mocked(fitness.changeWeekPlan).mockImplementation(() => {
+    jest.mocked(fitness.changeWeekPlanAll).mockImplementation(() => {
       throw Object.assign(new Error('VeloqError.Refused'), { tag: 'Refused' });
     });
     const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
@@ -392,12 +388,70 @@ describe('WeekPlanCard', () => {
       kind: 'selected',
       value: [{ tag: 'Add', inner: { draft: {} } }],
     });
-    jest.mocked(fitness.changeWeekPlan).mockImplementation(() => {
+    jest.mocked(fitness.changeWeekPlanAll).mockImplementation(() => {
       throw new Error('a line needs a sport');
     });
     const raised = jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
     const { getByTestId } = render(<WeekPlanCard today={TUESDAY} />);
     await act(async () => fireEvent.press(getByTestId('week-plan-row-any')));
     expect(raised.mock.calls[0]![0].message).toMatch(/weekPlan\.notSaved/);
+  });
+});
+
+describe('copying a week into the plan', () => {
+  const renderActions = () =>
+    renderHook(() => useWeekPlanActions({ monday: MONDAY, today: TUESDAY, refresh: jest.fn() }));
+
+  beforeEach(() => {
+    jest.mocked(fitness.changeWeekPlanAll).mockReset();
+    jest.mocked(fitness.weekPlanFill).mockReset();
+    mockOpen.mockReset();
+  });
+
+  afterEach(() => {
+    jest.spyOn(Notice, 'showNotice').mockRestore();
+  });
+
+  it('previews the fill from the week before and writes the Fill it answers', async () => {
+    const fill = {
+      fromWeek: '2026-12-14',
+      fromEnd: '2026-12-20',
+      fromActivities: false,
+      weeks: [],
+      lines: [],
+    };
+    jest.mocked(fitness.weekPlanFill).mockReturnValue(fill as never);
+    const command = { tag: 'Fill', inner: { week: MONDAY, drafts: [] } };
+    mockOpen.mockResolvedValue({ kind: 'selected', value: command });
+    jest.mocked(fitness.changeWeekPlanAll).mockReturnValue({
+      before: [],
+      after: [],
+      pairsBefore: [],
+      pairsAfter: [],
+      standInsBefore: [],
+      standInsAfter: [],
+      sameBefore: [],
+      sameAfter: [],
+      resent: false,
+    });
+    jest.spyOn(Notice, 'showNotice').mockReturnValue(1);
+
+    const { result } = await renderActions();
+    await act(() => result.current.openCopy());
+
+    expect(fitness.weekPlanFill).toHaveBeenCalledWith(MONDAY, '2026-12-14');
+    expect(mockOpen).toHaveBeenCalledWith('sheets/plan-fill', {
+      week: MONDAY,
+      thisWeek: MONDAY,
+      fill,
+    });
+    expect(fitness.changeWeekPlanAll).toHaveBeenCalledWith([command]);
+  });
+
+  it('opens no fill sheet when the engine has no preview', async () => {
+    jest.mocked(fitness.weekPlanFill).mockReturnValue(undefined);
+    const { result } = await renderActions();
+    await act(() => result.current.openCopy());
+    expect(mockOpen).not.toHaveBeenCalled();
   });
 });

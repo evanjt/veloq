@@ -3,10 +3,10 @@ title: Hvordan indsigter vælges
 description: Hvad der får et kort til at dukke op under Indsigter, hvordan kortene rangeres mod hinanden, og hvorfor nogle bliver udeladt.
 sidebar:
   order: 5
-translatedFrom: b70521c69409dd90625a9e3da635dfac768b9133
+translatedFrom: 38a0e1f0e61a1960e74d8ecee1d5c799e91a855b
 claims:
-  - says: Insights are chosen by rules in the app from your own library, with no model and no server.
-    proof: src/features/insights/lib/rules.ts
+  - says: Insights are chosen by rules in the app's engine from your own library, with no model and no server.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: The section trend card counts the sections that got faster and slower, and lists the faster ones first by their gain, then the unchanged ones, then the slower ones by their loss.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/section_trend.rs#by_relative_change
   - says: One route with a recent record or a trend gets a card of its own, and two or more share one card that counts them.
@@ -14,27 +14,29 @@ claims:
   - says: A section that changed is named once, by its newest change, and only so many changed sections are named at a time.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/section_changed.rs#LIMIT
   - says: A card's triggering event must be recent enough, and the age limit differs by card.
-    proof: src/features/insights/lib/rules.ts#passesRecency
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#window_days
   - says: Some cards need a minimum number of efforts before they speak.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/efficiency.rs#MIN_EFFORTS
   - says: A heart rate trend compares a section's most recent activities with the ones before them, needs a number of activities before it gives a direction, and a change past its margin and over a share of mean heart rate.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#efficiency_claim
   - says: A card's score is the sum of its priority, confidence, card kind, specificity, self comparison, signal and section terms.
-    proof: src/features/insights/lib/rules.ts#scoreInsight
-  - says: Specificity gives credit for a number, a place and a date other than now.
-    proof: src/features/insights/lib/rules.ts#specificityScore
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#score
+  - says: Specificity gives credit for a number, a place and a date other than now, read from what the card says rather than its words, so a card ranks the same in every language.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#specificity
   - says: Signal gives credit for a move between half and two standard deviations, and less above that.
-    proof: src/features/insights/lib/rules.ts#signalScore
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#signal
   - says: Confidence is the observations behind a card over the number at which that kind of card is as sure as it gets, up to one.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/mod.rs#confidence_from
   - says: A card that compares you with yourself earns a bonus.
-    proof: src/features/insights/lib/rules.ts#temporalSelfScore
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#temporal_self
   - says: A section's relevance is a weighted blend of recency, improvement, unusualness and engagement.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#compose
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking/pooled.rs#compose
   - says: Recency falls off with the days since the section was last ridden.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#recency_score
   - says: The total and the number per kind of card are capped, and an improvement waiting outside a kind's slots takes the place of a decline inside them.
-    proof: src/features/insights/lib/rules.ts#applyMixAndCap
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#MAX_TOTAL
+  - says: A section story about a section a recent record or a stronger story already covers is left out.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#COVERED_BY_STORY
   - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/pooled/trends.rs#INSIGHT_STEP_LIFE_DAYS
   - says: A route record needs three attempts.
@@ -49,7 +51,7 @@ claims:
     proof: src/features/insights/lib/aboutCopy.ts
 ---
 
-Indsigter er en kort liste. Veloq kigger dit bibliotek igennem for ting, der er værd at sige, smider dem væk, der er forældede eller har tyndt grundlag, rangerer resten og viser de bedste få. Det hele er regler i appen, kørt på dine egne data. Ingen model er involveret, og intet forlader telefonen.
+Indsigter er en kort liste. Veloq kigger dit bibliotek igennem for ting, der er værd at sige, smider dem væk, der er forældede eller har tyndt grundlag, rangerer resten og viser de bedste få. Det hele er regler i appens motor, kørt på dine egne data. Ingen model er involveret, og intet forlader telefonen.
 
 {{diagram insight-is-chosen}}
 
@@ -79,7 +81,7 @@ Hvert kort, der kommer igennem, scores. Leddene lægges sammen, og det største 
 | Prioritet           | {{fact insights.priorityStep}} for hvert trin, kortets prioritet ligger under seks, så den højeste prioritet scorer mest |
 | Sikkerhed           | Op til {{fact insights.confidenceWeight}}, i forhold til indsatserne bag kortet                                          |
 | Slags kort          | En basis for slaget, højere for en strækningsrekord og en pulstendens, lavere for en uge mod ugen før                   |
-| Konkrethed          | Mere, når kortet nævner et tal, et sted og en dato, der ikke er nu                                                      |
+| Konkrethed          | Mere, når kortet nævner et tal, et sted og en dato, der ikke er nu, uanset sprog                                                  |
 | Mod dig selv        | {{fact insights.temporalSelfBonus}} for et kort, der sammenligner dig med din egen fortid                               |
 | Signal              | Mest, når ændringen ligger mellem en halv og to standardafvigelser af din egen spredning, mindre over det, intet under  |
 | Strækningsrelevans  | Op til {{fact insights.rankingWeight}}, for et kort om en strækning, motoren vurderer højt                              |
@@ -92,7 +94,11 @@ En strækningsrelevans blander fire ting. Aktualitet tæller mest: den falder me
 
 ## Hvad der bliver beholdt
 
-Listen beholder højst {{fact insights.maxTotal}} kort. Højst {{fact insights.maxPerCategory}} af én slags beholdes, med plads til en tredje strækningsrekord. Højst {{fact insights.sectionStories}} strækningshistorier vises i alt. Hvis en slags har en tilbagegang i sine pladser og en fremgang venter udenfor dem, tager fremgangen tilbagegangens plads.
+Listen beholder højst {{fact insights.maxTotal}} kort. Højst {{fact insights.maxPerCategory}} af én slags beholdes, med plads til en tredje strækningsrekord. Højst {{fact insights.sectionStories}} strækningshistorier vises i alt, og en historie om en strækning, som en nylig rekord eller en stærkere historie allerede dækker, udelades. Hvis en slags har en tilbagegang i sine pladser og en fremgang venter udenfor dem, tager fremgangen tilbagegangens plads.
+
+## At se, hvad der blev udeladt
+
+Efter hver synkronisering gemmer Veloq, hvilke kort listen viste, og hvilke den udelod, og hvilken regel der udelod hvert. Et udeladt kort står i **{{label backgroundJobs.log.title}}** med reglen ved siden af. Kort, der blev vist, står med, når du slår de stille poster til. En backup rummer disse rækker, og at logge ud rydder dem.
 
 ## Hvornår et kort dukker op
 

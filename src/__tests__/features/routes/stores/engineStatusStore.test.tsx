@@ -71,7 +71,7 @@ describe('engineSubscriptionOpen', () => {
    */
 
   beforeEach(() => {
-    useEngineStatus.setState({ readyNonce: 0 });
+    useEngineStatus.setState({ readyNonce: 0, openNonce: 0 });
     mockGetEngine.mockReturnValue(mockHandle as unknown as ReturnType<typeof getEngine>);
   });
 
@@ -80,20 +80,20 @@ describe('engineSubscriptionOpen', () => {
       const tree = await render(<Probe />);
       const before = tree.getByTestId('trigger').props.children;
 
-      await act(() => useEngineStatus.getState().markEngineReady());
+      await act(() => useEngineStatus.getState().markEngineOpened());
 
       expect(tree.getByTestId('trigger').props.children).not.toBe(before);
     });
 
     it('moves again when a clear reopens it, and not on a render that opens nothing', async () => {
       const tree = await render(<Probe />);
-      await act(() => useEngineStatus.getState().markEngineReady());
+      await act(() => useEngineStatus.getState().markEngineOpened());
       const afterFirst = tree.getByTestId('trigger').props.children;
 
       await tree.rerender(<Probe />);
       expect(tree.getByTestId('trigger').props.children).toBe(afterFirst);
 
-      await act(() => useEngineStatus.getState().markEngineReady());
+      await act(() => useEngineStatus.getState().markEngineOpened());
       expect(tree.getByTestId('trigger').props.children).not.toBe(afterFirst);
     });
   });
@@ -176,7 +176,7 @@ describe('startupEngineWait', () => {
     async function openEngine() {
       open = true;
       await act(() => {
-        useEngineStatus.getState().markEngineReady();
+        useEngineStatus.getState().markEngineOpened();
       });
       await settleTimers();
     }

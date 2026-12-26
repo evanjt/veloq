@@ -7,7 +7,7 @@ import { useCallback, useMemo, useState } from 'react';
 import { routes } from 'veloqrs';
 import { attemptEngineRead } from '@/shared/native/engineError';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import type { RouteHistoryEvent } from '../lib/routeChangeCopy';
+import type { RouteHistoryEvent } from '@/shared/ledger/routeChangeCopy';
 
 /** Lines per page. */
 const ROUTE_HISTORY_PAGE = 20;

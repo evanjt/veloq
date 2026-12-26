@@ -3,8 +3,10 @@
 use super::super::ride_sources::refillable_sql;
 use super::*;
 
+mod derived;
 mod tile_sweep;
 
+pub use derived::*;
 use tile_sweep::bounds_ground_spans;
 pub(super) use tile_sweep::{SweepGround, ground_needing_tile_sweep, spawn_tile_sweep};
 
@@ -23,6 +25,16 @@ enum Removal {
 /// The first three are removals the athlete is told about, and write an
 /// `activity_history` row. The rest move the ride's rows to another copy or
 /// replace them, so the ride is still held and nothing was removed.
+///
+/// What each does to the athlete's plan pair:
+/// - `GoneAtIntervals`: the pair stays, naming the recording, for the same
+///   recording stored again.
+/// - `DeletedInHealthStore`: the pair goes, as the activity counts as the
+///   athlete's work while it holds one.
+/// - `RemovedInVeloq`: the pair goes.
+/// - `JoinedAnother`: the pair moved to the copy that stays before the row went.
+/// - `CoveredByLegs`: the pair moved to every leg before the row went.
+/// - `ReplacedByChangedSession`: the pair moved to the new row before it went.
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(crate) enum RemovalCause {
     /// The census no longer carries it at intervals.icu.
@@ -138,53 +150,6 @@ pub(super) struct RemovalMemory {
     /// What was removed, announced once the commit has landed.
     id: String,
     scope: Removal,
-}
-
-/// What a derived-data clear removed and what it kept.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct DerivedClear {
-    pub sections_removed: u32,
-    pub activities_removed: u32,
-    pub activities_kept: u32,
-}
-
-/// Remove the detected catalogue and the route caches, keeping every
-/// section the athlete touched. Returns how many sections went.
-pub(crate) fn wipe_derived_catalogue(db: &rusqlite::Connection) -> SqlResult<usize> {
-    let sections = super::super::sections::wipe_detected_sections(db)?;
-    // Every indicator row the engine writes targets a section; the legacy
-    // route kinds target route groups, which this wipe empties whole, so they
-    // go too.
-    db.execute(
-        "DELETE FROM activity_indicators WHERE target_id NOT IN (SELECT id FROM sections)",
-        [],
-    )?;
-    // An excluded match row is the athlete taking one attempt out of a route,
-    // and the `activity_matches` entry in `persistence/tables.rs` declares it
-    // the record part of an otherwise derived table. Both group writers hold
-    // this policy through `write_group_catalogue` in `persistence/routes.rs`,
-    // which keeps the row of every pair that survives a regroup, and so its
-    // exclusion. This wipe was the one that did not,
-    // so a clear took every exclusion the athlete had made.
-    //
-    // The spared row outlives its group until the next regroup re-mints one.
-    // Nothing shows it: every read either joins through `sections` and
-    // `section_activities`, which this wipe empties, or is keyed by a route id
-    // that now has no group.
-    // The routes go with their groups, so their ids, members and chosen
-    // references are held for the regroup that follows to carry the names and
-    // numbers by.
-    super::super::route_hold::hold_routes_through_wipe(db)?;
-    db.execute_batch(
-        "DELETE FROM route_groups;
-         DELETE FROM activity_matches WHERE excluded = 0;
-         DELETE FROM overlap_cache;",
-    )?;
-    // The generation stays where it was, so the layer would still read as
-    // current for the groups just deleted.
-    super::super::route_lines::clear(db)?;
-    Ok(sections)
 }
 
 /// The kinds of attempt-store key whose first discriminant is an activity id.
@@ -404,6 +369,11 @@ pub(super) fn delete_activity_keyed_rows(
     if keep == KeepAthleteRows::No {
         super::super::week_plan::forget_activity(db, id)?;
         super::super::plan_pairs::forget(db, id)?;
+        // What the athlete left alone names the activity by a subject column,
+        // so the activity list above does not reach it.
+        super::super::job_skips::forget(db, id)?;
+        // The step log is kept on the phone alone, so it waits with the pair.
+        super::super::plan_step_logs::forget(db, id)?;
     }
     // A critical speed snapshot is the library's reading, so a removed activity
     // leaves it and only stops being named as the one that moved it.
@@ -869,6 +839,14 @@ impl PersistentEngine {
                 _ => Vec::new(),
             };
 
+        // An activity that left intervals.icu keeps its plan pair, naming the
+        // recording it was, for the same recording stored again.
+        let departing = match (scope, cause) {
+            (Removal::Ride, Some(RemovalCause::GoneAtIntervals)) => {
+                super::super::plan_pairs::departing(&self.db, id)?
+            }
+            _ => None,
+        };
         // The history row reads the rows the delete is about to take.
         if let (Removal::Ride, Some(cause)) = (scope, cause) {
             write_removal_history(&self.db, id, cause, run_key)?;
@@ -889,7 +867,11 @@ impl PersistentEngine {
                     params![id],
                 )?;
                 super::super::strength_sessions::erase_finished_sessions_under(&self.db, id)?;
-                delete_activity_keyed_rows(&self.db, id, KeepAthleteRows::No)?
+                delete_activity_keyed_rows(&self.db, id, KeepAthleteRows::No)?;
+                if let Some(departing) = &departing {
+                    super::super::plan_pairs::stay_absent(&self.db, departing)?;
+                    super::super::plan_pairs::claim_returned(&self.db)?;
+                }
             }
             Removal::Track => {
                 for table in [
@@ -1014,7 +996,9 @@ impl PersistentEngine {
              DELETE FROM section_geometry;
              DELETE FROM section_pins;
              DELETE FROM watch_sections;
+             DELETE FROM watch_plan_entries;
              DELETE FROM watch_section_choices;
+             DELETE FROM watch_settings;
              DELETE FROM section_intents;
              DELETE FROM identity_state;
              DELETE FROM route_groups;
@@ -1022,10 +1006,15 @@ impl PersistentEngine {
              DELETE FROM route_names;
              DELETE FROM route_numbers;
              DELETE FROM heatmap_hidden_activities;
+             DELETE FROM job_skips;
              DELETE FROM saved_views;
              DELETE FROM week_plan_lines;
              DELETE FROM plan_workouts;
+             DELETE FROM plan_templates;
              DELETE FROM plan_pairs;
+             DELETE FROM plan_step_logs;
+             DELETE FROM plan_stand_ins;
+             DELETE FROM plan_links;
              DELETE FROM library_sources;
              DELETE FROM athlete_thresholds;
              DELETE FROM profile_values;
@@ -1065,6 +1054,7 @@ impl PersistentEngine {
              DELETE FROM original_absent;
              DELETE FROM original_backfill;
              DELETE FROM garmin_original_absent;
+             DELETE FROM garmin_skip_causes;
              DELETE FROM library_rebuild_losses;
              DELETE FROM recorded_climbs;
              DELETE FROM file_track_checks;
@@ -1100,6 +1090,7 @@ impl PersistentEngine {
              DELETE FROM job_run_log;
              DELETE FROM job_run_items;
              DELETE FROM library_events;
+             DELETE FROM insight_outcomes;
              DELETE FROM activity_sync_failures;
              DELETE FROM activity_held_back;
              DELETE FROM garmin_link_unresolved;
@@ -1110,8 +1101,10 @@ impl PersistentEngine {
              DELETE FROM sport_settings;
              DELETE FROM section_rank_inputs;
              DELETE FROM section_rank_measures;
+             DELETE FROM section_ends;
              DELETE FROM section_rank_dirty;
              DELETE FROM section_rank_dirty_activity;
+             DELETE FROM section_waiting;
              DELETE FROM lap_backfill_owed;
              DELETE FROM section_list_counts;
              DELETE FROM retired_ground_lines;
@@ -1130,13 +1123,15 @@ impl PersistentEngine {
              DELETE FROM linked_refusals;
              DELETE FROM import_entries;
              DELETE FROM import_runs;
-             DELETE FROM import_seen;",
+             DELETE FROM import_seen;
+             DELETE FROM watch_files;",
         )?;
         // `lift_pairs` is a device table, kept for the recordings that stay on
         // the handset, so only the parting survives: the sets set aside and
         // the edit and labels carried are the athlete's own text.
         tx.execute(
-            "UPDATE lift_pairs SET partner_sets = NULL, carried = NULL",
+            "UPDATE lift_pairs SET partner_sets = NULL, carried = NULL,
+             watch_answer = NULL, watch_answer_key = NULL",
             [],
         )?;
         // The session tables are the athlete's own, listed once in
@@ -1252,176 +1247,6 @@ impl PersistentEngine {
             );
         }
         Ok(())
-    }
-
-    /// Clear detected route/section data, keeping GPS tracks, activities and
-    /// user-defined sections intact. Used when route matching is toggled off
-    /// to free section memory without losing the underlying GPS data (needed
-    /// for heatmap).
-    pub fn clear_routes_and_sections(&mut self) -> SqlResult<()> {
-        // One commit, so a kill mid-wipe cannot leave the exclusions held and
-        // their rows still in place, or the rows gone and nothing held.
-        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        wipe_derived_catalogue(&tx)?;
-        tx.commit()?;
-
-        self.groups.clear();
-        self.load_sections()?;
-        self.invalidate_evidence_cache();
-        self.set_groups_dirty(true);
-        self.sections_dirty = true;
-        self.clear_memory_caches();
-
-        log::info!("[engine] Cleared routes and sections (GPS tracks preserved)");
-        Ok(())
-    }
-
-    /// Empty what the engine can re-derive and keep what the athlete made.
-    ///
-    /// The catalogue side is the detection wipe's own predicate and the
-    /// activity side is the retention delete's reference exclusion, so a
-    /// hand-cut, trimmed or disabled section and the stream its geometry is
-    /// cut from survive by construction. The ledger, pins, intents, names,
-    /// identity registry and cutover archive are records and are not touched.
-    /// So is an excluded match row, which is the athlete taking one attempt
-    /// out of a route: `wipe_derived_catalogue` spares it. A lap taken out of
-    /// an auto section goes with the section's rows and is held for the
-    /// re-detect, which puts it back on the re-minted id, and so does a drawn
-    /// section's replacement of one.
-    /// Every spared section comes back memberless until the next detect
-    /// re-matches it.
-    /// An activity is deleted only when intervals.icu sends it again; a key
-    /// minted here, a row read from a file and one holding a file original
-    /// stay even when linked to an intervals.icu page, and `activities_kept`
-    /// counts them.
-    #[doc(hidden)]
-    pub fn clear_derived(&mut self) -> SqlResult<DerivedClear> {
-        self.clear_derived_for(true)
-    }
-
-    /// `clear_derived`, told whether a credential is held to send the
-    /// activities again. With none, no activity is deleted: the stored copy is
-    /// the only one until the athlete signs in.
-    pub fn clear_derived_for(&mut self, refills: bool) -> SqlResult<DerivedClear> {
-        self.identity_restore_if_owed();
-        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        let sections_removed = wipe_derived_catalogue(&tx)?;
-        // A version that stores its line reads without its ride, so the ride is
-        // not kept for it. Store the lines of those that do not yet, where the
-        // stream still gives them: one it cannot rebuild keeps its ride.
-        if refills {
-            let unstored: Vec<String> = tx
-                .prepare(
-                    "SELECT DISTINCT rep_activity_id FROM section_geometry
-                     WHERE rep_activity_id IS NOT NULL AND length(blob) = 0",
-                )?
-                .query_map([], |row| row.get::<_, String>(0))?
-                .collect::<SqlResult<_>>()?;
-            for activity_id in &unstored {
-                super::super::sections::history::store_geometry_cut_from_on(
-                    &tx,
-                    activity_id,
-                    false,
-                )?;
-            }
-        }
-        // Only a row every part of which comes back is the engine's to delete:
-        // a key minted here, or an imported file's row, may be linked to a
-        // page that serves no track, and has no other copy.
-        let doomed = format!(
-            "FROM activities a WHERE {} AND {REFERENCE_ACTIVITY_EXCLUSION}",
-            super::super::ride_sources::CLEAR_DROPPABLE_SQL,
-        );
-        // A row that fails to read is an unreadable dormant reference, and the
-        // clear stops there rather than keep going with a partial list.
-        let removed_ids: Vec<String> = if refills {
-            tx.prepare(&format!("SELECT a.id {doomed}"))?
-                .query_map([], |row| row.get::<_, String>(0))?
-                .collect::<SqlResult<_>>()?
-        } else {
-            Vec::new()
-        };
-        let mut activities_removed = 0;
-        for id in &removed_ids {
-            activities_removed += tx.execute("DELETE FROM activities WHERE id = ?1", [id])?;
-        }
-        for id in &removed_ids {
-            delete_activity_keyed_rows(&tx, id, KeepAthleteRows::Yes)?;
-        }
-        super::super::new_ground::invalidate(&tx, &mut self.new_ground)?;
-        super::super::schema::recompute_all_heatmap(&tx)?;
-        let activities_kept: u32 =
-            tx.query_row("SELECT COUNT(*) FROM activities", [], |row| row.get(0))?;
-        tx.execute("DELETE FROM processed_activities", [])?;
-        super::super::sections::detection::delete_evidence_rows(&tx)?;
-        super::super::attempts::release_held_leases_in(&tx, self.lease_generation()?)?;
-        // Every section and many activities are about to be derived again, so
-        // a copy made before the clear is read again rather than patched.
-        super::super::link_feed::mint_epoch(&tx)?;
-        // A removed activity stays a phantom member of a carried section
-        // otherwise, and the next apply would re-insert its junction row
-        // against a foreign key that no longer resolves. The purged registry
-        // is written once, inside the transaction, and published after it.
-        let mut identity = self.identity.clone();
-        let mut sections = self.sections.clone();
-        for id in &removed_ids {
-            super::super::sections::purge_activity_from_tiers(&mut identity, &mut sections, id);
-        }
-        let blob = super::super::sections::identity_blob_for(&identity).ok_or_else(|| {
-            rusqlite::Error::ToSqlConversionFailure("Cannot encode section identity".into())
-        })?;
-        tx.execute(
-            "INSERT INTO identity_state (key, blob, updated_at)
-             VALUES (?, ?, datetime('now'))
-             ON CONFLICT(key) DO UPDATE SET blob = excluded.blob, updated_at = excluded.updated_at",
-            params![super::super::sections::SECTION_IDENTITY_KEY, blob],
-        )?;
-        let cleared = serde_json::json!({
-            "sections_removed": sections_removed,
-            "activities_removed": activities_removed,
-            "activities_kept": activities_kept,
-        });
-        super::super::library_events::record(
-            &tx,
-            super::super::library_events::LibraryEvent::Clear,
-            Some(&cleared),
-        )?;
-        tx.commit()?;
-
-        self.identity = identity;
-        self.sections = sections;
-        for id in &removed_ids {
-            self.activity_metrics.remove(id);
-        }
-        self.processed_activity_ids.clear();
-        self.forget_evidence_cache_in_memory();
-        self.signature_cache.clear();
-        self.time_streams.clear();
-        self.groups.clear();
-        // Everything that cannot fail runs before the reloads that can, so a
-        // failed reload leaves the dirty markers set rather than memory short
-        // of what the commit just wrote.
-        self.set_groups_dirty(true);
-        self.sections_dirty = true;
-        self.clear_memory_caches();
-        self.mark_heatmap_dirty();
-        self.load_metadata()?;
-        self.load_sections()?;
-        // A section load settles the flag, and the catalogue it just read is
-        // the one the wipe emptied, so the next detect still has to re-cut.
-        self.sections_dirty = true;
-
-        log::info!(
-            "[engine] Cleared derived data: {} sections, {} activities removed, {} kept",
-            sections_removed,
-            activities_removed,
-            activities_kept
-        );
-        Ok(DerivedClear {
-            sections_removed: sections_removed as u32,
-            activities_removed: activities_removed as u32,
-            activities_kept,
-        })
     }
 
     /// Force re-computation of route groups and sections.

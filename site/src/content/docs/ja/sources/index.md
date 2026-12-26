@@ -3,13 +3,13 @@ title: ソース
 description: アクティビティと毎日の数値がどこから来るのか、そして 2 つのソースが同じものを持っているとき Veloq がどうするか。
 sidebar:
   order: 2
-translatedFrom: 6925feb23a66eaa07b3305eebf31d1189a5e96f9
+translatedFrom: 968a4fe401296a078d1defea682961795825cfc0
 claims:
   - says: A library is filled from intervals.icu, a Garmin key, imported files, activities recorded on the phone, Health Connect and Apple Health, and removing a source keeps what it brought.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
 ---
 
-Veloq はライブラリをスマホの中に持っています。それを満たすものを**ソース**と呼びます。intervals.icu のアカウント、Garmin のキー、取り込んだアクティビティのファイル、スマホで記録したアクティビティ、スマホ自体のヘルスストアのどれかです。同時にいくつでも使えます。
+Veloq はライブラリをスマホの中に持っています。それを満たすものを**ソース**と呼びます。intervals.icu のアカウント、Garmin のキー、取り込んだアクティビティのファイル、スマホで記録したアクティビティ、ケーブルでつないだウォッチ、スマホ自体のヘルスストアのどれかです。同時にいくつでも使えます。
 
 ソースは、アカウントページの **{{label sources.title}}** に一覧で出ます。そこの **{{label feed.emptyLibrary.addSource}}** で別のソースを追加できます。ソースを選ぶと、そのソース専用のページが開きます。
 
@@ -20,6 +20,7 @@ Veloq はライブラリをスマホの中に持っています。それを満�
 - [ファイルとアカウント全体のエクスポート](files-and-whole-exports/)
 - [intervals.icu](intervals-icu/)
 - [Garmin](garmin/)
+- [ケーブルでつなぐ Garmin ウォッチ](garmin-watch-cable/)
 - [Apple Health](apple-health/)
 - [Health Connect](health-connect/)
 - [ソースを外す](removing-a-source/)

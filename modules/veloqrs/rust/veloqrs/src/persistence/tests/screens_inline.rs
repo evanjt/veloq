@@ -717,6 +717,49 @@ fn every_activity_lists_each_place_and_what_it_can_claim() {
     assert_eq!(lift.places[0].gave, ["laps"]);
 }
 
+/// Scenario: a followed lift's upload is pending under a hold that ends in the
+/// future, then the same upload with the hold past.
+///
+/// Expected behaviour: while the hold stands the intervals.icu place says it
+/// waits for the watch's copy, and the row shows that as its attention. Once the
+/// hold has passed it is a plain waiting upload again.
+#[test]
+fn a_pending_upload_under_a_hold_says_it_waits_for_the_watch() {
+    use super::places::FfiPlaceStatus as S;
+    use crate::persistence::ride_uploads::{self, RideUpload, UploadKey};
+    let (_dir, engine) = days_engine();
+    engine
+        .db
+        .execute(
+            "INSERT INTO library_sources (kind, enabled, added_at, account_ref)
+             VALUES ('intervals', 1, 0, 'ath')",
+            [],
+        )
+        .unwrap();
+    let key = UploadKey::new("lift-held", ride_uploads::INTERVALS, "ath");
+    ride_uploads::open(&engine.db, &RideUpload::new(&key, "pending")).unwrap();
+    let status = |engine: &crate::persistence::PersistentEngine| {
+        let read = super::places::activity_places(&engine.db, "lift-held").unwrap();
+        let intervals = read
+            .places
+            .iter()
+            .find(|place| place.kind == crate::persistence::SourceKind::Intervals)
+            .map(|place| place.status);
+        (intervals, read.summary.attention)
+    };
+    assert_eq!(status(&engine), (Some(S::Waiting), Some(S::Waiting)));
+
+    let now = crate::persistence::attempts::now_ms();
+    ride_uploads::set_hold(&engine.db, &key, now + 60_000).unwrap();
+    assert_eq!(
+        status(&engine),
+        (Some(S::WaitingForWatch), Some(S::WaitingForWatch))
+    );
+
+    ride_uploads::set_hold(&engine.db, &key, now - 1).unwrap();
+    assert_eq!(status(&engine), (Some(S::Waiting), Some(S::Waiting)));
+}
+
 /// Scenario: an activity held by a file lost its intervals.icu copy, and
 /// intervals.icu sent a new moving time twice on one day and a quiet row.
 ///

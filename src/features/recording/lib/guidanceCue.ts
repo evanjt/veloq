@@ -45,6 +45,10 @@ export function createGuidanceCue(describeOffRoute: (guidance: FfiRouteFollow) =
     get vibrationPending(): boolean {
       return pendingVibration;
     },
+    /** Asks for one vibration on the next post, as a followed step changing does. */
+    requestVibration(): void {
+      pendingVibration = true;
+    },
     /** Marks the pending vibration delivered, once a surface has posted it. */
     acknowledgeVibration(): void {
       pendingVibration = false;

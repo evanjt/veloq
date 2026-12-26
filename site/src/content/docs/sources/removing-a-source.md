@@ -31,9 +31,10 @@ Every activity and figure the source brought stays and still counts in your sect
 The source's page has a row, **{{label sources.remove}}**, that removes it. It asks once and lists, for that source:
 
 - what stops: planned workouts, search, uploads, alerts, how you felt, and weather and other activity figures, where they come from that source alone
-- planned workouts from today on, which are hidden until you add intervals.icu again. Days already past keep what was planned for them
+- planned workouts from today on, which are no longer drawn until you add intervals.icu again. Days already past keep what was planned for them, and the received events stay stored on the phone
 - recordings waiting to upload, which are refused
 - how many activities another source also holds, and how many are in no other and stay on the phone
+- keeping the plan in step, which stops. Your own entries stay, and so do the events already sent. Nothing is removed on intervals.icu
 - the profile details and thresholds it supplied, the only things deleted
 
 Removing Garmin also deletes the key from the phone. The key keeps working at Garmin until you delete it there. Removing an intervals.icu OAuth sign-in also ends Veloq's access at intervals.icu, which signs out other phones using the account. If intervals.icu cannot be reached to end it, Veloq says so and you can remove the access in intervals.icu's settings.
@@ -45,5 +46,7 @@ A removed source stays in the list marked as removed, with its activities kept. 
 ## Health stores
 
 Removing Health Connect or Apple Health keeps its workouts. Deleting a workout in the health app, by contrast, removes it from Veloq unless you have added to it.
+
+A watch on a cable is not a source you add or remove. Turn **{{label experimental.usbWatch.title}}** off in the experimental page to stop it, and what it brought stays, as with any file. See [a Garmin watch on a cable](../garmin-watch-cable/).
 
 For what each source gives you, see [intervals.icu](../intervals-icu/), [Garmin](../garmin/), [files](../files-and-whole-exports/), [Apple Health](../apple-health/) and [Health Connect](../health-connect/).

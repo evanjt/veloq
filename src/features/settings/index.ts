@@ -35,6 +35,7 @@ export { RestoreChooser } from './components/RestoreChooser';
 export { captureQuarantineReport, warnWhenLibraryReplaced } from './lib/backup/quarantineReport';
 export { cleanUpRetiredBackupSettings } from './lib/autobackup/autoBackup';
 export { startBackupKeyReminder } from './lib/autobackup/backupKeyReminder';
+export { startPlanReminder } from './lib/planReminder/planReminder';
 export {
   excludeLocalBackupsFromDeviceBackup,
   moveOlderBackupsToSharedFolder,
@@ -96,6 +97,7 @@ export {
   BackgroundJobsActivityBar,
   BackgroundJobPage,
   JobErrorActivities,
+  JobLeftAloneActivities,
   JobRunDetail,
   LibraryLog,
   BackgroundJobsHeaderItem,
@@ -123,6 +125,7 @@ export {
   ExploreMapStyleChoices,
   NotificationSection,
   NotificationFasterPage,
+  PlanSettingsPage,
   NotificationRecordsPage,
   NotificationMilestonesPage,
   NotificationKindLink,
@@ -146,6 +149,9 @@ export {
 } from './lib/notifications/notificationService';
 export { GarminConnector } from './components/GarminConnector';
 export { GarminWatchPage, refreshWatchPage } from './components/GarminWatchPage';
+export { WatchImportPage, WatchImportView } from './components/WatchImportPage';
+export { useWatchCableNotice } from './lib/notifications/watchCableNotice';
+export { usePlanExchangeNotices } from './lib/notifications/planExchangeNotice';
 export { GARMIN_KEY_PAGE, connectGarminKey, restoreGarminKey } from './lib/garmin/garminConnector';
 export {
   getWatchSectionSync,

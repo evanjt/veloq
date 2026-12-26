@@ -17,6 +17,15 @@ use veloqrs::PersistentEngine;
 
 const STAMP: &str = "pass_rule_version";
 
+/// One test here installs the global engine, which moves the install number
+/// every recount checks before it writes. A sibling running beside it would
+/// see its own library as replaced and write nothing, so they take turns.
+static SERIAL: std::sync::Mutex<()> = std::sync::Mutex::new(());
+
+fn serial() -> std::sync::MutexGuard<'static, ()> {
+    SERIAL.lock().unwrap_or_else(|error| error.into_inner())
+}
+
 struct Library {
     _dir: TempDir,
     path: String,
@@ -140,6 +149,7 @@ fn traversal_rows(raw: &Connection, section: &str) -> i64 {
 
 #[test]
 fn a_stale_stamp_recounts_stored_passes_once() {
+    let _serial = serial();
     let lib = build();
     drop(open_settled(&lib.path));
 
@@ -194,6 +204,7 @@ fn a_stale_stamp_recounts_stored_passes_once() {
 /// stamps the live rule.
 #[test]
 fn a_library_stamped_by_the_previous_release_recounts() {
+    let _serial = serial();
     const PREVIOUS_RELEASE_STAMP: i64 = 4;
     let lib = build();
     Connection::open(&lib.path)
@@ -214,6 +225,7 @@ fn a_library_stamped_by_the_previous_release_recounts() {
 
 #[test]
 fn the_recount_runs_off_the_opening_thread_and_agrees_with_the_foreground_pass() {
+    let _serial = serial();
     let lib = build();
     let mut engine = open(&lib.path);
     let report = engine
@@ -249,6 +261,7 @@ fn the_recount_runs_off_the_opening_thread_and_agrees_with_the_foreground_pass()
 /// the write as a replaced library.
 #[test]
 fn an_app_open_of_a_previously_stamped_library_recounts_and_stamps() {
+    let _serial = serial();
     const PREVIOUS_RELEASE_STAMP: i64 = 4;
     let lib = build();
     Connection::open(&lib.path)

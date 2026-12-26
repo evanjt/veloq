@@ -27,7 +27,7 @@ fn mock_sync_endpoints(server: &MockServer, event_date: &str) {
 }
 
 #[test]
-fn test_full_sync_replaces_stale_calendar_window() {
+fn test_full_sync_keeps_an_event_missing_from_the_window_and_marks_it_gone() {
     let _serial = crate::test_globals::serial_global_state();
     let _engine_dir = crate::test_globals::init_global_engine("calendar-sync.db");
     let (oldest, newest) = calendar_window();
@@ -67,14 +67,45 @@ fn test_full_sync_replaces_stale_calendar_window() {
         false,
     ));
 
+    assert_eq!(stored_ids(&oldest, &newest), vec!["cancelled", "new"]);
+    assert_eq!(marks("new"), Marks::default());
+    assert_eq!(
+        marks("cancelled"),
+        Marks {
+            absent: true,
+            gone: true,
+            hidden_there: false
+        },
+        "a row the list leaves out is kept, and the 404 by id marks it gone"
+    );
+}
+
+#[derive(Debug, Default, PartialEq, Eq)]
+struct Marks {
+    absent: bool,
+    gone: bool,
+    hidden_there: bool,
+}
+
+fn marks(id: &str) -> Marks {
     crate::persistence::with_persistent_engine(|engine| {
-        let rows = engine
-            .get_calendar_event_bodies(oldest_ts, newest_ts)
-            .expect("read calendar");
-        assert_eq!(rows.len(), 1);
-        assert!(rows[0].contains("\"id\":\"new\""));
+        engine
+            .db
+            .query_row(
+                "SELECT absent_since IS NOT NULL, gone_at IS NOT NULL, hidden_there IS NOT NULL
+                 FROM calendar_event_bodies WHERE event_id = ?1",
+                [id],
+                |row| {
+                    Ok(Marks {
+                        absent: row.get(0)?,
+                        gone: row.get(1)?,
+                        hidden_there: row.get(2)?,
+                    })
+                },
+            )
+            .expect("held row")
     })
-    .expect("engine");
+    .expect("engine")
 }
 
 fn transport_for(server: &MockServer) -> Transport {
@@ -130,15 +161,15 @@ fn seed_event(id: &str, day: &str) {
 }
 
 #[test]
-fn test_routine_calendar_window_runs_a_fortnight_back_and_forward() {
+fn test_routine_calendar_window_runs_a_fortnight_back_and_twelve_weeks_on() {
     let today = chrono::Local::now().date_naive();
     let (oldest, newest) = calendar_window();
     assert_eq!(oldest, (today - chrono::Duration::days(14)).to_string());
-    assert_eq!(newest, (today + chrono::Duration::days(14)).to_string());
+    assert_eq!(newest, (today + chrono::Duration::days(84)).to_string());
 }
 
 #[test]
-fn test_fetching_a_past_window_replaces_only_that_window() {
+fn test_fetching_a_past_window_judges_only_that_window() {
     let _serial = crate::test_globals::serial_global_state();
     let _engine_dir = crate::test_globals::init_global_engine("calendar-fetch-window.db");
     seed_event("outside", "2026-05-02");
@@ -163,8 +194,26 @@ fn test_fetching_a_past_window_replaces_only_that_window() {
     ))
     .expect("window stored");
     assert_eq!(stored, ("2026-06-01".to_owned(), "2026-06-30".to_owned()));
-    assert_eq!(stored_ids("2026-06-01", "2026-06-30"), vec!["paired"]);
+    assert_eq!(
+        stored_ids("2026-06-01", "2026-06-30"),
+        vec!["cancelled", "paired"]
+    );
     assert_eq!(stored_ids("2026-05-01", "2026-05-31"), vec!["outside"]);
+    assert_eq!(
+        marks("cancelled"),
+        Marks {
+            absent: true,
+            gone: true,
+            hidden_there: false
+        },
+        "an event the window leaves out is kept and asked for by id"
+    );
+    assert_eq!(marks("paired"), Marks::default());
+    assert_eq!(
+        marks("outside"),
+        Marks::default(),
+        "an event outside the window is not judged"
+    );
 }
 
 #[test]

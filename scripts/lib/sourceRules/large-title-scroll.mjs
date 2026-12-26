@@ -197,11 +197,16 @@ export default {
         continue;
       }
       const screen = screenFile(sources, file);
-      const judged = [
+      const direct = [
         file,
         screen,
         ...renderedImportFiles(sources, file),
         ...(screen && screen !== file ? renderedImportFiles(sources, screen) : []),
+      ].filter(Boolean);
+      // A screen drawn inside a shared wrapper (`SettingsScreen`) has its scroll one render deeper.
+      const judged = [
+        ...direct,
+        ...direct.slice(1).flatMap((f) => renderedImportFiles(sources, f)),
       ];
       if (!judged.some((f) => f && rendersInsetScroll(sources.get(f)))) {
         out.push(

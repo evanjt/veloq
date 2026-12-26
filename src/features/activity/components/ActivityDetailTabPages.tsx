@@ -2,7 +2,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import type { FfiLiftPairing, FfiPlacesSummary } from 'veloqrs';
+import type { FfiLiftPairing, FfiPlacesSummary, FfiWatchQuestion } from 'veloqrs';
 
 import { Badge } from '@/shared/ui/Badge';
 import { PageScrollView } from '@/shared/ui/PageScrollView';
@@ -11,7 +11,9 @@ import { Txt } from '@/shared/ui/Txt';
 import { ExerciseTable } from '@/features/strength';
 import { spacing } from '@/theme';
 import { PoolLengthsTable } from './PoolLengthsTable';
+import { ActivityGarminUpdate } from './ActivityGarminUpdate';
 import { LiftPairingControl } from './LiftPairingControl';
+import { WatchQuestionRow } from './WatchQuestionRow';
 import { ActivityPlacesRow } from './ActivityPlaces';
 
 const BOTTOM_BAR_HEIGHT = 80;
@@ -25,6 +27,7 @@ type ExerciseTableProps = React.ComponentProps<typeof ExerciseTable>;
 export function ActivityExercisesPage({
   strengthRecord,
   liftPairing,
+  watchQuestion,
   placesSummary,
   onPairingChanged,
   ...props
@@ -32,6 +35,8 @@ export function ActivityExercisesPage({
   strengthRecord?: string | null | undefined;
   /** The lift's pairing with a recording from elsewhere, for a lift this phone recorded. */
   liftPairing?: FfiLiftPairing | null | undefined;
+  /** The sets a watch's file holds past the phone's, until the athlete answers. */
+  watchQuestion?: FfiWatchQuestion | null | undefined;
   /** The "Where it is" row's line, which sits at the foot of this first tab. */
   placesSummary?: FfiPlacesSummary | null | undefined;
   onPairingChanged?: ((key: string) => void) | undefined;
@@ -48,6 +53,9 @@ export function ActivityExercisesPage({
         </Stack>
       ) : null}
       <ExerciseTable {...props} />
+      {watchQuestion && props.activityId ? (
+        <WatchQuestionRow activityId={props.activityId} question={watchQuestion} />
+      ) : null}
       {liftPairing && onPairingChanged && props.activityId ? (
         <LiftPairingControl
           activityId={props.activityId}
@@ -55,6 +63,7 @@ export function ActivityExercisesPage({
           onChanged={onPairingChanged}
         />
       ) : null}
+      {props.activityId ? <ActivityGarminUpdate activityId={props.activityId} /> : null}
       {props.activityId ? (
         <ActivityPlacesRow
           activityId={props.activityId}

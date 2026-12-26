@@ -246,9 +246,7 @@ export function GarminConnector() {
           <RowDivider />
           <SwitchRow
             title={t('garmin.feedTitle')}
-            description={
-              intervalsConnected ? t('garmin.feedHintIntervals') : t('garmin.feedHint')
-            }
+            description={intervalsConnected ? t('garmin.feedHintIntervals') : t('garmin.feedHint')}
             value={feedOn}
             onValueChange={(value) => void changeFeed(value)}
             testID="garmin-feed-switch"

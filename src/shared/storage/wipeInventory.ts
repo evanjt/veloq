@@ -87,10 +87,15 @@ export const WIPE_TABLE_OWNERS = {
   profile_values: 'thresholds',
   zone_settings: 'thresholds',
   heatmap_hidden_activities: 'heatmapHidden',
+  job_skips: { none: 'what was left alone is asked for again once the activities return' },
   saved_views: 'savedViews',
   week_plan_lines: 'weekPlan',
   plan_workouts: 'weekPlan',
   plan_pairs: 'weekPlan',
+  plan_stand_ins: 'weekPlan',
+  plan_links: 'weekPlan',
+  plan_templates: 'weekPlan',
+  plan_step_logs: 'weekPlan',
   strength_equipment_bars: 'strengthEquipment',
   strength_equipment_plates: 'strengthEquipment',
   strength_equipment_fixed: 'strengthEquipment',
@@ -111,6 +116,9 @@ export const WIPE_TABLE_OWNERS = {
   strength_session_rests: 'strengthSessions',
   strength_session_sets: 'strengthSessions',
   strength_watch_press: 'strengthSessions',
+  insight_outcomes: {
+    none: 'the log of which insights the list showed starts again as the list is shown',
+  },
   library_sources: { none: 'the confirm names each source it disconnects' },
 } as const satisfies Record<string, WipeLine | { none: string }>;
 

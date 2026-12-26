@@ -10,19 +10,7 @@ tags:
   - tier5
   - pack-settings
 ---
-- launchApp:
-    clearState: true
-    stopApp: true
-
-- extendedWaitUntil:
-    visible:
-      id: "login-start-without-account-button"
-    timeout: 60000
-
-- tapOn:
-    id: "login-start-without-account-button"
-
-- extendedWaitUntil:
-    visible:
-      id: "import-collection-screen"
-    timeout: 30000
+# The helper clears the data, starts without an account and closes the file
+# picker the start opens, ending on the empty Feed.
+- runFlow:
+    file: helpers/start-without-account.yaml

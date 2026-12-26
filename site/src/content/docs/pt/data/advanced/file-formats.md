@@ -3,7 +3,7 @@ title: Arquivos que o Veloq lê e escreve
 description: A estrutura de uma exportação da biblioteca, como o Veloq distingue um arquivo de outro, o que uma exportação GPX ou FIT contém e quais arquivos de backup uma restauração aceita.
 sidebar:
   order: 2
-translatedFrom: 0e710359ee8eb1891fb1565d0cc25f1b1f1335a2
+translatedFrom: ba6856ba2214bb69ed896aba5467a3c789cb74c9
 claims:
   - says: A library export comes in two forms, open files that any unzip tool reads and sealed objects that need the recovery key.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LibraryExportForm
@@ -94,7 +94,7 @@ No iPhone o arquivo vai para a folha de compartilhamento. No Android você escol
 | `.veloq` | O backup mais antigo, um arquivo JSON de ajustes | Um `{` |
 | `.veloqdb` | Uma cópia do banco de dados, convertida na restauração | O cabeçalho do SQLite |
 
-Um único arquivo restaurado sozinho traz nomes, seções e ajustes. As atividades vêm dos arquivos ao lado dele, então restaure a partir de um destino, por **{{label backup.history}}**, para tê-las de volta.
+Um único arquivo restaurado sozinho traz nomes, seções e ajustes. As atividades vêm dos arquivos ao lado dele, então configure o destino de onde ele veio em **{{label backup.sectionDestinations}}** e restaure por **{{label backup.history}}** para tê-las de volta.
 
 Um arquivo `.veloqdb` é uma cópia do banco de dados, e as atividades dele não entram na restauração. Com o intervals.icu conectado, elas são baixadas de novo de lá, então guarde o arquivo até que elas voltem. Sem o intervals.icu, elas não são trazidas de jeito nenhum, e a restauração avisa isso.
 

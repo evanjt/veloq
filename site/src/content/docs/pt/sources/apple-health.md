@@ -3,7 +3,7 @@ title: Apple Health
 description: Trazendo treinos e, se você quiser, bem-estar do Apple Health num iPhone.
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Adicione o Apple Health pela lista **{{label sources.title}}** na página da sua
 ## Bem-estar é um segundo interruptor
 
 Os treinos vêm com a fonte. O bem-estar, ou seja, frequência cardíaca em repouso, VFC, sono, peso e passos, é um interruptor na página da fonte, porque muita gente já recebe isso da Garmin ou do intervals.icu. Com ele ligado, o Apple Health passa a ser uma das fontes de onde um dia de bem-estar pode tirar um valor, classificada depois de intervals.icu, Garmin e Health Connect. [Qual valor vence](../advanced/which-figure-wins/) tem a ordem.
+
+## Cada leitura é uma tarefa
+
+Enquanto o Apple Health está conectado, a lista de tarefas em Sincronização e downloads tem uma linha chamada Lendo os seus dados de saúde. Cada leitura é uma execução no histórico dela, com quantas atividades ela adicionou, alterou ou removeu. Se a parte de bem-estar de uma leitura falhar depois de os treinos terem chegado, a execução termina como parcialmente concluída com o seu motivo, e a página da fonte mostra o mesmo motivo.
 
 ## Apagando um treino
 

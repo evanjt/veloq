@@ -8,7 +8,7 @@ import { InlineNotice } from '@/shared/ui/InlineNotice';
 import { OpenSettingsButton } from '@/shared/ui/PermissionNotice';
 import { isLiveActivityAvailable, isLiveActivitySupported } from '../lib/liveActivity/bridge';
 import { useRecordingPreferences } from '../stores/RecordingPreferencesStore';
-import { useRecordingVisitStore } from '../stores/RecordingVisitStore';
+import { useRecordingStore } from '../stores/RecordingStore';
 
 /**
  * Whether the lock-screen card is switched off for this app. A tablet has no
@@ -57,7 +57,7 @@ export function OutsideAppNotice({ askOnArrival }: { askOnArrival: boolean }) {
   useEffect(() => {
     if (!android || !askOnArrival || !isLoaded || asked || outcome !== 'askable') return;
     markAsked();
-    useRecordingVisitStore.getState().raiseDialog();
+    useRecordingStore.getState().raiseDialog();
     request().catch(() => undefined);
   }, [android, askOnArrival, isLoaded, asked, outcome, markAsked, request]);
 
@@ -71,7 +71,7 @@ export function OutsideAppNotice({ askOnArrival }: { askOnArrival: boolean }) {
     notificationsOff && outcome === 'askable' ? (
       <Button
         onPress={() => {
-          useRecordingVisitStore.getState().raiseDialog();
+          useRecordingStore.getState().raiseDialog();
           request().catch(() => undefined);
         }}
         label={t('common.allow')}

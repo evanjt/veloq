@@ -110,11 +110,13 @@ pub use export::{
 pub(crate) mod fitness;
 pub mod import_runs;
 pub(crate) mod indicators;
+pub(crate) mod insight_outcomes;
 pub(crate) mod job_detail;
 pub mod job_failures;
 pub(crate) mod job_now;
 pub mod job_registry;
 pub mod job_runs;
+pub mod job_skips;
 pub(crate) mod kept_ids;
 pub(crate) mod library_events;
 pub use library::sources as library_sources;
@@ -127,6 +129,7 @@ pub use link::{devices as linked_devices, feed as link_feed, wakes as link_wakes
 )]
 pub mod memory;
 pub mod open_run;
+pub mod session_mark;
 pub use activity::{edits as activity_edits, labels as activity_labels, lines as activity_lines};
 pub(crate) use memory::release_connection_memory;
 pub mod derivation;
@@ -158,13 +161,19 @@ pub mod ride_zone;
 pub(crate) mod setting_class;
 pub mod source_kind;
 pub use source_kind::{Origin, SourceKind};
+pub mod plan_links;
 pub mod plan_pairs;
+pub mod plan_stand_ins;
+pub mod plan_step_logs;
 pub mod plan_steps;
+pub mod plan_templates;
 pub mod plan_workouts;
 pub mod saved_views;
 pub mod seal;
 pub(crate) mod under_point;
+pub(crate) mod watch_plan;
 pub(crate) mod watch_sections;
+pub(crate) mod watch_settings;
 pub mod week_plan;
 pub use recordings::FfiRecordingEntry;
 #[doc(hidden)]
@@ -270,98 +279,6 @@ impl Default for NameTranslations {
     }
 }
 
-#[derive(Debug, Clone)]
-pub struct ActivityMetadata {
-    pub id: String,
-    pub sport_type: String,
-    pub bounds: Bounds,
-    /// Where the ride began, from the signature's own stored start point.
-    ///
-    /// The map draws a marker per activity and wants the start, not the middle
-    /// of the bounding box. Holding it here is what lets the map screen answer
-    /// with it: the page used to place every marker on its bounds centre, then
-    /// move all of them once the signatures finished loading, which is two
-    /// uploads and two cluster indexes per mount. `None` for an activity with
-    /// no signature yet, where the bounds centre is still the best guess.
-    pub start_point: Option<(f64, f64)>,
-}
-
-/// Bounds wrapper for R-tree spatial indexing.
-#[derive(Debug, Clone)]
-pub struct ActivityBoundsEntry {
-    pub activity_id: String,
-    pub bounds: Bounds,
-}
-
-impl RTreeObject for ActivityBoundsEntry {
-    type Envelope = AABB<[f64; 2]>;
-
-    fn envelope(&self) -> Self::Envelope {
-        AABB::from_corners(
-            [self.bounds.min_lng, self.bounds.min_lat],
-            [self.bounds.max_lng, self.bounds.max_lat],
-        )
-    }
-}
-
-/// Lightweight group metadata for list views.
-/// Used to avoid loading full group data with activity ID arrays when only summary info is needed.
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, uniffi::Record)]
-pub struct GroupSummary {
-    /// Unique group ID
-    pub group_id: String,
-    /// Representative activity ID
-    pub representative_id: String,
-    /// Number of activities in this group
-    pub activity_count: u32,
-    /// Custom name (user-defined, None if not set)
-    pub custom_name: Option<String>,
-    /// Bounding box for map display
-    pub bounds: Option<crate::Bounds>,
-    /// All sport types present in this group's activities
-    pub sport_types: Vec<String>,
-    /// The representative activity's distance in metres, 0 when it has no
-    /// metrics row. The routes list shows the same figure.
-    pub distance_meters: f64,
-}
-
-/// Complete activity data for map display.
-/// Contains both spatial bounds and metadata for filtering and display.
-
-#[derive(Debug, Clone, serde::Serialize, serde::Deserialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct MapActivityComplete {
-    /// Activity ID
-    pub activity_id: String,
-    /// Sport type ("Run", "Ride", etc.)
-    pub sport_type: String,
-    /// Whether the sport is recorded in a simulated world, so its track is not
-    /// where the athlete rides.
-    pub is_virtual: bool,
-    /// Bounding box for map display
-    #[serde(with = "crate::remote::bounds")]
-    pub bounds: crate::Bounds,
-    /// Where the ride began, for the marker. `None` leaves the caller the
-    /// bounds centre, which is where every marker used to start out before the
-    /// signatures finished loading and moved it.
-    /// Unit: degree.
-    pub start_lat: Option<f64>,
-    /// Unit: degree.
-    pub start_lng: Option<f64>,
-    /// Start date as Unix timestamp (seconds since epoch)
-    /// Unit: epoch_second.
-    pub date: f64,
-    /// Activity name
-    pub name: String,
-    /// Total distance in meters
-    /// Unit: metre.
-    pub distance: f64,
-    /// Total duration in seconds (moving time)
-    /// Unit: second.
-    pub duration: u32,
-}
-
 mod checkpoint_slot;
 pub use checkpoint_slot::{CacheUpdate, CheckpointSlot};
 
@@ -376,6 +293,9 @@ mod engine_load;
 mod engine_stats;
 pub use engine_stats::*;
 mod external_writes;
+
+mod map_records;
+pub use map_records::*;
 
 // ============================================================================
 // Persistent Route Engine
@@ -528,6 +448,10 @@ pub struct PersistentEngine {
     apply_pool: Option<HashSet<String>>,
     /// The ids the applying run's pool left out, set with [`Self::apply_pool`].
     apply_held_out: Option<HashSet<String>>,
+    /// The redraws the applying run's fold held back for pinned sections,
+    /// held only for the duration of one apply. `None` for an apply no fold
+    /// judged, which keeps the held rows the last fold wrote.
+    apply_held_lines: Option<Vec<sections::waiting::Waiting>>,
 
     /// The activity ids `section_evidence_cache` has folded, an engine-side
     /// shadow of the cache's per-cluster membership (tracematch does not expose
@@ -1024,6 +948,7 @@ impl PersistentEngine {
             boundary_records: Vec::new(),
             apply_pool: None,
             apply_held_out: None,
+            apply_held_lines: None,
             cache_folded_ids: Arc::default(),
             cache_returns_owed: HashSet::new(),
             evidence_cache_restored: true,
@@ -1200,6 +1125,7 @@ pub fn close_for_restore() {
     let _lifecycle = ENGINE_LIFECYCLE.lock_recover();
     RESTORE_CLOSING.store(true, Ordering::Release);
     EPOCH_OWED.store(true, Ordering::Release);
+    session_mark::library_closed();
     let mut engine = lock_engine_recover();
     *engine = None;
     ENGINE_INSTALL.fetch_add(1, Ordering::AcqRel);
@@ -1719,6 +1645,10 @@ mod full_backup_tests;
 #[cfg(test)]
 #[path = "tests/metadata_backup.rs"]
 mod metadata_backup_tests;
+
+#[cfg(test)]
+#[path = "tests/plan_proof.rs"]
+mod plan_proof_tests;
 
 #[cfg(test)]
 #[path = "tests/recorded_climbs.rs"]

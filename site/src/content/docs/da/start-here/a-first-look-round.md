@@ -3,7 +3,7 @@ title: Et første kig rundt
 description: De fem faner, hvad der ligger på hver, og hvor indstillingerne er.
 sidebar:
   order: 4
-translatedFrom: 3b823daee306dc51349bc81df4ef9ea38161eb37
+translatedFrom: fa62281cde224fa213e0a92ddd859caffb8d1345
 claims:
   - says: The app has five tabs, Feed, Map, Fitness, Insights and Settings.
     proof: src/shared/ui/BottomTabBar.tsx
@@ -13,8 +13,10 @@ claims:
     proof: src/features/maps/screens/MapScreen.tsx
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
-    proof: src/features/insights/lib/rules.ts
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
 ---
@@ -37,7 +39,7 @@ Alle aktiviteter på ét kort. Prikkerne klumper sammen, når de ligger tæt, og
 
 {{walk tab-fitness}}
 
-Fire sider, du swiper imellem: **Fitness** (fitness og træthed over tid), **Calendar**, **Performance** (dine bedste indsatser ved hver varighed) og **Trends**. Se [fitnessvidenskab](../../fitness/).
+Fire sider, du swiper imellem: **Fitness** (fitness og træthed over tid), **Calendar**, **Performance** (dine bedste indsatser ved hver varighed) og **Trends**. Se [fitnessvidenskab](../../fitness/). Et bibliotek uden hverken en intervals.icu-konto eller en velværekilde åbner på **Calendar**, som ikke kræver nogen af dem.
 
 ## {{label navigation.insights}}
 

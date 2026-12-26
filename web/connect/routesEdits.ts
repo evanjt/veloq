@@ -491,6 +491,11 @@ export const WRITE_POLICY: Record<string, WritePolicy> = {
     safe: 'undo',
     reason: 'activity.readyMany starts it again over the same list',
   },
+  'jobs.command': {
+    safe: 'confirm',
+    reason:
+      'cancelling a backup or a section run throws its work away, so the page asks first; pause and resume are each other, and a run now is asked for again',
+  },
   'detection.setEnabled': {
     safe: 'undo',
     reason: 'one switch the athlete sends back, and the pane offers the Undo',

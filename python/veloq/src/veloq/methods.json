@@ -2368,6 +2368,55 @@
     },
     {
       "clock": [],
+      "doc": "A page of one route's history, newest first, with quiet changes folded into one line. A route that merged away still answers with its own.",
+      "example": {
+        "id": "g1"
+      },
+      "fields": [
+        {
+          "name": "before",
+          "depth": 0,
+          "type": "number",
+          "unit": "identifier",
+          "required": false,
+          "doc": ""
+        },
+        {
+          "name": "id",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "limit",
+          "depth": 0,
+          "type": "number",
+          "unit": "count",
+          "required": false,
+          "doc": "Lines in the page; absent, twenty."
+        }
+      ],
+      "hold": "held",
+      "item": {
+        "argument": "id",
+        "domain": "routes"
+      },
+      "name": "route.history",
+      "params": "FfiLinkRouteHistoryAsk",
+      "reads": [
+        "activities",
+        "sections",
+        "routes",
+        "settings"
+      ],
+      "result": "FfiRouteHistoryPage",
+      "scope": "read",
+      "write": false
+    },
+    {
+      "clock": [],
       "doc": "One section's detail screen data.",
       "example": {
         "id": "s1"
@@ -2791,6 +2840,14 @@
           "unit": null,
           "required": true,
           "doc": "The windows the fitness tab's calendar, week and year cards draw, each fixed for as long as it stays mounted. The front end names them because its grid and its season cards lay out the same days."
+        },
+        {
+          "name": "families",
+          "depth": 1,
+          "type": "one of ride, winter, run, water, foot, strength, other[]",
+          "unit": null,
+          "required": false,
+          "doc": "The sport families the year comparison sums, every sport when empty. The weekly card and the other calendar parts do not follow it."
         },
         {
           "name": "heatmapFirstDay",
@@ -6723,6 +6780,40 @@
     },
     {
       "clock": [],
+      "doc": "Takes one control on one background job, from the controls its row in `status.jobsList` offers: pause, resume, runNow, cancelRun, catchUpFaster or retryFailed. Answers whether it was done and, when not, the reason the row gives for a control it does not offer or cannot take now. It sets a flag or starts a thread and answers at once. Needs the edit scope.",
+      "example": {
+        "control": "pause",
+        "job": "streamBackfill"
+      },
+      "fields": [
+        {
+          "name": "control",
+          "depth": 0,
+          "type": "one of pause, resume, runNow, cancelRun, catchUpFaster, slowerPace, downloadMoreToday, retryFailed, openSource",
+          "unit": null,
+          "required": true,
+          "doc": "One thing the athlete can ask of a job."
+        },
+        {
+          "name": "job",
+          "depth": 0,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        }
+      ],
+      "hold": null,
+      "item": null,
+      "name": "jobs.command",
+      "params": "FfiLinkJobCommandAsk",
+      "reads": [],
+      "result": "FfiLinkJobCommandAnswer",
+      "scope": "edit",
+      "write": true
+    },
+    {
+      "clock": [],
       "doc": "The section and route detection settings.",
       "example": {},
       "fields": [
@@ -7230,6 +7321,14 @@
           "doc": "A day inside that week, `None` for any day of it."
         },
         {
+          "name": "endDay",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "The last day, inclusive. An add with none on a dated entry ends on its day, except time away, which is then still going."
+        },
+        {
           "name": "follow",
           "depth": 1,
           "type": "boolean",
@@ -7238,7 +7337,71 @@
           "doc": "The athlete's yes to following the line's steps. `None` leaves an edited line's yes as it is while its reading is the same, and a new line without one. A yes on a line with no steps is not kept."
         },
         {
+          "name": "goalSeconds",
+          "depth": 1,
+          "type": "number",
+          "unit": "second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "one of session, race, note, away, target",
+          "unit": null,
+          "required": true,
+          "doc": "What an entry of the plan is. Each kind needs some fields and refuses others, as [`checked`] holds them."
+        },
+        {
+          "name": "note",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "onlyInVeloq",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "plannedMetres",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "plannedSeconds",
+          "depth": 1,
+          "type": "number",
+          "unit": "second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "priority",
+          "depth": 1,
+          "type": "one of a, b, c",
+          "unit": null,
+          "required": true,
+          "doc": "How much a race matters, A the most."
+        },
+        {
           "name": "savedWorkoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "A saved workout to copy into the line, as it stands now. In an edit the one the line's copy came from, or none, changes nothing."
+        },
+        {
+          "name": "seriesId",
           "depth": 1,
           "type": "string",
           "unit": null,
@@ -7250,6 +7413,22 @@
           "depth": 1,
           "type": "string",
           "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startsAt",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "Local `HH:MM`."
+        },
+        {
+          "name": "targetLoad",
+          "depth": 1,
+          "type": "number",
+          "unit": "tss",
           "required": true,
           "doc": ""
         },
@@ -7268,6 +7447,14 @@
           "unit": "iso_date",
           "required": true,
           "doc": "Any day of the line's week."
+        },
+        {
+          "name": "workoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "An entry's workout to copy into the line. In an edit the line's own changes nothing, and `clear` takes the workout off."
         }
       ],
       "hold": null,
@@ -7290,6 +7477,14 @@
         "id": "line-1"
       },
       "fields": [
+        {
+          "name": "clear",
+          "depth": 0,
+          "type": "one of endDay, startsAt, plannedSeconds, plannedMetres, targetLoad, note, workoutId, priority, goalSeconds, seriesId[]",
+          "unit": null,
+          "required": false,
+          "doc": ""
+        },
         {
           "name": "draft",
           "depth": 0,
@@ -7315,6 +7510,14 @@
           "doc": "A day inside that week, `None` for any day of it."
         },
         {
+          "name": "endDay",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "The last day, inclusive. An add with none on a dated entry ends on its day, except time away, which is then still going."
+        },
+        {
           "name": "follow",
           "depth": 1,
           "type": "boolean",
@@ -7323,7 +7526,71 @@
           "doc": "The athlete's yes to following the line's steps. `None` leaves an edited line's yes as it is while its reading is the same, and a new line without one. A yes on a line with no steps is not kept."
         },
         {
+          "name": "goalSeconds",
+          "depth": 1,
+          "type": "number",
+          "unit": "second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "one of session, race, note, away, target",
+          "unit": null,
+          "required": true,
+          "doc": "What an entry of the plan is. Each kind needs some fields and refuses others, as [`checked`] holds them."
+        },
+        {
+          "name": "note",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "onlyInVeloq",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "plannedMetres",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "plannedSeconds",
+          "depth": 1,
+          "type": "number",
+          "unit": "second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "priority",
+          "depth": 1,
+          "type": "one of a, b, c",
+          "unit": null,
+          "required": true,
+          "doc": "How much a race matters, A the most."
+        },
+        {
           "name": "savedWorkoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "A saved workout to copy into the line, as it stands now. In an edit the one the line's copy came from, or none, changes nothing."
+        },
+        {
+          "name": "seriesId",
           "depth": 1,
           "type": "string",
           "unit": null,
@@ -7335,6 +7602,22 @@
           "depth": 1,
           "type": "string",
           "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startsAt",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "Local `HH:MM`."
+        },
+        {
+          "name": "targetLoad",
+          "depth": 1,
+          "type": "number",
+          "unit": "tss",
           "required": true,
           "doc": ""
         },
@@ -7353,6 +7636,14 @@
           "unit": "iso_date",
           "required": true,
           "doc": "Any day of the line's week."
+        },
+        {
+          "name": "workoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "An entry's workout to copy into the line. In an edit the line's own changes nothing, and `clear` takes the workout off."
         },
         {
           "name": "id",
@@ -7458,7 +7749,7 @@
         {
           "name": "source",
           "depth": 0,
-          "type": "one of planned, done",
+          "type": "one of planned, done, received",
           "unit": null,
           "required": false,
           "doc": "Lines or activities. Unset takes the lines when the week held any."
@@ -7514,6 +7805,14 @@
           "doc": "A day inside that week, `None` for any day of it."
         },
         {
+          "name": "endDay",
+          "depth": 1,
+          "type": "string",
+          "unit": "iso_date",
+          "required": true,
+          "doc": "The last day, inclusive. An add with none on a dated entry ends on its day, except time away, which is then still going."
+        },
+        {
           "name": "follow",
           "depth": 1,
           "type": "boolean",
@@ -7522,7 +7821,71 @@
           "doc": "The athlete's yes to following the line's steps. `None` leaves an edited line's yes as it is while its reading is the same, and a new line without one. A yes on a line with no steps is not kept."
         },
         {
+          "name": "goalSeconds",
+          "depth": 1,
+          "type": "number",
+          "unit": "second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "kind",
+          "depth": 1,
+          "type": "one of session, race, note, away, target",
+          "unit": null,
+          "required": true,
+          "doc": "What an entry of the plan is. Each kind needs some fields and refuses others, as [`checked`] holds them."
+        },
+        {
+          "name": "note",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "onlyInVeloq",
+          "depth": 1,
+          "type": "boolean",
+          "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "plannedMetres",
+          "depth": 1,
+          "type": "number",
+          "unit": "metre",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "plannedSeconds",
+          "depth": 1,
+          "type": "number",
+          "unit": "second",
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "priority",
+          "depth": 1,
+          "type": "one of a, b, c",
+          "unit": null,
+          "required": true,
+          "doc": "How much a race matters, A the most."
+        },
+        {
           "name": "savedWorkoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "A saved workout to copy into the line, as it stands now. In an edit the one the line's copy came from, or none, changes nothing."
+        },
+        {
+          "name": "seriesId",
           "depth": 1,
           "type": "string",
           "unit": null,
@@ -7534,6 +7897,22 @@
           "depth": 1,
           "type": "string",
           "unit": null,
+          "required": true,
+          "doc": ""
+        },
+        {
+          "name": "startsAt",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "Local `HH:MM`."
+        },
+        {
+          "name": "targetLoad",
+          "depth": 1,
+          "type": "number",
+          "unit": "tss",
           "required": true,
           "doc": ""
         },
@@ -7552,6 +7931,14 @@
           "unit": "iso_date",
           "required": true,
           "doc": "Any day of the line's week."
+        },
+        {
+          "name": "workoutId",
+          "depth": 1,
+          "type": "string",
+          "unit": null,
+          "required": true,
+          "doc": "An entry's workout to copy into the line. In an edit the line's own changes nothing, and `clear` takes the workout off."
         },
         {
           "name": "week",

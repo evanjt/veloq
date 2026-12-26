@@ -456,7 +456,7 @@ pub(crate) fn judge(held: &[HeldEvent], answers: &[(String, ById)]) -> Verdicts 
 
 /// One row of the index of all time: the fields the index asks for.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
-pub(crate) struct IndexRow {
+pub struct IndexRow {
     pub(crate) event_id: String,
     pub(crate) updated: Option<String>,
     /// The local day it starts.
@@ -778,6 +778,33 @@ pub(crate) fn store_checks(
     Ok(())
 }
 
+/// Store the bodies a write to the calendar answered, each `(event_id, date,
+/// raw)`, for the account `sent`. Refused when the source holds another
+/// account. Nothing else in a window is judged, since only these were read.
+/// The caller holds the transaction.
+pub(crate) fn store_read_back(
+    conn: &Connection,
+    sent: &str,
+    rows: &[(String, i64, String)],
+) -> SqlResult<()> {
+    refuse_other_account(conn, Some(sent))?;
+    for (event_id, date, raw) in rows {
+        put(conn, event_id, *date, raw, Some(sent))?;
+    }
+    Ok(())
+}
+
+/// Mark one event deleted there, as a deletion by id answered. The caller
+/// holds the transaction.
+pub(crate) fn mark_gone(conn: &Connection, event_id: &str) -> SqlResult<()> {
+    conn.prepare_cached(
+        "UPDATE calendar_event_bodies SET gone_at = strftime('%s', 'now')
+         WHERE event_id = ?1 AND gone_at IS NULL",
+    )?
+    .execute([event_id])?;
+    Ok(())
+}
+
 /// Plan what an index of all time for the account `sent` owes, with
 /// `routine` the window each sync reads in full.
 pub(crate) fn index_plan(
@@ -1036,15 +1063,20 @@ pub(crate) fn fill_calendar_columns(conn: &Connection) -> SqlResult<()> {
 /// source's list, hidden there or hidden from the athlete. A gone event is
 /// offered only on a past day with an activity paired. While the source is
 /// removed, only the days before its removal are: nothing updates the days
-/// after. Every read below states it, and nothing else reads the table for a
-/// screen.
+/// after. An event Veloq sent for a line still held is that line, drawn as
+/// the line, so it is never offered beside it, whatever a link or the
+/// exchange's switch says. Every read below states it, and nothing else reads
+/// the table for a screen.
 macro_rules! offered {
     () => {
         "departed_at IS NULL
          AND (account_ref IS NULL OR :account IS NULL OR account_ref = :account)
          AND absent_since IS NULL AND hidden_there IS NULL AND hidden IS NOT 1
          AND (gone_at IS NULL OR (last_day < :today AND paired_ref IS NOT NULL))
-         AND (:before IS NULL OR first_day < :before)"
+         AND (:before IS NULL OR first_day < :before)
+         AND (external_id IS NULL OR substr(external_id, 1, 6) != 'veloq:'
+              OR NOT EXISTS (SELECT 1 FROM week_plan_lines sent_for
+                             WHERE sent_for.id = substr(calendar_event_bodies.external_id, 7)))"
     };
 }
 
@@ -1063,6 +1095,13 @@ pub(crate) const OFFERED_WEEK_SQL: &str = concat!(
      WHERE last_day > first_day AND last_day >= :first AND first_day < :first AND ",
     offered!(),
     " ORDER BY first_day, date, event_id"
+);
+
+/// The first and last day an offered event starts on.
+pub(crate) const OFFERED_SPAN_SQL: &str = concat!(
+    "SELECT MIN(first_day), MAX(first_day) FROM calendar_event_bodies
+     WHERE first_day IS NOT NULL AND ",
+    offered!()
 );
 
 /// The offered workouts that start on a day or later.
@@ -1151,6 +1190,57 @@ impl Offer {
             .collect()
     }
 
+    /// The account the filter offers events of, `None` when the source names none.
+    pub(crate) fn account(&self) -> Option<&str> {
+        self.account.as_deref()
+    }
+
+    /// The offered events among `ids`, whatever days they cover, with the
+    /// days the store read for them.
+    pub(crate) fn touching_ids(
+        &self,
+        conn: &Connection,
+        ids: &[String],
+    ) -> SqlResult<Vec<super::calendar::Offered>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let listed = serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned());
+        conn.prepare_cached(OFFERED_IDS_SQL)?
+            .query_map(
+                named_params! {
+                    ":ids": listed,
+                    ":account": self.account, ":today": self.today, ":before": self.before,
+                },
+                |row| {
+                    let first_day: String = row.get(1)?;
+                    let last_day: Option<String> = row.get(2)?;
+                    Ok(super::calendar::Offered {
+                        raw: row.get(0)?,
+                        days: EventDays {
+                            last_day: last_day.unwrap_or_else(|| first_day.clone()),
+                            first_day,
+                            starts_at: row.get(3)?,
+                        },
+                        for_week: row.get::<_, Option<bool>>(4)?.unwrap_or(false),
+                    })
+                },
+            )?
+            .collect()
+    }
+
+    /// The first and last day an offered event starts on, `None` when none is.
+    pub(crate) fn span(&self, conn: &Connection) -> SqlResult<Option<(String, String)>> {
+        let (first, last): (Option<String>, Option<String>) =
+            conn.prepare_cached(OFFERED_SPAN_SQL)?.query_row(
+                named_params! {
+                    ":account": self.account, ":today": self.today, ":before": self.before,
+                },
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )?;
+        Ok(first.zip(last))
+    }
+
     /// The offered workouts starting on `first` or later.
     pub(crate) fn workouts_from(&self, conn: &Connection, first: &str) -> SqlResult<u32> {
         conn.prepare_cached(OFFERED_WORKOUTS_FROM_SQL)?.query_row(
@@ -1161,6 +1251,32 @@ impl Offer {
             |row| row.get(0),
         )
     }
+}
+
+/// The offered events among a list of ids, read by their key.
+const OFFERED_IDS_SQL: &str = concat!(
+    "SELECT raw, first_day, last_day, starts_at, for_week, date, event_id
+     FROM calendar_event_bodies
+     WHERE event_id IN (SELECT value FROM json_each(:ids)) AND ",
+    offered!(),
+    " ORDER BY first_day, date, event_id"
+);
+
+/// The ids among `ids` that the store holds a row of, offered or not.
+pub(crate) fn held_ids(
+    conn: &Connection,
+    ids: &[String],
+) -> SqlResult<std::collections::HashSet<String>> {
+    if ids.is_empty() {
+        return Ok(std::collections::HashSet::new());
+    }
+    let listed = serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned());
+    conn.prepare_cached(
+        "SELECT event_id FROM calendar_event_bodies
+         WHERE event_id IN (SELECT value FROM json_each(?1))",
+    )?
+    .query_map([listed], |row| row.get(0))?
+    .collect()
 }
 
 /// One offered event as its typed columns hold it. Nothing here reads the
@@ -1212,6 +1328,59 @@ pub(crate) const OFFERED_COLUMNS_SQL: &str = concat!(
     " ORDER BY first_day, date, event_id"
 );
 
+/// One held event as a stand-in is made on: its words and typed columns, and
+/// the account it came from. `None` when no row holds that id.
+pub(crate) fn held_event(
+    conn: &Connection,
+    event_id: &str,
+) -> SqlResult<Option<(String, OfferedColumns, Option<String>)>> {
+    conn.prepare_cached(concat!(
+        "SELECT raw, ",
+        typed_columns!(),
+        ", account_ref FROM calendar_event_bodies WHERE event_id = ?1"
+    ))?
+    .query_row([event_id], |row| {
+        let first_day: Option<String> = row.get(2)?;
+        let first_day = first_day.unwrap_or_default();
+        Ok((
+            row.get::<_, String>(0)?,
+            OfferedColumns {
+                event_id: row.get(1)?,
+                last_day: row
+                    .get::<_, Option<String>>(3)?
+                    .unwrap_or_else(|| first_day.clone()),
+                first_day,
+                starts_at: row.get(4)?,
+                for_week: row.get::<_, Option<bool>>(5)?.unwrap_or(false),
+                category: row.get(6)?,
+                sport: row.get(7)?,
+                name: row.get(8)?,
+                plan_name: row.get(9)?,
+                planned_seconds: row.get(10)?,
+                planned_metres: row.get(11)?,
+                load: row.get(12)?,
+                target_seconds: row.get(13)?,
+                target_metres: row.get(14)?,
+                target_load: row.get(15)?,
+                availability: row.get(16)?,
+                paired_ref: row.get(17)?,
+            },
+            row.get(19)?,
+        ))
+    })
+    .optional()
+}
+
+/// The offered events among a list of ids, read from their columns.
+const OFFERED_COLUMNS_IDS_SQL: &str = concat!(
+    "SELECT ",
+    typed_columns!(),
+    " FROM calendar_event_bodies
+     WHERE event_id IN (SELECT value FROM json_each(:ids)) AND ",
+    offered!(),
+    " ORDER BY first_day, date, event_id"
+);
+
 /// The first offered race on a day or later. The category list repeats the
 /// marker index's own, so the planner can take that index.
 pub(crate) const OFFERED_NEXT_RACE_SQL: &str = concat!(
@@ -1239,6 +1408,50 @@ impl Offer {
             .query_map(
                 named_params! {
                     ":first": first, ":last": last,
+                    ":account": self.account, ":today": self.today, ":before": self.before,
+                },
+                |row| {
+                    let first_day: String = row.get(1)?;
+                    Ok(OfferedColumns {
+                        event_id: row.get(0)?,
+                        last_day: row
+                            .get::<_, Option<String>>(2)?
+                            .unwrap_or_else(|| first_day.clone()),
+                        first_day,
+                        starts_at: row.get(3)?,
+                        for_week: row.get::<_, Option<bool>>(4)?.unwrap_or(false),
+                        category: row.get(5)?,
+                        sport: row.get(6)?,
+                        name: row.get(7)?,
+                        plan_name: row.get(8)?,
+                        planned_seconds: row.get(9)?,
+                        planned_metres: row.get(10)?,
+                        load: row.get(11)?,
+                        target_seconds: row.get(12)?,
+                        target_metres: row.get(13)?,
+                        target_load: row.get(14)?,
+                        availability: row.get(15)?,
+                        paired_ref: row.get(16)?,
+                    })
+                },
+            )?
+            .collect()
+    }
+
+    /// The offered events among `ids`, read from their columns alone.
+    pub(crate) fn columns_of_ids(
+        &self,
+        conn: &Connection,
+        ids: &[String],
+    ) -> SqlResult<Vec<OfferedColumns>> {
+        if ids.is_empty() {
+            return Ok(Vec::new());
+        }
+        let listed = serde_json::to_string(ids).unwrap_or_else(|_| "[]".to_owned());
+        conn.prepare_cached(OFFERED_COLUMNS_IDS_SQL)?
+            .query_map(
+                named_params! {
+                    ":ids": listed,
                     ":account": self.account, ":today": self.today, ":before": self.before,
                 },
                 |row| {

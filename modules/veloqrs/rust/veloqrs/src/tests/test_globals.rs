@@ -209,6 +209,8 @@ pub(crate) fn serial_global_state() -> SerialGuard {
     crate::persistence::suspension::reset();
     crate::remote::import::reset_for_test();
     crate::remote::export::reset_for_test();
+    // A documents directory the last holder handed over names its own TempDir, now gone.
+    crate::net::upload_recording::set_files_root("");
     *SERIAL_HOLDER.lock_recover() = Some(current().id());
     SerialGuard(guard, mode)
 }

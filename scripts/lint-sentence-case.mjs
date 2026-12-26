@@ -63,6 +63,9 @@ const PROPER_WORDS = new Set([
   'Hindu',
   'Judo',
   'McGill',
+  // A button the copy points at, and a weekday.
+  'Monday',
+  'Next',
   'Nextcloud',
   'OAuth',
   'OpenStreetMap',

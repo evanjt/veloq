@@ -3,7 +3,7 @@ title: El mapa
 description: Todas las actividades en un solo mapa, sus filtros y capas, qué hace un toque y qué pasa bajo un punto.
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ Cada actividad es un punto del color de su deporte, así que una vuelta a pie y 
 
 La hoja de abajo tiene dos alturas. Bajada, muestra fichas de deporte con conteos, el periodo y una línea de conteo. Subida, con **{{label mapScreen.showFilters}}**, añade una búsqueda por nombre y deslizadores de fecha, distancia, duración y desnivel. Un deslizador mueve el filtro cuando sueltas el control. **{{label mapScreen.applyFilterToHeatmap}}** define si el filtro también acota el mapa de calor. Activado, el mapa de calor muestra solo las actividades que el filtro conserva. Desactivado, el mapa de calor muestra toda la biblioteca mientras los puntos y recorridos siguen el filtro. El interruptor aparece atenuado, con el motivo, mientras el mapa de calor está desactivado en Ajustes u oculto en **{{label maps.layers}}**.
 
+Con la coincidencia de rutas activada y una ruta o sección en la biblioteca, la fila del periodo termina con **{{label settings.routesAndSections}}**, que abre la lista de Rutas.
+
 - **Periodo:** todo el tiempo, este año, seis meses, tres meses, un mes, una semana.
 - **Fecha:** un rango de días a medida, que el botón de periodo pasa a nombrar. Elegir un periodo otra vez lo reemplaza.
 - **Distancia y duración:** un extremo bajo y uno alto, que abarcan lo más corto y lo más largo de los deportes elegidos. La distancia va en millas con unidades imperiales.
@@ -43,13 +45,13 @@ La línea de conteo se lee como "40 actividades · 38 en el mapa". Tócala para 
 
 ## Capas
 
-**{{label maps.layers}}** activa o desactiva 3D, Actividades, Secciones, Mapa de calor y Rutas, cada una con una leyenda de lo que significan sus colores. También contiene **{{label maps.fitAll}}**. Las rutas empiezan desactivadas. Las actividades, el mapa de calor y las rutas se recuerdan entre visitas. Las secciones y el 3D no.
+**{{label maps.layers}}** se abre con Claro, Oscuro y Satélite lado a lado, y un toque fija el estilo de mapa que quieres. Satélite aparece en gris sin conexión. Debajo activa o desactiva el terreno 3D, Actividades, Secciones, Mapa de calor y Rutas, cada una con una leyenda de lo que significan sus colores. También contiene **{{label maps.fitAll}}**. Las rutas empiezan desactivadas. Las actividades, el mapa de calor y las rutas se recuerdan entre visitas. Las secciones y el 3D no.
 
 {{walk map-layers}}
 
 Las secciones se activan solas cuando acercas mucho el zoom y se desactivan cuando lo alejas, hasta que las cambies tú. Necesitan la coincidencia de rutas activada.
 
-Los otros botones redondos cambian el estilo del mapa, saltan una vez a donde estás y enderezan un mapa girado. El 3D inclina el mapa que estás mirando.
+Los otros botones redondos saltan una vez a donde estás y enderezan un mapa girado. El terreno 3D inclina el mapa que estás mirando.
 
 ## Tocar el mapa
 

@@ -3,7 +3,7 @@ title: 休息与杠铃片
 description: 力量训练实时记录里休息时间是怎么选定和计时的，忘了结束的训练是怎么发现的，以及 Veloq 怎么为一个重量选杠铃片。
 sidebar:
   order: 3
-translatedFrom: b6750f9dd683871969b37c635bfd57b7225698ce
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -12,12 +12,12 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -59,7 +59,7 @@ claims:
 
 ### 忘了结束的训练
 
-如果从开始、最后一次勾选的组、休息开始这三者中最晚的那一个算起，过了 {{fact recording.forgottenHours}} 小时，Veloq 会问 **{{label strength.recorder.forgottenTitle}}**（双大括号代表它写出的时间），这样一个一直开着的训练就不会录下一整天。
+如果从开始、最后一次勾选的组、休息开始这三者中最晚的那一个算起，过了 {{fact recording.forgottenHours}} 小时，Veloq 会在那个最晚的时刻停止训练，这样一个一直开着的训练就不会录下一整天。它会在那个时刻之后 {{fact recording.assumedSaveHours}} 小时自动保存，但在它的回顾页显示时绝不会保存。
 
 ### 休息提醒
 

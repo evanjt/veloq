@@ -32,6 +32,7 @@ import { ActivityMapPreview } from './ActivityMapPreview';
 import type { PreviewTrack } from '@/features/home';
 import { ActivityCardContextMenu } from './ActivityCardContextMenu';
 import { ActivitySyncFailureChip } from './ActivitySyncFailure';
+import { ActivityWatchQuestionBadge } from './ActivityWatchQuestionBadge';
 import { ActivityStubAction } from './ActivityStubAction';
 import { useCardSourceName } from './ActivityProvenance';
 import { useRetryActivitySync } from '../hooks/useRetryActivitySync';
@@ -376,6 +377,13 @@ export const ActivityCard = React.memo(
         onRetry={retrySync}
       />
     ) : null;
+    const watchQuestionBadge = (
+      <ActivityWatchQuestionBadge
+        activityId={activity.id}
+        name={activity.name}
+        open={!!activity.watchQuestionOpen}
+      />
+    );
 
     // Compact card for activities without GPS data
     if (!hasGpsData) {
@@ -421,6 +429,7 @@ export const ActivityCard = React.memo(
                       {dateLine}
                     </FitText>
                     {syncFailureChip}
+                    {watchQuestionBadge}
                   </View>
                 </Stack>
 
@@ -534,6 +543,7 @@ export const ActivityCard = React.memo(
               {dateLine}
             </FitText>
             {syncFailureChip}
+            {watchQuestionBadge}
           </View>
           {largeText ? null : routeChip}
         </Stack>

@@ -3,10 +3,12 @@ title: La pantalla de Ajustes, fila por fila
 description: Dónde está cada ajuste en la pestaña Ajustes, qué filas aparecen solo a veces y qué son las opciones de Pantalla, Mapas y Almacenamiento.
 sidebar:
   order: 3
-translatedFrom: 9970d967eac7cc61a8a2d96e681d1d9ac66fa035
+translatedFrom: 25c1ca6b7e04871e728c1b0287f81305fd1a1a02
 claims:
   - says: The Settings tab is an account row, then the groups Appearance, Data and recording, Library and backup, Support, About and Developer, then the version line.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#SettingsScreenContent
+  - says: The Training plan page holds the plan reminder and, with an intervals.icu account, the Keep my plan in step switch.
+    proof: src/features/settings/components/PlanSettingsPage.tsx
   - says: The Activity history row shows only while an intervals.icu source is connected.
     proof: src/shared/app/historyRange.ts#useHistoryRangeOffered
   - says: Display holds appearance, units, form, primary sport and language.
@@ -30,11 +32,11 @@ Arriba, la fila **{{label settings.account}}**, que abre tu cuenta. Una fila sin
 | Grupo | Filas |
 |---|---|
 | {{label settings.groupShows}} | {{label settings.display}}, {{label settings.maps}}, {{label settings.summaryCard}}, y **{{label layout.editScreens}}**, una fila que lista cada pantalla que puedes ordenar |
-| {{label settings.groupCollects}} | {{label settings.activityHistory}} (a veces), {{label thresholds.title}}, {{label recording.settings}}, {{label sensors.title}}, {{label notifications.settings.title}} |
+| {{label settings.groupCollects}} | {{label settings.activityHistory}} (a veces), {{label thresholds.title}}, {{label planReminder.pageTitle}}, {{label recording.settings}}, {{label sensors.title}}, {{label notifications.settings.title}} |
 | {{label settings.groupKeeps}} | {{label settings.routesAndSections}}, {{label backup.title}}, {{label remoteLink.title}}, {{label importCollection.title}}, {{label settings.storage}} |
 | {{label settings.support}} | {{label support.review}}, {{label support.forum}}, y, cuando se ofrecen, {{label support.tipTitle}} y un enlace para suscribirte a intervals.icu |
 | {{label settings.groupAbout}} | {{label settings.appTour}}, {{label settings.releaseNotes}}, {{label about.title}} |
-| {{label about.developer}} | {{label experimental.title}}, {{label support.shareCrashLog}}, {{label support.viewCrashLog}}, y con el modo de depuración desbloqueado, el interruptor {{label settings.debugMode}}, y el panel de desarrollador una vez activado |
+| {{label about.developer}} | {{label experimental.title}}, {{label support.viewCrashLog}}, y con el modo de depuración desbloqueado, el interruptor {{label settings.debugMode}}, y el panel de desarrollador una vez activado |
 
 Bajo los grupos, la línea de versión. {{fact debug.unlockTaps}} toques sobre ella, cada uno a menos de {{fact debug.unlockSeconds}} segundos del anterior, desbloquean el interruptor **{{label settings.debugMode}}**. Activar el modo de depuración añade el panel de desarrollador y diagnósticos en las páginas de actividad, sección y ruta.
 
@@ -47,6 +49,10 @@ La fila **Backup & restore** lleva una nota en lugar de una fecha mientras las c
 ## {{label settings.maps}}
 
 **{{label settings.terrain3D}}** es Desactivado, Inteligente o Siempre. Inteligente dibuja en 3D las tarjetas del feed y los mapas de actividad cuando el punto más bajo y el más alto de una ruta distan {{fact maps.smartReliefMetres}} m o más. **{{label settings.defaultStyle}}** elige el mapa base, y **{{label settings.smartFallback}}** dice a qué recurre un estilo satelital inteligente donde hay poca imagen. **{{label settings.customiseByActivity}}** fija un estilo de mapa para cada tipo de actividad. El mapa de calor y la lista de actividades ocultas de él también están aquí, y desactivar el mapa de calor borra sus teselas.
+
+## {{label planReminder.pageTitle}}
+
+La página contiene el recordatorio del plan, **{{label planReminder.switch}}**, desactivado hasta que lo actives. Cada mañana nombra las sesiones y carreras del día, no dice nada en un día vacío, y el teléfono guarda 14 días de avisos, así que se detienen si no abres Veloq durante 14 días. Con una cuenta de intervals.icu también tiene un grupo **{{label planExchange.group}}** con **{{label planExchange.switch}}**, desactivado hasta que lo actives, y debajo una línea que dice cuándo envió por última vez y cuántas entradas esperan. Una línea de relojes dice a qué relojes envía intervals.icu los entrenamientos. Lo que envía el interruptor, los dos permisos que pide y lo que hace desactivarlo están en [intercambiar planes](../../../sources/exchanging-plans/).
 
 ## {{label settings.storage}}
 

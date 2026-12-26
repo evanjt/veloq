@@ -43,7 +43,7 @@ const BAR_MAX_WIDTH = 24;
 /** The surface gap left between neighbouring bars. */
 export const BAR_GAP = stroke.two;
 /** The radius of a bar's rounded ends, on every bar chart. */
-export const BAR_RADIUS = layout.borderRadiusXs;
+const BAR_RADIUS = layout.borderRadiusXs;
 const BAR_MIN_WIDTH = stroke.one;
 
 /**

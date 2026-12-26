@@ -138,11 +138,12 @@ impl PersistentEngine {
     /// Evict specific activity IDs from the processed set (DB + in memory) so a
     /// GPS mutation forces the next detect to re-analyse just those activities,
     /// leaving the rest processed. Every id is recorded with an epoch, processed
-    /// or not (see `evicted_since_spawn`), and it leaves the evidence cache alone when no id was
-    /// processed or folded into it, since a cut made without that activity
-    /// cannot be stale for it. Mirrors `clear_processed_activity_ids`: the in-memory set
-    /// is only mutated when the DB delete commits, so memory can't disagree with
-    /// disk after a failed write.
+    /// or not (see `evicted_since_spawn`). Each id the evidence cache folded is
+    /// taken out of it, and only the cluster it was in owes a cut; the rest of
+    /// the cache stays folded. The activities stay in the library, so the debt
+    /// waits for their tracks to return to the pool. Mirrors
+    /// `clear_processed_activity_ids`: memory is only changed when the writes
+    /// commit, so it can't disagree with disk after a failed write.
     pub(crate) fn evict_processed_activity_ids(&mut self, activity_ids: &[String]) {
         if activity_ids.is_empty() {
             return;
@@ -150,45 +151,111 @@ impl PersistentEngine {
         // Recorded for every id, processed or not: a detection folding off the
         // lock read these ids' tracks and clocks before this store, and its
         // apply must not take them in as detected.
+        self.record_evictions(activity_ids);
+        if let Err(e) = crate::persistence::begin_write_txn(&self.db) {
+            log::warn!("veloqrs: processed-id eviction begin failed: {e:?}");
+            return;
+        }
+        let eviction = match self.write_eviction(activity_ids) {
+            Ok(eviction) => eviction,
+            Err(e) => {
+                crate::persistence::rollback_write_txn(&self.db);
+                log::warn!("veloqrs: processed-id eviction failed; in-memory set left intact: {e}");
+                return;
+            }
+        };
+        if let Err(e) = crate::persistence::commit_write_txn(&self.db) {
+            log::warn!("veloqrs: processed-id eviction failed; in-memory set left intact: {e}");
+            return;
+        }
+        self.publish_eviction(eviction, true);
+    }
+
+    /// Record that `activity_ids` were evicted at a new epoch, so a detection
+    /// that spawned before it does not apply them as detected.
+    pub(crate) fn record_evictions(&mut self, activity_ids: &[String]) {
         self.eviction_epoch += 1;
         for id in activity_ids {
             self.evicted_at.insert(id.clone(), self.eviction_epoch);
         }
-        let touches_cache = activity_ids.iter().any(|id| {
+    }
+
+    /// Write an eviction's rows in the transaction the caller holds open, and
+    /// return what memory takes on once it commits.
+    ///
+    /// The rows are the processed row of each id and, when the evidence cache
+    /// folded one of them, the stored cache without it: the cluster it was in
+    /// keeps the members it has left, split where they no longer connect, and
+    /// owes a cut, and every other cluster keeps its own. So a restart before
+    /// the next detect still knows the debt. A row that cannot be written is
+    /// deleted rather than left naming the ids.
+    ///
+    /// Memory is left as it was, so a caller whose transaction rolls back has
+    /// nothing to undo; [`Self::publish_eviction`] takes the change on after
+    /// the commit.
+    pub(crate) fn write_eviction(&mut self, activity_ids: &[String]) -> SqlResult<Eviction> {
+        {
+            let mut stmt = self
+                .db
+                .prepare("DELETE FROM processed_activities WHERE activity_id = ?")?;
+            for id in activity_ids {
+                stmt.execute(params![id])?;
+            }
+        }
+        let mut eviction = Eviction {
+            ids: activity_ids.to_vec(),
+            taken: Vec::new(),
+            cache: None,
+        };
+        // An id neither processed nor folded in memory has no cluster in the
+        // cache, so the stored cache is not decoded to look for it.
+        let may_be_folded = activity_ids.iter().any(|id| {
             self.processed_activity_ids.contains(id) || self.cache_folded_ids.contains(id)
         });
-        let tx = match crate::persistence::WriteTxn::begin(&self.db) {
-            Ok(tx) => tx,
-            Err(e) => {
-                log::warn!("veloqrs: processed-id eviction begin failed: {e:?}");
-                return;
-            }
-        };
-        let mut ok = true;
-        match tx.prepare("DELETE FROM processed_activities WHERE activity_id = ?") {
-            Ok(mut stmt) => {
-                for id in activity_ids {
-                    if stmt.execute(params![id]).is_err() {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-            Err(_) => ok = false,
+        if !may_be_folded {
+            return Ok(eviction);
         }
-        if ok && tx.commit().is_ok() {
-            for id in activity_ids {
-                self.processed_activity_ids.remove(id);
-            }
-            // A mutated activity's cluster in the evidence cache is now stale and
-            // the cache cannot drop one member surgically, so clear the whole
-            // cache; the next detect cold-rebatches the correct pool. An id the
-            // cache never folded has no cluster in it, so the cache stays.
-            if touches_cache {
-                self.invalidate_evidence_cache();
-            }
-        } else {
-            log::warn!("veloqrs: processed-id eviction failed; in-memory set left intact");
+        let (cache, folded) = self.evidence_cache();
+        let taken: Vec<String> = activity_ids
+            .iter()
+            .filter(|id| folded.contains(*id))
+            .cloned()
+            .collect();
+        if taken.is_empty() {
+            return Ok(eviction);
+        }
+        let mut cache = cache.clone();
+        let mut folded = folded.clone();
+        for id in &taken {
+            cache.remove_activity(id);
+            folded.remove(id);
+        }
+        let current = self.persist_evidence_blob(&cache, &folded);
+        if !current {
+            super::detection::delete_evidence_rows(&self.db)?;
+        }
+        eviction.taken = taken;
+        eviction.cache = Some((Arc::new(cache), Arc::new(folded), current));
+        Ok(eviction)
+    }
+
+    /// Take on in memory what [`Self::write_eviction`] wrote: the ids leave the
+    /// processed set, and the evidence cache and its folded shadow become the
+    /// ones without them. `returns` says the activities stay in the library
+    /// with a replaced track or clock, so the cut their old cluster owes waits
+    /// for the detect that folds them again.
+    pub(crate) fn publish_eviction(&mut self, eviction: Eviction, returns: bool) {
+        for id in &eviction.ids {
+            self.processed_activity_ids.remove(id);
+        }
+        if let Some((cache, folded, current)) = eviction.cache {
+            self.section_evidence_cache = cache;
+            self.cache_folded_ids = folded;
+            self.evidence_cache_restored = true;
+            self.evidence_row_current = current;
+        }
+        if returns {
+            self.cache_returns_owed.extend(eviction.taken);
         }
     }
 }

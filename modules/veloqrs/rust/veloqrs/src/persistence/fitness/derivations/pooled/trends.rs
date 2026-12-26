@@ -47,6 +47,48 @@ pub fn period_stats(conn: &Connection, start_ts: i64, end_ts: i64) -> crate::Ffi
     })
 }
 
+/// A date range's totals over the sport families chosen, every sport when none
+/// is. A sport belongs to the family `FfiSportFamily::of` names for it.
+pub(crate) fn try_period_stats_in(
+    conn: &Connection,
+    start_ts: i64,
+    end_ts: i64,
+    families: &[crate::FfiSportFamily],
+) -> SqlResult<crate::FfiPeriodStats> {
+    if families.is_empty() {
+        return try_period_stats(conn, start_ts, end_ts);
+    }
+    let mut stmt = conn.prepare(
+        "SELECT sport_type, COUNT(*), COALESCE(SUM(moving_time), 0),
+                COALESCE(SUM(distance), 0), COALESCE(SUM(training_load), 0),
+                COALESCE(SUM(training_load IS NULL), 0)
+         FROM activity_metrics WHERE date BETWEEN ?1 AND ?2 GROUP BY sport_type",
+    )?;
+    let mut total = crate::FfiPeriodStats::default();
+    let rows = stmt.query_map(params![start_ts, end_ts], |row| {
+        Ok((
+            row.get::<_, String>(0)?,
+            row.get::<_, i64>(1)? as u32,
+            row.get::<_, f64>(2)?,
+            row.get::<_, f64>(3)?,
+            row.get::<_, f64>(4)?,
+            row.get::<_, i64>(5)? as u32,
+        ))
+    })?;
+    for row in rows {
+        let (sport, count, duration, distance, tss, loadless) = row?;
+        if !families.contains(&crate::FfiSportFamily::of(&sport)) {
+            continue;
+        }
+        total.count += count;
+        total.total_duration += duration;
+        total.total_distance += distance;
+        total.total_tss += tss;
+        total.loadless_count += loadless;
+    }
+    Ok(total)
+}
+
 /// The totals of `[start_ts, end_ts)`, for windows that tile a span.
 ///
 /// `activity_metrics.date` is whole seconds and one window's end is the

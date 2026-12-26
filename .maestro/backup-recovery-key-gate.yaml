@@ -2,7 +2,8 @@
 # Turning automatic backup on, with no recovery key saved, opens the recovery
 # key screen and writes nothing. A backup carrier holds no end-to-end
 # encryption of its own, so nothing leaves the phone until the athlete has
-# saved the key and typed part of it back. Back Up Now waits on it the same way.
+# saved the key and typed part of it back. While the key is unsaved the status row
+# leads with Save recovery key in place of Back up now, and it opens the same screen.
 #
 # On a phone with a screen lock the key screen asks the device lock first,
 # and the flow cancels that prompt rather than answer it, which leaves the key
@@ -55,7 +56,7 @@ tags:
 
 - extendedWaitUntil:
     visible:
-      id: "backup-recovery-key-consequence"
+      id: "backup-paused-for-key"
     timeout: 10000
 
 - assertNotVisible:
@@ -63,12 +64,15 @@ tags:
 
 - scrollUntilVisible:
     element:
-      id: "backup-now-button"
+      id: "backup-save-key-button"
     direction: DOWN
     centerElement: true
 
-- tapOn:
+- assertNotVisible:
     id: "backup-now-button"
+
+- tapOn:
+    id: "backup-save-key-button"
 
 - runFlow:
     file: helpers/pass-device-lock-prompt.yaml
@@ -86,7 +90,7 @@ tags:
 
 - extendedWaitUntil:
     visible:
-      id: "backup-recovery-key-consequence"
+      id: "backup-paused-for-key"
     timeout: 10000
 
 - assertNotVisible:

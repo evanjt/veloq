@@ -20,6 +20,7 @@ const SCRIPTS = [
   'scripts/lib/build-record-ios.js',
   'scripts/lib/ios-surface.js',
   'scripts/lib/build-stamp.js',
+  'scripts/lib/dex-usb-calls.js',
   'scripts/compute-source-hash.js',
   'scripts/lint-android-bundle.mjs',
   'scripts/lib/guardArgs.mjs',

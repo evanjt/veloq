@@ -746,7 +746,12 @@ mod rederive {
         DECODED_AT_WRITE.with(|n| n.set(0));
         let keys = batch_keys(&engine.db, "", 5);
         let ahead = decode_ahead(&engine.db, &keys);
-        let pass = rederive_keys(&mut engine, keys, ahead);
+        let pass = rederive_keys(
+            &mut engine,
+            keys,
+            ahead,
+            &crate::persistence::job_runs::RunKey::mint(),
+        );
         assert_eq!(pass.changed, vec![ride.key.clone()]);
         assert_eq!(DECODED_AT_WRITE.with(|n| n.get()), 0);
         assert!(series_of(&engine, &ride.key, "heartrate").is_some());
@@ -761,7 +766,12 @@ mod rederive {
                 [&ride.key],
             )
             .unwrap();
-        rederive_keys(&mut engine, keys, ahead);
+        rederive_keys(
+            &mut engine,
+            keys,
+            ahead,
+            &crate::persistence::job_runs::RunKey::mint(),
+        );
         assert_eq!(DECODED_AT_WRITE.with(|n| n.get()), 1);
     }
 

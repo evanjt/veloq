@@ -3,7 +3,7 @@ title: Un recorrido por Connect
 description: El marco de la página de Connect, las páginas que tiene, lo que puede hacer que el teléfono no y lo que solo existe en el teléfono.
 sidebar:
   order: 3
-translatedFrom: 76f644718525a3553f20af2c3c4cc2dc2856e4fc
+translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -39,7 +39,7 @@ Cada página, filtro y selección está en la dirección, así que Atrás funcio
 - **Compare** pone dos o más actividades, secciones o ejercicios sobre un mismo conjunto de ejes.
 - **Fitness, Volume, Curves, Zones y Periods** toman un rango de fechas y lo dibujan más grande de lo que cabe en un teléfono. Periods pone dos rangos lado a lado.
 - **Explore** representa cualquier cifra frente a cualquier otra y ajusta una línea. [Las páginas de análisis](../advanced/the-analysis-pages/) explican cómo.
-- **Sections** y **Routes** tienen las listas y la edición, y el [laboratorio de detección](../advanced/the-detection-lab/) prueba ajustes de secciones en un mapa antes de que los conserves.
+- **Sections** y **Routes** tienen las listas y la edición. La página de una sección guarda su historial bajo la pestaña {{label connectPage.sections.history}}, y la de una ruta termina con el suyo, una página a la vez. Una sección que ya no existe sigue mostrando su historial, y el enlace de cambio de una actividad lo abre en esa entrada. El [laboratorio de detección](../advanced/the-detection-lab/) prueba ajustes de secciones en un mapa antes de que los conserves.
 - **Workouts** crea un entrenamiento de fuerza guardado con un teclado.
 
 Las vistas que guardas se conservan en el teléfono, así que todos los navegadores vinculados las ven.
@@ -51,6 +51,10 @@ Cada gráfico tiene un menú para verlo como tabla, guardar el CSV o guardar una
 ## Cambiar cosas
 
 Las ediciones hechas aquí se hacen en el teléfono. Cuando un cambio se puede deshacer, su aviso ofrece deshacer, y `Ctrl Z` deshace el último. Un cambio necesita el teléfono: si Veloq no está abierto y delante de ti, la página lo dice y espera. Leer funciona sin él.
+
+## Trabajos en segundo plano
+
+Library lista cada trabajo que ejecuta el teléfono, bajo su grupo. Cada fila muestra el estado del trabajo, qué espera y su última ejecución. Un ordenador que vinculaste con permiso de edición también recibe los botones que el teléfono ofrece para ese trabajo, como Pause y Run now. Cancelar una copia de seguridad o una ejecución de secciones pregunta primero, igual que en el teléfono. Un ordenador vinculado en solo lectura ve la lista y ningún botón.
 
 ## Lo que se queda en el teléfono
 

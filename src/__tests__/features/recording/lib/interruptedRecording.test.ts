@@ -2,8 +2,11 @@ import { initialiseI18n } from '@/i18n';
 import {
   backupMovingMs,
   batteryLineShows,
+  getInterruptedOffer,
   interruptedRecordingMessage,
   promptInterruptedRecording,
+  withdrawInterruptedOffer,
+  type InterruptedOffer,
 } from '@/features/recording/lib/interruptedRecording';
 import { formatDateTime } from '@/shared/format/format';
 import type { RecordingBackup } from '@/features/recording/types';
@@ -104,18 +107,11 @@ const twoHourRide: RecordingBackup = {
   savedAt: START + 2 * 3_600_000,
 };
 
-type AlertButton = { text?: string; style?: string; onPress?: () => unknown };
-
-type AlertOptions = { cancelable?: boolean; onDismiss?: () => void };
-
-function lastAlert(): { body: string; buttons: AlertButton[]; options?: AlertOptions } {
-  const calls = (Alert.alert as jest.Mock).mock.calls;
-  const [, body, buttons, options] = calls[calls.length - 1];
-  return { body, buttons, options };
-}
-
-function resumeButton(): AlertButton | undefined {
-  return lastAlert().buttons.find((b) => b.style !== 'destructive' && b.style !== 'cancel');
+/** The card the Record screen draws, which the prompt must have offered. */
+function offered(): InterruptedOffer {
+  const offer = getInterruptedOffer();
+  expect(offer).not.toBeNull();
+  return offer as InterruptedOffer;
 }
 
 /**
@@ -201,11 +197,11 @@ describe('batteryLineShows', () => {
  * Scenario: the record screen opens after an app kill left a ride in the
  * crash backup.
  *
- * Expected behaviour: the resume prompt names the ride from the backup it
- * loaded, Discard deletes that backup and Resume restores it. Later, Android
- * back and a scrim tap leave the backup and its notice for the next launch. A
- * file that cannot be read raises nothing and is left where it is, and a
- * session already in memory is never offered its own backup.
+ * Expected behaviour: the ride is offered back as a card on the screen, never a
+ * dialog. The card names the ride from the backup it loaded, Discard deletes
+ * that backup and Resume restores it. Later leaves the backup and its notice for
+ * the next visit. A file that cannot be read offers nothing and is left where it
+ * is, and a session already in memory is never offered its own backup.
  */
 describe('interruptedRecordingPrompt', () => {
   beforeAll(async () => {
@@ -216,6 +212,7 @@ describe('interruptedRecordingPrompt', () => {
     jest.clearAllMocks();
     jest.spyOn(Alert, 'alert').mockImplementation(() => {});
     useRecordingStore.getState().reset();
+    withdrawInterruptedOffer();
     useAuthStore.setState({ athleteId: 'i1', isAuthenticated: true });
     mockLoadBackup.mockResolvedValue(twoHourRide);
     mockLibraryHolds.mockReturnValue(false);
@@ -225,10 +222,10 @@ describe('interruptedRecordingPrompt', () => {
     it('does not disclose a backup while signed out or to another athlete', async () => {
       useAuthStore.setState({ athleteId: null, isAuthenticated: false });
       await promptInterruptedRecording();
-      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).toBeNull();
       useAuthStore.setState({ athleteId: 'i2', isAuthenticated: true });
       await promptInterruptedRecording();
-      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).toBeNull();
     });
 
     it('does not show a backup if the account changes while it loads', async () => {
@@ -242,7 +239,7 @@ describe('interruptedRecordingPrompt', () => {
       useAuthStore.setState({ athleteId: 'i2', isAuthenticated: true });
       finish(twoHourRide);
       await prompt;
-      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).toBeNull();
     });
 
     it('does not show a stale backup after a new ride starts while it loads', async () => {
@@ -256,48 +253,52 @@ describe('interruptedRecordingPrompt', () => {
       useRecordingStore.getState().startRecording('Ride', 'gps');
       finish(twoHourRide);
       await prompt;
-      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).toBeNull();
     });
 
-    it('does not discard or resume after the account changes with the alert open', async () => {
+    it('raises no dialog: the ride is offered as a card', async () => {
       await promptInterruptedRecording();
-      const buttons = lastAlert().buttons;
+
+      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).not.toBeNull();
+    });
+
+    it('does not discard or resume after the account changes with the card shown', async () => {
+      await promptInterruptedRecording();
+      const offer = offered();
       useAuthStore.setState({ athleteId: 'i2', isAuthenticated: true });
-      buttons.find((b) => b.style === 'destructive')?.onPress?.();
-      await buttons.find((b) => b.style === undefined)?.onPress?.();
+      offer.discard();
+      await offer.resume();
       expect(mockClearBackup).not.toHaveBeenCalled();
       expect(mockResume).not.toHaveBeenCalled();
     });
 
-    it('does not discard a new ride started while the alert is open', async () => {
+    it('does not discard a new ride started while the card is shown', async () => {
       await promptInterruptedRecording();
-      const buttons = lastAlert().buttons;
+      const offer = offered();
       useRecordingStore.getState().startRecording('Ride', 'gps');
-      buttons.find((b) => b.style === 'destructive')?.onPress?.();
+      offer.discard();
       expect(mockClearBackup).not.toHaveBeenCalled();
     });
     it('names the ride it loaded', async () => {
       await promptInterruptedRecording();
 
-      expect(lastAlert().body).toContain('2:00:00');
+      expect(offered().message).toContain('2:00:00');
     });
 
-    it('deletes the backup on Discard', async () => {
+    it('deletes the backup on Discard, and takes the card down', async () => {
       await promptInterruptedRecording();
 
-      lastAlert()
-        .buttons.find((b) => b.style === 'destructive')
-        ?.onPress?.();
+      offered().discard();
 
       expect(mockClearBackup).toHaveBeenCalledTimes(1);
+      expect(getInterruptedOffer()).toBeNull();
     });
 
     it('takes down the stopped-recording notice with the ride on Discard', async () => {
       await promptInterruptedRecording();
 
-      lastAlert()
-        .buttons.find((b) => b.style === 'destructive')
-        ?.onPress?.();
+      offered().discard();
 
       expect(mockClearNotice).toHaveBeenCalledTimes(1);
     });
@@ -308,11 +309,11 @@ describe('interruptedRecordingPrompt', () => {
 
       await promptInterruptedRecording();
 
-      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).toBeNull();
       expect(mockClearNotice).toHaveBeenCalledTimes(1);
     });
 
-    it('leaves the notice up while the prompt is only open', async () => {
+    it('leaves the notice up while the card is only shown', async () => {
       await promptInterruptedRecording();
 
       expect(mockClearNotice).not.toHaveBeenCalled();
@@ -322,7 +323,7 @@ describe('interruptedRecordingPrompt', () => {
       mockResume.mockResolvedValue('/recording/Ride');
       await promptInterruptedRecording();
 
-      await resumeButton()?.onPress?.();
+      await offered().resume();
 
       expect(mockClearBackup).not.toHaveBeenCalled();
       expect(mockNavigateTo).toHaveBeenCalledWith('/recording/Ride');
@@ -330,42 +331,25 @@ describe('interruptedRecordingPrompt', () => {
 
     it('keeps the backup and its notice on Later, and offers the ride again next time', async () => {
       await promptInterruptedRecording();
-      const later = lastAlert().buttons.find((b) => b.style === 'cancel');
 
-      expect(later).toBeDefined();
-      await later?.onPress?.();
+      offered().later();
 
+      expect(getInterruptedOffer()).toBeNull();
       expect(mockClearBackup).not.toHaveBeenCalled();
       expect(mockClearNotice).not.toHaveBeenCalled();
       expect(mockResume).not.toHaveBeenCalled();
 
       await promptInterruptedRecording();
 
-      expect(Alert.alert).toHaveBeenCalledTimes(2);
+      expect(offered().message).toContain('2:00:00');
     });
 
-    it('lets Android back and a scrim tap close it the way Later does', async () => {
-      await promptInterruptedRecording();
-      const options = lastAlert().options;
-
-      expect(options?.cancelable).toBe(true);
-      options?.onDismiss?.();
-
-      expect(mockClearBackup).not.toHaveBeenCalled();
-      expect(mockClearNotice).not.toHaveBeenCalled();
-      expect(mockResume).not.toHaveBeenCalled();
-
-      await promptInterruptedRecording();
-
-      expect(Alert.alert).toHaveBeenCalledTimes(2);
-    });
-
-    it('raises nothing for a backup it cannot read, and leaves the file alone', async () => {
+    it('offers nothing for a backup it cannot read, and leaves the file alone', async () => {
       mockLoadBackup.mockResolvedValue(null);
 
       await promptInterruptedRecording();
 
-      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).toBeNull();
       expect(mockClearBackup).not.toHaveBeenCalled();
     });
 
@@ -375,7 +359,7 @@ describe('interruptedRecordingPrompt', () => {
       await promptInterruptedRecording();
 
       expect(mockLoadBackup).not.toHaveBeenCalled();
-      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).toBeNull();
     });
   });
 });

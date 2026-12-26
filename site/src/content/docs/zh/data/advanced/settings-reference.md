@@ -3,10 +3,12 @@ title: 设置界面，逐行说明
 description: 每项设置在设置标签页的哪里，哪些行只在有时才出现，以及显示、地图和存储里的各个选项是什么。
 sidebar:
   order: 3
-translatedFrom: 9970d967eac7cc61a8a2d96e681d1d9ac66fa035
+translatedFrom: 25c1ca6b7e04871e728c1b0287f81305fd1a1a02
 claims:
   - says: The Settings tab is an account row, then the groups Appearance, Data and recording, Library and backup, Support, About and Developer, then the version line.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#SettingsScreenContent
+  - says: The Training plan page holds the plan reminder and, with an intervals.icu account, the Keep my plan in step switch.
+    proof: src/features/settings/components/PlanSettingsPage.tsx
   - says: The Activity history row shows only while an intervals.icu source is connected.
     proof: src/shared/app/historyRange.ts#useHistoryRangeOffered
   - says: Display holds appearance, units, form, primary sport and language.
@@ -30,11 +32,11 @@ claims:
 | 组 | 行 |
 |---|---|
 | {{label settings.groupShows}} | {{label settings.display}}、{{label settings.maps}}、{{label settings.summaryCard}}，以及 **{{label layout.editScreens}}**，这一行列出每个你能排列的界面 |
-| {{label settings.groupCollects}} | {{label settings.activityHistory}}（有时）、{{label thresholds.title}}、{{label recording.settings}}、{{label sensors.title}}、{{label notifications.settings.title}} |
+| {{label settings.groupCollects}} | {{label settings.activityHistory}}（有时）、{{label thresholds.title}}、{{label planReminder.pageTitle}}、{{label recording.settings}}、{{label sensors.title}}、{{label notifications.settings.title}} |
 | {{label settings.groupKeeps}} | {{label settings.routesAndSections}}、{{label backup.title}}、{{label remoteLink.title}}、{{label importCollection.title}}、{{label settings.storage}} |
 | {{label settings.support}} | {{label support.review}}、{{label support.forum}}，以及提供时的 {{label support.tipTitle}} 和一个订阅 intervals.icu 的链接 |
 | {{label settings.groupAbout}} | {{label settings.appTour}}、{{label settings.releaseNotes}}、{{label about.title}} |
-| {{label about.developer}} | {{label experimental.title}}、{{label support.shareCrashLog}}、{{label support.viewCrashLog}}，解锁调试模式后还有 {{label settings.debugMode}} 开关，打开它之后是开发者仪表盘 |
+| {{label about.developer}} | {{label experimental.title}}、{{label support.viewCrashLog}}，解锁调试模式后还有 {{label settings.debugMode}} 开关，打开它之后是开发者仪表盘 |
 
 这些组下面是版本行。点它 {{fact debug.unlockTaps}} 下，每一下都在上一下之后 {{fact debug.unlockSeconds}} 秒内，就会解锁 **{{label settings.debugMode}}** 开关。打开调试模式会在活动、路段和路线页面上加开发者仪表盘和诊断信息。
 
@@ -51,6 +53,10 @@ claims:
 ## {{label settings.storage}}
 
 **{{label settings.tileCacheLimit}}** 是 {{fact maps.tileBudgetChoicesMb}} MB 里的一个，起始值是 {{fact maps.tileBudgetDefaultMb}}。这里的一兆字节是一百万字节。**{{label settings.clearMapCaches}}** 在有地图缓存可清的时候才显示，它会删掉地图瓦片、热力图瓦片和 3D 预览，用地图时它们会再回来。**{{label settings.clearAllReload}}** 会清掉缓存的活动、轨迹和路线匹配，然后重新下载，演示里用不了。活动和数据流从不按时间删除。
+
+## {{label planReminder.pageTitle}}
+
+这一页放着计划提醒 **{{label planReminder.switch}}**，在你打开之前都是关的。它每天早上列出当天的训练和比赛，空的一天什么也不说，手机里存着 14 天的提醒，所以你 14 天不打开 Veloq，提醒就会停下。有 intervals.icu 账号时，它还有一个 **{{label planExchange.group}}** 分组，里面是 **{{label planExchange.switch}}**，在你打开之前都是关的，下面一行写着它上次发送的时间，以及还有多少条目在等待。一行手表提示会说明 intervals.icu 把训练发给哪些手表。开关发送什么、它请求哪两项权限，以及关掉它会怎样，见[交换计划](../../../sources/exchanging-plans/)。
 
 ## {{label settings.activityHistory}}
 

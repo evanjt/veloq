@@ -3,7 +3,7 @@ title: Lire une section
 description: Ce que veulent dire les temps de la page d'une section, et pourquoi certains sont signalés comme des estimations.
 sidebar:
   order: 3
-translatedFrom: fd27476e682fe477973a2efed1ccaa3277e45433
+translatedFrom: af4f7f3c366cedc5786e211acf7e4d74da480c32
 claims:
   - says: Every pass is timed between two gates, one across the start of the section and one across the end.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A pass that is further from a gate than the matcher's slack has no time and is never ranked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
+  - says: The page says why an end stops where it does from the reason the last detect kept nearest that end, and draws no line for an end with none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ledger_details.rs#end_reasons
 ---
 
 La page d'une section est la liste de chaque fois que tu l'as traversée, mise en ordre.
@@ -33,6 +35,10 @@ Si tu as commencé à enregistrer quelques mètres trop tard ou arrêté quelque
 
 Une activité qui ne s'est jamais assez approchée d'une porte n'a pas de temps. Elle compte quand même comme un passage, mais elle n'est pas classée.
 
+## Où elle commence et où elle s'arrête
+
+Quand beaucoup de tes activités commencent ou s'arrêtent à une extrémité de la section, la page le dit : combien des activités sur ce tronçon y commencent ou s'y arrêtent, et combien continuent, avec la section au-delà à un toucher. Une section ne se termine à un tel endroit que tant que assez de circulation s'arrête là, donc une ligne plus longue peut suivre une fois que davantage de circulation continue. [Comment les sections sont trouvées](../advanced/how-sections-are-found/) explique la règle. Une extrémité sans raison enregistrée n'affiche aucune ligne, comme une section que tu as nommée, épinglée ou dessinée à la main, jusqu'à ce qu'une détection ultérieure en ait gardé une.
+
 ## Meilleurs efforts
 
 La page liste les {{fact sections.bestEfforts}} efforts les plus rapides pour chaque sens. Parcourir une section dans l'autre sens est une liste à part, parce que monter et descendre ne sont pas la même côte.
@@ -44,6 +50,10 @@ La page liste les {{fact sections.bestEfforts}} efforts les plus rapides pour ch
 La tendance dit comment les derniers efforts se comparent aux précédents. Avec six efforts ou plus, elle oppose la médiane des trois derniers à la médiane des trois d'avant. Avec trois à cinq, elle oppose le dernier au premier. Avec moins de trois, elle ne dit rien, car deux points ne font pas une tendance. <!-- figure: the sentence counts efforts, not a constant -->
 
 La page lit les efforts de la période choisie, et la phrase nomme le mois du plus ancien effort comparé, comme « back to December 2025 ». La carte de la section dans Insights remonte de la même façon mais s'arrête à {{fact routes.trendReachDays}} jours avant le dernier effort, si bien qu'une section beaucoup roulée il y a des années et une seule fois ce mois-ci n'est pas déclarée plus rapide sur la foi de ces années.
+
+## Petits retracés
+
+De temps en temps le détecteur retrace la ligne d'une section et le terrain bouge à peine. L'historique ne liste pas chacun de ces retracés. Il en replie une série en une seule ligne atténuée qui donne les dates couvertes, compte les retracés et dit que le terrain est le même. Il ne raconte que les retracés qui ont déplacé le terrain ou une extrémité.
 
 ## Confiance
 

@@ -879,7 +879,8 @@ impl SectionManager {
     /// watch the same first batch is owed again. `now` is epoch seconds. `here_lat` and
     /// `here_lng` are the phone's position in degrees, when the athlete already allows it to be
     /// read: the sections of the area it is in go first. One sync passes the same position to
-    /// every batch.
+    /// every batch. `today` is the local date, `YYYY-MM-DD`: the plan's batches go before any
+    /// section's, and with none the plan is passed over.
     async fn watch_section_batch(
         &self,
         watch_id: String,
@@ -888,13 +889,14 @@ impl SectionManager {
         now: f64,
         here_lat: Option<f64>,
         here_lng: Option<f64>,
+        today: Option<String>,
     ) -> Result<Option<String>, VeloqError> {
         crate::runtime::ASYNC_RUNTIME
             .spawn_blocking(move || {
                 with_engine(|engine| {
                     let choices = crate::persistence::watch_sections::load_choices(&engine.db)
                         .map_err(|e| VeloqError::database(e.to_string()))?;
-                    crate::persistence::watch_sections::next_batch(
+                    crate::persistence::watch_sections::next_sync_batch(
                         &engine.db,
                         &watch_id,
                         &choices,
@@ -902,6 +904,7 @@ impl SectionManager {
                         here_lat.zip(here_lng),
                         crate::ffi_types::int_from_wire(sync),
                         place,
+                        today.as_deref(),
                     )
                     .map(|batch| batch.map(|b| b.to_string()))
                     .map_err(|e| VeloqError::database(e.to_string()))
@@ -911,11 +914,11 @@ impl SectionManager {
             .map_err(|e| VeloqError::database(e.to_string()))?
     }
 
-    /// Record a `held` message from the watch, as it came, and answer how many sections it
+    /// Record a `held` or `daysHeld` message from the watch, as it came, and answer how many it
     /// named. A message that is not one changes nothing and is refused.
     fn watch_section_held(&self, message: String, now: f64) -> Result<u32, VeloqError> {
         with_engine(|engine| {
-            crate::persistence::watch_sections::apply_held_message(
+            crate::persistence::watch_sections::apply_answer(
                 &engine.db,
                 &message,
                 crate::ffi_types::int_from_wire(now),
@@ -952,6 +955,44 @@ impl SectionManager {
             })
             .await
             .map_err(|e| VeloqError::database(e.to_string()))?
+    }
+
+    /// The plan as the watch `watch_id` holds it, from `today` (`YYYY-MM-DD`). Only the watch's own
+    /// answer counts an entry as held.
+    async fn watch_plan(
+        &self,
+        watch_id: String,
+        today: String,
+    ) -> Result<crate::persistence::watch_plan::FfiWatchPlan, VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                with_reader(|conn| {
+                    crate::persistence::watch_plan::plan_view(conn, &watch_id, &today)
+                        .map_err(|e| VeloqError::database(e.to_string()))
+                })?
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+    }
+
+    /// The watch settings with the athlete's choice and whether the watch `watch_id` confirmed it.
+    fn watch_settings(
+        &self,
+        watch_id: String,
+    ) -> Result<Vec<crate::persistence::watch_settings::FfiWatchSetting>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::watch_settings::read(conn, &watch_id)
+                .map_err(|e| VeloqError::database(e.to_string()))
+        })?
+    }
+
+    /// Choose a watch setting: `show_sections`, `buzz_finish` or `buzz_rest`. It is owed to every
+    /// watch until that watch confirms it. Any other key is refused.
+    fn set_watch_setting(&self, key: String, on: bool) -> Result<(), VeloqError> {
+        with_engine(|engine| {
+            crate::persistence::watch_settings::set(&engine.db, &key, on)
+                .map_err(|msg| VeloqError::ParseError { msg })
+        })?
     }
 }
 

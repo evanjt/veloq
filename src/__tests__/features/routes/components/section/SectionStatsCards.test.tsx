@@ -250,7 +250,7 @@ describe('SectionStatsCards', () => {
       });
 
       /**
-       * Scenario: a section ridden over one year, 12 traversals, best 6:30.
+       * Scenario: a section crossed 12 times in one year, best 6:30.
        *
        * Expected behaviour: the calendar's year row adds nothing the card's Peek already says
        * when that year holds every attempt the Peek counts, so no traversal count and no best repeat
@@ -268,7 +268,7 @@ describe('SectionStatsCards', () => {
           const out = JSON.stringify(toJSON());
 
           expect(getByText('2026')).toBeTruthy();
-          expect(out).not.toContain('12 traversals');
+          expect(out).not.toContain('12 times');
           expect(out).not.toContain('6:30');
         });
 
@@ -276,7 +276,7 @@ describe('SectionStatsCards', () => {
           const { toJSON } = await cards(oneYear, 25);
           const out = JSON.stringify(toJSON());
 
-          expect(out).toContain('12 traversals');
+          expect(out).toContain('12 times');
           expect(out).toContain('6:30');
         });
 
@@ -284,8 +284,8 @@ describe('SectionStatsCards', () => {
           const { toJSON } = await cards(twoYears);
           const out = JSON.stringify(toJSON());
 
-          expect(out).toContain('12 traversals');
-          expect(out).toContain('5 traversals');
+          expect(out).toContain('12 times');
+          expect(out).toContain('5 times');
           expect(out).toContain('6:30');
           expect(out).not.toMatch(/activit(y|ies)\b/);
         });

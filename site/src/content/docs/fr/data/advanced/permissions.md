@@ -3,7 +3,7 @@ title: Autorisations
 description: Chaque autorisation que Veloq demande au téléphone, quand il la demande, et ce qu'il fait sans elle.
 sidebar:
   order: 4
-translatedFrom: 5c148f5308cf4f5d0679137d876484fd3e098b12
+translatedFrom: cb12437316414079ad3f8146a965fc3b4d644c1f
 claims:
   - says: Veloq installs on iOS and Android versions from a floor set in the build.
     proof: app.json#deploymentTarget
@@ -11,6 +11,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -42,6 +44,17 @@ Veloq tourne sur {{fact os.iosMin}} et plus récent sur iPhone, et sur Android {
 | Face ID, empreinte ou code PIN | Face ID ou Touch ID, sinon le code | Empreinte ou code PIN | Tu affiches la clé de récupération, ou tu ouvres Veloq avec le verrouillage de l'app activé. Rien n'est demandé sur un téléphone sans verrouillage |
 
 Un iPhone récent peut aussi exiger Face ID pour n'importe quelle app depuis l'écran d'accueil. C'est le verrou du téléphone lui-même, distinct du [verrouillage de l'app](../../../backup-and-privacy/app-lock/) de Veloq.
+
+## intervals.icu
+
+Il s'agit d'une autorisation sur ton compte intervals.icu, pas sur le téléphone. La connexion OAuth demande l'accès en lecture aux activités, au bien-être, au calendrier et aux réglages, et rien d'autre.
+
+| Autorisation | Quand elle est demandée | À quoi elle sert |
+|---|---|---|
+| Écriture des activités | Ton premier enregistrement, ou l'interrupteur ci-dessous | Envoyer un enregistrement, et envoyer les appariements |
+| Écriture du calendrier | L'activation de **{{label planExchange.switch}}** | Envoyer tes propres entrées de plan et leurs modifications |
+
+Les deux sont demandées ensemble, sur une seule page, par l'appui sur l'interrupteur lui-même. Refuser l'écriture du calendrier laisse l'interrupteur désactivé. Refuser l'écriture des activités envoie les entrées et garde les appariements dans Veloq. Une clé d'API personnelle détient déjà les deux et n'affiche aucune page. Voir [échanger les plans](../../../sources/exchanging-plans/).
 
 ## Position
 

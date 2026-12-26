@@ -303,8 +303,6 @@
   },
   "stats": {
     "completeActivitiesHeatmap": "Get out there and do some activities to fill your calendar heatmap",
-    "completeActivitiesHr": "Do some activities with heart rate to see zone distribution",
-    "completeActivitiesPower": "Do some activities with a power meter to see zone distribution",
     "completeActivitiesYearComparison": "Get a few activities in to see year-over-year comparison",
     "completeDecouplingHint": "Do a proper sustained effort with power and HR to see decoupling analysis",
     "completePowerActivities": "Do some power-based activities to see your FTP trend",
@@ -315,7 +313,6 @@
     "noPaceData": "No pace data yet",
     "noPowerData": "No power data yet",
     "noSwimPaceData": "No swim pace data yet",
-    "noZoneData": "No zone data yet",
     "rangeNotDownloaded": "Hasn't come down yet",
     "rangePartlyDownloaded": "Some of this range hasn't come down yet",
     "calendarOlderOwed_one": "{{count}} older activity from this year hasn't come down yet",
@@ -362,5 +359,11 @@
     "latestActivityDescription": "Your latest activity and its route.",
     "insightsEmpty": "Nothing new to report",
     "strengthDescription": "The muscles you've worked, shaded by sets."
+  },
+  "watchImport": {
+    "line": {
+      "preparingSlow": "Still getting ready. Unplug the cable and plug it back in. Also check the watch's USB setting: it needs to be its phone or MTP mode, not mass storage.",
+      "stalled": "The watch stopped answering. Unplug it, plug it back in and give it another go."
+    }
   }
 }

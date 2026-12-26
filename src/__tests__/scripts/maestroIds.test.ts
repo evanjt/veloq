@@ -1,6 +1,7 @@
 /**
  * Scenario: a flow asserts an id a component builds from the id its parent passes it, from a
- * local `const id` template, or one the operating system draws, and the guard called each missing.
+ * local `const id` template, from a card's `blockId`, or one the operating system draws, and the
+ * guard called each missing.
  * Expected behaviour: those ids resolve, including through a component that hands its own id
  * on, and an id nothing builds is still refused.
  */
@@ -18,6 +19,11 @@ const SOURCES = {
   'src/Scanner.tsx':
     'export function Scanner({ testID }) {\n  return <><Notice testID={testID} outcome="x" /><View testID={`${testID}-open`} /></>;\n}\n',
   'src/Screen.tsx': 'export const S = () => <Scanner onClose={() => {}} testID="scan-camera" />;\n',
+  'src/Card.tsx':
+    'export function Card({ blockId }) {\n  return <View testID={blockId}><Text testID={`${blockId}-header`} /></View>;\n}\n',
+  'src/TimeCard.tsx':
+    'export function TimeCard({ blockId }) {\n  return <Card blockId={blockId} title="t" />;\n}\n',
+  'src/PulseChart.tsx': 'export const P = () => <TimeCard blockId="pulse-bands" />;\n',
   'src/Row.tsx':
     'function Row({ entry }) {\n  const id = `job-run-${entry.id}`;\n  return <View testID={id} />;\n}\n',
 };
@@ -32,6 +38,12 @@ function run(ids: string[]) {
 describe('lint-maestro-ids', () => {
   it('resolves an id composed from a passed id, directly and through a hand-on', () => {
     const result = run(['scan-camera-open', 'scan-camera-allow']);
+    expect(result.output).not.toContain('does not render');
+    expect(result.status).toBe(0);
+  });
+
+  it('resolves a card id given as a blockId, through a component that hands it on', () => {
+    const result = run(['pulse-bands', 'pulse-bands-header']);
     expect(result.output).not.toContain('does not render');
     expect(result.status).toBe(0);
   });

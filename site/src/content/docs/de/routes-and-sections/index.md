@@ -3,7 +3,7 @@ title: Routen und Abschnitte
 description: Wie Veloq die Straßen findet, die du immer wieder fährst, und was es damit macht.
 sidebar:
   order: 1
-translatedFrom: ff3547f94807a8dbf2445dd309441f3c779304f2
+translatedFrom: bd6185168579224bc0bbe2577f8edaa4b7092c10
 claims:
   - says: Routes and sections are found on the phone, from the GPS tracks already in your library.
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs
@@ -22,6 +22,7 @@ Beides wird auf deinem Telefon berechnet, aus Strecken, die du schon hast. Dafü
 - [In fünf Minuten](in-five-minutes/): was du siehst und worauf du tippst.
 - [Einen Abschnitt lesen](reading-a-section/): die Zeiten, der Rekord, der Trend.
 - [Einen Abschnitt korrigieren](fixing-a-section/): umbenennen, kürzen, zusammenführen, ausschalten.
+- [Wenn sich ein Abschnitt oder eine Route ändert](when-a-section-changes/): warum sich eine Linie verschiebt, teilt, zusammenführt oder verschwindet, und wie du das liest.
 - [Einer Route folgen](following-a-route/): eine gespeicherte Route fahren, während das Telefon mitzählt.
 
 ## Die Details

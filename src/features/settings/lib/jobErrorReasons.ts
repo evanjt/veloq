@@ -23,12 +23,18 @@ export const JOB_ERROR_REASONS = {
   },
   notActivity: { reason: FfiJobFailureReason.NotActivity, key: 'importReasons.notActivity' },
   route: { reason: FfiJobFailureReason.Route, key: 'importReasons.route' },
-  changedSinceScan: { reason: FfiJobFailureReason.ChangedSinceScan, key: 'importReasons.changedSinceScan' },
+  changedSinceScan: {
+    reason: FfiJobFailureReason.ChangedSinceScan,
+    key: 'importReasons.changedSinceScan',
+  },
   leftOut: { reason: FfiJobFailureReason.LeftOut, key: 'importReasons.leftOut' },
   didNotDecode: { reason: FfiJobFailureReason.DidNotDecode, key: 'importReasons.didNotDecode' },
   encrypted: { reason: FfiJobFailureReason.Encrypted, key: 'importReasons.encrypted' },
   tooLarge: { reason: FfiJobFailureReason.TooLarge, key: 'importReasons.tooLarge' },
-  unsupportedFormat: { reason: FfiJobFailureReason.UnsupportedFormat, key: 'importReasons.unsupportedFormat' },
+  unsupportedFormat: {
+    reason: FfiJobFailureReason.UnsupportedFormat,
+    key: 'importReasons.unsupportedFormat',
+  },
   storageFull: {
     reason: FfiJobFailureReason.StorageFull,
     key: 'backgroundJobs.errors.reason.storageFull',

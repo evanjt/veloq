@@ -558,24 +558,27 @@ describe('the map tab over its library read', () => {
       expect(mockMapView).toHaveBeenLastCalledWith(expect.objectContaining({ mapLabel: '292:0' }));
     });
 
-    vaultIt('links the Routes list from the period row when the library has routes, and opens it', async () => {
-      mockUseMap.mockReturnValue({
-        activities: [],
-        availableTypes: ['Ride'],
-        categoryCounts: [{ category: 'Ride', count: 0 }],
-        totalCount: 292,
-        routeCount: 3,
-        sectionCount: 0,
-      });
-      const view = await renderStaged(mapScreen());
-      const controls = view.getByTestId('map-filter-controls');
+    vaultIt(
+      'links the Routes list from the period row when the library has routes, and opens it',
+      async () => {
+        mockUseMap.mockReturnValue({
+          activities: [],
+          availableTypes: ['Ride'],
+          categoryCounts: [{ category: 'Ride', count: 0 }],
+          totalCount: 292,
+          routeCount: 3,
+          sectionCount: 0,
+        });
+        const view = await renderStaged(mapScreen());
+        const controls = view.getByTestId('map-filter-controls');
 
-      await fireEvent.press(
-        within(controls).getByRole('link', { name: 'settings.routesAndSections' })
-      );
+        await fireEvent.press(
+          within(controls).getByRole('link', { name: 'settings.routesAndSections' })
+        );
 
-      expect(mockNavigateTo).toHaveBeenCalledWith('/insights?tab=routes');
-    });
+        expect(mockNavigateTo).toHaveBeenCalledWith('/insights?tab=routes');
+      }
+    );
 
     it('offers no Expand range in a library fed by Garmin alone', async () => {
       holdSources(FfiSourceKind.Garmin);

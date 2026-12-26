@@ -9,6 +9,9 @@
 //! record.json               the record payload, as a record backup writes it
 //! tables/<name>.jsonl       a library-wide mirror table, one JSON row a line
 //! tables/<name>.bin         the blob columns of that table, each row naming its offset and length
+//! plan/plan.csv            the plan as a spreadsheet, notes and received entries in
+//! plan/plan.ics            the plan as a calendar file, which holds no entry on any day of a week
+//! plan/workouts/<id>.fit   each of the plan's strength workouts as a FIT workout file
 //! rides/<key>/streams.bin   the ride's decoded rows, as `seal::ride_bytes` packs them
 //! rides/<key>/activity.fit  a FIT file built from the rows, for every ride whose rows hold samples; for a lift the phone and a watch both recorded, the watch's file with the phone's sets
 //! rides/<key>/tables/<name>.jsonl  a ride-keyed mirror table the rows do not carry (swim lengths, pool length, strength sets, cached stream pulls), the rows of that ride, with a `.bin` beside it for blob columns
@@ -800,6 +803,24 @@ fn write_decrypted(
     let record = held_read(|| collect_record_payload(conn))?;
     zip.start_file("record.json", deflated).map_err(io)?;
     serde_json::to_writer(&mut zip, &record).map_err(io)?;
+
+    if let Some(plan) = held_read(|| {
+        crate::persistence::week_plan::plan_files(conn, chrono::Local::now().date_naive())
+    })? {
+        zip.start_file("plan/plan.csv", deflated).map_err(io)?;
+        std::io::Write::write_all(&mut zip, plan.csv.as_bytes()).map_err(io)?;
+        zip.start_file("plan/plan.ics", deflated).map_err(io)?;
+        std::io::Write::write_all(&mut zip, plan.ics.as_bytes()).map_err(io)?;
+        for (id, bytes) in &plan.fits {
+            let stem: String = id
+                .chars()
+                .map(|c| if c.is_ascii_alphanumeric() || c == '-' { c } else { '_' })
+                .collect();
+            zip.start_file(format!("plan/workouts/{stem}.fit"), stored)
+                .map_err(io)?;
+            std::io::Write::write_all(&mut zip, bytes).map_err(io)?;
+        }
+    }
 
     let mut written_tables = 0u32;
     for table in tables {

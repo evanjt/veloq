@@ -7,6 +7,7 @@
  * which is why a year of bodies was being parsed to sum a dozen numbers.
  */
 import type {
+  FfiSportFamily,
   RangeCoverage,
   FitnessScreenData,
   FitnessScreenWindows,
@@ -99,7 +100,11 @@ export function calendarWindows(w: TrainingWindows, firstDay: string): TrainingW
  * The windows as the engine takes them, whole local days in its timebase, and
  * the instant the weekly card's periods run to.
  */
-export function trainingEngineWindows(w: TrainingWindows, now: Date): FitnessScreenWindows {
+export function trainingEngineWindows(
+  w: TrainingWindows,
+  now: Date,
+  families: readonly FfiSportFamily[] = []
+): FitnessScreenWindows {
   const days = (start: Date, end: Date) => ({
     startTs: localDayStartEpochSeconds(start),
     endTs: localDayEndEpochSeconds(end),
@@ -109,6 +114,7 @@ export function trainingEngineWindows(w: TrainingWindows, now: Date): FitnessScr
     heatmapLastDay: formatLocalDate(w.heatmap.last),
     months: days(w.seasonFrom, w.today),
     nowWallSeconds: localWallClockToEpochSeconds(now),
+    families: [...families],
   };
 }
 

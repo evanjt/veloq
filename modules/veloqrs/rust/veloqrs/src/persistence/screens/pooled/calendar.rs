@@ -92,6 +92,7 @@ pub fn calendar_screen_data(
         .iter()
         .filter_map(|event| Some((event.paired_activity_id.as_deref()?, event.id?)))
         .collect();
+    let load_source = crate::persistence::week_plan::load_source_name();
     let mut activities: HashMap<String, Vec<crate::FfiCalendarActivity>> = HashMap::new();
     if with_activities {
         let mut stmt = conn.prepare(
@@ -124,6 +125,25 @@ pub fn calendar_screen_data(
                 .or_default()
                 .push(crate::FfiCalendarActivity {
                     planned_event_id: paired.get(id.as_str()).copied(),
+                    beside: events
+                        .iter()
+                        .find(|event| event.paired_activity_id.as_deref() == Some(id.as_str()))
+                        .map(|event| {
+                            crate::persistence::week_plan::beside_from(
+                                conn,
+                                &crate::persistence::week_plan::PlannedFigures {
+                                    sport: &event.sport,
+                                    seconds: event.moving_time,
+                                    metres: event.distance,
+                                    load: event.training_load,
+                                    line: event.line.as_ref(),
+                                },
+                                &[(id.clone(), moving_time, distance, training_load)],
+                                load_source.as_deref(),
+                            )
+                        })
+                        .transpose()
+                        .map_err(|_| rusqlite::Error::InvalidQuery)?,
                     family: crate::sport::sport_family_key(&sport_type),
                     start_date_local: start.format("%Y-%m-%dT%H:%M:%S").to_string(),
                     id,
@@ -149,7 +169,9 @@ pub fn calendar_screen_data(
             activities: activities.remove(&key).unwrap_or_default(),
             events: events
                 .iter()
-                .filter(|e| e.day == key)
+                // On each day it covers, its first marked by `day`. A week's own
+                // entry is on its week and on no day.
+                .filter(|e| !e.for_week && e.day <= key && key <= e.last_day)
                 .cloned()
                 .map(|event| {
                     if with_activities {

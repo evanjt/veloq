@@ -10,7 +10,7 @@ import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { useMetricSystem, useTheme } from '@/shared/app';
 import { MapSheetCardCloseSpace } from '@/shared/app/MapSheetCards';
-import { Button, HeroDateLine, HeroPeek, HeroStatsRow, Stack } from '@/shared/ui';
+import { HeroDateLine, HeroPeek, HeroStatsRow } from '@/shared/ui';
 import { stackStyle } from '@/shared/ui/Stack';
 import { PressTarget } from '@/shared/ui/PressTarget';
 import { Icon } from '@/shared/ui/Icon';

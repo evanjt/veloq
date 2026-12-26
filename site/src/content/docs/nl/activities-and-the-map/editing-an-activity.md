@@ -3,10 +3,12 @@ title: Een activiteit bewerken
 description: De naam, sport en inspanning wijzigen, labels toevoegen, exporteren, er een van de heatmap verbergen en wat op je telefoon blijft.
 sidebar:
   order: 6
-translatedFrom: 140f79bb66b300c3dc635f25737a9b88f444b1d5
+translatedFrom: f172cea0b198402b0cb215bc0fb1505812fb0bcc
 claims:
   - says: Edit details changes the name, sport, description and effort, and the changes stay on the phone and are never sent to the source.
     proof: src/features/activity/lib/activityEdit.ts
+  - says: The edit sheet shows the day the activity was last edited, and lists each edit with what it was and who made it.
+    proof: src/features/activity/screens/ActivityEditSheet.tsx
   - says: A name takes up to 200 characters and a description up to 10,000.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity/edits.rs
   - says: A label takes up to 40 characters, an activity carries up to 20, and case does not matter.
@@ -28,6 +30,8 @@ Alles hier begint bij het menu **Meer opties** van de activiteit. Het bevat bewe
 Wijzig de naam, de sport, de beschrijving en de inspanning, van 1 tot 10. Een naam mag 200 tekens lang zijn en een beschrijving 10.000.
 
 Je wijzigingen blijven op deze telefoon. Ze overleven een synchronisatie en worden nooit terug naar de bron gestuurd. Een veld dat je gelijk laat aan de bron blijft de bron volgen, dus een nieuwe naam op intervals.icu bereikt nog steeds een activiteit waarvan je de naam niet aanraakte. **Origineel herstellen** maakt je bewerking ongedaan.
+
+Het blad toont de dag waarop je de activiteit het laatst wijzigde. Een sport die een gekoppelde krachtset heeft gezet is gemarkeerd met **set by pairing**, zodat je ziet dat je hem niet zelf koos. Onder het formulier toont **Changes** elke bewerking, wat het was en wie het deed: jij, een gekoppelde computer of een koppeling.
 
 {{walk activity-edit}}
 

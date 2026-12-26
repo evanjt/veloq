@@ -3,7 +3,7 @@ title: 曲线与最佳成绩
 description: 表现页面上的功率曲线和配速曲线，以及列出你各项纪录的最佳成绩页面。
 sidebar:
   order: 6
-translatedFrom: 10910d9d7506f405ea98b69f01b2b2ff72b47c48
+translatedFrom: c9e55712c7fe8282b2dc43e43b6a3d018476c10e
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
   - says: A new best shines on its row, and a line under the period chips names the sports with something new.
     proof: src/features/fitness/screens/BestEffortsScreen.tsx
+  - says: An activity's page lists the one year and all time bests it holds or held, and a best it gave up says when and why.
+    proof: src/features/activity/lib/activityBests.ts
 ---
 
 {{label fitnessScreen.places.performance}} 页面回答的是“我最好能做到什么？”，而且是所有时长的发挥一次性回答。
@@ -54,11 +56,15 @@ claims:
 - **跑步：**从 400 米到马拉松，包括一英里和半程马拉松。 <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **游泳：**从 100 米到 1500 米。 <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 
-骑行以瓦数为先，跑步和游泳以时间为先。点一行，会打开创下它的那次活动。你的资料库里从来没有过的运动不会有卡片：只跑步的人只会看到跑步，有一次骑行带了功率之后才会出现骑行。如果一项都没有，则只显示一行说明。
+骑行以瓦数为先，跑步和游泳以时间为先。点一行，会打开创下它的那次活动。你的资料库里从来没有过的运动不会有卡片：只跑步的人只会看到跑步，有一次骑行活动带了功率之后才会出现骑行。如果一项都没有，则只显示一行说明。
 
 自上次查看以来新出现的最佳成绩会有标记：奖杯会发光，时段标签会突出显示，那一行的数值会闪着金色，日期会换成纪录的颜色。读屏软件会在那一行读出“{{label common.newBest}}”。标签下面有一行写着“{{label bestEffortsScreen.newSince_other}}”，后面是有新成绩的运动，或者写着“{{label bestEffortsScreen.nothingNew}}”。只有当另一次活动现在保持着这个成绩、那次活动开始于你上次查看前一周之内或更晚、并且它的数值超过了你之前看到的，才算新的最佳成绩。之后才传到手机上的更早历史不会被标记，成绩滑出时间窗口、数值被重新算得更高，或者窗口变空，都不会降低你已经看到的数值。
 
 实验性的 **{{label bestEffortsScreen.climbingBests}}** 卡片可以在实验性功能里打开。见[实验性功能](../../data/advanced/experimental-features/)。
+
+## 在活动页面上
+
+持有一年或全部时间最佳成绩的活动，或者曾经持有过的活动，会在它的第一页 **{{label activityDetail.bestHeld.title}}** 下列出。每一行给出检查点和数值，再说明这项活动是否仍然持有它。已经让出的最佳成绩会写明是哪一天、为什么：被超过、活动被移除、数据来源变了，或者这个最佳成绩超出了一年的窗口。被超过的最佳成绩会写出夺走它的活动，并可以打开。Veloq 第一次看到时就已经被持有的最佳成绩，不声称有开始的日期。
 
 ## 细节
 

@@ -3,7 +3,7 @@ title: Ein erster Rundblick
 description: Die fünf Tabs, was auf jedem liegt, und wo die Einstellungen sind.
 sidebar:
   order: 4
-translatedFrom: f7fd3af31f2df2b0eb26414b9305e6c15b7ac4f3
+translatedFrom: fa62281cde224fa213e0a92ddd859caffb8d1345
 claims:
   - says: The app has five tabs, Feed, Map, Fitness, Insights and Settings.
     proof: src/shared/ui/BottomTabBar.tsx
@@ -13,6 +13,8 @@ claims:
     proof: src/features/maps/screens/MapScreen.tsx
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
@@ -37,7 +39,7 @@ Jede Aktivität auf einer Karte. Punkte bündeln sich, wenn sie nah beieinander 
 
 {{walk tab-fitness}}
 
-Vier Seiten, zwischen denen du wischst: **Fitness** (Fitness und Ermüdung im Zeitverlauf), **Kalender**, **Leistung** (deine Bestleistungen bei jeder Dauer) und **Trends**. Siehe [Fitness-Wissenschaft](../../fitness/).
+Vier Seiten, zwischen denen du wischst: **Fitness** (Fitness und Ermüdung im Zeitverlauf), **Kalender**, **Leistung** (deine Bestleistungen bei jeder Dauer) und **Trends**. Siehe [Fitness-Wissenschaft](../../fitness/). Eine Bibliothek ohne intervals.icu-Konto und ohne Wellness-Quelle öffnet sich auf dem **Kalender**, der keines von beiden braucht.
 
 ## {{label navigation.insights}}
 

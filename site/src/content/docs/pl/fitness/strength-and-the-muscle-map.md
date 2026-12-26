@@ -3,7 +3,7 @@ title: "Siła i mapa mięśni"
 description: "Co pokazuje karta Siła, jak czytać mapę mięśni, równowagę i progresję oraz jak poprawić serię, którą zegarek pomylił."
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ Stuknij ćwiczenie, żeby zobaczyć swoją najlepszą serię, szacowany jednopow
 ## Gdy zegarek się pomylił
 
 Otwórz aktywność, potem **{{label activityDetail.tabs.exercises}}**. Zaznacz serie, które zostały błędnie nazwane, stuknij **{{label strength.changeExercise}}** i wybierz właściwe. **{{label strength.revertCorrection}}** przywraca poprzednie.
+
+W treningu siłowym nagranym w Veloq z zegarkiem działającym obok seria, której powtórzenia albo ciężar różnią się od pliku zegarka, pokazuje pod sobą liczby zegarka. Stuknij je, żeby je przyjąć. Dopóki tego nie zrobisz, seria trzyma to, co zapisałeś.
 
 ## Sprzęt
 

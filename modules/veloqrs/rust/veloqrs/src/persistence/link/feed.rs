@@ -344,7 +344,7 @@ pub fn expected_trigger_count() -> usize {
 const FEED_MIGRATION: usize = 114;
 
 /// The migration that gated the feed on a linked browser.
-pub const GATE_MIGRATION: &str = "m20261225_200224_link_feed_gate.sql";
+pub const GATE_MIGRATION: &str = "m20261225_224252_link_feed_gate.sql";
 
 /// The text of the migration that makes the feed: the tables, an epoch, and the
 /// triggers the declarations call for on the tables the schema held when it

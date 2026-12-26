@@ -170,6 +170,60 @@ pub fn watch_offers(session: &StrengthSession, active: &[FitExerciseSet]) -> Vec
     offers
 }
 
+/// A finished set the watch's file holds and the phone's lift has no place for.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiWatchExtra")]
+pub struct WatchExtra {
+    /// When the set ended, on the athlete's wall clock.
+    /// Unit: epoch_second.
+    pub end_at: crate::WholeNumber,
+    /// Unit: second.
+    pub duration_secs: f64,
+    /// The `set_order` of the phone's last done working set, which it follows.
+    /// Unit: identifier.
+    pub after_set_order: u32,
+}
+
+/// The finished sets of the watch's file that come after every set the phone
+/// holds as done: a set the phone never heard and has no undone place for.
+/// Empty unless the file anchors at least one done set, since a file whose
+/// times meet none of the lift's is another activity's. A set that began long
+/// after the lift ended is another workout's. A set with no start or length is
+/// not finished. The fill runs first, so a file set that has an undone place
+/// is never listed here.
+pub fn extra_file_sets(session: &StrengthSession, active: &[FitExerciseSet]) -> Vec<WatchExtra> {
+    let order = walk_order(session);
+    let anchor = anchor_done_sets(session, &order, active);
+    let Some(last) = anchor.iter().flatten().max().copied() else {
+        return Vec::new();
+    };
+    let done_working = session
+        .exercises
+        .iter()
+        .flat_map(|e| e.sets.iter())
+        .filter(|row| row.done && !row.warm_up)
+        .count() as u32;
+    let ended = session.ended_at;
+    active
+        .iter()
+        .enumerate()
+        .skip(last + 1)
+        .filter(|(i, _)| !anchor.contains(&Some(*i)))
+        .filter_map(|(_, file)| {
+            let (start, end) = (file.start_time?, file_end(file)?);
+            if matches!(ended, Some(ended) if start > ended + AFTER_END_SECS) {
+                return None;
+            }
+            Some(WatchExtra {
+                end_at: crate::WholeNumber(end),
+                duration_secs: file.duration_secs?,
+                after_set_order: done_working.saturating_sub(1),
+            })
+        })
+        .collect()
+}
+
 /// Fill the sets the phone never heard from the file the watch saved for the
 /// same lift. A file set whose end matches a set the phone holds as done,
 /// within [`FILE_MATCH_SECS`], is that set and fills nothing. Each file set

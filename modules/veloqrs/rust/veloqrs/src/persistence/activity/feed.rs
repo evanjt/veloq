@@ -83,6 +83,7 @@ pub(crate) fn feed_card(
         sync_failure: None,
         stub,
         heatmap_hidden: false,
+        watch_question_open: false,
         labels: Vec::new(),
         imagery_sharp: None,
         average_speed,

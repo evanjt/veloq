@@ -3,9 +3,9 @@ title: Manieren om binnen te komen
 description: Elke manier om je activiteiten in Veloq te krijgen, en wat elk oplevert.
 sidebar:
   order: 2
-translatedFrom: 42596268298c8b1650fa03d55e9c00b7387bd441
+translatedFrom: fb7bf0d474c955f6b7dcf59472edf68f25cf8281
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -25,9 +25,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-Het eerste scherm biedt meerdere deuren. Ze komen allemaal op dezelfde plek uit, een bibliotheek op je telefoon, en verschillen in wat hem bijgevuld houdt. Je kunt later meer bronnen toevoegen, dus de eerste keuze is geen huwelijk.
+Het eerste scherm leidt met **{{label login.tryDemo}}**, een voorbeeldbibliotheek die niets bewaart, en biedt dan meerdere deuren. Ze komen allemaal op dezelfde plek uit, een bibliotheek op je telefoon, en verschillen in wat hem bijgevuld houdt. Je kunt later meer bronnen toevoegen, dus de eerste keuze is geen huwelijk.
 
 ## De starts
+
+**{{label login.startRecord}}** opent een lege bibliotheek op het opnamescherm. Er is geen account voor nodig en elke opname blijft op de telefoon.
 
 **{{label login.loginWithIntervals}}** is die met het meeste erin. Nieuwe activiteiten komen vanzelf binnen, met je welzijnscijfers, de geplande agenda en de eigen cijfers van intervals.icu. Veloq vraagt leestoegang tot je activiteiten, welzijn, agenda en instellingen, en vraagt pas opnieuw om schrijftoegang wanneer de eerste opname wil uploaden. De code-uitwisseling loopt via `auth.veloq.fit`, een kleine relay die het geheim van de app vasthoudt en niets van jouw gegevens. Er is een netwerk voor nodig. Nog geen account? **{{label login.createAccount}}** opent de aanmeldpagina van intervals.icu.
 
@@ -60,20 +62,20 @@ Het neemt FIT-, GPX- en TCX-bestanden aan, elk ook gezipt met gzip, en archieven
 
 ## Vanaf een computer
 
-**{{label login.importFromComputer}}** start ook zonder account, maar opent **{{label remoteLink.title}}**: een manier om de browser van een computer aan de telefoon te koppelen en activiteiten over te sturen. De pagina daarvoor staat onder [Connect](../../connect/).
+**{{label login.importFromComputer}}**, onder **{{label login.otherWays}}**, start ook zonder account, maar opent **{{label remoteLink.title}}**: een manier om de browser van een computer aan de telefoon te koppelen en activiteiten over te sturen. De pagina daarvoor staat onder [Connect](../../connect/).
 
 {{walk settings-linked-devices}}
 
 ## Andere manieren om in te loggen
 
-Onder **{{label login.otherWays}}** staan er nog twee:
+Onder **{{label login.otherWays}}** staan het herstel en de sleutel, naast **{{label login.startBoth}}**, de computerimport en **{{label login.createAccount}}**:
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** haalt een bibliotheek terug uit een Veloq-back-up. Zie [back-up en privacy](../../data/).
 - **{{label login.useApiKey}}** logt in bij intervals.icu met een sleutel die je kopieert uit de ontwikkelaarsinstellingen. Veloq controleert hem bij intervals.icu voordat hij hem bewaart. Het is de weg naar binnen als OAuth niet wil werken, tegen één prijs: geen pushmeldingen.
 
-Health Connect op Android en Apple Health op iPhone staan niet op het inlogscherm. Voeg ze daarna toe via **{{label settings.account}}**.
+Een telefoon zonder gezondheidsopslag krijgt geen start met de gezondheidsopslag. Voeg Health Connect of Apple Health daarna toe via **{{label settings.account}}**.
 
 ## Al een bibliotheek?
 

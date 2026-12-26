@@ -3,7 +3,7 @@ title: Dateien, die Veloq liest und schreibt
 description: Der Aufbau eines Bibliotheksexports, woran Veloq ein Archiv vom anderen unterscheidet, was ein GPX- oder FIT-Export enthält und welche Backup-Dateien eine Wiederherstellung annimmt.
 sidebar:
   order: 2
-translatedFrom: 0e710359ee8eb1891fb1565d0cc25f1b1f1335a2
+translatedFrom: ba6856ba2214bb69ed896aba5467a3c789cb74c9
 claims:
   - says: A library export comes in two forms, open files that any unzip tool reads and sealed objects that need the recovery key.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LibraryExportForm

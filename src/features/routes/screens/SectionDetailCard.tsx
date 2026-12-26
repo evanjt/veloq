@@ -20,8 +20,10 @@ import {
   SectionContentArea,
   SectionDebugPanel,
   SectionEfficiencyCard,
+  SectionEnds,
   SectionHeader,
   SectionOverflowMenu,
+  SectionWaitingNotice,
   sectionDetailStyles as styles,
   sectionHeroName,
   sectionStreamsState,
@@ -170,6 +172,11 @@ function SectionDetailCardContent({
   // card reads the rows.
   const ledger = useSectionLedger(id, ledgerBundle);
   const historyCount = detail?.historyCount ?? 0;
+  // Letting go of the pin from the line that says what it holds back.
+  const unpinHeld = useCallback(() => {
+    if (ledger.isReverting) return;
+    if (ledger.unpin()) handleSectionRefresh();
+  }, [ledger, handleSectionRefresh]);
 
   // Section CRUD actions (rename, delete, toggle disable, exclude/include,
   // reference activity, rematch) - extracted into a hook for clarity.
@@ -565,6 +572,11 @@ function SectionDetailCardContent({
           </View>
         )}
 
+        <SectionWaitingNotice
+          waiting={detail?.waiting}
+          onUnpin={ledger.pinnedVersion != null ? unpinHeld : undefined}
+        />
+
         <SectionContentArea
           performance={{
             isDark,
@@ -610,6 +622,7 @@ function SectionDetailCardContent({
           mergeCandidates={mergeCandidates}
           onToggleDisable={handleToggleDisable}
           onMergePress={startMerge}
+          ends={<SectionEnds start={detail?.startReason} end={detail?.endReason} />}
           above={chartSideBlocks('above')}
         >
           <DirectionLines

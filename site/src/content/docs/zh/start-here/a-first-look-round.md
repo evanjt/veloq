@@ -3,7 +3,7 @@ title: 初次浏览
 description: 五个标签页、每页上有什么，以及设置在哪里。
 sidebar:
   order: 4
-translatedFrom: 3b823daee306dc51349bc81df4ef9ea38161eb37
+translatedFrom: fa62281cde224fa213e0a92ddd859caffb8d1345
 claims:
   - says: The app has five tabs, Feed, Map, Fitness, Insights and Settings.
     proof: src/shared/ui/BottomTabBar.tsx
@@ -13,8 +13,10 @@ claims:
     proof: src/features/maps/screens/MapScreen.tsx
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
-    proof: src/features/insights/lib/rules.ts
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
 ---
@@ -37,7 +39,7 @@ claims:
 
 {{walk tab-fitness}}
 
-四个可以左右滑动切换的页面：**体能**（体能和疲劳随时间的变化）、**日历**、**表现**（你在各个时长上的最佳成绩）和**趋势**。详见[体能科学](../../fitness/)。
+四个可以左右滑动切换的页面：**体能**（体能和疲劳随时间的变化）、**日历**、**表现**（你在各个时长上的最佳成绩）和**趋势**。详见[体能科学](../../fitness/)。既没有 intervals.icu 账号、也没有健康数据来源的资料库，会打开**日历**，它两样都不需要。
 
 ## {{label navigation.insights}}
 

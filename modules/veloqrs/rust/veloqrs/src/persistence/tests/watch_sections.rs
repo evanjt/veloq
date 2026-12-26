@@ -20,6 +20,7 @@ use crate::persistence::watch_sections::{
     WATCH_SECTION_CAP, WatchChoice, WatchOwed, answer_held, apply_held_message, compose_batch,
     counts, next_batch, owed, owed_watches, pick_by_area, serialised_size, wanted,
 };
+use crate::persistence::watch_settings;
 
 const NOW: i64 = 1_800_000_000;
 const DAY: i64 = 86_400;
@@ -969,4 +970,101 @@ fn rides_are_held_beside_runs_each_family_on_its_own_and_no_ride_changes_nothing
     let today: Vec<String> = ids(&wanted(&none.db, &no_choices(), NOW, None));
     let expected: Vec<String> = (0..WATCH_SECTION_CAP).map(run_id).collect();
     assert_eq!(today, expected);
+}
+
+fn watch_message(sections: serde_json::Value, settings: serde_json::Value) -> String {
+    serde_json::json!({ "k": "held", "w": "watch-a", "s": sections, "c": settings }).to_string()
+}
+
+#[test]
+fn a_changed_watch_setting_is_owed_in_the_first_batch_until_the_watch_confirms_it() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    watch_settings::set(&engine.db, "buzz_finish", false).expect("set");
+
+    let first = next_batch(&engine.db, "watch-a", &no_choices(), NOW, None, 1, 0)
+        .expect("batch")
+        .expect("a setting is owed");
+    let first_again = next_batch(&engine.db, "watch-a", &no_choices(), NOW, None, 2, 0)
+        .expect("batch")
+        .expect("still owed without an answer");
+
+    assert_eq!(first["o"]["buzz_finish"], 0);
+    assert_eq!(first["o"]["show_sections"], 1);
+    assert_eq!(first_again["o"], first["o"]);
+    assert_eq!(
+        next_batch(&engine.db, "watch-a", &no_choices(), NOW, None, 1, 1).expect("batch"),
+        None,
+        "only a sync's first batch carries settings"
+    );
+    let waiting = watch_settings::read(&engine.db, "watch-a").expect("read");
+    assert!(
+        waiting.iter().all(|s| !s.confirmed),
+        "a send is not a confirmation"
+    );
+
+    apply_held_message(
+        &engine.db,
+        &watch_message(
+            serde_json::json!([]),
+            serde_json::json!({"show_sections": 1, "buzz_finish": 0, "buzz_rest": 1}),
+        ),
+        NOW,
+    )
+    .expect("answer");
+
+    let read = watch_settings::read(&engine.db, "watch-a").expect("read");
+    assert!(read.iter().all(|s| s.confirmed));
+    assert_eq!(
+        read.iter().find(|s| s.key == "buzz_finish").map(|s| s.on),
+        Some(false)
+    );
+    assert_eq!(
+        next_batch(&engine.db, "watch-a", &no_choices(), NOW, None, 2, 0).expect("batch"),
+        None
+    );
+}
+
+#[test]
+fn a_setting_changed_again_is_owed_again_and_each_watch_confirms_for_itself() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let all_on = serde_json::json!({"show_sections": 1, "buzz_finish": 1, "buzz_rest": 1});
+    apply_held_message(
+        &engine.db,
+        &watch_message(serde_json::json!([]), all_on),
+        NOW,
+    )
+    .expect("answer");
+    assert!(
+        watch_settings::read(&engine.db, "watch-a")
+            .expect("read")
+            .iter()
+            .all(|s| s.confirmed),
+        "the watch holds what a fresh library says"
+    );
+
+    watch_settings::set(&engine.db, "buzz_rest", false).expect("set");
+
+    let a = watch_settings::read(&engine.db, "watch-a").expect("read");
+    let b = watch_settings::read(&engine.db, "watch-b").expect("read");
+    assert_eq!(
+        a.iter()
+            .filter(|s| !s.confirmed)
+            .map(|s| s.key.as_str())
+            .collect::<Vec<_>>(),
+        vec!["buzz_rest"]
+    );
+    assert!(
+        b.iter().all(|s| !s.confirmed),
+        "a second watch has confirmed nothing"
+    );
+    let batch = next_batch(&engine.db, "watch-a", &no_choices(), NOW, None, 3, 0)
+        .expect("batch")
+        .expect("owed");
+    assert_eq!(batch["o"], serde_json::json!({"buzz_rest": 0}));
+}
+
+#[test]
+fn a_watch_setting_is_refused_for_a_key_the_watch_does_not_read() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    assert!(watch_settings::set(&engine.db, "volume", true).is_err());
 }

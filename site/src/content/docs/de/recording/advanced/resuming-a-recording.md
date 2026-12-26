@@ -3,7 +3,7 @@ title: Eine Aufzeichnung fortsetzen
 description: Wie oft eine laufende Aufzeichnung gespeichert wird, was passiert, wenn das Telefon Veloq mitten in der Fahrt schließt, und wie die Aktivität zurückkommt.
 sidebar:
   order: 2
-translatedFrom: 8f4a580ee8f549c692b23328f1024f4fe5501244
+translatedFrom: 64fa1774c2f0085fe630be4ef1b66cce237b231b
 claims:
   - says: A recording in progress is written to the phone on a timer, on each status change and each lap, and when the app leaves the screen.
     proof: src/features/recording/lib/recordingSession.ts#armBackups
@@ -11,11 +11,11 @@ claims:
     proof: src/features/recording/lib/backgroundLocation.ts
   - says: The interval between backups is a constant.
     proof: src/features/recording/lib/constants.ts#BACKUP_INTERVAL_MS
-  - says: The offer to resume is made only from the record screen, and only to a signed-in athlete.
+  - says: The offer to resume is a card on the record screen, made only there, and only to a signed-in athlete.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A backup of an activity the library already holds is deleted instead of offered.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
-  - says: Later leaves the backup and its notice in place, so the next launch offers the activity again.
+  - says: Later leaves the backup and its notice in place, so the next visit offers the activity again.
     proof: src/features/recording/lib/interruptedRecording.ts#promptInterruptedRecording
   - says: A restored activity comes back paused, with the time since the last save credited as paused time.
     proof: src/features/recording/lib/restoreRecordingBackup.ts#restoreRecordingBackup
@@ -52,7 +52,7 @@ Das Intervall beträgt {{fact recording.backupSeconds}} s, weil iOS einer App nu
 
 ## Wie dir die Aktivität zurückgegeben wird
 
-Wenn du das nächste Mal den **Aufzeichnungsbildschirm** öffnest, und nur dort, fragt Veloq **{{label recording.resumePrevious}}** und sagt dazu, wann die Aktivität begonnen hat und wie viel Bewegungszeit sie hatte. Du kannst wählen:
+Wenn du das nächste Mal den **Aufzeichnungsbildschirm** öffnest, und nur dort, fragt eine Karte über der Landkarte **{{label recording.resumePrevious}}** und sagt dazu, wann die Aktivität begonnen hat und wie viel Bewegungszeit sie hatte. Es ist eine Karte und kein Pop-up, der Bildschirm bleibt also bedienbar, während du entscheidest. Du kannst wählen:
 
 - **{{label recording.controls.resume}}**, was die Aktivität öffnet.
 - **{{label recording.resumeLater}}**, was die Frage schließt und die Aktivität behält. Beim nächsten Start wird wieder gefragt.

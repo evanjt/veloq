@@ -3,7 +3,7 @@ title: 記録
 description: Veloqがスマートフォンでアクティビティを記録するしくみ、問題が起きたときの動き、アプリの外に送るもの。
 sidebar:
   order: 5
-translatedFrom: 1689fcdd6d0e2d399bab149a2641c43ba20866c8
+translatedFrom: 74b1aedfb60290e0c9c7bf82c7c27cc8acddb169
 claims:
   - says: Recording writes an activity to the phone first, and only intervals.icu is an upload target.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#INTERVALS
@@ -17,6 +17,7 @@ Veloqはスマートフォン自体でアクティビティを記録します。
 - [センサー](sensors/): ストラップ、パワーメーター、ケイデンスセンサーのペアリング。
 - [予定ワークアウトとルート](planned-workouts/): カレンダーからの開始と、保存したルートをたどること。
 - [筋トレ](strength-workouts/): セット、休憩、バーとプレート。
+- [Garmin ウォッチ](garmin-watch/): ウォッチ上の Veloq の画面、ウォッチが持つプラン、ワークアウトをたどること。
 - [ウィジェットとショートカット](widgets-and-shortcuts/): ホーム画面のウィジェットと、ワンタップで入る方法。
 - [通知](notifications/): Veloqが出す通知と、そのために必要なもの。
 

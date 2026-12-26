@@ -43,7 +43,7 @@ interface ChartSurfaceProps {
    * `ChartShowDataButton` itself, outside a scroll the plot sits in.
    */
   showDataButton?: boolean;
-  testID?: string;
+  testID?: string | undefined;
   children: React.ReactNode;
 }
 

@@ -173,6 +173,7 @@ const mockEngine = {
     return { placed: 1, unplaced: 0, missingActivityIds: [] };
   }),
   syncNow: jest.fn(),
+  setNameTranslations: jest.fn(),
   runLibraryExport: jest.fn(async (path: string) => {
     mockFiles.add(`file://${path}`);
   }),

@@ -30,13 +30,21 @@ tags:
 - assertNotVisible:
     id: "section-row-0"
 
+# Stop dragging once the first row shows, then let the list settle so the
+# row swipe is not lost to a scroll still in flight.
 - repeat:
+    while:
+      notVisible:
+        id: "section-row-0"
     times: 20
     commands:
       - swipe:
           start: 50%, 55%
           end: 50%, 85%
           duration: 500
+
+- waitForAnimationToEnd:
+    timeout: 5000
 
 - assertVisible:
     id: "section-row-0"

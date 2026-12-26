@@ -32,6 +32,9 @@ use super::sections::track_pool::CorruptTrack;
 use crate::{ActivityMatchInfo, GpsPoint};
 use rstar::RTree;
 
+mod in_flight;
+pub(crate) use in_flight::*;
+
 /// Load all route signatures from the DB (standalone, no engine needed).
 /// Returns the signatures that decoded and the ones that did not, so the
 /// caller decides whether a reduced pool may be grouped over. A statement or
@@ -1174,69 +1177,6 @@ fn hold_group_write(conn: &Connection, install: u64, group_count: usize) {
     }
 }
 
-/// The libraries with a regroup in flight, on the worker below or inside a
-/// detection run, by database path. Two at once on one library would each
-/// group it and the second write would be refused over the first, so the
-/// second does nothing instead. A regroup on another library groups other
-/// rows and has nothing to wait for.
-static REGROUP_SLOT: (Mutex<BTreeSet<String>>, Condvar) =
-    (Mutex::new(BTreeSet::new()), Condvar::new());
-
-/// The one regroup in flight on a library. Dropping it frees the slot,
-/// however its holder ended.
-pub(crate) struct RegroupClaim(String);
-
-/// Take the library's slot, or `None` while another regroup holds it.
-pub(crate) fn claim_regroup(db_path: &str) -> Option<RegroupClaim> {
-    let mut held = REGROUP_SLOT.0.lock_recover();
-    if !held.insert(db_path.to_owned()) {
-        return None;
-    }
-    Some(RegroupClaim(db_path.to_owned()))
-}
-
-/// Whether a regroup holds the library's slot now, on the worker or inside a
-/// detection run, which is what a screen reads to say routes are being
-/// computed.
-pub(crate) fn regroup_in_flight(db_path: &str) -> bool {
-    REGROUP_SLOT.0.lock_recover().contains(db_path)
-}
-
-/// Whether a regroup holds any library's slot now.
-pub(crate) fn any_regroup_in_flight() -> bool {
-    !REGROUP_SLOT.0.lock_recover().is_empty()
-}
-
-impl Drop for RegroupClaim {
-    fn drop(&mut self) {
-        REGROUP_SLOT.0.lock_recover().remove(&self.0);
-        REGROUP_SLOT.1.notify_all();
-    }
-}
-
-/// Wait until no regroup is in flight on the library, and say whether that
-/// happened within `limit`.
-pub(crate) fn wait_for_regroup(db_path: &str, limit: Duration) -> bool {
-    let held = REGROUP_SLOT.0.lock_recover();
-    let (_held, wait) = REGROUP_SLOT
-        .1
-        .wait_timeout_while(held, limit, |held| held.contains(db_path))
-        .unwrap_or_else(|e| e.into_inner());
-    !wait.timed_out()
-}
-
-/// Wait until no regroup is in flight on any library, for a caller that holds
-/// no path.
-#[cfg(test)]
-pub(crate) fn wait_for_every_regroup(limit: Duration) -> bool {
-    let held = REGROUP_SLOT.0.lock_recover();
-    let (_held, wait) = REGROUP_SLOT
-        .1
-        .wait_timeout_while(held, limit, |held| !held.is_empty())
-        .unwrap_or_else(|e| e.into_inner());
-    !wait.timed_out()
-}
-
 /// Wait, up to `limit`, until the library's route groups hold every activity
 /// it has stored, and say whether they do.
 ///
@@ -1401,7 +1341,11 @@ impl GroupRun {
 
     fn detail(&self) -> RunDetail {
         RunDetail {
-            phases: self.phases.lock().unwrap_or_else(|e| e.into_inner()).clone(),
+            phases: self
+                .phases
+                .lock()
+                .unwrap_or_else(|e| e.into_inner())
+                .clone(),
             ..RunDetail::default()
         }
     }
@@ -1419,7 +1363,13 @@ pub(crate) fn record_regroup_run(conn: &Connection, run: &GroupRun, save: GroupS
             return;
         }
     };
-    record_keyed_job_run_detail(conn, &job_run, Some(run.started_at), &run.key, &run.detail());
+    record_keyed_job_run_detail(
+        conn,
+        &job_run,
+        Some(run.started_at),
+        &run.key,
+        &run.detail(),
+    );
     // The row keeps the arrivals the committed passes wrote, and a run that
     // committed nothing arrived zero, which tells it from a run written before
     // arrivals were kept.

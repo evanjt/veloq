@@ -29,10 +29,19 @@ function cursorOf(row: FfiFailedActivity): FfiFailureCursor {
   return { startDateLocal: row.startDateLocal, activityId: row.activityId };
 }
 
+/** A control each activity row of a list carries, and what pressing it does. */
+interface RowAction {
+  label: string;
+  /** Prefix of the control's test id, before the row's key. */
+  testID: string;
+  /** Answers whether the engine took it, so the row can leave the list. */
+  run: (row: FfiFailedActivity) => boolean;
+}
+
 /**
  * The activities one job failed on for one reason, read from the engine a page
- * at a time. The route's screen: the engine supplies the page reader and the
- * retry, and the list below draws them.
+ * at a time. The route's screen: the engine supplies the page reader, the
+ * retry and whether a row can be left alone, and the list below draws them.
  */
 export function JobErrorActivities({ job, reason }: { job: string; reason: string }) {
   const { t } = useTranslation();
@@ -53,6 +62,20 @@ export function JobErrorActivities({ job, reason }: { job: string; reason: strin
   const onRetry = () => {
     if (runSettingCommand(() => settings.jobCommand(job, FfiJobControl.RetryFailed))) reread();
   };
+  const leave: RowAction | undefined = detail?.leavesAlone
+    ? {
+        label: t('backgroundJobs.errors.leaveAlone'),
+        testID: 'job-error-leave',
+        run: (row) => {
+          let left = false;
+          runSettingCommand(() => {
+            left = settings.leaveJobFailureAlone(job, row.activityId);
+          });
+          if (left) reread();
+          return left;
+        },
+      }
+    : undefined;
 
   return (
     <JobErrorActivityList
@@ -61,6 +84,39 @@ export function JobErrorActivities({ job, reason }: { job: string; reason: strin
       onRetry={retry ? onRetry : undefined}
       importAgain={job === RESTORE_JOB}
       onRetryRow={retry ? onRetryRow : undefined}
+      rowAction={leave}
+    />
+  );
+}
+
+/**
+ * The activities left alone under one job, a page at a time, each with Ask
+ * again, which puts it back among the job's errors.
+ */
+export function JobLeftAloneActivities({ job }: { job: string }) {
+  const { t } = useTranslation();
+  const read = useCallback(
+    (after: FfiFailureCursor | undefined) =>
+      settings.getJobLeftAloneActivities(job, after, PAGE_SIZE),
+    [job]
+  );
+  const askAgain: RowAction = {
+    label: t('backgroundJobs.errors.askAgain'),
+    testID: 'job-left-alone-ask',
+    run: (row) => {
+      let asked = false;
+      runSettingCommand(() => {
+        asked = settings.askJobFailureAgain(job, row.activityId);
+      });
+      return asked;
+    },
+  };
+  return (
+    <JobErrorActivityList
+      title={t('backgroundJobs.errors.leftAloneTitle')}
+      note={t('backgroundJobs.errors.leftAloneNote')}
+      read={read}
+      rowAction={askAgain}
     />
   );
 }
@@ -73,18 +129,22 @@ export function JobErrorActivities({ job, reason }: { job: string; reason: strin
  */
 export function JobErrorActivityList({
   title,
+  note,
   read,
   onRetry,
   importAgain = false,
   onRetryRow,
+  rowAction,
 }: {
   title: string;
+  note?: string | undefined;
   read: (after: FfiFailureCursor | undefined) => FfiFailedActivity[];
   onRetry?: (() => void) | undefined;
   /** The rows name activities the library does not hold, which importing the file brings back. */
   importAgain?: boolean;
   /** Asks again for one row, offered on each activity row when given. */
   onRetryRow?: ((id: string) => void) | undefined;
+  rowAction?: RowAction | undefined;
 }) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<FfiFailedActivity[]>(() => read(undefined));
@@ -138,6 +198,7 @@ export function JobErrorActivityList({
             <Text style={typography.screenTitle} testID="job-error-title">
               {title}
             </Text>
+            {note ? <Text style={typography.caption}>{note}</Text> : null}
             {onRetry ? (
               <Button
                 testID="job-error-retry"
@@ -162,6 +223,19 @@ export function JobErrorActivityList({
           if (item.kind !== FfiFailedKind.Activity) {
             return <Row testID={`job-error-activity-${item.activityId}`}>{text}</Row>;
           }
+          const action = rowAction ? (
+            <Button
+              testID={`${rowAction.testID}-${item.activityId}`}
+              label={rowAction.label}
+              variant="ghost"
+              size="sm"
+              onPress={() => {
+                if (rowAction.run(item)) {
+                  setRows((held) => held.filter((row) => row.activityId !== item.activityId));
+                }
+              }}
+            />
+          ) : undefined;
           return (
             <Row
               testID={`job-error-activity-${item.activityId}`}
@@ -170,6 +244,7 @@ export function JobErrorActivityList({
               onPress={() =>
                 navigateTo(importAgain ? '/import-collection' : `/activity/${item.activityId}`)
               }
+              accessory={action}
             >
               {text}
               {onRetryRow ? (

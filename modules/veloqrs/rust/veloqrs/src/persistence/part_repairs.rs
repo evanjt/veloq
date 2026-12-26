@@ -152,11 +152,14 @@ pub(crate) fn owed_after(
         (id.clone(), part.token())
     });
     let rows: Vec<(String, String)> = conn
-        .prepare_cached(
+        .prepare_cached(concat!(
             "SELECT activity_id, part FROM stored_part_repairs
              WHERE lost_at IS NULL AND (activity_id, part) > (?1, ?2)
-             ORDER BY activity_id, part LIMIT ?3",
-        )?
+               AND NOT ",
+            crate::persistence::job_skips::left_alone_sql!("partRepair", "activity_id"),
+            "
+             ORDER BY activity_id, part LIMIT ?3"
+        ))?
         .query_map(
             params![
                 after_id,
@@ -175,7 +178,10 @@ pub(crate) fn owed_after(
 /// The count of parts owed a repair and not marked lost.
 pub(crate) fn owed_count(conn: &Connection) -> SqlResult<i64> {
     conn.query_row(
-        "SELECT count(*) FROM stored_part_repairs WHERE lost_at IS NULL",
+        concat!(
+            "SELECT count(*) FROM stored_part_repairs WHERE lost_at IS NULL AND NOT ",
+            crate::persistence::job_skips::left_alone_sql!("partRepair", "activity_id")
+        ),
         [],
         |row| row.get(0),
     )
@@ -298,7 +304,10 @@ pub fn lost_parts(conn: &Connection, activity_id: &str) -> SqlResult<Vec<Part>> 
 /// written: the rides a sealed pack could still restore.
 pub(crate) fn rides_owing(conn: &Connection) -> SqlResult<BTreeSet<String>> {
     let mut rides: BTreeSet<String> = conn
-        .prepare_cached("SELECT DISTINCT activity_id FROM stored_part_repairs")?
+        .prepare_cached(concat!(
+            "SELECT DISTINCT activity_id FROM stored_part_repairs WHERE NOT ",
+            crate::persistence::job_skips::left_alone_sql!("partRepair", "activity_id")
+        ))?
         .query_map([], |row| row.get(0))?
         .collect::<SqlResult<_>>()?;
     if let Some(library) = library_of(conn) {
@@ -316,9 +325,11 @@ pub(crate) fn rides_owing(conn: &Connection) -> SqlResult<BTreeSet<String>> {
 /// The parts of `activity_id` owed a repair or marked lost, in a stable order.
 pub(crate) fn parts_of(conn: &Connection, activity_id: &str) -> SqlResult<Vec<Part>> {
     let tokens: Vec<String> = conn
-        .prepare_cached(
-            "SELECT part FROM stored_part_repairs WHERE activity_id = ?1 ORDER BY part",
-        )?
+        .prepare_cached(concat!(
+            "SELECT part FROM stored_part_repairs WHERE activity_id = ?1 AND NOT ",
+            crate::persistence::job_skips::left_alone_sql!("partRepair", "activity_id"),
+            " ORDER BY part"
+        ))?
         .query_map(params![activity_id], |row| row.get(0))?
         .collect::<SqlResult<_>>()?;
     Ok(tokens.iter().filter_map(|t| Part::from_token(t)).collect())

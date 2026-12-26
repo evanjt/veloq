@@ -3,7 +3,7 @@ title: 権限
 description: Veloq がスマホに求めるすべての権限、求めるタイミング、それぞれがなくても何ができるか。
 sidebar:
   order: 4
-translatedFrom: 5c148f5308cf4f5d0679137d876484fd3e098b12
+translatedFrom: cb12437316414079ad3f8146a965fc3b4d644c1f
 claims:
   - says: Veloq installs on iOS and Android versions from a floor set in the build.
     proof: app.json#deploymentTarget
@@ -11,6 +11,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -41,6 +43,17 @@ Veloq は、iPhone では {{fact os.iosMin}} 以降、Android では {{fact os.a
 | Face ID、指紋、PIN | Face ID か Touch ID、なければパスコード | 指紋か PIN | リカバリーキーを表示するとき、または App ロックがオンで Veloq を開くとき。ロックのないスマホでは何も求めない |
 
 最近の iPhone では、ホーム画面からのアプリの起動に Face ID を必須にすることもできます。これはスマホ自身のロックで、Veloq の [App ロック](../../../backup-and-privacy/app-lock/)とは別のものです。
+
+## intervals.icu
+
+これは、スマホではなく、intervals.icu のアカウントに対する権限です。OAuth でサインインすると、アクティビティ、ウェルネス、カレンダー、設定の読み取りだけを求め、ほかには何も求めません。
+
+| 権限 | 求めるタイミング | 用途 |
+|---|---|---|
+| アクティビティの書き込み | 最初の記録、または下のスイッチ | 記録のアップロード、ペアリングの送信 |
+| カレンダーの書き込み | **{{label planExchange.switch}}** をオンにするとき | あなた自身の計画エントリーと変更の送信 |
+
+2 つは、スイッチ自身のタップで、1 つのページでまとめて求めます。カレンダーの書き込みを断ると、スイッチはオフのままです。アクティビティの書き込みを断ると、エントリーは送られ、ペアリングは Veloq の中に残ります。個人用 API キーはすでに両方を持っているので、ページは出ません。[計画のやりとり](../../../sources/exchanging-plans/)をご覧ください。
 
 ## 位置情報
 

@@ -1,5 +1,5 @@
 import { StyleSheet } from 'react-native';
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import type { ReactTestInstance } from 'react-test-renderer';
 import * as format from '@/shared/format/format';
 import { ABSENT } from '@/shared/format/absent';
@@ -7,6 +7,12 @@ import { TodayRows } from '@/features/routes/components/TodayRows';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
+
+const mockOpenSheet = jest.fn(async () => ({ kind: 'dismissed' }));
+jest.mock('@/shared/app/sheetRequest', () => ({
+  ...jest.requireActual('@/shared/app/sheetRequest'),
+  useSheetOpener: () => mockOpenSheet,
+}));
 
 const mockNavigateTo = jest.fn();
 jest.mock('@/shared/app/navigation', () => ({
@@ -277,6 +283,18 @@ describe('TodayRows', () => {
       expect(getByText('Upper B')).toBeTruthy();
       expect(getByText('Your plan')).toBeTruthy();
       expect(getByText('intervals.icu')).toBeTruthy();
+    });
+
+    it('opens the day sheet on the day of a plan line when its row is pressed', async () => {
+      mockWorkout.todayLines = [
+        { id: 'l1', text: 'Upper B', sport: 'WeightTraining', day: '2026-01-02' },
+      ];
+      const { getByTestId } = await render(<TodayRows />);
+      fireEvent.press(getByTestId('insights-plan-line-l1'));
+      expect(mockOpenSheet).toHaveBeenCalledWith(
+        'sheets/plan-day',
+        expect.objectContaining({ day: '2026-01-02' })
+      );
     });
 
     it('draws a day with only an own line, and a line with no text by its saved workout', async () => {

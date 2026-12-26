@@ -121,9 +121,11 @@ function treeFiles(operation: string): File[] {
 }
 
 const STAGING_SUFFIX = '.part';
+const RETIRED_SUFFIX = '.old';
 
+/** A name a swap leaves behind: the staged copy, or the old one set aside. Neither is a backup. */
 function isSwapName(name: string): boolean {
-  return name.endsWith(STAGING_SUFFIX);
+  return name.endsWith(STAGING_SUFFIX) || name.endsWith(RETIRED_SUFFIX);
 }
 
 function deleteQuietly(file: File): void {

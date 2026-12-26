@@ -3,7 +3,7 @@ title: Copia de seguridad y privacidad en cinco minutos
 description: Dónde vive la copia de seguridad en la app, la clave de recuperación que pide primero y adónde va una copia.
 sidebar:
   order: 2
-translatedFrom: 4a1396b6c2133aa7fdb14281b4e6eb68d7c7f0b7
+translatedFrom: fecaa5b73e3ddc46f8829211d8aad84cd9cf51c8
 claims:
   - says: A backup runs each day after sync when Automatic backup is on.
     proof: src/i18n/locales/en-GB.json#autoBackupScope
@@ -15,6 +15,8 @@ claims:
     proof: src/i18n/locales/en-GB.json#changesBackupCaption
   - says: On Android the device copy is kept in Documents/Veloq unless you pick another folder.
     proof: src/shared/native/backupFolder.ts#SHARED_BACKUP_FOLDER
+  - says: Under Catching up, the screen says why the original files download, a few at a time in the background, and that nothing else waits for them.
+    proof: src/features/settings/components/backup/CatchUpSection.tsx
 ---
 
 Abre **{{label backup.title}}** en Ajustes.
@@ -34,6 +36,10 @@ Una instalación nueva muestra **{{label backup.pausedForKeyAction}}** y te dice
 Una copia va solo adonde tú la dirijas: este dispositivo, una carpeta, un servidor WebDAV o Nextcloud, o Google Drive. En un iPhone también está iCloud Drive, solo para nombres, secciones y ajustes, porque Apple no permite datos de salud y fitness en iCloud.
 
 La copia en el dispositivo es la que hay que recordar. En un iPhone se guarda dentro de la app, así que desinstalar Veloq la borra, y lo que la lleva a un iPhone nuevo es la copia propia del iPhone. En Android el lugar por defecto es Documents/Veloq, que sobrevive a una desinstalación pero no a perder el móvil, y nada de un móvil Android pasa a uno nuevo. Una carpeta, un servidor o Drive es lo que sobrevive a perder el móvil, así que añade uno. Drive solo existe en Android y sus copias no se pueden restaurar en un iPhone, así que elige una carpeta o un servidor si puedes cambiar de plataforma.
+
+## Ponerse al día
+
+Desde la versión 0.5, Veloq guarda en tu teléfono el archivo original de cada actividad, para que tu biblioteca sea tuya y puedas respaldarla. Mientras aún se deben archivos, **{{label backup.catchUpTitle}}** lo dice y da el ritmo. Llegan de a pocos en segundo plano, y nada más espera por ellos.
 
 ## Dos cosas que conviene hacer primero
 

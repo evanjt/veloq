@@ -12,3 +12,4 @@ export {
   trainingWindows,
   type TrainingCardsRead,
 } from './hooks/useEngineStats';
+export { seasonUnit, seasonValueText, type SeasonMetric } from './lib/seasonValue';

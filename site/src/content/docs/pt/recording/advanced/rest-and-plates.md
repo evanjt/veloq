@@ -3,7 +3,7 @@ title: Descanso e anilhas
 description: Os números por trás do descanso entre as séries e de como o Veloq monta um peso na barra.
 sidebar:
   order: 3
-translatedFrom: 251eb4acbe1f4fec9b62283f812b4f8e8abf49ba
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -12,12 +12,12 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -59,11 +59,11 @@ Exercícios numa superssérie ou num circuito se alternam série a série. O des
 
 ### Um treino esquecido
 
-Se passam {{fact recording.forgottenHours}} horas desde o mais recente entre o início, a última série marcada e o começo de um descanso, o Veloq pergunta **{{label strength.recorder.forgottenTitle}}** (as chaves duplas representam o tempo que ele cita), para que um treino deixado rodando não grave um dia inteiro.
+Se passam {{fact recording.forgottenHours}} horas desde o mais recente entre o início, a última série marcada e o começo de um descanso, o Veloq para o treino nesse momento mais recente, para que um treino deixado rodando não grave um dia inteiro. Ele se salva sozinho {{fact recording.assumedSaveHours}} horas depois desse momento, nunca enquanto o resumo dele está na tela.
 
 ### O alerta de descanso
 
-O fim de um descanso é uma notificação agendada comum, com o título **{{label strength.nowBar.restOver}}** e o som padrão do sistema. Enquanto o app está vivo, um temporizador apresenta o alerta por conta própria no lugar do agendado. É preciso que as notificações estejam permitidas.
+O fim de um descanso é uma notificação agendada comum, com o título **{{label strength.nowBar.restOver}}** e o som padrão do sistema. Enquanto o app está vivo, um temporizador apresenta o alerta por conta própria no lugar do agendado. É preciso que as notificações estejam permitidas. O alerta some quando a próxima série começa e quando o treino é terminado, salvo ou descartado.
 
 O sistema decide o momento exato em que entrega uma notificação agendada, e o Android pode entregar uma com atraso. O Veloq mediu isso só num emulador, não num celular, então trate o alerta como um aviso e não como um cronômetro.
 

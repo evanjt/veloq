@@ -543,3 +543,77 @@ fn a_body_of_a_later_version_is_kept_byte_for_byte_and_never_started() {
             .is_err()
     );
 }
+
+const ONE_STEP: &str = r#"{"type":"step","kind":"work","length":{"by":"time","seconds":60.0}}"#;
+
+/// Scenario: an athlete's own workout of steps is written with a repeat inside a repeat, then
+/// with a body past 16 KB.
+/// Expected behaviour: `write_steps` refuses both and stores nothing.
+#[test]
+fn a_nested_repeat_and_a_body_past_16_kb_are_refused_by_write_steps() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let nested = format!(
+        r#"{{"v":1,"items":[{{"type":"repeat","count":2,"steps":[{{"type":"repeat","count":2,"steps":[{ONE_STEP}]}}]}}]}}"#
+    );
+    let long = format!(
+        r#"{{"v":1,"items":[{}]}}"#,
+        vec![ONE_STEP; MAX_BODY_BYTES / ONE_STEP.len() + 1].join(",")
+    );
+    assert!(long.len() > MAX_BODY_BYTES);
+    for body in [nested, long] {
+        assert!(write_steps(&engine.db, "Ride", "Bad", &body, NOW).is_err());
+    }
+    assert_eq!(rows(&engine), 0);
+}
+
+/// Scenario: workouts of steps a restore places hold a repeat inside a repeat, a body past
+/// 16 KB and a body of version 2, backed up and restored again.
+/// Expected behaviour: a restore refuses none of them, and each body is equal byte for byte
+/// after a second backup.
+#[test]
+fn a_restore_keeps_steps_bodies_write_steps_would_refuse_byte_for_byte() {
+    let nested = format!(
+        r#"{{"v":1,"items":[{{"type":"repeat","count":2,"steps":[{{"type":"repeat","count":2,"steps":[{ONE_STEP}]}}]}}]}}"#
+    );
+    let long = format!(
+        r#"{{"v":1,"items":[{}]}}"#,
+        vec![ONE_STEP; MAX_BODY_BYTES / ONE_STEP.len() + 1].join(",")
+    );
+    let later = r#"{"v":2,"items":[],"zones":"later"}"#.to_owned();
+    let bodies = [nested, long, later];
+    let backed = PersistentEngine::in_memory().unwrap();
+    for (n, body) in bodies.iter().enumerate() {
+        backed
+            .db
+            .execute(
+                "INSERT INTO plan_workouts (id, shape, sport, name, body, created_at, updated_at)
+                 VALUES (?1, 'steps', 'Ride', 'Kept', ?2, 0, 0)",
+                params![format!("workout-{n}"), body],
+            )
+            .unwrap();
+        add(
+            &backed,
+            WeekPlanDraft {
+                workout_id: Some(format!("workout-{n}")),
+                sport: "Ride".into(),
+                ..from_saved(TUESDAY, "")
+            },
+        );
+    }
+    let mut restored = PersistentEngine::in_memory().unwrap();
+    restored.restore_record_json(&backup_json(&backed)).unwrap();
+    let mut again = PersistentEngine::in_memory().unwrap();
+    again.restore_record_json(&backup_json(&restored)).unwrap();
+
+    for engine in [&restored, &again] {
+        let mut held: Vec<String> = list_week(&engine.db, MONDAY)
+            .unwrap()
+            .into_iter()
+            .map(|line| line.workout.unwrap().body)
+            .collect();
+        held.sort();
+        let mut expected = bodies.to_vec();
+        expected.sort();
+        assert_eq!(held, expected);
+    }
+}

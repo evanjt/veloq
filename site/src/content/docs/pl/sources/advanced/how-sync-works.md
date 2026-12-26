@@ -3,8 +3,10 @@ title: "Jak działa synchronizacja"
 description: "Co pobiera każde źródło, jak daleko wstecz, jak często pyta ponownie i co je zatrzymuje."
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ Każde źródło wprowadza dane po swojemu. Żadne nie potrzebuje własnego serw
 Synchronizacja działa na telefonie i zgłasza się przez status, który czyta aplikacja. Ma kroki i każdy jest niezależny: jeśli jedno żądanie zawiedzie, pozostałe nadal zapiszą to, co dostały. Odmowa twojego logowania kończy cały przebieg, bo żaden późniejszy krok nie mógłby się udać.
 
 Krok aktywności domyślnie pobiera ostatnie {{fact sync.activityDays}} dni, a prośba o starszy zakres poszerza okno. Samopoczucie przychodzi w żądaniach po {{fact sync.wellnessDays}} dni i sięga tak daleko wstecz, jak twoja najstarsza zapisana aktywność.
+
+Krok kalendarza czyta {{fact sync.calendarDaysBack}} dni wstecz i {{fact sync.calendarDaysOn}} dni do przodu w całości przy każdej synchronizacji, więc parowanie albo edycja zrobiona w intervals.icu dociera na telefon. Raz dziennie, albo gdy odświeżysz kalendarz, lżejszy indeks całego kalendarza znajduje wydarzenia poza tym oknem. Wydarzenie, które zniknęło, jest zachowane i nie jest już rysowane w przyszłości. Z włączonym **{{label planExchange.switch}}** przebieg wysyła potem to, co jest należne, i czyta z powrotem, co się zmieniło. Zobacz [wymianę planów](../../exchanging-plans/).
 
 Pięć najnowszych aktywności jest przygotowywane jako pierwsze, razem ze szczegółami, śladem i interwałami, więc możesz otworzyć każdą z nich bez sieci, gdy tylko pojawi się pierwszy ekran.
 

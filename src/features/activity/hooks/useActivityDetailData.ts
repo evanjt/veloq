@@ -13,6 +13,7 @@ import {
   type ActivityHighlightsBundle,
   type ActivityLedgerChange,
   type ActivityRouteChange,
+  type FfiActivityBest,
   type ActivityFitnessImpact,
   type ActivityFitnessStep,
   type NotificationClaim,
@@ -29,9 +30,13 @@ import {
   type FfiActivityHeldBack,
   type FfiSourceKind,
   type FfiPlacesSummary,
+  type FfiStepRow,
+  type FfiActivityPlanEntry,
+  type FfiPlanStay,
   type FfiStubVerdict,
   type FfiActivityEdits,
   type FfiLiftPairing,
+  type FfiWatchQuestion,
   type FfiTerrainPose,
   type Section as NativeSection,
   type SectionEncounter,
@@ -59,6 +64,8 @@ export interface ActivityDetailBundle {
   strengthRecord: string | null;
   /** Whether this lift the phone recorded is paired with a recording from elsewhere; null for any other activity */
   liftPairing: FfiLiftPairing | null;
+  /** The sets a watch's file holds past the phone's, until the athlete answers; null when none */
+  watchQuestion: FfiWatchQuestion | null;
   /** Activities held by the engine, for the cached-days calculation */
   activityCount: number;
   /** Whether the engine holds this activity's track, which the map then draws by URL */
@@ -122,6 +129,8 @@ export interface ActivityDetailBundle {
   ledgerChanges: ActivityLedgerChange[];
   /** Route changes whose history rows name this activity, newest first */
   routeChanges: ActivityRouteChange[];
+  /** The one year and all time bests this activity holds or held, all time first */
+  bestEfforts: FfiActivityBest[];
   /** Whether detection has changed a section of this activity; pending until it has looked */
   changeState: 'pending' | 'unchanged' | 'changed';
   /** The sections a change names, each once */
@@ -156,6 +165,12 @@ export interface ActivityDetailBundle {
   edits: FfiActivityEdits;
   /** The labels the athlete put on the activity, as the library spells them, in the order added */
   labels: string[];
+  /** Each step of the plan the recording followed, planned beside done; empty with no step log */
+  planSteps: FfiStepRow[];
+  /** The held plan entry the activity answers; null when it answers none */
+  planEntry: FfiActivityPlanEntry | null;
+  /** Why the activity's pairing stays in Veloq; null while the exchange is off or nothing stays */
+  planStay: FfiPlanStay | null;
   /** The screen's cards and chart lanes in the athlete's order, hidden ones included */
   blocks: FfiLayoutBlock[];
 }
@@ -205,6 +220,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       exerciseGroups: result.exerciseGroups,
       strengthRecord: result.strengthRecord ?? null,
       liftPairing: result.liftPairing ?? null,
+      watchQuestion: result.watchQuestion ?? null,
       activityCount: result.activityCount,
       hasGpsTrack: result.hasGpsTrack,
       imagerySharp: result.imagerySharp,
@@ -243,6 +259,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       summary: result.summary,
       ledgerChanges: result.ledgerChanges,
       routeChanges: result.routeChanges,
+      bestEfforts: result.bestEfforts,
       changeState: changeStateOf(result.changeState),
       changedSectionCount: result.changedSectionCount,
       intervalsId: result.intervalsId ?? null,
@@ -260,6 +277,9 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       replacedClimb: result.replacedClimb ?? null,
       edits: result.edits,
       labels: result.labels,
+      planSteps: result.planSteps,
+      planEntry: result.planEntry ?? null,
+      planStay: result.planStay ?? null,
       blocks: result.blocks,
     },
     error: undefined,

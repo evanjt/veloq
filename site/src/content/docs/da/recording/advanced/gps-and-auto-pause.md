@@ -3,7 +3,7 @@ title: GPS og autopause
 description: Hvor ofte telefonen bliver bedt om en position, hvilke positioner Veloq beholder, hvad den gør, når signalet forsvinder, og hvornår en aktivitet sætter sig selv på pause.
 sidebar:
   order: 1
-translatedFrom: 1fae2ac87c0ff122d44c019bead5f7864d3a342a
+translatedFrom: 92cd0d08883ab58c271969e4d53eb0f409b7dd02
 claims:
   - says: The three presets differ in the accuracy asked of the phone and the time between fixes, and none has a distance filter.
     proof: src/features/recording/lib/gpsConfig.ts#GPS_MODE_OPTIONS
@@ -21,10 +21,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -41,7 +41,7 @@ claims:
 
 En GPS-aktivitet er en liste af målinger, hver en position med et tidspunkt og som regel en nøjagtighed. Denne side siger, hvor ofte Veloq beder om en, hvilke den beholder, og hvornår et stop bliver til en pause.
 
-Det meste af det indstiller du under **{{label recording.settings}}**, i grupperne **{{label recording.settingsGps}}** og **{{label recording.settingsAutoPause}}**.
+Det meste af det indstiller du under **{{label recording.settings}}**, i grupperne **{{label recording.settingsGps}}** og **{{label recording.settingsAutoPause}}**. Nøjagtighedsfilteret, autopauseforsinkelsen og fartgrænserne ligger bag én række nederst på siden, **{{label recording.fineTuning}}**, som viser **{{label recording.fineTuningDefault}}**, indtil du ændrer en af dem.
 
 ## Hvor ofte telefonen bliver spurgt
 
@@ -59,7 +59,7 @@ Ingen af dem filtrerer efter distance, så telefonen leverer en måling hvert in
 
 En måling droppes, når den er:
 
-- **For løs.** Mindre nøjagtig end **{{label recording.accuracyFilter}}**, som er {{fact recording.accuracyDefaultMetres}} m, indtil du ændrer den. Du kan sætte den fra {{fact recording.accuracyBoundsMetres.min}} til {{fact recording.accuracyBoundsMetres.max}} m i trin på 5 m, eller 15 fod, hvis du bruger imperiale enheder. <!-- figure: the stepper's step in src/app/recording-settings.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> En måling uden nøjagtighedstal beholdes, da intet siger, at den er løs. En måling bedre end {{fact recording.gpsGoodMetres}} m tæller som en god på signalindikatoren.
+- **For løs.** Mindre nøjagtig end **{{label recording.accuracyFilter}}**, som er {{fact recording.accuracyDefaultMetres}} m, indtil du ændrer den. Du kan sætte den fra {{fact recording.accuracyBoundsMetres.min}} til {{fact recording.accuracyBoundsMetres.max}} m i trin på 5 m, eller 15 fod, hvis du bruger imperiale enheder. <!-- figure: the stepper's step in src/features/recording/screens/RecordingSettingsScreen.tsx, ACCURACY_SCALE, which no constant of the recording code owns --> En måling uden nøjagtighedstal beholdes, da intet siger, at den er løs. En måling bedre end {{fact recording.gpsGoodMetres}} m tæller som en god på signalindikatoren.
 - **Dateret før aktiviteten begyndte**, hvilket er en position, telefonen huskede fra tidligere eller et andet sted.
 - **Ikke nyere end den sidste beholdte måling.** Forgrundsovervågningen og baggrundsopgaven kan begge levere omkring det øjeblik, appen forlader skærmen, og kun den nyeste bruges.
 - **For langt væk til at være sand.** Se næste afsnit.
@@ -84,7 +84,7 @@ Distancen er summen af de lige trin mellem beholdte målinger. Farten på skærm
 
 Veloq holder øje med et hul i målingerne.
 
-- **En aktivitet, der ikke har haft nogen måling, siden den begyndte,** viser et banner efter {{fact recording.gpsWarningSeconds}} s og en advarsel efter {{fact recording.gpsAlertSeconds}} s. Advarslen tilbyder **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}** og én handling, der går efter årsagen: at åbne telefonens indstillinger, slå lokation til eller give lov til præcis lokation. Den nævner årsagen, hvis den kender den: lokation slået fra på telefonen, eller kun omtrentlig lokation givet. Når tilladelsen er omtrentlig, vises den advarsel i stedet ved starten, og den senere gentages ikke.
+- **En aktivitet, der ikke har haft nogen måling, siden den begyndte,** viser et banner efter {{fact recording.gpsWarningSeconds}} s, og efter {{fact recording.gpsAlertSeconds}} s får banneret knapper: **{{label recording.gpsAlertStop}}** og én handling, der går efter årsagen: at åbne telefonens indstillinger, slå lokation til eller give lov til præcis lokation. Den nævner årsagen, hvis den kender den: lokation slået fra på telefonen, eller kun omtrentlig lokation givet. Banneret sidder øverst på optageskærmen og dækker den aldrig, så aktiviteten bliver i syne, og **{{label recording.controls.pause}}** er inden for rækkevidde. Luk det for at fortsætte uden GPS. Når tilladelsen er omtrentlig, vises det banner i stedet ved starten, og det senere gentages ikke.
 - **Et signal, der går tabt senere i aktiviteten,** viser banneret efter {{fact recording.gpsWarningSeconds}} s uden en måling og ingen advarsel. Banneret forsvinder, når en måling vender tilbage.
 
 En afvist lokationstilladelse sætter aktiviteten på pause. Under en omtrentlig tilladelse droppes hver måling, fordi omtrentlig lokation er for grov til at tegne et spor. Android kan slå lokation til eller opgradere tilladelsen inde fra appen. iOS kan kun åbne sine egne Indstillinger.
@@ -97,7 +97,7 @@ Autopause er slået til som standard og virker kun for en GPS-aktivitet. Den sto
 
 ### Hvad der tæller som et stop
 
-Stopfarten afhænger af sportens familie. Du kan ændre den under **{{label recording.settingsAutoPauseThreshold}}**, fra {{fact recording.autoPauseSpeedBoundsKmh.min}} til {{fact recording.autoPauseSpeedBoundsKmh.max}} km/t.
+Stopfarten afhænger af sportens familie. Åbn **{{label recording.fineTuning}}** og ændr den under **{{label recording.settingsAutoPauseThreshold}}**, fra {{fact recording.autoPauseSpeedBoundsKmh.min}} til {{fact recording.autoPauseSpeedBoundsKmh.max}} km/t.
 
 | Sportsfamilie | Stopfart |
 |---|---|

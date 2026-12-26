@@ -161,7 +161,7 @@ export async function sendToWatch(message: WatchMessage): Promise<WatchSendResul
 }
 
 /** A sync send's result: `tooLarge` when the link refused a batch over its limit. */
-export type WatchSyncSendResult = WatchSendResult | 'tooLarge';
+type WatchSyncSendResult = WatchSendResult | 'tooLarge';
 
 const SYNC_SEND_RESULTS: readonly WatchSyncSendResult[] = [...SEND_RESULTS, 'tooLarge'];
 

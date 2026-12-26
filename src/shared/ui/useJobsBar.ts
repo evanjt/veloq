@@ -34,10 +34,16 @@ export function useJobsBar(): JobsBarState {
   useEffect(() => {
     if (run === null) return undefined;
     const current = Date.now();
-    // The clock may pass a change before this runs, and then no timer would follow.
+    // The clock may pass a change before this runs, and then no timer would follow, so the
+    // clock is read again at once, after this effect.
     if (jobsBarPhase(run, now, reduceMotion) !== jobsBarPhase(run, current, reduceMotion)) {
-      setNow(current);
-      return undefined;
+      let live = true;
+      void Promise.resolve().then(() => {
+        if (live) setNow(Date.now());
+      });
+      return () => {
+        live = false;
+      };
     }
     const at = jobsBarNextChange(run, current, reduceMotion);
     if (at === null) return undefined;

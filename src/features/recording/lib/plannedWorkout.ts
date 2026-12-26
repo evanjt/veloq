@@ -1,20 +1,26 @@
 import type { FfiStepBlock } from 'veloqrs';
 import { fitness } from 'veloqrs';
 import { readPlannedWorkouts } from '@/features/home/light';
-import { formatLocalDate } from '@/shared/time/localDay';
+import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import { followablePlan, type PlanLine } from './planFollow';
 import { followableLine } from './recordEntry';
 
 /**
- * Today's planned workout for an event, read once from the engine's stored
- * calendar. The caller freezes what it gets: a refresh that lands mid-session,
- * or midnight passing, must not move the plan under the athlete.
+ * A planned workout for an event of this week, read once from the engine's stored
+ * calendar. A session started from the Plan sheet may belong to another day of the
+ * week, so the read covers the week. The caller freezes what it gets: a refresh that
+ * lands mid-session, or midnight passing, must not move the plan under the athlete.
  */
 export function readPlannedWorkout(
   eventId: number
 ): { name: string; lines: PlanLine[]; bar: FfiStepBlock[] } | null {
-  const today = formatLocalDate(new Date());
-  return followablePlan(readPlannedWorkouts(today, today), eventId);
+  const now = new Date();
+  // Monday to Sunday of this week, whichever day the entry was planned for.
+  const monday = addLocalDays(now, -((now.getDay() + 6) % 7));
+  return followablePlan(
+    readPlannedWorkouts(formatLocalDate(monday), formatLocalDate(addLocalDays(monday, 6))),
+    eventId
+  );
 }
 
 /**

@@ -736,6 +736,7 @@ describe('login', () => {
         FfiSourceKind.HealthConnect
       );
       expect(rows.map((r) => r.start)).toEqual([
+        FfiStart.Record,
         FfiStart.Intervals,
         FfiStart.Garmin,
         FfiStart.Files,
@@ -891,27 +892,29 @@ describe('login', () => {
         }
       });
 
-      it('explains both starts with one comparison entry each', async () => {
+      it('explains each start on its own tile, read aloud with it', async () => {
         await render(<LoginScreen />);
 
-        expect(screen.getByTestId('login-compare-intervals')).toBeTruthy();
-        expect(screen.getByTestId('login-compare-garmin')).toBeTruthy();
-        expect(screen.getByTestId('login-compare-local')).toBeTruthy();
+        const hints = [
+          'login-oauth-button',
+          'login-garmin-start-button',
+          'login-start-without-account-button',
+        ].map((id) => screen.getByTestId(id).props.accessibilityHint as string);
+        for (const hint of hints) expect(hint).toBeTruthy();
+        expect(new Set(hints).size).toBe(hints.length);
       });
 
-      it('gives every start the comparison lists a control, and the health store one enters the library and asks for access', async () => {
+      it('gives every start the engine lists a tile, and the health store one enters the library and asks for access', async () => {
         mockRequestStoreAccess.mockClear();
         await render(<LoginScreen />);
-        const controls: Record<string, string> = {
-          intervals: 'login-oauth-button',
-          garmin: 'login-garmin-start-button',
-          local: 'login-start-without-account-button',
-          store: 'login-store-start-button',
-        };
-        for (const id of Object.keys(controls)) {
-          expect(screen.getByTestId(`login-compare-${id}`)).toBeTruthy();
-          expect(screen.getByTestId(controls[id])).toBeTruthy();
-        }
+        const controls = [
+          'login-record-start-button',
+          'login-oauth-button',
+          'login-garmin-start-button',
+          'login-start-without-account-button',
+          'login-store-start-button',
+        ];
+        for (const id of controls) expect(screen.getByTestId(id)).toBeTruthy();
 
         await act(async () => {
           fireEvent.press(screen.getByTestId('login-store-start-button'));
@@ -926,6 +929,17 @@ describe('login', () => {
           useEngineStatus.getState().markEngineReady();
         });
         await waitFor(() => expect(mockRequestStoreAccess).toHaveBeenCalledTimes(1));
+      });
+
+      it('does not offer the watch start on iOS', async () => {
+        const realOs = Platform.OS;
+        Object.defineProperty(Platform, 'OS', { value: 'ios', configurable: true });
+        try {
+          await render(<LoginScreen />);
+          expect(screen.queryByTestId('login-watch-start-button')).toBeNull();
+        } finally {
+          Object.defineProperty(Platform, 'OS', { value: realOs, configurable: true });
+        }
       });
 
       describe('on Android', () => {
@@ -950,7 +964,36 @@ describe('login', () => {
           await render(<LoginScreen />);
           await waitFor(() => expect(mockInstalled).toHaveBeenCalled());
           expect(screen.queryByTestId('login-store-start-button')).toBeNull();
-          expect(screen.queryByTestId('login-compare-store')).toBeNull();
+        });
+
+        it('starts a local library with watch import on and lands on the watch screen', async () => {
+          await render(<LoginScreen />);
+
+          await act(async () => {
+            fireEvent.press(await screen.findByTestId('login-watch-start-button'));
+          });
+
+          expect(useAuthStore.getState()).toMatchObject({
+            isAuthenticated: true,
+            authMethod: 'files',
+            athleteId: null,
+          });
+          await waitFor(() =>
+            expect(useDebugStore.getState().experimentalFeatures.usbWatch).toBe(true)
+          );
+          expect(takePostEntryRoute()).toBe('/watch-import');
+        });
+
+        it('leaves the other starts working beside the watch start', async () => {
+          await render(<LoginScreen />);
+          await screen.findByTestId('login-watch-start-button');
+
+          await act(async () => {
+            fireEvent.press(screen.getByTestId('login-start-without-account-button'));
+          });
+
+          expect(takePostEntryRoute()).toBe('/import-collection?pick=1');
+          expect(useDebugStore.getState().experimentalFeatures.usbWatch).toBeFalsy();
         });
 
         it('says so when the access request is refused', async () => {

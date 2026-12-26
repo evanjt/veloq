@@ -450,7 +450,17 @@ const mockSettingsPendingWriteReplay = {
 
 const mockFitness = {
   upsertWellness: jest.fn(),
-  changeWeekPlan: jest.fn(() => ({ before: [], after: [], pairsBefore: [], pairsAfter: [] })),
+  changeWeekPlan: jest.fn(() => ({
+    before: [],
+    after: [],
+    pairsBefore: [],
+    pairsAfter: [],
+    standInsBefore: [],
+    standInsAfter: [],
+    sameBefore: [],
+    sameAfter: [],
+    resent: false,
+  })),
 };
 
 const mockActivities = {

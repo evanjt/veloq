@@ -3,7 +3,7 @@ title: Limites
 description: Ce que l'enregistrement ne fait pas, les chiffres qui le plafonnent, et les endroits où l'écran en direct et l'activité enregistrée peuvent différer.
 sidebar:
   order: 5
-translatedFrom: 642bcc849ad7fe968f5bda362e67c98662c71a09
+translatedFrom: 47ad74442a08c6f889e31503aec1a37cf1d8f86d
 claims:
   - says: Laps are made by hand, from the Lap button or the Android notification, and a split banner is not a lap.
     proof: src/features/recording/hooks/useKmSplitBannerEffect.ts
@@ -20,7 +20,7 @@ claims:
   - says: A failed upload is tried a set number of times in all with a doubling wait, and the queue looks again at a set interval at rest.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#MAX_AUTO_RETRIES
   - says: The phone's recording and file are removed once the upload is confirmed and read back.
-    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording.rs
+    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording/owed.rs
   - says: An import of a workout file is refused above a number of played steps.
     proof: modules/veloqrs/rust/veloqrs/src/fit/workout.rs#MAX_PLAYED
   - says: Warm-up sets stay out of the file and the summary.

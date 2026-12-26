@@ -282,6 +282,36 @@ function scrollWhole(crop: string): ScreenNode[] {
   return nodes;
 }
 
+/** The bar a page pins at its head, which scrolls under the header and stays put. */
+const PINNED_HEADER = 'fitness-pinned-header';
+
+/** The top of the part of the page that scrolls: the foot of its pinned bar, else the header's. */
+function scrollTop(nodes: ScreenNode[]): number {
+  const pinned = findNode(nodes, PINNED_HEADER);
+  return pinned ? pinned.bounds.bottom : pageView(nodes).top;
+}
+
+/**
+ * Drags the page until the element's top is at the head of the part that scrolls, under any
+ * pinned bar, so a card taller than the screen shows from its first row. It stops when a drag
+ * moves nothing, and keeps what it has.
+ */
+function scrollToTopOf(id: string, where: string): void {
+  for (let moves = 0; moves < SCROLLS; moves++) {
+    const nodes = readScreen();
+    const target = findNode(nodes, id);
+    if (!target) throw new Error(`${where}: ${id} is not on screen`);
+    const distance = target.bounds.top - scrollTop(nodes);
+    if (distance < 4) return;
+    const view = pageView(nodes);
+    const { width } = screenSize(nodes);
+    const from = Math.round(view.bottom - 40);
+    const room = Math.max(0, from - scrollTop(nodes));
+    drag(width, from, from - Math.min(distance + TOUCH_SLOP, room));
+    if (signature(readScreen()) === signature(nodes)) return;
+  }
+}
+
 /** Whether a walk starts on a screen that is not a tab, which is drawn before demo mode. */
 function startsOnScreen(walk: AppWalk): boolean {
   return walk.steps.some((step) => 'start' in step);
@@ -392,6 +422,11 @@ function perform(
     if ('start' in step) waitFor((nodes) => findNode(nodes, step.start) !== undefined, START_MS);
     const node = reach(step, where, { ...context, group }, afterTap);
     afterTap = undefined;
+
+    if ('scroll' in step) {
+      scrollToTopOf(step.scroll, where);
+      continue;
+    }
 
     if ('start' in step) {
       if (step.open === undefined) continue;

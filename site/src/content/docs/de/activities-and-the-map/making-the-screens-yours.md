@@ -3,7 +3,7 @@ title: Die Bildschirme zu deinen machen
 description: Welche Blöcke jeder Bildschirm zeigt, in welcher Reihenfolge, und wie du das änderst.
 sidebar:
   order: 8
-translatedFrom: a42044c0268cfb6aba4ce61d2cc015d2da125d95
+translatedFrom: f471fc9df6c14534e9c8b25cebe0ed82408382d9
 claims:
   - says: Edit screens turns blocks on or off and moves them up or down, and Done saves, Cancel leaves and Reset to default restores.
     proof: src/features/settings/screens/EditLayoutSheet.tsx
@@ -25,7 +25,7 @@ Nicht jeder will denselben Bildschirm. Wer schwimmt, braucht keine Leistungsspur
 
 {{walk tab-settings}}
 
-Du kannst auch vom Bildschirm selbst dorthin gelangen: über das Haltemenü der Feed-Karte, über einen Hinweis am Fuß der Diagramme, der sagt, wie viele Blöcke ausgeblendet sind, und die Bildschirme für Abschnitte, Routen und Fitness haben jeweils einen eigenen Zugang.
+Du kannst auch vom Bildschirm selbst dorthin gelangen: über das Haltemenü der Feed-Karte, über einen Hinweis am Fuß der Diagramme, der sagt, wie viele Blöcke ausgeblendet sind, und die Bildschirme für Abschnitte, Routen, Fitness und Aktivitäten haben jeweils einen eigenen Zugang, der einer Aktivität in ihrem Kopfzeilenmenü.
 
 Das lässt sich bearbeiten:
 

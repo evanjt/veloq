@@ -34,7 +34,6 @@ import type {
   FfiActivityEdits,
   FfiActivityRecord,
   FfiActivityRange,
-  FfiSourceKind,
 } from '../../../web/connect/schema';
 import { WriteToasts } from '../../../web/connect/shell/WriteToasts';
 import { fakePhone } from '../__shared__/connectPhone';
@@ -683,7 +682,10 @@ const SOURCE: FfiActivityEdit = {
 describe('the activity edit form', () => {
   const held = (edited: Partial<FfiActivityEdit>): FfiActivityEdits => ({
     edited: { ...NO_EDIT, ...edited },
+    changes: [],
     source: SOURCE,
+    editedAt: null,
+    joined: false,
   });
   const form = (over: Partial<ActivityEditForm>): ActivityEditForm => ({
     name: null,
@@ -745,12 +747,21 @@ describe('editing an activity on the page', () => {
     useVariant('../../../web/connect/map/ActivityMap', 1);
   });
 
-  const SOURCE_ONLY: FfiActivityEdits = { edited: NO_EDIT, source: SOURCE };
+  const SOURCE_ONLY: FfiActivityEdits = {
+    edited: NO_EDIT,
+    changes: [],
+    source: SOURCE,
+    editedAt: null,
+    joined: false,
+  };
 
   function editSession(options: { refuse?: string; source?: FfiActivityEdit } = {}) {
     let edits: FfiActivityEdits = {
       edited: NO_EDIT,
+      changes: [],
       source: options.source ?? SOURCE_ONLY.source,
+      editedAt: null,
+      joined: false,
     };
     const writes: [string, unknown][] = [];
     const phone = fakePhone(async (method, params) => {
@@ -962,80 +973,22 @@ describe('editing an activity on the page', () => {
   });
 });
 
-describe('where a ride’s parts came from', () => {
+/** The English the bundle reads for a dotted key, with its `{{values}}` filled in. */
+function englishOf(key: string, values: Record<string, string> = {}): string {
+  const text = key
+    .split('.')
+    .reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], english);
+  if (typeof text !== 'string') throw new Error(`no English text for ${key}`);
+  return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => values[name] ?? '');
+}
+
+describe('the Source row of the figures', () => {
   /**
-   * Scenario: a ride whose map came from the phone and whose load came from
-   * intervals.icu, and one whose parts all came from a single source, read in
-   * English from the phone's own bundle.
+   * Scenario: the page hands the figures the line it wrote for where the ride is held.
    *
-   * Expected behaviour: more than one source names each part with its source,
-   * and a single source keeps its one line. A part the
-   * page has no words for is left out rather than shown as a key. The Source
-   * row of the figures takes the text it is given.
+   * Expected behaviour: the Source row shows that text, not a wording of its own.
    */
-
-  /** The English the bundle reads for a dotted key, with its `{{values}}` filled in. */
-  function englishOf(key: string, values: Record<string, string> = {}): string {
-    const text = key
-      .split('.')
-      .reduce<unknown>((node, part) => (node as Record<string, unknown>)[part], english);
-    if (typeof text !== 'string') throw new Error(`no English text for ${key}`);
-    return text.replace(/\{\{(\w+)\}\}/g, (_, name: string) => values[name] ?? '');
-  }
   const englishT = englishOf as unknown as TFunction;
-
-  it('names each part with its source when more than one source gave parts', () => {
-    const text = sourceTextOf(
-      'phone',
-      [
-        { part: 'track', source: 'phone' },
-        { part: 'figures', source: 'intervals' },
-      ],
-      englishT
-    );
-    expect(text).toBe('Map from this phone. Load from intervals.icu.');
-  });
-
-  it('keeps the one line of a single source', () => {
-    const text = sourceTextOf(
-      'garmin',
-      [
-        { part: 'track', source: 'garmin' },
-        { part: 'series', source: 'garmin' },
-      ],
-      englishT
-    );
-    expect(text).toBe(englishOf('connectPage.activity.provenance.garminOnPhone'));
-  });
-
-  it.each<[FfiSourceKind, string]>([
-    ['garmin', 'garminOnPhone'],
-    ['files', 'fileOnPhone'],
-    ['phone', 'phone'],
-    ['healthConnect', 'healthConnect'],
-    ['appleHealth', 'appleHealth'],
-  ])('reads a single %s source in its own line', (source, lineKey) => {
-    const text = sourceTextOf(source, [{ part: 'track', source }], englishT);
-    expect(text).toBe(englishOf(`connectPage.activity.provenance.${lineKey}`));
-  });
-
-  it('leaves out a part it has no words for, and names the other parts', () => {
-    const text = sourceTextOf(
-      'phone',
-      [
-        { part: 'mystery', source: 'phone' },
-        { part: 'track', source: 'garmin' },
-        { part: 'figures', source: 'intervals' },
-      ],
-      englishT
-    );
-    expect(text).toBe('Map from Garmin. Load from intervals.icu.');
-  });
-
-  it('draws no line for a ride with neither a source nor parts', () => {
-    expect(sourceTextOf(null, [], englishT)).toBeNull();
-    expect(sourceTextOf(undefined, undefined, englishT)).toBeNull();
-  });
 
   it('writes the Source row of the figures from the text it is given, not a fixed wording', () => {
     const facts = factsOfDetail(
@@ -1051,6 +1004,51 @@ describe('where a ride’s parts came from', () => {
       label: 'Source',
       value: 'Map from this phone. Load from intervals.icu.',
     });
+  });
+});
+
+describe('where a ride is held, in the phone’s words', () => {
+  /**
+   * Scenario: the link carries the phone's places summary for a paired lift held here and at
+   * intervals.icu, a Garmin route held here and at Garmin, and a ride whose upload failed.
+   *
+   * Expected behaviour: Connect writes the same "Where it is" line the phone's row shows, with the
+   * one status that needs attention in place of the list, and no line when no summary came.
+   */
+  it.each<[string, Parameters<typeof sourceTextOf>[0], string]>([
+    [
+      'a paired lift held here and at intervals.icu',
+      { heldAt: ['intervals'], attention: null },
+      'This phone, intervals.icu',
+    ],
+    [
+      'a Garmin route held here and at Garmin',
+      { heldAt: ['garmin'], attention: null },
+      'This phone, Garmin',
+    ],
+    [
+      'a ride whose upload failed',
+      { heldAt: ['garmin'], attention: 'uploadFailed' },
+      'Upload failed',
+    ],
+  ])('reads %s as the phone reads it', (_, summary, expected) => {
+    expect(sourceTextOf(summary, englishOf as unknown as TFunction)).toBe(expected);
+  });
+
+  it.each<[Parameters<typeof sourceTextOf>[0] & object, string]>([
+    [{ heldAt: ['intervals'], attention: null }, 'activity.places.intervals'],
+    [{ heldAt: ['garmin'], attention: null }, 'activity.places.garmin'],
+    [{ heldAt: ['files'], attention: null }, 'activity.places.files'],
+    [{ heldAt: ['healthConnect'], attention: null }, 'activity.places.healthConnect'],
+    [{ heldAt: ['appleHealth'], attention: null }, 'activity.places.appleHealth'],
+  ])('names the place %j in the phone’s own words', (summary, placeKey) => {
+    expect(sourceTextOf(summary, englishOf as unknown as TFunction)).toBe(
+      `${englishOf('activity.places.thisPhone')}, ${englishOf(placeKey)}`
+    );
+  });
+
+  it('draws no line when the link carries no summary', () => {
+    expect(sourceTextOf(undefined, englishOf as unknown as TFunction)).toBeNull();
   });
 });
 
@@ -1162,7 +1160,16 @@ describe('the activity figures and laps, translated as the page translates them'
       {
         hrZones: [{ zone: 2, minBpm: 120, maxBpm: 140, share: 0.4 }],
         fitnessImpact: { fitness: 1.2, fatigue: -3.4, form: 0.5 },
-        ledgerChanges: [{}],
+        ledgerChanges: [
+          {
+            eventId: 7,
+            sectionId: 'climb-1',
+            sectionName: 'Hill climb',
+            kind: 'recut',
+            relation: 'record_gained',
+            at: '2026-03-01T10:00:00Z',
+          },
+        ],
         routeGroups: [
           {
             groupId: 'hill-loop',
@@ -1193,7 +1200,13 @@ describe('the activity figures and laps, translated as the page translates them'
         }),
       },
       { label: spanish.connectPage.sourcesTable.columns.source, value: 'Map from this phone.' },
-      { label: spanish.connectPage.activity.sectionChanges, value: '1' },
+    ]);
+    expect(facts.changes).toEqual([
+      expect.objectContaining({
+        sectionId: 'climb-1',
+        name: 'Hill climb',
+        lines: [spanish.sectionHistory.relation_record_gained],
+      }),
     ]);
     expect(facts.standing?.[0]?.rides).toBe('5');
     expect(facts.routes?.[0]?.detail).toBe(i18n.t('connectPage.library.count', { count: 5 }));

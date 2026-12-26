@@ -3,10 +3,12 @@ title: Modificare un'attività
 description: Cambiare nome, sport e impegno, aggiungere etichette, esportare, nascondere un'attività dalla heatmap e cosa resta sul tuo telefono.
 sidebar:
   order: 6
-translatedFrom: 140f79bb66b300c3dc635f25737a9b88f444b1d5
+translatedFrom: f172cea0b198402b0cb215bc0fb1505812fb0bcc
 claims:
   - says: Edit details changes the name, sport, description and effort, and the changes stay on the phone and are never sent to the source.
     proof: src/features/activity/lib/activityEdit.ts
+  - says: The edit sheet shows the day the activity was last edited, and lists each edit with what it was and who made it.
+    proof: src/features/activity/screens/ActivityEditSheet.tsx
   - says: A name takes up to 200 characters and a description up to 10,000.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity/edits.rs
   - says: A label takes up to 40 characters, an activity carries up to 20, and case does not matter.
@@ -28,6 +30,9 @@ Tutto parte dal menu **More options** dell'attività. Dentro trovi modifica, eti
 Puoi cambiare il nome, lo sport, la descrizione e l'impegno, da 1 a 10. Un nome può arrivare a 200 caratteri e una descrizione a 10.000.
 
 Le modifiche restano su questo telefono. Sopravvivono a una sincronizzazione e non vengono mai rimandate alla fonte. Un campo che lasci uguale alla fonte continua a seguirla, quindi un cambio di nome su intervals.icu arriva comunque a un'attività di cui non hai toccato il nome. **Restore original** annulla la tua modifica.
+
+
+La scheda mostra il giorno dell'ultima modifica. Uno sport impostato da una serie di sollevamento abbinata è segnato **set by pairing**, così si capisce che non è stato scelto da te. Sotto il modulo, **Changes** elenca ogni modifica con cosa era e chi l'ha fatta: tu, un computer collegato o un abbinamento.
 
 {{walk activity-edit}}
 

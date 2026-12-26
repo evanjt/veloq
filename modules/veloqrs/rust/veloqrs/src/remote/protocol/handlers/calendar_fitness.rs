@@ -24,6 +24,7 @@ pub(super) fn week_plan_write(
     let now = crate::clock::Clock::now().now_seconds;
     let change = crate::persistence::week_plan::apply(&engine.db, command, now)
         .map_err(|refusal| refusal.to_string())?;
+    crate::net::sync::plan_exchange::after_change(crate::persistence::engine_install());
     let target_id = target
         .map(str::to_owned)
         .or_else(|| change.after.first().map(|line| line.id.clone()))

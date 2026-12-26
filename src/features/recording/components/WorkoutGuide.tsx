@@ -12,6 +12,7 @@ import {
   formatLineDuration,
   formatTarget,
   type PlanLine,
+  type StepTarget,
 } from '@/features/recording/lib/planFollow';
 import { Stack } from '@/shared/ui/Stack';
 import { FitText } from '@/shared/ui/FitText';
@@ -27,8 +28,8 @@ interface WorkoutGuideProps {
 /** The tallest the strip grows, whatever the font scale. */
 const STRIP_MAX_HEIGHT = 88;
 
-function lineTargets(line: PlanLine): string {
-  return (line.targets ?? []).map(formatTarget).join(' · ');
+function formatTargets(targets: readonly StepTarget[]): string {
+  return targets.map(formatTarget).join(' · ');
 }
 
 function lineSummary(line: PlanLine, isMetric: boolean): string {
@@ -38,7 +39,7 @@ function lineSummary(line: PlanLine, isMetric: boolean): string {
       : line.durationSeconds != null
         ? formatLineDuration(line.durationSeconds)
         : null;
-  return [amount, lineTargets(line)].filter(Boolean).join('  ');
+  return [amount, formatTargets(line.targets ?? [])].filter(Boolean).join('  ');
 }
 
 /**
@@ -65,7 +66,14 @@ function WorkoutGuideInner({
   const { follow } = view;
   const finished = follow.finishedAt != null;
   const line = follow.lines[follow.index];
-  const target = line ? lineTargets(line) : '';
+  // A step with neither time nor distance waits for the athlete, so the guide says what it waits for.
+  const waits = line != null && line.durationSeconds == null && line.distanceMetres == null;
+  const detail = [
+    line ? formatTargets(view.targets) : '',
+    waits ? t('recording.workoutPressNext', 'Press Next when you are ready') : '',
+  ]
+    .filter(Boolean)
+    .join('  ');
   const countdown =
     view.remainingSeconds != null
       ? formatDuration(view.remainingSeconds)
@@ -102,12 +110,12 @@ function WorkoutGuideInner({
                 {line ? line.text || lineSummary(line, isMetric) : ''}
               </FitText>
             </Stack>
-            {target !== '' && (
+            {detail !== '' && (
               <FitText
                 testID="workout-current-target"
                 style={[styles.caption, { color: textSecondary }]}
               >
-                {target}
+                {detail}
               </FitText>
             )}
           </View>

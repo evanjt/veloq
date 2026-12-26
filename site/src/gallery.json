@@ -73,5 +73,30 @@
     "run": "2026-12-24T05-09-13-151Z",
     "light": "wellness-connector-order--two-connectors--light.png",
     "dark": "wellness-connector-order--two-connectors--dark.png"
+  },
+  "strength-live-header heart-rate": {
+    "run": "2026-12-26T03-18-56-446Z",
+    "light": "strength-live-header--heart-rate--light.png",
+    "dark": "strength-live-header--heart-rate--dark.png"
+  },
+  "strength-watch-paused offer": {
+    "run": "2026-12-26T03-18-56-446Z",
+    "light": "strength-watch-paused--offer--light.png",
+    "dark": "strength-watch-paused--offer--dark.png"
+  },
+  "strength-watch-paused paused": {
+    "run": "2026-12-26T03-18-56-446Z",
+    "light": "strength-watch-paused--paused--light.png",
+    "dark": "strength-watch-paused--paused--dark.png"
+  },
+  "strength-watch-sheet plan-on-its-way": {
+    "run": "2026-12-26T03-18-56-446Z",
+    "light": "strength-watch-sheet--plan-on-its-way--light.png",
+    "dark": "strength-watch-sheet--plan-on-its-way--dark.png"
+  },
+  "strength-watch-sheet plan-on-watch": {
+    "run": "2026-12-26T03-18-56-446Z",
+    "light": "strength-watch-sheet--plan-on-watch--light.png",
+    "dark": "strength-watch-sheet--plan-on-watch--dark.png"
   }
 }

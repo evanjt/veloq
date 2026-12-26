@@ -247,7 +247,10 @@ export function compareRows(
     build(
       spec.label,
       cards.map((c) => spec.value(c, details[c.id], passes[c.id])),
-      (v, at) => spec.text(v, cards[at], details[cards[at].id]),
+      (v, at) => {
+        const card = cards[at];
+        return card ? spec.text(v, card, details[card.id]) : null;
+      },
       spec.best
     )
   );

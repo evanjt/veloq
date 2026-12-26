@@ -154,6 +154,9 @@ export async function launchConnectBrowser(
     [
       '--headless',
       '--no-sandbox',
+      // Newer Chromium builds draw software WebGL only when asked, and the page's map needs it.
+      '--use-angle=swiftshader',
+      '--enable-unsafe-swiftshader',
       '--no-first-run',
       '--password-store=basic',
       '--no-default-browser-check',

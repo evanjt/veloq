@@ -3,7 +3,7 @@ title: Hvil og skiver
 description: Hvordan en hviletid vælges og tælles i et levende styrkepas, hvordan et glemt pas opdages, og hvordan Veloq vælger skiver til en vægt.
 sidebar:
   order: 3
-translatedFrom: 251eb4acbe1f4fec9b62283f812b4f8e8abf49ba
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -12,12 +12,12 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -59,11 +59,11 @@ Løft i et superset eller en cirkel skifter sæt for sæt. Hvilen venter til slu
 
 ### Et pas, du glemte
 
-Hvis der går {{fact recording.forgottenHours}} timer siden det seneste af starten, det sidst afkrydsede sæt og starten på en hvil, spørger Veloq **{{label strength.recorder.forgottenTitle}}** (de dobbelte klammer står for det tidspunkt, den nævner), så et pas, der blev ladt køre, ikke optager et helt døgn.
+Hvis der går {{fact recording.forgottenHours}} timer siden det seneste af starten, det sidst afkrydsede sæt og starten på en hvil, stopper Veloq passet på det seneste tidspunkt, så et pas, der blev ladt køre, ikke optager et helt døgn. Det gemmer sig selv {{fact recording.assumedSaveHours}} timer efter det tidspunkt, aldrig mens dets gennemgang er på skærmen.
 
 ### Hvilealarmen
 
-Slutningen på en hvil er en almindelig planlagt notifikation med titlen **{{label strength.nowBar.restOver}}** og systemets standardlyd. Mens appen er i live, viser en timer selv alarmen i stedet for den planlagte. Den kræver, at notifikationer er tilladt.
+Slutningen på en hvil er en almindelig planlagt notifikation med titlen **{{label strength.nowBar.restOver}}** og systemets standardlyd. Mens appen er i live, viser en timer selv alarmen i stedet for den planlagte. Den kræver, at notifikationer er tilladt. Alarmen forsvinder, når det næste sæt starter, og når løftet er afsluttet, gemt eller kasseret.
 
 Systemet bestemmer det nøjagtige øjeblik, det leverer en planlagt notifikation, og Android kan levere en for sent. Veloq har kun målt det på en emulator, ikke på en telefon, så se alarmen som et puf og ikke som et stopur.
 

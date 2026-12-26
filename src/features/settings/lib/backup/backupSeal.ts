@@ -48,7 +48,7 @@ export function readHeldBackupKeyId(): string | null {
 }
 
 /** The seals the app kept for keys a change retired, which open their old sets and seal nothing. */
-export interface RetiredSealSource {
+interface RetiredSealSource {
   read(keyId: string): Promise<FfiSeal | undefined>;
   forget(stillRetired: (keyId: string) => boolean): Promise<void>;
 }

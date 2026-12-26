@@ -350,6 +350,21 @@ pub(crate) fn row_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<HistoryRow> {
     })
 }
 
+/// The edits the athlete or a pairing made to `key`'s rides, newest first.
+/// Each is kept as its own row, so two edits of one field on one day keep who
+/// made each.
+pub(crate) fn edit_rows_of(conn: &Connection, key: &str) -> rusqlite::Result<Vec<HistoryRow>> {
+    let keys = crate::persistence::ride_sources::keys_of_ride(conn, key)?;
+    let marks = vec!["?"; keys.len()].join(", ");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {ROW_COLUMNS} FROM activity_history
+         WHERE activity_id IN ({marks}) AND event = 'edited'
+         ORDER BY at DESC, id DESC"
+    ))?;
+    stmt.query_map(rusqlite::params_from_iter(keys.iter()), row_of)?
+        .collect()
+}
+
 #[cfg(test)]
 #[path = "../tests/activity_history.rs"]
 mod tests;

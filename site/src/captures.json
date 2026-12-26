@@ -302,6 +302,90 @@
       }
     }
   },
+  "activity-places-row": {
+    "sha": "fc8de7a9e",
+    "build": "fc8de7a9e",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0",
+          "label": "activity.places.title"
+        }
+      ],
+      "route": "activity/[id]",
+      "crop": "activity-places-row"
+    },
+    "sources": {
+      "src/app/activity/[id]/index.tsx": "f490a7200acd44fd274aaf1a6753384134a07a63",
+      "src/features/activity/components/ActivityPlaces.tsx": "8a620d272fb9b73b6fc1a87bb15e9738f3ba0d7e",
+      "src/features/settings/components/LicensesScreen.tsx": "6399323ff12fe84f064a74eca5488f4cf166d798",
+      "src/i18n/locales/en-GB.json": "f8b92a1f891a2c687dc5f6f2090305d723b5f19f",
+      "src/shared/app/screenHeaders.ts": "2e9549aa7585c1cfce820dc3bae1852204c020d7",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 1900,
+      "right": 1080,
+      "bottom": 2032
+    },
+    "picture": "site/src/assets/walks/activity-places-row.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-places-row--dark.png",
+      "build": "fc8de7a9e",
+      "bounds": {
+        "left": 0,
+        "top": 1900,
+        "right": 1080,
+        "bottom": 2032
+      }
+    }
+  },
+  "activity-places-sheet": {
+    "sha": "fc8de7a9e",
+    "build": "fc8de7a9e",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "activity/demo-test-0"
+        },
+        {
+          "sheet": "activity-places-row",
+          "label": "activity.places.title"
+        }
+      ],
+      "route": "activity/[id]",
+      "crop": "activity-changes-sheet"
+    },
+    "sources": {
+      "src/app/activity/[id]/index.tsx": "f490a7200acd44fd274aaf1a6753384134a07a63",
+      "src/app/sheets/activity-changes.tsx": "f325a8d83e210c6ff00b1bec4ccf7f8e81f85e3f",
+      "src/features/activity/components/ActivityPlaces.tsx": "8a620d272fb9b73b6fc1a87bb15e9738f3ba0d7e",
+      "src/features/settings/components/LicensesScreen.tsx": "6399323ff12fe84f064a74eca5488f4cf166d798",
+      "src/i18n/locales/en-GB.json": "f8b92a1f891a2c687dc5f6f2090305d723b5f19f",
+      "src/shared/app/screenHeaders.ts": "2e9549aa7585c1cfce820dc3bae1852204c020d7",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 1966,
+      "right": 1080,
+      "bottom": 2274
+    },
+    "picture": "site/src/assets/walks/activity-places-sheet.png",
+    "dark": {
+      "picture": "site/src/assets/walks/activity-places-sheet--dark.png",
+      "build": "fc8de7a9e",
+      "bounds": {
+        "left": 0,
+        "top": 1966,
+        "right": 1080,
+        "bottom": 2274
+      }
+    }
+  },
   "activity-sheet": {
     "sha": "6cecc31f18",
     "build": "6cecc31f18",
@@ -1250,6 +1334,48 @@
       }
     }
   },
+  "fitness-calendar": {
+    "sha": "fb46db4ebf",
+    "build": "fb46db4ebf+705da091",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "fitness",
+          "label": "navigation.fitness"
+        },
+        {
+          "tap": "tab-calendar",
+          "label": "fitnessScreen.places.calendar"
+        }
+      ],
+      "route": "fitness"
+    },
+    "sources": {
+      "src/app/(tabs)/fitness/index.tsx": "2d0ca924acddc5b643669c560a32f283cb39f39a",
+      "src/i18n/locales/en-GB.json": "5feb08c18317040a1a1c9f972d52a616e2a91008",
+      "src/shared/app/screenHeaders.ts": "41ce811a109a85ff0e8534fc906cc4cc288f17f5",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609",
+      "src/shared/ui/SwipeableTabs.tsx": "86901f43b836c3c85278186fbb6e13d784111568"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/fitness-calendar.png",
+    "dark": {
+      "picture": "site/src/assets/walks/fitness-calendar--dark.png",
+      "build": "fb46db4ebf+705da091",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
+      }
+    }
+  },
   "fitness-chart": {
     "sha": "b9c90616ca",
     "build": "b9c90616ca",
@@ -1286,6 +1412,53 @@
         "top": 995,
         "right": 1003,
         "bottom": 1424
+      }
+    }
+  },
+  "fitness-plan": {
+    "sha": "fb46db4ebf",
+    "build": "fb46db4ebf+705da091",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "fitness",
+          "label": "navigation.fitness"
+        },
+        {
+          "tap": "fitness-overflow-menu",
+          "label": "activity.moreActions"
+        },
+        {
+          "tap": "fitness-menu-plan",
+          "label": "plan.title"
+        }
+      ],
+      "route": "plan"
+    },
+    "sources": {
+      "src/app/plan.tsx": "3038bdf48e90cf65ef9f504a502f4d5d00060f63",
+      "src/features/fitness/components/FitnessHeaderMenu.tsx": "0a11fcffd28d1e2a863d6886a3b24f1bb9da6505",
+      "src/features/recording/components/StrengthExerciseCard.tsx": "42431045a2e6a7d99f41746f449124e10498b6e7",
+      "src/i18n/locales/en-GB.json": "5feb08c18317040a1a1c9f972d52a616e2a91008",
+      "src/shared/app/screenHeaders.ts": "41ce811a109a85ff0e8534fc906cc4cc288f17f5",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 0,
+      "right": 1080,
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/fitness-plan.png",
+    "dark": {
+      "picture": "site/src/assets/walks/fitness-plan--dark.png",
+      "build": "fb46db4ebf+705da091",
+      "bounds": {
+        "left": 0,
+        "top": 0,
+        "right": 1080,
+        "bottom": 2340
       }
     }
   },
@@ -2710,6 +2883,45 @@
         "top": 0,
         "right": 1080,
         "bottom": 2400
+      }
+    }
+  },
+  "watch-import": {
+    "sha": "0617d248dd",
+    "build": "0617d248dd+0033972d",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "link": "watch-import",
+          "label": "watchImport.title"
+        }
+      ],
+      "route": "watch-import",
+      "crop": "watch-import-screen"
+    },
+    "sources": {
+      "src/app/watch-import.tsx": "bccc482241151908e3242dc74b7fe9ae8fb536fc",
+      "src/features/settings/components/WatchImportPage.tsx": "f5d1ce2df4e4541e0f79c2bc3669310ffe136e11",
+      "src/i18n/locales/en-GB.json": "411817fe0b726ff67338a23f587a03497fa985e0",
+      "src/shared/app/screenHeaders.ts": "41ce811a109a85ff0e8534fc906cc4cc288f17f5",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 0,
+      "top": 422,
+      "right": 1080,
+      "bottom": 2340
+    },
+    "picture": "site/src/assets/walks/watch-import.png",
+    "dark": {
+      "picture": "site/src/assets/walks/watch-import--dark.png",
+      "build": "0617d248dd+0033972d",
+      "bounds": {
+        "left": 0,
+        "top": 422,
+        "right": 1080,
+        "bottom": 2340
       }
     }
   }

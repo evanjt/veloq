@@ -15,6 +15,7 @@ enum WidgetMetric: String, AppEnum {
   case fitness
   case form
   case hrv
+  case weekHours
 
   static var typeDisplayRepresentation: TypeDisplayRepresentation {
     TypeDisplayRepresentation(name: "Metric")
@@ -26,6 +27,7 @@ enum WidgetMetric: String, AppEnum {
       .fitness: DisplayRepresentation(title: "Fitness"),
       .form: DisplayRepresentation(title: "Form"),
       .hrv: DisplayRepresentation(title: "HRV"),
+      .weekHours: DisplayRepresentation(title: "Week"),
     ]
   }
 }

@@ -32,3 +32,7 @@ export { runLinkWakeDeferred } from './lib/deviceLink/runLinkWakeDeferred';
 export { useFormDisplay, type FormDisplay } from './hooks/useFormDisplay';
 export { askThenRequestHealth } from './lib/autobackup/healthNotice';
 export { sourceFailureNotice } from './lib/sourceFailure';
+export {
+  clearWatchQuestionNotice,
+  postWatchQuestionNotice,
+} from './lib/notifications/watchQuestionNotice';

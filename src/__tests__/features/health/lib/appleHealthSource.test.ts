@@ -447,6 +447,7 @@ describe('Apple Health as a library source', () => {
       expect(settings.stampSource).toHaveBeenCalledTimes(1);
       expect(settings.stampSource).toHaveBeenCalledWith(
         FfiSourceKind.AppleHealth,
+        null,
         FfiSyncErrorReason.Internal
       );
     });
@@ -458,11 +459,12 @@ describe('Apple Health as a library source', () => {
       expect(settings.stampSource).toHaveBeenCalledTimes(1);
       expect(settings.stampSource).toHaveBeenCalledWith(
         FfiSourceKind.AppleHealth,
+        null,
         FfiSyncErrorReason.PermissionWithdrawn
       );
     });
 
-    it('keeps the workout reason, stamped once, when the workouts and the wellness both fail', async () => {
+    it('stamps the workout and the wellness reasons apart, once, when both fail', async () => {
       authoriseAppleHealth();
       platform.readPage.mockRejectedValueOnce(new Error('disk full'));
       wellnessPlatform.readWellness.mockRejectedValueOnce(new HealthPermissionWithdrawn());
@@ -470,7 +472,8 @@ describe('Apple Health as a library source', () => {
       expect(settings.stampSource).toHaveBeenCalledTimes(1);
       expect(settings.stampSource).toHaveBeenCalledWith(
         FfiSourceKind.AppleHealth,
-        FfiSyncErrorReason.Internal
+        FfiSyncErrorReason.Internal,
+        FfiSyncErrorReason.PermissionWithdrawn
       );
     });
 

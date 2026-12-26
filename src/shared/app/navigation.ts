@@ -79,9 +79,26 @@ export function navigateTab(path: Href): void {
   else returnTo(path);
 }
 
+const screenBacks: Array<() => void> = [];
+
+/**
+ * Names what a back control does while a screen is in front that owns its own back, as Android's
+ * system back does for a map sheet: `router.back()` there pops only the sheet and leaves the card
+ * on screen. The newest one runs. Returns the call that takes it away.
+ */
+export function registerScreenBack(action: () => void): () => void {
+  screenBacks.push(action);
+  return () => {
+    const at = screenBacks.lastIndexOf(action);
+    if (at >= 0) screenBacks.splice(at, 1);
+  };
+}
+
 /** Leaves the screen: pops when there is history, otherwise replaces to the Feed. */
 export function goBack(): void {
-  if (router.canGoBack()) router.back();
+  const owned = screenBacks.at(-1);
+  if (owned) owned();
+  else if (router.canGoBack()) router.back();
   else router.replace('/');
 }
 

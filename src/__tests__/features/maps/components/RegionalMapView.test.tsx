@@ -6,7 +6,7 @@
  * control, and the toggles stay pressable without a GL context.
  */
 
-import React from 'react';
+import React, { useLayoutEffect } from 'react';
 import { act, render, fireEvent, screen } from '@testing-library/react-native';
 import { AccessibilityInfo, StyleSheet } from 'react-native';
 import { SafeAreaProvider } from 'react-native-safe-area-context';
@@ -234,11 +234,11 @@ function activity(id: string, overrides: Partial<ActivityBoundsItem> = {}): Acti
 }
 
 /** What the engine answers for one activity by id, from the list a test holds. */
-let library: ActivityBoundsItem[] = [];
+const library: { items: ActivityBoundsItem[] } = { items: [] };
 
 beforeEach(() => {
   (maps.getMapActivity as jest.Mock).mockImplementation((id: string) => {
-    const a = library.find((item) => item.id === id);
+    const a = library.items.find((item) => item.id === id);
     return a && { activityId: a.id, sportType: a.type, isVirtual: false, ...a };
   });
 });
@@ -250,7 +250,9 @@ function RegionalOver({
 }: Omit<React.ComponentProps<typeof RegionalMapView>, 'activityCount' | 'keptBounds'> & {
   activities?: ActivityBoundsItem[];
 }) {
-  library = activities;
+  useLayoutEffect(() => {
+    library.items = activities;
+  }, [activities]);
   const keptBounds =
     activities.length === 0
       ? null

@@ -540,12 +540,12 @@ fn failed_import_files_read_by_reason_under_their_file_names() {
 
     assert_eq!(
         counts(&engine, BackgroundJob::CollectionImport),
-        vec![(Reason::UnreadableFile, 2), (Reason::StorageFull, 1)]
+        vec![(Reason::DidNotDecode, 2), (Reason::StorageFull, 1)]
     );
     let rows = job_failure_activities(
         &engine.db,
         BackgroundJob::CollectionImport,
-        Reason::UnreadableFile,
+        Reason::DidNotDecode,
         None,
         50,
     )
@@ -603,7 +603,7 @@ fn import_file_pages_neither_repeat_nor_skip() {
     let first = job_failure_activities(
         &engine.db,
         BackgroundJob::CollectionImport,
-        Reason::UnreadableFile,
+        Reason::DidNotDecode,
         None,
         2,
     )
@@ -615,7 +615,7 @@ fn import_file_pages_neither_repeat_nor_skip() {
     let rest = job_failure_activities(
         &engine.db,
         BackgroundJob::CollectionImport,
-        Reason::UnreadableFile,
+        Reason::DidNotDecode,
         Some(&cursor),
         50,
     )
@@ -768,4 +768,107 @@ fn a_given_up_garmin_ride_reads_its_kept_cause_and_an_old_count_reads_as_other()
     assert_eq!(rows.len(), 1);
     assert_eq!(rows[0].name, "Morning ride");
     assert_eq!(rows[0].start_date_local, "2026-10-01 07:00:00");
+}
+
+fn census_at(engine: &mut PersistentEngine, rows: &[(&str, &str)]) {
+    let entries: Vec<_> = rows
+        .iter()
+        .map(|(id, version)| crate::net::types::ActivityCensusEntry {
+            id: id.to_string(),
+            start_date_local: Some("2026-03-12T07:00:00".to_string()),
+            created: None,
+            icu_sync_date: Some(version.to_string()),
+            has_latlng: false,
+            has_series: true,
+        })
+        .collect();
+    engine
+        .record_activity_census_at("ath", &entries, 1_000)
+        .unwrap();
+}
+
+fn withheld(engine: &PersistentEngine, id: &str) -> Option<bool> {
+    use rusqlite::OptionalExtension;
+    engine
+        .db
+        .query_row(
+            "SELECT withheld FROM activity_stream_backfill WHERE activity_id = ?1",
+            [id],
+            |row| row.get(0),
+        )
+        .optional()
+        .unwrap()
+}
+
+fn left_alone(engine: &PersistentEngine, job: BackgroundJob) -> Vec<String> {
+    super::left_alone_activities(&engine.db, job, None, 50)
+        .unwrap()
+        .into_iter()
+        .map(|row| row.activity_id)
+        .collect()
+}
+
+#[test]
+fn a_series_left_alone_leaves_the_count_and_retry_until_asked_again_or_a_new_version() {
+    use crate::persistence::job_skips;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    census_at(&mut engine, &[("w1", "v1"), ("w2", "v1")]);
+    engine.withhold_stream_backfill("w1").unwrap();
+    engine.withhold_stream_backfill("w2").unwrap();
+    let job = BackgroundJob::StreamBackfill;
+    assert_eq!(counts(&engine, job), vec![(Reason::ServerRefused, 2)]);
+
+    assert!(job_skips::leave_alone(&engine.db, job, "w1", 5_000).unwrap());
+    assert_eq!(counts(&engine, job), vec![(Reason::ServerRefused, 1)]);
+    assert_eq!(super::failed_activities(&engine.db, job).unwrap(), 1);
+    assert_eq!(job_skips::left_alone_count(&engine.db, job).unwrap(), 1);
+    assert_eq!(left_alone(&engine, job), ["w1"]);
+    // Only a failure standing can be left alone, and only under its own job.
+    assert!(!job_skips::leave_alone(&engine.db, job, "never-failed", 5_000).unwrap());
+    assert!(
+        !job_skips::leave_alone(&engine.db, BackgroundJob::OriginalFiles, "w2", 5_000).unwrap()
+    );
+
+    // Retry all asks again for the other and leaves the one left alone out.
+    let released = crate::persistence::job_registry::release_given_up(&engine.db, job).unwrap();
+    assert_eq!(released, 1);
+    assert_eq!(withheld(&engine, "w1"), Some(true));
+    assert_eq!(withheld(&engine, "w2"), None);
+    assert_eq!(job_skips::left_alone_count(&engine.db, job).unwrap(), 1);
+
+    // Ask again puts it back in the list.
+    assert!(job_skips::ask_again(&engine.db, job, "w1").unwrap());
+    assert_eq!(counts(&engine, job), vec![(Reason::ServerRefused, 1)]);
+    assert!(left_alone(&engine, job).is_empty());
+
+    // A new version at the source lifts it, with the refusal it was left for.
+    assert!(job_skips::leave_alone(&engine.db, job, "w1", 6_000).unwrap());
+    census_at(&mut engine, &[("w1", "v1"), ("w2", "v1")]);
+    assert_eq!(job_skips::left_alone_count(&engine.db, job).unwrap(), 1);
+    census_at(&mut engine, &[("w1", "v2"), ("w2", "v1")]);
+    assert_eq!(job_skips::left_alone_count(&engine.db, job).unwrap(), 0);
+    assert_eq!(withheld(&engine, "w1"), None);
+}
+
+#[test]
+fn a_skip_goes_with_its_activity_and_follows_a_merge() {
+    use crate::persistence::job_skips;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    for id in ["e1", "e2"] {
+        activity_with_track(&engine, id, crate::persistence::ELEVATION_STATE_WITHHELD);
+    }
+    let job = BackgroundJob::ElevationBackfill;
+    assert!(job_skips::leave_alone(&engine.db, job, "e1", 5_000).unwrap());
+    assert!(job_skips::leave_alone(&engine.db, job, "e2", 5_000).unwrap());
+    assert_eq!(job_skips::left_alone_count(&engine.db, job).unwrap(), 2);
+    // Retry all leaves both refused.
+    crate::persistence::job_registry::release_given_up(&engine.db, job).unwrap();
+    assert!(counts(&engine, job).is_empty());
+
+    crate::persistence::ride_rows::move_record_rows(&engine.db, "e2", "kept").unwrap();
+    assert_eq!(left_alone(&engine, job), ["kept", "e1"]);
+    engine.remove_activity("e1").unwrap();
+    assert_eq!(left_alone(&engine, job), ["kept"]);
+    engine.clear().unwrap();
+    assert_eq!(job_skips::left_alone_count(&engine.db, job).unwrap(), 0);
 }

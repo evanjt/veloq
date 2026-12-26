@@ -263,6 +263,7 @@ pub fn athlete_profile_on(conn: &Connection, today: chrono::NaiveDate) -> Option
         profile.garmin_syncs_activities = None;
         profile.garmin_downloads_wellness = None;
         profile.garmin_uploads_workouts = None;
+        profile.workout_upload_services = None;
     }
     let (system, source) = super::settings::resolve_unit_system(conn);
     profile.unit_system = Some(system.to_string());

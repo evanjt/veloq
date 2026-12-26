@@ -22,6 +22,11 @@ export interface SectionHistoryEvent {
   kind: string;
   details?: FfiSectionEventDetails | undefined;
   geometryVersion: number | null;
+  /** Quiet redraws a `quiet_redraws` entry folds; 0 on every other row. */
+  quietCount?: number;
+  /** The oldest and newest row a `quiet_redraws` entry folds; absent on every other row. */
+  quietFrom?: string | undefined;
+  quietTo?: string | undefined;
 }
 
 /** A stored geometry version, version as a number. */

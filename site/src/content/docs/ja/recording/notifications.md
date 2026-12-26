@@ -3,8 +3,10 @@ title: 通知
 description: Veloq が送れるメッセージ、オンにする方法、サーバーを必要としないもの。
 sidebar:
   order: 7
-translatedFrom: 6587648572dbe7779773f9c7ca9e0d5390e719bf
+translatedFrom: 9a6b15eca663fc088a02ec6a4f9194a01e5c5f56
 claims:
+  - says: The plan reminder is one notification a day for the next 14 days, none for an empty day.
+    proof: src/features/settings/lib/planReminder/planReminder.ts
   - says: Finish on the Android notification of a strength workout stops it and opens its review, as Finish on the workout screen does.
     proof: src/features/recording/lib/endStrengthSession.ts
   - says: Activity notifications need a library with a source that announces a new activity, and a personal API key, files only and the demo have none.
@@ -40,6 +42,7 @@ Veloq は何種類かの通知を出します。ほとんどはオフのまま�
 - **記録中。** 記録している間の Android の通知、または iPhone の Live Activity です。押すと記録画面に戻ります。Android では、アクティビティには一時停止、ラップ、終了があり、筋トレには終了があります。終了を押すと記録が止まり、振り返りが開きます。
 - **記録の中断。** アクティビティ中に Android が Veloq を閉じてしまったとき、再開を提案する通知が出ます。
 - **休憩終了。** 筋トレで休憩が終わったときに、次のセットとともに知らせます。
+- **今日の予定。** 毎日の計画のリマインダーです。**{{label planReminder.pageTitle}}** ページの **{{label planReminder.switch}}** でオンにするまではオフです。その日に計画したセッションとレースを知らせ、何もない日には何も言いません。スマホは次の 14 日分を持っているので、14 日間 Veloq を開かないと、開くまで止まります。**{{label planReminder.channelName}}** の下に届きます。詳しくは[トレーニングを計画する](../../fitness/planning/)にあります。
 
 ## 通知を作るために送られるもの
 

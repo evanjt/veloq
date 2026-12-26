@@ -3,10 +3,12 @@ title: "Przenosiny na inny telefon"
 description: "Odzyskanie biblioteki na nowym telefonie, z miejsca docelowego albo z pliku."
 sidebar:
   order: 4
-translatedFrom: 83d61349ec3a0d91b8f1a6056f387ad43d17904f
+translatedFrom: c0571691edff3f46b3a7d968af8dfe51dcf08441
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue
+  - says: A sealed record from another library on the phone holds backups until you restore it or replace it, and is never offered on the feed.
+    proof: src/features/settings/lib/backup/foreignRecord.ts
   - says: Restoring replaces settings and section names with the backup's.
     proof: src/i18n/locales/en-GB.json#restoreInfo
   - says: A backup can be opened from a file with Import backup.
@@ -51,6 +53,10 @@ Google Drive jest oferowany tylko na Androidzie, a jego kopie leżą w folderze,
 Przywracanie zastępuje twoje ustawienia i nazwy odcinków tymi z kopii. Twoje aktywności wracają stamtąd, skąd pochodzą, z intervals.icu albo Garmina, gdy synchronizują się ponownie, a nazwy twoich odcinków znajdują je, gdy tylko dotrą. Aktywności, których nie ma w żadnym podłączonym źródle, są w kopii tylko wtedy, gdy włączyłeś dane aktywności w **{{label backup.sectionDestinations}}**.
 
 Każdy telefon trzyma własną bibliotekę. Nazwy, odcinki, etykiety i sparowane podnoszenia, które zmieniasz na jednym telefonie, nie docierają na drugi. Aktywności docierają, przez usługi, które podłączasz.
+
+## Kopia z innej biblioteki na telefonie
+
+Jeśli telefon już trzyma kopię zapisaną pod inną biblioteką, Veloq przestaje pisać własne kopie, żeby jej nie nadpisać. Nigdy nie oferuje tej kopii na liście biblioteki w użyciu. Otwórz **{{label backup.title}}** i zapis jest nazwany **{{label backup.foreignRecordTitle}}**. **{{label backup.foreignRecordRestore}}** otwiera ten zapis i pyta, zanim cokolwiek zastąpi. **{{label backup.foreignRecordReplace}}** pyta jeszcze raz, po czym pozwala następnej kopii go nadpisać.
 
 ## Jedna rzecz, której nie przeniesie
 

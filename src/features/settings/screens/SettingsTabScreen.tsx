@@ -338,6 +338,11 @@ function SettingsScreenContent() {
               subtitle={notificationsEnabled ? t('common.on') : t('common.off')}
               testID="settings-nav-notifications"
             />
+            <SpokeRow
+              route="plan-settings"
+              icon="calendar-check-outline"
+              testID="settings-nav-plan"
+            />
           </RowGroup>
         </SettingsCard>
 

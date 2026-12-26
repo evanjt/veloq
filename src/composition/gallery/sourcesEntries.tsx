@@ -8,8 +8,10 @@ import {
   FfiSourceKind,
   FfiSourceScheme,
   FfiUpdateTiming,
+  FfiWatchStanding,
   type FfiAccountScreenData,
   type FfiProvider,
+  type FfiWatchFile,
   type FfiWellnessConnectors,
 } from 'veloqrs';
 import {
@@ -22,6 +24,9 @@ import {
   WellnessConnectorOrderView,
   WellnessOrderFixture,
 } from '@/features/settings/components/WellnessConnectorOrder';
+import { WatchImportView } from '@/features/settings/components/WatchImportPage';
+import type { WatchListing } from '@/features/settings/lib/watchImport';
+import type { UsbWatchState } from '@/shared/native/usbWatch';
 import { AccountScreenFixture } from '@/features/settings/hooks/useAccountScreen';
 import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import type { GalleryEntry } from '@/shared/gallery/types';
@@ -122,6 +127,27 @@ const HELD_SOURCES: FfiAccountScreenData = {
 const WELLNESS_ORDER: FfiWellnessConnectors = {
   order: [FfiSourceKind.Intervals, FfiSourceKind.Garmin],
   intervalsPullsGarmin: false,
+};
+
+interface WatchFixture {
+  state: UsbWatchState;
+  slow?: boolean;
+  progress?: { done: number; total: number };
+  listing?: WatchListing;
+}
+
+function watchFile(name: string, standing: FfiWatchStanding): FfiWatchFile {
+  return { file: { folder: 'GARMIN/Activity', name, size: 48_000 }, standing };
+}
+
+/** Two activities the library lacks and one it probably holds, on an invented watch. */
+const WATCH_LISTING: WatchListing = {
+  info: { name: 'Invented Watch', serial: '0000000000', staging: '' },
+  fresh: [
+    watchFile('2026-12-20-07-30-00.fit', FfiWatchStanding.New),
+    watchFile('2026-12-22-06-10-00.fit', FfiWatchStanding.New),
+  ],
+  probablyHeld: 1,
 };
 
 /** Sources screens the demo library cannot reach, drawn from a library that holds the sources. */
@@ -231,5 +257,30 @@ export const SOURCES_GALLERY_ENTRIES: readonly GalleryEntry[] = [
       </AccountScreenFixture.Provider>
     ),
     variants: [{ name: 'intervals', props: { kind: FfiSourceKind.Intervals } }],
+  }),
+  entry<WatchFixture>({
+    id: 'watch-import',
+    title: 'WatchImportView',
+    source: 'src/features/settings/components/WatchImportPage.tsx',
+    note: 'A demo library has no watch on a cable, so each state is drawn from a fixed session.',
+    render: ({ state, slow, progress, listing }) => (
+      <ScreenWidth>
+        <WatchImportView
+          state={state}
+          slow={slow ?? false}
+          progress={progress ?? null}
+          listing={listing ?? null}
+          importing={false}
+          onAct={noop}
+          onImport={noop}
+        />
+      </ScreenWidth>
+    ),
+    variants: [
+      { name: 'needs-tap', props: { state: 'needsTap' } },
+      { name: 'ready', props: { state: 'ready', listing: WATCH_LISTING } },
+      { name: 'reading', props: { state: 'reading', progress: { done: 1, total: 2 } } },
+      { name: 'preparing-slow', props: { state: 'preparing', slow: true } },
+    ],
   }),
 ];

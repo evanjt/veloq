@@ -3,7 +3,7 @@ title: Health Connect
 description: Trainings und Wellnesswerte aus den Apps auf einem Android-Telefon über Health Connect übernehmen.
 sidebar:
   order: 5
-translatedFrom: bca3fec3521cf8e0b85c7e3fb9baca57eb73fe46
+translatedFrom: 0824fc0c0f65880eb2a9f2b6297346ee99cad2bd
 claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Füge Health Connect aus der Liste **{{label sources.title}}** auf deiner Kontos
 ## Dreißig Tage, außer du erlaubst mehr
 
 Standardmäßig teilt Health Connect die letzten 30 Tage. Die Seite der Quelle sagt das, solange das die Grenze ist. Erlaube in den Einstellungen des Telefons ältere Daten und kehre zu Veloq zurück, das die Freigabe erneut liest, und der ältere Verlauf kommt herein.
+
+## Jedes Lesen ist eine Aufgabe
+
+Solange Health Connect verbunden ist, hat die Aufgabenliste unter „Synchronisierung und Downloads“ eine Zeile namens „Gesundheitsdaten werden gelesen“. Jedes Lesen ist ein Lauf in ihrem Verlauf, mit der Zahl der Aktivitäten, die es hinzugefügt, geändert oder entfernt hat. Scheitert der Wellness-Teil eines Lesens, nachdem die Workouts schon da sind, endet der Lauf als teilweise erledigt, mit seinem Grund, und die Seite der Quelle zeigt denselben Grund.
 
 ## Ein Workout löschen
 

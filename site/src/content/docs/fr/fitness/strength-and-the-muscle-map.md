@@ -3,7 +3,7 @@ title: Musculation et carte musculaire
 description: Ce que montre l'onglet Musculation, comment lire la carte musculaire, l'équilibre et la progression, et comment corriger une série que la montre a mal reconnue.
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ Touche un exercice pour voir ta meilleure série, ton maximum estimé sur une r�
 ## Quand la montre s'est trompée
 
 Ouvre l'activité, puis **{{label activityDetail.tabs.exercises}}**. Sélectionne les séries mal nommées, touche **{{label strength.changeExercise}}** et choisis le bon exercice. **{{label strength.revertCorrection}}** remet comme avant.
+
+Sur un mouvement enregistré dans Veloq avec une montre qui tournait en même temps, une série dont les répétitions ou le poids diffèrent du fichier de la montre affiche les chiffres de la montre en dessous. Touche-les pour les prendre. Tant que tu ne le fais pas, la série garde ce que tu as noté.
 
 ## Équipement
 

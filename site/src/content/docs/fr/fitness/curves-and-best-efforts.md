@@ -3,7 +3,7 @@ title: Courbes et meilleurs efforts
 description: Les courbes de puissance et d'allure de la page Performance, et l'écran des meilleurs efforts qui liste tes records.
 sidebar:
   order: 6
-translatedFrom: ecdae4cdf6235ef19f71c9bdd9c9e834e199da67
+translatedFrom: c9e55712c7fe8282b2dc43e43b6a3d018476c10e
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
   - says: A new best shines on its row, and a line under the period chips names the sports with something new.
     proof: src/features/fitness/screens/BestEffortsScreen.tsx
+  - says: An activity's page lists the one year and all time bests it holds or held, and a best it gave up says when and why.
+    proof: src/features/activity/lib/activityBests.ts
 ---
 
 La page {{label fitnessScreen.places.performance}} répond à « quel est le meilleur effort dont je suis capable ? », pour toutes les durées d'effort à la fois.
@@ -59,6 +61,10 @@ Le vélo met les watts en avant, la course à pied et la natation le temps. Une 
 Un meilleur effort nouveau depuis ton dernier coup d'œil est marqué : le trophée brille, la pastille de période est mise en avant, la valeur de sa ligne brille en or, et la date prend la couleur du record. Un lecteur d'écran dit « {{label common.newBest}} » sur cette ligne. Une ligne sous les pastilles indique « {{label bestEffortsScreen.newSince_other}} » avec les sports qui en ont un, ou « {{label bestEffortsScreen.nothingNew}} ». Un meilleur effort n'est nouveau que si une autre activité le détient maintenant, que cette activité a commencé au plus une semaine avant ta dernière visite ou après, et que son chiffre bat celui que tu avais vu. Un historique plus ancien qui arrive plus tard sur le téléphone n'est pas marqué, et un meilleur effort qui sort de sa fenêtre, un chiffre recalculé à la hausse ou une fenêtre qui se vide n'abaisse pas le chiffre que tu avais vu.
 
 Une carte expérimentale **{{label bestEffortsScreen.climbingBests}}** peut être activée dans les fonctions expérimentales. Voir [fonctions expérimentales](../../data/advanced/experimental-features/).
+
+## Sur l'activité
+
+Une activité qui détient un record sur un an ou de tous les temps, ou en a détenu un, le liste sur sa première page sous **{{label activityDetail.bestHeld.title}}**. Chaque ligne donne le point de contrôle et la valeur, puis dit si l'activité le détient encore. Un record abandonné dit quel jour et pourquoi : battu, activité retirée, source de données changée, ou record sorti de l'année. Un record battu nomme l'activité qui l'a pris et l'ouvre. Un record que Veloq a vu déjà détenu ne réclame aucun jour de départ.
 
 ## Le détail
 

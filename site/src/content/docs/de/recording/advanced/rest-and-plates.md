@@ -3,7 +3,7 @@ title: Pause und Hantelscheiben
 description: Wie eine Pausenzeit in einer laufenden Krafteinheit gewählt und gezählt wird, wie eine vergessene Einheit erkannt wird und wie Veloq Hantelscheiben für ein Gewicht auswählt.
 sidebar:
   order: 3
-translatedFrom: 251eb4acbe1f4fec9b62283f812b4f8e8abf49ba
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -17,7 +17,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -59,11 +59,11 @@ Zwei Übungen, die abwechselnd gemacht wurden, mit einer Median-Pause von unter 
 
 ### Eine Einheit, die du vergessen hast
 
-Wenn seit dem Spätesten von Start, zuletzt abgehaktem Satz und Beginn einer Pause {{fact recording.forgottenHours}} Stunden vergangen sind, fragt Veloq **{{label strength.recorder.forgottenTitle}}** (die doppelten Klammern stehen für die Zeit, die es nennt), damit eine laufen gelassene Einheit nicht einen ganzen Tag aufzeichnet.
+Wenn seit dem Spätesten von Start, zuletzt abgehaktem Satz und Beginn einer Pause {{fact recording.forgottenHours}} Stunden vergangen sind, beendet Veloq die Einheit zu diesem spätesten Zeitpunkt, damit eine laufen gelassene Einheit nicht einen ganzen Tag aufzeichnet. Sie speichert sich {{fact recording.assumedSaveHours}} Stunden nach diesem Zeitpunkt selbst, nie solange ihre Übersicht auf dem Bildschirm ist.
 
 ### Der Pausenalarm
 
-Das Ende einer Pause ist eine gewöhnliche geplante Benachrichtigung mit dem Titel **{{label strength.nowBar.restOver}}** und dem Standardton des Systems. Solange die App lebt, zeigt ein Timer den Alarm selbst an, statt der geplanten Benachrichtigung. Dafür müssen Benachrichtigungen erlaubt sein.
+Das Ende einer Pause ist eine gewöhnliche geplante Benachrichtigung mit dem Titel **{{label strength.nowBar.restOver}}** und dem Standardton des Systems. Solange die App lebt, zeigt ein Timer den Alarm selbst an, statt der geplanten Benachrichtigung. Dafür müssen Benachrichtigungen erlaubt sein. Der Alarm verschwindet, wenn der nächste Satz beginnt und wenn die Einheit beendet, gespeichert oder verworfen wird.
 
 Das System entscheidet, wann genau es eine geplante Benachrichtigung zustellt, und Android liefert sie unter Umständen verspätet. Veloq hat das nur auf einem Emulator gemessen, nicht auf einem Telefon. Nimm den Alarm also als Erinnerung und nicht als Stoppuhr.
 

@@ -3,7 +3,7 @@ title: At læse en strækning
 description: Hvad tiderne på en strækningsside betyder, og hvorfor nogle af dem er markeret som estimater.
 sidebar:
   order: 3
-translatedFrom: fd27476e682fe477973a2efed1ccaa3277e45433
+translatedFrom: af4f7f3c366cedc5786e211acf7e4d74da480c32
 claims:
   - says: Every pass is timed between two gates, one across the start of the section and one across the end.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A pass that is further from a gate than the matcher's slack has no time and is never ranked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
+  - says: The page says why an end stops where it does from the reason the last detect kept nearest that end, and draws no line for an end with none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ledger_details.rs#end_reasons
 ---
 
 En strækningsside er en liste over alle de gange, du har krydset strækningen, i rækkefølge.
@@ -33,6 +35,10 @@ Hvis du begyndte at optage nogle meter for sent eller stoppede nogle meter for t
 
 En aktivitet, der aldrig kom tæt nok på en port, har ingen tid. Den tæller stadig som et besøg, men bliver ikke rangeret.
 
+## Hvor den starter og stopper
+
+Når mange af dine aktiviteter begynder eller stopper ved en ende af strækningen, siger siden det: hvor mange af aktiviteterne på det stykke der starter eller stopper dér, og hvor mange der kører videre, med strækningen videre ét tryk væk. En strækning ender kun et sådant sted, så længe nok af trafikken kører videre, så en længere linje kan følge, når mere af den gør. [Sådan findes strækninger](../advanced/how-sections-are-found/) forklarer reglen. En ende uden registreret grund viser ingen linje, og det samme gør en strækning, du har navngivet, fastgjort eller tegnet i hånden, indtil en senere detektering har gemt en.
+
 ## Bedste indsatser
 
 Siden viser de {{fact sections.bestEfforts}} hurtigste indsatser for hver retning. Hvis du kører en strækning den anden vej, er det en separat liste, for op og ned er ikke den samme bakke.
@@ -44,6 +50,10 @@ Siden viser de {{fact sections.bestEfforts}} hurtigste indsatser for hver retnin
 Tendensen siger, hvordan de seneste indsatser står i forhold til dem før. Med seks eller flere indsatser sammenligner den medianen af de seneste tre med medianen af de tre før. Med tre til fem sammenligner den den seneste med den første. Med færre end tre siger den ingenting, for to punkter er ikke en tendens. <!-- figure: the sentence counts efforts, not a constant -->
 
 Siden læser indsatserne i det tidsrum, du har valgt, og sætningen nævner måneden for den ældste indsats, den sammenlignede med, for eksempel "tilbage til december 2025". Strækningens kort under Insights tæller tilbage på samme måde, men stopper {{fact routes.trendReachDays}} dage før den seneste indsats, så en strækning, der blev kørt meget for år tilbage og én gang i denne måned, ikke bliver kaldt hurtigere på baggrund af de år.
+
+## Små omtegninger
+
+Nu og da tegner detektoren en stræknings linje om, og terrænet flytter sig næsten ikke. Historikken viser ikke hver af dem. Den folder en række af dem til én dæmpet linje, der angiver de datoer, rækken spænder over, tæller omtegningerne og siger, at terrænet er det samme. Den fortæller kun de omtegninger, der flyttede terrænet eller en ende.
 
 ## Pålidelighed
 

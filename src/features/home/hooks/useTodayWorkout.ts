@@ -1,6 +1,6 @@
 import { addLocalDays, formatLocalDate } from '@/shared/time/localDay';
 import { useQuery } from '@tanstack/react-query';
-import type { FfiPlannedEvent, FfiWeekPlanLine } from 'veloqrs';
+import { fitness, FfiStartableGroup, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
 import { CACHE } from '@/shared/app/constants';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { isAnsweredWorkout, readPlannedWorkouts } from '@/features/home/lib/calendarEvents';
@@ -12,6 +12,16 @@ import { queryKeys } from '@/shared/query/queryKeys';
  * The banner draws today and tomorrow from the forward fortnight the sync owns.
  */
 const WINDOW_DAYS = 14;
+
+/** The keys of today's entries the engine says are still unanswered. */
+function todayOpenKeys(today: string): Set<string> {
+  return new Set(
+    fitness
+      .startableEntries(today)
+      .filter((e) => e.group === FfiStartableGroup.Today)
+      .map((e) => e.key)
+  );
+}
 
 export function useTodayWorkout() {
   const isAuthenticated = useAuthStore((s) => s.isAuthenticated);
@@ -31,7 +41,11 @@ export function useTodayWorkout() {
 
   const query = useQuery<FfiPlannedEvent[]>({
     queryKey,
-    queryFn: () => readPlannedWorkouts(today, horizon),
+    queryFn: () => {
+      // Today's rows come from the engine's one answer of what is still to do, as Record's do.
+      const open = todayOpenKeys(today);
+      return readPlannedWorkouts(today, horizon).filter((e) => e.day !== today || open.has(e.key));
+    },
     enabled: isAuthenticated,
     // SQLite is the source, so a sync decides freshness, not a clock.
     staleTime: Infinity,
@@ -42,7 +56,10 @@ export function useTodayWorkout() {
   const linesKey = queryKeys.calendar.todayPlanLines(today);
   const lines = useQuery<FfiWeekPlanLine[]>({
     queryKey: linesKey,
-    queryFn: () => readTodayPlanLines(today),
+    queryFn: () => {
+      const open = todayOpenKeys(today);
+      return readTodayPlanLines(today).filter((line) => open.has(line.id));
+    },
     staleTime: Infinity,
     gcTime: CACHE.HOUR,
   });

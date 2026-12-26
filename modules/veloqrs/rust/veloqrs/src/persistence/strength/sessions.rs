@@ -22,9 +22,11 @@ use crate::persistence::strength::{FitOutcome, write_fit_outcome};
 use crate::strength::weight::WeightUnit;
 
 mod recorded_edit;
+mod rows;
 
 pub use recorded_edit::{RecordedEditError, RecordedSetEdit};
 pub(crate) use recorded_edit::{apply_recorded_edit, working_sides};
+pub(crate) use rows::*;
 
 /// The tables a session lives in, parent first, as a record backup carries them.
 pub(crate) const SESSION_TABLES: &[&str] = &[
@@ -125,6 +127,18 @@ pub struct SessionSet {
     /// The set was done on the watch and the phone never heard it, so its time
     /// came from the file the watch saved. Its reps and weight are the plan's.
     pub from_watch_file: bool,
+    /// The set's key in its session, given once and never reused there, so a
+    /// watch press finds the set wherever the phone moved it. 0 until given.
+    pub key: u32,
+    /// When the phone last ticked or reopened the set, on the phone's clock.
+    /// A watch press about the same thing made before it is the older word.
+    /// Unit: epoch_second.
+    pub done_edited_at: Option<i64>,
+    /// When the phone last set this set's count. A value carried down from the
+    /// set above is not an edit of this set. Unit: epoch_second.
+    pub reps_edited_at: Option<i64>,
+    /// When the phone last set this set's weight. Unit: epoch_second.
+    pub weight_edited_at: Option<i64>,
 }
 
 /// An exercise of a session: the FIT profile's category and name pair, the
@@ -217,6 +231,10 @@ pub struct StrengthSession {
     /// The lines of the plan this session was started from that are not
     /// exercises, as the plan wrote them.
     pub notes: Vec<String>,
+    /// The key the next set made in this session takes. Kept apart from the
+    /// sets, since the highest key plus one would give a removed set's key
+    /// to a new one.
+    pub next_set_key: u32,
 }
 
 impl StrengthSession {
@@ -520,106 +538,6 @@ pub(crate) fn claims(conn: &Connection, key: &str) -> SqlResult<bool> {
     )
 }
 
-fn write_session(conn: &Connection, session: &StrengthSession) -> SqlResult<()> {
-    let id = session.id.as_str();
-    for table in SESSION_TABLES[1..]
-        .iter()
-        .filter(|table| **table != HEART_RATE_TABLE && **table != PRESS_TABLE)
-    {
-        conn.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
-    }
-    // An upsert rather than a replace, so a column the session does not carry,
-    // such as a replacement its file owes, survives a save.
-    conn.execute(
-        "INSERT INTO strength_sessions
-         (id, kind, name, activity_key, intervals_id, started_at, ended_at,
-          last_used_at, created_at, current_exercise, current_set, rest_started_at, notes,
-          rest_target_secs, paired_event_id, line_id)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
-         ON CONFLICT(id) DO UPDATE SET
-          kind = excluded.kind, name = excluded.name, activity_key = excluded.activity_key,
-          intervals_id = excluded.intervals_id, started_at = excluded.started_at,
-          ended_at = excluded.ended_at, last_used_at = excluded.last_used_at,
-          created_at = excluded.created_at, current_exercise = excluded.current_exercise,
-          current_set = excluded.current_set, rest_started_at = excluded.rest_started_at,
-          notes = excluded.notes, rest_target_secs = excluded.rest_target_secs,
-          paired_event_id = excluded.paired_event_id, line_id = excluded.line_id",
-        params![
-            id,
-            session.kind.as_str(),
-            session.name,
-            session.activity_key,
-            session.intervals_id,
-            session.started_at,
-            session.ended_at,
-            session.last_used_at,
-            session.created_at,
-            session.current_exercise,
-            session.current_set,
-            session.rest_started_at,
-            (!session.notes.is_empty()).then(|| session.notes.join("\n")),
-            session.rest_target_secs,
-            session.paired_event_id,
-            session.line_id,
-        ],
-    )?;
-    let mut exercise_stmt = conn.prepare(
-        "INSERT INTO strength_session_exercises
-         (session_id, position, exercise_category, exercise_name, group_no, rest_secs)
-         VALUES (?, ?, ?, ?, ?, ?)",
-    )?;
-    let mut set_stmt = conn.prepare(
-        "INSERT INTO strength_session_sets
-         (session_id, exercise_position, set_index, reps, weight_kg, duration_secs, side,
-          warm_up, planned_reps, planned_weight_kg, planned_duration_secs, done, done_at,
-          from_watch_file)
-         VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-    )?;
-    for (position, exercise) in session.exercises.iter().enumerate() {
-        exercise_stmt.execute(params![
-            id,
-            position as i64,
-            exercise.exercise_category,
-            exercise.exercise_name,
-            exercise.group_no,
-            exercise.rest_secs,
-        ])?;
-        for (index, set) in exercise.sets.iter().enumerate() {
-            set_stmt.execute(params![
-                id,
-                position as i64,
-                index as i64,
-                set.reps,
-                set.weight_kg,
-                set.duration_secs,
-                set.side,
-                set.warm_up,
-                set.planned_reps,
-                set.planned_weight_kg,
-                set.planned_duration_secs,
-                set.done,
-                set.done_at,
-                set.from_watch_file,
-            ])?;
-        }
-    }
-    let mut group_stmt = conn.prepare(
-        "INSERT OR REPLACE INTO strength_session_groups (session_id, group_no, rest_secs)
-         VALUES (?, ?, ?)",
-    )?;
-    for group in &session.groups {
-        group_stmt.execute(params![id, group.group_no, group.rest_secs])?;
-    }
-    let mut rest_stmt = conn.prepare(
-        "INSERT INTO strength_session_rests (session_id, seq, started_at, duration_secs)
-         VALUES (?, ?, ?, ?)",
-    )?;
-    for (seq, rest) in session.rests.iter().enumerate() {
-        rest_stmt.execute(params![id, seq as i64, rest.started_at, rest.duration_secs])?;
-    }
-    Ok(())
-}
-
 /// What saving an ended lift reads of its session beyond what the session carries. A save of the
 /// session leaves these columns as they are.
 #[derive(Debug, Clone, Default, PartialEq)]
@@ -630,24 +548,48 @@ pub(crate) struct SettleState {
     pub(crate) draft_name: Option<String>,
     /// The lift was ended by a stop, on the phone or the watch, rather than by silence.
     pub(crate) end_proved: bool,
+    /// The plan entry chosen in the lift's review, empty until the athlete chooses one.
+    pub(crate) plan_answer: Option<crate::strength::plan_answer::FfiPlanAnswer>,
 }
 
 /// The [`SettleState`] of `id`, the default for an id nothing holds.
 pub(crate) fn settle_state(conn: &Connection, id: &str) -> SqlResult<SettleState> {
     Ok(conn
         .query_row(
-            "SELECT account_id, draft_name, end_proved FROM strength_sessions WHERE id = ?1",
+            "SELECT account_id, draft_name, end_proved, plan_answer
+             FROM strength_sessions WHERE id = ?1",
             [id],
             |row| {
                 Ok(SettleState {
                     account_id: row.get(0)?,
                     draft_name: row.get(1)?,
                     end_proved: row.get(2)?,
+                    plan_answer: row
+                        .get::<_, Option<String>>(3)?
+                        .as_deref()
+                        .and_then(crate::strength::plan_answer::FfiPlanAnswer::parse),
                 })
             },
         )
         .optional()?
         .unwrap_or_default())
+}
+
+/// Keep the plan entry chosen in the review of the live lift `id`, or forget the choice with
+/// `None`, so the lift answers the entry it was started from. Answers whether `id` is the live
+/// lift.
+pub(crate) fn keep_plan_answer(
+    conn: &Connection,
+    id: &str,
+    answer: Option<&crate::strength::plan_answer::FfiPlanAnswer>,
+) -> SqlResult<bool> {
+    Ok(conn.execute(
+        "UPDATE strength_sessions SET plan_answer = ?2 WHERE id = ?1 AND kind = 'live'",
+        params![
+            id,
+            answer.map(crate::strength::plan_answer::FfiPlanAnswer::stored)
+        ],
+    )? > 0)
 }
 
 /// Keep the account `id` was started under.
@@ -686,173 +628,6 @@ pub(crate) fn keep_draft_name(conn: &Connection, id: &str, name: Option<&str>) -
         "UPDATE strength_sessions SET draft_name = ?2 WHERE id = ?1 AND kind = 'live'",
         params![id, name],
     )? > 0)
-}
-
-pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<StrengthSession>> {
-    let head = conn
-        .query_row(
-            "SELECT kind, name, activity_key, intervals_id, started_at, ended_at,
-                    last_used_at, created_at, current_exercise, current_set,
-                    rest_started_at, notes, rest_target_secs, paired_event_id, line_id
-             FROM strength_sessions WHERE id = ?1",
-            [id],
-            |row| {
-                Ok((
-                    row.get::<_, String>(0)?,
-                    row.get::<_, Option<String>>(1)?,
-                    row.get::<_, Option<String>>(2)?,
-                    row.get::<_, Option<String>>(3)?,
-                    row.get::<_, Option<i64>>(4)?,
-                    row.get::<_, Option<i64>>(5)?,
-                    row.get::<_, Option<i64>>(6)?,
-                    row.get::<_, i64>(7)?,
-                    row.get::<_, Option<u32>>(8)?,
-                    row.get::<_, Option<u32>>(9)?,
-                    row.get::<_, Option<i64>>(10)?,
-                    row.get::<_, Option<String>>(11)?,
-                    row.get::<_, Option<u32>>(12)?,
-                    row.get::<_, Option<i64>>(13)?,
-                    row.get::<_, Option<String>>(14)?,
-                ))
-            },
-        )
-        .optional()?;
-    let Some((
-        kind,
-        name,
-        activity_key,
-        intervals_id,
-        started_at,
-        ended_at,
-        last_used_at,
-        created_at,
-        current_exercise,
-        current_set,
-        rest_started_at,
-        notes,
-        rest_target_secs,
-        paired_event_id,
-        line_id,
-    )) = head
-    else {
-        return Ok(None);
-    };
-    let kind = SessionKind::parse(&kind).ok_or_else(|| {
-        rusqlite::Error::FromSqlConversionFailure(
-            0,
-            rusqlite::types::Type::Text,
-            format!("unknown session kind {kind:?}").into(),
-        )
-    })?;
-
-    let mut exercises: Vec<SessionExercise> = conn
-        .prepare(
-            "SELECT exercise_category, exercise_name, group_no, rest_secs
-             FROM strength_session_exercises WHERE session_id = ?1 ORDER BY position",
-        )?
-        .query_map([id], |row| {
-            Ok(SessionExercise {
-                exercise_category: row.get(0)?,
-                exercise_name: row.get(1)?,
-                group_no: row.get(2)?,
-                rest_secs: row.get(3)?,
-                sets: Vec::new(),
-            })
-        })?
-        .collect::<SqlResult<_>>()?;
-    let mut set_stmt = conn.prepare(
-        "SELECT exercise_position, reps, weight_kg, duration_secs, side, warm_up,
-                planned_reps, planned_weight_kg, planned_duration_secs, done, done_at,
-                from_watch_file
-         FROM strength_session_sets WHERE session_id = ?1
-         ORDER BY exercise_position, set_index",
-    )?;
-    let sets = set_stmt.query_map([id], |row| {
-        Ok((
-            row.get::<_, i64>(0)? as usize,
-            SessionSet {
-                reps: row.get(1)?,
-                weight_kg: row.get(2)?,
-                duration_secs: row.get(3)?,
-                side: row.get(4)?,
-                warm_up: row.get(5)?,
-                planned_reps: row.get(6)?,
-                planned_weight_kg: row.get(7)?,
-                planned_duration_secs: row.get(8)?,
-                done: row.get(9)?,
-                done_at: row.get(10)?,
-                from_watch_file: row.get(11)?,
-            },
-        ))
-    })?;
-    for set in sets {
-        let (position, set) = set?;
-        if let Some(exercise) = exercises.get_mut(position) {
-            exercise.sets.push(set);
-        }
-    }
-    let groups = conn
-        .prepare(
-            "SELECT group_no, rest_secs FROM strength_session_groups
-             WHERE session_id = ?1 ORDER BY group_no",
-        )?
-        .query_map([id], |row| {
-            Ok(SessionGroup {
-                group_no: row.get(0)?,
-                rest_secs: row.get(1)?,
-            })
-        })?
-        .collect::<SqlResult<_>>()?;
-    let rests = conn
-        .prepare(
-            "SELECT started_at, duration_secs FROM strength_session_rests
-             WHERE session_id = ?1 ORDER BY seq",
-        )?
-        .query_map([id], |row| {
-            Ok(SessionRest {
-                started_at: row.get(0)?,
-                duration_secs: row.get(1)?,
-            })
-        })?
-        .collect::<SqlResult<_>>()?;
-
-    let heart_rate = conn
-        .prepare(
-            "SELECT at, bpm FROM strength_session_heart_rate
-             WHERE session_id = ?1 ORDER BY at",
-        )?
-        .query_map([id], |row| {
-            Ok(SessionHeartRate {
-                at: row.get(0)?,
-                bpm: row.get(1)?,
-            })
-        })?
-        .collect::<SqlResult<_>>()?;
-
-    Ok(Some(StrengthSession {
-        id: id.to_string(),
-        kind,
-        name,
-        activity_key,
-        intervals_id,
-        started_at,
-        ended_at,
-        last_used_at,
-        created_at,
-        exercises,
-        groups,
-        rests,
-        current_exercise,
-        current_set,
-        rest_started_at,
-        rest_target_secs,
-        paired_event_id,
-        line_id,
-        heart_rate,
-        notes: notes
-            .map(|text| text.lines().map(str::to_string).collect())
-            .unwrap_or_default(),
-    }))
 }
 
 /// Delete every finished session held under `key`, with the rows it owns. The
@@ -1029,14 +804,58 @@ impl PersistentEngine {
         edit: &RecordedSetEdit,
         files_root: &std::path::Path,
     ) -> Result<bool, RecordedEditError> {
+        self.edit_recorded_strength_sets(activity_id, std::slice::from_ref(edit), files_root, None)
+    }
+
+    /// Make several corrections to a finished session as one change, and
+    /// record `answer` (the answer to a watch's question and the key of the
+    /// file it was given for) with them, so both stand or neither does.
+    pub(crate) fn edit_recorded_strength_sets(
+        &self,
+        activity_id: &str,
+        edits: &[RecordedSetEdit],
+        files_root: &std::path::Path,
+        answer: Option<(&str, &str)>,
+    ) -> Result<bool, RecordedEditError> {
         // The file as it was, put back when the database does not take the change.
         let mut written: Option<(std::path::PathBuf, Option<Vec<u8>>)> = None;
         let outcome = in_connection_write_txn(&self.db, |_| {
             let Some(mut session) = finished_session_claiming(&self.db, activity_id)? else {
                 return Ok(Err(RecordedEditError::NotRecorded));
             };
-            if let Err(refused) = apply_recorded_edit(&mut session, edit) {
-                return Ok(Err(refused));
+            let now = chrono::Utc::now().timestamp();
+            for edit in edits {
+                if let Err(refused) = apply_recorded_edit(&mut session, edit, now) {
+                    return Ok(Err(refused));
+                }
+            }
+            session.key_sets();
+            if let Some((word, key)) = answer {
+                crate::persistence::lift_pairing::record_watch_answer(
+                    &self.db,
+                    activity_id,
+                    word,
+                    key,
+                )?;
+            } else if edits
+                .iter()
+                .any(|edit| matches!(edit, RecordedSetEdit::Remove { .. }))
+            {
+                // A set the athlete removed is answered: the file's set for it is
+                // not asked about again.
+                if let Some(question) = crate::persistence::lift_pairing::watch_question_for(
+                    &self.db,
+                    activity_id,
+                    &session,
+                    true,
+                )? {
+                    crate::persistence::lift_pairing::record_watch_answer(
+                        &self.db,
+                        activity_id,
+                        crate::persistence::lift_pairing::ANSWER_KEPT,
+                        &question.key,
+                    )?;
+                }
             }
             if let Err(refused) =
                 self.rewrite_recorded_files(&session, Some(files_root), &mut written)?
@@ -1060,6 +879,15 @@ impl PersistentEngine {
                      WHERE id = ?1",
                     [&session.id],
                 )?;
+            }
+            // Only the athlete's tap sends a Garmin copy its sets, so a change
+            // to one is owed until then.
+            if !owes
+                && !edits.is_empty()
+                && let Some(key) = session.activity_key.as_deref()
+                && crate::persistence::ride_sources::live_intervals_ref(&self.db, key).is_some()
+            {
+                crate::persistence::lift_pairing::mark_garmin_owed(&self.db, key)?;
             }
             Ok(Ok(owes))
         });
@@ -1583,7 +1411,7 @@ mod tests {
     use tempfile::TempDir;
 
     fn session(key: &str) -> StrengthSession {
-        StrengthSession {
+        let mut session = StrengthSession {
             id: "session-1".to_string(),
             kind: SessionKind::Finished,
             name: None,
@@ -1635,17 +1463,22 @@ mod tests {
             line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
-        }
+            next_set_key: 0,
+        };
+        session.key_sets();
+        session
     }
 
     fn saved_workout() -> StrengthSession {
-        StrengthSession {
+        let mut session = StrengthSession {
             id: "workout-1".to_string(),
             kind: SessionKind::Saved,
             name: Some("Arms".to_string()),
             activity_key: None,
             ..session("unused")
-        }
+        };
+        session.key_sets();
+        session
     }
 
     /// Scenario: the athlete recorded a session with a left and a right set,
@@ -2411,6 +2244,8 @@ mod tests {
     fn a_fill_from_the_watch_rewrites_the_recording_file_and_kept_original() {
         let dir = TempDir::new().unwrap();
         // The app hands over its documents directory at launch, so the finish keeps the file.
+        // The documents directory is process-wide, so no other test may move it meanwhile.
+        let _serial = crate::test_globals::serial_global_state();
         crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
         let engine = finished_lift(&dir);
         let mut session = engine
@@ -2477,6 +2312,8 @@ mod tests {
     fn the_finished_lift_read_offers_the_watchs_reps_beside_the_athletes_own() {
         use crate::fit::strength::{SetKind, StrengthSession as FitSession, WrittenSet};
         let dir = TempDir::new().unwrap();
+        // The documents directory is process-wide, so no other test may move it meanwhile.
+        let _serial = crate::test_globals::serial_global_state();
         crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
         let engine = finished_lift(&dir);
         let session = engine
@@ -2541,6 +2378,8 @@ mod tests {
     #[test]
     fn a_watch_file_fills_nothing_after_the_athlete_corrected_the_lift() {
         let dir = TempDir::new().unwrap();
+        // The documents directory is process-wide, so no other test may move it meanwhile.
+        let _serial = crate::test_globals::serial_global_state();
         crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
         let engine = finished_lift(&dir);
         let mut session = engine

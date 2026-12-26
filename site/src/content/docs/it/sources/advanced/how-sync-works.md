@@ -3,8 +3,10 @@ title: Come funziona la sincronizzazione
 description: Cosa porta ogni fonte, fin dove arriva indietro, ogni quanto richiede di nuovo e cosa la ferma.
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ Ogni fonte porta i suoi dati a modo suo. Nessuna ha bisogno di un server di Velo
 Una sincronizzazione gira sul telefono e riferisce tramite uno stato che l'app legge. Ha dei passaggi, e ognuno è indipendente: se una richiesta fallisce, gli altri salvano comunque ciò che hanno ricevuto. Se il tuo accesso viene rifiutato, la sincronizzazione termina, perché nessun passaggio successivo potrebbe riuscire.
 
 Il passaggio delle attività scarica di default gli ultimi {{fact sync.activityDays}} giorni, e se chiedi un intervallo più vecchio la finestra si allarga. Il benessere arriva in richieste da {{fact sync.wellnessDays}} giorni e risale fino alla tua attività salvata più vecchia.
+
+Il passaggio del calendario legge {{fact sync.calendarDaysBack}} giorni indietro e {{fact sync.calendarDaysOn}} giorni avanti per intero a ogni sincronizzazione, così un abbinamento o una modifica fatti su intervals.icu arrivano al telefono. Una volta al giorno, o quando aggiorni il calendario, un indice più leggero dell'intero calendario trova gli eventi fuori da quella finestra. Un evento che non c'è più viene tenuto e non è più disegnato in avanti. Con **{{label planExchange.switch}}** acceso, un passaggio poi invia ciò che è dovuto e rilegge ciò che è cambiato. Vedi [scambiare i piani](../../exchanging-plans/).
 
 Le cinque attività più recenti vengono preparate per prime, con il loro dettaglio, il tracciato e gli intervalli, così puoi aprirle senza rete appena compare la prima schermata.
 

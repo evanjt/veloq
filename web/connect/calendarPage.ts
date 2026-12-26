@@ -530,27 +530,17 @@ export function isSelected(item: DayItem, selected: Selected | null): boolean {
     : selected.kind === 'event' && selected.id === item.event.id;
 }
 
-/** One figure planned and done, side by side; the difference is done less planned, where both exist. */
-export type PairRow = {
-  key: 'time' | 'distance' | 'load';
-  planned: number | null;
-  done: number | null;
-  difference: number | null;
-};
+/** One row of a pair as the engine reads it: a figure planned beside the same figure done. */
+export type PairRow = NonNullable<CalendarActivity['beside']>['rows'][number];
 
-/** The planned and done figures of a paired event, as the read gives them. */
-export function pairRows(event: PlannedEvent, activity: CalendarActivity): PairRow[] {
-  const row = (key: PairRow['key'], planned: number | null, done: number | null): PairRow => ({
-    key,
-    planned,
-    done,
-    difference: planned === null || done === null ? null : done - planned,
-  });
-  return [
-    row('time', event.movingTime, activity.movingTime),
-    row('distance', event.distance, activity.distance),
-    row('load', event.trainingLoad, activity.trainingLoad),
-  ];
+/** The rows of an activity that answered a planned event, as the read gives them, with no difference. */
+export function pairRows(activity: CalendarActivity): PairRow[] {
+  return activity.beside?.rows ?? [];
+}
+
+/** Whether the planned side of a pair is drawn: an event that planned nothing but words shows done alone. */
+export function pairShowsPlanned(activity: CalendarActivity): boolean {
+  return activity.beside?.showPlanned ?? true;
 }
 
 /** A week's planned time and load as the read gives them; none for a week with nothing planned. */

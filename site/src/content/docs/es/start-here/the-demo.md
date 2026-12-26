@@ -3,7 +3,7 @@ title: La demo
 description: Una biblioteca de muestra para curiosear antes de iniciar sesión en nada, y cómo salir de ella.
 sidebar:
   order: 3
-translatedFrom: 77d39d5a8a610824cb27401eb505d4805e68c229
+translatedFrom: 14ad99d269392653f74c420578ae50c2167b2ff9
 claims:
   - says: The demo is seeded from sample activities bundled in the app, with no credential and no network to a provider.
     proof: src/shared/app/seedDemoEngine.ts
@@ -27,7 +27,7 @@ Es una forma de ver la app. No usa ninguna cuenta y no habla con ningún proveed
 
 No es un espacio de pruebas para tus propios datos. Si ya tienes en el teléfono una biblioteca con actividades reales, empezar la demo te pregunta antes, porque reemplaza esa biblioteca. Di que no y nada cambia.
 
-Mientras funciona, un letrero **{{label demo.banner}}** la marca, con un botón **{{label demo.signIn}}** para cuando estés listo.
+Mientras funciona, un letrero **{{label demo.banner}}** la marca, con un botón **{{label settings.leaveDemo}}** para cuando estés listo.
 
 ## Salir
 

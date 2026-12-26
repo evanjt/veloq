@@ -150,13 +150,16 @@ export function parseUiDump(xml: string): ScreenNode[] {
 }
 
 /**
- * Whether a tap on `id` did anything: the element left the screen, or it is a tab that stays and
- * is now the one in front, which it was not before.
+ * Whether a tap on `id` did anything: the element left the screen, it is a tab that stays and is
+ * now the one in front, or an element opened that was not there before, as a menu does over its
+ * own button.
  */
 export function tapTookEffect(before: ScreenNode[], after: ScreenNode[], id: string): boolean {
   const now = findNode(after, id);
   if (!now) return true;
-  return now.selected && !findNode(before, id)?.selected;
+  if (now.selected && !findNode(before, id)?.selected) return true;
+  const known = new Set(before.map((node) => node.id));
+  return after.some((node) => node.id !== '' && !known.has(node.id));
 }
 
 /** The first node carrying a testID, or undefined when it is not on screen. */
@@ -283,7 +286,7 @@ export function judgeStep(
   // A start step that opens a control names its label for that control. The control may sit below
   // the fold, so the run scrolls to it and judges the label there, not on the screen's subtree.
   if ('start' in step && step.open !== undefined) return { node };
-  if ('row' in step || 'sheet' in step || 'field' in step) return { node };
+  if ('row' in step || 'sheet' in step || 'field' in step || 'scroll' in step) return { node };
   const shown = 'shows' in step ? step.shows : undefined;
   if (shown !== undefined || step.label !== undefined) {
     const labels = shown !== undefined ? [shown] : context.labels(step.label ?? '');

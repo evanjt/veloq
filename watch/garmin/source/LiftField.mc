@@ -51,8 +51,12 @@ class LiftField extends WatchUi.DataField {
     const SEND_TIMEOUT_MS = 10000;
     // An event out this long with no word from the phone means it is not answering.
     const SILENT_MS = 15000;
-    // The simulator fails on a longer string field. A session id is about 20 characters.
+    // The simulator fails when a message's string fields together pass 32 bytes. A session id is
+    // about 20 characters and fills the session message on its own.
     const SESSION_BYTES = 32;
+    // A plan handle is at most 16 characters, and the field holds one more byte for its end. It
+    // sits on the lap message, since the session message has no room beside the session id.
+    const PLAN_BYTES = 17;
     // Building many sections in one compute trips the watchdog, so a few go in each.
     const FILL_PER_TICK = 4;
     // The follower stops taking sections with this little memory free: a section loads through
@@ -60,10 +64,15 @@ class LiftField extends WatchUi.DataField {
     const FILL_RESERVE_BYTES = 8192;
     // A position older than this is no longer a fix.
     const FIX_STALE_S = 10.0;
+    // The followed workout's own storage key, beside `lift`, `out` and the section keys.
+    const WORKOUT_KEY = "wf";
 
     var mLift as Lift = new Lift();
+    // Laps pressed with no plan held, kept for the phone to place when a lift begins.
+    var mLoose as Loose = new Loose();
     var mOutbox as Outbox = new Outbox();
     var mSessionField as FitContributor.Field;
+    var mPlanField as FitContributor.Field;
     var mSessionWritten as String or Null = null;
     var mSendingSince as Number or Null = null;
     var mHeardAt as Number or Null = null;
@@ -87,10 +96,26 @@ class LiftField extends WatchUi.DataField {
     var mRole as Number = Lift.ROLE_LIFT;
     // The phone spoke a later version than this field reads, so the field is the side to update.
     var mNewer as Boolean = false;
+    // A press was refused because the outbox is full, and a store write failed.
+    var mRefused as Boolean = false;
+    var mSaveFailed as Boolean = false;
     // Follows the sections in a run, filled from the store a few a tick.
     var mFollow as Follow = new Follow([]);
     // The sections the phone sent, one storage key each.
     var mSections as SectionStore = new SectionStore();
+    // The planned entries the phone sent, one storage key each.
+    var mPlan as PlanStore = new PlanStore();
+    // The handle of the entry picked in this activity, marked followed when the activity ends.
+    var mPicked as String or Null = null;
+    // The planned workout being followed, kept under its own key with its place. It owns the screen
+    // in every role but the lift's.
+    var mWorkout as Workout or Null = null;
+    // The step in hand as the record holds it, counted from 1, and 0 when none is.
+    var mStepField as FitContributor.Field;
+    var mStepWritten as Number = -1;
+    // The distance so far in metres, and the live figure the step's target is read against.
+    var mMetres as Float = 0.0;
+    var mLive as Number = 0;
     // The follower holds less than the store: it starts again once nothing is being followed.
     var mStale as Boolean = true;
     // How many of the store's sections the follower has taken.
@@ -109,6 +134,11 @@ class LiftField extends WatchUi.DataField {
         mClockStart = System.getTimer();
         mSessionField = createField("veloq_session", 0, FitContributor.DATA_TYPE_STRING,
             { :mesgType => FitContributor.MESG_TYPE_SESSION, :count => SESSION_BYTES });
+        mPlanField = createField("veloq_plan", 2, FitContributor.DATA_TYPE_STRING,
+            { :mesgType => FitContributor.MESG_TYPE_LAP, :count => PLAN_BYTES });
+        mStepField = createField("veloq_step", 1, FitContributor.DATA_TYPE_UINT8,
+            { :mesgType => FitContributor.MESG_TYPE_RECORD });
+        mStepField.setData(0);
         var kept = Application.Storage.getValue("lift");
         if (kept instanceof Dictionary) {
             // An empty lift an older field kept goes now, so the hello names none.
@@ -116,10 +146,15 @@ class LiftField extends WatchUi.DataField {
             if (mLift.id == null) { saveLift(); }
         }
         readRole();
+        reopenWorkout();
         mOutbox.restore(Application.Storage.getValue("out"));
+        mLoose.restore(Application.Storage.getValue("loose"));
         // The outbox is written before the lift, so a field closed between the two holds a press
         // the lift's count has not seen.
-        if (mLift.id != null) { mLift.reach(mOutbox.highest(mLift.id as String)); }
+        if (mLift.id != null) {
+            mLift.reach(mOutbox.highest(mLift.id as String));
+            mLift.replay(mOutbox.eventsOf(mLift.id as String));
+        }
         if (mRole == Lift.ROLE_LIFT) { writeSession(); }
         Communications.registerForPhoneAppMessages(method(:onPhone));
     }
@@ -134,6 +169,10 @@ class LiftField extends WatchUi.DataField {
             hello.remove("rev");
         }
         Communications.transmit(hello, null, new SendListener(method(:onBegun)));
+        // Laps pressed with no plan go after the hello and are sent again with each, until the phone answers.
+        if (mLoose.size() > 0) {
+            Communications.transmit(mLoose.wire(), null, new SendListener(method(:onBegun)));
+        }
     }
 
     // The role of the activity now running, read from its profile. A profile not yet known is the
@@ -189,19 +228,25 @@ class LiftField extends WatchUi.DataField {
             // Its waiting presses go out before the hello, so the phone reads them first.
             pump();
             sayHello();
+        } else if ("looseack".equals(kind)) {
+            // The phone holds the first `n` laps of that activity, so they leave and later ones stay.
+            mLoose.drop(Lift.whole(data["at"]), Lift.whole(data["n"]));
+            saveLoose();
         } else if ("sec".equals(kind)) {
             takeSections(data);
+        } else if ("days".equals(kind)) {
+            takePlan(data);
+        } else if ("ack".equals(kind) && data["id"] instanceof String) {
+            // An acknowledgement is the only word that takes presses off, in every role.
+            mOutbox.ack(data["id"] as String, Lift.whole(data["q"]));
+            mLift.acknowledge(Lift.whole(data["q"]));
+            saveOutbox();
         } else if (!inLift()) {
             return;
-        } else if ("ack".equals(kind) && data["id"] instanceof String) {
-            mOutbox.ack(data["id"] as String, Lift.whole(data["q"]));
-            saveOutbox();
         } else if ("over".equals(kind)) {
             var overId = data["id"];
             if (overId instanceof String && overId.equals(mLift.id)) {
-                // Its waiting presses go with it, and with them the buzz and the heart rate.
-                mOutbox.ack(overId, 2147483647);
-                saveOutbox();
+                // Its waiting presses stay until the phone acknowledges them, whatever it says of the lift.
                 changed = mLift.takeOver(data);
                 mOver = changed;
                 mBuzzed = true;
@@ -228,6 +273,10 @@ class LiftField extends WatchUi.DataField {
             }
         } else if ("place".equals(kind)) {
             var wasResting = mLift.resting;
+            // A place for a plan the watch does not hold asks the phone to send it.
+            if (data["id"] instanceof String && !mLift.holds(data) && !mOutbox.stops(data["id"] as String)) {
+                sayHello();
+            }
             changed = mLift.takePlace(data);
             if (changed && mLift.resting) { mBuzzed = mLift.restEnd == 0 || mLift.restEnd <= now(); }
             // A set ended on the phone starts the rest with one short buzz. A resend of the same
@@ -238,6 +287,7 @@ class LiftField extends WatchUi.DataField {
         }
         if (!refused && ("plan".equals(kind) || "place".equals(kind)) && data["id"] instanceof String) {
             mOutbox.ack(data["id"] as String, Lift.whole(data["q"]));
+            mLift.acknowledge(Lift.whole(data["q"]));
             saveOutbox();
         }
         if (changed) {
@@ -253,6 +303,120 @@ class LiftField extends WatchUi.DataField {
     function takeSections(batch as Dictionary) as Void {
         if (mSections.take(batch)) { mStale = true; }
         Communications.transmit(mSections.held(batch), null, new SendListener(method(:onBegun)));
+    }
+
+    // A batch of planned entries from the phone, kept in any role and answered with every entry
+    // held. Like the sections' answer it is not queued or resent.
+    function takePlan(batch as Dictionary) as Void {
+        mPlan.take(batch);
+        Communications.transmit(mPlan.held(batch), null, new SendListener(method(:onBegun)));
+    }
+
+    // The athlete picked a planned entry from the menu.
+    function pick(handle as String) as Void {
+        mPicked = handle;
+        writePlan(handle);
+        var entry = mPlan.load(handle);
+        if (entry == null || !(entry["s"] instanceof Array) || (entry["s"] as Array).size() == 0) {
+            mWorkout = null;
+            Application.Storage.deleteValue(WORKOUT_KEY);
+            return;
+        }
+        // The steps are copied under their own key, so a newer revision of the entry never moves
+        // the workout under the athlete.
+        var workout = new Workout(entry["s"] as Array);
+        workout.begin(mElapsedMs / 1000, mMetres);
+        mWorkout = workout;
+        Application.Storage.setValue(WORKOUT_KEY, { "h" => handle, "s" => entry["s"], "p" => workout.keep() });
+        writeStep();
+        WatchUi.requestUpdate();
+    }
+
+    // A field opened again in the middle of a workout returns to its step. The settings keys the
+    // lift and the sections use are never written from here.
+    function reopenWorkout() as Void {
+        var kept = Application.Storage.getValue(WORKOUT_KEY);
+        if (!(kept instanceof Dictionary) || inLift()) { return; }
+        var steps = (kept as Dictionary)["s"];
+        var handle = (kept as Dictionary)["h"];
+        if (!(steps instanceof Array) || !(handle instanceof String)) { return; }
+        var workout = new Workout(steps as Array);
+        if (!workout.restore((kept as Dictionary)["p"])) { return; }
+        mWorkout = workout;
+        mPicked = handle as String;
+        writePlan(handle as String);
+    }
+
+    // The entry the athlete follows goes on the lap messages, so the phone can pair the activity
+    // with it. A second pick replaces it, and a handle that does not fit is not written, never cut.
+    function writePlan(handle as String) as Void {
+        if (handle.length() >= PLAN_BYTES) { return; }
+        mPlanField.setData(handle);
+    }
+
+    // The place goes to storage at each change of step, never every tick.
+    function keepWorkout() as Void {
+        var workout = mWorkout;
+        var kept = Application.Storage.getValue(WORKOUT_KEY);
+        if (workout == null || !(kept instanceof Dictionary)) { return; }
+        (kept as Dictionary)["p"] = workout.keep();
+        Application.Storage.setValue(WORKOUT_KEY, kept);
+    }
+
+    // The record field holds the step in hand, so the steps come home with the activity.
+    function writeStep() as Void {
+        var workout = mWorkout;
+        var value = workout == null ? 0 : workout.number();
+        if (value == mStepWritten) { return; }
+        mStepField.setData(value);
+        mStepWritten = value;
+    }
+
+    // One vibration at a change of step, only when the athlete turned "Vibrate at each step" on.
+    function stepChanged(moved as Boolean) as Void {
+        if (!moved) { return; }
+        keepWorkout();
+        writeStep();
+        if (mPlan.settings.size() > 1 && mPlan.settings[1] == 1 && Attention has :vibrate) {
+            Attention.vibrate([new Attention.VibeProfile(75, 300)]);
+        }
+        WatchUi.requestUpdate();
+    }
+
+    // The menu's Skip, Undo and stop. Each answers whether it changed anything.
+    function skipStep() as Boolean {
+        var workout = mWorkout;
+        if (workout == null) { return false; }
+        var moved = workout.skip(mElapsedMs / 1000, mMetres);
+        stepChanged(moved);
+        return moved;
+    }
+
+    function undoStep() as Boolean {
+        var workout = mWorkout;
+        if (workout == null) { return false; }
+        var moved = workout.undo(mElapsedMs / 1000, mMetres);
+        stepChanged(moved);
+        return moved;
+    }
+
+    // Lets go of the workout, from the menu; sections come back in a run.
+    function stopWorkout() as Void {
+        mWorkout = null;
+        Application.Storage.deleteValue(WORKOUT_KEY);
+        writeStep();
+        WatchUi.requestUpdate();
+    }
+
+    // How far through the step in hand, 0 to 1, for the ring. A step that waits has none.
+    function stepFraction() as Float {
+        var workout = mWorkout;
+        if (workout == null || workout.over()) { return 0.0; }
+        var step = workout.current() as Array;
+        var size = Workout.length(step);
+        var left = workout.left(mElapsedMs / 1000, mMetres);
+        if (size <= 0 || left < 0) { return 0.0; }
+        return 1.0 - left.toFloat() / size;
     }
 
     // Moves a few stored sections into the follower. A changed store starts it again, though not
@@ -277,8 +441,37 @@ class LiftField extends WatchUi.DataField {
     }
 
     function onTimerLap() as Void {
+        var workout = mWorkout;
+        if (!inLift() && workout != null) {
+            stepChanged(workout.press(mElapsedMs / 1000, mMetres));
+            return;
+        }
         if (!inLift()) { return; }
+        if (!mLift.live()) {
+            keepLoose();
+            return;
+        }
         step(true);
+    }
+
+    // A lap with no plan held is kept, never dropped, and the screen counts it.
+    function keepLoose() as Void {
+        if (mTimerState != Activity.TIMER_STATE_ON) { return; }
+        if (!mLoose.add(now(), mElapsedMs / 1000)) { return; }
+        saveLoose();
+        WatchUi.requestUpdate();
+    }
+
+    function saveLoose() as Void {
+        try {
+            if (mLoose.size() == 0) {
+                Application.Storage.deleteValue("loose");
+            } else {
+                Application.Storage.setValue("loose", mLoose.keep());
+            }
+        } catch (e) {
+            mSaveFailed = true;
+        }
     }
 
     // The timer stops while the field still runs, so the phone hears it before any save.
@@ -309,6 +502,13 @@ class LiftField extends WatchUi.DataField {
     // The activity is saved or discarded: the session's clock stops with it.
     function onTimerReset() as Void {
         if (mRole == Lift.ROLE_SECTIONS) { mFollow.end(clock()); }
+        // The field is not told a save from a discard, so both mark the entry followed.
+        var picked = mPicked;
+        if (picked != null) {
+            mPlan.markFollowed(picked as String);
+            mPicked = null;
+        }
+        if (mWorkout != null) { stopWorkout(); }
         if (!inLift()) { return; }
         mStarts.clear();
         queue(mLift.stop(now()));
@@ -323,7 +523,7 @@ class LiftField extends WatchUi.DataField {
 
     // True when the number counted, so the menu it came from may show it.
     function setReps(count as Number, set as Array) as Boolean {
-        if (!inLift()) { return false; }
+        if (!inLift() || !refuseWhenFull()) { return false; }
         var event = mLift.reps(count, now(), set);
         queue(event);
         WatchUi.requestUpdate();
@@ -332,7 +532,7 @@ class LiftField extends WatchUi.DataField {
 
     // True when the weight counted, so the menu it came from may show it.
     function setWeight(value, set as Array) as Boolean {
-        if (!inLift()) { return false; }
+        if (!inLift() || !refuseWhenFull()) { return false; }
         var event = mLift.weight(value, now(), set);
         queue(event);
         WatchUi.requestUpdate();
@@ -340,9 +540,22 @@ class LiftField extends WatchUi.DataField {
     }
 
     function step(forward as Boolean) as Void {
+        if (!refuseWhenFull()) { return; }
         var event = forward ? mLift.forward(now(), mHeartRate) : mLift.back(now());
         if (event != null && mLift.resting) { mBuzzed = mLift.restLeft(now()) == 0; }
         queue(event);
+    }
+
+    // True when the outbox has room for a press. A full one moves nothing, so the place the watch
+    // shows is never ahead of what the phone can be told, and the athlete feels the refusal.
+    function refuseWhenFull() as Boolean {
+        if (!mLift.live() || mOutbox.roomForPress()) { return true; }
+        mRefused = true;
+        if (Attention has :vibrate) {
+            Attention.vibrate([new Attention.VibeProfile(100, 600)]);
+        }
+        WatchUi.requestUpdate();
+        return false;
     }
 
     function queue(event as Array or Null) as Void {
@@ -361,9 +574,22 @@ class LiftField extends WatchUi.DataField {
         mSessionWritten = id;
     }
 
-    function saveLift() as Void { Application.Storage.setValue("lift", mLift.keep()); }
+    // A write that fails leaves the lift and the outbox in memory, which go on, and says so.
+    function saveLift() as Void {
+        try {
+            Application.Storage.setValue("lift", mLift.keep());
+        } catch (e) {
+            mSaveFailed = true;
+        }
+    }
 
-    function saveOutbox() as Void { Application.Storage.setValue("out", mOutbox.keep()); }
+    function saveOutbox() as Void {
+        try {
+            Application.Storage.setValue("out", mOutbox.keep());
+        } catch (e) {
+            mSaveFailed = true;
+        }
+    }
 
     // One message at a time: the watch's own send queue fills when several go at once.
     function pump() as Void {
@@ -454,6 +680,13 @@ class LiftField extends WatchUi.DataField {
                     new Attention.VibeProfile(0, 200), new Attention.VibeProfile(75, 400)]);
             }
         }
+        if (info.elapsedDistance != null) { mMetres = info.elapsedDistance as Float; }
+        mLive = live(info);
+        var workout = mWorkout;
+        if (workout != null) {
+            stepChanged(workout.update(mElapsedMs / 1000, mMetres));
+            writeStep();
+        }
         var linked = System.getDeviceSettings().phoneConnected;
         var turned = readRole();
         if (linked && (!mLinked || turned)) {
@@ -464,11 +697,25 @@ class LiftField extends WatchUi.DataField {
         if (turned && inLift()) { writeSession(); }
         if (mRole == Lift.ROLE_SECTIONS) {
             fill();
-            follow(info);
+            if (mWorkout == null) { follow(info); }
         }
         if (!inLift()) { return; }
         pump();
         sendPulse();
+    }
+
+    // The reading the step's target is against: watts, beats, or seconds a kilometre, 0 when none.
+    function live(info as Activity.Info) as Number {
+        var workout = mWorkout;
+        if (workout == null || workout.over()) { return 0; }
+        var metric = (workout.current() as Array)[Workout.ST_METRIC];
+        if (metric == Workout.WATTS) { return info.currentPower == null ? 0 : info.currentPower as Number; }
+        if (metric == Workout.BEATS) { return mHeartRate; }
+        if (metric == Workout.PACE) {
+            var speed = info.currentSpeed;
+            return speed == null || (speed as Float) < 0.3 ? 0 : (1000.0 / (speed as Float)).toNumber();
+        }
+        return 0;
     }
 
     // A run's position goes to the section follower with elapsed time, which runs on through a

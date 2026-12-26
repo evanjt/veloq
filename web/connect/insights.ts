@@ -11,7 +11,7 @@ import {
   LOAD_METRIC,
 } from '@/features/insights/lib/engineEnums';
 import { SOURCE_KIND } from '@/shared/format/sourceKind';
-import { ledgerDate } from '@/features/routes/lib/sectionLedger';
+import { ledgerDate } from '@/shared/ledger/sectionLedger';
 import {
   normaliseStrengthProgression,
   normaliseStrengthSummary,

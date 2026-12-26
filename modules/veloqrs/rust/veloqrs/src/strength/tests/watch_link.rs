@@ -51,7 +51,9 @@ fn live(exercises: Vec<SessionExercise>) -> StrengthSession {
         line_id: None,
         heart_rate: Vec::new(),
         notes: Vec::new(),
+        next_set_key: 0,
     };
+    session.key_sets();
     session.settle_position();
     session
 }
@@ -75,6 +77,7 @@ fn press(seq: u32, at: i64, set: u32, meaning: Meaning) -> WatchEvent {
         src: None,
         activity: None,
         oldest: None,
+        key: None,
     }
 }
 
@@ -620,6 +623,7 @@ fn a_message_reads_as_an_event_or_none() {
             src: None,
             activity: None,
             oldest: None,
+            key: None,
         }
     );
     let decimals = read_message(
@@ -1148,6 +1152,15 @@ fn a_weight_event_corrects_a_done_set_once() {
     assert!((kg[0] - 20.41).abs() < 0.005, "{kg:?}");
     assert_eq!((kg[1], kg[2]), (40.0, 40.0));
     assert_eq!(session.exercises[0].sets[0].reps, Some(8));
+
+    // A field that names the weight's unit is read in it, whatever the phone's unit is now.
+    let named = |unit: &str| {
+        let text = text(4, 0).replace(r#""w":45.0"#, &format!(r#""w":45.0,"u":"{unit}""#));
+        read_message(&text, WeightUnit::Pound).unwrap().unwrap()
+    };
+    assert_eq!(named("kg").weight_kg, Some(45.0));
+    assert!((named("lb").weight_kg.unwrap() - 20.41).abs() < 0.005);
+    assert_eq!(named("st").meaning, Meaning::Unknown);
 }
 
 /// Expected behaviour: a weight event with no weight is read as a press with
@@ -1266,7 +1279,7 @@ fn no_message_to_the_watch_holds_a_null() {
     link.joined(&session, &plan(&session));
     let mut sent = link.take_owed(&session, T0);
     assert_eq!(kinds(&sent), vec!["plan", "place"]);
-    assert_eq!(sent[0]["sets"][0].as_array().unwrap().len(), 12);
+    assert_eq!(sent[0]["sets"][0].as_array().unwrap().len(), 13);
     assert_eq!(sent[0]["sets"][0][3], json!(""));
     assert_eq!(sent[0]["sets"][0][8], json!(""));
     assert_eq!(sent[0]["sets"][0][9], json!([]));
@@ -2190,7 +2203,7 @@ fn a_stop_made_before_the_phones_moves_still_ends_the_pause() {
         &press(1, T0 + 30, 0, Meaning::Pause),
     );
     link.place_no = 3;
-    link.address_no = 3;
+    link.moved_no = 3;
     let stop = apply_event(
         &mut session,
         &mut link,
@@ -2276,17 +2289,17 @@ fn made_at_place_one(meaning: Meaning) -> WatchEvent {
 /// Scenario: while the watch holds the first row set, the phone changes the
 /// plan, and a press the watch made before it heard of the change arrives.
 ///
-/// Expected behaviour: a change that leaves every set's address naming the
-/// same set, a weight or an added last set, keeps the press: the set is done
-/// and the watch, which the new plan put back, is owed the place after it. A
-/// stop always ends the lift. A change that moves what an address names, as
-/// removing the exercise above, makes the press stale: it changes nothing and
+/// Expected behaviour: a change that leaves the press's set in the lift, a
+/// weight, an added last set or a later exercise removed, keeps the press: the
+/// set is done and the watch, which the new plan put back, is owed the place
+/// after it. A stop always ends the lift. A change that removes the press's
+/// set, as removing its exercise does, holds the press: it changes nothing and
 /// the plan and the place are owed again, and the same press sent again owes
 /// nothing more.
 #[test]
 fn a_press_made_before_a_phone_change_is_judged_by_what_it_names() {
     type Edit = fn(&mut StrengthSession);
-    let edits: [(&str, Edit, bool); 3] = [
+    let edits: [(&str, Edit, bool); 4] = [
         (
             "the weight of a later set",
             |session| {
@@ -2297,6 +2310,11 @@ fn a_press_made_before_a_phone_change_is_judged_by_what_it_names() {
         (
             "a set added at the end",
             |session| session.add_set(0, None).unwrap(),
+            true,
+        ),
+        (
+            "a later exercise removed",
+            |session| session.remove_exercise(1).unwrap(),
             true,
         ),
         (
@@ -2356,6 +2374,176 @@ fn a_press_made_before_a_phone_change_is_judged_by_what_it_names() {
             "{name}: the stop ends the lift"
         );
     }
+}
+
+/// Scenario: three bench sets of 40, 45 and 50 kg are done on the watch out of
+/// reach of the phone, while the athlete taps Add set on the first row of the
+/// phone. The presses the watch made against its old plan then arrive, from a
+/// field that names sets by address and from one that names them by key.
+///
+/// Expected behaviour: each press lands on the set it was made for, so 40, 45
+/// and 50 are done and the inserted set is still to do.
+#[test]
+fn presses_made_before_a_set_was_inserted_land_on_their_own_sets() {
+    for keyed in [false, true] {
+        let mut session = live(vec![exercise(
+            BENCH,
+            vec![planned(5, 40.0), planned(5, 45.0), planned(5, 50.0)],
+            90,
+        )]);
+        let mut link = LinkState::default();
+        let plan = plan_of(&session);
+        link.joined(&session, &plan);
+        link.take_owed(&session, T0);
+        session.add_set(0, Some(0)).unwrap();
+        session.key_sets();
+        link.phone_changed(&session, &plan_of(&session));
+        link.take_owed(&session, T0 + 5);
+
+        for (seq, row) in (1..).zip(&plan) {
+            let end = WatchEvent {
+                place: 1,
+                key: keyed.then_some(row.key),
+                ..press(seq, T0 + 40 * i64::from(seq), row.set, Meaning::SetEnd)
+            };
+            let applied = apply_event(&mut session, &mut link, &end);
+            assert!(
+                applied.taken && applied.changed,
+                "keyed {keyed}: press {seq}"
+            );
+        }
+
+        let sets: Vec<(Option<f64>, bool)> = session.exercises[0]
+            .sets
+            .iter()
+            .map(|set| (set.weight_kg, set.done))
+            .collect();
+        assert_eq!(
+            sets,
+            vec![
+                (Some(40.0), true),
+                (Some(40.0), false),
+                (Some(45.0), true),
+                (Some(50.0), true),
+            ],
+            "keyed {keyed}"
+        );
+    }
+}
+
+/// Scenario: the athlete types 9 reps for a done set on the phone at T+100,
+/// and the watch's correction to 8, made at T+50, arrives after.
+///
+/// Expected behaviour: the later word stands, so the set keeps 9, and the
+/// watch is owed the place that carries it.
+#[test]
+fn a_phone_correction_beats_an_older_one_from_the_watch() {
+    let mut session = three_sets();
+    let mut link = LinkState::default();
+    link.joined(&session, &plan_of(&session));
+    let end = press(1, T0 + 40, 0, Meaning::SetEnd);
+    assert!(apply_event(&mut session, &mut link, &end).changed);
+    session
+        .apply(
+            &crate::strength::live_edit::LiveEdit::SetReps {
+                exercise: 0,
+                set: 0,
+                value: Some(9),
+            },
+            T0 + 100,
+        )
+        .unwrap();
+    link.phone_changed(&session, &plan_of(&session));
+    link.take_owed(&session, T0 + 101);
+
+    let watch = WatchEvent {
+        reps: Some(8),
+        place: link.place_no,
+        ..press(2, T0 + 50, 0, Meaning::Reps)
+    };
+    let applied = apply_event(&mut session, &mut link, &watch);
+    assert!(applied.taken && !applied.changed);
+    assert_eq!(session.exercises[0].sets[0].reps, Some(9));
+    assert_eq!(link.owed, Owed::Place);
+}
+
+/// Scenario: the phone ticks the first set, the watch hears of it, and then
+/// the watch's own end of that set arrives, made at the current place.
+///
+/// Expected behaviour: the press changes nothing on the phone, and the watch
+/// is owed the place, since its press moved it on by itself.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_end_for_a_set_already_done_owes_the_place() {
+    let mut session = three_sets();
+    let mut link = LinkState::default();
+    link.joined(&session, &plan_of(&session));
+    session.complete_set(0, 0, None, T0 + 30).unwrap();
+    link.phone_changed(&session, &plan_of(&session));
+    link.take_owed(&session, T0 + 31);
+
+    let end = WatchEvent {
+        place: link.place_no,
+        ..press(1, T0 + 32, 0, Meaning::SetEnd)
+    };
+    let applied = apply_event(&mut session, &mut link, &end);
+    assert!(applied.taken && !applied.changed);
+    assert_eq!(link.owed, Owed::Place);
+}
+
+/// Scenario: while a watch follows a row, a sync brings what was done last
+/// time. The watch ends all three sets, and the athlete corrects the count of
+/// the last on the phone.
+///
+/// Expected behaviour: the history alone owes the watch nothing, and the
+/// correction owes a place that carries the set's key and new count.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn history_makes_no_new_plan_and_a_correction_to_the_last_set_reaches_the_watch() {
+    let mut session = three_sets();
+    let mut link = LinkState::default();
+    link.joined(&session, &plan_of(&session));
+    link.take_owed(&session, T0);
+    let history = LastTime {
+        days_ago: 3,
+        sets: vec![LastTimeSet {
+            reps: Some(6),
+            weight_kg: Some(35.0),
+            duration_secs: None,
+        }],
+    };
+    let with_history = plan_sets(
+        &session,
+        WeightUnit::Kilogram,
+        &[Some(history)],
+        &EquipmentSetup::default(),
+    );
+    link.phone_changed(&session, &with_history);
+    assert_eq!(link.owed, Owed::Nothing);
+
+    for set in 0..3 {
+        let end = WatchEvent {
+            place: link.place_no,
+            ..press(set + 1, T0 + 40 + 60 * i64::from(set), set, Meaning::SetEnd)
+        };
+        assert!(apply_event(&mut session, &mut link, &end).changed);
+    }
+    link.take_owed(&session, T0 + 200);
+    session
+        .apply(
+            &crate::strength::live_edit::LiveEdit::SetReps {
+                exercise: 0,
+                set: 2,
+                value: Some(7),
+            },
+            T0 + 210,
+        )
+        .unwrap();
+    link.phone_changed(&session, &plan_of(&session));
+    let owed = link.take_owed(&session, T0 + 211);
+    assert_eq!(kinds(&owed), vec!["place"]);
+    let key = session.exercises[0].sets[2].key;
+    assert_eq!((&owed[0]["dk"], &owed[0]["dn"]), (&json!(key), &json!(7)));
 }
 
 /// Scenario: the phone stopped the lift, and a resume the watch made reaches
@@ -2443,7 +2631,8 @@ fn wire_plan(session: &StrengthSession) -> Vec<Value> {
 
 /// Scenario: each message the phone sends the watch, built from a seeded
 /// lift: a plan with weights, a bodyweight plan, a plan in two parts, a place
-/// at work, at rest and at the end, an acknowledgement and a start list.
+/// at work, at rest after a done set with that set's figures, and at the end,
+/// an acknowledgement and a start list.
 ///
 /// Expected behaviour: each equals its file under `watch/garmin/wire`, which
 /// the phone module's and the watch's tests read in turn, so a column moved in
@@ -2470,6 +2659,8 @@ fn every_message_to_the_watch_equals_its_file() {
     session.current_set = Some(0);
     messages.push(("place-work", place_message(&session, &link, T0 + 10)));
     session.current_set = Some(1);
+    session.exercises[0].sets[0].done = true;
+    session.exercises[0].sets[0].done_at = Some(T0 + 40);
     session.rest_started_at = Some(T0 + 40);
     session.rest_target_secs = Some(90);
     messages.push(("place-rest", place_message(&session, &link, T0 + 50)));

@@ -3,7 +3,7 @@ title: 体能
 description: Veloq 给出的关于你训练的各项数字，以及每个数字从哪里来。
 sidebar:
   order: 3
-translatedFrom: 6086abf490a86dd77b68de726eb84dc2281f7365
+translatedFrom: 4b70f1050e5286af8ee0f1865fa65f7b282b7c3c
 claims:
   - says: Load, intensity, fitness, fatigue and form are intervals.icu's, and Veloq works none of them out on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
@@ -21,6 +21,7 @@ claims:
 - [阈值与个人资料](thresholds-and-profile/)：你的 FTP、心率和区间。
 - [洞察标签页](insights/)：这些卡片是什么，为什么是这几张。
 - [力量与肌肉图](strength-and-the-muscle-map/)：组数、平衡、进步，以及修正一组动作。
+- [计划页面](the-plan-screen/)：一周的计划和实际完成的并排，以及怎么往里添加。
 
 ## 细节
 

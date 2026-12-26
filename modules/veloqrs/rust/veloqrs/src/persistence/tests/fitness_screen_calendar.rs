@@ -75,6 +75,7 @@ fn windows() -> FfiFitnessScreenWindows {
         heatmap_last_day: "2026-03-03".into(),
         months: days("2025-01-01", "2026-03-03"),
         now_wall_seconds: (day("2026-03-03") + 12 * 3_600) as f64,
+        families: Vec::new(),
     }
 }
 
@@ -263,6 +264,60 @@ fn a_window_includes_an_activity_on_its_last_second_and_leaves_out_the_next() {
     assert_eq!(year_current.count, 1);
     assert_eq!(month_current.count, 1);
     assert_eq!(data.season_year.previous_stats.count, 0);
+}
+
+/// Scenario: the year comparison follows the sport chosen above it. It summed
+/// every sport whatever was chosen.
+///
+/// Expected behaviour: a chosen family's months, year and month to date hold
+/// that family's activities alone, and none chosen holds every sport.
+#[test]
+fn the_year_comparison_follows_the_chosen_families() {
+    use crate::FfiSportFamily::{Ride, Run};
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    engine.sign_in_for_test("i1").unwrap();
+    engine.record_activity_window("i1", "2024-01-01").unwrap();
+    engine
+        .set_activity_metrics(vec![
+            activity("ride-then", "2025-03-10", "Ride", 3_600),
+            activity("ride-now", "2026-03-10", "VirtualRide", 3_600),
+            activity("run-now", "2026-04-05", "Run", 1_800),
+        ])
+        .unwrap();
+    let read_for = |families: Vec<crate::FfiSportFamily>| {
+        let windows = FfiFitnessScreenWindows {
+            months: days("2025-01-01", "2026-04-30"),
+            now_wall_seconds: (day("2026-04-20") + 12 * 3_600) as f64,
+            families,
+            ..windows()
+        };
+        fitness_screen_data(&engine.db, "2026-04-20", &[], &windows).unwrap()
+    };
+    let months = |data: &crate::FfiFitnessScreenData| {
+        data.months
+            .iter()
+            .map(|m| (m.year, m.month, m.stats.count))
+            .collect::<Vec<_>>()
+    };
+
+    let rides = read_for(vec![Ride]);
+    assert_eq!(months(&rides), [(2025, 3, 1), (2026, 3, 1)]);
+    assert_eq!(rides.season_year.current_stats.count, 1);
+    assert_eq!(rides.season_year.previous_stats.count, 1);
+    assert_eq!(rides.season_months[2].current_stats.count, 1);
+    assert_eq!(rides.season_months[3].current_stats.count, 0);
+
+    let runs = read_for(vec![Run]);
+    assert_eq!(months(&runs), [(2026, 4, 1)]);
+    assert_eq!(runs.season_year.current_stats.count, 1);
+    assert_eq!(runs.season_year.previous_stats.count, 0);
+    assert_eq!(runs.season_months[2].current_stats.count, 0);
+
+    let every = read_for(vec![]);
+    assert_eq!(months(&every), [(2025, 3, 1), (2026, 3, 1), (2026, 4, 1)]);
+    assert_eq!(every.season_year.current_stats.count, 2);
+    let both = read_for(vec![Ride, Run]);
+    assert_eq!(months(&both), months(&every));
 }
 
 #[test]

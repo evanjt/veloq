@@ -1,16 +1,11 @@
 import React from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
-import { useMetricSystem, useTheme } from '@/shared/app';
+import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useTranslation } from 'react-i18next';
 import { useMapPreferences } from '../stores/MapPreferencesContext';
-import {
-  clearTerrainPreviews,
-  SMART_3D_MIN_RELIEF_M,
-  SMART_3D_RELIEF_PARTS,
-} from '@/features/maps';
-import { formatElevation } from '@/shared/format/format';
+import { clearTerrainPreviews } from '@/features/maps';
 import { MapStylePreviewPicker } from './MapStylePreviewPicker';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { RowDivider } from '@/shared/ui/RowGroup';
@@ -32,7 +27,6 @@ const FALLBACK_LABELS = {
 
 export function MapsSection() {
   const { isDark } = useTheme();
-  const isMetric = useMetricSystem();
   const { t } = useTranslation();
   const {
     preferences: mapPreferences,
@@ -88,10 +82,7 @@ export function MapsSection() {
           { color: isDark ? darkColors.textSecondary : colors.textSecondary },
         ]}
       >
-        {t('settings.terrain3DSmartHint', {
-          height: formatElevation(SMART_3D_MIN_RELIEF_M, isMetric),
-          parts: SMART_3D_RELIEF_PARTS,
-        })}
+        {t('settings.terrain3DSmartHint')}
       </Text>
       <Txt role="bodySmallBold" style={styles.styleLabel}>
         {t('settings.defaultStyle')}

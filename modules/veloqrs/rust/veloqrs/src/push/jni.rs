@@ -1,6 +1,6 @@
 //! The Java entry points the push worker calls.
 //!
-//! Nineteen symbols, and none installs a callback vtable: that is the whole
+//! Twenty symbols, and none installs a callback vtable: that is the whole
 //! reason this is hand-written rather than a generated Kotlin binding. All
 //! block, which is what an expedited worker wants, since it is already off the
 //! main thread and has a budget measured in seconds.
@@ -90,6 +90,28 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeOpen<'local>(
                 u8::from(false)
             }
         }
+    })
+}
+
+/// What `nativePrewarm` answers when it could not open the library.
+const PREWARM_REFUSED: jint = crate::persistence::session_mark::Prewarm::Refused as jint;
+
+/// `com.veloq.PushBridge.nativePrewarm`. Opens the library for the foreground
+/// when the last session opened it and it owes no upgrade, and answers what it
+/// did as the position of `Prewarm`. Called once, on a thread of its own, when
+/// the main activity is created.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_PushBridge_nativePrewarm<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    db_path: JString<'local>,
+) -> jint {
+    crate::ffi_refuse_on_panic("prewarm", PREWARM_REFUSED, || {
+        let Some(db_path) = read(&mut env, &db_path) else {
+            log::warn!("[prewarm] handed a string it could not read");
+            return PREWARM_REFUSED;
+        };
+        crate::persistence::session_mark::prewarm(db_path) as jint
     })
 }
 

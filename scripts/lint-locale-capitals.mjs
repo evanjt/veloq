@@ -53,6 +53,8 @@ const ACRONYMS = new Map([
   ['REC', 'the recording indicator, written in capitals on recorders in every language'],
   ['API', 'application programming interface, beside the data service key'],
   ['URL', 'a web address'],
+  ['USB', 'a cable connection standard, in languages that write no lowercase letters beside it'],
+  ['MTP', 'media transfer protocol, the USB mode of a watch'],
   ['FFI', 'the engine call boundary on the developer dashboard'],
   ['STUN', 'session traversal utilities for NAT, the network path a browser link names'],
   ['RHF', 'resting heart rate, in German'],

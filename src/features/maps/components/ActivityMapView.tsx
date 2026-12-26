@@ -1070,7 +1070,7 @@ export const ActivityMapView = memo(function ActivityMapView({
       {/* Control buttons - rendered OUTSIDE map container for reliable touch handling */}
       {showStyleToggle && !isFullscreen ? (
         <ActivityMapControls
-          style={{ drawn: mapStyle, satelliteAvailable, onChoose: selectMapStyle }}
+          styleChoice={{ drawn: mapStyle, satelliteAvailable, onChoose: selectMapStyle }}
           isDark={isDark}
           basePalette={basePalette}
           hasGradientData={hasGradientData}

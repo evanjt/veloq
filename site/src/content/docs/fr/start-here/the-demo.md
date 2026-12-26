@@ -3,7 +3,7 @@ title: La démo
 description: Une bibliothèque d'exemple pour regarder autour de toi avant de te connecter à quoi que ce soit, et comment en sortir.
 sidebar:
   order: 3
-translatedFrom: 77d39d5a8a610824cb27401eb505d4805e68c229
+translatedFrom: 14ad99d269392653f74c420578ae50c2167b2ff9
 claims:
   - says: The demo is seeded from sample activities bundled in the app, with no credential and no network to a provider.
     proof: src/shared/app/seedDemoEngine.ts

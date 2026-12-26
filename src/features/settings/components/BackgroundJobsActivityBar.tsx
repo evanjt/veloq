@@ -42,6 +42,7 @@ import {
 } from 'veloqrs';
 import { useJobsList } from '@/features/settings/hooks/useBackgroundJobs';
 import type { BackgroundJobToken } from '@/shared/native/backgroundJobTokens.generated';
+import { JOB_TITLE_KEYS, jobTitleKey } from '@/shared/format/jobTitles';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 
 type JobIcon = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -68,129 +69,129 @@ interface JobPresentation {
 export const JOB_PRESENTATION: Record<BackgroundJobToken, JobPresentation> = {
   detection: {
     icon: 'map-marker-path',
-    title: 'backgroundJobs.jobTitle.detection',
+    title: JOB_TITLE_KEYS.detection,
     purpose: 'backgroundJobs.page.purpose.detection',
     comparesPool: true,
   },
   elevationBackfill: {
     icon: 'terrain',
-    title: 'backgroundJobs.jobTitle.elevationBackfill',
+    title: JOB_TITLE_KEYS.elevationBackfill,
     purpose: 'backgroundJobs.page.purpose.elevationBackfill',
   },
   streamBackfill: {
     icon: 'chart-line',
-    title: 'backgroundJobs.jobTitle.streamBackfill',
+    title: JOB_TITLE_KEYS.streamBackfill,
     purpose: 'backgroundJobs.page.purpose.streamBackfill',
   },
   cutover: {
     icon: 'autorenew',
-    title: 'backgroundJobs.jobTitle.cutover',
+    title: JOB_TITLE_KEYS.cutover,
     purpose: 'backgroundJobs.page.purpose.cutover',
   },
   passRecount: {
     icon: 'counter',
-    title: 'backgroundJobs.jobTitle.passRecount',
+    title: JOB_TITLE_KEYS.passRecount,
     purpose: 'backgroundJobs.page.purpose.passRecount',
   },
   libraryCheck: {
     icon: 'database-check-outline',
-    title: 'backgroundJobs.jobTitle.libraryCheck',
+    title: JOB_TITLE_KEYS.libraryCheck,
     purpose: 'backgroundJobs.page.purpose.libraryCheck',
   },
   partRepair: {
     icon: 'wrench-outline',
-    title: 'backgroundJobs.jobTitle.partRepair',
+    title: JOB_TITLE_KEYS.partRepair,
     purpose: 'backgroundJobs.page.purpose.partRepair',
   },
   temperatureBackfill: {
     icon: 'thermometer',
-    title: 'backgroundJobs.jobTitle.temperatureBackfill',
+    title: JOB_TITLE_KEYS.temperatureBackfill,
     purpose: 'backgroundJobs.page.purpose.temperatureBackfill',
   },
   rederive: {
     icon: 'database-refresh-outline',
-    title: 'backgroundJobs.jobTitle.partRederive',
+    title: JOB_TITLE_KEYS.rederive,
     purpose: 'backgroundJobs.page.purpose.partRederive',
   },
   restoreFromFiles: {
     icon: 'backup-restore',
-    title: 'backgroundJobs.jobTitle.restoreFromFiles',
+    title: JOB_TITLE_KEYS.restoreFromFiles,
     purpose: 'backgroundJobs.page.purpose.restoreFromFiles',
   },
   sync: {
     icon: 'sync',
-    title: 'backgroundJobs.jobTitle.sync',
+    title: JOB_TITLE_KEYS.sync,
     purpose: 'backgroundJobs.page.purpose.sync',
   },
   originalFiles: {
     icon: 'folder-download-outline',
-    title: 'backgroundJobs.jobTitle.originalFiles',
+    title: JOB_TITLE_KEYS.originalFiles,
     purpose: 'backgroundJobs.page.purpose.originalFiles',
   },
   garminPull: {
     icon: 'watch',
-    title: 'backgroundJobs.jobTitle.garminPull',
+    title: JOB_TITLE_KEYS.garminPull,
     purpose: 'backgroundJobs.page.purpose.garminPull',
   },
   collectionImport: {
     icon: 'folder-plus-outline',
-    title: 'backgroundJobs.jobTitle.collectionImport',
+    title: JOB_TITLE_KEYS.collectionImport,
     purpose: 'backgroundJobs.page.purpose.collectionImport',
   },
   backup: {
     icon: 'backup-restore',
-    title: 'backgroundJobs.jobTitle.backup',
+    title: JOB_TITLE_KEYS.backup,
     purpose: 'backgroundJobs.page.purpose.backup',
   },
 
   trackDownload: {
     icon: 'cloud-download-outline',
-    title: 'backgroundJobs.jobTitle.trackDownload',
+    title: JOB_TITLE_KEYS.trackDownload,
     purpose: 'backgroundJobs.page.purpose.trackDownload',
   },
   activityRefetch: {
     icon: 'refresh',
-    title: 'backgroundJobs.jobTitle.activityRefetch',
+    title: JOB_TITLE_KEYS.activityRefetch,
     purpose: 'backgroundJobs.page.purpose.activityRefetch',
   },
   recordingUpload: {
     icon: 'cloud-upload-outline',
-    title: 'backgroundJobs.jobTitle.recordingUpload',
+    title: JOB_TITLE_KEYS.recordingUpload,
     purpose: 'backgroundJobs.page.purpose.recordingUpload',
   },
   heatmapTiles: {
     icon: 'fire',
-    title: 'backgroundJobs.jobTitle.heatmapTiles',
+    title: JOB_TITLE_KEYS.heatmapTiles,
     purpose: 'backgroundJobs.page.purpose.heatmapTiles',
   },
   newGround: {
     icon: 'map-marker-plus-outline',
-    title: 'backgroundJobs.jobTitle.newGround',
+    title: JOB_TITLE_KEYS.newGround,
     purpose: 'backgroundJobs.page.purpose.newGround',
   },
   offlineMap: {
     icon: 'map-outline',
-    title: 'backgroundJobs.jobTitle.offlineMap',
+    title: JOB_TITLE_KEYS.offlineMap,
     purpose: 'backgroundJobs.page.purpose.offlineMap',
   },
   routeGrouping: {
     icon: 'sitemap-outline',
-    title: 'backgroundJobs.jobTitle.routeGrouping',
+    title: JOB_TITLE_KEYS.routeGrouping,
     purpose: 'backgroundJobs.page.purpose.routeGrouping',
   },
   gpxExport: {
     icon: 'file-export-outline',
-    title: 'backgroundJobs.jobTitle.gpxExport',
+    title: JOB_TITLE_KEYS.gpxExport,
     purpose: 'backgroundJobs.page.purpose.gpxExport',
   },
   activityFigures: {
     icon: 'calculator-variant-outline',
-    title: 'backgroundJobs.jobTitle.activityFigures',
+    title: JOB_TITLE_KEYS.activityFigures,
     purpose: 'backgroundJobs.page.purpose.activityFigures',
   },
   libraryCopy: {
     icon: 'database-import-outline',
-    title: 'backgroundJobs.jobTitle.libraryCopy',
+    title: JOB_TITLE_KEYS.libraryCopy,
     purpose: 'backgroundJobs.page.purpose.libraryCopy',
   },
   healthRead: {
@@ -202,6 +203,11 @@ export const JOB_PRESENTATION: Record<BackgroundJobToken, JobPresentation> = {
     icon: 'swap-horizontal',
     title: 'backgroundJobs.jobTitle.garminSwap',
     purpose: 'backgroundJobs.page.purpose.garminSwap',
+  },
+  planExchange: {
+    icon: 'calendar-sync',
+    title: 'backgroundJobs.jobTitle.planExchange',
+    purpose: 'backgroundJobs.page.purpose.planExchange',
   },
 };
 
@@ -229,8 +235,7 @@ export function jobPurposeKey(token: string): ParseKeys | null {
  * generic job, never as the token itself.
  */
 export function jobTitle(t: TFunction, token: string): string {
-  const title = presentationOf(token)?.title;
-  return title === undefined ? t('backgroundJobs.jobTitle.unknown') : t(title);
+  return t(jobTitleKey(token));
 }
 
 /** Whether a job's handled count is the library its run compared with. */
@@ -664,10 +669,17 @@ function JobsGroup({
       <SectionTitle level="group" inset={false} {...(testID ? { testID } : {})}>
         {title}
       </SectionTitle>
-      <Card variant="flat" padding="none">
-        <RowGroup inset="edge">{children}</RowGroup>
-      </Card>
+      <JobsCard>{children}</JobsCard>
     </View>
+  );
+}
+
+/** One flat card of edge-to-edge rows, the one place this page draws a bare `Card`. */
+function JobsCard({ children }: { children: React.ReactNode }) {
+  return (
+    <Card variant="flat" padding="none">
+      <RowGroup inset="edge">{children}</RowGroup>
+    </Card>
   );
 }
 
@@ -798,18 +810,16 @@ export function BackgroundJobsList({
       ) : null}
       {rows.length > 0 ? (
         <View style={styles.card}>
-          <Card variant="flat" padding="none">
-            <RowGroup inset="edge">
-              <Row
-                testID="background-jobs-log"
-                behaviour="navigate"
-                accessibilityLabel={t('backgroundJobs.log.open')}
-                onPress={() => navigateTo(logPath())}
-              >
-                <Text style={styles.title}>{t('backgroundJobs.log.open')}</Text>
-              </Row>
-            </RowGroup>
-          </Card>
+          <JobsCard>
+            <Row
+              testID="background-jobs-log"
+              behaviour="navigate"
+              accessibilityLabel={t('backgroundJobs.log.open')}
+              onPress={() => navigateTo(logPath())}
+            >
+              <Text style={styles.title}>{t('backgroundJobs.log.open')}</Text>
+            </Row>
+          </JobsCard>
         </View>
       ) : null}
       {unreadable && rows.length === 0 ? (

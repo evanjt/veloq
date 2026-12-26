@@ -3,7 +3,7 @@ title: "Co wysyła połączenie"
 description: "Co przechodzi między telefonem a komputerem, co widzi każdy pomocnik po drodze i co wolno połączonemu urządzeniu."
 sidebar:
   order: 3
-translatedFrom: ab5e37920b4aadf388ccc80c6f27bf3406bdbb33
+translatedFrom: 7e0fb78b2964c69974f6a7bcf57173cd8b5d26b0
 claims:
   - says: Pairing proofs are an HMAC-SHA256 under the invitation's secret over the role and both certificate fingerprints, and each end then holds the other's fingerprint.
     proof: modules/veloqrs/rust/veloq-link/src/pairing.rs#proof
@@ -65,7 +65,7 @@ Telefon i komputer w jednej sieci mogą połączyć się w ogóle bez przekaźni
 
 Połączona przeglądarka trzyma własną kopię i może poprosić telefon o wysłanie tego, co się zmieniło, nawet gdy Veloq nie jest otwarte. To push, a worker trzyma klucz wybudzenia i token push telefonu tak długo, jak trwa połączenie. Ogranicza połączenie do dwóch cichych wybudzeń na minutę i sześciu na godzinę oraz jednego widocznego wybudzenia, czyli powiadomienia do stuknięcia, na dobę. Push czeka na telefon najwyżej minutę.
 
-Telefon odpowiada przez kilka sekund i tylko czyta. Zapisy wymagają Veloq przed tobą, bo zmiana przez połączenie powinna być taka, którą widzisz. Zapis przy zablokowanym telefonie jest odrzucany, a strona mówi, żeby otworzyć Veloq na telefonie.
+Telefon odpowiada przez kilka sekund i tylko czyta. Zapisy wymagają Veloq przed tobą, bo zmiana przez połączenie powinna być taka, którą widzisz. Zapis przy zablokowanym telefonie jest odrzucany, a strona mówi, żeby otworzyć Veloq na telefonie. Dopóki komputer jest połączony, ekran telefonu się nie wygasza.
 
 ## Co wolno połączonemu urządzeniu
 

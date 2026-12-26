@@ -1,0 +1,14 @@
+# Opens the activity menu item ITEM. A link to the open activity keeps the card where it was,
+# and at Full the header menu is hidden on purpose, so back lowers the card to Half first.
+appId: ${APP_ID}
+---
+- runFlow:
+    when:
+      visible: { id: "map-sheet-handle", text: ".*Full" }
+    commands:
+      - back
+      - extendedWaitUntil:
+          visible: { id: "activity-overflow-menu" }
+          timeout: 10000
+- tapOn: { id: "activity-overflow-menu" }
+- tapOn: { text: "${ITEM}" }

@@ -4,6 +4,7 @@ import { initReactI18next } from 'react-i18next';
 import { LibraryPage } from '../../../web/connect/pages/Library';
 import { VARIABLE_LABELS } from '../../../web/connect/pages/DetailPanels';
 import { reasonKey } from '../../../web/connect/libraryStatus';
+import { BACKGROUND_JOB_TOKENS } from '../../shared/native/backgroundJobTokens.generated';
 import { GARMIN_KEY_PAGE } from '../../shared/net/garminKeyPage';
 import { fakePhone } from '../__shared__/connectPhone';
 import { installWindowStandIn, removeWindowStandIn } from '../__shared__/connectWindowStandIn';
@@ -491,8 +492,17 @@ describe('connectPageLibrary', () => {
       };
       const jobRow = (job: string, over: object = {}) => ({
         job,
+        units: {
+          handled: 'activities',
+          added: 'activities',
+          changed: 'activities',
+          retired: null,
+          failed: 'activities',
+        },
         group: 'syncAndDownloads',
-        state: 'resting',
+        place: 'resting',
+        needs: null,
+        state: 'idle',
         done: 0,
         total: 0,
         owed: 0,
@@ -604,11 +614,186 @@ describe('connectPageLibrary', () => {
         });
       });
 
-      it('draws the last run of each background job', async () => {
+      const everyJob = {
+        rows: BACKGROUND_JOB_TOKENS.map((token) => jobRow(token, { state: 'idle' })),
+        dailyLimit: null,
+        history: [],
+        stagedHistory: null,
+      };
+      const withJobs =
+        (answered: object, scope = ['read', 'edit']) =>
+        (method: string) => {
+          if (method === 'status.jobsList') return answered;
+          if (method === 'status.linkedDevices') {
+            const devices = answer(method) as { devices: { scope: string[] }[] };
+            return { ...devices, devices: [{ ...devices.devices[0], scope }] };
+          }
+          return statusAnswer(method);
+        };
+      const rowOf = (root: ReactTestRenderer, token: string) =>
+        root.root.findByProps({ id: `job-row-${token}` });
+      const titleOf = (root: ReactTestRenderer, token: string) =>
+        textOf(rowOf(root, token).findByType('th'));
+
+      it('lists every job the engine runs, by the phone title and never by its token', async () => {
+        const root = await render('status', [], withJobs(everyJob));
+        for (const token of BACKGROUND_JOB_TOKENS) {
+          expect(titleOf(root, token)).toMatch(/^backgroundJobs\.jobTitle\./);
+          expect(titleOf(root, token)).not.toBe(token);
+        }
+        root.unmount();
+      });
+
+      it('lists a job that has never run, under the heading of its group', async () => {
         const root = await render('status', [], statusAnswer);
         expect(has(root, 'job-row-detection')).toBe(true);
-        expect(has(root, 'job-row-elevationBackfill')).toBe(false);
+        expect(has(root, 'job-row-elevationBackfill')).toBe(true);
+        expect(textOf(root.root.findByProps({ id: 'job-group-syncAndDownloads' }))).toBe(
+          'backgroundJobs.group.syncAndDownloads'
+        );
         root.unmount();
+      });
+
+      it('words a title the page does not know as a generic job, never as the token', async () => {
+        const rows = { ...everyJob, rows: [jobRow('brandNewJob')] };
+        const root = await render('status', [], withJobs(rows));
+        expect(titleOf(root, 'brandNewJob')).toBe('backgroundJobs.jobTitle.unknown');
+        root.unmount();
+      });
+
+      describe('the state and the controls of a job', () => {
+        const running = {
+          ...everyJob,
+          rows: [
+            jobRow('streamBackfill', {
+              state: 'running',
+              done: 120,
+              total: 480,
+              controls: [
+                { control: 'pause', enabled: true, reason: null },
+                { control: 'runNow', enabled: false, reason: 'alreadyRunning' },
+                { control: 'openSource', enabled: true, reason: null },
+              ],
+            }),
+            jobRow('garminPull', {
+              state: 'paused',
+              waitsOn: 'athlete',
+              controls: [{ control: 'resume', enabled: true, reason: null }],
+            }),
+            jobRow('backup', {
+              state: 'running',
+              controls: [{ control: 'cancelRun', enabled: true, reason: null }],
+            }),
+          ],
+        };
+        const click = async (root: ReactTestRenderer, id: string) => {
+          await act(async () => {
+            root.root.findByProps({ id }).props.onClick();
+          });
+          await settle();
+        };
+
+        it('draws the state word, the count so far and the wait the engine names', async () => {
+          const root = await render('status', [], withJobs(running));
+          const streams = textOf(rowOf(root, 'streamBackfill'));
+          expect(streams).toContain('backgroundJobs.row.running');
+          expect(streams).toContain('backgroundJobs.progressCount');
+          expect(textOf(rowOf(root, 'garminPull'))).toContain('backgroundJobs.row.paused');
+          expect(textOf(rowOf(root, 'garminPull'))).toContain('backgroundJobs.row.waitAthlete');
+          root.unmount();
+        });
+
+        it('offers the controls the row lists to a link that may edit, and says why one is off', async () => {
+          const root = await render('status', [], withJobs(running));
+          expect(has(root, 'job-control-streamBackfill-pause')).toBe(true);
+          expect(has(root, 'job-control-streamBackfill-openSource')).toBe(false);
+          const off = root.root.findByProps({ id: 'job-control-streamBackfill-runNow' });
+          expect(off.props.disabledReason).toBe('backgroundJobs.controls.reason.alreadyRunning');
+          expect(textOf(rowOf(root, 'streamBackfill'))).toContain(
+            'backgroundJobs.controls.reason.alreadyRunning'
+          );
+          root.unmount();
+        });
+
+        it('draws no button for a link that may only read', async () => {
+          const root = await render('status', [], withJobs(running, ['read']));
+          expect(titleOf(root, 'streamBackfill')).toMatch(/^backgroundJobs/);
+          expect(
+            root.root.findAll((n) => String(n.props.id ?? '').startsWith('job-control-'))
+          ).toHaveLength(0);
+          root.unmount();
+        });
+
+        it('sends the command and reads the list again', async () => {
+          const calls: { method: string; params: unknown }[] = [];
+          const phone = fakePhone((method, params) => {
+            calls.push({ method, params });
+            if (method === 'jobs.command') return { done: true, reason: null };
+            return withJobs(running)(method);
+          });
+          let root!: ReactTestRenderer;
+          await act(async () => {
+            root = createConnectPageLibrary(
+              phone.wrap(
+                <LibraryPage
+                  session={session}
+                  snapshot={snapshot as never}
+                  route={{ screen: 'library', id: 'status', query: [] }}
+                />
+              )
+            );
+          });
+          await settle();
+          await click(root, 'job-control-streamBackfill-pause');
+          expect(calls.filter((call) => call.method === 'jobs.command')).toEqual([
+            { method: 'jobs.command', params: { job: 'streamBackfill', control: 'pause' } },
+          ]);
+          root.unmount();
+        });
+
+        describe('with the dialog drawn in place', () => {
+          beforeAll(() => useVariant('@mantine/core', 0));
+          afterAll(() => useVariant('@mantine/core', 1));
+
+          it('asks before cancelling a backup, and cancels nothing until it is confirmed', async () => {
+            const sent: unknown[] = [];
+            const phone = fakePhone((method, params) => {
+              if (method === 'jobs.command') {
+                sent.push(params);
+                return { done: true, reason: null };
+              }
+              return withJobs(running)(method);
+            });
+            let root!: ReactTestRenderer;
+            await act(async () => {
+              root = createConnectPageLibrary(
+                phone.wrap(
+                  <LibraryPage
+                    session={session}
+                    snapshot={snapshot as never}
+                    route={{ screen: 'library', id: 'status', query: [] }}
+                  />
+                )
+              );
+            });
+            await settle();
+            await click(root, 'job-control-backup-cancelRun');
+            expect(sent).toEqual([]);
+            expect(shown(root)).toContain('backgroundJobs.controls.confirm.backup');
+            const confirm = root.root.find(
+              (node) =>
+                typeof node.type === 'string' &&
+                node.type === 'button' &&
+                textOf(node) === 'backgroundJobs.controls.confirm.cancelRun'
+            );
+            await act(async () => {
+              confirm.props.onClick();
+            });
+            await settle();
+            expect(sent).toEqual([{ job: 'backup', control: 'cancelRun' }]);
+            root.unmount();
+          });
+        });
       });
 
       it('shows what detection owes and when a hold on the downloads ends, and why', async () => {

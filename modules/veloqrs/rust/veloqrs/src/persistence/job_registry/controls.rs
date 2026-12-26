@@ -12,7 +12,7 @@ use crate::net::stream_backfill::SeriesPermission;
 use crate::persistence::job_runs::BackgroundJob;
 
 /// One thing the athlete can ask of a job.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiJobControl {
     /// Stop asking until the athlete resumes.
@@ -70,6 +70,7 @@ pub struct FfiJobControlState {
     /// Why it cannot be taken, when `enabled` is false.
     pub reason: Option<FfiControlReason>,
     /// How many more requests the control would use today, where it says.
+    /// Unit: count.
     pub count: Option<u32>,
 }
 
@@ -90,6 +91,8 @@ pub(super) fn not_stoppable(job: BackgroundJob) -> bool {
             | BackgroundJob::NewGround
             | BackgroundJob::RouteGrouping
             | BackgroundJob::LibraryCopy
+            | BackgroundJob::KeptFileRestore
+            | BackgroundJob::PlanExchange
     )
 }
 
@@ -210,6 +213,9 @@ fn run_now_refusal(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason
                 | BackgroundJob::ActivityRefetch
                 | BackgroundJob::OfflineMap
         );
+    if job == BackgroundJob::GarminSwap && f.live.offline {
+        return Some(FfiControlReason::Offline);
+    }
     if network && f.live.offline {
         return Some(FfiControlReason::Offline);
     }
@@ -485,6 +491,21 @@ pub(super) fn controls_of(
         // The permission is granted again on the source's page.
         out.push(offered(FfiJobControl::OpenSource));
     }
+    if job == BackgroundJob::GarminSwap && f.live.swap.is_some() {
+        // Pause and Resume are the switch, so a swap held by an outcome
+        // resumes the same way a paused one does.
+        if stopped {
+            out.push(offered(FfiJobControl::Resume));
+        } else {
+            out.push(offered(FfiJobControl::Pause));
+            if !running {
+                out.push(match run_now_refusal(job, f) {
+                    Some(reason) => refused(FfiJobControl::RunNow, reason),
+                    None => offered(FfiJobControl::RunNow),
+                });
+            }
+        }
+    }
     if pausable(job) {
         if stopped {
             out.push(offered(FfiJobControl::Resume));
@@ -738,6 +759,26 @@ fn perform(
             };
         }
         (BackgroundJob::GarminPull, CancelRun) => crate::net::garmin::pull::stop(),
+        (BackgroundJob::GarminSwap, Pause) => crate::net::garmin_auto_swap::pause_on(conn),
+        (BackgroundJob::GarminSwap, Resume) => {
+            crate::net::garmin_auto_swap::resume_on(conn);
+            crate::net::garmin_auto_swap::start(install);
+        }
+        (BackgroundJob::GarminSwap, RunNow) => {
+            use crate::net::garmin_auto_swap::{NotStarted, run_now};
+            return match run_now(install) {
+                Ok(()) => FfiJobCommandOutcome::Done,
+                Err(NotStarted::NoKey) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::SignedOut,
+                },
+                Err(NotStarted::Running) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::AlreadyRunning,
+                },
+                Err(NotStarted::Off) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::NotOffered,
+                },
+            };
+        }
         (
             BackgroundJob::ElevationBackfill
             | BackgroundJob::StreamBackfill

@@ -2,7 +2,8 @@
  * The recording screen's single transient status slot. Shows at most one
  * message at a time (lap press > refused foreground service > failing crash
  * backup > GPS warning > sensor issue > km-split toast) with an animated swap, replacing the old stack of independent
- * banners.
+ * banners. A GPS warning may carry its own buttons, such as Stop, so it asks
+ * without covering the ride.
  */
 
 import React from 'react';
@@ -13,7 +14,8 @@ import Animated from 'react-native-reanimated';
 import { navigateTo } from '@/shared/app/navigation';
 import { colors, colorWithOpacity, opacity, iconSize, layout, spacing, typography } from '@/theme';
 import { selectStatusMessage, type StatusSlotInput } from '../lib/statusSlot';
-import { InlineNotice, OpenSettingsButton } from '@/shared/ui';
+import { Button, InlineNotice, OpenSettingsButton } from '@/shared/ui';
+import { Stack } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
 import { useMotion } from '@/shared/ui/reduceMotion';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
@@ -29,6 +31,8 @@ function StatusSlotInner({
   backupWarning,
   gpsWarning,
   gpsWarningOpensSettings,
+  gpsWarningDetail,
+  gpsWarningActions,
   sensorIssue,
   splitBanner,
   lapBanner,
@@ -39,6 +43,8 @@ function StatusSlotInner({
     backupWarning,
     gpsWarning,
     gpsWarningOpensSettings,
+    gpsWarningDetail,
+    gpsWarningActions,
     sensorIssue,
     splitBanner,
     lapBanner,
@@ -86,6 +92,7 @@ function StatusSlotInner({
           tone="warning"
           icon="alert-circle-outline"
           title={message.text}
+          detail={message.detail}
           action={
             message.opensSettings ? (
               <OpenSettingsButton testID="status-slot-gps-settings" />
@@ -93,7 +100,22 @@ function StatusSlotInner({
           }
           onDismiss={onDismissGpsWarning}
           announce={false}
-        />
+        >
+          {message.actions ? (
+            <Stack row gap="sm" justify="end" wrap>
+              {message.actions.map((action) => (
+                <Button
+                  key={action.label}
+                  {...(action.testID !== undefined && { testID: action.testID })}
+                  label={action.label}
+                  onPress={action.onPress}
+                  variant={action.destructive ? 'destructiveText' : 'ghost'}
+                  size="sm"
+                />
+              ))}
+            </Stack>
+          ) : null}
+        </InlineNotice>
       </Animated.View>
     );
   }

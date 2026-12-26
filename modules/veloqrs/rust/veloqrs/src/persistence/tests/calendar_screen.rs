@@ -347,8 +347,9 @@ fn a_planned_workout_and_the_activity_that_answered_it_name_each_other() {
     assert_eq!(week.planned_duration, 5_400.0);
     assert_eq!(week.planned_load, 80.0);
     assert_eq!(screen.weeks[5].planned_duration, 7_200.0);
-    assert_eq!(screen.planned_window.as_ref().unwrap().oldest, "2026-01-14");
-    assert_eq!(screen.planned_window.as_ref().unwrap().newest, "2026-02-12");
+    // The days the list read whole, not the days that hold an event.
+    assert_eq!(screen.planned_window.as_ref().unwrap().oldest, FIRST);
+    assert_eq!(screen.planned_window.as_ref().unwrap().newest, LAST);
 }
 
 /// A ride the library keys under `key`, on 14 January, that the intervals.icu

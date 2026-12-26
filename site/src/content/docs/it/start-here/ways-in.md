@@ -3,9 +3,9 @@ title: Vie d'ingresso
 description: Ogni modo per portare le tue attività in Veloq, e cosa dà ciascuno.
 sidebar:
   order: 2
-translatedFrom: 42596268298c8b1650fa03d55e9c00b7387bd441
+translatedFrom: fb7bf0d474c955f6b7dcf59472edf68f25cf8281
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -25,9 +25,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-La prima schermata offre diverse porte. Portano tutte allo stesso posto, una libreria sul tuo telefono, e si differenziano per ciò che la tiene rifornita. Puoi aggiungere altre fonti più tardi, quindi la prima scelta non è un matrimonio.
+La prima schermata apre con **{{label login.tryDemo}}**, una libreria di esempio che non conserva nulla, poi offre diverse porte. Portano tutte allo stesso posto, una libreria sul tuo telefono, e si differenziano per ciò che la tiene rifornita. Puoi aggiungere altre fonti più tardi, quindi la prima scelta non è un matrimonio.
 
 ## Le partenze
+
+**{{label login.startRecord}}** apre una libreria vuota sulla schermata di registrazione. Non ha bisogno di account e tiene ogni registrazione sul telefono.
 
 **{{label login.loginWithIntervals}}** è quella con più dentro. Le nuove attività arrivano da sole, con i tuoi dati di benessere, il calendario pianificato e i numeri propri di intervals.icu. Veloq chiede accesso in lettura alle tue attività, al benessere, al calendario e alle impostazioni, e chiede l'accesso in scrittura solo quando la prima registrazione vuole caricarsi. Lo scambio del codice passa da `auth.veloq.fit`, un piccolo relay che custodisce il segreto dell'app e nessun tuo dato. Serve una rete. Ancora senza account? **{{label login.createAccount}}** apre la pagina di registrazione di intervals.icu.
 
@@ -60,20 +62,20 @@ Accetta file FIT, GPX e TCX, anche compressi con gzip, e archivi di questi, tutt
 
 ## Da un computer
 
-**{{label login.importFromComputer}}** parte anch'essa senza account, ma apre **{{label remoteLink.title}}**: un modo per collegare il browser di un computer al telefono e mandare attività dall'altra parte. La pagina dedicata è in [Connect](../../connect/).
+**{{label login.importFromComputer}}**, sotto **{{label login.otherWays}}**, parte anch'essa senza account, ma apre **{{label remoteLink.title}}**: un modo per collegare il browser di un computer al telefono e mandare attività dall'altra parte. La pagina dedicata è in [Connect](../../connect/).
 
 {{walk settings-linked-devices}}
 
 ## Altri modi per accedere
 
-Sotto **{{label login.otherWays}}** ce ne sono altri due:
+Sotto **{{label login.otherWays}}** stanno il ripristino e la chiave, accanto a **{{label login.startBoth}}**, all'importazione da computer e a **{{label login.createAccount}}**:
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** riporta una libreria da un back-up di Veloq. Vedi [back-up e privacy](../../data/).
 - **{{label login.useApiKey}}** accede a intervals.icu con una chiave che copi dalle sue impostazioni sviluppatore. Veloq la controlla con intervals.icu prima di tenerla. È la via quando OAuth non funziona, con un costo: niente notifiche push.
 
-Health Connect su Android e Apple Health su iPhone non sono nella schermata di accesso. Aggiungili dopo da **{{label settings.account}}**.
+Un telefono senza archivio salute non ha la partenza dall'archivio salute. Aggiungi Health Connect o Apple Health dopo da **{{label settings.account}}**.
 
 ## Hai già una libreria?
 

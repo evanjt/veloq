@@ -24,7 +24,22 @@ tags:
       id: "fitness-section-zones"
     timeout: 10000
 
-# The zone charts are in the card body, so the page shows them without a press.
+# The Volume card sits above the zones card.
+- assertVisible:
+    id: "volume-card"
+
+# The basis switch is in the card header.
+- assertVisible:
+    id: "fitness-zones-basis-power"
+
+# The zone rows sit below the stacked chart, past the fold.
+- scrollUntilVisible:
+    element:
+      id: "zone-bar-2"
+    direction: DOWN
+    timeout: 15000
+    speed: 40
+
 - assertVisible:
     id: "zone-bar-2"
 

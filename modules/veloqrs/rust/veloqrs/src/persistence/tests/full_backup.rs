@@ -894,6 +894,17 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
         .unwrap();
 
     engine.set_heatmap_hidden(ROAD_RIDES[2], true).unwrap();
+    // A series the athlete left alone under its download, at the version the
+    // source named then.
+    engine
+        .db
+        .execute(
+            "INSERT INTO job_skips (job, subject, skipped_at, version)
+             VALUES ('streamBackfill', ?1, 1700000000000,
+                     (SELECT icu_sync_date FROM activity_census WHERE intervals_id = ?1))",
+            [ROAD_RIDES[3]],
+        )
+        .unwrap();
     engine
         .set_activity_edit(
             ROAD_RIDES[0],
@@ -954,7 +965,7 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
     super::week_plan::apply(
         &engine.db,
         super::week_plan::WeekPlanCommand::Record {
-            id: lakeside.id,
+            id: lakeside.id.clone(),
             activity_id: ROAD_RIDES[1].into(),
         },
         now,
@@ -1038,6 +1049,7 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
         )
         .unwrap();
     }
+    plan_work(engine, &lakeside.id, now);
     super::strength::equipment::replace(
         &engine.db,
         &crate::strength::loading::EquipmentSetup::from_entered(
@@ -1102,6 +1114,128 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
             ..live
         })
         .unwrap();
+}
+
+/// A row in each plan and insight table the athlete's own use writes: a
+/// changed received workout, a link of a line to the calendar, a saved plan,
+/// a ride's followed steps and the insights the list showed.
+fn plan_work(engine: &mut PersistentEngine, line_id: &str, now: i64) {
+    let received: String = engine
+        .db
+        .query_row(
+            "SELECT event_id FROM calendar_event_bodies ORDER BY event_id LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .expect("the calendar holds a received workout");
+    super::week_plan::apply(
+        &engine.db,
+        super::week_plan::WeekPlanCommand::StandIn {
+            event_id: received,
+            change: super::plan_stand_ins::StandInChange {
+                name: Some("Tempo, shorter".into()),
+                planned_seconds: Some(2_700.0),
+                ..Default::default()
+            },
+            restore: vec![],
+        },
+        now,
+    )
+    .unwrap();
+    let account = super::calendar_store::calendar_account(&engine.db)
+        .unwrap()
+        .expect("the calendar names the account");
+    super::plan_links::put(
+        &engine.db,
+        &super::plan_links::PlanLink {
+            connector: "intervals".into(),
+            account_ref: account,
+            subject: line_id.to_string(),
+            remote_id: Some("9201".into()),
+            external_id: None,
+            made_here: false,
+            state: super::plan_links::LinkState::Unconfirmed,
+            agreed_local: None,
+            agreed_remote: None,
+            theirs: None,
+            last_body: None,
+            asked_at: None,
+            reason: None,
+            updated_at: now,
+        },
+    )
+    .unwrap();
+    super::plan_templates::write(
+        &engine.db,
+        None,
+        "Base block",
+        2,
+        vec![super::plan_templates::TemplateEntry {
+            week: 1,
+            weekday: Some(1),
+            span_days: 0,
+            kind: super::week_plan::WeekPlanKind::Session,
+            sport: "Run".into(),
+            text: "Easy 40".into(),
+            follow: false,
+            starts_at: None,
+            planned_seconds: Some(2_400.0),
+            planned_metres: None,
+            note: String::new(),
+            only_in_veloq: false,
+            workout: None,
+        }],
+        now,
+    )
+    .unwrap();
+    assert!(
+        super::plan_step_logs::store(
+            &engine.db,
+            ROAD_RIDES[1],
+            &[super::plan_step_logs::FfiLoggedStep {
+                text: "Warm up".into(),
+                rest: false,
+                planned_seconds: Some(600.0),
+                planned_metres: None,
+                targets: vec![],
+                start_seconds: Some(0.0),
+                end_seconds: Some(602.0),
+            }],
+            now,
+        )
+        .unwrap(),
+        "the step log was not kept"
+    );
+    assert!(
+        super::insight_outcomes::record(
+            &engine.db,
+            None,
+            &super::insights::rank::Ranked {
+                cards: vec![crate::FfiInsightCandidate {
+                    category: "section_pr".to_string(),
+                    key: "record".to_string(),
+                    args: vec![super::insights::number("best_time", 300.0)],
+                    source_date: now as f64,
+                    section_id: None,
+                    route_id: None,
+                    sport_type: Some("Ride".to_string()),
+                    priority: 2,
+                    confidence: None,
+                    repetition_count: None,
+                    signal_delta: None,
+                    direction: None,
+                    verdict: None,
+                    rows: Vec::new(),
+                    history: Vec::new(),
+                    changes: Vec::new(),
+                }],
+                scores: Vec::new(),
+                dropped: Vec::new(),
+            },
+        )
+        .unwrap(),
+        "the insight outcome was not kept"
+    );
 }
 
 /// What this handset holds and no account does.
@@ -1192,6 +1326,13 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
     super::linked_devices::store_identity_if_absent(&engine.db, b"CERTIFICATE").unwrap();
     super::linked_devices::spend_secret(&engine.db, b"spent-secret", now + DAY, now).unwrap();
     super::link_wakes::sending(&engine.db, "link-1", &[7; 32], now + DAY).unwrap();
+    super::watch_settings::record_held(
+        &engine.db,
+        "watch-1",
+        serde_json::json!({"buzz_finish": 0}).as_object().unwrap(),
+        now,
+    )
+    .unwrap();
     engine
         .db
         .execute(
@@ -1212,6 +1353,14 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
         .db
         .execute(
             "INSERT INTO lift_pairs (recording_id, parted_at) VALUES ('lift', 1)",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO watch_files (device, folder, name, size, sha256, damaged, read_at)
+             VALUES ('3900000001', 'Activity', '2026-12-01-07-30-00.fit', 1024, 'aa', 0, 1800000000)",
             [],
         )
         .unwrap();
@@ -1744,6 +1893,12 @@ const ALLOWED: &[Allowed] = &[
     ),
     ("processed_activities", "processed_at", DETECTED_HERE),
     ("lap_backfill_owed", ROWS, LAPS_OWED_HERE),
+    (
+        "section_waiting",
+        ROWS,
+        "the pack carries the sections but not what a pin or the debounce was holding back, so \
+         the next detection writes it again",
+    ),
     ("activity_indicators", "computed_at", DETECTED_HERE),
     ("evidence_cache", "cache", DETECTED_HERE),
     ("evidence_cache", "updated_at", DETECTED_HERE),
@@ -1756,6 +1911,11 @@ const ALLOWED: &[Allowed] = &[
         "strength_watch_press",
         ROWS,
         "a press of a lift the library holds no session for stays behind",
+    ),
+    (
+        "library_events",
+        ROWS,
+        "a restore writes its own line in this library's log, which the library backed up never held",
     ),
     ("link_wakes", ROWS, HANDSET),
     (
@@ -1913,6 +2073,11 @@ fn every_part_and_derived_table_holds_a_row(db: &Connection) {
 
 /// A Derived table the library may leave empty, and why.
 const DERIVED_EXEMPT: &[(&str, &str)] = &[
+    (
+        "section_ends",
+        "records why a section's end stops at a join, fork or trim, which a library of one road \
+         with no other line beside it never meets",
+    ),
     (
         "section_history_activity",
         "indexes the ids the ledger rows name, which a library whose ledger rows name no activity leaves empty",
@@ -2963,6 +3128,7 @@ fn drawn_section_ride(engine: &PersistentEngine) -> Option<String> {
 /// them as.
 #[test]
 fn a_record_restored_onto_rides_held_under_other_keys_lands_on_them() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let (source, recorded, garmin) = mixed_source(&dir.path().join("source.db"));
     let backup =
@@ -3013,6 +3179,7 @@ fn a_record_restored_onto_rides_held_under_other_keys_lands_on_them() {
 /// row and the others still wait under the keys the record used.
 #[test]
 fn decisions_restored_before_their_rides_follow_each_ride_as_it_arrives() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let (source, recorded, garmin) = mixed_source(&dir.path().join("source.db"));
     let backup =
@@ -3141,6 +3308,7 @@ fn watch_files_near(engine: &mut PersistentEngine, source: &PersistentEngine, ga
 /// asks the door nothing.
 #[test]
 fn a_record_restored_onto_the_same_keys_asks_the_door_nothing() {
+    let _serial = crate::test_globals::serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let (mut source, _, _) = mixed_source(&dir.path().join("source.db"));
     let backup =

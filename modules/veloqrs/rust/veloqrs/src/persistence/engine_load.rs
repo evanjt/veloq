@@ -101,8 +101,15 @@ impl PersistentEngine {
         // A reseed off a truncated `sections` (a loader error this function
         // deliberately continues past) stays in memory, so the next open reseeds
         // from the whole catalogue instead of restoring the truncation.
+        // A launch whose owed work follows leaves a current blob's decode to
+        // it, off the thread the first screen waits on.
+        let deferrable = std::mem::take(&mut self.identity_restore_deferrable);
         if mode == EngineOpenMode::Push {
             self.identity_unrestored = true;
+            self.identity_reseed_persists = false;
+        } else if deferrable && self.section_identity_blob_current() {
+            self.identity_unrestored = true;
+            self.identity_reseed_persists = loaded_whole;
         } else {
             self.identity_unrestored = false;
             if !self.section_identity_restore() {

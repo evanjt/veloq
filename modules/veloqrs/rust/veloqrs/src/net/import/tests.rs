@@ -4001,6 +4001,7 @@ fn a_resumed_scan_whose_folder_changed_is_dropped() {
 
 mod export_index;
 mod export_wellness;
+mod watch;
 
 fn two_rides() -> TempDir {
     let files = TempDir::new().unwrap();

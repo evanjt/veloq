@@ -512,6 +512,7 @@ describe('GarminConnector', () => {
 
       afterEach(() => {
         useAuthStore.setState({ authMethod: null, athleteId: null });
+        useDebugStore.setState({ experimentalFeatures: {} });
         jest.mocked(settings.getAccountScreenData).mockReturnValue(undefined);
       });
 
@@ -537,6 +538,8 @@ describe('GarminConnector', () => {
         mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
         restoredGarminSource();
         holds(FfiProviderState.Connected.new());
+        // More options is drawn only with something behind it, which the experiment gives.
+        useDebugStore.setState({ experimentalFeatures: { garminUpdate: true } });
         const screen = await render(<GarminConnectorScreen />);
         await waitFor(() => expect(screen.getByTestId('garmin-more-options')).toBeTruthy());
 
@@ -650,7 +653,12 @@ describe('GarminConnector', () => {
       it('is absent while the experimental switch is off, since uploading originals writes to intervals.icu', async () => {
         useDebugStore.setState({ experimentalFeatures: {} });
         useAuthStore.setState({ authMethod: 'apiKey' });
-        const screen = await connectedScreen(false);
+        mockProfile.data = { garminSyncsActivities: false };
+        mockKeychain.set(GARMIN_KEY_STORAGE_KEY, 'kept-key');
+        listGarminConnected();
+        const screen = await render(<GarminPage />);
+        await waitFor(() => expect(screen.getByTestId('garmin-feed-switch')).toBeTruthy());
+        expect(screen.queryByTestId('garmin-more-options')).toBeNull();
         expect(screen.queryByTestId('garmin-upload-switch')).toBeNull();
       });
 

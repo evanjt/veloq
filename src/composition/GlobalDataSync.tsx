@@ -20,10 +20,12 @@ import {
 } from '@/features/activity/hooks/useMapPreviewCoordinates';
 import { athleteDataKeys, queryKeys } from '@/shared/query/queryKeys';
 import { useClosedScreenInvalidation } from '@/shared/query/useClosedScreenInvalidation';
+import { usePlanWidgetRewrite } from '@/features/home/hooks/usePlanWidgetRewrite';
 import { onBackupReconnect, onSyncComplete } from '@/features/settings/lib/autobackup';
 import { installBackupKey } from '@/features/settings/lib/backup/backupKey';
 
-import { SyncState } from 'veloqrs';
+import { SyncState, fitness } from 'veloqrs';
+import { buildInsightsParams } from '@/features/insights';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useEngineSync } from '@/shared/native/useEngineSync';
 import { useSyncAuthExpiry } from '@/shared/native/useSyncAuthExpiry';
@@ -59,6 +61,9 @@ export function GlobalDataSync() {
   // Mark the reads of screens that are closed, so a visit reads what the engine
   // holds rather than the answer it cached before the change.
   useClosedScreenInvalidation();
+
+  // The Plan widget reads the plan from the snapshot, so a plan change asks for a rewrite.
+  usePlanWidgetRewrite();
 
   // A FIT download the radio refused announces nothing, so the reconnect edge
   // is the only thing that can wake the sets a strength card cached as empty.
@@ -131,6 +136,14 @@ export function GlobalDataSync() {
       queryClient.invalidateQueries({ queryKey: queryKeys.profile.athlete });
       athleteDataKeys.forEach((queryKey) => queryClient.invalidateQueries({ queryKey }));
       onSyncComplete();
+      // The full log keeps what the list left out; the read itself never writes.
+      void (async () => {
+        try {
+          await fitness.recordInsightOutcomes(buildInsightsParams());
+        } catch {
+          // The log misses one batch; the next sync writes the next.
+        }
+      })();
     }
   }, [progress.status, queryClient]);
 

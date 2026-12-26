@@ -269,6 +269,10 @@ const DYNAMIC_KEYS = [
   'garminWatch.stage.planOnWatch',
   'garminWatch.stage.watchGone',
   'garminWatch.stage.fieldNeedsUpdate',
+  // `garminWatch.settings.${key}` in WatchSettingsCard.tsx, over its three keys.
+  'garminWatch.settings.show_sections',
+  'garminWatch.settings.buzz_finish',
+  'garminWatch.settings.buzz_rest',
   // `garminWatch.action.${actionKey}` in GarminWatchPage.tsx, over actionLabelKey's three labels.
   'garminWatch.action.sendPlanAgain',
   'garminWatch.action.tryAgain',
@@ -354,6 +358,56 @@ const DYNAMIC_KEYS = [
   'whatsNew.v050.changesGoneCaption',
   'whatsNew.v050.changesAccountLabel',
   'whatsNew.v050.changesAccountCaption',
+  // `activityDetail.edit.changes.fields.${change.field}` in activityEdit.ts, over the editable fields.
+  'activityDetail.edit.changes.fields.name',
+  'activityDetail.edit.changes.fields.sport',
+  'activityDetail.edit.changes.fields.description',
+  'activityDetail.edit.changes.fields.rpe',
+  // `backgroundJobs.log.filter.${listed}` in LibraryLog.tsx, over FILTERS.
+  'backgroundJobs.log.filter.all',
+  'backgroundJobs.log.filter.sections',
+  'backgroundJobs.log.filter.routes',
+  'backgroundJobs.log.filter.activities',
+  'backgroundJobs.log.filter.downloads',
+  'backgroundJobs.log.filter.backups',
+  'backgroundJobs.log.filter.problems',
+  // `garminWatch.sport.${key}`, `garminWatch.sportSteps.${key}.${step}` and `garminWatch.stage.${...}` in GarminWatchPage.tsx.
+  'garminWatch.sport.strength',
+  'garminWatch.sport.run',
+  'garminWatch.sportSteps.strength.one',
+  'garminWatch.sportSteps.strength.two',
+  'garminWatch.sportSteps.strength.three',
+  'garminWatch.sportSteps.strength.four',
+  'garminWatch.sportSteps.run.one',
+  'garminWatch.sportSteps.run.two',
+  'garminWatch.sportSteps.run.three',
+  'garminWatch.sportSteps.run.four',
+  'garminWatch.stage.connected',
+  // `garminWatch.watchPlan.state.${STATE_KEYS[row.state]}` in WatchPlanCard.tsx.
+  'garminWatch.watchPlan.state.confirmed',
+  'garminWatch.watchPlan.state.newerWaits',
+  'garminWatch.watchPlan.state.sentNotConfirmed',
+  'garminWatch.watchPlan.state.notSent',
+  // The watch import page's line and action words, named from the page's state.
+  'watchImport.line.preparing',
+  'watchImport.line.preparingSlow',
+  'watchImport.line.needsTap',
+  'watchImport.line.busy',
+  'watchImport.line.ready',
+  'watchImport.line.reading',
+  'watchImport.line.finished',
+  'watchImport.line.stalled',
+  'watchImport.line.unsupported',
+  'watchImport.line.off',
+  'watchImport.action.connect',
+  'watchImport.action.read',
+  'watchImport.action.cancel',
+  'watchImport.action.turnOn',
+  // Held for the readers the watch, strength and threshold screens are adding.
+  'connectPage.activity.sectionChanges',
+  'garminWatch.testTitle',
+  'metrics.cs',
+  'strength.recorder.backToWorkout',
 ];
 
 // Read from libraryStatus.ts, so a new step, job, outcome or hold is added once.

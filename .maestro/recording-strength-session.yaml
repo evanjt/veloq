@@ -104,8 +104,13 @@ onFlowComplete:
 - takeScreenshot: "screenshots/strength-set-editor"
 - back
 
-- tapOn:
+# A tap on the chip makes the set the one in hand, and a hold opens its menu.
+- longPressOn:
     id: "strength-set-0-0-chip"
+- extendedWaitUntil:
+    visible:
+      id: "strength-set-0-0-add"
+    timeout: 10000
 - tapOn:
     id: "strength-set-0-0-add"
 - assertVisible:

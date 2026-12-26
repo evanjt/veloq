@@ -27,7 +27,10 @@ import {
   type FfiJobsListData,
 } from 'veloqrs';
 import { BackgroundJobPage } from '@/features/settings/components/BackgroundJobPage';
-import { JobErrorActivities } from '@/features/settings/components/JobErrorActivities';
+import {
+  JobErrorActivities,
+  JobLeftAloneActivities,
+} from '@/features/settings/components/JobErrorActivities';
 import { JobRunDetail } from '@/features/settings/components/JobRunDetail';
 import {
   BackgroundJobsActivityBar,
@@ -1038,6 +1041,8 @@ function detail(over: Partial<FfiJobDetail> = {}): FfiJobDetail {
     backupDestinations: [],
     source: FfiJobSource.ThisDevice,
     bringsWeather: false,
+    leavesAlone: false,
+    leftAlone: 0,
     ...over,
   };
 }
@@ -1347,6 +1352,7 @@ describe('BackgroundJobPage', () => {
         changed: 3,
         retired: 0,
         failed: 0,
+        countsRecorded: true,
         countsOwed: false,
         phases: [],
       },
@@ -1422,6 +1428,7 @@ describe('BackgroundJobPage', () => {
         changed: 20,
         retired: 0,
         failed: 0,
+        countsRecorded: true,
         countsOwed: false,
         phases: [],
         ...over,
@@ -1481,6 +1488,7 @@ describe('BackgroundJobPage', () => {
           phases: [],
           endedBecause: new FfiRunEnd.DayShareSpent(),
           left: 40,
+          countsRecorded: true,
           countsOwed: false,
         },
         units: {
@@ -1522,7 +1530,9 @@ describe('BackgroundJobPage', () => {
           failed: 0,
           endedBecause: new FfiRunEnd.Finished(),
           left: 0,
+          countsRecorded: true,
           countsOwed: false,
+          phases: [],
         },
         units: { handled: FfiRunUnit.Activities, changed: FfiRunUnit.Sections },
         durationMs: 41_000,
@@ -1575,7 +1585,9 @@ describe('BackgroundJobPage', () => {
           failed: 2,
           endedBecause: new FfiRunEnd.Finished(),
           left: 0,
+          countsRecorded: true,
           countsOwed: false,
+          phases: [],
         },
         units: { handled: FfiRunUnit.Activities },
         durationMs: 41_000,
@@ -1613,11 +1625,15 @@ describe('BackgroundJobPage', () => {
           retired: 0,
           failed: 0,
           endedBecause: new FfiRunEnd.Finished(),
+          countsRecorded: true,
           countsOwed: true,
+          phases: [],
         },
         units: { handled: FfiRunUnit.Sections, changed: FfiRunUnit.Sections },
         durationMs: 90_000,
         failures: [],
+        itemsRecorded: false,
+        groups: [],
       });
       const tree = await render(<JobRunDetail job="cutover" id="9" />);
 
@@ -1649,6 +1665,7 @@ describe('BackgroundJobPage', () => {
         changed: 0,
         retired: 0,
         failed: 0,
+        countsRecorded: true,
         countsOwed: false,
         phases: [],
       },
@@ -2085,6 +2102,54 @@ describe('BackgroundJobPage', () => {
       );
     });
 
+    it('leaves an activity alone from its row where the job offers it, and drops the row', async () => {
+      const leave = jest.mocked(settings.leaveJobFailureAlone);
+      leave.mockReset();
+      leave.mockReturnValue(true);
+      failureActivities.mockReturnValue(page(2));
+      getJobDetailData.mockReturnValue(detail({ leavesAlone: true }));
+      const tree = await render(<JobErrorActivities job="streamBackfill" reason="serverRefused" />);
+
+      await fireEvent.press(tree.getByTestId('job-error-leave-i-0'));
+      expect(leave).toHaveBeenCalledWith('streamBackfill', 'i-0');
+      expect(tree.queryByTestId('job-error-activity-i-0')).toBeNull();
+      expect(tree.getByTestId('job-error-activity-i-1')).toBeTruthy();
+      expect(mockNavigateTo).not.toHaveBeenCalled();
+
+      getJobDetailData.mockReturnValue(detail());
+      const none = await render(<JobErrorActivities job="garminPull" reason="other" />);
+      expect(none.queryByTestId('job-error-leave-i-0')).toBeNull();
+    });
+
+    it('counts the ones left alone at the foot of the errors and opens them', async () => {
+      getJobDetailData.mockReturnValue(detail({ leftAlone: 3 }));
+      const tree = await render(<BackgroundJobPage job="streamBackfill" />);
+
+      const foot = tree.getByTestId('background-job-left-alone');
+      expect(foot).toHaveTextContent('3 left alone');
+      await fireEvent.press(foot);
+      expect(mockNavigateTo).toHaveBeenCalledWith({
+        pathname: '/background-jobs/[job]/left-alone',
+        params: { job: 'streamBackfill' },
+      });
+    });
+
+    it('lists the ones left alone, each asked for again from its row', async () => {
+      const leftAlone = jest.mocked(settings.getJobLeftAloneActivities);
+      const askAgain = jest.mocked(settings.askJobFailureAgain);
+      leftAlone.mockReset();
+      askAgain.mockReset();
+      leftAlone.mockReturnValue(page(2));
+      askAgain.mockReturnValue(true);
+      const tree = await render(<JobLeftAloneActivities job="streamBackfill" />);
+
+      expect(leftAlone).toHaveBeenCalledWith('streamBackfill', undefined, 50);
+      expect(tree.getByTestId('job-error-title')).toHaveTextContent('Left alone');
+      await fireEvent.press(tree.getByTestId('job-left-alone-ask-i-1'));
+      expect(askAgain).toHaveBeenCalledWith('streamBackfill', 'i-1');
+      expect(tree.queryByTestId('job-error-activity-i-1')).toBeNull();
+    });
+
     it('carries the retry button where the engine lists it', async () => {
       failureActivities.mockReturnValue(page(1));
       jobCommand.mockReturnValue(new FfiJobCommandOutcome.Done());
@@ -2160,6 +2225,7 @@ describe('runLine', () => {
     retired: 0,
     failed: 0,
     countsOwed: false,
+    phases: [],
   };
   const t = ((key: string, opts?: Record<string, unknown>) =>
     opts === undefined ? key : `${key}(${opts.count ?? opts.amount})`) as never;

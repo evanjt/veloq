@@ -3,7 +3,7 @@ title: Garmin
 description: 用你在 Garmin Connect 里生成的密钥读取你的 Garmin 活动和健康数据，可以单独用，也可以与 intervals.icu 并用。
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ claims:
 
 ## 单独使用，或与 intervals.icu 并用
 
-它不需要 intervals.icu 账号。如果你同时用 intervals.icu 登录，密钥会加在它旁边，绝不会取代它，所以 intervals.icu 的提醒和日历都还在。如果两边在相同的日子都有活动，但几乎没有一个能匹配上，数据源列表会警告你，每次活动可能会显示两次。
+它不需要 intervals.icu 账号。如果你同时用 intervals.icu 登录，密钥会加在它旁边，绝不会取代它，所以 intervals.icu 的提醒和日历都还在。intervals.icu 没有的活动会保留在你的资料库里，也显示在你的列表中，但不会改变体能数值。如果两边在相同的日子都有活动，但几乎没有一个能匹配上，数据源列表会警告你，每次活动可能会显示两次。
 
 ## 何时更新
 

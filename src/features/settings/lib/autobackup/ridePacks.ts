@@ -204,8 +204,11 @@ export async function forgetOwedObjectsOutside(
   carriers: readonly BackupCarrier[]
 ): Promise<void> {
   const refusing = new Set(carriers.filter((c) => !holdsObjects(c)).map((c) => c.id));
-  if (scopes.activity && scopes.wellness && refusing.size === 0) return;
   const owed = readOwed();
+  // A destination the athlete removed is owed nothing, and its files would stay staged.
+  const known = new Set(carriers.map((c) => c.id));
+  for (const id of Object.keys(owed)) if (!known.has(id)) refusing.add(id);
+  if (scopes.activity && scopes.wellness && refusing.size === 0) return;
   const next: OwedByCarrier = {};
   const dropped: string[] = [];
   for (const [id, entry] of Object.entries(owed)) {

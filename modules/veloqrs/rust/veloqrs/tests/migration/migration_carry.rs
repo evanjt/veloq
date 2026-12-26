@@ -39,6 +39,8 @@ const OVERRIDES: &[(&str, &str, Given)] = &[
     ("import_seen", "outcome", Given::Text("stored")),
     ("import_runs", "origin", Given::Text("picker")),
     ("import_entries", "origin", Given::Text("picker")),
+    ("import_entries", "outcome", Given::Text("stored")),
+    ("import_entries", "class", Given::Text("new")),
     ("import_runs", "state", Given::Text("done")),
     ("import_entries", "state", Given::Text("done")),
     ("wellness_upstream", "source", Given::Text("garmin")),

@@ -365,7 +365,7 @@ pub fn rank(candidates: Vec<FfiInsightCandidate>, context: &Context<'_>) -> Rank
             .then_with(|| a.card.priority.cmp(&b.card.priority))
     });
 
-    // D9: each category keeps its best, and an improvement waiting past the
+    // each category keeps its best, and an improvement waiting past the
     // cap takes the slot of the lowest decline the category kept, so a
     // decline never holds a slot an improvement would have filled.
     let mut by_category: Vec<(&str, Vec<usize>)> = Vec::new();
@@ -397,7 +397,7 @@ pub fn rank(candidates: Vec<FfiInsightCandidate>, context: &Context<'_>) -> Rank
         }
     }
 
-    // D10: the list's own cap, over the score order.
+    // the list's own cap, over the score order.
     let mut kept: Vec<Scored> = Vec::new();
     for (index, s) in scored.into_iter().enumerate() {
         if kept.len() >= MAX_TOTAL {

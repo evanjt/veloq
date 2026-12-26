@@ -3,7 +3,7 @@ title: Health Connect
 description: Portare allenamenti e dati di benessere dalle app di un telefono Android tramite Health Connect.
 sidebar:
   order: 5
-translatedFrom: bca3fec3521cf8e0b85c7e3fb9baca57eb73fe46
+translatedFrom: 0824fc0c0f65880eb2a9f2b6297346ee99cad2bd
 claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ Aggiungi Health Connect dall'elenco **{{label sources.title}}** nella pagina del
 ## Trenta giorni, a meno che tu ne permetta di più
 
 Per impostazione predefinita Health Connect condivide gli ultimi 30 giorni. La pagina della fonte lo dice finché è quello il limite. Consenti i dati passati nelle impostazioni del telefono e torna in Veloq, che rilegge il permesso, e la storia più vecchia entra.
+
+## Ogni lettura è un lavoro
+
+Finché Health Connect è collegato, l'elenco dei lavori sotto Sync and downloads ha una riga chiamata Reading your health data. Ogni lettura è un'esecuzione nella sua cronologia, con quante attività ha aggiunto, cambiato o rimosso. Se la parte di benessere di una lettura fallisce dopo che gli allenamenti sono arrivati, l'esecuzione finisce come parzialmente riuscita con il suo motivo, e la pagina della fonte mostra lo stesso motivo.
 
 ## Eliminare un allenamento
 

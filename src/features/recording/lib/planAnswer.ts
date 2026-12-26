@@ -7,8 +7,7 @@ import { FfiPlanOwner, type FfiPlannedEvent } from 'veloqrs';
 
 /** A choice made in the review: an entry of one plan, or none. Plain data, kept in the backup. */
 export type PlanAnswer =
-  | { kind: 'entry'; owner: 'athlete' | 'source'; key: string }
-  | { kind: 'none' };
+  { kind: 'entry'; owner: 'athlete' | 'source'; key: string } | { kind: 'none' };
 
 /** What the save writes to the engine for the activity. */
 export type PlanWrite =

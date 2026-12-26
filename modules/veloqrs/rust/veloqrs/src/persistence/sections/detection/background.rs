@@ -310,11 +310,14 @@ impl PersistentEngine {
         )
         .unwrap_or_else(|| activity_ids.clone());
         let narrowed_pool = ids_to_load.len() < activity_ids.len();
+        // A cluster a removal emptied is cut by a fold that reads no track,
+        // so a narrowed pool with nothing to load still folds.
+        let owes_cut = cache_at_spawn.dirty_clusters() > 0;
         // A run that will fold takes the engine's handle to the cache, so the
         // worker holds the only one and moves it rather than copying it. The
         // stored row holds this cache, so a run that aborts before its fold
         // leaves the engine to restore from the row on its next read.
-        if !ids_to_load.is_empty() && self.evidence_row_current {
+        if (!ids_to_load.is_empty() || owes_cut) && self.evidence_row_current {
             self.mark_evidence_cache_unrestored();
         }
         // Every track is held back for its elevation, so the pool is empty by
@@ -577,7 +580,7 @@ impl PersistentEngine {
             }
             clear_abandoned_pool(&conn, install_at_spawn);
 
-            if tracks.is_empty() {
+            if tracks.is_empty() && !(narrowed_pool && owes_cut) {
                 log::info!("veloqrs: [SectionDetection] No tracks loaded, skipping detection");
                 // A held-back pool keeps the stored catalogue, as a narrowed
                 // pool that loads nothing does: the owed tracks were never
@@ -709,6 +712,7 @@ impl PersistentEngine {
                         held_out: HashSet::new(),
                         checkpoint: true,
                         boundaries: Vec::new(),
+                        held_lines: None,
                     });
                     if cancelled {
                         ControlFlow::Break(())
@@ -716,6 +720,8 @@ impl PersistentEngine {
                         ControlFlow::Continue(())
                     }
                 };
+                let pinned_set: HashSet<String> = pinned_ids.iter().cloned().collect();
+                let fold_started = std::time::Instant::now();
                 let fold = match tracematch::detect_fold(
                     &mut cache,
                     &existing_sections,
@@ -745,6 +751,11 @@ impl PersistentEngine {
                         return;
                     }
                 };
+                progress_clone.note_phase("detection", fold_started.elapsed().as_millis());
+                let held_lines = Some(crate::persistence::sections::waiting::held_rows(
+                    &fold.held,
+                    &pinned_set,
+                ));
                 let sections_to_send = fold.catalogue;
 
                 log::info!(
@@ -767,6 +778,7 @@ impl PersistentEngine {
                     held_out: held_out_at_spawn,
                     checkpoint: false,
                     boundaries: fold.boundaries,
+                    held_lines,
                 };
 
                 // No consensus seed here. The accumulator is read only by

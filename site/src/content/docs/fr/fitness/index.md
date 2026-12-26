@@ -3,7 +3,7 @@ title: Fitness
 description: Les chiffres que Veloq te donne sur ton entraînement, et d'où vient chacun.
 sidebar:
   order: 3
-translatedFrom: 6086abf490a86dd77b68de726eb84dc2281f7365
+translatedFrom: 4b70f1050e5286af8ee0f1865fa65f7b282b7c3c
 claims:
   - says: Load, intensity, fitness, fatigue and form are intervals.icu's, and Veloq works none of them out on the phone.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
@@ -21,6 +21,7 @@ Forme, fatigue, fraîcheur, tes meilleurs efforts, tes seuils et les cartes d'In
 - [Seuils et profil](thresholds-and-profile/) : ta FTP, tes fréquences cardiaques et tes zones.
 - [L'onglet Insights](insights/) : ce que sont les cartes et pourquoi celles-ci.
 - [Musculation et carte musculaire](strength-and-the-muscle-map/) : séries, équilibre, progression et correction d'une série.
+- [L'écran Plan](the-plan-screen/) : une semaine prévue à côté du fait, et comment y ajouter.
 
 ## Le détail
 

@@ -8,17 +8,18 @@ import {
   colorWithOpacity,
   darkColors,
   iconSize,
-  insightToneColor,
   layout,
   opacity,
   spacing,
   typography,
   sizes,
+  verdictColor,
 } from '@/theme';
 import { InsightDetailContent } from './content/InsightDetailContent';
 import { MethodologySection } from './MethodologySection';
 import { InsightSheetContext } from './InsightSheetContext';
 import { viewInDetailTarget } from '../lib/dataLink';
+import { insightRowIcon } from '../lib/insightCategory';
 import { followInsightLink } from '../lib/followLink';
 import { settings } from 'veloqrs';
 import { saveScreenLayout } from '@/shared/app/layoutSheet';
@@ -59,7 +60,9 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
   }, [insight.category, onClose]);
   const categoryLabel = layoutBlockLabels('insights', t)[insight.category] ?? insight.category;
 
-  const toneColor = insightToneColor(insight.iconTone, isDark);
+  // The header draws the icon and colour the row drew, so one insight keeps one mark.
+  const mark = insightRowIcon(insight.category, insight.iconTone);
+  const markColour = verdictColor(mark.rung, isDark);
   const sheet = useMemo(() => ({ insight, onLeave: onClose }), [insight, onClose]);
 
   // Only content that links each of its rows to its own screen may hide the
@@ -73,7 +76,7 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
 
   // A section's line, drawn at a track row's size beside the title: the record's
   // own section, or the section that changed. Fewer than two usable points leave
-  // the tone icon in its place.
+  // the row's icon in its place.
   const sectionThumbnail = useMemo(() => {
     const history = insight.supportingData?.history;
     const points =
@@ -112,10 +115,10 @@ export const InsightDetailSheet = React.memo(function InsightDetailSheet({
             <View
               style={[
                 styles.iconCircle,
-                { backgroundColor: colorWithOpacity(toneColor, opacity.tint2) },
+                { backgroundColor: colorWithOpacity(markColour, opacity.tint2) },
               ]}
             >
-              <Icon name={insight.icon as never} size={iconSize.sm} color={toneColor} />
+              <Icon name={mark.icon} size={iconSize.sm} color={markColour} />
             </View>
           )
         }

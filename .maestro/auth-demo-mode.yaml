@@ -52,6 +52,17 @@ tags:
           duration: 400
 - tapOn:
     id: "login-other-ways-button"
+# The key form sits below the other ways rows.
+- repeat:
+    while:
+      notVisible:
+        id: "login-apikey-input"
+    times: 8
+    commands:
+      - swipe:
+          start: 50%, 75%
+          end: 50%, 30%
+          duration: 400
 - assertVisible:
     id: "login-apikey-input"
 # The connect button sits below the input inside the scrollable login card;

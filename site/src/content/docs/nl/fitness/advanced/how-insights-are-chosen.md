@@ -3,10 +3,10 @@ title: Hoe inzichten worden gekozen
 description: Wat een kaart op Inzichten laat verschijnen, hoe de kaarten tegen elkaar worden gerangschikt en waarom sommige wegblijven.
 sidebar:
   order: 5
-translatedFrom: 43840636a7db8b1a9d1990d1754e9e36fa5e2d36
+translatedFrom: 38a0e1f0e61a1960e74d8ecee1d5c799e91a855b
 claims:
-  - says: Insights are chosen by rules in the app from your own library, with no model and no server.
-    proof: src/features/insights/lib/rules.ts
+  - says: Insights are chosen by rules in the app's engine from your own library, with no model and no server.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: The section trend card counts the sections that got faster and slower, and lists the faster ones first by their gain, then the unchanged ones, then the slower ones by their loss.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/section_trend.rs#by_relative_change
   - says: One route with a recent record or a trend gets a card of its own, and two or more share one card that counts them.
@@ -14,29 +14,31 @@ claims:
   - says: A section that changed is named once, by its newest change, and only so many changed sections are named at a time.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/section_changed.rs#LIMIT
   - says: A card's triggering event must be recent enough, and the age limit differs by card.
-    proof: src/features/insights/lib/rules.ts#passesRecency
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#window_days
   - says: Some cards need a minimum number of efforts before they speak.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/efficiency.rs#MIN_EFFORTS
   - says: A heart rate trend compares a section's most recent activities with the ones before them, needs a number of activities before it gives a direction, and a change past its margin and over a share of mean heart rate.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#efficiency_claim
   - says: A card's score is the sum of its priority, confidence, card kind, specificity, self comparison, signal and section terms.
-    proof: src/features/insights/lib/rules.ts#scoreInsight
-  - says: Specificity gives credit for a number, a place and a date other than now.
-    proof: src/features/insights/lib/rules.ts#specificityScore
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#score
+  - says: Specificity gives credit for a number, a place and a date other than now, read from what the card says rather than its words, so a card ranks the same in every language.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#specificity
   - says: Signal gives credit for a move between half and two standard deviations, and less above that.
-    proof: src/features/insights/lib/rules.ts#signalScore
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#signal
   - says: Confidence is the observations behind a card over the number at which that kind of card is as sure as it gets, up to one.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/mod.rs#confidence_from
   - says: A card that compares you with yourself earns a bonus.
-    proof: src/features/insights/lib/rules.ts#temporalSelfScore
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#temporal_self
   - says: A section's relevance is a weighted blend of recency, improvement, unusualness and engagement.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#compose
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking/pooled.rs#compose
   - says: Recency falls off with the days since the section was last ridden.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ranking.rs#recency_score
   - says: The total and the number per kind of card are capped, and an improvement waiting outside a kind's slots takes the place of a decline inside them.
-    proof: src/features/insights/lib/rules.ts#applyMixAndCap
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#MAX_TOTAL
+  - says: A section story about a section a recent record or a stronger story already covers is left out.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#COVERED_BY_STORY
   - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/pooled/trends.rs#INSIGHT_STEP_LIFE_DAYS
   - says: A route record needs three attempts.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: A week against last week appears when the change reaches a share.
@@ -49,7 +51,7 @@ claims:
     proof: src/features/insights/lib/aboutCopy.ts
 ---
 
-Inzichten is een korte lijst. Veloq zoekt in je bibliotheek naar dingen die het zeggen waard zijn, gooit weg wat verouderd is of te dun onderbouwd, rangschikt de rest en toont de beste paar. Het zijn allemaal regels in de app, toegepast op je eigen gegevens. Er is geen model bij betrokken en er verlaat niets de telefoon.
+Inzichten is een korte lijst. Veloq zoekt in je bibliotheek naar dingen die het zeggen waard zijn, gooit weg wat verouderd is of te dun onderbouwd, rangschikt de rest en toont de beste paar. Het zijn allemaal regels in de engine van de app, toegepast op je eigen gegevens. Er is geen model bij betrokken en er verlaat niets de telefoon.
 
 {{diagram insight-is-chosen}}
 
@@ -79,7 +81,7 @@ Elke kaart die erdoor komt krijgt een score. De termen worden opgeteld, en de gr
 | Prioriteit        | {{fact insights.priorityStep}} voor elke stap die de prioriteit van de kaart onder zes ligt, dus de hoogste prioriteit scoort het meest |
 | Zekerheid         | Tot {{fact insights.confidenceWeight}}, in verhouding tot de inspanningen achter de kaart                            |
 | Soort kaart       | Een basis voor het soort, hoger voor een sectierecord en een hartslagtrend, lager voor een week tegenover vorige week |
-| Specificiteit     | Meer als de kaart een getal, een plek en een andere datum dan nu noemt                                               |
+| Specificiteit     | Meer als de kaart een getal, een plek en een andere datum dan nu noemt, in welke taal hij ook wordt gelezen          |
 | Tegenover jezelf  | {{fact insights.temporalSelfBonus}} voor een kaart die je met je eigen verleden vergelijkt                           |
 | Signaal           | Het meest als de verandering tussen een half en twee standaardafwijkingen van je eigen spreiding ligt, minder daarboven, niets daaronder |
 | Sectierelevantie  | Tot {{fact insights.rankingWeight}}, voor een kaart over een sectie die de engine hoog waardeert                     |
@@ -92,7 +94,11 @@ De relevantie van een sectie mengt vier dingen. Recentheid telt het zwaarst: ze 
 
 ## Wat blijft staan
 
-De lijst houdt hooguit {{fact insights.maxTotal}} kaarten. Van één soort blijven er niet meer dan {{fact insights.maxPerCategory}}, met ruimte voor een derde sectierecord. In totaal verschijnen er hooguit {{fact insights.sectionStories}} sectieverhalen. Heeft een soort een achteruitgang in zijn plekken en wacht er een verbetering daarbuiten, dan neemt de verbetering de plek van de achteruitgang in.
+De lijst houdt hooguit {{fact insights.maxTotal}} kaarten. Van één soort blijven er niet meer dan {{fact insights.maxPerCategory}}, met ruimte voor een derde sectierecord. In totaal verschijnen er hooguit {{fact insights.sectionStories}} sectieverhalen, en een verhaal over een sectie die een recent record of een sterker verhaal al dekt, blijft weg. Heeft een soort een achteruitgang in zijn plekken en wacht er een verbetering daarbuiten, dan neemt de verbetering de plek van de achteruitgang in.
+
+## Zien wat is weggelaten
+
+Na elke synchronisatie bewaart Veloq welke kaarten de lijst toonde en welke hij wegliet, en de regel die elke kaart wegliet. Een weggelaten kaart verschijnt in het **{{label backgroundJobs.log.title}}** met de regel ernaast. Kaarten die werden getoond staan erin zodra je de stille vermeldingen aanzet. Een back-up bevat deze rijen en uitloggen wist ze.
 
 ## Wanneer een kaart verschijnt
 

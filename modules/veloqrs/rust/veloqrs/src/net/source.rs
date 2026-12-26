@@ -15,6 +15,7 @@
 //! records what it was asked.
 
 use crate::net::endpoints::BulkActivityBodies;
+use crate::net::exchange::DAY_LIMIT;
 use crate::net::governor::Dispatch;
 use crate::net::intervals::wire::{
     ActivityRecord, AthleteRecord, RemoteActivitySummary, WellnessRecord,
@@ -23,6 +24,7 @@ use crate::net::transport::{NetError, Transport};
 use crate::net::types::{ActivityHistorySummary, ParsedStreams, StreamDto};
 use crate::persistence::calendar_store::IndexRow;
 use chrono::{DateTime, Utc};
+use std::collections::{BTreeMap, BTreeSet};
 use std::future::Future;
 
 pub trait Source: Send + Sync {
@@ -274,6 +276,9 @@ pub struct WriteSet {
     pub listing: bool,
     /// An activity's description read and rewritten.
     pub description: bool,
+    /// A plan's events made, changed and deleted on the calendar, one by id
+    /// or several in one call.
+    pub calendar: bool,
 }
 
 impl WriteSet {
@@ -287,7 +292,65 @@ impl WriteSet {
         read_back: true,
         listing: true,
         description: true,
+        calendar: true,
     };
+}
+
+/// One event a calendar write sends: the external id it goes under, the
+/// first day it is on, and its fields as the connector mapped them.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CalendarSend {
+    pub external_id: String,
+    /// `None` for an event on no day.
+    /// Unit: iso_date.
+    pub day: Option<String>,
+    pub fields: BTreeMap<String, serde_json::Value>,
+}
+
+/// Why a calendar batch was refused before any request.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub enum CalendarRefusal {
+    /// The day would hold more events than one call takes.
+    DayFull(String),
+    /// Two events carry this external id.
+    ExternalIdTwice(String),
+}
+
+/// Events sent in one call, held to what the server takes in one: no day past
+/// the day limit and no external id twice. One such day or id refuses the
+/// whole call there, so a batch that breaks either is never built and no
+/// request is made.
+#[derive(Debug, Clone, PartialEq)]
+pub struct CalendarBatch {
+    events: Vec<CalendarSend>,
+}
+
+impl CalendarBatch {
+    /// The batch, `held` naming how many events each day already holds there.
+    pub fn new(
+        events: Vec<CalendarSend>,
+        held: &BTreeMap<String, usize>,
+    ) -> Result<Self, CalendarRefusal> {
+        let mut per_day = held.clone();
+        let mut externals = BTreeSet::new();
+        for send in &events {
+            if !externals.insert(send.external_id.as_str()) {
+                return Err(CalendarRefusal::ExternalIdTwice(send.external_id.clone()));
+            }
+            if let Some(day) = &send.day {
+                let count = per_day.entry(day.clone()).or_default();
+                *count += 1;
+                if *count > DAY_LIMIT {
+                    return Err(CalendarRefusal::DayFull(day.clone()));
+                }
+            }
+        }
+        Ok(Self { events })
+    }
+
+    pub fn events(&self) -> &[CalendarSend] {
+        &self.events
+    }
 }
 
 /// A recorded file sent as a new activity.
@@ -443,4 +506,31 @@ pub trait SourceWrites: Source {
         event: i64,
         dispatch: Dispatch,
     ) -> impl Future<Output = Result<(), NetError>> + Send;
+
+    /// Send a batch of events in one call, each made, or replaced where its
+    /// external id is already there. Answers `(id, start_date_local, body)`
+    /// for each event the call answered.
+    fn calendar_upsert(
+        &self,
+        batch: &CalendarBatch,
+        dispatch: Dispatch,
+    ) -> impl Future<Output = Result<Vec<(String, String, String)>, NetError>> + Send;
+
+    /// Change only the fields given on one event, by its id. Answers the
+    /// event's body as it now stands, `None` when the calendar no longer holds
+    /// it.
+    fn calendar_patch(
+        &self,
+        event_id: &str,
+        fields: &BTreeMap<String, serde_json::Value>,
+        dispatch: Dispatch,
+    ) -> impl Future<Output = Result<Option<String>, NetError>> + Send;
+
+    /// Delete one event by its id, never a range and never the events made
+    /// with it. `false` when it was already gone.
+    fn calendar_delete(
+        &self,
+        event_id: &str,
+        dispatch: Dispatch,
+    ) -> impl Future<Output = Result<bool, NetError>> + Send;
 }

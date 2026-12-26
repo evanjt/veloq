@@ -3,7 +3,7 @@ title: Kortet
 description: Alle aktiviteter på ét kort, dets filtre og lag, hvad et tryk gør, og hvad der er passeret under et punkt.
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ Hver aktivitet er en prik i sportens farve, så en løberunde og en cykelrunde s
 
 Arket nederst har to højder. Sænket viser det sportschips med antal, perioden og en tællelinje. Hævet, med **{{label mapScreen.showFilters}}**, tilføjer det en navnesøgning og skydere for dato, distance, varighed og stigning. En skyder flytter filteret, når du slipper et håndtag. **{{label mapScreen.applyFilterToHeatmap}}** bestemmer, om filteret også indsnævrer heatmappet. Når den er slået til, viser heatmappet kun de aktiviteter, filteret beholder. Når den er slået fra, viser heatmappet hele biblioteket, mens prikker og spor stadig følger filteret. Kontakten er nedtonet, med årsagen, mens heatmappet er slået fra under Indstillinger eller skjult i **{{label maps.layers}}**.
 
+Når rutematchning er slået til, og biblioteket har en rute eller strækning, ender periodelinjen med **{{label settings.routesAndSections}}**, som åbner listen med ruter.
+
 - **Periode:** al tid, i år, seks måneder, tre måneder, en måned, en uge.
 - **Dato:** et selvvalgt interval af dage, som periodeknappen så navngiver. Vælger du en periode igen, erstatter den det.
 - **Distance og varighed:** en lav og en høj ende, der spænder over den korteste og længste af de valgte sportsgrene. Distance er i miles ved en imperial indstilling.
@@ -43,13 +45,13 @@ Tællelinjen lyder som "40 activities · 38 on the map". Tryk på den for at se,
 
 ## Lag
 
-**{{label maps.layers}}** slår 3D, Activities, Sections, Heatmap og Routes til eller fra, hver med en forklaring på, hvad farverne betyder. Den rummer også **{{label maps.fitAll}}**. Ruter starter slået fra. Aktiviteter, heatmappet og ruter huskes fra besøg til besøg. Strækninger og 3D gør ikke.
+**{{label maps.layers}}** åbner med Light, Dark og Satellite side om side, og ét tryk vælger den kortstil, du vil have. Satellite er nedtonet uden net. Derunder slår den 3D-terræn, Activities, Sections, Heatmap og Routes til eller fra, hver med en forklaring på, hvad farverne betyder. Den rummer også **{{label maps.fitAll}}**. Ruter starter slået fra. Aktiviteter, heatmappet og ruter huskes fra besøg til besøg. Strækninger og 3D gør ikke.
 
 {{walk map-layers}}
 
 Strækninger slår sig selv til, når du zoomer tæt ind, og fra, når du zoomer ud, indtil du selv slår dem til eller fra. De kræver, at rutematchning er slået til.
 
-De andre runde knapper skifter kortstil, hopper én gang til dér, hvor du er, og retter et drejet kort op. 3D vipper det kort, du kigger på.
+De andre runde knapper hopper én gang til dér, hvor du er, og retter et drejet kort op. 3D-terræn vipper det kort, du kigger på.
 
 ## Tryk på kortet
 

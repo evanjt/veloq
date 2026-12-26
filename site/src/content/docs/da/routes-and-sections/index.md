@@ -3,7 +3,7 @@ title: Ruter og strækninger
 description: Hvordan Veloq finder de veje, du kører igen og igen, og hvad den bruger dem til.
 sidebar:
   order: 1
-translatedFrom: ff3547f94807a8dbf2445dd309441f3c779304f2
+translatedFrom: bd6185168579224bc0bbe2577f8edaa4b7092c10
 claims:
   - says: Routes and sections are found on the phone, from the GPS tracks already in your library.
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs
@@ -22,6 +22,7 @@ Begge dele regnes ud på din telefon ud fra spor, du allerede har. Der sendes ik
 - [På fem minutter](in-five-minutes/): hvad du kommer til at se, og hvad du skal trykke på.
 - [At læse en strækning](reading-a-section/): tiderne, rekorden, tendensen.
 - [At rette en strækning](fixing-a-section/): omdøb, trim, slå sammen, slå fra.
+- [Når en strækning eller rute ændrer sig](when-a-section-changes/): hvorfor en linje flytter sig, deler sig, slås sammen eller forsvinder, og hvordan du læser det.
 - [At følge en rute](following-a-route/): at køre en gemt rute, mens telefonen holder score.
 
 ## Detaljerne

@@ -3,7 +3,7 @@ title: Ta première activité
 description: Démarrer un enregistrement depuis le fil, ce que montre l'écran pendant que tu bouges, et ce qu'il devient quand tu t'arrêtes.
 sidebar:
   order: 2
-translatedFrom: 2fe2e29756898bb9c70cf17900cc7f776d2a64d7
+translatedFrom: db2aa52b9a44cf4f142a78c7a21fb8b399514271
 claims:
   - says: The record button is on the feed and is not shown while a recording is under way.
     proof: src/features/recording/components/RecordFAB.tsx#RecordFAB
@@ -35,7 +35,7 @@ Choisis un sport parmi les pastilles. Les derniers que tu as utilisés viennent 
 
 - **Avec GPS** (distance, vitesse et une carte).
 - **En intérieur** (un home trainer, un tapis, une piscine) : pas de GPS nécessaire, et les chiffres viennent des capteurs si tu en as.
-- **Saisi à la main** : le bouton de démarrage ouvre un formulaire au lieu d'un chrono.
+- **Saisi à la main** : le bouton de démarrage ouvre un formulaire au lieu d'un chrono. La durée que tu tapes se termine au moment où tu touches **{{label recording.continue}}**, donc l'activité commence cette durée plus tôt.
 
 Appuie ensuite sur le bouton de démarrage, qui nomme le sport qu'il lance.
 
@@ -43,13 +43,13 @@ Si tu n'es connecté nulle part, l'écran d'enregistrement te demande d'abord de
 
 ## Pendant que tu bouges
 
-L'écran montre le chrono et les chiffres du sport, et une carte pour une activité GPS. Tant que tu ne choisis rien d'autre, ce sont ceux que tes capteurs appairés et l'enregistrement lui-même peuvent remplir : vitesse ou allure, distance, temps en mouvement et dénivelé, avec fréquence cardiaque, puissance et cadence ajoutées quand un capteur les fournit. Appuie longuement sur un chiffre pour changer ceux qui s'affichent. Un changement fait sur une sortie à vélo reste aux sorties à vélo, et les courses gardent le leur. Pause, tour et terminer sont sur le même écran, et un verrou évite qu'une poche mette fin à la séance. Verrouille le téléphone ou passe sur une autre app et l'enregistrement continue. Appuie sur **{{label recording.returnToRecording}}** sur n'importe quel écran pour y revenir.
+L'écran montre le chrono et les chiffres du sport, et une carte pour une activité GPS. Tant que tu ne choisis rien d'autre, ce sont ceux que tes capteurs appairés et l'enregistrement lui-même peuvent remplir : vitesse ou allure, distance, temps en mouvement et dénivelé, avec fréquence cardiaque, puissance et cadence ajoutées quand un capteur les fournit. Appuie longuement sur un chiffre pour changer ceux qui s'affichent. Un changement fait sur une activité à vélo reste au vélo, et les courses gardent le leur. Pause, tour et terminer sont sur le même écran, et un verrou évite qu'une poche mette fin à la séance. Verrouille le téléphone ou passe sur une autre app et l'enregistrement continue. Appuie sur **{{label recording.returnToRecording}}** sur n'importe quel écran pour y revenir.
 
 [GPS et pause automatique](../advanced/gps-and-auto-pause/) explique comment la position est filtrée et quand un arrêt devient une pause.
 
 ## Quand tu t'arrêtes
 
-**{{label recording.reviewActivity}}** remplit un nom à partir de l'heure de la journée et du sport. Donne-lui un type et des notes, rogne les extrémités d'une trace GPS si tu t'es arrêté tard, puis enregistre, reprends ou abandonne.
+**{{label recording.reviewActivity}}** remplit un nom à partir de l'heure de la journée et du sport. Donne-lui un type et des notes. Si tu t'es arrêté tard sur une trace GPS, touche **{{label recording.trim}}** sur la carte pour rogner les extrémités. Puis enregistre, reprends ou abandonne.
 
 Veloq enregistre d'abord sur le téléphone. La première fois qu'un enregistrement pourrait être envoyé, il demande **{{label recording.autoUploadQuestionTitle}}**. **{{label recording.autoUploadQuestionUpload}}** active Auto-upload, et **{{label recording.autoUploadQuestionKeep}}** laisse tes enregistrements sur le téléphone jusqu'à ce que tu en envoies un toi-même.
 

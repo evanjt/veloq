@@ -292,7 +292,7 @@ const RECORD_COLUMNS: &[(&str, &str)] = &[
     // The set-aside sets are a blob, which a row carries as hex text.
     (
         "lift_pairs",
-        "recording_id, parted_at, \
+        "recording_id, parted_at, watch_answer, watch_answer_key, \
          CASE WHEN partner_sets IS NULL THEN NULL ELSE hex(partner_sets) END AS partner_sets",
     ),
     (
@@ -870,11 +870,14 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("section_forced_matches", "1 = 1"),
     ("watch_section_choices", "1 = 1"),
     ("heatmap_hidden_activities", "1 = 1"),
+    ("job_skips", "1 = 1"),
     ("activity_edits", "1 = 1"),
     // In the order the athlete added them, which a restore keeps.
     ("activity_labels", "1 = 1 ORDER BY added_at, rowid"),
     // In the order they were written, which a restore keeps.
     ("activity_history", "1 = 1 ORDER BY id"),
+    // In the order they were written, which a restore keeps.
+    ("insight_outcomes", "1 = 1 ORDER BY id"),
     // In the athlete's order, which a restore places them in.
     ("saved_views", "1 = 1 ORDER BY position, id"),
     // Each entry's own workout before the entries, so a restore holds the body
@@ -887,6 +890,24 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     // After the lines, so a pair on a line the restore merged into a held one
     // names the held line. Each is placed under its activity's key at once.
     ("plan_pairs", "1 = 1 ORDER BY decided_at, activity_id"),
+    // Activity data: only a backup with activity data carries it, and each is
+    // placed under its activity's key at once.
+    ("plan_step_logs", "1 = 1 ORDER BY activity_id"),
+    // After the workouts, so a stand-in whose steps were replaced finds its
+    // own workout waiting. The one held here wins. None hiding an event whose
+    // deletion is owed, since the link is left out and the deletion with it.
+    (
+        "plan_stand_ins",
+        "event_id NOT IN (SELECT substr(subject, 7) FROM plan_links
+                          WHERE state = 'removing' AND subject LIKE 'event:%')
+         ORDER BY event_id",
+    ),
+    // After the lines, so a link on a line the restore merged into a held one
+    // names the held line. None whose deletion there is owed, and none whose
+    // entry is gone.
+    ("plan_links", crate::persistence::plan_links::BACKUP_FILTER),
+    // Each saved plan whole, its workouts inside it.
+    ("plan_templates", "1 = 1 ORDER BY id"),
     // A restore places the source and its account, not where its pull stands.
     ("library_sources", "1 = 1"),
     ("athlete_thresholds", "1 = 1"),

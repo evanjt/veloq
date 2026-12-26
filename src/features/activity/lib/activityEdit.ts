@@ -1,7 +1,9 @@
+import type { TFunction } from 'i18next';
 import {
   activities,
   FfiActivityEditField,
   type FfiActivityEdit,
+  type FfiActivityEditChange,
   type FfiActivityEdits,
   type FfiSourceKind,
 } from 'veloqrs';
@@ -80,6 +82,45 @@ export function isActivityEdited(edits: FfiActivityEdits): boolean {
   return (
     name !== undefined || sport !== undefined || description !== undefined || rpe !== undefined
   );
+}
+
+/** The field a change names, as the sheet words it. An unknown token reads as itself. */
+const FIELD_KEYS = {
+  name: 'activityDetail.edit.changes.fields.name',
+  sport: 'activityDetail.edit.changes.fields.sport',
+  description: 'activityDetail.edit.changes.fields.description',
+  rpe: 'activityDetail.edit.changes.fields.rpe',
+} as const;
+
+/** Who made a change, as the sheet words it. An unknown token reads as the athlete's own. */
+const ACTOR_KEYS = {
+  athlete: 'activityDetail.edit.changes.by.athlete',
+  linked: 'activityDetail.edit.changes.by.linked',
+  pairing: 'activityDetail.edit.changes.by.pairing',
+} as const;
+
+/**
+ * One change as a line: the field, what it was and is when both are set, and who made it. A
+ * description is never quoted, since it can run to 10,000 characters.
+ */
+export function activityEditChangeLine(change: FfiActivityEditChange, t: TFunction): string {
+  const field = Object.hasOwn(FIELD_KEYS, change.field)
+    ? t(FIELD_KEYS[change.field as keyof typeof FIELD_KEYS])
+    : change.field;
+  const actorKey = Object.hasOwn(ACTOR_KEYS, change.actor)
+    ? ACTOR_KEYS[change.actor as keyof typeof ACTOR_KEYS]
+    : ACTOR_KEYS.athlete;
+  const by = t(actorKey);
+  if (change.field === 'description' || change.before == null || change.after == null) {
+    return t('activityDetail.edit.changes.plain', { field, by });
+  }
+  const value = (raw: string) => (change.field === 'sport' ? t(`activityTypes.${raw}`, raw) : raw);
+  return t('activityDetail.edit.changes.from', {
+    field,
+    before: value(change.before),
+    after: value(change.after),
+    by,
+  });
 }
 
 export interface ActivityEditSheetInput {

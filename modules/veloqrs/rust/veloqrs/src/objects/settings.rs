@@ -623,6 +623,57 @@ impl SettingsManager {
         })?
     }
 
+    /// Leave one failed activity alone under a job: the job stops asking for it,
+    /// stops counting it and stops listing it, and Retry all leaves it out.
+    /// False, and nothing written, when the job does not offer it or no failure
+    /// of the job stands for the activity. Deletes nothing.
+    fn leave_job_failure_alone(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+        activity_id: String,
+    ) -> Result<bool, VeloqError> {
+        with_engine_try(|engine| {
+            crate::persistence::job_skips::leave_alone(
+                &engine.db,
+                job,
+                &activity_id,
+                crate::persistence::attempts::now_ms(),
+            )
+        })
+    }
+
+    /// Ask again for an activity left alone under a job: its failure lists
+    /// again and the job's retry asks for it. False when it was not left alone.
+    fn ask_job_failure_again(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+        activity_id: String,
+    ) -> Result<bool, VeloqError> {
+        with_engine_try(|engine| {
+            crate::persistence::job_skips::ask_again(&engine.db, job, &activity_id)
+        })
+    }
+
+    /// One page of the activities left alone under a job, newest first.
+    /// `after` is the last row of the page before, `None` for the first. A
+    /// page holds at most 50.
+    fn job_left_alone_activities(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+        after: Option<crate::persistence::job_failures::FfiFailureCursor>,
+        limit: u32,
+    ) -> Result<Vec<crate::persistence::job_failures::FfiFailedActivity>, VeloqError> {
+        with_reader(move |conn| {
+            crate::persistence::job_failures::left_alone_activities(
+                conn,
+                job,
+                after.as_ref(),
+                limit,
+            )
+            .map_err(|error| VeloqError::database(error.to_string()))
+        })?
+    }
+
     /// What a trim at this home and radius would do to the stored library.
     ///
     /// The radius row shows a count rather than a number of metres, because

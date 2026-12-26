@@ -16,6 +16,14 @@ export interface SplitBanner {
   spoken: string;
 }
 
+/** A button a status line carries, such as Stop or Open settings. */
+export interface StatusAction {
+  label: string;
+  onPress: () => void;
+  destructive?: boolean;
+  testID?: string;
+}
+
 export interface StatusSlotInput {
   backgroundTrackingWarning: string | null;
   /** The crash backup has stopped landing, so a kill would lose the ride since. */
@@ -23,6 +31,10 @@ export interface StatusSlotInput {
   gpsWarning: string | null;
   /** The GPS warning is a refused permission, which only the settings page can clear. */
   gpsWarningOpensSettings?: boolean | undefined;
+  /** The line under the GPS warning, saying what the athlete can do about it. */
+  gpsWarningDetail?: string | null | undefined;
+  /** The GPS warning's buttons, drawn under its text. */
+  gpsWarningActions?: readonly StatusAction[] | undefined;
   sensorIssue: string | null;
   splitBanner: SplitBanner | null;
   /** The lap just pressed, its number and time, for a few seconds. */
@@ -35,6 +47,8 @@ interface StatusMessage {
   kind: StatusMessageKind;
   text: string;
   opensSettings?: true;
+  detail?: string;
+  actions?: readonly StatusAction[];
   /** What a screen reader says, which is `text` unless the screen abbreviates. */
   spoken: string;
 }
@@ -44,6 +58,8 @@ export function selectStatusMessage({
   backupWarning,
   gpsWarning,
   gpsWarningOpensSettings,
+  gpsWarningDetail,
+  gpsWarningActions,
   sensorIssue,
   splitBanner,
   lapBanner,
@@ -57,9 +73,14 @@ export function selectStatusMessage({
     };
   if (backupWarning) return { kind: 'backup', text: backupWarning, spoken: backupWarning };
   if (gpsWarning) {
-    return gpsWarningOpensSettings
-      ? { kind: 'gps', text: gpsWarning, spoken: gpsWarning, opensSettings: true }
-      : { kind: 'gps', text: gpsWarning, spoken: gpsWarning };
+    const message: StatusMessage = { kind: 'gps', text: gpsWarning, spoken: gpsWarning };
+    if (gpsWarningOpensSettings) message.opensSettings = true;
+    if (gpsWarningDetail) {
+      message.detail = gpsWarningDetail;
+      message.spoken = `${gpsWarning}. ${gpsWarningDetail}`;
+    }
+    if (gpsWarningActions && gpsWarningActions.length > 0) message.actions = gpsWarningActions;
+    return message;
   }
   if (sensorIssue) return { kind: 'sensor', text: sensorIssue, spoken: sensorIssue };
   if (splitBanner?.text)

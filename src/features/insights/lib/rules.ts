@@ -7,7 +7,7 @@ type InsightsEmptyState =
  * Whether the athlete has hidden a category: its own switch is off, or it holds sport families
  * and every one is switched off, so none of its rows is kept.
  */
-export function categoryHidden(block: FfiLayoutBlock): boolean {
+function categoryHidden(block: FfiLayoutBlock): boolean {
   if (!block.shown) return true;
   return block.sportFamilies.length > 0 && block.sportFamilies.every((family) => !family.on);
 }

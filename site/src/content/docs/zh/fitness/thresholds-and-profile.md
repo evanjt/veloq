@@ -3,7 +3,7 @@ title: 阈值与个人资料
 description: 你的 FTP、心率和区间从哪里来，以谁的数字为准，以及没有人提供时会显示什么。
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloq 从你的各个来源获取这些数值。你不需要在 Veloq 里输入�
 {{walk settings-thresholds}}
 
 打开页面顶部的 **{{label thresholds.changes.title}}**，可以看到你的 FTP、阈值心率、最大心率和阈值配速每一次变化的带日期的列表，按运动分组，最新的在前。点一项变化，会打开第一个带有这个数值的活动。如果有些活动没有下载，列表会说更早的变化可能缺失。
+
+第一项按变更后的 FTP、阈值心率或最大心率打分的活动，会在它的 **{{label activity.places.title}}** 面板里的 **{{label activity.places.changes.scored.title}}** 下说明这一点。里面只给出这个数值和之前的那个，不多说别的。
 
 ## 里面有什么
 

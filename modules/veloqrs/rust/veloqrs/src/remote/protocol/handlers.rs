@@ -10,10 +10,12 @@ mod link_status;
 pub(in crate::remote::protocol) use link_status::*;
 mod section_writes;
 pub(in crate::remote::protocol) use section_writes::*;
+mod jobs;
+pub(in crate::remote::protocol) use jobs::*;
 mod detection;
 pub(in crate::remote::protocol) use detection::*;
 mod strength;
-pub(in crate::remote::protocol) use strength::*;
+pub(crate) use strength::*;
 mod strength_import;
 pub(in crate::remote::protocol) use strength_import::*;
 

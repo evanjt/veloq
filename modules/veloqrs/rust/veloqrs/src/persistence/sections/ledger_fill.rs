@@ -229,7 +229,7 @@ pub fn start_judging() {
         return;
     };
     let install = crate::persistence::engine_install();
-    let started = crate::threads::try_spawn_background("veloq-ledger-around", move || {
+    let started = crate::threads::try_spawn_background("veloq-ledgernr", move || {
         let _slot = slot;
         loop {
             let page = crate::persistence::with_persistent_engine_for(install, |engine| {

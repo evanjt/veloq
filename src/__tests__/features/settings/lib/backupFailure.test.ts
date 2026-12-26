@@ -9,8 +9,21 @@
  */
 
 import { describeBackupFailure } from '@/features/settings/lib/backup/backupFailure';
-import { transferFailure } from '@/features/settings/lib/autobackup/backends/errors';
+import {
+  transferFailure,
+  transportFailure,
+} from '@/features/settings/lib/autobackup/backends/errors';
 import { RestoreRefusedError } from '@/features/settings/lib/backup/restoreRefusal';
+
+describe('describing a failed restore', () => {
+  it('never promises a retry nothing makes', () => {
+    const failure = transportFailure('Download backup', new Error('offline'));
+    expect(describeBackupFailure(failure, 'restore')).toEqual({
+      kind: 'key',
+      key: 'backup.restoreFailedTransport',
+    });
+  });
+});
 
 describe('describing a failed backup', () => {
   it('names the engine variant rather than passing Rust English through', () => {

@@ -3,10 +3,10 @@ title: Rendi tue le schermate
 description: Quali blocchi mostra ogni schermata, in che ordine e come cambiarli.
 sidebar:
   order: 8
-translatedFrom: a42044c0268cfb6aba4ce61d2cc015d2da125d95
+translatedFrom: f471fc9df6c14534e9c8b25cebe0ed82408382d9
 claims:
   - says: Edit screens turns blocks on or off and moves them up or down, and Done saves, Cancel leaves and Reset to default restores.
-    proof: src/app/sheets/edit-layout.tsx
+    proof: src/features/settings/screens/EditLayoutSheet.tsx
   - says: The screens that can be edited are section, route, fitness, activity, the feed card and insights.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screen_layout.rs
   - says: On the activity screen the charts are always shown, and zones and stat cards can be switched on or off but their order does not change.
@@ -25,7 +25,7 @@ Apri le impostazioni, poi **{{label layout.editScreens}}**. Scegli una schermata
 
 {{walk tab-settings}}
 
-Ci arrivi anche dalla schermata stessa: dal menu a pressione lunga della scheda del feed, da una nota in fondo ai grafici che dice quanti blocchi sono nascosti, e le schermate di sezione, percorso e forma hanno ciascuna una strada d'accesso.
+Ci arrivi anche dalla schermata stessa: dal menu a pressione lunga della scheda del feed, da una nota in fondo ai grafici che dice quanti blocchi sono nascosti, e le schermate di sezione, percorso, forma e attività hanno ciascuna una strada d'accesso, quella dell'attività nel menu della sua intestazione.
 
 Cosa si può modificare:
 

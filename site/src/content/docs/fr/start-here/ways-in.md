@@ -3,9 +3,9 @@ title: Façons d'entrer
 description: Toutes les façons de faire entrer tes activités dans Veloq, et ce que chacune t'apporte.
 sidebar:
   order: 2
-translatedFrom: 42596268298c8b1650fa03d55e9c00b7387bd441
+translatedFrom: fb7bf0d474c955f6b7dcf59472edf68f25cf8281
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -25,9 +25,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-Le premier écran propose plusieurs portes. Elles mènent toutes au même endroit, une bibliothèque sur ton téléphone, et diffèrent par ce qui la tient à jour. Tu pourras ajouter d'autres sources plus tard, alors ce premier choix n'engage à rien.
+Le premier écran commence par **{{label login.tryDemo}}**, une bibliothèque d'exemple qui ne garde rien, puis propose plusieurs portes. Elles mènent toutes au même endroit, une bibliothèque sur ton téléphone, et diffèrent par ce qui la tient à jour. Tu pourras ajouter d'autres sources plus tard, alors ce premier choix n'engage à rien.
 
 ## Les départs
+
+**{{label login.startRecord}}** ouvre une bibliothèque vide sur l'écran d'enregistrement. Il n'a besoin d'aucun compte et garde chaque enregistrement sur le téléphone.
 
 **{{label login.loginWithIntervals}}** est le plus complet. Les nouvelles activités arrivent toutes seules, avec tes chiffres de bien-être, le calendrier planifié et les propres calculs d'intervals.icu. Veloq demande un accès en lecture à tes activités, ton bien-être, ton calendrier et tes réglages, et ne redemande un accès en écriture que lorsque ton premier enregistrement veut être envoyé. L'échange de code passe par `auth.veloq.fit`, un petit relais qui détient le secret de l'appli et aucune de tes données. Il faut une connexion réseau. Pas encore de compte ? **{{label login.createAccount}}** ouvre la page d'inscription d'intervals.icu.
 
@@ -60,20 +62,20 @@ Il accepte les fichiers FIT, GPX et TCX, chacun aussi en gzip, et leurs archives
 
 ## Depuis un ordinateur
 
-**{{label login.importFromComputer}}** démarre lui aussi sans compte, mais ouvre **{{label remoteLink.title}}** : un moyen de lier le navigateur d'un ordinateur au téléphone et d'y envoyer des activités. La page qui lui est consacrée se trouve dans [Connect](../../connect/).
+**{{label login.importFromComputer}}**, sous **{{label login.otherWays}}**, démarre lui aussi sans compte, mais ouvre **{{label remoteLink.title}}** : un moyen de lier le navigateur d'un ordinateur au téléphone et d'y envoyer des activités. La page qui lui est consacrée se trouve dans [Connect](../../connect/).
 
 {{walk settings-linked-devices}}
 
 ## Autres façons de te connecter
 
-Sous **{{label login.otherWays}}** se trouvent deux autres options :
+Sous **{{label login.otherWays}}** se trouvent la restauration et la clé, à côté de **{{label login.startBoth}}**, de l'import depuis un ordinateur et de **{{label login.createAccount}}** :
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** ramène une bibliothèque à partir d'une sauvegarde Veloq. Voir [sauvegarde et confidentialité](../../data/).
 - **{{label login.useApiKey}}** te connecte à intervals.icu avec une clé que tu copies dans ses réglages de développeur. Veloq la vérifie auprès d'intervals.icu avant de la garder. C'est la voie à prendre quand OAuth ne marche pas, avec un prix : pas de notifications push.
 
-Health Connect sur Android et Apple Health sur iPhone ne sont pas sur l'écran de connexion. Ajoute-les ensuite depuis **{{label settings.account}}**.
+Un téléphone sans magasin de santé n'a pas de départ avec un magasin de santé. Ajoute Health Connect ou Apple Health ensuite depuis **{{label settings.account}}**.
 
 ## Tu as déjà une bibliothèque ?
 

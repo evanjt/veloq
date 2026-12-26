@@ -26,12 +26,16 @@ import type {
   FfiLiveStrengthOutcome,
   FfiLiveStrengthSession,
   FfiMuscleGroup,
+  FfiPlanAnswer,
   FfiPlanStep,
   FfiMuscleGroupDetail,
   FfiStrengthInsightSeries,
   FfiStrengthDocumentPreview,
   FfiStrengthNameChoice,
   FfiStrengthScreenData,
+  FfiStrengthBuild,
+  FfiLinkDraftExercise,
+  FfiLinkDraftGroup,
   FfiStrengthStartData,
   FfiStrengthSummary,
   FfiWatchAnswer,
@@ -159,6 +163,23 @@ export function editRecordedStrengthSet(
   if (!host.ready) return null;
   return host.timed('editRecordedStrengthSet', () =>
     host.engine.strength().editRecordedStrengthSet(activityId, recordedSetEdit(edit), filesRoot)
+  );
+}
+
+/**
+ * Answer the question a watch's file raised about a lift this phone recorded: `add` puts the
+ * sets only the watch has in, with their reps blank, otherwise the phone's sets are kept. Either
+ * closes the question for that file. Answers whether a set was added.
+ */
+export function answerWatchQuestion(
+  host: DelegateHost,
+  activityId: string,
+  add: boolean,
+  filesRoot: string
+): boolean {
+  if (!host.ready) return false;
+  return host.timed('answerWatchQuestion', () =>
+    host.engine.strength().answerWatchQuestion(activityId, add, filesRoot)
   );
 }
 
@@ -314,6 +335,7 @@ const EMPTY_START_DATA: FfiStrengthStartData = {
   groups: [],
   workouts: [],
   removed: [],
+  unticked: [],
 };
 
 /**
@@ -323,6 +345,74 @@ const EMPTY_START_DATA: FfiStrengthStartData = {
 export function getStrengthStartData(host: DelegateHost, now: number): FfiStrengthStartData {
   if (!host.ready) return EMPTY_START_DATA;
   return host.timed('getStrengthStartData', () => host.engine.strength().getStrengthStartData(now));
+}
+
+const EMPTY_BUILD: FfiStrengthBuild = {
+  weightSymbol: 'kg',
+  name: '',
+  exercises: [],
+  groups: [],
+  labels: [],
+};
+
+/**
+ * The builder's read of an entry's own strength workout, or an empty build for no id. Nothing is
+ * stored.
+ */
+export function readPlanStrengthBuild(
+  host: DelegateHost,
+  workoutId: string | null
+): FfiStrengthBuild {
+  if (!host.ready) return EMPTY_BUILD;
+  return host.timed('readPlanStrengthBuild', () =>
+    host.engine.strength().readPlanStrengthBuild(workoutId ?? undefined)
+  );
+}
+
+/**
+ * Write the strength workout a plan entry will own and answer its id. The engine refuses an
+ * unknown exercise and a workout with no set, and the refusal throws. `nowSeconds` is Unix seconds.
+ */
+export function writePlanStrengthWorkout(
+  host: DelegateHost,
+  name: string,
+  exercises: FfiLinkDraftExercise[],
+  groups: FfiLinkDraftGroup[],
+  nowSeconds: number
+): string {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('writePlanStrengthWorkout', () =>
+    host.engine.strength().writePlanStrengthWorkout(name, exercises, groups, nowSeconds)
+  );
+}
+
+/** Drop a workout built for an entry that did not take it. One an entry holds is kept. */
+export function discardUnusedPlanWorkout(host: DelegateHost, workoutId: string): void {
+  if (!host.ready) return;
+  host.timed('discardUnusedPlanWorkout', () =>
+    host.engine.strength().discardUnusedPlanWorkout(workoutId)
+  );
+}
+
+/**
+ * Save a built workout as a saved lift and answer its id; with `id` it replaces that one. The
+ * engine refuses an empty name and an unknown exercise, and the refusal throws. No live session
+ * is touched. `nowSeconds` is Unix seconds.
+ */
+export function saveStrengthWorkoutDraft(
+  host: DelegateHost,
+  id: string | null,
+  name: string,
+  exercises: FfiLinkDraftExercise[],
+  groups: FfiLinkDraftGroup[],
+  nowSeconds: number
+): string {
+  if (!host.ready) throw new Error('Engine not initialised');
+  return host.timed('saveStrengthWorkoutDraft', () =>
+    host.engine
+      .strength()
+      .saveStrengthWorkoutDraft(id ?? undefined, name, exercises, groups, nowSeconds)
+  );
 }
 
 /**
@@ -458,6 +548,22 @@ export function keepLiftDraftName(host: DelegateHost, sessionId: string, name: s
   );
 }
 
+/**
+ * Keep the plan entry chosen in the review of the live lift `sessionId`, which the lift answers
+ * however it is saved. Undefined forgets the choice, so it answers the entry it was started from.
+ * False when that lift is no longer the live one or the engine is closed.
+ */
+export function keepLiftPlanAnswer(
+  host: DelegateHost,
+  sessionId: string,
+  answer: FfiPlanAnswer | undefined
+): boolean {
+  if (!host.ready) return false;
+  return host.timed('keepLiftPlanAnswer', () =>
+    host.engine.strength().keepLiftPlanAnswer(sessionId, answer)
+  );
+}
+
 /** Drop the live session and everything in it. Held in order until the engine opens. */
 export function discardLiveStrengthSession(host: DelegateHost): void {
   host.write('discardLiveStrengthSession', () =>
@@ -573,4 +679,12 @@ export function importStrengthWorkout(
   return answer.tag === FfiStrengthDocumentImport_Tags.Saved
     ? { kind: 'saved', workoutId: answer.inner.workoutId }
     : { kind: 'refused', refusal: strengthRefusal(answer.inner.refusal) };
+}
+
+/** Drop an unticked lift the engine holds. False while the engine is closed or nothing was held. */
+export function discardUntickedStrengthLift(host: DelegateHost, id: string): boolean {
+  if (!host.ready) return false;
+  return host.timed('discardUntickedStrengthLift', () =>
+    host.engine.strength().discardUntickedStrengthLift(id)
+  );
 }

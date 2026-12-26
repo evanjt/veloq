@@ -3,7 +3,7 @@ title: 休憩とプレート
 description: ライブの筋トレのワークアウトにおける休憩時間の選び方と数え方、忘れたワークアウトの見つけ方、重量に対するプレートの選び方。
 sidebar:
   order: 3
-translatedFrom: b6750f9dd683871969b37c635bfd57b7225698ce
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -12,12 +12,12 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -58,7 +58,7 @@ claims:
 
 ### 忘れたワークアウト
 
-開始、最後にチェックしたセット、休憩の開始のうち最新のものから {{fact recording.forgottenHours}} 時間が過ぎると、Veloq は **{{label strength.recorder.forgottenTitle}}** と尋ねます（二重の波括弧は、示された時間を表します）。つけっぱなしのワークアウトが、丸 1 日を記録することはありません。
+開始、最後にチェックしたセット、休憩の開始のうち最新のものから {{fact recording.forgottenHours}} 時間が過ぎると、Veloq はその最新の時点でワークアウトを止めます。つけっぱなしのワークアウトが、丸 1 日を記録することはありません。その時点から {{fact recording.assumedSaveHours}} 時間後に自動で保存されますが、振り返り画面が表示されている間は保存されません。
 
 ### 休憩のアラート
 

@@ -3,7 +3,7 @@ title: Curvas e melhores esforços
 description: As curvas de potência e ritmo na página Desempenho, e a tela de melhores esforços que lista os seus recordes.
 sidebar:
   order: 6
-translatedFrom: 10910d9d7506f405ea98b69f01b2b2ff72b47c48
+translatedFrom: c9e55712c7fe8282b2dc43e43b6a3d018476c10e
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
   - says: A new best shines on its row, and a line under the period chips names the sports with something new.
     proof: src/features/fitness/screens/BestEffortsScreen.tsx
+  - says: An activity's page lists the one year and all time bests it holds or held, and a best it gave up says when and why.
+    proof: src/features/activity/lib/activityBests.ts
 ---
 
 A página {{label fitnessScreen.places.performance}} responde "qual é o meu melhor?", para todas as durações de esforço ao mesmo tempo.
@@ -54,11 +56,15 @@ Escolha um período (de uma semana até todo o histórico) e você recebe um car
 - **Corrida:** de 400 m até a maratona, incluindo a milha e a meia maratona. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **Natação:** de 100 m a 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 
-O ciclismo mostra primeiro os watts, a corrida e a natação mostram primeiro o tempo. Uma linha abre a atividade que fez o recorde. Um esporte que a sua biblioteca nunca teve não ganha cartão: quem só corre vê só a corrida, e o ciclismo aparece quando um pedal traz potência. Uma biblioteca sem nenhum deles mostra uma linha avisando.
+O ciclismo mostra primeiro os watts, a corrida e a natação mostram primeiro o tempo. Uma linha abre a atividade que fez o recorde. Um esporte que a sua biblioteca nunca teve não ganha cartão: quem só corre vê só a corrida, e o ciclismo aparece quando uma atividade de ciclismo traz potência. Uma biblioteca sem nenhum deles mostra uma linha avisando.
 
 Um melhor resultado que é novo desde a sua última visita fica marcado: o troféu brilha, o chip do período ganha destaque, o valor na linha brilha em dourado e a data assume a cor de recorde. Um leitor de tela diz "{{label common.newBest}}" nessa linha. Uma linha embaixo dos chips diz "{{label bestEffortsScreen.newSince_other}}" com os esportes que têm novidade, ou "{{label bestEffortsScreen.nothingNew}}". Um melhor resultado só é novo quando outra atividade passou a ocupá-lo, essa atividade começou até uma semana antes da sua última visita ou depois, e o valor supera o que você viu. Histórico mais antigo que chega ao celular depois não é marcado, e um recorde que sai da janela, um valor recalculado para cima ou uma janela que esvazia não diminuem o valor que você viu.
 
 Um cartão experimental de **{{label bestEffortsScreen.climbingBests}}** pode ser ativado em recursos experimentais. Veja [recursos experimentais](../../data/advanced/experimental-features/).
+
+## Na atividade
+
+Uma atividade que guarda um recorde de um ano ou de todo o período, ou já guardou, o lista na primeira página, sob **{{label activityDetail.bestHeld.title}}**. Cada linha dá o ponto de controle e o valor, e depois diz se a atividade ainda o guarda. Um recorde que ela perdeu diz em que dia e por quê: superado, a atividade removida, a fonte dos dados trocada ou o recorde saiu do ano. Um recorde superado nomeia a atividade que o tomou e a abre. Um recorde que o Veloq viu já guardado não afirma dia de início.
 
 ## O detalhe
 

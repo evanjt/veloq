@@ -236,3 +236,9 @@ describe('what an ask is required to carry', () => {
     }
   });
 });
+
+it('says a data-carrying enum whose field is a plain enum, as the engine writes it', () => {
+  const answer = schema.$defs.FfiPlanAnswer as unknown as { anyOf: unknown[] };
+  expect(JSON.stringify(answer.anyOf[0])).toContain('"$ref":"#/$defs/FfiPlanOwner"');
+  expect(schema.$defs.FfiPlanOwner!.enum).toEqual(['source', 'athlete']);
+});

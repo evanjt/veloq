@@ -171,6 +171,7 @@ pub(super) fn example(method: &str) -> Option<&'static str> {
         "labels.remove" => r#"{"label":"gravel"}"#,
         "activity.readyMany" => r#"{"activityIds":["r1","r2"]}"#,
         "activity.stopReadyMany" => "{}",
+        "jobs.command" => r#"{"job":"streamBackfill","control":"pause"}"#,
         "detection.settings" => "{}",
         "detection.setEnabled" => r#"{"enabled":false}"#,
         "detection.setStrictness" => r#"{"minMatchPct":60.0,"endpointThreshold":200.0}"#,

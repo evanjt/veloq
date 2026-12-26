@@ -111,6 +111,7 @@ fn fitness_screen(engine: &PersistentEngine, figures: &mut Figures) {
             start_ts: seconds(MONTH.0),
             end_ts: seconds(MONTH.1),
         },
+        families: Vec::new(),
         now_wall_seconds: seconds(NOW_WALL),
     };
     let screen = engine

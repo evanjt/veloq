@@ -3,7 +3,7 @@ title: Apple Health
 description: 在 iPhone 上从 Apple Health 导入训练，如果你愿意，还可以导入健康数据。
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -30,6 +30,10 @@ claims:
 ## 健康数据是第二个开关
 
 训练随数据源一起来。健康数据，也就是静息心率、HRV、睡眠、体重和步数，是数据源页面上的一个开关，因为很多人已经从 Garmin 或 intervals.icu 得到了这些。打开后，Apple Health 就成为某一天的健康数据可以取值的来源之一，排在 intervals.icu、Garmin 和 Health Connect 之后。顺序见[哪个数值胜出](../advanced/which-figure-wins/)。
+
+## 每次读取都是一个任务
+
+Apple Health 连接期间，Sync and downloads 下的任务列表里有一行，叫 Reading your health data。每次读取是它历史里的一次运行，写明它新增、修改或移除了多少个活动。如果训练已经进来之后，读取中健康数据的部分失败了，这次运行会以部分完成结束并写明原因，数据源页面也会显示同样的原因。
 
 ## 删除一次训练
 

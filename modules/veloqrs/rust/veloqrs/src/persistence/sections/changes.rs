@@ -448,9 +448,15 @@ pub(crate) fn undoable_return_on(
 }
 
 /// The marks of a return that undoes `retired`: the row it names, kept for
-/// the full log.
-pub(crate) fn undoes_details(retired: i64) -> String {
-    serde_json::json!({ "undoes": retired }).to_string()
+/// the full log beside what the return already said, such as the rides that
+/// came back.
+pub(crate) fn undoes_details(details: Option<&str>, retired: i64) -> String {
+    let mut marks = details
+        .and_then(|text| serde_json::from_str::<serde_json::Value>(text).ok())
+        .filter(serde_json::Value::is_object)
+        .unwrap_or_else(|| serde_json::json!({}));
+    marks["undoes"] = retired.into();
+    marks.to_string()
 }
 
 /// Make the retired row a return undoes quiet, and recount the run that wrote

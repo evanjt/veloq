@@ -1,4 +1,7 @@
 import * as sync from '../../../modules/veloqrs/src/delegates/sync';
+import * as fitness from '../../../modules/veloqrs/src/delegates/fitness';
+import * as sections from '../../../modules/veloqrs/src/delegates/sections';
+import * as strength from '../../../modules/veloqrs/src/delegates/strength';
 import {
   syncPowerCurve,
   syncTimeStreams,
@@ -127,5 +130,59 @@ describe('onDemandFetchOutcome', () => {
     expect(outcome).toEqual({ outcome: FfiStartOutcome.NotOwed });
     expect(isRetryableStart(outcome)).toBe(false);
     expect(hasStarted(outcome)).toBe(false);
+  });
+});
+
+/**
+ * Scenario: screens read the plan, the watch and the recorder through bound namespaces.
+ * Expected behaviour: each read exists as a delegate, answers its typed default while the engine
+ * is closed and reaches the engine once it is open.
+ */
+describe('the plan, watch and recorder reads', () => {
+  const call = jest.fn((..._args: unknown[]) => 'engine');
+  const engine = {
+    fitness: () => ({
+      startableEntries: call,
+      getPlanRace: call,
+      getPlanReminderDays: call,
+      sharePlanFile: call,
+    }),
+    sections: () => ({ watchPlan: call, watchSectionList: call, watchSectionSetChoice: call }),
+    strength: () => ({ discardUntickedStrengthLift: call }),
+    sync: () => ({ scanWatchImport: call }),
+  };
+  const open = {
+    ready: true,
+    engine,
+    timed: (_n: string, run: () => unknown) => run(),
+    timedAsync: (_n: string, run: () => unknown) => run(),
+    write: (_n: string, run: () => void) => run(),
+  } as unknown as DelegateHost;
+  const closed = { ...open, ready: false } as unknown as DelegateHost;
+  const owner = { tag: 'Mine' } as never;
+
+  it('answers the closed defaults', async () => {
+    expect(fitness.startableEntries(closed, '2026-01-05')).toEqual([]);
+    expect(fitness.getPlanRace(closed, owner, 'k', '2026-01-05', '2026-01-05')).toBeNull();
+    expect(fitness.getPlanReminderDays(closed, '2026-01-05', 7)).toEqual([]);
+    expect(fitness.sharePlanFile(closed, 'a', 'b', 0 as never, true, true, 't').content).toBe('');
+    await expect(sections.watchPlan(closed, 'w', 't')).resolves.toBeUndefined();
+    await expect(sections.watchSectionList(closed, 'w', 1)).resolves.toEqual([]);
+    expect(strength.discardUntickedStrengthLift(closed, 'x')).toBe(false);
+    const scan = await sync.scanWatchImport(closed, 'p', 'd', undefined, []);
+    expect(scan.imported).toBe(false);
+    expect(scan.halt).toBeDefined();
+  });
+
+  it('reaches the engine when open', async () => {
+    expect(fitness.startableEntries(open, 't')).toBe('engine');
+    expect(fitness.getPlanRace(open, owner, 'k', 'w', 't')).toBe('engine');
+    expect(fitness.getPlanReminderDays(open, 't', 7)).toBe('engine');
+    expect(fitness.sharePlanFile(open, 'a', 'b', 0 as never, true, true, 't')).toBe('engine');
+    await expect(sections.watchPlan(open, 'w', 't')).resolves.toBe('engine');
+    await expect(sections.watchSectionList(open, 'w', 1)).resolves.toBe('engine');
+    sections.watchSectionSetChoice(open, 's', undefined);
+    expect(strength.discardUntickedStrengthLift(open, 'x')).toBe('engine');
+    await expect(sync.scanWatchImport(open, 'p', 'd', undefined, [])).resolves.toBe('engine');
   });
 });

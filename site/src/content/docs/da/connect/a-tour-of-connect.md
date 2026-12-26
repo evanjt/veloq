@@ -3,7 +3,7 @@ title: En rundtur i Connect
 description: Rammen om siden Connect, siderne i den, hvad den kan, som telefonen ikke kan, og hvad der kun findes på telefonen.
 sidebar:
   order: 3
-translatedFrom: 76f644718525a3553f20af2c3c4cc2dc2856e4fc
+translatedFrom: 116e3a41ba58b3f7d9940415d2c976c9e7a67876
 claims:
   - says: The sidebar groups the pages as Training, Analysis and Strength, with Library and Settings at the foot.
     proof: web/connect/pages.ts
@@ -39,7 +39,7 @@ Hver side, hvert filter og hvert valg står i adressen, så Tilbage virker, et b
 - **Sammenlign** lægger to eller flere aktiviteter, strækninger eller øvelser over ét sæt akser.
 - **Fitness, Volumen, Kurver, Zoner og Perioder** tager et datointerval og tegner det større, end en telefon kan. Perioder sætter to intervaller side om side.
 - **Udforsk** plotter ethvert tal mod ethvert andet og tilpasser en linje. [Analysesiderne](../advanced/the-analysis-pages/) fortæller hvordan.
-- **Strækninger** og **Ruter** har listerne og redigeringen, og [detektionslaboratoriet](../advanced/the-detection-lab/) afprøver strækningsindstillinger på et kort, før du beholder dem.
+- **Strækninger** og **Ruter** har listerne og redigeringen. En strækningsside har sin historik under fanen {{label connectPage.sections.history}}, og en rutes side slutter med sin egen, en side ad gangen. En strækning, der er væk, viser stadig sin historik, og en aktivitets ændringslink åbner den ved den post. [Detektionslaboratoriet](../advanced/the-detection-lab/) afprøver strækningsindstillinger på et kort, før du beholder dem.
 - **Træningspas** bygger et gemt styrketræningspas med et tastatur.
 
 Visninger, du gemmer, ligger på telefonen, så hver forbundet browser ser dem.
@@ -51,6 +51,10 @@ Hvert diagram har en menu til at se det som en tabel, gemme CSV'en eller gemme e
 ## Ændringer
 
 Redigeringer, der laves her, laves på telefonen. Hvor en ændring kan fortrydes, tilbyder dens toast fortryd, og `Ctrl Z` tager den seneste tilbage. En ændring kræver telefonen: hvis Veloq ikke er åben og forrest, siger siden det og venter. Læsning virker uden den.
+
+## Baggrundsjobs
+
+Bibliotek viser hvert job, telefonen kører, under sin gruppe. Hver række viser jobbets tilstand, hvad det venter på, og dets seneste kørsel. En computer, du har forbundet med redigeringsretten, får også de knapper, telefonen tilbyder for det job, som Pause og Kør nu. Annullering af en backup eller en strækningskørsel spørger først, som telefonen gør. En computer, der er forbundet skrivebeskyttet, ser listen og ingen knapper.
 
 ## Hvad der bliver på telefonen
 

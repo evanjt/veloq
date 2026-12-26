@@ -3,12 +3,14 @@ title: intervals.icu
 description: Wat inloggen met intervals.icu brengt, hoe het up-to-date blijft, en OAuth tegenover een API-sleutel.
 sidebar:
   order: 2
-translatedFrom: 7a548c2f12749b8dd4e62de81b4a41bd3aeea169
+translatedFrom: 5aa0b1cb49b90b1ed872cd2b92d8c773fcaef1ba
 claims:
   - says: The intervals.icu source brings activities, wellness, fitness and form, the training calendar, and profile and zones.
     proof: src/features/settings/components/SourcesList.tsx#BRINGS_NOUNS
-  - says: Signing in with intervals.icu asks for read access to activities, wellness, the calendar and settings, and asks for write access to activities when the first recording wants to upload.
+  - says: Signing in with intervals.icu asks for read access to activities, wellness, the calendar and settings, and asks for write access to activities when the first recording wants to upload, and for write access to the calendar when Keep my plan in step is turned on.
     proof: src/features/auth/constants.ts
+  - says: Keeping the plan in step sends your own entries to the intervals.icu calendar only when its switch is on, and is described on its own page.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: An API key is checked with intervals.icu before it is kept.
     proof: src/features/auth/hooks/useApiKeyLogin.ts
   - says: Push notifications are available with an OAuth sign-in and not with an API key.
@@ -37,7 +39,7 @@ intervals.icu is de bron met het meeste erin. Veloq heeft geen eigen account en 
 
 ## Wat het brengt
 
-Activiteiten, welzijn, fitness en vorm, de trainingsagenda en je profiel en zones. Fitness, vermoeidheid, vorm en eFTP zijn cijfers die intervals.icu uitrekent, dus ze blijven leeg zonder. Nieuwe activiteiten komen binnen wanneer intervals.icu ze pusht, wat de OAuth-aanmelding nodig heeft.
+Activiteiten, welzijn, fitness en vorm, de trainingsagenda en je profiel en zones. De agenda wordt helemaal gelezen en op de telefoon bewaard. Wat Veloq ernaar terug kan sturen, en wanneer, staat bij [plannen uitwisselen](../exchanging-plans/). Fitness, vermoeidheid, vorm en eFTP zijn cijfers die intervals.icu uitrekent, dus ze blijven leeg zonder. Nieuwe activiteiten komen binnen wanneer intervals.icu ze pusht, wat de OAuth-aanmelding nodig heeft.
 
 ## Weer
 
@@ -45,11 +47,11 @@ De temperatuur, de gevoelstemperatuur en de wind van een activiteit zijn het wee
 
 Bij een activiteit staat op de regel van de temperatuur **{{label activity.stats.weatherFromIntervals}}** wanneer de temperatuur van intervals.icu komt. Een temperatuur die als die van je apparaat is aangegeven, is de eigen sensor van de opname, en de kaart noemt het zo.
 
-De pagina met achtergrondtaken geeft voor de synchronisatie en de downloads hetzelfde antwoord: **{{label backgroundJobs.page.source.weather}}**. Zie [achtergrondtaken](../data/background-jobs/).
+De pagina met achtergrondtaken geeft voor de synchronisatie en de downloads hetzelfde antwoord: **{{label backgroundJobs.page.source.weather}}**. Zie [achtergrondtaken](../../data/background-jobs/).
 
 ## Twee manieren om in te loggen
 
-- **OAuth** is de gebruikelijke manier. Je logt in op de eigen pagina van intervals.icu, Veloq vraagt leestoegang tot je activiteiten, welzijn, agenda en instellingen, en vraagt pas om schrijftoegang wanneer de eerste opname wil uploaden. De uitwisseling loopt via een kleine relay die het geheim van de app vasthoudt en niets van jouw gegevens. Daardoor kan intervals.icu meldingen naar de telefoon pushen.
+- **OAuth** is de gebruikelijke manier. Je logt in op de eigen pagina van intervals.icu, Veloq vraagt leestoegang tot je activiteiten, welzijn, agenda en instellingen, en vraagt om schrijftoegang tot activiteiten wanneer de eerste opname wil uploaden, en om schrijftoegang tot de agenda wanneer je **{{label planExchange.switch}}** aanzet. Bij het inloggen vraagt het alleen om leestoegang. De uitwisseling loopt via een kleine relay die het geheim van de app vasthoudt en niets van jouw gegevens. Daardoor kan intervals.icu meldingen naar de telefoon pushen.
 - **Een API-sleutel** is een sleutel die je kopieert uit je intervals.icu-instellingen. Veloq controleert hem bij intervals.icu voordat hij hem bewaart. Hij kan geen pushmeldingen ontvangen.
 
 Open de bron in je lijst **{{label sources.title}}** om van de ene naar de andere te wisselen. Welke je gebruikte staat op de pagina van de bron.

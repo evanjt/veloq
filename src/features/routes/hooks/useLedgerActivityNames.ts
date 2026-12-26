@@ -2,7 +2,7 @@ import { useMemo } from 'react';
 
 import { activities } from 'veloqrs';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import { ledgerChipIds } from '../lib/sectionLedger';
+import { ledgerChipIds } from '@/shared/ledger/sectionLedger';
 import type { SectionHistoryEvent } from './useSectionLedger';
 
 /**

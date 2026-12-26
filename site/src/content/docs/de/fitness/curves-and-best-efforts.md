@@ -3,7 +3,7 @@ title: Kurven und Bestleistungen
 description: Die Leistungs- und Tempokurven auf der Seite „Leistung“ und der Bestleistungen-Bildschirm, der deine Rekorde auflistet.
 sidebar:
   order: 6
-translatedFrom: ecdae4cdf6235ef19f71c9bdd9c9e834e199da67
+translatedFrom: c9e55712c7fe8282b2dc43e43b6a3d018476c10e
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
   - says: A new best shines on its row, and a line under the period chips names the sports with something new.
     proof: src/features/fitness/screens/BestEffortsScreen.tsx
+  - says: An activity's page lists the one year and all time bests it holds or held, and a best it gave up says when and why.
+    proof: src/features/activity/lib/activityBests.ts
 ---
 
 Die Seite {{label fitnessScreen.places.performance}} beantwortet „Was ist das Beste, das ich leisten kann?“, für jede Belastungsdauer auf einmal.
@@ -59,6 +61,10 @@ Beim Radfahren steht Watt vorn, beim Laufen und Schwimmen die Zeit. Eine Zeile �
 Eine Bestleistung, die seit deinem letzten Blick neu ist, wird markiert: Die Trophäe glänzt, der Zeitraum-Chip ist hervorgehoben, der Wert in ihrer Zeile glänzt golden, und das Datum nimmt die Rekordfarbe an. Ein Screenreader liest in dieser Zeile «{{label common.newBest}}». Eine Zeile unter den Chips lautet «{{label bestEffortsScreen.newSince_other}}» mit den Sportarten, die eine haben, oder «{{label bestEffortsScreen.nothingNew}}». Eine Bestleistung ist nur neu, wenn jetzt eine andere Aktivität sie hält, diese Aktivität höchstens eine Woche vor deinem letzten Besuch oder später begann und ihr Wert den bisher gesehenen übertrifft. Ältere Historie, die später aufs Telefon kommt, wird nicht markiert, und eine Bestleistung, die aus ihrem Fenster fällt, ein höher berechneter Wert oder ein Fenster, das sich leert, senkt den gesehenen Wert nicht.
 
 Eine experimentelle Karte **{{label bestEffortsScreen.climbingBests}}** lässt sich unter den experimentellen Funktionen einschalten. Siehe [experimentelle Funktionen](../../data/advanced/experimental-features/).
+
+## Auf der Aktivität
+
+Eine Aktivität, die eine Bestleistung des Jahres oder aller Zeiten hält oder einmal hielt, listet sie auf ihrer ersten Seite unter **{{label activityDetail.bestHeld.title}}**. Jede Zeile nennt den Kontrollpunkt und den Wert und dann, ob die Aktivität sie noch hält. Eine Bestleistung, die sie abgegeben hat, nennt den Tag und den Grund: übertroffen, die Aktivität entfernt, ihre Datenquelle gewechselt oder die Bestleistung aus dem Jahr herausgealtert. Eine übertroffene Bestleistung nennt die Aktivität, die sie übernommen hat, und öffnet sie. Eine Bestleistung, die Veloq schon gehalten sah, als es sie zuerst sah, beansprucht keinen Starttag.
 
 ## Die Details
 

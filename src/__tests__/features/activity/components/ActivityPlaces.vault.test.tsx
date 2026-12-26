@@ -43,6 +43,7 @@ function liftPlaces(
   return {
     summary: { heldAt: [FfiSourceKind.Intervals] },
     here: { originalFrom: FfiSourceKind.Phone, recordedHere: true, gave: ['strength'] },
+    originalKept: false,
     places: [
       {
         kind: FfiSourceKind.Intervals,
@@ -59,6 +60,7 @@ function liftPlaces(
     garminUnresolved: false,
     liftCanPart,
     changes,
+    scoredAgainst: [],
   } as FfiActivityPlaces;
 }
 

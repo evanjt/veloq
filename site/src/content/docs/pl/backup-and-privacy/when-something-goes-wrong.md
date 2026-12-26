@@ -3,7 +3,7 @@ title: "Gdy coś pójdzie nie tak"
 description: "Co znaczą komunikaty kopii zapasowej i przywracania i co z każdym zrobić."
 sidebar:
   order: 8
-translatedFrom: 162f04c2b51ce0c73daea7ec3fa9dbe238b85830
+translatedFrom: 7b6635bd70463dba5a1b765c50c1e8dc372394dc
 claims:
   - says: A failed backup says why on the Backup & restore screen, with the time of the last failed attempt.
     proof: src/features/settings/lib/backup/backupFailure.ts
@@ -36,7 +36,7 @@ Otwórz **{{label backup.title}}**. Awaria pokazuje się przy miejscu docelowym,
 
 **Serwer nie odpowiedział** i **Veloq nie mógł połączyć się z serwerem** to nie twoja wina i nic od ciebie nie wymagają. Veloq spróbuje później. To samo dotyczy kopii, którą zapisał, ale nie mógł odczytać z powrotem, żeby sprawdzić.
 
-Krótka awaria nie jest pokazywana. Jeśli miejsce docelowe nie odpowiadało od trzech dni lub dłużej, ekran Kopia zapasowa i przywracanie nazywa je w osobnej linii z dniem ostatniej odpowiedzi, a awaria pokazuje się przy tym miejscu. Górna linia nazywa tylko miejsca, które mają najnowszą kopię. Gdy miejsce znów odpowiada, jego linia i awaria znikają.
+Krótka awaria nie jest pokazywana. Jeśli miejsce docelowe nie odpowiadało od trzech dni lub dłużej, ekran Kopia zapasowa i przywracanie nazywa je w osobnej linii z dniem ostatniej odpowiedzi, a awaria pokazuje się przy tym miejscu. Górna linia nazywa tylko miejsca, które mają najnowszą kopię. Gdy miejsce znów odpowiada, jego linia i awaria znikają. Wiersz kopii zapasowej na ekranie zadań w tle mówi to samo: czeka, dopóki kopia jest należna, i potrzebuje ciebie tylko przy awarii, którą nazywa ten ekran.
 
 ## Przywracanie się nie udało
 

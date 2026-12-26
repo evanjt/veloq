@@ -62,11 +62,12 @@ pub fn apply_event(
 
 /// Take one press, in turn, into the session it names, live, in review or
 /// finished, and its link. A stop or a pause always applies to a live lift,
-/// and a resume ends only a pause the watch made. A press about a set made
-/// before the phone changed what its address names is held, and owes the plan
-/// and the place again. A press that moves the set in hand made before the
-/// phone moved it is held the same way. A set end applies whatever the phone
-/// did since: done work stands. One made before a later move of the phone
+/// and a resume ends only a pause the watch made. A press about a set finds it
+/// by key, and one for a set the phone removed is held, and owes the plan and
+/// the place again. A press that moves the set in hand made before the phone
+/// moved it is held the same way. A set end applies whatever the phone did
+/// since: done work stands. A press older than the phone's own change to the
+/// same thing changes nothing. One made before a later move of the phone
 /// applies and owes the place after it. The watch is where its own presses put
 /// it, so the link's place follows them. A finished lift takes the press as a
 /// correction of its sets.
@@ -77,19 +78,40 @@ pub fn take_press(
 ) -> Taken {
     let live = session.kind == SessionKind::Live;
     let stale = match event.meaning {
-        Meaning::Stop | Meaning::Pause | Meaning::Resume => false,
-        Meaning::SetEnd | Meaning::Reps | Meaning::Weight => event.place < link.address_no,
-        _ => event.place < link.moved_no,
+        Meaning::Stop
+        | Meaning::Pause
+        | Meaning::Resume
+        | Meaning::SetEnd
+        | Meaning::Reps
+        | Meaning::Weight
+        | Meaning::Unknown => false,
+        Meaning::SetStart | Meaning::UndoSetEnd | Meaning::UndoSetStart => {
+            event.place < link.moved_no
+        }
     };
-    let names_set = session
-        .exercises
-        .get(event.exercise as usize)
-        .and_then(|found| found.sets.get(event.set as usize))
-        .is_some();
-    let held =
-        event.meaning == Meaning::Unknown || (event.meaning.names_a_set() && (stale || !names_set));
+    let names_a_set = event.meaning.names_a_set() && event.meaning != Meaning::Unknown;
+    let found = names_a_set
+        .then(|| link.set_named(session, event))
+        .flatten();
+    let held = event.meaning == Meaning::Unknown || (names_a_set && (stale || found.is_none()));
+    let resolved;
+    let event = match found {
+        Some((exercise, set)) => {
+            resolved = WatchEvent {
+                exercise,
+                set,
+                ..event.clone()
+            };
+            &resolved
+        }
+        None => event,
+    };
+    let was_done = found.is_some_and(|(exercise, set)| {
+        session.exercises[exercise as usize].sets[set as usize].done
+    });
     let paused = link.paused_at.is_some();
-    let changed = if held {
+    let phone_won = !held && names_a_set && phone_said_later(session, event);
+    let changed = if held || phone_won {
         false
     } else if !live {
         correct_finished(session, event)
@@ -118,13 +140,41 @@ pub fn take_press(
         if changed {
             link.place = place_of(session);
         }
-        if stale {
+        if held && names_a_set {
             link.owed = Owed::Plan;
-        } else if event.place < link.place_no {
+        } else if event.place < link.place_no
+            || phone_won
+            || (was_done && matches!(event.meaning, Meaning::SetEnd | Meaning::SetStart))
+        {
+            // The watch moved on by itself, or holds a figure the phone's later word replaced.
             link.owed = link.owed.max(Owed::Place);
         }
     }
     Taken { changed, held }
+}
+
+/// How close a watch press may follow a phone edit of the same thing and still
+/// lose to it, in seconds: the two clocks differ.
+const PHONE_WINS_SECS: i64 = 5;
+
+/// Whether the phone changed what the press changes at or after the press was
+/// made: the later word stands, each of done, count and weight judged alone,
+/// and within [`PHONE_WINS_SECS`] the phone's.
+fn phone_said_later(session: &StrengthSession, event: &WatchEvent) -> bool {
+    let Some(row) = session
+        .exercises
+        .get(event.exercise as usize)
+        .and_then(|found| found.sets.get(event.set as usize))
+    else {
+        return false;
+    };
+    let edited = match event.meaning {
+        Meaning::Reps => row.reps_edited_at,
+        Meaning::Weight => row.weight_edited_at,
+        Meaning::SetEnd | Meaning::UndoSetEnd => row.done_edited_at,
+        _ => None,
+    };
+    edited.is_some_and(|edited| event.at <= edited + PHONE_WINS_SECS)
 }
 
 /// A set end on a live lift. On time it ticks the set as the phone would. A
@@ -302,4 +352,25 @@ pub(super) fn press(session: &mut StrengthSession, event: &WatchEvent) -> bool {
         }
         Meaning::Resume | Meaning::Stop | Meaning::Pause | Meaning::Unknown => false,
     }
+}
+
+/// Place laps the watch pressed with no plan as sets done at those times: the
+/// laps in time order take the sets still to do, in the order the lift walks
+/// them. Laps past the sets to do are not placed. Returns how many were placed.
+pub fn place_loose(session: &mut StrengthSession, laps: &[i64]) -> usize {
+    let mut laps = laps.to_vec();
+    laps.sort_unstable();
+    let open: Vec<(u32, u32)> = session
+        .done_order()
+        .into_iter()
+        .filter(|&(e, s)| !session.exercises[e as usize].sets[s as usize].done)
+        .collect();
+    let placed = laps.len().min(open.len());
+    for (&at, &(exercise, set)) in laps.iter().zip(&open) {
+        mark_done(session, exercise, set, at);
+    }
+    if placed > 0 {
+        session.put_position(open.get(placed).copied());
+    }
+    placed
 }

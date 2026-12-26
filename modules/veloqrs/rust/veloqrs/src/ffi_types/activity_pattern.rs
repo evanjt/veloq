@@ -722,6 +722,9 @@ pub struct FfiFeedCard {
     /// record carries the same flag; a list that offers a bulk hide marks the
     /// rows it hid from this one.
     pub heatmap_hidden: bool,
+    /// Whether a watch's file holds sets the phone's lift lacks and the athlete
+    /// has not answered for them, which the card marks.
+    pub watch_question_open: bool,
     /// The labels the athlete put on the activity, as the library spells
     /// them, in the order they were added.
     pub labels: Vec<String>,

@@ -236,3 +236,72 @@ export function overrides(): Override[] {
   }
   return found;
 }
+
+function sourceFiles(dir: string): string[] {
+  return readdirSync(dir).flatMap((entry) => {
+    const full = join(dir, entry);
+    if (statSync(full).isDirectory()) return full === TESTS ? [] : sourceFiles(full);
+    return /\.tsx?$/.test(entry) && !/\.test\.tsx?$/.test(entry) ? [full] : [];
+  });
+}
+
+/** The local names an import or a destructured `require` binds to binding exports. */
+function bindingImports(source: ts.SourceFile): Map<string, string> {
+  const bound = new Map<string, string>();
+  const isBinding = (node: ts.Node | undefined) =>
+    !!node && ts.isStringLiteral(node) && node.text === 'veloqrs';
+  const visit = (node: ts.Node) => {
+    if (ts.isImportDeclaration(node) && isBinding(node.moduleSpecifier)) {
+      const clause = node.importClause;
+      if (clause && !clause.isTypeOnly && clause.namedBindings) {
+        if (ts.isNamedImports(clause.namedBindings)) {
+          for (const el of clause.namedBindings.elements)
+            if (!el.isTypeOnly) bound.set(el.name.text, (el.propertyName ?? el.name).text);
+        } else bound.set(clause.namedBindings.name.text, '*');
+      }
+    }
+    if (ts.isVariableDeclaration(node) && node.initializer) {
+      let init: ts.Expression = node.initializer;
+      while (ts.isAsExpression(init) || ts.isParenthesizedExpression(init)) init = init.expression;
+      const required =
+        ts.isCallExpression(init) &&
+        ts.isIdentifier(init.expression) &&
+        init.expression.text === 'require' &&
+        isBinding(init.arguments[0]);
+      if (required && ts.isObjectBindingPattern(node.name)) {
+        for (const el of node.name.elements)
+          if (ts.isIdentifier(el.name))
+            bound.set(el.name.text, (el.propertyName ?? el.name).getText());
+      } else if (required && ts.isIdentifier(node.name)) bound.set(node.name.text, '*');
+    }
+    ts.forEachChild(node, visit);
+  };
+  visit(source);
+  return bound;
+}
+
+/**
+ * Every binding value the app reads at runtime, as `name` and `name.member`:
+ * the named imports and destructured requires, and each member read off one,
+ * which is how a namespace function or an enum member is reached. The Jest
+ * stub has to carry each, or a suite that renders the reader fails to load.
+ */
+export function appBindingReads(): Set<string> {
+  const reads = new Set<string>();
+  for (const file of sourceFiles(resolve('src'))) {
+    const source = parse(file);
+    const bound = bindingImports(source);
+    if (bound.size === 0) continue;
+    for (const name of bound.values()) if (name !== '*') reads.add(name);
+    const visit = (node: ts.Node) => {
+      if (ts.isPropertyAccessExpression(node) && ts.isIdentifier(node.expression)) {
+        const name = bound.get(node.expression.text);
+        if (name === '*') reads.add(node.name.text);
+        else if (name) reads.add(`${name}.${node.name.text}`);
+      }
+      ts.forEachChild(node, visit);
+    };
+    visit(source);
+  }
+  return reads;
+}

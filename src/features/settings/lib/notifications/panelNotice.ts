@@ -23,6 +23,8 @@ interface PanelNotice {
   id: string;
   title: string;
   body: string;
+  /** What a tap on the entry reads, for the entries that open something. */
+  data?: Record<string, unknown>;
 }
 
 async function ensureChannel(): Promise<void> {
@@ -41,7 +43,12 @@ export async function postPanelNotice(notice: PanelNotice): Promise<void> {
     await ensureChannel();
     await Notifications.scheduleNotificationAsync({
       identifier: notice.id,
-      content: { title: notice.title, body: notice.body, priority: 'default' },
+      content: {
+        title: notice.title,
+        body: notice.body,
+        ...(notice.data ? { data: notice.data } : {}),
+        priority: 'default',
+      },
       trigger: Platform.OS === 'android' ? { channelId: NOTICE_CHANNEL_ID } : null,
     });
   } catch (error) {

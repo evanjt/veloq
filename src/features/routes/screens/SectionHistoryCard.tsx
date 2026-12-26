@@ -9,7 +9,7 @@ import { focusOnMap } from '@/shared/app/mapSelection';
 import { confirmAction } from '@/shared/ui/dialog';
 import { Button, Txt } from '@/shared/ui';
 import { formatFullDate } from '@/shared/format/format';
-import { ledgerDate } from '../lib/sectionLedger';
+import { ledgerDate } from '@/shared/ledger/sectionLedger';
 import { DetailFallback } from '../components';
 import { RestoreAction } from '../components/preview/RetiredRowList';
 import { SectionHistoryPanel } from '../components/section';

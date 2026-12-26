@@ -112,6 +112,10 @@
   padding-left: calc(var(--web-space-md) + var(--web-space-xs));
 }
 
+.history li[data-quiet='true'] {
+  color: var(--colour-text-secondary);
+}
+
 .history li[data-pinned='true'] {
   font-weight: 600;
 }

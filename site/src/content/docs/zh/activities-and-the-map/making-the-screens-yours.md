@@ -3,10 +3,10 @@ title: 自定义页面
 description: 每个页面显示哪些模块、以什么顺序，以及如何修改。
 sidebar:
   order: 8
-translatedFrom: a42044c0268cfb6aba4ce61d2cc015d2da125d95
+translatedFrom: f471fc9df6c14534e9c8b25cebe0ed82408382d9
 claims:
   - says: Edit screens turns blocks on or off and moves them up or down, and Done saves, Cancel leaves and Reset to default restores.
-    proof: src/app/sheets/edit-layout.tsx
+    proof: src/features/settings/screens/EditLayoutSheet.tsx
   - says: The screens that can be edited are section, route, fitness, activity, the feed card and insights.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screen_layout.rs
   - says: On the activity screen the charts are always shown, and zones and stat cards can be switched on or off but their order does not change.

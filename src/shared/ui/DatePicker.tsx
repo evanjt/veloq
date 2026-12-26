@@ -15,12 +15,23 @@ import {
   withPart,
 } from '@/shared/time/calendarMonth';
 import { formatLocalDate, parseDay } from '@/shared/time/localDay';
-import { colors, darkColors, iconSize, layout, opacity, spacing, typography } from '@/theme';
+import {
+  colors,
+  darkColors,
+  iconSize,
+  layout,
+  opacity,
+  spacing,
+  stroke,
+  typography,
+} from '@/theme';
 
 import { Button } from './Button';
+import { FitText } from './FitText';
 import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 import { PressTarget } from './PressTarget';
+import { Stack } from './Stack';
 import { Stepper } from './Stepper';
 import { useLargeText } from './useLargeText';
 
@@ -128,7 +139,7 @@ export function DatePicker({
 
   return (
     <View style={styles.body}>
-      <View style={styles.nav}>
+      <Stack row justify="between" align="center">
         <IconButton
           testID={`${testID}-prev`}
           accessibilityLabel={t('pickDate.previousMonth')}
@@ -138,13 +149,9 @@ export function DatePicker({
         >
           <Icon name="chevron-left" size={iconSize.sm} color={palette.textSecondary} />
         </IconButton>
-        <Text
-          accessibilityRole="header"
-          style={[styles.month, { color: palette.textPrimary }]}
-          numberOfLines={1}
-        >
+        <FitText accessibilityRole="header" style={[styles.month, { color: palette.textPrimary }]}>
           {names.monthTitle(shown.year, shown.month)}
-        </Text>
+        </FitText>
         <IconButton
           testID={`${testID}-next`}
           accessibilityLabel={t('pickDate.nextMonth')}
@@ -154,7 +161,7 @@ export function DatePicker({
         >
           <Icon name="chevron-right" size={iconSize.sm} color={palette.textSecondary} />
         </IconButton>
-      </View>
+      </Stack>
       <View style={styles.row} importantForAccessibility="no-hide-descendants">
         {names.weekdays.map((w, i) => (
           <Text key={i} style={[styles.weekday, { color: palette.textSecondary }]}>
@@ -188,7 +195,10 @@ export function DatePicker({
                 style={[
                   styles.cell,
                   isChosen && { backgroundColor: palette.actionPrimary },
-                  day === today && { borderWidth: 1, borderColor: palette.controlBoundary },
+                  day === today && {
+                    borderWidth: stroke.one,
+                    borderColor: palette.controlBoundary,
+                  },
                   !allowed && { opacity: opacity.dim },
                 ]}
               >
@@ -220,7 +230,6 @@ export function DatePicker({
 
 const styles = StyleSheet.create({
   body: { paddingHorizontal: layout.screenPadding, gap: spacing.xs },
-  nav: { flexDirection: 'row', alignItems: 'center', justifyContent: 'space-between' },
   month: { ...typography.bodyBold, flex: 1, textAlign: 'center' },
   row: { flexDirection: 'row' },
   weekday: { ...typography.caption, flex: 1, textAlign: 'center' },

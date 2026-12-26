@@ -3,7 +3,7 @@ title: Recupero e dischi
 description: Come si sceglie e si conta il recupero in un allenamento di forza in diretta, come si capisce che ne hai dimenticato uno e come Veloq sceglie i dischi per un peso.
 sidebar:
   order: 3
-translatedFrom: b6750f9dd683871969b37c635bfd57b7225698ce
+translatedFrom: 41a842b093c7701fb3b6ce5db51b98af545bc320
 claims:
   - says: A rest is off until you set one, and the menu lists a set of presets plus any stored value that is not among them.
     proof: src/features/recording/lib/strengthRest.ts#restOptions
@@ -12,12 +12,12 @@ claims:
   - says: The rest steps by a fixed number of seconds while it runs.
     proof: modules/veloqrs/rust/veloqrs/src/strength/weight.rs#step_sizes
   - says: A workout started from an old session takes the median rest between its sets, rounded to a step and held within a range.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#inferred_rest
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#inferred_rest
   - says: Lifts done in turn with a short median rest between them are brought back as a superset.
-    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#SUPERSET_REST_SECS
+    proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -59,7 +59,7 @@ Gli esercizi di una superserie o di un circuito si alternano serie per serie. Il
 
 ### Un allenamento dimenticato
 
-Se passano {{fact recording.forgottenHours}} ore dall'ultimo tra l'inizio, l'ultima serie spuntata e l'inizio di un recupero, Veloq chiede **{{label strength.recorder.forgottenTitle}}** (le doppie graffe stanno al posto dell'orario che nomina), così un allenamento lasciato acceso non registra un'intera giornata.
+Se passano {{fact recording.forgottenHours}} ore dall'ultimo tra l'inizio, l'ultima serie spuntata e l'inizio di un recupero, Veloq ferma l'allenamento in quell'ultimo momento, così un allenamento lasciato acceso non registra un'intera giornata. Si salva da solo {{fact recording.assumedSaveHours}} ore dopo quel momento, mai mentre il suo riepilogo è sullo schermo.
 
 ### L'avviso di fine recupero
 

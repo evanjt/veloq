@@ -596,7 +596,12 @@ pub(in crate::remote::protocol) fn activity_set_edit(
     let activity = activity_label(engine, &ask.activity_id);
     let held = crate::persistence::activity_edits::of(&engine.db, &ask.activity_id)
         .map_err(|error| error.to_string())?;
-    engine.set_activity_edit_fields(&ask.activity_id, ask.changed.as_deref(), &ask.edit)?;
+    engine.set_activity_edit_by(
+        &ask.activity_id,
+        ask.changed.as_deref(),
+        &ask.edit,
+        crate::persistence::activity_edits::Editor::Linked,
+    )?;
     let after = crate::persistence::activity_edits::of(&engine.db, &ask.activity_id)
         .map_err(|error| error.to_string())?
         .edited;

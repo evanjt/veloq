@@ -3,7 +3,7 @@ title: Permessi
 description: Ogni permesso che Veloq chiede al telefono, quando lo chiede, e cosa fa senza ciascuno.
 sidebar:
   order: 4
-translatedFrom: 5c148f5308cf4f5d0679137d876484fd3e098b12
+translatedFrom: cb12437316414079ad3f8146a965fc3b4d644c1f
 claims:
   - says: Veloq installs on iOS and Android versions from a floor set in the build.
     proof: app.json#deploymentTarget
@@ -11,6 +11,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -42,6 +44,17 @@ Veloq funziona su {{fact os.iosMin}} e successivi su iPhone, e su Android {{fact
 | Face ID, impronta o PIN | Face ID o Touch ID, altrimenti il codice | Impronta o PIN | Mostri la chiave di recupero, o apri Veloq con il blocco app attivo. Non viene chiesto niente su un telefono senza blocco |
 
 Un iPhone recente può anche richiedere Face ID per qualsiasi app dalla schermata Home. È il blocco del telefono stesso ed è separato dal [blocco app](../../../backup-and-privacy/app-lock/) di Veloq.
+
+## intervals.icu
+
+Questo è il permesso sul tuo account intervals.icu, non sul telefono. L'accesso con OAuth chiede la lettura di attività, benessere, calendario e impostazioni, e nient'altro.
+
+| Permesso | Quando viene chiesto | A cosa serve |
+|---|---|---|
+| Scrittura delle attività | La tua prima registrazione, o l'interruttore qui sotto | Caricare una registrazione e inviare gli abbinamenti |
+| Scrittura del calendario | Accendendo **{{label planExchange.switch}}** | Inviare le voci e le modifiche del tuo piano |
+
+I due si chiedono insieme, su un'unica pagina, con il tocco dell'interruttore stesso. Rifiutare la scrittura del calendario lascia l'interruttore spento. Rifiutare la scrittura delle attività invia le voci e tiene gli abbinamenti in Veloq. Una chiave API personale li ha già entrambi e non mostra nessuna pagina. Vedi [scambiare i piani](../../../sources/exchanging-plans/).
 
 ## Posizione
 

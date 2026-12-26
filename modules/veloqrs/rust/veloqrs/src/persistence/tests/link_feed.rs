@@ -649,7 +649,7 @@ fn the_gate_migration_is_what_the_declarations_generate() {
         let path = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join(&file);
         std::fs::write(path, super::gate_migration_sql()).expect("write the migration");
     }
-    let on_disk = include_str!("../../migrations/m20261225_200224_link_feed_gate.sql");
+    let on_disk = include_str!("../../migrations/m20261225_224252_link_feed_gate.sql");
     assert_eq!(
         on_disk,
         super::gate_migration_sql(),

@@ -295,6 +295,11 @@ data class WidgetSnapshot(
   /** The strength diagram over the last 30 days. Null on a snapshot written before the block. */
   val strength: StrengthBlock? = null,
   /**
+   * The plan from the day the file was written, eight days of it. Null on a snapshot written
+   * before schema 19, and when the plan holds nothing in those days.
+   */
+  val plan: PlanBlock? = null,
+  /**
    * One entry for every metric the summary card can show, in its picker's order, so a placement
    * composes its own hero and supporting row. Empty on a snapshot written before the list.
    */
@@ -385,6 +390,7 @@ data class WidgetSnapshot(
         dataAsOfLabel = optText(display, "dataAsOfLabel"),
         insights = parseInsights(root),
         strength = parseStrength(root),
+        plan = parsePlan(root),
         chartLabels = parseChartLabels(display),
         chartSpans = parseChartSpans(display),
         plots = parsePlots(root.optJSONObject("plots")),
@@ -524,6 +530,26 @@ data class WidgetSnapshot(
         emptyText = optText(w, "emptyText"),
         bodyLabel = optText(w, "bodyLabel"),
       )
+    }
+
+    private fun parsePlan(root: JSONObject): PlanBlock? {
+      val arr = root.optJSONObject("plan")?.optJSONArray("days") ?: return null
+      val days = ArrayList<PlanWidgetDay>(arr.length())
+      for (i in 0 until arr.length()) {
+        val d = arr.optJSONObject(i) ?: continue
+        val date = d.optString("date", "")
+        val epochDay = PlanWidget.epochDayOf(date) ?: continue
+        val entries = ArrayList<PlanWidgetEntry>()
+        d.optJSONArray("entries")?.let { list ->
+          for (j in 0 until list.length()) {
+            val e = list.optJSONObject(j) ?: continue
+            entries.add(
+              PlanWidgetEntry(e.optString("sport", ""), e.optString("name", ""), optText(e, "time")))
+          }
+        }
+        days.add(PlanWidgetDay(date, epochDay, entries, d.optInt("more", 0).coerceAtLeast(0)))
+      }
+      return if (days.isEmpty()) null else PlanBlock(days.sortedBy { it.epochDay })
     }
 
     /** A string field, or null when it is absent, JSON null or empty. */

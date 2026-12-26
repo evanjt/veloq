@@ -3,7 +3,7 @@ title: GPS e pausa automática
 description: Com que frequência o celular é consultado, quais posições o Veloq guarda, o que ele faz quando o sinal some e quando uma atividade pausa sozinha.
 sidebar:
   order: 1
-translatedFrom: 1fae2ac87c0ff122d44c019bead5f7864d3a342a
+translatedFrom: 92cd0d08883ab58c271969e4d53eb0f409b7dd02
 claims:
   - says: The three presets differ in the accuracy asked of the phone and the time between fixes, and none has a distance filter.
     proof: src/features/recording/lib/gpsConfig.ts#GPS_MODE_OPTIONS
@@ -21,10 +21,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -41,7 +41,7 @@ claims:
 
 Uma atividade com GPS é uma lista de posições, cada uma com a hora e, em geral, a precisão. Esta página explica com que frequência o Veloq pede uma posição, quais ele guarda e quando uma parada vira pausa.
 
-Você ajusta quase tudo isso em **{{label recording.settings}}**, nos grupos **{{label recording.settingsGps}}** e **{{label recording.settingsAutoPause}}**.
+Você ajusta quase tudo isso em **{{label recording.settings}}**, nos grupos **{{label recording.settingsGps}}** e **{{label recording.settingsAutoPause}}**. O filtro de precisão, o atraso da pausa automática e os limites de velocidade ficam atrás de uma linha no fim da página, **{{label recording.fineTuning}}**, que mostra **{{label recording.fineTuningDefault}}** até você mudar um deles.
 
 ## Com que frequência o celular é consultado
 
@@ -84,7 +84,7 @@ A distância é a soma dos trechos em linha reta entre as posições guardadas. 
 
 O Veloq fica de olho em lacunas nas posições.
 
-- **Uma atividade que não teve nenhuma posição desde o início** mostra um aviso depois de {{fact recording.gpsWarningSeconds}} s e um alerta depois de {{fact recording.gpsAlertSeconds}} s. O alerta oferece **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}** e uma ação que ataca a causa: abrir os ajustes do celular, ligar a localização ou permitir a localização precisa. Ele diz a causa quando a conhece: localização desligada no celular, ou só localização aproximada concedida. Quando a permissão é aproximada, esse alerta aparece logo no início, e o posterior não se repete.
+- **Uma atividade que não teve nenhuma posição desde o início** mostra um aviso depois de {{fact recording.gpsWarningSeconds}} s, e depois de {{fact recording.gpsAlertSeconds}} s o aviso ganha botões: **{{label recording.gpsAlertStop}}** e uma ação que ataca a causa: abrir os ajustes do celular, ligar a localização ou permitir a localização precisa. Ele diz a causa quando a conhece: localização desligada no celular, ou só localização aproximada concedida. Ele fica no topo da tela de gravação e nunca a cobre, então a atividade continua à vista e **{{label recording.controls.pause}}** continua à mão. Feche-o para seguir sem GPS. Quando a permissão é aproximada, esse aviso aparece logo no início, e o posterior não se repete.
 - **Um sinal perdido mais adiante na atividade** mostra o aviso depois de {{fact recording.gpsWarningSeconds}} s sem posição, e nenhum alerta. O aviso some quando uma posição volta.
 
 Uma permissão de localização recusada pausa a atividade. Com permissão aproximada, toda posição é descartada, porque a localização aproximada é grosseira demais para desenhar um trajeto. No Android o app pode ligar a localização ou melhorar a permissão por dentro. No iOS ele só consegue abrir os Ajustes do sistema.
@@ -97,7 +97,7 @@ A pausa automática vem ligada por padrão e só funciona em atividades com GPS.
 
 ### O que conta como parada
 
-A velocidade de parada depende da família do esporte. Você pode mudá-la em **{{label recording.settingsAutoPauseThreshold}}**, de {{fact recording.autoPauseSpeedBoundsKmh.min}} a {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h.
+A velocidade de parada depende da família do esporte. Abra **{{label recording.fineTuning}}** e mude-a em **{{label recording.settingsAutoPauseThreshold}}**, de {{fact recording.autoPauseSpeedBoundsKmh.min}} a {{fact recording.autoPauseSpeedBoundsKmh.max}} km/h.
 
 | Família de esporte | Velocidade de parada |
 |---|---|

@@ -32,6 +32,8 @@ pub struct SectionDetectionProgress {
     /// regroup writes its route history under the key the apply files the run
     /// by.
     pub(crate) run_key: String,
+    /// Where the run's time went, written with its history row.
+    phases: Arc<std::sync::Mutex<Vec<(&'static str, u64)>>>,
 }
 
 impl SectionDetectionProgress {
@@ -46,7 +48,20 @@ impl SectionDetectionProgress {
             checkpoints_sealed: Arc::new(AtomicBool::new(false)),
             started_at: crate::persistence::attempts::now_ms(),
             run_key: job_runs::RunKey::mint().as_str().to_owned(),
+            phases: Arc::new(std::sync::Mutex::new(Vec::new())),
         }
+    }
+
+    /// Note how long a phase of the run took, a token from `PHASE_TOKENS`.
+    pub(crate) fn note_phase(&self, phase: &'static str, millis: u128) {
+        let mut held = self.phases.lock_recover();
+        held.retain(|(noted, _)| *noted != phase);
+        held.push((phase, u64::try_from(millis).unwrap_or(u64::MAX)));
+    }
+
+    /// The phases noted so far.
+    pub(crate) fn phases(&self) -> Vec<(&'static str, u64)> {
+        self.phases.lock_recover().clone()
     }
 
     /// Stop this run's checkpoints from reaching the evidence row.

@@ -44,7 +44,13 @@ if (selected.length === 0 || selected.length < new Set(wanted).size) {
 
 // The allowlist describes this repository. A `--root` fixture is another tree, so
 // the rules judge only the entries passed for it.
-const allow = new Map(values('--allow').map((path) => [path, 'passed on the command line']));
+// A finished module waits here for the screen that will draw it. The rule refuses an entry once
+// something imports the module, so the entry cannot outlive its wait.
+const OWNED_ELSEWHERE = new Map([]);
+const allow = new Map([
+  ...(process.argv.includes('--root') ? [] : OWNED_ELSEWHERE),
+  ...values('--allow').map((path) => [path, 'passed on the command line']),
+]);
 
 const sources = readGraph(root);
 refuseEmptyListing(sources, 'Import graph guard');

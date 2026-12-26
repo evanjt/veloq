@@ -35,7 +35,10 @@ import {
   holdRecordingOnSignOut,
   resumeHeldRecordingForAthlete,
 } from '@/features/recording/lib/holdRecordingOnSignOut';
-import { promptInterruptedRecording } from '@/features/recording/lib/interruptedRecording';
+import {
+  getInterruptedOffer,
+  promptInterruptedRecording,
+} from '@/features/recording/lib/interruptedRecording';
 import { resumeRecordingBackup } from '@/features/recording/lib/restoreRecordingBackup';
 import { sessionReturnRoute } from '@/features/recording/lib/sessionReturnRoute';
 
@@ -1535,7 +1538,7 @@ describe('reviewSaveHeldRide', () => {
     it('is not offered at launch, and the backup goes', async () => {
       await killAfterLibraryWrite();
       await promptInterruptedRecording();
-      expect(Alert.alert).not.toHaveBeenCalled();
+      expect(getInterruptedOffer()).toBeNull();
       expect(await loadRecordingBackup()).toBeNull();
     });
 
@@ -1563,7 +1566,7 @@ describe('reviewSaveHeldRide', () => {
       await killAfterLibraryWrite();
       mockLibraryUnreadable = true;
       await promptInterruptedRecording();
-      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      expect(getInterruptedOffer()).not.toBeNull();
       expect(await loadRecordingBackup()).not.toBeNull();
     });
 
@@ -1614,7 +1617,7 @@ describe('reviewSaveHeldRide', () => {
       await killAfterLibraryWrite(START - 3_600_000);
       libraryRow(START + 1000, 'manual');
       await promptInterruptedRecording();
-      expect(Alert.alert).toHaveBeenCalledTimes(1);
+      expect(getInterruptedOffer()).not.toBeNull();
       expect(await resumeRecordingBackup()).toBe('/recording/review');
     });
   });

@@ -108,9 +108,7 @@ function RunRow({
     // An import item's id is the import run's own, and its entries screen needs a filter.
     const filter = role === FfiRunRole.Failed || role === FfiRunRole.Skipped ? 'refused' : 'new';
     onPress = () =>
-      navigateTo(
-        routeFromData({ pathname: '/import-entries', params: { runId: row.id, filter } })
-      );
+      navigateTo(routeFromData({ pathname: '/import-entries', params: { runId: row.id, filter } }));
   } else if (opens !== undefined) {
     if (thing === FfiRunThing.Activity) {
       onPress = () => openDetail({ kind: 'activity', id: opens, params: {} });

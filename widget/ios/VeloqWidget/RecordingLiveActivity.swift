@@ -274,6 +274,11 @@ private struct RecordingLockScreenView: View {
               .widgetFont(.label, weight: .semibold)
               .foregroundStyle(WidgetTheme.Record.foreground)
           }
+          if !state.isEnded, let step = state.step {
+            Text(step)
+              .widgetFont(.label)
+              .foregroundStyle(RecordingCardStyle.secondaryText)
+          }
           if state.isEnded, let ended = state.endedLabel {
             Text(ended)
               .widgetFont(.label, weight: .semibold)

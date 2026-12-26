@@ -312,6 +312,18 @@ pub(super) const CHANGES: &[Method] = &[
         run: Run::Write(activity_stop_ready_many),
     },
     Method {
+        name: "jobs.command",
+        doc: "Takes one control on one background job, from the controls its row in `status.jobsList` offers: pause, resume, runNow, cancelRun, catchUpFaster or retryFailed. Answers whether it was done and, when not, the reason the row gives for a control it does not offer or cannot take now. It sets a flag or starts a thread and answers at once. Needs the edit scope.",
+        params: "FfiLinkJobCommandAsk",
+        result: "FfiLinkJobCommandAnswer",
+        read: None,
+        scope: Scope::Edit,
+        run: Run::Spool(
+            jobs_command,
+            Logging::NotLogged("the command logs its own line once a job has taken it"),
+        ),
+    },
+    Method {
         name: "detection.settings",
         doc: "The section and route detection settings.",
         params: "FfiLinkNoAsk",

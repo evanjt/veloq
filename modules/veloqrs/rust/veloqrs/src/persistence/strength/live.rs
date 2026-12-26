@@ -230,6 +230,7 @@ impl PersistentEngine {
                         line_id: None,
                         heart_rate: Vec::new(),
                         notes: Vec::new(),
+                        next_set_key: 0,
                     },
                     id,
                     now,
@@ -267,6 +268,7 @@ impl PersistentEngine {
                 settled = Some(self.settle_ended_in_txn(live, now, context, &mut written)?);
             }
             session.begin(now);
+            session.key_sets();
             self.save_strength_session(&session)?;
             crate::persistence::strength_sessions::stamp_account(
                 &self.db,
@@ -282,13 +284,13 @@ impl PersistentEngine {
             }
             return started?;
         }
-        if let Some(crate::strength::recording::Settled::Saved { entry, line_id }) = settled {
+        if let Some(crate::strength::recording::Settled::Saved { entry, plan }) = settled {
             self.live_undo()
                 .settled
                 .push(crate::strength::recording::SettledLift {
                     entry: *entry,
                     file: written,
-                    line_id,
+                    plan,
                 });
         }
         started?
@@ -333,6 +335,7 @@ impl PersistentEngine {
                 line_id: None,
                 heart_rate: Vec::new(),
                 notes: Vec::new(),
+                next_set_key: 0,
             },
             id,
             now,
@@ -429,6 +432,7 @@ impl PersistentEngine {
             line_id,
             heart_rate: Vec::new(),
             notes,
+            next_set_key: 0,
         };
         session.settle_position();
         Ok(session)
@@ -487,6 +491,7 @@ impl PersistentEngine {
             line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
+            next_set_key: 0,
         };
         session.settle_position();
         Ok(Some(session))
@@ -507,6 +512,7 @@ impl PersistentEngine {
             let Some(mut session) = self.live_strength_session()? else {
                 return Ok(Err(LiveError::NoLiveSession));
             };
+            let before = session.clone();
             let mut prefilled_days_ago = None;
             let mut carried_to = Vec::new();
             if *edit == LiveEdit::Undo {
@@ -540,6 +546,7 @@ impl PersistentEngine {
                         vec![crate::persistence::strength_sessions::SessionSet::default()];
                 }
                 session.settle_position();
+                session.key_sets();
             }
             self.save_strength_session(&session)?;
             if let LiveEdit::Stop { .. } | LiveEdit::Resume = edit {
@@ -549,7 +556,9 @@ impl PersistentEngine {
                     session.ended_at.is_some(),
                 )?;
             }
-            crate::persistence::strength::watch_link::note_phone_change(&self.db, &session)?;
+            crate::persistence::strength::watch_link::note_phone_change(
+                &self.db, &before, &session,
+            )?;
             Ok(Ok(LiveOutcome {
                 session,
                 prefilled_days_ago,
@@ -725,6 +734,7 @@ mod tests {
             line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
+            next_set_key: 0,
         };
         session.settle_position();
         session

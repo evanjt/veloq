@@ -3,7 +3,7 @@ title: ウィジェットとショートカット
 description: ホーム画面のウィジェット、その鮮度、そしてアプリの外から記録の準備ができた状態で Veloq を開く方法。
 sidebar:
   order: 6
-translatedFrom: 2559180ae8b7f2aecb786108e1c7fe9743e37e89
+translatedFrom: dc940169f3ba9c1e62f4959bd3d53a6092cc527c
 claims:
   - says: Every one-tap way into recording opens the record screen idle, so a tap in a pocket does not start a recording.
     proof: src/features/recording/lib/armCountdown.ts
@@ -19,9 +19,15 @@ claims:
     proof: modules/veloqrs/android/src/main/java/com/veloq/WidgetDataRefreshWorker.kt
   - says: Signed out or in the demo, a widget shows sample data marked as the demo.
     proof: src/features/home/lib/widgetSnapshot.ts
+  - says: The Plan widget picks its days by the phone's date, so it moves on at midnight without the app, and each row opens Plan on that day.
+    proof: widget/android/java/PlanWidgetModel.kt#dayUrl
+  - says: A note, and an illness or injury mark a source sent, never reach the Plan widget.
+    proof: modules/veloqrs/rust/veloqrs/src/widget_snapshot/plan.rs#shown
+  - says: A plan change asks for a widget refresh.
+    proof: src/features/home/hooks/usePlanWidgetRewrite.ts#scheduleWidgetSnapshot
 ---
 
-Veloq には 4 種類のホーム画面ウィジェットと、記録の準備ができた状態でアプリを開くいくつかの方法があります。すべて端末の中で完結し、サーバーには何も送られません。
+Veloq には 5 種類のホーム画面ウィジェットと、記録の準備ができた状態でアプリを開くいくつかの方法があります。すべて端末の中で完結し、サーバーには何も送られません。
 
 ## ウィジェット
 
@@ -29,6 +35,7 @@ Veloq には 4 種類のホーム画面ウィジェットと、記録の準備�
 - **最新のアクティビティ**：直近のアクティビティ、同じルートでの比較、記録があればその情報。
 - **インサイト**：上位のインサイトで、種類は選べます。
 - **ストレングス**：過去 30 日分の身体図。
+- **計画**：今日の予定と、中サイズのウィジェットでは次の 2 日間も。下をご覧ください。
 
 Android ではどのウィジェットもサイズを変えられ、サマリーとインサイトには設定画面があって、補助の数値を最大 4 つまで選べます。サマリーの設定画面では、疲労の線を出すかどうかも選べます。iPhone のウィジェットはホーム画面だけで、ロック画面にはありません。数値やインサイトの種類を選ぶには iOS 17 が必要で、それより古い iPhone では固定のセットが表示されます。
 
@@ -44,9 +51,19 @@ Android ではどのウィジェットもサイズを変えられ、サマリー
 
 グラフが描くのは主要な数値だけです。疲労の線は初期状態ではオフなので、同じグラフには入りません。オンにするには、アプリのサマリーカード設定の **Show fatigue line** を使うか、Android ならウィジェット自身の設定画面、iPhone なら編集画面の選択肢を使います。すると疲労には名前、数値、限界線つきの専用グラフが付きます。小や中のウィジェットでは、最後の補助の数値の場所を使います。ボックスが小さすぎて両方入らないときは、疲労は数値だけになります。
 
+フィットネスのソースがないときは、ウィジェットは週の時間を先頭に、続いて週のアクティビティと体重を表示し、グラフは描きません。ウィジェットの設定画面の主要な数値の選択には、フィットネス、フォーム、HRV と並んで週も出て、そのどれかに設定したウィジェットはそのまま残ります。
+
 グラフの目盛りはゼロから始まりません。表示した日の最小値から最大値までを丸めた範囲で、幅は 10 ポイントより狭くなりません。限界線は 2 本とも表示され、線の下に塗りつぶしはありません。そのため、安定した 1 か月でも急な変化に見えることがあります。限界線と、言葉で書かれた変化を読んでください。 <!-- figure: LOAD_PLOT_SPAN in home/lib/plotScale.ts -->
 
 ウィジェットは同期のたびに更新されます。Android ではそれに加えて、ネットワークとバッテリーに余裕があるとき 6 時間ごとに更新され、バックグラウンドの Garmin チェックをオンにしていれば、同じ処理の中でそれが先に走ります。iPhone は約 4 時間ごとに再読み込みしますが、いつ行うかは iOS が決めます。更新なしで 1 日を過ぎると、どちらでも経過時間の行がアンバー色になります。サインアウト中やデモでは、ウィジェットはデモと明記したサンプルの数値を表示します。
+
+### 計画が表示するもの
+
+計画は、スクロールなしでホーム画面に置いた、あなたの 1 週間です。小は今日の最初のエントリーと、その日にほかに予定があればその数を表示します。中は今日、明日、あさってを 1 日 1 行で表示します。何もない日はそう表示され、どちらの場合も行の位置は変わりません。
+
+ウィジェットは、これからの 1 週間をスマホに保存し、スマホ自身の日付で今日を選ぶので、Veloq を開かなくても、午前 0 時に切り替わります。行をタップすると、計画がその日で開きます。
+
+レース、セッション、自分で入れた休みは表示されます。メモは表示されず、接続したソースが送った病気やけがの印も表示されません。ホーム画面は誰でもちらっと見られるからです。これからの 1 週間に何も予定がないとき、または Veloq がまだ計画を書き込んでいないときは、ウィジェットが Veloq を開くよう案内します。サインアウトやライブラリの削除で、ウィジェットは空になります。
 
 ## 外から記録を始める
 

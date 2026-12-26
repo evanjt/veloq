@@ -5,9 +5,10 @@
 //
 // - A dialog raiser (`inform`, `confirmAction`, `chooseAction`) called inside a
 //   `useEffect` or `useLayoutEffect` body, which runs on mount and on a change
-//   the athlete never made. A file whose effect raises one for a screen the
-//   athlete opened is listed in `scripts/baselines/unprompted-dialog-baseline.json`
-//   with the reason. A listed file with no such call is stale, and a listing with
+//   the athlete never made. A call through a function named in the same file,
+//   or through a ref holding one, counts as the effect's own. A file whose
+//   effect raises one for a screen the athlete opened is listed in
+//   `scripts/baselines/unprompted-dialog-baseline.json` with the reason. A listed file with no such call is stale, and a listing with
 //   no reason fails.
 // - A background module (launch restore, a linked browser's request, sign-out
 //   cleanup) importing the dialog module at all. Those post to the panel through
@@ -76,6 +77,85 @@ function effectBodies(text) {
   return bodies;
 }
 
+/** Text from `start` to the first `;` outside any bracket, or to where the enclosing block closes. */
+function statementFrom(text, start) {
+  let depth = 0;
+  let i = start;
+  while (i < text.length) {
+    const c = text[i];
+    if (c === '(' || c === '[' || c === '{') depth += 1;
+    else if (c === ')' || c === ']' || c === '}') {
+      if (depth === 0) break;
+      depth -= 1;
+      if (depth === 0 && c === '}' && text.slice(start, i).trimStart().startsWith('function'))
+        return text.slice(start, i + 1);
+    } else if (c === ';' && depth === 0) break;
+    i += 1;
+  }
+  return text.slice(start, i);
+}
+
+const FUNCTION_DECL = /\bfunction\s+([A-Za-z_$][\w$]*)\s*\(/g;
+const CONST_DECL = /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=/g;
+const REF_INIT =
+  /\b(?:const|let|var)\s+([A-Za-z_$][\w$]*)\s*=\s*useRef\s*(?:<[^>]*>)?\s*\(\s*([A-Za-z_$][\w$]*)\s*\)/g;
+const REF_ASSIGN = /\b([A-Za-z_$][\w$]*)\.current\s*=\s*([A-Za-z_$][\w$]*)\b/g;
+
+/** Each function the file names, by its name, with the text of its definition. */
+function namedFunctions(text) {
+  const defs = new Map();
+  FUNCTION_DECL.lastIndex = 0;
+  for (let m = FUNCTION_DECL.exec(text); m; m = FUNCTION_DECL.exec(text)) {
+    defs.set(m[1], (defs.get(m[1]) ?? '') + statementFrom(text, m.index));
+  }
+  CONST_DECL.lastIndex = 0;
+  for (let m = CONST_DECL.exec(text); m; m = CONST_DECL.exec(text)) {
+    defs.set(m[1], (defs.get(m[1]) ?? '') + statementFrom(text, m.index + m[0].length));
+  }
+  return defs;
+}
+
+const escapeName = (name) => name.replace(/[$]/g, '\\$');
+const callOf = (name) => new RegExp(`(?<![\\w$.])${escapeName(name)}\\s*(?:\\?\\.)?\\(`);
+const refCallOf = (name) =>
+  new RegExp(`(?<![\\w$.])${escapeName(name)}\\.current\\s*(?:\\?\\.)?\\(`);
+
+/**
+ * Whether an effect raises a dialog itself, or through a function or a ref the file names. A name
+ * raises when its definition calls a raiser or another name that does, so the walk runs until no
+ * new name is found.
+ */
+function effectRaises(text) {
+  const bodies = effectBodies(text);
+  if (bodies.length === 0) return false;
+  const defs = namedFunctions(text);
+  const raisingNames = new Set();
+  const raisingRefs = new Set();
+  const reaches = (body) =>
+    RAISER.test(body) ||
+    [...raisingNames].some((name) => callOf(name).test(body)) ||
+    [...raisingRefs].some((name) => refCallOf(name).test(body));
+  for (let grew = true; grew;) {
+    grew = false;
+    for (const [name, def] of defs) {
+      if (!raisingNames.has(name) && reaches(def)) {
+        raisingNames.add(name);
+        grew = true;
+      }
+    }
+    for (const pattern of [REF_INIT, REF_ASSIGN]) {
+      pattern.lastIndex = 0;
+      for (let m = pattern.exec(text); m; m = pattern.exec(text)) {
+        if (raisingNames.has(m[2]) && !raisingRefs.has(m[1])) {
+          raisingRefs.add(m[1]);
+          grew = true;
+        }
+      }
+    }
+  }
+  return bodies.some(reaches);
+}
+
 const tree = treeView(ROOT, [relative(ROOT, SRC)]);
 const raising = new Set();
 const background = [];
@@ -88,7 +168,7 @@ for (const file of tree.files(
   const text = tree.text(file);
   if (!DIALOG_IMPORT.test(text)) continue;
   if (BACKGROUND.includes(rel)) background.push(rel);
-  if (effectBodies(blanked(text)).some((body) => RAISER.test(body))) raising.add(rel);
+  if (effectRaises(blanked(text))) raising.add(rel);
 }
 
 const baseline = JSON.parse(readFileSync(BASELINE_FILE, 'utf8'));

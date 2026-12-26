@@ -19,8 +19,8 @@ jest.mock('@/shared/app/MapSheetCards', () => ({
   useOpenDetail: () => mockOpenDetail,
 }));
 jest.mock('@/features/routes', () => ({
-  ...jest.requireActual('@/features/routes/lib/sectionLedger'),
-  ...jest.requireActual('@/features/routes/lib/routeChangeCopy'),
+  ...jest.requireActual('@/shared/ledger/sectionLedger'),
+  ...jest.requireActual('@/shared/ledger/routeChangeCopy'),
   RoutePerformanceSection: () => null,
   DataRangeFooter: () => null,
 }));

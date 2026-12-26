@@ -52,7 +52,7 @@ function renderControls(handlers: Partial<React.ComponentProps<typeof ActivityMa
     <SafeAreaProvider initialMetrics={METRICS}>
       <HeaderHeightContext.Provider value={HEADER_BOTTOM}>
         <ActivityMapControls
-          style={{ drawn: 'light', satelliteAvailable: true, onChoose: jest.fn() }}
+          styleChoice={{ drawn: 'light', satelliteAvailable: true, onChoose: jest.fn() }}
           hasGradientData={true}
           gradientActive={false}
           onToggleGradient={jest.fn()}
@@ -107,7 +107,7 @@ describe('the activity map control column', () => {
           <SafeAreaProvider initialMetrics={METRICS}>
             <HeaderHeightContext.Provider value={HEADER_BOTTOM}>
               <ActivityMapControls
-                style={{ drawn: 'light', satelliteAvailable: true, onChoose: jest.fn() }}
+                styleChoice={{ drawn: 'light', satelliteAvailable: true, onChoose: jest.fn() }}
                 hasGradientData={false}
                 gradientActive={false}
                 onToggleGradient={jest.fn()}
@@ -175,17 +175,18 @@ describe('the activity map control column', () => {
     expect(screen.queryByTestId('activity-map-layers-menu')).toBeNull();
   });
 
-  it.each([
-    ['activity-map-3d-toggle', 'onToggle3D'],
-  ] as const)('activates the %s menu row', async (control, handlerName) => {
-    const handler = jest.fn();
-    await renderControls({ [handlerName]: handler });
+  it.each([['activity-map-3d-toggle', 'onToggle3D']] as const)(
+    'activates the %s menu row',
+    async (control, handlerName) => {
+      const handler = jest.fn();
+      await renderControls({ [handlerName]: handler });
 
-    await fireEvent.press(screen.getByTestId('activity-map-layers'));
-    await fireEvent.press(screen.getByTestId(control));
-    expect(handler).toHaveBeenCalledTimes(1);
-    expect(screen.queryByTestId('activity-map-layers-menu')).toBeNull();
-  });
+      await fireEvent.press(screen.getByTestId('activity-map-layers'));
+      await fireEvent.press(screen.getByTestId(control));
+      expect(handler).toHaveBeenCalledTimes(1);
+      expect(screen.queryByTestId('activity-map-layers-menu')).toBeNull();
+    }
+  );
 
   it.each([
     ['activity-map-fullscreen', 'onOpenFullscreen'],

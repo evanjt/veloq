@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useEffect, useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Stack as RouterStack } from 'expo-router';
 import { useTranslation } from 'react-i18next';
@@ -7,6 +7,7 @@ import type { TFunction } from 'i18next';
 import {
   FfiJobCommandOutcome_Tags,
   FfiJobControl,
+  FfiJobNeeds,
   FfiJobSource,
   FfiJobState,
   FfiJobWait_Tags,
@@ -41,7 +42,10 @@ import {
   formatFullDate,
 } from '@/shared/format/format';
 import { formatPercent } from '@/shared/format/number';
+import { garminAutoSwapStoppedNotice } from '@/features/activity/light';
 import { formatPullMonth } from '@/shared/net/garminPullKey';
+import { getSetting } from '@/shared/storage';
+import { GARMIN_SETTING_KEYS } from '../lib/garmin/garminConnector';
 import { holdKey } from '@/shared/format/downloadHold';
 import { confirmAction } from '@/shared/ui/dialog';
 import { colors, darkColors, layout, spacing, typography } from '@/theme';
@@ -51,6 +55,7 @@ import { JOB_ERROR_REASONS, jobErrorToken } from '../lib/jobErrorReasons';
 import { quarantineLossText } from '../lib/backup/quarantineNotice';
 import { sendOwedAgain } from '../lib/autobackup/autoBackup';
 import { runEndLine, runLeftLine } from '../lib/runEnd';
+import { runPartLine } from '../lib/runPart';
 import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { destinationNames } from '../lib/backup/destinationNames';
 import { JobControls } from './JobControls';
@@ -202,15 +207,22 @@ function Limits({ detail, waitShown }: { detail: FfiJobDetail; waitShown: boolea
   );
 }
 
-/** The errors still standing, a row a reason with its count, each opening the activities it affects. */
+/**
+ * The errors still standing, a row a reason with its count, each opening the
+ * activities it affects, and at the foot the activities left alone, which open
+ * their own list.
+ */
 export function BackgroundJobErrors({
   job,
   failures,
+  leftAlone = 0,
 }: {
   job: string;
   failures: FfiJobDetail['failures'];
+  leftAlone?: number;
 }) {
   const { t } = useTranslation();
+  const leftAloneLine = t('backgroundJobs.errors.leftAlone', { count: leftAlone });
   return (
     <View testID="background-job-errors">
       <SectionTitle level="group">{t('backgroundJobs.errors.title')}</SectionTitle>
@@ -241,6 +253,23 @@ export function BackgroundJobErrors({
                 </Row>
               );
             })}
+          {leftAlone > 0 ? (
+            <Row
+              testID="background-job-left-alone"
+              behaviour="navigate"
+              accessibilityLabel={leftAloneLine}
+              onPress={() =>
+                navigateTo(
+                  routeFromData({
+                    pathname: '/background-jobs/[job]/left-alone',
+                    params: { job },
+                  })
+                )
+              }
+            >
+              <Text style={styles.value}>{leftAloneLine}</Text>
+            </Row>
+          ) : null}
         </RowGroup>
       </SettingsCard>
     </View>
@@ -433,6 +462,7 @@ function RunRow({
 
   const left = runLeftLine(t, entry.run.left);
   const ended = [runEndLine(t, entry.run.endedBecause), left].filter(Boolean).join(' · ');
+  const partLine = runPartLine(t, entry.run);
 
   return (
     <Row
@@ -452,6 +482,11 @@ function RunRow({
     >
       <View style={styles.rowText}>
         <Text style={[styles.detail, secondary]}>{runLine(t, units, entry.run, job)}</Text>
+        {partLine !== null ? (
+          <Text style={[styles.detail, secondary]} testID={`${id}-part`}>
+            {partLine}
+          </Text>
+        ) : null}
         <Text style={[styles.detail, secondary]} testID={`${id}-end`}>
           {ended}
         </Text>
@@ -498,8 +533,20 @@ function Facts({ job, detail }: { job: string; detail: FfiJobDetail }) {
   const { t, i18n } = useTranslation();
   const { isDark } = useTheme();
   const secondary = { color: (isDark ? darkColors : colors).textSecondary };
-  const { row, owedBytes, garminPull, routeMatchingOff, limits } = detail;
+  const { row, owedBytes, garminPull, routeMatchingOff } = detail;
   const garminShown = useGarminAccountShown();
+  const swapStopped = job === 'garminSwap' && row.needs === FfiJobNeeds.SwapStopped;
+  const [stopToken, setStopToken] = useState('');
+  useEffect(() => {
+    if (!swapStopped) return undefined;
+    let live = true;
+    void getSetting(GARMIN_SETTING_KEYS.autoSwapStopped).then((token) => {
+      if (live) setStopToken(token ?? '');
+    });
+    return () => {
+      live = false;
+    };
+  }, [swapStopped]);
 
   const wait = pageWaitLine(t, detail);
   const owed =
@@ -533,6 +580,10 @@ function Facts({ job, detail }: { job: string; detail: FfiJobDetail }) {
     ['background-job-wait', wait],
     ['background-job-owed', owed],
     ['background-job-garmin-pull', pull],
+    [
+      'background-job-swap-stopped',
+      swapStopped && stopToken !== '' ? t(garminAutoSwapStoppedNotice(stopToken).key) : null,
+    ],
     ['background-job-route-off', routeOff ? t('settings.elevationBackfillSwitchedOff') : null],
     ['background-job-explainer', explainer ? t('settings.elevationBackfillExplainer') : null],
   ];
@@ -701,8 +752,8 @@ export function BackgroundJobPage({ job }: { job: string }) {
         {showLimits && detail ? (
           <Limits detail={detail} waitShown={pageWaitLine(t, detail) !== null} />
         ) : null}
-        {detail && detail.failures.length > 0 ? (
-          <BackgroundJobErrors job={job} failures={detail.failures} />
+        {detail && (detail.failures.length > 0 || detail.leftAlone > 0) ? (
+          <BackgroundJobErrors job={job} failures={detail.failures} leftAlone={detail.leftAlone} />
         ) : null}
         {detail && (detail.runs.length > 0 || detail.rebuilds.length > 0) ? (
           <View testID="background-job-runs">

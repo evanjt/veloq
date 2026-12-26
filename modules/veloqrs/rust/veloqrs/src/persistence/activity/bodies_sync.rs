@@ -329,6 +329,7 @@ impl PersistentEngine {
                 }
             }
             let answer = inside(&self.db)?;
+            super::super::plan_pairs::claim_returned(&self.db)?;
             crate::persistence::commit_write_txn(&self.db)?;
             Ok(answer)
         })();
@@ -562,6 +563,7 @@ impl PersistentEngine {
             }
             drop(body);
             drop(invalidate);
+            super::super::plan_pairs::claim_returned(&self.db)?;
             super::super::activity_held_back::add_to_last_download(&self.db, newly_held_back)?;
             let written: Vec<bool> = keeps_body.iter().map(|keeps| !keeps).collect();
             metrics = std::mem::take(&mut metrics)

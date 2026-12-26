@@ -11,7 +11,7 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { act, fireEvent, render, renderHook } from '@testing-library/react-native';
-import { FfiMapEmptyReason_Tags, type FfiMapEmptyReason } from 'veloqrs';
+import { activities, FfiMapEmptyReason_Tags, type FfiMapEmptyReason } from 'veloqrs';
 
 import { MapEmptyState, MAP_EMPTY_STATE_TEST_ID } from '@/features/maps/components/MapEmptyState';
 import { useTrackFetchNotice } from '@/features/routes/lib/trackFetchNotice';
@@ -108,6 +108,13 @@ describe('the floating pill with an action and a close', () => {
 });
 
 describe('the missing-tracks notice', () => {
+  // The notice reads the engine on mount; a failed read leaves the held list as the test set it.
+  beforeEach(() => {
+    (activities.getGivenUpTracks as jest.Mock).mockImplementation(() => {
+      throw new Error('engine read failed');
+    });
+  });
+
   it('takes no place in the top slot and leaves screens their top inset', async () => {
     useTrackFetchNotice.setState({ failedIds: ['a', 'b'], failedCount: 2, dismissed: false });
     const wrapper = ({ children }: { children: React.ReactNode }) => (

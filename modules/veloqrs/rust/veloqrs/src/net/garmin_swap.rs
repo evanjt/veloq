@@ -180,6 +180,24 @@ pub(crate) trait SwapLink {
     fn remembered(&self, id: &str) -> Option<String>;
     /// Keep what a check found. An empty value forgets it.
     fn remember(&self, id: &str, value: &str);
+    /// The finished lift the phone recorded for the activity and how many
+    /// corrections its Garmin copy lacks, `None` for an activity with no such
+    /// lift. Reads no network.
+    fn phone_lift(&self, _id: &str) -> Option<PhoneLift> {
+        None
+    }
+    /// The Garmin copy of the lift holds the sets built at `revision`.
+    fn settle_garmin_owed(&self, _id: &str, _revision: i64) {}
+    /// The Garmin copy no longer holds the phone's sets: an undo put the
+    /// earlier file back.
+    fn owe_garmin(&self, _id: &str) {}
+}
+
+/// The lift the phone recorded, and what its Garmin copy still lacks.
+pub(crate) struct PhoneLift {
+    pub session: crate::fit::strength::StrengthSession,
+    /// Corrections the Garmin copy lacks, the revision a send settles.
+    pub owed: i64,
 }
 
 /// Asks intervals.icu for the id it knows an activity by, and the inner link
@@ -235,6 +253,15 @@ impl SwapLink for Named<'_> {
     }
     fn remember(&self, id: &str, value: &str) {
         self.0.remember(id, value)
+    }
+    fn phone_lift(&self, id: &str) -> Option<PhoneLift> {
+        self.0.phone_lift(id)
+    }
+    fn settle_garmin_owed(&self, id: &str, revision: i64) {
+        self.0.settle_garmin_owed(id, revision)
+    }
+    fn owe_garmin(&self, id: &str) {
+        self.0.owe_garmin(id)
     }
 }
 
@@ -397,6 +424,55 @@ impl SwapLink for Live {
             crate::persistence::with_persistent_engine_for(install, |e| e.set_setting(&key, value));
         if !matches!(written, Some(Ok(()))) {
             log::warn!("veloqrs: [garmin] a check result did not store");
+        }
+    }
+
+    fn phone_lift(&self, id: &str) -> Option<PhoneLift> {
+        crate::error::with_reader(|conn| {
+            let key = crate::persistence::ride_sources::intervals_holder(conn, id)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| id.to_string());
+            let session =
+                crate::persistence::strength_sessions::finished_session_claiming(conn, &key)
+                    .ok()
+                    .flatten()?;
+            let unit = crate::persistence::strength_sessions::athlete_weight_unit_on(conn).ok()?;
+            let owed = crate::persistence::lift_pairing::garmin_owed_of(conn, &key).ok()?;
+            Some(PhoneLift {
+                session: session.fit_session(unit),
+                owed,
+            })
+        })
+        .ok()
+        .flatten()
+    }
+
+    fn settle_garmin_owed(&self, id: &str, revision: i64) {
+        let install = crate::persistence::engine_install();
+        let settled = crate::persistence::with_persistent_engine_for(install, |engine| {
+            let key = crate::persistence::ride_sources::intervals_holder(&engine.db, id)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| id.to_string());
+            crate::persistence::lift_pairing::settle_garmin_owed(&engine.db, &key, revision)
+        });
+        if !matches!(settled, Some(Ok(_))) {
+            log::warn!("veloqrs: [garmin] the owed state of a lift did not settle");
+        }
+    }
+
+    fn owe_garmin(&self, id: &str) {
+        let install = crate::persistence::engine_install();
+        let owed = crate::persistence::with_persistent_engine_for(install, |engine| {
+            let key = crate::persistence::ride_sources::intervals_holder(&engine.db, id)
+                .ok()
+                .flatten()
+                .unwrap_or_else(|| id.to_string());
+            crate::persistence::lift_pairing::mark_garmin_owed(&engine.db, &key)
+        });
+        if !matches!(owed, Some(Ok(()))) {
+            log::warn!("veloqrs: [garmin] the owed state of a lift did not store");
         }
     }
 }
@@ -957,6 +1033,10 @@ pub(crate) fn undo(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
     forget_comparison(link, id);
     if result.outcome == FfiSwapOutcome::Restored {
         let _ = std::fs::remove_file(&kept);
+        // A lift's sets were in the file just replaced: they are owed again.
+        if link.phone_lift(id).is_some() {
+            link.owe_garmin(id);
+        }
         link.keep_served(id, &earlier);
         link.reread(id);
     }
@@ -972,6 +1052,8 @@ pub(crate) enum SwapHow {
     Asked,
     /// The athlete put the earlier file back.
     Undo,
+    /// The athlete sent the Garmin copy of a lift the phone's sets.
+    Update,
 }
 
 impl SwapHow {
@@ -980,6 +1062,7 @@ impl SwapHow {
             Self::Automatic => "automatic",
             Self::Asked => "asked",
             Self::Undo => "undo",
+            Self::Update => "update",
         }
     }
 }
@@ -1066,3 +1149,119 @@ pub(crate) fn record_swap_run(
 #[cfg(test)]
 #[path = "tests/garmin_swap.rs"]
 mod tests;
+
+/// What the activity offers for putting the phone's sets into intervals.icu's
+/// Garmin copy of a lift.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+#[repr(u8)]
+pub enum FfiGarminUpdateState {
+    /// Nothing is offered: not a lift recorded here, or not Garmin's import.
+    Hidden = 1,
+    /// The phone's sets match what was last sent, or were never changed.
+    Current = 2,
+    /// A change in Veloq the copy lacks. Sent only on the athlete's tap.
+    Owed = 3,
+    /// An update was sent and the file it replaced is kept, so Undo is there.
+    Undoable = 4,
+}
+
+/// What the lift offers, read from what the phone holds. Makes no request.
+pub(crate) fn update_state(link: &dyn SwapLink, id: &str) -> FfiGarminUpdateState {
+    let Some(lift) = link.phone_lift(id) else {
+        return FfiGarminUpdateState::Hidden;
+    };
+    let Some(json) = link.stored_json(id) else {
+        return FfiGarminUpdateState::Hidden;
+    };
+    if import_of(link, id, &json).is_none() {
+        return FfiGarminUpdateState::Hidden;
+    }
+    if lift.owed > 0 {
+        return FfiGarminUpdateState::Owed;
+    }
+    if previous_file(link, id).is_some_and(|p| p.is_file()) {
+        return FfiGarminUpdateState::Undoable;
+    }
+    FfiGarminUpdateState::Current
+}
+
+/// Put the phone's sets into intervals.icu's copy of a Garmin lift, on the
+/// athlete's tap. The file intervals.icu serves now takes them, so the watch's
+/// own records stay. A copy intervals.icu will not serve takes Garmin's
+/// original instead. When neither takes the sets nothing is sent. The first
+/// earlier file is kept for [`undo`] and a later update never overwrites it.
+pub(crate) fn update(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
+    let link = &Named(link);
+    let Some(lift) = link.phone_lift(id) else {
+        return FfiSwapResult::bare(FfiSwapOutcome::NotEligible);
+    };
+    let Ok(json) = link.activity_json(id) else {
+        return failed("the activity could not be read from intervals.icu");
+    };
+    let Some(import) = import_of(link, id, &json) else {
+        return FfiSwapResult::bare(FfiSwapOutcome::NotEligible);
+    };
+    let served = link.activity_file(id).ok().filter(|file| !file.is_empty());
+    let merged = served
+        .as_deref()
+        .and_then(|file| crate::fit::strength::with_phone_sets(file, &lift.session))
+        .map(|merged| (merged, true))
+        .or_else(|| {
+            let original = link.garmin_original(import.garmin_id).ok()?;
+            crate::fit::strength::with_phone_sets(&original, &lift.session)
+                .map(|merged| (merged, false))
+        });
+    let Some((merged, from_served)) = merged else {
+        return failed("neither intervals.icu's file nor Garmin's takes the sets, so nothing was sent");
+    };
+    let Some(kept) = previous_file(link, id) else {
+        return failed("the documents directory is not known yet");
+    };
+    // Only a file read from intervals.icu is worth restoring, and the first one
+    // kept is the one Undo puts back.
+    let made_kept = match served.as_deref().filter(|_| from_served) {
+        Some(current) if !kept.is_file() => {
+            if let Some(dir) = kept.parent()
+                && let Err(e) = std::fs::create_dir_all(dir)
+            {
+                return failed(format!("could not make room for the earlier file: {e}"));
+            }
+            if let Err(e) = crate::atomic_file::write_durably(&kept, current) {
+                return failed(format!("could not keep the earlier file: {e}"));
+            }
+            true
+        }
+        _ => false,
+    };
+    let posted = post(
+        link,
+        id,
+        &merged,
+        import.intervals_edited,
+        FfiSwapOutcome::Replaced,
+        from_served,
+    );
+    let changed = matches!(
+        posted.result.outcome,
+        FfiSwapOutcome::Replaced | FfiSwapOutcome::Mismatch
+    );
+    let still_held = posted.held.as_deref() == served.as_deref();
+    let keep_earlier = changed || (posted.in_doubt && !still_held);
+    if made_kept && !keep_earlier {
+        let _ = std::fs::remove_file(&kept);
+    }
+    if posted.result.outcome == FfiSwapOutcome::Replaced {
+        forget_comparison(link, id);
+        link.keep_served(id, &merged);
+        link.reread(id);
+        link.settle_garmin_owed(id, lift.owed);
+    }
+    if posted.result.outcome == FfiSwapOutcome::Failed && posted.in_doubt && keep_earlier {
+        return FfiSwapResult::with(
+            FfiSwapOutcome::InDoubt,
+            posted.result.detail.unwrap_or_default(),
+        );
+    }
+    posted.result
+}

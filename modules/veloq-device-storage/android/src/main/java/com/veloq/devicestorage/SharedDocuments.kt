@@ -97,7 +97,11 @@ object SharedDocuments {
       names.rename(old, names.finalName)
       throw e
     }
-    names.delete(old)
+    try {
+      names.delete(old)
+    } catch (e: Exception) {
+      // The new row is whole under the final name, and the caller would delete it on a throw.
+    }
   }
 
   private class MediaStoreNames(private val resolver: ContentResolver, name: String) : Names<Uri> {

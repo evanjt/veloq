@@ -3,10 +3,12 @@ title: Het instellingenscherm, rij voor rij
 description: Waar elke instelling op de tab Instellingen staat, welke rijen er soms zijn en wat de keuzes bij Weergave, Kaarten en Opslag zijn.
 sidebar:
   order: 3
-translatedFrom: 715a15c1a512d9a3b56473ec3605259fc0b23312
+translatedFrom: 25c1ca6b7e04871e728c1b0287f81305fd1a1a02
 claims:
   - says: The Settings tab is an account row, then the groups Appearance, Data and recording, Library and backup, Support, About and Developer, then the version line.
     proof: src/features/settings/screens/SettingsTabScreen.tsx#SettingsScreenContent
+  - says: The Training plan page holds the plan reminder and, with an intervals.icu account, the Keep my plan in step switch.
+    proof: src/features/settings/components/PlanSettingsPage.tsx
   - says: The Activity history row shows only while an intervals.icu source is connected.
     proof: src/shared/app/historyRange.ts#useHistoryRangeOffered
   - says: Display holds appearance, units, form, primary sport and language.
@@ -30,7 +32,7 @@ Bovenaan staat de rij **{{label settings.account}}**, die je account opent. Een 
 | Groep | Rijen |
 |---|---|
 | {{label settings.groupShows}} | {{label settings.display}}, {{label settings.maps}}, {{label settings.summaryCard}} en **{{label layout.editScreens}}**, één rij die elk scherm opsomt dat je kunt indelen |
-| {{label settings.groupCollects}} | {{label settings.activityHistory}} (soms), {{label thresholds.title}}, {{label recording.settings}}, {{label sensors.title}}, {{label notifications.settings.title}} |
+| {{label settings.groupCollects}} | {{label settings.activityHistory}} (soms), {{label thresholds.title}}, {{label planReminder.pageTitle}}, {{label recording.settings}}, {{label sensors.title}}, {{label notifications.settings.title}} |
 | {{label settings.groupKeeps}} | {{label settings.routesAndSections}}, {{label backup.title}}, {{label remoteLink.title}}, {{label importCollection.title}}, {{label settings.storage}} |
 | {{label settings.support}} | {{label support.review}}, {{label support.forum}} en, als ze worden aangeboden, {{label support.tipTitle}} en een link om je op intervals.icu te abonneren |
 | {{label settings.groupAbout}} | {{label settings.appTour}}, {{label settings.releaseNotes}}, {{label about.title}} |
@@ -51,6 +53,10 @@ De rij **Backup & restore** toont een opmerking in plaats van een datum zolang b
 ## {{label settings.storage}}
 
 **{{label settings.tileCacheLimit}}** is een van {{fact maps.tileBudgetChoicesMb}} MB en begint op {{fact maps.tileBudgetDefaultMb}}. Een megabyte is hier een miljoen bytes. **{{label settings.clearMapCaches}}**, zichtbaar zodra er een kaartcache is om te wissen, verwijdert kaarttegels, heatmaptegels en 3D-voorvertoningen, en ze komen terug terwijl je de kaarten gebruikt. **{{label settings.clearAllReload}}** wist gecachete activiteiten, tracks en routeherkenning en downloadt ze opnieuw, en is niet beschikbaar in de demo. Activiteiten en streams worden nooit op leeftijd verwijderd.
+
+## {{label planReminder.pageTitle}}
+
+De pagina bevat de planherinnering, **{{label planReminder.switch}}**, uit tot je hem aanzet. Ze noemt elke ochtend de sessies en wedstrijden van de dag, zwijgt op een lege dag, en de telefoon houdt er 14 dagen van vast, dus ze stoppen als je Veloq 14 dagen niet opent. Met een intervals.icu-account heeft ze ook een groep **{{label planExchange.group}}** met **{{label planExchange.switch}}**, uit tot je hem aanzet, en daaronder één regel die zegt wanneer er voor het laatst is verstuurd en hoeveel items wachten. Een horlogeregel zegt naar welke horloges intervals.icu trainingen stuurt. Wat de schakelaar verstuurt, welke twee toestemmingen hij vraagt en wat uitzetten doet staat bij [plannen uitwisselen](../../../sources/exchanging-plans/).
 
 ## {{label settings.activityHistory}}
 

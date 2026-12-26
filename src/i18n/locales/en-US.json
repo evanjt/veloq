@@ -160,5 +160,11 @@
     "settings": {
       "fasterPercentDescription": "An activity counts as faster than usual when it is this many percent quicker. The route screen's trend uses the same figure."
     }
+  },
+  "watchImport": {
+    "line": {
+      "preparingSlow": "Still getting ready. Unplug the cable and plug it back in. Also check the watch's USB setting: it must be its phone or MTP mode, not mass storage.",
+      "stalled": "The watch stopped answering. Unplug it, plug it back in and try once more."
+    }
   }
 }

@@ -3,7 +3,7 @@ title: "Progi i profil"
 description: "Skąd pochodzą twoje FTP, tętna i strefy, czyja liczba się liczy i co się pokazuje, gdy nikt żadnej nie podał."
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloq bierze je z twoich źródeł. Nie wpisujesz ich w Veloq. Otwórz **{{label
 {{walk settings-thresholds}}
 
 Otwórz **{{label thresholds.changes.title}}** u góry strony, żeby zobaczyć datowaną listę każdej zmiany twojego FTP, tętna progowego, tętna maksymalnego i tempa progowego, pogrupowaną według sportu i od najnowszej. Zmiana otwiera aktywność, która jako pierwsza ją niosła. Gdy niektóre aktywności nie są pobrane, lista mówi, że wcześniejszych zmian może brakować.
+
+Pierwsza aktywność oceniona względem zmienionego FTP, tętna progowego albo tętna maksymalnego mówi o tym pod **{{label activity.places.changes.scored.title}}** w arkuszu **{{label activity.places.title}}**. Podaje wartość i tę przed nią, i nic więcej.
 
 ## Co na niej jest
 

@@ -3,7 +3,7 @@ title: ルートとセクション
 description: 何度も走る道を Veloq がどうやって見つけるか、見つけた道をどう使うか。
 sidebar:
   order: 1
-translatedFrom: ff3547f94807a8dbf2445dd309441f3c779304f2
+translatedFrom: bd6185168579224bc0bbe2577f8edaa4b7092c10
 claims:
   - says: Routes and sections are found on the phone, from the GPS tracks already in your library.
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs
@@ -22,6 +22,7 @@ claims:
 - [5 分でわかる](in-five-minutes/): 何が見えるか、どこをタップするか。
 - [セクションの読み方](reading-a-section/): タイム、記録、トレンド。
 - [セクションを直す](fixing-a-section/): 名前の変更、トリミング、統合、オフにする。
+- [セクションやルートが変わるとき](when-a-section-changes/): 線が動く、分かれる、まとまる、消える理由と、その読み方。
 - [ルートをたどる](following-a-route/): 保存したルートを走って、スマホが記録をつけます。
 
 ## 詳しい話

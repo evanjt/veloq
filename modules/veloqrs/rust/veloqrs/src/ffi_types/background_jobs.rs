@@ -311,6 +311,11 @@ pub struct FfiJobDetail {
     /// Whether the job's requests carry the weather the service holds for
     /// each activity. The weather is never looked up by position or time.
     pub brings_weather: bool,
+    /// Whether a failed activity of this job can be left alone.
+    pub leaves_alone: bool,
+    /// How many activities the athlete left alone under this job.
+    /// Unit: count.
+    pub left_alone: u32,
 }
 
 /// Which entries the full log lists. Each is applied in the log's statement.
@@ -356,6 +361,8 @@ pub enum FfiLogSource {
     Rebuild,
     /// An upgrade, a restore or a clear of derived data.
     Library,
+    /// A card the insights list showed or left out, and the rule that left it out.
+    Insight,
 }
 
 /// What the full log lists: one filter, one job's runs when `job` is set,

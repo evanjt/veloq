@@ -3,7 +3,7 @@ title: Personnaliser les écrans
 description: Quels blocs chaque écran montre, dans quel ordre, et comment le changer.
 sidebar:
   order: 8
-translatedFrom: a42044c0268cfb6aba4ce61d2cc015d2da125d95
+translatedFrom: f471fc9df6c14534e9c8b25cebe0ed82408382d9
 claims:
   - says: Edit screens turns blocks on or off and moves them up or down, and Done saves, Cancel leaves and Reset to default restores.
     proof: src/features/settings/screens/EditLayoutSheet.tsx
@@ -25,7 +25,7 @@ Ouvre Réglages, puis **{{label layout.editScreens}}**. Choisis un écran, puis 
 
 {{walk tab-settings}}
 
-Tu peux aussi y accéder depuis l'écran lui-même : le menu qui s'ouvre en gardant le doigt sur une carte du fil, une note en bas des graphiques indiquant combien de blocs sont masqués, et les écrans de section, d'itinéraire et de forme ont chacun une entrée.
+Tu peux aussi y accéder depuis l'écran lui-même : le menu qui s'ouvre en gardant le doigt sur une carte du fil, une note en bas des graphiques indiquant combien de blocs sont masqués, et les écrans de section, d'itinéraire, de forme et d'activité ont chacun une entrée, celle de l'activité dans le menu de son en-tête.
 
 Ce qui peut être modifié :
 

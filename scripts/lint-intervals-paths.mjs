@@ -23,9 +23,10 @@ const ENDPOINTS = 'net/intervals/endpoints.rs';
 const GARMIN_ENDPOINTS = 'net/garmin/endpoints.rs';
 const CALL_OWNERS = [ENDPOINTS, GARMIN_ENDPOINTS, 'net/transport.rs'];
 
-const PATH_LITERAL = /"\/(?:activity|athlete)\b/;
+// `activity-service` is Garmin's root, so it is read as Garmin's below.
+const PATH_LITERAL = /"\/(?:activity(?!-service\b)|athlete)\b/;
 const GARMIN_PATH_LITERAL =
-  /"\/(?:activitylist-service|download-service|personalapitoken-service)\b/;
+  /"\/(?:activity-service|activitylist-service|download-service|personalapitoken-service)\b/;
 const REQUEST_CALL =
   /(?<!fn\s+)\b(?:get_bytes|get_json|post_json|put_json|post_multipart)\s*(?:::\s*<|\()/;
 

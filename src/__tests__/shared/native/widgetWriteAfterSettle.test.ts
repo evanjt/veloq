@@ -174,7 +174,7 @@ describe('widget refresh after a sync settles', () => {
     (AppState as { currentState: string }).currentState = 'background';
 
     await runSync(rerender);
-    (AppState as { currentState: string }).currentState = original;
+    (AppState as { currentState: typeof original }).currentState = original;
 
     expect(mockWidget.writeSnapshot).toHaveBeenCalledTimes(1);
   });

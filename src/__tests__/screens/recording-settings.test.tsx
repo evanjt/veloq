@@ -235,6 +235,7 @@ describe('recordingSettingsSteppers', () => {
   describe('recording settings steppers', () => {
     it('steps metric rows by 5 m, 0.5 s and 0.5 km/h', async () => {
       const view = await render(<RecordingSettingsScreen />);
+      await fireEvent.press(view.getByTestId('settings-fine-tuning'));
       await fireEvent.press(view.getByTestId('settings-accuracy-filter-plus'));
       await fireEvent.press(view.getByTestId('settings-auto-pause-delay-minus'));
       await fireEvent.press(view.getByTestId('settings-threshold-cycling-plus'));
@@ -251,6 +252,7 @@ describe('recordingSettingsSteppers', () => {
       mockIsMetric = false;
       useRecordingPreferences.setState({ accuracyRejectThreshold: 45 / M_TO_FT });
       const view = await render(<RecordingSettingsScreen />);
+      await fireEvent.press(view.getByTestId('settings-fine-tuning'));
       const stepper = () => view.getByTestId('settings-accuracy-filter-value');
       expect(stepper().props.accessibilityValue).toEqual({ text: '45 ft' });
 
@@ -270,6 +272,7 @@ describe('recordingSettingsSteppers', () => {
     it('steps a sport threshold by 0.5 mph for an imperial athlete and stores km/h', async () => {
       mockIsMetric = false;
       const view = await render(<RecordingSettingsScreen />);
+      await fireEvent.press(view.getByTestId('settings-fine-tuning'));
       const stepper = () => view.getByTestId('settings-threshold-cycling-value');
       expect(stepper().props.accessibilityValue).toEqual({ text: '1.2 mph' });
 
@@ -316,14 +319,16 @@ describe('recordingSettingsUnits', () => {
   describe('recording settings units', () => {
     it('reads metric by default', async () => {
       mockIsMetric = true;
-      const { queryByText } = await render(<RecordingSettingsScreen />);
+      const { queryByText, getByTestId } = await render(<RecordingSettingsScreen />);
+      await fireEvent.press(getByTestId('settings-fine-tuning'));
       expect(queryByText('50 m')).not.toBeNull();
       expect(queryByText('2.0 km/h')).not.toBeNull();
     });
 
     it('reads feet and mph when the preference is imperial', async () => {
       mockIsMetric = false;
-      const { queryByText } = await render(<RecordingSettingsScreen />);
+      const { queryByText, getByTestId } = await render(<RecordingSettingsScreen />);
+      await fireEvent.press(getByTestId('settings-fine-tuning'));
       expect(queryByText('164 ft')).not.toBeNull();
       expect(queryByText('1.2 mph')).not.toBeNull();
       expect(queryByText('50 m')).toBeNull();
@@ -716,9 +721,7 @@ describe('recordingSettingsFineTuning', () => {
         'settings-threshold-walking-value',
       ];
       for (const id of steppers) expect(view.queryByTestId(id)).toBeNull();
-      expect(
-        within(view.getByTestId('settings-fine-tuning')).getByText('Default')
-      ).toBeTruthy();
+      expect(within(view.getByTestId('settings-fine-tuning')).getByText('Default')).toBeTruthy();
 
       await fireEvent.press(view.getByTestId('settings-fine-tuning'));
       for (const id of steppers) expect(view.getByTestId(id)).toBeTruthy();

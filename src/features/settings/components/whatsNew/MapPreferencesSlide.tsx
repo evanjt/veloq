@@ -3,9 +3,7 @@ import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useMapPreferences } from '../../stores/MapPreferencesContext';
-import { useMetricSystem, useTheme } from '@/shared/app';
-import { SMART_3D_MIN_RELIEF_M, SMART_3D_RELIEF_PARTS } from '@/features/maps';
-import { formatElevation } from '@/shared/format/format';
+import { useTheme } from '@/shared/app';
 import { Txt } from '@/shared/ui/Txt';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { MapStylePreviewPicker } from '@/features/settings/components/MapStylePreviewPicker';
@@ -14,7 +12,6 @@ import { Terrain3DPicker } from '@/features/settings/components/Terrain3DPicker'
 export function MapPreferencesSlide() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const isMetric = useMetricSystem();
   const { preferences, setDefaultStyle, setTerrain3DMode } = useMapPreferences();
 
   return (
@@ -37,10 +34,7 @@ export function MapPreferencesSlide() {
         </View>
       </View>
       <Txt role="caption" tone="secondary" style={styles.hint}>
-        {t('settings.terrain3DSmartHint', {
-          height: formatElevation(SMART_3D_MIN_RELIEF_M, isMetric),
-          parts: SMART_3D_RELIEF_PARTS,
-        })}
+        {t('settings.terrain3DSmartHint')}
       </Txt>
       <Txt role="caption" tone="secondary" style={styles.hint}>
         {t('settings.smartSatelliteHint', {

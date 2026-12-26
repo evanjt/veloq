@@ -270,21 +270,86 @@ pub(crate) fn swap_import(link: &dyn SwapLink, id: &str) -> FfiSwapResult {
 /// Run a pass for the library open at `install` on a thread of its own, unless
 /// the switch is off or no Garmin key is held.
 pub(crate) fn start(install: u64) {
+    let _ = run_now(install);
+}
+
+/// Why a pass did not start.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(crate) enum NotStarted {
+    /// The switch is off, or the Garmin update is not chosen.
+    Off,
+    /// No Garmin key is held.
+    NoKey,
+    /// A pass is running.
+    Running,
+}
+
+/// Start a pass now, or say why not.
+pub(crate) fn run_now(install: u64) -> Result<(), NotStarted> {
     let store = InstallStore(install);
-    if store
-        .setting(SWITCH)
-        .as_deref()
-        .and_then(switched_on_since)
-        .is_none()
-        || crate::net::garmin_key::GARMIN_KEY.client().is_none()
-    {
-        return;
+    if !still_on(&store) {
+        return Err(NotStarted::Off);
     }
-    let _ = spawn_pass(&ACTIVE, move || {
+    if crate::net::garmin_key::GARMIN_KEY.client().is_none() {
+        return Err(NotStarted::NoKey);
+    }
+    spawn_pass(&ACTIVE, move || {
         run(&store, Utc::now(), |id| {
             swap_import(&crate::net::garmin_swap::Live, id)
         });
-    });
+    })
+    .map(|_| ())
+    .ok_or(NotStarted::Running)
+}
+
+/// Whether a pass is running now.
+pub(crate) fn running() -> bool {
+    ACTIVE.load(std::sync::atomic::Ordering::Acquire)
+}
+
+/// Where the swap stands for the jobs list.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub(crate) struct SwapNow {
+    /// The switch is on.
+    pub on: bool,
+    /// A pass is running.
+    pub running: bool,
+    /// An outcome turned the switch off, and the athlete has not turned it on.
+    pub stopped: bool,
+}
+
+/// The swap's state, or `None` while the Garmin update is not chosen, which
+/// is when the job has no row.
+pub(crate) fn now_on(conn: &rusqlite::Connection) -> Option<SwapNow> {
+    use crate::persistence::settings::{setting_from, settings_keys};
+    let read = |key: &str| setting_from(conn, key).ok().flatten();
+    if !garmin_writes_chosen(read(settings_keys::EXPERIMENTAL).as_deref()) {
+        return None;
+    }
+    Some(SwapNow {
+        on: read(SWITCH).as_deref().and_then(switched_on_since).is_some(),
+        running: running(),
+        stopped: read(STOPPED).is_some_and(|token| !token.is_empty()),
+    })
+}
+
+/// Turn the switch off at the athlete's word, leaving no stop token.
+pub(crate) fn pause_on(conn: &rusqlite::Connection) {
+    if crate::persistence::settings::set_settings_on(conn, &[(SWITCH.to_string(), "false".into())])
+        .is_err()
+    {
+        log::warn!("veloqrs: [garmin] the automatic swap pause did not store");
+    }
+}
+
+/// Turn the switch on from now and forget the outcome that stopped it.
+pub(crate) fn resume_on(conn: &rusqlite::Connection) {
+    let _ = crate::persistence::settings::delete_setting_on(conn, STOPPED);
+    let since = Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true);
+    if crate::persistence::settings::set_settings_on(conn, &[(SWITCH.to_string(), since)]).is_err()
+    {
+        log::warn!("veloqrs: [garmin] the automatic swap resume did not store");
+    }
 }
 
 /// Run `pass` on a thread of its own while `latch` is claimed. Returns the

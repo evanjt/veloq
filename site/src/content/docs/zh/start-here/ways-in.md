@@ -3,9 +3,9 @@ title: 进入方式
 description: 把活动导入 Veloq 的所有方式，以及每种方式能带来什么。
 sidebar:
   order: 2
-translatedFrom: 42596268298c8b1650fa03d55e9c00b7387bd441
+translatedFrom: fb7bf0d474c955f6b7dcf59472edf68f25cf8281
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -25,9 +25,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-第一个界面有好几扇门。它们通到同一个地方，也就是你手机上的资料库，区别只在于由什么来持续补充它。以后还可以添加更多来源，所以第一次的选择并不是一辈子的事。
+第一个界面以 **{{label login.tryDemo}}** 打头，那是一个什么都不保留的示例资料库，然后才是好几扇门。它们通到同一个地方，也就是你手机上的资料库，区别只在于由什么来持续补充它。以后还可以添加更多来源，所以第一次的选择并不是一辈子的事。
 
 ## 各种开始方式
+
+**{{label login.startRecord}}** 会打开一个空的资料库，停在录制界面上。它不需要账号，每一次录制都保存在手机上。
 
 **{{label login.loginWithIntervals}}** 内容最多。新活动会自动到达，连同你的健康数据、计划日历和 intervals.icu 自己的各项数据。Veloq 会请求读取你的活动、健康数据、日历和设置，只有在第一次录制要上传时，才会再请求写入权限。授权码的交换经过 `auth.veloq.fit`，这是一个小小的中转服务，它保管应用的密钥，不保管你的任何数据。这种方式需要联网。还没有账号？**{{label login.createAccount}}** 会打开 intervals.icu 的注册页面。
 
@@ -60,20 +62,20 @@ claims:
 
 ## 从电脑导入
 
-**{{label login.importFromComputer}}** 同样不需要账号，但会打开 **{{label remoteLink.title}}**：这是一种把电脑浏览器和手机关联起来、再把活动发送过去的方式。相关页面在 [Connect](../../connect/) 下。
+**{{label login.otherWays}}** 下的 **{{label login.importFromComputer}}** 同样不需要账号，但会打开 **{{label remoteLink.title}}**：这是一种把电脑浏览器和手机关联起来、再把活动发送过去的方式。相关页面在 [Connect](../../connect/) 下。
 
 {{walk settings-linked-devices}}
 
 ## 其他登录方式
 
-在 **{{label login.otherWays}}** 下还有两种：
+在 **{{label login.otherWays}}** 下，除了 **{{label login.startBoth}}**、从电脑导入和 **{{label login.createAccount}}**，还有恢复和密钥：
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** 从 Veloq 备份中找回资料库。参见[备份与隐私](../../data/)。
 - **{{label login.useApiKey}}** 用你从 intervals.icu 开发者设置里复制的密钥登录。Veloq 会先向 intervals.icu 核对，再保存它。当 OAuth 不能用时就走这条路，代价是没有推送通知。
 
-Android 上的 Health Connect 和 iPhone 上的 Apple Health 不在登录界面里。之后可以从 **{{label settings.account}}** 添加。
+没有健康数据库的手机，就没有健康数据库这种开始方式。之后可以在 Android 上添加 Health Connect，在 iPhone 上添加 Apple Health，入口在 **{{label settings.account}}** 添加。
 
 ## 已经有资料库了？
 

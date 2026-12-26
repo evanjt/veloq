@@ -6,14 +6,14 @@
 import { parseDay } from './localDay';
 
 /** Rows in every month's grid, so the grid's height never moves. */
-export const GRID_ROWS = 6;
+const GRID_ROWS = 6;
 export const GRID_COLUMNS = 7;
 
 export function daysInMonth(year: number, month: number): number {
   return new Date(year, month, 0).getDate();
 }
 
-export function dayString(year: number, month: number, day: number): string {
+function dayString(year: number, month: number, day: number): string {
   const pad = (n: number, width: number) => String(n).padStart(width, '0');
   return `${pad(year, 4)}-${pad(month, 2)}-${pad(day, 2)}`;
 }

@@ -3,7 +3,7 @@ title: Seuils et profil
 description: D'où viennent ta FTP, tes fréquences cardiaques et tes zones, à qui est le chiffre qui compte, et ce qui s'affiche quand personne n'en a donné.
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloq les prend dans tes sources. Tu ne les saisis pas dans Veloq. Ouvre **{{lab
 {{walk settings-thresholds}}
 
 Ouvre **{{label thresholds.changes.title}}** en haut de la page pour une liste datée de chaque changement de ta FTP, de ta fréquence cardiaque de seuil, de ta fréquence cardiaque maximale et de ton allure de seuil, groupée par sport, la plus récente d'abord. Un changement ouvre l'activité qui l'a porté en premier. Quand certaines activités ne sont pas téléchargées, la liste précise que des changements plus anciens peuvent manquer.
+
+La première activité notée avec une FTP, une fréquence cardiaque de seuil ou une fréquence cardiaque maximale modifiée le dit sous **{{label activity.places.changes.scored.title}}** dans sa feuille **{{label activity.places.title}}**. Elle donne la valeur et la précédente, rien de plus.
 
 ## Ce qu'on y trouve
 

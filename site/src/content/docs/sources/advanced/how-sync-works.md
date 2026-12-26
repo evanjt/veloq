@@ -4,6 +4,8 @@ description: What each source pulls, how far back, how often it asks again, and 
 sidebar:
   order: 2
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -47,6 +49,8 @@ Each source brings its data in its own way. None of them needs a server of Veloq
 A sync runs on the phone and reports through a status the app reads. It has steps, and each is independent: if one request fails, the others still store what they got. A refusal of your sign-in ends the run, since no later step could succeed.
 
 The activity step pulls the last {{fact sync.activityDays}} days by default, and asking for an older range widens the window. Wellness comes in requests of {{fact sync.wellnessDays}} days, and goes back as far as your oldest stored activity.
+
+The calendar step reads {{fact sync.calendarDaysBack}} days back and {{fact sync.calendarDaysOn}} days ahead in full on every sync, so a pairing or an edit made on intervals.icu reaches the phone. Once a day, or when you refresh the calendar, a lighter index of the whole calendar finds events outside that window. An event that has gone is kept, and no longer drawn ahead. With **{{label planExchange.switch}}** on, a pass then sends what is owed and reads back what changed. See [exchanging plans](../../exchanging-plans/).
 
 The five newest activities are made ready first, with their detail, their track and their intervals, so you can open any of them with no network the moment the first screen shows.
 

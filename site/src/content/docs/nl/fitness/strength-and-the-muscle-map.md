@@ -3,7 +3,7 @@ title: Kracht en de spierkaart
 description: Wat de tab Kracht toont, hoe je de spierkaart, balans en progressie leest en hoe je een set herstelt die het horloge fout had.
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ Tik op een oefening voor je beste set, je geschatte eenherhalingsmaximum, je bes
 ## Als het horloge het fout had
 
 Open de activiteit en dan **{{label activityDetail.tabs.exercises}}**. Selecteer de sets die een verkeerde naam kregen, tik op **{{label strength.changeExercise}}** en kies de juiste. **{{label strength.revertCorrection}}** zet het terug.
+
+Bij een lift die je in Veloq opnam met een horloge dat meeliep, toont een set waarvan de herhalingen of het gewicht afwijken van het bestand van het horloge de cijfers van het horloge eronder. Tik erop om ze over te nemen. Tot je dat doet, houdt de set wat je noteerde.
 
 ## Materiaal
 

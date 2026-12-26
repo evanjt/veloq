@@ -3,7 +3,7 @@ title: Garmin
 description: Leer tus actividades y tu bienestar de Garmin con una clave que creas en Garmin Connect, sola o junto a intervals.icu.
 sidebar:
   order: 3
-translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
+translatedFrom: b600ade856a10351ab897ad75d8cbe878492e706
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -15,6 +15,8 @@ claims:
     proof: src/features/settings/components/SourcesList.tsx#UPDATES_KEY
   - says: A Garmin key added beside an intervals.icu sign-in never replaces it.
     proof: src/features/auth/components/GarminSetupHost.tsx
+  - says: Activities intervals.icu does not have are kept in the library and shown in the lists, and do not change the fitness figures.
+    proof: src/i18n/locales/en-GB.json#feedHintIntervals
   - says: When intervals.icu and Garmin hold activities on the same days but almost none match, the Sources list warns that each activity can show twice.
     proof: src/i18n/locales/en-GB.json#overlapTitle
   - says: Removing Garmin deletes the key from the phone, and the key keeps working at Garmin until you delete it there.
@@ -31,7 +33,7 @@ La clave se crea en Garmin Connect. La hoja de Garmin en Veloq enlaza a esa pág
 
 ## Sola, o junto a intervals.icu
 
-No necesita una cuenta de intervals.icu. Si además inicias sesión con intervals.icu, la clave se añade a su lado y nunca la reemplaza, así que las alertas y el calendario de intervals.icu siguen activos. Si las dos guardan actividades de los mismos días pero casi ninguna coincide, la lista de Fuentes avisa de que cada actividad puede aparecer dos veces.
+No necesita una cuenta de intervals.icu. Si además inicias sesión con intervals.icu, la clave se añade a su lado y nunca la reemplaza, así que las alertas y el calendario de intervals.icu siguen activos. Las actividades que intervals.icu no tiene se conservan en tu biblioteca y se muestran en tus listas, pero no cambian las cifras de forma física. Si las dos guardan actividades de los mismos días pero casi ninguna coincide, la lista de Fuentes avisa de que cada actividad puede aparecer dos veces.
 
 ## Cuándo se actualiza
 

@@ -29,8 +29,14 @@ const linkOf = (step) => {
 const opensInsights = (step) =>
   INSIGHTS_HELPERS.includes(step.runFlow?.file) || INSIGHTS_LINK.test(linkOf(step) ?? '');
 
+// A screen pushed over insights hides its strip, so a later `tab-sections` tap is that screen's own.
+const OTHER_SCREENS = ['activity-detail-screen'];
+
+const waitsFor = (step) => step.extendedWaitUntil?.visible?.id ?? step.assertVisible?.id;
+
 const leavesInsights = (step) => {
   if (step.back !== undefined) return true;
+  if (OTHER_SCREENS.includes(waitsFor(step))) return true;
   const link = linkOf(step);
   return link !== undefined && !INSIGHTS_LINK.test(link);
 };

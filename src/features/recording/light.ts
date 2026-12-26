@@ -39,3 +39,4 @@ export {
   subscribeStrengthWatch,
 } from './lib/strengthWatch';
 export type { StrengthWatchView, WatchLinkEntry, WatchTestResult } from './lib/strengthWatch';
+export { formatFfiTarget } from './lib/planFollow';

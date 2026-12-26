@@ -3,7 +3,7 @@ title: Tilladelser
 description: Hver tilladelse, Veloq beder telefonen om, hvornår den spørger, og hvad den gør uden hver.
 sidebar:
   order: 4
-translatedFrom: 5c148f5308cf4f5d0679137d876484fd3e098b12
+translatedFrom: cb12437316414079ad3f8146a965fc3b4d644c1f
 claims:
   - says: Veloq installs on iOS and Android versions from a floor set in the build.
     proof: app.json#deploymentTarget
@@ -11,6 +11,8 @@ claims:
     proof: src/plugins/nativeStrings.js#INFO_PLIST_STRINGS
   - says: The Android build declares location, a location foreground service, network state, notifications, vibration and Health Connect reads, and blocks audio recording, drawing over other apps and the old storage permissions.
     proof: app.json#blockedPermissions
+  - says: Calendar writing and activity writing on intervals.icu are asked together, on the Keep my plan in step switch's own tap, and sign-in asks for read access only.
+    proof: src/features/settings/components/PlanExchangeGroup.tsx
   - says: Android 12 and later scan for Bluetooth sensors with no location grant, and the older Bluetooth permissions stop at Android 11.
     proof: src/plugins/with-android-bluetooth.js#configureManifest
   - says: The Always location prompt is asked once, on iPhone only, after an activity started from a quick-start surface is running.
@@ -42,6 +44,17 @@ Veloq kører på {{fact os.iosMin}} og senere på iPhone og på Android {{fact o
 | Face ID, fingeraftryk eller PIN | Face ID eller Touch ID, ellers adgangskoden | Fingeraftryk eller PIN | Du viser gendannelsesnøglen eller åbner Veloq med Applås slået til. Intet spørges på en telefon uden lås |
 
 En nyere iPhone kan også kræve Face ID for enhver app fra Hjemmeskærmen. Det er telefonens egen lås og er adskilt fra Veloqs [Applås](../../../backup-and-privacy/app-lock/).
+
+## intervals.icu
+
+Det her er tilladelser på din intervals.icu-konto, ikke på telefonen. Et login med OAuth beder om læseadgang til aktiviteter, wellness, kalenderen og indstillingerne og intet andet.
+
+| Tilladelse | Hvornår den bliver bedt om | Hvad den er til |
+|---|---|---|
+| Skrivning af aktiviteter | Din første optagelse eller kontakten nedenfor | Upload af en optagelse og afsendelse af parringer |
+| Skrivning i kalenderen | Når du slår **{{label planExchange.switch}}** til | Afsendelse af dine egne planposter og ændringer |
+
+De to bliver bedt om sammen, på én side, af selve kontaktens tryk. Afviser du kalenderskrivning, forbliver kontakten slået fra. Afviser du aktivitetsskrivning, sendes posterne, og parringerne bliver i Veloq. En personlig API-nøgle holder begge allerede og viser ingen side. Se [udveksling af planer](../../../sources/exchanging-plans/).
 
 ## Lokation
 

@@ -1,0 +1,37 @@
+package com.veloq
+
+import android.content.ContentProvider
+import android.content.ContentValues
+import android.database.Cursor
+import android.net.Uri
+import android.os.SystemClock
+import android.os.Trace
+import android.util.Log
+import java.io.File
+
+// Measurement probe only: opens the library on a thread of its own before
+// JavaScript loads, when the marker file is present. Never shipped.
+class PrewarmProbeProvider : ContentProvider() {
+  override fun onCreate(): Boolean {
+    val context = context ?: return true
+    val files = context.filesDir
+    val since = SystemClock.uptimeMillis() - android.os.Process.getStartUptimeMillis()
+    Log.e("veloqprobe", "provider at +$since ms")
+    if (!File(files, "prewarm-probe").exists()) return true
+    Thread({
+      val start = android.os.Process.getStartUptimeMillis()
+      Trace.beginSection("veloq:prewarm-open")
+      Log.e("veloqprobe", "prewarm start +${SystemClock.uptimeMillis() - start} ms")
+      val opened = PushBridge.open(File(files, "routes.db").absolutePath)
+      Log.e("veloqprobe", "prewarm end +${SystemClock.uptimeMillis() - start} ms opened=$opened")
+      Trace.endSection()
+    }, "veloq-prewarm").start()
+    return true
+  }
+
+  override fun query(u: Uri, p: Array<String>?, s: String?, a: Array<String>?, o: String?): Cursor? = null
+  override fun getType(u: Uri): String? = null
+  override fun insert(u: Uri, v: ContentValues?): Uri? = null
+  override fun delete(u: Uri, s: String?, a: Array<String>?): Int = 0
+  override fun update(u: Uri, v: ContentValues?, s: String?, a: Array<String>?): Int = 0
+}

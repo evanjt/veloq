@@ -369,7 +369,11 @@ export const STRENGTH_GALLERY_ENTRIES: readonly GalleryEntry[] = [
     render: (props) => <StrengthWatchSheetBody {...props} />,
     variants: [
       lazy('plan-on-watch', () =>
-        sheetProps({ stage: FfiWatchStage.PlanOnWatch, action: FfiWatchAction.Nothing, planOnWatch: true })
+        sheetProps({
+          stage: FfiWatchStage.PlanOnWatch,
+          action: FfiWatchAction.Nothing,
+          planOnWatch: true,
+        })
       ),
       lazy('plan-on-its-way', () =>
         sheetProps({

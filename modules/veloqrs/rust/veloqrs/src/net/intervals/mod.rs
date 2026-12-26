@@ -3,11 +3,14 @@
 
 pub mod endpoints;
 
+/// The plan exchange's mapping of an entry to an event and back.
+pub(crate) mod connector;
+
 pub mod wire;
 
 use crate::net::governor::{Dispatch, Lane};
 use crate::net::source::{
-    ListedUpload, ManualEntry, Replaced, Source, SourceWrites, UploadFile, WriteSet,
+    CalendarBatch, ListedUpload, ManualEntry, Replaced, Source, SourceWrites, UploadFile, WriteSet,
 };
 use crate::net::transport::{NetError, Transport};
 use crate::net::types::{ActivityHistorySummary, ParsedStreams, StreamDto};
@@ -553,6 +556,37 @@ impl SourceWrites for IntervalsSession {
             endpoints::Replacement::Replaced(id) => Replaced::Under(id),
             endpoints::Replacement::Unchanged => Replaced::Unchanged,
         })
+    }
+
+    async fn calendar_upsert(
+        &self,
+        batch: &CalendarBatch,
+        dispatch: Dispatch,
+    ) -> Result<Vec<(String, String, String)>, NetError> {
+        let body = connector::bulk_body(batch);
+        endpoints::upsert_calendar_events(&self.transport, &self.athlete_id, &body, dispatch).await
+    }
+
+    async fn calendar_patch(
+        &self,
+        event_id: &str,
+        fields: &std::collections::BTreeMap<String, serde_json::Value>,
+        dispatch: Dispatch,
+    ) -> Result<Option<String>, NetError> {
+        let body = connector::patch_body(fields);
+        endpoints::update_calendar_event(
+            &self.transport,
+            &self.athlete_id,
+            event_id,
+            &body,
+            dispatch,
+        )
+        .await
+    }
+
+    async fn calendar_delete(&self, event_id: &str, dispatch: Dispatch) -> Result<bool, NetError> {
+        endpoints::delete_calendar_event(&self.transport, &self.athlete_id, event_id, dispatch)
+            .await
     }
 }
 

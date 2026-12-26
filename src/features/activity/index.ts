@@ -43,6 +43,7 @@ export {
 
 export type { ChartConfig, ChartTypeId } from './lib/chartConfig';
 export {
+  activityEditChangeLine,
   activityEditForm,
   activityEditOf,
   activityEditSourceForm,

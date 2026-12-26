@@ -420,7 +420,13 @@ pub(crate) struct ReplayApplied {
     pub raw: Option<Vec<FrequentSection>>,
     pub arrived: BTreeSet<String>,
     pub adoptions: BTreeMap<String, LineSupport>,
+    pub ends: CutEnds,
 }
+
+/// The boundary records of the cut each shown section stands on, by real id:
+/// the detector's reasons as `cut_records` writes them. A section whose cut
+/// the run did not record is absent, and keeps what it had.
+pub(crate) type CutEnds = BTreeMap<String, Vec<serde_json::Value>>;
 
 /// What every step of one replay reads and none of them moves.
 struct ReplayContext {
@@ -1133,6 +1139,24 @@ impl SectionIdentity {
             history: range(from.0, to.0),
             geometry: range(from.1, to.1),
         };
+    }
+
+    /// What the debounce is counting for each visible section, as the rows
+    /// `section_waiting` keeps, under the section's real id.
+    pub(super) fn waiting_rows(&self) -> Vec<super::waiting::Waiting> {
+        self.hysteresis
+            .pending_changes()
+            .iter()
+            .filter_map(|count| {
+                let row = self.rows.get(count.id)?;
+                Some(super::waiting::pending_rows(
+                    &row.real_id,
+                    &row.section.polyline,
+                    count,
+                ))
+            })
+            .flatten()
+            .collect()
     }
 
     /// Every real id the registry holds, visible or retired.

@@ -14,6 +14,7 @@ import type { BackupEntry, RestoreSource } from '../autobackup/backends';
 import { describeBackupFailure } from './backupFailure';
 import { isSealedBackupName } from './backupFileKind';
 import { isUnattributedSnapshot } from './backupEntryLabel';
+import { carrierName } from './restorePoints';
 
 /** The delete handler for a row, or undefined when the row offers no delete. */
 export function deleteActionFor(
@@ -25,8 +26,8 @@ export function deleteActionFor(
   const remove = backend.deleteBackup?.bind(backend);
   if (!remove || isSealedBackupName(entry.id)) return undefined;
   const message = isUnattributedSnapshot(entry)
-    ? t('backup.deleteEntryMessage', { place: backend.name })
-    : t('backup.deletePlainEntryMessage', { place: backend.name });
+    ? t('backup.deleteEntryMessage', { place: carrierName(t, backend.id) })
+    : t('backup.deletePlainEntryMessage', { place: carrierName(t, backend.id) });
   return () =>
     confirmAction({
       title: t('backup.deleteEntryTitle'),

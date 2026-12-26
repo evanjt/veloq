@@ -2,7 +2,7 @@
 // series decoded from the engine's float buffers, and the lap and section rows
 // of the right column. Pure, so a test drives it without a browser.
 
-import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
+import { changeCopy } from '@/shared/ledger/sectionChangeCopy';
 import type { ChartData } from './chart';
 import type { Detail } from './feedReads';
 import type { Facts } from './pages/ActivityPage';
@@ -20,14 +20,8 @@ import {
 import { bytesOf, PACKED_STREAMS_FROM } from './link';
 import { decodeSeries } from '../../modules/veloqrs/src/series';
 import type { ParseKeys, TFunction } from 'i18next';
-import type {
-  FfiActivityRange,
-  FfiActivityRecord,
-  FfiSourceKind,
-  FfiFilledSeries,
-  FfiSuppliedPart,
-  Methods,
-} from './schema';
+import type { FfiActivityRange, FfiActivityRecord, FfiPlacesSummary, Methods } from './schema';
+import { placesLineOf } from '../../src/features/activity/lib/placesLine';
 
 export type Streams = Methods['activity.streams']['result'];
 export type Laps = Methods['activity.intervals']['result'];
@@ -467,77 +461,14 @@ export function fitToSave(
 const signed = (value: number) => `${value < 0 ? '-' : '+'}${Math.abs(value).toFixed(1)}`;
 
 /**
- * The line a ride names its one source with. The page reads its own bundle,
- * which carries no `activity` namespace, so the lines are its own.
- */
-const PROVENANCE_KEYS = {
-  intervals: 'connectPage.activity.provenance.intervals',
-  garmin: 'connectPage.activity.provenance.garminOnPhone',
-  files: 'connectPage.activity.provenance.fileOnPhone',
-  phone: 'connectPage.activity.provenance.phone',
-  healthConnect: 'connectPage.activity.provenance.healthConnect',
-  appleHealth: 'connectPage.activity.provenance.appleHealth',
-} as const satisfies Record<FfiSourceKind, ParseKeys>;
-
-/** Each part a source can give, as the phone's list of parts names it. */
-const PART_KEYS = {
-  track: 'connectPage.activity.provenance.part.track',
-  series: 'connectPage.activity.provenance.part.series',
-  laps: 'connectPage.activity.provenance.part.laps',
-  figures: 'connectPage.activity.provenance.part.figures',
-  zones: 'connectPage.activity.provenance.part.zones',
-  strength: 'connectPage.activity.provenance.part.strength',
-  body: 'connectPage.activity.provenance.part.body',
-} as const;
-
-/** How each source reads after "from" in the list of parts, as the phone's list does. */
-const FROM_KEYS = {
-  intervals: 'connectPage.activity.provenance.from.intervals',
-  garmin: 'connectPage.activity.provenance.from.garmin',
-  files: 'connectPage.activity.provenance.from.files',
-  phone: 'connectPage.activity.provenance.from.phone',
-  healthConnect: 'connectPage.activity.provenance.from.healthConnect',
-  appleHealth: 'connectPage.activity.provenance.from.appleHealth',
-} as const satisfies Record<FfiSourceKind, ParseKeys>;
-
-/**
- * The text that says where a ride's data came from, in the phone's words. When
- * more than one source gave parts, each part is named with its source, a part
- * with no words left out. Otherwise the ride's one source is named. Null when
- * there is nothing to say. The header and the figures both read this, so the
- * two never disagree.
+ * The "Where it is" line the phone's row shows, read from the same places summary the link carries.
+ * Garmin always shows here: the demo switch that hides it on the phone is not carried over the link.
  */
 export function sourceTextOf(
-  provenance: FfiSourceKind | null | undefined,
-  suppliedParts: readonly FfiSuppliedPart[] | null | undefined,
-  t: TFunction,
-  filledSeries?: readonly FfiFilledSeries[] | null
+  placesSummary: FfiPlacesSummary | null | undefined,
+  t: TFunction
 ): string | null {
-  const filledFrom = (filledSeries ?? []).map((filled) => ({
-    part: 'series',
-    source: filled.source,
-  }));
-  const parts = [...(suppliedParts ?? []), ...filledFrom]
-    .flatMap((held) =>
-      Object.hasOwn(PART_KEYS, held.part)
-        ? [{ key: PART_KEYS[held.part as keyof typeof PART_KEYS], source: held.source }]
-        : []
-    )
-    .filter(
-      (held, at, all) =>
-        all.findIndex((other) => other.key === held.key && other.source === held.source) === at
-    );
-  if (new Set(parts.map((held) => held.source)).size > 1) {
-    return parts
-      .map((held) =>
-        t('connectPage.activity.provenance.partFrom', {
-          part: t(held.key),
-          source: t(FROM_KEYS[held.source]),
-        })
-      )
-      .join(' ');
-  }
-  return provenance ? t(PROVENANCE_KEYS[provenance]) : null;
+  return placesSummary ? placesLineOf(t, placesSummary, true) : null;
 }
 
 /**

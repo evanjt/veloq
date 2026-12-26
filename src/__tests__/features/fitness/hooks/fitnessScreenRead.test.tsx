@@ -10,7 +10,9 @@
  */
 
 import { act, renderHook } from '@testing-library/react-native';
-import { RangeCoverage } from 'veloqrs';
+import { FfiSportFamily, RangeCoverage } from 'veloqrs';
+
+import type { SportFamily } from '@/shared/activity/sportCategories';
 
 import { useFitnessScreenRead } from '@/features/fitness/hooks/useFitnessScreenRead';
 import { getEngine } from '@/shared/native/engine';
@@ -92,6 +94,7 @@ function screenRead(
     fatigueDays: 5,
     decouplingSources: [] as unknown[],
     loadDots: [] as unknown[],
+    volume: [] as unknown[],
     ...noCalendarParts(),
   };
 }
@@ -334,6 +337,27 @@ describe('the fitness screen read', () => {
     await rerender([1_780_000_000]);
 
     expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(2);
+  });
+
+  /**
+   * Scenario: the year comparison summed every sport whatever the icon row chose.
+   * Expected behaviour: the read names the chosen families in its windows, and a
+   * different choice is a read of its own.
+   */
+  it('asks the engine for the chosen families and reads again when they change', async () => {
+    const { rerender } = await renderHook(
+      (families: readonly SportFamily[]) => useFitnessScreenRead([], families),
+      { initialProps: [] as readonly SportFamily[] }
+    );
+    const named = () =>
+      (engine.getFitnessScreenData.mock.lastCall as unknown as [unknown, { families: unknown }])[1]
+        .families;
+    expect(named()).toEqual([]);
+
+    await rerender(['Run']);
+
+    expect(engine.getFitnessScreenData).toHaveBeenCalledTimes(2);
+    expect(named()).toEqual([FfiSportFamily.Run]);
   });
 });
 

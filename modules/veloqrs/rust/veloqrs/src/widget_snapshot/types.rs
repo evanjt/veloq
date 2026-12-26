@@ -266,6 +266,10 @@ pub struct WidgetSnapshot {
     /// The strength diagram over the trailing 30 days, present with no
     /// strength work too, so a native never words a window.
     pub strength: StrengthWidget,
+    /// The next eight days of the plan, absent when the plan holds nothing in
+    /// them, so a file from before schema 19 and one with no plan read alike.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub plan: Option<PlanWidget>,
 }
 
 #[derive(Debug, Clone, PartialEq, Serialize)]

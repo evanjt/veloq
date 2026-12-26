@@ -48,7 +48,7 @@ tags:
         id: "sections-list"
     commands:
       - tapOn:
-          id: "section-row-.*"
+          id: "section-row-0"
 
 # Remaining assertions only run if we navigated to the section detail
 - extendedWaitUntil:

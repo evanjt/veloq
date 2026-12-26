@@ -139,9 +139,11 @@ function GroupCard({
 function WorkoutShare({
   workout,
   index,
+  onEdit,
 }: {
   workout: FfiStrengthStartData['workouts'][number];
   index: number;
+  onEdit: () => void;
 }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -178,6 +180,12 @@ function WorkoutShare({
         closeOnSelect
         onDismiss={() => setOpen(false)}
         entries={[
+          {
+            key: 'edit',
+            label: t('strength.build.edit'),
+            testID: 'strength-start-workout-edit',
+            onPress: onEdit,
+          },
           {
             key: 'fit',
             label: t('strength.recorder.shareWorkoutFit'),
@@ -259,6 +267,22 @@ export function StrengthStart({
     }
   };
 
+  // The built workout is a saved one: it touches no live session, so the list is read again.
+  const build = async () => {
+    const result = await openSheet('sheets/strength-build', { mode: 'saved', gender });
+    if (result.kind === 'selected') setData(readStart());
+  };
+
+  // An edit may refresh coming plan entries, which the builder offers before it closes.
+  const edit = async (id: string) => {
+    const result = await openSheet('sheets/strength-build', {
+      mode: 'saved',
+      savedId: id,
+      gender,
+    });
+    if (result.kind === 'selected') setData(readStart());
+  };
+
   const restore = (id: string) => {
     strength.recoverStrengthWorkout(id);
     setData(readStart());
@@ -282,6 +306,12 @@ export function StrengthStart({
         label={t('strength.recorder.startEmpty')}
         onPress={() => start({ kind: 'Blank' })}
       />
+      <Button
+        testID="strength-start-build"
+        variant="secondary"
+        label={t('strength.build.title')}
+        onPress={() => void build()}
+      />
       {data.unticked.length > 0 ? (
         <Card variant="flat" padding="none">
           <RowGroup>
@@ -290,7 +320,8 @@ export function StrengthStart({
                 <View style={styles.cardText}>
                   <Text style={[styles.names, { color: palette.textPrimary }]}>
                     {t('strength.recorder.untickedLift', {
-                      time: formatClockAt(new Date(lift.startedAt * 1000), i18n.language),
+                      // true-instant: a recorded lift start
+                      time: formatClockAt(new Date(lift.startedAt * 1000), i18n.language), // true-instant: lift start
                     })}
                   </Text>
                   <View style={styles.untickedActions}>
@@ -382,7 +413,13 @@ export function StrengthStart({
                   behaviour="act"
                   accessibilityLabel={t('strength.recorder.startFrom', { name: workout.name })}
                   onPress={() => start({ kind: 'Workout', id: workout.id })}
-                  accessory={<WorkoutShare workout={workout} index={index} />}
+                  accessory={
+                    <WorkoutShare
+                      workout={workout}
+                      index={index}
+                      onEdit={() => void edit(workout.id)}
+                    />
+                  }
                 >
                   <View style={styles.cardText}>
                     <Text style={[styles.names, { color: palette.textPrimary }]}>

@@ -1,4 +1,5 @@
 import Toybox.Lang;
+import Toybox.Time;
 import Toybox.WatchUi;
 
 // The corrections, from the activity menu with the buttons: the reps of the set done last, one
@@ -39,6 +40,68 @@ module LiftMenu {
     // The entry every menu carries, in every state and role.
     function statusItem() as MenuItem {
         return new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.StatusTitle) as String, null, :status, null);
+    }
+
+    // The entry of the activity menu that lists the plan, in every role but the lift's.
+    function planItem() as MenuItem {
+        return new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.PlanTitle) as String, null, :plan, null);
+    }
+
+    // Skip, Undo and Stop, while a workout is followed.
+    function addFollowing(menu as Menu2) as Void {
+        menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.StepSkip) as String, null, :skip, null));
+        menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.StepUndo) as String, null, :undo, null));
+        menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.StepStop) as String, null, :stop, null));
+    }
+
+    // The entries the open activity's sport lists: today's, the coming days', any day's, then the
+    // ones followed, each by name with its day and its time.
+    function plan(field as LiftField) as Menu2 {
+        var menu = new WatchUi.Menu2({ :title => WatchUi.loadResource(Rez.Strings.PlanTitle) as String });
+        var rows = field.mPlan.listed(PlanStore.todayText(), field.mSport);
+        for (var i = 0; i < rows.size(); i++) {
+            var row = rows[i] as Array;
+            var entry = field.mPlan.load(row[PlanStore.IX_HANDLE] as String);
+            if (entry == null) { continue; }
+            var line = planLine(entry as Dictionary, row[PlanStore.IX_DAY] as String);
+            if (row[PlanStore.IX_FOLLOWED] == 1) {
+                line = (WatchUi.loadResource(Rez.Strings.PlanFollowed) as String) + ", " + line;
+            }
+            menu.addItem(new WatchUi.MenuItem(entry["n"] as String, line, row[PlanStore.IX_HANDLE], null));
+        }
+        if (rows.size() == 0) {
+            menu.addItem(new WatchUi.MenuItem(WatchUi.loadResource(Rez.Strings.PlanNone) as String, null, :none, null));
+        }
+        return menu;
+    }
+
+    // The line under an entry's name: its day, then its time, else its distance.
+    function planLine(entry as Dictionary, day as String) as String {
+        var line = planDay(day, PlanStore.todayText());
+        var seconds = entry["t"];
+        var metres = entry["m"];
+        if (seconds instanceof Number && (seconds as Number) > 0) {
+            var whole = seconds as Number;
+            var clock = whole >= 3600 ? (whole / 3600).format("%d") + ":" + ((whole % 3600) / 60).format("%02d")
+                : ((whole + 30) / 60).format("%d") + " min";
+            line = line + ", " + clock;
+        } else if (metres instanceof Number && (metres as Number) > 0) {
+            line = line + ", " + ((metres as Number) / 1000.0).format("%.1f") + " km";
+        }
+        return line;
+    }
+
+    // Today by its word, any other day by its weekday and date, none as any day.
+    function planDay(day as String, today as String) as String {
+        if (day.length() == 0) { return WatchUi.loadResource(Rez.Strings.StartAnyDay) as String; }
+        if (day.equals(today)) { return WatchUi.loadResource(Rez.Strings.StartToday) as String; }
+        var year = day.substring(0, 4);
+        var month = day.substring(5, 7);
+        var date = day.substring(8, 10);
+        var moment = Time.Gregorian.moment({ :year => year.toNumber(), :month => month.toNumber(),
+            :day => date.toNumber(), :hour => 12 });
+        var at = Time.Gregorian.info(moment, Time.FORMAT_MEDIUM);
+        return at.day_of_week + " " + at.day;
     }
 
     // The rows of the status page, each [label, detail]: whether the phone is in reach, when Veloq
@@ -261,6 +324,32 @@ class NoLiftMenu extends WatchUi.Menu2InputDelegate {
     function onSelect(item as MenuItem) as Void {
         if (item.getId() == :status) {
             WatchUi.pushView(LiftMenu.status(mField), new StatusMenu(mField), WatchUi.SLIDE_LEFT);
+        } else if (item.getId() == :plan) {
+            WatchUi.pushView(LiftMenu.plan(mField), new PlanMenu(mField), WatchUi.SLIDE_LEFT);
+        } else if (item.getId() == :skip || item.getId() == :undo) {
+            if (item.getId() == :skip) { mField.skipStep(); } else { mField.undoStep(); }
+            WatchUi.popView(WatchUi.SLIDE_RIGHT);
+        } else if (item.getId() == :stop) {
+            mField.stopWorkout();
+            WatchUi.popView(WatchUi.SLIDE_RIGHT);
+        }
+    }
+}
+
+// The plan page: an entry picked is the one this activity follows, and the page closes.
+class PlanMenu extends WatchUi.Menu2InputDelegate {
+    var mField as LiftField;
+
+    function initialize(field as LiftField) {
+        Menu2InputDelegate.initialize();
+        mField = field;
+    }
+
+    function onSelect(item as MenuItem) as Void {
+        var id = item.getId();
+        if (id instanceof String) {
+            mField.pick(id);
+            WatchUi.popView(WatchUi.SLIDE_RIGHT);
         }
     }
 }

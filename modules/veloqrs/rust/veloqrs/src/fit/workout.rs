@@ -263,7 +263,7 @@ fn cut(text: &str) -> &str {
     &text[..end]
 }
 
-fn string_field(out: &mut Vec<u8>, text: &str) {
+pub(super) fn string_field(out: &mut Vec<u8>, text: &str) {
     out.extend_from_slice(text.as_bytes());
     out.push(0);
 }
@@ -439,9 +439,9 @@ pub(crate) fn workout_to_fit(
     Ok(wrap(data))
 }
 
-type Fields<'a> = HashMap<&'a str, &'a fitparser::Value>;
+pub(super) type Fields<'a> = HashMap<&'a str, &'a fitparser::Value>;
 
-fn fields(record: &fitparser::FitDataRecord) -> Fields<'_> {
+pub(super) fn fields(record: &fitparser::FitDataRecord) -> Fields<'_> {
     record
         .fields()
         .iter()
@@ -449,13 +449,13 @@ fn fields(record: &fitparser::FitDataRecord) -> Fields<'_> {
         .collect()
 }
 
-fn number(fields: &Fields<'_>, names: &[&str]) -> Option<f64> {
+pub(super) fn number(fields: &Fields<'_>, names: &[&str]) -> Option<f64> {
     names
         .iter()
         .find_map(|name| fields.get(name).and_then(|value| finite_number(value)))
 }
 
-fn code<T: TryFrom<u64>>(fields: &Fields<'_>, name: &str) -> Option<T> {
+pub(super) fn code<T: TryFrom<u64>>(fields: &Fields<'_>, name: &str) -> Option<T> {
     number(fields, &[name]).and_then(|n| T::try_from(n as u64).ok())
 }
 
@@ -464,7 +464,7 @@ fn pair_part(fields: &Fields<'_>, name: &str) -> Option<u16> {
     code::<u16>(fields, name).filter(|&n| n < INVALID_UINT16 - 1)
 }
 
-fn text(fields: &Fields<'_>, name: &str) -> Option<String> {
+pub(super) fn text(fields: &Fields<'_>, name: &str) -> Option<String> {
     match fields.get(name) {
         Some(fitparser::Value::String(text)) if !text.trim().is_empty() => {
             Some(text.trim().to_string())
@@ -1017,6 +1017,7 @@ mod tests {
             line_id: None,
             heart_rate: Vec::new(),
             notes: Vec::new(),
+            next_set_key: 0,
         }
     }
 

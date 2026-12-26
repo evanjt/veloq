@@ -3,7 +3,7 @@ title: Apple Health
 description: iPhone の Apple Health から、ワークアウトと、希望すればウェルネスも取り込む。
 sidebar:
   order: 4
-translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
+translatedFrom: 0930c6de87fdc0b74373a74c50868d05d064184a
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -29,6 +29,10 @@ iPhone では、Apple Health はそれ自体がひとつのソースです。時
 ## ウェルネスは2つ目のスイッチ
 
 ワークアウトはソースと一緒に入ってきます。ウェルネス、つまり安静時心拍、HRV、睡眠、体重、歩数は、ソースのページにあるスイッチで取り込みます。多くの人は、すでに Garmin や intervals.icu から受け取っているからです。オンにすると、Apple Health は、ウェルネスの日の値を取れるソースのひとつになり、順位は intervals.icu、Garmin、Health Connect の次です。順番は [Which figure wins](../advanced/which-figure-wins/) にあります。
+
+## 読み取りのたびにジョブになる
+
+Apple Health が接続しているあいだ、同期とダウンロードの下にあるジョブ一覧に「健康データの読み取り」という行があります。読み取りは1回ごとに、その履歴の1回の実行になり、アクティビティをいくつ追加、変更、削除したかが付きます。ワークアウトが入ったあとで読み取りのウェルネス部分が失敗した場合、実行は理由とともに一部完了として終わり、ソースのページにも同じ理由が出ます。
 
 ## ワークアウトを削除する
 

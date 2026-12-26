@@ -848,6 +848,11 @@ pub(crate) fn activity_detail_data_with_key(
                 log::warn!("veloqrs: [lifts] the pairing of {activity_id} was not read: {e}");
                 None
             }),
+        watch_question: crate::persistence::lift_pairing::ffi_watch_question_of(conn, activity_id)
+            .unwrap_or_else(|e| {
+                log::warn!("veloqrs: [lifts] the watch question of {activity_id} was not read: {e}");
+                None
+            }),
         fitness_impact: activities::metrics_of(conn, activity_id).and_then(|metrics| {
             // The date is local wall-clock in epoch seconds.
             let days = chrono::DateTime::from_timestamp(metrics.date, 0)
@@ -919,6 +924,11 @@ pub(crate) fn activity_detail_data_with_key(
             .len() as u32,
         ledger_changes,
         route_changes: route_history::route_changes_naming_activity(conn, activity_id),
+        best_efforts: crate::persistence::fitness::bests_seen::activity_bests(conn, activity_id)
+            .unwrap_or_else(|e| {
+                log::warn!("veloqrs: [bests] the best efforts of {activity_id} were not read: {e}");
+                Vec::new()
+            }),
         intervals_id: crate::persistence::activities::intervals_web_id(
             activity_id,
             activities::stored_intervals_id(conn, activity_id).as_deref(),
@@ -953,8 +963,16 @@ pub(crate) fn activity_detail_data_with_key(
                 log::warn!("veloqrs: [climbs] the climb of {activity_id} was not read: {e}");
                 None
             }),
-        edits: crate::persistence::activity_edits::of(conn, activity_id).unwrap_or_default(),
+        edits: crate::persistence::activity_edits::of_with_changes(conn, activity_id)
+            .unwrap_or_default(),
         labels: crate::persistence::activity_labels::of(conn, activity_id).unwrap_or_default(),
+        plan_steps: crate::persistence::plan_step_logs::rows_of(conn, activity_id),
+        plan_entry: crate::persistence::week_plan::activity_plan_entry(conn, activity_id)
+            .unwrap_or_else(|e| {
+                log::warn!("veloqrs: [plan] the entry of {activity_id} was not read: {e}");
+                None
+            }),
+        plan_stay: crate::persistence::week_plan::activity_plan_stay(conn, activity_id),
         imagery_sharp: activities::imagery_sharp(conn, activity_id),
         terrain_pose: stored_pose(
             conn,

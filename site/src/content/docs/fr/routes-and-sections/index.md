@@ -3,7 +3,7 @@ title: Itinéraires et sections
 description: Comment Veloq repère les routes que tu refais encore et encore, et ce qu'il en fait.
 sidebar:
   order: 1
-translatedFrom: ff3547f94807a8dbf2445dd309441f3c779304f2
+translatedFrom: bd6185168579224bc0bbe2577f8edaa4b7092c10
 claims:
   - says: Routes and sections are found on the phone, from the GPS tracks already in your library.
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs
@@ -22,6 +22,7 @@ Les deux sont calculés sur ton téléphone, à partir de traces que tu as déj�
 - [En cinq minutes](in-five-minutes/) : ce que tu verras, et ce qu'il faut toucher.
 - [Lire une section](reading-a-section/) : les temps, le record, la tendance.
 - [Corriger une section](fixing-a-section/) : renommer, rogner, fusionner, désactiver.
+- [Quand une section ou un itinéraire change](when-a-section-changes/) : pourquoi une ligne bouge, se divise, fusionne ou disparaît, et comment le lire.
 - [Suivre un itinéraire](following-a-route/) : parcourir un itinéraire enregistré, le téléphone comptant les points.
 
 ## Le détail

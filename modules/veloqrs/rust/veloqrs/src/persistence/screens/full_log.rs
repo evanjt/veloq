@@ -21,7 +21,7 @@ pub const LOG_PAGE: u32 = 50;
 
 /// The sources in the order entries of one time list them, oldest rank first:
 /// the rank is the position counted from one, and the cursor carries it.
-const SOURCES: [FfiLogSource; 9] = [
+const SOURCES: [FfiLogSource; 10] = [
     FfiLogSource::Run,
     FfiLogSource::Section,
     FfiLogSource::Route,
@@ -31,6 +31,7 @@ const SOURCES: [FfiLogSource; 9] = [
     FfiLogSource::GarminCheck,
     FfiLogSource::Rebuild,
     FfiLogSource::Library,
+    FfiLogSource::Insight,
 ];
 
 fn rank_of(source: FfiLogSource) -> i64 {
@@ -130,11 +131,13 @@ fn page_sql() -> String {
         check,
         rebuild,
         library,
+        insight,
     ] = SOURCES.map(rank_of);
     format!(
         "WITH runs AS (
             SELECT r.id, r.job, r.started_at, r.finished_at, r.outcome, r.handled, r.added,
                    r.changed, r.retired, r.failed, r.cause, r.ended_because, r.items_left,
+                   r.arrived IS NOT NULL AS arrived, r.run_key, r.part, r.bytes, r.phases,
                    (SELECT COUNT(*) FROM section_history h
                     WHERE h.run_key = r.run_key AND h.quiet = 0
                       AND h.kind IN ({SECTION_KINDS})) AS sections,
@@ -157,12 +160,15 @@ fn page_sql() -> String {
                         ORDER BY g.id LIMIT 1)) AS subject_kind
             FROM job_run_log r
         ),
+        -- The run columns come first, in the order `entry_of` reads them.
         logged(id, job, started_at, finished_at, outcome, handled, added, changed, retired,
-            failed, cause, ended_because, items_left, at_ms, source, kind, subject, held,
+            failed, cause, ended_because, items_left, arrived, run_key, part, bytes, phases,
+            at_ms, source, kind, subject, held,
             kept_name, sections, routes, activities, problem, quiet, from_version,
             to_version, detail) AS (
             SELECT id, job, started_at, finished_at, outcome, handled, added, changed,
                    retired, failed, cause, ended_because, items_left,
+                   arrived, run_key, part, bytes, phases,
                    finished_at, {run}, COALESCE(subject_kind, ''), subject, 0, NULL,
                    sections, routes, activities,
                    (outcome = 'failed' OR failed > 0),
@@ -172,6 +178,7 @@ fn page_sql() -> String {
             FROM runs
             UNION ALL
             SELECT h.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
                    {section_ms}, {section}, h.kind, h.section_id,
                    EXISTS (SELECT 1 FROM sections s WHERE s.id = h.section_id),
                    (SELECT s.name FROM sections s WHERE s.id = h.section_id),
@@ -182,6 +189,7 @@ fn page_sql() -> String {
             FROM section_history h WHERE {no_run_section}
             UNION ALL
             SELECT g.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
                    {route_ms}, {route}, g.kind, g.route_id,
                    EXISTS (SELECT 1 FROM route_groups rg WHERE rg.id = g.route_id),
                    CASE WHEN json_valid(g.details) THEN
@@ -194,6 +202,7 @@ fn page_sql() -> String {
             FROM route_history g WHERE {no_run_route}
             UNION ALL
             SELECT a.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
                    {activity_ms}, {activity}, a.event, a.activity_id,
                    EXISTS (SELECT 1 FROM activities x WHERE x.id = a.activity_id),
                    (SELECT m.name FROM activity_metrics m WHERE m.activity_id = a.activity_id),
@@ -201,6 +210,7 @@ fn page_sql() -> String {
             FROM activity_history a WHERE {no_run_activity}
             UNION ALL
             SELECT w.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
                    w.at * 1000, {remote}, w.method, NULL, 0, NULL,
                    0, 0, 0, 0, 0, NULL, NULL, w.summary
             FROM remote_writes w
@@ -211,6 +221,7 @@ fn page_sql() -> String {
                 WHERE a.activity_id = w.target_id AND a.at = datetime(w.at, 'unixepoch'))
             UNION ALL
             SELECT p.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
                    p.ts * 1000, {push}, p.outcome, p.activity_id,
                    EXISTS (SELECT 1 FROM activities x WHERE x.id = p.activity_id),
                    (SELECT m.name FROM activity_metrics m WHERE m.activity_id = p.activity_id),
@@ -221,6 +232,7 @@ fn page_sql() -> String {
             FROM push_runs p
             UNION ALL
             SELECT c.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
                    c.started_at + c.took_ms, {check}, c.outcome, NULL, 0, NULL,
                    0, 0, c.rides_new, c.outcome IN ('refused', 'failed'),
                    (c.rides_new = 0 AND c.rides_posted = 0
@@ -229,17 +241,28 @@ fn page_sql() -> String {
             FROM garmin_checks c
             UNION ALL
             SELECT b.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
                    b.at_ms, {rebuild}, b.cause, NULL, 0, NULL,
                    0, 0, 0, 1, 0, NULL, NULL, NULLIF(b.message, '')
             FROM library_rebuilds b
             UNION ALL
             SELECT e.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
                    e.at_ms, {library}, e.kind, NULL, 0, NULL,
                    0, 0, 0, 0, 0, e.from_version, e.to_version, NULL
             FROM library_events e
+            UNION ALL
+            -- A card left out is the entry. A card shown is quiet, listed once
+            -- the athlete asks for the quiet entries.
+            SELECT o.id, NULL, NULL, NULL, NULL, 0, 0, 0, 0, 0, NULL, NULL, NULL,
+                   0, NULL, NULL, NULL, NULL,
+                   o.at_ms, {insight}, COALESCE(o.reason, 'shown'), NULL, 0, NULL,
+                   0, 0, 0, 0, o.kept != 0, NULL, NULL, o.message_key
+            FROM insight_outcomes o
         )
         SELECT id, job, started_at, finished_at, outcome, handled, added, changed, retired,
-               failed, cause, ended_because, items_left, at_ms, source, kind, subject,
+               failed, cause, ended_because, items_left, arrived, run_key, part, bytes,
+               phases, at_ms, source, kind, subject,
                IFNULL(held, 0), kept_name, sections, routes, activities,
                IFNULL(problem, 0), IFNULL(quiet, 0), from_version, to_version, detail
         FROM logged
@@ -281,6 +304,7 @@ fn begins_sql() -> String {
             UNION ALL SELECT MIN(started_at) FROM garmin_checks
             UNION ALL SELECT MIN(at_ms) FROM library_rebuilds
             UNION ALL SELECT MIN(at_ms) FROM library_events
+            UNION ALL SELECT MIN(at_ms) FROM insight_outcomes
         )"
     )
 }
@@ -307,12 +331,12 @@ struct LogRead {
 
 /// Read one row. `None` for a source or a run this build does not know,
 /// written by a newer one.
-fn read_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<LogRead>> {
-    let Some(source) = source_of(row.get(14)?) else {
+fn read_of(row: &rusqlite::Row<'_>, owed: Option<&str>) -> rusqlite::Result<Option<LogRead>> {
+    let Some(source) = source_of(row.get(19)?) else {
         return Ok(None);
     };
     let run = if source == FfiLogSource::Run {
-        let Some(run) = entry_of(row)? else {
+        let Some(run) = entry_of(row, owed)? else {
             return Ok(None);
         };
         Some(run)
@@ -321,21 +345,21 @@ fn read_of(row: &rusqlite::Row<'_>) -> rusqlite::Result<Option<LogRead>> {
     };
     Ok(Some(LogRead {
         id: row.get(0)?,
-        at: row.get(13)?,
+        at: row.get(18)?,
         source,
         run,
-        kind: row.get::<_, Option<String>>(15)?.unwrap_or_default(),
-        subject: row.get(16)?,
-        held: row.get(17)?,
-        kept_name: row.get(18)?,
-        sections: row.get(19)?,
-        routes: row.get(20)?,
-        activities: row.get(21)?,
-        problem: row.get(22)?,
-        quiet: row.get(23)?,
-        from_version: row.get(24)?,
-        to_version: row.get(25)?,
-        detail: row.get(26)?,
+        kind: row.get::<_, Option<String>>(20)?.unwrap_or_default(),
+        subject: row.get(21)?,
+        held: row.get(22)?,
+        kept_name: row.get(23)?,
+        sections: row.get(24)?,
+        routes: row.get(25)?,
+        activities: row.get(26)?,
+        problem: row.get(27)?,
+        quiet: row.get(28)?,
+        from_version: row.get(29)?,
+        to_version: row.get(30)?,
+        detail: row.get(31)?,
     }))
 }
 
@@ -356,6 +380,7 @@ fn library_log_read(
     after: Option<&FfiLogCursor>,
 ) -> rusqlite::Result<FfiLogPage> {
     let page = LOG_PAGE as usize;
+    let owed = crate::persistence::cutover::counts_owed_run_key(conn)?;
     let mut stmt = conn.prepare_cached(&page_sql())?;
     let rows = stmt.query_map(
         rusqlite::params![
@@ -369,11 +394,11 @@ fn library_log_read(
         ],
         |row| {
             let cursor = FfiLogCursor {
-                at: crate::WholeNumber(row.get(13)?),
-                source: source_of(row.get(14)?).unwrap_or(FfiLogSource::Library),
+                at: crate::WholeNumber(row.get(18)?),
+                source: source_of(row.get(19)?).unwrap_or(FfiLogSource::Library),
                 id: crate::WholeNumber(row.get(0)?),
             };
-            Ok((cursor, read_of(row)?))
+            Ok((cursor, read_of(row, owed.as_deref())?))
         },
     )?;
     let mut read: Vec<(FfiLogCursor, Option<LogRead>)> = rows.collect::<rusqlite::Result<_>>()?;
@@ -473,4 +498,63 @@ fn named(conn: &Connection, read: Vec<LogRead>) -> Vec<FfiLogEntry> {
             }
         })
         .collect()
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::persistence::PersistentEngine;
+    use crate::persistence::job_runs::{
+        FfiRunEnd, JobRun, RunDetail, RunOutcome, RunPart, record_job_run_detail,
+    };
+    use crate::persistence::library_events::{self, LibraryEvent};
+
+    /// Scenario: a backup run that names its part and size is logged beside a
+    /// library clear.
+    ///
+    /// Expected behaviour: one page lists both, the run with its part and
+    /// bytes, so a run's own columns never shift the log's time or source.
+    #[test]
+    fn a_page_reads_a_run_with_its_detail_beside_a_library_event() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        let run = JobRun {
+            job: BackgroundJob::Backup,
+            finished_at: crate::WholeNumber(1_791_000_000_000),
+            outcome: RunOutcome::Complete,
+            handled: 3,
+            added: 3,
+            changed: 0,
+            retired: 0,
+            failed: 0,
+            ended_because: Some(FfiRunEnd::Finished),
+            left: Some(0),
+        };
+        let detail = RunDetail::part(RunPart::Record).with_bytes(4096);
+        record_job_run_detail(&engine.db, &run, Some(1_790_999_000_000), &detail);
+        library_events::record(&engine.db, LibraryEvent::Clear, None).unwrap();
+
+        let query = FfiLogQuery {
+            filter: FfiLogFilter::All,
+            job: None,
+            show_quiet: true,
+        };
+        let page = library_log(&engine.db, &query, None).unwrap();
+
+        let logged = page
+            .entries
+            .iter()
+            .find(|entry| entry.source == FfiLogSource::Run)
+            .expect("the backup run");
+        assert_eq!(logged.at, crate::WholeNumber(1_791_000_000_000));
+        let entry = logged.run.as_ref().unwrap();
+        assert_eq!(entry.job, BackgroundJob::Backup);
+        assert_eq!(entry.part, Some(RunPart::Record));
+        assert_eq!(entry.bytes, Some(crate::WholeNumber(4096)));
+        let library = page
+            .entries
+            .iter()
+            .find(|entry| entry.source == FfiLogSource::Library)
+            .expect("the library clear");
+        assert_eq!(library.kind, LibraryEvent::CLEAR);
+    }
 }

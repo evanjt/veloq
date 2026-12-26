@@ -1,31 +1,19 @@
 import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
-import { Row, RowDivider, ScreenSafeAreaView, SectionTitle, SwitchRow, NavRow } from '@/shared/ui';
+import { RowDivider, ScreenSafeAreaView, SectionTitle, SwitchRow, NavRow } from '@/shared/ui';
 import { ToggleButton } from '@/shared/ui/Button';
-import { Stepper, type StepperScale } from '@/shared/ui/Stepper';
 import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import { useTranslation } from 'react-i18next';
 import { settings } from 'veloqrs';
-import { useTheme, useMetricSystem } from '@/shared/app';
+import { useTheme } from '@/shared/app';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
-import {
-  KM_TO_MI,
-  MPS_TO_KPH,
-  formatSpeed,
-  M_TO_FT,
-  formatElevation,
-} from '@/shared/format/format';
 import { colors, darkColors, spacing, typography } from '@/theme';
 import { SettingsCard, SettingsScreen, settingsStyles } from '@/features/settings';
 import { navigateTo } from '@/shared/app/navigation';
 import { useCanWriteBack } from '@/shared/app/source/writeBack';
 import {
-  ACCURACY_REJECT_BOUNDS_M,
-  AUTO_PAUSE_DURATION_BOUNDS_MS,
-  AUTO_PAUSE_THRESHOLD_BOUNDS_KMH,
   fieldsForMode,
-  formatAutoPauseDelay,
   latestSportInMode,
   MAX_DATA_FIELDS,
   restClock,
@@ -38,36 +26,9 @@ import {
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
 import { getSetting, setSetting } from '@/shared/storage';
 import { showWhileStoring } from '@/shared/storage/showWhileStoring';
-import { DEFAULT_AUTO_PAUSE_KMH, type SportCategory } from '@/features/recording/light';
+import { RecordingFineTuning } from '../components/RecordingFineTuning';
 
 const GPS_MODES: GpsAccuracyMode[] = ['high', 'balanced', 'batterySaver'];
-
-/** The stepper steps a whole unit of the athlete's own system, over a value stored in metres. */
-const ACCURACY_SCALE: Record<'metric' | 'imperial', StepperScale> = {
-  metric: { perStored: 1, step: 5 },
-  imperial: { perStored: M_TO_FT, step: 15 },
-};
-
-/** Each stepper steps a whole unit of the athlete's own system, over a value stored in km/h. */
-const THRESHOLD_SCALE: Record<'metric' | 'imperial', StepperScale> = {
-  metric: { perStored: 1, step: 0.5 },
-  imperial: { perStored: KM_TO_MI, step: 0.5 },
-};
-const DELAY_SCALE: StepperScale = { perStored: 1, step: 500 };
-
-const SPORT_THRESHOLDS: {
-  key: SportCategory;
-  labelKey: string;
-  fallback: string;
-}[] = [
-  { key: 'cycling', labelKey: 'recording.categories.cycling', fallback: 'Cycling' },
-  { key: 'running', labelKey: 'recording.categories.running', fallback: 'Running' },
-  {
-    key: 'walking',
-    labelKey: 'recording.settingsAutoPauseWalkingAndOther',
-    fallback: 'Walking and other sports',
-  },
-];
 
 /** The engine builds a strength upload's description from this row, and leaves the summary out only for "0". */
 const STRENGTH_SUMMARY_KEY = 'veloq-strength-summary';
@@ -78,18 +39,14 @@ const STRENGTH_SET_REST_KEY = 'veloq-strength-set-rest';
 export function RecordingSettingsScreen() {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const isMetric = useMetricSystem();
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   const dataFields = useRecordingPreferences((s) => s.dataFields);
   const recordedActivityTypes = useRecordingPreferences((s) => s.recordedActivityTypes);
   const gpsAccuracyMode = useRecordingPreferences((s) => s.gpsAccuracyMode);
-  const accuracyRejectThreshold = useRecordingPreferences((s) => s.accuracyRejectThreshold);
   const keepAwakeEnabled = useRecordingPreferences((s) => s.keepAwakeEnabled);
   const autoPauseEnabled = useRecordingPreferences((s) => s.autoPauseEnabled);
-  const autoPauseThresholds = useRecordingPreferences((s) => s.autoPauseThresholds);
-  const autoPauseDurationMs = useRecordingPreferences((s) => s.autoPauseDurationMs);
   const autoUploadEnabled = useRecordingPreferences((s) => s.autoUploadEnabled);
   const canUpload = useCanWriteBack();
 
@@ -116,20 +73,11 @@ export function RecordingSettingsScreen() {
   const handleSelectGpsMode = useCallback((mode: GpsAccuracyMode) => {
     useRecordingPreferences.getState().setGpsAccuracyMode(mode);
   }, []);
-  const handleSetAccuracyFilter = useCallback((metres: number) => {
-    useRecordingPreferences.getState().setAccuracyRejectThreshold(metres);
-  }, []);
   const handleToggleKeepAwake = useCallback((value: boolean) => {
     useRecordingPreferences.getState().setKeepAwake(value);
   }, []);
   const handleToggleAutoPause = useCallback((value: boolean) => {
     useRecordingPreferences.getState().setAutoPause(value);
-  }, []);
-  const handleSetAutoPauseDelay = useCallback((ms: number) => {
-    useRecordingPreferences.getState().setAutoPauseDuration(ms);
-  }, []);
-  const handleSetThreshold = useCallback((sport: SportCategory, kmh: number) => {
-    useRecordingPreferences.getState().setAutoPauseThreshold(sport, kmh);
   }, []);
   const handleToggleAutoUpload = useCallback(
     async (value: boolean) => {
@@ -156,20 +104,6 @@ export function RecordingSettingsScreen() {
     },
     [setRest]
   );
-
-  const formatAccuracy = useCallback(
-    (metres: number) => formatElevation(metres, isMetric),
-    [isMetric]
-  );
-  const formatDelay = useCallback(
-    (ms: number) => formatAutoPauseDelay(ms, t('units.seconds')),
-    [t]
-  );
-  const formatThreshold = useCallback(
-    (kmh: number) => formatSpeed(kmh / MPS_TO_KPH, isMetric),
-    [isMetric]
-  );
-  const unitSystem = isMetric ? 'metric' : 'imperial';
 
   const suppliedMetrics = useSuppliedMetrics();
   const gpsSport = latestSportInMode('gps', recordedActivityTypes);
@@ -225,33 +159,6 @@ export function RecordingSettingsScreen() {
           </View>
 
           <RowDivider inset="none" />
-          <Row inset="none">
-            <View style={styles.switchLabelBlock}>
-              <Text style={[styles.rowLabel, { color: textPrimary }]}>
-                {t('recording.accuracyFilter', 'Accuracy filter')}
-              </Text>
-              <Text style={[styles.rowDescription, { color: textSecondary }]}>
-                {t(
-                  'recording.accuracyFilterDescription',
-                  'Discard GPS points less accurate than this.'
-                )}
-              </Text>
-            </View>
-            <Stepper
-              compact
-              testID="settings-accuracy-filter"
-              accessibilityLabel={t('recording.accuracyFilter', 'Accuracy filter')}
-              decrementLabel={t('recording.accuracyFilterDecrease')}
-              incrementLabel={t('recording.accuracyFilterIncrease')}
-              value={accuracyRejectThreshold}
-              {...ACCURACY_REJECT_BOUNDS_M}
-              scale={ACCURACY_SCALE[unitSystem]}
-              format={formatAccuracy}
-              onChange={handleSetAccuracyFilter}
-            />
-          </Row>
-
-          <RowDivider inset="none" />
           <SwitchRow
             inset="none"
             title={t('recording.keepAwake', 'Keep screen awake')}
@@ -280,66 +187,6 @@ export function RecordingSettingsScreen() {
             onValueChange={handleToggleAutoPause}
             testID="settings-auto-pause"
           />
-
-          {autoPauseEnabled ? (
-            <View>
-              <RowDivider inset="none" />
-              <Row inset="none">
-                <Text style={[styles.rowLabel, { color: textPrimary }]}>
-                  {t('recording.autoPauseDelay', 'Auto-pause delay')}
-                </Text>
-                <Stepper
-                  compact
-                  testID="settings-auto-pause-delay"
-                  accessibilityLabel={t('recording.autoPauseDelay', 'Auto-pause delay')}
-                  decrementLabel={t('recording.autoPauseDelayDecrease')}
-                  incrementLabel={t('recording.autoPauseDelayIncrease')}
-                  value={autoPauseDurationMs}
-                  {...AUTO_PAUSE_DURATION_BOUNDS_MS}
-                  scale={DELAY_SCALE}
-                  format={formatDelay}
-                  onChange={handleSetAutoPauseDelay}
-                />
-              </Row>
-              <RowDivider inset="none" />
-              <SectionTitle
-                level="group"
-                inset={false}
-                testID="recording-speed-threshold"
-                style={styles.thresholdTitle}
-              >
-                {t('recording.settingsAutoPauseThreshold')}
-              </SectionTitle>
-              {SPORT_THRESHOLDS.map((sport, index) => {
-                const value = autoPauseThresholds[sport.key] ?? DEFAULT_AUTO_PAUSE_KMH[sport.key];
-                const sportLabel = t(sport.labelKey, sport.fallback);
-                return (
-                  <React.Fragment key={sport.key}>
-                    {index > 0 ? <RowDivider inset="none" /> : null}
-                    <Row inset="none" testID={`settings-threshold-${sport.key}`}>
-                      <Text style={[styles.rowLabel, { color: textPrimary }]}>{sportLabel}</Text>
-                      <Stepper
-                        compact
-                        testID={`settings-threshold-${sport.key}`}
-                        accessibilityLabel={sportLabel}
-                        decrementLabel={t('recording.speedThresholdDecrease', {
-                          sport: sportLabel,
-                        })}
-                        incrementLabel={t('recording.speedThresholdIncrease', {
-                          sport: sportLabel,
-                        })}
-                        value={value}
-                        {...AUTO_PAUSE_THRESHOLD_BOUNDS_KMH}
-                        scale={THRESHOLD_SCALE[unitSystem]}
-                        format={formatThreshold}
-                        onChange={(kmh) => handleSetThreshold(sport.key, kmh)}
-                      />
-                    </Row>
-                  </React.Fragment>
-                );
-              })}
-            </View>
-          ) : null}
         </SettingsCard>
 
         <SectionTitle
@@ -412,6 +259,10 @@ export function RecordingSettingsScreen() {
             </SettingsCard>
           </>
         ) : null}
+
+        <SettingsCard padding="none">
+          <RecordingFineTuning />
+        </SettingsCard>
       </SettingsScreen>
     </ScreenSafeAreaView>
   );
@@ -419,7 +270,6 @@ export function RecordingSettingsScreen() {
 
 const styles = StyleSheet.create({
   rowLabel: { ...typography.body, flex: 1 },
-  switchLabelBlock: { flex: 1, marginRight: spacing.md },
   rowDescription: { ...typography.caption, marginTop: spacing.xxs },
   gpsModeRow: {
     flexDirection: 'row',
@@ -429,5 +279,4 @@ const styles = StyleSheet.create({
   },
   gpsModeChip: { flex: 1 },
   setRestRow: { flexWrap: 'wrap' },
-  thresholdTitle: { marginTop: spacing.md },
 });

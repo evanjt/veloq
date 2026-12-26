@@ -78,7 +78,7 @@ export const FITNESS_CHART_PLACEMENT: Record<
 };
 
 /** What the library brings to the fitness tab. Unknown counts as brought, so nothing is hidden. */
-export interface FitnessLibrary {
+interface FitnessLibrary {
   /** Whether a source brings fitness, form and load. */
   fitness: boolean;
   /** Whether a source brings wellness, such as sleep or HRV. */

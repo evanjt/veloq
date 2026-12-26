@@ -3,7 +3,7 @@ title: Wie Insights ausgewählt werden
 description: Was eine Karte in Insights erscheinen lässt, wie die Karten gegeneinander gewertet werden und warum manche fehlen.
 sidebar:
   order: 5
-translatedFrom: bb7891c68b476d614910fca686b52bf939f64c4b
+translatedFrom: 38a0e1f0e61a1960e74d8ecee1d5c799e91a855b
 claims:
   - says: Insights are chosen by rules in the app's engine from your own library, with no model and no server.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
@@ -95,6 +95,10 @@ Die Relevanz eines Abschnitts mischt vier Dinge. Die Aktualität zählt am meist
 ## Was bleibt
 
 Die Liste behält höchstens {{fact insights.maxTotal}} Karten. Von einer Art bleiben nicht mehr als {{fact insights.maxPerCategory}}, mit Platz für einen dritten Abschnittsrekord. Insgesamt erscheinen höchstens {{fact insights.sectionStories}} Abschnittsgeschichten, und eine Geschichte über einen Abschnitt, den schon ein neuer Rekord oder eine stärkere Geschichte abdeckt, fällt weg. Hat eine Art einen Rückgang in ihren Plätzen und wartet außerhalb davon eine Verbesserung, nimmt die Verbesserung den Platz des Rückgangs ein.
+
+## Sehen, was ausgelassen wurde
+
+Nach jedem Sync speichert Veloq, welche Karten die Liste gezeigt und welche sie ausgelassen hat, und die Regel, die jede ausgelassen hat. Eine ausgelassene Karte erscheint im **{{label backgroundJobs.log.title}}** mit der Regel daneben. Karten, die gezeigt wurden, werden aufgelistet, sobald du die stillen Einträge einschaltest. Ein Backup trägt diese Zeilen, und das Abmelden leert sie.
 
 ## Wann eine Karte erscheint
 

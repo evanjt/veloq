@@ -1,11 +1,11 @@
 ---
 title: 实验性功能
-description: 开关后面五个尚未完成的功能，各自加了什么，以及打开一个意味着什么。
+description: 开关后面六个尚未完成的功能，各自加了什么，以及打开一个意味着什么。
 sidebar:
   order: 5
-translatedFrom: 62299247a6e7d7087dbf17092f86ca2f8e3a93bc
+translatedFrom: 01bbb700dc768af28b0806d43d7130813b44f52c
 claims:
-  - says: There are five experimental features, each off until turned on, and no switch turns them all on.
+  - says: There are six experimental features, each off until turned on, and no switch turns them all on.
     proof: src/features/settings/lib/experimentalFeatures.ts#EXPERIMENTAL_FEATURES
   - says: A surface that belongs to a feature shows only while that feature is explicitly on.
     proof: src/features/settings/lib/experimental.ts#isExperimentalOn
@@ -21,11 +21,13 @@ claims:
     proof: src/features/fitness/screens/BestEffortsScreen.tsx#ClimbingSection
   - says: Update activities from Garmin gates the swap, the stub update, the automatic swap and the upload of originals that change intervals.icu's copy.
     proof: src/features/settings/lib/experimental.ts#garminAccountShown
+  - says: Read a watch over USB reads activities from a Garmin watch on a cable, on Android only, and never writes to the watch.
+    proof: src/features/settings/components/WatchImportPage.tsx
   - says: Grade adjusted draws both directions of a running section or route on one plot.
     proof: src/features/routes/components/section/PerformanceChartPanel.tsx
 ---
 
-Veloq 里有五个功能还是预览版。它们默认关闭，关闭时看不到，每一个都由自己的开关打开。这一页是唯一描述它们的地方，其他页面都不提它们，只链接到这里。
+Veloq 里有六个功能还是预览版。它们默认关闭，关闭时看不到，每一个都由自己的开关打开。这一页是唯一描述它们的地方，其他页面都不提它们，只链接到这里。
 
 打开设置底部 **{{label about.developer}}** 组里的 **{{label experimental.title}}**。这一行会显示已经打开了几个。
 
@@ -39,7 +41,7 @@ Veloq 里有五个功能还是预览版。它们默认关闭，关闭时看不�
 
 ### {{label experimental.garminUpdate.title}}
 
-{{label experimental.garminUpdate.blurb}} 有四件事会改动**你的 intervals.icu 账号**，所以放在这个开关后面：把副本换成 Garmin 的文件、更新占位活动、自动替换，以及上传原始文件。Garmin 连接本身，包括登录和拉取，不在这个开关后面。只有演示资料库会把 Garmin 的界面放在开关后面，因为演示里没有 Garmin 可连。
+{{label experimental.garminUpdate.blurb}} 有四件事会改动**你的 intervals.icu 账号**，所以放在这个开关后面：把副本换成 Garmin 的文件、更新占位活动、自动替换，以及上传原始文件。Garmin 连接本身，包括登录和拉取，不在这个开关后面。只有演示资料库会把 Garmin 的界面放在开关后面，因为演示里没有 Garmin 可连。开关打开后，自动替换会在后台任务里显示为 **{{label backgroundJobs.jobTitle.garminSwap}}**，带有暂停、继续和立即运行。
 
 ### {{label experimental.garminBackgroundCheck.title}}
 
@@ -55,9 +57,13 @@ Veloq 里有五个功能还是预览版。它们默认关闭，关闭时看不�
 
 {{label experimental.gradeAdjusted.blurb}} 跑步路段或路线的图表会多一个视图，把两个方向画在同一张图上，用平路等效配速表示。
 
+### {{label experimental.usbWatch.title}}
+
+{{label experimental.usbWatch.blurb}} 接上 Garmin 手表后，手表界面会列出资料库里没有的活动，随时可以读取。它有自己的页面：[用数据线连接的 Garmin 手表](../../../sources/garmin-watch-cable/)。
+
 ## 打开一个意味着什么
 
-页面上的说明写着，打开一个功能，就表示你接受它的数据可能在以后的更新里被清掉，因为这些都是预览版。每一行都有一个链接 {{label experimental.open}}，指向这个功能显示的地方。路段相关性和坡度修正指向你资料库里的一个示例路段，资料库里暂时没有能展示这个功能的内容时，这一行会这么说。其他功能指向 Garmin 界面（两个 Garmin 功能都打开它）和最佳成绩界面。
+页面上的说明写着，打开一个功能，就表示你接受它的数据可能在以后的更新里被清掉，因为这些都是预览版。每一行都有一个链接 {{label experimental.open}}，指向这个功能显示的地方。路段相关性和坡度修正指向你资料库里的一个示例路段，资料库里暂时没有能展示这个功能的内容时，这一行会这么说。其他功能指向 Garmin 界面（两个 Garmin 功能都打开它）和最佳成绩界面。 手表功能没有链接，因为它的界面只在手表接着线时才显示。
 
 ## 调试模式
 

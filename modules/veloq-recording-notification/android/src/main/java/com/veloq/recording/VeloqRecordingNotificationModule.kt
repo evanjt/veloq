@@ -319,11 +319,13 @@ class VeloqRecordingNotificationModule : Module() {
     return builder.build()
   }
 
-  // The off-route line leads the figures, so it is the first thing a glance at the shade reads.
+  // The off-route line leads, then the workout step, then the figures: a step never takes the
+  // place of the off-route line.
   private fun contentText(payload: JSONObject): String {
-    val body = payload.optString("body")
-    val guidance = payload.optString("guidance")
-    return if (guidance.isEmpty() || payload.isNull("guidance")) body else "$guidance · $body"
+    val parts = listOf("guidance", "step").mapNotNull { key ->
+      if (payload.isNull(key)) null else payload.optString(key).ifEmpty { null }
+    }
+    return (parts + payload.optString("body")).joinToString(" · ")
   }
 
   private fun trace(payload: JSONObject): android.graphics.Bitmap? {

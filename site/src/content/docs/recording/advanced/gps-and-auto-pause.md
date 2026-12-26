@@ -20,10 +20,10 @@ claims:
     proof: src/features/recording/stores/RecordingStore.ts#addGpsPoint
   - says: Elevation gain on the live tile is worked from the mean of three readings and counts a climb once it clears a margin, while the review, the saved recording and the uploaded file read the engine's own figure.
     proof: src/features/recording/lib/elevationChange.ts#ELEVATION_GAIN_HYSTERESIS_M
-  - says: With no fix since the activity began, a banner shows after one wait and an alert after a longer one, unless the approximate-grant alert was shown first. A signal lost later shows the banner only.
+  - says: With no fix since the activity began, a banner shows after one wait and takes its buttons after a longer one, unless the approximate-grant banner was shown first. None of them is a dialog. A signal lost later shows the banner only.
     proof: src/features/recording/hooks/useGpsSessionEffect.ts#useGpsSessionEffect
   - says: A refused location permission pauses the activity, and an approximate grant drops every fix.
-    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateAlert
+    proof: src/features/recording/hooks/useGpsSessionEffect.ts#showApproximateLine
   - says: Auto-pause is on by default, runs only in GPS mode, and its stop speed depends on the sport's family.
     proof: src/features/recording/lib/sportCategoryDetector.ts#DEFAULT_AUTO_PAUSE_KMH
   - says: A sport outside cycling and running takes the walking stop speed.
@@ -83,7 +83,7 @@ Distance is the sum of the straight-line steps between kept fixes. Speed on the 
 
 Veloq watches for a gap in the fixes.
 
-- **An activity that has had no fix since it began** shows a banner after {{fact recording.gpsWarningSeconds}} s and an alert after {{fact recording.gpsAlertSeconds}} s. The alert offers **{{label recording.gpsAlertContinue}}**, **{{label recording.gpsAlertStop}}**, and one action that goes after the cause: opening the phone's settings, turning location on, or allowing precise location. It names the cause if it knows it: location turned off on the phone, or only approximate location granted. When the grant is approximate, that alert is shown at the start instead, and the later one is not repeated.
+- **An activity that has had no fix since it began** shows a banner after {{fact recording.gpsWarningSeconds}} s, and after {{fact recording.gpsAlertSeconds}} s the banner grows buttons: **{{label recording.gpsAlertStop}}**, and one action that goes after the cause: opening the phone's settings, turning location on, or allowing precise location. It names the cause if it knows it: location turned off on the phone, or only approximate location granted. It sits at the top of the recording screen and never covers it, so the activity stays in view and **{{label recording.controls.pause}}** stays in reach. Close it to carry on without GPS. When the grant is approximate, that banner is shown at the start instead, and the later one is not repeated.
 - **A signal lost later in the activity** shows the banner after {{fact recording.gpsWarningSeconds}} s without a fix, and no alert. The banner clears when a fix returns.
 
 A refused location permission pauses the activity. Under an approximate grant every fix is dropped, because approximate location is too coarse to draw a track. Android can turn location on, or upgrade the grant, from inside the app. iOS can only open its own Settings.

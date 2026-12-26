@@ -5,7 +5,28 @@ import { useTranslation } from 'react-i18next';
 import { DEFAULT_ZONE_NAME_KEYS } from '@/shared/app/zoneNameKeys';
 import { trailingDays } from '@/shared/time/trailingWeeks';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
+import { epochDayKeyUtc } from '@/shared/format/format';
 import { formatLocalDate } from '@/shared/time/localDay';
+
+/** How the series groups days, matching the volume bars drawn above it. */
+export type ZoneSeriesBucket = 'day' | 'week';
+
+/** One bar of the series: its first day and its time in each zone. */
+export interface ZoneSeriesBar {
+  startDay: string;
+  /** Seconds in each zone, lowest first. */
+  seconds: number[];
+  /** Each zone's whole-percent share of the bar's time. */
+  shares: number[];
+}
+
+/** The range's rows and the same time bar by bar. */
+export interface ZoneRead {
+  rows: ZoneDistribution[] | undefined;
+  series: ZoneSeriesBar[];
+}
+
+const NO_SERIES: ZoneSeriesBar[] = [];
 
 interface UseZoneDistributionOptions {
   type: 'power' | 'hr';
@@ -13,6 +34,8 @@ interface UseZoneDistributionOptions {
   families: readonly string[] | undefined;
   /** The trailing range, in days, the totals cover. */
   days: number;
+  /** Also answer the time per bar, undefined for none. */
+  bucket?: ZoneSeriesBucket | undefined;
 }
 
 /** Name of default zone `zone` (1-based) in the app language, undefined past the seventh. */
@@ -46,11 +69,19 @@ export function buildZoneDistribution(
 /**
  * Aggregates zone time over the trailing `days` from activities via Rust engine SQL aggregate.
  */
-export function useZoneDistribution({
+export function useZoneDistribution(
+  options: UseZoneDistributionOptions
+): ZoneDistribution[] | undefined {
+  return useZoneRead(options).rows;
+}
+
+/** [`useZoneDistribution`] with the time per bar, from the same engine read. */
+export function useZoneRead({
   type,
   families,
   days,
-}: UseZoneDistributionOptions): ZoneDistribution[] | undefined {
+  bucket,
+}: UseZoneDistributionOptions): ZoneRead {
   const { t } = useTranslation();
   // The trailing window ends today, so a new local day is a new read.
   const day = formatLocalDate(new Date());
@@ -60,15 +91,24 @@ export function useZoneDistribution({
   const familyKey = families?.join(',');
 
   return useMemo(() => {
-    if (familyKey === undefined) return undefined;
+    if (familyKey === undefined) return { rows: undefined, series: NO_SERIES };
     const chosen = familyKey === '' ? [] : familyKey.split(',');
 
     const { startTs, endTs } = trailingDays(days, new Date());
-    const read = readActivities(() => fitness.getZoneDistribution(chosen, type, startTs, endTs));
+    const read = readActivities(() =>
+      fitness.getZoneDistribution(chosen, type, startTs, endTs, bucket ?? '')
+    );
     const defaultName: DefaultZoneName = (zoneType, zone) => {
       const key = DEFAULT_ZONE_NAME_KEYS[zoneType][zone - 1];
       return key ? t(key) : undefined;
     };
-    return buildZoneDistribution(read?.seconds, read?.shares, type, read?.names, defaultName);
-  }, [type, familyKey, days, readActivities, t]);
+    const rows = buildZoneDistribution(read?.seconds, read?.shares, type, read?.names, defaultName);
+    const series = (read?.series ?? NO_SERIES).map((bar) => ({
+      // The stamp is a wall-clock day held as UTC, so its UTC date is the day.
+      startDay: epochDayKeyUtc(bar.startTs),
+      seconds: bar.seconds,
+      shares: bar.shares,
+    }));
+    return { rows, series };
+  }, [type, familyKey, days, bucket, readActivities, t]);
 }

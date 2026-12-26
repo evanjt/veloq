@@ -4,6 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { useTheme } from '@/shared/app';
 import { sportFamilyIcon, sportMarkColour } from '@/shared/activity/sportCategories';
+import { sportIcon } from '@/shared/activity/sportIcon';
 import { darkColors, colors, layout, spacing, stroke, iconSize } from '@/theme';
 
 import { selectedChipPaint } from './Button';
@@ -18,6 +19,8 @@ import { textStyle } from './Txt';
 interface SportIconCell {
   /** The sport family whose glyph and colour the cell draws, and the key it hands back. */
   family: string;
+  /** The sport type, when a family holds more than one the row offers: drawn and handed back. */
+  sport?: string;
   /** The family's name, as a translation key. */
   label: string;
   /** How many items the family holds, drawn as a caption under the glyph. */
@@ -43,16 +46,18 @@ export function SportIconRow({ cells, selected, onToggle, named }: SportIconRowP
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const paint = selectedChipPaint(isDark);
-  const chosenCell = named ? cells.find((cell) => selected.has(cell.family)) : undefined;
+  const chosenCell = named ? cells.find((cell) => selected.has(cellKey(cell))) : undefined;
   return (
     <Stack row align="stretch" gap="xs">
-      {cells.map(({ family, label, count, testID }) => {
-        const chosen = selected.has(family);
+      {cells.map((cell) => {
+        const { family, sport, label, count, testID } = cell;
+        const key = cellKey(cell);
+        const chosen = selected.has(key);
         const name = t(label, family);
-        const ink = chosen ? paint.ink : sportMarkColour(family, isDark);
+        const ink = chosen ? paint.ink : sportMarkColour(key, isDark);
         return (
           <PressTarget
-            key={family}
+            key={key}
             testID={testID}
             accessibilityRole="button"
             accessibilityLabel={count === undefined ? name : `${name}, ${count}`}
@@ -61,7 +66,7 @@ export function SportIconRow({ cells, selected, onToggle, named }: SportIconRowP
             hitSlop={{ left: HALF_GAP, right: HALF_GAP }}
             onPress={() => {
               if (!chosen) haptics.selection();
-              onToggle(family);
+              onToggle(key);
             }}
             style={[
               styles.cell,
@@ -71,7 +76,11 @@ export function SportIconRow({ cells, selected, onToggle, named }: SportIconRowP
               },
             ]}
           >
-            <Icon name={sportFamilyIcon(family)} size={iconSize.md} color={ink} />
+            <Icon
+              name={sport ? sportIcon(sport).glyph : sportFamilyIcon(family)}
+              size={iconSize.md}
+              color={ink}
+            />
             {count !== undefined ? (
               <FitText
                 testID={testID ? `${testID}-count` : undefined}
@@ -98,6 +107,11 @@ export function SportIconRow({ cells, selected, onToggle, named }: SportIconRowP
       ) : null}
     </Stack>
   );
+}
+
+// The sport type a cell stands for when it names one, else its family.
+function cellKey({ family, sport }: SportIconCell): string {
+  return sport ?? family;
 }
 
 // Half the gap between cells belongs to each neighbour's press area.

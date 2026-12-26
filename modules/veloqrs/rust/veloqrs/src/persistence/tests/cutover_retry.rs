@@ -16,6 +16,7 @@ fn test_commit_switch_retry_keeps_detect_checkpoint() {
         held_out: HashSet::new(),
         checkpoint: true,
         boundaries: Vec::new(),
+        held_lines: None,
     });
 
     engine.commit_switch().expect("retry switch");
@@ -67,6 +68,7 @@ fn assert_timeout_then_retry(
             held_out: HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
+            held_lines: None,
         })),
         cancelled: Cell::new(false),
     };
@@ -162,6 +164,7 @@ fn test_cutover_detect_killed_before_the_limit_resumes_from_its_checkpoint() {
             held_out: HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
+            held_lines: None,
         })),
         waited: Cell::new(Duration::ZERO),
         killed_after: Duration::from_secs(240),
@@ -246,6 +249,7 @@ fn test_a_run_that_times_out_adopts_its_worker_and_keeps_its_checkpoint() {
             held_out: HashSet::new(),
             checkpoint: true,
             boundaries: Vec::new(),
+            held_lines: None,
         })),
         folding: std::sync::Arc::clone(&folding),
         cancelled: std::sync::Arc::clone(&cancelled),

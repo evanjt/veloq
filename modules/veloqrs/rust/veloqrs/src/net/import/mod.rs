@@ -36,6 +36,7 @@ mod jni;
 pub(crate) mod rebuild;
 pub(crate) mod repair;
 mod scan;
+pub(crate) mod watch;
 
 use crate::net::garmin::ingest::{
     IngestError, Ingested, Kept, Prepared, finish_batch, lies_on_leg, link_to_row_owing,

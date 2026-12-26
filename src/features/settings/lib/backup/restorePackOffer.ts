@@ -141,7 +141,8 @@ export async function offerRestoredPacks(args: {
     }
     return { seal, offer };
   } catch {
-    owed.write({ carrierId: carrier.id, entryId, consented: false });
+    // A hold from a pack run is kept, as the success branch keeps it.
+    if (!owed.read()?.held) owed.write({ carrierId: carrier.id, entryId, consented: false });
     // empty-on-error: the key or the carrier did not answer, and the offer is owed until both do.
     return null;
   }
@@ -468,6 +469,8 @@ export async function resumeOwedPackOffer<C extends RecordCarrier = RecordCarrie
   } catch (error) {
     if (isMissingObject(error) && !args.repointed) {
       const next = await newestRecordOfKey(args, carrier, waiting);
+      // An unreadable listing says nothing about the carrier, so the debt stays.
+      if (next === 'unknown') return null;
       if (next) {
         owed.write({ ...waiting, entryId: next });
         return resumeOwedPackOffer({ ...args, repointed: true });
@@ -490,7 +493,7 @@ export async function resumeOwedPackOffer<C extends RecordCarrier = RecordCarrie
 
 /**
  * The newest record at the carrier, other than the one gone, under the key id the entry waits on.
- * Null when the carrier lists none, cannot be read, or holds no such record.
+ * Null when the carrier lists none or holds no such record, 'unknown' when it cannot be read.
  */
 async function newestRecordOfKey(
   args: {
@@ -500,13 +503,13 @@ async function newestRecordOfKey(
   },
   carrier: RecordCarrier,
   waiting: { entryId: string; keyId?: string }
-): Promise<string | null> {
+): Promise<string | 'unknown' | null> {
   let listed: Awaited<ReturnType<BackupBackend['listBackups']>>;
   try {
     listed = (await carrier.listBackups?.()) ?? [];
   } catch {
     // empty-on-error: an unreadable listing leaves the entry for the next try.
-    return null;
+    return 'unknown';
   }
   for (const entry of listed) {
     if (entry.id === waiting.entryId) continue;

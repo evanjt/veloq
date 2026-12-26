@@ -1,19 +1,14 @@
 import { readFileSync } from 'node:fs';
 import { resolve } from 'node:path';
 
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const babel = require('@babel/core');
-// eslint-disable-next-line @typescript-eslint/no-require-imports
 const patch = require('../../../scripts/patches/rn-uimanager');
 
 const ROOT = resolve(__dirname, '../../..');
 
 /** Runs the patched `UIManager` module against an implementation whose constants are getters. */
 function loadUIManager(impl: object) {
-  const source = readFileSync(
-    resolve(ROOT, 'node_modules', patch.PACKAGE, patch.FILE),
-    'utf8'
-  );
+  const source = readFileSync(resolve(ROOT, 'node_modules', patch.PACKAGE, patch.FILE), 'utf8');
   const shipped = patch.unpatchSource(source);
   const code = babel.transformSync(patch.patchSource(shipped), {
     babelrc: false,
@@ -30,12 +25,9 @@ function loadUIManager(impl: object) {
     if (name === 'nullthrows') return (value: unknown) => value;
     throw new Error(`unexpected require ${name}`);
   };
-  new Function('module', 'exports', 'require', 'global', code)(
-    mod,
-    mod.exports,
-    requireStub,
-    { RN$Bridgeless: false }
-  );
+  new Function('module', 'exports', 'require', 'global', code)(mod, mod.exports, requireStub, {
+    RN$Bridgeless: false,
+  });
   return mod.exports.default as Record<string, unknown>;
 }
 

@@ -31,6 +31,10 @@ pub struct FfiFitnessScreenData {
     /// The family of every sport the library holds, each once, in the order
     /// the families are drawn: the sports the Trends page offers.
     pub sport_families: Vec<String>,
+    /// What the library has ever held for each of Ride, Run and Swim, over all
+    /// time and not the range read, so a range never moves a card. The pages
+    /// draw a card only for data held here.
+    pub sport_held: Vec<FfiSportHeld>,
     /// The fitness time constant in days in effect today
     /// Unit: day.
     pub fitness_days: u32,
@@ -87,6 +91,26 @@ pub struct FfiFitnessScreenData {
     pub served_rides: u32,
 }
 
+/// What the library has ever held for one sport.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiSportHeld {
+    /// `Ride`, `Run` or `Swim`.
+    pub sport: String,
+    /// Any activity of the sport's family.
+    pub activity: bool,
+    /// An activity of the family with a heart rate reading.
+    pub heart_rate: bool,
+    /// An activity of the family with a power reading.
+    pub power: bool,
+    /// A curve to draw: power for a ride, pace otherwise.
+    pub curve: bool,
+    /// A threshold to draw: power for a ride, pace otherwise.
+    pub threshold: bool,
+    /// A ride with power and heart rate, the pair decoupling reads.
+    pub decoupling: bool,
+}
+
 /// The threshold pace the fitness cards print for one span of the range picker.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
@@ -98,6 +122,21 @@ pub struct FfiSpanThresholdPaces {
     pub run: Option<FfiThresholdPace>,
     /// `None` when no setting, curve or stored speed names a swimming pace.
     pub swim: Option<FfiThresholdPace>,
+    /// The stored running critical speeds inside the span, oldest first, from
+    /// the rows the insights read. Snapshots of another window length are left out.
+    pub run_series: Vec<FfiPaceSeriesPoint>,
+    /// The stored swimming critical speeds inside the span, oldest first.
+    pub swim_series: Vec<FfiPaceSeriesPoint>,
+}
+
+/// One stored critical speed, dated by the day it was stored for.
+#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiPaceSeriesPoint {
+    /// Unit: epoch_second.
+    pub date: f64,
+    /// Unit: metre_per_second.
+    pub speed: f64,
 }
 
 /// Where a threshold pace came from.
@@ -213,6 +252,10 @@ pub struct FfiVolumeSpan {
     /// The mean of the bars that have ended, so the running one neither lifts
     /// nor drags it. Absent when none has.
     pub average: Option<FfiVolumeAverage>,
+    /// The same mean for each sport family the ended bars hold, in the order
+    /// the families are drawn, so a card showing some sports adds theirs up.
+    /// A family missing here averaged nothing.
+    pub sport_averages: Vec<FfiVolumeSportAverage>,
     /// Whether the span's days were downloaded, so an empty chart says why.
     pub coverage: crate::RangeCoverage,
 }
@@ -235,6 +278,14 @@ pub struct FfiVolumeAverage {
     pub climb_metres: f64,
     /// Unit: tss.
     pub load: f64,
+}
+
+/// One sport family's mean over the whole bars of a span.
+#[derive(Debug, Clone, Copy, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiVolumeSportAverage {
+    pub family: crate::FfiSportFamily,
+    pub average: FfiVolumeAverage,
 }
 
 /// The latest activities by the three sports the fitness tab draws.

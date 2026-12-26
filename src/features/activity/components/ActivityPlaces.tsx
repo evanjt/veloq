@@ -8,13 +8,17 @@ import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
 import {
   activities,
+  sync,
   FfiPlaceStatus,
   FfiSourceKind,
+  FfiThresholdField,
+  type FfiScoredAgainst,
   type FfiActivityChange,
   type FfiActivityPlace,
   type FfiActivityPlaces,
   type FfiPlaceHere,
   type FfiPlacesSummary,
+  type FfiWatchPlace,
 } from 'veloqrs';
 
 import { readAppLabel } from '@/shared/app/appLabel';
@@ -31,7 +35,13 @@ import {
   formatShortDate,
 } from '@/shared/format/format';
 import { useGarminAccountShown } from '@/features/settings/light';
-import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
+import { uploadRecordingNow } from '@/features/recording';
+import {
+  readUsbWatchFile,
+  useUsbWatchActive,
+  useUsbWatchSession,
+  usbWatchListing,
+} from '@/shared/native/usbWatch';
 import { Button } from '@/shared/ui/Button';
 import { inform } from '@/shared/ui/dialog';
 import { Row } from '@/shared/ui/Row';
@@ -39,38 +49,45 @@ import { Stack } from '@/shared/ui/Stack';
 import { MetaLine, Txt } from '@/shared/ui/Txt';
 import type { TranslationResource } from '@/i18n/types';
 import { useOpenOnIntervals } from '../hooks/useOpenOnIntervals';
+import {
+  PLACE_NAME,
+  STATUS_WORDS,
+  placesLineOf,
+  type PlaceName,
+  type StatusName,
+} from '../lib/placesLine';
+import { listedFileOf, watchRowOf, type WatchHeldFile } from '../lib/watchPlace';
 
-type PlacesKey =
-  `activity.places.${'intervals' | 'garmin' | 'files' | 'thisPhone' | 'healthConnect' | 'appleHealth'}`;
 type StatusKey =
   `activity.places.status.${keyof TranslationResource['activity']['places']['status']}`;
 type PartKey = keyof TranslationResource['activity']['places']['part'];
 
-/** The name each place is listed under. */
-const PLACE_NAME: Record<FfiSourceKind, PlacesKey> = {
-  [FfiSourceKind.Intervals]: 'activity.places.intervals',
-  [FfiSourceKind.Garmin]: 'activity.places.garmin',
-  [FfiSourceKind.Files]: 'activity.places.files',
-  [FfiSourceKind.Phone]: 'activity.places.thisPhone',
-  [FfiSourceKind.HealthConnect]: 'activity.places.healthConnect',
-  [FfiSourceKind.AppleHealth]: 'activity.places.appleHealth',
+/** The link's name for each place, which the shared words are keyed by. */
+const KIND_NAME: Record<FfiSourceKind, PlaceName> = {
+  [FfiSourceKind.Intervals]: 'intervals',
+  [FfiSourceKind.Garmin]: 'garmin',
+  [FfiSourceKind.Files]: 'files',
+  [FfiSourceKind.Phone]: 'phone',
+  [FfiSourceKind.HealthConnect]: 'healthConnect',
+  [FfiSourceKind.AppleHealth]: 'appleHealth',
 };
 
-/** A status's words where they name no day, or need none. */
-const STATUS_WORDS: Record<FfiPlaceStatus, StatusKey> = {
-  [FfiPlaceStatus.NotUploaded]: 'activity.places.status.notUploaded',
-  [FfiPlaceStatus.Waiting]: 'activity.places.status.waiting',
-  [FfiPlaceStatus.Uploading]: 'activity.places.status.uploading',
-  [FfiPlaceStatus.SentNotConfirmed]: 'activity.places.status.sentNotConfirmed',
-  [FfiPlaceStatus.NeedsPermission]: 'activity.places.status.needsPermission',
-  [FfiPlaceStatus.UploadFailed]: 'activity.places.status.uploadFailed',
-  [FfiPlaceStatus.Uploaded]: 'activity.places.status.uploadedUndated',
-  [FfiPlaceStatus.Listed]: 'activity.places.status.listedUndated',
-  [FfiPlaceStatus.Gone]: 'activity.places.status.goneUndated',
-  [FfiPlaceStatus.OtherAccount]: 'activity.places.status.otherAccount',
-  [FfiPlaceStatus.NotConnected]: 'activity.places.status.notConnected',
-  [FfiPlaceStatus.CameFromGarmin]: 'activity.places.status.notChecked',
-  [FfiPlaceStatus.Read]: 'activity.places.status.readUndated',
+/** The link's name for each status, which the shared words are keyed by. */
+const STATUS_NAME: Record<FfiPlaceStatus, StatusName> = {
+  [FfiPlaceStatus.NotUploaded]: 'notUploaded',
+  [FfiPlaceStatus.Waiting]: 'waiting',
+  [FfiPlaceStatus.WaitingForWatch]: 'waitingForWatch',
+  [FfiPlaceStatus.Uploading]: 'uploading',
+  [FfiPlaceStatus.SentNotConfirmed]: 'sentNotConfirmed',
+  [FfiPlaceStatus.NeedsPermission]: 'needsPermission',
+  [FfiPlaceStatus.UploadFailed]: 'uploadFailed',
+  [FfiPlaceStatus.Uploaded]: 'uploaded',
+  [FfiPlaceStatus.Listed]: 'listed',
+  [FfiPlaceStatus.Gone]: 'gone',
+  [FfiPlaceStatus.OtherAccount]: 'otherAccount',
+  [FfiPlaceStatus.NotConnected]: 'notConnected',
+  [FfiPlaceStatus.CameFromGarmin]: 'cameFromGarmin',
+  [FfiPlaceStatus.Read]: 'read',
 };
 
 /** The words of a status that names a day, with `{{day}}` in them. */
@@ -105,24 +122,25 @@ function day(seconds: number): string {
 }
 
 /** A place's status as the sheet's right-hand side reads it. */
-export function statusWords(t: TFunction, place: FfiActivityPlace): string {
+function statusWords(t: TFunction, place: FfiActivityPlace): string {
   if (place.status === FfiPlaceStatus.CameFromGarmin && place.canConnect) {
     return t('activity.places.status.notConnectedShort');
   }
   const dated = DATED_WORDS[place.status];
   if (dated && place.day != null) return t(dated, { day: day(place.day) });
-  return t(STATUS_WORDS[place.status]);
+  return t(STATUS_WORDS[STATUS_NAME[place.status]]);
 }
 
 /** The row's one line: the one thing needing attention, or every place that holds it. */
-export function placesLine(t: TFunction, summary: FfiPlacesSummary, garminShown: boolean): string {
-  if (summary.attention != null) return t(STATUS_WORDS[summary.attention]);
-  return [
-    t('activity.places.thisPhone'),
-    ...summary.heldAt
-      .filter((kind) => garminShown || kind !== FfiSourceKind.Garmin)
-      .map((kind) => t(PLACE_NAME[kind])),
-  ].join(', ');
+function placesLine(t: TFunction, summary: FfiPlacesSummary, garminShown: boolean): string {
+  return placesLineOf(
+    t,
+    {
+      heldAt: summary.heldAt.map((kind) => KIND_NAME[kind]),
+      attention: summary.attention == null ? null : STATUS_NAME[summary.attention],
+    },
+    garminShown
+  );
 }
 
 interface RowProps {
@@ -221,7 +239,7 @@ function PlaceRow({ activityId, place, only, garminUnresolved, onUploaded }: Pla
   return (
     <Stack gap="xs" testID={`activity-place-${place.kind}`}>
       <Row value={statusWords(t, place)} valueTestID={`activity-place-${place.kind}-status`}>
-        <Txt role="body">{t(PLACE_NAME[place.kind])}</Txt>
+        <Txt role="body">{t(PLACE_NAME[KIND_NAME[place.kind]])}</Txt>
       </Row>
       {notes.map((note) => (
         <MetaLine key={note}>{note}</MetaLine>
@@ -265,6 +283,65 @@ function PlaceRow({ activityId, place, only, garminUnresolved, onUploaded }: Pla
           size="sm"
           testID="activity-place-connect"
           onPress={() => navigateTo('/garmin-connector')}
+        />
+      ) : null}
+    </Stack>
+  );
+}
+
+interface WatchProps {
+  activityId: string;
+  watch: FfiWatchPlace | undefined;
+  originalKept: boolean;
+}
+
+/** The watch's row: when its file was read, whether the connected watch lists it now, and the download. */
+function WatchPlaceRow({ activityId, watch, originalKept }: WatchProps) {
+  const { t } = useTranslation();
+  const active = useUsbWatchActive();
+  const state = useUsbWatchSession((s) => s.state);
+  // Answers carry the key they were read under, so a change of activity or watch state drops them without a reset in the effect.
+  const key = `${activityId}|${active}|${state}`;
+  const [answer, setAnswer] = useState<{ key: string; file: WatchHeldFile | null } | null>(null);
+  const [askedKey, setAskedKey] = useState<string | null>(null);
+  const listed = answer?.key === key ? answer.file : null;
+  const asked = askedKey === key;
+  useEffect(() => {
+    const listing = active && state !== 'absent' ? usbWatchListing() : null;
+    if (!listing) return undefined;
+    let live = true;
+    void sync.watchFiles(listing.device, listing.files).then((answers) => {
+      if (live) setAnswer({ key, file: listedFileOf(activityId, answers) });
+    });
+    return () => {
+      live = false;
+    };
+  }, [activityId, active, state, key]);
+  const row = watchRowOf({ ...(watch && { watch }), originalKept }, state, active, listed);
+  if (!row) return null;
+  const words =
+    row.say === 'onNow'
+      ? t('activity.places.watch.onNow')
+      : watch
+        ? t('activity.places.watch.readOn', { day: day(watch.readAt) })
+        : '';
+  const file = row.download;
+  return (
+    <Stack gap="xs" testID="activity-place-watch">
+      <Row value={words} valueTestID="activity-place-watch-status">
+        <Txt role="body">{t('activity.places.watch.name')}</Txt>
+      </Row>
+      {file ? (
+        <Button
+          label={t(asked ? 'activity.places.watch.downloading' : 'activity.places.watch.download')}
+          variant="secondary"
+          size="sm"
+          loading={asked}
+          testID="activity-place-watch-download"
+          onPress={() => {
+            setAskedKey(key);
+            readUsbWatchFile(file.folder, file.name);
+          }}
         />
       ) : null}
     </Stack>
@@ -337,17 +414,13 @@ function figureValue(field: string, raw: string, isMetric: boolean): string {
 }
 
 /** One change as a sentence, or null for an event this build has no words for. */
-export function changeWords(
-  t: TFunction,
-  change: FfiActivityChange,
-  isMetric: boolean
-): string | null {
+function changeWords(t: TFunction, change: FfiActivityChange, isMetric: boolean): string | null {
   const causeKey =
     change.cause && Object.hasOwn(CAUSE_WORDS, change.cause)
       ? CAUSE_WORDS[change.cause]
       : undefined;
   const why = causeKey ? t(causeKey) : null;
-  const named = change.source != null ? t(PLACE_NAME[change.source]) : '';
+  const named = change.source != null ? t(PLACE_NAME[KIND_NAME[change.source]]) : '';
   let line: string | null = null;
   switch (change.event) {
     case 'figure_changed': {
@@ -383,6 +456,45 @@ export function changeWords(
       return null;
   }
   return why ? `${line} ${why}` : line;
+}
+
+/** The threshold figures a scored-against line can name. */
+const SCORED_FIELD: Partial<
+  Record<FfiThresholdField, `activity.places.changes.scored.${'ftp' | 'thresholdHr' | 'maxHr'}`>
+> = {
+  [FfiThresholdField.Ftp]: 'activity.places.changes.scored.ftp',
+  [FfiThresholdField.ThresholdHr]: 'activity.places.changes.scored.thresholdHr',
+  [FfiThresholdField.MaxHr]: 'activity.places.changes.scored.maxHr',
+};
+
+/** The thresholds this activity was first scored against: the figures only, never a verdict. */
+function ScoredAgainstGroup({ scored }: { scored: readonly FfiScoredAgainst[] }) {
+  const { t } = useTranslation();
+  const lines = scored.flatMap((figure) => {
+    const key = SCORED_FIELD[figure.field];
+    if (!key) return [];
+    const heartRate = figure.field !== FfiThresholdField.Ftp;
+    const show = heartRate ? formatHeartRate : formatPower;
+    return [
+      t('activity.places.changes.scored.line', {
+        figure: t(key),
+        after: show(figure.after),
+        before: show(figure.before),
+      }),
+    ];
+  });
+  if (lines.length === 0) return null;
+  return (
+    <Stack gap="xs" testID="activity-scored-against">
+      <Txt role="sectionTitle">{t('activity.places.changes.scored.title')}</Txt>
+      {lines.map((line) => (
+        <Txt key={line} role="body">
+          {line}
+        </Txt>
+      ))}
+      <MetaLine>{t('activity.places.changes.scored.first')}</MetaLine>
+    </Stack>
+  );
 }
 
 function ChangesGroup({ changes }: { changes: readonly FfiActivityChange[] }) {
@@ -473,6 +585,12 @@ export function ActivityPlacesList({ activityId, onUnpaired }: SheetProps) {
           onUploaded={reload}
         />
       ))}
+      <WatchPlaceRow
+        activityId={activityId}
+        watch={read.watch ?? undefined}
+        originalKept={read.originalKept}
+      />
+      <ScoredAgainstGroup scored={read.scoredAgainst} />
       <ChangesGroup changes={read.changes} />
     </Stack>
   );

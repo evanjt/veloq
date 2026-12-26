@@ -3,7 +3,7 @@ title: 路段是怎么找出来的
 description: 检测器对“什么是路段”的规则，一步一步讲清楚。
 sidebar:
   order: 1
-translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
+translatedFrom: 0e6a3e2c783c5ddaffd388bc22fc1d7248612969
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -39,7 +39,7 @@ claims:
 
 ## 3. 只有看得见的边界才保留
 
-两段之间的切分，只有在那个分支本身是一个路段时才保留。一个在地图上没人看得出来的切分，会毫无理由地结束一个路段，你也指不出原因。掉头处、环线入口，以及很多活动开始或结束的地方是例外，因为它们每一个都是看得见的结束理由。
+两段之间的切分，只有在那个分支本身是一个路段时才保留。一个在地图上没人看得出来的切分，会毫无理由地结束一个路段，你也指不出原因。掉头处、环线入口，以及很多活动开始或结束的地方是例外，因为它们每一个都是看得见的结束理由。路段页面会写出它为每一端保留的理由，见[读懂一个路段](../../reading-a-section/)。
 
 路段天生互不重叠。事后不会再去除重叠。
 

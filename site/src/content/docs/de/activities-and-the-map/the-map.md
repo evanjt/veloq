@@ -3,7 +3,7 @@ title: Die Karte
 description: Alle Aktivitäten auf einer Karte, ihre Filter und Ebenen, was ein Tippen bewirkt und was unter einem Punkt durchläuft.
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ Jede Aktivität ist ein Punkt in der Farbe ihrer Sportart, sodass eine Laufrunde
 
 Das Sheet am unteren Rand hat zwei Höhen. Heruntergezogen zeigt es Sport-Chips mit Zahlen, den Zeitraum und eine Zählzeile. Hochgezogen kommen mit **{{label mapScreen.showFilters}}** eine Namenssuche und Schieberegler für Datum, Distanz, Dauer und Anstieg dazu. Ein Schieberegler stellt den Filter erst ein, wenn du den Griff loslässt. **{{label mapScreen.applyFilterToHeatmap}}** legt fest, ob der Filter auch die Heatmap eingrenzt. Ist der Schalter an, zeigt die Heatmap nur die Aktivitäten, die der Filter behält. Ist er aus, zeigt die Heatmap die ganze Bibliothek, während Punkte und Strecken weiter dem Filter folgen. Der Schalter ist abgeblendet und nennt den Grund, solange die Heatmap in den Einstellungen aus oder unter **{{label maps.layers}}** ausgeblendet ist.
 
+Ist der Routenabgleich an und gibt es in der Bibliothek eine Route oder einen Abschnitt, endet die Zeitraum-Zeile mit **{{label settings.routesAndSections}}**, das die Routenliste öffnet.
+
 - **Zeitraum:** gesamte Zeit, dieses Jahr, sechs Monate, drei Monate, ein Monat, eine Woche.
 - **Datum:** ein eigener Tagesbereich, den die Zeitraum-Schaltfläche dann benennt. Wählst du wieder einen Zeitraum, ersetzt er ihn.
 - **Distanz und Dauer:** ein unteres und ein oberes Ende, das von der kürzesten bis zur längsten der gewählten Sportarten reicht. Bei imperialen Einheiten steht die Distanz in Meilen.
@@ -43,13 +45,13 @@ Die Zählzeile liest sich wie „40 Aktivitäten · 38 auf der Karte“. Tippe d
 
 ## Ebenen
 
-**{{label maps.layers}}** schaltet 3D, Aktivitäten, Abschnitte, Heatmap und Routen ein oder aus, jeweils mit einer Legende dazu, was ihre Farben bedeuten. Dort liegt auch **{{label maps.fitAll}}**. Routen sind anfangs aus. Aktivitäten, Heatmap und Routen werden zwischen den Besuchen gemerkt. Abschnitte und 3D nicht.
+**{{label maps.layers}}** öffnet sich mit Hell, Dunkel und Satellit nebeneinander, und ein Tipp stellt den Kartenstil ein, den du willst. Satellit ist offline ausgegraut. Darunter schaltet es 3D-Gelände, Aktivitäten, Abschnitte, Heatmap und Routen ein oder aus, jeweils mit einer Legende dazu, was ihre Farben bedeuten. Dort liegt auch **{{label maps.fitAll}}**. Routen sind anfangs aus. Aktivitäten, Heatmap und Routen werden zwischen den Besuchen gemerkt. Abschnitte und 3D nicht.
 
 {{walk map-layers}}
 
 Abschnitte schalten sich selbst ein, wenn du nah heranzoomst, und aus, wenn du herauszoomst, bis du sie selbst umschaltest. Dafür muss der Routenabgleich an sein.
 
-Die anderen runden Schaltflächen wechseln den Kartenstil, springen einmalig zu deinem Standort und richten eine gedrehte Karte wieder aus. 3D kippt die Karte, die du gerade ansiehst.
+Die anderen runden Schaltflächen springen einmalig zu deinem Standort und richten eine gedrehte Karte wieder aus. 3D-Gelände kippt die Karte, die du gerade ansiehst.
 
 ## Auf die Karte tippen
 

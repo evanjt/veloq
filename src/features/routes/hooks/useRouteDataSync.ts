@@ -9,6 +9,9 @@ import { demoGpsCandidates } from '@/features/routes/lib/demoGpsCandidates';
 import { readFeedCards } from '@/features/activity/light';
 
 import { fetchApiGps, fetchDemoGps } from '@/features/routes/lib/gpsFetch';
+import { splitDemoArrivals } from '@/features/routes/lib/demoLateArrivals';
+import { getActivity as getDemoActivity } from '@/shared/demo/activity';
+import { getRouteCoordinates } from '@/shared/demo/routes/routes';
 import { i18n } from '@/i18n';
 import { getEngine, getNativeModule } from '@/shared/native/engine';
 import { readLibraryCount } from '@/shared/native/libraryCount';
@@ -398,11 +401,31 @@ export function useRouteDataSync(enabled: boolean = true): UseRouteDataSyncResul
 
       // Fetch GPS data (demo or real API mode)
       if (isDemo) {
-        await fetchDemoGps(withGps, {
+        const fetchDeps = {
           isMountedRef,
           abortSignal: abortController.signal,
           updateProgress,
-        });
+        };
+        // A first demo sync lands in two arrivals so the detector meets late
+        // tracks over sections it has already cut.
+        const arrivals =
+          engineActivityCount === 0
+            ? splitDemoArrivals(
+                withGps,
+                (id) =>
+                  (getDemoActivity(id) as { _routeId?: string | null } | undefined)?._routeId ??
+                  null,
+                getRouteCoordinates
+              )
+            : null;
+        if (arrivals && arrivals.late.length > 0) {
+          await fetchDemoGps(arrivals.first, fetchDeps);
+          if (!abortController.signal.aborted) {
+            await fetchDemoGps(arrivals.late, fetchDeps, arrivals.reshape);
+          }
+        } else {
+          await fetchDemoGps(withGps, fetchDeps);
+        }
       } else {
         await fetchApiGps(withGps, {
           isMountedRef,

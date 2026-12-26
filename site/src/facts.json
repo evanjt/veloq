@@ -341,8 +341,8 @@
   },
   "insights.confidenceWeight": {
     "value": 30,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "confidenceWeight"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "CONFIDENCE_WEIGHT"
   },
   "insights.efficiencyBaselineBlock": {
     "value": 10,
@@ -406,13 +406,13 @@
   },
   "insights.maxPerCategory": {
     "value": 2,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "maxPerCategory"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "MAX_PER_CATEGORY"
   },
   "insights.maxTotal": {
     "value": 8,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "maxTotal"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "MAX_TOTAL"
   },
   "insights.paceFallPercent": {
     "value": 2,
@@ -421,13 +421,13 @@
   },
   "insights.priorityStep": {
     "value": 25,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "priorityStep"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "PRIORITY_STEP"
   },
   "insights.rankingWeight": {
     "value": 20,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "rankingWeight"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "RANKING_WEIGHT"
   },
   "insights.recentPrMinOutings": {
     "value": 3,
@@ -446,18 +446,18 @@
   },
   "insights.sectionStories": {
     "value": 2,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "sectionStories"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "MAX_STORIES"
   },
   "insights.signalCeiling": {
     "value": 2,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "signalCeilingDelta"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "SIGNAL_CEILING"
   },
   "insights.signalFloor": {
     "value": 0.5,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "signalFloorDelta"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "SIGNAL_FLOOR"
   },
   "insights.staleCrossingWindowDays": {
     "value": 28,
@@ -491,8 +491,8 @@
   },
   "insights.temporalSelfBonus": {
     "value": 5,
-    "from": "src/features/insights/lib/config.ts",
-    "symbol": "temporalSelfBonus"
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs",
+    "symbol": "TEMPORAL_SELF"
   },
   "insights.volumeChangePercent": {
     "value": 15,
@@ -525,7 +525,7 @@
     "symbol": "LINK_TTL_SECS"
   },
   "link.methodCount": {
-    "value": 194,
+    "value": 196,
     "from": "web/connect/methods.json",
     "symbol": "methods"
   },
@@ -644,6 +644,21 @@
     "from": "app.json",
     "symbol": "expo-build-properties.ios.deploymentTarget"
   },
+  "plan.exchangeBrake": {
+    "value": 5,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/exchange.rs",
+    "symbol": "BRAKE"
+  },
+  "plan.exchangeDayLimit": {
+    "value": 20,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/exchange.rs",
+    "symbol": "DAY_LIMIT"
+  },
+  "plan.exchangeUndoSeconds": {
+    "value": 7,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/exchange.rs",
+    "symbol": "UNDO_SECONDS"
+  },
   "recording.accuracyBoundsMetres": {
     "value": {
       "min": 10,
@@ -751,12 +766,12 @@
       "min": 15,
       "max": 300
     },
-    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs",
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs",
     "symbol": "INFERRED_REST_RANGE"
   },
   "recording.inferredRestStepSeconds": {
     "value": 15,
-    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs",
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs",
     "symbol": "INFERRED_REST_STEP_SECS"
   },
   "recording.liveActivityEndedMinutes": {
@@ -776,7 +791,7 @@
   },
   "recording.newSectionMinutes": {
     "value": 60,
-    "from": "modules/veloqrs/rust/veloqrs/src/notifications.rs",
+    "from": "modules/veloqrs/rust/veloqrs/src/notifications/pooled.rs",
     "symbol": "NEW_SECTION_WINDOW_SECS"
   },
   "recording.notificationBodyMax": {
@@ -786,7 +801,7 @@
   },
   "recording.notificationFtpWatts": {
     "value": 5,
-    "from": "modules/veloqrs/rust/veloqrs/src/notifications.rs",
+    "from": "modules/veloqrs/rust/veloqrs/src/notifications/pooled.rs",
     "symbol": "MIN_FTP_STEP_WATTS"
   },
   "recording.notificationPlaceMax": {
@@ -839,7 +854,7 @@
   },
   "recording.supersetRestSeconds": {
     "value": 30,
-    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs",
+    "from": "modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs",
     "symbol": "SUPERSET_REST_SECS"
   },
   "recording.teleportMetresPerSecond": {
@@ -875,6 +890,16 @@
     "value": 30,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/strength/watch_press.rs",
     "symbol": "KEEP_FOR_WATCH_SECS"
+  },
+  "recording.watchPlanDays": {
+    "value": 7,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/watch_plan.rs",
+    "symbol": "WINDOW_DAYS"
+  },
+  "recording.watchPlanEntries": {
+    "value": 14,
+    "from": "modules/veloqrs/rust/veloqrs/src/persistence/watch_plan.rs",
+    "symbol": "MOST_ENTRIES"
   },
   "recording.workoutImportMaxSteps": {
     "value": 1000,
@@ -1051,10 +1076,20 @@
     "from": "modules/veloqrs/rust/tracematch/src/sections/mod.rs",
     "symbol": "SectionConfig.proximity_threshold"
   },
+  "sections.returnArrivals": {
+    "value": 1500,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/identity.rs",
+    "symbol": "TOMBSTONE_HORIZON_STEPS"
+  },
   "sections.sidewaysWaitMetres": {
     "value": 10,
     "from": "modules/veloqrs/rust/tracematch/src/sections/identity.rs",
     "symbol": "RECUT_SIDEWAYS_M"
+  },
+  "sections.splitShedPercent": {
+    "value": 20,
+    "from": "modules/veloqrs/rust/tracematch/src/sections/identity.rs",
+    "symbol": "SPLIT_SHED_SHARE"
   },
   "sections.visitTiers": {
     "value": {
@@ -1137,6 +1172,16 @@
     "from": "modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs",
     "symbol": "ACTIVITY_DAYS"
   },
+  "sync.calendarDaysBack": {
+    "value": 14,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs",
+    "symbol": "CALENDAR_DAYS_BACK"
+  },
+  "sync.calendarDaysOn": {
+    "value": 84,
+    "from": "modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs",
+    "symbol": "CALENDAR_DAYS_ON"
+  },
   "sync.wellnessDays": {
     "value": 365,
     "from": "modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs",
@@ -1166,6 +1211,11 @@
     "value": 60,
     "from": "modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs",
     "symbol": "BACKOFF_CAP_MS"
+  },
+  "watch.gettingReadySeconds": {
+    "value": 60,
+    "from": "src/features/settings/lib/watchImportLines.ts",
+    "symbol": "PREPARING_SLOW_MS"
   },
   "zones.defaultMaxHr": {
     "value": 190,

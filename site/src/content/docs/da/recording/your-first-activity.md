@@ -3,7 +3,7 @@ title: Din første aktivitet
 description: At starte en optagelse fra feedet, hvad skærmen viser, mens du bevæger dig, og hvad der sker med den, når du stopper.
 sidebar:
   order: 2
-translatedFrom: 2fe2e29756898bb9c70cf17900cc7f776d2a64d7
+translatedFrom: db2aa52b9a44cf4f142a78c7a21fb8b399514271
 claims:
   - says: The record button is on the feed and is not shown while a recording is under way.
     proof: src/features/recording/components/RecordFAB.tsx#RecordFAB
@@ -18,7 +18,7 @@ claims:
   - says: A recording is saved on the phone first and uploaded after, and intervals.icu is the only place it is uploaded to.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/recording_destination.rs
   - says: The phone's copy of an uploaded recording is removed once the upload is confirmed, and the activity stays in the library as the synced one.
-    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording.rs
+    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording/owed.rs
   - says: A recording is backed up on the phone while it runs, and an interrupted one is offered back on the record screen.
     proof: src/features/recording/lib/interruptedRecording.ts
 ---
@@ -35,7 +35,7 @@ Vælg en sport blandt brikkerne. De sidste, du har brugt, står først, og **{{l
 
 - **Med GPS** (distance, fart og et kort).
 - **Indendørs** (en trainer, et løbebånd, en pool): ingen GPS nødvendig, og tallene kommer fra sensorer, hvis du har dem.
-- **Logget i hånden**: startknappen åbner en formular i stedet for et ur.
+- **Logget i hånden**: startknappen åbner en formular i stedet for et ur. Den længde, du skriver, slutter i det øjeblik, du trykker på **{{label recording.continue}}**, så aktiviteten starter så længe før.
 
 Tryk derefter på startknappen, som navngiver den sport, den starter.
 
@@ -43,13 +43,13 @@ Hvis du ikke er logget ind nogen steder, beder optageskærmen dig logge ind før
 
 ## Mens du bevæger dig
 
-Skærmen viser uret og tal for sporten, og et kort til en GPS-aktivitet. Indtil du vælger andet, er tallene dem, dine parrede sensorer og selve optagelsen kan fylde: fart eller tempo, distance, bevægelsestid og stigning, med puls, effekt og kadence tilføjet, når en sensor leverer dem. Hold et tal nede for at ændre, hvilke der vises. En ændring, du laver på en cykeltur, bliver ved cykelture, og løb beholder deres egne. Pause, omgang og afslut ligger på samme skærm, og en lås forhindrer, at en lomme afslutter træningen. Lås telefonen eller skift til en anden app, så kører optagelsen videre. Tryk på **{{label recording.returnToRecording}}** på en vilkårlig skærm for at komme tilbage til den.
+Skærmen viser uret og tal for sporten, og et kort til en GPS-aktivitet. Indtil du vælger andet, er tallene dem, dine parrede sensorer og selve optagelsen kan fylde: fart eller tempo, distance, bevægelsestid og stigning, med puls, effekt og kadence tilføjet, når en sensor leverer dem. Hold et tal nede for at ændre, hvilke der vises. En ændring, du laver i en cykelaktivitet, bliver ved cykling, og løb beholder deres egne. Pause, omgang og afslut ligger på samme skærm, og en lås forhindrer, at en lomme afslutter træningen. Lås telefonen eller skift til en anden app, så kører optagelsen videre. Tryk på **{{label recording.returnToRecording}}** på en vilkårlig skærm for at komme tilbage til den.
 
 [GPS og autopause](../advanced/gps-and-auto-pause/) fortæller, hvordan positionen filtreres, og hvornår et stop bliver til en pause.
 
 ## Når du stopper
 
-**{{label recording.reviewActivity}}** udfylder et navn ud fra tidspunktet på dagen og sporten. Giv den en type og noter, beskær enderne af et GPS-spor, hvis du stoppede for sent, og gem, genoptag eller kassér så.
+**{{label recording.reviewActivity}}** udfylder et navn ud fra tidspunktet på dagen og sporten. Giv den en type og noter. Stoppede du for sent på et GPS-spor, så tryk på **{{label recording.trim}}** på kortet for at beskære enderne. Gem, genoptag eller kassér så.
 
 Veloq gemmer først på telefonen. Første gang et gem kunne uploades, spørger den **{{label recording.autoUploadQuestionTitle}}**. **{{label recording.autoUploadQuestionUpload}}** slår Auto-upload til, og **{{label recording.autoUploadQuestionKeep}}** lader dine optagelser blive på telefonen, til du selv sender en.
 

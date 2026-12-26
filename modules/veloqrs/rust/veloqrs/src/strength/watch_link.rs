@@ -18,9 +18,11 @@
 //!   are done outside `sets`, which a watch adds to its own count; a field
 //!   that predates it reads none. `sets` lists the sets still to do in the order
 //!   the session walks them, each one array `[exercise, set, name, side,
-//!   target, rest secs, place, of, last time, weights, count, timed]`. `count` is
+//!   target, rest secs, place, of, last time, weights, count, timed, key]`. `count` is
 //!   the set's reps, or a hold's seconds when `timed` is 1, and 0 for neither. `exercise` and `set` are the
-//!   set's address, which events and places name it by. `side` is `left`,
+//!   set's address, which events and places name it by. `key` is the set's key
+//!   in its session, given once and never reused there, which a press may name
+//!   the set by instead. `side` is `left`,
 //!   `right` or empty, `target` the reps, weight or hold with the unit, `rest
 //!   secs` the rest after the set (0 for none, and for the next set of the same
 //!   round), `place` and `of` the set's number among its exercise's sets, and
@@ -37,7 +39,10 @@
 //!   `s` in plan `rev`, to do now, or the rest before it when `rest` is 1. The
 //!   rest began at `rs` and runs `r` seconds, 0 for an open rest that counts
 //!   up, and `left` seconds were left at `at`. `e` and `s` are left out when no set
-//!   is left, and `rs` when no rest runs. Sent after each plan and whenever the phone moves the place.
+//!   is left, and `rs` when no rest runs. `dk` is the key of the set done latest,
+//!   `dn` its count, and `dw` its weight in the unit `du` (`kg` or `lb`), so a
+//!   correction the phone made to it reaches the watch; each is left out when
+//!   there is none. Sent after each plan and whenever the phone moves the place.
 //! - **ev**, watch to phone: `{"k":"ev","v":1,"id","q","p","t","e","s","m",
 //!   "hr","n"}`. `q` counts from 1 for each session and the watch keeps it with
 //!   the plan; it sends the oldest unacknowledged event first. `p` is the place
@@ -46,14 +51,15 @@
 //!   `end` (the set is done, a rest starts), `start` (the rest is over, the set
 //!   begins), `undoEnd` and `undoStart` (a correction takes back that step),
 //!   `reps` (the done set's count is `n`), `weight` (the done set's weight is `w`,
-//!   in the athlete's unit), `pause` (the timer stopped, the
+//!   in the unit `u`, `kg` or `lb`, else the athlete's unit), `pause` (the timer stopped, the
 //!   field still runs), `resume` (the timer started again) or `stop`. A
 //!   correction that repeats a
 //!   step is sent as that step. `hr` is the watch's heart rate at the press, 0
 //!   or absent when it has none. `src` is a tag the field install keeps, and
 //!   numbers count per session and `src`. `a` is the start of the watch
 //!   activity the press was made in, and `o` the oldest number the watch still
-//!   holds. A field that predates them sends none.
+//!   holds. `i` is the key of the set the press is about, from the plan row. A
+//!   field that predates them sends none.
 //! - **hr**, watch to phone: `{"k":"hr","v":1,"id","t","b"}`. The watch's
 //!   current heart rate `b` at its clock `t`, sent about every 5 seconds while
 //!   a lift is live. It is never queued, acknowledged or sent again, so it
@@ -77,6 +83,12 @@
 //!   session changes nothing. Sent once on a finish or a discard, and again to
 //!   a hello that names a lift the library holds as over: a stop the review can
 //!   undo sends nothing.
+//! - **loose**, watch to phone: `{"k":"loose","v":1,"at","laps"}`. The laps the
+//!   athlete pressed while the watch held no plan: `at` is the start of the
+//!   watch activity and `laps` the press times, epoch seconds. Sent after the
+//!   hello once a phone answers. The phone keeps them, answers `{"k":"looseack",
+//!   "v":1,"at","n"}` and the watch then drops the first `n`. A lift begun in that activity
+//!   takes them as sets done at those times, and what it has no set for is held.
 //! - **hello**, both ways: `{"k":"hello","v":1}` from the phone asks the field
 //!   to answer, and the field's own is `{"k":"hello","v":1,"app","id","rev"}`.
 //!   `app` is the field's version, and `id` and `rev` the session and plan
@@ -103,21 +115,28 @@
 //!
 //! A press is judged by what it says. A stop and a pause always apply, and a
 //! resume always ends a pause the watch made and never reopens a lift the
-//! phone stopped. A set end, a count or a weight is stale only when its `p` is
-//! below the place number at which the phone changed which set an address
-//! names, as removing, moving or inserting an exercise above does: done work
-//! stands whatever the phone did since. A start or a take-back is stale also
-//! when the phone moved the set in hand, or ended or carried on the lift, since.
-//! A changed weight, count or rest, or a set added at the end, leaves every
-//! address as it was. A stale press is held, changes nothing, and owes the
-//! plan and the place again, so the watch goes back to where the phone is. A
-//! set end older than a set or rest the phone already holds is done at its
-//! time without touching the running rest, and one for a lift in review moves
-//! the review's end to it. A press older than the phone's latest move that
-//! applies is owed a place after it, since the plan of that move put the watch
-//! back. An event made before the watch last joined and applied after it is
-//! owed a place for the same reason: the join's place went out without it,
-//! and the watch drops a place that is not newer than its own count.
+//! phone stopped. A press about a set finds it by its key: the `i` it carries,
+//! else the key its address named in the plan in force at its `p`, which the
+//! link keeps for each change to what an address names, as inserting,
+//! removing or moving a set or an exercise does. Done work stands whatever the
+//! phone did since, so a set end, a count or a weight lands on its own set
+//! wherever that now sits. A press for a set the phone removed is held, and
+//! the link keeps the removed set's name and figures. A start or a take-back is
+//! stale when the phone moved the set in hand, or ended or carried on the
+//! lift, since. A held press changes nothing and owes the plan and the place
+//! again, so the watch goes back to where the phone is. A set changed on both
+//! sides follows one rule: done, the count and the weight are each judged
+//! alone, and the later word stands, the phone's within 5 seconds. Only the
+//! phone stamps when it changed each, and a value carried down to later sets
+//! is not stamped. A set end or a start for a set the phone holds as done owes
+//! a place, since the watch moved on by itself. A set end older than a set or
+//! rest the phone already holds is done at its time without touching the
+//! running rest, and one for a lift in review moves the review's end to it. A
+//! press older than the phone's latest move that applies is owed a place after
+//! it, since the plan of that move put the watch back. An event made before
+//! the watch last joined and applied after it is owed a place for the same
+//! reason: the join's place went out without it, and the watch drops a place
+//! that is not newer than its own count.
 //!
 //! An event with a readable session and number is always answered. One whose
 //! meaning this engine does not know, or whose value it cannot use, is taken
@@ -141,7 +160,9 @@ use crate::strength::catalogue::{self, Equipment};
 use crate::strength::loading::{self, EquipmentSetup};
 use crate::strength::muscles::exercise_display_name;
 use crate::strength::summary::{exercise_weighted, set_text_with_unit};
-use crate::strength::weight::{WeightUnit, display_plate_weight, step_sizes, stored_weight_kg};
+use crate::strength::weight::{
+    WeightUnit, display_plate_weight, display_weight, step_sizes, stored_weight_kg,
+};
 use crate::types::WholeNumber;
 
 pub const VERSION: u32 = 1;
@@ -175,6 +196,8 @@ pub struct WatchSet {
     pub count: u32,
     /// The count is seconds, for a hold, and not reps.
     pub timed: bool,
+    /// The set's key in its session, which a press may name it by.
+    pub key: u32,
 }
 
 /// How many weights the list holds on each side of the target.
@@ -243,7 +266,8 @@ impl WatchSet {
             self.last.as_deref().unwrap_or(""),
             self.weights,
             self.count,
-            u32::from(self.timed)
+            u32::from(self.timed),
+            self.key
         ])
     }
 }
@@ -333,6 +357,9 @@ pub struct WatchEvent {
     /// The oldest number the watch still holds. Numbers below it that the phone never took are
     /// gone.
     pub oldest: Option<u32>,
+    /// The key of the set the press is about, from a field that names sets by key. A press
+    /// without one names its set by address in the plan it was made against.
+    pub key: Option<u32>,
 }
 
 /// Why a message from the watch could not be read.
@@ -365,6 +392,8 @@ struct Incoming {
     src: Option<String>,
     a: Option<f64>,
     o: Option<f64>,
+    i: Option<f64>,
+    u: Option<String>,
 }
 
 /// A count or index that came as any JSON number: `None` unless it is whole,
@@ -373,7 +402,23 @@ fn whole(value: f64) -> Option<u32> {
     (value.fract() == 0.0 && (0.0..=f64::from(u32::MAX)).contains(&value)).then_some(value as u32)
 }
 
-/// The event a message carries, a weight read in the athlete's `unit`. `None` for a message that is not an event of
+/// The word a weight's unit goes over the link as.
+pub fn unit_word(unit: WeightUnit) -> &'static str {
+    match unit {
+        WeightUnit::Kilogram => "kg",
+        WeightUnit::Pound => "lb",
+    }
+}
+
+fn unit_of_word(word: &str) -> Option<WeightUnit> {
+    match word {
+        "kg" => Some(WeightUnit::Kilogram),
+        "lb" => Some(WeightUnit::Pound),
+        _ => None,
+    }
+}
+
+/// The event a message carries, a weight read in the unit its `u` names, else the athlete's `unit`. `None` for a message that is not an event of
 /// this version, which the engine leaves alone: a watch speaking a later
 /// version keeps its events until a phone that reads them answers.
 pub fn read_message(text: &str, unit: WeightUnit) -> Result<Option<WatchEvent>, ReadError> {
@@ -396,6 +441,7 @@ pub fn read_message(text: &str, unit: WeightUnit) -> Result<Option<WatchEvent>, 
         .filter(|at| at.is_finite() && *at > 0.0)
         .map(|at| at.floor() as i64);
     let oldest = incoming.o.and_then(whole);
+    let key = incoming.i.and_then(whole).filter(|key| *key > 0);
     let heart_rate = incoming
         .hr
         .filter(|bpm| bpm.is_finite())
@@ -414,7 +460,11 @@ pub fn read_message(text: &str, unit: WeightUnit) -> Result<Option<WatchEvent>, 
                     .w
                     .filter(|weight| weight.is_finite())
                     .ok_or_else(|| missing("a weight"))?,
-                unit,
+                match incoming.u.as_deref() {
+                    None => unit,
+                    Some(word) => unit_of_word(word)
+                        .ok_or_else(|| ReadError(format!("no weight unit {word}")))?,
+                },
             )),
             _ => None,
         };
@@ -436,6 +486,7 @@ pub fn read_message(text: &str, unit: WeightUnit) -> Result<Option<WatchEvent>, 
             src: src.clone(),
             activity,
             oldest,
+            key,
         })
     };
     Ok(Some(rest().unwrap_or_else(|error| {
@@ -454,6 +505,7 @@ pub fn read_message(text: &str, unit: WeightUnit) -> Result<Option<WatchEvent>, 
             src,
             activity,
             oldest,
+            key,
         }
     })))
 }
@@ -499,6 +551,54 @@ pub fn read_reading(text: &str) -> Result<Option<WatchReading>, ReadError> {
         at: at.floor() as i64,
         bpm,
     }))
+}
+
+/// The laps a watch pressed with no plan, kept under its activity's start.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct LooseLaps {
+    /// The start of the watch activity, epoch seconds.
+    pub activity: i64,
+    /// The press times, epoch seconds, in the order sent.
+    pub laps: Vec<i64>,
+}
+
+#[derive(Deserialize)]
+struct IncomingLoose {
+    k: Option<String>,
+    v: Option<f64>,
+    at: Option<f64>,
+    laps: Option<Vec<f64>>,
+}
+
+/// The loose laps a message carries. `None` for a message that is not of this
+/// version. A lap that is not a time is dropped.
+pub fn read_loose(text: &str) -> Result<Option<LooseLaps>, ReadError> {
+    let incoming: IncomingLoose =
+        serde_json::from_str(text).map_err(|error| ReadError(error.to_string()))?;
+    if incoming.k.as_deref() != Some("loose") || incoming.v.and_then(whole) != Some(VERSION) {
+        return Ok(None);
+    }
+    let activity = incoming
+        .at
+        .filter(|at| at.is_finite() && *at > 0.0)
+        .ok_or_else(|| ReadError("loose laps need an activity start".to_string()))?;
+    let laps = incoming
+        .laps
+        .unwrap_or_default()
+        .into_iter()
+        .filter(|lap| lap.is_finite() && *lap > 0.0)
+        .map(|lap| lap.floor() as i64)
+        .collect();
+    Ok(Some(LooseLaps {
+        activity: activity.floor() as i64,
+        laps,
+    }))
+}
+
+/// The answer to loose laps: the first `held` of the activity are stored, so the
+/// watch can drop them and keep any it pressed since.
+pub fn loose_ack_message(activity: i64, held: usize) -> Value {
+    json!({"k": "looseack", "v": VERSION, "at": activity, "n": held})
 }
 
 /// A plan as one session's revision: what the field says it holds, or the
@@ -604,252 +704,14 @@ pub fn read_hello(text: &str) -> Result<Option<Hello>, ReadError> {
     }))
 }
 
-/// What the engine heard from the watch since it opened, in memory only. Times
-/// are the phone's clock when each message arrived.
-#[derive(Debug, Clone, Default, PartialEq)]
-pub struct WatchHeard {
-    /// When the latest message of any kind arrived.
-    pub at: Option<i64>,
-    /// The field's latest hello and when it arrived.
-    pub hello: Option<(i64, Hello)>,
-}
-
-impl WatchHeard {
-    /// A message of any kind arrived at `now`.
-    pub fn message(&mut self, now: i64) {
-        self.at = Some(now);
-    }
-
-    /// The field's hello arrived at `now`.
-    pub fn hello(&mut self, hello: Hello, now: i64) {
-        if !hello.is_lift_screen() {
-            return;
-        }
-        self.message(now);
-        self.hello = Some((now, hello));
-    }
-}
-
-/// The link's own state, as the phone's side of it reports it.
-#[derive(
-    Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, Deserialize, uniffi::Enum,
-)]
-#[serde(rename_all = "camelCase")]
-#[uniffi(name = "FfiWatchLinkPhase")]
-pub enum LinkPhase {
-    /// No Garmin Connect, or its library failed or shut down.
-    Unavailable,
-    #[default]
-    Stopped,
-    Starting,
-    /// The link is up and no watch is connected.
-    NoWatch,
-    Connected,
-}
-
-/// What only the phone's link knows. A fact the link cannot give yet is
-/// `None`, and the status never guesses it. Times are epoch seconds on the
-/// phone's clock.
-#[derive(Debug, Clone, Default, PartialEq, serde::Serialize, Deserialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-#[uniffi(name = "FfiWatchLinkFacts")]
-pub struct LinkFacts {
-    pub phase: LinkPhase,
-    /// Whether Garmin Connect is on the phone.
-    pub garmin_connect_installed: Option<bool>,
-    pub watch_name: Option<String>,
-    /// Whether the connected watch has the lift field, read at the connect. A field
-    /// heard since the connect is installed whatever this says.
-    pub lift_field_installed: Option<bool>,
-    /// When every message the watch was owed last went through, `None` while
-    /// one the watch did not take is owed again.
-    /// Unit: epoch_second.
-    pub delivered_at: Option<WholeNumber>,
-    /// When the link last became connected.
-    /// Unit: epoch_second.
-    pub connected_at: Option<WholeNumber>,
-    /// The phone's clock now, which ends the wait for the field's answer to a new
-    /// connect. `None` never waits.
-    /// Unit: epoch_second.
-    pub now: Option<WholeNumber>,
-    /// Whether the grant that finds nearby devices is held.
-    pub nearby_granted: Option<bool>,
-    /// Whether Android kept the link held through the phone locking when it
-    /// started. `None` where that grant does not apply, or before the link has
-    /// started.
-    pub held_locked: Option<bool>,
-}
-
-/// Where the link stands, in the order an athlete meets the stages.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
-#[serde(rename_all = "camelCase")]
-#[uniffi(name = "FfiWatchStage")]
-pub enum WatchStage {
-    GarminConnectMissing,
-    /// Garmin Connect is there and its library did not start.
-    GarminConnectNotAnswering,
-    Starting,
-    /// No watch is in reach and none was heard.
-    NoWatch,
-    /// The watch is connected without the lift screen.
-    FieldNotInstalled,
-    /// The watch is connected and the lift screen has not spoken since.
-    FieldNotOpen,
-    /// The lift screen is open and no lift is live.
-    OpenNoLift,
-    /// The lift screen is open and the live plan is not known to be on it.
-    PlanOnItsWay,
-    /// The live plan is on the watch.
-    PlanOnWatch,
-    /// The watch was heard and is out of reach now.
-    WatchGone,
-    /// The lift screen is open and speaks another version than this phone
-    /// reads, so it needs an update.
-    FieldNeedsUpdate,
-}
-
-/// The one thing the athlete can do about a stage.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
-#[serde(rename_all = "camelCase")]
-#[uniffi(name = "FfiWatchAction")]
-pub enum WatchAction {
-    /// Nothing the athlete can do helps, or nothing is needed.
-    Nothing,
-    SendPlanAgain,
-    TryAgain,
-    AllowNearby,
-    HowToAddScreens,
-}
-
-/// The link's status, as the lift's mark and Settings both show it.
-#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-#[uniffi(name = "FfiWatchStatus")]
-pub struct WatchStatus {
-    pub stage: WatchStage,
-    pub action: WatchAction,
-    /// When the watch was last heard, by the phone's clock.
-    /// Unit: epoch_second.
-    pub last_heard_at: Option<WholeNumber>,
-    /// The lift screen has spoken since the link last connected.
-    pub field_open: bool,
-    /// The plan on the watch is the live one. False with no lift live.
-    pub plan_on_watch: bool,
-    /// The lift screen's version, from its latest hello.
-    pub field_version: Option<String>,
-    pub watch_name: Option<String>,
-}
-
-/// How long a new connect waits for the field's answer to the phone's hello, in seconds. A field
-/// open all along says nothing of its own then, so silence this short is not a closed field.
-const HELLO_WAIT_SECONDS: i64 = 6;
-
-/// Whether the link connected so lately that the field may still be answering.
-fn awaiting_hello(facts: &LinkFacts) -> bool {
-    facts
-        .connected_at
-        .zip(facts.now)
-        .is_some_and(|(connected, now)| (0..HELLO_WAIT_SECONDS).contains(&(now.0 - connected.0)))
-}
-
-/// Whether the open field holds the live plan. A hello naming the live plan
-/// says so. A hello naming another plan, or none, says not, unless the plan
-/// went after it. With neither, the plan is held once every part was delivered and the
-/// field has spoken since.
-fn plan_held(facts: &LinkFacts, heard: &WatchHeard, live: &HeldPlan) -> bool {
-    let delivered = facts.delivered_at.map(i64::from);
-    match &heard.hello {
-        Some((
-            _,
-            Hello {
-                holds: Some(held), ..
-            },
-        )) if held == live => true,
-        Some((at, Hello { holds: Some(_), .. } | Hello { holds: None, .. }))
-            if delivered.is_none_or(|d| *at >= d) =>
-        {
-            false
-        }
-        _ => delivered.zip(heard.at).is_some_and(|(d, h)| h >= d),
-    }
-}
-
-/// Whether the field's latest hello is of a later version than this phone
-/// reads.
-fn heard_newer(heard: &WatchHeard) -> bool {
-    heard.hello.as_ref().is_some_and(|(_, hello)| hello.newer)
-}
-
-/// The link's status from what the phone's link knows, what the engine heard
-/// from the watch, and the live lift's plan, `None` with no lift live.
-pub fn watch_status(facts: &LinkFacts, heard: &WatchHeard, live: Option<&HeldPlan>) -> WatchStatus {
-    let field_open = facts.phase == LinkPhase::Connected
-        && facts
-            .connected_at
-            .zip(heard.at)
-            .is_some_and(|(connected, at)| at >= connected.0);
-    let plan_on_watch = field_open && live.is_some_and(|live| plan_held(facts, heard, live));
-    let reach = if facts.nearby_granted == Some(false) {
-        WatchAction::AllowNearby
-    } else {
-        WatchAction::TryAgain
-    };
-    // Linked without the grant that keeps the link with the phone locked, the
-    // stage holds and the one action asks for nearby devices. The grant's own
-    // reading decides when it is known, and the link's start when it is not.
-    let ungranted = facts
-        .nearby_granted
-        .map_or(facts.held_locked == Some(false), |granted| !granted);
-    let linked = if ungranted {
-        WatchAction::AllowNearby
-    } else {
-        WatchAction::Nothing
-    };
-    let (stage, action) = match facts.phase {
-        LinkPhase::Unavailable if facts.garmin_connect_installed == Some(true) => {
-            (WatchStage::GarminConnectNotAnswering, WatchAction::TryAgain)
-        }
-        LinkPhase::Unavailable => (WatchStage::GarminConnectMissing, WatchAction::Nothing),
-        LinkPhase::Stopped | LinkPhase::Starting => (WatchStage::Starting, WatchAction::Nothing),
-        LinkPhase::NoWatch if heard.at.is_some() => (WatchStage::WatchGone, reach),
-        LinkPhase::NoWatch => (WatchStage::NoWatch, reach),
-        LinkPhase::Connected if facts.lift_field_installed == Some(false) && !field_open => {
-            (WatchStage::FieldNotInstalled, WatchAction::HowToAddScreens)
-        }
-        LinkPhase::Connected if field_open && heard_newer(heard) => {
-            (WatchStage::FieldNeedsUpdate, WatchAction::Nothing)
-        }
-        LinkPhase::Connected if !field_open && awaiting_hello(facts) => {
-            (WatchStage::Starting, WatchAction::Nothing)
-        }
-        LinkPhase::Connected => match live {
-            None if field_open => (WatchStage::OpenNoLift, linked),
-            None => (WatchStage::FieldNotOpen, WatchAction::Nothing),
-            Some(_) if plan_on_watch => (WatchStage::PlanOnWatch, linked),
-            Some(_) if field_open => (WatchStage::PlanOnItsWay, WatchAction::SendPlanAgain),
-            Some(_) => (WatchStage::FieldNotOpen, WatchAction::SendPlanAgain),
-        },
-    };
-    WatchStatus {
-        stage,
-        action,
-        last_heard_at: heard.at.map(WholeNumber),
-        field_open,
-        plan_on_watch: stage == WatchStage::PlanOnWatch,
-        field_version: heard
-            .hello
-            .as_ref()
-            .and_then(|(_, hello)| hello.version.clone()),
-        watch_name: facts.watch_name.clone(),
-    }
-}
-
 /// What a start entry begins from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum StartKind {
     Blank,
     Workout,
     Activity,
+    /// A strength entry of the week plan, by its handle.
+    Planned,
 }
 
 impl StartKind {
@@ -858,6 +720,7 @@ impl StartKind {
             StartKind::Blank => "blank",
             StartKind::Workout => "workout",
             StartKind::Activity => "activity",
+            StartKind::Planned => "planned",
         }
     }
 
@@ -866,6 +729,7 @@ impl StartKind {
             "blank" => StartKind::Blank,
             "workout" => StartKind::Workout,
             "activity" => StartKind::Activity,
+            "planned" => StartKind::Planned,
             _ => return None,
         })
     }
@@ -875,14 +739,14 @@ impl StartKind {
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StartEntry {
     pub kind: StartKind,
-    /// The saved workout or library activity, empty for a blank lift.
+    /// The saved workout, library activity or plan entry handle, empty for a blank lift.
     pub id: String,
     pub name: String,
     /// The text for a field that does not write its own words.
     pub detail: String,
     /// The numbers the detail is made of, which a field words in its own
     /// language: a workout's exercises then sets, an activity's times, none
-    /// for a blank lift.
+    /// for a blank lift, and a planned entry's 0 for today or 1 for any day.
     pub counts: Vec<u32>,
 }
 
@@ -922,7 +786,8 @@ struct Begin {
     k: Option<String>,
     v: Option<f64>,
     c: Option<String>,
-    i: Option<String>,
+    /// Read as any value, since a press names its set's key under the same word.
+    i: Option<Value>,
 }
 
 /// The start choice a message carries. `None` for a message that is not a
@@ -936,7 +801,12 @@ pub fn read_start(text: &str) -> Result<Option<StartChoice>, ReadError> {
         .c
         .ok_or_else(|| ReadError("a start needs a kind".to_string()))?;
     let kind = StartKind::read(&word).ok_or_else(|| ReadError(format!("no start kind {word}")))?;
-    let id = begin.i.unwrap_or_default();
+    let id = begin
+        .i
+        .as_ref()
+        .and_then(Value::as_str)
+        .unwrap_or_default()
+        .to_string();
     if kind != StartKind::Blank && id.is_empty() {
         return Err(ReadError("a start needs an id".to_string()));
     }
@@ -1027,6 +897,7 @@ pub fn plan_sets(
                 .unwrap_or_default(),
             count: set_count(row),
             timed: row.reps.is_none() && row.duration_secs.is_some(),
+            key: row.key,
         };
         walk.exercises[exercise as usize].sets[set as usize].done = true;
         let next = walk.position_after(exercise, set);
@@ -1064,8 +935,10 @@ pub(crate) fn walk_order(session: &StrengthSession) -> Vec<(u32, u32)> {
 
 mod apply;
 mod file_anchor;
+mod status;
 pub use apply::*;
 pub use file_anchor::*;
+pub use status::*;
 
 /// The number of a set among its exercise's working sets, from 1, which is
 /// the set of an earlier session it matches. `None` for a warm-up.
@@ -1079,10 +952,28 @@ pub fn plan_wire(sets: &[WatchSet]) -> Vec<Value> {
     sets.iter().map(WatchSet::wire).collect()
 }
 
+/// The column of a plan row that holds what was done last time.
+const LAST_TIME_COLUMN: usize = 8;
+
+/// A plan row as the decision for a new plan reads it: without what was done
+/// last time, which a sync alone can change.
+fn without_last_time(row: &Value) -> Value {
+    let mut row = row.clone();
+    if let Some(last) = row.get_mut(LAST_TIME_COLUMN) {
+        *last = Value::String(String::new());
+    }
+    row
+}
+
 /// Whether a watch holding the plan `held` can follow the session to `now`
 /// by a place alone: `now` is what is left of `held` from one of its sets on.
+/// What was done last time is left out, so new history makes no new plan.
 pub fn follows(held: &[Value], now: &[Value]) -> bool {
-    now.len() <= held.len() && held[held.len() - now.len()..] == *now
+    now.len() <= held.len()
+        && held[held.len() - now.len()..]
+            .iter()
+            .zip(now)
+            .all(|(held, now)| without_last_time(held) == without_last_time(now))
 }
 
 /// The plan as the messages that carry it, each at most [`PART_BYTES`] of
@@ -1125,8 +1016,17 @@ pub fn plan_messages(session_id: &str, made_at: i64, done: u32, link: &LinkState
         .collect()
 }
 
+/// What the latest done set holds, so a phone correction to it reaches the watch.
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, Deserialize)]
+pub struct LastDone {
+    pub key: u32,
+    /// Its reps, or a hold's seconds, 0 for neither.
+    pub count: u32,
+    pub weight_kg: Option<f64>,
+}
+
 /// Where a session is, as a place message says it.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, Deserialize)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, serde::Serialize, Deserialize)]
 pub struct Place {
     /// The set to do, or the one the running rest leads to.
     pub set: Option<(u32, u32)>,
@@ -1137,6 +1037,24 @@ pub struct Place {
     /// changes it, which is a move the watch must hear.
     #[serde(default)]
     pub ended: bool,
+    /// The set done latest and its figures.
+    #[serde(default)]
+    pub last: Option<LastDone>,
+}
+
+/// The set done latest, by its time, and what it holds.
+fn last_done(session: &StrengthSession) -> Option<LastDone> {
+    session
+        .exercises
+        .iter()
+        .flat_map(|found| found.sets.iter())
+        .filter(|row| row.done)
+        .max_by_key(|row| row.done_at)
+        .map(|row| LastDone {
+            key: row.key,
+            count: set_count(row),
+            weight_kg: row.weight_kg,
+        })
 }
 
 /// The session's place. Two places that differ are a move the watch must hear:
@@ -1147,6 +1065,7 @@ pub fn place_of(session: &StrengthSession) -> Place {
         rest_started_at: session.rest_started_at,
         rest_secs: session.running_rest_secs(),
         ended: session.ended_at.is_some(),
+        last: last_done(session),
     }
 }
 
@@ -1208,6 +1127,33 @@ pub struct ExerciseAddress {
     pub category: u16,
     pub name: Option<u16>,
     pub sets: u32,
+    /// The key of the set at each address, empty in a link stored before keys.
+    #[serde(default)]
+    pub keys: Vec<u32>,
+}
+
+/// What the addresses named from the place number `from` on, until the next
+/// readdressing.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, Deserialize)]
+pub struct Addressing {
+    pub from: u32,
+    pub exercises: Vec<ExerciseAddress>,
+}
+
+/// How many readdressings a link keeps. A press made before the oldest kept
+/// names a set the phone can no longer find, and is held.
+const ADDRESSINGS_KEPT: usize = 32;
+
+/// A set the phone removed while a watch followed the lift, kept with what it
+/// was so a press the watch made for it is held with its name and figures.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, Deserialize)]
+pub struct KeptSet {
+    pub key: u32,
+    pub name: String,
+    pub reps: Option<u32>,
+    pub weight_kg: Option<f64>,
+    pub duration_secs: Option<f64>,
+    pub done: bool,
 }
 
 /// What the addresses of a session's sets name, exercise by exercise.
@@ -1219,17 +1165,23 @@ pub fn addresses_of(session: &StrengthSession) -> Vec<ExerciseAddress> {
             category: found.exercise_category,
             name: found.exercise_name,
             sets: found.sets.len() as u32,
+            keys: found.sets.iter().map(|row| row.key).collect(),
         })
         .collect()
 }
 
 /// Whether an address that named a set under `before` names another set, or
-/// none, under `now`: an exercise at an index changed, or one lost sets. An
-/// exercise or a set added at the end leaves every old address as it was.
+/// none, under `now`: the key at an address changed or is gone, or, for
+/// addresses stored before keys, the exercise at an index changed or lost
+/// sets. A set or an exercise added at the end leaves every old address as it
+/// was.
 fn readdressed(before: &[ExerciseAddress], now: &[ExerciseAddress]) -> bool {
     before.iter().enumerate().any(|(index, old)| {
         now.get(index).is_none_or(|new| {
-            (new.category, new.name) != (old.category, old.name) || new.sets < old.sets
+            if old.keys.is_empty() || new.keys.is_empty() {
+                return (new.category, new.name) != (old.category, old.name) || new.sets < old.sets;
+            }
+            new.keys.get(..old.keys.len()) != Some(&old.keys[..])
         })
     })
 }
@@ -1241,17 +1193,21 @@ pub struct LinkState {
     pub last_seq: u32,
     /// The phone's moves so far. A plan is a move.
     pub place_no: u32,
-    /// The place number at which the phone last changed which set an address
-    /// names. A press made below it names a set it was not about, so it is
-    /// stale.
-    pub address_no: u32,
     /// The place number at which the phone last moved the set in hand, ended
     /// or carried on the lift, or changed an address. A press that moves the
     /// set in hand, or takes a done set back, made below it is stale. Work done
     /// on the watch never is.
     pub moved_no: u32,
-    /// What the addresses named when the phone last took the session.
-    pub addresses: Vec<ExerciseAddress>,
+    /// What the addresses named, oldest first, each from the place number at
+    /// which the phone changed which set an address names. A press without a
+    /// key finds its set through the one in force at its place number. The
+    /// latest is what they name now.
+    pub addressings: Vec<Addressing>,
+    /// The sets the phone removed while the watch followed the lift.
+    pub kept: Vec<KeptSet>,
+    /// The athlete's weight unit, which the place gives a weight in. Read with
+    /// the link and never stored with it: kilograms when unknown.
+    pub unit: Option<WeightUnit>,
     pub plan_rev: u32,
     /// The plan as last made, in its wire form.
     pub plan: Vec<Value>,
@@ -1292,15 +1248,19 @@ impl LinkState {
     /// Take the session as it stands after a change made on the phone. A list
     /// the watch's plan no longer holds, or addresses that name other sets, is
     /// a new plan; else a moved place is a place. Either raises the place
-    /// number. A moved set in hand, a lift ended or carried on, or a changed
-    /// address raises the address number with it, so a press the watch made
-    /// about a set before it is stale. A lift the phone ended or carried on
-    /// ends any pause the watch made.
+    /// number. Addresses that name other sets start a new addressing from it,
+    /// so a press made before finds its set through the old one. A moved set in
+    /// hand, a lift ended or carried on, or a changed address raises the moved
+    /// number, so a start or a take-back the watch made before it is stale. A
+    /// lift the phone ended or carried on ends any pause the watch made.
     pub fn phone_changed(&mut self, session: &StrengthSession, plan: &[WatchSet]) {
         let wire = plan_wire(plan);
         let place = place_of(session);
         let addresses = addresses_of(session);
-        let renamed = readdressed(&self.addresses, &addresses);
+        let renamed = self
+            .addressings
+            .last()
+            .is_some_and(|latest| readdressed(&latest.exercises, &addresses));
         if renamed || !follows(&self.plan, &wire) {
             self.plan = wire;
             self.plan_rev += 1;
@@ -1313,14 +1273,69 @@ impl LinkState {
         if place.ended != self.place.ended {
             self.paused_at = None;
         }
-        if renamed {
-            self.address_no = self.place_no;
-        }
         if renamed || place.set != self.place.set || place.ended != self.place.ended {
             self.moved_no = self.place_no;
         }
         self.place = place;
-        self.addresses = addresses;
+        match self.addressings.last_mut() {
+            Some(latest) if !renamed => latest.exercises = addresses,
+            _ => {
+                let from = if renamed { self.place_no } else { 0 };
+                self.addressings.push(Addressing {
+                    from,
+                    exercises: addresses,
+                });
+                let over = self.addressings.len().saturating_sub(ADDRESSINGS_KEPT);
+                self.addressings.drain(..over);
+            }
+        }
+        self.kept
+            .retain(|kept| session.set_keyed(kept.key).is_none());
+    }
+
+    /// Keep the sets the phone just removed, while the watch follows the lift.
+    pub fn keep_removed(&mut self, removed: impl IntoIterator<Item = KeptSet>) {
+        for kept in removed {
+            if kept.key > 0 && self.kept.iter().all(|held| held.key != kept.key) {
+                self.kept.push(kept);
+            }
+        }
+    }
+
+    /// The set a press is about, where it sits now: the set its key names, or
+    /// for a press without one, the set its address named in the plan it was
+    /// made against. None when that set is gone, or the press is older than
+    /// every addressing the link keeps.
+    fn set_named(&self, session: &StrengthSession, event: &WatchEvent) -> Option<(u32, u32)> {
+        if let Some(key) = event.key {
+            return session.set_keyed(key);
+        }
+        let (exercise, set) = (event.exercise, event.set);
+        let direct = session
+            .exercises
+            .get(exercise as usize)
+            .and_then(|found| found.sets.get(set as usize))
+            .map(|_| (exercise, set));
+        if self.addressings.is_empty() {
+            return direct;
+        }
+        let at = self
+            .addressings
+            .iter()
+            .rposition(|addressing| addressing.from <= event.place)?;
+        let key = self.addressings[at]
+            .exercises
+            .get(exercise as usize)?
+            .keys
+            .get(set as usize)
+            .copied()
+            .filter(|key| *key > 0);
+        match key {
+            Some(key) => session.set_keyed(key),
+            // An addressing from before keys names sets by index alone, which holds only while
+            // it is the latest.
+            None => direct.filter(|_| at + 1 == self.addressings.len()),
+        }
     }
 
     /// Take a field's hello for the live `session_id`: a plan it names that is
@@ -1427,6 +1442,15 @@ pub fn place_message(session: &StrengthSession, link: &LinkState, made_at: i64) 
     }
     if let Some(started) = place.rest_started_at {
         message["rs"] = json!(started);
+    }
+    if let Some(last) = place.last {
+        message["dk"] = json!(last.key);
+        message["dn"] = json!(last.count);
+        if let Some(kg) = last.weight_kg {
+            let unit = link.unit.unwrap_or(WeightUnit::Kilogram);
+            message["dw"] = json!(display_weight(kg, unit));
+            message["du"] = json!(unit_word(unit));
+        }
     }
     message
 }

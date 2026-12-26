@@ -2,7 +2,8 @@ import type { ActivityType } from '@/types';
 import { i18n } from '@/i18n';
 import { formatDistance } from '@/shared/format/format';
 import { getIsMetric } from '@/shared/app/UnitPreferenceStore';
-import { liveFigures } from '@/features/recording/lib/recordingClock';
+import { liveFigures, workoutAt } from '@/features/recording/lib/recordingClock';
+import { workoutStepLine } from '@/features/recording/lib/workoutStepLine';
 import { movingMsAt, useRecordingStore } from '@/features/recording/stores/RecordingStore';
 import { getSportCategory } from '@/features/recording/lib/sportCategoryDetector';
 import { getRecordingMode } from '@/features/recording/lib/recordingModes';
@@ -61,8 +62,21 @@ function composeState(now: number, endedLabel?: string): LiveActivityContentStat
     speedLabel: formatRecordingSpeed(activityType, avgSpeed, isMetric),
     gps: streams.latlng,
     guidance: sessionGuidanceCue.line,
+    step: workoutStepLine(workoutAt(state, now), stepTranslate, isMetric),
     endedLabel,
   });
+}
+
+function stepTranslate(
+  key: string,
+  fallback: string,
+  values?: Record<string, string | number>
+): string {
+  const t = i18n.t as unknown as (key: string, values?: Record<string, string | number>) => string;
+  const label = t(key, values);
+  return label && label !== key
+    ? label
+    : fallback.replace(/\{\{(\w+)\}\}/g, (_, k: string) => String(values?.[k] ?? ''));
 }
 
 function translated(key: string, fallback: string): string {

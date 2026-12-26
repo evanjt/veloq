@@ -3,7 +3,7 @@ title: 筋トレと筋肉マップ
 description: 筋トレタブの内容、筋肉マップ、バランス、伸びの読み方、そしてウォッチが間違えたセットの直し方。
 sidebar:
   order: 9
-translatedFrom: 14c31381e462cf5d45af17f53fddba6b6c435a63
+translatedFrom: 3b6cde607c75ae6edf3e58c9d57ccf6c6d7136c1
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -56,6 +56,8 @@ claims:
 ## ウォッチが間違えたとき
 
 アクティビティを開き、**{{label activityDetail.tabs.exercises}}** を開きます。名前が間違っているセットを選び、**{{label strength.changeExercise}}** をタップして正しい種目を選びます。**{{label strength.revertCorrection}}** で元に戻せます。
+
+ウォッチを並行して動かしながら Veloq で記録した筋トレでは、回数や重量がウォッチのファイルと違うセットの下に、ウォッチの数値が出ます。タップするとその数値を採用します。そうするまで、セットはあなたが記録したとおりのままです。
 
 ## 器具
 

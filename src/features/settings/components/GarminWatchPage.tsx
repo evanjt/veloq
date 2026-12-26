@@ -49,6 +49,8 @@ import { RowGroup } from '@/shared/ui/RowGroup';
 import { spacing } from '@/theme';
 import { SettingsCard } from './SettingsCard';
 import { settingsStyles } from './settingsStyles';
+import { WatchPlanCard } from './WatchPlanCard';
+import { WatchSettingsCard } from './WatchSettingsCard';
 
 const FIELDS = [{ key: 'lift', id: LIFT_FIELD_APP_ID }] as const;
 
@@ -343,6 +345,10 @@ export function GarminWatchPage() {
         </>
       ) : null}
 
+      <WatchPlanCard />
+
+      <WatchSettingsCard />
+
       <SettingsCard>
         <RowGroup>
           <Row
@@ -399,6 +405,7 @@ export function GarminWatchPage() {
               {(['one', 'two', 'three', 'four'] as const).map((step, index) => (
                 <Txt key={step}>{`${index + 1}. ${t(`garminWatch.steps.${step}`)}`}</Txt>
               ))}
+              <Txt testID="watch-steps-bike">{t('garminWatch.bikeStep')}</Txt>
               <Txt>{t('garminWatch.oncePerSport')}</Txt>
               <Txt>{t('garminWatch.cannotDo')}</Txt>
             </View>
@@ -449,9 +456,7 @@ export function GarminWatchPage() {
         {SPORTS.filter(({ role }) => !view.heard[role]).map(({ key }) => (
           <View key={key} testID={`watch-steps-${key}`} style={styles.steps}>
             {(['one', 'two', 'three', 'four'] as const).map((step, index) => (
-              <Txt key={step}>
-                {`${index + 1}. ${t(`garminWatch.sportSteps.${key}.${step}`)}`}
-              </Txt>
+              <Txt key={step}>{`${index + 1}. ${t(`garminWatch.sportSteps.${key}.${step}`)}`}</Txt>
             ))}
           </View>
         ))}

@@ -3,7 +3,7 @@ title: Curves en beste inspanningen
 description: De vermogens- en tempocurves op de pagina Prestaties, en het scherm met beste inspanningen dat je records opsomt.
 sidebar:
   order: 6
-translatedFrom: ecdae4cdf6235ef19f71c9bdd9c9e834e199da67
+translatedFrom: c9e55712c7fe8282b2dc43e43b6a3d018476c10e
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
   - says: A new best shines on its row, and a line under the period chips names the sports with something new.
     proof: src/features/fitness/screens/BestEffortsScreen.tsx
+  - says: An activity's page lists the one year and all time bests it holds or held, and a best it gave up says when and why.
+    proof: src/features/activity/lib/activityBests.ts
 ---
 
 De pagina {{label fitnessScreen.places.performance}} beantwoordt "wat is het beste dat ik kan?", voor elke lengte inspanning tegelijk.
@@ -59,6 +61,10 @@ Fietsen leidt met watt, hardlopen en zwemmen met tijd. Een rij opent de activite
 Een beste die nieuw is sinds je laatste blik, is gemarkeerd: de beker glanst, de periodechip springt eruit, de waarde op zijn rij glanst goud en de datum krijgt de recordkleur. Een schermlezer zegt op die rij «{{label common.newBest}}». Een regel onder de chips luidt «{{label bestEffortsScreen.newSince_other}}» met de sporten die er een hebben, of «{{label bestEffortsScreen.nothingNew}}». Een beste is alleen nieuw als nu een andere activiteit hem houdt, die activiteit hooguit een week vóór je laatste bezoek of later begon en haar cijfer dat van wat je zag verslaat. Oudere geschiedenis die later op de telefoon aankomt, wordt niet gemarkeerd, en een beste die uit zijn venster valt, een hoger uitgerekend cijfer of een venster dat leegloopt, verlaagt het cijfer dat je zag niet.
 
 Een experimentele kaart **{{label bestEffortsScreen.climbingBests}}** kan worden aangezet onder experimentele functies. Zie [experimentele functies](../../data/advanced/experimental-features/).
+
+## Op de activiteit
+
+Een activiteit die een beste van een jaar of aller tijden bezit, of ooit bezat, toont die op zijn eerste pagina onder **{{label activityDetail.bestHeld.title}}**. Elke regel geeft het controlepunt en het cijfer, en dan of de activiteit hem nog bezit. Een beste die hij kwijtraakte zegt op welke dag en waarom: verbeterd, de activiteit verwijderd, zijn gegevensbron veranderd, of de beste viel uit het jaar. Een verbeterde beste noemt de activiteit die hem pakte en opent die. Een beste die al gehouden werd toen Veloq hem voor het eerst zag, claimt geen startdag.
 
 ## De details
 

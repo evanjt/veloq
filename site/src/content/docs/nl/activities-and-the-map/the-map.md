@@ -3,7 +3,7 @@ title: De kaart
 description: Elke activiteit op één kaart, zijn filters en lagen, wat een tik doet en wat er onder een punt langskomt.
 sidebar:
   order: 7
-translatedFrom: 4248b65ddd9030698157bdbc4e89e3540eb1425a
+translatedFrom: 98065b794518dc79b050e7c25e3d4f309326e82b
 claims:
   - says: The Map tab draws a dot per activity in the sport's colour, clusters dots when they are close, fades them over a year, and draws tracks from zoom 11.
     proof: src/features/maps/lib/regionalMapLayerSpecs.ts
@@ -33,6 +33,8 @@ Elke activiteit is een stip in de kleur van zijn sport, dus een hardlooprondje e
 
 Het blad onderaan heeft twee hoogtes. Omlaag toont het sportchips met aantallen, de periode en een telregel. Omhoog, met **{{label mapScreen.showFilters}}**, komen er een zoekveld voor namen en schuiven voor datum, afstand, duur en hoogtemeters bij. Een schuif verplaatst het filter zodra je een handvat loslaat. **{{label mapScreen.applyFilterToHeatmap}}** bepaalt of het filter ook de heatmap beperkt. Aan toont de heatmap alleen de activiteiten die het filter houdt. Uit toont de heatmap de hele bibliotheek terwijl de stippen en tracks het filter nog volgen. De schakelaar is gedimd, met de reden, zolang de heatmap onder Instellingen uit staat of verborgen is in **{{label maps.layers}}**.
 
+Als routeherkenning aan staat en de bibliotheek een route of sectie heeft, eindigt de periodebalk met **{{label settings.routesAndSections}}**, dat de lijst met routes opent.
+
 - **Periode:** alle tijd, dit jaar, zes maanden, drie maanden, een maand, een week.
 - **Datum:** een eigen bereik van dagen, dat de periodeknop dan noemt. Opnieuw een periode kiezen vervangt het.
 - **Afstand en duur:** een laag en een hoog uiteinde, van de kortste tot de langste van de gekozen sporten. Afstand is in mijlen bij een imperiale instelling.
@@ -43,13 +45,13 @@ De telregel leest als "40 activiteiten · 38 op de kaart". Tik erop om te zien h
 
 ## Lagen
 
-**{{label maps.layers}}** zet 3D, Activiteiten, Secties, Heatmap en Routes aan of uit, elk met een legenda van wat zijn kleuren betekenen. Het bevat ook **{{label maps.fitAll}}**. Routes staan eerst uit. Activiteiten, de heatmap en routes worden tussen bezoeken onthouden. Secties en 3D niet.
+**{{label maps.layers}}** opent met Licht, Donker en Satelliet naast elkaar, en één tik stelt de kaartstijl in die je wilt. Satelliet is grijs als je offline bent. Daaronder zet het 3D-terrein, Activiteiten, Secties, Heatmap en Routes aan of uit, elk met een legenda van wat zijn kleuren betekenen. Het bevat ook **{{label maps.fitAll}}**. Routes staan eerst uit. Activiteiten, de heatmap en routes worden tussen bezoeken onthouden. Secties en 3D niet.
 
 {{walk map-layers}}
 
 Secties gaan zelf aan als je dichtbij inzoomt en uit als je uitzoomt, tot je ze zelf schakelt. Ze hebben routeherkenning nodig.
 
-De andere ronde knoppen wisselen de kaartstijl, springen eenmalig naar waar je bent en zetten een gedraaide kaart recht. 3D kantelt de kaart waar je naar kijkt.
+De andere ronde knoppen springen eenmalig naar waar je bent en zetten een gedraaide kaart recht. 3D-terrein kantelt de kaart waar je naar kijkt.
 
 ## Op de kaart tikken
 

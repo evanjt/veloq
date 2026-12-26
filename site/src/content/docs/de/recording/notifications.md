@@ -3,8 +3,10 @@ title: Benachrichtigungen
 description: Die Nachrichten, die Veloq senden kann, wie du sie einschaltest und welche keinen Server brauchen.
 sidebar:
   order: 7
-translatedFrom: 6587648572dbe7779773f9c7ca9e0d5390e719bf
+translatedFrom: 9a6b15eca663fc088a02ec6a4f9194a01e5c5f56
 claims:
+  - says: The plan reminder is one notification a day for the next 14 days, none for an empty day.
+    proof: src/features/settings/lib/planReminder/planReminder.ts
   - says: Finish on the Android notification of a strength workout stops it and opens its review, as Finish on the workout screen does.
     proof: src/features/recording/lib/endStrengthSession.ts
   - says: Activity notifications need a library with a source that announces a new activity, and a personal API key, files only and the demo have none.
@@ -40,6 +42,7 @@ Sie brauchen nur die eigene Erlaubnis des Telefons, und es ist kein Server betei
 - **Aufzeichnung läuft.** Die Android-Benachrichtigung oder die Live Activity auf dem iPhone, während du aufzeichnest. Drücke darauf, um zurück zur Aufzeichnung zu gelangen. Unter Android hat eine Aktivität Pause, Runde und Beenden, und eine Krafteinheit hat Beenden, das sie stoppt und die Auswertung öffnet.
 - **Aufzeichnung unterbrochen.** Wenn Android Veloq während einer Aktivität schließt, bietet eine Benachrichtigung an, sie fortzusetzen.
 - **Pause vorbei.** In einer Krafteinheit, wenn eine Pause endet, mit dem nächsten Satz.
+- **Heute geplant.** Die tägliche Planerinnerung, aus, bis du sie unter **{{label planReminder.switch}}** auf der Seite **{{label planReminder.pageTitle}}** einschaltest. Sie nennt die für den Tag geplanten Einheiten und Rennen und schweigt an einem leeren Tag. Das Telefon hält die nächsten 14 Tage davon bereit. Öffnest du Veloq 14 Tage lang nicht, hören sie also auf, bis du es wieder tust. Sie kommt unter **{{label planReminder.channelName}}** an. Mehr unter [Dein Training planen](../../fitness/planning/).
 
 ## Was gesendet wird, um eine zu erzeugen
 

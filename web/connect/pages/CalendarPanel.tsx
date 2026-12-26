@@ -1,12 +1,15 @@
 // The parts of the calendar pages the month and the week share: an item's line in a day, and the
 // side panel that opens an activity, a planned event or a whole day.
 import { useEffect, useRef, type ReactNode } from 'react';
+import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 
 import {
   dayItems,
   itemSelected,
   pairRows,
+  pairShowsPlanned,
+  type PairRow,
   planState,
   type CalendarActivity,
   type CalendarDay,
@@ -20,7 +23,7 @@ import {
   mondayOf,
   sportsOf,
 } from '../calendarPage';
-import { totalClock, dayTextOf, km, plainNumber, weekdayOf } from '../format';
+import { totalClock, dayTextOf, km, plainNumber, weekdayOf, weight } from '../format';
 import { useSportName } from '../names';
 import { Preview } from '../ObjectPreview';
 import { StepBar } from '../StepBar';
@@ -253,44 +256,59 @@ function targetText(target: PlannedEvent['lines'][number]['targets'][number]): s
   return `${range(plainNumber(target.low), plainNumber(target.high))} ${target.units}`;
 }
 
-const ROW_LABELS = {
-  time: 'connectPage.facts.time',
-  distance: 'connectPage.facts.distance',
-  load: 'connectPage.facts.trainingLoad',
-} as const;
-
-/** One figure of a pair as text; a null figure is a dash. */
-function pairFigure(key: 'time' | 'distance' | 'load', value: number | null): string {
-  if (value === null) return '–';
-  if (key === 'time') return totalClock(Math.abs(value)) ?? '–';
-  if (key === 'distance') return km(Math.abs(value)) ?? '–';
-  return String(Math.round(Math.abs(value)));
+/** One side of a pair row as text; a figure no source gave is a dash. */
+function pairFigure(figure: PairRow['planned']): string {
+  switch (figure.kind) {
+    case 'seconds':
+      return totalClock(figure.value) ?? '–';
+    case 'metres':
+      return km(figure.value) ?? '–';
+    case 'load':
+      return figure.value == null ? '–' : String(Math.round(figure.value));
+    case 'sets':
+      return (
+        figure.sets
+          .map((set) =>
+            [set.reps, set.weightKg == null ? null : weight(set.weightKg)]
+              .filter((part) => part != null)
+              .join(' × ')
+          )
+          .join(', ') || '–'
+      );
+    default:
+      return '–';
+  }
 }
 
-/** Planned and done side by side, with done less planned where the plan gives a figure. */
-function PairTable({ event, activity }: { event: PlannedEvent; activity: CalendarActivity }) {
+function pairLabel(row: PairRow, t: TFunction): string {
+  if (row.kind === 'time') return t('connectPage.facts.time');
+  if (row.kind === 'distance') return t('connectPage.facts.distance');
+  if (row.kind === 'load') return t('connectPage.facts.trainingLoad');
+  return row.label;
+}
+
+/** Planned and done side by side, two columns, with no difference. */
+function PairTable({ activity }: { activity: CalendarActivity }) {
   const { t } = useTranslation();
+  const showPlanned = pairShowsPlanned(activity);
   return (
     <table className="calendar-pair">
       <thead>
         <tr>
           <th scope="col" />
-          <th scope="col">{t('connectPage.calendar.planned')}</th>
+          {showPlanned ? <th scope="col">{t('connectPage.calendar.planned')}</th> : null}
           <th scope="col">{t('connectPage.calendar.done')}</th>
-          <th scope="col">{t('connectPage.calendar.difference')}</th>
         </tr>
       </thead>
       <tbody>
-        {pairRows(event, activity).map((row) => (
-          <tr key={row.key} data-row={row.key}>
-            <th scope="row">{t(ROW_LABELS[row.key])}</th>
-            <td>{pairFigure(row.key, row.planned)}</td>
-            <td>{pairFigure(row.key, row.done)}</td>
-            <td>
-              {row.difference === null
-                ? '–'
-                : `${row.difference < 0 ? '−' : '+'}${pairFigure(row.key, row.difference)}`}
-            </td>
+        {pairRows(activity).map((row, index) => (
+          <tr
+            key={`${row.kind}-${row.category ?? ''}-${row.exerciseName ?? ''}-${index}`}
+            data-row={row.kind}
+          >
+            <th scope="row">{pairLabel(row, t)}</th>
+            {showPlanned ? <td>{pairFigure(row.planned)}</td> : null}
+            <td>{pairFigure(row.done)}</td>
           </tr>
         ))}
       </tbody>
@@ -331,7 +349,7 @@ function EventPanel({
       ) : null}
       {activity ? (
         <>
-          <PairTable event={event} activity={activity} />
+          <PairTable activity={activity} />
           <a className="calendar-pair-link" href={activityHref(activity.id)}>
             {activity.name}
           </a>

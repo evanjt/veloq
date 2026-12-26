@@ -191,7 +191,9 @@ impl SyncManager {
         secret: String,
         athlete_id: String,
     ) -> Result<(), VeloqError> {
-        give_credentials(&method, secret, athlete_id)
+        give_credentials(&method, secret, athlete_id)?;
+        crate::persistence::session_mark::session_began();
+        Ok(())
     }
 
     /// Forget the intervals.icu credential (logout). The Garmin key is a
@@ -201,6 +203,7 @@ impl SyncManager {
     pub(super) fn clear_credentials(&self) {
         SYNC_SERVICE.clear_credentials();
         SYNC_SERVICE.note_signed_out(&governor::GOVERNOR);
+        crate::persistence::session_mark::session_ended();
     }
 
     /// Development builds only: connect the sources `kinds`, intervals.icu
@@ -335,7 +338,6 @@ impl SyncManager {
         origin: crate::ffi_types::FfiImportOrigin,
         display_name: Option<String>,
     ) -> crate::ffi_types::FfiImportScan {
-        use crate::ffi_types::{FfiImportHalt, FfiImportScan};
         use crate::net::import::Halt;
         let install = crate::persistence::engine_install();
         let scanned = crate::runtime::ASYNC_RUNTIME
@@ -350,30 +352,71 @@ impl SyncManager {
             })
             .await
             .unwrap_or_else(|e| Err(Halt::unreadable(e.to_string())));
-        match scanned {
-            Ok(scanned) => {
-                if scanned.imported {
-                    crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
-                }
-                FfiImportScan {
-                    run_id: u32::try_from(scanned.scan.run_id).ok(),
-                    halt: None,
-                    totals: scanned.scan.counts.into(),
-                    imported: scanned.imported,
-                }
-            }
-            Err(halt) => FfiImportScan {
-                run_id: None,
-                halt: Some(match halt {
-                    Halt::Cancelled => FfiImportHalt::Cancelled,
-                    Halt::Unreadable(unread) => FfiImportHalt::unreadable(unread),
-                    Halt::Unstorable => FfiImportHalt::Unstorable,
-                    Halt::Storage => FfiImportHalt::Storage,
-                }),
-                totals: crate::ffi_types::FfiImportTotals::default(),
-                imported: false,
-            },
-        }
+        crate::ffi_types::FfiImportScan::of(scanned)
+    }
+
+    /// What the library has of each file the watch `device` lists, newest
+    /// first: held, probably held, new, or damaged on the watch. A file read
+    /// from this watch before is held while the library holds its bytes. Reads
+    /// only, off the JS thread, and a listing shorter than the last changes
+    /// nothing.
+    pub(super) async fn watch_files(
+        &self,
+        device: String,
+        files: Vec<crate::ffi_types::FfiWatchListedFile>,
+    ) -> Vec<crate::ffi_types::FfiWatchFile> {
+        let files: Vec<crate::net::import::watch::ListedFile> =
+            files.into_iter().map(Into::into).collect();
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                crate::error::with_reader(|conn| {
+                    crate::net::import::watch::answer(conn, &device, &files)
+                })
+            })
+            .await
+            .ok()
+            .and_then(|read| read.ok())
+            .and_then(|answered| {
+                answered
+                    .map_err(|e| log::warn!("veloqrs: [import] the watch was not answered: {e}"))
+                    .ok()
+            })
+            .map(|answers| answers.into_iter().map(Into::into).collect())
+            .unwrap_or_default()
+    }
+
+    /// Scan the files copied from the watch `device` into `path`, each at its
+    /// folder and name below it, off the JS thread, storing nothing, as an
+    /// import from the watch. `files` are the copies as the watch listed them,
+    /// and `display_name` the watch's name, which labels the run. A FIT that
+    /// does not end on a matching closing checksum is refused, and a whole one
+    /// whose checksum is wrong is remembered as damaged on the watch.
+    /// `confirm_import` stores the rest as for any collection.
+    pub(super) async fn scan_watch_import(
+        &self,
+        path: String,
+        device: String,
+        display_name: Option<String>,
+        files: Vec<crate::ffi_types::FfiWatchListedFile>,
+    ) -> crate::ffi_types::FfiImportScan {
+        use crate::net::import::Halt;
+        let install = crate::persistence::engine_install();
+        let files: Vec<crate::net::import::watch::ListedFile> =
+            files.into_iter().map(Into::into).collect();
+        let scanned = crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                crate::net::import::watch::scan(
+                    install,
+                    std::path::Path::new(&path),
+                    &device,
+                    display_name.as_deref().filter(|name| !name.is_empty()),
+                    &files,
+                    &mut |_| std::ops::ControlFlow::Continue(()),
+                )
+            })
+            .await
+            .unwrap_or_else(|e| Err(Halt::unreadable(e.to_string())));
+        crate::ffi_types::FfiImportScan::of(scanned)
     }
 
     /// What importing the scanned import `run_id` would do, in one read: its
@@ -565,6 +608,24 @@ impl SyncManager {
         activity_id: String,
     ) -> crate::net::garmin_swap::FfiSwapResult {
         swap_recorded(activity_id, crate::net::garmin_swap::SwapHow::Undo).await
+    }
+
+    /// What the lift offers for its Garmin copy on intervals.icu: nothing, an
+    /// update owed, or an undo. Reads only what the phone holds.
+    pub(super) async fn garmin_update_state(
+        &self,
+        activity_id: String,
+    ) -> crate::net::garmin_swap::FfiGarminUpdateState {
+        swap_off_thread(activity_id, crate::net::garmin_swap::update_state).await
+    }
+
+    /// Put the phone's sets into intervals.icu's Garmin copy of the lift, on
+    /// the athlete's tap. The earlier file is kept for `garmin_swap_undo`.
+    pub(super) async fn garmin_update_send(
+        &self,
+        activity_id: String,
+    ) -> crate::net::garmin_swap::FfiSwapResult {
+        swap_recorded(activity_id, crate::net::garmin_swap::SwapHow::Update).await
     }
 
 

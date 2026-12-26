@@ -3,7 +3,7 @@ title: Quitar una fuente
 description: Qué pasa cuando quitas una fuente, qué se queda y cómo volver a añadirla.
 sidebar:
   order: 6
-translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
+translatedFrom: a22c3b9e0613afdae6a3437cc92ecb9dcf9d83c3
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -46,5 +46,7 @@ Una fuente quitada se queda en la lista marcada como quitada, con sus actividade
 ## Almacenes de salud
 
 Quitar Health Connect o Apple Health conserva sus entrenamientos. En cambio, borrar un entrenamiento en la app de salud lo quita de Veloq, salvo que le hayas añadido algo.
+
+Un reloj con cable no es una fuente que se añade o se quita. Desactiva **{{label experimental.usbWatch.title}}** en la página de funciones experimentales para pararlo, y lo que trajo se queda, como con cualquier archivo. Mira [Un reloj Garmin con cable](../garmin-watch-cable/).
 
 Para saber qué te da cada fuente, mira [intervals.icu](../intervals-icu/), [Garmin](../garmin/), [archivos](../files-and-whole-exports/), [Apple Health](../apple-health/) y [Health Connect](../health-connect/).

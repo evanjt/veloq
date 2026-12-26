@@ -1346,7 +1346,11 @@ describe('autoBackupCarriers', () => {
           step.inner,
         ]);
       expect(steps).toEqual([
-        ['device', FfiDestinationStep_Tags.Sent, { target: 'device' }],
+        [
+          'device',
+          FfiDestinationStep_Tags.Sent,
+          { target: 'device', objects: 0, bytes: 0 },
+        ],
         ['webdav', FfiDestinationStep_Tags.Started, undefined],
         [
           'webdav',
@@ -1354,7 +1358,7 @@ describe('autoBackupCarriers', () => {
           { kind: FfiBackupFailureKind.Auth, status: 401, asked: true },
         ],
         ['folder', FfiDestinationStep_Tags.Started, undefined],
-        ['folder', FfiDestinationStep_Tags.Sent, {}],
+        ['folder', FfiDestinationStep_Tags.Sent, { objects: 0, bytes: 0 }],
       ]);
       expect(getBackupFailures().webdav).toMatchObject({ kind: 'auth', status: 401 });
     });
@@ -2890,6 +2894,22 @@ describe('autoBackupRecordArchive', () => {
       await performBackup(true);
 
       expect(deleteBackup).not.toHaveBeenCalled();
+    });
+
+    it('does not write over an unverified copy whose delete was refused', async () => {
+      const deleteBackup = jest.fn(async (_id: string) => {
+        throw new Error('delete refused');
+      });
+      mockCarriers.length = 0;
+      mockCarriers.push({ ...remoteBackend, deleteBackup });
+      uploadAutoBackupRecordArchive.mockRejectedValueOnce(new Error('cut short'));
+      await performBackup(true);
+      uploadAutoBackupRecordArchive.mockClear();
+
+      const run = await performBackup(true);
+
+      expect(uploadAutoBackupRecordArchive).not.toHaveBeenCalled();
+      expect(run.carriers['test-remote']?.status).toBe('failed');
     });
 
     it('keeps the plain zips when the sealed upload fails', async () => {

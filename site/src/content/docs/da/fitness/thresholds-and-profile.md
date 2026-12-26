@@ -3,7 +3,7 @@ title: Tærskler og profil
 description: Hvor din FTP, dine pulsværdier og zoner kommer fra, hvis tal der tæller, og hvad der vises, når ingen har givet et.
 sidebar:
   order: 7
-translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
+translatedFrom: 4c595938091e3d8244fb5544c01a945bff95b278
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -24,6 +24,8 @@ Veloq henter dem fra dine kilder. Du taster dem ikke ind i Veloq. Åbn **{{label
 {{walk settings-thresholds}}
 
 Åbn **{{label thresholds.changes.title}}** øverst på siden for at se en dateret liste over hver ændring af din FTP, tærskelpuls, maksimalpuls og tærsktempo, grupperet efter sport og med de nyeste først. En ændring åbner den aktivitet, der først bar den. Når nogle aktiviteter ikke er hentet, siger listen, at tidligere ændringer kan mangle.
+
+Den første aktivitet, der er målt mod en ændret FTP, tærskelpuls eller maksimalpuls, siger det under **{{label activity.places.changes.scored.title}}** i arket **{{label activity.places.title}}**. Den giver tallet og det foregående og intet mere.
 
 ## Hvad der står på den
 

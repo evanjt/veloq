@@ -16,7 +16,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit/from_rows.rs#SUPERSET_REST_SECS
   - says: Grouped lifts alternate set by set, and the rest waits for the end of the round.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs
-  - says: After a time with nothing ticked the workout asks whether to finish from the last activity.
+  - says: After a time with nothing ticked the workout is stopped at its last activity, and saved later.
     proof: modules/veloqrs/rust/veloqrs/src/strength/live_edit.rs#FORGOTTEN_AFTER_SECS
   - says: The end of a rest is a scheduled notification with the system's default sound, and a timer presents it when the app is in front.
     proof: src/features/recording/lib/liveActivity/restAlert.ts#notificationRestAlertPort
@@ -58,7 +58,7 @@ Lifts in a superset or a circuit alternate set by set. The rest waits for the en
 
 ### A workout you forgot
 
-If {{fact recording.forgottenHours}} hours pass since the latest of the start, the last set ticked and the start of a rest, Veloq asks **{{label strength.recorder.forgottenTitle}}** (the double braces stand for the time it names), so a workout left running does not record a day.
+If {{fact recording.forgottenHours}} hours pass since the latest of the start, the last set ticked and the start of a rest, Veloq stops the workout at that latest moment, so a workout left running does not record a day. It saves itself {{fact recording.assumedSaveHours}} hours after that moment, never while its review is on screen.
 
 ### The rest alert
 

@@ -18,6 +18,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A pass that is further from a gate than the matcher's slack has no time and is never ranked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
+  - says: The page says why an end stops where it does from the reason the last detect kept nearest that end, and draws no line for an end with none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ledger_details.rs#end_reasons
 ---
 
 A section's page is a list of every time you crossed it, put in order.
@@ -32,6 +34,10 @@ If you started recording a few metres late or stopped a few metres early, Veloq 
 
 An activity that never got close enough to a gate has no time. It still counts as a visit, but it is not ranked.
 
+## Where it starts and stops
+
+When many of your activities begin or stop at an end of the section, the page says so: how many of the activities on that stretch start or stop there, and how many carry on, with the section beyond one tap away. A section ends at such a place only while enough of the traffic runs on, so a longer line can follow once more of it does. [How sections are found](../advanced/how-sections-are-found/) explains the rule. An end with no reason on record shows no line, as does a section you named, pinned or drew by hand, until a later detect has kept one.
+
 ## Best efforts
 
 The page lists the quickest {{fact sections.bestEfforts}} efforts for each direction. Riding a section the other way is a separate list, because up and down are not the same hill.
@@ -43,6 +49,10 @@ The page lists the quickest {{fact sections.bestEfforts}} efforts for each direc
 The trend says how the latest efforts compare with the ones before. With six or more efforts it sets the median of the latest three against the median of the three before. With three to five it sets the latest against the first. With fewer than three it says nothing, since two points are not a trend. <!-- figure: the sentence counts efforts, not a constant -->
 
 The page reads the efforts in the range you chose, and the sentence names the month of the oldest effort it compared, such as "back to December 2025". The section's card on Insights counts back the same way but stops at {{fact routes.trendReachDays}} days before the latest effort, so a section ridden a lot years ago and once this month is not called faster on the strength of those years.
+
+## Small redraws
+
+Now and then the detector redraws a section's line and the ground hardly moves. The history does not list each of those. It folds a run of them into one muted line that gives the dates the run spans, counts the redraws and says the ground is the same. It tells only the redraws that moved the ground or an end.
 
 ## Confidence
 

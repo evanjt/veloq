@@ -3,7 +3,7 @@ title: Benachrichtigungen und was sie senden
 description: Welche Benachrichtigungen Veloq senden kann, welche Bibliotheken sie bekommen können, wie der Satz einer Benachrichtigung gewählt wird und was das Telefon verlässt, um eine zu erzeugen.
 sidebar:
   order: 4
-translatedFrom: 2afa6b42bf0c15e5bbef496c9d13b8503b7980bd
+translatedFrom: b0585f916a2ec30018ccb43de0de7a857e8ac7cd
 claims:
   - says: A library that is signed in to intervals.icu with OAuth gets pushes from a server, and a Garmin library has local alerts only, when the phone itself pulls an activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/capabilities.rs

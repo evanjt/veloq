@@ -3,7 +3,7 @@ title: Einen Abschnitt lesen
 description: Was die Zeiten auf der Seite eines Abschnitts bedeuten und warum manche als Schätzung markiert sind.
 sidebar:
   order: 3
-translatedFrom: fd27476e682fe477973a2efed1ccaa3277e45433
+translatedFrom: af4f7f3c366cedc5786e211acf7e4d74da480c32
 claims:
   - says: Every pass is timed between two gates, one across the start of the section and one across the end.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A pass that is further from a gate than the matcher's slack has no time and is never ranked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
+  - says: The page says why an end stops where it does from the reason the last detect kept nearest that end, and draws no line for an end with none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ledger_details.rs#end_reasons
 ---
 
 Die Seite eines Abschnitts listet der Reihe nach jedes Mal auf, wenn du ihn überquert hast.
@@ -33,6 +35,10 @@ Hast du die Aufzeichnung ein paar Meter zu spät gestartet oder ein paar Meter z
 
 Eine Aktivität, die nie nah genug an ein Tor kam, hat keine Zeit. Sie zählt weiter als Besuch, wird aber nicht gereiht.
 
+## Wo er beginnt und endet
+
+Beginnen oder enden viele deiner Aktivitäten an einem Ende des Abschnitts, sagt die Seite das: wie viele der Aktivitäten auf diesem Stück dort beginnen oder enden und wie viele weiterfahren, mit dem Abschnitt dahinter einen Tipp entfernt. Ein Abschnitt endet an so einem Ort nur, solange genug vom Verkehr weiterläuft, eine längere Linie kann also folgen, sobald mehr davon es tut. [Wie Abschnitte gefunden werden](../advanced/how-sections-are-found/) erklärt die Regel. Ein Ende ohne gespeicherten Grund zeigt keine Zeile, ebenso ein Abschnitt, den du benannt, angeheftet oder von Hand gezeichnet hast, bis ein späteres Erkennen einen behalten hat.
+
 ## Beste Versuche
 
 Die Seite listet die schnellsten {{fact sections.bestEfforts}} Versuche je Richtung. Einen Abschnitt in die andere Richtung zu fahren, ist eine eigene Liste, denn bergauf und bergab sind nicht derselbe Hügel.
@@ -44,6 +50,10 @@ Die Seite listet die schnellsten {{fact sections.bestEfforts}} Versuche je Richt
 Der Trend sagt, wie die letzten Versuche im Vergleich zu denen davor stehen. Bei sechs oder mehr Versuchen stellt er den Median der letzten drei dem Median der drei davor gegenüber. Bei drei bis fünf stellt er die letzte der ersten gegenüber. Bei weniger als drei sagt er nichts, denn zwei Punkte sind kein Trend. <!-- figure: the sentence counts efforts, not a constant -->
 
 Die Seite liest die Versuche im Bereich, den du gewählt hast, und der Satz nennt den Monat des ältesten Versuchs, der verglichen wurde, etwa „zurück bis Dezember 2025“. Die Karte des Abschnitts bei Einblicke zählt genauso zurück, hört aber {{fact routes.trendReachDays}} Tage vor dem letzten Versuch auf, damit ein Abschnitt, der vor Jahren oft und in diesem Monat einmal gefahren wurde, nicht aufgrund dieser Jahre schneller genannt wird.
+
+## Kleine Neuzeichnungen
+
+Hin und wieder zeichnet der Detektor die Linie eines Abschnitts neu, und der Boden bewegt sich kaum. Der Verlauf listet nicht jede davon. Er faltet eine Reihe davon in eine gedämpfte Zeile, die die Tage der Reihe nennt, die Neuzeichnungen zählt und sagt, dass der Boden derselbe ist. Er erzählt nur die Neuzeichnungen, die den Boden oder ein Ende bewegt haben.
 
 ## Konfidenz
 

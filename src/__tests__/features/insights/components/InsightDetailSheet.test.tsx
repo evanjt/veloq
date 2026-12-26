@@ -1,9 +1,11 @@
+import { MaterialCommunityIcons } from '@expo/vector-icons';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 import type { StalePrOpportunity } from 'veloqrs';
 import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
 import type { TFunc } from '@/features/insights/types';
 import { InsightDetailSheet } from '@/features/insights/components/InsightDetailSheet';
 import { navigateTo } from '@/shared/app/navigation';
+import { verdictColor } from '@/theme';
 import type { Insight } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
@@ -108,6 +110,31 @@ async function openSheet(insight: Insight) {
 }
 
 afterAll(settleVariants);
+
+describe('insightSheetHeaderIcon', () => {
+  beforeAll(() => {
+    useVariant('@/shared/native/useSectionDetail', 0);
+    useVariant('@/shared/ui/haptics', 0);
+    initialiseI18n('en-GB');
+  });
+
+  /**
+   * Scenario: a stale record row draws a grey sand timer, and pressing it opens
+   * a sheet whose header drew a lightning bolt in the warning colour, a judgement
+   * the row never made.
+   *
+   * Expected behaviour: the header draws the icon and colour its row drew, so the
+   * one insight keeps one icon and one colour from the list to its sheet.
+   */
+  vaultIt('draws the row icon and its verdict colour in the header', async () => {
+    await openSheet(staleRecord());
+
+    // The header is the first thing the sheet draws, so its glyph is the first.
+    const [icon] = screen.UNSAFE_getAllByType(MaterialCommunityIcons);
+    expect(icon.props.name).toBe('timer-sand');
+    expect(icon.props.color).toBe(verdictColor('neutral', false));
+  });
+});
 
 describe('insightSheetHowCalculated', () => {
   beforeAll(() => {

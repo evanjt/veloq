@@ -88,6 +88,7 @@ import * as stub from '../__shared__/veloqrsStub';
 import {
   BINDING,
   HELPERS,
+  appBindingReads,
   engineSurface,
   overrides,
   previewSurface,
@@ -651,7 +652,7 @@ const CONTRACTS: Contract[] = [
     a: { file: `${TILE_ANDROID}/PushCredential.kt`, has: '"veloq_push_key"' },
     b: { file: 'src/shared/app/pushKey.ts', has: "'veloq_push_key'" },
   },
-  ...['nativeOpenSealed', 'nativeAdmitPush'].map((name) => ({
+  ...['nativeOpenSealed', 'nativeAdmitPush', 'nativePrewarm'].map((name) => ({
     agree: `the Android push bridge declares ${name}, a JNI symbol Rust exports`,
     a: { file: `${TILE_ANDROID}/PushBridge.java`, has: ` ${name}(` },
     b: { file: `${PUSH_RS}/jni.rs`, has: `fn Java_com_veloq_PushBridge_${name}<'local>(` },
@@ -686,11 +687,11 @@ const CONTRACTS: Contract[] = [
     agree: 'both platforms tear the runtime down when React invalidates the module',
     a: {
       file: `${TILE_ANDROID}/VeloqrsModule.kt`,
-      has: /override fun invalidate\(\) \{\s*nativeRuntimeTornDown\(\)/,
+      has: /override fun invalidate\(\) \{[^}]*\bnativeRuntimeTornDown\(\)/,
     },
     b: {
       file: `${TILE_IOS}/Veloqrs.mm`,
-      has: /- \(void\)invalidate\s*\{\s*veloq_runtime_torn_down\(\);/,
+      has: /- \(void\)invalidate\s*\{(?:(?!\n\})[\s\S])*\bveloq_runtime_torn_down\(\);/,
     },
   },
 
@@ -1622,7 +1623,7 @@ const CONTRACTS: Contract[] = [
       file: 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
       has: 'let summaryMetrics: [WidgetSummaryEntry]?',
     },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub summary_metrics: Vec<SummaryEntry>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub summary_metrics: Vec<SummaryEntry>' },
   },
   {
     agree: 'the iOS Summary widget decodes the six weeks of form the engine writes for Large',
@@ -1630,7 +1631,7 @@ const CONTRACTS: Contract[] = [
       file: 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
       has: 'let formHistory: WidgetFormHistory?',
     },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub form_history: Option<FormHistory>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub form_history: Option<FormHistory>' },
   },
   {
     agree: 'the iOS Insights widget decodes the insight rows the engine writes',
@@ -1638,12 +1639,12 @@ const CONTRACTS: Contract[] = [
       file: 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
       has: 'let insights: [WidgetInsight]?',
     },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub insights: Vec<SnapshotInsight>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub insights: Vec<SnapshotInsight>' },
   },
   {
     agree: 'the Android Insights widget reads the insight rows the engine writes',
     a: { file: 'widget/android/java/WidgetSnapshot.kt', has: 'root.optJSONArray("insights")' },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub insights: Vec<SnapshotInsight>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub insights: Vec<SnapshotInsight>' },
   },
   {
     agree:
@@ -1652,13 +1653,13 @@ const CONTRACTS: Contract[] = [
       file: 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
       has: 'let headline: WidgetHeadline?',
     },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub headline: Option<Headline>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub headline: Option<Headline>' },
   },
   {
     agree:
       'the Android Last activity widget reads the headline the engine writes for the latest activity',
     a: { file: 'widget/android/java/WidgetSnapshot.kt', has: 'latest.optJSONObject("headline")' },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub headline: Option<Headline>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub headline: Option<Headline>' },
   },
   {
     agree: 'the iOS Last activity widget decodes the load and section lines the engine words',
@@ -1667,7 +1668,7 @@ const CONTRACTS: Contract[] = [
       has: /let loadText: String\?[\s\S]*let sectionPrsText: String\?/,
     },
     b: {
-      file: `${RUST}/widget_snapshot.rs`,
+      file: `${RUST}/widget_snapshot/types.rs`,
       has: /pub load_text: Option<String>,[\s\S]*pub section_prs_text: Option<String>/,
     },
   },
@@ -1867,7 +1868,7 @@ const CONTRACTS: Contract[] = [
   {
     agree: 'the widget decodes the sync time Rust marks a refreshed snapshot with',
     a: { file: 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift', has: 'let dataAsOf: Double?' },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub data_as_of: Option<i64>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub data_as_of: Option<i64>' },
   },
   {
     agree: 'the widget decodes the words Rust marks a refreshed snapshot with',
@@ -1875,7 +1876,7 @@ const CONTRACTS: Contract[] = [
       file: 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
       has: 'let dataAsOfLabel: String?',
     },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub data_as_of_label: Option<String>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub data_as_of_label: Option<String>' },
   },
   {
     agree: 'the widget decodes the label Rust marks a sample library snapshot with',
@@ -1883,12 +1884,12 @@ const CONTRACTS: Contract[] = [
       file: 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift',
       has: 'let demoLabel: String?',
     },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub demo_label: Option<String>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub demo_label: Option<String>' },
   },
   {
     agree: 'the Android widget reads the label Rust marks a sample library snapshot with',
     a: { file: 'widget/android/java/WidgetSnapshot.kt', has: 'optText(display, "demoLabel")' },
-    b: { file: `${RUST}/widget_snapshot.rs`, has: 'pub demo_label: Option<String>' },
+    b: { file: `${RUST}/widget_snapshot/types.rs`, has: 'pub demo_label: Option<String>' },
   },
   {
     agree: 'the Summary renderer attaches the record link to the button its layouts declare once',
@@ -2087,9 +2088,20 @@ function tileExtensions(): string[] {
 
 const WIDGET_RS = `${RUST}/widget_snapshot.rs`;
 
+/** The composer and the modules it is split into, leaving out its tests. */
+function widgetComposerSource(): string {
+  const dir = `${RUST}/widget_snapshot`;
+  const parts = fs
+    .readdirSync(path.join(ROOT, dir))
+    .filter((name) => name.endsWith('.rs'))
+    .sort()
+    .map((name) => read(`${dir}/${name}`));
+  return [read(WIDGET_RS), ...parts].join('\n');
+}
+
 /** Every key the engine's composer translates, the five form zones spelt out. */
 function widgetKeysTranslated(): string[] {
-  const rust = read(WIDGET_RS);
+  const rust = widgetComposerSource();
   const keys = [...rust.matchAll(/(?:translate|phrase|fill)\(\s*ctx,\s*"([\w.]+)"/g)].map(
     (m) => m[1]
   );
@@ -2142,6 +2154,54 @@ function generatedStringEnum(name: string): string[] {
     (m) => `${m[1]}=${m[2]}`
   );
 }
+
+/**
+ * Every enum the generated binding declares, as `Name.A=1` or `Name.A=A`, with an undeclared
+ * discriminant one past the member before it, as TypeScript numbers it.
+ */
+function generatedEnumValues(): Map<string, string[]> {
+  const enums = new Map<string, string[]>();
+  for (const block of read(GENERATED).matchAll(/^export enum (\w+) \{([\s\S]*?)\n\}/gm)) {
+    let next = 0;
+    const members = block[2].split('\n').flatMap((line) => {
+      const member = line.trim().match(/^([A-Za-z_][A-Za-z0-9_]*)(?:\s*=\s*(\d+|"[^"]*"))?,?$/);
+      if (!member) return [];
+      if (member[2]?.startsWith('"')) return [`${block[1]}.${member[1]}=${member[2].slice(1, -1)}`];
+      const value = member[2] === undefined ? next : Number(member[2]);
+      next = value + 1;
+      return [`${block[1]}.${member[1]}=${value}`];
+    });
+    enums.set(block[1], members);
+  }
+  return enums;
+}
+
+/** The enums among a stub's exports, as `Name.A=1` or `Name.A=A`, without the reverse mapping. */
+function stubEnumValues(exports: Record<string, unknown>, generated: Set<string>): string[] {
+  return Object.entries(exports)
+    .filter(([name, value]) => generated.has(name) && typeof value === 'object' && value !== null)
+    .flatMap(([name, value]) =>
+      Object.entries(value as Record<string, unknown>)
+        .filter(([key]) => !/^\d+$/.test(key))
+        .map(([key, member]) => `${name}.${key}=${String(member)}`)
+    );
+}
+
+/** A stub's exports as `name`, and each member read off one as `name.member`. */
+function stubReads(exports: Record<string, unknown>): string[] {
+  return Object.entries(exports).flatMap(([name, value]) => [
+    name,
+    ...(typeof value === 'object' && value !== null
+      ? Object.keys(value).map((member) => `${name}.${member}`)
+      : []),
+  ]);
+}
+
+/**
+ * What the app reads off the binding, less the engine client's members: the stub engine is held
+ * to `EngineClient` by its own contracts, and a suite that reaches a key maker hands in its own.
+ */
+const appReads = () => [...appBindingReads()].filter((read) => !read.startsWith('engine.'));
 
 /** The members of a TypeScript numeric enum as `A=1`, without the reverse mapping. */
 function enumMembers(value: Record<string, unknown>): string[] {
@@ -2329,9 +2389,12 @@ const SETS: SetContract[] = [
       ['FfiReferenceSource', stub.FfiReferenceSource],
       ['FfiPlannedCategory', stub.FfiPlannedCategory],
       ['FfiWeekPlanKind', stub.FfiWeekPlanKind],
+      ['FfiWeekPlanPriority', stub.FfiWeekPlanPriority],
       ['FfiWeekPlanField', stub.FfiWeekPlanField],
+      ['FfiStandInField', stub.FfiStandInField],
       ['FfiPairOrigin', stub.FfiPairOrigin],
       ['FfiMayChange', stub.FfiMayChange],
+      ['FfiPlanEntryKind', stub.FfiPlanEntryKind],
       ['FfiPlanTarget', stub.FfiPlanTarget],
       ['FfiPlanLineKind', stub.FfiPlanLineKind],
       ['FfiTargetMetric', stub.FfiTargetMetric],
@@ -2387,6 +2450,34 @@ const SETS: SetContract[] = [
     a: () => Object.entries(value).map(([key, member]) => `${key}=${member}`),
     b: () => generatedStringEnum(name),
   })),
+  // A suite that renders a reader loads the reader's binding values through the stub, so a value
+  // or namespace member the stub lacks fails the suite before its first test.
+  {
+    agree: 'the binding stub carries every binding value and namespace member the app reads',
+    mode: 'within',
+    atLeast: 400,
+    a: appReads,
+    b: () => stubReads(stub.withOverrides()),
+  },
+  {
+    agree:
+      'the binding stub module, mocked as it stands, carries every binding value the app reads',
+    mode: 'within',
+    atLeast: 400,
+    a: appReads,
+    b: () => stubReads(stub as unknown as Record<string, unknown>),
+  },
+  {
+    agree: 'every enum the binding stub carries is the generated enum, member for member',
+    mode: 'equal',
+    atLeast: 400,
+    a: () => stubEnumValues(stub.withOverrides(), new Set(generatedEnumValues().keys())),
+    b: () => {
+      const generated = generatedEnumValues();
+      const carried = Object.keys(stub.withOverrides()).filter((name) => generated.has(name));
+      return carried.flatMap((name) => generated.get(name) ?? []);
+    },
+  },
   {
     agree: 'the binding stub exports only values the binding exports, plus its helpers',
     mode: 'within',
@@ -2554,7 +2645,7 @@ describe("the Summary widget offers the summary card's own choices, in its order
   const rustList = (name: string) => {
     const body =
       new RegExp(`const ${name}: \\[&str; \\d+\\] = \\[([^\\]]*)\\]`).exec(
-        read(`${RUST}/widget_snapshot.rs`)
+        read(`${RUST}/widget_snapshot/summary.rs`)
       )?.[1] ?? '';
     return [...body.matchAll(/"(\w+)"/g)].map((m) => m[1]);
   };
@@ -3035,6 +3126,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiRoutePerformance',
       'FfiSectionPerformanceRecord',
       'FfiSectionRetirement',
+      'FfiWatchExtra',
     ]);
   });
 

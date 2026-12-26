@@ -30,6 +30,10 @@ import {
   ensureActivityChannels,
 } from './activityChannels';
 import { isBackupKeyReminderData } from './backupKeyReminderEvent';
+import { useDebugStore } from '../../stores/DebugStore';
+import { isPlanExchangeNoticeData, PLAN_SETTINGS_ROUTE } from './planExchangeNotice';
+import { isWatchCableOfferData } from './watchCableNotice';
+import { planReminderDay } from './planReminderEvent';
 import type { PermissionOutcome } from '@/shared/app/permissions';
 
 const log = debug.create('Notification');
@@ -52,6 +56,7 @@ const LINKED_DEVICES_ROUTE = '/linked-devices';
 
 /** The route a tap on the recovery key reminder opens, where the lead action is saving the key. */
 const BACKUP_ROUTE = '/backup-settings';
+const WATCH_IMPORT_ROUTE = '/watch-import';
 
 /** The record entry, which leads to the workout the rest belongs to. */
 const RECORD_ROUTE = '/record';
@@ -393,11 +398,36 @@ export function routeFromNotificationData(data: unknown, openLibrary?: string | 
     router.navigate(`${LINKED_DEVICES_ROUTE}/${encodeURIComponent(noticed)}`);
     return;
   }
+  // The offer names nothing of the athlete's: its tap turns watch import on and opens the screen.
+  if (isWatchCableOfferData(data)) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
+    const { router } = require('expo-router') as typeof import('expo-router');
+    // The store reads the saved switches first, so turning one on never drops the others.
+    const debugStore = useDebugStore.getState();
+    void debugStore.initialise().then(() => debugStore.setExperimentalFeature('usbWatch', true));
+    router.navigate(WATCH_IMPORT_ROUTE);
+    return;
+  }
+  // The entries name nothing of the athlete's: a tap opens the Training plan page.
+  if (isPlanExchangeNoticeData(data)) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
+    const { router } = require('expo-router') as typeof import('expo-router');
+    router.navigate(PLAN_SETTINGS_ROUTE);
+    return;
+  }
   // The reminder names nothing of the athlete's: a tap opens the backup screen.
   if (isBackupKeyReminderData(data)) {
     // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
     const { router } = require('expo-router') as typeof import('expo-router');
     router.navigate(BACKUP_ROUTE);
+    return;
+  }
+  // The reminder names entries of the athlete's own plan on one day: a tap opens Plan on it.
+  const plannedDay = planReminderDay(data);
+  if (plannedDay !== null) {
+    // eslint-disable-next-line @typescript-eslint/no-require-imports -- A background push only posts a notification and never loads navigation.
+    const { router } = require('expo-router') as typeof import('expo-router');
+    router.navigate({ pathname: '/plan', params: { day: plannedDay } });
     return;
   }
   // A wake names no athlete and no activity: the tap only opens Linked

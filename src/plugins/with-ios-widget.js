@@ -129,7 +129,8 @@ struct VeloqWidgets: WidgetBundle {
     VeloqWidget()
     VeloqLatestActivityWidget()
     VeloqInsightsWidget()
-    VeloqStrengthWidget()${control}${liveActivity}
+    VeloqStrengthWidget()
+    VeloqPlanWidget()${control}${liveActivity}
   }
 }
 
@@ -139,7 +140,8 @@ struct VeloqWidgetsConfigurable: WidgetBundle {
     VeloqConfigurableWidget()
     VeloqLatestActivityWidget()
     VeloqConfigurableInsightsWidget()
-    VeloqStrengthWidget()${control}${liveActivity}
+    VeloqStrengthWidget()
+    VeloqPlanWidget()${control}${liveActivity}
   }
 }
 `

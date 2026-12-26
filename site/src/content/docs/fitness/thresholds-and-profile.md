@@ -24,6 +24,8 @@ Veloq takes these from your sources. You do not type them in Veloq. Open **{{lab
 
 Open **{{label thresholds.changes.title}}** at the top of the page for a dated list of every change of your FTP, threshold heart rate, maximum heart rate and threshold pace, grouped by sport and newest first. A change opens the activity that first carried it. When some activities are not downloaded, the list says earlier changes may be missing.
 
+The first activity scored against a changed FTP, threshold heart rate or maximum heart rate says so under **{{label activity.places.changes.scored.title}}** in its **{{label activity.places.title}}** sheet. It gives the figure and the one before it, and nothing more.
+
 ## What is on it
 
 - **{{label thresholds.profileHeading}}:** name, sex, birth date, weight and resting heart rate.

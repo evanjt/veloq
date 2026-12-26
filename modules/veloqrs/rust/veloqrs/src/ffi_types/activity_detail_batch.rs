@@ -44,6 +44,9 @@ pub struct FfiActivityDetailData {
     /// from elsewhere, and the recordings of its day it could be paired with.
     /// None for an activity the phone did not record and for any other sport.
     pub lift_pairing: Option<crate::persistence::lift_pairing::FfiLiftPairing>,
+    /// The sets a watch's file holds past the phone's, while the athlete has
+    /// not answered for that file. None for any other activity.
+    pub watch_question: Option<crate::persistence::lift_pairing::FfiWatchQuestion>,
     /// This activity's addition to the daily fitness, fatigue and form loads.
     pub fitness_impact: Option<FfiActivityFitnessImpact>,
     /// The fitness step this activity caused, in the unit it is stated in: a
@@ -141,6 +144,9 @@ pub struct FfiActivityDetailData {
     pub power_zone_seconds: f64,
     /// Section changes whose ledger rows name this activity, newest first.
     pub ledger_changes: Vec<crate::persistence::sections::history::ActivityLedgerChange>,
+    /// The one year and all time best efforts this activity holds or held,
+    /// all time first, from the history Veloq keeps of each best's holders.
+    pub best_efforts: Vec<crate::persistence::fitness::bests_seen::FfiActivityBest>,
     /// Route changes whose history rows name this activity, newest first. The
     /// quiet rows and each route's baseline are left out.
     pub route_changes: Vec<crate::FfiActivityRouteChange>,
@@ -194,6 +200,16 @@ pub struct FfiActivityDetailData {
     /// The labels the athlete put on the activity, as the library spells
     /// them, in the order they were added.
     pub labels: Vec<String>,
+    /// Each step of the plan the recording followed, planned beside done, in
+    /// the plan's order. Empty for an activity that kept no step log, which is
+    /// never lined up with its plan by its laps.
+    pub plan_steps: Vec<crate::persistence::plan_step_logs::FfiStepRow>,
+    /// The held plan entry the activity answers, `None` when it answers none
+    /// or its entry is not held.
+    pub plan_entry: Option<crate::persistence::week_plan::ActivityPlanEntry>,
+    /// Why the activity's pairing stays in Veloq while the exchange is on,
+    /// `None` when it is off or nothing stays.
+    pub plan_stay: Option<crate::persistence::week_plan::FfiPlanStay>,
     /// Whether a regional orthophoto covers any of the activity's ground. None
     /// when the activity has no bounds or no imagery providers are registered.
     pub imagery_sharp: Option<bool>,

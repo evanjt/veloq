@@ -3,8 +3,10 @@ title: 同步是怎么工作的
 description: 每个数据源拉取什么，往回拉多远，多久再问一次，以及什么会让它停下。
 sidebar:
   order: 2
-translatedFrom: 4fd57003b6dba95cb3c5284fe40f4cb47b73bdd0
+translatedFrom: cb6dcabe7bee9e606a2781807bbced5aa6d26ea7
 claims:
+  - says: The calendar step reads a window around today in full on every sync and an index of the whole calendar once a day.
+    proof: modules/veloqrs/rust/veloqrs/src/net/sync/calendar.rs#CALENDAR_DAYS_ON
   - says: The intervals.icu sync pulls a window of activities that starts at the default range, and an ask for an older window widens it.
     proof: modules/veloqrs/rust/veloqrs/src/net/sync/steps.rs#ACTIVITY_DAYS
   - says: Wellness is asked in requests of one length, back to the oldest stored activity.
@@ -48,6 +50,8 @@ claims:
 同步在手机上运行，并通过一个应用读取的状态来报告。它分成几个步骤，每一步都是独立的：一个请求失败了，其他的仍然会存下它们拿到的内容。你的登录被拒绝会结束这次运行，因为之后的任何一步都不可能成功。
 
 活动这一步默认拉取最近 {{fact sync.activityDays}} 天，要求更早的范围会把窗口拉宽。健康数据按每次 {{fact sync.wellnessDays}} 天来请求，一直往回走到你最早存下的活动。
+
+日历步骤每次同步都会完整读取向前 {{fact sync.calendarDaysBack}} 天、向后 {{fact sync.calendarDaysOn}} 天的日历，所以在 intervals.icu 上做的配对或编辑会到达手机。每天一次，或者你刷新日历时，会有一份更轻的、涵盖整个日历的索引，找出这个窗口之外的事件。已经消失的事件会保留，不再画在前面。打开 **{{label planExchange.switch}}** 之后，随后的一轮会发送欠着的内容，并读回有变化的部分。参见[交换计划](../../exchanging-plans/)。
 
 最新的五项活动会最先准备好，带着它们的详情、轨迹和间歇，这样第一个界面一出现，你就能在没有网络的情况下打开其中任何一项。
 

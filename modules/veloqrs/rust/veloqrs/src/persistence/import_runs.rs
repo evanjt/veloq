@@ -30,16 +30,20 @@ pub enum Origin {
     Link,
     /// A file sent from a computer.
     Computer,
+    /// Files copied from a watch on the cable, each of which must end on a
+    /// closing checksum that matches it.
+    Watch,
 }
 
 impl Origin {
-    const ALL: [Self; 6] = [
+    const ALL: [Self; 7] = [
         Self::Picker,
         Self::Folder,
         Self::Opened,
         Self::Share,
         Self::Link,
         Self::Computer,
+        Self::Watch,
     ];
 
     pub fn token(self) -> &'static str {
@@ -50,6 +54,7 @@ impl Origin {
             Self::Share => "share",
             Self::Link => "link",
             Self::Computer => "computer",
+            Self::Watch => "watch",
         }
     }
 

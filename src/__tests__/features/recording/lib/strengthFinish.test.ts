@@ -111,7 +111,8 @@ describe('saving a strength session from its review', () => {
       filesRoot: 'file:///docs/',
     });
     expect(input.nowSeconds).toBeGreaterThan(1_700_000_000);
-    expect(mockUpload).toHaveBeenCalledWith('rec-1', true, 'file:///docs/');
+    // The review save queues the upload, so a followed lift's hold applies; only Upload now skips it.
+    expect(mockUpload).toHaveBeenCalledWith('rec-1', false, 'file:///docs/');
     expect(outcome).toMatchObject({ kind: 'saved', kept: null });
     expect(outcome.kind === 'saved' && outcome.upload?.outcome).toBe(FfiUploadOutcome.Uploaded);
   });

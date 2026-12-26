@@ -116,6 +116,29 @@ pub mod settings_keys {
     /// it with the library.
     pub const DEMO_LIBRARY: &str = "__demo_library";
 
+    /// The subjects the exchange held back because more than five events
+    /// Veloq holds are gone on intervals.icu in one pass, as a JSON list. The
+    /// notification panel asks once while it is present, and the next pass
+    /// that finds no such losses deletes it.
+    pub const PLAN_EXCHANGE_QUESTION: &str = "__plan_exchange_question";
+
+    /// Present while the exchange is on and calendar writing is not held. The
+    /// notification panel points at the Training plan page while it is
+    /// present, and the next pass that may write deletes it.
+    pub const PLAN_EXCHANGE_PERMISSION: &str = "__plan_exchange_permission";
+
+    /// Present once intervals.icu refused a pairing the exchange sent, so
+    /// pairings stay in Veloq. The notification panel points at the Training
+    /// plan page while it is present, and the next pass that holds activity
+    /// writing deletes it.
+    pub const PLAN_PAIRING_PERMISSION: &str = "__plan_pairing_permission";
+
+    /// Present once intervals.icu refused the deletion of a received event, so
+    /// the event is drawn again and stays on the calendar. The notification
+    /// panel says so while it is present, and the athlete's next deletion
+    /// deletes it.
+    pub const PLAN_DELETE_REFUSED: &str = "__plan_delete_refused";
+
     /// The library's own identity, a UUID minted at its first open. It names
     /// no source, so a library filled from files has one, and a source signed in later adopts the library rather than
     /// meeting a stranger's. A clear ends the library and mints another; a
@@ -170,6 +193,16 @@ pub mod settings_keys {
     /// home itself. With a radius and no home stored, the export trim reads it
     /// and cuts both ends of every track by the radius until the athlete sets
     /// the home again or disregards it.
+    /// The daily plan reminder, JSON `{"on":bool,"time":"HH:MM"}`. Absent reads as off at 07:00.
+    pub const PLAN_REMINDER: &str = "__plan_reminder";
+    /// Whether a followed step's change vibrates, "1" when on. Absent reads as off.
+    pub const PLAN_STEP_VIBRATE: &str = "__plan_step_vibrate";
+    /// Whether the coming week's plan goes to the watch, "1" when on. Absent reads as off.
+    pub const PLAN_ON_WATCH: &str = "__plan_on_watch";
+    /// The settings a watch last named as held, under this prefix and the watch's id, as the
+    /// plan switch then the step buzz, each 0 or 1. Absent reads as both off, which is what a
+    /// field that never held any is.
+    pub const WATCH_DAYS_SETTINGS_PREFIX: &str = "__watch_days_settings:";
     pub const EXPORT_HOME_CHOSEN: &str = "__export_home_chosen";
     pub const EXPORT_PRIVACY_RADIUS_M: &str = "__export_privacy_radius_m";
     /// The radius the trim last had on, kept while the radius itself reads 0
@@ -842,6 +875,11 @@ pub struct AthleteProfile {
     pub garmin_downloads_wellness: Option<bool>,
     /// `icu_garmin_upload_workouts`: intervals.icu sends planned workouts to Garmin.
     pub garmin_uploads_workouts: Option<bool>,
+    /// The watch services intervals.icu sends planned workouts to: every
+    /// `*_upload_workouts` switch that is on, named as the body names it
+    /// without the `icu_` prefix (`garmin`). Empty when every switch is off,
+    /// absent when the body holds no such switch.
+    pub workout_upload_services: Option<Vec<String>>,
 }
 
 #[derive(Deserialize, Default)]
@@ -873,6 +911,37 @@ struct AthleteBody {
     icu_garmin_download_wellness: Option<bool>,
     #[serde(deserialize_with = "lenient")]
     icu_garmin_upload_workouts: Option<bool>,
+    #[serde(flatten)]
+    other: std::collections::BTreeMap<String, serde_json::Value>,
+}
+
+/// The services whose `*_upload_workouts` switch is on, from the body's own
+/// keys so a service the engine does not know by name is kept as sent. `None`
+/// when no such boolean switch is present.
+fn workout_upload_services(
+    other: &std::collections::BTreeMap<String, serde_json::Value>,
+    garmin: Option<bool>,
+) -> Option<Vec<String>> {
+    let mut switches: Vec<(String, bool)> = other
+        .iter()
+        .filter_map(|(key, value)| {
+            let service = key.strip_suffix("_upload_workouts")?;
+            let service = service.strip_prefix("icu_").unwrap_or(service);
+            Some((service.to_string(), value.as_bool()?))
+        })
+        .collect();
+    if let Some(on) = garmin {
+        switches.insert(0, ("garmin".to_string(), on));
+    }
+    if switches.is_empty() {
+        return None;
+    }
+    Some(
+        switches
+            .into_iter()
+            .filter_map(|(service, on)| on.then_some(service))
+            .collect(),
+    )
 }
 
 fn lenient<'de, D, T>(d: D) -> Result<Option<T>, D::Error>
@@ -926,6 +995,10 @@ impl From<AthleteBody> for AthleteProfile {
             garmin_syncs_activities: body.icu_garmin_sync_activities,
             garmin_downloads_wellness: body.icu_garmin_download_wellness,
             garmin_uploads_workouts: body.icu_garmin_upload_workouts,
+            workout_upload_services: workout_upload_services(
+                &body.other,
+                body.icu_garmin_upload_workouts,
+            ),
         }
     }
 }
@@ -1286,6 +1359,31 @@ mod tests {
             athlete_profile(&engine.db).unwrap().garmin_syncs_activities,
             Some(true)
         );
+    }
+
+    /// Expected behaviour: the services intervals.icu sends workouts to are the
+    /// switches that are on, none when all are off, unknown without the fields.
+    #[test]
+    fn the_workout_services_are_the_upload_switches_that_are_on() {
+        let services = |body: &str| {
+            let (_dir, engine) = engine_holding_profile(body);
+            athlete_profile(&engine.db)
+                .unwrap()
+                .workout_upload_services
+        };
+        assert_eq!(
+            services(r#"{"icu_garmin_upload_workouts":true,"icu_wahoo_upload_workouts":false}"#),
+            Some(vec!["garmin".to_string()])
+        );
+        assert_eq!(
+            services(r#"{"icu_garmin_upload_workouts":true,"icu_wahoo_upload_workouts":true}"#),
+            Some(vec!["garmin".to_string(), "wahoo".to_string()])
+        );
+        assert_eq!(
+            services(r#"{"icu_garmin_upload_workouts":false}"#),
+            Some(vec![])
+        );
+        assert_eq!(services(r#"{"name":"Test Rider"}"#), None);
     }
 
     #[test]

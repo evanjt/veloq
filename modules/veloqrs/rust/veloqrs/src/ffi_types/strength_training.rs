@@ -321,6 +321,9 @@ pub struct FfiLiveStrengthSession {
     /// The week plan line the session was started from; none when it was not
     /// started from a line.
     pub line_id: Option<String>,
+    /// The plan entry the review chose for the session, apart from the one it
+    /// was started from; none until the athlete chooses, when it answers that one.
+    pub plan_answer: Option<crate::strength::plan_answer::FfiPlanAnswer>,
     /// Sets done, warm-ups included.
     /// Unit: count.
     pub sets_done: u32,

@@ -317,22 +317,40 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261225_031014_original_deflate_fit_index.sql"),
     include_str!("../migrations/m20261225_032656_calendar_event_columns.sql"),
     include_str!("../migrations/m20261225_161036_week_plan_entry_kinds.sql"),
-    include_str!("../migrations/m20261225_203000_job_run_log_job_index.sql"),
-    include_str!("../migrations/m20261225_215053_strength_sets_corrected.sql"),
-    include_str!("../migrations/m20261225_225850_watch_section_choices.sql"),
-    include_str!("../migrations/m20261225_235504_lift_settle_state.sql"),
-    include_str!("../migrations/m20261225_225322_route_usual_time_counted.sql"),
-    include_str!("../migrations/m20261226_012413_library_events.sql"),
-    include_str!("../migrations/m20261225_234514_library_rebuilds_unrefillable_unread.sql"),
-    include_str!("../migrations/m20261225_234500_health_platform_wrong_year_days.sql"),
-    include_str!("../migrations/m20261225_235921_ride_source_checked_at.sql"),
-    include_str!("../migrations/m20261225_224251_plan_workouts.sql"),
-    include_str!("../migrations/m20261225_235609_ride_upload_paired.sql"),
-    include_str!("../migrations/m20261225_223959_plan_pairs.sql"),
-    include_str!("../migrations/m20261225_195000_run_detail.sql"),
-    include_str!("../migrations/m20261225_200224_link_feed_gate.sql"),
-    include_str!("../migrations/m20261225_225216_restored_intent_prefixes.sql"),
     include_str!("../migrations/m20261225_192601_garmin_skip_causes.sql"),
+    include_str!("../migrations/m20261225_195000_run_detail.sql"),
+    include_str!("../migrations/m20261225_203000_job_run_log_job_index.sql"),
+    include_str!("../migrations/m20261225_214620_strength_set_keys.sql"),
+    include_str!("../migrations/m20261225_215053_strength_sets_corrected.sql"),
+    include_str!("../migrations/m20261225_223753_watch_settings_held.sql"),
+    include_str!("../migrations/m20261225_223959_plan_pairs.sql"),
+    include_str!("../migrations/m20261225_224251_plan_workouts.sql"),
+    include_str!("../migrations/m20261225_224252_link_feed_gate.sql"),
+    include_str!("../migrations/m20261225_224253_section_waiting.sql"),
+    include_str!("../migrations/m20261225_225216_restored_intent_prefixes.sql"),
+    include_str!("../migrations/m20261225_225322_route_usual_time_counted.sql"),
+    include_str!("../migrations/m20261225_225850_watch_section_choices.sql"),
+    include_str!("../migrations/m20261225_234500_health_platform_wrong_year_days.sql"),
+    include_str!("../migrations/m20261225_234514_library_rebuilds_unrefillable_unread.sql"),
+    include_str!("../migrations/m20261225_235504_lift_settle_state.sql"),
+    include_str!("../migrations/m20261225_235558_ride_upload_hold_until.sql"),
+    include_str!("../migrations/m20261225_235609_ride_upload_paired.sql"),
+    include_str!("../migrations/m20261225_235921_ride_source_checked_at.sql"),
+    include_str!("../migrations/m20261226_001500_watch_import.sql"),
+    include_str!("../migrations/m20261226_012413_library_events.sql"),
+    include_str!("../migrations/m20261226_012527_lift_pair_watch_answer.sql"),
+    include_str!("../migrations/m20261226_045523_job_skips.sql"),
+    include_str!("../migrations/m20261226_045915_section_ends.sql"),
+    include_str!("../migrations/m20261226_052109_lift_plan_answer.sql"),
+    include_str!("../migrations/m20261226_052237_insight_outcomes.sql"),
+    include_str!("../migrations/m20261226_073319_watch_plan_entries.sql"),
+    include_str!("../migrations/m20261226_082129_plan_stand_ins.sql"),
+    include_str!("../migrations/m20261226_082639_plan_step_logs.sql"),
+    include_str!("../migrations/m20261226_090655_plan_links.sql"),
+    include_str!("../migrations/m20261226_091500_lift_pair_garmin_owed.sql"),
+    include_str!("../migrations/m20261226_092131_plan_templates.sql"),
+    include_str!("../migrations/m20261226_115710_calendar_week_index_external.sql"),
+    include_str!("../migrations/m20261226_120429_late_feed_triggers.sql"),
 ];
 }
 
@@ -417,9 +435,10 @@ const fn step_of(name: &str) -> i32 {
     panic!("the migration is not listed");
 }
 
-/// A hook the schema pass runs for a file stamped below `before`, once the
-/// migrations have run. It belongs to the step that reaches `before`: a file
-/// walked one migration at a time meets it there.
+/// A hook the schema pass runs for a file stamped below `before`, or one the
+/// pass applies the migration at `before` to, once the migrations have run. It
+/// belongs to the step that reaches `before`: a file walked one migration at a
+/// time meets it there.
 pub struct VersionedHook {
     pub name: &'static str,
     pub before: i32,
@@ -616,6 +635,15 @@ impl PersistentEngine {
         Ok(ran)
     }
 
+    /// Run the section change `around` pass to its end on `conn`, as the
+    /// background pass started after an open does page by page.
+    #[doc(hidden)]
+    #[cfg(any(test, feature = "synthetic"))]
+    pub fn judge_section_changes(conn: &Connection) -> SqlResult<()> {
+        while sections::ledger_fill::judge_around(conn, usize::MAX)? > 0 {}
+        Ok(())
+    }
+
     /// The tables each prefix of the migrations leaves behind, entry `n` for
     /// migrations `1..=n`, read from the migration SQL itself rather than from
     /// a list beside it: a hand-kept map drifts, and what this has to describe
@@ -676,23 +704,28 @@ impl PersistentEngine {
     /// The tables it expects are the ones every prefix from the pragma's to
     /// this build's holds. A table a later migration drops can be missing from
     /// a file whose pragma understates what ran, so its absence says nothing
-    /// about an overstatement.
+    /// about an overstatement. A file that records its migrations by name
+    /// claims the longest prefix of this list it recorded instead.
     fn refuse_an_overstated_version(conn: &Connection, app_version: i32) -> SqlResult<()> {
         let pragma: i64 = conn.query_row("PRAGMA user_version", [], |row| row.get(0))?;
         if pragma <= 0 {
             return Ok(());
         }
+        let claimed = match applied::recorded_prefix(conn, MIGRATION_SQL)? {
+            Some(prefix) => i64::try_from(prefix).unwrap_or(i64::MAX),
+            None => pragma,
+        };
         // A file at this build's version expects the final table set, held in a list so the
         // scripts are not parsed on every launch.
         let expected: std::collections::BTreeSet<String> =
-            if pragma >= i64::from(Self::SCHEMA_VERSION) {
+            if claimed >= i64::from(Self::SCHEMA_VERSION) {
                 Self::CURRENT_TABLES
                     .iter()
                     .map(|table| (*table).to_string())
                     .collect()
             } else {
                 let after = Self::tables_after_each();
-                let from = (pragma as usize).min(after.len() - 1);
+                let from = usize::try_from(claimed).unwrap_or(0).min(after.len() - 1);
                 let mut held = after[from].clone();
                 for later in &after[from + 1..] {
                     held.retain(|table| later.contains(table));
@@ -815,7 +848,10 @@ impl PersistentEngine {
 
         // Run all pending migrations
         let migrations_started = std::time::Instant::now();
-        Self::carry_stream_hold_out(conn)?;
+        // Only a pass can drop the hold, and an open with none must write nothing a reader can see.
+        if migration_pending {
+            Self::carry_stream_hold_out(conn)?;
+        }
         // 054 drops the cutover archive tables, and what they hold is carried
         // into the ledger by Rust that no SQL file can run. So the files
         // before it run first, the rows move, and the drop runs after.
@@ -897,8 +933,11 @@ impl PersistentEngine {
         // Idempotent: a file with no undated map or file list stored moves nothing.
         super::fitness::sport_settings::adopt_legacy_overrides(conn)?;
         super::fitness::sport_settings::adopt_file_thresholds(conn)?;
+        // Another order of the unshipped list can stamp past a step it never ran.
         for hook in VERSIONED_HOOKS {
-            if current_version < hook.before {
+            let step_pending =
+                usize::try_from(hook.before - 1).is_ok_and(|at| pending.contains(&at));
+            if current_version < hook.before || step_pending {
                 (hook.run)(conn)?;
             }
         }

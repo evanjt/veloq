@@ -42,13 +42,15 @@ pub(super) const CENSUS_VERSION_OF_TRACK: &str = concat!(
 );
 
 /// Put back in the download queues every settled or withheld answer whose
-/// activity the census now names at another version. The one place a version
-/// moves is a census write, so each of those runs this in its own transaction
-/// and the next pass finds the activity owed.
+/// activity the census now names at another version, and lift what the athlete
+/// left alone at the old one. The one place a version moves is a census write,
+/// so each of those runs this in its own transaction and the next pass finds
+/// the activity owed.
 pub(in crate::persistence) fn reopen_changed_answers(conn: &rusqlite::Connection) -> SqlResult<()> {
     reopen_changed_elevation_on(conn)?;
     super::super::streams::reopen_changed_streams_on(conn)?;
     super::super::originals::reopen_changed_originals_on(conn)?;
+    super::super::job_skips::lift_changed_on(conn)?;
     Ok(())
 }
 
@@ -77,10 +79,16 @@ pub(super) static CENSUS_TRACK_UNAVAILABLE: LazyLock<String> = LazyLock::new(|| 
     )
 });
 
-/// A track no sync asks for or reports: refused for good, or unavailable.
+/// A track the athlete left alone under the track download. Refers to the
+/// alias `c`.
+pub(super) const CENSUS_TRACK_LEFT_ALONE: &str =
+    crate::persistence::job_skips::left_alone_sql!("trackDownload", "c.intervals_id");
+
+/// A track no sync asks for or reports: refused for good, unavailable, or left
+/// alone by the athlete.
 pub(super) static CENSUS_TRACK_SETTLED_OUT: LazyLock<String> = LazyLock::new(|| {
     format!(
-        "({CENSUS_TRACK_REFUSED}) OR ({})",
+        "({CENSUS_TRACK_REFUSED}) OR ({}) OR {CENSUS_TRACK_LEFT_ALONE}",
         *CENSUS_TRACK_UNAVAILABLE
     )
 });
@@ -379,9 +387,10 @@ impl PersistentEngine {
         let count: i64 = conn.query_row(
             &format!(
                 "SELECT COUNT(*) FROM activity_census c
-                 WHERE ({unavailable}) AND NOT ({refused})",
+                 WHERE ({unavailable}) AND NOT ({refused}) AND NOT {left_alone}",
                 unavailable = CENSUS_TRACK_UNAVAILABLE.as_str(),
                 refused = CENSUS_TRACK_REFUSED,
+                left_alone = CENSUS_TRACK_LEFT_ALONE,
             ),
             [],
             |row| row.get(0),
@@ -416,9 +425,11 @@ impl PersistentEngine {
             let mut stmt = tx.prepare(&format!(
                 "SELECT c.intervals_id, c.start_date_local FROM activity_census c
                  WHERE c.athlete_id = ?1 AND ({unavailable}) AND NOT ({refused})
-                   AND (?2 IS NULL OR c.intervals_id = ?2)",
+                   AND (?2 IS NULL OR c.intervals_id = ?2)
+                   AND NOT {left_alone}",
                 unavailable = CENSUS_TRACK_UNAVAILABLE.as_str(),
                 refused = CENSUS_TRACK_REFUSED,
+                left_alone = CENSUS_TRACK_LEFT_ALONE,
             ))?;
             stmt.query_map(params![athlete_id, only], |row| Ok((row.get(0)?, row.get(1)?)))?
                 .collect::<SqlResult<_>>()?

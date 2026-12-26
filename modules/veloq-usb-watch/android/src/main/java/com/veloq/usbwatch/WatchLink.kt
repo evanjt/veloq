@@ -32,7 +32,8 @@ sealed interface WatchResult<out T> {
   data class Stalled(val reason: String) : WatchResult<Nothing>
 }
 
-data class WatchFile(val handle: Int, val name: String, val size: Long)
+/** [modified] is the watch's own stamp, `YYYYMMDDThhmmss`, or blank when the watch gave none. */
+data class WatchFile(val handle: Int, val name: String, val size: Long, val modified: String = "")
 
 /** A folder the watch's own manifest declares. */
 data class DataFolder(val name: String, val path: String, val extension: String, val direction: String)

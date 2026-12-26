@@ -217,7 +217,17 @@ export function FillWeek({ week }: { week: string }) {
   const weeks = read.data?.weeks ?? [];
   const lines = read.data?.lines ?? [];
   const picked = weeks.find((w) => w.week === fromWeek);
-  const both = picked !== undefined && picked.planned > 0 && picked.done > 0;
+  const sources: { value: FfiWeekPlanSource; label: string }[] = [
+    ...(picked && picked.planned > 0
+      ? [{ value: 'planned' as const, label: t('connectPage.calendar.line.sourcePlanned') }]
+      : []),
+    ...(picked && picked.done > 0
+      ? [{ value: 'done' as const, label: t('connectPage.calendar.line.sourceDone') }]
+      : []),
+    ...(picked && picked.received > 0
+      ? [{ value: 'received' as const, label: t('connectPage.calendar.line.sourceReceived') }]
+      : []),
+  ];
   const weekOption = (w: { week: string; planned: number; done: number }) =>
     t('connectPage.calendar.line.weekOption', {
       start: dayTextOf(w.week),
@@ -256,15 +266,12 @@ export function FillWeek({ week }: { week: string }) {
               }}
               disabled={busy}
             />
-            {both ? (
+            {sources.length > 1 ? (
               <Select
                 id="calendar-fill-source"
                 label={t('connectPage.calendar.line.sourcePick')}
-                value={source ?? 'planned'}
-                options={[
-                  { value: 'planned', label: t('connectPage.calendar.line.sourcePlanned') },
-                  { value: 'done', label: t('connectPage.calendar.line.sourceDone') },
-                ]}
+                value={source ?? sources[0]?.value ?? 'planned'}
+                options={sources}
                 onChange={(value) => setSource(value as FfiWeekPlanSource)}
                 disabled={busy}
               />

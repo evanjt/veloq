@@ -52,7 +52,11 @@ const FAMILY_FLOOR: usize = WATCH_SECTION_CAP / 4;
 
 /// The FIT sport number a guide's key says it is for: 2 for cycling, 1 for running.
 pub(crate) fn guide_family(key: &str) -> u8 {
-    if key.starts_with(RIDE_KEY_PREFIX) { 2 } else { 1 }
+    if key.starts_with(RIDE_KEY_PREFIX) {
+        2
+    } else {
+        1
+    }
 }
 
 /// The serialised bytes a sync message stays under. The link refuses one over 4,000, and the watch
@@ -85,7 +89,8 @@ impl WatchChoice {
 }
 
 /// A choice as the app sees it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq, uniffi::Enum)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
 pub enum FfiWatchChoice {
     Always,
     Never,
@@ -110,7 +115,8 @@ impl From<WatchChoice> for FfiWatchChoice {
 }
 
 /// One section and what the athlete chose for it.
-#[derive(Debug, Clone, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiWatchSectionChoice {
     pub section_id: String,
     pub choice: FfiWatchChoice,
@@ -206,7 +212,7 @@ pub(crate) fn rank(
 }
 
 /// Whether the library holds the demo fixtures, which are no athlete's own.
-fn is_demo(conn: &Connection) -> bool {
+pub(super) fn is_demo(conn: &Connection) -> bool {
     super::settings::setting_from(conn, DEMO_LIBRARY)
         .ok()
         .flatten()
@@ -355,7 +361,14 @@ pub(crate) fn wanted(
         (run, ride) => (WATCH_SECTION_CAP * ride / (run + ride))
             .clamp(FAMILY_FLOOR, WATCH_SECTION_CAP - FAMILY_FLOOR),
     };
-    let mut runs = wanted_for(conn, choices, now, here, RUN_SPORT, WATCH_SECTION_CAP - ride_cap);
+    let mut runs = wanted_for(
+        conn,
+        choices,
+        now,
+        here,
+        RUN_SPORT,
+        WATCH_SECTION_CAP - ride_cap,
+    );
     // A family short of its share leaves the rest to the other.
     let mut rides = wanted_for(
         conn,
@@ -366,7 +379,14 @@ pub(crate) fn wanted(
         WATCH_SECTION_CAP - runs.len(),
     );
     if runs.len() < WATCH_SECTION_CAP - rides.len() && ride_cap < WATCH_SECTION_CAP {
-        runs = wanted_for(conn, choices, now, here, RUN_SPORT, WATCH_SECTION_CAP - rides.len());
+        runs = wanted_for(
+            conn,
+            choices,
+            now,
+            here,
+            RUN_SPORT,
+            WATCH_SECTION_CAP - rides.len(),
+        );
     }
     for guide in &mut rides {
         guide.id = format!("{RIDE_KEY_PREFIX}{}", guide.id);
@@ -442,6 +462,119 @@ fn wanted_for(
     pick_by_area(&placed, &areas, cap, |id| section_guide(conn, id, sport))
 }
 
+/// Where one kind of holding is kept per watch: a table of (watch, key, made, held, held at). The
+/// sections and the plan's entries each keep theirs here, so a lost message, a repeat and a second
+/// watch are one case for both.
+#[derive(Debug, Clone, Copy)]
+pub(crate) struct Ledger {
+    table: &'static str,
+    key: &'static str,
+}
+
+/// The sections each watch holds.
+pub(crate) const SECTIONS: Ledger = Ledger {
+    table: "watch_sections",
+    key: "section_id",
+};
+
+impl Ledger {
+    /// The ledger of the plan's entries, by handle.
+    pub(crate) const PLAN: Ledger = Ledger {
+        table: "watch_plan_entries",
+        key: "entry_handle",
+    };
+
+    /// Records what the watch named as held, all of it: a key it did not name is held no longer.
+    pub(crate) fn record_held(
+        self,
+        conn: &Connection,
+        watch_id: &str,
+        held: &[(String, i64)],
+        now: i64,
+    ) -> SqlResult<()> {
+        let Ledger { table, key } = self;
+        super::in_write_txn(conn, || {
+            conn.execute(
+                &format!(
+                    "UPDATE {table} SET held_revision = NULL, held_at = NULL WHERE watch_id = ?1"
+                ),
+                [watch_id],
+            )?;
+            let mut upsert = conn.prepare(&format!(
+                "INSERT INTO {table} (watch_id, {key}, held_revision, held_at)
+                 VALUES (?1, ?2, ?3, ?4)
+                 ON CONFLICT (watch_id, {key}) DO UPDATE
+                 SET held_revision = excluded.held_revision, held_at = excluded.held_at"
+            ))?;
+            for (id, revision) in held {
+                upsert.execute(params![watch_id, id, revision, now])?;
+            }
+            conn.execute(
+                &format!(
+                    "DELETE FROM {table}
+                     WHERE watch_id = ?1 AND made_revision IS NULL AND held_revision IS NULL"
+                ),
+                [watch_id],
+            )?;
+            Ok(())
+        })
+    }
+
+    /// Records the revisions composed for the watch, as a sync sends them. A key sent and not yet
+    /// named by the watch is sent and not confirmed, never held.
+    pub(crate) fn record_made(
+        self,
+        conn: &Connection,
+        watch_id: &str,
+        made: &[(String, i64)],
+    ) -> SqlResult<()> {
+        let Ledger { table, key } = self;
+        super::in_write_txn(conn, || {
+            let mut upsert = conn.prepare(&format!(
+                "INSERT INTO {table} (watch_id, {key}, made_revision) VALUES (?1, ?2, ?3)
+                 ON CONFLICT (watch_id, {key}) DO UPDATE SET made_revision = excluded.made_revision"
+            ))?;
+            for (id, revision) in made {
+                upsert.execute(params![watch_id, id, revision])?;
+            }
+            Ok(())
+        })
+    }
+
+    /// What the watch last named as held, by key.
+    pub(crate) fn held(self, conn: &Connection, watch_id: &str) -> SqlResult<HashMap<String, i64>> {
+        let Ledger { table, key } = self;
+        conn.prepare(&format!(
+            "SELECT {key}, held_revision FROM {table}
+             WHERE watch_id = ?1 AND held_revision IS NOT NULL"
+        ))?
+        .query_map([watch_id], |row| Ok((row.get(0)?, row.get(1)?)))?
+        .collect()
+    }
+}
+
+/// What a watch is owed against what it holds: the positions in `wanted` it does not hold at
+/// their revision, and the keys it holds that `wanted` leaves out, in order.
+pub(crate) fn owed_against(
+    held: &HashMap<String, i64>,
+    wanted: &[(String, i64)],
+) -> (Vec<usize>, Vec<String>) {
+    let kept: HashSet<&str> = wanted.iter().map(|(id, _)| id.as_str()).collect();
+    let mut drop: Vec<String> = held
+        .keys()
+        .filter(|id| !kept.contains(id.as_str()))
+        .cloned()
+        .collect();
+    drop.sort();
+    let send = wanted
+        .iter()
+        .enumerate()
+        .filter(|(_, (id, revision))| held.get(id) != Some(revision))
+        .map(|(i, _)| i)
+        .collect();
+    (send, drop)
+}
+
 /// Records what the watch named as held, all of it: a section it did not name is held no
 /// longer.
 pub(crate) fn record_held(
@@ -450,27 +583,7 @@ pub(crate) fn record_held(
     held: &[(String, i64)],
     now: i64,
 ) -> SqlResult<()> {
-    super::in_write_txn(conn, || {
-        conn.execute(
-            "UPDATE watch_sections SET held_revision = NULL, held_at = NULL WHERE watch_id = ?1",
-            [watch_id],
-        )?;
-        let mut upsert = conn.prepare(
-            "INSERT INTO watch_sections (watch_id, section_id, held_revision, held_at)
-             VALUES (?1, ?2, ?3, ?4)
-             ON CONFLICT (watch_id, section_id) DO UPDATE
-             SET held_revision = excluded.held_revision, held_at = excluded.held_at",
-        )?;
-        for (id, revision) in held {
-            upsert.execute(params![watch_id, id, revision, now])?;
-        }
-        conn.execute(
-            "DELETE FROM watch_sections
-             WHERE watch_id = ?1 AND made_revision IS NULL AND held_revision IS NULL",
-            [watch_id],
-        )?;
-        Ok(())
-    })
+    SECTIONS.record_held(conn, watch_id, held, now)
 }
 
 /// Records the revisions composed for the watch, as a sync sends them. A section sent and not yet
@@ -480,16 +593,7 @@ pub(crate) fn record_made(
     watch_id: &str,
     made: &[(String, i64)],
 ) -> SqlResult<()> {
-    super::in_write_txn(conn, || {
-        let mut upsert = conn.prepare(
-            "INSERT INTO watch_sections (watch_id, section_id, made_revision) VALUES (?1, ?2, ?3)
-             ON CONFLICT (watch_id, section_id) DO UPDATE SET made_revision = excluded.made_revision",
-        )?;
-        for (id, revision) in made {
-            upsert.execute(params![watch_id, id, revision])?;
-        }
-        Ok(())
-    })
+    SECTIONS.record_made(conn, watch_id, made)
 }
 
 /// What the watch is owed against what it last named as held.
@@ -500,25 +604,15 @@ pub(crate) fn owed(
     now: i64,
     here: Option<(f64, f64)>,
 ) -> SqlResult<WatchOwed> {
-    let held: HashMap<String, i64> = conn
-        .prepare(
-            "SELECT section_id, held_revision FROM watch_sections
-             WHERE watch_id = ?1 AND held_revision IS NOT NULL",
-        )?
-        .query_map([watch_id], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect::<SqlResult<_>>()?;
+    let held = SECTIONS.held(conn, watch_id)?;
     let guides = wanted(conn, choices, now, here);
-    let kept: HashSet<&str> = guides.iter().map(|g| g.id.as_str()).collect();
-    let mut drop: Vec<String> = held
-        .keys()
-        .filter(|id| !kept.contains(id.as_str()))
-        .cloned()
-        .collect();
-    drop.sort();
-    let wanted = guides.iter().map(|g| (g.id.clone(), g.revision)).collect();
+    let wanted: Vec<(String, i64)> = guides.iter().map(|g| (g.id.clone(), g.revision)).collect();
+    let (send_at, drop) = owed_against(&held, &wanted);
     let send = guides
         .into_iter()
-        .filter(|g| held.get(&g.id) != Some(&g.revision))
+        .enumerate()
+        .filter(|(i, _)| send_at.contains(i))
+        .map(|(_, g)| g)
         .collect();
     Ok(WatchOwed { wanted, send, drop })
 }
@@ -599,6 +693,10 @@ pub(crate) fn apply_held_message(conn: &Connection, text: &str, now: i64) -> Res
         held.push((id.to_string(), revision));
     }
     record_held(conn, &watch, &held, now).map_err(|e| e.to_string())?;
+    if let Some(settings) = value.get("c").and_then(|c| c.as_object()) {
+        super::watch_settings::record_held(conn, &watch, settings, now)
+            .map_err(|e| e.to_string())?;
+    }
     Ok(held.len())
 }
 
@@ -762,10 +860,19 @@ pub(crate) fn next_batch(
     place: u32,
 ) -> SqlResult<Option<Value>> {
     let owed = owed(conn, watch_id, choices, now, here)?;
-    if owed.send.is_empty() && owed.drop.is_empty() {
+    // Settings ride a sync's first batch, so a watch is told once a sync and not on every batch.
+    let settings = if place == 0 {
+        super::watch_settings::owed(conn, watch_id)?
+    } else {
+        None
+    };
+    if owed.send.is_empty() && owed.drop.is_empty() && settings.is_none() {
         return Ok(None);
     }
-    let (batch, taken) = compose_batch(sync, place, &owed.wanted, &owed.send);
+    let (mut batch, taken) = compose_batch(sync, place, &owed.wanted, &owed.send);
+    if let Some(settings) = settings {
+        batch["o"] = settings;
+    }
     let made: Vec<(String, i64)> = owed.send[..taken]
         .iter()
         .map(|g| (g.id.clone(), g.revision))
@@ -774,9 +881,48 @@ pub(crate) fn next_batch(
     Ok(Some(batch))
 }
 
+/// The next batch of a sync, the plan's before any section's: the plan is dated and smaller, so
+/// no section batch goes while a plan batch is owed. `today` is the local date, `YYYY-MM-DD`; with
+/// none the plan is passed over, as when the field has not answered it within the wait. One queue
+/// and one batch out at a time cover both kinds, and every batch carries the sync's number and
+/// place.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "one sync's position, the pick's inputs and the plan's day"
+)]
+pub(crate) fn next_sync_batch(
+    conn: &Connection,
+    watch_id: &str,
+    choices: &HashMap<String, WatchChoice>,
+    now: i64,
+    here: Option<(f64, f64)>,
+    sync: i64,
+    place: u32,
+    today: Option<&str>,
+) -> SqlResult<Option<Value>> {
+    if let Some(today) = today
+        && let Some(batch) = super::watch_plan::next_batch(conn, watch_id, today, sync, place)?
+    {
+        return Ok(Some(batch));
+    }
+    next_batch(conn, watch_id, choices, now, here, sync, place)
+}
+
+/// Reads one answer from a watch, a `held` for its sections or a `daysHeld` for its plan, and
+/// records what it names as held. Returns how many it named.
+pub(crate) fn apply_answer(conn: &Connection, text: &str, now: i64) -> Result<usize, String> {
+    let value: serde_json::Value = serde_json::from_str(text).map_err(|e| e.to_string())?;
+    if value.get("k").and_then(|k| k.as_str()) == Some(super::watch_plan::HELD_KIND) {
+        super::watch_plan::apply_days_held(conn, text, now)
+    } else {
+        apply_held_message(conn, text, now)
+    }
+}
+
 /// One section on the watch's page: what it is called, its best time, whether the watch holds an
 /// older version of it, and what the athlete chose for it.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiWatchSectionRow {
     pub section_id: String,
     pub name: String,
@@ -838,7 +984,8 @@ pub(crate) fn list(
 
 /// Where a watch's sections stand: how many it should hold, how many it confirmed at their
 /// revision, and how many were sent and not confirmed.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, uniffi::Record)]
+#[derive(Debug, Clone, Copy, Default, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 pub struct FfiWatchSectionCounts {
     pub wanted: u32,
     pub confirmed: u32,

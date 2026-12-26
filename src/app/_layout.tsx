@@ -17,6 +17,7 @@ import { configureReanimatedLogger, ReanimatedLogLevel } from 'react-native-rean
 import { isRetryableInit, launch, settings } from 'veloqrs';
 
 import { pushCredentialsToEngine, useAuthStore } from '@/shared/app/AuthStore';
+import { useUsbWatchSessionSync } from '@/shared/native/usbWatch';
 import { seedDemoEngine } from '@/shared/app/seedDemoEngine';
 import { handleAppBackground } from '@/composition/appBackground';
 import { useAppOrientation } from '@/shared/app/appOrientation';
@@ -115,9 +116,12 @@ import {
   TourReturnPill,
   initialiseNotifications,
   startBackupKeyReminder,
+  startPlanReminder,
   dismissLinkWakeNotifications,
   setupNotificationReceivedHandler,
   setupNotificationResponseHandler,
+  useWatchCableNotice,
+  usePlanExchangeNotices,
   handleInitialNotificationResponse,
   restoreGarminKey,
   remoteLink,
@@ -698,15 +702,21 @@ export default function RootLayout() {
     return () => clearTimeout(timer);
   }, [appReady, authLoading, signedIn]);
 
+  useUsbWatchSessionSync();
+  useWatchCableNotice();
+  usePlanExchangeNotices();
+
   // Set up notification handlers once on mount
   useEffect(() => {
     initialiseNotifications();
     registerBackgroundNotificationTask();
     const stopKeyReminder = startBackupKeyReminder();
+    const stopPlanReminder = startPlanReminder();
     const receivedSub = setupNotificationReceivedHandler();
     const responseSub = setupNotificationResponseHandler();
     return () => {
       stopKeyReminder();
+      stopPlanReminder();
       receivedSub.remove();
       responseSub.remove();
     };

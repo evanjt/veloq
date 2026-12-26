@@ -106,6 +106,7 @@ pub(crate) fn scan(
             next_entry: 0,
             counts: ClassCounts::default(),
             firsts: HashMap::new(),
+            watch: origin == Origin::Watch,
         },
         cancel,
         observe,
@@ -161,6 +162,7 @@ pub(crate) fn resume(
                 .into_iter()
                 .filter_map(|(digest, (idx, class))| Some((digest, (idx, class?))))
                 .collect(),
+            watch: Origin::from_token(&run.origin) == Some(Origin::Watch),
         },
         cancel,
         observe,
@@ -175,6 +177,9 @@ struct Start {
     /// The entry that first held each file the run has read, and its class,
     /// so the same bytes again are a copy of it.
     firsts: HashMap<String, (u64, Class)>,
+    /// Whether the collection was copied from a watch, whose files must each
+    /// end on a closing checksum that matches them.
+    watch: bool,
 }
 
 fn walk_run(
@@ -189,6 +194,7 @@ fn walk_run(
         next_entry,
         mut counts,
         mut firsts,
+        watch,
     } = start;
     let plan = super::begin_walk(install, run_id, true)?;
     let total = walk::entry_total(path).and_then(|total| u32::try_from(total).ok());
@@ -227,7 +233,7 @@ fn walk_run(
                     halt = Some(Halt::Unstorable);
                     return ControlFlow::Break(());
                 }
-                classify(idx, entry, &mut firsts, &index, &mut wellness)
+                classify(idx, entry, &mut firsts, &index, &mut wellness, watch)
             };
             counts.note(&scanned);
             entries = idx + 1;
@@ -347,17 +353,20 @@ fn unread(idx: u64, path: String, class: Class, reason: Option<Refusal>) -> Scan
 /// Class one entry. `firsts` holds the entry that first held each file this
 /// scan has read, with its class: the same bytes again are a copy of it,
 /// carrying that class, and are read no further. `index` is what the
-/// collection's index files list.
+/// collection's index files list. A FIT copied from a watch (`watch`) that
+/// does not end on a matching checksum is refused before anything else.
 fn classify(
     idx: u64,
     entry: Entry,
     firsts: &mut HashMap<String, (u64, Class)>,
     index: &sidecar::Index,
     wellness: &mut Wellness,
+    watch: bool,
 ) -> ScannedEntry {
-    let (path, bytes) = match entry {
+    let (path, bytes, fit) = match entry {
         Entry::Skipped { name } => return unread(idx, name, Class::Unsupported, None),
-        Entry::Fit { name, bytes } | Entry::OtherFormat { name, bytes } => (name, bytes),
+        Entry::Fit { name, bytes } => (name, bytes, true),
+        Entry::OtherFormat { name, bytes } => (name, bytes, false),
     };
     let bytes = match bytes {
         Ok(bytes) => bytes,
@@ -381,6 +390,15 @@ fn classify(
         listed_name: None,
         copy_of: None,
     };
+    if watch
+        && fit
+        && let Some(refusal) = super::watch::refusal_of(&bytes)
+    {
+        scanned.class = Class::Unreadable;
+        scanned.activity_id = None;
+        scanned.reason = Some(refusal);
+        return scanned;
+    }
     if let Some(&(first, class)) = firsts.get(&digest) {
         scanned.class = class;
         scanned.activity_id = None;
@@ -637,10 +655,10 @@ fn agrees_by_track(row: &str, key: &str, bytes: &[u8]) -> bool {
 }
 
 /// What the library knows of a file it has read before.
-struct Known {
-    class: Class,
+pub(super) struct Known {
+    pub(super) class: Class,
     /// The row the file is held as.
-    activity_id: Option<String>,
+    pub(super) activity_id: Option<String>,
     /// Why it was refused, when it was.
     reason: Option<Refusal>,
 }
@@ -649,7 +667,7 @@ struct Known {
 /// earlier read recorded, else from a row held under its key or its source. A
 /// digest whose row has since been removed is not known, so the file is read
 /// again.
-fn known(conn: &Connection, digest: &str) -> rusqlite::Result<Option<Known>> {
+pub(super) fn known(conn: &Connection, digest: &str) -> rusqlite::Result<Option<Known>> {
     let held = |row: &str| -> rusqlite::Result<bool> {
         conn.prepare_cached("SELECT 1 FROM activity_bodies WHERE activity_id = ?1")?
             .exists([row])

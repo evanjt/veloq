@@ -1,7 +1,8 @@
 import type { TFunction } from 'i18next';
-import { FfiUploadOutcome, type FfiUploadResult } from 'veloqrs';
+import { FfiUploadOutcome, type FfiLoggedStep, type FfiUploadResult } from 'veloqrs';
 
-import { rebaseLaps } from '@/features/recording/lib/savedLaps';
+import { rebaseLaps, rebaseSteps } from '@/features/recording/lib/savedLaps';
+import { stepSpans, type FollowState } from '@/features/recording/lib/planFollow';
 import {
   planWrite,
   sentEventId,
@@ -110,6 +111,10 @@ export type ReviewSaveEffects = {
   ) => Promise<RecordingLibraryEntry | null>;
   /** Writes the saved activity's plan answer, in the engine and with no network. Throws when the entry is gone. */
   assignPlanEntry: (engineActivityId: string, write: PlanWrite) => void;
+  /** The plan the ride followed, brought up to its stop, or null when it followed none. */
+  followedPlan: () => FollowState | null;
+  /** Keeps when each followed step began and ended with the saved activity. */
+  storeStepLog: (engineActivityId: string, steps: FfiLoggedStep[]) => void;
   uploadNow: (id: string) => Promise<FfiUploadResult>;
   isDeviceLowOnSpace: () => Promise<boolean>;
   isOAuthConfigured: () => boolean;
@@ -389,6 +394,18 @@ export async function saveReviewedRecording(
           ...entry,
           engineActivityId,
         };
+        const followed = effects.followedPlan();
+        if (followed) {
+          try {
+            effects.storeStepLog(
+              engineActivityId,
+              rebaseSteps(stepSpans(followed), trimmedStreams, timeBase, session.pauseIntervals)
+            );
+          } catch (error) {
+            // The ride is saved whatever becomes of its steps.
+            log.warn('Step log not kept', error);
+          }
+        }
       }
     }
 

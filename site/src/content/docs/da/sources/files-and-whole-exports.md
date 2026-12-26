@@ -3,7 +3,7 @@ title: Filer og hele eksporter
 description: Hent aktivitetsfiler, mapper, arkiver og en hel kontoeksport ind i Veloq, og hvad der springes over.
 sidebar:
   order: 1
-translatedFrom: 64f4776454ecc78eab4cc6b3d9b953f9ef847701
+translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -27,7 +27,7 @@ Filer er den ene kilde, der ikke kræver en konto. Du henter ind, hvad du allere
 
 {{walk settings-import}}
 
-Skærmen ligger under Indstillinger, i gruppen **{{label settings.groupKeeps}}**, og åbner som **{{label importCollection.title}}**. En fil, der er delt med Veloq fra en anden app eller åbnet i den, går samme vej.
+Skærmen ligger under Indstillinger, i gruppen **{{label settings.groupKeeps}}**, og åbner som **{{label importCollection.title}}**. En fil, der er delt med Veloq fra en anden app eller åbnet i den, går samme vej. Filer, der er kopieret fra et Garmin-ur på et kabel, går også samme vej: se [Et Garmin-ur på et kabel](../garmin-watch-cable/).
 
 ## En hel kontoeksport
 

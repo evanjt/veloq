@@ -6,6 +6,8 @@ sidebar:
 claims:
   - says: Edit details changes the name, sport, description and effort, and the changes stay on the phone and are never sent to the source.
     proof: src/features/activity/lib/activityEdit.ts
+  - says: The edit sheet shows the day the activity was last edited, and lists each edit with what it was and who made it.
+    proof: src/features/activity/screens/ActivityEditSheet.tsx
   - says: A name takes up to 200 characters and a description up to 10,000.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity/edits.rs
   - says: A label takes up to 40 characters, an activity carries up to 20, and case does not matter.
@@ -27,6 +29,8 @@ Everything here starts from the activity's **More options** menu. It holds edit,
 Change the name, the sport, the description and the effort, from 1 to 10. A name can run to 200 characters and a description to 10,000.
 
 Your changes stay on this phone. They survive a sync, and they are never sent back to the source. A field you leave the same as the source goes on following the source, so a rename on intervals.icu still reaches an activity whose name you did not touch. **Restore original** undoes your edit.
+
+The sheet shows the day you last changed the activity. A sport a paired lift set is marked **set by pairing**, so you can tell it was not your choice. Under the form, **Changes** lists each edit with what it was and who made it: you, a linked computer, or a pairing.
 
 {{walk activity-edit}}
 

@@ -95,8 +95,9 @@ appId: ${APP_ID}
 - runFlow:
     file: go.yaml
     env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
-- tapOn: { id: "activity-overflow-menu", optional: true }
-- tapOn: { text: "Export", optional: true }
+- runFlow:
+    file: overflow.yaml
+    env: { ITEM: "Export" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-export", ID: "export-sheet" }
@@ -107,8 +108,9 @@ appId: ${APP_ID}
 - runFlow:
     file: go.yaml
     env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
-- tapOn: { id: "activity-overflow-menu", optional: true }
-- tapOn: { text: "Edit details", optional: true }
+- runFlow:
+    file: overflow.yaml
+    env: { ITEM: "Edit details" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-activity-edit", ID: "activity-edit-sheet" }
@@ -119,8 +121,9 @@ appId: ${APP_ID}
 - runFlow:
     file: go.yaml
     env: { LINK: "veloq://activity/demo-test-0", TARGET: "activity-detail-screen" }
-- tapOn: { id: "activity-overflow-menu", optional: true }
-- tapOn: { text: "Labels", optional: true }
+- runFlow:
+    file: overflow.yaml
+    env: { ITEM: "Labels" }
 - runFlow:
     file: shot.yaml
     env: { NAME: "sheets-activity-labels", ID: "activity-labels-sheet" }

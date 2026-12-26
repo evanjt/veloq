@@ -435,6 +435,23 @@ pub(crate) fn export_trim_state_from(
     })
 }
 
+impl PrivacyTrim {
+    /// The trim [`Self::for_activity`] applies, as a screen reports it.
+    pub fn activity_state(conn: &rusqlite::Connection) -> Result<crate::FfiExportTrim, String> {
+        let state = export_trim_state_from(conn)?;
+        let around = match (state.trims, state.around_home) {
+            (false, _) => crate::FfiExportTrimAround::Nothing,
+            (true, true) => crate::FfiExportTrimAround::Home,
+            (true, false) => crate::FfiExportTrimAround::Ends,
+        };
+        Ok(crate::FfiExportTrim {
+            around,
+            radius_m: state.radius_m,
+            chosen: state.answered,
+        })
+    }
+}
+
 impl PersistentEngine {
     /// What a trim at this home and radius would do to the current library.
     /// The count is `export_privacy_preview_from` over the engine's connection.

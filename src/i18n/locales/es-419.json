@@ -330,5 +330,15 @@
     "libraryPage": {
       "backup": "Respaldo"
     }
+  },
+  "planReminder": {
+    "switchHint": "Nombra las sesiones y carreras planeadas para el día",
+    "title": "Planeado para hoy",
+    "channelDescription": "Un recordatorio diario de las sesiones y carreras que has planeado"
+  },
+  "watchImport": {
+    "line": {
+      "preparingSlow": "Sigue preparándose. Desconecta el cable y vuelve a conectarlo. Revisa también el ajuste USB del reloj: tiene que estar en teléfono o MTP, no en almacenamiento masivo."
+    }
   }
 }

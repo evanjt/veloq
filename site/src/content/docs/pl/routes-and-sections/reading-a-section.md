@@ -3,7 +3,7 @@ title: "Czytanie odcinka"
 description: "Co znaczą czasy na stronie odcinka i dlaczego niektóre są oznaczone jako szacunki."
 sidebar:
   order: 3
-translatedFrom: fd27476e682fe477973a2efed1ccaa3277e45433
+translatedFrom: af4f7f3c366cedc5786e211acf7e4d74da480c32
 claims:
   - says: Every pass is timed between two gates, one across the start of the section and one across the end.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/stats/trend.rs#TREND_REACH_DAYS
   - says: A pass that is further from a gate than the matcher's slack has no time and is never ranked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
+  - says: The page says why an end stops where it does from the reason the last detect kept nearest that end, and draws no line for an end with none.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/ledger_details.rs#end_reasons
 ---
 
 Strona odcinka to lista każdego razu, gdy go przecinałeś, ułożona po kolei.
@@ -33,6 +35,10 @@ Jeśli zacząłeś nagrywać kilka metrów za późno albo skończyłeś kilka m
 
 Aktywność, która nigdy nie podeszła dość blisko bramki, nie ma czasu. Nadal liczy się jako wizyta, ale nie trafia do rankingu.
 
+## Gdzie się zaczyna i kończy
+
+Gdy wiele twoich aktywności zaczyna się albo kończy na końcu odcinka, strona o tym mówi: ile aktywności na tym odcinku tam zaczyna się albo kończy i ile jedzie dalej, a odcinek poza tym miejscem jest o jedno stuknięcie. Odcinek kończy się w takim miejscu tylko dopóki dość ruchu biegnie dalej, więc dłuższa linia może się pojawić, gdy więcej go dalej biegnie. [Jak znajdowane są odcinki](../advanced/how-sections-are-found/) wyjaśnia tę zasadę. Koniec bez zapisanego powodu nie pokazuje linii, tak samo jak odcinek, który nazwałeś, przypiąłeś albo narysowałeś ręcznie, dopóki późniejsze wykrywanie jakiegoś nie zachowa.
+
 ## Najlepsze wysiłki
 
 Strona wylicza najszybsze {{fact sections.bestEfforts}} wysiłków dla każdego kierunku. Przejazd odcinka w drugą stronę to osobna lista, bo góra i dół to nie to samo wzgórze.
@@ -44,6 +50,10 @@ Strona wylicza najszybsze {{fact sections.bestEfforts}} wysiłków dla każdego 
 Trend mówi, jak najnowsze wysiłki wypadają na tle tych przed nimi. Przy sześciu lub więcej wysiłkach zestawia medianę trzech najnowszych z medianą trzech poprzednich. Przy trzech do pięciu zestawia najnowszy z pierwszym. Przy mniej niż trzech nic nie mówi, bo dwa punkty to nie trend. <!-- figure: the sentence counts efforts, not a constant -->
 
 Strona czyta wysiłki w wybranym zakresie, a zdanie nazywa miesiąc najstarszego porównanego wysiłku, na przykład „z powrotem do grudnia 2025”. Karta odcinka w Analizach liczy wstecz tak samo, ale zatrzymuje się na {{fact routes.trendReachDays}} dniach przed najnowszym wysiłkiem, więc odcinek jeżdżony dużo lata temu i raz w tym miesiącu nie jest nazywany szybszym na podstawie tamtych lat.
+
+## Drobne przerysowania
+
+Czasem detektor przerysowuje linię odcinka, a grunt prawie się nie rusza. Historia nie wymienia każdego z nich. Składa serię w jedną przygaszoną linię, która podaje daty, które seria obejmuje, liczy przerysowania i mówi, że grunt jest ten sam. Opowiada tylko o przerysowaniach, które ruszyły grunt albo koniec.
 
 ## Pewność
 

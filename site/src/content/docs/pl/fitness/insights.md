@@ -3,16 +3,16 @@ title: "Karta Analizy"
 description: "Czym są karty w Analizach, dlaczego akurat te, a nie inne, i co zrobić, gdy jedna cię zaskoczy."
 sidebar:
   order: 8
-translatedFrom: 916302e6750a8abc4da5c51a36f4756d5ab35a2a
+translatedFrom: bb29320ce4a9f231a0fcaa0c52ca3583d56fb853
 claims:
   - says: Insights are chosen by rules in the app from your own library, with no model and no server.
-    proof: src/features/insights/lib/rules.ts
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#rank
   - says: The Insights tab has an About insights button whose text changes with the sub-tab.
     proof: src/features/insights/lib/aboutCopy.ts
   - says: The total and the number per kind of card are capped.
-    proof: src/features/insights/lib/rules.ts#applyMixAndCap
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/rank.rs#MAX_TOTAL
   - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/pooled/trends.rs#INSIGHT_STEP_LIFE_DAYS
   - says: A route record needs three attempts.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: Given enough readings, a heart rate variability card is always shown, including when the week shows no clear change.
@@ -44,7 +44,7 @@ Zobaczysz niektóre z tych, zależnie od tego, co zrobiłeś:
 - **HRV:** jak ten tydzień wypada na tle zeszłego. Gdy w tygodniu jest dość odczytów, ta karta zawsze daje odpowiedź, a „brak wyraźnej zmiany” jest uczciwą.
 - **Ten tydzień na tle zeszłego:** gdy różnica jest na tyle duża, żeby miała znaczenie.
 - **Trend odcinka albo karta trasy:** jesteś coraz szybszy albo wolniejszy na odcinku, do którego wracasz.
-- **Odcinek się zmienił:** niedawno go przecięto na nowo, podzielono albo połączono.
+- **Odcinek się zmienił:** w ciągu ostatnich dwóch tygodni detektor przeciął na nowo, podzielił, połączył, rozwiązał albo zastąpił jeden z twoich odcinków, albo trasa została scalona lub rozwiązana. Karta mówi, co się przesunęło i, gdy wie, dlaczego, i otwiera ten wpis w historii. Drobne przecięcia i pierwsze wykrycia zostają poza nią.
 - **Równowaga siłowa i progresja siłowa:** zobacz [Siła i mapa mięśni](../strength-and-the-muscle-map/).
 
 ## Dlaczego akurat te

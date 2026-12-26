@@ -30,12 +30,32 @@ type BackupFailureDescription =
         | BackupFailureMessageKey
         | RestoreRefusalKey
         | EngineFailureKey
-        | 'backup.backupFailedMessage';
+        | 'backup.backupFailedMessage'
+        | (typeof RESTORE_KEYS)[keyof typeof RESTORE_KEYS];
     }
   | { kind: 'message'; message: string };
 
-export function describeBackupFailure(error: unknown): BackupFailureDescription {
-  if (isBackupTransferError(error)) return { kind: 'key', key: failureMessageKey(error.kind) };
+/**
+ * A restore is one the athlete starts, so nothing retries it: the lines that promise a later
+ * try give way to ones that say to try again.
+ */
+const RESTORE_KEYS = {
+  server: 'backup.restoreFailedServer',
+  transport: 'backup.restoreFailedTransport',
+  unverified: 'backup.restoreFailedUnverified',
+} as const;
+
+export function describeBackupFailure(
+  error: unknown,
+  context?: 'restore'
+): BackupFailureDescription {
+  if (isBackupTransferError(error)) {
+    const kind = error.kind;
+    if (context === 'restore' && kind in RESTORE_KEYS) {
+      return { kind: 'key', key: RESTORE_KEYS[kind as keyof typeof RESTORE_KEYS] };
+    }
+    return { kind: 'key', key: failureMessageKey(kind) };
+  }
   if (isRestoreRefusedError(error))
     return { kind: 'key', key: RESTORE_REFUSAL_KEYS[error.refusal] };
   if (engineErrorTag(error)) {

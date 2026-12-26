@@ -496,7 +496,7 @@ fn a_403_on_the_activity_list_halts_as_no_activity_access() {
         Some(crate::net::sync::FfiSyncErrorReason::Unauthorized)
     );
     assert_eq!(
-        report(
+        super::progress::report(
             &PullState::Stopped(Halt::NoActivityAccess),
             &Progress {
                 stored: 0,
@@ -2217,6 +2217,8 @@ fn held_rides_count_as_skipped_on_the_pulls_run() {
             before: progress.clone(),
             after: progress,
             end: Ok(()),
+            stored_keys: Vec::new(),
+            given_up: Vec::new(),
             held: vec![11, 12, 12, 13],
             left: 2,
         },

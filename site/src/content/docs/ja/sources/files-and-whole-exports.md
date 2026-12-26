@@ -3,7 +3,7 @@ title: ファイルとアカウント全体のエクスポート
 description: アクティビティのファイル、フォルダ、アーカイブ、アカウント全体のエクスポートを Veloq に取り込む方法と、スキップされるもの。
 sidebar:
   order: 1
-translatedFrom: 64f4776454ecc78eab4cc6b3d9b953f9ef847701
+translatedFrom: bd8c41e58a4c2d6de0b6651888e277802147039d
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -27,7 +27,7 @@ claims:
 
 {{walk settings-import}}
 
-この画面は設定の **{{label settings.groupKeeps}}** グループにあり、**{{label importCollection.title}}** として開きます。ほかのアプリから Veloq に共有されたファイルや、Veloq で開いたファイルも、同じ流れで取り込まれます。
+この画面は設定の **{{label settings.groupKeeps}}** グループにあり、**{{label importCollection.title}}** として開きます。ほかのアプリから Veloq に共有されたファイルや、Veloq で開いたファイルも、同じ流れで取り込まれます。 ケーブルでつないだ Garmin ウォッチからコピーしたファイルも、同じ流れです。[ケーブルでつなぐ Garmin ウォッチ](../garmin-watch-cable/)を見てください。
 
 ## アカウント全体のエクスポート
 

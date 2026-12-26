@@ -502,8 +502,8 @@ export function destinationSent(carrierId: string, objects = 0, bytes = 0): bool
     carrierId,
     new FfiDestinationStep.Sent(
       target === null
-        ? { objects, bytes: BigInt(bytes) }
-        : { target, objects, bytes: BigInt(bytes) }
+        ? { objects, bytes }
+        : { target, objects, bytes }
     )
   );
 }

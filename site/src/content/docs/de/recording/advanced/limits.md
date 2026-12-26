@@ -3,7 +3,7 @@ title: Grenzen
 description: Was die Aufzeichnung nicht tut, welche Zahlen ihr Grenzen setzen und wo der Live-Bildschirm und die gespeicherte Aktivität voneinander abweichen können.
 sidebar:
   order: 5
-translatedFrom: 642bcc849ad7fe968f5bda362e67c98662c71a09
+translatedFrom: 47ad74442a08c6f889e31503aec1a37cf1d8f86d
 claims:
   - says: Laps are made by hand, from the Lap button or the Android notification, and a split banner is not a lap.
     proof: src/features/recording/hooks/useKmSplitBannerEffect.ts
