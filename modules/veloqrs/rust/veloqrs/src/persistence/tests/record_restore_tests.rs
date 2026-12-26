@@ -130,6 +130,59 @@ fn test_restore_forced_match_waits_for_its_ride_then_cuts_and_records_it() {
     assert!(rows > 0);
 }
 
+/// A backup from a newer Veloq carries rows of tables this build does not
+/// declare. Each is skipped and counted, and the rows this build does carry
+/// still place.
+#[test]
+fn test_rows_of_a_table_this_build_does_not_declare_are_counted_as_skipped() {
+    let source = PersistentEngine::in_memory().unwrap();
+    crate::persistence::week_plan::apply(
+        &source.db,
+        crate::persistence::week_plan::WeekPlanCommand::Add {
+            draft: crate::persistence::week_plan::WeekPlanDraft {
+                week: "2026-01-05".to_owned(),
+                day: Some("2026-01-06".to_owned()),
+                sport: "Run".to_owned(),
+                text: "Hills".to_owned(),
+                saved_workout_id: None,
+                copied_from_activity_id: None,
+                follow: None,
+            },
+        },
+        100,
+    )
+    .unwrap();
+    let mut payload = serde_json::to_value(
+        crate::persistence::record_backup::collect_record_payload(&source.db).unwrap(),
+    )
+    .unwrap();
+    let entries = payload["entries"].as_array_mut().unwrap();
+    for id in ["r1", "r2"] {
+        entries.push(json!({"table": "planning_routines", "values": {"id": id}}));
+    }
+
+    let mut fresh = PersistentEngine::in_memory().unwrap();
+    let result = fresh.restore_record_json(&payload.to_string()).unwrap();
+    assert_eq!((result.placed, result.unknown_rows), (1, 2));
+    let lines: i64 = fresh
+        .db
+        .query_row("SELECT COUNT(*) FROM week_plan_lines", [], |r| r.get(0))
+        .unwrap();
+    assert_eq!(lines, 1);
+}
+
+/// A table this build declares but does not carry is its own bookkeeping, so
+/// a restore that meets one does not report it as a row it lost.
+#[test]
+fn test_rows_of_this_builds_own_bookkeeping_are_not_counted_as_skipped() {
+    for table in ["identity_state", "schema_info"] {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        let payload = json!({"version": 1, "entries": [{"table": table, "values": {"key": "k"}}]});
+        let result = engine.restore_record_json(&payload.to_string()).unwrap();
+        assert_eq!(result.unknown_rows, 0, "{table}");
+    }
+}
+
 fn history_payload(section_id: &str, extra: Vec<serde_json::Value>) -> serde_json::Value {
     let line = serde_json::to_string(&ride()[10..40]).unwrap();
     let mut entries = vec![json!({

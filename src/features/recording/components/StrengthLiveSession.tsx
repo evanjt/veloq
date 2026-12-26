@@ -81,7 +81,9 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
     focus?.restStartedAt,
     focus?.restEndsAt,
     restingSet
-      ? t('strength.nowBar.restNext', { exercise: names.current, n: restingSet.setNumber })
+      ? restingSet.warmUp
+        ? t('strength.nowBar.restNextWarmUp', { exercise: names.current })
+        : t('strength.nowBar.restNext', { exercise: names.current, n: restingSet.setNumber })
       : '',
     t('strength.nowBar.restOver')
   );

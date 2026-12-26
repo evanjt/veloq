@@ -2,6 +2,7 @@ import React from 'react';
 import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { FfiMapEmptyReason_Tags, type FfiMapEmptyReason } from 'veloqrs';
+import { navigateTo } from '@/shared/app/navigation';
 import { BottomPillSlot } from '@/shared/ui/BottomPillStack';
 import { FloatingPill } from '@/shared/ui/FloatingPill';
 import { layers, spacing } from '@/theme';
@@ -41,6 +42,13 @@ export function MapEmptyState({
   });
 
   const copy = (() => {
+    if (reason.tag === FfiMapEmptyReason_Tags.LibraryEmpty) {
+      return {
+        icon: 'inbox-outline' as const,
+        title: t('feed.emptyLibrary.emptyTitle'),
+        action: action(t('feed.emptyLibrary.record'), () => navigateTo('/record')),
+      };
+    }
     if (reason.tag === FfiMapEmptyReason_Tags.NoActivities) {
       return {
         icon: 'map-outline' as const,

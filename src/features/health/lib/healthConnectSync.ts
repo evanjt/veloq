@@ -104,6 +104,22 @@ export interface DistanceInterval {
   metres: number;
 }
 
+/** A reading as the library timed it, an ISO time the engine parses. */
+export interface TimedReading {
+  start: string;
+  value: number;
+}
+
+/** The series one app wrote, as the library returned them. */
+export interface AppSeries {
+  app: string;
+  heartRate: TimedReading[];
+  power: TimedReading[];
+  speed: TimedReading[];
+  cadence: (TimedReading & { recordType: string })[];
+  distance: { start: string; end: string; metres: number }[];
+}
+
 export interface PlatformLap {
   startUnix: number;
   elapsedSecs: number;
@@ -138,6 +154,8 @@ export interface PlatformSession {
   speed: Reading[];
   cadence: CadenceReading[];
   distance: DistanceInterval[];
+  /** Series grouped by the app that wrote them. The engine picks one app per series. */
+  byApp?: AppSeries[];
   laps: PlatformLap[];
 }
 

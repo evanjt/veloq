@@ -45,3 +45,4 @@ export { SyncRangePanel } from './SyncRangePanel';
 export { BackgroundJobPage } from './BackgroundJobPage';
 export { JobErrorActivities } from './JobErrorActivities';
 export { JobRunDetail } from './JobRunDetail';
+export { LibraryLog } from './LibraryLog';

@@ -7,6 +7,7 @@ import type { ActivityRouteChange, RouteGroup as EngineRouteGroup } from 'veloqr
 import { ActivityRouteChanges } from './ActivityRouteChanges';
 import type { ActivityType } from '@/types';
 import { spacing } from '@/theme';
+import { useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 
 interface ActivityRoutesSectionProps {
@@ -41,6 +42,7 @@ export const ActivityRoutesSection = React.memo(function ActivityRoutesSection({
   routeChanges = NO_ROUTE_CHANGES,
 }: ActivityRoutesSectionProps) {
   const { t } = useTranslation();
+  const rangeOffered = useHistoryRangeOffered();
   const pageScroll = usePagerPageScrollProps();
   const bottomClearance = useBottomClearance();
 
@@ -70,7 +72,11 @@ export const ActivityRoutesSection = React.memo(function ActivityRoutesSection({
         <EmptyState
           icon="map-marker-question"
           title={t('activityDetail.noRouteMatch')}
-          description={t('activityDetail.noRouteMatchDescription')}
+          description={t(
+            rangeOffered
+              ? 'activityDetail.noRouteMatchDescription'
+              : 'activityDetail.noRouteMatchDescriptionLocal'
+          )}
           variant="compact"
         />
       )}

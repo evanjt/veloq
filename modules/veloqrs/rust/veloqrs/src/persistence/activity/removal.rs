@@ -1228,6 +1228,7 @@ impl PersistentEngine {
              DELETE FROM job_runs;
              DELETE FROM job_run_log;
              DELETE FROM job_run_items;
+             DELETE FROM library_events;
              DELETE FROM activity_sync_failures;
              DELETE FROM activity_held_back;
              DELETE FROM garmin_link_unresolved;
@@ -1503,6 +1504,16 @@ impl PersistentEngine {
              VALUES (?, ?, datetime('now'))
              ON CONFLICT(key) DO UPDATE SET blob = excluded.blob, updated_at = excluded.updated_at",
             params![super::super::sections::SECTION_IDENTITY_KEY, blob],
+        )?;
+        let cleared = serde_json::json!({
+            "sections_removed": sections_removed,
+            "activities_removed": activities_removed,
+            "activities_kept": activities_kept,
+        });
+        super::super::library_events::record(
+            &tx,
+            super::super::library_events::LibraryEvent::Clear,
+            Some(&cleared),
         )?;
         tx.commit()?;
 

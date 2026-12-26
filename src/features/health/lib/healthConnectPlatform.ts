@@ -23,17 +23,16 @@ import {
   historyHeld,
   SessionGoneError,
   unixOf,
-  type CadenceReading,
-  type DistanceInterval,
+  type AppSeries,
   type HealthPlatform,
   type PlatformDevice,
   type PlatformLap,
   type PlatformSession,
-  type Reading,
   type RoutePoint,
   type SessionChanges,
   type SessionPage,
   type SessionQuery,
+  type TimedReading,
 } from './healthConnectSync';
 
 const SESSION_PAGE_SIZE = 50;
@@ -184,52 +183,33 @@ function millisOf(iso: string): number {
   return Date.parse(iso);
 }
 
-/**
- * The records one app wrote: the app that wrote the most of them, and on a tie
- * the name that sorts first. Records from two apps are never returned together.
- */
-function oneOrigin(records: unknown[]): unknown[] {
-  const byOrigin = new Map<string, unknown[]>();
-  for (const record of records) {
-    const origin = (record as { metadata?: { dataOrigin?: string } }).metadata?.dataOrigin ?? '';
-    const group = byOrigin.get(origin);
-    if (group) group.push(record);
-    else byOrigin.set(origin, [record]);
-  }
-  let chosen: unknown[] = [];
-  let chosenOrigin = '';
-  for (const [origin, group] of byOrigin) {
-    if (group.length > chosen.length || (group.length === chosen.length && origin < chosenOrigin)) {
-      chosen = group;
-      chosenOrigin = origin;
-    }
-  }
-  return chosen;
-}
+type Sample = { time: string };
 
-function samplesOf<S extends { time: string }>(
+function samplesOf<S extends Sample>(
   records: unknown[],
   pick: (sample: S) => number | undefined
-): Reading[] {
-  const out: Reading[] = [];
+): TimedReading[] {
+  const out: TimedReading[] = [];
   for (const record of records) {
     for (const sample of (record as { samples?: S[] }).samples ?? []) {
       const value = finite(pick(sample));
-      if (value !== undefined) out.push({ startMs: millisOf(sample.time), value });
+      if (value !== undefined) out.push({ start: sample.time, value });
     }
   }
-  return out.sort((a, b) => a.startMs - b.startMs);
+  return out;
 }
 
-function distanceIntervals(records: unknown[]): DistanceInterval[] {
-  const out: DistanceInterval[] = [];
+function distanceIntervals(records: unknown[]): AppSeries['distance'] {
+  const out: AppSeries['distance'] = [];
   for (const r of records as (Interval & { distance?: { inMeters?: number } })[]) {
     const metres = finite(r.distance?.inMeters);
-    if (metres !== undefined) {
-      out.push({ startMs: millisOf(r.startTime), endMs: millisOf(r.endTime), metres });
-    }
+    if (metres !== undefined) out.push({ start: r.startTime, end: r.endTime, metres });
   }
-  return out.sort((a, b) => a.startMs - b.startMs);
+  return out;
+}
+
+function originOf(record: unknown): string {
+  return (record as { metadata?: { dataOrigin?: string } }).metadata?.dataOrigin ?? '';
 }
 
 function routeOf(record: LibrarySession, includeRoute: boolean): RoutePoint[] {
@@ -314,11 +294,7 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
     return granted;
   };
 
-  async function readAll(
-    type: string,
-    range: Interval,
-    dataOrigins?: string[]
-  ): Promise<unknown[]> {
+  async function readAll(type: string, range: Interval): Promise<unknown[]> {
     const out: unknown[] = [];
     let pageToken: string | undefined;
     do {
@@ -328,7 +304,6 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
           startTime: range.startTime,
           endTime: range.endTime,
         },
-        dataOriginFilter: dataOrigins,
         ascendingOrder: true,
         pageSize: SERIES_PAGE_SIZE,
         pageToken,
@@ -339,23 +314,14 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
     return out;
   }
 
-  // A series not granted has nothing to read, so the session has none of it. A
-  // series the workout's own app wrote is read from that app alone. A series it
-  // wrote none of is read from one other app, never a mix. A granted series that
+  // A series not granted has nothing to read, so the session has none of it. The
+  // records come back whole and the engine picks the app. A granted series that
   // fails to read rejects, through readAll, and the caller.
   const seriesOf = async (
     type: string,
     range: Interval,
-    granted: ReadonlySet<string>,
-    workoutApp: string | undefined
-  ): Promise<unknown[]> => {
-    if (!granted.has(type)) return [];
-    if (workoutApp) {
-      const own = await readAll(type, range, [workoutApp]);
-      if (own.length > 0) return own;
-    }
-    return oneOrigin(await readAll(type, range));
-  };
+    granted: ReadonlySet<string>
+  ): Promise<unknown[]> => (granted.has(type) ? readAll(type, range) : []);
 
   async function toSession(
     record: LibrarySession,
@@ -363,40 +329,47 @@ export function createHealthConnectPlatform(api: HealthConnectApi): HealthPlatfo
     granted: ReadonlySet<string>
   ): Promise<PlatformSession> {
     const range = { startTime: record.startTime, endTime: record.endTime };
-    const workoutApp = record.metadata?.dataOrigin;
     const [heartRate, power, speed, pedalling, distance] = await Promise.all([
-      seriesOf('HeartRate', range, granted, workoutApp),
-      seriesOf('Power', range, granted, workoutApp),
-      seriesOf('Speed', range, granted, workoutApp),
-      seriesOf('CyclingPedalingCadence', range, granted, workoutApp),
-      seriesOf('Distance', range, granted, workoutApp),
+      seriesOf('HeartRate', range, granted),
+      seriesOf('Power', range, granted),
+      seriesOf('Speed', range, granted),
+      seriesOf('CyclingPedalingCadence', range, granted),
+      seriesOf('Distance', range, granted),
     ]);
-    const cadence: CadenceReading[] = samplesOf<{ time: string; revolutionsPerMinute: number }>(
-      pedalling,
-      (s) => s.revolutionsPerMinute
-    )
-      .map((r) => ({ ...r, recordType: PEDALLING }))
-      .sort((a, b) => a.startMs - b.startMs);
+    const apps = new Set([heartRate, power, speed, pedalling, distance].flat().map(originOf));
+    const within = (records: unknown[], app: string) => records.filter((r) => originOf(r) === app);
+    const byApp: AppSeries[] = [...apps].map((app) => ({
+      app,
+      heartRate: samplesOf<Sample & { beatsPerMinute: number }>(
+        within(heartRate, app),
+        (s) => s.beatsPerMinute
+      ),
+      power: samplesOf<Sample & { power: { inWatts: number } }>(
+        within(power, app),
+        (s) => s.power?.inWatts
+      ),
+      speed: samplesOf<Sample & { speed: { inMetersPerSecond: number } }>(
+        within(speed, app),
+        (s) => s.speed?.inMetersPerSecond
+      ),
+      cadence: samplesOf<Sample & { revolutionsPerMinute: number }>(
+        within(pedalling, app),
+        (s) => s.revolutionsPerMinute
+      ).map((r) => ({ ...r, recordType: PEDALLING })),
+      distance: distanceIntervals(within(distance, app)),
+    }));
     const session: PlatformSession = {
       id: record.metadata?.id ?? '',
       kind: kindNames.get(record.exerciseType) ?? 'OTHER_WORKOUT',
       startUnix: unixOf(record.startTime),
       endUnix: unixOf(record.endTime),
       route: routeOf(record, includeRoute),
-      heartRate: samplesOf<{ time: string; beatsPerMinute: number }>(
-        heartRate,
-        (s) => s.beatsPerMinute
-      ),
-      power: samplesOf<{ time: string; power: { inWatts: number } }>(
-        power,
-        (s) => s.power?.inWatts
-      ),
-      speed: samplesOf<{ time: string; speed: { inMetersPerSecond: number } }>(
-        speed,
-        (s) => s.speed?.inMetersPerSecond
-      ),
-      cadence,
-      distance: distanceIntervals(distance),
+      heartRate: [],
+      power: [],
+      speed: [],
+      cadence: [],
+      distance: [],
+      byApp,
       laps: lapsOf(record),
     };
     if (includeRoute && record.exerciseRoute?.type === 'CONSENT_REQUIRED') {

@@ -65,6 +65,8 @@ export function useInsights(): {
   hrvWithheldSince: string | null;
   /** The recent rides intervals.icu served the figures of, null until the read answers */
   servedRides: number | null;
+  /** Nothing is stored and nothing is filling the library */
+  libraryEmpty: boolean;
   /** The sources that gave the HRV trend's readings, undefined when the read carried no trend */
   hrvSources: FfiSourceKind[] | undefined;
 } {
@@ -114,6 +116,7 @@ export function useInsights(): {
   const [recentPrCounts, setRecentPrCounts] = useState<Record<string, number>>({});
   const [hrvWithheldSince, setHrvWithheldSince] = useState<string | null>(null);
   const [servedRides, setServedRides] = useState<number | null>(null);
+  const [libraryEmpty, setLibraryEmpty] = useState(false);
   const [hrvSources, setHrvSources] = useState<FfiSourceKind[] | undefined>(undefined);
   const isMountedRef = useRef(true);
 
@@ -165,6 +168,7 @@ export function useInsights(): {
           setHrvWithheldSince(data.hrvWithheldSince ?? null);
           setHrvSources(data.hrvTrend?.sources);
           setServedRides(data.servedRides);
+          setLibraryEmpty(data.libraryEmpty);
         }
       });
     };
@@ -242,6 +246,7 @@ export function useInsights(): {
     markAsSeen,
     hrvWithheldSince,
     servedRides,
+    libraryEmpty,
     hrvSources,
   };
 }

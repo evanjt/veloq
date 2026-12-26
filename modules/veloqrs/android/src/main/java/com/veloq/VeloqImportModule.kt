@@ -1,5 +1,7 @@
 package com.veloq
 
+import com.facebook.react.bridge.ReadableArray
+import com.facebook.react.bridge.ReadableMap
 import expo.modules.kotlin.Promise
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
@@ -13,8 +15,9 @@ class VeloqImportModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VeloqImport")
 
-    Function("keepRunning") { texts: Map<String, String>, preparing: Boolean ->
+    Function("keepRunning") { words: ReadableMap, preparing: Boolean ->
       val context = appContext.reactContext ?: return@Function false
+      val texts = words.toHashMap().mapValues { it.value.toString() }
       if (preparing) ImportService.preparing.set(true)
       ImportService.start(context, texts)
     }
@@ -25,12 +28,14 @@ class VeloqImportModule : Module() {
 
     // A copy of a whole account's files runs for minutes, so it runs on a thread of its own
     // rather than on the queue every module's calls share.
-    AsyncFunction("stage") { sources: List<Map<String, Any?>>, dir: String, promise: Promise ->
+    AsyncFunction("stage") { picks: ReadableArray, dir: String, promise: Promise ->
       val context = appContext.reactContext
       if (context == null) {
         promise.reject(STAGE_FAILED, "The app is not ready to copy the pick", null)
         return@AsyncFunction
       }
+      @Suppress("UNCHECKED_CAST")
+      val sources = picks.toArrayList().map { it as Map<String, Any?> }
       thread(name = "veloq-import-stage") {
         try {
           ImportStage.copy(context, sources, dir)

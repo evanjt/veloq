@@ -3576,12 +3576,11 @@ fn kept_ids(
     engine: &crate::persistence::PersistentEngine,
     filter: crate::FfiMapFilter,
 ) -> Vec<String> {
-    let mut ids: Vec<String> =
-        pooled::map_screen_data(&engine.db, &filter, pooled::MapLayers::default())
-            .activities
-            .into_iter()
-            .map(|a| a.activity_id)
-            .collect();
+    let mut ids: Vec<String> = pooled::map_kept_activities(&engine.db, &filter)
+        .expect("kept")
+        .into_iter()
+        .map(|a| a.activity_id)
+        .collect();
     ids.sort();
     ids
 }
@@ -3682,7 +3681,7 @@ fn the_map_keeps_a_sport_no_family_lists_under_other() {
         .find(|c| c.family == crate::FfiSportFamily::Other)
         .unwrap()
         .count;
-    assert_eq!(screen.activities.len() as u32, counted);
+    assert_eq!(screen.kept_count, counted);
     assert_eq!(kept_ids(&engine, other), ["odd"]);
 
     let rides_and_runs = crate::FfiMapFilter {
@@ -3898,9 +3897,8 @@ mod map_climb_filter {
         engine: &crate::persistence::PersistentEngine,
         filter: crate::FfiMapFilter,
     ) -> Vec<String> {
-        let screen = pooled::map_screen_data(&engine.db, &filter, pooled::MapLayers::default());
-        let mut ids: Vec<String> = screen
-            .activities
+        let mut ids: Vec<String> = pooled::map_kept_activities(&engine.db, &filter)
+            .expect("kept")
             .into_iter()
             .map(|a| a.activity_id)
             .collect();

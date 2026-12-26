@@ -12,6 +12,7 @@ import {
   settingsWipeSteps,
 } from './forgetLocalState';
 import { disconnectGarmin } from './garmin/garminConnector';
+import { wipeUsbWatch } from '@/shared/native/usbWatch';
 import { discardHeldImport } from './heldImport';
 import { readPushReleaseKey } from './notifications/pushReleaseKey';
 import {
@@ -114,6 +115,9 @@ export function registerSettingsLifecycle(): void {
   // and restore into whichever athlete signs in after it.
   session.discardHeldImport.register('settings-held-import', () => discardHeldImport());
   session.disconnectGarmin.register('settings-garmin', () => disconnectGarmin());
+  // The staged files are one athlete's, so a session end and a wipe both stop the read.
+  session.holdOutgoing.register('settings-usb-watch', () => wipeUsbWatch());
+  wipe.beforeEngine.register('settings-usb-watch', () => wipeUsbWatch());
 
   wipe.parallel.register('settings-local-state', ({ snapshotBeside }) =>
     settleAll(settingsWipeSteps(snapshotBeside))

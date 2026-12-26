@@ -6,6 +6,7 @@
  */
 
 import type {
+  MapActivityComplete,
   FfiActivitiesUnderPoint,
   FfiMapContextLayers,
   FfiMapFilter,
@@ -62,6 +63,18 @@ export function getMapContextLayers(
   return host.timed('getMapContextLayers', () =>
     host.engine.maps().getContextLayers(heldSections, heldRoutes)
   );
+}
+
+/**
+ * One activity the map draws, by id, for a tap, a link or a search choice. Undefined while the
+ * id is unknown or has no stored track.
+ */
+export function getMapActivity(
+  host: DelegateHost,
+  activityId: string
+): MapActivityComplete | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getMapActivity', () => host.engine.maps().getActivity(activityId));
 }
 
 export function getAllMapSignatures(host: DelegateHost): {

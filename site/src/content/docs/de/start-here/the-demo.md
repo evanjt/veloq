@@ -27,7 +27,7 @@ Sie ist eine Möglichkeit, die App zu sehen. Sie nutzt kein Konto und spricht mi
 
 Sie ist kein Sandkasten für deine eigenen Daten. Wenn du auf dem Telefon schon eine Bibliothek mit echten Aktivitäten hast, fragt Veloq vor dem Start der Demo nach, denn sie ersetzt diese Bibliothek. Sag Nein, und nichts ändert sich.
 
-Solange sie läuft, markiert ein Banner **{{label demo.banner}}** sie, mit einer Schaltfläche **{{label demo.signIn}}** für den Moment, in dem du bereit bist.
+Solange sie läuft, markiert ein Banner **{{label demo.banner}}** sie, mit einer Schaltfläche **{{label settings.leaveDemo}}** für den Moment, in dem du bereit bist.
 
 ## Verlassen
 

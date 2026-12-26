@@ -625,6 +625,11 @@ pub fn catch_up_pace_holds() -> bool {
     GOVERNOR.catch_up_pace_holds(GOVERNOR.now())
 }
 
+/// Whether the catch-up runs at the faster pace while an upgrade day is stored.
+pub fn catch_up_slower_offered() -> bool {
+    GOVERNOR.catch_up_slower_offered(GOVERNOR.now())
+}
+
 /// The backfill's daily figure from the process governor, or `None` where it
 /// only paces.
 pub fn daily_limit() -> Option<FfiDailyLimit> {

@@ -2,7 +2,8 @@
  * DataRangeFooter - Discreet footer showing data range with link to expand
  *
  * Shows at the bottom of route/section screens to inform users about
- * the date range of cached data and how to expand it.
+ * the date range of cached data and how to expand it. It draws only where a
+ * downloaded range exists, which is intervals.icu.
  */
 
 import React from 'react';
@@ -28,20 +29,21 @@ export function DataRangeFooter({ days, isDark = false }: DataRangeFooterProps) 
     openHistoryRange();
   };
 
+  // A range is downloaded only from intervals.icu; elsewhere the words would be about nothing.
+  if (!offered) return null;
+
   return (
     <View testID="data-range-footer" style={[styles.container, isDark && styles.containerDark]}>
       <Text style={[styles.text, isDark && styles.textSecondary]}>
         {t('routes.dataRangeHint', { duration: formatDaySpan(days, t as SpanTranslator) })}
       </Text>
-      {offered ? (
-        <Button
-          variant="ghost"
-          size="sm"
-          style={styles.button}
-          onPress={handleExpandPress}
-          label={t('routes.expandInSettings')}
-        />
-      ) : null}
+      <Button
+        variant="ghost"
+        size="sm"
+        style={styles.button}
+        onPress={handleExpandPress}
+        label={t('routes.expandInSettings')}
+      />
     </View>
   );
 }

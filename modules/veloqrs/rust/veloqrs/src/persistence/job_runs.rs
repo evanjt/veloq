@@ -969,7 +969,7 @@ const ENTRY_COLUMNS: &str = "id, job, started_at, finished_at, outcome, handled,
 
 /// A history row, `None` when this build does not know its job, outcome or
 /// cause, written by a newer one.
-fn entry_of(row: &rusqlite::Row<'_>) -> SqlResult<Option<JobRunEntry>> {
+pub(crate) fn entry_of(row: &rusqlite::Row<'_>) -> SqlResult<Option<JobRunEntry>> {
     let job: String = row.get(1)?;
     let outcome: String = row.get(4)?;
     let cause: Option<String> = row.get(10)?;

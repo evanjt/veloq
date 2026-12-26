@@ -10,6 +10,8 @@ import { linesMatching, named, objectLiteral, propertyName, ts } from './shared.
 const NOT_BACK_GLYPHS = {
   // Steps a trim handle one point earlier.
   'src/features/routes/components/SectionTrimOverlay.tsx': 'chevron-left',
+  // Steps the week plan card to the week before.
+  'src/features/fitness/components/sections/WeekPlanCard.tsx': 'chevron-left',
   // Steps the date picker's shown month one earlier.
   'src/shared/ui/DatePicker.tsx': 'chevron-left',
   // A labelled pill that returns to the feature tour, not down the stack.

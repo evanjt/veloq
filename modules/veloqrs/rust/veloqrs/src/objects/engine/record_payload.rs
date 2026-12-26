@@ -44,6 +44,7 @@ pub(super) async fn restore_record_payload(
         missing_activity_ids: result.missing_activity_ids,
         not_restored,
         names_not_restored,
+        unknown_rows: result.unknown_rows,
         export_home_left_out: result.export_home_left_out,
         wider_scopes: result.wider_scopes.into_iter().map(Into::into).collect(),
     })

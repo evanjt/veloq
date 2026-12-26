@@ -89,6 +89,35 @@ describe('fitnessEntry', () => {
       expect(fitnessPlaceOf({ range: '1m' })).toBe('fitness');
       expect(fitnessPlaceOf(fitnessEntryFromParams({}))).toBe('fitness');
     });
+
+    /**
+     * Scenario: a library with no fitness source and no wellness source opened the
+     * Fitness page, which was the range bar and one line about where load comes from,
+     * with most of the screen blank.
+     *
+     * Expected behaviour: such a library opens on Calendar, whose own totals it has.
+     * Wellness alone, or fitness alone, still opens on Fitness, and a link that names
+     * a page or a chart still wins.
+     */
+    vaultIt('opens on Calendar when the library has neither fitness nor wellness', () => {
+      const bare = { fitness: false, wellness: false };
+
+      expect(fitnessPlaceOf({}, bare)).toBe('calendar');
+      expect(fitnessPlaceOf(fitnessEntryFromParams({}), bare)).toBe('calendar');
+    });
+
+    vaultIt('opens on Fitness when only one of fitness and wellness is in the library', () => {
+      expect(fitnessPlaceOf({}, { fitness: false, wellness: true })).toBe('fitness');
+      expect(fitnessPlaceOf({}, { fitness: true, wellness: false })).toBe('fitness');
+    });
+
+    vaultIt('keeps a page or a chart a link names, whatever the library holds', () => {
+      const bare = { fitness: false, wellness: false };
+
+      expect(fitnessPlaceOf({ place: 'fitness' }, bare)).toBe('fitness');
+      expect(fitnessPlaceOf({ place: 'trends' }, bare)).toBe('trends');
+      expect(fitnessPlaceOf({ chart: 'ftp' }, bare)).toBe('trends');
+    });
   });
 
   describe('rangeCovering', () => {

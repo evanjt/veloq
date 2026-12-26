@@ -146,6 +146,14 @@ export function StrengthSetSheet() {
   // A Back or a swipe sends what is typed and drops a refusal: the list shows it.
   useEffect(() => () => void commit(), [commit]);
 
+  // A set made done from elsewhere while it is being ended (the watch, the browser) needs no
+  // count: the sheet closes as a cancel, which sends nothing.
+  const endingDone =
+    ending && session?.exercises[input?.exercise ?? -1]?.sets[input?.set ?? -1]?.done === true;
+  useEffect(() => {
+    if (endingDone) goBack();
+  }, [endingDone]);
+
   if (!input || !session) return null;
   const exercise = session.exercises[input.exercise];
   const set = exercise?.sets[input.set];
@@ -275,10 +283,14 @@ export function StrengthSetSheet() {
           ? t('strength.recorder.setCarriedPair', { first: carriedFirst, last: carriedLast })
           : t('strength.recorder.setCarriedRange', { first: carriedFirst, last: carriedLast });
 
-  const setTitle = t('strength.recorder.setTitle', {
-    exercise: exercise.displayName,
-    n: input.set + 1,
-  });
+  // Named as the list names it: by working number, or as a warm-up.
+  const setTitle =
+    set.workingNo == null
+      ? t('strength.nowBar.grouped', {
+          group: exercise.displayName,
+          set: t('strength.recorder.warmUp'),
+        })
+      : t('strength.recorder.setTitle', { exercise: exercise.displayName, n: set.workingNo });
 
   const confirmLabel = !ending
     ? t('common.done')

@@ -90,7 +90,6 @@ const SCREEN = {
     activityCount: 3,
     availableSportTypes: ['Ride'],
     categoryCounts: [{ family: 'ride', count: 3 }],
-    activities: [ride('old', 7.33, 1_000), ride('new', 7.34, 3_000), ride('far', 9.0, 2_000)],
     routeCount: 0,
     routeLines: null,
     sectionCount: 0,
@@ -98,6 +97,7 @@ const SCREEN = {
     emptyReason: null,
     unmapped: { withoutGps: 0, downloading: 0 },
   },
+  activities: [ride('old', 7.33, 1_000), ride('new', 7.34, 3_000), ride('far', 9.0, 2_000)],
   routeGeneration: 1,
   sectionStamp: 1,
 };
@@ -214,7 +214,6 @@ const SCREENConnectPageMapChosen = {
     activityCount: ids.length,
     availableSportTypes: ['Ride'],
     categoryCounts: [{ family: 'ride', count: ids.length }],
-    activities: ids.map(activity),
     routeCount: 0,
     routeLines: null,
     sectionCount: 0,
@@ -222,6 +221,7 @@ const SCREENConnectPageMapChosen = {
     emptyReason: null,
     unmapped: { withoutGps: 0, downloading: 0 },
   },
+  activities: ids.map(activity),
   routeGeneration: 1,
   sectionStamp: 1,
 };
@@ -289,7 +289,6 @@ const screenWith = (emptyReason: unknown) => ({
     activityCount: 3,
     availableSportTypes: ['Ride'],
     categoryCounts: [{ family: 'ride', count: 3 }],
-    activities: [],
     routeCount: 0,
     routeLines: null,
     sectionCount: 1,
@@ -297,6 +296,7 @@ const screenWith = (emptyReason: unknown) => ({
     emptyReason,
     unmapped: { withoutGps: 0, downloading: 0 },
   },
+  activities: [],
   routeGeneration: 1,
   sectionStamp: 1,
 });
@@ -412,7 +412,6 @@ const MAP_SCREENConnectPageSelectionCard = {
     activityCount: 0,
     availableSportTypes: [],
     categoryCounts: [],
-    activities: [],
     routeCount: 1,
     routeLines: null,
     sectionCount: 0,
@@ -420,6 +419,7 @@ const MAP_SCREENConnectPageSelectionCard = {
     emptyReason: null,
     unmapped: { withoutGps: 0, downloading: 0 },
   },
+  activities: [],
   routeGeneration: 1,
   sectionStamp: 1,
 };
@@ -459,20 +459,6 @@ const SCREENConnectPageTimelineScrub = {
     activityCount: 1,
     availableSportTypes: ['Ride'],
     categoryCounts: [{ family: 'ride', count: 1 }],
-    activities: [
-      {
-        activityId: 'ride',
-        sportType: 'Ride',
-        isVirtual: false,
-        bounds: { minLat: 46.18, maxLat: 46.22, minLng: 7.33, maxLng: 7.37 },
-        startLat: 46.2,
-        startLng: 7.35,
-        date: Date.UTC(2026, 9, 1) / 1000,
-        name: 'ride',
-        distance: 10_000,
-        duration: 1_800,
-      },
-    ],
     routeCount: 0,
     routeLines: null,
     sectionCount: 0,
@@ -480,6 +466,20 @@ const SCREENConnectPageTimelineScrub = {
     emptyReason: null,
     unmapped: { withoutGps: 0, downloading: 0 },
   },
+  activities: [
+    {
+      activityId: 'ride',
+      sportType: 'Ride',
+      isVirtual: false,
+      bounds: { minLat: 46.18, maxLat: 46.22, minLng: 7.33, maxLng: 7.37 },
+      startLat: 46.2,
+      startLng: 7.35,
+      date: Date.UTC(2026, 9, 1) / 1000,
+      name: 'ride',
+      distance: 10_000,
+      duration: 1_800,
+    },
+  ],
   routeGeneration: 1,
   sectionStamp: 1,
 };
@@ -592,10 +592,7 @@ describe('connectPageFullTracks', () => {
     // The older ride is on the first UTC day and the newer on the second, so a window can keep one.
     const ACROSS = {
       ...SCREEN,
-      screen: {
-        ...SCREEN.screen,
-        activities: [ride('old', 7.33, 1_000), ride('new', 7.34, DAY + 3_000)],
-      },
+      activities: [ride('old', 7.33, 1_000), ride('new', 7.34, DAY + 3_000)],
     };
 
     it('mounts full tracks only for the rides the window keeps, from its first day', async () => {

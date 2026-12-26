@@ -73,3 +73,74 @@ fn an_upgrade_from_every_release_keeps_every_row_and_stores_each_routes_figures(
     }
     assert!(upgraded > 0, "a release with a library fixture");
 }
+
+/// Scenario: a 0.5.0 development library stored a route's usual time over
+/// every timed attempt: two full attempts of 2,760 and 2,880 seconds, two
+/// partial matches of 2,220 and 2,280, and one ride far short of the route's
+/// distance in 1,500.
+///
+/// Expected behaviour: the upgrade keeps every row and rewrites the stored
+/// usual time to the median of the full attempts in the distance band, the
+/// figure the route's row prints.
+#[test]
+fn a_development_library_restores_the_usual_time_over_counted_attempts() {
+    let _serial = super::serial_state();
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("library.db");
+    let short_of = version_before(include_str!(
+        "../../src/migrations/m20261225_225322_route_usual_time_counted.sql"
+    ));
+    let usual = |conn: &Connection| -> Option<f64> {
+        conn.query_row(
+            "SELECT usual_time_s FROM route_catalogue_figures WHERE route_id = 'lap'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap()
+    };
+    let before = {
+        let conn = seed_at_version(&path, short_of);
+        conn.execute_batch(
+            r#"
+            INSERT INTO route_groups (id, representative_id, activity_ids, sport_type,
+                                      activity_count)
+            VALUES ('lap', 'lap_a0', '["lap_a0","lap_a1","lap_a2","lap_a3","lap_a4"]',
+                    'Ride', 5);
+            INSERT INTO activities (id, sport_type, min_lat, max_lat, min_lng, max_lng,
+                                    start_date)
+            VALUES ('lap_a0', 'Ride', 0, 0, 0, 0, 1740000000),
+                   ('lap_a1', 'Ride', 0, 0, 0, 0, 1740086400),
+                   ('lap_a2', 'Ride', 0, 0, 0, 0, 1740172800),
+                   ('lap_a3', 'Ride', 0, 0, 0, 0, 1740259200),
+                   ('lap_a4', 'Ride', 0, 0, 0, 0, 1740345600);
+            INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                          elapsed_time, elevation_gain, sport_type)
+            VALUES ('lap_a0', 'Lap', 1740000000, 40000, 2760, 2760, 0, 'Ride'),
+                   ('lap_a1', 'Lap', 1740086400, 40000, 2880, 2880, 0, 'Ride'),
+                   ('lap_a2', 'Lap', 1740172800, 40000, 2220, 2220, 0, 'Ride'),
+                   ('lap_a3', 'Lap', 1740259200, 40000, 2280, 2280, 0, 'Ride'),
+                   ('lap_a4', 'Lap', 1740345600, 20000, 1500, 1500, 0, 'Ride');
+            INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction,
+                                          excluded)
+            VALUES ('lap', 'lap_a0', 90, 'same', 0),
+                   ('lap', 'lap_a1', 90, 'same', 0),
+                   ('lap', 'lap_a2', 60, 'partial', 0),
+                   ('lap', 'lap_a3', 60, 'partial', 0),
+                   ('lap', 'lap_a4', 90, 'same', 0);
+            "#,
+        )
+        .expect("seed the development library");
+        assert_eq!(
+            usual(&conn),
+            Some(2_280.0),
+            "the figure the old rule stored"
+        );
+        KEPT.map(|table| row_count(&conn, table))
+    };
+
+    drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
+
+    let conn = Connection::open(&path).unwrap();
+    assert_eq!(KEPT.map(|table| row_count(&conn, table)), before);
+    assert_eq!(usual(&conn), Some(2_820.0));
+}

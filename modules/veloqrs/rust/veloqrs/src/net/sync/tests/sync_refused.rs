@@ -235,7 +235,7 @@ fn insights_params(now: i64) -> crate::FfiInsightsParams {
 #[derive(Debug, PartialEq)]
 struct Rows {
     feed: Vec<String>,
-    map_activities: BTreeSet<String>,
+    map_kept: u32,
     route_lines: BTreeSet<String>,
     map_sections: BTreeSet<String>,
     route_groups: BTreeSet<String>,
@@ -363,11 +363,7 @@ fn read_every_screen(now: i64) -> Rows {
 
     Rows {
         feed: feed.cards.iter().map(|c| c.id.clone()).collect(),
-        map_activities: map
-            .activities
-            .iter()
-            .map(|a| a.activity_id.clone())
-            .collect(),
+        map_kept: map.kept_count,
         route_lines: map
             .route_lines
             .and_then(|layer| layer.routes)
@@ -428,7 +424,7 @@ fn every_screen_answers_from_the_library_while_the_quota_is_refused() {
     let before = read_every_screen(now);
     let sessions = ACTIVITIES + STRENGTH_SESSIONS;
     assert_eq!(before.feed.len(), sessions, "the feed holds the sessions");
-    assert_eq!(before.map_activities.len(), sessions);
+    assert_eq!(before.map_kept as usize, sessions);
     assert!(!before.route_lines.is_empty(), "the route layer is on");
     assert!(!before.map_sections.is_empty(), "the section layer is on");
     assert!(!before.route_groups.is_empty());

@@ -1,20 +1,18 @@
-import React, { useCallback, useEffect, useMemo, useReducer } from 'react';
-import { View } from 'react-native';
+import React, { useCallback, useEffect, useMemo, useReducer, useState } from 'react';
+import { StyleSheet, View } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import {
   fitness,
   strength,
   FfiWeekPlanCommand,
-  type FfiWeekPlanActivity,
   type FfiWeekPlanChange,
-  type FfiWeekPlanEntry,
   type FfiWeekPlanLine,
+  type FfiWeekPlanSlot,
 } from 'veloqrs';
 
-import { useTheme } from '@/shared/app';
-import { navigateTo } from '@/shared/app/navigation';
+import { sportIcon } from '@/shared/activity/sportIcon';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import { formatShortDateWithWeekday } from '@/shared/format/format';
+import { formatDuration, formatShortDate, formatWeekdayName } from '@/shared/format/format';
 import { getEngine } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
@@ -30,27 +28,47 @@ import {
   textTone,
   Txt,
 } from '@/shared/ui';
+import { useTheme } from '@/shared/app';
 import { showNotice } from '@/shared/ui/Notice';
 import { iconSize, layout, spacing } from '@/theme';
 
-import { lineName, sportName, undoOf, weekOf } from '../../lib/weekPlanView';
+import { lineName, undoOf, weekOf } from '../../lib/weekPlanView';
 
 interface WeekPlanCardProps {
-  /** The athlete's local day now, which names the week the card draws. */
+  /** The athlete's local day now, which names the week the card opens on. */
   today: string;
 }
 
+/** The week's eight rows, Monday to Sunday then Any day: the engine lists Any day first. */
+function rowsOf(monday: string, slots: readonly FfiWeekPlanSlot[]) {
+  const parts = parseDay(monday);
+  const start = parts ? new Date(parts.year, parts.month - 1, parts.day) : new Date();
+  const byDay = new Map(slots.map((slot) => [slot.day ?? null, slot]));
+  const days: (string | null)[] = Array.from({ length: 7 }, (_, i) =>
+    formatLocalDate(addLocalDays(start, i))
+  );
+  return [...days, null].map((day) => ({ day, slot: byDay.get(day) }));
+}
+
+function shiftWeek(monday: string, weeks: number): string {
+  const parts = parseDay(monday);
+  if (!parts) return monday;
+  return formatLocalDate(addLocalDays(new Date(parts.year, parts.month - 1, parts.day), weeks * 7));
+}
+
 /**
- * The week's plan beside what was done: the athlete's own lines and the source's events, each day
- * with its activities. A line never prints a state. Moving a line asks the engine, which answers
- * the lines as they were and as they are, and Undo puts the former back. Add, a line and Fill
- * each open a sheet that answers the commands to write.
+ * The week's plan in eight rows, one line high each, Monday to Sunday then Any day, for the
+ * week the arrows have reached. A filled row opens its line and an empty row adds to its day.
+ * A line never prints a state. Add, a line and Copy a week each open a sheet that answers the
+ * commands to write, and Undo puts the lines back as they were.
  */
 export function WeekPlanCard({ today }: WeekPlanCardProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
-  const { monday } = useMemo(() => weekOf(today), [today]);
+  const [weeksOn, setWeeksOn] = useState(0);
+  const thisMonday = useMemo(() => weekOf(today).monday, [today]);
+  const monday = useMemo(() => shiftWeek(thisMonday, weeksOn), [thisMonday, weeksOn]);
   // Activities are on the list because the first sync's arrive after the card is first drawn.
   const read = useEngineRead(['settings', 'calendar', 'activities'], [monday, version]);
 
@@ -121,10 +139,11 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
     }));
 
   const openLine = useCallback(
-    async (line: FfiWeekPlanLine | null) => {
+    async (line: FfiWeekPlanLine | null, day?: string) => {
       const answer = await openSheet('sheets/plan-line', {
         week: monday,
         line,
+        ...(day ? { day } : {}),
         workouts: savedWorkouts(),
       });
       if (answer.kind !== 'selected' || answer.value.length === 0) return;
@@ -138,145 +157,167 @@ export function WeekPlanCard({ today }: WeekPlanCardProps) {
     [monday, openSheet, run, t]
   );
 
-  const openFill = useCallback(async () => {
-    const parts = parseDay(monday);
-    if (!parts) return;
-    const fromWeek = formatLocalDate(
-      addLocalDays(new Date(parts.year, parts.month - 1, parts.day), -7)
-    );
-    const fill = fitness.weekPlanFill(monday, fromWeek);
+  const openCopy = useCallback(async () => {
+    const fill = fitness.weekPlanFill(monday, shiftWeek(monday, -1));
     if (!fill) return;
     const answer = await openSheet('sheets/plan-fill', { week: monday, fill });
     if (answer.kind === 'selected') run([answer.value], t('weekPlan.filled'));
   }, [monday, openSheet, run, t]);
 
-  const moveOneDay = useCallback(
-    (line: FfiWeekPlanLine) => {
-      let change: FfiWeekPlanChange;
-      try {
-        change = write(FfiWeekPlanCommand.Move.new({ id: line.id, days: 1, withLater: false }));
-      } catch (error) {
-        refuse(error);
-        return;
-      }
-      const moved = change.after[0];
-      showNotice({
-        message: t('weekPlan.moved', {
-          text: lineName(line, t),
-          day: moved?.day ? formatShortDateWithWeekday(moved.day) : '',
-        }),
-        action: { label: t('common.undo'), onPress: () => undo(change) },
-      });
-    },
-    [refuse, t, undo, write]
-  );
-
-  const slots = (view?.slots ?? []).filter(
-    (slot) => slot.entries.length > 0 || slot.otherActivities.length > 0
-  );
-  const empty = slots.length === 0;
+  const rows = rowsOf(monday, view?.slots ?? []);
   const ink = textTone('secondary', isDark);
 
-  const renderLine = (line: FfiWeekPlanLine, recorded: FfiWeekPlanActivity | undefined) => (
-    <View key={line.id}>
-      <Stack row align="center" gap="sm" testID={`week-plan-line-${line.id}`}>
-        <PressTarget
-          style={{ flex: 1, minHeight: layout.minTapTarget, justifyContent: 'center' }}
-          testID={`week-plan-open-${line.id}`}
-          accessibilityRole="button"
-          onPress={() => void openLine(line)}
-        >
-          <Txt role="bodyBold">{lineName(line, t)}</Txt>
-          <Txt role="caption" tone="secondary">
-            {sportName(line.sport, t)}
-          </Txt>
-        </PressTarget>
-        {line.day != null ? (
-          <IconButton
-            testID={`week-plan-move-${line.id}`}
-            accessibilityLabel={t('weekPlan.moveOneDay', { text: lineName(line, t) })}
-            onPress={() => moveOneDay(line)}
-          >
-            <Icon name="arrow-right" size={iconSize.md} color={ink} />
-          </IconButton>
-        ) : null}
-      </Stack>
-      {recorded ? (
-        <Txt role="caption" tone="secondary" testID={`week-plan-recorded-${recorded.id}`}>
-          {recorded.name}
-        </Txt>
-      ) : null}
-    </View>
-  );
+  const { sunday } = weekOf(monday);
+  const sameMonth = monday.slice(0, 7) === sunday.slice(0, 7);
+  const range = t('weekPlan.range', {
+    from: sameMonth ? String(Number(monday.slice(8))) : formatShortDate(monday),
+    to: formatShortDate(sunday),
+  });
+  // The separator is punctuation, shared by every locale, so it is not a string of its own.
+  const caption = weeksOn === 0 ? `${t('weekPlan.thisWeek')} · ${range}` : range;
 
-  const renderEntry = (entry: FfiWeekPlanEntry) =>
-    entry.line ? (
-      renderLine(entry.line, entry.activity)
-    ) : (
-      <View key={`source-${entry.key}`}>
-        <PressTarget testID={`week-plan-source-${entry.key}`} accessibilityRole="text">
-          <Txt role="bodyBold">{entry.name}</Txt>
-          <Txt role="caption" tone="secondary">
-            {t('weekPlan.source')}
-          </Txt>
-        </PressTarget>
-        {entry.activity ? (
-          <Txt role="caption" tone="secondary" testID={`week-plan-recorded-${entry.activity.id}`}>
-            {entry.activity.name}
-          </Txt>
-        ) : null}
-      </View>
-    );
-
-  const actions = (
-    <Stack row gap="sm">
-      <Button
-        testID="week-plan-add"
-        label={t('weekPlan.add')}
-        variant="ghost"
-        onPress={() => void openLine(null)}
-      />
-      <Button
-        testID="week-plan-fill"
-        label={t('weekPlan.fill')}
-        variant="ghost"
-        onPress={() => void openFill()}
-      />
+  const arrows = (
+    <Stack row gap="xs">
+      <IconButton
+        testID="week-plan-previous"
+        accessibilityLabel={t('weekPlan.previousWeek')}
+        onPress={() => setWeeksOn((n) => n - 1)}
+      >
+        <IconButton.Glyph name="chevron-left" size={iconSize.md} />
+      </IconButton>
+      <IconButton
+        testID="week-plan-next"
+        accessibilityLabel={t('weekPlan.nextWeek')}
+        onPress={() => setWeeksOn((n) => n + 1)}
+      >
+        <IconButton.Glyph name="chevron-right" size={iconSize.md} />
+      </IconButton>
     </Stack>
   );
 
+  const renderRow = ({ day, slot }: { day: string | null; slot: FfiWeekPlanSlot | undefined }) => {
+    const entries = slot?.entries ?? [];
+    const first = entries[0];
+    const dayText = day == null ? t('weekPlan.anyDay') : formatWeekdayName(day, 'short');
+    const dayLong = day == null ? t('weekPlan.anyDay') : formatWeekdayName(day);
+    const key = day ?? 'any';
+
+    const label = (
+      <Txt role="captionBold" tone="secondary" numberOfLines={1} style={styles.day}>
+        {dayText}
+      </Txt>
+    );
+
+    if (!first) {
+      return (
+        <PressTarget
+          key={key}
+          style={styles.row}
+          testID={`week-plan-row-${key}`}
+          accessibilityRole="button"
+          accessibilityLabel={t('weekPlan.addTo', { day: dayLong })}
+          onPress={() => void openLine(null, day ?? undefined)}
+        >
+          {label}
+          <View style={styles.fill} />
+          <Icon name="plus" size={iconSize.sm} color={ink} />
+        </PressTarget>
+      );
+    }
+
+    const name = first.line ? lineName(first.line, t) : first.name;
+    const moving = first.activity?.movingTime;
+    const more = entries.length - 1;
+    const spoken = [
+      dayLong,
+      name,
+      first.line ? undefined : t('weekPlan.source'),
+      moving != null ? formatDuration(moving) : undefined,
+      more > 0 ? `+${more}` : undefined,
+    ]
+      .filter((part) => part != null && part !== '')
+      .join(', ');
+    const body = (
+      <>
+        {label}
+        <Icon name={sportIcon(first.sport).glyph} size={iconSize.sm} color={ink} />
+        <Txt
+          role="body"
+          numberOfLines={1}
+          style={styles.fill}
+          testID={`week-plan-text-${first.key}`}
+        >
+          {name}
+        </Txt>
+        {more > 0 ? (
+          <Txt role="caption" tone="secondary" numberOfLines={1}>
+            {`+${more}`}
+          </Txt>
+        ) : null}
+        {moving != null ? (
+          <Txt
+            role="caption"
+            tone="secondary"
+            numberOfLines={1}
+            testID={`week-plan-recorded-${first.activity?.id}`}
+          >
+            {formatDuration(moving)}
+          </Txt>
+        ) : null}
+      </>
+    );
+
+    // A source's workout is not the athlete's to change here, so its row only reads.
+    return first.line ? (
+      <PressTarget
+        key={key}
+        style={styles.row}
+        testID={`week-plan-open-${first.line.id}`}
+        accessibilityRole="button"
+        accessibilityLabel={spoken}
+        onPress={() => void openLine(first.line ?? null)}
+      >
+        {body}
+      </PressTarget>
+    ) : (
+      <View
+        key={key}
+        style={styles.row}
+        testID={`week-plan-source-${first.key}`}
+        accessible
+        accessibilityRole="text"
+        accessibilityLabel={spoken}
+      >
+        {body}
+      </View>
+    );
+  };
+
   return (
     <View testID="week-plan-card">
-      <CardHeader title={t('weekPlan.title')} accessory={actions} />
-      {empty ? (
-        <Txt role="body" tone="secondary" testID="week-plan-empty">
-          {t('weekPlan.empty')}
-        </Txt>
-      ) : (
-        <Stack gap="md" style={{ paddingTop: spacing.sm }}>
-          {slots.map((slot) => (
-            <View
-              key={slot.day ?? 'any'}
-              testID={slot.day == null ? 'week-plan-undated' : `week-plan-day-${slot.day}`}
-            >
-              <Txt role="captionBold" tone="secondary">
-                {slot.day == null ? t('weekPlan.anyDay') : formatShortDateWithWeekday(slot.day)}
-              </Txt>
-              {slot.entries.map(renderEntry)}
-              {slot.otherActivities.map((activity) => (
-                <PressTarget
-                  key={activity.id}
-                  testID={`week-plan-activity-${activity.id}`}
-                  accessibilityRole="button"
-                  onPress={() => navigateTo(`/activity/${activity.id}`)}
-                >
-                  <Txt role="body">{activity.name}</Txt>
-                </PressTarget>
-              ))}
-            </View>
-          ))}
-        </Stack>
-      )}
+      <CardHeader title={t('weekPlan.title')} subtitle={caption} singleLine accessory={arrows} />
+      <Stack gap="xs" style={{ paddingTop: spacing.sm }}>
+        {rows.map(renderRow)}
+      </Stack>
+      <Stack row style={{ paddingTop: spacing.sm }}>
+        <Button
+          testID="week-plan-copy"
+          label={t('weekPlan.copy')}
+          variant="ghost"
+          onPress={() => void openCopy()}
+        />
+      </Stack>
     </View>
   );
 }
+
+const styles = StyleSheet.create({
+  row: {
+    flexDirection: 'row',
+    alignItems: 'center',
+    gap: spacing.sm,
+    minHeight: layout.minTapTarget,
+  },
+  day: { width: layout.minTapTarget + spacing.md },
+  fill: { flex: 1 },
+});

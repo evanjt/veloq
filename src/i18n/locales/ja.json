@@ -317,6 +317,7 @@
     "noMatchedSections": "一致する区間がありません",
     "noMatchedSectionsDescription": "このアクティビティに一致する区間がここに表示されます",
     "noRouteMatch": "ルートの一致がありません",
+    "noRouteMatchDescriptionLocal": "このルートをあと数回完了すると、パフォーマンスの追跡を開始できます。",
     "noRouteMatchDescription": "このルートをあと数回完了すると、パフォーマンスの追跡を開始できます。または、設定でタイムラインを拡張して古いアクティビティを含めてください。",
     "tabs": {
       "charts": "チャート",
@@ -735,6 +736,8 @@
     "namesNotRestored_other": "{{count}}件のルート名は復元されませんでした。それらのルートは他のルートと統合されたためです。",
     "historyNotRestored_one": "存在しなくなった{{count}}件の区間の履歴はバックアップファイルに残され、復元されませんでした。",
     "historyNotRestored_other": "存在しなくなった{{count}}件の区間の履歴はバックアップファイルに残され、復元されませんでした。",
+    "unknownRowsNotRestored_one": "新しいバージョンの Veloq から来た{{count}}件は復元されませんでした。Veloq を更新してから、もう一度復元してください。",
+    "unknownRowsNotRestored_other": "新しいバージョンの Veloq から来た{{count}}件は復元されませんでした。Veloq を更新してから、もう一度復元してください。",
     "itemsNotRead_one": "ファイル内の{{count}}件は読み取れず、復元されませんでした。",
     "itemsNotRead_other": "ファイル内の{{count}}件は読み取れず、復元されませんでした。",
     "activitiesStopped": "名前と設定は復元されましたが、アクティビティの保存が途中で止まりました。同じファイルをもう一度インポートすると続きから再開します。",
@@ -1115,6 +1118,8 @@
         "files_other": "保管した元ファイル {{count}} 件",
         "others_one": "その他の保存データ {{count}} 件",
         "others_other": "その他の保存データ {{count}} 件",
+        "unrefillable_one": "同期では戻らないファイル由来の日または予定 {{count}} 件",
+        "unrefillable_other": "同期では戻らないファイル由来の日または予定 {{count}} 件",
         "settings": "エクスポートとバックアップの設定"
       }
     }
@@ -3823,6 +3828,7 @@
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
       "restNext": "休憩 · 次: {{exercise}} {{n}}セット目",
+      "restNextWarmUp": "休憩 · 次: {{exercise}} ウォームアップ",
       "restOver": "休憩終了",
       "allDone": "全セット完了",
       "totals": "{{sets}} · {{volume}}",
@@ -4470,7 +4476,66 @@
     "headlineRunning_other": "{{count}} 件を実行中",
     "headlineRunning_one": "{{count}} 件を実行中",
     "headlineWaiting_other": "{{count}} 件が待機中",
-    "headlineWaiting_one": "{{count}} 件が待機中"
+    "headlineWaiting_one": "{{count}} 件が待機中",
+    "log": {
+      "title": "完全なログ",
+      "open": "完全なログ",
+      "openJob": "完全なログでこのジョブを見る",
+      "everyJob": "すべてのジョブを表示",
+      "filter": {
+        "all": "すべて",
+        "sections": "区間",
+        "routes": "ルート",
+        "activities": "アクティビティ",
+        "downloads": "ダウンロード",
+        "backups": "バックアップ",
+        "problems": "問題"
+      },
+      "showQuiet": "何も変えなかったものを表示",
+      "showOlder": "以前の項目を表示",
+      "empty": "まだ記録はありません",
+      "begins": "ログの開始日: {{date}}",
+      "restoreStartsAgain": "バックアップを復元するとログは最初からになります。",
+      "source": {
+        "section": "区間",
+        "route": "ルート",
+        "activity": "アクティビティ",
+        "remoteWrite": "連携したブラウザからの変更",
+        "push": "新しいアクティビティの通知",
+        "garminCheck": "Garminの確認",
+        "rebuild": "ライブラリファイルを再構築"
+      },
+      "event": {
+        "upgrade": "アプリを更新",
+        "restore": "バックアップを復元",
+        "clear": "派生データを消去",
+        "unknown": "ライブラリを変更"
+      },
+      "upgradeDetail": "ライブラリをバージョン{{from}}から{{to}}に移行",
+      "change": {
+        "new": "新規",
+        "changed": "変更",
+        "renamed": "名前を変更",
+        "retired": "廃止",
+        "removed": "削除",
+        "returned": "復帰"
+      },
+      "nameAndMore_one": "{{name}} ほか{{count}}件",
+      "nameAndMore_other": "{{name}} ほか{{count}}件",
+      "cause": {
+        "launch": "アプリを開いたとき",
+        "foreground": "アプリに戻ったとき",
+        "pull": "依頼したとき",
+        "navigation": "開いたページのため",
+        "schedule": "自動で"
+      },
+      "pushPosted": "通知済み",
+      "pushQuiet": "通知なし",
+      "garminNew_one": "新しいアクティビティ{{count}}件",
+      "garminNew_other": "新しいアクティビティ{{count}}件",
+      "nothingNew": "新しいものはありません",
+      "failed": "失敗"
+    }
   },
   "summaryCardPeriod": {
     "hint": "期間を切り替えます"
@@ -4746,6 +4811,10 @@
     "gradeAdjusted": {
       "title": "勾配補正",
       "blurb": "ランニングの区間やルートの両方向を、同じエネルギーを要する平地ペースとして一つのグラフに表示します。試験中の機能で、坂では値が大きくずれることがあります。"
+    },
+    "usbWatch": {
+      "title": "USB で時計を読み取る",
+      "blurb": "スマートフォンに接続した時計からアクティビティを読み取ります。Veloq を閉じていても動作します。読み取り専用で、時計には何も書き込みません。Android のみ。検証中です。"
     }
   },
   "remoteLink": {
@@ -9234,13 +9303,9 @@
   },
   "weekPlan": {
     "title": "週間プラン",
-    "add": "追加",
     "fill": "別の週から入力",
-    "empty": "今週の予定はありません",
     "anyDay": "いつでも",
     "source": "intervals.icu",
-    "moved": "{{text}}を{{day}}に移動しました",
-    "moveOneDay": "{{text}}を1日後ろへ移動",
     "own": "あなたのプラン",
     "added": "週間プランに追加しました",
     "saved": "{{text}} を保存しました",
@@ -9264,7 +9329,12 @@
     "fillFromActivities": "{{from}} から {{to}} までのアクティビティ（その週にはリストがなかったため）",
     "fillEmpty": "その週から追加できるものはありません",
     "notSaved": "週間プランを変更できませんでした",
-    "weekFull": "その週のプランは満杯です。先に1行削除してください。"
+    "weekFull": "その週のプランは満杯です。先に1行削除してください。",
+    "copy": "週をコピー",
+    "thisWeek": "今週",
+    "range": "{{from}}〜{{to}}",
+    "previousWeek": "前の週",
+    "addTo": "{{day}}に追加"
   },
   "garminWatch": {
     "title": "Garminウォッチ",

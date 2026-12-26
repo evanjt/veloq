@@ -273,6 +273,7 @@ export enum FfiStart {
   Both = 2,
   Files = 3,
   PlatformStore = 4,
+  Record = 5,
 }
 
 /** `FfiSkylineBasis` as generated, held to the source by the same test. */
@@ -461,6 +462,30 @@ export enum FfiRunThing {
   Index,
 }
 
+/** `FfiLogFilter` as generated, which entries the full log lists. */
+export enum FfiLogFilter {
+  All,
+  Sections,
+  Routes,
+  Activities,
+  Downloads,
+  Backups,
+  Problems,
+}
+
+/** `FfiLogSource` as generated, what one entry of the full log is. */
+export enum FfiLogSource {
+  Run,
+  Section,
+  Route,
+  Activity,
+  RemoteWrite,
+  Push,
+  GarminCheck,
+  Rebuild,
+  Library,
+}
+
 /** `FfiJobState` as generated, where a job stands now. */
 export enum FfiJobState {
   Running,
@@ -644,6 +669,7 @@ export enum FfiJobControl {
   RunNow,
   CancelRun,
   CatchUpFaster,
+  SlowerPace,
   RetryFailed,
   OpenSource,
 }
@@ -1236,6 +1262,7 @@ export enum FfiReferenceSource {
 
 /** The tags of `FfiCatalogueEmptyReason` as generated, held to the source by the same test. */
 export enum FfiCatalogueEmptyReason_Tags {
+  LibraryEmpty = 'LibraryEmpty',
   NoGpsActivities = 'NoGpsActivities',
   NotYetRun = 'NotYetRun',
   Running = 'Running',
@@ -1245,6 +1272,7 @@ export enum FfiCatalogueEmptyReason_Tags {
 
 /** The tags of `FfiMapEmptyReason` as generated, held to the source by the same test. */
 export enum FfiMapEmptyReason_Tags {
+  LibraryEmpty = 'LibraryEmpty',
   NoActivities = 'NoActivities',
   Filtered = 'Filtered',
   TracksPending = 'TracksPending',
@@ -1366,6 +1394,13 @@ const INTERVALS_KINDS = [
 /** What the engine's start comparison answers, in the order it answers it. */
 export function compareStartsAnswer(platformStore: FfiSourceKind | undefined) {
   const starts = [
+    {
+      start: FfiStart.Record,
+      set: startSet(
+        [FfiDataKind.Activities, FfiDataKind.Streams, FfiDataKind.Originals],
+        FfiNotifyTiming.None
+      ),
+    },
     { start: FfiStart.Intervals, set: startSet(INTERVALS_KINDS, FfiNotifyTiming.Push) },
     {
       start: FfiStart.Garmin,
@@ -1446,8 +1481,10 @@ export const settings = {
   getJobRunData: jest.fn(),
   getJobRunRows: jest.fn(() => []),
   getJobRunsBefore: jest.fn(() => []),
+  getLibraryLog: jest.fn(),
   getJobFailureActivities: jest.fn(() => []),
   exportPrivacyPreview: jest.fn(),
+  getExportTrimState: jest.fn(),
   engineInstall: jest.fn(),
   getSetting: jest.fn(() => undefined),
   setSetting: jest.fn(),
@@ -1542,6 +1579,7 @@ export const connectivity = {
 export const maps = {
   getMapScreenData: jest.fn(),
   getMapContextLayers: jest.fn(),
+  getMapActivity: jest.fn(),
   getAllMapSignatures: jest.fn(),
   getActivitiesUnderPoint: jest.fn(),
 };
@@ -2036,6 +2074,8 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiRunUnit,
     FfiRunRole,
     FfiRunThing,
+    FfiLogFilter,
+    FfiLogSource,
     FfiJobState,
     FfiJobPlace,
     FfiJobSource,

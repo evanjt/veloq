@@ -258,7 +258,9 @@ export function StrengthFocusView({
                   testID="strength-focus-set"
                   style={[styles.set, { color: palette.textPrimary }]}
                 >
-                  {t('strength.focus.setOf', { n: set.setNumber, total: set.setCount })}
+                  {set.warmUp
+                    ? t('strength.recorder.warmUp')
+                    : t('strength.focus.setOf', { n: set.setNumber, total: set.setCount })}
                 </Text>
               </View>
               {muscles.length > 0 ? (

@@ -16,4 +16,21 @@ describe('runWhenIdle', () => {
     expect(task).not.toHaveBeenCalled();
     expect(idle.pending()).toBe(0);
   });
+
+  it('runs at its deadline when the idle callback never fires, and only once', () => {
+    jest.useFakeTimers();
+    try {
+      const task = jest.fn();
+      runWhenIdle(task, 1000);
+      jest.advanceTimersByTime(999);
+      expect(task).not.toHaveBeenCalled();
+      jest.advanceTimersByTime(1);
+      expect(task).toHaveBeenCalledTimes(1);
+      idle.flush();
+      jest.advanceTimersByTime(5000);
+      expect(task).toHaveBeenCalledTimes(1);
+    } finally {
+      jest.useRealTimers();
+    }
+  });
 });

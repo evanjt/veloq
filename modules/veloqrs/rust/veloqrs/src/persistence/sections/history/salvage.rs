@@ -560,6 +560,9 @@ pub(super) const UNHELD_RIDE: &str = "activity_id NOT IN (SELECT id FROM activit
 pub(crate) struct RideSalvage {
     pub(crate) carried: usize,
     pub(crate) lost: Vec<LostRide>,
+    /// Rows of the tables no sync refills that a catalogue copy could not
+    /// read, which only a copy that ran can say.
+    pub(crate) unrefillable_unread: usize,
 }
 
 /// Carry across every ride a derived clear keeps, the complement of
@@ -584,6 +587,7 @@ pub(super) fn salvage_kept_rides(
     RideSalvage {
         carried,
         lost: release_unheld_rides(dst),
+        ..RideSalvage::default()
     }
 }
 
@@ -1038,7 +1042,15 @@ pub(crate) fn finish_catalogue_copy(
     settle_derived_rows(src, dst, &tables, &before);
     snapshot_identities(src, dst);
     let owed = owe_what_was_lost(src, dst, &tables);
-    let salvage = owed.map(|()| release_catalogue_copy(dst));
+    let unrefillable_unread = tables
+        .iter()
+        .filter(|(name, _)| declaration_of(name).is_some_and(|t| t.unrefillable))
+        .map(|(_, (_, reading))| reading.unread)
+        .sum();
+    let salvage = owed.map(|()| RideSalvage {
+        unrefillable_unread,
+        ..release_catalogue_copy(dst)
+    });
     let _ = dst.execute_batch("DROP TABLE IF EXISTS temp.ride_identity_before");
     salvage
 }
@@ -1083,6 +1095,7 @@ pub(crate) fn release_catalogue_copy(dst: &rusqlite::Connection) -> RideSalvage 
     RideSalvage {
         carried: kept_rides_held(dst) + originals_owed_a_rebuild(dst),
         lost,
+        ..RideSalvage::default()
     }
 }
 

@@ -248,6 +248,7 @@ fn run_for(install: u64) -> bool {
             &copy_from,
             rides.carried,
             &rides.lost,
+            rides.unrefillable_unread,
         ) {
             log::warn!("veloqrs: [carry] could not record the rides the copy settled: {error}");
         }

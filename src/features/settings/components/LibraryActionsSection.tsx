@@ -11,7 +11,7 @@ import { offPhonePlacesHoldingBackups } from '@/features/settings/lib/autobackup
 import { backupKey } from '@/features/settings/lib/backup/backupKey';
 import { useLibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { useTranslation } from 'react-i18next';
-import { settings } from 'veloqrs';
+import { FfiSourceKind, settings } from 'veloqrs';
 import { router } from 'expo-router';
 import { settingsStyles } from './settingsStyles';
 import { Row } from '@/shared/ui/Row';
@@ -153,6 +153,9 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
   const sourcesLine = (accountData?.providers ?? [])
     .map((provider) => t(provider.labelKey as never))
     .join(', ');
+  const phoneOnly =
+    (accountData?.providers ?? []).length > 0 &&
+    (accountData?.providers ?? []).every((provider) => provider.kind === FfiSourceKind.Phone);
   const clearLabel = t('settings.deleteLibrary');
   const signOutLabel = t('settings.signOut');
 
@@ -190,7 +193,7 @@ export function LibraryActionsSection({ asMethod }: { asMethod?: AuthMethod } = 
         <View style={styles.text}>
           <Txt tone="danger">{clearLabel}</Txt>
           <Txt role="bodySmall" tone="secondary" testID="settings-logout-clear-subtitle">
-            {sourcesLine
+            {sourcesLine && !phoneOnly
               ? t('settings.deleteLibraryDeletes', { sources: sourcesLine })
               : t('settings.deleteLibraryDeletesAll')}
           </Txt>

@@ -97,6 +97,7 @@ export {
   BackgroundJobPage,
   JobErrorActivities,
   JobRunDetail,
+  LibraryLog,
   BackgroundJobsHeaderItem,
   useBackgroundJobsMapMark,
   BackupHistoryScreen,

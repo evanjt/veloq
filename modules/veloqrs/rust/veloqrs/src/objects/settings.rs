@@ -553,6 +553,19 @@ impl SettingsManager {
         with_reader(|conn| crate::persistence::screens::job_runs_before(conn, job, &before))?
     }
 
+    /// One page of the full log, newest first: every run with the changes it
+    /// made, every change no run made, the push runs, the Garmin checks, the
+    /// rebuilds and the upgrades, restores and clears. `after` is the last
+    /// entry of the page before, `None` for the first. Fifty at most, with
+    /// the filter, the job and the quiet switch applied in the read.
+    fn library_log(
+        &self,
+        query: crate::FfiLogQuery,
+        after: Option<crate::FfiLogCursor>,
+    ) -> Result<crate::FfiLogPage, VeloqError> {
+        with_reader(|conn| crate::persistence::screens::library_log(conn, &query, after.as_ref()))?
+    }
+
     /// One page of the activities a job failed on for one reason, newest
     /// first. `after` is the last row of the page before, `None` for the
     /// first. A page holds at most 50.
@@ -590,6 +603,14 @@ impl SettingsManager {
                 conn, home_lat, home_lng, radius_m,
             )
         })
+    }
+
+    /// The trim an activity export applies now: none, around home, or around
+    /// each track's own ends, with its radius.
+    fn export_trim_state(&self) -> Result<crate::persistence::ExportTrimState, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::export::export_trim_state_from(conn).map_err(VeloqError::database)
+        })?
     }
 
     /// The GPX file for one stored activity, read by its id with the elevation

@@ -217,3 +217,73 @@ function aSectionTimedOnlyOneWayHoldsOnlyThatDirection(logger as Logger) as Bool
     Test.assert(about(back.bestAt(100.0), 30.5, 0.2));
     return true;
 }
+
+// How many announcements a run of fixes makes, each fix [second, east, north] in metres.
+function alertsFor(run as FollowRun, fixes as Array) as Number {
+    var count = 0;
+    for (var i = 0; i < fixes.size(); i++) {
+        var f = fixes[i] as Array;
+        run.fixAt(f[0] as Number, f[1] as Number, f[2] as Number);
+        if (run.follow.takeAlert() != null) { count += 1; }
+    }
+    return count;
+}
+
+// A runner at 4 m/s along the road from `from`, east, on `north`, for `secs` seconds.
+function eastward(from as Number, north as Number, secs as Number) as Array {
+    var fixes = [];
+    for (var t = 0; t <= secs; t++) { fixes.add([t, from + 4 * t, north]); }
+    return fixes;
+}
+
+(:test)
+function aStartHeadedAtFrom60mIsAnnouncedOnce(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowThrough);
+    // 60 m out to 20 m out, past the 50 m range.
+    Test.assertEqual(alertsFor(run, eastward(-60, 0, 10)), 1);
+    return true;
+}
+
+(:test)
+function aStartPassedBy60mToTheSideIsNotAnnounced(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowThrough);
+    Test.assertEqual(alertsFor(run, eastward(-200, 60, 100)), 0);
+    return true;
+}
+
+(:test)
+function aStartHeadedAwayFromIsNotAnnounced(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowThrough);
+    var fixes = [];
+    for (var t = 0; t <= 10; t++) { fixes.add([t, -20 - 4 * t, 0]); }
+    Test.assertEqual(alertsFor(run, fixes), 0);
+    return true;
+}
+
+(:test)
+function twoGates10sApartAreOneAnnouncement(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowThrough);
+    var at = run.degreesAt(40, 0);
+    run.follow.add({ "id" => "s-second", "name" => "Second", "o" => at, "p" => [0, 0, 100, 0, 200, 0],
+        "h" => [1.0, 0.0, 1.0, 0.0], "d" => [[0, 60, 70, 0, 30, 60]] });
+    // The first gate is in range at 17 s and the second at 27 s.
+    Test.assertEqual(alertsFor(run, eastward(-120, 0, 27)), 1);
+    return true;
+}
+
+(:test)
+function standingAtAGateDoesNotRepeatTheAnnouncement(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowThrough);
+    var fixes = eastward(-60, 0, 5);
+    for (var t = 6; t <= 120; t++) { fixes.add([t, -40 + (t % 2) * 2, 0]); }
+    Test.assertEqual(alertsFor(run, fixes), 1);
+    return true;
+}
+
+(:test)
+function aStartIsNotAnnouncedWhenAlertsAreOff(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowThrough);
+    run.follow.alerts = false;
+    Test.assertEqual(alertsFor(run, eastward(-60, 0, 10)), 0);
+    return true;
+}

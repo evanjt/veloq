@@ -394,6 +394,47 @@ pub(crate) fn export_privacy_preview_from(
     })
 }
 
+/// The trim [`PrivacyTrim::for_activity`] would apply, read in one settings pass so
+/// the phone never re-derives it from the rows.
+#[derive(Debug, Clone, Copy, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct ExportTrimState {
+    /// False when exports carry the full track.
+    pub trims: bool,
+    /// True when cut around the stored home, false when around each track's own
+    /// start and end, whether chosen or the unanswered default.
+    pub around_home: bool,
+    /// Metres cut from each end, zero when `trims` is false.
+    pub radius_m: f64,
+    /// False while the athlete has not answered the share question.
+    pub answered: bool,
+}
+
+pub(crate) fn export_trim_state_from(
+    conn: &rusqlite::Connection,
+) -> Result<ExportTrimState, String> {
+    let answered = super::super::settings::setting_from(
+        conn,
+        super::super::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+    )
+    .map_err(|e| format!("Failed to read the export privacy settings: {}", e))?
+    .is_some();
+    Ok(match PrivacyTrim::for_activity(conn)? {
+        None => ExportTrimState {
+            trims: false,
+            around_home: false,
+            radius_m: 0.0,
+            answered,
+        },
+        Some(trim) => ExportTrimState {
+            trims: true,
+            around_home: trim.home.is_some(),
+            radius_m: trim.radius_m,
+            answered,
+        },
+    })
+}
+
 impl PersistentEngine {
     /// What a trim at this home and radius would do to the current library.
     /// The count is `export_privacy_preview_from` over the engine's connection.

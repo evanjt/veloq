@@ -7,7 +7,8 @@ export type ExperimentalFeatureKey =
   | 'garminUpdate'
   | 'garminBackgroundCheck'
   | 'climbingBests'
-  | 'gradeAdjusted';
+  | 'gradeAdjusted'
+  | 'usbWatch';
 
 interface ExperimentalFeature {
   key: ExperimentalFeatureKey;
@@ -63,5 +64,10 @@ export const EXPERIMENTAL_FEATURES: readonly ExperimentalFeature[] = [
     blurbKey: 'experimental.gradeAdjusted.blurb',
     beta: true,
     example: 'gradeAdjustedSectionId',
+  },
+  {
+    key: 'usbWatch',
+    titleKey: 'experimental.usbWatch.title',
+    blurbKey: 'experimental.usbWatch.blurb',
   },
 ];

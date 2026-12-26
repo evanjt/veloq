@@ -13,6 +13,8 @@ export interface PlanLineSheetInput {
   /** The Monday of the week the sheet was opened on. */
   week: string;
   line: FfiWeekPlanLine | null;
+  /** The day a new line starts on, when it was added from that day's row. */
+  day?: string;
   workouts: readonly { id: string; name: string }[];
 }
 
@@ -69,12 +71,12 @@ export function dayOffsetOf(monday: string, day: string | undefined): number | n
 }
 
 /** The sheet's fields for `line`, or for a new line when there is none. */
-export function lineForm(monday: string, line: FfiWeekPlanLine | null): LineForm {
+export function lineForm(monday: string, line: FfiWeekPlanLine | null, day?: string): LineForm {
   return {
     text: line?.text ?? '',
     sport: line?.sport ?? DEFAULT_LINE_SPORT,
     savedWorkoutId: line?.savedWorkoutId ?? null,
-    dayOffset: dayOffsetOf(monday, line?.day),
+    dayOffset: dayOffsetOf(monday, line ? line.day : day),
     nextWeek: false,
     withLater: false,
     follow: null,

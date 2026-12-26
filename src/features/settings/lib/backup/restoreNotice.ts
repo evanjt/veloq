@@ -34,6 +34,8 @@ export interface RestoreReport extends RestoreDrops {
    * changes the choice, so these only say what a later file or recording will not reach.
    */
   widerScopes?: FfiBackupScope[] | undefined;
+  /** Rows of a table a newer Veloq wrote that this restore skipped. */
+  unknownRows?: number | undefined;
   /** What the restore did about this phone's recovery key, when it went through a record. */
   recoveryKey?: AdoptOutcome | undefined;
   /**
@@ -154,6 +156,9 @@ export function showRestoreNotice(
   }
   const origin = libraryOriginNow();
   const lines = [t(restoredLineKey(origin)), ...restoreDropLines(outcome, t)];
+  if (outcome.unknownRows) {
+    lines.push(t('backup.unknownRowsNotRestored', { count: outcome.unknownRows }));
+  }
   if (outcome.databaseCopy) lines.push(t(databaseCopyLineKey(origin)));
   if (outcome.ridesRefused) lines.push(t('backup.itemsNotRead', { count: outcome.ridesRefused }));
   if (outcome.activitiesStopped) lines.push(t('backup.activitiesStopped'));

@@ -19,6 +19,7 @@ const LIFT_STORE_ID = 'f0e1d2c3-b4a5-4968-8776-655443322110';
 type View = {
   status: FfiWatchStatus | null;
   unavailableReason: string | null;
+  heard: { lift: boolean; sections: boolean };
   fields: {
     installed: Record<string, boolean>;
     versions: Record<string, number | null>;
@@ -94,6 +95,7 @@ function show(over: Partial<View> = {}) {
   mockView = {
     status: status(),
     unavailableReason: null,
+    heard: { lift: false, sections: false },
     fields: { installed: INSTALLED, versions: {}, unknown: [] },
     ...over,
   };
@@ -116,6 +118,19 @@ beforeEach(() => {
 });
 
 describe('GarminWatchPage', () => {
+  it('reads Strength as set up and gives Run its steps when only the lift role has said hello', () => {
+    show({ heard: { lift: true, sections: false } });
+    const screen = render(<GarminWatchPage />);
+    expect(screen.getByTestId('watch-sport-strength-state').props.children).toBe(
+      'garminWatch.sportDone'
+    );
+    expect(screen.getByTestId('watch-sport-run-state').props.children).toBe(
+      'garminWatch.sportNotHeard'
+    );
+    expect(screen.queryByTestId('watch-steps-strength')).toBeNull();
+    expect(screen.getByTestId('watch-steps-run')).toBeTruthy();
+  });
+
   it('shows the watch and the plan during a lift, with no in-use notice, and holds the link only while open', () => {
     const screen = render(<GarminWatchPage />);
     expect(screen.getByText('Forerunner 965')).toBeTruthy();

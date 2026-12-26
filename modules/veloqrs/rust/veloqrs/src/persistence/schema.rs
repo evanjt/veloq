@@ -321,6 +321,9 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261225_215053_strength_sets_corrected.sql"),
     include_str!("../migrations/m20261225_225850_watch_section_choices.sql"),
     include_str!("../migrations/m20261225_235504_lift_settle_state.sql"),
+    include_str!("../migrations/m20261225_225322_route_usual_time_counted.sql"),
+    include_str!("../migrations/m20261226_012413_library_events.sql"),
+    include_str!("../migrations/m20261225_234514_library_rebuilds_unrefillable_unread.sql"),
 ];
 }
 
@@ -908,6 +911,18 @@ impl PersistentEngine {
         )?;
         if let Some(copy) = &pre_upgrade_copy {
             super::pre_upgrade_copy::record(conn, copy)?;
+        }
+        // An open that moved the schema is a line of the full log. A new file
+        // was on no older schema, so it writes none. The line annotates the
+        // upgrade, so a failed write is logged and the open goes on.
+        if current_version > 0 && current_version < Self::SCHEMA_VERSION {
+            let upgrade = super::library_events::LibraryEvent::Upgrade {
+                from: current_version,
+                to: Self::SCHEMA_VERSION,
+            };
+            if let Err(e) = super::library_events::record(conn, upgrade, None) {
+                log::warn!("veloqrs: [Schema] The upgrade was not written to the log: {e}");
+            }
         }
 
         // The first launch after an update is the one a user waits on, and a

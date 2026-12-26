@@ -145,6 +145,17 @@ describe('StrengthFocusView', () => {
     expect(getByTestId('strength-focus-next').props.children).toContain('Row');
   });
 
+  it('names a warm-up as a warm-up and a working set by its working number', () => {
+    const warm = render(
+      <StrengthFocusView {...props} focus={focus({ current: { ...current, warmUp: true } })} />
+    );
+    expect(warm.getByTestId('strength-focus-set').props.children).toBe('strength.recorder.warmUp');
+    const working = render(<StrengthFocusView {...props} focus={focus()} />);
+    expect(working.getByTestId('strength-focus-set').props.children).toBe(
+      'strength.focus.setOf:{"n":2,"total":3}'
+    );
+  });
+
   it('draws the body pair for a set that works muscles, and none for one that works none', () => {
     const worked = render(<StrengthFocusView {...props} focus={focus()} />);
     expect(worked.getByTestId('strength-focus-muscles')).toBeTruthy();

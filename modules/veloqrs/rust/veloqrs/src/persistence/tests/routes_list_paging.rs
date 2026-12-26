@@ -954,7 +954,8 @@ fn day(year: i32, month: u32, date: u32) -> i64 {
 }
 
 /// One attempt of a route: its sport, local date and moving time, with
-/// `excluded` taking it out of the route.
+/// `excluded` taking it out of the route. Every attempt is a kilometre, so
+/// each counts toward the route's figures.
 fn set_attempt(
     engine: &PersistentEngine,
     group: &str,
@@ -970,13 +971,7 @@ fn set_attempt(
                                                       moving_time, elapsed_time, elevation_gain,
                                                       sport_type)
              VALUES (?1, ?1, ?2, ?3, ?4, ?4, 0, ?5)",
-            params![
-                activity,
-                date,
-                1_000.0 * f64::from(n + 1),
-                moving_time,
-                sport
-            ],
+            params![activity, date, 1_000.0, moving_time, sport],
         )
         .unwrap();
     if excluded {
@@ -1086,7 +1081,9 @@ fn a_sport_and_a_month_match_on_the_same_attempt() {
 ///
 /// Expected behaviour: the row's usual time is the median of the full attempts
 /// alone, as the best time is read, so it is never faster than the counted
-/// attempts and the usual-time range finds the route by that figure.
+/// attempts and the usual-time range finds the route by that figure. The
+/// stored figure the range is drawn over is the same, so the range's ends
+/// reach the row they bound.
 #[test]
 fn the_usual_time_leaves_out_partial_matches_and_attempts_off_the_distance() {
     let engine = PersistentEngine::in_memory().expect("engine");
@@ -1127,6 +1124,10 @@ fn the_usual_time_leaves_out_partial_matches_and_attempts_off_the_distance() {
     let row = page.groups.iter().find(|g| g.group_id == "lap").unwrap();
     assert_eq!(row.best_time, Some(2_760.0));
     assert_eq!(row.usual_time_s, Some(2_820.0));
+    assert_eq!(stored_figures(&engine, "lap").0, Some(2_820.0));
+    let data = super::routes_screen_data(&engine.db, base(), false);
+    assert_eq!(data.route_usual_time_min_s, Some(2_820.0));
+    assert_eq!(data.route_usual_time_max_s, Some(2_820.0));
 
     let in_band = FfiRouteFilters {
         min_usual_time_s: Some(2_800.0),
@@ -1895,6 +1896,211 @@ fn deleting_an_attempt_leaves_no_route_member_of_it() {
         .unwrap();
     assert_eq!(members, 0);
     assert_eq!(stored_figures(&engine, "loop").0, Some(750.0));
+}
+
+/// Scenario: routes of every band's sports get attempts of scattered distance,
+/// time and direction, some taken out, then a seeded run of writes moves an
+/// attempt's direction, removes or adds its match, takes it out or lets it
+/// back, and changes its distance, time or sport.
+///
+/// Expected behaviour: after every write each route's stored usual time, which
+/// the range is drawn over, equals the usual time its row prints.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_stored_usual_time_equals_the_rows_after_any_write() {
+    let mut state: u64 = 0x5eed_0f_0a7e;
+    let mut next = move |below: u64| -> u64 {
+        state = state.wrapping_add(0x9e37_79b9_7f4a_7c15);
+        let mut z = state;
+        z = (z ^ (z >> 30)).wrapping_mul(0xbf58_476d_1ce4_e5b9);
+        z = (z ^ (z >> 27)).wrapping_mul(0x94d0_49bb_1331_11eb);
+        (z ^ (z >> 31)) % below
+    };
+    const SPORTS: [&str; 7] = [
+        "Ride",
+        "GravelRide",
+        "Run",
+        "TrailRun",
+        "Walk",
+        "Swim",
+        "Rowing",
+    ];
+    const DIRECTIONS: [&str; 5] = ["same", "reverse", "partial", "Reverse", "PARTIAL"];
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let routes: Vec<(String, u32, &str)> = (0..24u32)
+        .map(|r| {
+            let sport = SPORTS[next(SPORTS.len() as u64) as usize];
+            (format!("r{r:02}"), 1 + (r % 7), sport)
+        })
+        .collect();
+    for (route, count, sport) in &routes {
+        add_group(&engine, route, *count, sport);
+    }
+    let attempt = |route: &str, n: u64| format!("{route}_a{n}");
+    let write_metrics = |id: &str, sport: &str, distance: f64, time: i64| {
+        engine
+            .db
+            .execute(
+                "INSERT OR REPLACE INTO activity_metrics (activity_id, name, date, distance,
+                                                          moving_time, elapsed_time,
+                                                          elevation_gain, sport_type)
+                 VALUES (?1, ?1, 1740000000, ?2, ?3, ?3, 0, ?4)",
+                params![id, distance, time, sport],
+            )
+            .unwrap();
+    };
+    // Most attempts sit near the route's ground, some far off it.
+    let distance = |next: &mut dyn FnMut(u64) -> u64| -> f64 {
+        let spread = if next(4) == 0 { 4_000 } else { 600 };
+        (10_000 + next(2 * spread) - spread) as f64
+    };
+    for (route, count, own_sport) in &routes {
+        for n in 0..u64::from(*count) {
+            let sport = if next(5) == 0 {
+                SPORTS[next(SPORTS.len() as u64) as usize]
+            } else {
+                own_sport
+            };
+            let time = if next(8) == 0 {
+                0
+            } else {
+                600 + next(2_400) as i64
+            };
+            write_metrics(&attempt(route, n), sport, distance(&mut next), time);
+            if next(3) != 0 {
+                engine
+                    .db
+                    .execute(
+                        "INSERT INTO activity_matches (route_id, activity_id, match_percentage,
+                                                       direction, excluded)
+                         VALUES (?1, ?2, 90, ?3, ?4)",
+                        params![
+                            route,
+                            attempt(route, n),
+                            DIRECTIONS[next(5) as usize],
+                            i64::from(next(6) == 0)
+                        ],
+                    )
+                    .unwrap();
+            }
+        }
+    }
+    let check = |step: usize| {
+        let page = super::pooled_route_group_page(
+            &engine.db,
+            &FfiRoutesScreenQuery {
+                group_limit: 100,
+                ..base()
+            },
+        );
+        for (route, _, _) in &routes {
+            let row = page
+                .groups
+                .iter()
+                .find(|g| &g.group_id == route)
+                .and_then(|g| g.usual_time_s);
+            assert_eq!(
+                stored_figures(&engine, route).0,
+                row,
+                "route {route} after step {step}"
+            );
+        }
+    };
+    check(0);
+    for step in 1..=120 {
+        let (route, count, _) = &routes[next(routes.len() as u64) as usize];
+        let id = attempt(route, next(u64::from(*count)));
+        let sql = match next(6) {
+            0 => format!(
+                "UPDATE activity_matches SET direction = '{}' WHERE activity_id = ?1",
+                DIRECTIONS[next(5) as usize]
+            ),
+            1 => "DELETE FROM activity_matches WHERE activity_id = ?1".to_string(),
+            2 => format!(
+                "INSERT OR IGNORE INTO activity_matches (route_id, activity_id,
+                                                         match_percentage, direction)
+                 VALUES ('{route}', ?1, 90, '{}')",
+                DIRECTIONS[next(5) as usize]
+            ),
+            3 => "UPDATE activity_matches SET excluded = 1 - COALESCE(excluded, 0)
+                  WHERE activity_id = ?1"
+                .to_string(),
+            4 => format!(
+                "UPDATE activity_metrics SET distance = {} WHERE activity_id = ?1",
+                distance(&mut next)
+            ),
+            _ => format!(
+                "UPDATE activity_metrics SET moving_time = {}, sport_type = '{}'
+                 WHERE activity_id = ?1",
+                600 + next(2_400),
+                SPORTS[next(SPORTS.len() as u64) as usize]
+            ),
+        };
+        engine.db.execute(&sql, params![id]).unwrap();
+        check(step);
+    }
+}
+
+/// Scenario: for every sport the app names, a route has two attempts on its
+/// ground in 1,000 and 1,200 seconds and one 7 % long in 400.
+///
+/// Expected behaviour: the stored usual time judges the long attempt by the
+/// sport's own band, as the row does: out for cycling and running (1,100
+/// seconds), in for every other sport (1,000).
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn the_stored_usual_time_takes_each_sports_band() {
+    use crate::sport::{CYCLING, RUNNING, SWIMMING, WALKING};
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let sports: Vec<&str> = [
+        CYCLING,
+        RUNNING,
+        WALKING,
+        SWIMMING,
+        &["Rowing", "NordicSki"],
+    ]
+    .concat();
+    for (r, sport) in sports.iter().enumerate() {
+        let route = format!("b{r:02}");
+        add_group(&engine, &route, 3, sport);
+        for (n, (distance, time)) in [(10_000.0, 1_000), (10_000.0, 1_200), (10_700.0, 400)]
+            .into_iter()
+            .enumerate()
+        {
+            engine
+                .db
+                .execute(
+                    "INSERT OR REPLACE INTO activity_metrics (activity_id, name, date, distance,
+                                                              moving_time, elapsed_time,
+                                                              elevation_gain, sport_type)
+                     VALUES (?1, ?1, 1740000000, ?2, ?3, ?3, 0, ?4)",
+                    params![format!("{route}_a{n}"), distance, time, sport],
+                )
+                .unwrap();
+        }
+    }
+    let page = super::pooled_route_group_page(
+        &engine.db,
+        &FfiRoutesScreenQuery {
+            group_limit: 100,
+            ..base()
+        },
+    );
+    for (r, sport) in sports.iter().enumerate() {
+        let route = format!("b{r:02}");
+        let row = page
+            .groups
+            .iter()
+            .find(|g| g.group_id == route)
+            .and_then(|g| g.usual_time_s);
+        let band_is_narrow = crate::persistence::records::route_distance_band(sport) < 0.07;
+        assert_eq!(
+            row,
+            Some(if band_is_narrow { 1_100.0 } else { 1_000.0 }),
+            "{sport}"
+        );
+        assert_eq!(stored_figures(&engine, &route).0, row, "{sport}");
+    }
 }
 
 /// Scenario: a route's stored list of members is not JSON.

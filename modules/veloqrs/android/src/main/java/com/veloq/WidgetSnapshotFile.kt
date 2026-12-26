@@ -84,8 +84,8 @@ object WidgetSnapshotFile {
 
   private fun forEachPlaced(app: Context, each: (ComponentName, IntArray) -> Unit) {
     val manager = AppWidgetManager.getInstance(app)
-    for (info in manager.installedProviders) {
-      if (info.provider.packageName != app.packageName) continue
+    // Asking by package spares the launcher a listing of every provider on the phone.
+    for (info in manager.getInstalledProvidersForPackage(app.packageName, null)) {
       val ids = manager.getAppWidgetIds(info.provider)
       if (ids.isNotEmpty()) each(info.provider, ids)
     }

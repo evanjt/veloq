@@ -44,7 +44,7 @@ pub fn replace_device_secret(bytes: &[u8]) -> Result<(), String> {
     settings_conn::with_settings_conn(linked_devices::reset_identity)
         .ok_or("engine not initialised")?
         .map_err(|error| error.to_string())?;
-    super::wake_registry::kick();
+    super::super::wake_registry::kick();
     *DEVICE_SECRET.lock_recover() = Some(key);
     Ok(())
 }
@@ -116,7 +116,7 @@ pub(super) fn read_identity() -> Result<Option<Vec<u8>>, String> {
 /// its old bytes cannot be taken back out of the file.
 pub(super) fn make_identity(replace_plain: bool) -> Result<Vec<u8>, String> {
     let secret = device_secret()?;
-    super::install_crypto();
+    super::super::install_crypto();
     let made = str0m::crypto::from_feature_flags()
         .dtls_provider
         .generate_certificate()

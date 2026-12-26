@@ -185,10 +185,14 @@ function Phase({
           <DrainLine endsAt={focus.restEndsAt} secs={focus.restSecs} />
         ) : null}
         <Caption
-          text={t('strength.nowBar.restNext', {
-            exercise: exercise.displayName,
-            n: current.setNumber,
-          })}
+          text={
+            current.warmUp
+              ? t('strength.nowBar.restNextWarmUp', { exercise: exercise.displayName })
+              : t('strength.nowBar.restNext', {
+                  exercise: exercise.displayName,
+                  n: current.setNumber,
+                })
+          }
         />
         <Row>
           <RestFigure startedAt={focus.restStartedAt} endsAt={focus.restEndsAt} />
@@ -222,11 +226,17 @@ function Phase({
   }
 
   const members = session.exercises.filter((e) => e.groupNo === exercise.groupNo).length;
-  const setOf = t('strength.nowBar.setOf', {
-    exercise: exercise.displayName,
-    n: current.setNumber,
-    total: current.setCount,
-  });
+  // A warm-up has no working number, so it is named as one.
+  const setOf = current.warmUp
+    ? t('strength.nowBar.grouped', {
+        group: exercise.displayName,
+        set: t('strength.recorder.warmUp'),
+      })
+    : t('strength.nowBar.setOf', {
+        exercise: exercise.displayName,
+        n: current.setNumber,
+        total: current.setCount,
+      });
   const caption =
     exercise.groupNo == null
       ? setOf

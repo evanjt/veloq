@@ -222,7 +222,13 @@ pub(crate) fn screen_data(
     // a filter is the first cause it names.
     let empty_reason = if activities.is_empty() && readable {
         let pending = trackless.iter().filter(|row| row.owed).count() as u32;
-        map_empty_reason(mapped + trackless.len() as u32, mapped, 0, pending)
+        map_empty_reason(
+            mapped + trackless.len() as u32,
+            mapped,
+            0,
+            pending,
+            crate::persistence::empty_reason::library_empty(conn),
+        )
     } else {
         None
     };
@@ -237,11 +243,16 @@ pub(crate) fn screen_data(
             None,
         ),
     };
+    let kept_bounds = kept_bounds(&activities);
+    let kept_count = activities.len() as u32;
+    let results = activities.into_iter().take(MAP_RESULT_LIMIT).collect();
     crate::FfiMapScreenData {
         activity_count: library,
         available_sport_types,
         category_counts,
-        activities,
+        kept_count,
+        kept_bounds,
+        results,
         route_count,
         route_lines,
         section_count: crate::persistence::sections::queries::pooled::section_count(conn),
@@ -254,6 +265,66 @@ pub(crate) fn screen_data(
         marks_key,
         opening_frame,
     }
+}
+
+/// How many kept activities a read lists, the newest first: what a name search shows.
+pub(crate) const MAP_RESULT_LIMIT: usize = 5;
+
+/// The box around every kept activity, `None` while there is none or a bound is not finite.
+fn kept_bounds(kept: &[crate::persistence::MapActivityComplete]) -> Option<crate::Bounds> {
+    let first = kept.first()?.bounds.clone();
+    let all = kept.iter().skip(1).fold(first, |mut box_, a| {
+        box_.min_lat = box_.min_lat.min(a.bounds.min_lat);
+        box_.max_lat = box_.max_lat.max(a.bounds.max_lat);
+        box_.min_lng = box_.min_lng.min(a.bounds.min_lng);
+        box_.max_lng = box_.max_lng.max(a.bounds.max_lng);
+        box_
+    });
+    [all.min_lat, all.max_lat, all.min_lng, all.max_lng]
+        .iter()
+        .all(|v| v.is_finite())
+        .then_some(all)
+}
+
+/// One activity the map draws, by id: `None` while it has no stored track or is unknown.
+pub fn map_activity(
+    conn: &Connection,
+    activity_id: &str,
+) -> rusqlite::Result<Option<crate::persistence::MapActivityComplete>> {
+    use rusqlite::OptionalExtension;
+    conn.query_row(
+        "SELECT m.activity_id, m.name, m.sport_type, m.date, m.distance, m.moving_time,
+                a.min_lat, a.max_lat, a.min_lng, a.max_lng,
+                s.start_point_lat, s.start_point_lng
+         FROM activity_metrics m
+         JOIN activities a ON a.id = m.activity_id
+         LEFT JOIN signatures s ON s.activity_id = m.activity_id
+         WHERE m.activity_id = ?1",
+        [activity_id],
+        |row| {
+            let sport_type: String = row.get(2)?;
+            let start_lat: Option<f64> = row.get(10)?;
+            let start_lng: Option<f64> = row.get(11)?;
+            Ok(crate::persistence::MapActivityComplete {
+                activity_id: row.get(0)?,
+                name: row.get(1)?,
+                is_virtual: crate::sport::is_virtual(&sport_type),
+                sport_type,
+                date: row.get(3)?,
+                distance: row.get(4)?,
+                duration: row.get(5)?,
+                bounds: crate::Bounds {
+                    min_lat: row.get(6)?,
+                    max_lat: row.get(7)?,
+                    min_lng: row.get(8)?,
+                    max_lng: row.get(9)?,
+                },
+                start_lat: start_lat.filter(|_| start_lng.is_some()),
+                start_lng: start_lng.filter(|_| start_lat.is_some()),
+            })
+        },
+    )
+    .optional()
 }
 
 /// The route count and, when the layer is read, the layer.
@@ -369,15 +440,20 @@ pub(crate) fn map_section_list(conn: &Connection) -> std::sync::Arc<Vec<crate::F
 /// `window` counts the activities in the date window, `mapped` those of
 /// them with a stored track, `shown` the tracks left after the sport,
 /// distance and name filters, and `pending` the window's tracks still to
-/// download. Filters answer first, since loosening them draws at once.
+/// download. `library_empty` says nothing is stored at all, which answers
+/// ahead of every period and GPS cause. Filters answer next, since loosening
+/// them draws at once.
 pub(crate) fn map_empty_reason(
     window: u32,
     mapped: u32,
     shown: u32,
     pending: u32,
+    library_empty: bool,
 ) -> Option<crate::FfiMapEmptyReason> {
     if shown > 0 {
         None
+    } else if library_empty {
+        Some(crate::FfiMapEmptyReason::LibraryEmpty)
     } else if mapped > 0 {
         Some(crate::FfiMapEmptyReason::Filtered { mapped })
     } else if window == 0 {
@@ -540,4 +616,29 @@ pub(crate) fn map_window(
         });
     }
     Ok(window)
+}
+
+#[cfg(test)]
+mod empty_reason_tests {
+    use super::map_empty_reason;
+    use crate::FfiMapEmptyReason as Reason;
+
+    #[test]
+    #[cfg_attr(not(feature = "vault"), ignore = "vault")]
+    fn an_empty_library_answers_ahead_of_period_and_gps_causes() {
+        assert_eq!(
+            map_empty_reason(0, 0, 0, 0, true),
+            Some(Reason::LibraryEmpty)
+        );
+        // One indoor activity stored: no GPS, not an empty library.
+        assert_eq!(
+            map_empty_reason(1, 0, 0, 0, false),
+            Some(Reason::NoGps { activities: 1 })
+        );
+        // An activity outside the window: no activities in the period.
+        assert_eq!(
+            map_empty_reason(0, 0, 0, 0, false),
+            Some(Reason::NoActivities)
+        );
+    }
 }

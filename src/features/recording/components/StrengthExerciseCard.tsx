@@ -11,6 +11,7 @@ import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { EmptyState } from '@/shared/ui/EmptyState';
 import { Icon } from '@/shared/ui/Icon';
 import { COMPACT_ICON_BUTTON_GAP, IconButton } from '@/shared/ui/IconButton';
+import { PressTarget } from '@/shared/ui/PressTarget';
 import { Stack } from '@/shared/ui/Stack';
 import { DENSE_HEADING_MIN_FONT_SCALE, DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
 import { FitText } from '@/shared/ui/FitText';
@@ -189,9 +190,19 @@ export function StrengthExerciseCard({
     <View testID={id} style={styles.section}>
       <Stack row gap="xs" style={styles.header}>
         <View style={styles.title}>
-          <Text numberOfLines={2} style={[styles.name, { color: palette.textPrimary }]}>
-            {exercise.displayName}
-          </Text>
+          {/* press-area: the title, which makes the exercise the one in hand */}
+          <PressTarget
+            testID={`${id}-title`}
+            disabled={exercise.sets.length === 0}
+            onPress={() => {
+              const undone = exercise.sets.findIndex((s) => !s.done);
+              edit({ kind: 'Focus', exercise: index, set: undone < 0 ? 0 : undone });
+            }}
+          >
+            <Text numberOfLines={2} style={[styles.name, { color: palette.textPrimary }]}>
+              {exercise.displayName}
+            </Text>
+          </PressTarget>
           <Txt dense role="label" tone="secondary">
             {caption}
           </Txt>

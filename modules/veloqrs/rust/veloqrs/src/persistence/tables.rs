@@ -599,6 +599,11 @@ static TABLES: &[Table] = &[
         "the activities and files each past run touched; losing it costs the list of what those runs touched",
     ).feeds_none(),
     t(
+        "library_events",
+        Derived,
+        "the upgrades, restores and clears of derived data this library went through; losing it costs those lines of the full log",
+    ).feeds_none(),
+    t(
         "overlap_cache",
         Derived,
         "a pairwise answer the detector recomputes",

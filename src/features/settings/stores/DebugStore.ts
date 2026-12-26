@@ -2,6 +2,7 @@ import { create } from 'zustand';
 import { getSetting, setSetting } from '@/shared/storage';
 import { EXPERIMENTAL_FEATURES, type ExperimentalFeatureKey } from '../lib/experimentalFeatures';
 import { SECTION_ROW_STYLES, type SectionRowStyle } from '../lib/sectionRowStyles';
+import { setUsbWatchEnabled } from '@/shared/native/usbWatch';
 import { safeJsonParse } from '@/shared/validation/validation';
 
 const SECTION_ROW_STYLE_KEY = 'veloq-section-row-style';
@@ -100,7 +101,9 @@ export const useDebugStore = create<DebugState>((set, get) => ({
   initialise: async () => {
     try {
       const stored = await getSetting(DEBUG_MODE_KEY);
-      set({ experimentalFeatures: await readExperimental() });
+      const experimentalFeatures = await readExperimental();
+      set({ experimentalFeatures });
+      setUsbWatchEnabled(experimentalFeatures.usbWatch === true);
       if (stored) {
         const parsed = safeJsonParse<{ enabled?: unknown; features?: Record<string, unknown> }>(
           stored,
@@ -133,6 +136,7 @@ export const useDebugStore = create<DebugState>((set, get) => ({
     const features = { ...get().experimentalFeatures, [key]: on };
     if ((await persistExperimental(features)) === false) return;
     set({ experimentalFeatures: features });
+    if (key === 'usbWatch') setUsbWatchEnabled(on);
   },
 }));
 

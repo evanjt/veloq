@@ -27,7 +27,7 @@ C'est une façon de voir l'appli. Elle n'utilise aucun compte et ne parle à auc
 
 Ce n'est pas un bac à sable pour tes propres données. Si tu as déjà sur le téléphone une bibliothèque avec de vraies activités, lancer la démo demande d'abord confirmation, puisqu'elle remplace cette bibliothèque. Réponds non, et rien ne change.
 
-Pendant qu'elle tourne, une bannière **{{label demo.banner}}** l'indique, avec un bouton **{{label demo.signIn}}** pour le moment où tu es prêt.
+Pendant qu'elle tourne, une bannière **{{label demo.banner}}** l'indique, avec un bouton **{{label settings.leaveDemo}}** pour le moment où tu es prêt.
 
 ## En sortir
 

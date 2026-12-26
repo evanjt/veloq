@@ -52,6 +52,7 @@ pub(super) const CURRENT_TABLES: &[&str] = &[
     "job_runs",
     "kept_lap_means",
     "lap_backfill_owed",
+    "library_events",
     "library_rebuild_losses",
     "library_rebuilds",
     "library_sources",

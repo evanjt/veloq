@@ -12,6 +12,8 @@ claims:
     proof: src/features/stats/components/PeriodDayBar.tsx
   - says: The cards on a page can be hidden or reordered from the screen's edit sheet.
     proof: src/features/fitness/lib/fitnessLayout.ts
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Load, fitness, fatigue and form are intervals.icu's, and a library without intervals.icu has none.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/fitness_series.rs#clear_worked_out_figures
 ---
@@ -28,6 +30,8 @@ Swipe sideways, or tap the name at the top.
 - **{{label fitnessScreen.places.calendar}}** is the week card, a year of days coloured by how long you moved, and this year against last.
 - **{{label fitnessScreen.places.performance}}** is your power or pace curve. [Curves and best efforts](../curves-and-best-efforts/) covers it.
 - **{{label fitnessScreen.places.trends}}** is training zones, estimated FTP, threshold and aerobic decoupling.
+
+With no intervals.icu and no wellness source there is no fitness to show, so the tab opens on **{{label fitnessScreen.places.calendar}}**, which has your own totals.
 
 One range picker (a week up to a year) sets the span for Fitness, Performance and Trends together. On the Fitness page the picker sits over a strip of the year's days, one block for each, shaded by how long you moved, with the chosen range tinted behind them. Press or drag on the strip to pick a day: the fitness and wellness charts read that day, and **{{label fitnessScreen.clearDay}}** puts them back. The Calendar page has none, and its week card has its own week, month and longer picker. The sport chips (cycling, running, swimming) appear on Performance and Trends. Until you pick one, Veloq takes whichever of the three you have done most lately, or you can set **{{label settings.primarySport}}** in Settings.
 

@@ -78,14 +78,30 @@ export const FITNESS_CHART_PLACEMENT: Record<
   calendar: { place: 'calendar', sport: null },
 };
 
+/** What the library brings to the fitness tab. Unknown counts as brought, so nothing is hidden. */
+export interface FitnessLibrary {
+  /** Whether a source brings fitness, form and load. */
+  fitness: boolean;
+  /** Whether a source brings wellness, such as sleep or HRV. */
+  wellness: boolean;
+}
+
+const EVERY_SOURCE: FitnessLibrary = { fitness: true, wellness: true };
+
 /**
  * The page an entry opens on: the named chart's page, else the named page,
- * else the fitness page. A chart wins over a page, so a link that names both
- * never opens on a page that does not draw its chart.
+ * else Fitness, or Calendar when the library brings neither fitness nor
+ * wellness. A chart wins over a page, so a link that names both never opens
+ * on a page that does not draw its chart. Calendar is the page that needs no
+ * source, so a library with none opens on the totals it has.
  */
-export function fitnessPlaceOf(entry: Partial<FitnessEntry>): FitnessPlace {
+export function fitnessPlaceOf(
+  entry: Partial<FitnessEntry>,
+  library: FitnessLibrary = EVERY_SOURCE
+): FitnessPlace {
   if (entry.chart) return FITNESS_CHART_PLACEMENT[entry.chart].place;
-  return entry.place ?? 'fitness';
+  if (entry.place) return entry.place;
+  return library.fitness || library.wellness ? 'fitness' : 'calendar';
 }
 
 /** A place on the fitness tab a link scrolls to: a card on the page. */

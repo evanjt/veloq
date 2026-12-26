@@ -549,6 +549,11 @@ describe('recordingNotification', () => {
       it('leaves out an unset weight and unset reps', () => {
         expect(focusSetText(unloaded(), translateStrengthNotification)).toBe('Set 2 of 3');
       });
+
+      it('names a warm-up as a warm-up with no set number', () => {
+        const warm = { ...unloaded(), warmUp: true };
+        expect(focusSetText(warm, translateStrengthNotification)).toBe('Warm-up');
+      });
     });
 
     describe('focusNames', () => {

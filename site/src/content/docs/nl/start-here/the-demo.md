@@ -27,7 +27,7 @@ Het is een manier om de app te zien. Hij gebruikt geen account en praat met geen
 
 Het is geen zandbak voor je eigen gegevens. Heb je al een bibliotheek met echte activiteiten op de telefoon, dan vraagt het starten van de demo eerst om bevestiging, want hij vervangt die bibliotheek. Zeg je nee, dan verandert er niets.
 
-Zolang hij draait, markeert een banner **{{label demo.banner}}** hem, met een knop **{{label demo.signIn}}** voor als je zover bent.
+Zolang hij draait, markeert een banner **{{label demo.banner}}** hem, met een knop **{{label settings.leaveDemo}}** voor als je zover bent.
 
 ## Verlaten
 

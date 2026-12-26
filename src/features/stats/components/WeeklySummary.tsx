@@ -2,6 +2,7 @@ import React, { useMemo, useState } from 'react';
 import { View, StyleSheet, type LayoutChangeEvent } from 'react-native';
 import { useMetricSystem } from '@/shared/app';
 import { formatPercent } from '@/shared/format';
+import { ABSENT } from '@/shared/format/absent';
 import type { ParseKeys, TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { spacing } from '@/theme';
@@ -164,6 +165,12 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
       ? t('connectPage.volume.loadless', { n: comparison.loadless })
       : undefined;
 
+  // A zero from activities with no recorded load is no load, so the figure stays blank.
+  const noLoadRecorded =
+    currentStats.count > 0 &&
+    comparison != null &&
+    comparison.currentLoadless >= currentStats.count;
+
   const labels = useMemo(
     () => getTimeRangeLabel(timeRange, t, comparison),
     [timeRange, t, comparison]
@@ -233,7 +240,7 @@ export function WeeklySummary({ training }: WeeklySummaryProps) {
               ['count', String(currentStats.count), t('stats.activities')],
               ['duration', formatDurationHuman(currentStats.duration), t('activity.duration')],
               ['distance', formatDistance(currentStats.distance, isMetric), t('activity.distance')],
-              ['tss', formatLoad(currentStats.tss), t('metrics.load')],
+              ['tss', noLoadRecorded ? ABSENT : formatLoad(currentStats.tss), t('metrics.load')],
             ] as const
           ).map(([stat, value, label]) => (
             <View key={stat} testID={`weekly-summary-cell-${stat}`} style={styles.statItem}>

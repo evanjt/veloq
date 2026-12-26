@@ -230,7 +230,7 @@ fn map_screen_name_needle_narrows_the_activities_but_not_the_chip_counts() {
 
     let one = read("  FIXTURE A2 ");
     let ids: Vec<&str> = one
-        .activities
+        .results
         .iter()
         .map(|a| a.activity_id.as_str())
         .collect();
@@ -240,13 +240,13 @@ fn map_screen_name_needle_narrows_the_activities_but_not_the_chip_counts() {
     let counted: u32 = one.category_counts.iter().map(|c| c.count).sum();
     assert_eq!(counted, whole, "chips count the window, before the needle");
 
-    assert_eq!(read("fixture").activities.len(), 2);
+    assert_eq!(read("fixture").kept_count, 2);
     assert_eq!(
-        read("   ").activities.len(),
+        read("   ").kept_count,
         2,
         "a blank needle matches all"
     );
-    assert!(read("no such ride").activities.is_empty());
+    assert_eq!(read("no such ride").kept_count, 0);
 }
 
 // ============================================================================

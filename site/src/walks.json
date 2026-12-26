@@ -865,5 +865,15 @@
     ],
     "route": "background-jobs/[job]/runs/[id]",
     "title": "backgroundJobs.jobTitle.detection"
+  },
+  "background-jobs-log": {
+    "steps": [
+      {
+        "link": "background-jobs/log",
+        "label": "backgroundJobs.log.title"
+      }
+    ],
+    "route": "background-jobs/log",
+    "title": "backgroundJobs.log.title"
   }
 }

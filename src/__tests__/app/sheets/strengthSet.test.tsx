@@ -11,6 +11,7 @@ import type { FfiLiveStrengthSession } from 'veloqrs';
 
 import StrengthSetSheet from '@/app/sheets/strength-set';
 import { openSheet } from '@/shared/app/sheetRequest';
+import { getEngine } from '@/shared/native/engine';
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 
@@ -226,6 +227,23 @@ describe('strength set sheet', () => {
       act(async () => {
         fireEvent.press(screen.getByTestId('strength-set-done'));
       });
+
+    it('closes without a count when the set becomes done elsewhere meanwhile', async () => {
+      const { result } = await open(liveSession({ reps: 6, weightKg: 40 }), 'reps', true);
+      expect(mockBack).not.toHaveBeenCalled();
+      strength.getLiveStrengthSession.mockReturnValue(
+        liveSession({ reps: 6, weightKg: 40, done: true })
+      );
+      const channel = (getEngine()?.subscribe as unknown as jest.Mock).mock.calls.filter(
+        ([event]: [string]) => event === 'strength'
+      );
+      await act(async () => {
+        for (const [, callback] of channel) callback(undefined);
+      });
+      expect(mockBack).toHaveBeenCalled();
+      expect(edits()).toEqual([]);
+      void result;
+    });
 
     it('settles the planned reps untouched and sends no edit', async () => {
       const { result } = await open(liveSession({ reps: 6, weightKg: 40 }), 'reps', true);

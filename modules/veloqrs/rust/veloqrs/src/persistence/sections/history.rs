@@ -400,6 +400,9 @@ pub struct UnreadCounts {
     pub files: usize,
     /// Unread rows of every other table that holds the athlete's own rows.
     pub others: usize,
+    /// Unread rows of the tables declared `unrefillable`, known when the
+    /// catalogue copy ends, so zero in the salvage that owes it.
+    pub unrefillable: usize,
 }
 
 /// One section lifecycle event.
@@ -1432,6 +1435,7 @@ impl PersistentEngine {
             RideSalvage {
                 carried: originals_owed_a_rebuild(&self.db),
                 lost: Vec::new(),
+                ..RideSalvage::default()
             }
         } else {
             salvage_kept_rides(src, &self.db)
@@ -1461,6 +1465,7 @@ impl PersistentEngine {
                 lifts: unread_under(crate::persistence::tables::Loss::Lifts),
                 files: unread_under(crate::persistence::tables::Loss::Files),
                 others: unread_under(crate::persistence::tables::Loss::Other),
+                unrefillable: 0,
             },
             storage_full: false,
         }

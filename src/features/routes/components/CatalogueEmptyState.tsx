@@ -20,6 +20,7 @@ import {
 import { formatPercent } from '@/shared/format';
 import { EmptyState } from '@/shared/ui';
 import { navigateTo } from '@/shared/app/navigation';
+import { EmptyLibraryState } from '@/shared/app/source/EmptyLibraryState';
 import { openHistoryRange, useHistoryRangeOffered } from '@/shared/app/historyRange';
 import { getPhaseDisplayKey } from '@/features/routes/lib/detectionProgress';
 import { detectionHoldText } from '@/features/routes/lib/detectionHoldText';
@@ -53,6 +54,9 @@ function emptyCopy(
   rangeOffered: boolean
 ): EmptyCopy {
   switch (reason.tag) {
+    case FfiCatalogueEmptyReason_Tags.LibraryEmpty:
+      // Drawn by the shared empty library, before this copy is read.
+      throw new Error('LibraryEmpty is drawn by EmptyLibraryState');
     case FfiCatalogueEmptyReason_Tags.NoGpsActivities:
       return {
         icon: 'map-marker-off-outline',
@@ -123,6 +127,7 @@ export function CatalogueEmptyState({
 }) {
   const { t } = useTranslation();
   const rangeOffered = useHistoryRangeOffered();
+  if (reason.tag === FfiCatalogueEmptyReason_Tags.LibraryEmpty) return <EmptyLibraryState />;
   const copy = emptyCopy(reason, kind, t, rangeOffered);
   return (
     <EmptyState

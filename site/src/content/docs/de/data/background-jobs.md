@@ -3,7 +3,7 @@ title: Hintergrundaufgaben
 description: Was der Bildschirm für Hintergrundaufgaben auflistet, was die Seite einer Aufgabe zeigt und was die Details eines Laufs über sein Ende sagen.
 sidebar:
   order: 1
-translatedFrom: d72c8c94c93093a545cae302b9cd307bf0283775
+translatedFrom: 0f393eeb199c26a410826e7675f0ddeb2b53884f
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -11,6 +11,8 @@ claims:
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
   - says: A job's page shows its progress, what limits it, its errors grouped by reason and its last runs, and opens from the job's row.
     proof: src/features/settings/components/BackgroundJobPage.tsx#BackgroundJobPage
+  - says: A job's page has a Source section that names the service the job gets its data from, or says it works on the phone and asks no service, and says when the weather intervals.icu holds comes with the job's data.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#Source
   - says: The limits section shows the share of the day's requests used, a hold, and the job it waits behind.
     proof: src/features/settings/components/BackgroundJobPage.tsx#Limits
   - says: Each error reason on a job's page opens the activities that failed for it.
@@ -21,6 +23,10 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/job_registry.rs
   - says: A destination that refuses the sign-in, is full or cannot be reached needs you at once, and one that did not answer only after three days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/backup_destinations.rs
+  - says: A waiting backup row says how many copies are still to send, and a failed one names each destination it could not reach.
+    proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#JobRowView
+  - says: The backup's page lists each destination as sent with its time or owed since a date, and Send again retries the copies owed.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#BackupDestinations
   - says: A run's detail shows why it ended, when it started and finished, how long it took, the counts of what it did in the job's own units, what it touched by name, and a row to the job's page.
     proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run lists what it touched in groups, each with its true count, the first fifty and a row for the rest, and each row opens the section change, route, activity or recording it names.
@@ -77,12 +83,15 @@ Zwei Aufgaben unter **{{label backgroundJobs.group.libraryUpkeep}}** haben nur A
 
 Tippst du auf eine Zeile, öffnet sich die Seite dieser Aufgabe. Sie sagt, wofür die Aufgabe da ist, und zeigt dann:
 
+- **{{label backgroundJobs.page.source.intervalsIcu}}**: Der Abschnitt Quelle nennt den Dienst, von dem die Aufgabe ihre Daten holt: intervals.icu, Garmin, der Kartenkachel-Server oder die Orte, die du für Backups gewählt hast. Eine Aufgabe, die keinen Dienst fragt, steht als „{{label backgroundJobs.page.source.thisDevice}}“. Die Synchronisierung, die Messwerte- und Höhen-Downloads und das erneute Abrufen lesen zusätzlich „{{label backgroundJobs.page.source.weather}}“ Das Wetter kommt in den Aktivitätsdaten mit, die intervals.icu schon schickt. Keine Aufgabe fragt es einzeln ab.
 - **{{label backgroundJobs.page.progress}}**: wie viele Aktivitäten von der Gesamtzahl erledigt sind und, solange sie läuft, die Rate und die verbleibende Zeit.
 - **{{label backgroundJobs.page.limits}}**: welchen Anteil der Tagesanfragen an intervals.icu die Aufgabe verbraucht hat und wann er zurückgesetzt wird, eine Sperre, wenn der Server oder das Anfragelimit sie gestoppt hat, und die Aufgabe, hinter der sie wartet.
 - **{{label backgroundJobs.errors.title}}**: was schiefgegangen ist, nach Grund gruppiert und mit einer Anzahl. Tippst du auf einen Grund, öffnen sich die Aktivitäten, bei denen er aufgetreten ist.
 - **{{label backgroundJobs.page.runs}}**: die letzten Läufe, jeweils mit dem Zeitpunkt, was er getan hat, wie er endete und wie lange er dauerte. **{{label backgroundJobs.page.olderRuns}}** holt die Läufe davor dazu.
 
-Der Garmin-Abruf bietet während des Laufs Pause und Lauf abbrechen an. Eine Pause dauert, bis du fortsetzt, und Fortsetzen macht in dem Monat weiter, den der Abruf erreicht hat. Lauf abbrechen beendet den Durchgang und hält nichts zurück. Lehnt Garmin den Schlüssel ab, bietet die Seite einen Link zur Garmin-Seite an, wo der Schlüssel ersetzt wird.
+Der Garmin-Abruf bietet während des Laufs Pause und Lauf abbrechen an. Eine Pause dauert, bis du fortsetzt, und Fortsetzen macht in dem Monat weiter, den der Abruf erreicht hat. Auf der eigenen Seite des Backups listet **{{label backgroundJobs.page.destinations}}** jedes Ziel auf. Eines, das seine Kopie bekommen hat, steht als gesendet, mit der Uhrzeit. Eines, dem noch eine Kopie zusteht, steht als offen seit einem Datum, mit **{{label backgroundJobs.page.sendAgain}}**, das die offenen Kopien erneut sendet. **{{label backgroundJobs.page.backupSettings}}** öffnet die Backup-Einstellungen, in denen du Ziele wählst.
+
+Lauf abbrechen beendet den Durchgang und hält nichts zurück. Lehnt Garmin den Schlüssel ab, bietet die Seite einen Link zur Garmin-Seite an, wo der Schlüssel ersetzt wird.
 
 Was jedes Bedienelement tut:
 

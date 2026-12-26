@@ -179,6 +179,7 @@ function LoginScreenContent() {
     enterFilesMode();
   };
 
+  const recordRow = startRows.find((row) => row.id === 'record');
   const storeRow = startRows.find((row) => row.store !== undefined);
   const handleStoreStart = () => {
     if (!storeRow?.store) return;
@@ -314,19 +315,23 @@ function LoginScreenContent() {
             <SectionTitle level="section" style={styles.startHeading}>
               {t('login.loginHeading')}
             </SectionTitle>
-            <Button
-              testID="login-record-start-button"
-              label={t('login.startRecord')}
-              variant="secondary"
-              onPress={() => handleFilesEntry('/record')}
-              disabled={isLoading || isApiKeyLoading}
-              icon="record-circle-outline"
-            />
-            <View testID="login-compare-record" style={styles.brings}>
-              <Txt role="bodySmall" tone="secondary">
-                {t('login.recordBrings')}
-              </Txt>
-            </View>
+            {recordRow ? (
+              <>
+                <Button
+                  testID="login-record-start-button"
+                  label={t(recordRow.titleKey)}
+                  variant="secondary"
+                  onPress={() => handleFilesEntry('/record')}
+                  disabled={isLoading || isApiKeyLoading}
+                  icon="record-circle-outline"
+                />
+                <View testID="login-compare-record" style={styles.brings}>
+                  <Txt role="bodySmall" tone="secondary">
+                    {t('login.recordBrings')}
+                  </Txt>
+                </View>
+              </>
+            ) : null}
             <OAuthLoginForm onLogin={handleIntervalsStart} isLoading={isLoading} />
             {renderBrings('intervals')}
             {storeRow?.storeKey ? (

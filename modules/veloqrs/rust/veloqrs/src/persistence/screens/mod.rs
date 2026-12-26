@@ -8,6 +8,7 @@
 mod account;
 mod bests;
 mod engine;
+mod full_log;
 mod history;
 mod import;
 mod insights;
@@ -23,6 +24,7 @@ mod zones;
 pub(crate) use account::account_screen_at;
 pub use account::account_screen_data;
 pub(crate) use bests::*;
+pub use full_log::library_log;
 pub use history::*;
 pub(crate) use insights::*;
 pub(crate) use sections::*;

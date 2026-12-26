@@ -71,6 +71,16 @@ describe('the live session link in the top bar', () => {
     expect(textOf(link)).toContain('connectPage.live.setOf');
     root.unmount();
   });
+
+  it('names a warm-up as a warm-up, with no set number', async () => {
+    const live = JSON.parse(JSON.stringify(results['strength.live']));
+    live.focus.current.warmUp = true;
+    const root = await mount(phoneWith(live).wrap(<LiveSessionLink />));
+    const [link] = byId(root, 'topbar-live');
+    expect(textOf(link)).toContain('strength.recorder.warmUp');
+    expect(textOf(link)).not.toContain('connectPage.live.setOf');
+    root.unmount();
+  });
 });
 
 describe('the strength page while a session runs', () => {

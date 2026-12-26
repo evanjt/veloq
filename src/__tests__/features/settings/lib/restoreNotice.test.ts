@@ -102,6 +102,17 @@ it('says that storing activities stopped when the record is in but its activitie
   expect(shownMessage().split('\n')).toEqual(['backup.recordRestored', 'backup.activitiesStopped']);
 });
 
+it('names the rows a newer Veloq wrote that this restore skipped', () => {
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, unknownRows: 14, exportHomeLeftOut: false },
+    t
+  );
+  expect(shownMessage().split('\n')).toEqual([
+    'backup.recordRestored',
+    'backup.unknownRowsNotRestored:{"count":14}',
+  ]);
+});
+
 it('shows the restored line alone when nothing was dropped', () => {
   showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
   expect(shownMessage()).toBe('backup.recordRestored');

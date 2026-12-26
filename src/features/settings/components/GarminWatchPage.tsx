@@ -44,6 +44,12 @@ import { settingsStyles } from './settingsStyles';
 
 const FIELDS = [{ key: 'lift', id: LIFT_FIELD_APP_ID }] as const;
 
+/** One data screen is added per sport, and a hello in a sport's role says it was. */
+const SPORTS = [
+  { key: 'strength', role: 'lift' },
+  { key: 'run', role: 'sections' },
+] as const;
+
 const STAGE_KEYS: Record<FfiWatchStage, keyof TranslationResource['garminWatch']['stage']> = {
   [FfiWatchStage.GarminConnectMissing]: 'garminConnectMissing',
   [FfiWatchStage.GarminConnectNotAnswering]: 'garminConnectNotAnswering',
@@ -317,6 +323,7 @@ export function GarminWatchPage() {
               {(['one', 'two', 'three', 'four'] as const).map((step, index) => (
                 <Txt key={step}>{`${index + 1}. ${t(`garminWatch.steps.${step}`)}`}</Txt>
               ))}
+              <Txt>{t('garminWatch.oncePerSport')}</Txt>
               <Txt>{t('garminWatch.cannotDo')}</Txt>
             </View>
             <View style={styles.steps}>
@@ -347,6 +354,31 @@ export function GarminWatchPage() {
             </RowGroup>
           </View>
         ) : null}
+      </SettingsCard>
+
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('garminWatch.sportsTitle')}
+      </SectionTitle>
+      <SettingsCard>
+        <RowGroup>
+          {SPORTS.map(({ key, role }) => (
+            <Row key={key}>
+              <Txt>{t(`garminWatch.sport.${key}`)}</Txt>
+              <Txt testID={`watch-sport-${key}-state`}>
+                {view.heard[role] ? t('garminWatch.sportDone') : t('garminWatch.sportNotHeard')}
+              </Txt>
+            </Row>
+          ))}
+        </RowGroup>
+        {SPORTS.filter(({ role }) => !view.heard[role]).map(({ key }) => (
+          <View key={key} testID={`watch-steps-${key}`} style={styles.steps}>
+            {(['one', 'two', 'three', 'four'] as const).map((step, index) => (
+              <Txt key={step}>
+                {`${index + 1}. ${t(`garminWatch.sportSteps.${key}.${step}`)}`}
+              </Txt>
+            ))}
+          </View>
+        ))}
       </SettingsCard>
     </View>
   );

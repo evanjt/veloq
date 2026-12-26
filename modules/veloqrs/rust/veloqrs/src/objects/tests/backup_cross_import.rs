@@ -344,6 +344,7 @@ fn a_failure_storing_rides_after_the_record_committed_keeps_the_record() {
         missing_activity_ids: vec![],
         not_restored: 0,
         names_not_restored: 0,
+        unknown_rows: 0,
         export_home_left_out: false,
         wider_scopes: vec![],
     };

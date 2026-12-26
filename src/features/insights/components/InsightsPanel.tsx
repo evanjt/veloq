@@ -1,3 +1,4 @@
+import { EmptyLibraryState } from '@/shared/app/source/EmptyLibraryState';
 import React, { useCallback, useEffect, useRef } from 'react';
 import { ScrollView, StyleSheet, View, type ScrollViewInstance } from 'react-native';
 import { useTranslation } from 'react-i18next';
@@ -18,6 +19,8 @@ import { useScrollToTopOnReselect } from '@/shared/ui/tabReselect';
 
 interface InsightsPanelProps {
   insights: Insight[];
+  /** Nothing is stored and nothing is filling the library, so the empty state is the library's. */
+  libraryEmpty?: boolean | undefined;
   /** The pipeline threw, so the empty list says so instead of the empty-library hint. */
   failed?: boolean | undefined;
   /** Reads the insights again; offered beside the failure message. */
@@ -54,6 +57,7 @@ interface InsightsPanelProps {
 
 export const InsightsPanel = React.memo(function InsightsPanel({
   insights,
+  libraryEmpty,
   failed,
   onRetry,
   hrvWithheldSince,
@@ -180,6 +184,8 @@ export const InsightsPanel = React.memo(function InsightsPanel({
                     onRetry={onRetry}
                   />
                 </View>
+              ) : libraryEmpty ? (
+                <EmptyLibraryState variant="compact" testID="insights-empty" />
               ) : (
                 <EmptyState
                   variant="compact"

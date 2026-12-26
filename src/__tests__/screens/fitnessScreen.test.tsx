@@ -79,6 +79,17 @@ jest.mock('@/shared/debug/renderTimer', () =>
   ])
 );
 
+// What the library's connected sources say fitness is supplied by. Unset until a case says so,
+// which is the engine still answering, and the screen keeps its own page.
+let mockFitnessSupplied: boolean | undefined;
+jest.mock('@/shared/native/useSyncHealth', () => ({
+  ...jest.requireActual('@/shared/native/useSyncHealth'),
+  useLibraryCan: (kind: number) =>
+    kind === require('veloqrs').FfiDataKind.Fitness
+      ? mockFitnessSupplied
+      : jest.requireActual('@/shared/native/useSyncHealth').useLibraryCan(kind),
+}));
+
 jest.mock('@/shared/app/layoutSheet', () => ({
   openLayoutSheet: jest.fn(() => Promise.resolve(false)),
 }));
@@ -1161,5 +1172,110 @@ describe('fitnessFormZones', () => {
       expect(formZoneBands([])).toEqual({});
       expect(formZoneBands([-8, -4])).toEqual({});
     });
+  });
+});
+
+describe('fitnessStartPage', () => {
+  beforeAll(async () => {
+    useVariant('veloqrs', 0);
+    useVariant('@/shared/native/engine', 0);
+    useVariant('@/shared/native/useSyncStatus', 0);
+    useVariant('react-native-iap', 0);
+    useVariant('@/shared/debug/tabSwitchTiming', 0);
+    useVariant('@/shared/debug/renderTimer', 0);
+    useVariant('expo-router', 3);
+    useVariant('react-native-gesture-handler', 0);
+    useVariant('react-native-safe-area-context', 0);
+    useVariant('@/shared/app/TopSafeAreaContext', 0);
+    useVariant('@/shared/ui/withScreenBoundary', 0);
+    useVariant('@/shared/app/useRevealChart', 0);
+    useVariant('@expo/vector-icons/MaterialCommunityIcons', 0);
+    // The engine's own answer, not the stub that says every library has wellness.
+    useVariant('@/features/wellness', 1);
+    useVariant('@/features/stats', 0);
+    useVariant('@/shared/native/useRangeCoverage', 0);
+    useVariant('@/features/fitness/components/sections', 1);
+    useVariant('@/features/fitness/components/BestEffortsHeaderButton', 0);
+    useVariant('react-i18next', 0);
+    useVariant('@/shared/ui', 0);
+    useVariant('@/shared/app', 0);
+    useVariant('@/features/fitness', 0);
+    useVariant('@/features/fitness/hooks/useZoneDistribution', 1);
+    useVariant('@/features/fitness/components', 0);
+    useVariant('@/features/fitness/components/sections/FitnessChartCard', 0);
+    useVariant('@/shared/native/syncRefresh', 0);
+    await initialiseI18n();
+  });
+
+  /**
+   * Scenario: a library with no intervals.icu account and no health store opened the Fitness
+   * tab, which then drew its range bar and one line about where load comes from, the rest of
+   * the screen blank.
+   *
+   * Expected behaviour: such a library opens on Calendar, with all four pages still in the
+   * strip. A library with wellness alone opens on Fitness, and a link that names a page is
+   * taken as it is named.
+   */
+
+  /** The library's sources: no connected source, and a health store or none for wellness. */
+  function mountWith(wellnessAvailable: boolean, fitnessSupplied: boolean) {
+    mockFitnessSupplied = fitnessSupplied;
+    (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue({
+      ...engineFitness,
+      getLibrarySources: () => [],
+      getWellnessDays: jest.fn(() => ({
+        days: [],
+        coverage: RangeCoverage.Loaded,
+        formAsPercent: false,
+        formZoneEdges: [],
+      })),
+      getWellnessSource: jest.fn(() => ({
+        available: wellnessAvailable,
+        kind: undefined,
+        selfReport: false,
+        fitnessHeld: false,
+      })),
+    } as unknown as ReturnType<typeof getEngine>);
+    const client = new QueryClient({ defaultOptions: { queries: { retry: false } } });
+    return render(
+      <QueryClientProvider client={client}>
+        <FitnessScreen />
+      </QueryClientProvider>
+    );
+  }
+
+  beforeEach(() => {
+    jest.clearAllMocks();
+    listeners.clear();
+    mockParams.current = {};
+  });
+
+  afterEach(() => {
+    mockFitnessSupplied = undefined;
+  });
+
+  vaultIt('opens on Calendar when nothing brings fitness or wellness', async () => {
+    await mountWith(false, false);
+
+    expect(await screen.findByTestId('tab-page-calendar')).toBeTruthy();
+    expect(screen.queryByTestId('tab-page-fitness')).toBeNull();
+    for (const place of ['fitness', 'calendar', 'performance', 'trends']) {
+      expect(screen.getByTestId(`tab-${place}`)).toBeTruthy();
+    }
+  });
+
+  vaultIt('opens on Fitness when a health store brings wellness alone', async () => {
+    await mountWith(true, false);
+
+    expect(await screen.findByTestId('tab-page-fitness')).toBeTruthy();
+    expect(screen.queryByTestId('tab-page-calendar')).toBeNull();
+  });
+
+  vaultIt('keeps the page a link names, even for a library with neither', async () => {
+    mockParams.current = { tab: 'fitness' };
+    await mountWith(false, false);
+
+    expect(await screen.findByTestId('tab-page-fitness')).toBeTruthy();
+    expect(screen.queryByTestId('tab-page-calendar')).toBeNull();
   });
 });

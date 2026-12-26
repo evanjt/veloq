@@ -21,6 +21,7 @@ import { useMapSelection } from '@/features/maps/hooks/useMapSelection';
 import type { MapSurfaceRef } from '@/features/maps/components/MapSurface';
 import type { ActivityBoundsItem } from '@/types';
 import { getEngine } from '@/shared/native/engine';
+import { maps } from '@/__tests__/__shared__/veloqrsStub';
 
 jest.mock('@/shared/native/engine', () => ({
   getEngine: jest.fn(),
@@ -159,12 +160,16 @@ describe('a regional tap on an activity', () => {
   const EMPTY: GeoJSON.FeatureCollection = { type: 'FeatureCollection', features: [] };
 
   async function mountRegional(activities: ActivityBoundsItem[]) {
+    (maps.getMapActivity as jest.Mock).mockImplementation((id: string) => {
+      const a = activities.find((item) => item.id === id);
+      return a && { activityId: a.id, sportType: a.type, isVirtual: false, ...a };
+    });
     const surface = { fitBounds: jest.fn(), setCamera: jest.fn() } as unknown as MapSurfaceRef;
     return renderHook(() => {
       const held = useMapSelection();
       const { selected } = held;
       const handlers = useMapHandlers({
-        activities,
+        keptBounds: null,
         selected,
         select: held.select,
         dropSelection: held.dropSelection,

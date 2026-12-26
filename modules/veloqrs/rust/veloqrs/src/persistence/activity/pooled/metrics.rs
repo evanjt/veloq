@@ -142,6 +142,19 @@ pub(crate) fn activities_missing_time_streams(
         .collect()
 }
 
+/// The time streams a screen can wait for: the missing ones that a fetch
+/// upstream can fill. A ride no connected intervals.icu holder names is never
+/// asked for, so its stream never lands and a wait on it would end only at its
+/// deadline. One upstream links later is owed again on the next read.
+pub(crate) fn time_streams_owed_upstream(
+    conn: &Connection,
+    activity_ids: &[String],
+) -> Vec<String> {
+    let mut owed = activities_missing_time_streams(conn, activity_ids);
+    owed.retain(|id| crate::persistence::ride_sources::named_upstream(conn, id).is_some());
+    owed
+}
+
 /// The newest activity by date, with the fields the widget snapshot draws.
 ///
 /// Every metrics row counts, whether or not an activity row exists for it,

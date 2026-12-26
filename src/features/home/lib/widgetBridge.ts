@@ -7,6 +7,7 @@
  * in tests, and every entry point here then does nothing.
  */
 import { requireOptionalNativeModule } from 'expo';
+import { AppState } from 'react-native';
 
 import { i18n } from '@/i18n';
 import { getIsMetric } from '@/shared/app/UnitPreferenceStore';
@@ -69,25 +70,37 @@ export function updateWidgetSnapshot(now?: Date): void {
 
 let scheduledWrite: Cancel | null = null;
 
+/** A foreground settle that nothing else writes for is redrawn after this long. */
+const FOREGROUND_WRITE_DELAY_MS = 10 * 60 * 1000;
+
 /**
- * Refresh the widget once the JS thread is idle, for a caller in the foreground.
- *
- * The refresh reads the insights bundle, ranks it and composes the snapshot,
- * tens of milliseconds of engine work in one task, and the callers that ask for
- * it are the moments every screen is refreshing too. Asks that arrive before
- * the write runs share it, since it reads the engine as it is when it runs.
- * Nothing cancels it but a write that supersedes it: the caller may be gone by
- * then, and the home screen still wants the numbers.
- *
- * Backgrounding and the headless push task call `updateWidgetSnapshot` instead,
- * because the process may be frozen before the thread idles.
+ * Ask for a widget refresh from the foreground. It composes nothing now: the
+ * refresh reads the insights bundle, ranks it and composes the snapshot, tens
+ * of milliseconds of engine work, and the callers that ask are the moments every
+ * screen is refreshing too. Backgrounding writes the settled figures through
+ * `updateWidgetSnapshot`, and a long idle in the foreground writes them once
+ * the thread is free. Asks share one write, and nothing cancels it but a write
+ * that supersedes it: the caller may be gone by then. Already in the
+ * background, the write is made at once, since the process may freeze first.
  */
 export function scheduleWidgetSnapshot(): void {
-  if (!VeloqWidget || scheduledWrite) return;
-  scheduledWrite = runWhenIdle(() => {
-    scheduledWrite = null;
+  if (!VeloqWidget) return;
+  if (AppState.currentState === 'background') {
     updateWidgetSnapshot();
-  });
+    return;
+  }
+  if (scheduledWrite) return;
+  let cancelIdle: Cancel | null = null;
+  const timer = setTimeout(() => {
+    cancelIdle = runWhenIdle(() => {
+      scheduledWrite = null;
+      updateWidgetSnapshot();
+    });
+  }, FOREGROUND_WRITE_DELAY_MS);
+  scheduledWrite = () => {
+    clearTimeout(timer);
+    cancelIdle?.();
+  };
 }
 
 function cancelScheduledWrite(): void {

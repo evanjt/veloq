@@ -317,6 +317,7 @@
     "noMatchedSections": "Geen overeenkomende secties",
     "noMatchedSectionsDescription": "Secties die overeenkomen met deze activiteit verschijnen hier",
     "noRouteMatch": "Nog geen route-overeenkomst",
+    "noRouteMatchDescriptionLocal": "Voltooi deze route nog een paar keer om je prestaties te volgen.",
     "noRouteMatchDescription": "Voltooi deze route nog een paar keer om je prestaties te volgen, of breid je tijdlijn uit in Instellingen om oudere activiteiten mee te nemen.",
     "tabs": {
       "charts": "Grafieken",
@@ -735,6 +736,8 @@
     "namesNotRestored_other": "{{count}} routenamen zijn niet hersteld, omdat hun routes zijn samengevoegd met andere.",
     "historyNotRestored_one": "De geschiedenis van {{count}} sectie die niet meer bestaat, is in het back-upbestand bewaard en niet hersteld.",
     "historyNotRestored_other": "De geschiedenis van {{count}} secties die niet meer bestaan, is in het back-upbestand bewaard en niet hersteld.",
+    "unknownRowsNotRestored_one": "{{count}} item uit een nieuwere versie van Veloq is niet hersteld. Werk Veloq bij en herstel daarna opnieuw.",
+    "unknownRowsNotRestored_other": "{{count}} items uit een nieuwere versie van Veloq zijn niet hersteld. Werk Veloq bij en herstel daarna opnieuw.",
     "itemsNotRead_one": "{{count}} item in het bestand kon niet worden gelezen en is niet hersteld.",
     "itemsNotRead_other": "{{count}} items in het bestand konden niet worden gelezen en zijn niet hersteld.",
     "activitiesStopped": "Namen en instellingen zijn hersteld, maar het opslaan van de activiteiten stopte halverwege. Importeer hetzelfde bestand opnieuw om verder te gaan.",
@@ -1115,6 +1118,8 @@
         "files_other": "{{count}} bewaarde originele bestanden",
         "others_one": "{{count}} ander opgeslagen item",
         "others_other": "{{count}} andere opgeslagen items",
+        "unrefillable_one": "{{count}} dag of plan uit bestanden die geen synchronisatie terugbrengt",
+        "unrefillable_other": "{{count}} dag of plan uit bestanden die geen synchronisatie terugbrengt",
         "settings": "je export- en back-upkeuzes"
       }
     }
@@ -3823,6 +3828,7 @@
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
       "restNext": "Rust · Hierna: {{exercise}}, set {{n}}",
+      "restNextWarmUp": "Rust · Hierna: {{exercise}}, warming-up",
       "restOver": "Rust voorbij",
       "allDone": "Alle sets klaar",
       "totals": "{{sets}} · {{volume}}",
@@ -4470,7 +4476,66 @@
     "headlineRunning_one": "{{count}} bezig",
     "headlineRunning_other": "{{count}} bezig",
     "headlineWaiting_one": "{{count}} wachtend",
-    "headlineWaiting_other": "{{count}} wachtend"
+    "headlineWaiting_other": "{{count}} wachtend",
+    "log": {
+      "title": "Volledig logboek",
+      "open": "Volledig logboek",
+      "openJob": "Deze taak in het volledige logboek",
+      "everyJob": "Alle taken tonen",
+      "filter": {
+        "all": "Alles",
+        "sections": "Secties",
+        "routes": "Routes",
+        "activities": "Activiteiten",
+        "downloads": "Downloads",
+        "backups": "Back-ups",
+        "problems": "Problemen"
+      },
+      "showQuiet": "Tonen wat niets veranderde",
+      "showOlder": "Oudere items tonen",
+      "empty": "Nog niets gelogd",
+      "begins": "Het logboek begint op {{date}}.",
+      "restoreStartsAgain": "Een teruggezette back-up laat het opnieuw beginnen.",
+      "source": {
+        "section": "Sectie",
+        "route": "Route",
+        "activity": "Activiteit",
+        "remoteWrite": "Wijziging vanuit een gekoppelde browser",
+        "push": "Melding van nieuwe activiteit",
+        "garminCheck": "Garmin-controle",
+        "rebuild": "Bibliotheekbestand opnieuw opgebouwd"
+      },
+      "event": {
+        "upgrade": "App bijgewerkt",
+        "restore": "Back-up teruggezet",
+        "clear": "Afgeleide gegevens gewist",
+        "unknown": "Bibliotheek gewijzigd"
+      },
+      "upgradeDetail": "Bibliotheek van versie {{from}} naar {{to}} gebracht",
+      "change": {
+        "new": "Nieuw",
+        "changed": "Gewijzigd",
+        "renamed": "Hernoemd",
+        "retired": "Opgeheven",
+        "removed": "Verwijderd",
+        "returned": "Weer terug"
+      },
+      "nameAndMore_one": "{{name}} en nog {{count}}",
+      "nameAndMore_other": "{{name}} en nog {{count}}",
+      "cause": {
+        "launch": "bij het openen van de app",
+        "foreground": "bij terugkeer in de app",
+        "pull": "op je verzoek",
+        "navigation": "voor een geopende pagina",
+        "schedule": "uit zichzelf"
+      },
+      "pushPosted": "Gemeld",
+      "pushQuiet": "Niets gemeld",
+      "garminNew_one": "{{count}} nieuwe activiteit",
+      "garminNew_other": "{{count}} nieuwe activiteiten",
+      "nothingNew": "Niets nieuws",
+      "failed": "Mislukt"
+    }
   },
   "summaryCardPeriod": {
     "hint": "Wisselt de periode"
@@ -4746,6 +4811,10 @@
     "gradeAdjusted": {
       "title": "Hellingsgecorrigeerd",
       "blurb": "Beide richtingen van een hardloopsectie of -route in één grafiek, als het tempo op vlak terrein dat evenveel energie zou kosten. Een proef: op hellingen kunnen de cijfers er flink naast zitten."
+    },
+    "usbWatch": {
+      "title": "Horloge lezen via USB",
+      "blurb": "Leest activiteiten van een horloge dat op de telefoon is aangesloten, ook als Veloq gesloten is. Alleen lezen: er wordt niets naar het horloge geschreven. Alleen Android. Wordt beproefd."
     }
   },
   "remoteLink": {
@@ -9234,13 +9303,9 @@
   },
   "weekPlan": {
     "title": "Weekplan",
-    "add": "Toevoegen",
     "fill": "Vullen vanuit een andere week",
-    "empty": "Niets gepland deze week",
     "anyDay": "Elke dag",
     "source": "intervals.icu",
-    "moved": "{{text}} verplaatst naar {{day}}",
-    "moveOneDay": "{{text}} een dag opschuiven",
     "own": "Je plan",
     "added": "Toegevoegd aan het weekplan",
     "saved": "{{text}} opgeslagen",
@@ -9264,7 +9329,12 @@
     "fillFromActivities": "Activiteiten van {{from}} tot {{to}}, omdat die week geen lijst had",
     "fillEmpty": "Niets toe te voegen uit die week",
     "notSaved": "Het weekplan kon niet worden gewijzigd",
-    "weekFull": "Het weekplan is vol. Verwijder eerst een regel."
+    "weekFull": "Het weekplan is vol. Verwijder eerst een regel.",
+    "copy": "Een week kopiëren",
+    "thisWeek": "Deze week",
+    "range": "{{from}} tot {{to}}",
+    "previousWeek": "Vorige week",
+    "addTo": "Toevoegen aan {{day}}"
   },
   "garminWatch": {
     "title": "Garmin-horloge",

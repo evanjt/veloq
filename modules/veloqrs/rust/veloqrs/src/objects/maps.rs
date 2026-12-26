@@ -95,6 +95,16 @@ impl MapManager {
             })
     }
 
+    /// One activity the map draws, by id, for a tap, a link or a search choice.
+    /// `None` while it is unknown or has no stored track.
+    fn get_activity(
+        &self,
+        activity_id: String,
+    ) -> Result<Option<crate::persistence::MapActivityComplete>, VeloqError> {
+        with_reader(|conn| crate::persistence::screens::pooled::map_activity(conn, &activity_id))?
+            .map_err(VeloqError::from)
+    }
+
     fn get_all_signatures(&self) -> Result<Vec<crate::ffi_types::FfiMapSignature>, VeloqError> {
         with_reader(crate::persistence::activities::pooled::all_map_signatures)
     }
@@ -207,7 +217,15 @@ mod tests {
             .unwrap();
         assert_eq!(screen.activity_count, 1);
         assert_eq!(screen.available_sport_types, vec!["Ride"]);
-        assert_eq!(screen.activities.len(), 1);
+        // The read answers the count, the bounds and a capped result list, no list of
+        // every kept activity; one activity is read by its id.
+        assert_eq!(screen.kept_count, 1);
+        assert_eq!(screen.results.len(), 1);
+        let kept = screen.kept_bounds.expect("the kept activity's bounds");
+        assert!((kept.min_lat - 46.2).abs() < 1e-9 && (kept.max_lat - 46.207).abs() < 1e-9);
+        let one = maps.get_activity("a1".into()).unwrap().expect("a1 is on the map");
+        assert_eq!((one.activity_id.as_str(), one.sport_type.as_str()), ("a1", "Ride"));
+        assert!(maps.get_activity("missing".into()).unwrap().is_none());
         let outside = maps
             .get_screen_data(
                 crate::FfiMapFilter {
@@ -227,7 +245,8 @@ mod tests {
             outside.activity_count, 1,
             "the total is the library, not the window"
         );
-        assert!(outside.activities.is_empty());
+        assert_eq!(outside.kept_count, 0);
+        assert!(outside.results.is_empty() && outside.kept_bounds.is_none());
     }
 
     /// Two places ridden four times each, a section on each place, so the map

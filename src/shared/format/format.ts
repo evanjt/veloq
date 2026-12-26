@@ -820,6 +820,11 @@ export function formatShortDate(date: Date | string, reference: Date = new Date(
   return formatShortDateIn(date, getIntlLocale(), reference);
 }
 
+/** The weekday name of a day, such as "Wednesday", or "Wed" when short. */
+export function formatWeekdayName(date: Date | string, style: 'long' | 'short' = 'long'): string {
+  return formatDateIn(asDay(date), { weekday: style }, getIntlLocale());
+}
+
 /**
  * Format date with weekday (e.g., "Fri, Jan 2")
  */

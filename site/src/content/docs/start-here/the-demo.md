@@ -26,7 +26,7 @@ It is a way to see the app. It uses no account and talks to no provider. It neve
 
 It is not a sandbox for your own data. If you already have a library with real activities on the phone, starting the demo asks first, since it replaces that library. Say no, and nothing changes.
 
-While it runs, a **{{label demo.banner}}** banner marks it, with a **{{label demo.signIn}}** button for when you are ready.
+While it runs, a **{{label demo.banner}}** banner marks it, with a **{{label settings.leaveDemo}}** button for when you are ready.
 
 ## Leaving
 

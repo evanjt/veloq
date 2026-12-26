@@ -58,7 +58,7 @@ export function DemoBanner() {
       title={t('demo.banner', { defaultValue: 'Demo mode' })}
       actions={[
         {
-          label: t('demo.signIn', { defaultValue: 'Sign in' }),
+          label: t('settings.leaveDemo'),
           onPress: handlePress,
           testID: 'demo-mode-sign-in',
         },

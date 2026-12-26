@@ -13,9 +13,16 @@ pub struct FfiMapScreenData {
     pub available_sport_types: Vec<String>,
     /// Mapped activities by display group in the date window before filters
     pub category_counts: Vec<FfiMapCategoryCount>,
-    /// Activities inside the requested window that pass the sport, distance band
-    /// and name filters
-    pub activities: Vec<crate::persistence::MapActivityComplete>,
+    /// How many activities inside the requested window pass the sport, distance
+    /// band and name filters.
+    /// Unit: count.
+    pub kept_count: u32,
+    /// The box around every kept activity, for fit all; `None` while none is kept.
+    #[serde(with = "crate::remote::bounds::option")]
+    pub kept_bounds: Option<crate::Bounds>,
+    /// The newest kept activities, at most `MAP_RESULT_LIMIT`: the list a name
+    /// search shows. One activity beyond them is read by its id.
+    pub results: Vec<crate::persistence::MapActivityComplete>,
     /// Routes the map can draw: groups of at least two activities with a
     /// stored line. Zero while the route-line layer is stale.
     /// Unit: count.
@@ -29,22 +36,22 @@ pub struct FfiMapScreenData {
     /// The section overlay, present only while the layer is requested
     pub sections: Option<FfiMapSectionLayer>,
     /// Why the map draws no activity, from the date window's own counts.
-    /// `None` while `activities` holds one.
+    /// `None` while the filters keep one.
     pub empty_reason: Option<FfiMapEmptyReason>,
     /// The window's activities with no stored track that pass the same sport,
-    /// distance and name filters as `activities`, so the two together are
+    /// distance and name filters as the kept set, so the two together are
     /// every activity in the period the filters keep.
     pub unmapped: FfiMapUnmapped,
-    /// Names the activities `activities` keeps in the heatmap's tile source,
+    /// Names the activities the filters keep in the heatmap's tile source,
     /// so a filter draws its own heat. `None` while the filter keeps every
     /// activity the heatmap draws: the whole library's tiles are the answer.
     /// Two filters keeping the same activities share a token.
     pub heatmap_token: Option<String>,
     /// The key the page asks `veloq-geo/activity-marks/<key>` under for the
-    /// marks of `activities`, one point per activity at its start. A read that
+    /// marks of the kept set, one point per activity at its start. A read that
     /// keeps what the last one kept answers the same key.
     pub marks_key: String,
-    /// Where the map opens over `activities`; `None` while there are none.
+    /// Where the map opens over the kept set; `None` while there are none.
     pub opening_frame: Option<FfiMapOpeningFrame>,
 }
 
@@ -127,6 +134,9 @@ pub struct FfiGivenUpTracks {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
 pub enum FfiMapEmptyReason {
+    /// The library holds no activity at all and nothing is filling it, so no
+    /// period, filter or GPS cause applies.
+    LibraryEmpty,
     /// No activity falls inside the date window.
     NoActivities,
     /// The window holds tracks and the sport, distance or name filters leave

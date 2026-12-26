@@ -150,6 +150,16 @@ const GROUPS: [(FfiJobGroup, &[BackgroundJob]); 5] = [
     ),
 ];
 
+/// The jobs listed under `group`, in listed order.
+pub(crate) fn jobs_of(group: FfiJobGroup) -> &'static [BackgroundJob] {
+    for (listed, jobs) in GROUPS {
+        if listed == group {
+            return jobs;
+        }
+    }
+    &[]
+}
+
 /// Where a job sits within its group: running, then waiting, then the rest.
 fn state_rank(state: FfiJobState) -> u8 {
     match state {
@@ -505,6 +515,8 @@ pub(crate) struct LiveJobs {
     pub(crate) new_ground: bool,
     pub(crate) offline_map: bool,
     pub(crate) route_grouping: bool,
+    /// An owed regroup waits behind the cutover rather than running.
+    pub(crate) regroup_waits: bool,
     /// The bulk export's counts while it runs.
     pub(crate) gpx_export: Option<Counted>,
     /// What holds the elevation and stream downloads, and until when.
@@ -521,6 +533,9 @@ pub(crate) struct LiveJobs {
     /// The slower pace of an upgrade's catch-up holds, so the athlete can ask
     /// for the faster one.
     pub(crate) catch_up_offered: bool,
+    /// The faster pace is on while an upgrade day is stored, so the athlete
+    /// can return to the slower one.
+    pub(crate) slower_pace_offered: bool,
     /// The moment this snapshot was read, in epoch milliseconds.
     pub(crate) now_ms: i64,
     /// When each running job started and the activity it has in hand.
@@ -572,6 +587,7 @@ impl LiveJobs {
             new_ground: false,
             offline_map: false,
             route_grouping: false,
+            regroup_waits: false,
             gpx_export: None,
             hold: None,
             originals_hold: None,
@@ -580,6 +596,7 @@ impl LiveJobs {
             daily_limit: None,
             originals_limit: None,
             catch_up_offered: false,
+            slower_pace_offered: false,
             now_ms: 0,
             marks: Vec::new(),
         }
@@ -682,6 +699,11 @@ impl LiveJobs {
             new_ground: crate::persistence::new_ground::running(),
             offline_map: crate::basemap::ground_pass_running(),
             route_grouping: crate::persistence::regroup::any_regroup_in_flight(),
+            regroup_waits: crate::persistence::empty_reason::regroup_hold(
+                conn,
+                crate::persistence::groups_dirty_for_readers(),
+            )
+            .is_some(),
             gpx_export: crate::objects::bulk_export_now()
                 .map(|(done, total)| Counted { done, total }),
             hold: crate::net::resume::downloads_hold(),
@@ -691,6 +713,7 @@ impl LiveJobs {
             daily_limit: crate::net::governor::daily_limit(),
             originals_limit: crate::net::governor::originals_daily_limit(),
             catch_up_offered: crate::net::governor::catch_up_pace_holds(),
+            slower_pace_offered: crate::net::governor::catch_up_slower_offered(),
         }
     }
 }
@@ -925,7 +948,7 @@ impl OwedWork {
     }
 }
 
-fn import_in_flight(snapshot: &crate::net::import::Snapshot) -> bool {
+pub(crate) fn import_in_flight(snapshot: &crate::net::import::Snapshot) -> bool {
     use crate::net::import::State;
     matches!(snapshot.state, State::Running | State::Scanning)
 }
@@ -1522,6 +1545,17 @@ fn offline_map(f: &Facts<'_>) -> Status {
 fn route_grouping(f: &Facts<'_>) -> Status {
     if f.live.route_grouping {
         return Status::running(Counted::default(), 0);
+    }
+    if f.live.regroup_waits {
+        return Status::waiting(
+            1,
+            (
+                FfiJobWait::AnotherJob {
+                    job: BackgroundJob::Cutover,
+                },
+                None,
+            ),
+        );
     }
     f.resting(0)
 }

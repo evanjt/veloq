@@ -260,7 +260,7 @@ fn the_map_reads_marks_are_its_kept_activities_at_their_starts() {
     store_kept("ride-2", "Ride", 0.3, 1_700_600_000);
 
     let filtered = map_read(vec![veloqrs::FfiSportFamily::Run]);
-    assert_eq!(filtered.activities.len(), 3);
+    assert_eq!(filtered.kept_count, 3);
     assert!(
         !filtered.marks_key.starts_with("all-"),
         "{}",
@@ -269,7 +269,7 @@ fn the_map_reads_marks_are_its_kept_activities_at_their_starts() {
 
     let features = marks(&filtered.marks_key);
     assert_eq!(features.len(), 3);
-    for kept in &filtered.activities {
+    for kept in &filtered.results {
         let feature = features
             .iter()
             .find(|f| f["properties"]["id"] == kept.activity_id.as_str())

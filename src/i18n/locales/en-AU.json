@@ -10,6 +10,7 @@
     "noMatchedSections": "No matched sections yet",
     "noMatchedSectionsDescription": "Sections matching this activity will rock up here",
     "noRouteMatch": "No route match just yet",
+    "noRouteMatchDescriptionLocal": "Do this route a few more times and we'll start tracking how you go.",
     "noRouteMatchDescription": "Do this route a few more times and we'll start tracking how you go, or reach back further in Settings to bring in older activities."
   },
   "activitySummary": {

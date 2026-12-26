@@ -30,6 +30,10 @@
 //       compares the manifest's permissions, components and debuggable and
 //       backup flags with `config/release-surface.json` and exits 1 naming each
 //       line added or gone (`scripts/lib/release-surface.js`)
+//   node scripts/build-record.js usb-calls <apk|aab> [--mapping FILE]
+//       refuses any call to a USB transfer method or `android.mtp` outside the one
+//       transport class, read from the built dex, and allows the class through the
+//       name an R8 mapping file gives it (`scripts/lib/dex-usb-calls.js`)
 //   node scripts/build-record.js ios-surface <ipa|app> [--list FILE]
 //       the same for the entitlements of the app and each extension, the
 //       background modes, URL schemes and purpose strings, against
@@ -57,6 +61,7 @@ const { artifactIdentity, selectedIdentityProblems } = require('./lib/artifact-i
 const { BuildRecordError, apkFacts, verifyRecord, writeRecord } = require('./lib/build-record.js');
 const { artifactSurface, surfaceProblems } = require('./lib/release-surface.js');
 const ios = require('./lib/build-record-ios.js');
+const { artifactUsbProblems } = require('./lib/dex-usb-calls.js');
 const iosSurface = require('./lib/ios-surface.js');
 const { sourceIdentity } = require('./lib/build-stamp.js');
 
@@ -263,6 +268,25 @@ function checkSurface(argv) {
   return problems.length ? 1 : 0;
 }
 
+/** `usb-calls <apk|aab> [--mapping FILE]`: the dex against the one class that may move bytes over USB. */
+function checkUsbCalls(argv) {
+  const [, file, ...rest] = argv;
+  let mapping = null;
+  for (let i = 0; i < rest.length; i += 2) {
+    if (rest[i] !== '--mapping' || rest[i + 1] === undefined) {
+      throw new BuildRecordError(`unknown argument ${rest[i]}`);
+    }
+    mapping = path.resolve(rest[i + 1]);
+  }
+  if (!file)
+    throw new BuildRecordError('usage: build-record.js usb-calls <apk|aab> [--mapping FILE]');
+  const problems = artifactUsbProblems(path.resolve(file), mapping);
+  for (const problem of problems) console.error(`build-record: ${path.basename(file)}: ${problem}`);
+  if (!problems.length)
+    console.log(`build-record: ${path.basename(file)} calls USB transfers from one class only`);
+  return problems.length ? 1 : 0;
+}
+
 /** `ios-surface <ipa|app> [--list FILE]` */
 function checkIosSurface(argv) {
   const [, file, ...rest] = argv;
@@ -305,6 +329,7 @@ function main(argv = process.argv.slice(2), env = process.env) {
   const command = argv[0];
   if (command === 'identity') return checkIdentity(argv);
   if (command === 'surface') return checkSurface(argv);
+  if (command === 'usb-calls') return checkUsbCalls(argv);
   if (command === 'ios-surface') return checkIosSurface(argv);
   if (command === 'signer') return checkSigner(argv);
   if (command === 'snapshot') {

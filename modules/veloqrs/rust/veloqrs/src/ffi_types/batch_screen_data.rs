@@ -723,6 +723,9 @@ pub struct FfiRoutesScreenData {
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase", rename_all_fields = "camelCase")]
 pub enum FfiCatalogueEmptyReason {
+    /// The library holds no activity at all and nothing is filling it, so no
+    /// GPS or detection cause applies.
+    LibraryEmpty,
     /// No stored activity in the synced range has a GPS track, so detection
     /// has nothing to compare: trainer, pool or strength sessions only.
     NoGpsActivities,

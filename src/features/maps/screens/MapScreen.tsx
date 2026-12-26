@@ -106,8 +106,6 @@ import { Txt } from '@/shared/ui/Txt';
 // useEngineMapActivities memo key on every render and re-run the read.
 const ALL_TIME_END = new Date('2099-12-31');
 
-const MAX_SEARCH_RESULTS = 5;
-
 /** The sliders' filters, which the map reads together once a handle is released. */
 interface MapSliderFilter {
   range: FeedRange | null;
@@ -312,7 +310,9 @@ function MapScreenContent({
   );
 
   const {
-    activities: displayActivities,
+    keptCount,
+    keptBounds,
+    results: searchResults,
     availableTypes,
     categoryCounts,
     totalCount,
@@ -367,7 +367,7 @@ function MapScreenContent({
   const mapStatus = mapStatusLine(
     {
       totalCount,
-      mapped: displayActivities.length,
+      mapped: keptCount,
       unmapped,
       dateRange: dateRangeLabel,
     },
@@ -413,7 +413,7 @@ function MapScreenContent({
     setFocusActivityId(id);
   };
 
-  const results = resultsOpen ? displayActivities.slice(0, MAX_SEARCH_RESULTS) : [];
+  const results = resultsOpen ? searchResults : [];
 
   // The lowered sheet shows the sport chips and the period, so it names the distance and the
   // duration and the typed name it hides.
@@ -543,7 +543,8 @@ function MapScreenContent({
                 useSectionPreview={useSectionPreview}
                 useActivityPreview={useActivityPreview}
                 useJobsMark={useJobsMark}
-                activities={displayActivities}
+                activityCount={keptCount}
+                keptBounds={keptBounds}
                 marksKey={marksKey}
                 openingFrame={openingFrame}
                 heatmapToken={heatmapToken}

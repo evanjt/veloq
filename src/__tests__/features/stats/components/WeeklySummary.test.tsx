@@ -10,6 +10,7 @@ import {
   type TrainingCardsRead,
 } from '@/features/stats/hooks/useEngineStats';
 import { changeLanguage, initialiseI18n } from '@/i18n';
+import { ABSENT } from '@/shared/format/absent';
 import { formatLoad } from '@/shared/format/format';
 import { getEngine } from '@/shared/native/engine';
 import {
@@ -236,6 +237,32 @@ describe('WeeklySummary', () => {
 
       await waitFor(() => expect(view.getByTestId('weekly-summary-tss-delta')).toBeTruthy());
       expect(view.queryByTestId('weekly-summary-tss-caption')).toBeNull();
+    });
+
+    /**
+     * Scenario: all three of this week's activities came from a source with no load, so the
+     * week's total was zero and the card drew "Load 0", a figure the athlete could read as a
+     * week with no load at all.
+     *
+     * Expected behaviour: the load figure is left blank, and the caption still says how many
+     * activities have no recorded load. A week with one load among them shows its total.
+     */
+    vaultIt('leaves the load blank for a week whose activities all lack a load', async () => {
+      useEngine(
+        engineWith({
+          currentStats: stats(3, 0, 3),
+          previousStats: stats(5, 300, 0),
+        })
+      );
+
+      const view = await renderSummary();
+
+      await waitFor(() => expect(view.getByTestId('weekly-summary-tss')).toBeTruthy());
+      expect(view.getByTestId('weekly-summary-tss')).toHaveTextContent(ABSENT, { exact: false });
+      expect(view.queryByText(formatLoad(0), { exact: true })).toBeNull();
+      expect(view.getByTestId('weekly-summary-tss-caption')).toHaveTextContent(
+        '3 without a recorded load'
+      );
     });
 
     it('draws no such line while the period is not downloaded', async () => {

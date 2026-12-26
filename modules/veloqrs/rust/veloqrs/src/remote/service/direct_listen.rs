@@ -154,7 +154,7 @@ pub fn direct_listen_on(
     };
     let first = bound.first().copied();
     sync_names(&bound);
-    super::protocol::set_direct_addresses(bound);
+    super::super::protocol::set_direct_addresses(bound);
     if !IN_FRONT.load(Ordering::Acquire) {
         // The app left the foreground while the sockets were being opened.
         close_direct(Some(DisconnectReason::Background));
@@ -202,7 +202,7 @@ pub(super) fn sync_names(bound: &[SocketAddr]) {
     if cfg!(target_vendor = "apple") {
         return;
     }
-    let interfaces = super::local_name::interfaces_of(bound);
+    let interfaces = super::super::local_name::interfaces_of(bound);
     {
         let mut names = NAMES.lock_recover();
         let current = names
@@ -219,7 +219,7 @@ pub(super) fn sync_names(bound: &[SocketAddr]) {
             let links = Arc::new(EngineLinks {
                 phone: pairing::fingerprint_of(&cert.certificate),
             });
-            *names = Responder::open(super::local_name::wanted_port(), interfaces, links).ok();
+            *names = Responder::open(super::super::local_name::wanted_port(), interfaces, links).ok();
         }
     }
     announce_pairing();
@@ -309,7 +309,7 @@ pub fn direct_names() -> Vec<(String, IpAddr)> {
 pub(super) fn close_direct(reason: Option<DisconnectReason>) {
     NAMES.lock_recover().take();
     let held = std::mem::take(&mut *DIRECT.lock_recover());
-    super::protocol::set_direct_addresses(Vec::new());
+    super::super::protocol::set_direct_addresses(Vec::new());
     for listener in held {
         match reason {
             Some(reason) => listener.close(reason),

@@ -87,6 +87,8 @@ On Android, a Garmin watch running Veloq's data field follows the workout with y
 
 Started the next workout on the watch while the last one sat on its review? No harm done. Veloq saves the stopped workout under its usual name, with every set you ticked, and the new one carries on. A stopped workout with no set ticked is put aside rather than saved.
 
+The Veloq screen is added once for each sport, because a watch keeps data screens per activity. Install the field from Garmin Connect, then for each sport open that activity's settings on the watch, choose Data Screens, add a screen and set one of its fields to the Veloq field. Do it for Strength, then again for Run. Scroll to the screen: it reads Veloq, then your plan or your sections. The Garmin watch page in Veloq marks a sport as set up once the screen has said hello in it, and shows the steps for the others. To remove an old copy, delete the extra screen from that activity's Data Screens. Menu names differ a little between models, so check them against your watch's manual.
+
 To keep hearing the watch with the phone locked, Android needs Veloq to have nearby devices. Say no and the watch still follows while Veloq is on screen.
 
 Rest is off until you turn it on. Choose a default under **{{label recording.settings}}**, or set it for one exercise. When a rest ends you get a notification with the next set, on Android and iPhone, so you can leave the screen. On Android a notification can arrive late, because Veloq does not ask for exact alarms.

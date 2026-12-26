@@ -477,6 +477,7 @@ function focusOf(next: FfiLiveStrengthSession | null | undefined): FfiFocusState
           displayWeight: found.displayWeight,
           durationSecs: found.durationSecs,
           weightUnit: 0,
+          warmUp: found.warmUp,
         }
       : undefined,
     restStartedAt: resting ? next!.restStartedAt : undefined,
@@ -786,6 +787,27 @@ describe('the start screen', () => {
 describe('the session screen', () => {
   beforeEach(() => {
     strength.getLiveStrengthSession.mockReturnValue(BENCH_AND_ROW);
+  });
+
+  it('makes a tapped set number or exercise title the one in hand, marked selected', () => {
+    const three = session([
+      exercise('Bench Press', [set(10, 40), set(10, 40)]),
+      exercise('Bent Over Row', [set(12, 30), set(12, 30)]),
+    ]);
+    strength.getLiveStrengthSession.mockReturnValue(three);
+    renderRecorder();
+    answerNextEditWith(three);
+    answerNextEditWith(three);
+
+    fireEvent.press(screen.getByTestId('strength-set-1-1-chip'));
+    fireEvent.press(screen.getByTestId('strength-exercise-1-title'));
+
+    expect(editsSent()).toEqual([
+      { kind: 'Focus', exercise: 1, set: 1 },
+      { kind: 'Focus', exercise: 1, set: 0 },
+    ]);
+    expect(screen.getByTestId('strength-set-0-0').props.accessibilityState.selected).toBe(true);
+    expect(screen.getByTestId('strength-set-0-1').props.accessibilityState.selected).toBe(false);
   });
 
   it('adds a copy of a set below it when plus is tapped', () => {
@@ -1634,6 +1656,25 @@ describe('the now bar', () => {
     expect(mockConfirm).not.toHaveBeenCalled();
     expect(editsSent()).toEqual([{ kind: 'Stop' }]);
     expect(screen.getByTestId('strength-review-save')).toBeTruthy();
+  });
+
+  it('the bar names a warm-up as a warm-up, in the set caption and the rest caption', () => {
+    const warm = { ...set(10, 20), warmUp: true };
+    const lift = [exercise('Bench Press', [warm, set(8, 40)])];
+    strength.getLiveStrengthSession.mockReturnValue(session(lift));
+    renderRecorder();
+    expect(screen.getByTestId('strength-now-caption').props.children).toBe(
+      'strength.nowBar.grouped:Bench Press,strength.recorder.warmUp'
+    );
+    screen.unmount();
+
+    strength.getLiveStrengthSession.mockReturnValue(
+      session(lift, { restStartedAt: NOW - 30, restSecs: 90 })
+    );
+    renderRecorder();
+    expect(screen.getByTestId('strength-now-caption').props.children).toBe(
+      'strength.nowBar.restNextWarmUp:Bench Press'
+    );
   });
 
   it("an empty workout's bar offers Add exercise", async () => {

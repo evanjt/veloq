@@ -508,10 +508,7 @@ impl ActivityManager {
         activity_ids: Vec<String>,
     ) -> Result<Vec<String>, VeloqError> {
         with_reader(|conn| {
-            crate::persistence::activities::pooled::activities_missing_time_streams(
-                conn,
-                &activity_ids,
-            )
+            crate::persistence::activities::pooled::time_streams_owed_upstream(conn, &activity_ids)
         })
     }
 

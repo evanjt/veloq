@@ -25,6 +25,8 @@ pub enum FfiJobControl {
     CancelRun,
     /// Draw an upgrade's catch-up at the install's own daily share.
     CatchUpFaster,
+    /// Return an upgrade's catch-up to the slower pace.
+    SlowerPace,
     /// Ask again for what the job gave up on.
     RetryFailed,
     /// Open the page of the source the job pulls from, where a refused key is
@@ -129,6 +131,7 @@ fn can_run_now(job: BackgroundJob) -> bool {
             | BackgroundJob::ActivityFigures
             | BackgroundJob::HeatmapTiles
             | BackgroundJob::RouteGrouping
+            | BackgroundJob::ActivityRefetch
     )
 }
 
@@ -155,6 +158,7 @@ fn owes_work(job: BackgroundJob, f: &Facts<'_>) -> Option<u64> {
         BackgroundJob::KeptFileRestore => Some(f.owed.kept_file_restore),
         BackgroundJob::RecordingUpload => Some(f.owed.pending_uploads),
         BackgroundJob::ActivityFigures => Some(f.owed.activity_figures),
+        BackgroundJob::ActivityRefetch => Some(u64::from(f.live.refetch_left)),
         _ => None,
     }
 }
@@ -183,7 +187,10 @@ fn run_now_refusal(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason
     let network = downloads(job)
         || matches!(
             job,
-            BackgroundJob::Sync | BackgroundJob::GarminPull | BackgroundJob::RecordingUpload
+            BackgroundJob::Sync
+                | BackgroundJob::GarminPull
+                | BackgroundJob::RecordingUpload
+                | BackgroundJob::ActivityRefetch
         );
     if network && f.live.offline {
         return Some(FfiControlReason::Offline);
@@ -216,6 +223,7 @@ fn waits_for_another_stage(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiContr
         {
             Some(FfiControlReason::RouteMatchingOff)
         }
+        BackgroundJob::RouteGrouping if f.live.regroup_waits => Some(FfiControlReason::WaitsBehind),
         BackgroundJob::Detection if f.owed.cutover => Some(FfiControlReason::WaitsBehind),
         BackgroundJob::OriginalFiles if f.owed.series_permission != SeriesPermission::Granted => {
             Some(FfiControlReason::WaitsBehind)
@@ -387,6 +395,13 @@ pub(super) fn controls_of(
     {
         out.push(offered(FfiJobControl::CatchUpFaster));
     }
+    if matches!(
+        job,
+        BackgroundJob::ElevationBackfill | BackgroundJob::StreamBackfill
+    ) && f.live.slower_pace_offered
+    {
+        out.push(offered(FfiJobControl::SlowerPace));
+    }
     if job == BackgroundJob::GarminPull && !running && garmin_has_given_up_rides(f) {
         out.push(offered(FfiJobControl::RetryFailed));
     }
@@ -451,7 +466,7 @@ fn perform(
 ) -> FfiJobCommandOutcome {
     use crate::net::{elevation_backfill as elevation, original_backfill as originals};
     use crate::net::{governor::GOVERNOR, stream_backfill as stream};
-    use FfiJobControl::{CancelRun, CatchUpFaster, Pause, Resume, RetryFailed, RunNow};
+    use FfiJobControl::{CancelRun, CatchUpFaster, Pause, Resume, RetryFailed, RunNow, SlowerPace};
     let install = crate::persistence::engine_install();
     match (job, control) {
         (BackgroundJob::ElevationBackfill, Pause) => elevation::pause_elevation_backfill(),
@@ -492,6 +507,9 @@ fn perform(
         }
         (BackgroundJob::ElevationBackfill | BackgroundJob::StreamBackfill, CatchUpFaster) => {
             GOVERNOR.set_catch_up_faster(GOVERNOR.now(), true);
+        }
+        (BackgroundJob::ElevationBackfill | BackgroundJob::StreamBackfill, SlowerPace) => {
+            GOVERNOR.set_catch_up_faster(GOVERNOR.now(), false);
         }
         (BackgroundJob::Detection, RunNow) => {
             return match crate::objects::DetectionManager::new().start() {
@@ -648,6 +666,15 @@ fn perform(
                 }
                 None => FfiJobCommandOutcome::Refused {
                     reason: FfiControlReason::NothingOwed,
+                },
+            };
+        }
+        (BackgroundJob::ActivityRefetch, RunNow) => {
+            let kept = crate::net::ready_many::READY_MANY.kept();
+            return match crate::net::ready_many::start(kept) {
+                Ok(()) => FfiJobCommandOutcome::Done,
+                Err(_) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::SignedOut,
                 },
             };
         }

@@ -4,7 +4,7 @@ description: Every way to get your activities into Veloq, and what each one give
 sidebar:
   order: 2
 claims:
-  - says: The sign-in screen offers intervals.icu, a Garmin key, setting up both, starting without an account, importing from a computer, starting from the phone's health store, the demo, and under "Other ways in" a restore and an API key.
+  - says: The first screen offers the demo, recording on the phone, intervals.icu, a Garmin key, starting without an account and, on a phone with one, the health store, and under "Other ways in" a restore, connecting both, importing from a computer, signing up and an API key.
     proof: src/features/auth/screens/LoginScreen.tsx
   - says: Setting up both signs in with intervals.icu first and then opens a sheet for the Garmin key, which can be skipped, and the key is added beside the intervals.icu sign-in.
     proof: src/features/auth/components/GarminSetupHost.tsx
@@ -24,9 +24,11 @@ claims:
     proof: src/shared/native/readable.ts
 ---
 
-The first screen offers several doors. They all end up in the same place, a library on your phone, and they differ in what keeps it topped up. You can add more sources later, so the first choice is not a marriage.
+The first screen leads with **{{label login.tryDemo}}**, a sample library that keeps nothing, then offers several doors. They all end up in the same place, a library on your phone, and they differ in what keeps it topped up. You can add more sources later, so the first choice is not a marriage.
 
 ## The starts
+
+**{{label login.startRecord}}** opens an empty library on the recording screen. It needs no account and keeps every recording on the phone.
 
 **{{label login.loginWithIntervals}}** is the one with the most in it. New activities arrive by themselves, with your wellness figures, the planned calendar and intervals.icu's own numbers. Veloq asks for read access to your activities, wellness, calendar and settings, and asks again for write access only when the first recording wants to upload. The code exchange goes through `auth.veloq.fit`, a small relay that holds the app's secret and none of your data. It needs a network. No account yet? **{{label login.createAccount}}** opens intervals.icu's sign-up page.
 
@@ -59,20 +61,20 @@ It takes FIT, GPX and TCX files, each also gzipped, and archives of them, all in
 
 ## From a computer
 
-**{{label login.importFromComputer}}** also starts without an account, but opens **{{label remoteLink.title}}**: a way to link a computer's browser to the phone and send activities across. The page for it is under [Connect](../../connect/).
+**{{label login.importFromComputer}}**, under **{{label login.otherWays}}**, also starts without an account, but opens **{{label remoteLink.title}}**: a way to link a computer's browser to the phone and send activities across. The page for it is under [Connect](../../connect/).
 
 {{walk settings-linked-devices}}
 
 ## Other ways to sign in
 
-Under **{{label login.otherWays}}** sit two more:
+Under **{{label login.otherWays}}** sit the restore and the key, beside **{{label login.startBoth}}**, the computer import and **{{label login.createAccount}}**:
 
 {{walk sign-in-other-ways}}
 
 - **{{label backup.restoreFromBackup}}** brings back a library from a Veloq backup. See [backup and privacy](../../data/).
 - **{{label login.useApiKey}}** signs in to intervals.icu with a key you copy from its developer settings. Veloq checks it with intervals.icu before keeping it. It is the way in when OAuth will not work, with one cost: no push notifications.
 
-Health Connect on Android and Apple Health on iPhone are not on the sign-in screen. Add them afterwards from **{{label settings.account}}**.
+A phone with no health store gets no health store start. Add Health Connect or Apple Health afterwards from **{{label settings.account}}**.
 
 ## Already have a library?
 

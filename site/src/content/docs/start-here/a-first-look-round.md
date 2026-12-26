@@ -12,6 +12,8 @@ claims:
     proof: src/features/maps/screens/MapScreen.tsx
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
+  - says: With no intervals.icu and no wellness source, the Fitness tab opens on Calendar.
+    proof: src/shared/app/fitnessEntry.ts
   - says: Insights cards are chosen by rules on the phone.
     proof: src/features/insights/lib/rules.ts
   - says: Settings groups its rows under Appearance, Data and recording, and Library and backup, with the app tour under About.
@@ -36,7 +38,7 @@ Every activity on one map. Dots cluster when they are close, and tracks draw as 
 
 {{walk tab-fitness}}
 
-Four pages you swipe between: **Fitness** (fitness and fatigue over time), **Calendar**, **Performance** (your best efforts at each duration) and **Trends**. See [fitness science](../../fitness/).
+Four pages you swipe between: **Fitness** (fitness and fatigue over time), **Calendar**, **Performance** (your best efforts at each duration) and **Trends**. See [fitness science](../../fitness/). A library with neither an intervals.icu account nor a wellness source opens on **Calendar**, which needs neither.
 
 ## {{label navigation.insights}}
 

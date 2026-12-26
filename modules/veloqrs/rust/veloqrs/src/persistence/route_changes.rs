@@ -435,16 +435,22 @@ pub(crate) fn routes_of_run(conn: &Connection, run_key: &str) -> SqlResult<RunRo
 }
 
 /// The rows [`routes_of_run`] counts: told, or a join, of a kind the athlete
-/// reads as added, changed or retired.
-const RUN_LISTED: &str = "run_key = ?1 AND (quiet = 0 OR kind = 'joined')
-     AND kind IN ('formed', 'joined', 'left', 'split', 'absorbed', 'reference_moved',
-                  'merged', 'dissolved')";
+/// reads as added, changed or retired. `alias` names `route_history` in the
+/// statement and `key` the run's key, a parameter or a column.
+pub(crate) fn run_listed(alias: &str, key: &str) -> String {
+    format!(
+        "{alias}.run_key = {key} AND ({alias}.quiet = 0 OR {alias}.kind = 'joined')
+         AND {alias}.kind IN ('formed', 'joined', 'left', 'split', 'absorbed', 'reference_moved',
+                              'merged', 'dissolved')"
+    )
+}
 
 /// How many changes [`run_route_rows`] lists for the run under `run_key`, the
 /// sum of what [`routes_of_run`] counts.
 pub(crate) fn run_route_count(conn: &Connection, run_key: &str) -> SqlResult<u32> {
     conn.prepare_cached(&format!(
-        "SELECT COUNT(*) FROM route_history WHERE {RUN_LISTED}"
+        "SELECT COUNT(*) FROM route_history h WHERE {}",
+        run_listed("h", "?1")
     ))?
     .query_row([run_key], |row| row.get(0))
 }
@@ -465,8 +471,9 @@ pub(crate) fn run_route_rows(
                     COALESCE(json_extract(h.details, '$.name.after'),
                              json_extract(h.details, '$.name.before')),
                     EXISTS (SELECT 1 FROM route_groups g WHERE g.id = h.route_id)
-             FROM route_history h WHERE {RUN_LISTED}
-             ORDER BY h.id LIMIT ?2 OFFSET ?3"
+             FROM route_history h WHERE {}
+             ORDER BY h.id LIMIT ?2 OFFSET ?3",
+            run_listed("h", "?1")
         ))?
         .query_map(params![run_key, limit, offset], |row| {
             Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))

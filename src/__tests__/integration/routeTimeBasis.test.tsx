@@ -9,6 +9,13 @@ import { CalendarBody } from '@/features/routes/screens/DetailCalendarCard';
 import type { PerformanceDataPoint } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
+// A downloaded range exists only with intervals.icu connected.
+let mockRangeOffered = true;
+jest.mock('@/shared/app/historyRange', () => ({
+  openHistoryRange: jest.fn(),
+  useHistoryRangeOffered: () => mockRangeOffered,
+}));
+
 jest.mock('react-native-iap', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('react-native-iap', [
     () => ({ useIAP: () => ({}), ErrorCode: {} }),
@@ -276,8 +283,16 @@ describe('routeTimeBasis', () => {
     });
 
     it('closes on the history span the app holds', () => {
+      mockRangeOffered = true;
       const { getByTestId } = calendar('route');
       expect(getByTestId('data-range-footer')).toBeTruthy();
+    });
+
+    it('draws no range line for a library with no downloaded range', () => {
+      mockRangeOffered = false;
+      const { queryByTestId } = calendar('route');
+      mockRangeOffered = true;
+      expect(queryByTestId('data-range-footer')).toBeNull();
     });
   });
 

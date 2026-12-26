@@ -101,8 +101,8 @@
 //              and GitHub's own actions/* is pinned to a full commit sha, since
 //              a tag or branch moves at the will of whoever holds that repository
 //              and the release jobs hand these steps the signing keys. The
-//              tracematch submodule's workflows and actions are held to this
-//              rule alone, since it publishes its own releases from its own .github
+//              tracematch submodule's workflows and actions are held to every
+//              rule here, since it publishes its own releases from its own .github
 //   runtimes   no step pins an action at a version whose runtime is Node 20,
 //              which the runner has deprecated and forces onto Node 24, a sha
 //              pin judged by the tag in its trailing comment
@@ -154,6 +154,8 @@ const OFF_PRODUCTION = "inputs.variant != 'production'";
 
 /** Scheduled workflows allowed to re-run an unchanged sha, and why. */
 const SCHEDULE_ALLOWED = {
+  'modules/veloqrs/rust/tracematch/.github/workflows/benchmark.yml':
+    "the weekly run is what keeps main's baseline from expiring from the cache, so an unchanged sha is measured again",
   '.github/workflows/check-live-connect.yml':
     'the live site moves without a push, so an unchanged sha is read again',
   '.github/workflows/live-fence.yml':
@@ -545,19 +547,6 @@ function checkPinned(file, where, uses) {
       `${uses} is not pinned to a commit. Pin the full 40-character sha with the tag in a trailing comment.`
     );
   }
-}
-
-/** A submodule's workflow or action, held to the pin rule and no other. */
-function checkSubmodulePins(file, doc) {
-  const steps = (list, where) =>
-    (list ?? []).forEach((step, i) =>
-      checkPinned(file, `${where} step ${step.name ?? step.uses ?? i + 1}`, step.uses)
-    );
-  for (const [id, job] of Object.entries(doc.jobs ?? {})) {
-    checkPinned(file, `job ${id}`, job.uses);
-    steps(job.steps, `job ${id}`);
-  }
-  steps(doc.runs?.steps, 'action');
 }
 
 /** Caller-controlled text, which an expression pastes into the script verbatim. */
@@ -1849,6 +1838,8 @@ function checkAttestation(file, id, job, workflowPermissions, jobs) {
   );
   if (release === -1) return;
   const attached = listedPaths(steps[release].with?.files);
+  // A release with generated notes and no files has nothing to attest.
+  if (attached.length === 0) return;
   const own = steps.findIndex(isAttestation);
   if (own > release) {
     fail(
@@ -1993,8 +1984,7 @@ for (const [file, bytes] of treeSources(join(root, SUBMODULE), [
 
 const parsed = new Map();
 for (const [file, bytes] of sources) {
-  const pinnedOnly = file.startsWith(`${SUBMODULE}/`);
-  const local = pinnedOnly ? file.slice(SUBMODULE.length + 1) : file;
+  const local = file.startsWith(`${SUBMODULE}/`) ? file.slice(SUBMODULE.length + 1) : file;
   const isWorkflow = /^\.github\/workflows\/[^/]+\.ya?ml$/.test(local);
   const isAction = /^\.github\/actions\/[^/]+\/action\.ya?ml$/.test(local);
   if (!isWorkflow && !isAction) continue;
@@ -2002,22 +1992,18 @@ for (const [file, bytes] of sources) {
     const source = bytes.toString('utf8');
     for (const [, pinned, tag] of source.matchAll(PIN_COMMENT)) PIN_TAGS.set(pinned, tag);
     const doc = load(source);
-    if (doc && typeof doc === 'object') parsed.set(file, { doc, isAction, pinnedOnly });
+    if (doc && typeof doc === 'object') parsed.set(file, { doc, isAction });
   } catch (error) {
     fail(file, '', `does not parse: ${error.message.split('\n')[0]}`);
   }
 }
 const workflows = new Map(
   [...parsed]
-    .filter(([, { isAction, pinnedOnly }]) => !isAction && !pinnedOnly)
+    .filter(([, { isAction }]) => !isAction)
     .map(([file, { doc }]) => [file, doc])
 );
 
-for (const [file, { doc, isAction, pinnedOnly }] of parsed) {
-  if (pinnedOnly) {
-    checkSubmodulePins(file, doc);
-    continue;
-  }
+for (const [file, { doc, isAction }] of parsed) {
   checkRustProfile(file, 'env', doc.env);
   if (isAction) {
     stepsOf(file, doc.runs?.steps, '', false);

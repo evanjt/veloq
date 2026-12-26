@@ -133,20 +133,9 @@ const MAP_SCREEN: Methods['map.screen']['result'] = {
     activityCount: 2,
     availableSportTypes: ['Ride'],
     categoryCounts: [{ family: 'ride', count: 2 }],
-    activities: [
-      mapActivity('near', 1_700_000_000, {
-        minLat: 46.18,
-        maxLat: 46.22,
-        minLng: 7.33,
-        maxLng: 7.37,
-      }),
-      mapActivity('boxed', 1_690_000_000, {
-        minLat: 46.19,
-        maxLat: 46.21,
-        minLng: 7.34,
-        maxLng: 7.36,
-      }),
-    ],
+    keptCount: 2,
+    keptBounds: null,
+    results: [],
     routeCount: 1,
     routeLines: null,
     sectionCount: 0,
@@ -157,6 +146,20 @@ const MAP_SCREEN: Methods['map.screen']['result'] = {
     marksKey: '',
     openingFrame: null,
   },
+  activities: [
+    mapActivity('near', 1_700_000_000, {
+      minLat: 46.18,
+      maxLat: 46.22,
+      minLng: 7.33,
+      maxLng: 7.37,
+    }),
+    mapActivity('boxed', 1_690_000_000, {
+      minLat: 46.19,
+      maxLat: 46.21,
+      minLng: 7.34,
+      maxLng: 7.36,
+    }),
+  ],
   routeGeneration: 1,
   sectionStamp: 1,
 };

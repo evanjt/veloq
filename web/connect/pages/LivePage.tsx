@@ -202,6 +202,9 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
     setEnding({ exercise, set: index, text });
   };
 
+  // A set the phone made done meanwhile (a watch press, a tap on the phone) needs no count.
+  if (ending !== null && endingSet?.done === true) setEnding(null);
+
   const confirmEnding = () => {
     if (!ending) return;
     const value = typedValue(ending.text);
@@ -217,7 +220,12 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
       clip: true,
       cell: (row) => (row.first ? `${row.name} · ${row.done}/${row.count}` : ''),
     },
-    { key: 'set', header: t('connectPage.live.set'), numeric: true, cell: (row) => row.index + 1 },
+    {
+      key: 'set',
+      header: t('connectPage.live.set'),
+      numeric: true,
+      cell: (row) => row.set.workingNo ?? t('strength.recorder.warmUpShort'),
+    },
     {
       key: 'reps',
       header: t('connectPage.workouts.reps'),
@@ -235,7 +243,10 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
       header: t('connectPage.live.tick'),
       cell: (row) => (
         <Checkbox
-          aria-label={t('connectPage.live.doneSet', { exercise: row.name, set: row.index + 1 })}
+          aria-label={t('connectPage.live.doneSet', {
+            exercise: row.name,
+            set: row.set.workingNo ?? t('strength.recorder.warmUp'),
+          })}
           checked={row.set.done}
           onChange={(checked) =>
             checked ? startEnding(row.at, row.index) : void edit(reopenSet(row.at, row.index))
@@ -327,10 +338,12 @@ export function LivePage({ nowSeconds = () => Date.now() / 1000 }: { nowSeconds?
                 <div id="live-current">
                   <h2 id="live-exercise">{liveExercise?.displayName}</h2>
                   <p id="live-set">
-                    {t('connectPage.live.setOf', {
-                      set: current.setNumber,
-                      of: current.setCount,
-                    })}
+                    {current.warmUp
+                      ? t('strength.recorder.warmUp')
+                      : t('connectPage.live.setOf', {
+                          set: current.setNumber,
+                          of: current.setCount,
+                        })}
                   </p>
                   <p id="live-values">
                     {currentCount.timed && currentCount.value !== null

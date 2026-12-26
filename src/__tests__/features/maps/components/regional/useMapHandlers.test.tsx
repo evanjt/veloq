@@ -152,7 +152,7 @@ async function mount({
     const underPoint = useUnderPoint();
     const held = useMapSelection(initial);
     const handlers = useMapHandlers({
-      activities: [],
+      keptBounds: null,
       selected: held.selected,
       select: held.select,
       dropSelection: held.dropSelection,
@@ -200,7 +200,7 @@ async function mountHandlers(surfaceRef: MapSurfaceRef) {
   const setSpider = jest.fn();
   const rendered = await renderHook(() =>
     useMapHandlers({
-      activities: [],
+      keptBounds: null,
       selected: null,
       select: jest.fn(),
       dropSelection: jest.fn(),
@@ -243,7 +243,7 @@ async function mountUseMapHandlersEmptyTerrainTap(initial: MapSelection | null) 
   const rendered = await renderHook(() => {
     const held = useMapSelection(initial);
     const handlers = useMapHandlers({
-      activities: [],
+      keptBounds: null,
       selected: held.selected,
       select: held.select,
       dropSelection: held.dropSelection,
@@ -278,7 +278,7 @@ async function mountUseMapHandlersRouteLineTap() {
   const rendered = await renderHook(() => {
     const held = useMapSelection(ACTIVITYUseMapHandlersRouteLineTap);
     const handlers = useMapHandlers({
-      activities: [],
+      keptBounds: null,
       selected: held.selected,
       select: held.select,
       dropSelection: held.dropSelection,
@@ -389,6 +389,7 @@ function ride(id: string): ActivityBoundsItem {
     date: Date.UTC(2026, 8, 1, 6, 0, 0) / 1000,
     distance: 30_000,
     duration: 3_600,
+    isVirtual: false,
   };
 }
 
@@ -406,12 +407,16 @@ function surfaceUseMapHandlersStartDotTap(): MapSurfaceRef {
 }
 
 async function mountHandlersUseMapHandlersStartDotTap(activities: ActivityBoundsItem[], zoom = 14) {
+  maps.getMapActivity.mockImplementation((id: string) => {
+    const a = activities.find((item) => item.id === id);
+    return a && { activityId: a.id, sportType: a.type, isVirtual: false, ...a };
+  });
   const setSpider = jest.fn();
   const rendered = await renderHook(() => {
     // The selection comes back as the next render's prop, as the map screen holds it.
     const held = useMapSelection();
     const handlers = useMapHandlers({
-      activities,
+      keptBounds: null,
       selected: held.selected,
       select: held.select,
       dropSelection: held.dropSelection,

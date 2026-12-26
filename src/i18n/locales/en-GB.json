@@ -312,6 +312,7 @@
     "noMatchedSections": "No matched sections",
     "noMatchedSectionsDescription": "Sections matching this activity will appear here",
     "noRouteMatch": "No route match yet",
+    "noRouteMatchDescriptionLocal": "Complete this route a few more times to start tracking your performance.",
     "noRouteMatchDescription": "Complete this route a few more times to start tracking your performance, or expand your timeline in Settings to include older activities.",
     "tabs": {
       "charts": "Charts",
@@ -737,6 +738,8 @@
     "namesNotRestored_other": "{{count}} route names were not restored, because their routes were merged into others.",
     "historyNotRestored_one": "History of {{count}} section that no longer exists was kept in the backup file and not restored.",
     "historyNotRestored_other": "History of {{count}} sections that no longer exist was kept in the backup file and not restored.",
+    "unknownRowsNotRestored_one": "{{count}} item from a newer Veloq was not restored. Update Veloq, then restore again.",
+    "unknownRowsNotRestored_other": "{{count}} items from a newer Veloq were not restored. Update Veloq, then restore again.",
     "itemsNotRead_one": "{{count}} item in the file could not be read and was not restored.",
     "itemsNotRead_other": "{{count}} items in the file could not be read and were not restored.",
     "activitiesStopped": "Names and settings are restored, but storing the activities stopped part way. Import the same file again to carry on.",
@@ -1110,6 +1113,8 @@
         "files_other": "{{count}} kept original files",
         "others_one": "{{count}} other saved record",
         "others_other": "{{count}} other saved records",
+        "unrefillable_one": "{{count}} day or plan from files that no sync brings back",
+        "unrefillable_other": "{{count}} days or plans from files that no sync brings back",
         "settings": "your export and backup choices"
       }
     }
@@ -3824,6 +3829,7 @@
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
       "restNext": "Rest · next: {{exercise}} set {{n}}",
+      "restNextWarmUp": "Rest · next: {{exercise}} warm-up",
       "restOver": "Rest over",
       "allDone": "All sets done",
       "totals": "{{sets}} · {{volume}}",
@@ -4428,6 +4434,7 @@
       "runNow": "Run now",
       "cancelRun": "Cancel run",
       "catchUpFaster": "Catch up faster",
+      "slowerPace": "Back to the slower pace",
       "retryFailed": "Retry the failed ones",
       "openSource": "Open the Garmin page",
       "refused": "That didn't go ahead",
@@ -4442,6 +4449,7 @@
         "cancelDetection": "Stops this run and discards its work so far.",
         "cancelBackup": "Stops this backup and discards the file being written.",
         "catchUp": "Draws the catch-up at this install's daily share of requests.",
+        "slowerPace": "Returns the catch-up to the slower pace that stays within the daily allowance.",
         "retryFailed": "Asks again for the activities it gave up on.",
         "openSource": "Garmin refused the key. Replace it on the Garmin page.",
         "catchUpPace_one": "Moves to {{count}} request a day, drawn from the day's request share.",
@@ -4470,6 +4478,65 @@
         "cancelRun": "Cancel run",
         "keep": "Keep running"
       }
+    },
+    "log": {
+      "title": "Full log",
+      "open": "Full log",
+      "openJob": "This job in the full log",
+      "everyJob": "Show every job",
+      "filter": {
+        "all": "All",
+        "sections": "Sections",
+        "routes": "Routes",
+        "activities": "Activities",
+        "downloads": "Downloads",
+        "backups": "Backups",
+        "problems": "Problems"
+      },
+      "showQuiet": "Show what changed nothing",
+      "showOlder": "Show older entries",
+      "empty": "Nothing logged yet",
+      "begins": "The log begins {{date}}.",
+      "restoreStartsAgain": "A restored backup starts it again.",
+      "source": {
+        "section": "Section",
+        "route": "Route",
+        "activity": "Activity",
+        "remoteWrite": "Change from a linked browser",
+        "push": "New activity alert",
+        "garminCheck": "Garmin check",
+        "rebuild": "Library file rebuilt"
+      },
+      "event": {
+        "upgrade": "App updated",
+        "restore": "Backup restored",
+        "clear": "Derived data cleared",
+        "unknown": "Library changed"
+      },
+      "upgradeDetail": "Library moved from version {{from}} to {{to}}",
+      "change": {
+        "new": "New",
+        "changed": "Changed",
+        "renamed": "Renamed",
+        "retired": "Retired",
+        "removed": "Removed",
+        "returned": "Back again"
+      },
+      "nameAndMore_one": "{{name}} and {{count}} more",
+      "nameAndMore_other": "{{name}} and {{count}} more",
+      "cause": {
+        "launch": "on opening the app",
+        "foreground": "on returning to the app",
+        "pull": "when you asked",
+        "navigation": "for a page you opened",
+        "schedule": "on its own"
+      },
+      "pushPosted": "Announced",
+      "pushQuiet": "Nothing announced",
+      "garminNew_one": "{{count}} new activity",
+      "garminNew_other": "{{count}} new activities",
+      "nothingNew": "Nothing new",
+      "failed": "Failed"
     }
   },
   "summaryCardPeriod": {
@@ -4746,6 +4813,10 @@
     "gradeAdjusted": {
       "title": "Grade adjusted",
       "blurb": "Both directions of a running section or route on one plot, as the pace on the flat that would cost the same energy. A trial: the figures can be well off on hills."
+    },
+    "usbWatch": {
+      "title": "Read a watch over USB",
+      "blurb": "Reads activities from a watch plugged into the phone, even with Veloq closed. It only reads: nothing is written to the watch. Android only. Being measured."
     }
   },
   "remoteLink": {
@@ -9234,13 +9305,9 @@
   },
   "weekPlan": {
     "title": "Week plan",
-    "add": "Add",
     "fill": "Fill from another week",
-    "empty": "Nothing planned this week",
     "anyDay": "Any day",
     "source": "intervals.icu",
-    "moved": "Moved {{text}} to {{day}}",
-    "moveOneDay": "Move {{text}} one day on",
     "own": "Your plan",
     "added": "Added to the week plan",
     "saved": "Saved {{text}}",
@@ -9264,7 +9331,12 @@
     "fillAdd": "Add",
     "fillFrom": "Lines from {{from}} to {{to}}",
     "fillFromActivities": "Activities from {{from}} to {{to}}, as that week held no list",
-    "fillEmpty": "Nothing to add from that week"
+    "fillEmpty": "Nothing to add from that week",
+    "copy": "Copy a week",
+    "thisWeek": "This week",
+    "range": "{{from}} to {{to}}",
+    "previousWeek": "Previous week",
+    "addTo": "Add to {{day}}"
   },
   "garminWatch": {
     "title": "Garmin watch",
@@ -9294,6 +9366,28 @@
       "two": "Choose Data Screens, then add a screen.",
       "three": "Set a field on it to the Veloq field.",
       "four": "Start a lift in Veloq. The watch follows it."
+    },
+    "oncePerSport": "The Veloq screen is added once for each sport.",
+    "sportsTitle": "Sports set up",
+    "sport": {
+      "strength": "Strength",
+      "run": "Run"
+    },
+    "sportDone": "Set up, the screen has said hello",
+    "sportNotHeard": "Not heard yet",
+    "sportSteps": {
+      "strength": {
+        "one": "On the watch, open the Strength activity and its settings.",
+        "two": "Choose Data Screens, then add a screen.",
+        "three": "Set a field on it to the Veloq field.",
+        "four": "Scroll to that screen. It should read Veloq, then your plan."
+      },
+      "run": {
+        "one": "On the watch, open the Run activity and its settings.",
+        "two": "Choose Data Screens, then add a screen.",
+        "three": "Set a field on it to the Veloq field.",
+        "four": "Start a run and scroll to that screen. It should read Veloq, then your sections."
+      }
     },
     "test": {
       "send": "Send a test to the watch",

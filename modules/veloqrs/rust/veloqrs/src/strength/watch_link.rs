@@ -161,7 +161,7 @@ pub struct WatchSet {
     pub target: String,
     /// The rest after this set, 0 for none.
     pub rest_secs: u32,
-    /// The set's number among its exercise's sets, from 1.
+    /// The set's number among its exercise's working sets, from 1, or among its warm-ups.
     pub place: u32,
     pub of: u32,
     /// The matching set of the latest session that did the exercise.
@@ -987,6 +987,18 @@ pub fn plan_sets(
                 .sets
                 .get(no as usize - 1)
         });
+        // A warm-up is counted among the warm-ups, so a working set's place is the one the
+        // phone's own row gives it.
+        let (place, of) = match working_no(&found.sets, set as usize) {
+            Some(no) => (no, found.sets.iter().filter(|s| !s.warm_up).count() as u32),
+            None => (
+                found.sets[..=set as usize]
+                    .iter()
+                    .filter(|s| s.warm_up)
+                    .count() as u32,
+                found.sets.iter().filter(|s| s.warm_up).count() as u32,
+            ),
+        };
         let entry = WatchSet {
             exercise,
             set,
@@ -994,8 +1006,8 @@ pub fn plan_sets(
             side: row.side.clone(),
             target: set_text_with_unit(row, unit),
             rest_secs: 0,
-            place: set + 1,
-            of: found.sets.len() as u32,
+            place,
+            of,
             last: before.map(|before| {
                 let done = SessionSet {
                     reps: before.reps,

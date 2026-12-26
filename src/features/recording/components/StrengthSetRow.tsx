@@ -173,14 +173,14 @@ export function StrengthSetRow({
             edit({ kind: 'SetSide', ...where, ...(set.side === side ? {} : { text: side }) }),
         }))
       : []),
-    ...(set.done
+    ...(current
       ? []
       : [
           {
             key: 'select',
             testID: `${id}-select`,
             label: t('strength.recorder.doNext', { set: setName }),
-            onPress: () => edit({ kind: 'SelectSet', ...where }),
+            onPress: () => edit({ kind: 'Focus', ...where }),
           },
         ]),
     {
@@ -212,11 +212,17 @@ export function StrengthSetRow({
       accessible
       accessibilityRole="checkbox"
       accessibilityLabel={rowLabel}
-      accessibilityState={{ checked: set.done }}
+      accessibilityState={{ checked: set.done, selected: current }}
       {...accessibleActions(rowActions, tick)}
       style={[
         styles.row,
         current && !set.done && markedRowStyle,
+        // An outline is a shape, so the row in hand reads without its colour.
+        current && {
+          borderWidth: stroke.two,
+          borderColor: palette.actionPrimary,
+          borderRadius: layout.borderRadiusSm,
+        },
         set.done && { backgroundColor: palette.successBg, borderRadius: layout.borderRadiusSm },
       ]}
     >
@@ -234,7 +240,8 @@ export function StrengthSetRow({
             accessible={false}
             accessibilityRole="none"
             importantForAccessibility="no"
-            onPress={() => setMenuOpen(true)}
+            onPress={() => edit({ kind: 'Focus', ...where })}
+            onLongPress={() => setMenuOpen(true)}
             style={styles.chipHit}
           >
             <View

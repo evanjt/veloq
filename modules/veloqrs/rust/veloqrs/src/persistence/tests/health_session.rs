@@ -1948,3 +1948,70 @@ fn a_session_that_does_not_parse_is_refused_at_its_place_in_the_page() {
     );
     assert_eq!(parsed[2].as_ref().unwrap().record_id, "c");
 }
+
+fn hr_json(app: &str, times: &[&str]) -> String {
+    let readings: Vec<String> = times
+        .iter()
+        .enumerate()
+        .map(|(i, t)| format!(r#"{{"start":"{t}","value":{}}}"#, 100 + i))
+        .collect();
+    format!(r#"{{"app":"{app}","heartRate":[{}]}}"#, readings.join(","))
+}
+
+fn parsed(writing_app: Option<&str>, apps: &[String]) -> HealthSession {
+    let writer = writing_app.map_or(String::new(), |a| format!(r#""writingApp":"{a}","#));
+    let json = format!(
+        r#"{{"recordId":"r","kind":"BIKING","startUnix":0,{writer}"byApp":[{}]}}"#,
+        apps.join(",")
+    );
+    parse_session(&json).expect("parses")
+}
+
+fn starts(session: &HealthSession) -> Vec<i64> {
+    session.heart_rate.iter().map(|r| r.start_ms).collect()
+}
+
+#[test]
+fn a_series_by_two_apps_keeps_the_app_that_wrote_most_in_time_order_at_the_right_milliseconds() {
+    let few = hr_json("com.b.few", &["2026-01-01T00:00:05.250Z"]);
+    let many = hr_json(
+        "com.a.many",
+        &[
+            "2026-01-01T00:00:02.500Z",
+            "2026-01-01T00:00:01Z",
+            "2026-01-01T02:00:03+02:00",
+        ],
+    );
+    let s = parsed(None, &[few, many]);
+    let base = 1_767_225_600_000;
+    assert_eq!(starts(&s), vec![base + 1_000, base + 2_500, base + 3_000]);
+    assert!(s.by_app.is_empty());
+}
+
+#[test]
+fn a_tie_between_apps_keeps_the_name_that_sorts_first() {
+    let b = hr_json("com.b", &["2026-01-01T00:00:01Z"]);
+    let a = hr_json("com.a", &["2026-01-01T00:00:02Z"]);
+    assert_eq!(starts(&parsed(None, &[b, a])), vec![1_767_225_602_000]);
+}
+
+#[test]
+fn the_workouts_own_app_wins_where_it_wrote_any_even_with_fewer() {
+    let own = hr_json("com.own", &["2026-01-01T00:00:09Z"]);
+    let big = hr_json("com.big", &["2026-01-01T00:00:01Z", "2026-01-01T00:00:02Z"]);
+    let s = parsed(Some("com.own"), &[big.clone(), own.clone()]);
+    assert_eq!(starts(&s), vec![1_767_225_609_000]);
+    let none = parsed(Some("com.silent"), &[big, own]);
+    assert_eq!(none.heart_rate.len(), 2);
+}
+
+#[test]
+fn a_session_sent_with_milliseconds_still_parses_and_keeps_its_order() {
+    let json = r#"{"recordId":"r","kind":"BIKING","startUnix":0,
+        "heartRate":[{"startMs":9,"value":1},{"startMs":3,"endMs":4,"value":2}],
+        "distance":[{"startMs":1,"endMs":2,"metres":5},{"start":"1970-01-01T00:00:00.003Z","end":"1970-01-01T00:00:00.004Z","metres":6}]}"#;
+    let s = parse_session(json).expect("parses");
+    assert_eq!(starts(&s), vec![9, 3]);
+    assert_eq!(s.distance[1].start_ms, 3);
+    assert_eq!(s.distance[1].end_ms, 4);
+}

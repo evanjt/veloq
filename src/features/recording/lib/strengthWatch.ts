@@ -120,7 +120,16 @@ export interface StrengthWatchView {
   unavailableReason: WatchUnavailableReason | null;
   /** The lift fields the watch holds, null until the link has read them. */
   fields: WatchFields | null;
+  /** The roles the screen has said hello in since Veloq opened: one sport set up is not another. */
+  heard: WatchHeard;
 }
+
+export interface WatchHeard {
+  lift: boolean;
+  sections: boolean;
+}
+
+const NOT_HEARD: WatchHeard = { lift: false, sections: false };
 
 /** The group a stage falls in. Garmin Connect missing falls in none, so it has no mark. */
 function watchGroup(stage: FfiWatchStage): WatchGroup | null {
@@ -168,6 +177,7 @@ const NOTHING: StrengthWatchView = {
   busy: false,
   unavailableReason: null,
   fields: null,
+  heard: NOT_HEARD,
 };
 
 let following = false;
@@ -204,6 +214,7 @@ let unavailableReason: WatchUnavailableReason | null = null;
 let knownWatches: string[] = [];
 let liftFieldInstalled: boolean | null = null;
 let fields: WatchFields | null = null;
+let heard: WatchHeard = NOT_HEARD;
 /** The link is open for the Garmin watch page and no lift, so the page's leaving closes it. */
 let heldForPage = false;
 let pageHolds = 0;
@@ -305,6 +316,7 @@ function publish(): void {
       busy: sending,
       unavailableReason,
       fields,
+      heard,
     };
   }
   if (
@@ -313,7 +325,8 @@ function publish(): void {
     next.canUndo === view.canUndo &&
     next.busy === view.busy &&
     next.unavailableReason === view.unavailableReason &&
-    next.fields === view.fields
+    next.fields === view.fields &&
+    next.heard === view.heard
   )
     return;
   view = next;
@@ -539,12 +552,23 @@ async function readNearby(): Promise<void> {
   publish();
 }
 
+/** A hello with no role is an older lift screen's. A role of none says nothing about a sport. */
+function noteHello(message: WatchMessage): void {
+  const role = message.role === 'sections' ? 'sections' : message.role === 'none' ? null : 'lift';
+  if (role == null || heard[role]) return;
+  heard = { ...heard, [role]: true };
+  publish();
+}
+
 function onMessage(message: WatchMessage): void {
   const kind = typeof message.k === 'string' ? message.k : '';
   remember({ at: Date.now(), kind: 'heard', message: kind });
   // A hello from the lift screen means it is installed and open now, and the install read at the
   // connect may predate it, so it is read again.
-  if (kind === 'hello' && message.field !== 'sets') void readWatch();
+  if (kind === 'hello' && message.field !== 'sets') {
+    void readWatch();
+    noteHello(message);
+  }
   let answer: ReturnType<typeof strength.watchMessage>;
   try {
     answer = strength.watchMessage(JSON.stringify(message));

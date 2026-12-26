@@ -22,6 +22,7 @@ const CONTROL_ORDER = [
   FfiJobControl.RunNow,
   FfiJobControl.CancelRun,
   FfiJobControl.CatchUpFaster,
+  FfiJobControl.SlowerPace,
   FfiJobControl.RetryFailed,
   FfiJobControl.OpenSource,
 ] as const;
@@ -32,6 +33,7 @@ const CONTROL_NAMES: Record<FfiJobControl, string> = {
   [FfiJobControl.RunNow]: 'runNow',
   [FfiJobControl.CancelRun]: 'cancelRun',
   [FfiJobControl.CatchUpFaster]: 'catchUpFaster',
+  [FfiJobControl.SlowerPace]: 'slowerPace',
   [FfiJobControl.RetryFailed]: 'retryFailed',
   [FfiJobControl.OpenSource]: 'openSource',
 };
@@ -48,6 +50,8 @@ function controlLabel(t: TFunction, control: FfiJobControl): string {
       return t('backgroundJobs.controls.cancelRun');
     case FfiJobControl.CatchUpFaster:
       return t('backgroundJobs.controls.catchUpFaster');
+    case FfiJobControl.SlowerPace:
+      return t('backgroundJobs.controls.slowerPace');
     case FfiJobControl.OpenSource:
       return t('backgroundJobs.controls.openSource');
     default:
@@ -81,6 +85,8 @@ function effectLine(
       return perDay === undefined
         ? t('backgroundJobs.controls.effect.catchUp')
         : t('backgroundJobs.controls.effect.catchUpPace', { count: perDay });
+    case FfiJobControl.SlowerPace:
+      return t('backgroundJobs.controls.effect.slowerPace');
     case FfiJobControl.OpenSource:
       return t('backgroundJobs.controls.effect.openSource');
     default:

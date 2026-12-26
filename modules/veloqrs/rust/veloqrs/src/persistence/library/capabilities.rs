@@ -421,6 +421,8 @@ pub enum FfiStart {
     Files,
     /// The phone's own health store: Health Connect or Apple Health.
     PlatformStore,
+    /// Recordings made on this phone, with no account.
+    Record,
 }
 
 /// What one start brings.
@@ -439,6 +441,7 @@ pub fn compare_starts(platform_store: Option<FfiSourceKind>) -> Vec<FfiStartSet>
     let intervals = (FfiSourceKind::Intervals, Some(FfiSourceScheme::Oauth));
     let garmin = (FfiSourceKind::Garmin, Some(FfiSourceScheme::PersonalKey));
     let mut starts: Vec<(FfiStart, Vec<SourceChoice>)> = vec![
+        (FfiStart::Record, vec![(FfiSourceKind::Phone, None)]),
         (FfiStart::Intervals, vec![intervals]),
         (FfiStart::Garmin, vec![garmin]),
         (FfiStart::Both, vec![intervals, garmin]),

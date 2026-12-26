@@ -14,15 +14,21 @@ export type Cancel = () => void;
 export const IDLE_DEADLINE_MS = 1000;
 
 export function runWhenIdle(task: () => void, deadlineMs: number = IDLE_DEADLINE_MS): Cancel {
-  let cancelled = false;
-  const id = requestIdleCallback(
-    () => {
-      if (!cancelled) task();
-    },
-    { timeout: deadlineMs }
-  );
-  return () => {
-    cancelled = true;
-    cancelIdleCallback(id);
+  // The platform's idle timeout can be far longer than asked, so a timer holds the deadline.
+  let settled = false;
+  let idleId: number | undefined;
+  let timer: ReturnType<typeof setTimeout> | undefined;
+  const cancel = () => {
+    settled = true;
+    clearTimeout(timer);
+    if (idleId !== undefined) cancelIdleCallback(idleId);
   };
+  const run = () => {
+    if (settled) return;
+    cancel();
+    task();
+  };
+  timer = setTimeout(run, deadlineMs);
+  idleId = requestIdleCallback(run, { timeout: deadlineMs });
+  return cancel;
 }

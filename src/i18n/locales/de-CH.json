@@ -238,6 +238,7 @@
     "noMatchedSections": "Kei passendi Abschnitt",
     "noMatchedSectionsDescription": "Passendi Abschnitt chömed da",
     "noRouteMatch": "No kei Routeüberischtimmig",
+    "noRouteMatchDescriptionLocal": "Fahr die Route no es paar Mol, um dini Leistig z verfolge.",
     "noRouteMatchDescription": "Fahr die Route no es paar Mol, um dini Leistig z verfolge, oder erwitere din Ziitruumm i de Istellige.",
     "tabs": {
       "charts": "Diagramm",
@@ -626,6 +627,8 @@
     "namesNotRestored_other": "{{count}} Routename sind nöd wiederhergstellt worde, will ihri Routene mit andere zämegfüehrt worde sind.",
     "historyNotRestored_one": "Der Verlauf von {{count}} Abschnitt, den es nicht mehr gibt, bleibt in der Sicherungsdatei und wurde nicht wiederhergestellt.",
     "historyNotRestored_other": "Der Verlauf von {{count}} Abschnitten, die es nicht mehr gibt, bleibt in der Sicherungsdatei und wurde nicht wiederhergestellt.",
+    "unknownRowsNotRestored_one": "{{count}} Eintrag aus einer neueren Veloq-Version wurde nicht wiederhergestellt. Aktualisiere Veloq und stelle dann erneut wieder her.",
+    "unknownRowsNotRestored_other": "{{count}} Einträge aus einer neueren Veloq-Version wurden nicht wiederhergestellt. Aktualisiere Veloq und stelle dann erneut wieder her.",
     "itemsNotRead_one": "{{count}} Eintrag i de Datei het nöd chöne gläsen werde und isch nöd wiederhärgstellt worde.",
     "itemsNotRead_other": "{{count}} Iiträg i de Datei hend nöd chöne gläsen werde und sind nöd wiederhärgstellt worde.",
     "activitiesStopped": "Name und Iistellige sind wiederhärgstellt, aber s Speichere vo de Aktivitäte isch abbroche worde. Importier dieselbi Datei nomal, zum witermache.",
@@ -5377,13 +5380,9 @@
   },
   "weekPlan": {
     "title": "Wochenplan",
-    "add": "Hinzufügen",
     "fill": "Aus anderer Woche übernehmen",
-    "empty": "Diese Woche ist nichts geplant",
     "anyDay": "Beliebiger Tag",
     "source": "intervals.icu",
-    "moved": "{{text}} auf {{day}} verschoben",
-    "moveOneDay": "{{text}} um einen Tag verschieben",
     "own": "Dein Plan",
     "added": "Zum Wucheplan hinzuegfüegt",
     "saved": "{{text}} gspeicheret",
@@ -5407,7 +5406,12 @@
     "fillFromActivities": "Aktivitäte vo {{from}} bis {{to}}, will die Wuche kei Lischte gha het",
     "fillEmpty": "Us dere Wuche gits nüt zum Übernäh",
     "notSaved": "De Wochenplan het nöd chöne gänderet werde",
-    "weekFull": "De Wochenplan isch voll. Nimm zersch e Zile weg."
+    "weekFull": "De Wochenplan isch voll. Nimm zersch e Zile weg.",
+    "copy": "Wuche kopiere",
+    "thisWeek": "Die Wuche",
+    "range": "{{from}} bis {{to}}",
+    "previousWeek": "Vorigi Wuche",
+    "addTo": "Zu {{day}} hinzufüege"
   },
   "garminWatch": {
     "nearbyNote": "Bei gesperrtem Handy wartet die Uhr, bis du Veloq öffnest.",

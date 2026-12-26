@@ -84,6 +84,10 @@ pub struct HealthSession {
     pub distance: Vec<HealthDistance>,
     #[serde(default)]
     pub laps: Vec<HealthLap>,
+    /// Series grouped by the app that wrote them, for a series sent empty above.
+    /// Settled into those series on parse, so it is never part of the text.
+    #[serde(default, skip_serializing)]
+    pub by_app: Vec<HealthAppSeries>,
     /// Set by a reader whose platform reported this session as changed: the
     /// record ids it reported deleted in the same read. Unset for a read the
     /// library asked for again, which takes nothing away. It is a property of
@@ -132,7 +136,7 @@ pub struct HealthRoutePoint {
 /// One reading of a rate: heart rate, power or speed. Times are Unix
 /// milliseconds.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "WireReading")]
 pub struct HealthReading {
     pub start_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -142,7 +146,7 @@ pub struct HealthReading {
 
 /// One cadence reading, with the platform's record type it came from.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "WireCadence")]
 pub struct HealthCadenceReading {
     pub start_ms: i64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -154,11 +158,186 @@ pub struct HealthCadenceReading {
 
 /// The distance covered over an interval, in metres.
 #[derive(Debug, Clone, Default, PartialEq, Serialize, Deserialize)]
-#[serde(rename_all = "camelCase")]
+#[serde(rename_all = "camelCase", try_from = "WireDistance")]
 pub struct HealthDistance {
     pub start_ms: i64,
     pub end_ms: i64,
     pub metres: f64,
+}
+
+/// A time as the app may send it: Unix milliseconds, or an ISO 8601 text the
+/// engine parses. Milliseconds win where both are given.
+fn millis_of(ms: Option<i64>, iso: Option<&str>, field: &str) -> Result<i64, String> {
+    if let Some(ms) = ms {
+        return Ok(ms);
+    }
+    let text = iso.ok_or_else(|| format!("a reading has no {field}"))?;
+    chrono::DateTime::parse_from_rfc3339(text)
+        .map(|t| t.timestamp_millis())
+        .map_err(|e| format!("a reading's {field} is not a time: {e}"))
+}
+
+fn end_of(ms: Option<i64>, iso: &Option<String>) -> Result<Option<i64>, String> {
+    match (ms, iso) {
+        (Some(ms), _) => Ok(Some(ms)),
+        (None, Some(text)) => millis_of(None, Some(text), "end").map(Some),
+        (None, None) => Ok(None),
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireReading {
+    start_ms: Option<i64>,
+    start: Option<String>,
+    end_ms: Option<i64>,
+    end: Option<String>,
+    value: f64,
+}
+
+impl TryFrom<WireReading> for HealthReading {
+    type Error = String;
+    fn try_from(w: WireReading) -> Result<Self, String> {
+        Ok(Self {
+            start_ms: millis_of(w.start_ms, w.start.as_deref(), "start")?,
+            end_ms: end_of(w.end_ms, &w.end)?,
+            value: w.value,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireCadence {
+    start_ms: Option<i64>,
+    start: Option<String>,
+    end_ms: Option<i64>,
+    end: Option<String>,
+    value: f64,
+    record_type: Option<String>,
+}
+
+impl TryFrom<WireCadence> for HealthCadenceReading {
+    type Error = String;
+    fn try_from(w: WireCadence) -> Result<Self, String> {
+        Ok(Self {
+            start_ms: millis_of(w.start_ms, w.start.as_deref(), "start")?,
+            end_ms: end_of(w.end_ms, &w.end)?,
+            value: w.value,
+            record_type: w.record_type,
+        })
+    }
+}
+
+#[derive(Deserialize)]
+#[serde(rename_all = "camelCase")]
+struct WireDistance {
+    start_ms: Option<i64>,
+    start: Option<String>,
+    end_ms: Option<i64>,
+    end: Option<String>,
+    metres: f64,
+}
+
+impl TryFrom<WireDistance> for HealthDistance {
+    type Error = String;
+    fn try_from(w: WireDistance) -> Result<Self, String> {
+        Ok(Self {
+            start_ms: millis_of(w.start_ms, w.start.as_deref(), "start")?,
+            end_ms: millis_of(w.end_ms, w.end.as_deref(), "end")?,
+            metres: w.metres,
+        })
+    }
+}
+
+/// The series one app wrote, as a reader that cannot pick between apps hands
+/// them over. The engine keeps one app's series and never a mix.
+#[derive(Debug, Clone, Default, PartialEq, Deserialize)]
+#[serde(rename_all = "camelCase")]
+pub struct HealthAppSeries {
+    pub app: String,
+    #[serde(default)]
+    pub heart_rate: Vec<HealthReading>,
+    #[serde(default)]
+    pub power: Vec<HealthReading>,
+    #[serde(default)]
+    pub speed: Vec<HealthReading>,
+    #[serde(default)]
+    pub cadence: Vec<HealthCadenceReading>,
+    #[serde(default)]
+    pub distance: Vec<HealthDistance>,
+}
+
+/// The series of the app that wrote the session where it wrote any, else of the
+/// app that wrote most, the name that sorts first on a tie.
+fn chosen_series<'a, T>(
+    apps: &'a [HealthAppSeries],
+    writing_app: Option<&str>,
+    of: impl Fn(&'a HealthAppSeries) -> &'a Vec<T>,
+) -> Option<&'a Vec<T>> {
+    let wrote = |a: &&'a HealthAppSeries| !of(a).is_empty();
+    if let Some(own) = apps
+        .iter()
+        .filter(wrote)
+        .find(|a| Some(a.app.as_str()) == writing_app)
+    {
+        return Some(of(own));
+    }
+    apps.iter()
+        .filter(wrote)
+        .max_by(|a, b| {
+            of(a)
+                .len()
+                .cmp(&of(b).len())
+                .then_with(|| b.app.cmp(&a.app))
+        })
+        .map(of)
+}
+
+impl HealthSession {
+    /// Fill each series the session sent empty from the apps' series, one app's
+    /// each, and put a series sent that way in time order.
+    fn settle_series(&mut self) {
+        let apps = std::mem::take(&mut self.by_app);
+        if apps.is_empty() {
+            return;
+        }
+        let own = self.writing_app.as_deref();
+        fn fill<T: Clone>(slot: &mut Vec<T>, from: Option<&Vec<T>>, key: impl Fn(&T) -> i64) {
+            if !slot.is_empty() {
+                return;
+            }
+            if let Some(from) = from {
+                *slot = from.clone();
+                slot.sort_by_key(key);
+            }
+        }
+        fill(
+            &mut self.heart_rate,
+            chosen_series(&apps, own, |a| &a.heart_rate),
+            |r| r.start_ms,
+        );
+        fill(
+            &mut self.power,
+            chosen_series(&apps, own, |a| &a.power),
+            |r| r.start_ms,
+        );
+        fill(
+            &mut self.speed,
+            chosen_series(&apps, own, |a| &a.speed),
+            |r| r.start_ms,
+        );
+        fill(
+            &mut self.cadence,
+            chosen_series(&apps, own, |a| &a.cadence),
+            |r| r.start_ms,
+        );
+        fill(
+            &mut self.distance,
+            chosen_series(&apps, own, |a| &a.distance),
+            |r| r.start_ms,
+        );
+    }
 }
 
 /// The readings of one moment. A series the session lacks is `None`.
@@ -195,7 +374,10 @@ pub struct HealthLap {
 /// Parse one session as the app handed it over. The reason is what the engine
 /// answers a session it cannot take.
 pub fn parse_session(json: &str) -> Result<HealthSession, String> {
-    serde_json::from_str(json).map_err(|e| format!("the session did not parse: {e}"))
+    let mut session: HealthSession =
+        serde_json::from_str(json).map_err(|e| format!("the session did not parse: {e}"))?;
+    session.settle_series();
+    Ok(session)
 }
 
 /// Parse a page of sessions, each on its own, so one that does not parse is

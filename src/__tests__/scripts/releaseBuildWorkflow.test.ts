@@ -92,6 +92,44 @@ describe('Android merged manifest', () => {
   });
 });
 
+describe('USB watch module checks in the Android build', () => {
+  const steps = workflow('build-android').jobs.build.steps;
+  const indexOf = (name: string) => steps.findIndex((entry) => entry.name === name);
+
+  it('runs the module JVM tests on a release build and on a cached APK', () => {
+    const tests = steps.find((entry) =>
+      (entry.run ?? '').includes(':veloq-usb-watch:testDebugUnitTest')
+    );
+    expect(tests).toBeDefined();
+    expect(tests?.if ?? '').not.toMatch(/RELEASE_BUILD|cache-hit/);
+    // The tests need the installed dependencies, the toolchain and the generated project.
+    for (const name of [
+      'Install dependencies',
+      'Setup Java',
+      'Setup Android SDK',
+      'Setup Gradle',
+      'Generate Android native project',
+      'Install Gradle init script',
+    ]) {
+      expect(`${name}: ${step(steps, name).if ?? ''}`).not.toMatch(/cache-hit/);
+    }
+    expect(steps.indexOf(tests as Step)).toBeGreaterThan(
+      indexOf('Generate Android native project')
+    );
+  });
+
+  it('refuses a USB transfer call outside the transport before anything is uploaded', () => {
+    const scan = step(steps, 'Check USB host calls');
+    expect(scan.if).toBeUndefined();
+    expect(scan.run).toContain('build-record.js usb-calls');
+    expect(scan.run).toContain('app-release.apk');
+    expect(scan.run).toContain('app-release.aab');
+    for (const upload of ['Upload APK artifact', 'Upload AAB artifact']) {
+      expect(indexOf('Check USB host calls')).toBeLessThan(indexOf(upload));
+    }
+  });
+});
+
 describe('Android release signing', () => {
   const steps = workflow('build-android').jobs.build.steps;
   const signingStep = step(steps, 'Setup signing');

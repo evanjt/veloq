@@ -50,6 +50,10 @@ pub struct RestoreRecordResult {
     /// resolves to already took a restored name, counted into
     /// `NAMES_NOT_RESTORED_KEY`.
     pub names_not_restored: u32,
+    /// Rows of a table this build does not declare, which a newer Veloq wrote
+    /// and this restore skipped. A table this build declares and does not carry
+    /// is its own bookkeeping, so its rows are not counted.
+    pub unknown_rows: u32,
     pub missing_activity_ids: Vec<String>,
     /// The record left out the export privacy home, so it is unset and the
     /// athlete has to set it again.
@@ -445,6 +449,20 @@ impl PersistentEngine {
                 super::seal::scope_choice::chosen_scopes(&engine.db, cfg!(target_os = "ios"))
                     .map_err(|e| e.to_string())?;
             result.wider_scopes = scopes_wider_than(&record_scopes, &chosen);
+            // A new restore is a line of the full log, written with the rows
+            // it placed so a rolled-back restore leaves none.
+            if fresh {
+                let placed = serde_json::json!({
+                    "placed": result.placed,
+                    "unplaced": result.unplaced,
+                });
+                super::library_events::record(
+                    &engine.db,
+                    super::library_events::LibraryEvent::Restore,
+                    Some(&placed),
+                )
+                .map_err(|e| e.to_string())?;
+            }
             engine
                 .delete_setting(PAUSED_IMPORT_KEY)
                 .map_err(|e| e.to_string())?;
@@ -973,6 +991,10 @@ impl PersistentEngine {
         let mut plan = super::week_plan::PlanRestore::begin(&self.db)?;
         for (index, mut row) in entries.into_iter().enumerate() {
             if !super::record_backup::travels(&row.table) {
+                // A table this build declares is its own to leave out, not a row lost.
+                if crate::persistence::tables::class_of(&row.table).is_none() {
+                    result.unknown_rows += 1;
+                }
                 log::warn!(
                     "[record] Skipped a {} row, which no library imports",
                     row.table

@@ -317,6 +317,7 @@
     "noMatchedSections": "Ingen matchede sektioner",
     "noMatchedSectionsDescription": "Sektioner, der matcher denne aktivitet, vises her",
     "noRouteMatch": "Ingen rutematch endnu",
+    "noRouteMatchDescriptionLocal": "Gennemfør denne rute et par gange mere for at begynde at spore din præstation.",
     "noRouteMatchDescription": "Gennemfør denne rute et par gange mere for at begynde at spore din præstation, eller udvid din tidslinje i Indstillinger for at inkludere ældre aktiviteter.",
     "tabs": {
       "charts": "Grafer",
@@ -735,6 +736,8 @@
     "namesNotRestored_other": "{{count}} rutenavne blev ikke gendannet, fordi deres ruter blev lagt sammen med andre.",
     "historyNotRestored_one": "Historik for {{count}} sektion, der ikke længere findes, blev bevaret i backupfilen og ikke gendannet.",
     "historyNotRestored_other": "Historik for {{count}} sektioner, der ikke længere findes, blev bevaret i backupfilen og ikke gendannet.",
+    "unknownRowsNotRestored_one": "{{count}} post fra en nyere version af Veloq blev ikke gendannet. Opdater Veloq, og gendan derefter igen.",
+    "unknownRowsNotRestored_other": "{{count}} poster fra en nyere version af Veloq blev ikke gendannet. Opdater Veloq, og gendan derefter igen.",
     "itemsNotRead_one": "{{count}} element i filen kunne ikke læses og blev ikke gendannet.",
     "itemsNotRead_other": "{{count}} elementer i filen kunne ikke læses og blev ikke gendannet.",
     "activitiesStopped": "Navne og indstillinger er gendannet, men lagringen af aktiviteterne stoppede undervejs. Importér den samme fil igen for at fortsætte.",
@@ -1115,6 +1118,8 @@
         "files_other": "{{count}} gemte originalfiler",
         "others_one": "{{count}} anden gemt post",
         "others_other": "{{count}} andre gemte poster",
+        "unrefillable_one": "{{count}} dag eller plan fra filer, som ingen synkronisering henter igen",
+        "unrefillable_other": "{{count}} dag eller plan fra filer, som ingen synkronisering henter igen",
         "settings": "dine eksport- og sikkerhedskopivalg"
       }
     }
@@ -3823,6 +3828,7 @@
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
       "restNext": "Pause · Næste: {{exercise}}, sæt {{n}}",
+      "restNextWarmUp": "Pause · Næste: {{exercise}}, opvarmning",
       "restOver": "Pausen er slut",
       "allDone": "Alle sæt udført",
       "totals": "{{sets}} · {{volume}}",
@@ -4470,7 +4476,66 @@
     "headlineRunning_one": "{{count}} kører",
     "headlineRunning_other": "{{count}} kører",
     "headlineWaiting_one": "{{count}} venter",
-    "headlineWaiting_other": "{{count}} venter"
+    "headlineWaiting_other": "{{count}} venter",
+    "log": {
+      "title": "Fuld log",
+      "open": "Fuld log",
+      "openJob": "Dette job i den fulde log",
+      "everyJob": "Vis alle job",
+      "filter": {
+        "all": "Alle",
+        "sections": "Sektioner",
+        "routes": "Ruter",
+        "activities": "Aktiviteter",
+        "downloads": "Downloads",
+        "backups": "Sikkerhedskopier",
+        "problems": "Problemer"
+      },
+      "showQuiet": "Vis det, der ikke ændrede noget",
+      "showOlder": "Vis ældre poster",
+      "empty": "Intet logget endnu",
+      "begins": "Loggen begynder {{date}}.",
+      "restoreStartsAgain": "En gendannet sikkerhedskopi starter den forfra.",
+      "source": {
+        "section": "Sektion",
+        "route": "Rute",
+        "activity": "Aktivitet",
+        "remoteWrite": "Ændring fra en forbundet browser",
+        "push": "Besked om ny aktivitet",
+        "garminCheck": "Garmin-tjek",
+        "rebuild": "Biblioteksfil genopbygget"
+      },
+      "event": {
+        "upgrade": "App opdateret",
+        "restore": "Sikkerhedskopi gendannet",
+        "clear": "Afledte data ryddet",
+        "unknown": "Bibliotek ændret"
+      },
+      "upgradeDetail": "Biblioteket flyttet fra version {{from}} til {{to}}",
+      "change": {
+        "new": "Ny",
+        "changed": "Ændret",
+        "renamed": "Omdøbt",
+        "retired": "Udgået",
+        "removed": "Fjernet",
+        "returned": "Tilbage igen"
+      },
+      "nameAndMore_one": "{{name}} og {{count}} mere",
+      "nameAndMore_other": "{{name}} og {{count}} mere",
+      "cause": {
+        "launch": "da appen blev åbnet",
+        "foreground": "da du vendte tilbage til appen",
+        "pull": "da du bad om det",
+        "navigation": "til en side, du åbnede",
+        "schedule": "af sig selv"
+      },
+      "pushPosted": "Meddelt",
+      "pushQuiet": "Intet meddelt",
+      "garminNew_one": "{{count}} ny aktivitet",
+      "garminNew_other": "{{count}} nye aktiviteter",
+      "nothingNew": "Intet nyt",
+      "failed": "Mislykkedes"
+    }
   },
   "summaryCardPeriod": {
     "hint": "Skifter periode"
@@ -4746,6 +4811,10 @@
     "gradeAdjusted": {
       "title": "Stigningsjusteret",
       "blurb": "Begge retninger på en løbestrækning eller -rute i samme graf, som det tempo på fladt terræn, der ville koste samme energi. En prøveversion: tallene kan ramme langt ved siden af i bakker."
+    },
+    "usbWatch": {
+      "title": "Læs et ur via USB",
+      "blurb": "Læser aktiviteter fra et ur, der er sat i telefonen, også når Veloq er lukket. Den læser kun: der skrives intet til uret. Kun Android. Under afprøvning."
     }
   },
   "remoteLink": {
@@ -9234,13 +9303,9 @@
   },
   "weekPlan": {
     "title": "Ugeplan",
-    "add": "Tilføj",
     "fill": "Udfyld fra en anden uge",
-    "empty": "Intet planlagt i denne uge",
     "anyDay": "Enhver dag",
     "source": "intervals.icu",
-    "moved": "Flyttede {{text}} til {{day}}",
-    "moveOneDay": "Flyt {{text}} en dag frem",
     "own": "Din plan",
     "added": "Føjet til ugeplanen",
     "saved": "Gemte {{text}}",
@@ -9264,7 +9329,12 @@
     "fillFromActivities": "Aktiviteter fra {{from}} til {{to}}, da den uge ikke havde nogen liste",
     "fillEmpty": "Intet at føje til fra den uge",
     "notSaved": "Ugeplanen kunne ikke ændres",
-    "weekFull": "Ugens plan er fuld. Fjern først en linje."
+    "weekFull": "Ugens plan er fuld. Fjern først en linje.",
+    "copy": "Kopiér en uge",
+    "thisWeek": "Denne uge",
+    "range": "{{from}} til {{to}}",
+    "previousWeek": "Forrige uge",
+    "addTo": "Tilføj til {{day}}"
   },
   "garminWatch": {
     "title": "Garmin-ur",

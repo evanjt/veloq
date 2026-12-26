@@ -15,6 +15,7 @@ import type { MapSelectionKind, MapTap } from '@/features/maps/lib/mapSelection'
 import { UNDER_POINT_MIN_ZOOM } from '@/features/maps/lib/underPoint';
 import { saveMapCameraState } from '@/features/maps/lib/storage/mapCameraState';
 import { mapLibreBoundsOf } from '@/shared/geo/polyline';
+import { readMapActivity } from '@/features/maps/lib/mapActivityRead';
 import type { ActivityBoundsItem } from '@/types';
 import type { SelectedActivity } from '../components/regional/ActivityPopup';
 import type {
@@ -45,7 +46,8 @@ export interface SpiderState {
 }
 
 interface UseMapHandlersOptions {
-  activities: ActivityBoundsItem[];
+  /** The box around every kept activity, for fit all; null while there is none. */
+  keptBounds: ActivityBoundsItem['bounds'] | null;
   /** The activity popup's state while the held selection is an activity, otherwise null. */
   selected: SelectedActivity | null;
   /** Applies a tap to the one selection the map holds. */
@@ -114,7 +116,7 @@ function asPointFeature(hit: MapFeatureHit): GeoJSON.Feature {
 }
 
 export function useMapHandlers({
-  activities,
+  keptBounds,
   selected,
   select,
   dropSelection,
@@ -252,7 +254,7 @@ export function useMapHandlers({
 
       if (feature.layerId === SPIDER_POINT_LAYER_ID) {
         const activityId = feature.properties?.id;
-        const activity = activities.find((a) => a.id === activityId);
+        const activity = typeof activityId === 'string' ? readMapActivity(activityId) : undefined;
         if (activity) {
           setSpider(null);
           handleMarkerTap(activity);
@@ -324,12 +326,11 @@ export function useMapHandlers({
 
       if (feature.layerId === UNCLUSTERED_POINT_LAYER_ID) {
         const activityId = feature.properties?.id;
-        const activity = activities.find((a) => a.id === activityId);
+        const activity = typeof activityId === 'string' ? readMapActivity(activityId) : undefined;
         if (activity) handleMarkerTap(activity);
       }
     },
     [
-      activities,
       handleEmptyPress,
       handleMarkerTap,
       select,
@@ -439,23 +440,10 @@ export function useMapHandlers({
     surfaceRef.current?.resetOrientation();
   }, [surfaceRef]);
 
-  // Fit all activities in view - recalculates bounds from all current activities
+  // Fit all activities in view, over the box the engine found around the kept set
   const handleFitAll = useCallback(() => {
-    if (activities.length === 0 || !overviewPadding) return;
-
-    let minLat = Infinity;
-    let maxLat = -Infinity;
-    let minLng = Infinity;
-    let maxLng = -Infinity;
-
-    for (const { bounds } of activities) {
-      minLat = Math.min(minLat, bounds.minLat);
-      minLng = Math.min(minLng, bounds.minLng);
-      maxLat = Math.max(maxLat, bounds.maxLat);
-      maxLng = Math.max(maxLng, bounds.maxLng);
-    }
-
-    // Validate bounds
+    if (!keptBounds || !overviewPadding) return;
+    const { minLat, maxLat, minLng, maxLng } = keptBounds;
     if (!Number.isFinite(minLat) || !Number.isFinite(maxLat)) return;
 
     surfaceRef.current?.fitBounds(
@@ -463,7 +451,7 @@ export function useMapHandlers({
       overviewPadding,
       cameraMove.move
     );
-  }, [activities, surfaceRef, overviewPadding]);
+  }, [keptBounds, surfaceRef, overviewPadding]);
 
   return {
     handleMarkerTap,

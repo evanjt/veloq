@@ -70,10 +70,12 @@ function focusWeightText(set: FfiFocusSet, translate: FocusTranslate): string | 
 
 /** "Set 2 of 3 · 8 × 40 kg": the place in the exercise, then what is to be done. */
 export function focusSetText(set: FfiFocusSet, translate: FocusTranslate): string {
-  const place = translate('strength.focus.setOf', 'Set {{n}} of {{total}}', {
-    n: set.setNumber,
-    total: set.setCount,
-  });
+  const place = set.warmUp
+    ? translate('strength.recorder.warmUp', 'Warm-up')
+    : translate('strength.focus.setOf', 'Set {{n}} of {{total}}', {
+        n: set.setNumber,
+        total: set.setCount,
+      });
   const weight = focusWeightText(set, translate);
   const work =
     set.reps != null && weight != null

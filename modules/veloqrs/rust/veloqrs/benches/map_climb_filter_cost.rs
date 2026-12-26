@@ -170,7 +170,7 @@ fn main() {
         let (cold, warm, screen) = time(|| engine.map_screen_data(filter, false, false));
         println!(
             "  {name:<22} {cold:>10.2?}  {warm:>10.2?}  {:>6}",
-            screen.activities.len()
+            screen.kept_count
         );
     }
 }

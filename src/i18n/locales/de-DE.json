@@ -317,6 +317,7 @@
     "noMatchedSections": "Keine übereinstimmenden Abschnitte",
     "noMatchedSectionsDescription": "Abschnitte, die zu dieser Aktivität passen, werden hier angezeigt",
     "noRouteMatch": "Noch keine Routenübereinstimmung",
+    "noRouteMatchDescriptionLocal": "Absolviere diese Route noch ein paar Mal, um deine Leistung zu verfolgen.",
     "noRouteMatchDescription": "Absolviere diese Route noch ein paar Mal, um deine Leistung zu verfolgen, oder erweitere deinen Zeitraum in den Einstellungen.",
     "tabs": {
       "charts": "Diagramme",
@@ -735,6 +736,8 @@
     "namesNotRestored_other": "{{count}} Routennamen wurden nicht wiederhergestellt, weil ihre Routen mit anderen zusammengeführt wurden.",
     "historyNotRestored_one": "Der Verlauf von {{count}} Abschnitt, den es nicht mehr gibt, bleibt in der Sicherungsdatei und wurde nicht wiederhergestellt.",
     "historyNotRestored_other": "Der Verlauf von {{count}} Abschnitten, die es nicht mehr gibt, bleibt in der Sicherungsdatei und wurde nicht wiederhergestellt.",
+    "unknownRowsNotRestored_one": "{{count}} Eintrag aus einer neueren Veloq-Version wurde nicht wiederhergestellt. Aktualisiere Veloq und stelle dann erneut wieder her.",
+    "unknownRowsNotRestored_other": "{{count}} Einträge aus einer neueren Veloq-Version wurden nicht wiederhergestellt. Aktualisiere Veloq und stelle dann erneut wieder her.",
     "itemsNotRead_one": "{{count}} Eintrag in der Datei konnte nicht gelesen werden und wurde nicht wiederhergestellt.",
     "itemsNotRead_other": "{{count}} Einträge in der Datei konnten nicht gelesen werden und wurden nicht wiederhergestellt.",
     "activitiesStopped": "Namen und Einstellungen sind wiederhergestellt, aber das Speichern der Aktivitäten wurde unterbrochen. Importiere dieselbe Datei erneut, um fortzufahren.",
@@ -1115,6 +1118,8 @@
         "files_other": "{{count}} gespeicherte Originaldateien",
         "others_one": "{{count}} weiterer gespeicherter Eintrag",
         "others_other": "{{count}} weitere gespeicherte Einträge",
+        "unrefillable_one": "{{count}} Tag oder Plan aus Dateien, die keine Synchronisierung zurückholt",
+        "unrefillable_other": "{{count}} Tag oder Plan aus Dateien, die keine Synchronisierung zurückholt",
         "settings": "deine Export- und Backup-Einstellungen"
       }
     }
@@ -3823,6 +3828,7 @@
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
       "restNext": "Pause · Als Nächstes: {{exercise}}, Satz {{n}}",
+      "restNextWarmUp": "Pause · Als Nächstes: {{exercise}}, Aufwärmen",
       "restOver": "Pause vorbei",
       "allDone": "Alle Sätze erledigt",
       "totals": "{{sets}} · {{volume}}",
@@ -4470,7 +4476,66 @@
     "headlineRunning_one": "{{count}} laufen",
     "headlineRunning_other": "{{count}} laufen",
     "headlineWaiting_one": "{{count}} warten",
-    "headlineWaiting_other": "{{count}} warten"
+    "headlineWaiting_other": "{{count}} warten",
+    "log": {
+      "title": "Vollständiges Protokoll",
+      "open": "Vollständiges Protokoll",
+      "openJob": "Dieser Job im vollständigen Protokoll",
+      "everyJob": "Alle Jobs zeigen",
+      "filter": {
+        "all": "Alle",
+        "sections": "Abschnitte",
+        "routes": "Routen",
+        "activities": "Aktivitäten",
+        "downloads": "Downloads",
+        "backups": "Sicherungen",
+        "problems": "Probleme"
+      },
+      "showQuiet": "Zeigen, was nichts geändert hat",
+      "showOlder": "Ältere Einträge zeigen",
+      "empty": "Noch nichts protokolliert",
+      "begins": "Das Protokoll beginnt am {{date}}.",
+      "restoreStartsAgain": "Eine wiederhergestellte Sicherung beginnt es neu.",
+      "source": {
+        "section": "Abschnitt",
+        "route": "Route",
+        "activity": "Aktivität",
+        "remoteWrite": "Änderung aus einem verbundenen Browser",
+        "push": "Hinweis auf neue Aktivität",
+        "garminCheck": "Garmin-Prüfung",
+        "rebuild": "Bibliotheksdatei neu aufgebaut"
+      },
+      "event": {
+        "upgrade": "App aktualisiert",
+        "restore": "Sicherung wiederhergestellt",
+        "clear": "Abgeleitete Daten gelöscht",
+        "unknown": "Bibliothek geändert"
+      },
+      "upgradeDetail": "Bibliothek von Version {{from}} auf {{to}} gebracht",
+      "change": {
+        "new": "Neu",
+        "changed": "Geändert",
+        "renamed": "Umbenannt",
+        "retired": "Aufgelöst",
+        "removed": "Entfernt",
+        "returned": "Wieder da"
+      },
+      "nameAndMore_one": "{{name}} und {{count}} weiterer",
+      "nameAndMore_other": "{{name}} und {{count}} weitere",
+      "cause": {
+        "launch": "beim Öffnen der App",
+        "foreground": "bei der Rückkehr in die App",
+        "pull": "auf deinen Wunsch",
+        "navigation": "für eine geöffnete Seite",
+        "schedule": "von selbst"
+      },
+      "pushPosted": "Gemeldet",
+      "pushQuiet": "Nichts gemeldet",
+      "garminNew_one": "{{count}} neue Aktivität",
+      "garminNew_other": "{{count}} neue Aktivitäten",
+      "nothingNew": "Nichts Neues",
+      "failed": "Fehlgeschlagen"
+    }
   },
   "summaryCardPeriod": {
     "hint": "Wechselt den Zeitraum"
@@ -4746,6 +4811,10 @@
     "gradeAdjusted": {
       "title": "Steigungsbereinigt",
       "blurb": "Beide Richtungen eines Laufabschnitts oder einer Laufroute in einem Diagramm, als Tempo in der Ebene, das gleich viel Energie kosten würde. Ein Versuch: An Steigungen können die Werte deutlich danebenliegen."
+    },
+    "usbWatch": {
+      "title": "Uhr über USB auslesen",
+      "blurb": "Liest Aktivitäten von einer an das Telefon angeschlossenen Uhr, auch bei geschlossenem Veloq. Es wird nur gelesen: Auf die Uhr wird nichts geschrieben. Nur Android. Wird erprobt."
     }
   },
   "remoteLink": {
@@ -9234,13 +9303,9 @@
   },
   "weekPlan": {
     "title": "Wochenplan",
-    "add": "Hinzufügen",
     "fill": "Aus anderer Woche übernehmen",
-    "empty": "Diese Woche ist nichts geplant",
     "anyDay": "Beliebiger Tag",
     "source": "intervals.icu",
-    "moved": "{{text}} auf {{day}} verschoben",
-    "moveOneDay": "{{text}} um einen Tag verschieben",
     "own": "Dein Plan",
     "added": "Zum Wochenplan hinzugefügt",
     "saved": "{{text}} gespeichert",
@@ -9264,7 +9329,12 @@
     "fillFromActivities": "Aktivitäten von {{from}} bis {{to}}, da diese Woche keine Liste hatte",
     "fillEmpty": "Aus dieser Woche gibt es nichts zu übernehmen",
     "notSaved": "Der Wochenplan konnte nicht geändert werden",
-    "weekFull": "Der Wochenplan ist voll. Entferne zuerst eine Zeile."
+    "weekFull": "Der Wochenplan ist voll. Entferne zuerst eine Zeile.",
+    "copy": "Woche kopieren",
+    "thisWeek": "Diese Woche",
+    "range": "{{from}} bis {{to}}",
+    "previousWeek": "Vorherige Woche",
+    "addTo": "Zu {{day}} hinzufügen"
   },
   "garminWatch": {
     "title": "Garmin-Uhr",

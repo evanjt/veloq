@@ -233,6 +233,11 @@ export function jobPath(token: string) {
   return routeFromData({ pathname: '/background-jobs/[job]', params: { job: token } });
 }
 
+/** The route of the full log, already on one filter or one job's runs. */
+export function logPath(params: { filter?: string; job?: string } = {}) {
+  return routeFromData({ pathname: '/background-jobs/log', params });
+}
+
 /** How a run that did not complete ended. A complete run says nothing more. */
 const OUTCOME_KEYS: Record<
   string,
@@ -770,6 +775,22 @@ export function BackgroundJobsList({
             </JobsGroup>
           ))}
         </CollapsibleSection>
+      ) : null}
+      {rows.length > 0 ? (
+        <View style={styles.card}>
+          <Card variant="flat" padding="none">
+            <RowGroup inset="edge">
+              <Row
+                testID="background-jobs-log"
+                behaviour="navigate"
+                accessibilityLabel={t('backgroundJobs.log.open')}
+                onPress={() => navigateTo(logPath())}
+              >
+                <Text style={styles.title}>{t('backgroundJobs.log.open')}</Text>
+              </Row>
+            </RowGroup>
+          </Card>
+        </View>
       ) : null}
       {unreadable && rows.length === 0 ? (
         <EmptyState

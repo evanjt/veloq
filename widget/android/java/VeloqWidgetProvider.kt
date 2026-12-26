@@ -54,10 +54,12 @@ class VeloqWidgetProvider : AppWidgetProvider() {
   }
 
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-    val snap = WidgetSnapshot.read(context)
-    for (id in ids) update(context, manager, snap, id)
-    WidgetAgeRefreshWorker.schedule(context)
-    WidgetDataRefreshWorker.widgetPlaced(context)
+    WidgetDrawExecutor.run(this) {
+      val snap = WidgetSnapshot.read(context)
+      for (id in ids) update(context, manager, snap, id)
+      WidgetAgeRefreshWorker.schedule(context)
+      WidgetDataRefreshWorker.widgetPlaced(context)
+    }
   }
 
   override fun onEnabled(context: Context) {

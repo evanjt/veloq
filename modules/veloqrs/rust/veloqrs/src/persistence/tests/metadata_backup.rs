@@ -706,6 +706,7 @@ const ALLOWED: &[Allowed] = &[
     ("job_run_items", ROWS, RAN_HERE),
     ("job_run_log", "finished_at", RAN_HERE),
     ("job_run_log", "started_at", RAN_HERE),
+    ("library_events", ROWS, RAN_HERE),
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
     ("strength_watch_link", ROWS, HANDSET),

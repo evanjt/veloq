@@ -1,9 +1,10 @@
 /**
  * How much of a track around home a bulk export leaves behind.
  *
- * The engine trims the ends of a track around a configured home and does
- * nothing without one, so this row is the only thing that turns the protection
- * on. The home is offered rather than assumed: the densest cluster of track
+ * The engine trims around a configured home, or around each track's own ends
+ * when the athlete chose that or has not answered yet. The row says what the
+ * engine answers, never what its settings rows seem to say. The home is
+ * offered rather than assumed: the densest cluster of track
  * endpoints is a good guess and not an answer, and a trim aimed at the wrong
  * place protects nothing while looking as though it does.
  */
@@ -62,14 +63,14 @@ function advisory<T>(what: string, read: () => T | null | undefined): T | null {
   }
 }
 
-/** The stored home, radius and what goes with them: five settings rows, with nothing else on the backup screen read. */
+/** The stored home and last radius, and the engine's own answer on what is cut: no other part of the backup screen is read. */
 function readStoredHome() {
   return {
     lat: settings.getSetting(HOME_LAT_KEY),
     lng: settings.getSetting(HOME_LNG_KEY),
     radius: settings.getSetting(RADIUS_KEY),
-    chosen: settings.getSetting(HOME_CHOSEN_KEY),
     last: settings.getSetting(LAST_RADIUS_KEY),
+    trim: settings.getExportTrimState() ?? null,
   };
 }
 
@@ -91,12 +92,8 @@ export function HomePrivacyRow() {
   const readScreen = useEngineRead(['cutoverSettled']);
   const [generation, setGeneration] = useState(0);
   const trim = useMemo(() => {
-    const stored = readScreen(readStoredHome);
-    const homeSet = Boolean(stored.lat && stored.lng);
-    const metres = Number(stored.radius ?? '0');
-    // With no home, a radius the athlete chose leaves each end out, which the engine does too.
-    const trims = homeSet || stored.chosen != null;
-    return trims && metres > 0 ? { metres, aroundHome: homeSet } : null;
+    const answer = readScreen(readStoredHome).trim;
+    return answer?.trims ? { metres: answer.radiusM, aroundHome: answer.aroundHome } : null;
     // `generation` re-reads after the sheet closes.
     // eslint-disable-next-line react-hooks/exhaustive-deps -- `generation` is read by no line of the body, it only forces the re-read
   }, [readScreen, generation]);
@@ -141,18 +138,17 @@ export function ExportPrivacyRow() {
     const lat = data.lat;
     const lng = data.lng;
     const hasHome = Boolean(lat && lng);
-    const radius = Number(data.radius ?? '0');
     const last = Number(data.last ?? '0');
     return {
       hasHome,
       home: lat && lng ? { lat: Number(lat), lng: Number(lng) } : null,
-      radius,
       // The radius the switch turns back on, held while the trim is off.
       last: last > 0 ? last : null,
-      // No radius row is a question never answered, which the engine answers by cutting each end.
-      unanswered: data.radius == null,
-      // With no home, a chosen radius cuts the ends, so it is on whether or not a home is set.
-      enabled: radius > 0 && (hasHome || data.chosen != null),
+      unanswered: data.trim ? !data.trim.answered : data.radius == null,
+      // Whether the engine cuts, home or no home, is its answer and not the rows'.
+      enabled: data.trim?.trims ?? false,
+      // The radius the engine cuts at, which an unanswered phone has no row for.
+      cutRadius: data.trim?.trims ? data.trim.radiusM : null,
       // Clustering every ride's start is worked out only for the sheet that offers it.
       suggestion: hasHome
         ? null
@@ -168,7 +164,7 @@ export function ExportPrivacyRow() {
   const confirmed = stored.hasHome || confirmedHome !== null;
   const enabled = toggled ?? stored.enabled;
   const suggestion = stored.suggestion;
-  const activeRadius = enabled ? (radius ?? stored.radius ?? DEFAULT_RADIUS_M) : 0;
+  const activeRadius = enabled ? (radius ?? stored.cutRadius ?? DEFAULT_RADIUS_M) : 0;
 
   // The home the preview is measured against: what is stored, or what was just
   // confirmed in this render pass and not yet read back.
@@ -216,11 +212,13 @@ export function ExportPrivacyRow() {
 
   const handleToggle = useCallback(
     (next: boolean) => {
-      // Off is a zero radius, which is the engine's own off, and needs no home. On needs one,
-      // since a radius with no home and no choice trims nothing.
-      if (next && !confirmed) return;
+      // Off is a zero radius, which is the engine's own off. On with no home is a choice to leave
+      // each end out, which the marker records, since a radius alone with no home trims nothing.
       if (next) {
-        if (!writeSettingNow(RADIUS_KEY, String(mapRadius))) return;
+        const wrote = confirmed
+          ? writeSettingNow(RADIUS_KEY, String(mapRadius))
+          : writeSettingsNow({ [RADIUS_KEY]: String(mapRadius), [HOME_CHOSEN_KEY]: '1' });
+        if (!wrote) return;
         setRadius(mapRadius);
       } else {
         // The radius being left is kept beside the zero, so the switch can put it back.
@@ -240,8 +238,6 @@ export function ExportPrivacyRow() {
 
   return (
     <View style={styles.block} testID="export-privacy-row">
-      {/* A switch held off by a missing home looks like any switch that is off, so
-          the row reads as inactive until there is a home to trim around. */}
       <SwitchRow
         icon="home-map-marker"
         title={t('settings.exportPrivacyTitle', 'Leave home out of exports')}
@@ -263,7 +259,6 @@ export function ExportPrivacyRow() {
         }
         value={enabled}
         onValueChange={handleToggle}
-        disabled={!confirmed && !enabled}
         accessory={
           <InfoButton
             testID="export-privacy-info"

@@ -1373,7 +1373,8 @@ impl<L: FnMut(&str) -> crate::FfiSectionLink> ChangeReader<'_, L> {
 
 /// The ledger kinds a run's page lists, the ones its counts are made of:
 /// a section formed or restored, re-cut or split, merged or dissolved.
-const RUN_LISTED_KINDS: &str = "'formed', 'restored', 'recut', 'split', 'merged', 'dissolved'";
+pub(crate) const RUN_LISTED_KINDS: &str =
+    "'formed', 'restored', 'recut', 'split', 'merged', 'dissolved'";
 
 /// How many told changes the ledger holds under `run_key`.
 pub(crate) fn run_change_count(conn: &Connection, run_key: &str) -> rusqlite::Result<u32> {

@@ -286,6 +286,9 @@ pub struct FfiInsightsData {
     /// How many rides of the active window intervals.icu served the figures of.
     /// Unit: count.
     pub served_rides: u32,
+    /// Nothing is stored and nothing is filling the library, the one cause
+    /// that ends in recording or adding a source rather than waiting.
+    pub library_empty: bool,
     /// The insights the engine found worth saying, in the order the ranking
     /// breaks a tie of scores in: the app words and ranks them.
     pub candidates: Vec<FfiInsightCandidate>,

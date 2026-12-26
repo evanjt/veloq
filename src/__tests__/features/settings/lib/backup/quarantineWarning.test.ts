@@ -58,6 +58,7 @@ const none = {
   liftsUnread: 0,
   filesUnread: 0,
   othersUnread: 0,
+  unrefillableUnread: 0,
   anythingLost: false,
 };
 
@@ -145,6 +146,7 @@ describe('a rebuilt library', () => {
       liftsUnread: 1,
       filesUnread: 3,
       othersUnread: 4,
+      unrefillableUnread: 5,
       anythingLost: true,
     });
 
@@ -155,6 +157,7 @@ describe('a rebuilt library', () => {
       '1 strength record',
       '3 kept original files',
       '4 other saved records',
+      '5 days or plans from files that no sync brings back',
     ]) {
       expect(body).toContain(text);
     }

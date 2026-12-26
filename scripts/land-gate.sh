@@ -16,11 +16,11 @@
 # that changes only a locale bundle runs the locale suites alone. CI runs the rest on push, and the
 # canary runs the second zone after each landed batch.
 #
-# It runs no Android JVM test either, and the canary does not. The Gradle tests of the modules
-# with tracked files under `android/src/test` run only in CI's build-android step, so a landing
-# that changes Kotlin is checked by CI on push. The guard `check-android-jvm-modules.mjs` keeps
-# that step's module list complete. Running them here would need the Gradle toolchain and an
-# Android SDK on the gate machine.
+# It runs one Android module's JVM tests: the USB watch module's, when a landing changes a path
+# under it, since that module holds the one USB transport the release build may carry. No other
+# module's tests run here and the canary runs none. The rest run in CI's build-android step, so a
+# landing that changes other Kotlin is checked by CI on push. The guard
+# `check-android-jvm-modules.mjs` keeps that step's module list complete.
 #
 # The gate runs in a systemd user scope at a raised CPU weight, so the jobs building on the machine do
 # not stretch it (`gate_cpu_weight`). The canary, the listings and a job's settle run keep their weight.
@@ -140,6 +140,7 @@ fi
 touches() { printf '%s\n' "$changed" | grep -Eq "$1"; }
 
 WATCH_PATHS='^watch/garmin/'
+USB_WATCH_PATHS='^modules/veloq-usb-watch/'
 RUST_PATHS='^(modules/veloqrs/|Cargo\.lock|\.cargo/)'
 LOCALE_PATHS='^(src/i18n/locales/|src/__tests__/i18n/)'
 # The app, its tests and the config Jest reads. A path under the locale bundles alone is left to the
@@ -221,6 +222,10 @@ planned_lanes() {
   # and says so where it is absent.
   if touches "$WATCH_PATHS"; then
     echo watch-fields
+  fi
+  # Only the USB watch module's JVM tests run here, and only for a landing that changes it.
+  if [ -z "$canary" ] && touches "$USB_WATCH_PATHS"; then
+    echo usb-watch-jvm
   fi
   # The Jest lane covers the locale suites, so a landing that plans it plans no locale lane.
   if [ -z "$canary" ]; then
@@ -499,6 +504,7 @@ contract_suites() {
   step 'the contract suites' "$jest_bound" "$LANE_ENV" scripts/land-jest.sh --contracts
 }
 apple_crypto() { step 'the Apple crypto check' 600 node scripts/check-apple-crypto.mjs; }
+usb_watch_jvm() { step 'the USB watch JVM tests' 1500 scripts/usb-watch-jvm-check.sh; }
 watch_fields() { step 'the watch field tests' 900 scripts/watch-fields-check.sh; }
 # The commit guards are what the pre-commit hook runs, and a landing commits with no hook, so the
 # gate runs them on every landing and a batch that breaks one is refused. The gate formats the batch's
@@ -563,6 +569,7 @@ for name in $(planned_lanes); do
     cargo-audit) lane "$name" cargo_audit ;;
     goldens) lane "$name" goldens ;;
     watch-fields) lane "$name" watch_fields ;;
+    usb-watch-jvm) lane "$name" usb_watch_jvm ;;
     guards) lane "$name" guards ;;
     locale-suites) lane "$name" locale_suites ;;
     contract-suites) lane "$name" contract_suites ;;

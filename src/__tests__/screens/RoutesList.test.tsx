@@ -22,7 +22,6 @@ import {
   withFamily,
   ROUTE_FAMILIES,
   type ListState,
-  type SectionRow,
 } from '../../../web/connect/routesList';
 import { parse, write } from '../../../web/connect/router';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
@@ -427,6 +426,17 @@ describe('RoutesList', () => {
         />
       );
     }
+
+    it('says the library is empty, with Record, when nothing is stored', async () => {
+      await renderList({
+        searchQuery: '',
+        totalGroupCount: 0,
+        emptyReason: { tag: 'LibraryEmpty' } as FfiCatalogueEmptyReason,
+      });
+      expect(screen.getByText('feed.emptyLibrary.emptyTitle')).toBeTruthy();
+      expect(screen.getByText('feed.emptyLibrary.record')).toBeTruthy();
+      expect(screen.queryByText('routes.emptyNoGps')).toBeNull();
+    });
 
     it('names the sport that emptied the list and clears every filter in one tap', async () => {
       const onClearFilters = jest.fn();

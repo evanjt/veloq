@@ -535,6 +535,31 @@ describe('landing gate lanes', () => {
     expect(lanes(root, 'src/a.ts\nmodules/veloqrs/rust/veloqrs/src/lib.rs')).not.toContain('vault');
   });
 
+  it.each([
+    'modules/veloq-usb-watch/android/src/main/java/com/veloq/usbwatch/WatchLink.kt',
+    'modules/veloq-usb-watch/android/build.gradle',
+  ])('plans the USB watch JVM tests when a landing changes %s', (path) => {
+    const { root } = fixture();
+    expect(lanes(root, path)).toContain('usb-watch-jvm');
+  });
+
+  it.each([
+    'modules/veloq-watch/android/src/main/java/com/veloq/watch/Link.kt',
+    'modules/veloq-usb-watch-extras/index.ts',
+    'src/a.ts',
+    'modules/veloqrs/rust/veloqrs/src/lib.rs',
+  ])('plans no USB watch JVM tests for a landing that changes only %s', (path) => {
+    const { root } = fixture();
+    expect(lanes(root, path)).not.toContain('usb-watch-jvm');
+  });
+
+  it('plans no USB watch JVM tests in the canary, which waits on no Gradle build', () => {
+    const { root } = fixture();
+    expect(lanes(root, 'modules/veloq-usb-watch/index.ts', ['--canary'])).not.toContain(
+      'usb-watch-jvm'
+    );
+  });
+
   it('plans the locale suites lane when a landing changes a locale bundle', () => {
     const { root } = fixture();
     expect(lanes(root, 'src/i18n/locales/fr.json')).toContain('locale-suites');

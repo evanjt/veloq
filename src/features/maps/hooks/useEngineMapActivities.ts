@@ -5,6 +5,7 @@ import type { ActivityBoundsItem } from '@/types';
 import { maps, MapDistanceBand } from 'veloqrs';
 import type { FfiMapEmptyReason, FfiMapFilter, FfiMapUnmapped, FfiRouteLineLayer } from 'veloqrs';
 import type { RouteLineLayerInput } from '@/features/maps/lib/routeLineCollection';
+import { toBoundsItem } from '@/features/maps/lib/mapActivityRead';
 import { createLayerHold } from '@/features/maps/lib/mapLayerHold';
 import { createSectionLineCache, type MapSection } from '@/features/maps/lib/sectionLineCollection';
 import { fromEngineSportFamily, toEngineSportFamily } from '@/shared/activity/engineSportFamily';
@@ -52,8 +53,12 @@ interface UseEngineMapActivitiesOptions {
 }
 
 interface UseEngineMapActivitiesReturn {
-  /** Filtered activities ready for map rendering */
-  activities: ActivityBoundsItem[];
+  /** How many activities the filters keep and the map draws */
+  keptCount: number;
+  /** The box around every kept activity, for fit all; null while none is kept */
+  keptBounds: ActivityBoundsItem['bounds'] | null;
+  /** The newest kept activities, capped: the list a name search shows */
+  results: ActivityBoundsItem[];
   /** Total activities in engine (unfiltered count) */
   totalCount: number;
   /** Available sport types from engine data */
@@ -120,7 +125,9 @@ export function useEngineMapActivities({
 
   // One call: engine total, sport types and the filtered activities.
   const {
-    activities,
+    keptCount,
+    keptBounds,
+    results,
     availableTypes,
     activityCount,
     categoryCounts,
@@ -141,7 +148,9 @@ export function useEngineMapActivities({
     const empty = () => ({
       isError: false,
       error: undefined as unknown,
-      activities: [],
+      keptCount: 0,
+      keptBounds: null as ActivityBoundsItem['bounds'] | null,
+      results: [] as ActivityBoundsItem[],
       availableTypes: [],
       activityCount: 0,
       categoryCounts: [],
@@ -193,24 +202,12 @@ export function useEngineMapActivities({
     }
     if (!data) return empty();
 
-    // The list the search, the popup and Fit all read. The marks and the opening frame are
-    // the engine's, so nothing here walks the activities for them.
-    const items: ActivityBoundsItem[] = data.activities.map((a) => ({
-      id: a.activityId,
-      bounds: a.bounds,
-      type: a.sportType as ActivityBoundsItem['type'],
-      name: a.name,
-      isVirtual: a.isVirtual,
-      // The engine's wall-clock seconds, passed through unread: a Date here would be an instant.
-      date: a.date,
-      distance: a.distance,
-      duration: a.duration,
-    }));
-
     return {
       isError: false,
       error: undefined,
-      activities: items,
+      keptCount: data.keptCount,
+      keptBounds: data.keptBounds ?? null,
+      results: data.results.map(toBoundsItem),
       availableTypes: data.availableSportTypes,
       activityCount: data.activityCount,
       categoryCounts: data.categoryCounts.map(({ family, count }) => ({
@@ -249,7 +246,9 @@ export function useEngineMapActivities({
   ]);
 
   return {
-    activities,
+    keptCount,
+    keptBounds,
+    results,
     totalCount: activityCount,
     availableTypes,
     categoryCounts,

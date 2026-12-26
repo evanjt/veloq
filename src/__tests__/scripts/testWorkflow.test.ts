@@ -826,8 +826,8 @@ jobs:
  * so whoever took over that action's repository ran code with contents: write
  * on the repository the detector is built from.
  *
- * Expected behaviour: the pin rule reads the submodule's workflows, and a
- * third-party action there that is not pinned to a commit fails the guard. The
+ * Expected behaviour: every rule reads the submodule's workflows, so a
+ * third-party action there that is not pinned to a commit, or a floating runner, fails the guard. The
  * submodule's workflows as they stand pass.
  */
 describe('the tracematch submodule pins its third-party actions', () => {
@@ -855,6 +855,26 @@ jobs:
     });
     expect(output).toContain(`${WORKFLOWS}/release.yml`);
     expect(output).toContain('softprops/action-gh-release@v2 is not pinned');
+  });
+
+  it('refuses a floating runner in the submodule, so every rule reads it', () => {
+    const output = refused({
+      ...CLEAN,
+      [`${WORKFLOWS}/ci.yml`]: `name: CI
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  test:
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@v7
+`,
+    });
+    expect(output).toContain(`${WORKFLOWS}/ci.yml`);
+    expect(output).toContain('ubuntu-latest');
   });
 
   // A clone without the submodule checked out has no workflows to read: skip there.

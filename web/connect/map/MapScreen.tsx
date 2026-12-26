@@ -118,7 +118,7 @@ import {
 } from './view';
 
 type Screen = Methods['map.screen']['result'];
-type Activity = Screen['screen']['activities'][number];
+type Activity = Screen['activities'][number];
 
 const WORLD_ZOOM = 2;
 
@@ -550,7 +550,7 @@ export function MapScreen({
   const heatmapVersion = useHeatmapVersion(queries, listsProgress);
   const [needle, setNeedle] = useSearchDraft(state, commit);
 
-  const everyActivity = useMemo<Activity[]>(() => screen?.screen.activities ?? [], [screen]);
+  const everyActivity = useMemo<Activity[]>(() => screen?.activities ?? [], [screen]);
   // The chosen ids the loaded list holds; until it loads the address's set stands.
   const chosen = useMemo(
     () => keepKnown(state.chosen, screen ? everyActivity : null),
@@ -1461,6 +1461,13 @@ function EmptyReason({
   onClear: () => void;
 }) {
   const { t } = useTranslation();
+  if (reason === 'libraryEmpty') {
+    return (
+      <div id="map-empty">
+        <h2>{t('feed.emptyLibrary.emptyTitle')}</h2>
+      </div>
+    );
+  }
   if (reason === 'noActivities') {
     return (
       <div id="map-empty">

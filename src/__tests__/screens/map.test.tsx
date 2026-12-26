@@ -32,6 +32,9 @@ import {
 } from '../__shared__/mapScreenHarness';
 import { holdSources } from '../__shared__/librarySources';
 
+/** What the map read answers for a kept list: its count, no box and the list as the search results. */
+const kept = <T,>(list: T[]) => ({ keptCount: list.length, keptBounds: null, results: list });
+
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 jest.mock('react-i18next', () => require('../__shared__/mapScreenHarness').i18nMock());
 jest.mock('expo-router', () => require('../__shared__/mapScreenHarness').expoRouterMock());
@@ -329,7 +332,7 @@ describe('the map tab over its library read', () => {
     beforeEach(() => {
       jest.clearAllMocks();
       mockUseMap.mockReturnValue({
-        activities: [],
+        ...kept([]),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 0 },
@@ -488,7 +491,7 @@ describe('the map tab over its library read', () => {
     beforeEach(() => {
       jest.clearAllMocks();
       mockUseMap.mockReturnValue({
-        activities: [],
+        ...kept([]),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 0 },
@@ -500,7 +503,7 @@ describe('the map tab over its library read', () => {
 
     it('opens on the sport chips beside the period button and the count line, and shows the other filters once the handle is raised', async () => {
       mockUseMap.mockReturnValue({
-        activities: [],
+        ...kept([]),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 12 },
@@ -566,7 +569,7 @@ describe('the map tab over its library read', () => {
 
     it('names the activities without GPS in the window after the drawn count, and no download part', async () => {
       mockUseMap.mockReturnValue({
-        activities: Array.from({ length: 195 }, (_, i) => ({ id: `ride-${i}`, type: 'Ride' })),
+        ...kept(Array.from({ length: 195 }, (_, i) => ({ id: `ride-${i}`, type: 'Ride' }))),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 195 },
@@ -593,7 +596,7 @@ describe('the map tab over its library read', () => {
 
     it('names the tracks still downloading after the drawn count, and no GPS part', async () => {
       mockUseMap.mockReturnValue({
-        activities: [],
+        ...kept([]),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 0 },
@@ -619,7 +622,7 @@ describe('the map tab over its library read', () => {
 
     it('names both causes, GPS first, and leaves the line as it was when both are zero', async () => {
       mockUseMap.mockReturnValue({
-        activities: [],
+        ...kept([]),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 0 },
@@ -636,7 +639,7 @@ describe('the map tab over its library read', () => {
       expect(view.getByLabelText('292:0 · 3 without GPS · 1 downloading')).toBeTruthy();
 
       mockUseMap.mockReturnValue({
-        activities: [],
+        ...kept([]),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 0 },
@@ -681,7 +684,7 @@ describe('the map tab over its library read', () => {
 
     it('redraws the sport counts with a new read while lowered, the order fixed', async () => {
       mockUseMap.mockReturnValue({
-        activities: [],
+        ...kept([]),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 12 },
@@ -696,7 +699,7 @@ describe('the map tab over its library read', () => {
       expect(sportChipOrder(view)).toEqual(['Ride', 'Run']);
 
       mockUseMap.mockReturnValue({
-        activities: [],
+        ...kept([]),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 2 },
@@ -907,10 +910,12 @@ describe('the map tab over its library read', () => {
       expect(view.getByText('292:0')).toBeTruthy();
 
       mockUseMap.mockImplementation(({ selectedFamilies }: { selectedFamilies: Set<string> }) => ({
-        activities: [
-          { id: 'ride-1', type: 'Ride' },
-          { id: 'run-1', type: 'Run' },
-        ].filter((activity) => selectedFamilies.size === 0 || selectedFamilies.has(activity.type)),
+        ...kept(
+          [
+            { id: 'ride-1', type: 'Ride' },
+            { id: 'run-1', type: 'Run' },
+          ].filter((activity) => selectedFamilies.size === 0 || selectedFamilies.has(activity.type))
+        ),
         availableTypes: ['Ride', 'Run'],
         categoryCounts: [
           { category: 'Ride', count: 1 },
@@ -928,9 +933,7 @@ describe('the map tab over its library read', () => {
           selectedFamilies: new Set(['Run']),
         })
       );
-      expect(mockMapView).toHaveBeenCalledWith(
-        expect.objectContaining({ activities: [{ id: 'run-1', type: 'Run' }] })
-      );
+      expect(mockMapView).toHaveBeenCalledWith(expect.objectContaining({ activityCount: 1 }));
 
       await release('onDistance', DISTANCE);
       expect(mockUseMap).toHaveBeenLastCalledWith(
@@ -951,10 +954,12 @@ describe('the map tab over its library read', () => {
       heatmapFollowsFilter: boolean;
       selectedFamilies: Set<string>;
     }) => ({
-      activities: [
-        { id: 'ride-1', type: 'Ride' },
-        { id: 'run-1', type: 'Run' },
-      ].filter((activity) => selectedFamilies.size === 0 || selectedFamilies.has(activity.type)),
+      ...kept(
+        [
+          { id: 'ride-1', type: 'Ride' },
+          { id: 'run-1', type: 'Run' },
+        ].filter((activity) => selectedFamilies.size === 0 || selectedFamilies.has(activity.type))
+      ),
       availableTypes: ['Ride', 'Run'],
       categoryCounts: [
         { category: 'Ride', count: 1 },
@@ -982,7 +987,7 @@ describe('the map tab over its library read', () => {
       expect(mockMapView).toHaveBeenLastCalledWith(
         expect.objectContaining({
           heatmapToken: 'ride-kept',
-          activities: [{ id: 'ride-1', type: 'Ride' }],
+          activityCount: 1,
         })
       );
     });
@@ -1001,7 +1006,7 @@ describe('the map tab over its library read', () => {
       expect(mockMapView).toHaveBeenLastCalledWith(
         expect.objectContaining({
           heatmapToken: undefined,
-          activities: [{ id: 'ride-1', type: 'Ride' }],
+          activityCount: 1,
         })
       );
     });
@@ -1042,7 +1047,7 @@ describe('the map tab over its library read', () => {
 
   describe('map with its screen read failing', () => {
     const answered = {
-      activities: [{ id: 'ride-1', type: 'Ride' }],
+      ...kept([{ id: 'ride-1', type: 'Ride' }]),
       availableTypes: ['Ride'],
       categoryCounts: [{ category: 'Ride', count: 1 }],
       totalCount: 1,
@@ -1052,7 +1057,7 @@ describe('the map tab over its library read', () => {
     };
     const failed = {
       ...answered,
-      activities: [],
+      ...kept([]),
       availableTypes: [],
       categoryCounts: [],
       totalCount: 0,
@@ -1082,9 +1087,7 @@ describe('the map tab over its library read', () => {
       mockUseMap.mockReturnValue(answered);
       await view.rerender(mapScreen());
       expect(view.queryByTestId('map-activities-failed')).toBeNull();
-      expect(mockMapView).toHaveBeenLastCalledWith(
-        expect.objectContaining({ activities: [{ id: 'ride-1', type: 'Ride' }] })
-      );
+      expect(mockMapView).toHaveBeenLastCalledWith(expect.objectContaining({ activityCount: 1 }));
     });
   });
 
@@ -1092,7 +1095,7 @@ describe('the map tab over its library read', () => {
     const emptyBecause = (tag: FfiMapEmptyReason_Tags, inner?: Record<string, number>) =>
       ({ tag, inner }) as unknown as FfiMapEmptyReason;
     const read = (emptyReason: FfiMapEmptyReason | undefined) => ({
-      activities: [],
+      ...kept([]),
       availableTypes: ['Ride', 'Run'],
       categoryCounts: [
         { category: 'Ride', count: 0 },
@@ -1203,7 +1206,7 @@ describe('the map tab over its library read', () => {
     it('draws no explanation while the map draws an activity', async () => {
       mockUseMap.mockReturnValue({
         ...read(undefined),
-        activities: [{ id: 'ride-1', type: 'Ride' }],
+        ...kept([{ id: 'ride-1', type: 'Ride' }]),
       });
       const view = await renderStaged(mapScreen());
       expect(view.queryByTestId('map-empty-state')).toBeNull();

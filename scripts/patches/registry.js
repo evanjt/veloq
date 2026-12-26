@@ -64,6 +64,14 @@ const ENTRIES = [
     checked: true,
     linkedTree: false,
   },
+  {
+    id: 'rn-uimanager',
+    package: 'react-native',
+    consequence:
+      'A build here would load the constants of every native view manager when the app starts.',
+    checked: true,
+    linkedTree: false,
+  },
 ];
 
 module.exports = ENTRIES.map((entry) => ({

@@ -94,8 +94,8 @@ const SECTION_BLOCKS: &[BlockSpec] =
 const FITNESS_BLOCKS: &[BlockSpec] = &[
     anchor("chart"),
     block("wellness"),
-    block("plan"),
     block("week"),
+    block("plan"),
     block("calendar"),
     block("season"),
     block("performance"),
@@ -575,8 +575,8 @@ mod tests {
             [
                 "chart",
                 "wellness",
-                "plan",
                 "week",
+                "plan",
                 "calendar",
                 "season",
                 "performance",
@@ -605,14 +605,25 @@ mod tests {
     }
 
     #[test]
-    fn a_fitness_layout_stored_before_the_plan_block_places_it_before_the_week() {
+    fn a_fitness_layout_stored_before_the_plan_block_places_it_after_the_week() {
         let stored = r#"[{"id":"chart","shown":true},{"id":"wellness","shown":true},{"id":"week","shown":true},{"id":"calendar","shown":true},{"id":"season","shown":true},{"id":"performance","shown":true},{"id":"trends","shown":true}]"#;
 
         let layout = resolve(Screen::Fitness, Some(stored));
 
         let at = |id: &str| layout.iter().position(|b| b.id == id).unwrap();
-        assert_eq!(at("plan") + 1, at("week"));
+        assert_eq!(at("week") + 1, at("plan"));
         assert!(layout.iter().find(|b| b.id == "plan").unwrap().shown);
+    }
+
+    #[test]
+    fn a_fitness_layout_that_stored_the_plan_above_the_week_keeps_that_order() {
+        let stored = r#"[{"id":"chart","shown":true},{"id":"plan","shown":true},{"id":"wellness","shown":true},{"id":"week","shown":true},{"id":"calendar","shown":true},{"id":"season","shown":true},{"id":"performance","shown":true},{"id":"trends","shown":true}]"#;
+
+        let layout = resolve(Screen::Fitness, Some(stored));
+
+        let at = |id: &str| layout.iter().position(|b| b.id == id).unwrap();
+        assert_eq!(at("plan"), 1);
+        assert!(at("plan") < at("week"));
     }
 
     #[test]

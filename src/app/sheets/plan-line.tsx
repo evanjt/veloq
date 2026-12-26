@@ -63,7 +63,7 @@ function PlanLineSheetContent() {
   const isMetric = useMetricSystem();
   const { input, resolve } = useSheetRequest<'sheets/plan-line'>();
   const [form, setForm] = useState<LineForm>(() =>
-    input ? lineForm(input.week, input.line) : lineForm('', null)
+    input ? lineForm(input.week, input.line, input.day) : lineForm('', null)
   );
   const days = useMemo(
     () => (input ? dayLabels(savedWeek(input.week, form.nextWeek)) : []),

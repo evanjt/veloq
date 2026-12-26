@@ -89,6 +89,11 @@ pub struct FfiQuarantineReport {
     /// forced matches.
     /// Unit: count.
     pub others_unread: u32,
+    /// Rows of the tables no sync fills again (wellness days from a file or a
+    /// health platform, a removed account's planned workouts) the rebuild
+    /// could not read. Known only once the catalogue copy has ended.
+    /// Unit: count.
+    pub unrefillable_unread: u32,
     /// Whether anything the athlete owns was lost: a recording, a file
     /// activity with no original, a named route, an own section, a section
     /// event, a pin, a removed corridor, a setting, an activity's edits, a lift, a kept file or any other record. The catalogue and the
@@ -111,6 +116,7 @@ impl FfiQuarantineReport {
             || self.lifts_unread > 0
             || self.files_unread > 0
             || self.others_unread > 0
+            || self.unrefillable_unread > 0
     }
 }
 

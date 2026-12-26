@@ -87,6 +87,10 @@ describe('a basic page with no German page', () => {
     expect(missingTranslations(ROOT, 'pt')).toEqual([]);
   });
 
+  it('does not exist in the real tree: every basic page is translated into Danish', () => {
+    expect(missingTranslations(ROOT, 'da')).toEqual([]);
+  });
+
   it('does not exist in the real tree: every basic page is translated into French', () => {
     expect(missingTranslations(ROOT, 'fr')).toEqual([]);
   });
@@ -174,6 +178,13 @@ describe('the record of the English a page was translated from', () => {
     expect(portuguese.length).toBeGreaterThan(0);
     expect(translationProblems(ROOT).filter((problem) => problem.includes('/pt/'))).toEqual([]);
     expect(behindTranslations(ROOT).filter((path) => path.includes('/pt/'))).toEqual([]);
+  });
+
+  it('records the real tree: every Danish page names the English it was made from', () => {
+    const danish = readPages(ROOT).filter((page) => page.path.startsWith(`${PAGES}/da/`));
+    expect(danish.length).toBeGreaterThan(0);
+    expect(translationProblems(ROOT).filter((problem) => problem.includes('/da/'))).toEqual([]);
+    expect(behindTranslations(ROOT).filter((path) => path.includes('/da/'))).toEqual([]);
   });
 
   it('records the real tree: every German page names the English it was made from', () => {
@@ -323,6 +334,29 @@ describe('the Portuguese diagram text', () => {
 
   it('is read from the file the docs build reads', () => {
     const file = readFileSync(join(ROOT, 'site/src/diagram-text/pt.json'), 'utf8');
+    expect(JSON.parse(file)).toBeInstanceOf(Object);
+  });
+});
+
+describe('the Danish diagram text', () => {
+  it('holds a string for every chart a basic page shows', () => {
+    const { texts } = readDiagrams(ROOT);
+    const used = new Set(
+      readPages(ROOT)
+        .filter((page) => !page.path.includes('/advanced/') && !/docs\/[a-z]{2}\//.test(page.path))
+        .flatMap((page) => [...page.body.matchAll(/\{\{diagram ([^}\s]+)\}\}/g)].map((m) => m[1]))
+    );
+    expect(used.size).toBeGreaterThan(0);
+    const missing = [...used].flatMap((id) =>
+      Object.keys(texts.en ?? {}).filter(
+        (key) => key.startsWith(`${id}.`) && texts.da?.[key] === undefined
+      )
+    );
+    expect(missing).toEqual([]);
+  });
+
+  it('is read from the file the docs build reads', () => {
+    const file = readFileSync(join(ROOT, 'site/src/diagram-text/da.json'), 'utf8');
     expect(JSON.parse(file)).toBeInstanceOf(Object);
   });
 });

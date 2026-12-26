@@ -97,7 +97,7 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
         has_original_bounds: sections::has_original_bounds(conn, section_id),
         activity_rows,
         map_signatures: activities::map_signatures_for_ids(conn, &activity_ids),
-        missing_time_stream_ids: activities::activities_missing_time_streams(
+        missing_time_stream_ids: activities::time_streams_owed_upstream(
             conn,
             &portion_activity_ids,
         ),

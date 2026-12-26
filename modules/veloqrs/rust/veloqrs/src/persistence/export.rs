@@ -1892,6 +1892,48 @@ mod privacy_trim_tests {
         assert_ne!(first, second);
     }
 
+    #[test]
+    fn the_trim_state_is_what_the_activity_trim_applies() {
+        let conn = rusqlite::Connection::open_in_memory().unwrap();
+        conn.execute_batch(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER);",
+        )
+        .unwrap();
+        let write = |pairs: &[(&str, &str)]| {
+            let pairs: Vec<(String, String)> = pairs
+                .iter()
+                .map(|(k, v)| (k.to_string(), v.to_string()))
+                .collect();
+            super::super::settings::set_settings_on(&conn, &pairs).unwrap();
+        };
+        let state = || export_trim_state_from(&conn).unwrap();
+        let chosen = super::super::settings_keys::EXPORT_HOME_CHOSEN;
+
+        // No home and no answer: each end is cut at the default.
+        write(&[(super::super::settings_keys::EXPORT_ZONE_SEED, "7")]);
+        let unanswered = state();
+        assert!(unanswered.trims && !unanswered.around_home);
+        assert_eq!(unanswered.radius_m, UNANSWERED_RADIUS_M);
+        assert!(!unanswered.answered);
+
+        // A radius with the marker and no home cuts each end at that radius.
+        write(&[(RADIUS_KEY, "100"), (chosen, "1")]);
+        let ends = state();
+        assert!(ends.trims && !ends.around_home);
+        assert_eq!(ends.radius_m, 100.0);
+        assert!(ends.answered);
+
+        write(&[(HOME_LAT_KEY, "46.2333"), (HOME_LNG_KEY, "7.36")]);
+        let home = state();
+        assert!(home.trims && home.around_home);
+        assert_eq!(home.radius_m, 100.0);
+
+        write(&[(RADIUS_KEY, "0")]);
+        let off = state();
+        assert!(!off.trims);
+        assert!(off.answered);
+    }
+
     /// Distance from home in metres, to the nearest ten, since the helper that
     /// builds the fixture converts metres to degrees approximately.
     fn distances(points: &[GpsPoint]) -> Vec<i64> {

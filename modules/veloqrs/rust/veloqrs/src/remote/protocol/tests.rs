@@ -1973,7 +1973,7 @@ fn the_tracks_layer_draws_the_activities_the_map_screen_lists_in_its_order() {
         &engine,
         r#"{"id":3,"method":"map.screen","params":{"startDate":0,"endDate":2000000000,"sportTypes":["Run"],"distanceBand":"all","isMetric":true,"nameNeedle":""}}"#,
     );
-    let listed: Vec<String> = screen["result"]["screen"]["activities"]
+    let listed: Vec<String> = screen["result"]["activities"]
         .as_array()
         .expect("activities")
         .iter()
@@ -2026,7 +2026,7 @@ fn the_browser_asks_take_families_and_ranges_beside_the_band() {
         r#"{"id":3,"method":"map.screen","params":{"startDate":0,"endDate":2000000000,"distanceBand":"all","sportFamilies":["ride"]}}"#,
     );
     assert_eq!(
-        screen["result"]["screen"]["activities"]
+        screen["result"]["activities"]
             .as_array()
             .unwrap()
             .len(),

@@ -136,6 +136,33 @@ describe('the live session pane', () => {
     root.unmount();
   });
 
+  it('names a warm-up as a warm-up and numbers the working sets without it', async () => {
+    const held = { value: answer(0, null) };
+    const live = held.value as unknown as {
+      session: { exercises: { sets: Record<string, unknown>[] }[] };
+      focus: { current: Record<string, unknown> };
+    };
+    live.session.exercises[0].sets[0] = { ...live.session.exercises[0].sets[0], warmUp: true };
+    live.session.exercises[0].sets[1] = { ...live.session.exercises[0].sets[1], workingNo: 1 };
+    live.session.exercises[0].sets[2] = { ...live.session.exercises[0].sets[2], workingNo: 2 };
+    live.focus.current = { ...live.focus.current, warmUp: true, setNumber: 1 };
+    const phone = phoneHolding(held);
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone.wrap(<LivePage nowSeconds={() => 1_000_000} />));
+    });
+    await settle();
+    expect(text(root, 'live-set')).toContain('strength.recorder.warmUp');
+    expect(text(root, 'live-set')).not.toContain('connectPage.live.setOf');
+    const rows = root.root
+      .findByProps({ id: 'live-sets' })
+      .findAllByType('tr')
+      .filter((row) => row.props['data-row']);
+    const setCells = rows.map((row) => String(row.findAllByType('td')[1].props.children));
+    expect(setCells).toEqual(['strength.recorder.warmUpShort', '1', '2']);
+    root.unmount();
+  });
+
   it('ticks through the one write and redraws from the engine answer', async () => {
     const held = { value: answer(0, null) };
     const phone = phoneHolding(held);
@@ -561,6 +588,27 @@ describe('ending a set and resting until the next', () => {
     expect(phone.callsOf('strength.liveEdit')).toEqual([
       { method: 'strength.liveEdit', params: { edit: completeSet(0, 0, 4) } },
     ]);
+    expect(root.root.findAllByProps({ id: 'live-confirm' })).toHaveLength(0);
+    root.unmount();
+  });
+
+  it('closes the confirm when the phone makes the set done meanwhile', async () => {
+    const held = { value: answer(0, null) };
+    const phone = phoneHolding(held);
+    let root!: ReactTestRenderer;
+    await act(async () => {
+      root = create(phone.wrap(<LivePage nowSeconds={() => 1_000_000} />));
+    });
+    await settle();
+    await act(async () => {
+      root.root.findByProps({ id: 'live-tick' }).props.onClick();
+    });
+    expect(root.root.findAllByProps({ id: 'live-confirm' })).not.toHaveLength(0);
+    held.value = answer(1, null);
+    await act(async () => {
+      phone.queries.changed();
+    });
+    await settle();
     expect(root.root.findAllByProps({ id: 'live-confirm' })).toHaveLength(0);
     root.unmount();
   });

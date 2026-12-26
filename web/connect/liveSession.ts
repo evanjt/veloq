@@ -60,7 +60,12 @@ export function typedSet(
 }
 
 /** The live session as the top bar names it: the current exercise and the set on view. */
-export type LiveNow = { exercise: string | null; set: number | null; of: number | null };
+export type LiveNow = {
+  exercise: string | null;
+  set: number | null;
+  of: number | null;
+  warmUp: boolean;
+};
 
 /** What the phone records now, or null when no session is live. */
 export function liveNow(answer: LiveAnswer | undefined): LiveNow | null {
@@ -73,6 +78,7 @@ export function liveNow(answer: LiveAnswer | undefined): LiveNow | null {
     exercise: exercise?.displayName ?? null,
     set: current ? current.setNumber : null,
     of: current ? current.setCount : null,
+    warmUp: current?.warmUp ?? false,
   };
 }
 

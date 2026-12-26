@@ -185,21 +185,28 @@ fn old_versions(path: &str) -> (Option<i32>, Option<i32>) {
 }
 
 /// Put the rides a catalogue copy settled on the rebuild of `quarantined`,
-/// once the copy that rebuild owed has ended, with the list of those it lost.
+/// once the copy that rebuild owed has ended, with the list of those it lost
+/// and the rows of the tables no sync refills that it could not read.
 pub(crate) fn settle_rides(
     fresh: &Connection,
     quarantined: &str,
     carried: usize,
     lost: &[LostRide],
+    unrefillable_unread: usize,
 ) -> SqlResult<()> {
     let file = std::path::Path::new(quarantined)
         .file_name()
         .map(|name| name.to_string_lossy().into_owned())
         .unwrap_or_default();
     fresh.execute(
-        "UPDATE library_rebuilds SET rides_carried = ?1, rides_lost = ?2 \
-         WHERE quarantined_file = ?3",
-        params![carried as i64, lost.len() as i64, file],
+        "UPDATE library_rebuilds SET rides_carried = ?1, rides_lost = ?2, \
+         unrefillable_unread = ?4 WHERE quarantined_file = ?3",
+        params![
+            carried as i64,
+            lost.len() as i64,
+            file,
+            unrefillable_unread as i64
+        ],
     )?;
     let rebuild: Option<i64> = fresh
         .query_row(
@@ -258,14 +265,14 @@ pub(crate) fn losses_of(conn: &Connection, rebuild: i64) -> SqlResult<Vec<LostRi
 const REPORT_COLUMNS: &str = "history, geometry, pins, sections, intents, recordings, \
      route_names, rides_carried, rides_lost, settings, settings_unread, history_unread, \
      geometry_unread, pins_unread, sections_unread, intents_unread, recordings_unread, \
-     route_names_unread, details_unread, lifts_unread, files_unread, others_unread";
+     route_names_unread, details_unread, lifts_unread, files_unread, others_unread, unrefillable_unread";
 
 const COLUMNS: &str = "at_ms, cause, sqlite_code, message, migration, old_schema_version, \
      old_user_version, build, quarantined_file, history, geometry, pins, sections, intents, \
      recordings, route_names, rides_carried, rides_lost, settings, settings_unread, taken, \
      history_unread, geometry_unread, pins_unread, sections_unread, intents_unread, \
      recordings_unread, route_names_unread, details_unread, lifts_unread, files_unread, \
-     others_unread";
+     others_unread, unrefillable_unread";
 
 /// Bring the rebuilds the quarantined file held into the fresh one, so the
 /// last five survive a second rebuild. A file that cannot be read carries none.
@@ -417,7 +424,7 @@ fn record_in_txn(
         &format!(
             "INSERT INTO library_rebuilds ({COLUMNS}) VALUES \
              (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14, ?15, ?16, ?17, ?18, ?19, ?20, 0, \
-             ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31)"
+             ?21, ?22, ?23, ?24, ?25, ?26, ?27, ?28, ?29, ?30, ?31, ?32)"
         ),
         params![
             crate::persistence::attempts::now_ms(),
@@ -451,6 +458,7 @@ fn record_in_txn(
             salvaged.unread.lifts as i64,
             salvaged.unread.files as i64,
             salvaged.unread.others as i64,
+            salvaged.unread.unrefillable as i64,
         ],
     );
     let kept = written
@@ -497,6 +505,7 @@ fn report_of(row: &rusqlite::Row<'_>, from: usize) -> SqlResult<FfiQuarantineRep
         lifts_unread: count(19)?,
         files_unread: count(20)?,
         others_unread: count(21)?,
+        unrefillable_unread: count(22)?,
         anything_lost: false,
     };
     report.anything_lost = report.lost_anything();

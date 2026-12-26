@@ -16,7 +16,11 @@ export function LiveSessionLink() {
         <span className="topbar-live-detail">
           {live.set === null || live.of === null
             ? live.exercise
-            : `${live.exercise} · ${t('connectPage.live.setOf', { set: live.set, of: live.of })}`}
+            : `${live.exercise} · ${
+                live.warmUp
+                  ? t('strength.recorder.warmUp')
+                  : t('connectPage.live.setOf', { set: live.set, of: live.of })
+              }`}
         </span>
       )}
     </a>

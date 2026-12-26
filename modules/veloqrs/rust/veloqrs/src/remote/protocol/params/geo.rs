@@ -126,6 +126,8 @@ pub struct FfiLinkGeoTracks {
 #[serde(rename_all = "camelCase")]
 pub struct FfiLinkMapScreen {
     pub screen: crate::FfiMapScreenData,
+    /// Every activity the filters keep, which the page draws its own marks and list from.
+    pub activities: Vec<crate::persistence::MapActivityComplete>,
     /// The route group generation the route-line layer is built from; `None`
     /// while there is no layer.
     /// Unit: identifier.

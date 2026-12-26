@@ -97,7 +97,9 @@ const mapScreenData = () => ({
   activityCount: 1,
   availableSportTypes: ['Ride'],
   categoryCounts: [{ family: FfiSportFamily.Ride, count: 1 }],
-  activities: [
+  keptCount: 1,
+  keptBounds: { minLat: 1, maxLat: 2, minLng: 3, maxLng: 4 },
+  results: [
     {
       activityId: 'act-1',
       bounds: { minLat: 1, maxLat: 2, minLng: 3, maxLng: 4 },
@@ -344,7 +346,8 @@ describe('engineMemoSubscriptions', () => {
         activityCount: 292,
         availableSportTypes: ['Ride', 'Run'],
         categoryCounts: [{ family: FfiSportFamily.Ride, count: 0 }],
-        activities: [],
+        keptCount: 0,
+        results: [],
         emptyReason: { tag: 'Filtered', inner: { mapped: 3 } },
         unmapped: { withoutGps: 2, downloading: 1 },
       } as never);
@@ -381,7 +384,7 @@ describe('engineMemoSubscriptions', () => {
         undefined
       );
       expect(result.current.totalCount).toBe(292);
-      expect(result.current.activities).toEqual([]);
+      expect(result.current.results).toEqual([]);
       expect(result.current.categoryCounts).toEqual([{ category: 'Ride', count: 0 }]);
       expect(result.current.availableTypes).toEqual(['Ride', 'Run']);
       expect(result.current.emptyReason).toEqual({ tag: 'Filtered', inner: { mapped: 3 } });
@@ -429,7 +432,7 @@ describe('engineMemoSubscriptions', () => {
 
       expect(result.current.isError).toBe(true);
       expect(result.current.error).toBe(locked);
-      expect(result.current.activities).toEqual([]);
+      expect(result.current.results).toEqual([]);
 
       const beforeRetry = getMapScreenData.mock.calls.length;
       await act(() => result.current.refetch());
@@ -437,7 +440,8 @@ describe('engineMemoSubscriptions', () => {
       expect(getMapScreenData.mock.calls.length).toBe(beforeRetry + 1);
       expect(result.current.isError).toBe(false);
       expect(result.current.error).toBeUndefined();
-      expect(result.current.activities).toHaveLength(1);
+      expect(result.current.results).toHaveLength(1);
+      expect(result.current.keptCount).toBe(1);
     });
   });
 

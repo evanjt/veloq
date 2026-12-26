@@ -740,18 +740,9 @@ const MAP: Result<'map.screen'> = {
       family,
       count: ACTIVITIES.filter((a) => a.sport.family === family).length,
     })),
-    activities: withTrack.slice(-120).map((a) => ({
-      activityId: a.id,
-      sportType: a.sport.type,
-      isVirtual: false,
-      bounds: bounds(LOOPS[a.route as number] ?? []),
-      startLat: (LOOPS[a.route as number] ?? [])[0]?.[0] ?? null,
-      startLng: (LOOPS[a.route as number] ?? [])[0]?.[1] ?? null,
-      date: Math.floor(a.start / 1000),
-      name: a.name,
-      distance: a.distance,
-      duration: a.seconds,
-    })),
+    keptCount: Math.min(withTrack.length, 120),
+    keptBounds: null,
+    results: [],
     routeCount: LOOPS.length,
     routeLines: null,
     sectionCount: LOOPS.length,
@@ -762,6 +753,18 @@ const MAP: Result<'map.screen'> = {
     marksKey: '',
     openingFrame: null,
   },
+  activities: withTrack.slice(-120).map((a) => ({
+    activityId: a.id,
+    sportType: a.sport.type,
+    isVirtual: false,
+    bounds: bounds(LOOPS[a.route as number] ?? []),
+    startLat: (LOOPS[a.route as number] ?? [])[0]?.[0] ?? null,
+    startLng: (LOOPS[a.route as number] ?? [])[0]?.[1] ?? null,
+    date: Math.floor(a.start / 1000),
+    name: a.name,
+    distance: a.distance,
+    duration: a.seconds,
+  })),
   routeGeneration: 1,
   sectionStamp: 1,
 };
@@ -1366,6 +1369,7 @@ function insights(): Result<'insights.data'> {
     recentSectionChanges: [],
     stalePrOpportunities: [],
     servedRides: 0,
+    libraryEmpty: false,
     // The engine's record, volume and eFTP cards over the rows above, then its
     // section trend summary over `ranked`: faster rows first by gain, then
     // slower by smallest loss, and the bars in relevance order.

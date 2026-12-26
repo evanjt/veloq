@@ -34,6 +34,9 @@ class FollowLine {
     // The pass in each direction while it is being followed, or null.
     var forward as Following or Null = null;
     var back as Following or Null = null;
+    // The directions already announced as approaching, 1 forward and 2 back, until the runner has
+    // gone well clear of the gate.
+    var announced as Number = 0;
 
     function initialize(id as String, name as String, lat as Double, lon as Double, points as Array,
             headings as Array, runs as Array) {
@@ -323,6 +326,12 @@ class Follow {
     const FINISH_HOLD_S = 10.0;
     // Below this a speed is a stop, and a time taken back to a gate uses this instead.
     const SLOWEST_MPS = 0.5;
+    // A start is announced from this far from its gate, once until the runner is this much further
+    // out again.
+    const ALERT_M = 50.0;
+    const ALERT_REARM_M = 200.0;
+    // Announcements this close together are one, for the section whose gate is nearest.
+    const ALERT_GAP_S = 30.0;
 
     // The sections held, which cost only their bytes until one is being run.
     var lines as Array<FollowLine> = [] as Array<FollowLine>;
@@ -341,6 +350,11 @@ class Follow {
     var mPrevAt as Float or Null = null;
     var mPrevLat as Double = 0.0d;
     var mPrevLon as Double = 0.0d;
+    // Whether an approaching start is announced at all.
+    var alerts as Boolean = true;
+    // The announcement waiting to be shown, { "name", "best" }, and when the last one was made.
+    var mAlert as Dictionary or Null = null;
+    var mAlertAt as Float = -1000.0;
     // What happened, each as [kind, id, reverse, seconds], when a test asks for it by setting [].
     var log as Array or Null = null;
 
@@ -396,10 +410,77 @@ class Follow {
                 }
             }
         }
+        approach(t, lat, lon, moved, dt);
         mPrevAt = t;
         mPrevLat = lat;
         mPrevLon = lon;
         choose();
+    }
+
+    // The announcement waiting, or null, handed over once.
+    function takeAlert() as Dictionary or Null {
+        var a = mAlert;
+        mAlert = null;
+        return a;
+    }
+
+    // Sets an announcement when the runner is within ALERT_M of a start gate, behind it and
+    // heading at it, and no section is being followed. A gate is announced once until the runner
+    // is ALERT_M + ALERT_REARM_M from it. Reads only the start gates the follower already checks.
+    function approach(t as Float, lat as Double, lon as Double, moved as Float, dt as Float) as Void {
+        if (mPrevAt == null || dt <= 0) { return; }
+        var following = false;
+        var pick = null;
+        var pickReverse = false;
+        var pickAway = ALERT_M + 1.0;
+        var marks = [];
+        for (var i = 0; i < lines.size(); i++) {
+            var line = lines[i];
+            if (line.forward != null || line.back != null) { following = true; }
+            var here = line.local(lat, lon);
+            var before = line.local(mPrevLat, mPrevLon);
+            var mx = here[0] - before[0];
+            var my = here[1] - before[1];
+            var travel = hypot(mx, my);
+            for (var r = 0; r < 2; r++) {
+                var reverse = r == 1;
+                var bit = reverse ? 2 : 1;
+                if (line.record(reverse) < 0) { continue; }
+                var last = line.n - 1;
+                var gx = reverse ? line.x(last) : line.x(0);
+                var gy = reverse ? line.y(last) : line.y(0);
+                var hx = reverse ? -line.heading(2) : line.heading(0);
+                var hy = reverse ? -line.heading(3) : line.heading(1);
+                var dx = gx - here[0];
+                var dy = gy - here[1];
+                var away = hypot(dx, dy);
+                if (away > ALERT_M + ALERT_REARM_M) {
+                    line.announced = line.announced & ~bit;
+                    continue;
+                }
+                if ((line.announced & bit) != 0 || away > ALERT_M || travel < MOVING_M) { continue; }
+                // Behind the gate, moving along its heading and towards it.
+                if (-dx * hx - dy * hy >= 0) { continue; }
+                if ((mx * hx + my * hy) / (travel * hypot(hx, hy)) < START_COSINE) { continue; }
+                if (away > 0 && (mx * dx + my * dy) / (travel * away) < START_COSINE) { continue; }
+                marks.add([line, bit]);
+                if (away < pickAway) {
+                    pickAway = away;
+                    pick = line;
+                    pickReverse = reverse;
+                }
+            }
+        }
+        if (following || pick == null) { return; }
+        for (var m = 0; m < marks.size(); m++) {
+            var mark = marks[m] as Array;
+            (mark[0] as FollowLine).announced = (mark[0] as FollowLine).announced | (mark[1] as Number);
+        }
+        if (!alerts || t - mAlertAt < ALERT_GAP_S) { return; }
+        var chosen = pick as FollowLine;
+        var best = chosen.time(pickReverse, 1);
+        mAlert = { "name" => chosen.name, "best" => best > 0 ? best : null };
+        mAlertAt = t;
     }
 
     // The activity ended: a section within reach of its end finishes there, and the rest go.

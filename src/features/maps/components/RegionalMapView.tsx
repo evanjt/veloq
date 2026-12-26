@@ -20,6 +20,7 @@ import { useOpenImagerySharp } from '@/features/maps/hooks/useOpenImagerySharp';
 import { useMapStyleToggle } from '@/features/maps/hooks/useDrawnMapStyle';
 import { computeAttribution } from '@/features/maps/lib/computeAttribution';
 import { heatmapKeyColours } from '@/features/maps/lib/heatmapPaint';
+import { readMapActivity } from '@/features/maps/lib/mapActivityRead';
 import type { ActivityBoundsItem } from '@/types';
 import { useSectionDetail } from '@/shared/native/useSectionDetail';
 import { useTheme } from '@/shared/app';
@@ -108,8 +109,10 @@ export interface RegionalMapViewProps {
   useRoutePreview?: (routeId: string | null) => MapRoutePreview;
   /** Reads the jobs mark the control column draws first, null for none */
   useJobsMark?: () => MapJobsMark | null;
-  /** Activities to display */
-  activities: ActivityBoundsItem[];
+  /** How many activities the filters keep, which the engine's marks draw */
+  activityCount: number;
+  /** The box around every kept activity, for fit all; null while there is none */
+  keptBounds: ActivityBoundsItem['bounds'] | null;
   /** The engine's key for the activities' marks, which the page fetches by URL */
   marksKey?: string | undefined;
   /** Where the engine opens the map over the activities, null while there are none */
@@ -128,9 +131,9 @@ export interface RegionalMapViewProps {
   sectionsGeoJSON?: GeoJSON.FeatureCollection;
   /** Called when the credit changes. */
   onAttributionChange?: (attribution: string) => void;
-  /** Activity to open the popup for, once it is among `activities`. */
+  /** Activity to open the popup for, once the engine has it. */
   selectActivityId?: string | undefined;
-  /** Activity to open the popup for and fit the camera to, once it is among `activities`. */
+  /** Activity to open the popup for and fit the camera to, once the engine has it. */
   focusActivityId?: string | undefined;
   /** Section to open the popup for. */
   selectSectionId?: string | undefined;
@@ -155,7 +158,8 @@ export function RegionalMapView({
   useSectionPreview = withoutSectionPreview,
   useActivityPreview = withoutActivityPreview,
   useJobsMark = withoutJobsMark,
-  activities,
+  activityCount,
+  keptBounds,
   marksKey,
   openingFrame = null,
   routeCount = 0,
@@ -202,7 +206,7 @@ export function RegionalMapView({
     toggle3D,
   } = useVisibilityToggles();
   // 3D is available when we have any activities (terrain can be shown without a specific route)
-  const can3D = activities.length > 0;
+  const can3D = activityCount > 0;
   const show3D = is3DMode && can3D;
   const popupFloor = popupBottom(bottomClearance, insets.bottom);
   const [mapSize, setMapSize] = useState({ width: 0, height: 0 });
@@ -420,7 +424,7 @@ export function RegionalMapView({
     handleFitAll,
     compassShown,
   } = useMapHandlers({
-    activities,
+    keptBounds,
     selected,
     select,
     dropSelection,
@@ -466,11 +470,12 @@ export function RegionalMapView({
   const openedActivityRef = useRef<string | null>(null);
   useEffect(() => {
     if (!selectActivityId || openedActivityRef.current === selectActivityId) return;
-    const target = activities.find((a) => a.id === selectActivityId);
+    // The kept count changes when the library arrives, which reads the id again.
+    const target = activityCount > 0 ? readMapActivity(selectActivityId) : undefined;
     if (!target) return;
     openedActivityRef.current = selectActivityId;
     handleMarkerTap(target);
-  }, [selectActivityId, activities, handleMarkerTap]);
+  }, [selectActivityId, activityCount, handleMarkerTap]);
 
   // A search result brings the camera to the ride as well. Each choice fits
   // once, and unsetting the id lets the same ride be chosen and fitted again.
@@ -481,12 +486,12 @@ export function RegionalMapView({
       return;
     }
     if (focusedActivityRef.current === focusActivityId) return;
-    const target = activities.find((a) => a.id === focusActivityId);
+    const target = activityCount > 0 ? readMapActivity(focusActivityId) : undefined;
     if (!target) return;
     // Until the map is measured and the surface is up the fit cannot run. The id stays
     // unfitted, and the effect runs again when the handler gains what it was missing.
     if (handleFocusActivity(target)) focusedActivityRef.current = focusActivityId;
-  }, [focusActivityId, activities, handleFocusActivity]);
+  }, [focusActivityId, activityCount, handleFocusActivity]);
 
   // Auto-show sections when zoomed in to neighborhood level, auto-hide when zoomed out.
   // Manual toggles (via the control button) take precedence and disable auto-behaviour.
@@ -774,7 +779,7 @@ export function RegionalMapView({
         locationLoading={locationLoading}
         sectionCount={sectionCount}
         routeCount={routeCount}
-        activityCount={activities.length}
+        activityCount={activityCount}
         bearingAnim={bearingAnim}
         compassShown={compassShown}
         styleIcon={getStyleIcon(nextStyle)}

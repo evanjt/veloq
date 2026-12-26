@@ -412,6 +412,55 @@ fn a_narrow_track_still_owes_its_time_series() {
     assert_eq!(missing, vec!["a1".to_string()]);
 }
 
+/// Scenario: a section holds a ride no connected intervals.icu source names,
+/// beside one that is named. Both lack a time stream, and only the named one
+/// can be fetched.
+///
+/// Expected behaviour: the screen's wait set holds the named ride alone, so
+/// the wait does not run to its deadline on a stream that is never asked for.
+/// The unnamed ride is owed again once upstream links it.
+#[test]
+fn a_ride_with_no_upstream_id_is_not_waited_for() {
+    let _serial = serial_global_state();
+    let _tmp = init_global_engine("gps_unnamed.db");
+    crate::persistence::with_persistent_engine(|engine| {
+        crate::persistence::streams::connect_intervals_holding_synced_rows(&engine.db);
+    })
+    .expect("the engine is open");
+    for id in ["named", "unnamed"] {
+        store_downloaded_track(
+            crate::persistence::engine_install(),
+            id,
+            downloaded_track(0.0),
+            ElevationSeries::Device,
+            "Ride".into(),
+            &[],
+            &[],
+        );
+    }
+    let ids = vec!["named".to_string(), "unnamed".to_string()];
+    let owed = |ids: &[String]| {
+        crate::persistence::with_persistent_engine(|engine| {
+            crate::persistence::activities::pooled::time_streams_owed_upstream(&engine.db, ids)
+        })
+        .expect("the engine is open")
+    };
+    crate::persistence::with_persistent_engine(|engine| {
+        crate::persistence::ride_sources::link_intervals(&engine.db, "named", "i1", 0)
+            .expect("link");
+    })
+    .expect("the engine is open");
+
+    assert_eq!(owed(&ids), vec!["named".to_string()]);
+
+    crate::persistence::with_persistent_engine(|engine| {
+        crate::persistence::ride_sources::link_intervals(&engine.db, "unnamed", "i2", 0)
+            .expect("link");
+    })
+    .expect("the engine is open");
+    assert_eq!(owed(&ids), ids);
+}
+
 /// Scenario: every released 0.3.x stored the raw `time` series, which keeps
 /// the samples the `latlng` mask drops, so the stored stream is longer than
 /// its track by the number of unfixed samples. On the July export that is

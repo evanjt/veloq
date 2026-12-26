@@ -158,7 +158,9 @@ function each(cases: MapScreenCase[], build: () => Module): Stand {
 }
 
 const emptyRead = () => ({
-  activities: [],
+  keptCount: 0,
+  keptBounds: null,
+  results: [],
   availableTypes: [],
   categoryCounts: [],
   totalCount: 0,
@@ -316,7 +318,9 @@ function maps(): Module {
       sportFamilyRowOrder: (chips: unknown[]) => chips,
       SyncProgressBanner: () => null,
       useEngineMapActivities: () => ({
-        activities: [{ id: 'a1' }, { id: 'a2' }],
+        keptCount: 2,
+        keptBounds: null,
+        results: [{ id: 'a1' }, { id: 'a2' }],
         availableTypes: [],
         categoryCounts: [],
         totalCount: 2,

@@ -15,7 +15,7 @@ import type { MapFeatureHit } from '@/features/maps/components/MapSurface';
 import { MAP_SOURCE_CREDITS } from '@/features/maps/lib/mapSourceCredits';
 import { REGION_SETTLE_DEBOUNCE_MS } from '@/features/maps/lib/mapBudgets';
 import { TERRAIN_UNAVAILABLE_TEST_ID } from '@/features/maps/components/TerrainUnavailableNotice';
-import { decodeCoords } from 'veloqrs';
+import { decodeCoords, maps } from 'veloqrs';
 import { initialiseI18n } from '@/i18n';
 import { mapTabFitInset } from '@/features/maps/lib/cameraPadding';
 import { popupMaxHeight } from '@/features/maps/lib/filterSheet';
@@ -233,6 +233,36 @@ function activity(id: string, overrides: Partial<ActivityBoundsItem> = {}): Acti
   };
 }
 
+/** What the engine answers for one activity by id, from the list a test holds. */
+let library: ActivityBoundsItem[] = [];
+
+beforeEach(() => {
+  (maps.getMapActivity as jest.Mock).mockImplementation((id: string) => {
+    const a = library.find((item) => item.id === id);
+    return a && { activityId: a.id, sportType: a.type, isVirtual: false, ...a };
+  });
+});
+
+/** The map as the screen gives it: the kept count and bounds, with the list behind the engine's by-id read. */
+function RegionalOver({
+  activities = [],
+  ...rest
+}: Omit<React.ComponentProps<typeof RegionalMapView>, 'activityCount' | 'keptBounds'> & {
+  activities?: ActivityBoundsItem[];
+}) {
+  library = activities;
+  const keptBounds =
+    activities.length === 0
+      ? null
+      : {
+          minLat: Math.min(...activities.map((a) => a.bounds.minLat)),
+          maxLat: Math.max(...activities.map((a) => a.bounds.maxLat)),
+          minLng: Math.min(...activities.map((a) => a.bounds.minLng)),
+          maxLng: Math.max(...activities.map((a) => a.bounds.maxLng)),
+        };
+  return <RegionalMapView activityCount={activities.length} keptBounds={keptBounds} {...rest} />;
+}
+
 /** The 3D toggle is a row of the layers menu, which a press of it closes. */
 async function press3D() {
   if (!screen.queryByTestId('map-layers-menu')) {
@@ -254,10 +284,10 @@ async function pressStyleToggle() {
   await act(async () => fireEvent.press(screen.getByTestId('map-toggle-style')));
 }
 
-function renderRegional(props: Partial<React.ComponentProps<typeof RegionalMapView>> = {}) {
+function renderRegional(props: Partial<React.ComponentProps<typeof RegionalOver>> = {}) {
   return render(
     <SafeAreaProvider initialMetrics={METRICS}>
-      <RegionalMapView activities={[activity('a1'), activity('a2')]} {...props} />
+      <RegionalOver activities={[activity('a1'), activity('a2')]} {...props} />
     </SafeAreaProvider>
   );
 }
@@ -305,7 +335,7 @@ describe('RegionalMapView', () => {
 
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} selectSectionId="sec-2" />
+        <RegionalOver activities={[activity('a1'), activity('a2')]} selectSectionId="sec-2" />
       </SafeAreaProvider>
     );
 
@@ -345,12 +375,12 @@ describe('RegionalMapView', () => {
 
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} />
+        <RegionalOver activities={[activity('a1'), activity('a2')]} />
       </SafeAreaProvider>
     );
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} selectSectionId="sec-1" />
+        <RegionalOver activities={[activity('a1'), activity('a2')]} selectSectionId="sec-1" />
       </SafeAreaProvider>
     );
 
@@ -371,7 +401,7 @@ describe('RegionalMapView', () => {
 
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView
+        <RegionalOver
           activities={[activity('a1'), activity('a2')]}
           selectSectionId="sec-1"
           bottomClearance={140}
@@ -490,6 +520,33 @@ describe('RegionalMapView', () => {
     expect(style.bottom).toBeGreaterThanOrEqual(460);
   });
 
+  /**
+   * Scenario: a link names an activity and the map is given only how many the filters keep, no
+   * list of them.
+   *
+   * Expected behaviour: the popup opens from the engine's read of that one activity by id.
+   */
+  it('opens the popup for a linked activity from the engine by-id read, with no list given', async () => {
+    (maps.getMapActivity as jest.Mock).mockImplementation((id: string) => ({
+      activityId: id,
+      sportType: 'Ride',
+      isVirtual: false,
+      bounds: { minLat: 46.94, minLng: 7.44, maxLat: 46.96, maxLng: 7.46 },
+      name: `Ride ${id}`,
+      date: Date.UTC(2026, 0, 15, 10, 0, 0) / 1000,
+      distance: 42_000,
+      duration: 5400,
+    }));
+    await render(
+      <SafeAreaProvider initialMetrics={METRICS}>
+        <RegionalMapView activityCount={2} keptBounds={null} selectActivityId="a2" />
+      </SafeAreaProvider>
+    );
+
+    expect(maps.getMapActivity).toHaveBeenCalledWith('a2');
+    expect(screen.getByText('Ride a2')).toBeTruthy();
+  });
+
   it('opens no popup for an activity that is not on the map', async () => {
     await renderRegional({ selectActivityId: 'missing' });
 
@@ -502,7 +559,7 @@ describe('RegionalMapView', () => {
 
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1')]} selectActivityId="a1" />
+        <RegionalOver activities={[activity('a1')]} selectActivityId="a1" />
       </SafeAreaProvider>
     );
     expect(screen.getByTestId('activity-popup')).toBeTruthy();
@@ -702,7 +759,7 @@ describe('RegionalMapView', () => {
     mockPathname = '/activity/a1';
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} />
+        <RegionalOver activities={[activity('a1'), activity('a2')]} />
       </SafeAreaProvider>
     );
     expect(screen.queryByTestId('maplibre-map', MAP_PAGE)).toBeNull();
@@ -710,7 +767,7 @@ describe('RegionalMapView', () => {
     mockPathname = '/map';
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} />
+        <RegionalOver activities={[activity('a1'), activity('a2')]} />
       </SafeAreaProvider>
     );
     expect(screen.getByTestId('maplibre-map', MAP_PAGE)).toBeTruthy();
@@ -730,7 +787,7 @@ describe('RegionalMapView', () => {
     const rerender = () =>
       view.rerender(
         <SafeAreaProvider initialMetrics={METRICS}>
-          <RegionalMapView activities={[activity('a1'), activity('a2')]} />
+          <RegionalOver activities={[activity('a1'), activity('a2')]} />
         </SafeAreaProvider>
       );
 
@@ -778,7 +835,7 @@ describe('RegionalMapView', () => {
     mockStatusBarStyles.length = 0;
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} />
+        <RegionalOver activities={[activity('a1'), activity('a2')]} />
       </SafeAreaProvider>
     );
     expect(mockStatusBarStyles).toEqual([]);
@@ -848,7 +905,7 @@ describe('RegionalMapView', () => {
     await press3D();
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} />
+        <RegionalOver activities={[activity('a1'), activity('a2')]} />
       </SafeAreaProvider>
     );
     expect(mockClearHeatmapView).not.toHaveBeenCalled();
@@ -856,7 +913,7 @@ describe('RegionalMapView', () => {
     mockPathname = '/activity/a1';
     await view.rerender(
       <SafeAreaProvider initialMetrics={METRICS}>
-        <RegionalMapView activities={[activity('a1'), activity('a2')]} />
+        <RegionalOver activities={[activity('a1'), activity('a2')]} />
       </SafeAreaProvider>
     );
 
@@ -954,7 +1011,7 @@ describe('RegionalMapView', () => {
       mockViewportFeatures = [cluster(1, 2)];
       await view.rerender(
         <SafeAreaProvider initialMetrics={METRICS}>
-          <RegionalMapView activities={[activity('a1'), activity('a2')]} marksKey="ride" />
+          <RegionalOver activities={[activity('a1'), activity('a2')]} marksKey="ride" />
         </SafeAreaProvider>
       );
       await pause(400);
@@ -965,7 +1022,7 @@ describe('RegionalMapView', () => {
   });
 
   describe('degenerate input', () => {
-    const cases: [string, Partial<React.ComponentProps<typeof RegionalMapView>>][] = [
+    const cases: [string, Partial<React.ComponentProps<typeof RegionalOver>>][] = [
       ['an empty activity list', { activities: [] }],
       [
         'collapsed bounds',

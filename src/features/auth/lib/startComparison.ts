@@ -29,6 +29,7 @@ const NOTIFY_KEY = {
 } as const;
 
 const TITLE_KEY = {
+  [FfiStart.Record]: 'login.startRecord',
   [FfiStart.Intervals]: 'login.compareIntervalsTitle',
   [FfiStart.Garmin]: 'login.compareGarminTitle',
   [FfiStart.Files]: 'login.compareLocalTitle',
@@ -36,6 +37,7 @@ const TITLE_KEY = {
 } as const;
 
 const ROW_ID = {
+  [FfiStart.Record]: 'record',
   [FfiStart.Intervals]: 'intervals',
   [FfiStart.Garmin]: 'garmin',
   [FfiStart.Files]: 'local',
@@ -46,7 +48,7 @@ const ROW_ID = {
 interface StartRow {
   start: FfiStart;
   /** The suffix of the row's test id. */
-  id: 'intervals' | 'garmin' | 'local' | 'store';
+  id: 'record' | 'intervals' | 'garmin' | 'local' | 'store';
   titleKey: (typeof TITLE_KEY)[keyof typeof TITLE_KEY];
   /** The health store a store start takes, for the row that names one. */
   store?: FfiSourceKind;

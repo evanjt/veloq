@@ -9,7 +9,7 @@ void SplashScreen.preventAutoHideAsync().catch(() => {});
 // The hand-off cross-fades into the first screen. iOS cuts without `fade`, and
 // Android takes the same `duration` for its exit, so one value serves both.
 try {
-  SplashScreen.setOptions({ fade: true, duration: duration.slow });
+  SplashScreen.setOptions({ fade: true, duration: duration.quick });
 } catch {
   // Without the native module the splash keeps its default hand-off.
 }

@@ -645,6 +645,7 @@ pub(super) fn insights_data_at(
         recent_section_changes,
         stale_pr_opportunities,
         served_rides,
+        library_empty: crate::persistence::empty_reason::library_empty(conn),
         candidates,
     }
 }

@@ -60,6 +60,7 @@ import {
   jobPath,
   jobPurposeKey,
   jobTitle,
+  logPath,
   runGlyph,
   runLine,
   waitLine,
@@ -653,6 +654,20 @@ export function BackgroundJobPage({ job }: { job: string }) {
               </RowGroup>
             </SettingsCard>
           </View>
+        ) : null}
+        {detail ? (
+          <SettingsCard>
+            <RowGroup inset="edge">
+              <Row
+                testID="background-job-log"
+                behaviour="navigate"
+                accessibilityLabel={t('backgroundJobs.log.openJob')}
+                onPress={() => navigateTo(logPath({ job }))}
+              >
+                <Text style={styles.value}>{t('backgroundJobs.log.openJob')}</Text>
+              </Row>
+            </RowGroup>
+          </SettingsCard>
         ) : null}
       </ScreenScrollView>
     </ScreenSafeAreaView>

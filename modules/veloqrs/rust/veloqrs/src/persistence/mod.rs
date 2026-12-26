@@ -104,7 +104,9 @@ pub(crate) use library::export as library_export;
 pub use library::rebuild as library_rebuild;
 pub mod originals;
 pub(crate) mod part_repairs;
-pub use export::{ExportPrivacyPreview, GeoJsonFeature, SuggestedHome, write_geojson_feature};
+pub use export::{
+    ExportPrivacyPreview, ExportTrimState, GeoJsonFeature, SuggestedHome, write_geojson_feature,
+};
 pub(crate) mod fitness;
 pub mod import_runs;
 pub(crate) mod indicators;
@@ -114,6 +116,7 @@ pub(crate) mod job_now;
 pub mod job_registry;
 pub mod job_runs;
 pub(crate) mod kept_ids;
+pub(crate) mod library_events;
 pub use library::sources as library_sources;
 pub mod link;
 pub(crate) use link::endpoints as link_endpoints;

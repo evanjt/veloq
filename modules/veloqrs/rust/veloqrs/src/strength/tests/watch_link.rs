@@ -112,6 +112,33 @@ fn done(session: &StrengthSession) -> Vec<DoneSet> {
         .collect()
 }
 
+/// Scenario: a row of two warm-ups then three working sets goes to a watch.
+///
+/// Expected behaviour: a working set's place and total count working sets only, as the
+/// phone's own row numbers it, and a warm-up holds its place among the warm-ups.
+#[test]
+fn a_plan_numbers_working_sets_without_the_warm_ups() {
+    let mut session = three_sets();
+    let mut sets = vec![planned(8, 20.0); 2];
+    sets.extend(session.exercises[0].sets.clone());
+    session.exercises[0].sets = sets;
+    session.exercises[0].sets[0].warm_up = true;
+    session.exercises[0].sets[1].warm_up = true;
+    session.current_set = Some(0);
+    let plan = plan_sets(
+        &session,
+        WeightUnit::Kilogram,
+        &[None],
+        &EquipmentSetup::default(),
+    );
+    assert_eq!(
+        plan.iter()
+            .map(|s| (s.set, s.place, s.of))
+            .collect::<Vec<_>>(),
+        vec![(0, 1, 2), (1, 2, 2), (2, 1, 3), (3, 2, 3), (4, 3, 3)]
+    );
+}
+
 /// Scenario: a three-set row followed on a watch. Its plan goes out, then the
 /// watch ends the first set, starts the second, ends it, and sends its first
 /// event again because the acknowledgement was lost.

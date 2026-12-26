@@ -258,6 +258,7 @@
     "noMatchedSections": "Sem trechos correspondentes",
     "noMatchedSectionsDescription": "Os trechos que correspondem a esta atividade aparecerão aqui",
     "noRouteMatch": "Ainda sem correspondência de rota",
+    "noRouteMatchDescriptionLocal": "Complete esta rota mais algumas vezes para começar a acompanhar seu desempenho.",
     "noRouteMatchDescription": "Complete esta rota mais algumas vezes para começar a acompanhar seu desempenho, ou amplie sua linha do tempo nas Configurações para incluir atividades mais antigas.",
     "tabs": {
       "charts": "Gráficos",
@@ -655,6 +656,8 @@
     "namesNotRestored_other": "{{count}} nomes de rota não foram restaurados, porque as rotas deles foram unidas a outras.",
     "historyNotRestored_one": "O histórico de {{count}} trecho que não existe mais ficou no arquivo de backup e não foi restaurado.",
     "historyNotRestored_other": "O histórico de {{count}} trechos que não existem mais ficou no arquivo de backup e não foi restaurado.",
+    "unknownRowsNotRestored_one": "{{count}} item de uma versão mais nova do Veloq não foi restaurado. Atualize o Veloq e restaure de novo.",
+    "unknownRowsNotRestored_other": "{{count}} itens de uma versão mais nova do Veloq não foram restaurados. Atualize o Veloq e restaure de novo.",
     "itemsNotRead_one": "{{count}} item do arquivo não pôde ser lido e não foi restaurado.",
     "itemsNotRead_other": "{{count}} itens do arquivo não puderam ser lidos e não foram restaurados.",
     "activitiesStopped": "Os nomes e as configurações foram restaurados, mas o salvamento das atividades parou no meio. Importe o mesmo arquivo de novo para continuar.",
@@ -1021,6 +1024,8 @@
         "files_other": "{{count}} arquivos originais guardados",
         "others_one": "{{count}} outro registro salvo",
         "others_other": "{{count}} outros registros salvos",
+        "unrefillable_one": "{{count}} dia ou plano de arquivos que nenhuma sincronização recupera",
+        "unrefillable_other": "{{count}} dia ou plano de arquivos que nenhuma sincronização recupera",
         "settings": "suas opções de exportação e backup"
       }
     }
@@ -3643,6 +3648,7 @@
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
       "restNext": "Descanso · A seguir: {{exercise}}, série {{n}}",
+      "restNextWarmUp": "Descanso · A seguir: {{exercise}}, aquecimento",
       "restOver": "Fim do descanso",
       "allDone": "Todas as séries feitas",
       "totals": "{{sets}} · {{volume}}",
@@ -4314,6 +4320,10 @@
     "gradeAdjusted": {
       "title": "Ajustado à inclinação",
       "blurb": "Os dois sentidos de um trecho ou rota de corrida em um só gráfico, como o ritmo no plano que custaria a mesma energia. Um teste: em subidas e descidas os valores podem errar bastante."
+    },
+    "usbWatch": {
+      "title": "Ler um relógio por USB",
+      "blurb": "Lê as atividades de um relógio ligado ao telefone, mesmo com o Veloq fechado. Só lê: nada é gravado no relógio. Somente Android. Em avaliação."
     }
   },
   "remoteLink": {
@@ -6156,13 +6166,9 @@
   },
   "weekPlan": {
     "title": "Plano da semana",
-    "add": "Adicionar",
     "fill": "Preencher de outra semana",
-    "empty": "Nada planejado esta semana",
     "anyDay": "Qualquer dia",
     "source": "intervals.icu",
-    "moved": "{{text}} movido para {{day}}",
-    "moveOneDay": "Mover {{text}} um dia",
     "own": "Seu plano",
     "added": "Adicionado ao plano semanal",
     "saved": "{{text}} salvo",
@@ -6186,7 +6192,12 @@
     "fillFromActivities": "Atividades de {{from}} a {{to}}, porque essa semana não tinha lista",
     "fillEmpty": "Nada para adicionar dessa semana",
     "notSaved": "Não foi possível alterar o plano semanal",
-    "weekFull": "O plano da semana está cheio. Remova uma linha primeiro."
+    "weekFull": "O plano da semana está cheio. Remova uma linha primeiro.",
+    "copy": "Copiar uma semana",
+    "thisWeek": "Esta semana",
+    "range": "{{from}} a {{to}}",
+    "previousWeek": "Semana anterior",
+    "addTo": "Adicionar a {{day}}"
   },
   "garminWatch": {
     "title": "Relógio Garmin",

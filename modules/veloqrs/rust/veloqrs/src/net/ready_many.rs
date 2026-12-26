@@ -62,6 +62,8 @@ struct Inner {
     stop: bool,
     /// When the running job began, in epoch milliseconds.
     started_ms: i64,
+    /// The activities a stopped job never reached, which Run now asks for again.
+    kept: Vec<String>,
 }
 
 /// The job's figures and its stop switch.
@@ -91,6 +93,7 @@ impl ReadyMany {
             },
             stop: false,
             started_ms: crate::persistence::attempts::now_ms(),
+            kept: Vec::new(),
         };
         Ok(())
     }
@@ -102,6 +105,15 @@ impl ReadyMany {
         if inner.progress.running {
             inner.stop = true;
         }
+    }
+
+    /// The activities the last job left when it ended before their turn.
+    pub(crate) fn kept(&self) -> Vec<String> {
+        self.inner.lock_recover().kept.clone()
+    }
+
+    fn keep(&self, ids: &[String]) {
+        self.inner.lock_recover().kept = ids.to_vec();
     }
 
     pub(crate) fn progress(&self) -> FfiReadyManyProgress {
@@ -155,7 +167,10 @@ impl ReadyMany {
             .iter()
             .map(|id| RunItem::activity(RunItemRole::Trigger, id.as_str()))
             .collect();
-        for id in ids {
+        // Where the walk stood when it ended: what is behind it is kept.
+        let mut kept_from = ids.len();
+        for (index, id) in ids.iter().enumerate() {
+            kept_from = index;
             if self.stop_requested() {
                 ended_because = FfiRunEnd::Stopped;
                 break;
@@ -208,7 +223,9 @@ impl ReadyMany {
                 }
             }
             settled();
+            kept_from = index + 1;
         }
+        self.keep(&ids[kept_from..]);
         self.end(install, ended_because, &items);
         settled();
     }

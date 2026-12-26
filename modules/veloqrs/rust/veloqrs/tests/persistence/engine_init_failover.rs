@@ -2509,7 +2509,8 @@ fn a_rebuild_at_this_version_loses_only_the_rows_on_the_lost_page() {
 /// library, and one page of the table that holds them is lost.
 /// Expected behaviour: the rebuild keeps every day it could read. No sync
 /// refills a day from a file, so a table emptied for its sync would lose them
-/// for good.
+/// for good. The report counts the days the lost page took, since the athlete
+/// cannot get them back by syncing.
 #[test]
 #[cfg_attr(not(feature = "vault"), ignore = "vault")]
 fn a_rebuild_keeps_the_file_days_it_read_around_a_lost_page() {
@@ -2569,6 +2570,12 @@ fn a_rebuild_keeps_the_file_days_it_read_around_a_lost_page() {
             .unwrap();
         assert_eq!(got, 1, "{day} was read and must be held");
     }
+    let report = &rebuilds_in(&db_path)[0].salvaged;
+    assert!(
+        report.unrefillable_unread > 0,
+        "the days on the lost page are counted as unread"
+    );
+    assert!(report.anything_lost, "the lost file days are a loss");
 }
 
 /// Scenario: a library of rides read from files loses one page of the tracks.

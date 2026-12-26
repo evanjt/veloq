@@ -193,22 +193,18 @@ jobs:
         run: echo "Using cached APK (hash ${{ steps.version.outputs.source_hash }})"
 
       - name: Install dependencies
-        if: steps.apk-cache.outputs.cache-hit != 'true'
         uses: ./.github/actions/npm-ci
 
       - name: Setup Java
-        if: steps.apk-cache.outputs.cache-hit != 'true'
         uses: actions/setup-java@v6
         with:
           distribution: "temurin"
           java-version: "17"
 
       - name: Setup Android SDK
-        if: steps.apk-cache.outputs.cache-hit != 'true'
         uses: android-actions/setup-android@be39fa834029ff78f1a44aa3bb0819b8fc2bd8fd # v4
 
       - name: Setup Gradle
-        if: steps.apk-cache.outputs.cache-hit != 'true'
         uses: gradle/actions/setup-gradle@8da46b539cd8fe6ab27ca75128919a18d757604c # v6
         with:
           # The production build on main is the one writer of the Gradle home. The
@@ -260,11 +256,9 @@ jobs:
       # Prebuild takes seconds; caching android/ retained hundreds of MB after
       # Gradle ran. Keep dependencies and compiled libraries cached instead.
       - name: Generate Android native project
-        if: steps.apk-cache.outputs.cache-hit != 'true'
         run: npx expo prebuild --platform android
 
       - name: Install Gradle init script
-        if: steps.apk-cache.outputs.cache-hit != 'true'
         run: |
           mkdir -p ~/.gradle
           cp .github/ci-init.gradle ~/.gradle/init.gradle
@@ -330,13 +324,23 @@ jobs:
             :veloq-focus:testDebugUnitTest \
             :veloq-watch:testDebugUnitTest \
             :veloq-app-lock:testDebugUnitTest \
-            :veloq-usb-watch:testDebugUnitTest \
             -PreactNativeArchitectures="$ABIS" \
             --build-cache --no-daemon
 
       # A release build signs with the release key and fails without it. Every
       # other build is signed with the debug key, and its job holds no keystore.
       # Runs on a cache hit too, so the release gate holds whatever the cache holds.
+      # The USB watch module holds the one transport that may move bytes over
+      # USB, so its tests run on every build: a release build and a restored
+      # APK too. The setup steps above run on a cache hit for this step.
+      - name: Run USB watch JVM tests
+        env:
+          ABIS: ${{ inputs.abis }}
+        run: |
+          cd android && ./gradlew :veloq-usb-watch:testDebugUnitTest \
+            -PreactNativeArchitectures="$ABIS" \
+            --build-cache --no-daemon
+
       - name: Setup signing
         id: signing
         env:
@@ -475,6 +479,25 @@ jobs:
           if [ "$RELEASE_BUILD" = true ]; then
             node scripts/build-record.js surface android/app/build/outputs/bundle/release/app-release.aab
           fi
+
+      # No class but the USB transport may call a USB transfer method or
+      # android.mtp. The built dex is read, so a dependency that opens USB fails
+      # the build here before anything is uploaded, on every path. The mapping
+      # file, where the build wrote one, gives the transport's minified name.
+      - name: Check USB host calls
+        run: |
+          mapping=android/app/build/outputs/mapping/release/mapping.txt
+          set -- android/app/build/outputs/apk/release/app-release.apk
+          if [ "$RELEASE_BUILD" = true ]; then
+            set -- "$@" android/app/build/outputs/bundle/release/app-release.aab
+          fi
+          for artifact in "$@"; do
+            if [ -f "$mapping" ]; then
+              node scripts/build-record.js usb-calls "$artifact" --mapping "$mapping"
+            else
+              node scripts/build-record.js usb-calls "$artifact"
+            fi
+          done
 
       # The release certificate the APK is signed with, read with apksigner.
       - name: Check signing certificate

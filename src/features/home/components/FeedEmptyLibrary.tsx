@@ -11,14 +11,12 @@
  */
 
 import React from 'react';
-import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
-import { FfiSourceKind } from 'veloqrs';
 
+import { FfiSourceKind } from 'veloqrs';
 import { useTourOnDemand } from '@/features/settings';
-import { useLibraryOrigin, type LibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
+import { EmptyLibraryState } from '@/shared/app/source/EmptyLibraryState';
 import { navigateTo } from '@/shared/app/navigation';
-import { openAddSource } from '@/shared/app/openAddSource';
 import { SOURCE_NAME_KEY, failureAction, syncErrorLine } from '@/shared/format/syncErrorReason';
 import { useSyncHealth } from '@/shared/native/useSyncHealth';
 import { EmptyState } from '@/shared/ui/EmptyState';
@@ -31,28 +29,7 @@ interface FeedEmptyLibraryProps {
   onRetry: () => void;
 }
 
-/** The connected sources that are read from somewhere else. */
-function readSources(origin: LibraryOrigin): FfiSourceKind[] {
-  return [
-    origin.intervals && FfiSourceKind.Intervals,
-    origin.garmin && FfiSourceKind.Garmin,
-    origin.healthConnect && FfiSourceKind.HealthConnect,
-    origin.appleHealth && FfiSourceKind.AppleHealth,
-  ].filter((kind): kind is FfiSourceKind => kind !== false);
-}
-
-/** Where a library's activities come from, named by the sources it holds. */
-function emptyBody(t: TFunction, sources: readonly FfiSourceKind[]) {
-  const [only, ...others] = sources;
-  if (only === undefined) return t('feed.emptyLibrary.emptyBodyLocal');
-  if (others.length > 0) return t('feed.emptyLibrary.emptyBodySources');
-  if (only === FfiSourceKind.Intervals) return t('feed.emptyLibrary.emptyBody');
-  if (only === FfiSourceKind.Garmin) return t('feed.emptyLibrary.emptyBodyGarmin');
-  return t('feed.emptyLibrary.emptyBodyHealth', { source: t(SOURCE_NAME_KEY[only]) });
-}
-
 export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
-  const sources = readSources(useLibraryOrigin());
   const takeTour = useTourOnDemand();
   const { t } = useTranslation();
   const { failed, pausedSource } = useSyncHealth();
@@ -98,25 +75,6 @@ export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
         />
       );
     case 'empty':
-      return (
-        <EmptyState
-          icon="inbox-outline"
-          title={t('feed.emptyLibrary.emptyTitle')}
-          description={emptyBody(t, sources)}
-          actionLabel={t('feed.emptyLibrary.record')}
-          onAction={() => navigateTo('/record')}
-          {...(sources.length === 0
-            ? {
-                secondaryActionLabel: t('feed.emptyLibrary.addSource'),
-                onSecondaryAction: openAddSource,
-              }
-            : takeTour
-              ? {
-                  secondaryActionLabel: t('whatsNew.tourOfferOpen'),
-                  onSecondaryAction: takeTour,
-                }
-              : {})}
-        />
-      );
+      return <EmptyLibraryState onTakeTour={takeTour} />;
   }
 }

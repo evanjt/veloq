@@ -24,6 +24,7 @@ type QuarantineLossKey =
   | 'lifts'
   | 'files'
   | 'others'
+  | 'unrefillable'
   | 'settings';
 
 interface QuarantineLossPart {
@@ -54,6 +55,7 @@ function quarantineLossParts(report: FfiQuarantineReport | null): QuarantineLoss
     { key: 'lifts', count: counted(report.liftsUnread) },
     { key: 'files', count: counted(report.filesUnread) },
     { key: 'others', count: counted(report.othersUnread) },
+    { key: 'unrefillable', count: counted(report.unrefillableUnread) },
     { key: 'settings', count: report.settingsUnread === true ? 1 : 0 },
   ].filter((part): part is QuarantineLossPart => part.count > 0);
 }
@@ -71,6 +73,7 @@ const LOST_KEY = {
   lifts: 'engine.quarantine.lost.lifts',
   files: 'engine.quarantine.lost.files',
   others: 'engine.quarantine.lost.others',
+  unrefillable: 'engine.quarantine.lost.unrefillable',
   settings: 'engine.quarantine.lost.settings',
 } as const satisfies Record<QuarantineLossKey, string>;
 

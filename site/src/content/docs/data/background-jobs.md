@@ -46,6 +46,14 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/activity_figures.rs#owed_count
   - says: While the library copy is owed or running, the sync, section finding, the downloads and the figures wait on it by name, and the copy cannot be stopped.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/job_registry.rs#copy_holds
+  - says: The full log opens from the last row of the screen and lists every run with the changes it made, every change no run made, the alerts for new activities, the Garmin checks, the rebuilds, the updates, the restores and the clears of derived data, newest first, by day.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/full_log.rs#library_log
+  - says: The full log narrows to sections, routes, activities, downloads, backups or problems, and hides what changed nothing until its switch is on.
+    proof: src/features/settings/components/LibraryLog.tsx#LibraryLog
+  - says: A job's page opens the full log on that job's runs alone.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#BackgroundJobPage
+  - says: The full log says when it begins, and a restored backup starts it again.
+    proof: src/features/settings/components/LibraryLog.tsx#LibraryLog
 ---
 
 You rarely need to do anything. Veloq does some work without being asked: it fetches new activities, downloads the readings they are missing, finds your sections, and writes backups. The background jobs screen says whether any of it needs you, then what runs and what waits.
@@ -150,3 +158,15 @@ A run ends in one of these ways:
 - It failed, with the reason named.
 
 A run recorded before Veloq kept the end of each run says "{{label backgroundJobs.run.end.unknown}}".
+
+## The full log
+
+**{{label backgroundJobs.log.open}}**, the last row on the screen, opens everything Veloq has been up to, newest first and grouped by day. A run and the sections, routes and activities it changed make one entry. A change no run made stands on its own: a section you renamed, an activity your source took away. The alerts for new activities, the Garmin checks, a rebuilt library file, an app update, a restored backup and a clear of derived data each get a line too.
+
+The chips across the top narrow it down to **{{label backgroundJobs.log.filter.sections}}**, **{{label backgroundJobs.log.filter.routes}}**, **{{label backgroundJobs.log.filter.activities}}**, **{{label backgroundJobs.log.filter.downloads}}**, **{{label backgroundJobs.log.filter.backups}}** or **{{label backgroundJobs.log.filter.problems}}**. Runs that changed nothing and the small stuff stay out of the way until you turn on **{{label backgroundJobs.log.showQuiet}}**. **{{label backgroundJobs.log.showOlder}}** brings in the entries before the ones shown.
+
+Pressing an entry opens what it is about: a run opens its detail, and a section, route or activity opens its own page. One the library no longer holds is plain text and opens nothing.
+
+A job's page ends with **{{label backgroundJobs.log.openJob}}**, which opens the log on that job's runs alone.
+
+The foot says when the log begins. The log belongs to the library on this phone and no backup carries it, so a restored backup starts it again. Signing out empties it.

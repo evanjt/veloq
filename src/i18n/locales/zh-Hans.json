@@ -317,6 +317,7 @@
     "noMatchedSections": "没有匹配的路段",
     "noMatchedSectionsDescription": "与此活动匹配的路段将显示在这里",
     "noRouteMatch": "暂无路线匹配",
+    "noRouteMatchDescriptionLocal": "再完成这条路线几次以开始跟踪您的表现。",
     "noRouteMatchDescription": "再完成这条路线几次以开始跟踪您的表现，或在设置中扩展时间线以包含更早的活动。",
     "tabs": {
       "charts": "图表",
@@ -735,6 +736,8 @@
     "namesNotRestored_other": "{{count}} 个路线名称未恢复，因为其路线已与其他路线合并。",
     "historyNotRestored_one": "{{count}} 个已不存在的路段的历史保留在备份文件中，未恢复。",
     "historyNotRestored_other": "{{count}} 个已不存在的路段的历史保留在备份文件中，未恢复。",
+    "unknownRowsNotRestored_one": "来自较新版本 Veloq 的 {{count}} 项未能恢复。请更新 Veloq，然后重新恢复。",
+    "unknownRowsNotRestored_other": "来自较新版本 Veloq 的 {{count}} 项未能恢复。请更新 Veloq，然后重新恢复。",
     "itemsNotRead_one": "文件中有 {{count}} 项无法读取，未恢复。",
     "itemsNotRead_other": "文件中有 {{count}} 项无法读取，未恢复。",
     "activitiesStopped": "名称和设置已恢复，但活动的存储中途停止。再次导入同一文件即可继续。",
@@ -1115,6 +1118,8 @@
         "files_other": "已保存的原始文件 {{count}} 项",
         "others_one": "其他已保存记录 {{count}} 项",
         "others_other": "其他已保存记录 {{count}} 项",
+        "unrefillable_one": "同步无法找回的文件来源的日期或计划 {{count}} 项",
+        "unrefillable_other": "同步无法找回的文件来源的日期或计划 {{count}} 项",
         "settings": "你的导出与备份选择"
       }
     }
@@ -3823,6 +3828,7 @@
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
       "restNext": "休息 · 下一组：{{exercise}} 第 {{n}} 组",
+      "restNextWarmUp": "休息 · 下一组：{{exercise}} 热身",
       "restOver": "休息结束",
       "allDone": "所有组已完成",
       "totals": "{{sets}} · {{volume}}",
@@ -4470,7 +4476,66 @@
     "headlineRunning_other": "{{count}} 个正在运行",
     "headlineRunning_one": "{{count}} 个正在运行",
     "headlineWaiting_other": "{{count}} 个正在等待",
-    "headlineWaiting_one": "{{count}} 个正在等待"
+    "headlineWaiting_one": "{{count}} 个正在等待",
+    "log": {
+      "title": "完整日志",
+      "open": "完整日志",
+      "openJob": "在完整日志中查看此任务",
+      "everyJob": "显示所有任务",
+      "filter": {
+        "all": "全部",
+        "sections": "路段",
+        "routes": "路线",
+        "activities": "活动",
+        "downloads": "下载",
+        "backups": "备份",
+        "problems": "问题"
+      },
+      "showQuiet": "显示未做任何更改的条目",
+      "showOlder": "显示更早的条目",
+      "empty": "尚无记录",
+      "begins": "日志始于 {{date}}。",
+      "restoreStartsAgain": "恢复备份后日志将重新开始。",
+      "source": {
+        "section": "路段",
+        "route": "路线",
+        "activity": "活动",
+        "remoteWrite": "来自已关联浏览器的更改",
+        "push": "新活动提醒",
+        "garminCheck": "Garmin 检查",
+        "rebuild": "资料库文件已重建"
+      },
+      "event": {
+        "upgrade": "应用已更新",
+        "restore": "备份已恢复",
+        "clear": "派生数据已清除",
+        "unknown": "资料库已更改"
+      },
+      "upgradeDetail": "资料库从版本 {{from}} 迁移到 {{to}}",
+      "change": {
+        "new": "新增",
+        "changed": "已更改",
+        "renamed": "已重命名",
+        "retired": "已停用",
+        "removed": "已移除",
+        "returned": "已恢复"
+      },
+      "nameAndMore_one": "{{name}} 及另外 {{count}} 个",
+      "nameAndMore_other": "{{name}} 及另外 {{count}} 个",
+      "cause": {
+        "launch": "打开应用时",
+        "foreground": "返回应用时",
+        "pull": "应你的请求",
+        "navigation": "为你打开的页面",
+        "schedule": "自动"
+      },
+      "pushPosted": "已提醒",
+      "pushQuiet": "未提醒",
+      "garminNew_one": "{{count}} 个新活动",
+      "garminNew_other": "{{count}} 个新活动",
+      "nothingNew": "没有新内容",
+      "failed": "失败"
+    }
   },
   "summaryCardPeriod": {
     "hint": "切换时间段"
@@ -4746,6 +4811,10 @@
     "gradeAdjusted": {
       "title": "坡度调整",
       "blurb": "将跑步路段或路线的两个方向画在同一张图上，换算为消耗相同能量的平地配速。此功能仍在试验中，坡道上的数值可能偏差较大。"
+    },
+    "usbWatch": {
+      "title": "通过 USB 读取手表",
+      "blurb": "读取插在手机上的手表中的活动，即使 Veloq 已关闭。仅读取，不会向手表写入任何内容。仅限 Android。测试中。"
     }
   },
   "remoteLink": {
@@ -9234,13 +9303,9 @@
   },
   "weekPlan": {
     "title": "本周计划",
-    "add": "添加",
     "fill": "从其他周填充",
-    "empty": "本周暂无计划",
     "anyDay": "任意一天",
     "source": "intervals.icu",
-    "moved": "已将{{text}}移至{{day}}",
-    "moveOneDay": "将{{text}}后移一天",
     "own": "你的计划",
     "added": "已添加到每周计划",
     "saved": "已保存 {{text}}",
@@ -9264,7 +9329,12 @@
     "fillFromActivities": "{{from}} 至 {{to}} 的活动，因为该周没有列表",
     "fillEmpty": "该周没有可添加的内容",
     "notSaved": "无法更改周计划",
-    "weekFull": "该周计划已满。请先删除一行。"
+    "weekFull": "该周计划已满。请先删除一行。",
+    "copy": "复制一周",
+    "thisWeek": "本周",
+    "range": "{{from}}至{{to}}",
+    "previousWeek": "上一周",
+    "addTo": "添加到{{day}}"
   },
   "garminWatch": {
     "title": "Garmin 手表",

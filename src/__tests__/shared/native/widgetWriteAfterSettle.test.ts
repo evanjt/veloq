@@ -11,6 +11,7 @@
  * for the one still waiting.
  */
 
+import { AppState } from 'react-native';
 import { act, renderHook } from '@testing-library/react-native';
 import { FfiStartOutcome, SyncState, type SyncStatus } from 'veloqrs';
 
@@ -127,40 +128,54 @@ afterEach(() => {
 });
 
 describe('widget refresh after a sync settles', () => {
-  it('writes again for a settle after the first write ran', async () => {
+  beforeEach(() => jest.useFakeTimers());
+  afterEach(() => jest.useRealTimers());
+
+  it('composes nothing when a foreground sync settles, and not on an idle tick', async () => {
     const { rerender } = await renderHook(() => useEngineSync(engineSyncHooks));
 
     await runSync(rerender);
     await act(() => idleScheduler.flush());
-    await runSync(rerender);
-    await act(() => idleScheduler.flush());
 
-    expect(mockEngine.getInsightsData).toHaveBeenCalledTimes(2);
-    expect(mockWidget.writeSnapshot).toHaveBeenCalledTimes(2);
+    expect(mockEngine.getInsightsData).not.toHaveBeenCalled();
+    expect(mockWidget.writeSnapshot).not.toHaveBeenCalled();
   });
 
-  it('still writes when the hook unmounts before the thread idles', async () => {
-    const { rerender, unmount } = await renderHook(() => useEngineSync(engineSyncHooks));
-
-    await runSync(rerender);
-    await unmount();
-    await act(() => idleScheduler.flush());
-
-    expect(mockWidget.writeSnapshot).toHaveBeenCalledTimes(1);
-  });
-
-  it('writes at once on backgrounding, and that write replaces the waiting one', async () => {
+  it('writes the synced figures once on backgrounding', async () => {
     const { rerender } = await renderHook(() => useEngineSync(engineSyncHooks));
 
     await runSync(rerender);
     handleAppBackground();
+    await act(async () => {
+      jest.advanceTimersByTime(60 * 60 * 1000);
+      idleScheduler.flush();
+    });
 
     expect(mockEngine.getInsightsData).toHaveBeenCalledTimes(1);
     expect(mockWidget.writeSnapshot).toHaveBeenCalledTimes(1);
+  });
 
-    await act(() => idleScheduler.flush());
+  it('writes after a long idle in the foreground, even once the hook is gone', async () => {
+    const { rerender, unmount } = await renderHook(() => useEngineSync(engineSyncHooks));
 
-    expect(mockEngine.getInsightsData).toHaveBeenCalledTimes(1);
+    await runSync(rerender);
+    await unmount();
+    await act(async () => {
+      jest.advanceTimersByTime(60 * 60 * 1000);
+      idleScheduler.flush();
+    });
+
+    expect(mockWidget.writeSnapshot).toHaveBeenCalledTimes(1);
+  });
+
+  it('writes at once for a settle that lands in the background', async () => {
+    const { rerender } = await renderHook(() => useEngineSync(engineSyncHooks));
+    const original = AppState.currentState;
+    (AppState as { currentState: string }).currentState = 'background';
+
+    await runSync(rerender);
+    (AppState as { currentState: string }).currentState = original;
+
     expect(mockWidget.writeSnapshot).toHaveBeenCalledTimes(1);
   });
 });

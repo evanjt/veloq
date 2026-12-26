@@ -10,8 +10,8 @@ import Toybox.Time;
 //   "k" "sec", "v" 1, "n" the sync's number, "i" the batch's place in it
 //   "w" every section the phone wants held, flat: id, revision, id, revision, ... Left out when a
 //       section filled the batch alone, which then drops nothing
-//   "o" the three watch settings, "show_sections", "buzz_finish" and "buzz_rest", 1 or 0, in a
-//       sync's first batch. A key left out keeps its value, and all three start on.
+//   "o" the four watch settings, "show_sections", "buzz_finish", "buzz_rest" and "alert_start", 1
+//       or 0, in a sync's first batch. A key left out keeps its value, and all four start on.
 //   "s" the sections, each "id", its revision "r", "name", its first point "at" in millionths of
 //       a degree, and "p", "h" and "d" as the follower reads them
 // A section is stored again only for another revision, and every id the list leaves out is
@@ -32,6 +32,7 @@ class SectionStore {
     var shows as Boolean = true;
     var buzzFinish as Boolean = true;
     var buzzRest as Boolean = true;
+    var alertStart as Boolean = true;
 
     function initialize() {
         var set = Application.Storage.getValue(SETTINGS_KEY);
@@ -50,17 +51,18 @@ class SectionStore {
         return -1;
     }
 
-    // Reads whichever of the three settings the dictionary names.
+    // Reads whichever of the four settings the dictionary names.
     function readSettings(set as Dictionary) as Void {
         if (set["show_sections"] instanceof Number) { shows = (set["show_sections"] as Number) != 0; }
         if (set["buzz_finish"] instanceof Number) { buzzFinish = (set["buzz_finish"] as Number) != 0; }
         if (set["buzz_rest"] instanceof Number) { buzzRest = (set["buzz_rest"] as Number) != 0; }
+        if (set["alert_start"] instanceof Number) { alertStart = (set["alert_start"] as Number) != 0; }
     }
 
     // The settings held, as the phone sends them.
     function settings() as Dictionary {
         return { "show_sections" => shows ? 1 : 0, "buzz_finish" => buzzFinish ? 1 : 0,
-            "buzz_rest" => buzzRest ? 1 : 0 };
+            "buzz_rest" => buzzRest ? 1 : 0, "alert_start" => alertStart ? 1 : 0 };
     }
 
     // Takes one batch. True when what is held changed.

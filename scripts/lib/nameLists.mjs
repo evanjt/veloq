@@ -903,7 +903,11 @@ export function nameListSets(root) {
       // holds no zone offset for a workout's end, and a lap's distance is worked out by the
       // engine from the series.
       // `changed` is added by the TypeScript reader before the payload reaches the engine.
-      ['HealthSessionPayload', 'HealthSession', ['samples', 'endUtcOffsetSecs', 'changed']],
+      [
+        'HealthSessionPayload',
+        'HealthSession',
+        ['samples', 'endUtcOffsetSecs', 'changed', 'byApp'],
+      ],
       ['HealthDevicePayload', 'HealthDevice', []],
       ['HealthRoutePointPayload', 'HealthRoutePoint', []],
       ['HealthReadingPayload', 'HealthReading', []],

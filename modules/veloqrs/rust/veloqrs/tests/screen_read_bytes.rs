@@ -555,7 +555,9 @@ fn map_screen(v: FfiMapScreenData) -> Lowered {
         activity_count,
         available_sport_types => |v: &FfiMapScreenData| v.available_sport_types.len(),
         category_counts => |v: &FfiMapScreenData| v.category_counts.len(),
-        activities => |v: &FfiMapScreenData| v.activities.len(),
+        kept_count,
+        kept_bounds => |v: &FfiMapScreenData| usize::from(v.kept_bounds.is_some()),
+        results => |v: &FfiMapScreenData| v.results.len(),
         route_count,
         route_lines => |v: &FfiMapScreenData| {
             v.route_lines.as_ref().and_then(|l| l.routes.as_ref()).map_or(0, Vec::len)
@@ -715,6 +717,7 @@ fn insights(v: FfiInsightsData) -> Lowered {
         recent_section_changes => |v: &FfiInsightsData| v.recent_section_changes.len(),
         stale_pr_opportunities => |v: &FfiInsightsData| v.stale_pr_opportunities.len(),
         served_rides,
+        library_empty,
         // A candidate carries its rows, bars and points, so each counts as a row.
         candidates => |v: &FfiInsightsData| {
             v.candidates

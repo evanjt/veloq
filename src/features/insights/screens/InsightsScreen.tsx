@@ -102,6 +102,7 @@ function InsightsScreenContent() {
     markAsSeen,
     hrvWithheldSince,
     servedRides,
+    libraryEmpty,
     hrvSources,
   } = useInsights();
   // The about text names the sources of the readings the HRV trend used, the library's only
@@ -525,6 +526,7 @@ function InsightsScreenContent() {
       <InsightsPanel
         key="insights"
         insights={insights}
+        libraryEmpty={libraryEmpty}
         failed={failed}
         onRetry={retry}
         hrvWithheldSince={hrvWithheldSince}
@@ -541,6 +543,7 @@ function InsightsScreenContent() {
     ),
     [
       insights,
+      libraryEmpty,
       failed,
       retry,
       hrvWithheldSince,

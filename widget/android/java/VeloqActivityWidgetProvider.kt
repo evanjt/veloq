@@ -15,9 +15,11 @@ import com.veloq.WidgetDataRefreshWorker
  */
 class VeloqActivityWidgetProvider : AppWidgetProvider() {
   override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-    val snap = WidgetSnapshot.read(context)
-    for (id in ids) update(context, manager, snap, id)
-    WidgetDataRefreshWorker.widgetPlaced(context)
+    WidgetDrawExecutor.run(this) {
+      val snap = WidgetSnapshot.read(context)
+      for (id in ids) update(context, manager, snap, id)
+      WidgetDataRefreshWorker.widgetPlaced(context)
+    }
   }
 
   /**

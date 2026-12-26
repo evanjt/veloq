@@ -3,7 +3,7 @@ title: Achtergrondtaken
 description: Wat het scherm met achtergrondtaken opsomt, wat de pagina van een taak toont en wat het detail van een run zegt over hoe hij eindigde.
 sidebar:
   order: 1
-translatedFrom: d72c8c94c93093a545cae302b9cd307bf0283775
+translatedFrom: 0f393eeb199c26a410826e7675f0ddeb2b53884f
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -11,6 +11,8 @@ claims:
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
   - says: A job's page shows its progress, what limits it, its errors grouped by reason and its last runs, and opens from the job's row.
     proof: src/features/settings/components/BackgroundJobPage.tsx#BackgroundJobPage
+  - says: A job's page has a Source section that names the service the job gets its data from, or says it works on the phone and asks no service, and says when the weather intervals.icu holds comes with the job's data.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#Source
   - says: The limits section shows the share of the day's requests used, a hold, and the job it waits behind.
     proof: src/features/settings/components/BackgroundJobPage.tsx#Limits
   - says: Each error reason on a job's page opens the activities that failed for it.
@@ -21,6 +23,10 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/job_registry.rs
   - says: A destination that refuses the sign-in, is full or cannot be reached needs you at once, and one that did not answer only after three days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/backup_destinations.rs
+  - says: A waiting backup row says how many copies are still to send, and a failed one names each destination it could not reach.
+    proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#JobRowView
+  - says: The backup's page lists each destination as sent with its time or owed since a date, and Send again retries the copies owed.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#BackupDestinations
   - says: A run's detail shows why it ended, when it started and finished, how long it took, the counts of what it did in the job's own units, what it touched by name, and a row to the job's page.
     proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run lists what it touched in groups, each with its true count, the first fifty and a row for the rest, and each row opens the section change, route, activity or recording it names.
@@ -77,6 +83,7 @@ Twee taken onder **{{label backgroundJobs.group.libraryUpkeep}}** hebben alleen 
 
 Op een rij drukken opent de pagina van die taak. Hij zegt waar de taak voor dient en toont dan:
 
+- **{{label backgroundJobs.page.source.intervalsIcu}}**: de sectie Bron noemt de dienst waar de taak zijn gegevens vandaan haalt: intervals.icu, Garmin, de kaarttegelserver of de plekken die je voor back-ups koos. Een taak die geen dienst aanroept, leest "{{label backgroundJobs.page.source.thisDevice}}". De sync, de metingen- en hoogtedownloads en het opnieuw ophalen lezen ook "{{label backgroundJobs.page.source.weather}}" Het weer komt mee in de activiteitsgegevens die intervals.icu al stuurt. Geen taak vraagt het apart op.
 - **{{label backgroundJobs.page.progress}}**: hoeveel activiteiten klaar zijn van het totaal en, terwijl hij loopt, de snelheid en de resterende tijd.
 - **{{label backgroundJobs.page.limits}}**: het aandeel van de verzoeken van die dag aan intervals.icu dat de taak heeft gebruikt en wanneer het reset, een pauze als de server of de verzoeklimiet hem heeft gestopt, en de taak waarachter hij wacht.
 - **{{label backgroundJobs.errors.title}}**: wat er misging, gegroepeerd per reden met een aantal. Op een reden drukken opent de activiteiten die erdoor mislukten.
@@ -103,6 +110,8 @@ De back-uptaak loopt terwijl Veloq het back-upbestand op je telefoon schrijft en
 - Zolang een kopie nog openstaat, wacht de taak, en de volgende sync, start of verbinding stuurt haar opnieuw. Offline wacht ze op de verbinding.
 - Een bestemming die de aanmelding weigert, vol is, of via haar map of pad niet te bereiken is, heeft je meteen nodig. De taak schuift naar het blok Heeft jou nodig en noemt die bestemming.
 - Een bestemming die niet antwoordde, heeft je pas nodig als ze drie dagen faalt, dus een nacht offline wordt nooit rood. Het scherm Back-up en herstel geeft hetzelfde antwoord.
+
+Op de eigen pagina van de back-up toont **{{label backgroundJobs.page.destinations}}** elke bestemming. Een bestemming die haar kopie kreeg, leest verstuurd, met de tijd. Een bestemming die nog een kopie tegoed heeft, leest tegoed sinds een datum, met **{{label backgroundJobs.page.sendAgain}}**, dat de openstaande kopieën opnieuw verstuurt. **{{label backgroundJobs.page.backupSettings}}** opent de back-upinstellingen, waar je bestemmingen kiest.
 
 Run annuleren stopt ook het versturen, zodra de bestemming die bezig is klaar is. De bestemmingen die het niet bereikte, houden hun kopie tegoed.
 

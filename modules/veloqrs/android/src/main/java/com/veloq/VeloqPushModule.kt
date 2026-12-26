@@ -1,8 +1,10 @@
 package com.veloq
 
+import com.facebook.react.bridge.ReadableMap
 import expo.modules.kotlin.exception.Exceptions
 import expo.modules.kotlin.modules.Module
 import expo.modules.kotlin.modules.ModuleDefinition
+import kotlin.concurrent.thread
 
 /**
  * What JavaScript asks of the push path on Android. The wipe cancels queued
@@ -16,17 +18,22 @@ class VeloqPushModule : Module() {
   override fun definition() = ModuleDefinition {
     Name("VeloqPush")
 
+    // Counting placed widgets asks the launcher over binder, so it runs off the start-up path.
     OnCreate {
-      appContext.reactContext?.let { WidgetDataRefreshWorker.reconcile(it) }
+      appContext.reactContext?.let { context ->
+        thread(name = "veloq-widget-reconcile") { WidgetDataRefreshWorker.reconcile(context) }
+      }
     }
 
     OnActivityEntersBackground {
       appContext.reactContext?.let { GarminCheckWorker.settleInBackground(it) }
     }
 
-    AsyncFunction("ensureActivityChannels") { names: Map<String, String> ->
+    AsyncFunction("ensureActivityChannels") { names: ReadableMap ->
       val context = appContext.reactContext ?: throw Exceptions.ReactContextLost()
-      ActivityChannels.ensure(context, names)
+      // A ReadableMap skips the reflective converter a typed Map takes on first use.
+      val texts = names.toHashMap().mapValues { it.value.toString() }
+      ActivityChannels.ensure(context, texts)
     }
 
     AsyncFunction("activityChannelBlocked") { type: String ->

@@ -104,6 +104,18 @@ function engineWith(over: Record<string, unknown> = {}) {
       pairs.forEach((pair) => engine.setSetting(pair.key, pair.value))
     ),
     getBackupScreenData: jest.fn(),
+    // The engine's answer, as `PrivacyTrim::for_activity` gives it from the same rows.
+    getExportTrimState: jest.fn(() => {
+      const radius = settings.get('__export_privacy_radius_m');
+      const home = Boolean(settings.get('__export_home_lat') && settings.get('__export_home_lng'));
+      const chosen = settings.has('__export_home_chosen');
+      if (radius == null) return { trims: true, aroundHome: false, radiusM: 250, answered: false };
+      const radiusM = Number(radius);
+      if (!(radiusM > 0) || !(home || chosen)) {
+        return { trims: false, aroundHome: false, radiusM: 0, answered: true };
+      }
+      return { trims: true, aroundHome: home, radiusM, answered: true };
+    }),
     getExportHomeSuggestion: jest.fn(() => (settings.get('__export_home_lat') ? null : HOME)),
     subscribe: jest.fn(() => () => undefined),
     ...over,
@@ -136,18 +148,19 @@ describe('the export privacy row', () => {
     expect(engine.getExportHomeSuggestion).not.toHaveBeenCalled();
   });
 
-  it('cannot be turned on before a home is confirmed', async () => {
+  it('turns the unanswered cut off with a zero radius, with no home to confirm', async () => {
     const { settings } = engineWith();
     const tree = await render(<ExportPrivacyRow />);
     await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
 
     await fireEvent.press(tree.getByTestId('export-privacy-switch'));
 
-    expect(settings.get('__export_privacy_radius_m')).toBeUndefined();
+    await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('0'));
   });
 
   it('writes all three settings once the home is confirmed', async () => {
     const { settings } = engineWith();
+    settings.set('__export_privacy_radius_m', '0');
     const tree = await render(<ExportPrivacyRow />);
     await waitFor(() => expect(tree.getByTestId('export-privacy-confirm')).toBeTruthy());
 
@@ -300,6 +313,37 @@ describe('the export privacy row', () => {
     });
   });
 
+  describe('on a phone that was never asked, which the engine cuts at 250 m around each end', () => {
+    it('reads the trim on the nav row rather than Not set', async () => {
+      engineWith();
+      const tree = await render(<HomePrivacyRow />);
+      expect(await tree.findByText(/settings\.exportPrivacyEndsLeftOut.*250 m/)).toBeTruthy();
+      expect(tree.queryByText('settings.exportPrivacyNotSet')).toBeNull();
+    });
+
+    it('shows the switch on and turns it on from off with no home, as a chosen radius', async () => {
+      const { settings } = engineWith();
+      settings.set('__export_privacy_radius_m', '0');
+      settings.set('__export_privacy_last_radius_m', '250');
+      const tree = await render(<ExportPrivacyRow />);
+      await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
+
+      await fireEvent.press(tree.getByTestId('export-privacy-switch'));
+
+      await waitFor(() => expect(settings.get('__export_privacy_radius_m')).toBe('250'));
+      expect(settings.get('__export_home_chosen')).toBe('1');
+    });
+
+    it('shows the switch on in the sheet, since the engine is cutting', async () => {
+      engineWith();
+      const tree = await render(<ExportPrivacyRow />);
+      await waitFor(() => expect(tree.getByTestId('export-privacy-switch')).toBeTruthy());
+      expect(tree.getByTestId('export-privacy-switch').props.accessibilityState).toMatchObject({
+        checked: true,
+      });
+    });
+  });
+
   it('does not say nothing is trimmed when a home is set and no radius was ever chosen', async () => {
     const { settings } = engineWith();
     settings.set('__export_home_lat', String(HOME.latitude));
@@ -353,6 +397,7 @@ describe('the export privacy row', () => {
 
   it('takes a moved pin as the confirmed home, so the switch can then turn on', async () => {
     const { settings } = engineWith();
+    settings.set('__export_privacy_radius_m', '0');
     const tree = await render(<ExportPrivacyRow />);
     await waitFor(() => expect(tree.getByTestId('export-privacy-map')).toBeTruthy());
 

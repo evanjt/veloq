@@ -88,6 +88,7 @@ fn full_session() -> HealthSession {
         ],
         samples: Vec::new(),
         changed: None,
+        by_app: Vec::new(),
     }
 }
 

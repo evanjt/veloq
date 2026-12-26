@@ -21,6 +21,7 @@ import type {
   FfiPurposeState,
   FfiSyncErrorReason,
   ExportPrivacyPreview as FfiExportPrivacyPreview,
+  ExportTrimState as FfiExportTrimState,
   GpxFile as FfiGpxFile,
   FitCourseFile as FfiFitCourseFile,
   FfiBackupScope,
@@ -47,6 +48,9 @@ import type {
   FfiFailedActivity,
   FfiFailureCursor,
   FfiJobFailureReason,
+  FfiLogCursor,
+  FfiLogPage,
+  FfiLogQuery,
   FfiProfileFieldEntry,
   FfiThresholdHistory,
   FfiThresholdsScreenData,
@@ -517,6 +521,20 @@ export function getJobFailureActivities(
 }
 
 /**
+ * One page, 50 at most, of the full log, newest first, under one filter.
+ * `after` is the last entry of the page before, undefined for the first.
+ * Undefined before the engine opens.
+ */
+export function getLibraryLog(
+  host: DelegateHost,
+  query: FfiLogQuery,
+  after: FfiLogCursor | undefined
+): FfiLogPage | undefined {
+  if (!host.ready) return undefined;
+  return host.timed('getLibraryLog', () => host.engine.settings().libraryLog(query, after));
+}
+
+/**
  * What a trim at this home and radius would reach, so the row can name rides
  * rather than metres. A read, so it returns null rather than queueing.
  */
@@ -530,6 +548,16 @@ export function exportPrivacyPreview(
   return host.timed('exportPrivacyPreview', () =>
     host.engine.settings().exportPrivacyPreview(homeLat, homeLng, radiusM)
   );
+}
+
+/**
+ * The trim an activity export applies now, so the row and sheet say what the
+ * engine does rather than what three settings rows suggest. A read, so null
+ * rather than queued.
+ */
+export function getExportTrimState(host: DelegateHost): FfiExportTrimState | null {
+  if (!host.ready) return null;
+  return host.timed('getExportTrimState', () => host.engine.settings().exportTrimState());
 }
 
 /**

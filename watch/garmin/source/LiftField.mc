@@ -30,6 +30,23 @@ enum {
     PHONE_SILENT
 }
 
+// The alert drawn over another data screen when a section is about to start.
+class StartAlert extends WatchUi.DataFieldAlert {
+    var mText as String;
+
+    function initialize(text as String) {
+        DataFieldAlert.initialize();
+        mText = text;
+    }
+
+    function onUpdate(dc as Dc) as Void {
+        dc.setColor(Graphics.COLOR_WHITE, Graphics.COLOR_BLACK);
+        dc.clear();
+        dc.drawText(dc.getWidth() / 2, dc.getHeight() / 2, Graphics.FONT_SMALL, mText,
+            Graphics.TEXT_JUSTIFY_CENTER | Graphics.TEXT_JUSTIFY_VCENTER);
+    }
+}
+
 class LiftField extends WatchUi.DataField {
     const SEND_TIMEOUT_MS = 10000;
     // An event out this long with no word from the phone means it is not answering.
@@ -454,12 +471,24 @@ class LiftField extends WatchUi.DataField {
         if (at == null || accuracy == null || accuracy < Position.QUALITY_POOR) { return; }
         var degrees = at.toDegrees();
         mFixAt = clock();
+        mFollow.alerts = mSections.alertStart;
         mFollow.fix(clock(), degrees[0].toDouble(), degrees[1].toDouble());
+        var coming = mFollow.takeAlert();
+        if (coming != null) { warn(coming as Dictionary); }
         // One buzz for a finish, and none for a start.
         if (mFollow.finished > mBuzzedFinishes) {
             mBuzzedFinishes = mFollow.finished;
             if (mSections.buzzFinish && Attention has :vibrate) { Attention.vibrate([new Attention.VibeProfile(75, 300)]); }
         }
+    }
+
+    // A start ahead: one short buzz and the section's name with its best time over the data screen.
+    function warn(coming as Dictionary) as Void {
+        if (Attention has :vibrate) { Attention.vibrate([new Attention.VibeProfile(50, 200)]); }
+        var best = coming["best"];
+        var text = coming["name"] as String;
+        if (best != null) { text = text + " " + Face.clock(RunScreen.seconds(best)); }
+        showAlert(new StartAlert(text));
     }
 
     // A recent position is in hand.

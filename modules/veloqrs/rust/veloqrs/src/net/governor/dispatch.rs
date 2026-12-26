@@ -566,6 +566,15 @@ impl Governor {
             .unwrap_or(false)
     }
 
+    /// Whether an upgrade day is stored and the catch-up is drawn at the
+    /// install's own share, so the athlete can go back to the slower pace.
+    pub fn catch_up_slower_offered(&self, now: DateTime<Utc>) -> bool {
+        self.with_budget_state(now, |budget| {
+            budget.catch_up_faster && budget.upgrade_day.is_some()
+        })
+        .unwrap_or(false)
+    }
+
     /// The backfill's allowance on an ordinary day at `now`, as every process
     /// sees it. `None` on a pacing-only governor.
     pub fn backfill_allowance(&self, now: DateTime<Utc>) -> Option<Allowance> {

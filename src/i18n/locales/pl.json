@@ -323,6 +323,7 @@
     "noMatchedSections": "Brak pasujących odcinków",
     "noMatchedSectionsDescription": "Odcinki pasujące do tej aktywności pojawią się tutaj",
     "noRouteMatch": "Brak dopasowania trasy",
+    "noRouteMatchDescriptionLocal": "Ukończ tę trasę jeszcze kilka razy, aby śledzić swoją wydajność.",
     "noRouteMatchDescription": "Ukończ tę trasę jeszcze kilka razy, aby śledzić swoją wydajność, lub rozszerz oś czasu w Ustawieniach, aby uwzględnić starsze aktywności.",
     "tabs": {
       "charts": "Wykresy",
@@ -777,6 +778,10 @@
     "historyNotRestored_few": "Historia {{count}} odcinków, które już nie istnieją, została w pliku kopii i nie została przywrócona.",
     "historyNotRestored_many": "Historia {{count}} odcinków, które już nie istnieją, została w pliku kopii i nie została przywrócona.",
     "historyNotRestored_other": "Historia {{count}} odcinków, które już nie istnieją, została w pliku kopii i nie została przywrócona.",
+    "unknownRowsNotRestored_one": "Nie przywrócono jednego elementu z nowszej wersji Veloq. Zaktualizuj Veloq i przywróć ponownie.",
+    "unknownRowsNotRestored_few": "Nie przywrócono {{count}} elementy z nowszej wersji Veloq. Zaktualizuj Veloq i przywróć ponownie.",
+    "unknownRowsNotRestored_many": "Nie przywrócono {{count}} elementów z nowszej wersji Veloq. Zaktualizuj Veloq i przywróć ponownie.",
+    "unknownRowsNotRestored_other": "Nie przywrócono {{count}} elementów z nowszej wersji Veloq. Zaktualizuj Veloq i przywróć ponownie.",
     "itemsNotRead_one": "{{count}} element pliku nie mógł zostać odczytany i nie został przywrócony.",
     "itemsNotRead_few": "{{count}} elementy pliku nie mogły zostać odczytane i nie zostały przywrócone.",
     "itemsNotRead_many": "{{count}} elementów pliku nie mogło zostać odczytanych i nie zostało przywróconych.",
@@ -1211,6 +1216,10 @@
         "others_few": "{{count}} inne zapisane rekordy",
         "others_many": "{{count}} innych zapisanych rekordów",
         "others_other": "{{count}} innego zapisanego rekordu",
+        "unrefillable_one": "{{count}} dzień lub plan z plików, którego żadna synchronizacja nie przywróci",
+        "unrefillable_few": "{{count}} dzień lub plan z plików, którego żadna synchronizacja nie przywróci",
+        "unrefillable_many": "{{count}} dzień lub plan z plików, którego żadna synchronizacja nie przywróci",
+        "unrefillable_other": "{{count}} dzień lub plan z plików, którego żadna synchronizacja nie przywróci",
         "settings": "Twoje ustawienia eksportu i kopii zapasowej"
       }
     }
@@ -4175,6 +4184,7 @@
       "grouped": "{{group}} · {{set}}",
       "weightByReps": "{{weight}} × {{reps}}",
       "restNext": "Odpoczynek · Następna: {{exercise}}, seria {{n}}",
+      "restNextWarmUp": "Odpoczynek · Następna: {{exercise}}, rozgrzewka",
       "restOver": "Koniec odpoczynku",
       "allDone": "Wszystkie serie zrobione",
       "totals": "{{sets}} · {{volume}}",
@@ -4896,7 +4906,70 @@
     "headlineWaiting_one": "{{count}} czeka",
     "headlineWaiting_few": "{{count}} czekają",
     "headlineWaiting_many": "{{count}} czeka",
-    "headlineWaiting_other": "{{count}} czeka"
+    "headlineWaiting_other": "{{count}} czeka",
+    "log": {
+      "title": "Pełny dziennik",
+      "open": "Pełny dziennik",
+      "openJob": "To zadanie w pełnym dzienniku",
+      "everyJob": "Pokaż wszystkie zadania",
+      "filter": {
+        "all": "Wszystko",
+        "sections": "Odcinki",
+        "routes": "Trasy",
+        "activities": "Aktywności",
+        "downloads": "Pobieranie",
+        "backups": "Kopie zapasowe",
+        "problems": "Problemy"
+      },
+      "showQuiet": "Pokaż to, co niczego nie zmieniło",
+      "showOlder": "Pokaż starsze wpisy",
+      "empty": "Na razie nic nie zapisano",
+      "begins": "Dziennik zaczyna się {{date}}.",
+      "restoreStartsAgain": "Przywrócona kopia zapasowa zaczyna go od nowa.",
+      "source": {
+        "section": "Odcinek",
+        "route": "Trasa",
+        "activity": "Aktywność",
+        "remoteWrite": "Zmiana z połączonej przeglądarki",
+        "push": "Powiadomienie o nowej aktywności",
+        "garminCheck": "Sprawdzenie Garmin",
+        "rebuild": "Plik biblioteki odbudowany"
+      },
+      "event": {
+        "upgrade": "Aplikacja zaktualizowana",
+        "restore": "Kopia zapasowa przywrócona",
+        "clear": "Dane pochodne wyczyszczone",
+        "unknown": "Biblioteka zmieniona"
+      },
+      "upgradeDetail": "Biblioteka przeniesiona z wersji {{from}} do {{to}}",
+      "change": {
+        "new": "Nowy",
+        "changed": "Zmieniony",
+        "renamed": "Zmieniona nazwa",
+        "retired": "Wycofany",
+        "removed": "Usunięty",
+        "returned": "Znów obecny"
+      },
+      "nameAndMore_one": "{{name}} i {{count}} inny",
+      "nameAndMore_few": "{{name}} i {{count}} inne",
+      "nameAndMore_many": "{{name}} i {{count}} innych",
+      "nameAndMore_other": "{{name}} i {{count}} innego",
+      "cause": {
+        "launch": "po otwarciu aplikacji",
+        "foreground": "po powrocie do aplikacji",
+        "pull": "na Twoją prośbę",
+        "navigation": "dla otwartej strony",
+        "schedule": "samoczynnie"
+      },
+      "pushPosted": "Ogłoszono",
+      "pushQuiet": "Nic nie ogłoszono",
+      "garminNew_one": "{{count}} nowa aktywność",
+      "garminNew_few": "{{count}} nowe aktywności",
+      "garminNew_many": "{{count}} nowych aktywności",
+      "garminNew_other": "{{count}} nowej aktywności",
+      "nothingNew": "Nic nowego",
+      "failed": "Nieudane"
+    }
   },
   "summaryCardPeriod": {
     "hint": "Zmienia okres"
@@ -5178,6 +5251,10 @@
     "gradeAdjusted": {
       "title": "Z korektą nachylenia",
       "blurb": "Oba kierunki odcinka lub trasy biegowej na jednym wykresie, jako tempo na płaskim, które kosztowałoby tyle samo energii. Wersja próbna: na wzniesieniach wartości mogą znacznie odbiegać."
+    },
+    "usbWatch": {
+      "title": "Odczyt zegarka przez USB",
+      "blurb": "Odczytuje aktywności z zegarka podłączonego do telefonu, nawet gdy Veloq jest zamknięty. Tylko odczyt: na zegarek nic nie jest zapisywane. Tylko Android. W trakcie sprawdzania."
     }
   },
   "remoteLink": {
@@ -9798,13 +9875,9 @@
   },
   "weekPlan": {
     "title": "Plan tygodnia",
-    "add": "Dodaj",
     "fill": "Uzupełnij z innego tygodnia",
-    "empty": "Nic nie zaplanowano na ten tydzień",
     "anyDay": "Dowolny dzień",
     "source": "intervals.icu",
-    "moved": "Przeniesiono {{text}} na {{day}}",
-    "moveOneDay": "Przenieś {{text}} o jeden dzień",
     "own": "Twój plan",
     "added": "Dodano do planu tygodnia",
     "saved": "Zapisano {{text}}",
@@ -9828,7 +9901,12 @@
     "fillFromActivities": "Aktywności od {{from}} do {{to}}, bo ten tydzień nie miał listy",
     "fillEmpty": "Nie ma nic do dodania z tego tygodnia",
     "notSaved": "Nie udało się zmienić planu tygodnia",
-    "weekFull": "Plan tygodnia jest pełny. Najpierw usuń jedną linię."
+    "weekFull": "Plan tygodnia jest pełny. Najpierw usuń jedną linię.",
+    "copy": "Skopiuj tydzień",
+    "thisWeek": "Ten tydzień",
+    "range": "{{from}} do {{to}}",
+    "previousWeek": "Poprzedni tydzień",
+    "addTo": "Dodaj do: {{day}}"
   },
   "garminWatch": {
     "title": "Zegarek Garmin",

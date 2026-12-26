@@ -3,7 +3,7 @@ title: Tâches d'arrière-plan
 description: Ce que liste l'écran des tâches d'arrière-plan, ce que montre la page d'une tâche, et ce que le détail d'une exécution dit sur sa fin.
 sidebar:
   order: 1
-translatedFrom: d72c8c94c93093a545cae302b9cd307bf0283775
+translatedFrom: 0f393eeb199c26a410826e7675f0ddeb2b53884f
 claims:
   - says: The screen opens with a headline saying whether anything needs you and how many jobs run and wait, then lists what needs you, what runs, what waits and the recent runs that changed something.
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
@@ -11,6 +11,8 @@ claims:
     proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#BackgroundJobsList
   - says: A job's page shows its progress, what limits it, its errors grouped by reason and its last runs, and opens from the job's row.
     proof: src/features/settings/components/BackgroundJobPage.tsx#BackgroundJobPage
+  - says: A job's page has a Source section that names the service the job gets its data from, or says it works on the phone and asks no service, and says when the weather intervals.icu holds comes with the job's data.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#Source
   - says: The limits section shows the share of the day's requests used, a hold, and the job it waits behind.
     proof: src/features/settings/components/BackgroundJobPage.tsx#Limits
   - says: Each error reason on a job's page opens the activities that failed for it.
@@ -21,6 +23,10 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/job_registry.rs
   - says: A destination that refuses the sign-in, is full or cannot be reached needs you at once, and one that did not answer only after three days.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/backup_destinations.rs
+  - says: A waiting backup row says how many copies are still to send, and a failed one names each destination it could not reach.
+    proof: src/features/settings/components/BackgroundJobsActivityBar.tsx#JobRowView
+  - says: The backup's page lists each destination as sent with its time or owed since a date, and Send again retries the copies owed.
+    proof: src/features/settings/components/BackgroundJobPage.tsx#BackupDestinations
   - says: A run's detail shows why it ended, when it started and finished, how long it took, the counts of what it did in the job's own units, what it touched by name, and a row to the job's page.
     proof: src/features/settings/components/JobRunDetail.tsx
   - says: A run lists what it touched in groups, each with its true count, the first fifty and a row for the rest, and each row opens the section change, route, activity or recording it names.
@@ -77,6 +83,7 @@ Deux tâches de **{{label backgroundJobs.group.libraryUpkeep}}** n'ont du travai
 
 Appuyer sur une ligne ouvre la page de cette tâche. Elle dit à quoi sert la tâche, puis montre :
 
+- **{{label backgroundJobs.page.source.intervalsIcu}}** : la section Source nomme le service d'où la tâche tire ses données : intervals.icu, Garmin, le serveur de tuiles de carte ou les endroits que tu as choisis pour les sauvegardes. Une tâche qui n'interroge aucun service affiche « {{label backgroundJobs.page.source.thisDevice}} ». La synchronisation, les relevés et les téléchargements d'altitude et la récupération à nouveau affichent aussi « {{label backgroundJobs.page.source.weather}} » La météo arrive dans les données d'activité qu'intervals.icu envoie déjà. Aucune tâche ne la demande à part.
 - **{{label backgroundJobs.page.progress}}** : combien d'activités sont faites sur le total et, pendant qu'elle tourne, la cadence et le temps restant.
 - **{{label backgroundJobs.page.limits}}** : la part des requêtes du jour vers intervals.icu que la tâche a utilisée et quand elle se remet à zéro, une pause quand le serveur ou la limite de requêtes l'a arrêtée, et la tâche derrière laquelle elle attend.
 - **{{label backgroundJobs.errors.title}}** : ce qui n'a pas marché, regroupé par raison avec un compteur. Appuyer sur une raison ouvre les activités qui ont échoué pour elle.
@@ -105,6 +112,8 @@ La tâche de sauvegarde tourne pendant que Veloq écrit le fichier de sauvegarde
 - Tant qu'une copie reste due, la tâche attend, et la prochaine synchronisation, le prochain lancement ou la prochaine reconnexion l'envoie à nouveau. Hors ligne, elle attend la connexion.
 - Une destination qui refuse la connexion, qui est pleine, ou que son dossier ou son chemin ne permet pas d'atteindre, a besoin de toi tout de suite. La tâche passe dans le bloc « Vous attend » et nomme cette destination.
 - Une destination qui n'a pas répondu n'a besoin de toi qu'après trois jours d'échecs, si bien qu'une nuit hors ligne n'est jamais rouge. L'écran Sauvegarde et restauration donne la même réponse.
+
+Sur la page propre à la sauvegarde, **{{label backgroundJobs.page.destinations}}** liste chaque destination. Celle qui a reçu sa copie affiche envoyée, avec l'heure. Celle à qui une copie est due affiche due depuis une date, avec **{{label backgroundJobs.page.sendAgain}}**, qui renvoie les copies dues. **{{label backgroundJobs.page.backupSettings}}** ouvre les réglages de sauvegarde, où tu choisis les destinations.
 
 Annuler l'exécution arrête aussi l'envoi, une fois la destination en cours terminée. Les destinations non atteintes restent dues de leur copie.
 

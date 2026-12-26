@@ -478,7 +478,7 @@ pub fn route_detail_data(conn: &Connection, group_id: &str) -> crate::FfiRouteDe
             .unwrap_or_default(),
         excluded_attempts,
         map_signatures: activities::map_signatures_for_ids(conn, &activity_ids),
-        missing_time_stream_ids: activities::activities_missing_time_streams(conn, &activity_ids),
+        missing_time_stream_ids: activities::time_streams_owed_upstream(conn, &activity_ids),
         group: group.map(|g| routes::ffi_group(conn, g)),
         blocks: crate::persistence::screen_layout::read(
             conn,

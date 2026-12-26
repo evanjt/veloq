@@ -15,6 +15,8 @@ pub(in crate::remote::protocol) fn map_screen(
         &ask.filter(),
         crate::persistence::screens::pooled::MapLayers::default(),
     );
+    let activities = crate::persistence::screens::pooled::map_kept_activities(conn, &ask.filter())
+        .map_err(|error| error.to_string())?;
     let route_generation = crate::persistence::route_lines::pooled::counted_generation(conn)
         .ok()
         .flatten()
@@ -22,6 +24,7 @@ pub(in crate::remote::protocol) fn map_screen(
     let section_stamp = crate::persistence::read_cache::stamp(conn).map(|stamp| stamp as f64);
     to_result(&FfiLinkMapScreen {
         screen,
+        activities,
         route_generation,
         section_stamp,
     })

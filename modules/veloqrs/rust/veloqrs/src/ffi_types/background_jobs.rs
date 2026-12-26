@@ -308,3 +308,143 @@ pub struct FfiJobDetail {
     /// each activity. The weather is never looked up by position or time.
     pub brings_weather: bool,
 }
+
+/// Which entries the full log lists. Each is applied in the log's statement.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiLogFilter {
+    All,
+    /// Section changes, and the runs of the jobs that find sections.
+    Sections,
+    /// Route changes, and the runs of the job that groups routes.
+    Routes,
+    /// Activity changes, browser edits, the activities a push announced, and
+    /// the runs of the jobs that store activities.
+    Activities,
+    /// The runs of the jobs that download, and the Garmin checks.
+    Downloads,
+    /// The runs of the backups and exports, and each restore.
+    Backups,
+    /// Every entry that failed: a failed run, a refused check, a rebuild.
+    Problems,
+}
+
+/// What one entry of the full log is, and where it was read from. The order
+/// is the order entries of one time are listed in, newest source first.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiLogSource {
+    /// A run of a background job or the sync, with the changes it made.
+    Run,
+    /// A change to a section that no run on the log made.
+    Section,
+    /// A change to a route that no run on the log made.
+    Route,
+    /// A change to an activity that no run on the log made.
+    Activity,
+    /// A change a linked browser made.
+    RemoteWrite,
+    /// A native push run, which announces a new activity.
+    Push,
+    /// A background check of Garmin for new activities.
+    GarminCheck,
+    /// A rebuild of the library file.
+    Rebuild,
+    /// An upgrade, a restore or a clear of derived data.
+    Library,
+}
+
+/// What the full log lists: one filter, one job's runs when `job` is set,
+/// and whether entries that changed nothing are shown.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLogQuery {
+    pub filter: FfiLogFilter,
+    /// Only this job's runs. `None` lists every source.
+    pub job: Option<crate::persistence::job_runs::BackgroundJob>,
+    /// Whether runs that changed nothing and quiet changes are listed.
+    pub show_quiet: bool,
+}
+
+/// Where a page of the full log starts: the last entry the page before
+/// listed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLogCursor {
+    /// When that entry happened.
+    /// Unit: epoch_millisecond.
+    pub at: crate::WholeNumber,
+    pub source: FfiLogSource,
+    /// Its row id in its source.
+    /// Unit: identifier.
+    pub id: crate::WholeNumber,
+}
+
+/// One entry of the full log.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLogEntry {
+    pub source: FfiLogSource,
+    /// Its row id in its source. A run's is the id its page opens under.
+    /// Unit: identifier.
+    pub id: crate::WholeNumber,
+    /// When it happened: a run's finish, a change's time, a check's end.
+    /// Unit: epoch_millisecond.
+    pub at: crate::WholeNumber,
+    /// The run, on a run's entry. `None` on every other entry.
+    pub run: Option<crate::persistence::job_runs::JobRunEntry>,
+    /// The units of the run's counts, on a run's entry.
+    pub units: Option<crate::persistence::job_registry::FfiJobUnits>,
+    /// What happened, as the source states it: a ledger kind (formed, recut,
+    /// joined, figure_changed and the like), a push outcome, a Garmin check's
+    /// outcome, a rebuild's cause, upgrade, restore or clear, or a browser
+    /// write's method. On a run's entry, the kind of its first change, empty
+    /// when it changed no section or route.
+    pub kind: String,
+    /// The section, route or activity the entry opens. `None` when the
+    /// library no longer holds it, or the entry opens no such page.
+    pub opens: Option<String>,
+    /// The name of what the entry is about: the section, route or activity,
+    /// and on a run's entry its first section or route changed. `None` when
+    /// no name is held.
+    pub name: Option<String>,
+    /// The sections a run changed.
+    /// Unit: count.
+    pub sections: u32,
+    /// The routes a run changed.
+    /// Unit: count.
+    pub routes: u32,
+    /// The activity changes a run wrote, or the new rides a Garmin check
+    /// found.
+    /// Unit: count.
+    pub activities: u32,
+    /// Whether the entry failed: a failed run or one with failures, a failed
+    /// push, a refused or failed check, a rebuild.
+    pub problem: bool,
+    /// Whether the entry changed nothing, or is a change the athlete is told
+    /// of only on asking.
+    pub quiet: bool,
+    /// The schema version an upgrade started from.
+    /// Unit: index.
+    pub from_version: Option<u32>,
+    /// The schema version an upgrade reached.
+    /// Unit: index.
+    pub to_version: Option<u32>,
+    /// What a browser write said it did, or a rebuild's message. `None`
+    /// elsewhere.
+    pub detail: Option<String>,
+}
+
+/// One page of the full log, newest first.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiLogPage {
+    /// Fifty entries at most.
+    pub entries: Vec<FfiLogEntry>,
+    /// Where the next page starts. `None` once the log holds no more.
+    pub next: Option<FfiLogCursor>,
+    /// When the oldest entry any source holds happened, which is when the
+    /// log begins. `None` while it holds nothing.
+    /// Unit: epoch_millisecond.
+    pub begins_at: Option<crate::WholeNumber>,
+}

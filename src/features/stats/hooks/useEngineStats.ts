@@ -148,6 +148,8 @@ export interface SummaryComparison {
    * zero, so this is the count a withheld load move is explained by.
    */
   loadless: number;
+  /** The activities of the current period with no recorded load. */
+  currentLoadless: number;
 }
 
 function move(trend: StatTrend | undefined): StatMove | null {
@@ -176,6 +178,7 @@ function comparison(read: EngineSummaryComparison): SummaryComparison {
     currentCoverage: read.currentCoverage,
     previousCoverage: read.previousCoverage,
     loadless: read.currentStats.loadlessCount + read.previousStats.loadlessCount,
+    currentLoadless: read.currentStats.loadlessCount,
   };
 }
 

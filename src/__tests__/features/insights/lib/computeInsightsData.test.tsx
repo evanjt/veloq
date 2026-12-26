@@ -303,6 +303,7 @@ function buildFfiData(): InsightsData {
     },
     recentSectionChanges: [],
     servedRides: 0,
+    libraryEmpty: false,
     stalePrOpportunities: [
       {
         sectionId: 'sec-ride-neglected-C',

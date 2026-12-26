@@ -48,6 +48,9 @@ pub struct FfiRecordRestoreResult {
     /// Route names the latest restore gave up on to a merged route, every
     /// pass so far included.
     pub names_not_restored: u32,
+    /// Rows of a table a newer Veloq wrote that this restore skipped, this
+    /// restore only.
+    pub unknown_rows: u32,
     /// The record left out the export privacy home, so it is unset and the
     /// athlete has to set it again.
     pub export_home_left_out: bool,

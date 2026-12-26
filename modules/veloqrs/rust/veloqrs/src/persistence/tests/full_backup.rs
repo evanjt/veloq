@@ -1942,6 +1942,10 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
         "what the past runs on this install touched",
     ),
     (
+        "library_events",
+        "the upgrades, restores and clears of this install's library, which a library built fresh has none of",
+    ),
+    (
         "overlap_cache",
         "a pairwise cache the detector fills only while it works",
     ),
