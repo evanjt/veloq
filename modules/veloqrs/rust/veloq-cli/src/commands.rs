@@ -33,6 +33,9 @@ pub struct ImportSummary {
     pub driven: Option<Driven>,
     /// The digests the phone already held.
     pub on_phone: HashSet<String>,
+    /// The paths, by number, holding a file that changed after the scan. Its
+    /// rides were not sent.
+    pub changed: Vec<usize>,
 }
 
 impl ImportSummary {
@@ -182,13 +185,19 @@ pub fn import_scanned<C: Connector>(
         sent: Vec::new(),
         driven: None,
         on_phone,
+        changed: Vec::new(),
     };
     if unknown.is_empty() {
         return Ok(summary);
     }
     let dir = tempfile::tempdir().map_err(|e| e.to_string())?;
     let archive = dir.path().join("veloq-import.zip");
-    summary.sent = pack(found, &unknown, &archive)?;
+    let packed = pack(found, &unknown, &archive)?;
+    summary.sent = packed.sent;
+    summary.changed = packed.changed;
+    if summary.sent.is_empty() {
+        return Ok(summary);
+    }
     let report = RefCell::new(report);
     let outcome = driver
         .import(
@@ -474,6 +483,7 @@ pub(crate) mod tests {
                 confirmed: true,
             }),
             on_phone: HashSet::new(),
+            changed: Vec::new(),
         }
     }
 
@@ -537,10 +547,16 @@ pub(crate) mod tests {
     fn nearby_places_marks_its_point_and_sport_required() {
         let text = methods::describe(methods::find("nearby.places").unwrap());
         for name in ["latitude", "longitude", "sport"] {
-            let line = text.lines().find(|l| l.trim_start().starts_with(name)).unwrap();
+            let line = text
+                .lines()
+                .find(|l| l.trim_start().starts_with(name))
+                .unwrap();
             assert!(line.contains("required"), "{line}");
         }
-        let kinds = text.lines().find(|l| l.trim_start().starts_with("kinds")).unwrap();
+        let kinds = text
+            .lines()
+            .find(|l| l.trim_start().starts_with("kinds"))
+            .unwrap();
         assert!(kinds.contains("optional"));
         assert!(text.contains("veloq get nearby.places '{"));
         assert!(text.contains("Answers: FfiLinkNearbyPlaces"));

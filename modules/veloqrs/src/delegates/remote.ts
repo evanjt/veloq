@@ -295,10 +295,10 @@ export function transferUnderWay(host: DelegateHost): boolean {
   return host.timed('transferUnderWay', () => host.engine.remote().transferUnderWay());
 }
 
-/** Open a pairing from a client's QR code. Returns its room and kind. */
-export function beginPairing(host: DelegateHost, qr: string): FfiPairingRoom {
-  if (!host.ready) throw new Error('Engine not initialised');
-  return host.timed('beginPairing', () => host.engine.remote().beginPairing(qr));
+/** Open a pairing from a client's QR code or a typed code, off the JS thread. Returns its room and kind. */
+export function beginPairing(host: DelegateHost, qr: string): Promise<FfiPairingRoom> {
+  if (!host.ready) return Promise.reject(new Error('Engine not initialised'));
+  return host.timedAsync('beginPairing', () => host.engine.remote().beginPairing(qr));
 }
 
 /** The proved client waiting to be accepted, with the rights it asks, or null. */

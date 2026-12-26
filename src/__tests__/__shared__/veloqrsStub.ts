@@ -1803,7 +1803,7 @@ export const remote = {
   directListen: jest.fn(async () => undefined),
   directAddresses: jest.fn(() => []),
   directAnnouncement: jest.fn(() => undefined),
-  beginPairing: jest.fn(),
+  beginPairing: jest.fn(async () => undefined),
   pairingAsk: jest.fn(() => null),
   phoneRequest: jest.fn(() => null),
   phoneSecret: jest.fn(() => null),

@@ -10,6 +10,7 @@ import {
   compareHref,
   MAX_COMPARED,
   lastAttemptIds,
+  compareRows,
 } from '../../../web/connect/compare';
 import { dayText } from '../../../web/connect/format';
 import { sectionFigureRows } from '../../../web/connect/sectionCompare';
@@ -409,6 +410,19 @@ describe('compare', () => {
     useVariant('../../../web/connect/download', 0);
     useVariant('@mantine/core', 0);
     useVariant('../../../web/connect/map/ActivityMap', 0);
+  });
+
+  describe('the average speed row', () => {
+    it('reads a run as a pace and a ride as a speed', () => {
+      const run = { id: 'a', name: 'Run', sportType: 'Run' } as never;
+      const ride = { id: 'b', name: 'Ride', sportType: 'Ride' } as never;
+      const rows = compareRows([run, ride], {
+        a: { averageSpeed: 3, shownAveragePaceMetricText: '5:33' } as never,
+        b: { averageSpeed: 8 } as never,
+      });
+      const row = rows.find((r) => r.label === 'connectPage.facts.averageSpeed');
+      expect(row?.cells.map((c) => c.text)).toEqual(['5:33 /km', '28.8 km/h']);
+    });
   });
 
   describe('the section compare record date', () => {

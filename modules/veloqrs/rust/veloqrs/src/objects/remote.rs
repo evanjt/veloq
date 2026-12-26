@@ -395,13 +395,21 @@ impl RemoteManager {
         crate::remote::service::transfer_under_way()
     }
 
-    /// Open a pairing from the QR code a client shows. Returns the room the
+    /// Open a pairing from the QR code a client shows, or a code typed. Returns the room the
     /// client waits in and its kind. Refused for a code that is malformed, expired or
-    /// already used.
-    fn begin_pairing(&self, qr: String) -> Result<crate::remote::service::PairingRoom, VeloqError> {
-        crate::remote::service::begin_pairing(&qr).map_err(|refusal| VeloqError::ParseError {
-            msg: format!("pairing refused: {refusal:?}"),
-        })
+    /// already used. A typed code runs a memory-hard key derivation, so the work runs on a
+    /// worker thread and the caller is not held while it does.
+    async fn begin_pairing(
+        &self,
+        qr: String,
+    ) -> Result<crate::remote::service::PairingRoom, VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || crate::remote::service::begin_pairing(&qr))
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+            .map_err(|refusal| VeloqError::ParseError {
+                msg: format!("pairing refused: {refusal:?}"),
+            })
     }
 
     /// The name, kind and asked rights of a proved client waiting for the

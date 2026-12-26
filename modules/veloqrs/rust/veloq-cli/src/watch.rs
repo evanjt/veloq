@@ -51,6 +51,9 @@ pub struct Delivery {
     pub stored: HashSet<String>,
     /// The digests the phone did not store, each with why.
     pub rejected: HashMap<String, String>,
+    /// The waiting files, by place in the batch, whose bytes changed after
+    /// they were scanned. None of their rides were sent.
+    pub changed: HashSet<usize>,
 }
 
 /// The phone, reached once for everything that waits.
@@ -96,6 +99,7 @@ impl<C: Connector, F: FnMut() -> Result<Driver<C>, String>> Phone for Linked<C, 
 fn delivery_of(summary: ImportSummary) -> Delivery {
     let mut delivery = Delivery {
         held: summary.on_phone,
+        changed: summary.changed.into_iter().collect(),
         ..Delivery::default()
     };
     let Some(driven) = summary.driven else {
@@ -330,6 +334,11 @@ impl Watch {
         if dropped.is_empty() {
             return false;
         }
+        self.release(&dropped);
+        true
+    }
+
+    fn release(&mut self, dropped: &[Waiting]) {
         // A file passed over because a digest was already waiting, as a copy or
         // a moved file is, has no other route to the phone once that waiting
         // file is dropped: it is read again.
@@ -346,7 +355,6 @@ impl Watch {
             .collect();
         self.taken
             .retain(|_, taken| !taken.digests.iter().any(|d| released.contains(d)));
-        true
     }
 
     /// Scan the file at `path`, taken at `stamp`, and queue the rides the phone
@@ -411,7 +419,19 @@ impl Watch {
             Ok(delivery) => {
                 self.said_waiting = false;
                 self.next_try = None;
-                for file in std::mem::take(&mut self.waiting) {
+                let mut changed = Vec::new();
+                for (at, file) in std::mem::take(&mut self.waiting).into_iter().enumerate() {
+                    if delivery.changed.contains(&at) {
+                        said(
+                            report,
+                            &file.path,
+                            Outcome::Dropped(
+                                "changed while it was being sent; it is read again".into(),
+                            ),
+                        );
+                        changed.push(file);
+                        continue;
+                    }
                     for ride in &file.rides {
                         if delivery.held.contains(&ride.sha256)
                             || delivery.stored.contains(&ride.sha256)
@@ -425,6 +445,12 @@ impl Watch {
                         outcome,
                     });
                 }
+                // Its stamp may not have moved, so the file is read again by
+                // forgetting that it was taken.
+                for file in &changed {
+                    self.taken.remove(&file.path);
+                }
+                self.release(&changed);
             }
             Err(reason) => {
                 self.ended = reason == Farewell::Disconnected.advice();
@@ -542,6 +568,8 @@ mod tests {
         holds: HashSet<String>,
         received: Vec<String>,
         asked: usize,
+        /// A file name whose bytes change during the next delivery's pack.
+        changes: Option<&'static str>,
     }
 
     impl Phone for FakePhone {
@@ -551,7 +579,16 @@ mod tests {
                 return Err("the phone is not reachable".into());
             }
             let mut delivery = Delivery::default();
+            let changing = self.changes.take();
+            for (at, root) in found.roots.iter().enumerate() {
+                if changing.is_some_and(|name| root.ends_with(name)) {
+                    delivery.changed.insert(at);
+                }
+            }
             for file in &found.files {
+                if delivery.changed.contains(&file.root) {
+                    continue;
+                }
                 if self.holds.contains(&file.sha256) {
                     delivery.held.insert(file.sha256.clone());
                 } else {
@@ -790,6 +827,43 @@ mod tests {
         assert!(matches!(outcomes[0], Outcome::Waiting(_)), "{outcomes:?}");
         assert!(matches!(outcomes[1], Outcome::Dropped(_)), "{outcomes:?}");
         assert_eq!(outcomes[2..], [Outcome::Sent]);
+    }
+
+    /// Scenario: two files wait, and one has its bytes changed inside the pack
+    /// window with its stamp unmoved, so the pack names it.
+    /// Expected behaviour: that file is reported dropped and read again, the
+    /// other is sent in the same batch, and the first goes on the next pass.
+    #[test]
+    fn a_file_changed_inside_the_pack_is_dropped_alone_and_read_again() {
+        let dir = tempfile::tempdir().unwrap();
+        let t0 = Instant::now();
+        let mut watch = Watch::new(SETTLE, RETRY);
+        let mut phone = FakePhone {
+            up: true,
+            changes: Some("a.fit"),
+            ..FakePhone::default()
+        };
+        let mut report = Recorder::default();
+        write(&dir.path().join("a.fit"), b"morning ride");
+        write(&dir.path().join("b.fit"), b"evening ride");
+        tick(&mut watch, t0, dir.path(), &mut phone, &mut report);
+        tick(&mut watch, t0 + SETTLE, dir.path(), &mut phone, &mut report);
+        assert_eq!(phone.received, [digest_of(b"evening ride")]);
+        assert!(
+            matches!(report.outcomes()[0], Outcome::Dropped(_)),
+            "{:?}",
+            report.outcomes()
+        );
+
+        tick(
+            &mut watch,
+            t0 + SETTLE * 2,
+            dir.path(),
+            &mut phone,
+            &mut report,
+        );
+        assert_eq!(phone.received.len(), 2);
+        assert_eq!(report.outcomes()[1..], [Outcome::Sent, Outcome::Sent]);
     }
 
     #[test]

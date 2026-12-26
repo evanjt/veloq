@@ -1,9 +1,9 @@
 /**
  * What the record entry screen offers before a ride: the sport Start begins,
- * the chips beside it, and the route a Start takes.
+ * the icon row beside it, and the route a Start takes.
  *
  * The screen is the recording, before it begins. One Start labelled with the sport, the
- * recent sports as chips and the full list behind More, so the choice never
+ * recent sports as icons and the full list behind More, so the choice never
  * owns the screen.
  */
 import type { RoutePath } from '@/shared/app/navigation';
@@ -16,12 +16,13 @@ import { isAnsweredLine, isAnsweredWorkout, isDoableLine } from '@/features/home
 import { ENTRY_SCREEN_ENTRY } from './armCountdown';
 import { canRecordSport } from './recordingModes';
 import { gpsQuality } from './gpsQuality';
+import { sportIcon } from '@/shared/activity/sportIcon';
 import { SPORT_FAMILIES } from '@/shared/native/sportTaxonomy.generated';
 
 /** The sports offered before the athlete has recorded anything. */
 const DEFAULT_ENTRY_SPORTS: readonly ActivityType[] = ['Ride', 'Run', 'Walk', 'Hike'];
 
-/** Chips shown beside More. Enough to hold a week's habits on a narrow phone. */
+/** Icons shown beside More. Enough to hold a week's habits on a narrow phone. */
 const ENTRY_CHIP_COUNT = 4;
 
 /**
@@ -54,11 +55,17 @@ export function planStartSport(tapped: ActivityType | null, planned: ActivityTyp
   return sameFamily ? tapped : planned;
 }
 
+/** What a sport's icon looks like: its glyph and badge. Two sports that match are one cell. */
+function iconLook(type: ActivityType): string {
+  const { glyph, badge } = sportIcon(type);
+  return `${glyph}/${badge ?? ''}`;
+}
+
 /**
- * The chip row. The recent sports, most recent first, then the sports the
- * library holds most activities in, then the fixed defaults, without repeats.
- * The chosen sport is always among them, so a pick from More is shown as the
- * one Start begins.
+ * The icon row. The recent sports, most recent first, then the sports the library holds most
+ * activities in, then the fixed defaults. A sport whose glyph and badge another already shows
+ * is left out, and the chosen sport takes its look-alike's place. The chosen sport is always
+ * in the row, so a pick from More is shown as the one Start begins.
  */
 export function entrySportChips(
   recent: readonly ActivityType[],
@@ -66,7 +73,17 @@ export function entrySportChips(
   library: readonly ActivityType[] = [],
   count: number = ENTRY_CHIP_COUNT
 ): ActivityType[] {
-  const base = [...new Set([...recent, ...library, ...DEFAULT_ENTRY_SPORTS])].slice(0, count);
+  const chosenLook = iconLook(chosen);
+  const seen = new Set<string>();
+  const row: ActivityType[] = [];
+  for (const type of new Set([...recent, ...library, ...DEFAULT_ENTRY_SPORTS])) {
+    const shown = type !== chosen && iconLook(type) === chosenLook ? chosen : type;
+    const look = iconLook(shown);
+    if (seen.has(look)) continue;
+    seen.add(look);
+    row.push(shown);
+  }
+  const base = row.slice(0, count);
   if (base.includes(chosen)) return base;
   return [chosen, ...base.slice(0, count - 1)];
 }

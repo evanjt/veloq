@@ -51,7 +51,11 @@ export interface VeloqHealthModule {
   readWorkouts(uuids: string[]): Promise<string[]>;
   requestWellnessAuthorization(): Promise<boolean>;
   wellnessGranted(): Promise<boolean>;
-  readWellness(sinceDate: string | null, zones: AppleZoneRun[]): Promise<AppleWellnessRead>;
+  readWellness(
+    sinceDate: string | null,
+    untilDate: string | null,
+    zones: AppleZoneRun[]
+  ): Promise<AppleWellnessRead>;
   /** Unix seconds of the oldest workout the store lets us read; null when none. */
   oldestWorkout(): Promise<number | null>;
   /** Whether the workout read queries a type the athlete was never asked about. */

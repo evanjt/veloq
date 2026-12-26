@@ -1,17 +1,18 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, ScrollView, StyleSheet, Platform, type ScrollViewInstance } from 'react-native';
+import { View, ScrollView, StyleSheet, Platform } from 'react-native';
 import { Text } from 'react-native-paper';
 import {
   Button,
   ICON_BUTTON_GAP,
   IconButton,
   ScreenSafeAreaView,
-  ToggleButton,
+  PressTarget,
   useBottomClearance,
   Spinner,
   WorkoutStepBar,
   composeAccessibilityLabel,
 } from '@/shared/ui';
+import { selectedChipPaint } from '@/shared/ui/Button';
 import { Stack as UiStack } from '@/shared/ui/Stack';
 import { Icon } from '@/shared/ui/Icon';
 import {
@@ -136,11 +137,6 @@ function RecordScreenContent() {
     () => entrySportChips(recentTypes, sport, librarySports),
     [recentTypes, sport, librarySports]
   );
-  // A pick from More leads the row, but the row is still scrolled to More at its end.
-  const chipRowRef = useRef<ScrollViewInstance>(null);
-  useEffect(() => {
-    chipRowRef.current?.scrollTo({ x: 0, animated: false });
-  }, [chosenSport]);
   const [gpsWarningDismissed, setGpsWarningDismissed] = useState(false);
 
   // Read at first render rather than in an effect. An engine that is not open
@@ -260,6 +256,8 @@ function RecordScreenContent() {
   const planRowSport = (planned: string) => planStartSport(chosenSport, toActivityType(planned));
   const sportNameOf = (type: ActivityType) => t(`activityTypes.${type}` as never, type) as string;
 
+  const chipPaint = selectedChipPaint(isDark);
+  const chipPalette = isDark ? darkColors : colors;
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
   const surface = isDark ? darkColors.surface : colors.surface;
@@ -493,29 +491,37 @@ function RecordScreenContent() {
         {/* Choice: the sport, recent ones as chips with the full list behind More, and Start */}
         <View testID="record-sport-choice" style={styles.group}>
           <UiStack row={!stacked} align={stacked ? 'stretch' : undefined} gap="sm">
-            <ScrollView
-              ref={chipRowRef}
-              testID="record-sport-row"
-              horizontal
-              showsHorizontalScrollIndicator={false}
-              style={styles.chipScroll}
-              contentContainerStyle={styles.chipRow}
-            >
+            <UiStack row align="stretch" gap="xs" testID="record-sport-row" style={styles.chipRow}>
               {chips.map((type) => {
                 const selected = type === sport;
+                const name = sportNameOf(type);
                 return (
-                  <ToggleButton
+                  <PressTarget
                     key={type}
                     testID={`record-type-${type}`}
-                    label={t(`activityTypes.${type}` as never, type) as string}
-                    selected={selected}
+                    accessibilityRole="button"
+                    accessibilityLabel={name}
+                    accessibilityState={{ selected }}
+                    fade={false}
                     onPress={() => setChosenSport(type)}
-                    // The sport's own colour is part of how its chip is told apart.
-                    icon={{ sport: type, ink: sportMarkColour(type, isDark) }}
-                  />
+                    style={[
+                      styles.chip,
+                      {
+                        backgroundColor: selected ? chipPaint.fill : chipPalette.fillNeutral,
+                        borderColor: selected ? chipPaint.outline : 'transparent',
+                      },
+                    ]}
+                  >
+                    <SportIcon
+                      type={type}
+                      size={iconSize.md}
+                      color={selected ? chipPaint.ink : sportMarkColour(type, isDark)}
+                      ground={selected ? chipPaint.fill : chipPalette.fillNeutral}
+                    />
+                  </PressTarget>
                 );
               })}
-            </ScrollView>
+            </UiStack>
             <Button
               testID="record-sport-more"
               label={t('recording.moreSports')}
@@ -772,13 +778,19 @@ const styles = StyleSheet.create({
   eventMeta: {
     ...typography.caption,
   },
-  chipScroll: {
+  chipRow: {
     flexGrow: 1,
     flexShrink: 1,
   },
-  chipRow: {
+  chip: {
+    flexGrow: 1,
+    flexShrink: 1,
+    flexBasis: 0,
+    minHeight: layout.minTapTarget,
     alignItems: 'center',
-    gap: spacing.sm,
+    justifyContent: 'center',
+    borderRadius: layout.borderRadiusMd,
+    borderWidth: stroke.one,
   },
   startButton: {
     flexShrink: 0,

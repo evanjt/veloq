@@ -135,6 +135,7 @@ fn an_activity_object_with_the_old_columns_restores_offline_and_answers_its_week
         athlete_id: Some("i40001".into()),
         entries: Vec::new(),
         upstream_ids: Default::default(),
+        merged_rides: Default::default(),
         rides: Default::default(),
         written_at: None,
         left_out: Vec::new(),

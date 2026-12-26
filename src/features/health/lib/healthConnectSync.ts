@@ -598,12 +598,20 @@ function asleep(session: SleepSession): SleepInterval[] {
   }));
 }
 
-async function readAll(api: HealthConnectApi, type: string, startTime: string): Promise<unknown[]> {
+async function readAll(
+  api: HealthConnectApi,
+  type: string,
+  startTime: string,
+  endTime: string | null
+): Promise<unknown[]> {
   const out: unknown[] = [];
   let pageToken: string | undefined;
   do {
     const page = await api.readRecords(type, {
-      timeRangeFilter: { operator: 'after', startTime },
+      timeRangeFilter:
+        endTime === null
+          ? { operator: 'after', startTime }
+          : { operator: 'between', startTime, endTime },
       ascendingOrder: true,
       pageSize: WELLNESS_PAGE_SIZE,
       pageToken,
@@ -617,13 +625,19 @@ async function readAll(api: HealthConnectApi, type: string, startTime: string): 
 async function readWellness(
   api: HealthConnectApi,
   granted: ReadonlySet<string>,
-  sinceDate: string | null
+  sinceDate: string | null,
+  untilDate: string | null
 ): Promise<WellnessReadings> {
   const fromUnix = sinceDate === null ? 0 : unixOf(`${sinceDate}T00:00:00Z`) - LOOKBACK_SECS;
   const from = new Date(fromUnix * 1000).toISOString(); // true-instant: a Health Connect query bound is a real instant
+  // The first day not read, widened as the start is so a reading in another zone is not cut.
+  const to =
+    untilDate === null
+      ? null
+      : new Date((unixOf(`${untilDate}T00:00:00Z`) + LOOKBACK_SECS) * 1000).toISOString(); // true-instant: a Health Connect query bound is a real instant
   const [restingHr, hrv, sleep, weight, steps] = await Promise.all(
     WELLNESS_TYPES.map((type) =>
-      granted.has(type) ? readAll(api, type, from) : Promise.resolve([])
+      granted.has(type) ? readAll(api, type, from, to) : Promise.resolve([])
     )
   );
   return {
@@ -650,6 +664,28 @@ async function readWellness(
       };
     }),
   };
+}
+
+/** The day of the oldest record of the granted wellness types, or undefined when they hold none. */
+async function oldestRecordDay(
+  api: HealthConnectApi,
+  granted: ReadonlySet<string>
+): Promise<string | undefined> {
+  const firsts = await Promise.all(
+    WELLNESS_TYPES.filter((type) => granted.has(type)).map(async (type) => {
+      const page = await api.readRecords(type, {
+        timeRangeFilter: { operator: 'after', startTime: new Date(0).toISOString() }, // true-instant: a query bound
+        ascendingOrder: true,
+        pageSize: 1,
+      });
+      const record = page.records[0] as { time?: string; startTime?: string } | undefined;
+      const iso = record?.startTime ?? record?.time;
+      return iso === undefined ? undefined : unixOf(iso);
+    })
+  );
+  const unix = firsts.filter((u): u is number => u !== undefined);
+  if (unix.length === 0) return undefined;
+  return new Date(Math.min(...unix) * 1000).toISOString().slice(0, 10);
 }
 
 /**
@@ -682,7 +718,7 @@ export async function syncHealthConnectWellness(
   if (!WELLNESS_TYPES.some((type) => granted.has(type))) return;
   const history = await historyHeld(api);
   await syncPlatformWellness(
-    (sinceDate) => readWellness(api, granted, sinceDate),
+    (sinceDate, _zones, untilDate) => readWellness(api, granted, sinceDate, untilDate),
     HRV_METHOD,
     engine,
     store,
@@ -695,6 +731,7 @@ export async function syncHealthConnectWellness(
       // Without the history grant the store gives only the last 30 days, so an older day
       // reads empty without having been deleted.
       earliest: history ? undefined : shiftDays(today, -HISTORY_FREE_DAYS),
+      oldest: () => oldestRecordDay(api, granted),
     }
   );
 }

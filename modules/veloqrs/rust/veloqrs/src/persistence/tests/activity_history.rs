@@ -110,3 +110,28 @@ fn a_joined_ride_lists_the_changes_written_under_the_key_that_went() {
 
     assert_eq!(listed, ["ride-kept", "ride-gone"]);
 }
+
+/// Scenario: a ride that stays holds a change written under the copy that joined it, and the
+/// library is backed up and restored into a fresh one.
+///
+/// Expected behaviour: the restored ride lists the change once, as the live one did.
+#[test]
+fn a_restored_joined_ride_lists_the_changes_written_under_the_key_that_went() {
+    let dir = TempDir::new().unwrap();
+    let engine = library(&dir, "joined_source.db");
+    write_on(&engine.db, None, &figure_change("ride-gone", "100", "110")).unwrap();
+    write_on(&engine.db, None, &figure_change("ride-kept", "200", "210")).unwrap();
+    crate::persistence::ride_sources::record_merge(&engine.db, "ride-gone", "ride-kept").unwrap();
+
+    let record = serde_json::to_string(&collect_record_payload(&engine.db).unwrap()).unwrap();
+    let mut fresh = library(&dir, "joined_fresh.db");
+    fresh.restore_record_json(&record).unwrap();
+    fresh.restore_record_json(&record).unwrap();
+
+    let listed: Vec<String> = changes_of(&fresh.db, "ride-kept")
+        .unwrap()
+        .into_iter()
+        .map(|row| row.change.activity_id)
+        .collect();
+    assert_eq!(listed, ["ride-kept", "ride-gone"]);
+}

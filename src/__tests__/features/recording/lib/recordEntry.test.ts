@@ -1,5 +1,6 @@
 import {
   defaultEntrySport,
+  entrySportChips,
   entryGpsState,
   followableLine,
   lineStrengthStart,
@@ -245,5 +246,33 @@ describe('the steps a recording follows from a line', () => {
     const plan = followableLine(line({ sport: 'Swim', steps, follow: true }));
     expect(plan?.lines.map((l) => l.distanceMetres)).toEqual([undefined, undefined, undefined]);
     expect(plan?.lines[2].durationSeconds).toBeNull();
+  });
+});
+
+describe('the sports the record row offers as icons', () => {
+  it('gives one of two sports that draw the same icon', () => {
+    const chips = entrySportChips(['Kayaking', 'Canoeing'], 'Kayaking');
+    expect(chips.filter((c) => c === 'Kayaking' || c === 'Canoeing')).toEqual(['Kayaking']);
+  });
+
+  it('puts a chosen look-alike in its twin place', () => {
+    const chips = entrySportChips(['Run', 'Kayaking', 'Yoga'], 'Canoeing');
+    expect(chips.slice(0, 3)).toEqual(['Run', 'Canoeing', 'Yoga']);
+    expect(chips).not.toContain('Kayaking');
+  });
+
+  it('keeps a badged sport apart from its plain twin', () => {
+    expect(entrySportChips(['Ride', 'GravelRide', 'VirtualRide'], 'Ride').slice(0, 3)).toEqual([
+      'Ride',
+      'GravelRide',
+      'VirtualRide',
+    ]);
+  });
+
+  it('takes the place of a recent twin and keeps the row full', () => {
+    const chips = entrySportChips(['Run', 'Pilates'], 'Yoga');
+    expect(chips.slice(0, 2)).toEqual(['Run', 'Yoga']);
+    expect(chips).not.toContain('Pilates');
+    expect(chips).toHaveLength(4);
   });
 });

@@ -28,7 +28,7 @@ const APPROVED = {} as NonNullable<Awaited<ReturnType<typeof requestDeviceApprov
 
 beforeEach(() => {
   jest.clearAllMocks();
-  mockBeginPairing.mockReturnValue({ room: 'room', kind: 'browser' });
+  mockBeginPairing.mockResolvedValue({ room: 'room', kind: 'browser' });
 });
 
 describe('useDevicePairing device lock', () => {
@@ -48,8 +48,8 @@ describe('useDevicePairing device lock', () => {
     mockApproval.mockResolvedValue(null);
     const { result } = renderHook(() => useDevicePairing(jest.fn()));
     let accepted = true;
-    act(() => {
-      accepted = result.current.read('code');
+    await act(async () => {
+      accepted = await result.current.read('code');
     });
     expect(accepted).toBe(false);
     expect(mockBeginPairing).not.toHaveBeenCalled();
@@ -59,26 +59,57 @@ describe('useDevicePairing device lock', () => {
     mockApproval.mockResolvedValue(APPROVED);
     const { result } = renderHook(() => useDevicePairing(jest.fn()));
     await act(async () => result.current.scan());
-    act(() => {
-      expect(result.current.read('code')).toBe(true);
+    await act(async () => {
+      expect(await result.current.read('code')).toBe(true);
     });
     expect(mockBeginPairing).toHaveBeenCalledWith('code');
   });
 
-  it('does not read a typed code without an approval', () => {
+  it('does not read a typed code without an approval', async () => {
     const { result } = renderHook(() => useDevicePairing(jest.fn()));
-    act(() => {
-      expect(result.current.readTyped('abc', null)).toBe(false);
+    await act(async () => {
+      expect(await result.current.readTyped('abc', null)).toBe(false);
     });
     expect(mockBeginPairing).not.toHaveBeenCalled();
   });
 
-  it('reads a typed code with an approval', () => {
+  it('reads a typed code with an approval', async () => {
     const { result } = renderHook(() => useDevicePairing(jest.fn()));
-    act(() => {
-      expect(result.current.readTyped('abc', APPROVED)).toBe(true);
+    await act(async () => {
+      expect(await result.current.readTyped('abc', APPROVED)).toBe(true);
     });
     expect(mockBeginPairing).toHaveBeenCalledWith('abc');
+  });
+
+  it('holds the screen busy while the key derivation runs, and refuses a second read', async () => {
+    let finish: (room: { room: string; kind: string }) => void = () => undefined;
+    mockBeginPairing.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+    const { result } = renderHook(() => useDevicePairing(jest.fn()));
+    let first: Promise<boolean> = Promise.resolve(false);
+    act(() => {
+      first = result.current.readTyped('abc', APPROVED);
+    });
+    expect(result.current.busy).toBe(true);
+    await act(async () => {
+      expect(await result.current.readTyped('abc', APPROVED)).toBe(false);
+    });
+    expect(mockBeginPairing).toHaveBeenCalledTimes(1);
+    await act(async () => {
+      finish({ room: 'room', kind: 'browser' });
+      expect(await first).toBe(true);
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.phase).toBe('waiting');
+  });
+
+  it('frees the screen when the engine refuses the code', async () => {
+    mockBeginPairing.mockRejectedValue(new Error('refused'));
+    const { result } = renderHook(() => useDevicePairing(jest.fn()));
+    await act(async () => {
+      expect(await result.current.readTyped('abc', APPROVED)).toBe(false);
+    });
+    expect(result.current.busy).toBe(false);
+    expect(result.current.phase).toBe('idle');
   });
 
   it('asks the lock before an invitation link is read, and reads nothing when refused', async () => {

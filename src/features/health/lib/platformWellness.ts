@@ -79,6 +79,8 @@ interface PlatformWellnessScope {
   kinds: readonly PlatformWellnessKind[];
   /** The first day the read can see when it reads whole; the beginning when absent. */
   earliest?: string | undefined;
+  /** The day of the oldest reading the store holds, where a whole read starts paging; one page when absent. Asked only of a whole read. */
+  oldest?: (() => Promise<string | undefined>) | undefined;
 }
 
 export interface PlatformWellnessEngine {
@@ -107,6 +109,9 @@ function plausibleRun(run: WellnessZoneRun, today: string): boolean {
 /** Days before the watermark that every read covers again. */
 const TRAILING_WINDOW_DAYS = 14;
 
+/** Days one page keeps, so a read of years of history never crosses the bridge whole. */
+export const WELLNESS_PAGE_DAYS = 90;
+
 function shiftDate(date: string, days: number): string {
   return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
 }
@@ -133,7 +138,11 @@ function holdsNothing(data: WellnessReadings): boolean {
  * and a type outside `scope` keeps what it stored.
  */
 export async function syncPlatformWellness(
-  read: (sinceDate: string | null, zones: WellnessZoneRun[]) => Promise<WellnessReadings>,
+  read: (
+    sinceDate: string | null,
+    zones: WellnessZoneRun[],
+    untilDate: string | null
+  ) => Promise<WellnessReadings>,
   hrvMethod: string,
   engine: PlatformWellnessEngine,
   store: PlatformWellnessStore,
@@ -154,30 +163,56 @@ export async function syncPlatformWellness(
   // A night that ends on `sinceDate` began the day before, so the read starts a day earlier
   // and the engine drops the days before `sinceDate`.
   const readFrom = sinceDate === null ? null : shiftDate(sinceDate, -1);
-  const covered = runs
-    .filter((run) => readFrom === null || run.to >= readFrom)
-    .map((run) =>
-      readFrom !== null && run.from < readFrom ? { ...run, from: readFrom } : { ...run }
-    );
-  const data = await read(readFrom, covered);
   const scoped = !!scope && scope.kinds.length > 0;
-  if (!holdsNothing(data) || scoped) {
-    const stored = await engine.storeHealthPlatformReadings({
-      restingHr: data.restingHr,
-      hrv: data.hrv,
-      bodyMass: data.bodyMass,
-      sleep: data.sleep,
-      steps: data.steps ?? [],
-      hrvMethod,
-      zones: runs,
-      today,
-      ...(sinceDate === null ? {} : { sinceDate }),
-      ...(watermark === null ? {} : { watermark }),
-      scopeKinds: scoped ? [...scope.kinds] : [],
-      ...(scope?.earliest ? { scopeEarliest: scope.earliest } : {}),
-    });
-    if (stored.watermark !== undefined) await store.save(stored.watermark);
-    if (stored.zones !== undefined && store.saveZones) await store.saveZones(stored.zones);
+  // A whole read pages from the oldest reading; without one it is a single page.
+  let first = sinceDate ?? (await scope?.oldest?.()) ?? null;
+  if (sinceDate === null && first !== null && scope?.earliest && scope.earliest > first) {
+    first = scope.earliest;
+  }
+  let keepFrom: string | null = sinceDate;
+  let heldRuns = runs;
+  let mark = watermark;
+  for (let start = first; ;) {
+    // A page keeps the days before its last, reads a day past them, and the next keeps from there.
+    const end = start === null ? null : shiftDate(start, WELLNESS_PAGE_DAYS);
+    const untilDate = end !== null && end <= today ? end : null;
+    // A night that ends on the first day kept began the day before, so a page reads from a day earlier.
+    const readFrom = (keepFrom ?? start) === null ? null : shiftDate((keepFrom ?? start)!, -1);
+    const readUntil = untilDate === null ? null : shiftDate(untilDate, 1);
+    const covered = heldRuns
+      .filter((run) => readFrom === null || run.to >= readFrom)
+      .map((run) =>
+        readFrom !== null && run.from < readFrom ? { ...run, from: readFrom } : { ...run }
+      );
+    const data = await read(readFrom, covered, readUntil);
+    if (!holdsNothing(data) || scoped) {
+      const stored = await engine.storeHealthPlatformReadings({
+        restingHr: data.restingHr,
+        hrv: data.hrv,
+        bodyMass: data.bodyMass,
+        sleep: data.sleep,
+        steps: data.steps ?? [],
+        hrvMethod,
+        zones: heldRuns,
+        today,
+        ...(keepFrom === null ? {} : { sinceDate: keepFrom }),
+        ...(untilDate === null ? {} : { untilDate }),
+        ...(mark === null ? {} : { watermark: mark }),
+        scopeKinds: scoped ? [...scope.kinds] : [],
+        ...(scope?.earliest ? { scopeEarliest: scope.earliest } : {}),
+      });
+      if (stored.watermark !== undefined) {
+        await store.save(stored.watermark);
+        mark = stored.watermark;
+      }
+      if (stored.zones !== undefined) {
+        heldRuns = stored.zones;
+        if (store.saveZones) await store.saveZones(stored.zones);
+      }
+    }
+    if (untilDate === null) break;
+    start = untilDate;
+    keepFrom = untilDate;
   }
   if (kinds && store.saveKinds && (newKind || held?.length !== kinds.length)) {
     await store.saveKinds([...kinds]);

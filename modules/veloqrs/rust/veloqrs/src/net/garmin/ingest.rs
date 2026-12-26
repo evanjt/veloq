@@ -1562,8 +1562,82 @@ pub fn follow_listed_into(engine: &mut PersistentEngine, listed: &[&ListedActivi
             Ok(false) => {}
             Err(e) => log::warn!("veloqrs: [garmin] {key} did not follow its listing: {e}"),
         }
+        match rezone_from_listing(engine, ride) {
+            Ok(true) => changed += 1,
+            Ok(false) => {}
+            Err(e) => log::warn!("veloqrs: [garmin] {key} was not re-zoned: {e}"),
+        }
     }
     changed
+}
+
+/// Give a row whose wall clock was guessed the offset Garmin's list now gives
+/// for it. The row is the Garmin key's own, else the ride Garmin holds. A body
+/// intervals.icu serves, and a wall clock the file or an earlier listing read,
+/// are left as they are.
+fn rezone_from_listing(
+    engine: &mut PersistentEngine,
+    listed: &ListedActivity,
+) -> rusqlite::Result<bool> {
+    let Some(offset) = listed_offset(listed) else {
+        return Ok(false);
+    };
+    let key = garmin_source_key(listed.activity_id);
+    let row = if engine.has_stored_activity(&key) {
+        key
+    } else {
+        use rusqlite::OptionalExtension;
+        let held: Option<String> = engine
+            .db
+            .query_row(
+                "SELECT activity_id FROM ride_sources
+                 WHERE kind = ?1 AND upstream_ref = ?2 AND gone_at IS NULL LIMIT 1",
+                rusqlite::params![SourceKind::Garmin, listed.activity_id.to_string()],
+                |r| r.get(0),
+            )
+            .optional()?;
+        match held {
+            Some(row) => row,
+            None => return Ok(false),
+        }
+    };
+    if crate::persistence::ride_supply::served(&engine.db, &row)? {
+        return Ok(false);
+    }
+    let Some(held) = engine.get_activity_body(&row) else {
+        return Ok(false);
+    };
+    let Ok(serde_json::Value::Object(mut raw)) = serde_json::from_str(&held) else {
+        return Ok(false);
+    };
+    if !raw.contains_key(ride_zone::INFERRED_KEY) {
+        return Ok(false);
+    }
+    let Some(start) = raw
+        .get("start_date")
+        .and_then(serde_json::Value::as_str)
+        .and_then(|t| chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%dT%H:%M:%SZ").ok())
+        .map(|t| t.and_utc().timestamp())
+    else {
+        return Ok(false);
+    };
+    let zone = ride_zone::ride_zone(start, None, Some(offset));
+    raw.insert(
+        "start_date_local".into(),
+        chrono::DateTime::from_timestamp(start + zone.offset_secs, 0)
+            .unwrap_or_default()
+            .format("%Y-%m-%dT%H:%M:%S")
+            .to_string()
+            .into(),
+    );
+    ride_zone::mark(&mut raw, zone);
+    engine.restore_stored_body(
+        &row,
+        start + zone.offset_secs,
+        &serde_json::Value::Object(raw).to_string(),
+        None,
+    )?;
+    Ok(true)
 }
 
 /// [`follow_listed_into`] on the library open at `install`.

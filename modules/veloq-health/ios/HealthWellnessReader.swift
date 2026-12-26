@@ -66,18 +66,23 @@ final class HealthWellnessReader {
     }
   }
 
-  /// Readings from the local day `sinceDate` (YYYY-MM-DD) on, all of them when
-  /// nil. The start is widened by a day so a reading taken in another zone is
-  /// not cut; the caller drops what falls before the day. A day `zones` holds
+  /// Readings from the local day `sinceDate` (YYYY-MM-DD) up to the day `untilDate`,
+  /// which is not read, all of them when nil. The start and the end are widened by
+  /// a day so a reading taken in another zone is not cut; the caller drops what
+  /// falls outside the days it keeps. A day `zones` holds
   /// has its steps summed by its held offset, so a read after a flight sums it
   /// as the first read did.
   func read(
     sinceDate: String?,
+    untilDate: String?,
     zones: [WellnessZoneRun],
     _ done: @escaping (Result<(resting: [WellnessReading], sdnn: [WellnessReading], mass: [WellnessReading], sleep: [SleepInterval], steps: [WellnessReading]), Error>) -> Void
   ) {
     let start = Self.start(of: sinceDate)
-    let predicate = start.map { HKQuery.predicateForSamples(withStart: $0, end: nil, options: []) }
+    let end = Self.end(of: untilDate)
+    let predicate: NSPredicate? =
+      start == nil && end == nil
+      ? nil : HKQuery.predicateForSamples(withStart: start, end: end, options: [])
     let group = DispatchGroup()
     let lock = NSLock()
     var failure: Error?
@@ -114,7 +119,7 @@ final class HealthWellnessReader {
     quantity(Self.bodyMass, .gramUnit(with: .kilo)) { mass = $0 }
 
     group.enter()
-    dailySteps(from: start, zones: zones) { result in
+    dailySteps(from: start, until: end, zones: zones) { result in
       lock.lock()
       switch result {
       case let .success(found): steps = found
@@ -189,12 +194,13 @@ final class HealthWellnessReader {
   /// its midnight in the phone's zone, and each ends where the next begins.
   private func dailySteps(
     from start: Date?,
+    until end: Date?,
     zones: [WellnessZoneRun],
     _ done: @escaping (Result<[WellnessReading], Error>) -> Void
   ) {
     let zone = TimeZone.current
     let first = start.map { HealthStepDays.text(of: $0, in: zone) } ?? "1970-01-01"
-    let last = HealthStepDays.text(of: Date(), in: zone)
+    let last = HealthStepDays.text(of: min(end ?? Date(), Date()), in: zone)
     let windows = HealthStepDays.windows(from: first, through: last, held: zones, zone: zone)
     let group = DispatchGroup()
     let lock = NSLock()
@@ -308,6 +314,13 @@ final class HealthWellnessReader {
   static func start(of sinceDate: String?) -> Date? {
     guard let sinceDate else { return nil }
     return utcMidnight(of: sinceDate).map { $0.addingTimeInterval(-86400) }
+  }
+
+  /// The UTC start of the day after `untilDate`, which widens the end by a day. Nil
+  /// for no date or one that does not parse, which reads to the present.
+  static func end(of untilDate: String?) -> Date? {
+    guard let untilDate else { return nil }
+    return utcMidnight(of: untilDate).map { $0.addingTimeInterval(86400) }
   }
 
   /// The offset of the zone a sample was taken in: the zone its metadata

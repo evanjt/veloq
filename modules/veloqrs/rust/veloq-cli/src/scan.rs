@@ -62,13 +62,12 @@ pub fn scan(paths: &[PathBuf]) -> Result<Scan, String> {
 
 /// Write the files of `scan` that `wanted` names into a zip at `out`, each
 /// read again from its path, with the index files of the paths beside them so
-/// the phone names the rides as their export did. Answers what was written.
+/// the phone names the rides as their export did. Answers what was written, and the paths whose files changed since the scan.
 ///
 /// # Errors
 ///
-/// When the zip cannot be written, a path cannot be walked again, or a file
-/// changed since it was scanned.
-pub fn pack(scan: &Scan, wanted: &[&Local], out: &Path) -> Result<Vec<Sent>, String> {
+/// When the zip cannot be written, or a path cannot be walked again.
+pub fn pack(scan: &Scan, wanted: &[&Local], out: &Path) -> Result<Packed, String> {
     let wanted: HashSet<&str> = wanted.iter().map(|local| local.sha256.as_str()).collect();
     let held: BTreeSet<String> = scan
         .files
@@ -91,8 +90,25 @@ pub fn pack(scan: &Scan, wanted: &[&Local], out: &Path) -> Result<Vec<Sent>, Str
         ..veloq_import::scan::Scanned::default()
     };
     veloq_import::scan::pack(&scan.roots, &scanned, &held, out)
-        .map(|packed| packed.sent)
+        .map(|packed| {
+            let mut changed: Vec<usize> = packed.changed.iter().map(|local| local.root).collect();
+            changed.dedup();
+            Packed {
+                sent: packed.sent,
+                changed,
+            }
+        })
         .map_err(|e| e.0)
+}
+
+/// What [`pack`] wrote.
+#[derive(Debug, Default)]
+pub struct Packed {
+    /// The ride files written, under the names the archive gives them.
+    pub sent: Vec<Sent>,
+    /// The paths, by number, holding a file whose bytes changed since the scan.
+    /// Its rides are left out and the rest are written.
+    pub changed: Vec<usize>,
 }
 
 #[cfg(test)]
@@ -131,7 +147,7 @@ mod tests {
             .filter(|f| f.name.ends_with("1.fit"))
             .collect();
         let out = dir.path().join("send.zip");
-        let sent = pack(&found, &wanted, &out).unwrap();
+        let sent = pack(&found, &wanted, &out).unwrap().sent;
 
         assert_eq!(sent.len(), 1, "{sent:?}");
         let mut zip = zip::ZipArchive::new(std::fs::File::open(&out).unwrap()).unwrap();

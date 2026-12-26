@@ -10,8 +10,11 @@ import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
  * for a missing or empty code; the invitation goes through `read` exactly as
  * a scanned one does, and a refusal leaves the screen as it was.
  */
-function pairFromLink(code: string | undefined, read: (qr: string) => boolean): boolean {
-  if (!code) return false;
+function pairFromLink(
+  code: string | undefined,
+  read: (qr: string) => Promise<boolean>
+): Promise<boolean> {
+  if (!code) return Promise.resolve(false);
   return read(code);
 }
 
@@ -59,12 +62,33 @@ export function useDevicePairing(
     setPhase('scanning');
   }, []);
 
-  const begin = useCallback((qr: string, approved: DeviceApproval | null) => {
-    if (approved === null) return false;
+  // True while the engine derives the key for a code, so a second read cannot start beside it.
+  const [busy, setBusy] = useState(false);
+  const opening = useRef(false);
+  const mounted = useRef(true);
+  useEffect(() => {
+    mounted.current = true;
+    return () => {
+      mounted.current = false;
+    };
+  }, []);
+
+  const begin = useCallback(async (qr: string, approved: DeviceApproval | null) => {
+    if (approved === null || opening.current) return false;
+    opening.current = true;
+    setBusy(true);
     let opened: FfiPairingRoom;
     try {
-      opened = remote.beginPairing(qr);
+      opened = await remote.beginPairing(qr);
     } catch {
+      return false;
+    } finally {
+      opening.current = false;
+      if (mounted.current) setBusy(false);
+    }
+    // The screen left while the key was derived, so the pairing it opened is closed again.
+    if (!mounted.current) {
+      remote.cancelPairing();
       return false;
     }
     approval.current = null;
@@ -81,9 +105,9 @@ export function useDevicePairing(
 
   /** Pairs from a code the athlete typed, under an approval taken before it was read. */
   const readTyped = useCallback(
-    (text: string, approved: DeviceApproval | null) => {
+    async (text: string, approved: DeviceApproval | null) => {
       const code = text.trim();
-      if (code === '' || !begin(code, approved)) return false;
+      if (code === '' || !(await begin(code, approved))) return false;
       typed.current = code;
       return true;
     },
@@ -97,7 +121,7 @@ export function useDevicePairing(
     invited.current = true;
     if (inviteCode) {
       void requestDeviceApproval('pairing').then((approved) => {
-        if (room.current === null) pairFromLink(inviteCode, (code) => begin(code, approved));
+        if (room.current === null) void pairFromLink(inviteCode, (code) => begin(code, approved));
       });
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps -- once, on mount
@@ -174,6 +198,7 @@ export function useDevicePairing(
 
   return {
     phase,
+    busy,
     kind,
     scan,
     read,

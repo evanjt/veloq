@@ -4,7 +4,7 @@
 
 import type { ParseKeys } from 'i18next';
 
-import { attemptTime, km, kmh, climb } from './format';
+import { attemptTime, km, climb, speedOf } from './format';
 import type { Card, Detail } from './feedReads';
 import { floatsOf } from './link';
 import type { Methods } from './schema';
@@ -168,7 +168,7 @@ type Spec = {
     detail: Detail | undefined,
     pass: Pass | undefined
   ) => number | null | undefined;
-  text: (value: number | null | undefined) => string | null;
+  text: (value: number | null | undefined, card: Card, detail: Detail | undefined) => string | null;
   best: 'max' | 'min' | null;
 };
 
@@ -183,7 +183,9 @@ const SPECS: Spec[] = [
   {
     label: 'connectPage.facts.averageSpeed',
     value: (_c, d) => d?.shownAverageSpeed ?? d?.averageSpeed,
-    text: kmh,
+    // A pace sport reads as a pace, as the activity page writes it.
+    text: (speed, c, d) =>
+      speedOf(c.sportType, speed, d?.shownAveragePaceMetricText, d?.shownAveragePaceImperialText),
     best: 'max',
   },
   {
@@ -223,7 +225,7 @@ export function compareRows(
   const build = (
     label: ParseKeys,
     values: (number | null | undefined)[],
-    text: Spec['text'],
+    text: (value: number, at: number) => string | null,
     best: Spec['best']
   ) => {
     const present = values.filter(finite);
@@ -235,8 +237,8 @@ export function compareRows(
           : Math.min(...present);
     return {
       label,
-      cells: values.map((v) => ({
-        text: finite(v) ? text(v) : null,
+      cells: values.map((v, at) => ({
+        text: finite(v) ? text(v, at) : null,
         best: target !== null && finite(v) && v === target,
       })),
     };
@@ -245,7 +247,7 @@ export function compareRows(
     build(
       spec.label,
       cards.map((c) => spec.value(c, details[c.id], passes[c.id])),
-      spec.text,
+      (v, at) => spec.text(v, cards[at], details[cards[at].id]),
       spec.best
     )
   );

@@ -485,7 +485,7 @@ describe('LinkedDevices', () => {
     }));
     mockRemote.probeRelay.mockResolvedValue(true);
     mockRemote.pairingAsk.mockReturnValue(null);
-    mockRemote.beginPairing.mockImplementation((qr: string) => {
+    mockRemote.beginPairing.mockImplementation(async (qr: string) => {
       if (qr !== GOOD_CODE) throw new Error('pairing refused: Malformed');
       return { room: ROOM, kind: 'browser', direct: false, onlyDirect: false };
     });
@@ -832,7 +832,7 @@ describe('LinkedDevices', () => {
     });
 
     it('hands the link how the scanned client reaches the phone, so the room waits for its dial', async () => {
-      mockRemote.beginPairing.mockReturnValue({
+      mockRemote.beginPairing.mockResolvedValue({
         room: ROOM,
         kind: 'browser',
         direct: true,
@@ -1178,7 +1178,7 @@ describe('LinkedDevices', () => {
     });
 
     it('hands the typed text to beginPairing, waits in the room and shows the code on the ask', async () => {
-      mockRemote.beginPairing.mockReturnValue({
+      mockRemote.beginPairing.mockResolvedValue({
         room: ROOM,
         kind: 'browser',
         direct: false,
@@ -1202,7 +1202,7 @@ describe('LinkedDevices', () => {
       ['computer', 'remoteLink.waitingComputer', 'remoteLink.waiting'],
       ['browser', 'remoteLink.waiting', 'remoteLink.waitingComputer'],
     ])('words the wait for a scanned %s invitation', async (kind, shown, absent) => {
-      mockRemote.beginPairing.mockReturnValue({
+      mockRemote.beginPairing.mockResolvedValue({
         room: ROOM,
         kind,
         direct: false,
@@ -1213,6 +1213,25 @@ describe('LinkedDevices', () => {
 
       expect(tree.getByText(shown)).toBeTruthy();
       expect(tree.queryByText(absent)).toBeNull();
+    });
+
+    it('holds the code field and button while the engine derives the key', async () => {
+      let finish: (room: object) => void = () => undefined;
+      mockRemote.beginPairing.mockReturnValue(new Promise((resolve) => (finish = resolve)));
+      const tree = await render(<LinkedDevices />);
+      await type(tree, TYPED);
+
+      expect(tree.getByTestId('remote-link-code-submit').props.accessibilityState?.disabled).toBe(
+        true
+      );
+      expect(tree.getByTestId('remote-link-code').props.editable).toBe(false);
+      await act(async () => fireEvent.press(tree.getByTestId('remote-link-code-submit')));
+      expect(mockRemote.beginPairing).toHaveBeenCalledTimes(1);
+
+      await act(async () =>
+        finish({ room: ROOM, kind: 'browser', direct: false, onlyDirect: false })
+      );
+      expect(tree.getByTestId('remote-link-waiting')).toBeTruthy();
     });
 
     it('shows the refusal a bad scan shows, and goes no further', async () => {

@@ -90,11 +90,11 @@ public final class VeloqHealthModule: Module {
     }
 
     AsyncFunction("readWellness") {
-      (sinceDate: String?, zones: [WellnessZoneRunRecord], promise: Promise) in
+      (sinceDate: String?, untilDate: String?, zones: [WellnessZoneRunRecord], promise: Promise) in
       let runs = zones.map {
         WellnessZoneRun(from: $0.from, to: $0.to, utcOffsetSecs: $0.utcOffsetSecs)
       }
-      self.wellness.read(sinceDate: sinceDate, zones: runs) { result in
+      self.wellness.read(sinceDate: sinceDate, untilDate: untilDate, zones: runs) { result in
         func readings(_ list: [WellnessReading]) -> [[String: Any]] {
           list.map {
             var reading: [String: Any] = [

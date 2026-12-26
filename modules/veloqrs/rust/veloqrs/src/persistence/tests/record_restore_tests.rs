@@ -2294,6 +2294,7 @@ fn test_payload_read_from_a_zip_places_a_route_name_by_its_members() {
             }),
         }],
         upstream_ids: Default::default(),
+        merged_rides: Default::default(),
     };
     let result = engine.restore_record_payload(payload).unwrap();
     assert_eq!(result.unplaced, 0);

@@ -289,6 +289,11 @@ impl PersistentEngine {
                     athlete_id: payload.athlete_id.or(paused.athlete_id),
                     entries,
                     upstream_ids: BTreeMap::new(),
+                    merged_rides: paused
+                        .merged_rides
+                        .into_iter()
+                        .chain(payload.merged_rides)
+                        .collect(),
                     rides: paused.rides.into_iter().chain(payload.rides).collect(),
                     written_at: payload.written_at,
                     left_out,
@@ -316,6 +321,24 @@ impl PersistentEngine {
         // wellness days that were already here, so every day shows by it.
         super::wellness_store::resolve_all(&self.db).map_err(|e| e.to_string())?;
         Ok(result)
+    }
+
+    /// Write each join the record carried, for a key this library holds no
+    /// ride under and has no join for, so the ride that stays reads what was
+    /// written under the key that went.
+    fn place_merged_rides(&self, merged: &BTreeMap<String, String>) -> Result<(), String> {
+        for (gone, kept) in merged {
+            if gone == kept || ride_stored(&self.db, gone)? {
+                continue;
+            }
+            self.db
+                .execute(
+                    "INSERT OR IGNORE INTO merged_rides (gone_key, kept_key) VALUES (?1, ?2)",
+                    [gone, kept],
+                )
+                .map_err(|e| e.to_string())?;
+        }
+        Ok(())
     }
 
     /// A record written before libraries listed their sources carries no source
@@ -398,6 +421,7 @@ impl PersistentEngine {
                 engine.write_id_set(REPLAY_KEY, &held)?;
             }
             engine.hold_ride_refs(payload.rides)?;
+            engine.place_merged_rides(&payload.merged_rides)?;
             let mut entries = engine.pending_record_rows()?;
             entries.extend(payload.entries);
             let mut entries = merge_recording_parts(distinct_rows(readable_rows(entries))?);

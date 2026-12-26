@@ -28,7 +28,7 @@ const STILL_QUALITY = 0.5;
 
 interface QrScannerProps {
   /** Takes a scanned code. True when it was the code wanted, which stops the camera. */
-  read: (data: string) => boolean;
+  read: (data: string) => boolean | Promise<boolean>;
   title: string;
   instructions: string;
   /** Named over the viewfinder when a code is read that `read` refused. */
@@ -68,9 +68,9 @@ export function QrScanner({
 
   // A sheet of codes, or a Wi-Fi code beside the one wanted, is read first, so
   // a code that is refused is named and the camera reads on.
-  const handleCode = (data: string) => {
+  const handleCode = async (data: string) => {
     setScanned(true);
-    if (read(data)) return;
+    if (await read(data)) return;
     setMismatch(true);
     resumeTimer.current = setTimeout(() => {
       resumeTimer.current = null;
@@ -94,7 +94,7 @@ export function QrScanner({
           });
           const text = still?.base64 ? decodeQrFrame(still.base64) : null;
           if (live && text !== null) {
-            handleCode(text);
+            void handleCode(text);
             return;
           }
         } catch {
@@ -160,7 +160,7 @@ export function QrScanner({
         barcodeScannerSettings={{ barcodeTypes: ['qr'] }}
         enableTorch={torchOn}
         onBarcodeScanned={
-          scanned || Platform.OS === 'android' ? undefined : ({ data }) => handleCode(data)
+          scanned || Platform.OS === 'android' ? undefined : ({ data }) => void handleCode(data)
         }
       />
 

@@ -85,6 +85,11 @@ pub(crate) struct RecordPayload {
     /// places the record on it.
     #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
     pub(crate) upstream_ids: BTreeMap<String, String>,
+    /// Each key an entry names that joined another ride, with the key it
+    /// joined. The library's own join table is never carried, so without this
+    /// the ride that stays lists nothing written under the key that went.
+    #[serde(default, skip_serializing_if = "BTreeMap::is_empty")]
+    pub(crate) merged_rides: BTreeMap<String, String>,
     /// What names each stored ride the entries mention, by its key: the
     /// sources that hold it and its start and sport, with no device serial or
     /// file time. A restore into a library that keys the ride differently
@@ -1125,6 +1130,30 @@ fn upstream_ids(
     Ok(upstream)
 }
 
+/// The key each ride the entries name joined, by the key that went.
+fn merged_rides(
+    db: &Connection,
+    entries: &[RecordRow],
+) -> Result<BTreeMap<String, String>, String> {
+    let mut keys = BTreeSet::new();
+    for row in entries {
+        let mut value = serde_json::to_value(row).map_err(|e| e.to_string())?;
+        super::record_restore::for_each_activity_key(&mut value, &mut |key| {
+            keys.insert(key.clone());
+        });
+    }
+    let mut merged = BTreeMap::new();
+    if !table_exists(db, "merged_rides").map_err(|e| e.to_string())? {
+        return Ok(merged);
+    }
+    for key in keys {
+        if let Some(kept) = super::ride_sources::merged_into(db, &key).map_err(|e| e.to_string())? {
+            merged.insert(key, kept);
+        }
+    }
+    Ok(merged)
+}
+
 /// The reference of every stored ride the entries name, by its key. A string
 /// that is not a stored ride's key, a section id for one, has no entry.
 fn ride_refs(
@@ -1415,12 +1444,14 @@ fn collect_rows_of(
     }
     let left_out = leave_out(&mut entries, to);
     let upstream_ids = upstream_ids(db, &entries)?;
+    let merged_rides = merged_rides(db, &entries)?;
     let rides = ride_refs(db, &entries)?;
     Ok(RecordPayload {
         version: RECORD_VERSION,
         athlete_id,
         entries,
         upstream_ids,
+        merged_rides,
         rides,
         written_at: Some(chrono::Utc::now().to_rfc3339_opts(chrono::SecondsFormat::Millis, true)),
         left_out,
@@ -3037,6 +3068,7 @@ mod tests {
                 row("athlete_thresholds", "value", threshold),
             ],
             upstream_ids: Default::default(),
+            merged_rides: Default::default(),
             rides: Default::default(),
             written_at: None,
             left_out: Vec::new(),
@@ -3181,6 +3213,7 @@ mod tests {
             athlete_id: None,
             entries,
             upstream_ids: Default::default(),
+            merged_rides: Default::default(),
             rides: Default::default(),
             written_at: None,
             left_out: Vec::new(),
@@ -3217,6 +3250,7 @@ mod tests {
                 ground: None,
             }],
             upstream_ids: Default::default(),
+            merged_rides: Default::default(),
             rides: Default::default(),
             written_at: None,
             left_out: Vec::new(),

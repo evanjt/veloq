@@ -1,5 +1,5 @@
-# Choose SPORT on the record entry screen: its chip when the chip row shows
-# it, otherwise from the full list behind More, which then shows it as a chip.
+# Choose SPORT on the record entry screen: its icon when the icon row shows
+# it, otherwise from the full list behind More, which then shows it as an icon.
 appId: ${APP_ID}
 ---
 - extendedWaitUntil:
@@ -12,20 +12,11 @@ appId: ${APP_ID}
       notVisible:
         id: "record-type-${SPORT}"
     commands:
-      # More sits at the clipped end of the row, where a tap on its centre can
-      # land on the row's edge and open nothing, so the row is scrolled to its
-      # end first. A swipe from the row's middle is long enough to get there.
-      - swipe:
-          from:
-            id: "record-sport-row"
-          direction: LEFT
-      - waitForAnimationToEnd:
-          timeout: 3000
       - tapOn:
           id: "record-sport-more"
       - waitForAnimationToEnd:
           timeout: 3000
-      # The chip sits at the clipped end of the row, and on iOS a tap that lands
+      # On iOS a tap that lands
       # while the map is still drawing can be lost, so the sheet is confirmed
       # and the tap made once more if it did not open. The title is the sheet's
       # marker because Android draws no Cancel in a sheet that has no confirm.

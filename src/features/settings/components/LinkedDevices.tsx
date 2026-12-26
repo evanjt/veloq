@@ -298,7 +298,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     if (code.trim() === '') return;
     const approval = await requestDeviceApproval('pairing');
     if (approval === null) return;
-    const accepted = pairing.readTyped(code, approval);
+    const accepted = await pairing.readTyped(code, approval);
     setCodeRefused(!accepted);
     if (accepted) setCode('');
   };
@@ -524,6 +524,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                 }}
                 autoCapitalize="none"
                 autoCorrect={false}
+                editable={!pairing.busy}
                 returnKeyType="go"
                 onSubmitEditing={() => void submitCode()}
                 testID="remote-link-code"
@@ -532,6 +533,7 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
                 label={t('remoteLink.codeLink')}
                 onPress={() => void submitCode()}
                 variant="ghost"
+                disabled={pairing.busy}
                 testID="remote-link-code-submit"
               />
             </View>

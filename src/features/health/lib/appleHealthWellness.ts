@@ -28,11 +28,13 @@ export interface AppleWellnessPlatform {
   /** Whether the athlete granted the wellness types; false asks for nothing. */
   wellnessGranted(): Promise<boolean>;
   /**
-   * Readings from the local day `sinceDate` (YYYY-MM-DD) on; all of them when
-   * null. A day `zones` holds sums its steps by its held offset.
+   * Readings from the local day `sinceDate` (YYYY-MM-DD) up to the day
+   * `untilDate`, which is not read; all of them when null. A day `zones` holds
+   * sums its steps by its held offset.
    */
   readWellness(query: {
     sinceDate: string | null;
+    untilDate: string | null;
     zones: WellnessZoneRun[];
   }): Promise<AppleWellnessRead>;
   /** The oldest reading, in unix seconds, the store lets us read of each type that holds any. */
@@ -51,6 +53,13 @@ const APPLE_KINDS: Record<string, PlatformWellnessKind> = {
 
 function coveredKinds(found: Record<string, number>): PlatformWellnessKind[] {
   return Object.keys(found).flatMap((name) => (APPLE_KINDS[name] ? [APPLE_KINDS[name]] : []));
+}
+
+/** The UTC day of the oldest reading of any type; a day of slack is read before it. */
+function oldestDay(found: Record<string, number>): string | undefined {
+  const unix = Object.values(found);
+  if (unix.length === 0) return undefined;
+  return new Date(Math.min(...unix) * 1000).toISOString().slice(0, 10);
 }
 
 /** Run one read. A denied grant reads nothing and writes nothing. */
@@ -81,8 +90,8 @@ export async function syncAppleWellness(
       }
     : store;
   await syncPlatformWellness(
-    async (sinceDate, zones) => {
-      const { sdnn, ...rest } = await platform.readWellness({ sinceDate, zones });
+    async (sinceDate, zones, untilDate) => {
+      const { sdnn, ...rest } = await platform.readWellness({ sinceDate, untilDate, zones });
       return { ...rest, hrv: sdnn };
     },
     APPLE_HRV_METHOD,
@@ -90,7 +99,7 @@ export async function syncAppleWellness(
     reading,
     today,
     undefined,
-    { kinds: coveredKinds(found) }
+    { kinds: coveredKinds(found), oldest: async () => oldestDay(found) }
   );
   if (widened) {
     const next = { ...kept };

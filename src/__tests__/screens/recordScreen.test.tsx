@@ -552,18 +552,6 @@ describe('recordEntryScreen', () => {
       await fireEvent.press(entry.getByTestId('record-start'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/GravelRide?from=entry');
     });
-
-    it('scrolls the chip row back to its start after a pick, so the pick is in view', async () => {
-      const entry = await render(<RecordScreen />);
-      const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
-
-      void fireEvent.press(entry.getByTestId('record-sport-more'));
-      mockOpenedSheets.at(-1)!.settle({ kind: 'selected', value: 'Yoga' });
-      await act(async () => {});
-
-      expect(scrollTo).toHaveBeenCalledWith({ x: 0, animated: false });
-      scrollTo.mockRestore();
-    });
   });
 
   describe('notifications on Android, which carry the ride outside the app', () => {

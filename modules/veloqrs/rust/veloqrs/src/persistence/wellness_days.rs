@@ -463,8 +463,11 @@ impl PersistentEngine {
             Some(earliest) if earliest > floor => earliest,
             _ => floor,
         };
-        let to = match composed.days.last() {
-            Some(last) if last.date > readings.today => last.date.as_str(),
+        let before_until = readings.until_date.as_deref().map(|u| shift_date(u, -1));
+        let to = match (&before_until, composed.days.last()) {
+            // A page covers only the days it keeps, so the next page's days are not cleared.
+            (Some(day), _) => day.as_str(),
+            (None, Some(last)) if last.date > readings.today => last.date.as_str(),
             _ => readings.today.as_str(),
         };
         let coverage =
@@ -979,6 +982,35 @@ mod tests {
             )
             .unwrap();
         assert_eq!(cleared.changed, vec!["2026-03-10".to_string()]);
+    }
+
+    /// A page that ends before a day it did not read leaves that day's figure alone.
+    #[test]
+    fn a_page_clears_only_the_days_it_keeps() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        engine
+            .store_health_platform_readings(
+                FfiSourceKind::AppleHealth,
+                &HealthPlatformReadings {
+                    body_mass: vec![at(MARCH_10 + HOUR, 71.0, 0.0)],
+                    ..read()
+                },
+            )
+            .unwrap();
+        let page = |until: &str| HealthPlatformReadings {
+            since_date: Some("2026-03-01".into()),
+            until_date: Some(until.into()),
+            scope_kinds: vec!["weight".into()],
+            ..read()
+        };
+        let early = engine
+            .store_health_platform_readings(FfiSourceKind::AppleHealth, &page("2026-03-10"))
+            .unwrap();
+        assert!(early.changed.is_empty());
+        let reaching = engine
+            .store_health_platform_readings(FfiSourceKind::AppleHealth, &page("2026-03-11"))
+            .unwrap();
+        assert_eq!(reaching.changed, vec!["2026-03-10".to_string()]);
     }
 
     #[test]

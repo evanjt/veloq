@@ -71,6 +71,9 @@ pub struct Packed {
     pub indexes: usize,
     /// The ride files written, in the order they were.
     pub sent: Vec<Sent>,
+    /// Ride files whose bytes no longer match the scan. They are left out, and
+    /// the rest are written.
+    pub changed: Vec<Local>,
 }
 
 /// Walk every root and digest each ride file in it.
@@ -124,22 +127,23 @@ fn unused(name: &str, used: &mut BTreeSet<String>) -> String {
 ///
 /// # Errors
 ///
-/// A root or an archive that can no longer be read, a ride whose bytes changed
-/// since the scan, or an output that cannot be written.
+/// A root or an archive that can no longer be read, or an output that cannot
+/// be written. A ride whose bytes changed since the scan is left out and
+/// listed in [`Packed::changed`], so one such ride never stops the rest.
 pub fn pack(
     roots: &[PathBuf],
     scanned: &Scanned,
     held: &BTreeSet<String>,
     out: &Path,
 ) -> Result<Packed, WalkError> {
-    let mut sending: BTreeMap<usize, BTreeMap<u64, &str>> = BTreeMap::new();
+    let mut sending: BTreeMap<usize, BTreeMap<u64, &Local>> = BTreeMap::new();
     let mut chosen = BTreeSet::new();
     for file in &scanned.files {
         if !held.contains(&file.sha256) && chosen.insert(file.sha256.as_str()) {
             sending
                 .entry(file.root)
                 .or_default()
-                .insert(file.index, file.sha256.as_str());
+                .insert(file.index, file);
         }
     }
     if sending.is_empty() {
@@ -160,7 +164,7 @@ pub fn pack(
             0,
             &|index| indexes.contains_key(&index),
             &mut |index, entry| {
-                let Some(&sha256) = indexes.get(&index) else {
+                let Some(&local) = indexes.get(&index) else {
                     return ControlFlow::Continue(());
                 };
                 let (Entry::Fit {
@@ -174,9 +178,10 @@ pub fn pack(
                 else {
                     return ControlFlow::Continue(());
                 };
+                let sha256 = local.sha256.as_str();
                 if file_digest(&bytes) != sha256 {
-                    failure = Some(format!("{name} changed while it was being imported"));
-                    return ControlFlow::Break(());
+                    packed.changed.push(local.clone());
+                    return ControlFlow::Continue(());
                 }
                 let stored = unused(&name, &mut used);
                 let written = zip
@@ -307,5 +312,34 @@ mod tests {
         pack(&roots, &scanned, &BTreeSet::new(), &out).unwrap();
 
         assert_eq!(names_in(&out), ["ride-2.fit", "ride.fit"]);
+    }
+
+    /// Scenario: two rides are scanned, then one has its bytes changed with
+    /// its length kept, so a stamp check cannot see it.
+    /// Expected behaviour: the pack names the changed ride and still writes
+    /// the other.
+    #[test]
+    fn a_ride_changed_after_the_scan_is_named_and_the_rest_still_pack() {
+        let dir = tempfile::TempDir::new().unwrap();
+        let rides = dir.path().join("rides");
+        std::fs::create_dir(&rides).unwrap();
+        std::fs::write(rides.join("a.fit"), ride(1)).unwrap();
+        std::fs::write(rides.join("b.fit"), ride(2)).unwrap();
+        let roots = vec![rides.clone()];
+        let scanned = scan(&roots).unwrap();
+        std::fs::write(rides.join("a.fit"), ride(9)).unwrap();
+
+        let out = dir.path().join("send.zip");
+        let packed = pack(&roots, &scanned, &BTreeSet::new(), &out).unwrap();
+
+        assert_eq!(packed.files, 1);
+        assert_eq!(packed.sent[0].sha256, file_digest(&ride(2)));
+        let changed: Vec<(usize, &str)> = packed
+            .changed
+            .iter()
+            .map(|local| (local.root, local.name.as_str()))
+            .collect();
+        assert_eq!(changed, [(0, "a.fit")]);
+        assert_eq!(names_in(&out), ["b.fit"]);
     }
 }

@@ -10,6 +10,7 @@
  * all; the watermark and the zones the engine answers with are held, and a
  * failed write holds neither.
  */
+import { WELLNESS_PAGE_DAYS } from '@/features/health/lib/platformWellness';
 import type {
   PlatformWellnessRead,
   PlatformWellnessStored,
@@ -65,9 +66,41 @@ function fixture(
   return { handed, answers, engine, store, platform, since: () => memory, zones: () => zones };
 }
 
+function shift(date: string, days: number): string {
+  return new Date(Date.parse(`${date}T00:00:00Z`) + days * 86400_000).toISOString().slice(0, 10);
+}
+
 const resting = { unix: MARCH_10 + 300, value: 52, utcOffsetSecs: 0 };
 
 describe('syncAppleWellness', () => {
+  it("pages a read longer than one page, each page keeping from the last one's end", async () => {
+    const f = fixture(read({ restingHr: [resting] }));
+    const platform = {
+      ...f.platform,
+      oldestWellness: async () => ({ restingHr: MARCH_10 - 200 * DAY }),
+    };
+    const store = { ...f.store, loadOldest: async () => null, saveOldest: jest.fn() };
+    f.answers.push({ watermark: '2025-09-01' }, { watermark: '2025-11-30' });
+    await syncAppleWellness(platform, f.engine, store, '2026-03-12');
+    const reads = (platform.readWellness as jest.Mock).mock.calls.map(([q]) => q);
+    expect(f.handed.length).toBeGreaterThan(2);
+    expect(f.handed.length).toBe(reads.length);
+    expect(f.handed[0]).not.toHaveProperty('sinceDate');
+    const last = f.handed.length - 1;
+    expect(f.handed[last]).not.toHaveProperty('untilDate');
+    f.handed.slice(0, last).forEach((page, i) => {
+      const next = f.handed[i + 1];
+      expect(next?.sinceDate).toBe(page.untilDate);
+      // The page reads through its untilDate, a day past the last day it keeps.
+      expect(reads[i].untilDate).toBe(shift(page.untilDate!, 1));
+      expect(reads[i + 1].sinceDate).toBe(shift(page.untilDate!, -1));
+    });
+    // Each page after the first hands over the watermark the engine answered.
+    expect(f.handed[1]?.watermark).toBe('2025-09-01');
+    expect(f.handed[2]?.watermark).toBe('2025-11-30');
+    expect(shift(f.handed[0]!.untilDate!, -WELLNESS_PAGE_DAYS)).toBe(shift(reads[0].sinceDate, 1));
+  });
+
   it('hands the read over as the store gave it, SDNN as the HRV with its method', async () => {
     const sdnn = [
       { unix: MARCH_10 + 100, value: 40, utcOffsetSecs: 0 },
@@ -127,7 +160,11 @@ describe('syncAppleWellness', () => {
     };
     await store.save('2026-03-10');
     await syncAppleWellness(platform, f.engine, store, '2026-03-12');
-    expect(platform.readWellness).toHaveBeenCalledWith({ sinceDate: null, zones: [] });
+    expect(platform.readWellness).toHaveBeenCalledWith({
+      sinceDate: '2026-01-08',
+      untilDate: null,
+      zones: [],
+    });
     // A whole read is handed over with no watermark, so the engine keeps every day.
     expect(f.handed[0]).not.toHaveProperty('sinceDate');
     expect(f.handed[0]).not.toHaveProperty('watermark');
@@ -137,7 +174,11 @@ describe('syncAppleWellness', () => {
 
     // Nothing older now: the read is windowed again, and the held day lies before it.
     await syncAppleWellness(platform, f.engine, store, '2026-03-12');
-    expect(platform.readWellness).toHaveBeenLastCalledWith({ sinceDate: '2026-02-23', zones: [] });
+    expect(platform.readWellness).toHaveBeenLastCalledWith({
+      sinceDate: '2026-02-23',
+      untilDate: null,
+      zones: [],
+    });
 
     // An older weighing than any kept reads whole again, with every zone held.
     await syncAppleWellness(
@@ -146,8 +187,9 @@ describe('syncAppleWellness', () => {
       store,
       '2026-03-12'
     );
-    expect(platform.readWellness).toHaveBeenLastCalledWith({
-      sinceDate: null,
+    expect(platform.readWellness).toHaveBeenNthCalledWith(3, {
+      sinceDate: '2025-12-09',
+      untilDate: '2026-03-11',
       zones: [{ from: '2026-01-09', to: '2026-01-09', utcOffsetSecs: 0 }],
     });
     expect(oldest).toMatchObject({ bodyMass: MARCH_10 - 90 * DAY, sleep: MARCH_10 - 60 * DAY });
@@ -173,6 +215,7 @@ describe('syncAppleWellness', () => {
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-25');
     expect(f.platform.readWellness).toHaveBeenLastCalledWith({
       sinceDate: '2026-03-09',
+      untilDate: null,
       zones: [],
     });
     expect(f.handed[0]).toMatchObject({
@@ -191,6 +234,7 @@ describe('syncAppleWellness', () => {
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-25');
     expect(f.platform.readWellness).toHaveBeenLastCalledWith({
       sinceDate: '2026-03-09',
+      untilDate: null,
       zones: [{ from: '2026-03-09', to: '2026-03-20', utcOffsetSecs: SYDNEY }],
     });
     expect(f.handed[0]?.zones).toEqual(held);
@@ -208,6 +252,7 @@ describe('syncAppleWellness', () => {
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
     expect(f.platform.readWellness).toHaveBeenLastCalledWith({
       sinceDate: '2026-02-24',
+      untilDate: null,
       zones: [{ from: '2026-03-10', to: '2026-03-10', utcOffsetSecs: SYDNEY }],
     });
     expect(f.handed[1]).toMatchObject({ watermark: '2026-03-11', zones });
@@ -221,6 +266,7 @@ describe('syncAppleWellness', () => {
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
     expect(f.platform.readWellness).toHaveBeenCalledWith({
       sinceDate: null,
+      untilDate: null,
       zones: [good],
     });
     expect(f.handed[0]).toMatchObject({ zones: [good] });
@@ -234,6 +280,7 @@ describe('syncAppleWellness', () => {
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
     expect(f.platform.readWellness).toHaveBeenCalledWith({
       sinceDate: '2026-02-24',
+      untilDate: null,
       zones: [edge],
     });
   });

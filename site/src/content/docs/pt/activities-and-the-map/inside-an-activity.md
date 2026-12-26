@@ -1,0 +1,106 @@
+---
+title: Dentro de uma atividade
+description: O mapa atrás da folha, as abas dela, os cartões de estatísticas e de onde vem cada número.
+sidebar:
+  order: 4
+translatedFrom: 07b8343571ac2826c4b171c13dbf20924cb44351
+claims:
+  - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
+    proof: src/features/activity/components/ActivityDetailScreenContent.tsx
+  - says: The tabs are Charts always, Exercises for strength, Lengths for pool swims, and Route and Sections for activities with GPS when route matching is on.
+    proof: src/features/activity/components/ActivityDetailCard.tsx
+  - says: Map layers on an activity holds the style, 3D, colour by gradient, and the heatmap, sections and routes around it.
+    proof: src/features/maps/components/DetailMapLayers.tsx
+  - says: Colour by gradient uses steps at 2, 5 and 10 percent, not a smooth ramp.
+    proof: src/features/maps/lib/divergingStep.ts
+  - says: The stat cards are load, power, heart rate, cadence, speed, new ground, energy and conditions, and a card whose stream is already drawn as a lane is left out.
+    proof: src/features/activity/lib/statListLayout.ts
+  - says: When critical speed moves, the pace card of that run or swim gives the step, as the power card does for an eFTP step.
+    proof: src/features/activity/components/stats/useActivityStats.ts
+  - says: The sections tab marks a section on the map on the first tap and opens it on the second.
+    proof: src/features/activity/components/ActivitySectionsSection.tsx
+  - says: A Where it is row at the foot of the first tab names the places that hold the activity, or the one that needs a look, and opens a list of every place with its status, what it gave and what can be done there.
+    proof: src/features/activity/components/ActivityPlaces.tsx
+  - says: intervals.icu reads as checked on the day its whole list last named the activity, uploaded on the day it read an upload back, and no longer there from the day the activity left its list.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#activity_places
+  - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
+    proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
+  - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
+---
+
+Toque em um cartão no feed e a atividade abre.
+
+{{walk tab-feed}}
+
+## O mapa e a folha
+
+O trajeto está no mapa e, por cima dele, há uma folha. A folha descansa em três alturas, **{{label maps.sheetStop.peek}}**, metade e cheia, então você lê os números e ainda vê por onde passou. Arraste a folha entre elas. Uma atividade sem trajeto, como um treino de academia ou um pedal no rolo, é uma página única e simples.
+
+{{walk activity-sheet}}
+
+Em um tablet, ou em uma janela larga o bastante, a folha fica ao lado do mapa em vez de por cima.
+
+## Os botões do mapa
+
+**{{label maps.layers}}** reúne o que o mapa desenha:
+
+- o estilo do mapa, claro, escuro ou satélite;
+- terreno em 3D;
+- **{{label maps.colorByGradient}}**, quando a atividade tem altitude. Ele colore o trajeto em degraus: plano até 2 por cento, depois de 2 a 5, de 5 a 10 e acima de 10, frio para descida e quente para subida; <!-- figure: the step edges in maps/lib/divergingStep.ts -->
+- o **mapa de calor**, as **seções** e as **rotas** ao redor desta atividade. Os três começam desligados, e o Veloq lembra da sua escolha separadamente para os mapas de atividade, de seção e de rota.
+
+{{walk activity-layers}}
+
+Ao lado há um botão para o mapa em tela cheia e uma bússola que aparece quando você gira ou inclina o mapa. Toque em uma seção ou na rota combinada no mapa e a aba dela abre, com a folha subindo da altura mais baixa.
+
+O estilo, o 3D ou a câmera com que você sai de uma atividade ficam guardados para essa atividade. Saia do 3D depois de mover a câmera e a imagem do feed é redesenhada a partir dela, com a opção de desfazer.
+
+## As abas
+
+- **{{label activityDetail.tabs.charts}}** está sempre presente. Veja [ler os gráficos](../reading-the-charts/).
+- **Exercícios** é a primeira aba de um treino de força.
+- **Comprimentos** é para natação em piscina: uma tabela por nado e cada comprimento.
+- **{{label activityDetail.tabs.route}}** compara esta atividade com as outras na mesma rota, ou diz que ainda não há correspondência.
+- **{{label activityDetail.tabs.sections}}** tem um cartão para cada seção que a atividade cruza, cada um com um pequeno gráfico dos seus tempos. A linha de cima conta os recordes, mais rápidos e mais lentos, e depois diz quantas seções mudaram, que nenhuma mudou, ou que ainda está conferindo. Toque em um cartão uma vez para marcá-lo no mapa e de novo para abri-lo. Deslize um para o lado para tirá-lo desta atividade, com opção de desfazer. Quando o traçado de uma seção foi refeito ou o recorde dela mudou por perto desta atividade, o cartão diz isso em uma linha embaixo do gráfico. Toque na linha para abrir o histórico daquela seção no ponto da mudança. Abaixo dos cartões, **{{label sectionHistory.changesTitle}}** guarda as mudanças sem cartão acima, como uma seção que já não existe, com o motivo e o recorde. Ele diz onde a atividade estava perto da mudança, nunca que ela a causou.
+
+As abas de rota e de seções aparecem para atividades com GPS, e só com a correspondência de rotas ligada. Veja [rotas e seções](../../routes-and-sections/).
+
+## Por que você recebeu uma notificação
+
+Uma atividade que gerou uma notificação mostra, abaixo dos cartões de estatísticas na aba de gráficos, **{{label activity.notificationClaim.title}}**. Ali estão a notificação como foi enviada e os números em que ela se baseou: seu tempo em uma seção contra o tempo a bater, ou os watts de um degrau de limiar. Se a correspondência de rota ainda não tinha se firmado quando a notificação foi enviada, isso é dito. Uma atividade que não gerou nenhuma não mostra nada.
+
+## Cartões de estatísticas
+
+Sob os gráficos ficam cartões de carga de treino, potência, frequência cardíaca, cadência, velocidade ou ritmo, terreno novo, energia e condições. Um cartão aparece quando a atividade tem o número, e um é deixado de fora quando o seu fluxo já é uma faixa no gráfico. Toque em um cartão para ver a folha por trás: o máximo, os números que ficam ao lado dele e, para a frequência cardíaca, a frequência cardíaca de repouso e a variabilidade daquele dia.
+
+Uma corrida ou natação que mexeu na sua velocidade crítica mostra o degrau no cartão de ritmo, no lugar do máximo: **{{label statsScreen.criticalSpeed}}**, o ritmo alcançado e os segundos que ele moveu o ritmo. O degrau de eFTP de uma atividade de ciclismo aparece do mesmo jeito no cartão de potência. Um degrau que deixa o ritmo impresso igual não é mostrado. Uma queda é mostrada como é.
+
+Alguns deles dizem de onde vieram:
+
+- **Precisa do intervals.icu** aparece onde estariam a recuperação da frequência cardíaca, o esforço ou o clima, para uma atividade que o intervals.icu não entregou.
+- **Terreno novo** é a fração dos quadrados do mapa que você pisou e que nenhuma atividade anterior tinha. Veja [terreno novo](../../maps-and-charts/advanced/new-ground/).
+- **{{label activity.stats.conditions}}** traz a temperatura do clima que o intervals.icu guarda para a atividade, e o cartão cita o intervals.icu. Uma leitura de sensor é do seu aparelho, e o cartão a chama de **{{label activity.stats.deviceSensor}}**.
+
+## Onde está
+
+No fim da primeira aba, os gráficos ou os exercícios de um treino de força, há uma linha: **{{label activity.places.title}}**. Ela mostra **{{label activity.places.thisPhone}}** e cada serviço que guarda a atividade, ou a única coisa que merece uma olhada, como **{{label activity.places.status.notUploaded}}**. Toque nela para ver a história toda.
+
+A lista tem uma linha por lugar, e cada lugar afirma só o que o Veloq viu:
+
+- **{{label activity.places.onThisPhone}}** é a sua biblioteca. Ela diz quando o arquivo original está guardado e quando o próprio Veloq gravou a atividade.
+- **intervals.icu** aparece como conferido no dia em que a lista inteira dele citou a atividade pela última vez, como enviado no dia em que o Veloq leu um envio de volta, ou como não está mais lá a partir do dia em que o Veloq notou que ela saiu da lista. Uma cópia em outra conta não diz nada sobre agora.
+- **Garmin** é lido no dia em que o Veloq o leu. Uma atividade que o intervals.icu recebeu da Garmin diz que veio da Garmin, o que não é o mesmo que estar na Garmin hoje.
+- **Health Connect**, **Apple Saúde** e **{{label activity.places.files}}** dizem quando foram lidos.
+
+Sob cada lugar está o que ele forneceu, como o mapa, os gráficos, as voltas ou as séries. Um lugar que não forneceu nada não recebe crédito por nada, então a frequência cardíaca só é citada quando uma fonte foi registrada para ela.
+
+Pela lista você pode abrir a atividade no intervals.icu, enviar ou tentar de novo o envio de uma gravação feita pelo Veloq, conectar a Garmin ou desparear um treino de força.
+
+Se uma parte da atividade não pôde ser lida, um aviso diz qual, o trajeto ou os fluxos.
+
+## Uma atividade que você não consegue abrir
+
+Uma atividade removida abre uma página com o nome, o esporte, o dia e a distância, e o dia em que ela saiu. A página diz o motivo quando sabe: ela saiu do intervals.icu, foi excluída do app de saúde de onde veio, ou você a removeu no Veloq. Não há nova tentativa, porque não sobrou nada para baixar.
+
+Se os detalhes guardados de uma atividade estão danificados e não resta cópia para reconstruí-los, a página diz isso, com o dia em que o Veloq descobriu. O Veloq tenta as cópias primeiro, então você só vê isso depois que elas acabam.

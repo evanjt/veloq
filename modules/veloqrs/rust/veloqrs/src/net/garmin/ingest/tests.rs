@@ -2129,6 +2129,52 @@ fn a_typed_activity_is_stored_from_its_list_record() {
     );
 }
 
+/// Scenario: a ride stored with a guessed wall clock, because its first
+/// listing carried no local start, is listed again with its offset.
+///
+/// Expected behaviour: the wall clock, the stored date and the inferred mark
+/// follow the listing, and a later listing with another offset leaves the
+/// now-read clock alone.
+#[test]
+fn a_later_listing_rezones_a_row_whose_wall_clock_was_guessed() {
+    let (_dir, mut engine) = engine();
+    let key = garmin_source_key(GARMIN_ID);
+    let _zone = crate::persistence::ride_zone::set_phone_zone(|_| 10 * 3_600);
+    let mut first = typed(GARMIN_ID, "Gym", "strength_training");
+    first.start_time_local = None;
+    ingest_typed_into(&mut engine, &first).unwrap();
+    let body = body_of_row(&engine, &key);
+    assert_eq!(body["start_date_local"], "2026-03-15T03:30:00");
+    assert_eq!(body[crate::persistence::ride_zone::INFERRED_KEY], true);
+
+    let relisted = typed(GARMIN_ID, "Gym", "strength_training");
+    assert_eq!(follow_listed_into(&mut engine, &[&relisted]), 1);
+
+    let body = body_of_row(&engine, &key);
+    assert_eq!(body["start_date_local"], "2026-03-14T18:30:00");
+    assert!(
+        body.get(crate::persistence::ride_zone::INFERRED_KEY)
+            .is_none()
+    );
+    let date: i64 = engine
+        .db
+        .query_row(
+            "SELECT date FROM activity_bodies WHERE activity_id = ?1",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert_eq!(date, 1_773_509_400 + 3_600);
+
+    let mut moved = typed(GARMIN_ID, "Gym", "strength_training");
+    moved.start_time_local = Some("2026-03-14 23:00:00".into());
+    assert_eq!(follow_listed_into(&mut engine, &[&moved]), 0);
+    assert_eq!(
+        body_of_row(&engine, &key)["start_date_local"],
+        "2026-03-14T18:30:00"
+    );
+}
+
 /// Scenario: a held Garmin activity is renamed and retyped on Garmin, and the
 /// athlete had already renamed it in Veloq.
 ///

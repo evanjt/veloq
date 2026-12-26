@@ -713,7 +713,7 @@ static TABLES: &[Table] = &[
     t(
         "merged_rides",
         Identity,
-        "the key each ride that joined another went under and the key it joined, so an address naming the key that went opens the row that stays; a sign-out takes them and a backup never carries them",
+        "the key each ride that joined another went under and the key it joined, so an address naming the key that went opens the row that stays; a sign-out takes them and a backup carries no row of them, only the pair for each key its entries name",
     ).feeds_none(),
     t(
         "removed_link_writes",
