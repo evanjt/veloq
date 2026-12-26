@@ -20,7 +20,7 @@ claims:
   - says: A failed upload is tried a set number of times in all with a doubling wait, and the queue looks again at a set interval at rest.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/ride_uploads.rs#MAX_AUTO_RETRIES
   - says: The phone's recording and file are removed once the upload is confirmed and read back.
-    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording.rs
+    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording/owed.rs
   - says: An import of a workout file is refused above a number of played steps.
     proof: modules/veloqrs/rust/veloqrs/src/fit/workout.rs#MAX_PLAYED
   - says: Warm-up sets stay out of the file and the summary.

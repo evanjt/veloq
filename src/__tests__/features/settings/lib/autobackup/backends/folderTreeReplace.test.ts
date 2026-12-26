@@ -33,6 +33,8 @@ jest.mock('@/shared/native/backupFolder', () => ({
   isFolderUnavailableError: () => false,
   forgetBackupFolder: () => {},
   stopBackupFolder: () => {},
+  startBackupFolder: () => {},
+  isDeviceCopyStopped: () => false,
 }));
 
 jest.mock('expo-file-system', () => {

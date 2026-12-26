@@ -1,9 +1,9 @@
 import { recordingOwnerId } from '@/features/recording/lib/recordingOwner';
-import { useCallback, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useState } from 'react';
 import { View } from 'react-native';
 import { useQueryClient } from '@tanstack/react-query';
 import { useTranslation } from 'react-i18next';
-import type { FfiLiveStrengthSession } from 'veloqrs';
+import { strength, type FfiLiveStrengthSession } from 'veloqrs';
 
 import { useTheme } from '@/shared/app';
 import { returnTo } from '@/shared/app/navigation';
@@ -15,7 +15,6 @@ import { Button } from '@/shared/ui/Button';
 import * as haptics from '@/shared/ui/haptics';
 import { NOTICE_LONG_MS, showNotice } from '@/shared/ui/Notice';
 import { ScreenScrollView } from '@/shared/ui/ScreenScrollView';
-import { SwitchRow } from '@/shared/ui/SwitchRow';
 import { TextField } from '@/shared/ui/TextField';
 import { finishStrengthSession, savedNoticeKey } from '@/features/recording/lib/strengthFinish';
 import { manualPrefill } from '@/features/recording/lib/strengthFinishAsk';
@@ -24,12 +23,11 @@ import { colors, darkColors, spacing } from '@/theme';
 import type { ActivityType } from '@/types';
 
 import { ManualEntry } from './ManualEntry';
-import { RpeSlider } from './RpeSlider';
 import { StrengthReviewSummary } from './StrengthReviewSummary';
 import { styles } from '../RecordingScreen.styles';
 
 /**
- * The review of a stopped session: its summary, name and effort. Saving finishes the session through the
+ * The review of a stopped session: its summary and name. Saving finishes the session through the
  * engine, which writes the FIT of the sets done and queues it for upload. A session with no set
  * done has no file to write, so it falls back to the manual form, prefilled with its length.
  *
@@ -55,8 +53,6 @@ export function StrengthReview({
   const themeColors = isDark ? darkColors : colors;
   const [name, setName] = useState(() => t('strength.recorder.reviewName'));
   const [nameTyped, setNameTyped] = useState(false);
-  const [rpe, setRpe] = useState<number | null>(null);
-  const [saveAsWorkout, setSaveAsWorkout] = useState(false);
   const [saving, setSaving] = useState(false);
   const [saved, setSaved] = useState(false);
   const [noSets, setNoSets] = useState(false);
@@ -68,21 +64,23 @@ export function StrengthReview({
   // manual form that a session with no sets falls back to keeps its own discard guard. The save's
   // own return to the root is not a back, so it goes through.
   useBackIntercept(!saved && !noSets, () => onBack());
+  // While the review is open the engine leaves the lift to the athlete, or to a new start.
+  useEffect(() => {
+    strength.setLiftReviewOpen(session.id);
+    return () => strength.setLiftReviewOpen(null);
+  }, [session.id]);
 
   const handleSave = useCallback(async () => {
-    const ownerId = recordingOwnerId();
-    if (!ownerId || saving) return;
+    if (!recordingOwnerId() || saving) return;
     setSaving(true);
     setError(null);
     try {
-      const outcome = await finishStrengthSession({
-        name,
-        nameTyped,
-        rpe,
-        ownerId,
-        saveAsWorkout,
-        lineId: sessionLineId,
-      });
+      const outcome = await finishStrengthSession({ name, nameTyped, sessionId: session.id });
+      // The lift under review is saved already and another one runs, which the recorder shows.
+      if (outcome.kind === 'settled') {
+        setSaving(false);
+        return;
+      }
       if (outcome.kind === 'noSets') {
         discardStrengthSession();
         setNoSets(true);
@@ -103,7 +101,7 @@ export function StrengthReview({
       setError(t(engineErrorKey(err, 'recording.saveError')));
       setSaving(false);
     }
-  }, [name, nameTyped, rpe, saveAsWorkout, saving, sessionLineId, queryClient, t]);
+  }, [name, nameTyped, saving, session.id, queryClient, t]);
 
   const prefill = useMemo(
     () => manualPrefill(session, finishedAt, name),
@@ -117,7 +115,6 @@ export function StrengthReview({
         pairedEventId={session.pairedEventId ?? undefined}
         lineId={sessionLineId}
         prefill={prefill}
-        rpe={rpe}
         unsaved
       />
     );
@@ -130,11 +127,6 @@ export function StrengthReview({
         contentContainerStyle={[styles.manualForm, { paddingBottom: spacing.md }]}
       >
         <StrengthReviewSummary session={session} finishedAt={finishedAt} />
-        <RpeSlider
-          value={rpe ?? 5}
-          onValueChange={setRpe}
-          textSecondary={themeColors.textSecondary}
-        />
         <TextField
           testID="strength-review-name"
           label={t('recording.activityName', 'Activity name')}
@@ -143,17 +135,10 @@ export function StrengthReview({
           onChangeText={(value) => {
             setName(value);
             setNameTyped(true);
+            // A lift saved by a start or by its own time takes the name typed so far.
+            strength.keepLiftDraftName(session.id, value);
           }}
           error={error}
-        />
-        <SwitchRow
-          testID="strength-review-save-as-workout"
-          title={t('strength.recorder.saveAsWorkout')}
-          description={t('strength.recorder.saveAsWorkoutHint')}
-          value={saveAsWorkout}
-          onValueChange={setSaveAsWorkout}
-          disabled={saving}
-          inset="none"
         />
         <View style={styles.buttonContainer}>
           <Button

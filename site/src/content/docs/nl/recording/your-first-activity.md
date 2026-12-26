@@ -3,7 +3,7 @@ title: Je eerste activiteit
 description: Een opname starten vanuit de feed, wat het scherm toont terwijl je beweegt en wat ermee gebeurt als je stopt.
 sidebar:
   order: 2
-translatedFrom: b12e6ed7ab19031e30a0854bc4c4af21e258da3c
+translatedFrom: 2fe2e29756898bb9c70cf17900cc7f776d2a64d7
 claims:
   - says: The record button is on the feed and is not shown while a recording is under way.
     proof: src/features/recording/components/RecordFAB.tsx#RecordFAB
@@ -11,14 +11,14 @@ claims:
     proof: src/features/recording/lib/recordingModes.ts
   - says: A library signed in to intervals.icu, with a Garmin connection, with files only or in the demo can record, and only an intervals.icu library with write access uploads.
     proof: src/features/recording/hooks/useCanRecord.ts#useCanRecord
-  - says: The review fills in a name from the time of day and the sport, and asks for a type, notes and an effort rating.
+  - says: The review fills in a name from the time of day and the sport, and asks for a type and notes.
     proof: src/features/recording/hooks/useActivityNameGeneration.ts
   - says: The first save that could upload asks whether to upload recordings to intervals.icu, and the answer sets Auto-upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A recording is saved on the phone first and uploaded after, and intervals.icu is the only place it is uploaded to.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/recording_destination.rs
   - says: The phone's copy of an uploaded recording is removed once the upload is confirmed, and the activity stays in the library as the synced one.
-    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording.rs
+    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording/owed.rs
   - says: A recording is backed up on the phone while it runs, and an interrupted one is offered back on the record screen.
     proof: src/features/recording/lib/interruptedRecording.ts
 ---
@@ -43,13 +43,13 @@ Ben je nergens ingelogd, dan vraagt het opnamescherm je eerst in te loggen. Een 
 
 ## Terwijl je beweegt
 
-Het scherm toont de klok en cijfers voor de sport, en een kaart bij een gps-activiteit. Houd een cijfer ingedrukt om te wijzigen welke er staan. Pauze, ronde en afronden staan op hetzelfde scherm, en een slot voorkomt dat een zak de sessie beëindigt. Vergrendel de telefoon of schakel naar een andere app en de opname gaat door. Tik op een willekeurig scherm op **{{label recording.returnToRecording}}** om terug te gaan.
+Het scherm toont de klok en cijfers voor de sport, en een kaart bij een gps-activiteit. Tot je iets anders kiest, zijn dat de cijfers die je gekoppelde sensoren en de opname zelf kunnen vullen: snelheid of tempo, afstand, bewegingstijd en klim, met hartslag, vermogen en cadans erbij als een sensor ze levert. Houd een cijfer ingedrukt om te wijzigen welke er staan. Een wijziging op een rit blijft bij ritten, en runs houden hun eigen. Pauze, ronde en afronden staan op hetzelfde scherm, en een slot voorkomt dat een zak de sessie beëindigt. Vergrendel de telefoon of schakel naar een andere app en de opname gaat door. Tik op een willekeurig scherm op **{{label recording.returnToRecording}}** om terug te gaan.
 
 [Gps en auto-pauze](../advanced/gps-and-auto-pause/) zegt hoe de positie wordt gefilterd en wanneer een stop een pauze wordt.
 
 ## Als je stopt
 
-**{{label recording.reviewActivity}}** vult een naam in uit het tijdstip van de dag en de sport. Geef hem een type, notities en een inspanningsscore, knip de uiteinden van een gps-track bij als je te laat stopte, en sla dan op, hervat of gooi weg.
+**{{label recording.reviewActivity}}** vult een naam in uit het tijdstip van de dag en de sport. Geef hem een type en notities, knip de uiteinden van een gps-track bij als je te laat stopte, en sla dan op, hervat of gooi weg.
 
 Veloq slaat eerst op de telefoon op. De eerste keer dat een opslag kon worden geüpload vraagt het **{{label recording.autoUploadQuestionTitle}}**. **{{label recording.autoUploadQuestionUpload}}** zet automatisch uploaden aan, en **{{label recording.autoUploadQuestionKeep}}** laat je opnames op de telefoon tot je er zelf een verstuurt.
 

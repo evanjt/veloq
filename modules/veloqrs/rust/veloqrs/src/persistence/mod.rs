@@ -27,9 +27,9 @@ use crate::poison::Recover;
 pub(crate) use distance::*;
 pub(crate) use name_words::*;
 use std::collections::{HashMap, HashSet};
-use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU32, AtomicU64, AtomicUsize, Ordering};
 use std::sync::mpsc;
-use std::sync::{Arc, Mutex, OnceLock, RwLock};
+use std::sync::{Arc, Mutex, MutexGuard, OnceLock, RwLock};
 
 #[cfg(test)]
 use crate::GpsPoint;
@@ -62,6 +62,7 @@ const PERF_CACHE_ENTRIES: std::num::NonZeroUsize = match std::num::NonZeroUsize:
 };
 
 pub(crate) mod activity;
+pub(crate) mod activity_figures;
 pub(crate) use activity as activities;
 pub mod attempts;
 pub(crate) mod climb_bests;
@@ -94,6 +95,7 @@ pub mod fit_columns;
 pub mod health_columns;
 pub use file_track_checks::FileTrackCheck;
 pub(crate) mod archive_import;
+pub mod backup_destinations;
 pub mod body_check;
 pub(crate) mod garmin_link;
 pub mod library;
@@ -145,17 +147,18 @@ pub(crate) mod records;
 pub(crate) mod ride_door;
 pub mod ride_identity;
 pub mod ride_parts;
-pub mod ride_zone;
 pub(crate) mod ride_rows;
 pub mod ride_sources;
 pub mod ride_supply;
 pub mod ride_uploads;
+pub mod ride_zone;
 pub(crate) mod setting_class;
 pub mod source_kind;
 pub use source_kind::{Origin, SourceKind};
 pub mod saved_views;
 pub mod seal;
 pub(crate) mod under_point;
+pub(crate) mod watch_sections;
 pub mod week_plan;
 pub use recordings::FfiRecordingEntry;
 #[doc(hidden)]
@@ -181,6 +184,7 @@ use routes_screen::{
     PooledSectionPage, paged_group_page, paged_section_page, pooled_route_group_page,
     pooled_route_section_page, walked_section_page,
 };
+pub(crate) mod route_changes;
 pub mod route_grouping_preview;
 mod route_hold;
 mod route_identity;
@@ -220,6 +224,7 @@ pub mod tables;
 pub use settings::settings_keys;
 pub mod bodies;
 pub mod calendar;
+pub(crate) mod calendar_store;
 pub mod curves;
 pub(crate) mod exercise_corrections;
 pub mod exercise_usage;
@@ -350,141 +355,20 @@ pub struct MapActivityComplete {
     pub duration: u32,
 }
 
-/// Progress state for section detection, shared between threads.
-
-#[derive(Debug, Clone)]
-pub struct SectionDetectionProgress {
-    /// Current phase: "loading", "analyzing", "saving", "diffing"
-    /// (preview only), "complete"
-    pub phase: Arc<std::sync::Mutex<String>>,
-    /// Number of items completed in current phase
-    pub completed: Arc<AtomicU32>,
-    /// Total items in current phase
-    pub total: Arc<AtomicU32>,
-    /// Stored tracks the run's load could not decode. Written once by the
-    /// worker right after the load; the run row's `failed` reads it.
-    pub unreadable: Arc<AtomicU32>,
-    /// Activities in the pool the run loaded, zero until it has loaded one.
-    pub pool_size: Arc<AtomicU32>,
-    /// Raised by the worker just before its final apply takes the engine lock.
-    /// A mid-fold checkpoint still on its way to the evidence row is dropped
-    /// from then on, so it can never overwrite the final row.
-    pub checkpoints_sealed: Arc<AtomicBool>,
-    /// When the run was built, in epoch milliseconds. The run's history row
-    /// carries it as the start.
-    pub started_at: i64,
-}
-
-impl SectionDetectionProgress {
-    pub fn new() -> Self {
-        Self {
-            phase: Arc::new(std::sync::Mutex::new("loading".to_string())),
-            completed: Arc::new(AtomicU32::new(0)),
-            total: Arc::new(AtomicU32::new(0)),
-            unreadable: Arc::new(AtomicU32::new(0)),
-            pool_size: Arc::new(AtomicU32::new(0)),
-            checkpoints_sealed: Arc::new(AtomicBool::new(false)),
-            started_at: crate::persistence::attempts::now_ms(),
-        }
-    }
-
-    /// Stop this run's checkpoints from reaching the evidence row.
-    pub fn seal_checkpoints(&self) {
-        self.checkpoints_sealed.store(true, Ordering::SeqCst);
-    }
-
-    /// Whether the final apply has begun, so a checkpoint is stale.
-    pub fn checkpoints_are_sealed(&self) -> bool {
-        self.checkpoints_sealed.load(Ordering::SeqCst)
-    }
-
-    /// Record what the load found: the pool's size and how many of its rows
-    /// would not decode.
-    pub fn set_pool(&self, pool_size: usize, unreadable: usize) {
-        self.pool_size
-            .store(pool_size.min(u32::MAX as usize) as u32, Ordering::SeqCst);
-        self.unreadable
-            .store(unreadable.min(u32::MAX as usize) as u32, Ordering::SeqCst);
-    }
-
-    /// The pool size and unreadable count the load recorded.
-    pub fn pool(&self) -> (u32, u32) {
-        (
-            self.pool_size.load(Ordering::SeqCst),
-            self.unreadable.load(Ordering::SeqCst),
-        )
-    }
-
-    pub fn set_phase(&self, phase: &str, total: u32) {
-        *self.phase.lock_recover() = phase.to_string();
-        self.completed.store(0, Ordering::SeqCst);
-        self.total.store(total, Ordering::SeqCst);
-    }
-
-    pub fn increment(&self) {
-        self.completed.fetch_add(1, Ordering::SeqCst);
-    }
-
-    pub fn set_progress(&self, completed: usize, total: usize) {
-        self.total
-            .store(total.min(u32::MAX as usize) as u32, Ordering::SeqCst);
-        self.completed
-            .store(completed.min(u32::MAX as usize) as u32, Ordering::SeqCst);
-    }
-
-    pub fn get_phase(&self) -> String {
-        self.phase.lock_recover().clone()
-    }
-
-    pub fn get_completed(&self) -> u32 {
-        self.completed.load(Ordering::SeqCst)
-    }
-
-    pub fn get_total(&self) -> u32 {
-        self.total.load(Ordering::SeqCst)
-    }
-
-    /// Phase-weighted overall percent (0–100).
-    ///
-    /// The fold occupies the share between loading and saving.
-    pub fn get_percent(&self) -> u32 {
-        let phase = self.get_phase();
-        let completed = self.get_completed();
-        let total = self.get_total();
-        let fraction = if total > 0 {
-            (completed as f64 / total as f64).min(1.0)
-        } else {
-            0.0
-        };
-
-        let (accumulated, weight) = match phase.as_str() {
-            "loading" => (0.0, 0.04),
-            "analyzing" => (0.04, 0.81),
-            "saving" => (0.85, 0.08),
-            "recomputing_indicators" => (0.93, 0.04),
-            // Preview only: the detect is already done and the catalogues are
-            // being compared, so the bar sits near the end rather than falling
-            // through to the unknown-phase 50.
-            "diffing" => (0.97, 0.03),
-            "complete" => (1.0, 0.0),
-            _ => return 50,
-        };
-        let pct = (accumulated + weight * fraction) * 100.0;
-        (pct.round() as u32).min(100)
-    }
-}
-
-impl Default for SectionDetectionProgress {
-    fn default() -> Self {
-        Self::new()
-    }
-}
-
 mod checkpoint_slot;
 pub use checkpoint_slot::{CacheUpdate, CheckpointSlot};
 
 mod handles;
 pub use handles::*;
+
+mod detection_progress;
+pub use detection_progress::*;
+
+mod engine_config;
+mod engine_load;
+mod engine_stats;
+pub use engine_stats::*;
+mod external_writes;
 
 // ============================================================================
 // Persistent Route Engine
@@ -651,6 +535,14 @@ pub struct PersistentEngine {
     /// base detection would re-derive under. The next detect retries the clear
     /// before it reads the set.
     pending_processed_clear: bool,
+    /// Counts every eviction from the processed set.
+    eviction_epoch: u64,
+    /// Each ride evicted from the processed set, with the epoch of its latest
+    /// eviction, whether or not it was processed then.
+    evicted_at: HashMap<String, u64>,
+    /// `eviction_epoch` when the running detection spawned, until the run's
+    /// processed ids are saved.
+    run_eviction_mark: Option<u64>,
 
     /// Dirty tracking
     pub(crate) groups_dirty: bool,
@@ -670,6 +562,9 @@ pub struct PersistentEngine {
     /// The route word the in-memory groups' shown names were composed in.
     pub(crate) route_names_word: String,
     sections_dirty: bool,
+    /// What the detect the catalogue owes came with, for the ledger rows it
+    /// writes. `None` reads as an arrival.
+    pub(crate) owed_batch: Option<sections::changes::ChangeBatch>,
 
     /// Configuration
     pub(crate) match_config: MatchConfig,
@@ -698,7 +593,9 @@ pub struct PersistentEngine {
     /// read the file speaks for whatever the file said, and a handler that
     /// wrote before the app launched has its rows in that read already.
     seen_external_write_token: u64,
-    pass_recount: Option<std::thread::JoinHandle<sections::pass_rule::PassRecountReport>>,
+    /// The pass recount and the registry re-cut an open started, on one
+    /// thread so the re-cut reads the rows the recount settled.
+    section_repairs: Option<std::thread::JoinHandle<sections::pass_rule::SectionRepairs>>,
     /// The install number the open in progress is about to take. Work the
     /// load starts belongs to that engine, which is not installed yet, so it
     /// compares against this and not the counter. `None` for an engine no
@@ -1107,19 +1004,23 @@ impl PersistentEngine {
             evidence_row_current: false,
             evidence_cache_decodes: 0,
             pending_processed_clear: false,
+            eviction_epoch: 0,
+            evicted_at: HashMap::new(),
+            run_eviction_mark: None,
             groups_dirty: false,
             groups_dirty_epoch: 0,
             moved_tracks: HashMap::new(),
             group_generation: 0,
             route_names_word: String::new(),
             sections_dirty: false,
+            owed_batch: None,
             match_config: MatchConfig::default(),
             section_config: SectionConfig::default(),
             heatmap_tiles_path: None,
             perf_cache: LruCache::new(PERF_CACHE_ENTRIES),
             perf_computations: 0,
             seen_external_write_token: 0,
-            pass_recount: None,
+            section_repairs: None,
             install_on_open: None,
             live_undo: Default::default(),
         };
@@ -1159,6 +1060,13 @@ impl PersistentEngine {
         schema::template::MIGRATION_PASSES.with(std::cell::Cell::get)
     }
 
+    /// Times this thread parsed the migration scripts for their tables.
+    #[cfg(any(test, feature = "synthetic"))]
+    #[doc(hidden)]
+    pub fn script_parses_run() -> usize {
+        schema::template::SCRIPT_PARSES.with(std::cell::Cell::get)
+    }
+
     /// Create an in-memory database (for testing).
     pub fn in_memory() -> SqlResult<Self> {
         Self::new(MEMORY_DB_PATH)
@@ -1181,570 +1089,6 @@ impl PersistentEngine {
         Ok(self.db_path.clone())
     }
 
-    /// The token the file carries, or zero when no handler has written one.
-    ///
-    /// Read off the engine's own connection, so it sees whatever another
-    /// process has already committed.
-    pub fn external_write_token(&self) -> u64 {
-        self.get_setting(crate::persistence::settings::settings_keys::EXTERNAL_WRITE_TOKEN)
-            .ok()
-            .flatten()
-            .and_then(|value| value.parse().ok())
-            .unwrap_or(0)
-    }
-
-    /// Say that this process wrote rows another engine may be holding stale
-    /// copies of.
-    ///
-    /// One statement, so two handlers cannot lose each other's bump. The
-    /// `INSERT` seeds the row at one on an install that has never had a push,
-    /// which is every install before this ships.
-    pub fn note_external_write(&mut self) -> SqlResult<()> {
-        let bumped: String = self.db.query_row(
-            "INSERT INTO settings (key, value, updated_at) VALUES (?, '1', strftime('%s', 'now'))
-             ON CONFLICT(key) DO UPDATE SET
-                value = CAST(CAST(value AS INTEGER) + 1 AS TEXT),
-                updated_at = excluded.updated_at
-             RETURNING value",
-            rusqlite::params![crate::persistence::settings::settings_keys::EXTERNAL_WRITE_TOKEN],
-            |row| row.get(0),
-        )?;
-        // This engine's own write, so its tiers already carry the rows and it
-        // owes itself no reload. On Android the handler runs in the app's
-        // process against this very engine, and without this every push would
-        // cost the foreground a reload for rows it had already taken. Only
-        // when the bump landed directly on what was seen: any other value
-        // means another process wrote in between, and its rows are still owed.
-        if bumped.parse::<u64>().ok() == self.seen_external_write_token.checked_add(1) {
-            self.seen_external_write_token += 1;
-        }
-        Ok(())
-    }
-
-    /// Record one native push run, and trim the table to the newest
-    /// [`crate::push::runs::KEPT`], keeping each ride's newest posted row
-    /// while the ride is news.
-    ///
-    /// The insert and the trim are one statement pair rather than a trigger:
-    /// a trigger on insert fires again on its own delete, and the table is
-    /// written by a push handler whose whole budget is a few seconds.
-    ///
-    /// `posted` is the title and body the run put in the tray, and `None` for a
-    /// run that put nothing there. `times` is when the run started and how
-    /// long each of its phases took.
-    pub fn record_push_run(
-        &mut self,
-        activity_id: &str,
-        outcome: &str,
-        detail: Option<&str>,
-        posted: Option<(&str, &str)>,
-        times: &crate::push::runs::RunTimes,
-    ) -> SqlResult<()> {
-        self.record_push_run_claimed(activity_id, outcome, detail, posted, None, times)
-    }
-
-    /// [`Self::record_push_run`] with the claim the run's entry makes, written
-    /// in the same transaction so a run is never recorded without the claim
-    /// it settled, nor a claim without its run.
-    pub fn record_push_run_claimed(
-        &mut self,
-        activity_id: &str,
-        outcome: &str,
-        detail: Option<&str>,
-        posted: Option<(&str, &str)>,
-        claim: Option<(
-            &crate::push::claims::Settled<'_>,
-            &crate::push::claims::Claim,
-        )>,
-        times: &crate::push::runs::RunTimes,
-    ) -> SqlResult<()> {
-        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        if let Some((settled, claim)) = claim {
-            crate::push::claims::write(&tx, settled, claim)?;
-        }
-        tx.execute(
-            "INSERT INTO push_runs (ts, activity_id, outcome, detail, posted_title, posted_body,
-                                    started_ms, fetch_ms, index_ms, regroup_ms, sections_ms,
-                                    ladder_ms)
-             VALUES (strftime('%s', 'now'), ?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)",
-            rusqlite::params![
-                activity_id,
-                outcome,
-                detail,
-                posted.map(|p| p.0),
-                posted.map(|p| p.1),
-                times.started_ms,
-                times.fetch_ms,
-                times.index_ms,
-                times.regroup_ms,
-                times.sections_ms,
-                times.ladder_ms,
-            ],
-        )?;
-        // The newest posted row of each ride is what its next run is compared
-        // with, so it stays for as long as the ride is news, whatever the count.
-        // Every other row goes once it is outside the newest `KEPT`. Age is read
-        // against the newest row written, as the claims trim does, so a clock
-        // that stepped back does not drop a row still in the window.
-        let news_secs = crate::push::pulled::ANNOUNCE_WITHIN.num_seconds();
-        tx.execute(
-            "DELETE FROM push_runs
-             WHERE id NOT IN (SELECT id FROM push_runs ORDER BY ts DESC, id DESC LIMIT ?1)
-               AND id NOT IN (
-                   SELECT id FROM (
-                       SELECT id, ts, ROW_NUMBER() OVER (
-                           PARTITION BY activity_id ORDER BY ts DESC, id DESC
-                       ) AS newest
-                       FROM push_runs WHERE posted_title IS NOT NULL
-                   )
-                   WHERE newest = 1
-                     AND ts >= (SELECT MAX(ts) FROM push_runs) - ?2
-               )",
-            rusqlite::params![crate::push::runs::KEPT, news_secs],
-        )?;
-        // The confirmed entry for a ride is the one the platform holds, so it
-        // leaves the table on the same window as the posted run it came from.
-        // Past that window the ride is no longer news and is not announced again.
-        tx.execute(
-            "DELETE FROM push_announced
-             WHERE first_posted_at < (SELECT MAX(ts) FROM push_runs) - ?1",
-            [news_secs],
-        )?;
-        tx.commit()
-    }
-
-    /// The outcome, title and body of the entry the platform last confirmed in
-    /// the tray for `activity_id`, or `None` when none was confirmed.
-    pub fn last_posted_push(
-        &self,
-        activity_id: &str,
-    ) -> SqlResult<Option<(String, String, String)>> {
-        use rusqlite::OptionalExtension;
-        self.db
-            .query_row(
-                "SELECT outcome, title, body FROM push_announced WHERE activity_id = ?",
-                [activity_id],
-                |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-            )
-            .optional()
-    }
-
-    /// Whether an entry was confirmed in the tray for the same ride as
-    /// `activity_id` under another id: one recorded under an intervals.icu id
-    /// the ride's row now holds, which is what a webhook that ran before a
-    /// Garmin original or a health session took its id leaves, or for another
-    /// row of the same Garmin ride, the `src-garmin-` row of its original or an
-    /// intervals.icu activity whose `external_id` names the same Garmin id. The
-    /// ride is announced once however many rows and routes it reached the
-    /// phone by.
-    pub fn ride_announced_elsewhere(&self, activity_id: &str) -> SqlResult<bool> {
-        use crate::persistence::origin::{garmin_id_named, garmin_source_key};
-        use crate::persistence::ride_sources::library_key;
-        use rusqlite::OptionalExtension;
-        let named = |id: &str| -> SqlResult<Option<i64>> {
-            let fields: Option<(Option<String>, Option<String>)> = self
-                .db
-                .query_row(
-                    "SELECT json_extract(raw, '$.source'),
-                            CAST(json_extract(raw, '$.external_id') AS TEXT)
-                     FROM activity_bodies WHERE activity_id = ?1 AND json_valid(raw)",
-                    [id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()?;
-            Ok(fields.and_then(|(source, external)| {
-                garmin_id_named(source.as_deref(), external.as_deref())
-            }))
-        };
-        let key = library_key(&self.db, activity_id)?;
-        let garmin_id = match crate::persistence::ride_sources::garmin_id_of(&self.db, &key) {
-            Some(id) => Some(id),
-            None => named(&key)?,
-        };
-        let mut rows = self
-            .db
-            .prepare("SELECT activity_id FROM push_announced WHERE activity_id <> ?1")?;
-        let announced = rows
-            .query_map([activity_id], |row| row.get::<_, String>(0))?
-            .collect::<SqlResult<Vec<_>>>()?;
-        for other in announced {
-            if library_key(&self.db, &other)? == key {
-                return Ok(true);
-            }
-            if let Some(garmin_id) = garmin_id
-                && (other == garmin_source_key(garmin_id) || named(&other)? == Some(garmin_id))
-            {
-                return Ok(true);
-            }
-        }
-        Ok(false)
-    }
-
-    /// Take whatever another process wrote since this engine last looked, and
-    /// say whether there was anything to take.
-    ///
-    /// The comparison is the whole point: a foreground that reloaded on every
-    /// resume would pay `load_sections` for nothing on the common resume, and
-    /// one that reloaded on a flag would lose a push that landed between the
-    /// read and the clear.
-    pub fn take_external_writes(&mut self) -> bool {
-        let token = self.external_write_token();
-        if token == self.seen_external_write_token {
-            return false;
-        }
-        if let Err(e) = self.reload_external_writes() {
-            log::warn!("veloqrs: [PersistentEngine] reload after an external write: {e}");
-        }
-        // Advanced whether or not every loader succeeded: a failed loader is
-        // logged and retried on the next push rather than on every resume from
-        // here to the end of the process.
-        self.seen_external_write_token = token;
-        true
-    }
-
-    /// Re-read the tiers another process can have changed, and nothing else.
-    ///
-    /// A push handler fetches a body, stores a track, writes the metrics row
-    /// and indexes the activity against the catalogue. On Android it does that
-    /// through this same engine and the tiers are consistent; on iOS the
-    /// notification service extension is a second process against the same
-    /// file, so a foreground engine that was alive throughout holds tiers that
-    /// predate every one of those rows and nothing says so.
-    ///
-    /// Deliberately not `load`. Measured on the host in a debug engine binary
-    /// against a copy of the test handset's 29.2 MB library, so read the ratios and not
-    /// the milliseconds: the
-    /// five loaders here are 23.9 ms of `load`'s 39.8 ms, of which
-    /// `load_sections` alone is 22.3 ms, and the memory saving is 0.7 MB of
-    /// 7.7, which is not the reason. The reason is that `load` is not a
-    /// read: after the loaders it checks the cutover token, reseeds and
-    /// persists two identity registries, and runs an `UPDATE` over the whole
-    /// activities table. Doing that on every push would reseed identity and
-    /// write under the engine lock for rows that did not move.
-    ///
-    /// The three settings loaders are left out for the same reason they cost
-    /// nothing: a handler writes no config, so re-reading it would only risk
-    /// overwriting a slider the athlete moved while the push was in flight.
-    ///
-    /// A loader that fails is logged and the rest still run, the way `load`
-    /// treats them, because a half-refreshed tier is nearer the truth than a
-    /// stale one. The evidence cache is restored last and only when all five
-    /// succeeded, since it is keyed on the catalogue they just replaced.
-    pub fn reload_external_writes(&mut self) -> SqlResult<()> {
-        let metadata = self.load_metadata();
-        let groups = self.load_groups_with_registry();
-        let outcomes = [
-            ("metadata", metadata),
-            ("groups", groups),
-            ("sections", self.load_sections()),
-            ("processed_activity_ids", self.load_processed_activity_ids()),
-            ("activity_metrics", self.load_activity_metrics()),
-        ];
-        let mut first_error: Option<rusqlite::Error> = None;
-        for (name, result) in outcomes {
-            if let Err(e) = result {
-                log::error!("veloqrs: [PersistentEngine] reload: {} failed: {}", name, e);
-                if first_error.is_none() {
-                    first_error = Some(e);
-                }
-            }
-        }
-        // Every read behind the ladder and the screens is computed from the
-        // tiers just replaced, so a cache kept across them answers for rows
-        // that are gone.
-        self.clear_memory_caches();
-        if first_error.is_none() {
-            self.mark_evidence_cache_unrestored();
-        }
-        match first_error {
-            Some(e) => Err(e),
-            None => Ok(()),
-        }
-    }
-
-    /// Load all metadata and groups from the database.
-    ///
-    /// Each loader runs independently: one failing (a bad row, a transient
-    /// SQLITE_BUSY) must not abort the rest, or the engine comes up with an
-    /// arbitrarily truncated view of the data. Corruption errors propagate
-    /// so the caller can quarantine the file.
-    pub fn load(&mut self) -> SqlResult<()> {
-        self.load_in_mode(EngineOpenMode::Foreground)
-    }
-
-    /// `load` for a push handler's engine. The metadata backfill and the
-    /// identity registry write are repairs the next foreground open makes, and
-    /// a push has a few seconds and no need of either.
-    pub fn load_for_push(&mut self) -> SqlResult<()> {
-        self.load_in_mode(EngineOpenMode::Push)
-    }
-
-    fn load_in_mode(&mut self, mode: EngineOpenMode) -> SqlResult<()> {
-        // A repair before the token is read, so it is this open's own write and
-        // not one another session made. It runs before the sections load, which
-        // then reads the row as user-made.
-        if mode == EngineOpenMode::Foreground
-            && let Err(e) = self.repair_drawn_sections_user_made()
-        {
-            log::warn!(
-                "veloqrs: [PersistentEngine] load: drawn-section repair failed: {}",
-                e
-            );
-        }
-        // Read before any loader: a write that lands during the load may be
-        // missed by a loader that already ran, so it must stay owed.
-        let token_before_load = self.external_write_token();
-        // Before the groups: whether they stand is a question about the rule
-        // they were made under, and the rule is what this loads.
-        let match_strictness = self.load_match_strictness_from_settings();
-        let outcomes = [
-            ("metadata", self.load_metadata()),
-            ("heatmap_hidden", self.load_heatmap_hidden()),
-            ("groups", self.load_groups()),
-            ("sections", self.load_sections()),
-            ("processed_activity_ids", self.load_processed_activity_ids()),
-            ("activity_metrics", self.load_activity_metrics()),
-            ("match_strictness", match_strictness),
-            ("section_config", self.load_section_config_from_settings()),
-        ];
-        let mut first_error: Option<rusqlite::Error> = None;
-        for (name, result) in outcomes {
-            if let Err(e) = result {
-                log::error!("veloqrs: [PersistentEngine] load: {} failed: {}", name, e);
-                if first_error.is_none() {
-                    first_error = Some(e);
-                }
-            }
-        }
-        let loaded_whole = first_error.is_none();
-        if mode == EngineOpenMode::Foreground {
-            self.refresh_section_rank_inputs();
-            // After the groups load, which numbers any route that has no
-            // number yet. A library upgraded with stored groups has no layer.
-            if let Err(e) = route_lines::ensure_current(&self.db) {
-                log::warn!("veloqrs: [PersistentEngine] route line layer: {}", e);
-            }
-            // A judgement a closed app left owed is made once the library loads.
-            self.settle_best_efforts_judgement();
-        }
-        // The tiers speak for the file as it stood before the first loader.
-        self.seen_external_write_token = token_before_load;
-        if let Some(e) = first_error
-            && is_corruption_error(&e)
-        {
-            return Err(e);
-        }
-
-        // The config is loaded before the cache's first read checks its digest.
-        if loaded_whole {
-            self.mark_evidence_cache_unrestored();
-        }
-
-        // Read the cutover token and set the pending flag. Nothing slow.
-        self.check_cutover_state();
-
-        // Prefer the persisted registry blob (exact debounce + tombstone
-        // state). Failing that, seed the identity registry from the sections
-        // just loaded so an existing install adopts its current ids as stable
-        // seeds. The evidence cache stays cold (the next detect cold-rebatches),
-        // but identity is preserved: a resync carries the seeded ids onto their
-        // surviving ground rather than re-deriving them. Must run after both
-        // `sections` and `metadata` load so it sees the managed catalogue and
-        // the activity set.
-        // A reseed off a truncated `sections` (a loader error this function
-        // deliberately continues past) stays in memory, so the next open reseeds
-        // from the whole catalogue instead of restoring the truncation.
-        if mode == EngineOpenMode::Push {
-            self.identity_unrestored = true;
-        } else {
-            self.identity_unrestored = false;
-            if !self.section_identity_restore() {
-                self.section_identity_reseed();
-                if loaded_whole {
-                    self.section_identity_persist();
-                }
-            }
-        }
-
-        // Same for routes: restore the persisted registry (mint counter +
-        // seniority), else adopt the loaded group_ids as stable seeds. Must run
-        // after `groups` load.
-        if !self.route_identity_restore() {
-            self.route_identity_reseed();
-        }
-
-        // Repair for libraries written before the activity write filled these
-        // itself. The fitness import remains authoritative.
-        let backfilled = if mode == EngineOpenMode::Foreground {
-            self.fill_activity_metadata_from_metrics(None).unwrap_or(0)
-        } else {
-            0
-        };
-        if backfilled > 0 {
-            log::info!(
-                "veloqrs: [PersistentEngine] Backfilled activity metadata for {} activities",
-                backfilled
-            );
-        }
-
-        // If activities exist but none are marked as processed (migration cleared the table),
-        // mark sections as dirty so re-detection runs with the updated algorithm.
-        if !self.activity_metadata.is_empty() && self.processed_activity_ids.is_empty() {
-            log::info!(
-                "veloqrs: [PersistentEngine] {} activities but no processed IDs - marking sections dirty for re-detection",
-                self.activity_metadata.len()
-            );
-            self.sections_dirty = true;
-        }
-
-        // Warm the named-corridor overlay so memory-only listings (which may not
-        // refresh it themselves) start correct rather than empty. One EXISTS
-        // probe when no names exist.
-        self.ensure_named_overlay();
-
-        // Once per open, after the config and sections load, and not while the
-        // cutover still owes a re-cut: that re-cut replaces the auto rows, and
-        // the recount runs on the open after it.
-        if mode == EngineOpenMode::Foreground && loaded_whole && !self.cutover_is_owed() {
-            self.recount_passes_if_stale();
-            self.recut_registry_portions_once();
-            library_check::start_if_due(&self.db, &self.db_path);
-        }
-
-        // Indicators are not populated here: the version pass runs once in
-        // `PersistentEngine::new`, and `get_activity_indicators` only reads.
-
-        Ok(())
-    }
-
-    // ========================================================================
-    // Configuration
-    // ========================================================================
-
-    /// Read-only access to the active `match_config.min_match_percentage`.
-    /// Exposed so integration tests can verify persisted strictness without
-    /// needing crate-private access to the whole `MatchConfig`.
-    #[doc(hidden)]
-    pub fn match_config_min_match_percentage(&self) -> f64 {
-        self.match_config.min_match_percentage
-    }
-
-    /// Read-only access to the active `match_config.endpoint_threshold`.
-    #[doc(hidden)]
-    pub fn match_config_endpoint_threshold(&self) -> f64 {
-        self.match_config.endpoint_threshold
-    }
-
-    /// Read-only accessors for `section_config` fields. Mirror the
-    /// MatchConfig getters above so integration tests can verify
-    /// persisted SectionConfig without crate-private access.
-    pub fn get_section_config(&self) -> SectionConfig {
-        self.section_config.clone()
-    }
-
-    #[doc(hidden)]
-    pub fn section_config_proximity_threshold(&self) -> f64 {
-        self.section_config.proximity_threshold
-    }
-    #[doc(hidden)]
-    pub fn section_config_min_section_length(&self) -> f64 {
-        self.section_config.min_section_length
-    }
-    #[doc(hidden)]
-    pub fn section_config_min_activities(&self) -> u32 {
-        self.section_config.min_activities
-    }
-
-    /// Set section configuration.
-    ///
-    /// Refused with `CutoverOwed` while the detector cutover is owed: the flip
-    /// resets the config to the defaults, so a value written now would be
-    /// reported as saved and then replaced.
-    pub fn set_section_config(
-        &mut self,
-        config: SectionConfig,
-    ) -> Result<(), sections::DetectionRefusal> {
-        // A config identical to the active one is a NO-OP. The TS init path
-        // re-sends the persisted config on every launch (GlobalDataSync applies
-        // the strictness preset whenever detectionStrictness != 60), so without
-        // this guard every launch would clear the processed set and force a full
-        // re-detect for any user who has ever moved the strictness slider. Only a
-        // GENUINE change runs the re-analysis tail below. Equality is exact, but
-        // the config round-trips through the settings table as the same f64/u32
-        // strings, so a re-sent config compares equal.
-        if config == self.section_config {
-            return Ok(());
-        }
-        if self.section_config_held() {
-            return Err(sections::DetectionRefusal::CutoverOwed);
-        }
-
-        // Persist the chosen detection params alongside MatchConfig strictness
-        // so a fresh engine load reflects the same choices without a TS
-        // round-trip. The three slider keys and the whole-config blob (which
-        // makes the TS launch re-apply a true no-op, see the
-        // SECTION_CONFIG_JSON key doc) go in one transaction, and the config
-        // is adopted only after it commits, so memory and disk never differ.
-        let blob = serde_json::to_string(&config).map_err(|e| {
-            log::warn!("veloqrs: [set_section_config] failed to serialise config blob: {e}");
-            sections::DetectionRefusal::NotSaved
-        })?;
-        let rows = [
-            (
-                settings_keys::SECTION_PROXIMITY_THRESHOLD.to_string(),
-                config.proximity_threshold.to_string(),
-            ),
-            (
-                settings_keys::SECTION_MIN_LENGTH.to_string(),
-                config.min_section_length.to_string(),
-            ),
-            (
-                settings_keys::SECTION_MIN_ACTIVITIES.to_string(),
-                config.min_activities.to_string(),
-            ),
-            (settings_keys::SECTION_CONFIG_JSON.to_string(), blob),
-        ];
-        self.set_settings(&rows).map_err(|e| {
-            log::warn!("veloqrs: [set_section_config] failed to persist config: {e}");
-            sections::DetectionRefusal::NotSaved
-        })?;
-
-        self.adopt_section_config(config);
-        Ok(())
-    }
-
-    /// Put a section config that differs from the one in force into effect,
-    /// for every path that changes it: the setter and a restored record.
-    pub(crate) fn adopt_section_config(&mut self, config: SectionConfig) {
-        self.section_config = config;
-        // A config change alters what detection would find, so the
-        // whole library must be re-analysed. The processed set is insert-only and
-        // would otherwise short-circuit the next detect on the seen activities;
-        // clearing it forces a full re-detect under the new config.
-        self.clear_processed_activity_ids();
-        self.sections_dirty = true;
-        // A config change invalidates the debounce, not the identities: the
-        // registry is rebuilt from the catalogue so ids carry, and the next fold
-        // applies the new params' answer in one step.
-        self.section_identity_reseed_decisive();
-    }
-
-    // ========================================================================
-    // Statistics
-    // ========================================================================
-
-    /// Get engine statistics.
-    pub fn stats(&self) -> Result<PersistentEngineStats, VeloqError> {
-        let mut stats = pooled_stats(&self.db)?;
-        stats.activity_count = self.activity_metadata.len() as u32;
-        stats.signature_cache_size = self.signature_cache.len() as u32;
-        stats.group_count = self.groups.len() as u32;
-        stats.section_count = self.sections.len() as u32;
-        stats.groups_dirty = self.groups_dirty;
-        stats.sections_dirty = self.sections_dirty;
-        Ok(stats)
-    }
-
     /// The routes screen read on the engine's own connection, which sees its
     /// own writes and its own `groups_dirty`. The assembly is the pooled one
     /// the export takes, so a test through here runs what production runs.
@@ -1754,93 +1098,6 @@ impl PersistentEngine {
     ) -> crate::FfiRoutesScreenData {
         routes_screen_data(&self.db, query, self.groups_dirty)
     }
-}
-
-/// Engine statistics from committed rows, and from the values published each
-/// time the write lock was let go for the two flags and the cache length that
-/// exist only in memory. The counts are the rows the engine's catalogues load
-/// from, so they equal its own while no write is in flight.
-///
-/// A count that cannot be read is an error. Zero would be a library that is
-/// empty, and the callers act on that: a restore guard, a first-run screen.
-pub(crate) fn pooled_stats(conn: &Connection) -> Result<PersistentEngineStats, VeloqError> {
-    let count = |sql: &str| -> Result<u32, VeloqError> {
-        conn.query_row(sql, [], |row| row.get(0))
-            .map_err(|e| VeloqError::database(e.to_string()))
-    };
-    let (oldest_date, newest_date): (Option<i64>, Option<i64>) = conn
-        .query_row(
-            "SELECT MIN(date), MAX(date) FROM activity_metrics",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-        .map_err(|e| VeloqError::database(e.to_string()))?;
-    Ok(PersistentEngineStats {
-        activity_count: count("SELECT COUNT(*) FROM activities")?,
-        library_count: count("SELECT COUNT(*) FROM activity_metrics")?,
-        signature_cache_size: SIGNATURE_CACHE_LEN_FOR_READERS.load(Ordering::Acquire),
-        group_count: count("SELECT COUNT(*) FROM route_groups")?,
-        section_count: count("SELECT COUNT(*) FROM sections")?,
-        groups_dirty: groups_dirty_for_readers(),
-        sections_dirty: SECTIONS_DIRTY_FOR_READERS.load(Ordering::Acquire),
-        gps_track_count: count("SELECT COUNT(*) FROM gps_tracks")?,
-        oldest_date: oldest_date.map(|v| v as f64),
-        newest_date: newest_date.map(|v| v as f64),
-        activity_window_oldest: held_window_oldest(conn),
-        sqlite_heap_bytes: memory::sqlite_heap_bytes() as f64,
-        satellite_cache_bytes: crate::basemap::store()
-            .map_or(0, |store| store.satellite_cache_bytes()) as f64,
-    })
-}
-
-/// The held window for the athlete the library is stored for. With no athlete
-/// the window is the default one, as a legacy fallback read off the stored
-/// bodies would name a library nobody has signed in to.
-fn held_window_oldest(conn: &Connection) -> String {
-    activities::pooled::activity_window_oldest(conn, &stored_athlete_id(conn))
-}
-
-/// [`held_window_oldest`] with the default window measured back from `today`.
-pub(crate) fn held_window_oldest_on(conn: &Connection, today: chrono::NaiveDate) -> String {
-    activities::pooled::activity_window_oldest_on(conn, &stored_athlete_id(conn), today)
-}
-
-/// The identity the library's census and held window are keyed by: the
-/// connected intervals.icu account, else `garmin:<account>` while Garmin is
-/// connected, else empty. Computed from the sources by `library::identity`.
-pub(crate) fn stored_athlete_id(conn: &Connection) -> String {
-    library::identity::stored_athlete_id(conn)
-}
-
-/// Statistics for the persistent engine.
-
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
-#[serde(rename_all = "camelCase")]
-pub struct PersistentEngineStats {
-    /// Activities with a mirrored GPS-backed row.
-    pub activity_count: u32,
-    /// Activities in the library, with or without GPS: what the athlete holds.
-    pub library_count: u32,
-    pub signature_cache_size: u32,
-    pub group_count: u32,
-    pub section_count: u32,
-    pub groups_dirty: bool,
-    pub sections_dirty: bool,
-    pub gps_track_count: u32,
-    /// Oldest activity date (Unix timestamp in seconds), or None if no activities
-    pub oldest_date: Option<f64>,
-    /// Newest activity date (Unix timestamp in seconds), or None if no activities
-    pub newest_date: Option<f64>,
-    /// The oldest date the athlete has asked the device to hold, as `YYYY-MM-DD`.
-    /// Unlike `oldest_date` it leaves out activities kept only because a
-    /// section or record names them.
-    pub activity_window_oldest: String,
-    /// Bytes SQLite holds on the heap across every connection in the process,
-    /// page caches included.
-    pub sqlite_heap_bytes: f64,
-    /// Bytes of satellite imagery held in memory, zero before a map has set
-    /// the tile path.
-    pub satellite_cache_bytes: f64,
 }
 
 // ============================================================================
@@ -1868,6 +1125,42 @@ pub struct PersistentEngineStats {
 pub static PERSISTENT_ENGINE: LazyLock<Mutex<Option<PersistentEngine>>> =
     LazyLock::new(|| Mutex::new(None));
 
+/// Callers blocked on `PERSISTENT_ENGINE`, counted by [`lock_engine`].
+static ENGINE_WAITERS: AtomicUsize = AtomicUsize::new(0);
+
+/// The longest a background pass waits for a queued caller to take the engine.
+const YIELD_BOUND: std::time::Duration = std::time::Duration::from_millis(100);
+
+/// The one blocking take of `PERSISTENT_ENGINE`, which counts the caller while
+/// it waits so a background pass between batches can see it and step aside.
+pub(crate) fn lock_engine() -> std::sync::LockResult<MutexGuard<'static, Option<PersistentEngine>>>
+{
+    ENGINE_WAITERS.fetch_add(1, Ordering::AcqRel);
+    let result = PERSISTENT_ENGINE.lock();
+    ENGINE_WAITERS.fetch_sub(1, Ordering::AcqRel);
+    result
+}
+
+/// [`lock_engine`] taking the data back from a poisoned lock.
+pub(crate) fn lock_engine_recover() -> MutexGuard<'static, Option<PersistentEngine>> {
+    lock_engine().unwrap_or_else(|poisoned| poisoned.into_inner())
+}
+
+/// Called by a background pass between batches with no engine lock held. A
+/// plain `yield_now` hands the lock straight back to the pass, so a caller
+/// queued on it starves for the whole run. This waits until every queued
+/// caller has taken its turn, for at most about 100 ms.
+pub(crate) fn yield_to_waiters() {
+    if ENGINE_WAITERS.load(Ordering::Acquire) == 0 {
+        std::thread::yield_now();
+        return;
+    }
+    let start = std::time::Instant::now();
+    while ENGINE_WAITERS.load(Ordering::Acquire) > 0 && start.elapsed() < YIELD_BOUND {
+        std::thread::sleep(std::time::Duration::from_micros(200));
+    }
+}
+
 /// Serialises lifecycle decisions with init, including a push that arrives
 /// while a restore has closed the engine.
 static ENGINE_LIFECYCLE: Mutex<()> = Mutex::new(());
@@ -1881,7 +1174,7 @@ pub fn close_for_restore() {
     let _lifecycle = ENGINE_LIFECYCLE.lock_recover();
     RESTORE_CLOSING.store(true, Ordering::Release);
     EPOCH_OWED.store(true, Ordering::Release);
-    let mut engine = PERSISTENT_ENGINE.lock_recover();
+    let mut engine = lock_engine_recover();
     *engine = None;
     ENGINE_INSTALL.fetch_add(1, Ordering::AcqRel);
     drop(engine);
@@ -1924,7 +1217,7 @@ pub fn engine_install() -> u64 {
 pub fn invalidate_engine_install() {
     {
         let _lifecycle = ENGINE_LIFECYCLE.lock_recover();
-        let _guard = PERSISTENT_ENGINE.lock_recover();
+        let _guard = lock_engine_recover();
         ENGINE_INSTALL.fetch_add(1, Ordering::AcqRel);
     }
     #[cfg(test)]
@@ -2024,7 +1317,7 @@ fn reload_after_poison(engine: &mut PersistentEngine) {
 /// `serial_global_state` first, so this cannot land under another test.
 #[cfg(test)]
 pub(crate) fn clear_persistent_engine() {
-    *PERSISTENT_ENGINE.lock_recover() = None;
+    *lock_engine_recover() = None;
     RESTORE_CLOSING.store(false, Ordering::Release);
     read_pool::close();
 }
@@ -2093,7 +1386,7 @@ where
     // here would disable the engine for the rest of the session. The data is
     // taken back, and the tiers the panic left ahead of SQLite are reloaded
     // once per panic, by the first caller through.
-    let mut guard = match PERSISTENT_ENGINE.lock() {
+    let mut guard = match lock_engine() {
         Ok(guard) => guard,
         Err(poisoned) => {
             let mut guard = poisoned.into_inner();
@@ -2363,6 +1656,10 @@ mod routes_screen_best_time;
 #[cfg(test)]
 #[path = "tests/nearby_routes.rs"]
 pub(crate) mod nearby_routes_tests;
+
+#[cfg(test)]
+#[path = "tests/watch_sections.rs"]
+mod watch_sections_tests;
 
 #[cfg(test)]
 #[cfg(test)]

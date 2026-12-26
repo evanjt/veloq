@@ -229,7 +229,14 @@ fn a_served_file_is_kept_exactly_and_an_absent_one_is_not_asked_again() {
 
     let first = pass(&server, &engine);
 
-    assert_eq!(first, Applied { kept: 1, absent: 1 });
+    assert_eq!(
+        first,
+        Applied {
+            kept: 1,
+            absent: 1,
+            ..Default::default()
+        }
+    );
     assert_eq!(original_of(&engine.db, "i1").unwrap(), Some(fit.clone()));
     let stored = stored_original_of(&engine.db, "i1").unwrap().unwrap();
     assert_eq!(stored.source, ORIGINAL_SOURCE.as_str());
@@ -258,11 +265,114 @@ fn a_served_file_is_kept_exactly_and_an_absent_one_is_not_asked_again() {
     });
     let second = pass(&server, &engine);
 
-    assert_eq!(second, Applied { kept: 1, absent: 0 });
+    assert_eq!(
+        second,
+        Applied {
+            kept: 1,
+            absent: 0,
+            ..Default::default()
+        }
+    );
     served.assert_calls(1);
     missing.assert_calls(1);
     again.assert_calls(1);
     assert!(originals_owed(&engine.db).unwrap().is_empty());
+}
+
+fn owed_ids(engine: &PersistentEngine) -> Vec<String> {
+    originals_owed(&engine.db)
+        .unwrap()
+        .into_iter()
+        .map(|o| o.activity_id)
+        .collect()
+}
+
+fn census_at(engine: &mut PersistentEngine, id: &str, version: &str) {
+    engine
+        .record_activity_census(
+            "a1",
+            &[crate::net::types::ActivityCensusEntry {
+                id: id.into(),
+                start_date_local: Some("2025-01-15T12:00:00".into()),
+                created: None,
+                icu_sync_date: Some(version.into()),
+                has_latlng: false,
+                has_series: false,
+            }],
+        )
+        .unwrap();
+}
+
+/// Scenario: intervals.icu refuses the newer activity's file with a 403 and
+/// serves the older one's.
+///
+/// Expected behaviour: the refusal leaves the queue, so the next pass spends no
+/// request on it and the older file is not held behind it. Try again asks for
+/// the refused one afresh.
+#[test]
+fn a_refused_file_leaves_the_queue_until_the_athlete_asks_again() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    connect_intervals(&engine, "a1");
+    add(&engine, "newer", "newer", 300);
+    add(&engine, "older", "older", 200);
+    let server = MockServer::start();
+    let refused = server.mock(|when, then| {
+        when.method(GET).path("/activity/newer/file");
+        then.status(403);
+    });
+    let served = server.mock(|when, then| {
+        when.method(GET).path("/activity/older/file");
+        then.status(200).body(fit_body());
+    });
+
+    pass(&server, &engine);
+
+    assert!(owed_ids(&engine).is_empty(), "the refusal is not owed");
+    assert_eq!(originals_owed_count(&engine.db).unwrap(), 0);
+    pass(&server, &engine);
+    refused.assert_calls(1);
+    served.assert_calls(1);
+
+    engine.release_withheld_downloads().unwrap();
+
+    assert_eq!(owed_ids(&engine), vec!["newer".to_string()]);
+}
+
+/// Scenario: one activity's file is refused, or answered with an error about
+/// that activity, over a number of passes, and then intervals.icu names the
+/// activity at a new version.
+///
+/// Expected behaviour: a refusal leaves the queue at once, an error about the
+/// activity after three asks, and a new version puts either back.
+#[test]
+fn an_answer_about_one_file_leaves_the_queue_until_its_version_moves() {
+    for (status, passes, owed) in [(403, 1, false), (400, 2, true), (400, 3, false)] {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        connect_intervals(&engine, "a1");
+        add(&engine, "r1", "r1", 300);
+        census_at(&mut engine, "r1", "v1");
+        let server = MockServer::start();
+        server.mock(|when, then| {
+            when.method(GET).path("/activity/r1/file");
+            then.status(status);
+        });
+
+        for _ in 0..passes {
+            pass(&server, &engine);
+        }
+        assert_eq!(
+            owed_ids(&engine) == vec!["r1".to_string()],
+            owed,
+            "{status} after {passes} passes"
+        );
+
+        census_at(&mut engine, "r1", "v2");
+        assert_eq!(
+            owed_ids(&engine),
+            vec!["r1".to_string()],
+            "{status} after {passes} passes, at a new version"
+        );
+    }
 }
 
 #[test]
@@ -385,6 +495,37 @@ fn a_spent_tenth_with_files_owed_asks_for_a_wake_at_the_reset() {
     assert_eq!(crate::net::resume::pending_wake(), Some(reset));
 }
 
+/// Scenario: a pass is stopped by the governor deferring its requests, the
+/// originals' tenth of the day being spent, and no 429 was among the refusals.
+///
+/// Expected behaviour: the run says the install's own day share is spent. A
+/// 429 in the same stop is the server's wait.
+#[test]
+fn a_pass_stopped_by_a_deferral_records_the_day_share_spent() {
+    use crate::net::governor::{GOVERNOR, Intent};
+    use crate::persistence::job_runs::FfiRunEnd;
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("originals_day_share_end.db");
+    let _live = GOVERNOR.live_budget();
+    let now = chrono::Utc::now();
+    for _ in 0..200 {
+        let _ = GOVERNOR.admit(Intent::OriginalFile, now);
+    }
+    let until = crate::net::resume::original_files_hold()
+        .expect("the tenth is spent")
+        .until;
+    let deferred = Refusal {
+        deferred_until: Some(until),
+        rate_limited: false,
+    };
+    assert_eq!(Stopped::Refused(deferred).end().1, FfiRunEnd::DayShareSpent);
+    let limited = Refusal {
+        rate_limited: true,
+        ..deferred
+    };
+    assert_eq!(Stopped::Refused(limited).end().1, FfiRunEnd::ServerWait);
+}
+
 /// Signs a second athlete in on the first request the governor paces. That is
 /// the first request of the first batch, so the sign-in changes while the pass
 /// is still on its first batch.
@@ -467,7 +608,8 @@ fn a_sign_in_change_mid_pass_stops_it_before_the_next_batch() {
         applied,
         Applied {
             kept: 0,
-            absent: BATCH as u32
+            absent: BATCH as u32,
+            ..Default::default()
         }
     );
     assert!(

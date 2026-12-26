@@ -91,6 +91,11 @@ export interface LibraryOnDevice {
   /** How many activities it holds, 0 when the device cannot say. */
   storedActivityCount: number;
   /**
+   * Any row of the athlete's own work is held, a plan line or a saved workout
+   * as much as an activity. It is full whatever the count says.
+   */
+  holdsAthleteData?: boolean;
+  /**
    * A database file is on disk and could not be opened to be read, so what it
    * holds is unknown and counts as full.
    */
@@ -116,7 +121,10 @@ export function accountChangeAction(
   library: LibraryOnDevice,
   incomingAthleteId: string
 ): AccountChangeAction {
-  const full = library.storedActivityCount > 0 || library.unreadable === true;
+  const full =
+    library.storedActivityCount > 0 ||
+    library.holdsAthleteData === true ||
+    library.unreadable === true;
   if (incomingAthleteId === DEMO_ATHLETE_ID) {
     return !library.demo && full ? 'confirm-then-wipe' : 'keep';
   }

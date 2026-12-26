@@ -727,10 +727,7 @@ describe('check-name-lists on the nested widget snapshot objects', () => {
   it('names a change key the Swift decode drops', () => {
     const root = copyOf((file, text) =>
       file.endsWith('WidgetSnapshotModel.swift')
-        ? text.replace(
-            '  let words: String?\n  let spoken: String?\n}',
-            '  let words: String?\n}'
-          )
+        ? text.replace('  let words: String?\n  let spoken: String?\n}', '  let words: String?\n}')
         : text
     );
     const result = run(root);

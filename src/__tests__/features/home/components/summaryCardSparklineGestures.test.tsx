@@ -353,21 +353,27 @@ describe('summaryCardFitnessLanes', () => {
         });
         // The overlay's box is its wrapper's, which the card gives its caption line and the lane.
         const overlay = view.getByTestId('summary-card-fatigue-axis');
-        const box = StyleSheet.flatten<{ height: number }>(overlay.parent!.props.style);
+        // The overlay's parent can be a mocked wrapper with no height: walk up to one that has it.
+        let box: { height: number } | undefined;
+        for (let node = overlay.parent; node && !box; node = node.parent) {
+          const flat = StyleSheet.flatten<{ height?: number }>(node.props.style);
+          if (typeof flat?.height === 'number') box = { height: flat.height };
+        }
+        expect(box).toBeDefined();
         await settle(() =>
           fireEvent(overlay, 'layout', {
-            nativeEvent: { layout: { x: 0, y: 0, width: 300, height: box.height } },
+            nativeEvent: { layout: { x: 0, y: 0, width: 300, height: box!.height } },
           })
         );
         const label = (i: number) =>
           StyleSheet.flatten<{ top: number; height: number }>(
             view.getByTestId(`summary-card-fatigue-axis-${i}`).props.style
-          );
+          )!;
         const high = label(0);
         const low = label(1);
 
         expect(high.top).toBeGreaterThanOrEqual(0);
-        expect(low.top + low.height).toBeLessThanOrEqual(box.height);
+        expect(low.top + low.height).toBeLessThanOrEqual(box!.height);
         expect(Math.abs(low.top - high.top)).toBeGreaterThanOrEqual(high.height);
       } finally {
         Dimensions.set({ window: saved });

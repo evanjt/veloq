@@ -665,3 +665,143 @@ fn the_eftp_trend_names_the_source_of_each_of_its_two_days() {
         Some(FfiSourceKind::Intervals)
     );
 }
+
+// ----------------------------------------------------------------------------
+// Volume by day or week for every span
+// ----------------------------------------------------------------------------
+
+/// A Wednesday, so the running week holds three days and a 90-day range opens
+/// on a Thursday.
+const VOLUME_TODAY: &str = "2026-09-02";
+
+fn wall_ts(day: &str) -> i64 {
+    chrono::NaiveDate::parse_from_str(day, "%Y-%m-%d")
+        .unwrap()
+        .and_hms_opt(8, 0, 0)
+        .unwrap()
+        .and_utc()
+        .timestamp()
+}
+
+fn volume_activity(engine: &PersistentEngine, id: &str, day: &str, sport: &str, minutes: i64) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics
+             (activity_id, name, date, distance, moving_time, elapsed_time,
+              elevation_gain, sport_type, training_load)
+             VALUES (?1, 'Session', ?2, 10000, ?3, ?3, 0, ?4, 50)",
+            rusqlite::params![id, wall_ts(day), minutes * 60, sport],
+        )
+        .unwrap();
+}
+
+fn volume_span(read: &crate::FfiFitnessScreenData, days: u32) -> &crate::FfiVolumeSpan {
+    read.volume.iter().find(|span| span.days == days).unwrap()
+}
+
+fn volume_read(engine: &PersistentEngine) -> crate::FfiFitnessScreenData {
+    fitness_screen_data(engine.cold_connection(), VOLUME_TODAY, &SPANS, &windows()).unwrap()
+}
+
+// Scenario: a Sunday ride and a Monday run in a 90-day range.
+//
+// Expected behaviour: they fall in two weekly bars, each holding its own sport.
+#[test]
+fn a_sunday_and_the_monday_after_fall_in_two_weekly_bars() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    volume_activity(&engine, "a", "2026-08-23", "Ride", 60);
+    volume_activity(&engine, "b", "2026-08-24", "Run", 30);
+
+    let read = volume_read(&engine);
+    let span = volume_span(&read, 90);
+
+    let bar = |start: &str| span.bars.iter().find(|bar| bar.start_day == start).unwrap();
+    assert_eq!(bar("2026-08-17").total.count, 1);
+    assert_eq!(bar("2026-08-17").total.moving_seconds, 3600.0);
+    assert_eq!(bar("2026-08-24").total.count, 1);
+    assert_eq!(bar("2026-08-24").total.moving_seconds, 1800.0);
+    assert_eq!(span.total.count, 2);
+    assert_eq!(span.by_sport.len(), 2);
+}
+
+// Scenario: a 90-day range opens on a Thursday and the week's Tuesday holds a ride.
+//
+// Expected behaviour: the first bar is the whole week from its Monday, and holds the ride.
+#[test]
+fn a_range_of_weeks_opens_on_the_monday_of_its_first_day() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    volume_activity(&engine, "a", "2026-06-02", "Ride", 45);
+
+    let read = volume_read(&engine);
+    let span = volume_span(&read, 90);
+
+    assert_eq!(span.bars[0].start_day, "2026-06-01");
+    assert_eq!(span.bars[0].total.count, 1);
+    assert_eq!(span.bars.last().unwrap().start_day, "2026-08-31");
+}
+
+// Scenario: three whole weeks and the running one hold hours.
+//
+// Expected behaviour: the average is over the whole bars, so the running week
+// neither lifts nor drags it.
+#[test]
+fn the_average_leaves_out_the_running_week() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    volume_activity(&engine, "a", "2026-08-12", "Ride", 60);
+    volume_activity(&engine, "b", "2026-09-01", "Ride", 600);
+
+    let read = volume_read(&engine);
+    let span = volume_span(&read, 30);
+    assert!(span.bars.last().unwrap().partial);
+    assert_eq!(span.bars[0].start_day.len(), 10);
+
+    let weeks = volume_span(&read, 90);
+    let whole = weeks.bars.iter().filter(|bar| !bar.partial).count() as f64;
+    let average = weeks.average.as_ref().unwrap();
+    assert_eq!(average.bars as f64, whole);
+    assert_eq!(average.moving_seconds, 3600.0 / whole);
+}
+
+// Scenario: the fitness screen is asked for the five spans.
+//
+// Expected behaviour: 7 and 30 days answer days, longer ones weeks, and the
+// range's activities are read by one statement over `activity_metrics`.
+#[test]
+fn all_five_spans_are_filled_by_one_pass_over_the_activities() {
+    use rusqlite::trace::{TraceEvent, TraceEventCodes};
+    use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
+
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    volume_activity(&engine, "a", "2026-08-30", "Ride", 60);
+    let seen = Arc::new(AtomicUsize::new(0));
+    let counter = Arc::clone(&seen);
+    engine
+        .db
+        .trace_v2(
+            TraceEventCodes::SQLITE_TRACE_STMT,
+            Some(move |event: TraceEvent<'_>| {
+                if let TraceEvent::Stmt(_, sql) = event
+                    && sql.contains("activity_metrics")
+                {
+                    counter.fetch_add(1, Ordering::SeqCst);
+                }
+            }),
+        )
+        .unwrap();
+    let today = chrono::NaiveDate::from_ymd_opt(2026, 9, 2).unwrap();
+
+    let volume =
+        crate::persistence::fitness::derivations::pooled::volume_spans(&engine.db, today, &SPANS);
+
+    assert_eq!(seen.load(Ordering::SeqCst), 1);
+    let bars: Vec<usize> = volume.iter().map(|span| span.bars.len()).collect();
+    assert_eq!(bars[0], 8);
+    assert_eq!(bars[1], 31);
+    assert!(bars[2] >= 13 && bars[4] >= 53);
+    assert_eq!(
+        volume.iter().map(|span| span.days).collect::<Vec<_>>(),
+        SPANS
+    );
+}

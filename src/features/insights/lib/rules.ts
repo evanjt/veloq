@@ -10,12 +10,7 @@ import {
 import { TIME } from '@/shared/app/time';
 
 export type GateReason =
-  | 'hidden_category'
-  | 'recency_too_old'
-  | 'recency_too_recent'
-  | 'repetition_below_min'
-  | 'category_cap'
-  | 'surface_cap';
+  'hidden_category' | 'recency_too_old' | 'recency_too_recent' | 'category_cap' | 'surface_cap';
 
 interface GateOutcome {
   passed: boolean;
@@ -60,23 +55,6 @@ export function passesRecency(
 
   if (ageDays > maxDays) return { passed: false, reason: 'recency_too_old' };
   if (ageDays < minDays) return { passed: false, reason: 'recency_too_recent' };
-  return { passed: true };
-}
-
-/**
- * G3 - repetition floor. Trend-type insights require enough lifetime efforts
- * for the trend to be real signal (Lally 2010). Other categories pass through.
- */
-export function passesRepetition(
-  insight: Insight,
-  cfg: InsightsConfig = INSIGHTS_CONFIG
-): GateOutcome {
-  const count = insight.meta?.repetitionCount;
-  if (count == null) return { passed: true }; // category doesn't carry repetition → skip
-
-  const min = repetitionMinFor(insight.category, cfg);
-  if (min == null) return { passed: true };
-  if (count < min) return { passed: false, reason: 'repetition_below_min' };
   return { passed: true };
 }
 
@@ -282,19 +260,6 @@ export function applyMixAndCap(
 // ---------------------------------------------------------------------------
 // Helpers
 // ---------------------------------------------------------------------------
-
-function repetitionMinFor(category: InsightCategory, cfg: InsightsConfig): number | null {
-  switch (category) {
-    // The engine returns a section trend only from six traversals, so no floor
-    // here could bind.
-    case 'efficiency_trend':
-      return cfg.repetition.efficiency_trend_min;
-    case 'stale_pr':
-      return cfg.repetition.stale_pr_min_lifetime;
-    default:
-      return null;
-  }
-}
 
 type InsightsEmptyState =
   { kind: 'insights' } | { kind: 'hidden'; count: number } | { kind: 'training' };

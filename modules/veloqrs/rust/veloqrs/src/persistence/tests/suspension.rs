@@ -16,8 +16,8 @@ use std::time::{Duration, Instant};
 use rusqlite::Connection;
 
 use super::{
-    begin_write, entered_background, is_suspended, prepare_for_suspension, resume_after_suspension,
-    release_wake, resume_for_wake, stop_unless_held, write_or_defer,
+    begin_write, entered_background, is_suspended, prepare_for_suspension, release_wake,
+    resume_after_suspension, resume_for_wake, stop_unless_held, write_or_defer,
 };
 use crate::error::{VeloqError, with_engine};
 use crate::persistence::sections::conditioning::detection_suspended;

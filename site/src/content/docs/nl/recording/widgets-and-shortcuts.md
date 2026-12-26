@@ -3,7 +3,7 @@ title: Widgets en snelkoppelingen
 description: De widgets op het beginscherm, hoe vers ze zijn en de manieren om Veloq klaar om op te nemen te openen van buiten de app.
 sidebar:
   order: 6
-translatedFrom: 539ddbd3a1ae5413ca6b2f95d7c03b2e44481187
+translatedFrom: 2559180ae8b7f2aecb786108e1c7fe9743e37e89
 claims:
   - says: Every one-tap way into recording opens the record screen idle, so a tap in a pocket does not start a recording.
     proof: src/features/recording/lib/armCountdown.ts
@@ -25,12 +25,26 @@ Veloq heeft vier widgets voor het beginscherm en een paar manieren om de app kla
 
 ## De widgets
 
-- **Samenvatting**: een hoofdcijfer, een sparkline en ondersteunende cijfers. Vanaf middelgroot heeft hij een opnameknop.
+- **Samenvatting**: een hoofdcijfer, hoe het veranderde over de dagen van de grafiek, en een grafiek van alleen het hoofdcijfer met zijn twee grenzen erbij. Grotere formaten voegen vorm, je ondersteunende cijfers en een opnameknop toe. Zie hieronder.
 - **Laatste activiteit**: de laatste activiteit, hoe hij zich op zijn route verhield en eventuele records.
 - **Inzichten**: je beste inzichten, en jij kiest welke soorten.
 - **Kracht**: een lichaamsdiagram van de laatste dertig dagen.
 
-Op Android kan elke widget van grootte veranderen, en Samenvatting en Inzichten hebben een instelscherm waar je tot vier ondersteunende cijfers kiest. Op een iPhone staan widgets alleen op het beginscherm, niet op het vergrendelscherm. De cijfers, of de soorten inzichten, kiezen vraagt iOS 17, en een oudere iPhone toont een vaste set.
+Op Android kan elke widget van grootte veranderen, en Samenvatting en Inzichten hebben een instelscherm waar je tot vier ondersteunende cijfers kiest. Het instelscherm van Samenvatting heeft ook de keuze voor de vermoeidheidslijn. Op een iPhone staan widgets alleen op het beginscherm, niet op het vergrendelscherm. De cijfers, of de soorten inzichten, kiezen vraagt iOS 17, en een oudere iPhone toont een vaste set.
+
+### Wat Samenvatting toont
+
+Elk formaat leest in dezelfde volgorde: de naam, één groot getal, de verandering in woorden, dan de grafiek.
+
+- **Klein**: het hoofdcijfer en zijn verandering, zoals "+6" boven "30 dagen", dan een grafiek van het hoofdcijfer. Waar het vak breed genoeg is, staan vorm en zijn zone naast het hoofdcijfer.
+- **Middel**: links het hoofdcijfer, zijn verandering en zijn grafiek. Rechts staan het getal van vermoeidheid, vorm met zijn zone en je ondersteunende cijfers. Lage vakken en grote tekst laten de laatste cijfers het eerst vallen.
+- **Groot**: hetzelfde, met zes weken vorm over zijn zones. Vanaf 300 dp hoog krijgt ook vermoeidheid een grafiek onder het hoofdcijfer.
+
+De verandering beslaat de dagen die de grafiek toont, en het bijschrift zegt hoeveel. Met minder geschiedenis noemt het het echte aantal dagen.
+
+De grafiek tekent alleen het hoofdcijfer. De lijn van vermoeidheid staat standaard uit, dus die deelt de grafiek niet meer. Zet hem aan met **Vermoeidheidslijn tonen** in de instellingen van de samenvattingskaart in de app, of met de keuze op het eigen instelscherm van de widget op Android en in zijn bewerkscherm op de iPhone. Vermoeidheid krijgt dan een eigen grafiek, met zijn naam, getal en grenzen. Op een kleine of middelgrote widget neemt die ruimte van de laatste ondersteunende cijfers. Is het vak te klein voor beide, dan blijft vermoeidheid een getal.
+
+De schaal van de grafiek begint niet bij nul. Hij loopt van de laagste tot de hoogste waarde van de getoonde dagen, naar buiten afgerond, en is nooit smaller dan 10 punten. Beide grenzen staan erbij, en onder de lijn zit geen vulling. Een rustige maand kan er daardoor steil uitzien, dus lees de grenzen en de verandering in woorden. <!-- figure: LOAD_PLOT_SPAN in home/lib/plotScale.ts -->
 
 Widgets verversen na elke synchronisatie. Android ververst ze ook elke zes uur als het netwerk en batterij over heeft, en waar je de Garmin-controle op de achtergrond hebt aangezet draait die eerst in dezelfde ronde. Een iPhone herlaadt ongeveer elke vier uur, maar iOS bepaalt wanneer. Na een dag zonder verversing wordt de leeftijdsregel op beide oranje. Uitgelogd of in de demo toont een widget voorbeeldcijfers, gemarkeerd als demo.
 

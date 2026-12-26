@@ -42,8 +42,6 @@ export interface ApiWellness {
   ctl?: number | undefined;
   atl?: number | undefined;
   rampRate?: number | undefined;
-  ctlLoad: number;
-  atlLoad: number;
   sportInfo: {
     type: string;
     eftp: number;

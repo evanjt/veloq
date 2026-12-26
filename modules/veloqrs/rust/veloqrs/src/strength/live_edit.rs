@@ -121,9 +121,12 @@ pub enum StartFrom {
 /// seconds, which the plan holds apart from the text. The text is read alone.
 /// The length is the rest of a line with no text, and the hold of a timed
 /// exercise named with no sets; for any other line it is ignored.
-#[derive(Debug, Clone, PartialEq)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+#[uniffi(name = "FfiPlanStep")]
 pub struct PlanStep {
     pub text: String,
+    /// Unit: second.
     pub seconds: Option<f64>,
 }
 
@@ -684,6 +687,25 @@ impl StrengthSession {
             .find(|p| undone(p))
             .or_else(|| order.iter().find(|p| undone(p)))
             .copied()
+    }
+
+    /// After a tick in a group, a member's set of the same round that is still to do: a round is
+    /// not over while a member has skipped it, so it is finished before the next round starts.
+    pub(crate) fn round_mate_undone(&self, exercise: u32, set: u32) -> Option<(u32, u32)> {
+        let group = self.exercises.get(exercise as usize)?.group_no?;
+        let here = exercise as usize;
+        let members =
+            || (0..self.exercises.len()).filter(|&m| self.exercises[m].group_no == Some(group));
+        members()
+            .filter(|&m| m > here)
+            .chain(members().filter(|&m| m < here))
+            .find(|&m| {
+                self.exercises[m]
+                    .sets
+                    .get(set as usize)
+                    .is_some_and(|s| !s.done)
+            })
+            .map(|m| (m as u32, set))
     }
 
     /// Every set in the order the workout is done: an exercise's sets in turn,
@@ -1271,7 +1293,9 @@ impl StrengthSession {
         }
         row.done = true;
         row.done_at = Some(now);
-        let next = self.position_after(exercise, set);
+        let next = self
+            .round_mate_undone(exercise, set)
+            .or_else(|| self.position_after(exercise, set));
         self.put_position(next);
         if next.is_some_and(|(next_exercise, _)| !self.round_goes_on(exercise, next_exercise)) {
             self.rest_started_at = Some(now);

@@ -17,15 +17,10 @@ export { launchIdentityAction, completeLaunchIdentity } from './lib/launchIdenti
 
 export { confirmAccountChange, getLibraryId } from './lib/accountChange';
 
-export { recordGrantedScope } from './lib/grantedScope';
+export { recordGrantedScope, scopeRequest } from './lib/grantedScope';
+export type { ScopeNeed } from './lib/scopes';
 
-export {
-  endSession,
-  SessionEndError,
-  type SessionEndStage,
-} from './lib/signOut';
-
-export { replaceApiKey, busyTime } from './lib/replaceApiKey';
+export { endSession, SessionEndError, type SessionEndStage } from './lib/signOut';
 
 export { demoEntryAction } from './lib/storedActivityCount';
 

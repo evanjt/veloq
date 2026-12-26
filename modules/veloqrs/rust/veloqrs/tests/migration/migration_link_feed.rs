@@ -90,8 +90,19 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
         // of the five days' intervals.icu HRV, which changes those days.
         // Storing where each section begins, which the release did not,
         // marks every section. The route line layer is redrawn at the
-        // current layer version, which marks the routes domain. Nothing else
-        // is marked.
+        // current layer version, which marks the routes domain. Reading each
+        // received calendar event into its typed columns marks every event.
+        // Nothing else is marked.
+        let calendar: Vec<(String, String)> = {
+            let mut stmt = conn
+                .prepare("SELECT event_id FROM calendar_event_bodies ORDER BY event_id")
+                .unwrap();
+            stmt.query_map([], |row| Ok(("calendar".to_string(), row.get(0)?)))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect()
+        };
+        let held_events = !calendar.is_empty();
         let marks: Vec<(String, String)> = conn
             .prepare("SELECT domain, item FROM link_marks ORDER BY domain, item")
             .unwrap()
@@ -101,6 +112,12 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
             .collect();
         let expected: Vec<(String, String)> = [("activities".to_string(), String::new())]
             .into_iter()
+            .chain(
+                (!calendar.is_empty())
+                    .then(|| ("calendar".to_string(), String::new()))
+                    .into_iter()
+                    .chain(calendar),
+            )
             .chain([("routes".to_string(), String::new())])
             .chain([("sections".to_string(), String::new())])
             .chain(sections)
@@ -144,19 +161,18 @@ fn every_released_library_keeps_its_rows_and_opens_with_a_feed_that_marks_the_fi
         assert!(!changes.reset, "{}", release.name);
         assert_eq!(changes.revision, 1, "{}", release.name);
         let marked: Vec<Domain> = changes.domains.iter().map(|d| d.domain).collect();
-        assert_eq!(
-            marked,
-            vec![
-                Domain::Activities,
-                Domain::Sections,
-                Domain::Routes,
-                Domain::Wellness,
-                Domain::Strength,
-                Domain::Settings
-            ],
-            "{}",
-            release.name
-        );
+        let mut expected = vec![
+            Domain::Activities,
+            Domain::Sections,
+            Domain::Routes,
+            Domain::Wellness,
+            Domain::Strength,
+        ];
+        if held_events {
+            expected.push(Domain::Calendar);
+        }
+        expected.push(Domain::Settings);
+        assert_eq!(marked, expected, "{}", release.name);
         assert_eq!(
             changes.domains[2].items,
             vec!["probe-route".to_string()],

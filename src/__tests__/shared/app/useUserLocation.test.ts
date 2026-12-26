@@ -19,6 +19,7 @@ import {
   LOCATION_TTL_MS,
   fixIsStale,
   forgetCachedLocation,
+  readHeldPosition,
   useUserLocation,
 } from '@/shared/app/useUserLocation';
 
@@ -275,5 +276,37 @@ describe('a held position after it expires or its permission goes', () => {
       { cancelable: true, onDismiss: undefined }
     );
     alert.mockRestore();
+  });
+});
+
+describe('the position held for a reader that may not ask', () => {
+  const now = 2_000_000_000_000;
+
+  // (case, grant, the OS last-known fix, what is read)
+  it.each([
+    [
+      'allowed, a fix inside the window',
+      'granted',
+      fixAt(-33.9, 151.2, now - 1),
+      { lat: -33.9, lng: 151.2 },
+    ],
+    [
+      'allowed, the last fix older than the window',
+      'granted',
+      fixAt(-33.9, 151.2, now - LOCATION_TTL_MS),
+      null,
+    ],
+    ['allowed, no fix held', 'granted', null, null],
+    ['never answered', 'undetermined', fixAt(-33.9, 151.2, now - 1), null],
+    ['refused', 'denied', fixAt(-33.9, 151.2, now - 1), null],
+  ])('%s', async (_case, status, last, expected) => {
+    jest.spyOn(Date, 'now').mockReturnValue(now);
+    (Location.getForegroundPermissionsAsync as jest.Mock).mockResolvedValue({ status });
+    (Location.getLastKnownPositionAsync as jest.Mock).mockResolvedValue(last);
+
+    expect(await readHeldPosition()).toEqual(expected);
+    expect(Location.requestForegroundPermissionsAsync).not.toHaveBeenCalled();
+    expect(Location.getCurrentPositionAsync).not.toHaveBeenCalled();
+    jest.spyOn(Date, 'now').mockRestore();
   });
 });

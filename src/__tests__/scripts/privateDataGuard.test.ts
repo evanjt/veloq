@@ -186,6 +186,38 @@ describe('the stdin mode', () => {
       expect(guard(repo(), ['--stdin'], `${path}\n`)).toBe(0);
     }
   );
+
+  // A SQLite library is whole in one file. Its sidecars and the copies the
+  // engine quarantines hold the same pages, so each is refused by its name.
+  it.each([
+    'library.veloqdb',
+    'library.veloqdb-wal',
+    'nested/routes.db-wal',
+    'routes.db-shm',
+    'routes.db-journal',
+    'routes.db.corrupt-1',
+    'routes.db.corrupt-1-wal',
+    'backup.sealed',
+    'export.veloq',
+  ])('refuses the database or sealed file %s', (path) => {
+    expect(guard(repo(), ['--stdin'], `${path}\n`)).toBe(1);
+  });
+
+  // The sealed-format test vectors are tracked by path, so they stay allowed.
+  it.each([
+    'modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/v1/archive.sealed',
+    'modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/pack-v1/pack.sealed',
+  ])('passes the tracked sealed fixture %s by path', (path) => {
+    expect(guard(repo(), ['--stdin'], `${path}\n`)).toBe(0);
+  });
+
+  it('passes a tracked sealed fixture in the whole-tree mode', () => {
+    const root = repo([
+      'src/app.ts',
+      'modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/v1/archive.sealed',
+    ]);
+    expect(guard(root, ['--all'])).toBe(0);
+  });
 });
 
 // The header is assembled rather than written out, so this file carries none

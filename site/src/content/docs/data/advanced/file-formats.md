@@ -17,7 +17,7 @@ claims:
   - says: A single GPX file is GPX 1.1 with latitude and longitude to six places, and the start time only in the metadata.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#generate_gpx
   - says: A single FIT file is the original with only the messages that describe the activity, and the serial number and sensor numbers blanked, unless the home trim cut the track, and then it is rebuilt from what is stored.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#kept_fit_original
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#kept_fit_original_with_source
   - says: The export sheet's FIT line says whether the file is the kept original or one rebuilt from stored rows, and a kept original holds no edits made in Veloq.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#fit_source_of
   - says: A FIT course made from a route or a section holds a Start and a Finish point.

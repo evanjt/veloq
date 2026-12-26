@@ -39,6 +39,7 @@ PROJECTS=(
   :veloq-discovery
   :veloq-watch
   :veloq-app-lock
+  :veloq-usb-watch
 )
 
 # The shipped variant's source set is the one analysed.

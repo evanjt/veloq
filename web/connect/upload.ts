@@ -401,6 +401,8 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
   };
   host.hold({
     stop: () => {
+      // A second stop must not ask the phone again.
+      if (cancelled) return;
       cancelled = true;
       control.abort();
       // Before the phone has given the import an id there is nothing to discard yet.
@@ -529,6 +531,8 @@ export async function importArchive(host: ImportHost, file: File): Promise<void>
             const job = await asking.ask('import.status', { importId: id });
             if (drawn) show({ job });
             if (!passing.includes(job.state)) return job;
+            // The page showed cancelled while the phone was away: the stop is owed, not awaited.
+            if (released) throw new Error('stopped while the phone was away');
             await new Promise((resolve) => setTimeout(resolve, STATUS_POLL_MS));
           }
         };

@@ -1,6 +1,7 @@
 import React, { useCallback, useMemo, useState } from 'react';
+import { useMotion } from '@/shared/ui/reduceMotion';
 import { View, StyleSheet } from 'react-native';
-import Animated, { FadeIn, LinearTransition } from 'react-native-reanimated';
+import Animated, { LinearTransition } from 'react-native-reanimated';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -83,6 +84,7 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
 }) {
   const { isDark } = useTheme();
   const { t } = useTranslation();
+  const panelMotion = useMotion('panel');
   // The trend's sport, which is what the row was ranked under. Read
   // unfiltered, the accordion opened on every sport's efforts.
   const { records, bests, isLoading, sectionError, retrySection, streamsError, refetchStreams } =
@@ -191,7 +193,7 @@ const SectionAccordionItem = React.memo(function SectionAccordionItem({
         </PressTarget>
 
         {expanded ? (
-          <Animated.View entering={FadeIn} style={styles.expandedContent}>
+          <Animated.View {...panelMotion} style={styles.expandedContent}>
             {sectionError !== undefined ? (
               <ErrorState
                 variant="inline"

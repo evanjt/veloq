@@ -3,7 +3,7 @@ title: intervals.icu
 description: Wat inloggen met intervals.icu brengt, hoe het up-to-date blijft, en OAuth tegenover een API-sleutel.
 sidebar:
   order: 2
-translatedFrom: 64ed63dc4d631da8838f784bdc9aab2a0f37df52
+translatedFrom: 1b15a343fe66e6317625e76a25c6151508f42bdf
 claims:
   - says: The intervals.icu source brings activities, wellness, fitness and form, the training calendar, and profile and zones.
     proof: src/features/settings/components/SourcesList.tsx#BRINGS_NOUNS
@@ -36,8 +36,12 @@ Open de bron in je lijst **{{label sources.title}}** om van de ene naar de ander
 
 {{gallery source-detail intervals}}
 
+## Als je daar een activiteit verwijdert
+
+Een activiteit die je op intervals.icu verwijdert, is bij de volgende synchronisatie van de telefoon verdwenen, tenzij een andere bron haar ook heeft. Veloq bewaart er een geschiedenisregel voor met haar naam, sport, start, afstand en de reden dat ze verdween. De regel blijft staan nadat de activiteit weg is.
+
 ## Eraf halen
 
-Intervals.icu verwijderen laat elke activiteit en elk cijfer staan dat het bracht. Een OAuth-aanmelding wordt ook bij intervals.icu beëindigd, waardoor elke andere telefoon met hetzelfde account wordt uitgelogd. Zie [een bron verwijderen](../removing-a-source/).
+intervals.icu verwijderen laat elke activiteit en elk cijfer staan dat het bracht. Een OAuth-aanmelding wordt ook bij intervals.icu beëindigd, waardoor elke andere telefoon met hetzelfde account wordt uitgelogd. Zie [een bron verwijderen](../removing-a-source/).
 
 Voor wat een bron geeft dat de andere niet geven, zie [wat werkt zonder intervals.icu](../advanced/without-intervals-icu/).

@@ -3,7 +3,7 @@ title: Apple Health
 description: Workouts und, wenn du willst, Wellness aus Apple Health auf einem iPhone holen.
 sidebar:
   order: 4
-translatedFrom: e5ea618d47ceff88c34710ab6724b2ed0a75d191
+translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -23,7 +23,9 @@ Auf einem iPhone ist Apple Health eine eigene Quelle. Es enthält Workouts von d
 
 ## Hinzufügen
 
-Füge Apple Health über die Liste der Quellen auf deiner Kontoseite hinzu. Veloq fragt, bevor es das Telefon fragt: Versiegelte Kopien deiner Apple-Health-Daten können in den Backup-Speicher gehen, den du gewählt hast, und nichts dort ist ohne deinen Backup-Schlüssel lesbar. Dann fragt das Telefon, welche Arten von Daten geteilt werden sollen. Du kannst weniger erlauben, und Veloq liest nur, was du erlaubst.
+Füge Apple Health aus der Liste **{{label sources.title}}** auf deiner Kontoseite hinzu, mit **{{label feed.emptyLibrary.addSource}}**. Veloq fragt, bevor es das Telefon fragt: Versiegelte Kopien deiner Apple-Health-Daten können in den Backup-Speicher gehen, den du gewählt hast, und nichts dort ist ohne deinen Backup-Schlüssel lesbar. Dann fragt das Telefon, welche Arten von Daten geteilt werden sollen. Du kannst weniger erlauben, und Veloq liest nur, was du erlaubst.
+
+{{gallery sources-screen held}}
 
 ## Wellness ist ein zweiter Schalter
 

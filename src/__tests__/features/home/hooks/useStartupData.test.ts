@@ -112,7 +112,11 @@ function engineUseStartupDataSummaryFollowsWellness() {
     getSyncStatus: () => ({ state: syncState }),
     getStartupData: () => {
       reads += 1;
-      return { summaryCard: { ctl }, previewTracks: [], hasNewBestEfforts: bestsNew };
+      return {
+        summaryCard: { ctl },
+        previewTracks: [],
+        newBestEffortsDays: bestsNew ? 7 : undefined,
+      };
     },
     subscribe: (event: string, cb: Listener) => {
       const forEvent =
@@ -140,8 +144,11 @@ const SUMMARY_CARD = { currentWeek: { count: 3 } };
 
 let idle: IdleScheduler;
 
+/** Lets an engine read that is resolved already reach the hook. */
 async function flushInteractions(): Promise<void> {
-  await act(() => idle.flush());
+  await act(async () => {
+    await Promise.resolve();
+  });
 }
 
 let subscribers: (() => void)[] = [];
@@ -351,20 +358,20 @@ describe('useStartupData', () => {
 
       it('reads the trophy state again when the sync judges a new best after its one read', async () => {
         const { result } = await mount();
-        expect(result.current.data?.hasNewBestEfforts).toBe(false);
+        expect(result.current.data?.newBestEffortsDays).toBeUndefined();
 
         bestsNew = true;
         await announceUseStartupDataSummaryFollowsWellness('bodyStored', {
           kind: 'best_efforts_seen',
         });
 
-        expect(result.current.data?.hasNewBestEfforts).toBe(true);
+        expect(result.current.data?.newBestEffortsDays).toBe(7);
       });
 
       it('reads again after a visit to Best efforts, which clears the trophy state', async () => {
         bestsNew = true;
         const { result } = await mount();
-        expect(result.current.data?.hasNewBestEfforts).toBe(true);
+        expect(result.current.data?.newBestEffortsDays).toBe(7);
 
         bestsNew = false;
         await act(() => {
@@ -374,7 +381,7 @@ describe('useStartupData', () => {
           jest.runOnlyPendingTimers();
         });
 
-        expect(result.current.data?.hasNewBestEfforts).toBe(false);
+        expect(result.current.data?.newBestEffortsDays).toBeUndefined();
       });
 
       it('reads the bundle when the feed refreshes, whatever the sync is doing', async () => {
@@ -436,16 +443,14 @@ describe('useStartupData.deferredBundle', () => {
   });
 
   describe('useStartupData', () => {
-    it('makes no engine call while the feed renders', async () => {
+    it('answers the card from the mount read with no idle flush', async () => {
       const { result } = await renderHook(() => useStartupData(['a', 'b']));
-
-      expect(engineUseStartupDataDeferredBundle.getStartupData).not.toHaveBeenCalled();
-      expect(result.current.data).toBeNull();
-
       await flushInteractions();
 
       expect(engineUseStartupDataDeferredBundle.getStartupData).toHaveBeenCalledTimes(1);
+      expect(result.current.data?.summaryCardData).toEqual(SUMMARY_CARD);
       expect(result.current.data?.previewTracks.size).toBe(2);
+      expect(idle.pending()).toBe(0);
     });
 
     it('costs one call when several engine events arrive before the read runs', async () => {

@@ -72,27 +72,32 @@ jest.mock('expo-router', () =>
   require('../__shared__/moduleVariants').variants('expo-router', [
     () => ({
       ...jest.requireActual('expo-router'),
+      useFocusEffect: () => undefined,
       useIsFocused: () => true,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
     }),
     () => ({
       ...jest.requireActual('expo-router'),
+      useFocusEffect: () => undefined,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
       useIsFocused: () => true,
     }),
     () => ({
       ...jest.requireActual('expo-router'),
+      useFocusEffect: () => undefined,
       useIsFocused: () => true,
       Stack: Object.assign(() => null, { Screen: () => null }),
       router: { push: jest.fn(), navigate: jest.fn(), back: jest.fn() },
     }),
     () => ({
       ...jest.requireActual('expo-router'),
+      useFocusEffect: () => undefined,
       useIsFocused: () => mockFocused,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
     }),
     () => ({
       ...jest.requireActual('expo-router'),
+      useFocusEffect: () => undefined,
       useIsFocused: () => true,
       Stack: require('../__shared__/nativeHeaderStandIn').Stack,
       useLocalSearchParams: () => mockRouteParams,
@@ -105,6 +110,10 @@ jest.mock('@/shared/app/TopSafeAreaContext', () => ({
   useTopSafeArea: () => ({ screenEdges: [] }),
   useScreenSafeAreaEdges: () => [],
   useWindowInsets: () => ({ top: 40, bottom: 0, left: 0, right: 0 }),
+}));
+
+jest.mock('@/features/fitness/hooks/useHasFitnessSource', () => ({
+  useHasFitnessSource: () => true,
 }));
 
 jest.mock('veloqrs', () =>
@@ -709,6 +718,21 @@ describe('feedEmptyLibraryCause', () => {
     ]);
 
     expect(screen.getByText('feed.emptyLibrary.emptyBody')).toBeTruthy();
+  });
+
+  it('offers the tour on an empty feed once its own card has been answered', async () => {
+    useWhatsNewStore.setState({
+      isLoaded: true,
+      lastSeenVersion: '0.4.1',
+      tourOffer: { declines: 2, leftover: null, answers: {} },
+    });
+    await renderFeedAfterSync(SyncState.Idle, null, [
+      { kind: FfiSourceKind.Intervals, enabled: true },
+    ]);
+
+    await fireEvent.press(screen.getByText('whatsNew.tourOfferOpen'));
+    expect(useWhatsNewStore.getState().tourState?.mode).toBe('tutorial');
+    useWhatsNewStore.setState({ tourState: null });
   });
 });
 

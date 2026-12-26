@@ -3215,7 +3215,12 @@ mod paired_lift {
             end_unix: Some(start + 600),
             ..HealthSession::default()
         };
-        store_session(engine, crate::persistence::SourceKind::HealthConnect, &session).unwrap();
+        store_session(
+            engine,
+            crate::persistence::SourceKind::HealthConnect,
+            &session,
+        )
+        .unwrap();
         key_of(crate::persistence::SourceKind::HealthConnect, "hc-1")
     }
 

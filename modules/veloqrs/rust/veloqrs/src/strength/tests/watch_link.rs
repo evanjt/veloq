@@ -72,6 +72,9 @@ fn press(seq: u32, at: i64, set: u32, meaning: Meaning) -> WatchEvent {
         place: 0,
         reps: None,
         weight_kg: None,
+        src: None,
+        activity: None,
+        oldest: None,
     }
 }
 
@@ -207,11 +210,12 @@ fn a_set_ticked_on_the_phone_first_is_not_ticked_again() {
 }
 
 /// Scenario: events that must not move the session: one of an earlier
-/// session, one that arrives after a gap, and one after the workout stopped.
+/// session, one that arrives after a gap, and a second stop after the workout
+/// stopped.
 ///
 /// Expected behaviour: none changes the session. The other session's event
 /// is acknowledged by its own number, the one after a gap by the last taken,
-/// so the watch sends the missing one again, and the one after the stop is
+/// so the watch sends the missing one again, and the stop after the stop is
 /// taken.
 #[test]
 fn events_out_of_turn_change_nothing() {
@@ -250,7 +254,7 @@ fn events_out_of_turn_change_nothing() {
     let late = apply_event(
         &mut session,
         &mut at_seq(last),
-        &press(2, T0 + 30, 0, Meaning::SetEnd),
+        &press(2, T0 + 30, 0, Meaning::Stop),
     );
     assert!(late.taken && !late.changed);
     assert_eq!(session, stopped);
@@ -586,6 +590,9 @@ fn a_message_reads_as_an_event_or_none() {
             place: 0,
             reps: None,
             weight_kg: None,
+            src: None,
+            activity: None,
+            oldest: None,
         }
     );
     let decimals = read_message(
@@ -703,7 +710,7 @@ fn an_event_made_before_the_phones_move_is_stale() {
     let mut link = LinkState {
         last_seq: last,
         place_no: 1,
-        address_no: 1,
+        moved_no: 1,
         ..LinkState::default()
     };
     let place = place_message(&session, &link, T0 + 105);
@@ -1057,11 +1064,13 @@ fn a_set_ended_while_the_watch_holds_a_pause_is_taken() {
     assert_eq!(place_of(&session).set, Some((0, 1)));
 }
 
-/// Scenario: the phone stopped the lift, and the watch then ends a set.
+/// Scenario: the phone stopped the lift, and a set the watch ended later
+/// arrives while the lift is in review.
 ///
-/// Expected behaviour: the stop stands and the set stays undone.
+/// Expected behaviour: the set is done at the press, and the lift's end moves
+/// to it.
 #[test]
-fn a_set_ended_after_the_phone_stopped_the_lift_is_refused() {
+fn a_set_ended_after_the_phone_stopped_the_lift_is_done_and_moves_the_end() {
     let mut session = three_sets();
     session.stop(false, T0 + 10);
     let applied = apply_event(
@@ -1069,8 +1078,10 @@ fn a_set_ended_after_the_phone_stopped_the_lift_is_refused() {
         &mut at_seq(0),
         &press(1, T0 + 20, 0, Meaning::SetEnd),
     );
-    assert!(!applied.changed);
-    assert!(!session.exercises[0].sets[0].done);
+    assert!(applied.changed);
+    assert!(session.exercises[0].sets[0].done);
+    assert_eq!(session.exercises[0].sets[0].done_at, Some(T0 + 20));
+    assert_eq!(session.ended_at, Some(T0 + 20));
 }
 
 /// Scenario: the watch corrects the weight of the set done last, once, and
@@ -1228,7 +1239,7 @@ fn no_message_to_the_watch_holds_a_null() {
     link.joined(&session, &plan(&session));
     let mut sent = link.take_owed(&session, T0);
     assert_eq!(kinds(&sent), vec!["plan", "place"]);
-    assert_eq!(sent[0]["sets"][0].as_array().unwrap().len(), 10);
+    assert_eq!(sent[0]["sets"][0].as_array().unwrap().len(), 12);
     assert_eq!(sent[0]["sets"][0][3], json!(""));
     assert_eq!(sent[0]["sets"][0][8], json!(""));
     assert_eq!(sent[0]["sets"][0][9], json!([]));
@@ -1428,7 +1439,11 @@ fn a_watch_file_fills_a_superset_in_the_order_the_watch_walks_it() {
 #[test]
 fn a_set_skipped_on_the_phone_is_not_filled_from_a_later_file_set() {
     let mut session = live(vec![
-        exercise(ROW, vec![planned(8, 31.0), planned(8, 31.0), planned(8, 31.0)], 0),
+        exercise(
+            ROW,
+            vec![planned(8, 31.0), planned(8, 31.0), planned(8, 31.0)],
+            0,
+        ),
         exercise(BENCH, vec![planned(10, 42.0), planned(10, 42.0)], 0),
     ]);
     for (e, s, end) in [(0, 0, 30), (0, 1, 130), (1, 0, 230), (1, 1, 330)] {
@@ -1443,6 +1458,42 @@ fn a_set_skipped_on_the_phone_is_not_filled_from_a_later_file_set() {
     assert_eq!(filled(&session).len(), 4);
 }
 
+/// Scenario: three sets planned, the first two ticked on the phone 30 s after
+/// the watch ended them, the third skipped, and the file holds two sets.
+///
+/// Expected behaviour: the ticks are the file's two sets, late, so the
+/// skipped third set is not filled.
+#[test]
+fn late_ticks_are_still_the_file_sets_and_a_skipped_set_stays_undone() {
+    let mut session = live(vec![exercise(
+        ROW,
+        vec![planned(8, 31.0), planned(8, 31.0), planned(8, 31.0)],
+        0,
+    )]);
+    session.complete_set(0, 0, None, T0 + 60).unwrap();
+    session.complete_set(0, 1, None, T0 + 160).unwrap();
+    let file: Vec<_> = (0..2)
+        .map(|i| file_set(i, 100 * i64::from(i), 30.0))
+        .collect();
+
+    assert_eq!(fill_from_watch_file(&mut session, &file), 0);
+    assert!(!session.exercises[0].sets[2].done);
+}
+
+/// Scenario: one set planned and undone, the lift ended at T0 + 100, and the
+/// file holds a set that starts at T0 + 3600.
+///
+/// Expected behaviour: a set that starts after the lift ended is another
+/// workout's, so nothing is filled.
+#[test]
+fn a_file_set_starting_after_the_lift_ended_fills_nothing() {
+    let mut session = live(vec![exercise(ROW, vec![planned(8, 31.0)], 0)]);
+    session.ended_at = Some(T0 + 100);
+    let file = vec![file_set(0, 3600, 30.0)];
+
+    assert_eq!(fill_from_watch_file(&mut session, &file), 0);
+}
+
 /// Scenario: the same plan, the phone heard only the first set of A and the
 /// last set of B, and the file holds four sets.
 ///
@@ -1451,7 +1502,11 @@ fn a_set_skipped_on_the_phone_is_not_filled_from_a_later_file_set() {
 #[test]
 fn file_sets_between_two_heard_sets_fill_the_sets_between_them() {
     let mut session = live(vec![
-        exercise(ROW, vec![planned(8, 31.0), planned(8, 31.0), planned(8, 31.0)], 0),
+        exercise(
+            ROW,
+            vec![planned(8, 31.0), planned(8, 31.0), planned(8, 31.0)],
+            0,
+        ),
         exercise(BENCH, vec![planned(10, 42.0), planned(10, 42.0)], 0),
     ]);
     session.complete_set(0, 0, None, T0 + 30).unwrap();
@@ -1516,6 +1571,30 @@ fn a_watch_file_set_with_no_time_fills_nothing_and_keeps_its_place() {
     assert_eq!(filled(&session), vec![(0, 1, Some(T0 + 130), true)]);
 }
 
+/// Scenario: a lift finished at a set time while the watch kept recording, and
+/// its file holds a set that starts after the athlete finished.
+///
+/// Expected behaviour: the file set after the finish fills nothing, so the
+/// athlete's finished lift never gains a set from the minutes after it. One
+/// that starts before the finish still fills.
+#[test]
+fn a_file_set_that_starts_after_the_lift_finished_fills_nothing() {
+    let mut session = three_sets();
+    session.complete_set(0, 0, None, T0 + 30).unwrap();
+    session.finish("local-recording-r1", T0 + 200);
+    let file = vec![
+        file_set(0, 0, 30.0),
+        file_set(1, 100, 30.0),
+        file_set(2, 400, 30.0),
+    ];
+
+    assert_eq!(fill_from_watch_file(&mut session, &file), 1);
+    assert_eq!(
+        filled(&session),
+        vec![(0, 0, Some(T0 + 30), false), (0, 1, Some(T0 + 130), true)]
+    );
+}
+
 fn hello(text: &str) -> Hello {
     read_hello(text).unwrap().expect("a hello")
 }
@@ -1535,6 +1614,35 @@ fn connected() -> LinkFacts {
         connected_at: Some(WholeNumber(T0)),
         ..LinkFacts::default()
     }
+}
+
+/// Scenario: the link connected at `T0` and the field has not answered yet, as when a lift
+/// screen that was open all along meets a new link, which says hello first.
+///
+/// Expected behaviour: for the wait the stage is the link starting, never the field closed. Past
+/// the wait with no answer it is the field not open. An answer inside the wait settles it open.
+#[test]
+fn a_connect_not_yet_answered_reads_as_starting_until_the_wait_passes() {
+    let at = |now: i64| LinkFacts {
+        now: Some(WholeNumber(now)),
+        ..connected()
+    };
+    let none = WatchHeard::default();
+    let plan = live_plan(1);
+
+    let early = watch_status(&at(T0 + 1), &none, Some(&plan));
+    assert_eq!(early.stage, WatchStage::Starting);
+    assert_eq!(early.action, WatchAction::Nothing);
+    assert!(!early.field_open);
+
+    let late = watch_status(&at(T0 + 60), &none, Some(&plan));
+    assert_eq!(late.stage, WatchStage::FieldNotOpen);
+
+    let mut heard = WatchHeard::default();
+    heard.hello(hello(r#"{"k":"hello","v":1,"app":"0.5.0"}"#), T0 + 2);
+    let answered = watch_status(&at(T0 + 3), &heard, Some(&plan));
+    assert_eq!(answered.stage, WatchStage::PlanOnItsWay);
+    assert!(answered.field_open);
 }
 
 /// Scenario: the phone's plan is at revision 2. The field opens and says it
@@ -1710,7 +1818,8 @@ fn an_old_sets_field_hello_changes_no_lift_field_status() {
 /// open; a sections hello leaves the stage at not open and nothing heard.
 #[test]
 fn a_sections_hello_never_opens_the_lift_screen() {
-    let sections = hello(r#"{"k":"hello","v":1,"role":"sections","app":"0.5.0","id":"lift-1","rev":2}"#);
+    let sections =
+        hello(r#"{"k":"hello","v":1,"role":"sections","app":"0.5.0","id":"lift-1","rev":2}"#);
     assert!(!sections.is_lift_screen());
     assert!(!hello(r#"{"k":"hello","v":1,"role":"none","app":"0.5.0"}"#).is_lift_screen());
     assert!(hello(r#"{"k":"hello","v":1,"role":"lift","app":"0.5.0"}"#).is_lift_screen());
@@ -1972,7 +2081,10 @@ fn a_field_heard_since_the_connect_is_installed_whatever_the_read_says() {
     assert!(status.field_open);
 
     let mut heard = WatchHeard::default();
-    heard.hello(hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":2}"#), T0 + 4);
+    heard.hello(
+        hello(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":2}"#),
+        T0 + 4,
+    );
     let status = watch_status(&missing, &heard, Some(&live_plan(2)));
     assert_eq!(status.stage, WatchStage::PlanOnWatch);
     assert_eq!(status.action, WatchAction::Nothing);
@@ -2400,7 +2512,10 @@ fn a_hello_of_a_later_version_gives_the_update_stage() {
 /// Scenario: a hello of a later version owes nothing, as it names no plan.
 #[test]
 fn a_hello_of_a_later_version_is_owed_no_plan() {
-    let mut link = LinkState { plan_rev: 2, ..LinkState::default() };
+    let mut link = LinkState {
+        plan_rev: 2,
+        ..LinkState::default()
+    };
     let later = hello(r#"{"k":"hello","v":2,"app":"9.0.0","id":"lift-1","rev":1}"#);
     assert!(!link.hello_holds("lift-1", &later));
 }
@@ -2414,4 +2529,99 @@ fn a_field_without_sections_is_owed_none() {
     let new = hello(r#"{"k":"hello","v":1,"app":"1.2.0","can":["lift","sections"]}"#);
     assert!(!old.owed_sections());
     assert!(new.owed_sections());
+}
+
+/// A file set ending `start + secs` after `T0`, with the reps and weight a
+/// watch holds for it.
+fn typed_file_set(
+    order: u32,
+    start: i64,
+    secs: f64,
+    reps: Option<u16>,
+    kg: Option<f64>,
+) -> FitExerciseSet {
+    FitExerciseSet {
+        repetitions: reps,
+        weight_kg: kg,
+        ..file_set(order, start, secs)
+    }
+}
+
+/// A finished lift of `count` sets planned at 6 reps and 40 kg, done at `ends`
+/// seconds after `T0`.
+fn finished_at(ends: &[i64]) -> StrengthSession {
+    let mut session = live(vec![exercise(
+        BENCH,
+        ends.iter().map(|_| planned(6, 40.0)).collect(),
+        0,
+    )]);
+    for (set, end) in ends.iter().enumerate() {
+        session.complete_set(0, set as u32, None, T0 + end).unwrap();
+    }
+    session
+}
+
+/// Scenario: a lift saved on the watch offline, five done sets planned at 6
+/// reps, and a file whose four sets read 0, 1, 5 and 13 reps.
+///
+/// Expected behaviour: the sets those file sets end with are offered 1, 5 and
+/// 13, the set a 0-rep file set ends with is offered nothing, and the set with
+/// no file set is offered nothing. Each set keeps its own 6.
+#[test]
+fn a_watch_file_offers_its_reps_to_the_set_it_ends_with() {
+    let session = finished_at(&[40, 160, 240, 300, 500]);
+    let file = vec![
+        typed_file_set(0, 0, 43.0, Some(0), None),
+        typed_file_set(1, 50, 113.0, Some(1), None),
+        typed_file_set(2, 200, 40.0, Some(5), None),
+        typed_file_set(3, 298, 2.0, Some(13), None),
+    ];
+
+    let offers = watch_offers(&session, &file);
+
+    assert_eq!(
+        offers
+            .iter()
+            .map(|o| (o.set_order, o.reps, o.weight_kg))
+            .collect::<Vec<_>>(),
+        vec![(1, Some(1), None), (2, Some(5), None), (3, Some(13), None)]
+    );
+    assert!(session.exercises[0].sets.iter().all(|s| s.reps == Some(6)));
+}
+
+/// Scenario: one file set lasts 443 s and so spans two done sets, the
+/// athlete having pressed the phone's button between them.
+///
+/// Expected behaviour: neither set is offered the file's reps.
+#[test]
+fn a_file_set_spanning_two_done_sets_offers_to_neither() {
+    let session = finished_at(&[150, 440]);
+    let file = vec![typed_file_set(0, 0, 443.0, Some(5), Some(60.0))];
+
+    assert_eq!(watch_offers(&session, &file), vec![]);
+}
+
+/// Scenario: the athlete set a done set to 8 reps in Veloq, and the file holds
+/// 5 for it, a weight of 0 and a set it agrees with.
+///
+/// Expected behaviour: the offer is 5 beside the athlete's 8, which stays; a
+/// file value equal to the set's own, or a zero weight, is no offer.
+#[test]
+fn an_offer_sits_beside_the_athletes_own_count_and_skips_agreement() {
+    let mut session = finished_at(&[40, 160]);
+    session.exercises[0].sets[0].reps = Some(8);
+    let file = vec![
+        typed_file_set(0, 0, 43.0, Some(5), Some(0.0)),
+        typed_file_set(1, 100, 63.0, Some(6), Some(40.0)),
+    ];
+
+    assert_eq!(
+        watch_offers(&session, &file),
+        vec![WatchOffer {
+            set_order: 0,
+            reps: Some(5),
+            weight_kg: None
+        }]
+    );
+    assert_eq!(session.exercises[0].sets[0].reps, Some(8));
 }

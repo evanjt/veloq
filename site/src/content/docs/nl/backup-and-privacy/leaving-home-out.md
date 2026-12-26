@@ -3,7 +3,7 @@ title: Thuis weglaten
 description: Hoe je het begin en einde van je activiteiten, waar je woont, uit een gedeelde track houdt.
 sidebar:
   order: 6
-translatedFrom: 6cdfffe6038346915ba872637d29bf7a1771e60c
+translatedFrom: c2558ea2fa8434f3701bb0432ddbff2b3d3ccf13
 claims:
   - says: With a home set and a radius, GPX and FIT files leave out every part of each track inside a displaced circle that holds the radius around home, and only the exported copy is shortened.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
@@ -15,6 +15,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/record_backup.rs#home_as_marker
   - says: A home that was chosen and is not held trims around where each track starts and stops.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
+  - says: With no radius chosen yet, each activity file leaves out its start and end.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export/privacy.rs#UNANSWERED_RADIUS_M
 ---
 
 Een activiteit die bij je deur begint toont je deur. Deel je de track, of post je het bestand, dan is dat waar je woont.
@@ -30,6 +32,10 @@ Veloq kijkt waar de meeste van je activiteiten beginnen. Springt één plek erui
 {{walk backup-export-home}}
 
 Met **{{label settings.exportPrivacyTitle}}** aan laten GPX- en FIT-bestanden elk deel van een track binnen een cirkel rond thuis weg, waar in de activiteit het ook valt. Die cirkel is niet gecentreerd op je deur: hij is ervan weggeschoven met tussen een derde en de helft van de straal en met evenveel breder gemaakt, zodat de straal die je koos er altijd in valt en bestanden die in de loop van de tijd worden gedeeld niet vastleggen waar thuis is. De verschuiving ligt vast door een geheim dat op het apparaat wordt bewaard en verandert als je thuis verplaatst. De kaart toont deze cirkel, en het aantal ingekorte activiteiten wordt ertegen genomen, ook activiteiten die halverwege langs thuis komen. Alleen de geëxporteerde kopie wordt ingekort. Er verandert niets in je bibliotheek, en je secties en tijden worden op de volledige tracks gemeten.
+
+## Begin en einde weglaten zonder thuis
+
+De eerste keer dat je een activiteit deelt, vraagt Veloq of het begin en einde weggelaten moeten worden. Kies je dat, dan laat elk bestand de eerste en laatste 250 m van de track weg en wordt er geen thuis ingesteld. **{{label settings.exportPrivacyRowTitle}}** zegt dan dat het begin en einde worden weggelaten, en **{{label settings.exportPrivacyTitle}}** staat aan. Zet het uit om hele bestanden te delen, zonder dat er een thuis nodig is. Stel je later een thuis in, dan wordt in plaats daarvan daaromheen ingekort. Heb je nog niet gekozen, dan laat elk activiteitsbestand zijn begin en einde weg tot je dat doet, en het blad zegt dat. <!-- figure: the 250 m radius, UNANSWERED_RADIUS_M in persistence/export.rs -->
 
 ## Wat het dekt
 

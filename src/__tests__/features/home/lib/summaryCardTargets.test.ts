@@ -23,6 +23,8 @@ const base = {
   emptyState: 'none' as const,
   bundleLoading: false,
   firstReadFailed: false,
+  holdsFitness: true,
+  hasFilter: false,
 };
 
 describe('summaryCardTargets', () => {
@@ -151,6 +153,20 @@ describe('summary card phase', () => {
     expect(summaryCardPhase({ ...base, bundleLoading: true, firstReadFailed: true })).toBe(
       'hidden'
     );
+  });
+
+  /**
+   * Scenario: a library with no activities and no source that brings fitness
+   * opens the feed. A search that matches nothing is the athlete's own doing.
+   *
+   * Expected behaviour: the card is hidden so "No activities yet" comes first,
+   * and stays when fitness is held or a filter is on.
+   */
+  it('hides the card over an empty library with no fitness, unless filtered', () => {
+    const empty = { ...base, emptyState: 'empty' as const, holdsFitness: false };
+    expect(summaryCardPhase(empty)).toBe('hidden');
+    expect(summaryCardPhase({ ...empty, hasFilter: true })).toBe('card');
+    expect(summaryCardPhase({ ...empty, holdsFitness: true })).toBe('card');
   });
 
   it('hides the card while a first sync stands by, and when turned off', () => {

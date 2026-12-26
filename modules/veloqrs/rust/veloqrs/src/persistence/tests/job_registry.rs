@@ -9,7 +9,9 @@
 use crate::poison::Recover;
 use std::sync::Mutex;
 
-use super::{Counted, FfiJobGroup, FfiJobRow, FfiJobState, FfiJobWait, LiveJobs};
+use super::{
+    Counted, FfiJobGroup, FfiJobNeeds, FfiJobRow, FfiJobState, FfiJobWait, LiveJobs, OwedWork,
+};
 use crate::persistence::PersistentEngine;
 use crate::persistence::job_runs::BackgroundJob;
 use crate::persistence::screens::jobs_list_data_under;
@@ -123,8 +125,11 @@ fn the_list_puts_every_job_in_one_group_in_the_listed_order() {
         (SectionsAndRoutes, RouteGrouping),
         (SectionsAndRoutes, NewGround),
         (LibraryUpkeep, LibraryCheck),
+        (LibraryUpkeep, LibraryCopy),
+        (LibraryUpkeep, ActivityFigures),
         (LibraryUpkeep, PartRepair),
         (LibraryUpkeep, PartRederive),
+        (LibraryUpkeep, KeptFileRestore),
         (LibraryUpkeep, CollectionImport),
         (LibraryUpkeep, RecordingUpload),
         (Maps, HeatmapTiles),
@@ -155,6 +160,55 @@ fn within_a_group_a_running_job_leads_its_group() {
             .iter()
             .all(|row| row.state != FfiJobState::Running)
     );
+}
+
+/// Scenario: intervals.icu refused one activity's series, so it left the
+/// queue and the page says nothing is left to do.
+///
+/// Expected behaviour: the activity data job offers Retry failed for that
+/// series alone, and the command puts the series back in the queue. A library
+/// with nothing withheld offers no retry.
+#[test]
+fn a_withheld_series_offers_retry_failed_and_the_command_owes_it_again() {
+    use super::FfiJobControl;
+    let engine = PersistentEngine::in_memory().unwrap();
+    owe_streams(&engine, 1);
+    let offers = |engine: &PersistentEngine| {
+        row(
+            &rows(engine, &LiveJobs::resting()),
+            BackgroundJob::StreamBackfill,
+        )
+        .controls
+        .iter()
+        .any(|state| state.control == FfiJobControl::RetryFailed && state.enabled)
+    };
+    assert!(!offers(&engine), "nothing is withheld yet");
+
+    engine.withhold_stream_backfill("owed-0").unwrap();
+    let streams = row(
+        &rows(&engine, &LiveJobs::resting()),
+        BackgroundJob::StreamBackfill,
+    )
+    .owed;
+    assert_eq!(streams, 0, "the withheld series left the queue");
+    assert!(offers(&engine));
+    let elevation = row(
+        &rows(&engine, &LiveJobs::resting()),
+        BackgroundJob::ElevationBackfill,
+    )
+    .controls
+    .iter()
+    .any(|state| state.control == FfiJobControl::RetryFailed);
+    assert!(!elevation, "a button asks only for its own job");
+
+    super::controls::release_given_up(&engine.db, BackgroundJob::StreamBackfill).unwrap();
+    let streams = row(
+        &rows(&engine, &LiveJobs::resting()),
+        BackgroundJob::StreamBackfill,
+    )
+    .owed;
+    assert_eq!(streams, 1, "the series is owed again");
+    assert!(!offers(&engine));
 }
 
 #[test]
@@ -389,6 +443,265 @@ fn a_finished_run_rests_done_and_a_failed_one_rests_failed() {
     );
 }
 
+#[test]
+fn the_headline_counts_what_needs_the_athlete_what_runs_and_what_waits() {
+    use super::FfiJobPlace;
+    use crate::persistence::job_runs::{JobRun, RunOutcome, record_job_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    owe_streams(&engine, 2);
+    record_job_run(
+        &engine.db,
+        &JobRun {
+            job: BackgroundJob::TemperatureBackfill,
+            finished_at: crate::WholeNumber(1_791_000_000_000),
+            outcome: RunOutcome::Failed,
+            handled: 0,
+            added: 0,
+            changed: 0,
+            retired: 0,
+            failed: 1,
+            ended_because: None,
+            left: None,
+        },
+        None,
+    );
+    let rebuilding = LiveJobs {
+        cutover_running: true,
+        ..LiveJobs::resting()
+    };
+    let data = jobs_list_data_under(&engine.db, &rebuilding).unwrap();
+    let place = |job| row(&data.rows, job).place;
+    assert_eq!(
+        place(BackgroundJob::TemperatureBackfill),
+        FfiJobPlace::NeedsYou
+    );
+    assert_eq!(place(BackgroundJob::Cutover), FfiJobPlace::Running);
+    assert_eq!(place(BackgroundJob::Detection), FfiJobPlace::Waiting);
+    assert_eq!(place(BackgroundJob::GpxExport), FfiJobPlace::Resting);
+    let of = |wanted| data.rows.iter().filter(|row| row.place == wanted).count() as u32;
+    assert_eq!(data.headline.needs_you, 1);
+    assert_eq!(data.headline.running, 1);
+    assert_eq!(data.headline.waiting, of(FfiJobPlace::Waiting));
+    assert!(data.headline.waiting >= 1);
+}
+
+#[test]
+fn recent_runs_are_the_newest_three_that_added_changed_or_removed_something() {
+    use crate::persistence::job_runs::{JobRun, RunOutcome, record_job_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let run = |job, at: i64, added| JobRun {
+        job,
+        finished_at: crate::WholeNumber(at),
+        outcome: RunOutcome::Complete,
+        handled: 5,
+        added,
+        changed: 0,
+        retired: 0,
+        failed: 0,
+        ended_because: None,
+        left: None,
+    };
+    for (job, at, added) in [
+        (BackgroundJob::Sync, 1_791_000_001_000, 1),
+        (BackgroundJob::Detection, 1_791_000_002_000, 0),
+        (BackgroundJob::PartRepair, 1_791_000_003_000, 2),
+        (BackgroundJob::RouteGrouping, 1_791_000_004_000, 3),
+        (BackgroundJob::Backup, 1_791_000_005_000, 4),
+    ] {
+        record_job_run(&engine.db, &run(job, at, added), None);
+    }
+    let data = jobs_list_data_under(&engine.db, &LiveJobs::resting()).unwrap();
+    let jobs: Vec<BackgroundJob> = data.recent.iter().map(|entry| entry.job).collect();
+    assert_eq!(
+        jobs,
+        [
+            BackgroundJob::Backup,
+            BackgroundJob::RouteGrouping,
+            BackgroundJob::PartRepair
+        ]
+    );
+}
+
+#[test]
+fn only_a_failed_run_or_a_refused_garmin_key_needs_the_athlete() {
+    use crate::persistence::job_runs::{JobRun, RunOutcome, record_job_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let run = |job, outcome| JobRun {
+        job,
+        finished_at: crate::WholeNumber(1_791_000_000_000),
+        outcome,
+        handled: 0,
+        added: 0,
+        changed: 0,
+        retired: 0,
+        failed: 0,
+        ended_because: Some(crate::persistence::job_runs::FfiRunEnd::Stopped),
+        left: None,
+    };
+    record_job_run(
+        &engine.db,
+        &run(BackgroundJob::GpxExport, RunOutcome::Stopped),
+        None,
+    );
+    record_job_run(
+        &engine.db,
+        &run(BackgroundJob::TemperatureBackfill, RunOutcome::Failed),
+        None,
+    );
+    let rows_now = rows(&engine, &LiveJobs::resting());
+    assert_eq!(row(&rows_now, BackgroundJob::GpxExport).needs, None);
+    assert_eq!(
+        row(&rows_now, BackgroundJob::TemperatureBackfill).needs,
+        Some(FfiJobNeeds::Failed)
+    );
+    assert_eq!(row(&rows_now, BackgroundJob::PartRepair).needs, None);
+}
+
+/// Scenario: the phone wrote the record archive, so the run finished, and then
+/// a destination did not take its copy.
+///
+/// Expected behaviour: a permanent failure reads failed and names the
+/// destination at once; a failure that passes on its own reads waiting for
+/// its first three days and failed after, as the backup page tells it.
+mod backup_destinations {
+    use super::{BackgroundJob, FfiJobNeeds, FfiJobState, LiveJobs, row, rows};
+    use crate::persistence::PersistentEngine;
+    use crate::persistence::job_runs::{JobRun, RunOutcome, record_job_run};
+
+    const NOW: i64 = 1_791_000_000_000;
+    const DAY: i64 = 24 * 60 * 60 * 1000;
+
+    /// A library whose last backup wrote its archive and finished.
+    fn finished_archive() -> PersistentEngine {
+        let engine = PersistentEngine::in_memory().unwrap();
+        record_job_run(
+            &engine.db,
+            &JobRun {
+                job: BackgroundJob::Backup,
+                finished_at: crate::WholeNumber(NOW - DAY),
+                outcome: RunOutcome::Complete,
+                handled: 1,
+                added: 0,
+                changed: 1,
+                retired: 0,
+                failed: 0,
+                ended_because: None,
+                left: Some(0),
+            },
+            None,
+        );
+        engine
+    }
+
+    /// The failures row as the app has always written it.
+    fn store_failures(engine: &PersistentEngine, json: &str) {
+        crate::persistence::settings::set_settings_on(
+            &engine.db,
+            &[("__last_backup_failure".to_string(), json.to_string())],
+        )
+        .unwrap();
+    }
+
+    fn live() -> LiveJobs {
+        LiveJobs {
+            now_ms: NOW,
+            ..LiveJobs::resting()
+        }
+    }
+
+    #[test]
+    fn a_permanent_failure_at_one_destination_reads_failed_and_names_it() {
+        let engine = finished_archive();
+        store_failures(
+            &engine,
+            &format!(r#"{{"webdav":{{"kind":"auth","status":401,"at":{NOW},"since":{NOW}}}}}"#),
+        );
+        let rows = rows(&engine, &live());
+        let backup = row(&rows, BackgroundJob::Backup);
+        assert_eq!(backup.state, FfiJobState::Failed);
+        assert_eq!(backup.needs, Some(FfiJobNeeds::Failed));
+        assert_eq!(backup.failed_destinations, vec!["webdav".to_string()]);
+    }
+
+    #[test]
+    fn a_passing_failure_under_three_days_old_reads_waiting() {
+        let engine = finished_archive();
+        let since = NOW - 2 * DAY;
+        store_failures(
+            &engine,
+            &format!(
+                r#"{{"webdav":{{"kind":"transport","status":null,"at":{NOW},"since":{since}}}}}"#
+            ),
+        );
+        let rows = rows(&engine, &live());
+        let backup = row(&rows, BackgroundJob::Backup);
+        assert_eq!(backup.state, FfiJobState::Waiting);
+        assert_eq!(backup.needs, None, "one night offline is never red");
+        assert_eq!(backup.owed, 1, "one copy is still to send");
+        assert!(backup.failed_destinations.is_empty());
+    }
+
+    #[test]
+    fn a_passing_failure_three_days_old_reads_failed() {
+        let engine = finished_archive();
+        let since = NOW - 3 * DAY;
+        store_failures(
+            &engine,
+            &format!(
+                r#"{{"googleDrive":{{"kind":"server","status":503,"at":{NOW},"since":{since}}}}}"#
+            ),
+        );
+        let backup = row(&rows(&engine, &live()), BackgroundJob::Backup).clone();
+        assert_eq!(backup.state, FfiJobState::Failed);
+        assert_eq!(backup.failed_destinations, vec!["googleDrive".to_string()]);
+    }
+
+    #[test]
+    fn a_copy_owed_with_no_failure_reads_waiting_and_offline_waits_on_the_network() {
+        let engine = finished_archive();
+        crate::persistence::settings::set_settings_on(
+            &engine.db,
+            &[(
+                "__backup_owed_carriers".to_string(),
+                r#"["folder"]"#.to_string(),
+            )],
+        )
+        .unwrap();
+        let backup = row(&rows(&engine, &live()), BackgroundJob::Backup).clone();
+        assert_eq!(backup.state, FfiJobState::Waiting);
+        assert_eq!(backup.owed, 1);
+        assert_eq!(backup.waits_on, super::FfiJobWait::NextTrigger);
+        let offline = LiveJobs {
+            offline: true,
+            ..live()
+        };
+        let backup = row(&rows(&engine, &offline), BackgroundJob::Backup).clone();
+        assert_eq!(backup.waits_on, super::FfiJobWait::Network);
+    }
+
+    #[test]
+    fn an_objects_failure_names_its_destination_once() {
+        let engine = finished_archive();
+        store_failures(
+            &engine,
+            &format!(
+                r#"{{"webdav":{{"kind":"quota","status":507,"at":{NOW}}},"webdav:objects":{{"kind":"packs_held","status":null,"at":{NOW}}}}}"#
+            ),
+        );
+        let backup = row(&rows(&engine, &live()), BackgroundJob::Backup).clone();
+        assert_eq!(backup.state, FfiJobState::Failed);
+        assert_eq!(backup.failed_destinations, vec!["webdav".to_string()]);
+    }
+
+    #[test]
+    fn nothing_on_record_reads_the_finished_run() {
+        let engine = finished_archive();
+        let backup = row(&rows(&engine, &live()), BackgroundJob::Backup).clone();
+        assert_eq!(backup.state, FfiJobState::Done);
+        assert!(backup.failed_destinations.is_empty());
+    }
+}
+
 static STATEMENTS: Mutex<usize> = Mutex::new(0);
 
 fn count(_sql: &str) {
@@ -509,7 +822,7 @@ mod controls {
     }
 
     #[test]
-    fn the_original_files_download_offers_pause_and_reads_held_once_paused() {
+    fn the_original_files_download_offers_pause_and_reads_paused_once_paused() {
         let owed = owing(|o| o.originals = 3);
         let rows = rows_of(&LiveJobs::resting(), &owed, &[]);
         assert!(offered(&rows, BackgroundJob::OriginalFiles).contains(&FfiJobControl::Pause));
@@ -520,7 +833,7 @@ mod controls {
         });
         let rows = rows_of(&LiveJobs::resting(), &paused, &[]);
         let row = row_of(&rows, BackgroundJob::OriginalFiles);
-        assert_eq!(row.state, FfiJobState::Held);
+        assert_eq!(row.state, FfiJobState::Paused);
         assert_eq!(row.waits_on, FfiJobWait::Athlete);
         let controls = offered(&rows, BackgroundJob::OriginalFiles);
         assert!(controls.contains(&FfiJobControl::Resume));
@@ -928,6 +1241,64 @@ mod controls {
         );
     }
 
+    fn garmin_live(
+        phase: crate::FfiGarminPullPhase,
+        halt: Option<crate::FfiGarminHalt>,
+    ) -> LiveJobs {
+        LiveJobs {
+            garmin: Some(crate::FfiGarminPull {
+                phase,
+                resume_at: None,
+                halt,
+                stored: 0,
+                reached_month: None,
+                backfill_done: false,
+                given_up: 0,
+            }),
+            ..LiveJobs::resting()
+        }
+    }
+
+    #[test]
+    fn a_running_garmin_pull_offers_pause_and_cancel_run() {
+        let live = garmin_live(crate::FfiGarminPullPhase::Running, None);
+        let rows = rows_of(&live, &owing(|_| {}), &[]);
+        let controls = offered(&rows, BackgroundJob::GarminPull);
+        assert!(controls.contains(&FfiJobControl::Pause));
+        assert!(controls.contains(&FfiJobControl::CancelRun));
+    }
+
+    #[test]
+    fn a_paused_garmin_pull_reads_paused_and_offers_resume_alone() {
+        let live = garmin_live(crate::FfiGarminPullPhase::Idle, None);
+        let rows = rows_of(&live, &owing(|o| o.garmin_paused = true), &[]);
+        assert_eq!(
+            row_of(&rows, BackgroundJob::GarminPull).state,
+            FfiJobState::Paused
+        );
+        assert_eq!(
+            offered(&rows, BackgroundJob::GarminPull),
+            vec![FfiJobControl::Resume]
+        );
+    }
+
+    #[test]
+    fn a_refused_garmin_key_offers_its_source_page_and_no_resume() {
+        let live = garmin_live(
+            crate::FfiGarminPullPhase::Stopped,
+            Some(crate::FfiGarminHalt::KeyRejected),
+        );
+        let rows = rows_of(&live, &owing(|_| {}), &[]);
+        assert_eq!(
+            row_of(&rows, BackgroundJob::GarminPull).state,
+            FfiJobState::Held
+        );
+        assert_eq!(
+            offered(&rows, BackgroundJob::GarminPull),
+            vec![FfiJobControl::OpenSource]
+        );
+    }
+
     #[test]
     fn a_garmin_pull_offers_retry_only_while_rides_are_given_up_and_no_pass_is_paused() {
         let garmin = |phase, given_up| LiveJobs {
@@ -1288,6 +1659,36 @@ mod detail {
     }
 
     #[test]
+    fn a_jobs_page_names_the_service_it_gets_its_data_from() {
+        use crate::persistence::job_registry::FfiJobSource::{Garmin, IntervalsIcu, ThisDevice};
+
+        let engine = PersistentEngine::in_memory().unwrap();
+        let live = LiveJobs::resting();
+        let page = |job| job_detail_data_under(&engine.db, job, &live).unwrap();
+
+        let sync = page(BackgroundJob::Sync);
+        assert_eq!(sync.source, IntervalsIcu);
+        assert!(sync.brings_weather);
+
+        let temperature = page(BackgroundJob::TemperatureBackfill);
+        assert_eq!(temperature.source, ThisDevice);
+        assert!(!temperature.brings_weather);
+
+        let garmin = page(BackgroundJob::GarminPull);
+        assert_eq!(garmin.source, Garmin);
+        assert!(!garmin.brings_weather);
+
+        for job in BackgroundJob::ALL {
+            let detail = page(job);
+            assert_eq!(detail.source, crate::persistence::job_registry::source_of(job));
+            assert!(
+                !detail.brings_weather || detail.source == IntervalsIcu,
+                "{job:?} brings weather from a service that holds none"
+            );
+        }
+    }
+
+    #[test]
     fn the_library_check_page_names_each_kept_rebuild_and_what_it_lost() {
         use crate::persistence::library_rebuild::{FfiRebuildCause, RebuildFacts, record};
         use crate::persistence::sections::SalvageCounts;
@@ -1481,69 +1882,294 @@ mod passes {
         assert_eq!(row.state, FfiJobState::Running);
         assert!(row.controls.is_empty());
     }
+
+    #[test]
+    fn while_the_library_copy_runs_the_sync_detection_downloads_and_figures_wait_on_it_by_name() {
+        use BackgroundJob::*;
+        let live = LiveJobs {
+            library_copy: true,
+            ..LiveJobs::resting()
+        };
+        let mut owed = OwedWork::none();
+        owed.library_copy = true;
+        owed.detection = 2;
+        owed.elevation = 2;
+        owed.series = 2;
+        owed.originals = 2;
+        owed.activity_figures = 2;
+        for job in [
+            Sync,
+            Detection,
+            ElevationBackfill,
+            StreamBackfill,
+            OriginalFiles,
+            ActivityFigures,
+        ] {
+            let row = row_of(&live, &owed, job);
+            assert_eq!(row.state, FfiJobState::Waiting, "{}", job.token());
+            assert_eq!(
+                row.waits_on,
+                FfiJobWait::AnotherJob { job: LibraryCopy },
+                "{}",
+                job.token()
+            );
+        }
+        let copy = row_of(&live, &owed, LibraryCopy);
+        assert_eq!((copy.state, copy.owed), (FfiJobState::Running, 1));
+        assert!(copy.not_stoppable);
+        assert!(copy.controls.is_empty());
+    }
+
+    #[test]
+    fn the_figures_count_what_they_have_worked_out_of_what_they_set_out_to_and_offer_run_now() {
+        let mut owed = OwedWork::none();
+        owed.activity_figures = 690;
+        let live = LiveJobs {
+            activity_figures: Some(900),
+            ..LiveJobs::resting()
+        };
+        let running = row_of(&live, &owed, BackgroundJob::ActivityFigures);
+        assert_eq!(
+            (running.state, running.done, running.total, running.owed),
+            (FfiJobState::Running, 210, 900, 690)
+        );
+        assert!(!running.not_stoppable);
+        let resting = row_of(&LiveJobs::resting(), &owed, BackgroundJob::ActivityFigures);
+        assert_eq!(resting.state, FfiJobState::Idle);
+        assert_eq!(controls(&resting), vec![FfiJobControl::RunNow]);
+        assert!(resting.controls[0].enabled);
+        let none_owed = row_of(
+            &LiveJobs::resting(),
+            &OwedWork::none(),
+            BackgroundJob::ActivityFigures,
+        );
+        assert!(!none_owed.controls[0].enabled);
+    }
 }
 
-/// The engine's thread-spawning passes by thread name, each either a job in
-/// the registry or named here as work that is not a job, with why. A pass
-/// spawned under a name this list does not hold fails the test below, so the
-/// next job cannot start outside the registry.
-const THREAD_NAMES: &[(&str, Option<BackgroundJob>)] = &[
-    ("veloq-elev", Some(BackgroundJob::ElevationBackfill)),
-    ("veloq-upload", None), // one recording's foreground upload, inside the queue's row
-    ("veloq-upsched", Some(BackgroundJob::RecordingUpload)),
-    ("veloq-open", None),      // engine open
-    ("garmin-swap", None),     // credential swap
-    ("garmin-autoswap", None), // credential swap
-    ("veloq-dayroll", None),   // one day's figures
-    ("veloq-ridescore", None), // one ride's figures
-    ("veloq-curvefigs", None), // derived figures behind a screen
-    ("veloq-link-scan", None), // link scan of a file
-    ("veloq-wakes", None),     // timer thread
-    ("veloq-dem-seed", None),  // terrain beside the offline map
-    ("veloq-seed", Some(BackgroundJob::OfflineMap)),
-    ("veloq-scan", Some(BackgroundJob::CollectionImport)),
-    ("veloq-import", Some(BackgroundJob::CollectionImport)),
-    ("veloq-repair", Some(BackgroundJob::PartRepair)),
-    ("veloq-cond", None), // section conditioning inside detection
-    ("veloq-garmin", Some(BackgroundJob::GarminPull)),
-    ("veloq-rederive", Some(BackgroundJob::PartRederive)),
-    ("veloq-ground", Some(BackgroundJob::NewGround)),
-    ("veloq-group", None), // a grouping preview, read only
-    ("veloq-rebuild", Some(BackgroundJob::Cutover)),
-    ("veloq-gps", Some(BackgroundJob::TrackDownload)),
-    ("veloq-gps-fetch", Some(BackgroundJob::TrackDownload)),
-    ("veloq-climb", None), // derived figures behind a screen
-    ("veloq-temp", Some(BackgroundJob::TemperatureBackfill)),
-    ("veloq-backup", Some(BackgroundJob::Backup)),
-    ("veloq-export", Some(BackgroundJob::GpxExport)),
-    ("veloq-clear", None), // the athlete's wipe
-    ("veloq-du", None),    // a disk usage read
-    ("veloq-cutover", Some(BackgroundJob::Cutover)),
-    ("veloq-preview", None), // a preview, read only
-    ("veloq-record", Some(BackgroundJob::Backup)),
-    ("veloq-exp-hash", None), // a hash for the link
-    ("veloq-ckpt", Some(BackgroundJob::Detection)),
-    ("veloq-regroup", Some(BackgroundJob::RouteGrouping)),
-    ("veloq-deeptiles", Some(BackgroundJob::HeatmapTiles)),
-    ("veloq-tiles", Some(BackgroundJob::HeatmapTiles)),
-    ("veloq-tileretry", Some(BackgroundJob::HeatmapTiles)),
-    ("veloq-detect", Some(BackgroundJob::Detection)),
-    ("veloq-save", Some(BackgroundJob::Detection)),
-    ("veloq-echo", None), // detection's own helper read
-    ("veloq-libcheck", Some(BackgroundJob::LibraryCheck)),
-    ("veloq-libcheck2", Some(BackgroundJob::LibraryCheck)),
-    ("veloq-lines", None), // derived lines behind a screen
-    ("veloq-originals", Some(BackgroundJob::OriginalFiles)),
-    ("veloq-reencode", Some(BackgroundJob::OriginalFiles)),
-    ("veloq-gmn-orig", Some(BackgroundJob::OriginalFiles)),
-    ("veloq-streams", Some(BackgroundJob::StreamBackfill)),
-    ("veloq-resume", None),    // timer thread
-    ("veloq-wake-res", None),  // timer thread
-    ("veloq-ret-pairs", None), // a map read
-    ("veloq-sweep", None),     // the sweep after an activity leaves
-    ("veloq-spools", None),    // launch sweep of spools a killed process left
-    ("veloq-carry", None),     // the catalogue copy after a rebuild, owed in schema_info
+mod activity_figures {
+    //! Scenario: a library stored before its best efforts were kept, as an
+    //! update or a restore leaves it, opens.
+    //!
+    //! Expected behaviour: the figures job owes each such activity once, and
+    //! the pass that works them out records one run of what it took on.
+
+    use super::*;
+    use crate::GpsPoint;
+    use crate::persistence::job_runs::{RunOutcome, job_run_history_of};
+
+    /// Rides whose track and time stream agree, with the best efforts their
+    /// writes gave them dropped.
+    fn owe_best_efforts(engine: &mut PersistentEngine, ids: &[&str]) {
+        for id in ids {
+            let points: Vec<GpsPoint> = (0..120u32)
+                .map(|t| {
+                    GpsPoint::with_elevation(
+                        46.0,
+                        7.0 + f64::from(t) * 0.00003,
+                        100.0 + f64::from(t) * 0.5,
+                    )
+                })
+                .collect();
+            engine
+                .add_activities_batch(vec![(id.to_string(), points, "Ride".to_string())])
+                .unwrap();
+            let times: Vec<u32> = (0..120).collect();
+            engine.store_time_streams_flat(&[id.to_string()], &times, &[0]);
+        }
+        engine
+            .db
+            .execute("DELETE FROM activity_climb_bests", [])
+            .unwrap();
+    }
+
+    #[test]
+    fn three_rides_owed_best_efforts_owe_three_and_their_pass_records_one_run_of_three() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        owe_best_efforts(&mut engine, &["hill-a", "hill-b", "hill-c"]);
+        let before = rows(&engine, &LiveJobs::resting());
+        let figures = row(&before, BackgroundJob::ActivityFigures);
+        assert_eq!(figures.group, FfiJobGroup::LibraryUpkeep);
+        assert_eq!((figures.state, figures.owed), (FfiJobState::Idle, 3));
+
+        crate::persistence::climb_bests::run_pass_in(&mut engine);
+
+        let runs = job_run_history_of(&engine.db, BackgroundJob::ActivityFigures, 10).unwrap();
+        assert_eq!(runs.len(), 1);
+        let run = &runs[0];
+        assert_eq!(
+            (run.handled, run.changed, run.failed, run.outcome),
+            (3, 3, 0, RunOutcome::Complete)
+        );
+        let after = rows(&engine, &LiveJobs::resting());
+        let figures = row(&after, BackgroundJob::ActivityFigures);
+        assert_eq!((figures.state, figures.owed), (FfiJobState::Done, 0));
+    }
+}
+
+/// What a thread the engine spawns is.
+#[derive(Debug, Clone, Copy)]
+enum Thread {
+    /// A registered job's own pass.
+    Job(BackgroundJob),
+    /// Part of a registered job's work, inside that job's row.
+    HelperOf(BackgroundJob),
+    /// Waits for a moment, then starts or resumes other work.
+    Timer,
+    /// Works out something the athlete is looking at, and stores nothing.
+    Preview,
+    /// Clears what something that ended left behind.
+    Sweep,
+    /// One call its caller waits for, moved off the caller's thread.
+    Read,
+}
+
+/// The engine's thread-spawning passes by thread name. A pass spawned under a
+/// name this list does not hold fails the test below, so the next job cannot
+/// start outside the registry.
+const THREAD_NAMES: &[(&str, Thread)] = &[
+    ("veloq-elev", Thread::Job(BackgroundJob::ElevationBackfill)),
+    (
+        "veloq-upload",
+        Thread::HelperOf(BackgroundJob::RecordingUpload),
+    ),
+    ("veloq-upsched", Thread::Job(BackgroundJob::RecordingUpload)),
+    ("veloq-open", Thread::Read),
+    ("garmin-swap", Thread::Read),
+    ("garmin-autoswap", Thread::HelperOf(BackgroundJob::Sync)),
+    (
+        "veloq-dayroll",
+        Thread::HelperOf(BackgroundJob::ActivityFigures),
+    ),
+    (
+        "veloq-ridescore",
+        Thread::Job(BackgroundJob::ActivityFigures),
+    ),
+    (
+        "veloq-curvefigs",
+        Thread::Job(BackgroundJob::ActivityFigures),
+    ),
+    ("veloq-link-scan", Thread::Read),
+    ("veloq-wakes", Thread::Timer),
+    (
+        "veloq-dem-seed",
+        Thread::HelperOf(BackgroundJob::OfflineMap),
+    ),
+    ("veloq-seed", Thread::Job(BackgroundJob::OfflineMap)),
+    ("veloq-scan", Thread::Job(BackgroundJob::CollectionImport)),
+    ("veloq-import", Thread::Job(BackgroundJob::CollectionImport)),
+    ("veloq-repair", Thread::Job(BackgroundJob::PartRepair)),
+    ("veloq-cond", Thread::HelperOf(BackgroundJob::Detection)),
+    ("veloq-garmin", Thread::Job(BackgroundJob::GarminPull)),
+    ("veloq-rederive", Thread::Job(BackgroundJob::PartRederive)),
+    ("veloq-ground", Thread::Job(BackgroundJob::NewGround)),
+    ("veloq-group", Thread::Preview),
+    ("veloq-rebuild", Thread::Job(BackgroundJob::KeptFileRestore)),
+    ("veloq-gps", Thread::Job(BackgroundJob::TrackDownload)),
+    ("veloq-gps-fetch", Thread::Job(BackgroundJob::TrackDownload)),
+    ("veloq-climb", Thread::Job(BackgroundJob::ActivityFigures)),
+    (
+        "veloq-temp",
+        Thread::Job(BackgroundJob::TemperatureBackfill),
+    ),
+    ("veloq-backup", Thread::Job(BackgroundJob::Backup)),
+    ("veloq-export", Thread::Job(BackgroundJob::GpxExport)),
+    ("veloq-clear", Thread::Sweep),
+    ("veloq-du", Thread::Read),
+    ("veloq-cutover", Thread::Job(BackgroundJob::Cutover)),
+    ("veloq-preview", Thread::Preview),
+    ("veloq-record", Thread::Job(BackgroundJob::Backup)),
+    ("veloq-exp-hash", Thread::Read),
+    ("veloq-ckpt", Thread::Job(BackgroundJob::Detection)),
+    ("veloq-regroup", Thread::Job(BackgroundJob::RouteGrouping)),
+    ("veloq-deeptiles", Thread::Job(BackgroundJob::HeatmapTiles)),
+    ("veloq-tiles", Thread::Job(BackgroundJob::HeatmapTiles)),
+    ("veloq-tileretry", Thread::Job(BackgroundJob::HeatmapTiles)),
+    ("veloq-detect", Thread::Job(BackgroundJob::Detection)),
+    ("veloq-save", Thread::Job(BackgroundJob::Detection)),
+    ("veloq-echo", Thread::HelperOf(BackgroundJob::Detection)),
+    ("veloq-libcheck", Thread::Job(BackgroundJob::LibraryCheck)),
+    ("veloq-libcheck2", Thread::Job(BackgroundJob::LibraryCheck)),
+    ("veloq-lines", Thread::Job(BackgroundJob::ActivityFigures)),
+    ("veloq-originals", Thread::Job(BackgroundJob::OriginalFiles)),
+    ("veloq-reencode", Thread::Job(BackgroundJob::OriginalFiles)),
+    ("veloq-gmn-orig", Thread::Job(BackgroundJob::OriginalFiles)),
+    ("veloq-streams", Thread::Job(BackgroundJob::StreamBackfill)),
+    ("veloq-resume", Thread::Timer),
+    ("veloq-wake-res", Thread::Timer),
+    ("veloq-ret-pairs", Thread::Read),
+    ("veloq-sweep", Thread::Sweep),
+    ("veloq-spools", Thread::Sweep),
+    ("veloq-carry", Thread::Job(BackgroundJob::LibraryCopy)),
+    ("veloq-recount", Thread::Job(BackgroundJob::PassRecount)),
 ];
+
+/// The process state each job's own threads set while they run, as the
+/// jobs list reads it.
+fn while_running(job: BackgroundJob) -> LiveJobs {
+    use crate::ffi::{FfiElevationBackfillPhase, FfiStreamBackfillPhase};
+    let mut live = LiveJobs::resting();
+    let counted = Some(Counted { done: 1, total: 2 });
+    match job {
+        BackgroundJob::ElevationBackfill => {
+            live.elevation.phase = FfiElevationBackfillPhase::Fetching;
+        }
+        BackgroundJob::StreamBackfill => live.stream.phase = FfiStreamBackfillPhase::Fetching,
+        BackgroundJob::RecordingUpload => live.upload_draining = true,
+        BackgroundJob::ActivityFigures => live.activity_figures = Some(2),
+        BackgroundJob::OfflineMap => live.offline_map = true,
+        BackgroundJob::CollectionImport => {
+            live.import = Some(crate::net::import::Snapshot {
+                state: crate::net::import::State::Running,
+                ..crate::net::import::Snapshot::default()
+            });
+        }
+        BackgroundJob::PartRepair => live.part_repair = true,
+        BackgroundJob::GarminPull => {
+            live.garmin = Some(crate::FfiGarminPull {
+                phase: crate::FfiGarminPullPhase::Running,
+                resume_at: None,
+                halt: None,
+                stored: 0,
+                reached_month: None,
+                backfill_done: false,
+                given_up: 0,
+            });
+        }
+        BackgroundJob::PartRederive => live.rederive = Some(2),
+        BackgroundJob::NewGround => live.new_ground = true,
+        BackgroundJob::Cutover => live.cutover_running = true,
+        BackgroundJob::TrackDownload => live.track_download = counted,
+        BackgroundJob::TemperatureBackfill => live.temperature = true,
+        BackgroundJob::KeptFileRestore => live.kept_file_restore = true,
+        BackgroundJob::Backup => live.backup = true,
+        BackgroundJob::GpxExport => live.gpx_export = counted,
+        BackgroundJob::Detection => live.detection = counted,
+        BackgroundJob::RouteGrouping => live.route_grouping = true,
+        BackgroundJob::HeatmapTiles => live.heatmap_tiles = true,
+        BackgroundJob::LibraryCheck => live.library_check = true,
+        BackgroundJob::OriginalFiles => live.originals = true,
+        BackgroundJob::LibraryCopy => live.library_copy = true,
+        BackgroundJob::PassRecount => live.pass_recount = true,
+        BackgroundJob::Sync => live.sync = counted,
+        BackgroundJob::ActivityRefetch => live.refetch = counted,
+    }
+    live
+}
+
+#[test]
+fn every_job_a_thread_runs_for_reads_running_while_its_thread_does() {
+    let owed = OwedWork::none();
+    for (name, thread) in THREAD_NAMES {
+        if let Thread::Job(job) = thread {
+            let row = super::job_rows(&while_running(*job), &owed, &[])
+                .into_iter()
+                .find(|row| row.job == *job)
+                .expect("every job has a row");
+            assert_eq!(row.state, FfiJobState::Running, "{name}");
+        }
+    }
+}
 
 fn spawned_thread_names(dir: &std::path::Path, found: &mut std::collections::BTreeSet<String>) {
     for entry in std::fs::read_dir(dir).unwrap().flatten() {
@@ -1554,10 +2180,14 @@ fn spawned_thread_names(dir: &std::path::Path, found: &mut std::collections::BTr
             }
         } else if path.extension().is_some_and(|ext| ext == "rs") {
             let text = std::fs::read_to_string(&path).unwrap();
-            for call in ["spawn_named(\"", "spawn_background(\""] {
+            for call in ["spawn_named(", "spawn_background("] {
                 for (at, _) in text.match_indices(call) {
-                    let rest = &text[at + call.len()..];
-                    if let Some(end) = rest.find('"') {
+                    // The name is the first argument, which a formatted call
+                    // puts on the next line.
+                    let rest = text[at + call.len()..].trim_start();
+                    if let Some(rest) = rest.strip_prefix('"')
+                        && let Some(end) = rest.find('"')
+                    {
                         found.insert(rest[..end].to_string());
                     }
                 }
@@ -1580,8 +2210,8 @@ fn every_thread_the_engine_spawns_is_a_registered_job_or_named_as_not_one() {
         .collect();
     let unlisted: Vec<_> = found.difference(&known).collect();
     assert!(unlisted.is_empty(), "threads with no entry: {unlisted:?}");
-    for (name, job) in THREAD_NAMES {
-        if let Some(job) = job {
+    for (name, thread) in THREAD_NAMES {
+        if let Thread::Job(job) | Thread::HelperOf(job) = thread {
             assert!(BackgroundJob::ALL.contains(job), "{name}");
         }
     }
@@ -1699,8 +2329,7 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
             crate::persistence::sections::detection::record_applied_run(
                 conn,
                 3,
-                &crate::persistence::sections::identity::SectionChangeCounts::default(),
-                1,
+                vec!["unreadable-ride".into()],
                 1_000,
                 false,
             );
@@ -1735,6 +2364,12 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                     sections: 4,
                     complete: true,
                     unreadable: 1,
+                    changed: vec![crate::persistence::sections::pass_rule::RecountedSection {
+                        id: "s1".to_string(),
+                        before: 2,
+                        after: 3,
+                    }],
+                    failed: Vec::new(),
                 },
                 1_000,
             );
@@ -1750,11 +2385,21 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                     lost: 1,
                     ..Default::default()
                 },
+                &[crate::persistence::job_runs::RunItem::activity(
+                    crate::persistence::job_runs::RunItemRole::Failed,
+                    "i1",
+                )],
                 1_000,
             );
         },
         BackgroundJob::TemperatureBackfill => |conn| {
-            crate::net::import::rebuild::temperature::record_run(conn, 3, 2, 1, 1_000);
+            crate::net::import::rebuild::temperature::record_run(
+                conn,
+                3,
+                &["i1".to_string(), "i2".to_string()],
+                &["i3".to_string()],
+                1_000,
+            );
         },
         BackgroundJob::PartRederive => |conn| {
             crate::net::import::rebuild::rederive::record_run(
@@ -1766,14 +2411,25 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 1_000,
             );
         },
+        BackgroundJob::KeptFileRestore => |conn| {
+            crate::net::import::rebuild::record_run(
+                conn,
+                &["i1".to_string(), "i2".to_string()],
+                &["i3".to_string()],
+                0,
+                1_000,
+            );
+        },
         BackgroundJob::Sync => |conn| {
             crate::net::sync::write_sync_end(
                 conn,
                 crate::net::sync::EndedSync {
                     started_ms: 1_000,
                     cause: crate::persistence::job_runs::SyncCause::Pull,
-                    bodies_at_start: None,
-                    bodies_changed: 2,
+                    ledger: crate::net::sync::SyncLedger {
+                        changed: vec!["i1".to_string(), "i2".to_string()],
+                        ..Default::default()
+                    },
                     outcome: RunOutcome::Complete,
                     ended_because: FfiRunEnd::Finished,
                 },
@@ -1783,7 +2439,13 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
             crate::net::original_backfill::record_run(
                 conn,
                 5,
-                &crate::net::original_backfill::Applied { kept: 2, absent: 1 },
+                &{
+                    let mut applied = crate::net::original_backfill::Applied::default();
+                    applied.keep("i1");
+                    applied.keep("i2");
+                    applied.find_absent("i3");
+                    applied
+                },
                 Some((RunOutcome::Deferred, FfiRunEnd::DayShareSpent)),
                 1_000,
             );
@@ -1802,6 +2464,8 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                     before: progress(4),
                     after: progress(9),
                     end: Err(crate::net::garmin::pull::Halt::Unreachable),
+                    stored_keys: Vec::new(),
+                    given_up: Vec::new(),
                 },
             );
         },
@@ -1829,6 +2493,9 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                     landed: 2,
                     failed: 0,
                     owed: 4,
+                    landed_ids: vec!["i1".into(), "i2".into()],
+                    owed_ids: vec!["i3".into(), "i4".into(), "i5".into(), "i6".into()],
+                    ..Default::default()
                 },
                 crate::net::gps_pass::PassEnd::NetworkLost,
             );
@@ -1852,8 +2519,14 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 conn,
                 1_000,
                 &[
-                    crate::net::upload_recording::FfiUploadOutcome::Uploaded,
-                    crate::net::upload_recording::FfiUploadOutcome::Network,
+                    (
+                        "r1".to_string(),
+                        crate::net::upload_recording::FfiUploadOutcome::Uploaded,
+                    ),
+                    (
+                        "r2".to_string(),
+                        crate::net::upload_recording::FfiUploadOutcome::Network,
+                    ),
                 ],
             );
         },
@@ -1864,28 +2537,43 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 crate::persistence::tiles::pass::TileRun {
                     planned: 40,
                     drawn: 40,
-                    unreadable: 0,
+                    unreadable: 1,
+                    unreadable_ids: vec!["i1".to_string()],
                     undrawn: 0,
                     cancelled: false,
                 },
             );
         },
         BackgroundJob::NewGround => |conn| {
-            crate::persistence::new_ground::record_run(conn, 1_000, 7);
+            crate::persistence::new_ground::record_run(
+                conn,
+                1_000,
+                &["i1".to_string(), "i2".to_string()],
+            );
         },
         BackgroundJob::OfflineMap => |conn| {
             crate::basemap::preseed::record_ground_run(
                 conn,
                 1_000,
                 12,
-                &crate::basemap::preseed::SeedOutcome::default(),
+                &crate::basemap::preseed::SeedOutcome {
+                    fetched: 3,
+                    ..Default::default()
+                },
             );
         },
         BackgroundJob::RouteGrouping => |conn| {
+            let key = crate::persistence::job_runs::RunKey::mint();
+            // A regroup that moved no route leaves no row, so this one retires a route.
+            conn.execute(
+                "INSERT INTO route_history (route_id, kind, run_key) VALUES ('r1', 'dissolved', ?1)",
+                [key.as_str()],
+            )
+            .unwrap();
             crate::persistence::regroup::record_regroup_run(
                 conn,
                 &crate::persistence::regroup::GroupRun {
-                    key: crate::persistence::job_runs::RunKey::mint(),
+                    key,
                     started_at: 1_000,
                 },
                 crate::persistence::regroup::GroupSave::Committed,
@@ -1900,6 +2588,18 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
                 Ok(12),
             );
         },
+        BackgroundJob::ActivityFigures => |conn| {
+            crate::persistence::activity_figures::Tally {
+                handled: 3,
+                changed: 2,
+                failed: 1,
+                error: None,
+            }
+            .record(conn, 1_000);
+        },
+        BackgroundJob::LibraryCopy => |conn| {
+            crate::persistence::library::carry::record_copy_run(conn, 3, 1, false, 1_000);
+        },
     }
 }
 
@@ -1909,8 +2609,9 @@ fn end_path(job: BackgroundJob) -> fn(&rusqlite::Connection) {
 /// ended, so its page lists it and the run opens to its detail.
 #[test]
 fn every_job_records_a_run_at_its_end_with_why_it_ended() {
-    use crate::persistence::job_runs::{job_run_history_of, job_runs};
+    use crate::persistence::job_runs::{RunItemRole, job_run_history_of, job_runs};
     use crate::persistence::screens::job_run_data;
+    let mut unnamed = Vec::new();
     for job in BackgroundJob::ALL {
         let engine = PersistentEngine::in_memory().unwrap();
         end_path(job)(&engine.db);
@@ -1932,7 +2633,40 @@ fn every_job_records_a_run_at_its_end_with_why_it_ended() {
             .unwrap()
             .unwrap_or_else(|| panic!("{}'s run opens to its detail", job.token()));
         assert_eq!(detail.run.ended_because, last.ended_because);
+
+        let named = crate::persistence::job_runs::job_run_items(&engine.db, entry.id.0)
+            .unwrap()
+            .map(|items| items.items)
+            .unwrap_or_default();
+        let held = |role| named.iter().filter(|item| item.role == role).count();
+        for (role, count) in [
+            (RunItemRole::Added, entry.added),
+            (RunItemRole::Changed, entry.changed),
+            (RunItemRole::Failed, entry.failed),
+        ] {
+            if count > 0 && held(role) == 0 {
+                unnamed.push(format!("{} {role:?}", job.token()));
+            }
+        }
     }
+    // Counts of things a run has no id for: tiles drawn, bodies stored, files
+    // exported, and the sections, rides and failures of runs whose item lists
+    // are a separate piece of work.
+    let counts_things_with_no_id = [
+        "detection Failed",
+        "sync Changed",
+        "garminPull Added",
+        "activityRefetch Changed",
+        "heatmapTiles Added",
+        "offlineMap Added",
+        "gpxExport Changed",
+        "activityFigures Changed",
+        "activityFigures Failed",
+        "libraryCopy Changed",
+        "libraryCopy Failed",
+    ];
+    unnamed.retain(|count| !counts_things_with_no_id.contains(&count.as_str()));
+    assert_eq!(unnamed, Vec::<String>::new());
 }
 
 mod holds {
@@ -1979,7 +2713,7 @@ mod holds {
         assert!(crate::net::stream_backfill::autostart_held(&engine.db).unwrap());
         let after = super::rows(&engine, &LiveJobs::resting());
         let stream = super::row(&after, BackgroundJob::StreamBackfill);
-        assert_eq!(stream.state, FfiJobState::Held);
+        assert_eq!(stream.state, FfiJobState::Paused);
         assert_eq!(
             controls(&after, BackgroundJob::StreamBackfill),
             vec![FfiJobControl::Resume]
@@ -1996,7 +2730,7 @@ mod holds {
         live.stream.resumes_at_ms = Some(1_791_000_000_000 + 5_400_000);
         let rows = job_rows(&live, &owed, &[]);
         let stream = super::row(&rows, BackgroundJob::StreamBackfill);
-        assert_eq!(stream.state, FfiJobState::Held);
+        assert_eq!(stream.state, FfiJobState::Paused);
         assert_eq!(
             controls(&rows, BackgroundJob::StreamBackfill),
             vec![FfiJobControl::Resume]
@@ -2009,7 +2743,7 @@ mod holds {
         crate::net::backfill_pass::store_hold(&engine.db, STREAM_HOLD_KEY).unwrap();
         let rows = super::rows(&engine, &LiveJobs::resting());
         let stream = super::row(&rows, BackgroundJob::StreamBackfill);
-        assert_eq!(stream.state, FfiJobState::Held);
+        assert_eq!(stream.state, FfiJobState::Paused);
         assert_eq!(
             controls(&rows, BackgroundJob::StreamBackfill),
             vec![FfiJobControl::Resume]
@@ -2050,7 +2784,7 @@ mod holds {
         );
         assert!(!controls(&rows, BackgroundJob::OriginalFiles).contains(&FfiJobControl::Resume));
         let stream = super::row(&rows, BackgroundJob::StreamBackfill);
-        assert_eq!(stream.state, FfiJobState::Held);
+        assert_eq!(stream.state, FfiJobState::Paused);
         assert!(controls(&rows, BackgroundJob::StreamBackfill).contains(&FfiJobControl::Resume));
     }
 
@@ -2104,8 +2838,7 @@ fn a_stopped_detection_and_a_failed_new_ground_pass_each_leave_one_run() {
     crate::persistence::sections::detection::record_applied_run(
         &engine.db,
         4,
-        &crate::persistence::sections::identity::SectionChangeCounts::default(),
-        0,
+        Vec::new(),
         1_000,
         false,
     );
@@ -2143,4 +2876,44 @@ fn a_stopped_detection_and_a_failed_new_ground_pass_each_leave_one_run() {
         .find(|run| run.job == BackgroundJob::NewGround)
         .unwrap();
     assert_eq!(last.outcome, RunOutcome::Failed);
+}
+
+mod units {
+    use super::super::{FfiRunUnit, units_of};
+    use crate::persistence::job_runs::BackgroundJob;
+
+    #[test]
+    fn every_job_names_the_unit_of_what_its_run_counts() {
+        use FfiRunUnit::{Activities, Files, Parts, Sections, Tiles};
+        let cases = [
+            (BackgroundJob::HeatmapTiles, Some(Tiles), Some(Tiles)),
+            (BackgroundJob::OfflineMap, Some(Tiles), Some(Tiles)),
+            (BackgroundJob::Detection, Some(Activities), Some(Sections)),
+            (BackgroundJob::Cutover, Some(Sections), Some(Sections)),
+            (BackgroundJob::Backup, Some(Files), Some(Files)),
+            (BackgroundJob::PartRepair, Some(Parts), Some(Parts)),
+            // The check does not count what it looked at.
+            (BackgroundJob::LibraryCheck, None, Some(Parts)),
+            (BackgroundJob::Sync, Some(Activities), Some(Activities)),
+        ];
+        for (job, handled, changed) in cases {
+            let units = units_of(job);
+            assert_eq!(units.handled, handled, "{} handled", job.token());
+            assert_eq!(units.changed, changed, "{} changed", job.token());
+        }
+    }
+
+    #[test]
+    fn every_job_measures_something() {
+        for job in BackgroundJob::ALL {
+            let u = units_of(job);
+            assert!(
+                [u.handled, u.added, u.changed, u.retired, u.failed]
+                    .iter()
+                    .any(Option::is_some),
+                "{} measures nothing",
+                job.token()
+            );
+        }
+    }
 }

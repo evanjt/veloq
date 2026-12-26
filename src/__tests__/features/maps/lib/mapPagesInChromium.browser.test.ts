@@ -34,7 +34,13 @@ import {
 import type { MapSurfaceSpec, SnapshotRequest } from '@/features/maps/lib/htmlBuilders';
 import { terrain3DSource } from '@/features/maps/components/mapStyles';
 import type { MapStyleType } from '@/features/maps/components/mapStyles';
-import { trophyIcon, trophyIconId } from '@/features/maps/lib/mapIcons';
+import {
+  prMarkerIconImage,
+  shiningTrophyIcon,
+  shiningTrophyIconId,
+  trophyIcon,
+  trophyIconId,
+} from '@/features/maps/lib/mapIcons';
 import { mapPageBaseUrl } from '@/features/maps/lib/tileTransport';
 import { findChromium, launchChromium } from '@/__tests__/__shared__/headlessMapPage';
 import type { Chromium, MapPage } from '@/__tests__/__shared__/headlessMapPage';
@@ -1067,6 +1073,143 @@ describe('the map pages in a headless Chromium', () => {
     },
     PAGE_TIMEOUT_MS
   );
+
+  describe('the shining trophy', () => {
+    const SHINE_PASSES_MS = 2400 * 3;
+
+    /** A page with a marker per entry, each flagged recent or not, on the shining-or-still layer. */
+    async function openMarkers(recent: boolean[], reduceMotion = false) {
+      const page = await browser.open({
+        html: flatSurfaceHtml(),
+        url: mapPageBaseUrl(),
+        tileJsonUrls: tileJsonUrls(),
+      });
+      await page.evaluate(HELPERS);
+      await page.evaluate('window.__waitForMap(30000)');
+      await page.evaluate(`window.__settle('first draw')`);
+      // A clock the test moves, so the light's three passes need no seven seconds of waiting.
+      await page.evaluate(`
+        window.__now = 1000;
+        performance.now = function() { return window.__now; };
+        window.__repaints = 0;
+        var trigger = window.map.triggerRepaint.bind(window.map);
+        window.map.triggerRepaint = function() { window.__repaints++; trigger(); };
+        window._veloqReduceMotion = ${reduceMotion};
+      `);
+      await page.evaluate(
+        buildApplyScript({
+          images: [trophyIcon(false), shiningTrophyIcon(false)],
+          sources: {
+            pr: {
+              kind: 'geojson',
+              data: {
+                type: 'FeatureCollection',
+                features: recent.map((isRecent, index) => ({
+                  type: 'Feature',
+                  properties: { isRecent },
+                  geometry: {
+                    type: 'Point',
+                    coordinates: ROUTE[Math.min(index, ROUTE.length - 1)],
+                  },
+                })),
+              },
+            },
+          },
+          layers: [
+            {
+              id: 'pr-icon',
+              type: 'symbol',
+              source: 'pr',
+              layout: {
+                'icon-image': prMarkerIconImage(false),
+                'icon-size': 0.6,
+                'icon-allow-overlap': true,
+                'icon-ignore-placement': true,
+              },
+            },
+          ],
+        })
+      );
+      return page;
+    }
+
+    const COUNT_RENDERS = `
+      (function() {
+        var image = (window._veloqShining || {})[${JSON.stringify(shiningTrophyIconId(false))}];
+        window.__renders = 0;
+        if (!image) return false;
+        var render = image.render.bind(image);
+        image.render = function() { window.__renders++; return render(); };
+        return true;
+      })()
+    `;
+
+    const WAIT_FOR_RENDERS = `
+      new Promise(function(resolve) {
+        var waited = 0;
+        var timer = setInterval(function() {
+          waited += 50;
+          if (window.__renders > 0 || waited > 3000) { clearInterval(timer); resolve(window.__renders); }
+        }, 50);
+      })
+    `;
+
+    it(
+      'plays for a recent marker, then stops after three passes and asks for no more frames',
+      async () => {
+        const page = await openMarkers([true]);
+        try {
+          expect(await page.evaluate<boolean>(COUNT_RENDERS)).toBe(true);
+          expect(await page.evaluate<number>(WAIT_FOR_RENDERS)).toBeGreaterThan(0);
+          expect(await page.evaluate<number>('window.__repaints')).toBeGreaterThan(0);
+
+          await page.evaluate(`window.__now += ${SHINE_PASSES_MS + 1}`);
+          // The pass that finds the loops spent draws the still metal and asks for nothing more.
+          await page.evaluate(`window.map.triggerRepaint()`);
+          await page.evaluate(`window.__settle('shine over')`);
+          const repaints = await page.evaluate<number>('window.__repaints');
+          const renders = await page.evaluate<number>('window.__renders');
+          await page.evaluate(`window.map.triggerRepaint()`);
+          await page.evaluate(`window.__settle('still')`);
+          expect(await page.evaluate<number>('window.__repaints')).toBe(repaints + 1);
+          expect(await page.evaluate<number>('window.__renders')).toBe(renders);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+
+    it(
+      'never asks for a frame under reduce motion',
+      async () => {
+        const page = await openMarkers([true], true);
+        try {
+          expect(await page.evaluate<boolean>(COUNT_RENDERS)).toBe(false);
+          await page.evaluate(`window.__settle('still trophy')`);
+          expect(await page.evaluate<number>('window.__repaints')).toBe(0);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+
+    it(
+      'never renders the image for a marker that is not recent',
+      async () => {
+        const page = await openMarkers([false]);
+        try {
+          expect(await page.evaluate<boolean>(COUNT_RENDERS)).toBe(true);
+          await page.evaluate(`window.__settle('older marker')`);
+          expect(await page.evaluate<number>('window.__renders')).toBe(0);
+        } finally {
+          await page.close();
+        }
+      },
+      PAGE_TIMEOUT_MS
+    );
+  });
 
   it(
     'fails a renderer whose setTerrain throws',

@@ -16,13 +16,18 @@ import {
   SectionTitle,
 } from '@/shared/ui';
 import { formatClockOrDate, formatDuration } from '@/shared/format/format';
-import { colors, darkColors, spacing, typography } from '@/theme';
+import { colors, darkColors, layout, spacing, typography } from '@/theme';
 import { runEndLine, runLeftLine } from '../lib/runEnd';
+import { navigateTo } from '@/shared/app/navigation';
 import { BackgroundJobErrors } from './BackgroundJobPage';
-import { jobTitle, runGlyph } from './BackgroundJobsActivityBar';
+import { comparesPool, jobPath, jobTitle, runGlyph, unitCount } from './BackgroundJobsActivityBar';
+import { JobRunGroups } from './JobRunGroups';
 import { SettingsCard } from './SettingsCard';
 
-/** One past run of a job, opened from its page: when, how long, what it did, why it ended. */
+/**
+ * One past run of a job, opened from its page: when, how long, what it did, why it ended, and
+ * the sections, routes and activities it touched by name, each opening its own page.
+ */
 export function JobRunDetail({ job, id }: { job: string; id: string }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -46,16 +51,26 @@ export function JobRunDetail({ job, id }: { job: string; id: string }) {
     );
   }
 
-  const { run, durationMs, failures } = detail;
+  const { run, durationMs, failures, itemsRecorded, groups } = detail;
   const glyph = runGlyph(run.outcome);
   const left = runLeftLine(t, run.left);
-  const counts: [key: string, label: string, value: number][] = [
-    ['handled', t('backgroundJobs.run.handled'), run.handled],
-    ['added', t('backgroundJobs.run.added'), run.added],
-    ['changed', t('backgroundJobs.run.changed'), run.changed],
-    ['retired', t('backgroundJobs.run.retired'), run.retired],
-    ['failed', t('backgroundJobs.run.failed'), run.failed],
-  ];
+  const { units } = detail;
+  const counts: [key: string, label: string, value: string][] = (
+    [
+      [
+        'handled',
+        t(comparesPool(job) ? 'backgroundJobs.run.compared' : 'backgroundJobs.run.handled'),
+        units.handled,
+        run.handled,
+      ],
+      ['added', t('backgroundJobs.run.added'), units.added, run.added],
+      ['changed', t('backgroundJobs.run.changed'), units.changed, run.changed],
+      ['retired', t('backgroundJobs.run.retired'), units.retired, run.retired],
+      ['failed', t('backgroundJobs.run.failed'), units.failed, run.failed],
+    ] as const
+  ).flatMap(([key, label, unit, count]) =>
+    unit === undefined ? [] : [[key, label, unitCount(t, unit, count)] as [string, string, string]]
+  );
 
   return (
     <ScreenSafeAreaView testID="job-run-screen">
@@ -113,14 +128,36 @@ export function JobRunDetail({ job, id }: { job: string; id: string }) {
           <SettingsCard>
             <RowGroup inset="edge">
               {counts.map(([key, label, value]) => (
-                <Row key={key} testID={`job-run-${key}`} value={String(value)}>
+                <Row key={key} testID={`job-run-${key}`} value={value}>
                   <Text style={styles.value}>{label}</Text>
                 </Row>
               ))}
             </RowGroup>
           </SettingsCard>
         </View>
-        {failures.length > 0 ? <BackgroundJobErrors job={job} failures={failures} /> : null}
+        {itemsRecorded ? (
+          <JobRunGroups runId={runId} groups={groups} />
+        ) : (
+          <Text style={[styles.note, secondary]} testID="job-run-not-listed">
+            {t('backgroundJobs.run.notListed')}
+          </Text>
+        )}
+        {/* A run that named what it touched lists its failures above, each opening its own page. */}
+        {!itemsRecorded && failures.length > 0 ? (
+          <BackgroundJobErrors job={job} failures={failures} />
+        ) : null}
+        <SettingsCard>
+          <RowGroup inset="edge">
+            <Row
+              testID="job-run-open-job"
+              behaviour="navigate"
+              accessibilityLabel={t('backgroundJobs.run.openJob')}
+              onPress={() => navigateTo(jobPath(job))}
+            >
+              <Text style={styles.value}>{t('backgroundJobs.run.openJob')}</Text>
+            </Row>
+          </RowGroup>
+        </SettingsCard>
       </ScreenScrollView>
     </ScreenSafeAreaView>
   );
@@ -129,4 +166,5 @@ export function JobRunDetail({ job, id }: { job: string; id: string }) {
 const styles = StyleSheet.create({
   value: { ...typography.body },
   detail: { ...typography.caption },
+  note: { ...typography.caption, marginHorizontal: layout.screenPadding, marginTop: spacing.md },
 });

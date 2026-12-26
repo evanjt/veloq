@@ -1,6 +1,6 @@
 <resources>
     <strings>
-        <string id="AppName">Veloq lift</string>
+        <string id="AppName">Veloq</string>
         <string id="Rest">Rest</string>
         <string id="SetOf">Set $1$ of $2$</string>
         <string id="LastTime">Last time $1$</string>
@@ -28,8 +28,17 @@
         <string id="AvgHr">Avg HR</string>
         <string id="Now">Now</string>
         <string id="Done">Done</string>
-        <string id="SectionsWaiting">Waiting for sections</string>
+        <string id="SectionsReadyOne">$1$ section ready</string>
+        <string id="SectionsReadyMany">$1$ sections ready</string>
+        <string id="CameOn">Came $1$</string>
+        <string id="CameToday">Came today</string>
+        <string id="LastRun">Last $1$</string>
+        <string id="WaitingGps">Waiting for GPS</string>
+        <string id="NoSectionsYet">No sections yet</string>
+        <string id="FirstTime">First time</string>
+        <string id="GapSeconds">$1$ s</string>
         <string id="SectionsOnly">Sections are for runs</string>
+        <string id="SectionsOff">Sections are off</string>
         <string id="NoLift">No lift running</string>
         <string id="StartEmpty">Empty</string>
         <string id="ExercisesOne">$1$ exercise</string>
@@ -40,7 +49,7 @@
         <string id="TimesMany">$1$ times</string>
         <string id="PhoneAway">Phone not in reach</string>
         <string id="PhoneAwayHint">Bring it near, Bluetooth on</string>
-        <string id="OpenVeloq">Open Veloq on the phone</string>
+        <string id="OpenVeloq">Open Veloq</string>
         <string id="PressStart">Press START</string>
         <string id="Paused">Paused</string>
         <string id="LapEnds">LAP ends the set</string>

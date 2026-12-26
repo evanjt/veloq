@@ -126,7 +126,6 @@ describe('the exercise picker', () => {
     expect(now).toBe(Date.UTC(2026, 5, 15, 23, 30, 0) / 1000);
   });
 
-
   it('puts the search field before the equipment chips and the body at a large text size', async () => {
     const get = Dimensions.get.bind(Dimensions);
     const spy = jest

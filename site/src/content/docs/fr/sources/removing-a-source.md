@@ -3,7 +3,7 @@ title: Retirer une source
 description: Ce que retirer une source arrête, ce qu'elle garde, et l'unique chose qu'elle supprime.
 sidebar:
   order: 6
-translatedFrom: 19e3a39f65b81ba967965032f6e2d6ef742cc4b4
+translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -23,7 +23,7 @@ Tu peux retirer une source à tout moment, une par une. La bibliothèque est sur
 
 ## Ce qui reste
 
-Chaque activité et chaque chiffre que la source a apportés reste et compte toujours dans tes sections, tes records et ta carte de chaleur. Retirer intervals.icu n'enlève pas tes sorties du téléphone, et retirer Garmin n'enlève pas tes sorties Garmin.
+Chaque activité et chaque chiffre que la source a apportés reste et compte toujours dans tes sections, tes records et ta carte de chaleur. Retirer intervals.icu n'enlève pas tes activités du téléphone, et retirer Garmin n'enlève pas tes activités Garmin.
 
 ## Ce que dit la confirmation
 
@@ -32,7 +32,7 @@ Chaque activité et chaque chiffre que la source a apportés reste et compte tou
 La page de la source a une ligne, **{{label sources.remove}}**, qui la retire. Elle demande une fois et liste, pour cette source :
 
 - ce qui s'arrête : les séances planifiées, la recherche, les envois, les alertes, ton ressenti, et la météo et autres chiffres d'activité, là où ils ne viennent que de cette source
-- les séances planifiées qui sont masquées jusqu'à ce que tu rajoutes intervals.icu
+- les séances planifiées à partir d'aujourd'hui, masquées jusqu'à ce que tu rajoutes intervals.icu. Les jours passés gardent ce qui était planifié
 - les enregistrements en attente d'envoi, qui sont refusés
 - combien d'activités une autre source détient aussi, et combien ne sont dans aucune autre et restent sur le téléphone
 - les détails de profil et les seuils qu'elle fournissait, les seules choses supprimées

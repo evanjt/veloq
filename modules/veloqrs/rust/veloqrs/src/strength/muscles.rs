@@ -637,6 +637,7 @@ mod tests {
             "jumping_jack",
             "knee_drive_jump",
             "pendulum",
+            "sprint",
         ];
         let bare: Vec<_> = catalogue::all()
             .filter(|e| [37, 44, 45, 49].contains(&e.category))

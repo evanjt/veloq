@@ -14,7 +14,7 @@ use super::job_runs::{BackgroundJob, DETAIL_RUNS, job_run_history_of, job_runs};
 use crate::net::governor::{Allowance, days_to_draw};
 use crate::{
     FfiCurrentActivity, FfiHoldCause, FfiJobDetail, FfiJobDetailRun, FfiJobLimits, FfiJobProgress,
-    FfiJobRunDetail,
+    FfiJobRunDetail, FfiRunGroup, FfiRunRole, FfiRunRow, FfiRunThing,
 };
 
 /// Items a run has to finish before the engine states a rate or a time left.
@@ -61,12 +61,7 @@ pub(crate) fn job_detail(
     let limits = limits_of(&row, live);
     let runs = job_run_history_of(conn, job, DETAIL_RUNS)?
         .into_iter()
-        .map(|run| FfiJobDetailRun {
-            duration_ms: run
-                .started_at
-                .map(|started| crate::WholeNumber(run.finished_at.0 - started.0)),
-            run,
-        })
+        .map(detail_run)
         .collect();
     let failures = super::job_failures::job_failures(conn, job)?;
     let owed_bytes = match job {
@@ -83,6 +78,10 @@ pub(crate) fn job_detail(
     };
     let route_matching_off = job == BackgroundJob::ElevationBackfill
         && !crate::persistence::settings::detection_enabled_from(conn);
+    let backup_destinations = match job {
+        BackgroundJob::Backup => super::backup_destinations::job_destinations_at(conn)?,
+        _ => Vec::new(),
+    };
     Ok(FfiJobDetail {
         row,
         progress,
@@ -93,6 +92,9 @@ pub(crate) fn job_detail(
         garmin_pull,
         rebuilds,
         route_matching_off,
+        backup_destinations,
+        source: super::job_registry::source_of(job),
+        brings_weather: super::job_registry::brings_weather(job),
     })
 }
 
@@ -113,7 +115,10 @@ fn stream_owed_bytes(conn: &Connection, live: &LiveJobs) -> rusqlite::Result<i64
     Ok(crate::net::stream_backfill::queue_estimate(conn)?.1 as i64)
 }
 
-/// One run of the history, by its id, with the errors it left standing.
+/// The rows a run's page carries of each group, and a page of the rest holds.
+pub const RUN_GROUP_ROWS: u32 = 50;
+
+/// One run of the history, by its id, with what it touched and what failed.
 /// `None` when the history no longer holds it.
 pub(crate) fn job_run_detail(
     conn: &Connection,
@@ -122,18 +127,204 @@ pub(crate) fn job_run_detail(
     let Some(run) = super::job_runs::job_run_entry(conn, id)? else {
         return Ok(None);
     };
-    let window = super::job_failures::RunWindow {
-        from_ms: run.started_at.unwrap_or(run.finished_at).0,
-        to_ms: run.finished_at.0,
+    let key = run_key_of(conn, id)?;
+    let kept = super::job_runs::recorded_run(conn, id)?;
+    let failures = match &kept {
+        Some(kept) => super::job_runs::run_failures(conn, &kept.key)?,
+        None => {
+            let window = super::job_failures::RunWindow {
+                from_ms: run.started_at.unwrap_or(run.finished_at).0,
+                to_ms: run.finished_at.0,
+            };
+            super::job_failures::job_failures_in(conn, run.job, window)?
+        }
     };
-    let failures = super::job_failures::job_failures_in(conn, run.job, window)?;
+    let groups = match &key {
+        Some(key) => run_groups(conn, key, kept.as_ref())?,
+        None => Vec::new(),
+    };
     Ok(Some(FfiJobRunDetail {
+        units: super::job_registry::units_of(run.job),
         duration_ms: run
             .started_at
             .map(|started| crate::WholeNumber(run.finished_at.0 - started.0)),
         run,
         failures,
+        items_recorded: key.is_some(),
+        groups,
     }))
+}
+
+/// The key the history row `id` carries, `None` for a run written before keys
+/// were kept.
+fn run_key_of(conn: &Connection, id: i64) -> rusqlite::Result<Option<String>> {
+    Ok(conn
+        .prepare_cached("SELECT run_key FROM job_run_log WHERE id = ?1")?
+        .query_row([id], |row| row.get::<_, Option<String>>(0))
+        .optional()?
+        .flatten())
+}
+
+/// Every group of the run under `key`, each with its true total and its first
+/// rows: what set it off, the sections and routes its ledgers hold, then its
+/// kept items by role and kind. `kept` is `None` for a run that kept no items.
+///
+/// A role keeps its first [`super::job_runs::ITEMS_PER_ROLE`] items. The run
+/// counted every arrival and skip before that cap, so a role held by one kind
+/// alone takes the run's count as its total.
+fn run_groups(
+    conn: &Connection,
+    key: &str,
+    kept: Option<&super::job_runs::RecordedRun>,
+) -> rusqlite::Result<Vec<FfiRunGroup>> {
+    use super::job_runs::RunItemRole;
+    let mut counts = match kept {
+        Some(_) => super::job_runs::run_item_counts(conn, key)?,
+        None => Vec::new(),
+    };
+    if let Some(kept) = kept {
+        for (role, counted) in [
+            (RunItemRole::Trigger, kept.arrived),
+            (RunItemRole::Skipped, kept.skipped),
+        ] {
+            let mut held = counts.iter_mut().filter(|c| c.0 == role);
+            if let (Some(only), None) = (held.next(), held.next()) {
+                only.2 = only.2.max(counted);
+            }
+        }
+    }
+    // An activity whose figure the run changed is listed even when the run
+    // kept no item for it.
+    let figure_only = super::job_runs::run_figure_only_count(conn, key)?;
+    if figure_only > 0 {
+        let wanted = (RunItemRole::Changed, super::job_runs::RunItemKind::Activity);
+        match counts.iter_mut().find(|c| (c.0, c.1) == wanted) {
+            Some(held) => held.2 += figure_only,
+            None => {
+                counts.push((wanted.0, wanted.1, figure_only));
+                counts.sort();
+            }
+        }
+    }
+    let mut groups = Vec::new();
+    let mut push = |role: FfiRunRole, thing: FfiRunThing, total: u32| -> rusqlite::Result<()> {
+        if total > 0 {
+            groups.push(FfiRunGroup {
+                role,
+                thing,
+                total,
+                rows: run_rows(conn, key, role, thing, 0)?,
+            });
+        }
+        Ok(())
+    };
+    for (role, kind, total) in counts.iter().filter(|c| c.0 == RunItemRole::Trigger) {
+        push(role.ffi(), kind.ffi(), *total)?;
+    }
+    let sections = super::sections::history::pooled::run_change_count(conn, key)?;
+    push(FfiRunRole::Changed, FfiRunThing::Section, sections)?;
+    let routes = super::route_changes::run_route_count(conn, key)?;
+    push(FfiRunRole::Changed, FfiRunThing::Route, routes)?;
+    for (role, kind, total) in counts.iter().filter(|c| c.0 != RunItemRole::Trigger) {
+        // A run's section changes are its ledger's, so a list of its own
+        // could only repeat them.
+        let ledger_holds =
+            (role.ffi(), kind.ffi()) == (FfiRunRole::Changed, FfiRunThing::Section) && sections > 0;
+        if !ledger_holds {
+            push(role.ffi(), kind.ffi(), *total)?;
+        }
+    }
+    Ok(groups)
+}
+
+/// One page of a group of the run under `key`, [`RUN_GROUP_ROWS`] at most,
+/// after the first `offset`. The sections a run changed and its routes come
+/// from their ledgers, everything else from its kept items.
+fn run_rows(
+    conn: &Connection,
+    key: &str,
+    role: FfiRunRole,
+    thing: FfiRunThing,
+    offset: u32,
+) -> rusqlite::Result<Vec<FfiRunRow>> {
+    use super::job_runs::{RunItemKind, RunItemRole};
+    let ledger = role == FfiRunRole::Changed;
+    match thing {
+        FfiRunThing::Route if ledger => {
+            super::route_changes::run_route_rows(conn, key, offset, RUN_GROUP_ROWS)
+        }
+        FfiRunThing::Route => Ok(Vec::new()),
+        FfiRunThing::Section
+            if ledger && super::sections::history::pooled::run_change_count(conn, key)? > 0 =>
+        {
+            Ok(
+                super::sections::history::pooled::run_changes(conn, key, offset, RUN_GROUP_ROWS)?
+                    .into_iter()
+                    .map(|change| FfiRunRow {
+                        id: change.section_id.clone(),
+                        opens: Some(change.section_id.clone()),
+                        name: change.section_name.clone(),
+                        detail: String::new(),
+                        reason: None,
+                        section_change: Some(change),
+                        route_change: None,
+                    })
+                    .collect(),
+            )
+        }
+        _ => match RunItemKind::of_ffi(thing) {
+            Some(kind) => super::job_runs::run_item_rows(
+                conn,
+                key,
+                RunItemRole::of_ffi(role),
+                kind,
+                offset,
+                RUN_GROUP_ROWS,
+            ),
+            None => Ok(Vec::new()),
+        },
+    }
+}
+
+/// A later page of one group of the run with history id `id`, after the first
+/// `offset` rows. Empty when the history no longer holds the run, it kept no
+/// key, or the group holds no more.
+pub(crate) fn job_run_rows(
+    conn: &Connection,
+    id: i64,
+    role: FfiRunRole,
+    thing: FfiRunThing,
+    offset: u32,
+) -> rusqlite::Result<Vec<FfiRunRow>> {
+    match run_key_of(conn, id)? {
+        Some(key) => run_rows(conn, &key, role, thing, offset),
+        None => Ok(Vec::new()),
+    }
+}
+
+/// The job's runs older than `before`, newest first, a page of
+/// [`DETAIL_RUNS`] at most, each with how long it took.
+pub(crate) fn job_runs_before(
+    conn: &Connection,
+    job: BackgroundJob,
+    before: &crate::FfiRunCursor,
+) -> rusqlite::Result<Vec<FfiJobDetailRun>> {
+    Ok(
+        super::job_runs::job_run_history_before(conn, job, before, DETAIL_RUNS)?
+            .into_iter()
+            .map(detail_run)
+            .collect(),
+    )
+}
+
+/// A run as the job's page lists it, with how long it took.
+fn detail_run(run: super::job_runs::JobRunEntry) -> FfiJobDetailRun {
+    FfiJobDetailRun {
+        duration_ms: run
+            .started_at
+            .map(|started| crate::WholeNumber(run.finished_at.0 - started.0)),
+        run,
+    }
 }
 
 fn progress_of(

@@ -594,6 +594,79 @@ fn recounting_a_release_library_after_its_upgrade_keeps_every_row() {
     }
 }
 
+/// Scenario: a release library is upgraded twice, once with the registry
+/// re-cut running behind the open and once with the re-cut run on the
+/// opening thread, as the open ran it before.
+/// Expected behaviour: both hold the same sections and the same passes, every
+/// column alike.
+#[test]
+fn the_re_cut_behind_the_open_writes_the_rows_the_open_wrote() {
+    let _serial_state = super::serial_state();
+    const MARKER: &str = "registry_portions_recut";
+    let held = |path: &Path| -> Vec<(&'static str, Vec<Vec<String>>)> {
+        let conn = Connection::open(path).expect("open after");
+        ["sections", "section_activities"]
+            .into_iter()
+            .map(|table| (table, rows_of(&conn, table, &columns_of(&conn, table))))
+            .collect()
+    };
+    // Upgrade, then shorten one auto section's pass and drop the registry, so
+    // the open reseeds a registry holding a pass the re-cut replaces.
+    let upgrade_with_a_stale_pass = |sql: &str| -> (TempDir, PathBuf) {
+        let (dir, path) = replay(sql);
+        drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
+        Connection::open(&path)
+            .expect("open upgraded")
+            .execute_batch(
+                "DELETE FROM identity_state WHERE key = 'section_identity';
+                 UPDATE section_activities SET end_index = end_index - 1
+                 WHERE rowid = (SELECT sa.rowid FROM section_activities sa
+                                JOIN sections s ON s.id = sa.section_id
+                                WHERE s.section_type = 'auto' AND sa.excluded = 0
+                                ORDER BY sa.section_id, sa.activity_id LIMIT 1);",
+            )
+            .expect("stale one pass");
+        (dir, path)
+    };
+    for (release, sql) in libraries() {
+        let name = release.name;
+        let (_behind_dir, behind) = upgrade_with_a_stale_pass(sql);
+        let mut engine = open_and_load(&behind);
+        let repairs = engine
+            .wait_for_section_repairs()
+            .unwrap_or_else(|| panic!("{name}: the upgrade starts no repair"));
+        let recut = repairs
+            .recut
+            .unwrap_or_else(|| panic!("{name}: the upgrade owes no re-cut"));
+        assert!(recut.stored, "{name}: the re-cut was not stored");
+        assert!(recut.changed > 0, "{name}: the re-cut replaced no pass");
+        drop(engine);
+
+        let (_inline_dir, inline) = upgrade_with_a_stale_pass(sql);
+        Connection::open(&inline)
+            .expect("open upgraded")
+            .execute(
+                "INSERT INTO schema_info (key, value) VALUES (?1, '1')",
+                [MARKER],
+            )
+            .expect("hold the re-cut back");
+        let mut engine = open_and_load(&inline);
+        engine.wait_for_section_repairs();
+        assert_eq!(
+            engine.recut_registry_portions(),
+            recut.changed,
+            "{name}: the two re-cuts changed different members"
+        );
+        drop(engine);
+
+        assert_eq!(
+            held(&behind),
+            held(&inline),
+            "{name}: the re-cut behind the open wrote other rows"
+        );
+    }
+}
+
 /// Wellness days written through the columns the seeded schema has. Each
 /// statement names the columns it sets, so the same days go in at every
 /// version. The raw body is added afterwards, and only where the column exists.

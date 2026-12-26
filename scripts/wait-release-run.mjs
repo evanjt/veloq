@@ -14,7 +14,9 @@ const POLL_S = 30;
 const [tag, sha] = process.argv.slice(2);
 const repo = process.env.GITHUB_REPOSITORY;
 if (!tag || !sha || !repo) {
-  console.error('usage: GITHUB_REPOSITORY=owner/name node scripts/wait-release-run.mjs <tag> <sha>');
+  console.error(
+    'usage: GITHUB_REPOSITORY=owner/name node scripts/wait-release-run.mjs <tag> <sha>'
+  );
   process.exit(2);
 }
 

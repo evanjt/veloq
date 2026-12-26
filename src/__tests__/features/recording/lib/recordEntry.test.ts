@@ -1,7 +1,9 @@
 import {
+  defaultEntrySport,
   entryGpsState,
   followableLine,
   lineStrengthStart,
+  planStartSport,
   recordingEntryHref,
   startableLines,
   startableWorkouts,
@@ -10,8 +12,9 @@ import {
 import { planRecordingStart } from '@/features/recording/lib/armCountdown';
 import { locationGrant } from '@/shared/app/permissions/locationGrant';
 import type { LocationPermissionResponse } from 'expo-location';
-import type { FfiPlannedEvent, FfiWeekPlanLine } from 'veloqrs';
+import { FfiWeekPlanKind, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
 import { plannedEvent } from '@/__tests__/__shared__/plannedEvent';
+import type { ActivityType } from '@/types';
 
 const TODAY = '2026-01-06';
 
@@ -39,12 +42,48 @@ function line(patch: Partial<FfiWeekPlanLine>): FfiWeekPlanLine {
     recordedActivityId: undefined,
     steps: [],
     follow: false,
+    kind: FfiWeekPlanKind.Session,
+    note: '',
+    onlyInVeloq: false,
     position: 0,
     createdAt: 0,
     updatedAt: 0,
     ...patch,
   } as FfiWeekPlanLine;
 }
+
+vaultDescribe('the sport Start begins before any is chosen', () => {
+  it('answers the last recorded sport first', () => {
+    expect(defaultEntrySport(['Swim'], ['Run'])).toBe('Swim');
+  });
+
+  it('answers the most common library sport when nothing is recorded yet', () => {
+    expect(defaultEntrySport([], ['Run', 'Ride'])).toBe('Run');
+  });
+
+  it('skips a library sport the recorder cannot start', () => {
+    expect(defaultEntrySport([], ['TrackRide', 'Run'])).toBe('Run');
+  });
+
+  it('answers Ride for an empty library', () => {
+    expect(defaultEntrySport([], [])).toBe('Ride');
+  });
+});
+
+vaultDescribe('the sport a plan row starts', () => {
+  const cases: [ActivityType | null, ActivityType, ActivityType][] = [
+    ['VirtualRide', 'Ride', 'VirtualRide'],
+    ['Treadmill', 'Run', 'Treadmill'],
+    [null, 'Ride', 'Ride'],
+    ['Run', 'Ride', 'Ride'],
+    ['WeightTraining', 'Ride', 'Ride'],
+    ['Ride', 'WeightTraining', 'WeightTraining'],
+  ];
+
+  it.each(cases)('tapped %s over a planned %s starts %s', (tapped, planned, expected) => {
+    expect(planStartSport(tapped, planned)).toBe(expected);
+  });
+});
 
 describe('the lines the record screen offers', () => {
   it('offers today and the undated lines of the week, not another day', () => {
@@ -55,6 +94,17 @@ describe('the lines the record screen offers', () => {
       line({ id: 'friday', day: '2026-01-09' }),
     ];
     expect(startableLines(lines, TODAY).map((l) => l.id)).toEqual(['any', 'today']);
+  });
+
+  it('offers a session or a race to start, never a note, time away or a target', () => {
+    const lines = [
+      line({ id: 'session', day: TODAY }),
+      line({ id: 'race', day: TODAY, kind: FfiWeekPlanKind.Race }),
+      line({ id: 'note', day: TODAY, kind: FfiWeekPlanKind.Note, sport: '' }),
+      line({ id: 'away', day: TODAY, kind: FfiWeekPlanKind.Away, sport: '' }),
+      line({ id: 'target', kind: FfiWeekPlanKind.Target, sport: '' }),
+    ];
+    expect(startableLines(lines, TODAY).map((l) => l.id)).toEqual(['session', 'race']);
   });
 
   it('leaves out a line already recorded from, and offers nothing for an empty week', () => {

@@ -108,7 +108,7 @@ describe('the transfer tray in the top bar', () => {
         libraryExport: libraryExport({ rides: 10, ridesDone: 3, ...patch }),
         sync: null,
       }).find((candidate) => candidate.id === 'export');
-      return i18n.t(row?.text as never, row?.values as never) as string;
+      return String(i18n.t(row?.text as never, row?.values as never));
     };
     expect(line({ phase: 'building' })).toBe(
       'The phone is writing the archive: 3 of 10 activities'

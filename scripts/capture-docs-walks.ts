@@ -318,7 +318,8 @@ function scrollToTop(): void {
 function reach(
   step: Exclude<WalkStep, { link: string }>,
   where: string,
-  context: StepContext
+  context: StepContext,
+  seed?: ScreenNode[]
 ): ScreenNode {
   const passes = 'tap' in step && context.group !== undefined ? 2 : 1;
   for (let pass = 0; pass < passes; pass++) {
@@ -326,7 +327,7 @@ function reach(
     let headingOffScreen: string | undefined;
     let previous = '';
     for (let scroll = 0; scroll <= SCROLLS; scroll++) {
-      const nodes = readScreen();
+      const nodes = scroll === 0 && pass === 0 && seed ? seed : readScreen();
       const judged = judgeStep(step, nodes, { ...context, headingOffScreen });
       if (judged.problem) throw new Error(`${where}: ${judged.problem}`);
       if (judged.node) return judged.node;
@@ -379,15 +380,18 @@ function perform(
 ): Performed {
   if (!startsOnScreen(walk)) backToTabs();
   let group: string | undefined;
+  let afterTap: ScreenNode[] | undefined;
   for (const [at, step] of walk.steps.entries()) {
     const where = `walk ${id} step ${at + 1}`;
     if ('link' in step) {
       openLink(step.link, where);
+      afterTap = undefined;
       continue;
     }
     // A launched app takes longer than a settle to draw its first screen, so a start waits for it.
     if ('start' in step) waitFor((nodes) => findNode(nodes, step.start) !== undefined, START_MS);
-    const node = reach(step, where, { ...context, group });
+    const node = reach(step, where, { ...context, group }, afterTap);
+    afterTap = undefined;
 
     if ('start' in step) {
       if (step.open === undefined) continue;
@@ -478,6 +482,9 @@ function perform(
     const pressed = stepTarget(step, context) ?? '';
     const left = waitFor((nodes) => tapTookEffect(before, nodes, pressed));
     if (!left) throw new Error(`${where}: tapping ${pressed} left the screen where it was`);
+    // A bar that opens over the screen folds away after five seconds, so the next step starts from
+    // the screen this read, not from another one that takes two seconds more.
+    afterTap = left;
   }
   if (walk.crop !== undefined) {
     const crop = walk.crop;

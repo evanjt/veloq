@@ -52,7 +52,6 @@ export function ManualEntryForm({
   lineId,
   bottomPadding,
   prefill,
-  rpe,
   above,
   unsaved = false,
 }: {
@@ -61,7 +60,6 @@ export function ManualEntryForm({
   lineId?: string | undefined;
   bottomPadding: number;
   prefill?: ManualPrefill | undefined;
-  rpe?: number | null | undefined;
   above?: ReactNode;
   /** The form opens on input nothing has saved yet, such as a finished guided session. */
   unsaved?: boolean | undefined;
@@ -158,7 +156,6 @@ export function ManualEntryForm({
             dist != null ? String(Math.round(longDistanceToMeters(dist, isMetric))) : undefined,
           avgHr: hr != null ? String(hr) : undefined,
           notes: prefill?.notes || undefined,
-          rpe: rpe != null ? String(rpe) : undefined,
         },
       });
     };
@@ -195,17 +192,7 @@ export function ManualEntryForm({
       cancelled = true;
       unsubscribe();
     };
-  }, [
-    activityType,
-    pairedEventId,
-    lineId,
-    prefill,
-    durationMinutes,
-    distance,
-    avgHr,
-    rpe,
-    isMetric,
-  ]);
+  }, [activityType, pairedEventId, lineId, prefill, durationMinutes, distance, avgHr, isMetric]);
 
   return (
     // The caller pads the bottom edge itself, so the system adds no inset of its own.

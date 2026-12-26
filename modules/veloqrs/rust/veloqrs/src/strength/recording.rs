@@ -86,6 +86,111 @@ impl From<rusqlite::Error> for FinishError {
     }
 }
 
+/// What a store does when the file cannot be written.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum FileFailure {
+    /// Nothing is stored.
+    Refuse,
+    /// The session and its row are stored, the row kept on the device.
+    KeepRow,
+}
+
+/// The name an ended lift is saved under before the app has handed over its own.
+const FALLBACK_NAME: &str = "Strength session";
+
+/// What saving an ended lift needs from outside the session.
+#[derive(Debug, Clone)]
+pub struct SettleContext {
+    /// The documents directory the FIT is written under, in `recordings/`.
+    pub files_root: PathBuf,
+    /// The intervals.icu account the library is connected as, which owns the recording.
+    pub library_account: Option<String>,
+    /// The account whose credential is held now.
+    pub signed_in: Option<String>,
+    /// Whether a recording finished now goes to intervals.icu.
+    pub can_upload: bool,
+    /// The name a lift with none is saved under.
+    pub default_name: String,
+}
+
+impl SettleContext {
+    /// Another account signed in than `owner`, the one the lift was started under, keeps the
+    /// lift on the phone, as does a library that sends nothing.
+    fn keep_on_device(&self, owner: Option<&str>) -> bool {
+        let other = matches!(
+            (self.signed_in.as_deref(), owner),
+            (Some(signed_in), Some(owner)) if signed_in != owner
+        );
+        !self.can_upload || other
+    }
+}
+
+/// What the athlete's own save in the review gives the lift it saves.
+#[derive(Debug, Clone, Copy)]
+pub struct Reviewed<'a> {
+    /// The name in the review's field.
+    pub name: &'a str,
+    /// The athlete changed the name rather than leaving the suggestion.
+    pub name_typed: bool,
+    /// The row stays on the phone whatever the library would send, as when the athlete chose to
+    /// record without the upload scope.
+    pub keep_on_device: bool,
+}
+
+/// How long after its last activity a lift whose ending was assumed waits before it saves itself.
+pub const ASSUMED_SAVE_AFTER_SECS: i64 = 21_600;
+
+/// The latest moment the athlete was seen at `session`: its start, its last tick, the start of
+/// its last rest and its end.
+fn last_activity(session: &StrengthSession) -> Option<i64> {
+    [
+        session.started_at,
+        session.last_tick(),
+        session.rest_started_at,
+        session
+            .rests
+            .iter()
+            .filter_map(|rest| rest.started_at)
+            .max(),
+        session.ended_at,
+    ]
+    .into_iter()
+    .flatten()
+    .max()
+}
+
+/// Whether the watch's own copy of `session_id` is stored and its sets read.
+fn watch_copy_read(conn: &rusqlite::Connection, session_id: &str) -> rusqlite::Result<bool> {
+    let Some(row) = crate::persistence::ride_identity::row_naming_session(conn, session_id)? else {
+        return Ok(false);
+    };
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM exercise_sets WHERE activity_id = ?1 AND set_type = ?2)",
+        rusqlite::params![row, crate::fit::STORED_ACTIVE],
+        |found| found.get(0),
+    )
+}
+
+/// What became of an ended lift a new start found.
+#[derive(Debug, Clone)]
+pub enum Settled {
+    /// It is finished as this recording, whose activity row is written after the transaction.
+    Saved {
+        entry: Box<FfiRecordingEntry>,
+        line_id: Option<String>,
+    },
+    /// No set was done, so it is kept as dropped, where a late press still finds it.
+    Dropped,
+}
+
+/// A saved lift whose activity row and plan line wait for the transaction that saved it.
+#[derive(Debug, Clone)]
+pub(crate) struct SettledLift {
+    pub(crate) entry: FfiRecordingEntry,
+    pub(crate) file: Option<PathBuf>,
+    pub(crate) line_id: Option<String>,
+}
+
 impl PersistentEngine {
     /// Finish the live session as the recording `input.recording_id`: write the
     /// FIT of its done working sets under `files_root`, finish the session under the
@@ -161,16 +266,41 @@ impl PersistentEngine {
         input: &FinishRecording<'_>,
         written: &mut Option<PathBuf>,
     ) -> rusqlite::Result<Result<FfiRecordingEntry, FinishError>> {
+        self.store_finished_session_as(session, input, written, FileFailure::Refuse)
+    }
+
+    /// [`Self::store_finished_session`], where `on_failure` says whether a file that cannot be
+    /// written refuses the store or leaves the row on the device to be written again.
+    fn store_finished_session_as(
+        &self,
+        session: &mut StrengthSession,
+        input: &FinishRecording<'_>,
+        written: &mut Option<PathBuf>,
+        on_failure: FileFailure,
+    ) -> rusqlite::Result<Result<FfiRecordingEntry, FinishError>> {
         let key = provisional_activity_id(input.recording_id);
         session.finish(&key, input.now);
         let fit_session = session.fit_session(self.athlete_weight_unit()?);
         let fit = fit_session.to_fit();
         let relative = format!("{RECORDINGS_DIR}/{}.fit", input.recording_id);
         let path = input.files_root.join(&relative);
-        if let Err(error) = write_file(&path, &fit) {
-            return Ok(Err(FinishError::Io(error.to_string())));
+        let mut keep_on_device = input.keep_on_device;
+        let mut unwritten = false;
+        match (write_file(&path, &fit), on_failure) {
+            (Ok(()), _) => *written = Some(path),
+            (Err(error), FileFailure::Refuse) => {
+                return Ok(Err(FinishError::Io(error.to_string())));
+            }
+            (Err(error), FileFailure::KeepRow) => {
+                log::warn!(
+                    "veloqrs: [strength] file of {} not written, kept on the device: {error}",
+                    session.id
+                );
+                // Nothing can be sent until the file exists, so the row is not queued.
+                keep_on_device = true;
+                unwritten = true;
+            }
         }
-        *written = Some(path);
 
         let start = session.started_at.unwrap_or(input.now);
         let entry = FfiRecordingEntry {
@@ -188,7 +318,7 @@ impl PersistentEngine {
             avg_heartrate: session.average_heart_rate().map(f64::from),
             paired_event_id: session.paired_event_id.map(|event| event as f64),
             created_at: input.now as f64 * 1000.0,
-            upload_status: if input.keep_on_device {
+            upload_status: if keep_on_device {
                 "localOnly"
             } else {
                 "pending"
@@ -205,8 +335,414 @@ impl PersistentEngine {
             uploads: Vec::new(),
         };
         self.save_strength_session(session)?;
+        if unwritten {
+            crate::persistence::strength_sessions::owe_file(
+                &self.db,
+                &session.id,
+                Some(&entry.id),
+            )?;
+        }
         self.insert_recording(&entry)?;
         Ok(Ok(entry))
+    }
+}
+
+impl PersistentEngine {
+    /// What saving an ended lift reads from outside the session: the documents directory the
+    /// app last handed over, else the one holding the library, the accounts, where a finished
+    /// recording goes, and the name the app handed over in its language.
+    pub(crate) fn settle_context(&self) -> rusqlite::Result<SettleContext> {
+        let files_root = crate::net::upload_recording::files_root()
+            .or_else(|| {
+                self.db
+                    .path()
+                    .and_then(|db| Path::new(db).parent().map(Path::to_path_buf))
+            })
+            .unwrap_or_default();
+        let default_name = crate::persistence::settings::notification_templates_from(&self.db)?
+            .and_then(|held| {
+                held.templates
+                    .get(crate::notifications::STRENGTH_NAME_KEY)
+                    .cloned()
+            })
+            .map(|name| name.trim().to_string())
+            .filter(|name| !name.is_empty())
+            .unwrap_or_else(|| FALLBACK_NAME.to_string());
+        Ok(SettleContext {
+            files_root,
+            library_account: crate::persistence::library::identity::account_of(
+                &self.db,
+                crate::persistence::library_sources::FfiSourceKind::Intervals,
+            ),
+            signed_in: crate::net::sync::signed_in_athlete_id(),
+            can_upload: matches!(
+                crate::persistence::recording_destination::recording_destination_from(&self.db),
+                crate::persistence::recording_destination::FfiRecordingDestination::Upload
+            ),
+            default_name,
+        })
+    }
+
+    /// Save the ended lift `session` inside the caller's transaction, so a new start never waits
+    /// on it: its FIT, the session finished and its recording row, queued for upload unless it
+    /// stays on the device. A file that cannot be written leaves the row on the device rather
+    /// than refusing. A lift with no working set done is kept as dropped. `written` takes the
+    /// file's path, for the caller to remove if the transaction does not commit.
+    pub(crate) fn settle_ended_in_txn(
+        &self,
+        session: StrengthSession,
+        now: i64,
+        context: &SettleContext,
+        written: &mut Option<PathBuf>,
+    ) -> rusqlite::Result<Settled> {
+        self.settle_in_txn(session, now, context, None, written)
+    }
+
+    /// [`Self::settle_ended_in_txn`], with what the review's own save gives when it is the
+    /// athlete's. Without it the lift takes the name typed in its review, else its own, else the
+    /// default, and goes to the account it was started under.
+    fn settle_in_txn(
+        &self,
+        mut session: StrengthSession,
+        now: i64,
+        context: &SettleContext,
+        reviewed: Option<&Reviewed<'_>>,
+        written: &mut Option<PathBuf>,
+    ) -> rusqlite::Result<Settled> {
+        if !has_working_set(&session) {
+            session.kind = SessionKind::Dropped;
+            session.ended_at.get_or_insert(now);
+            session.last_used_at = Some(now);
+            session.put_position(None);
+            self.save_strength_session(&session)?;
+            return Ok(Settled::Dropped);
+        }
+        let mut recording_id = session.id.clone();
+        let mut attempt = 1;
+        while self.get_recording(&recording_id)?.is_some() {
+            attempt += 1;
+            recording_id = format!("{}-{attempt}", session.id);
+        }
+        let state = crate::persistence::strength_sessions::settle_state(&self.db, &session.id)?;
+        let (name, name_typed) = match (reviewed, state.draft_name) {
+            (Some(reviewed), _) => (reviewed.name.to_string(), reviewed.name_typed),
+            (None, Some(draft)) => (draft, true),
+            (None, None) => (
+                session
+                    .name
+                    .clone()
+                    .filter(|name| !name.trim().is_empty())
+                    .unwrap_or_else(|| context.default_name.clone()),
+                false,
+            ),
+        };
+        // A lift from before the account was kept goes to the library's.
+        let owner = state.account_id.or_else(|| context.library_account.clone());
+        let line_id = session.line_id.clone();
+        let input = FinishRecording {
+            recording_id: &recording_id,
+            name: &name,
+            athlete_id: owner.as_deref(),
+            now,
+            rpe: None,
+            keep_on_device: context.keep_on_device(owner.as_deref())
+                || reviewed.is_some_and(|reviewed| reviewed.keep_on_device),
+            files_root: &context.files_root,
+            save_as_workout: false,
+        };
+        match self.store_finished_session_as(&mut session, &input, written, FileFailure::KeepRow)? {
+            Ok(mut entry) => {
+                self.db.execute(
+                    "UPDATE recordings SET name_typed = ?2 WHERE id = ?1",
+                    rusqlite::params![entry.id, name_typed],
+                )?;
+                entry.name_typed = Some(name_typed);
+                Ok(Settled::Saved {
+                    entry: Box::new(entry),
+                    line_id,
+                })
+            }
+            Err(error) => Err(rusqlite::Error::ToSqlConversionFailure(Box::new(
+                std::io::Error::other(error.to_string()),
+            ))),
+        }
+    }
+
+    /// Give each lift a start saved its activity row, joined to a watch's row it overlaps or one
+    /// of its own, and join it to the plan line it was started from. A failure leaves the row to
+    /// the app's next open, which writes every recording's missing row.
+    pub(crate) fn place_settled_lifts(&mut self) {
+        let lifts = std::mem::take(&mut self.live_undo().settled);
+        for lift in lifts {
+            let recording = lift.entry.id.clone();
+            let placed = match self.place_imported(Box::new(lift.entry), lift.file.as_deref()) {
+                Ok(entry) => entry,
+                Err(error) => {
+                    log::warn!("veloqrs: [strength] no row for {recording} yet: {error}");
+                    continue;
+                }
+            };
+            if let (Some(line), Some(row)) = (lift.line_id, placed.engine_activity_id.as_deref()) {
+                let joined = crate::persistence::week_plan::apply(
+                    &self.db,
+                    crate::persistence::week_plan::WeekPlanCommand::Record {
+                        id: line,
+                        activity_id: row.to_string(),
+                    },
+                    chrono::Utc::now().timestamp(),
+                );
+                if let Err(error) = joined {
+                    log::warn!(
+                        "veloqrs: [strength] plan line not joined for {recording}: {error:?}"
+                    );
+                }
+            }
+        }
+    }
+}
+
+impl PersistentEngine {
+    /// Keep that the review of `session_id` is open on the phone, or that none is with `None`.
+    /// While it is open the lift waits for the athlete's own save or a new start.
+    pub fn set_lift_review_open(&self, session_id: Option<String>) {
+        self.live_undo().review_open = session_id;
+    }
+
+    /// Keep the name typed in the review of the live lift `session_id`, which the lift is saved
+    /// under when it saves itself. An empty name forgets it. Answers whether that lift is live.
+    pub fn keep_lift_draft_name(
+        &self,
+        session_id: &str,
+        name: Option<&str>,
+    ) -> rusqlite::Result<bool> {
+        crate::persistence::strength_sessions::keep_draft_name(&self.db, session_id, name)
+    }
+
+    /// Save the lift in hand by itself when it is due at `now`, with its review closed:
+    /// once the watch's own copy is stored with its sets, [`FORGOTTEN_AFTER_SECS`] after an
+    /// ending a stop proved, or [`ASSUMED_SAVE_AFTER_SECS`] after its last activity when the
+    /// ending was assumed. A lift still running past [`FORGOTTEN_AFTER_SECS`] with nothing heard
+    /// is ended at its last activity first, an assumed ending. A pause the watch holds keeps it.
+    /// Answers what became of it, `None` while it waits.
+    ///
+    /// [`FORGOTTEN_AFTER_SECS`]: crate::strength::live_edit::FORGOTTEN_AFTER_SECS
+    pub(crate) fn settle_due_lift(
+        &self,
+        now: i64,
+        context: &SettleContext,
+    ) -> rusqlite::Result<Option<Settled>> {
+        use crate::strength::live_edit::FORGOTTEN_AFTER_SECS;
+        self.settle_stranded_lifts(now, context)?;
+        let review_open = self.live_undo().review_open.clone();
+        let mut written = None;
+        let settled = crate::persistence::climb_bests::in_connection_write_txn(&self.db, |_| {
+            let Some(mut session) = self.live_strength_session()? else {
+                return Ok(None);
+            };
+            if review_open.as_deref() == Some(session.id.as_str()) {
+                return Ok(None);
+            }
+            if session.ended_at.is_none() {
+                let Some(stale) = session.stale_after().filter(|stale| now >= *stale) else {
+                    return Ok(None);
+                };
+                session.ended_at = Some(stale - FORGOTTEN_AFTER_SECS);
+                self.save_strength_session(&session)?;
+                crate::persistence::strength_sessions::mark_end_proved(
+                    &self.db,
+                    &session.id,
+                    false,
+                )?;
+                crate::persistence::strength::watch_link::note_phone_change(&self.db, &session)?;
+            }
+            if crate::persistence::strength::watch_link::pause_holds(&self.db, &session, now)? {
+                return Ok(None);
+            }
+            let proved =
+                crate::persistence::strength_sessions::settle_state(&self.db, &session.id)?
+                    .end_proved;
+            let due = watch_copy_read(&self.db, &session.id)?
+                || if proved {
+                    session
+                        .ended_at
+                        .is_some_and(|end| now >= end + FORGOTTEN_AFTER_SECS)
+                } else {
+                    last_activity(&session)
+                        .is_some_and(|last| now >= last + ASSUMED_SAVE_AFTER_SECS)
+                };
+            if !due {
+                return Ok(None);
+            }
+            Ok(Some(self.settle_in_txn(
+                session,
+                now,
+                context,
+                None,
+                &mut written,
+            )?))
+        });
+        self.hold_settled(settled, written)
+    }
+
+    /// Save every live lift but the one in hand, which only a restore leaves: no screen shows
+    /// it, so nothing else would ever save it. One still running is ended at its last activity
+    /// first, an assumed ending.
+    fn settle_stranded_lifts(&self, now: i64, context: &SettleContext) -> rusqlite::Result<()> {
+        let Some(in_hand) = self.live_strength_session()? else {
+            return Ok(());
+        };
+        let stranded: Vec<String> = self
+            .db
+            .prepare("SELECT id FROM strength_sessions WHERE kind = 'live' AND id != ?1")?
+            .query_map([&in_hand.id], |row| row.get(0))?
+            .collect::<rusqlite::Result<_>>()?;
+        for id in stranded {
+            let mut written = None;
+            let settled =
+                crate::persistence::climb_bests::in_connection_write_txn(&self.db, |_| {
+                    let Some(mut session) =
+                        crate::persistence::strength_sessions::read_session(&self.db, &id)?
+                    else {
+                        return Ok(None);
+                    };
+                    if session.ended_at.is_none() {
+                        session.ended_at = last_activity(&session).or(Some(session.created_at));
+                    }
+                    Ok(Some(self.settle_in_txn(
+                        session,
+                        now,
+                        context,
+                        None,
+                        &mut written,
+                    )?))
+                });
+            self.hold_settled(settled, written)?;
+        }
+        Ok(())
+    }
+
+    /// Save the live lift `session_id` as the athlete's review asks: under the name in its field,
+    /// to the account it was started under, through the same save a lift saving itself takes, so
+    /// its activity row and plan line are written here too. Refused when that lift is no longer
+    /// the live one, since a start or its own time saved it already.
+    pub fn save_reviewed_lift(
+        &mut self,
+        session_id: &str,
+        reviewed: &Reviewed<'_>,
+        now: i64,
+        context: &SettleContext,
+    ) -> Result<StrengthFinish, FinishError> {
+        let mut written = None;
+        let followed = crate::persistence::strength::watch_link::is_followed(&self.db, session_id)?;
+        let settled = crate::persistence::climb_bests::in_connection_write_txn(&self.db, |_| {
+            let Some(session) = self
+                .live_strength_session()?
+                .filter(|session| session.id == session_id)
+            else {
+                return Ok(Err(FinishError::NoLiveSession));
+            };
+            if !has_working_set(&session) {
+                return Ok(Ok(None));
+            }
+            Ok(Ok(Some(self.settle_in_txn(
+                session,
+                now,
+                context,
+                Some(reviewed),
+                &mut written,
+            )?)))
+        });
+        let settled = match settled {
+            Ok(Ok(settled)) => Ok(settled),
+            Ok(Err(refused)) => {
+                remove_written(written.take());
+                return Err(refused);
+            }
+            Err(error) => Err(error),
+        };
+        let Some(saved) = self.hold_settled(settled, written)? else {
+            return Ok(StrengthFinish::NoSets);
+        };
+        let Settled::Saved { entry, .. } = saved else {
+            return Ok(StrengthFinish::NoSets);
+        };
+        if followed {
+            self.live_undo().over = Some(session_id.to_string());
+        }
+        let recording = entry.id.clone();
+        self.place_settled_lifts();
+        let placed = self
+            .get_recording(&recording)?
+            .map(Box::new)
+            .unwrap_or(entry);
+        Ok(StrengthFinish::Finished(placed))
+    }
+
+    /// Write the file of each saved lift whose save could not, from its session, and queue its
+    /// recording unless it stays on the phone: another account signed in than the one it was
+    /// saved to, or a library that sends nothing. A file that still cannot be written waits for
+    /// the next open. Answers how many were written.
+    pub(crate) fn write_owed_lift_files(
+        &self,
+        context: &SettleContext,
+        now: i64,
+    ) -> rusqlite::Result<usize> {
+        use crate::persistence::strength_sessions::owe_file;
+        let owed: Vec<(String, String)> = self
+            .db
+            .prepare(
+                "SELECT id, unwritten_recording FROM strength_sessions
+                 WHERE unwritten_recording IS NOT NULL",
+            )?
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
+            .collect::<rusqlite::Result<_>>()?;
+        let mut done = 0;
+        for (session_id, recording_id) in owed {
+            let (Some(entry), Some(fit)) = (
+                self.get_recording(&recording_id)?,
+                self.strength_session_fit(&session_id)?,
+            ) else {
+                // The recording or its session was deleted since, so no file is owed.
+                owe_file(&self.db, &session_id, None)?;
+                continue;
+            };
+            if let Err(error) = write_file(&context.files_root.join(&entry.fit_path), &fit) {
+                log::warn!("veloqrs: [strength] file of {recording_id} still not written: {error}");
+                continue;
+            }
+            owe_file(&self.db, &session_id, None)?;
+            self.keep_recording_fit(&entry);
+            if !context.keep_on_device(entry.athlete_id.as_deref()) {
+                self.transition_recording(
+                    &recording_id,
+                    &crate::persistence::ride_uploads::UploadTransition::Requeue,
+                    now,
+                )?;
+            }
+            done += 1;
+        }
+        Ok(done)
+    }
+
+    /// Hold a lift saved in a transaction that committed for [`Self::place_settled_lifts`], or
+    /// remove the file written for one that did not.
+    fn hold_settled(
+        &self,
+        settled: rusqlite::Result<Option<Settled>>,
+        written: Option<PathBuf>,
+    ) -> rusqlite::Result<Option<Settled>> {
+        match &settled {
+            Ok(Some(Settled::Saved { entry, line_id })) => {
+                self.live_undo().settled.push(SettledLift {
+                    entry: (**entry).clone(),
+                    file: written,
+                    line_id: line_id.clone(),
+                });
+            }
+            Ok(_) => {}
+            Err(_) => remove_written(written),
+        }
+        settled
     }
 }
 
@@ -353,16 +889,16 @@ impl PersistentEngine {
         file: Option<&Path>,
     ) -> Result<Box<FfiRecordingEntry>, FinishError> {
         let key = entry.engine_activity_id.clone().unwrap_or_default();
+        // Only a name the athlete typed stands in for the title of a row another source stored.
+        let typed = crate::persistence::activity::edits::ActivityEdit {
+            name: (entry.name_typed == Some(true)).then(|| entry.name.clone()),
+            ..Default::default()
+        };
         let joined = match file.map(std::fs::read) {
             Some(Ok(fit)) => {
                 let prepared = crate::net::garmin::ingest::prepare_file(&key, &fit);
                 crate::objects::activities::join_on_engine(
-                    self,
-                    &key,
-                    &entry.id,
-                    &fit,
-                    &prepared,
-                    &Default::default(),
+                    self, &key, &entry.id, &fit, &prepared, &typed,
                 )
                 .map_err(|error| FinishError::Io(error.to_string()))?
             }
@@ -585,6 +1121,7 @@ fn activity_body(entry: &FfiRecordingEntry) -> crate::FfiActivityBody {
     let raw = serde_json::json!({
         "id": id,
         "name": entry.name,
+        "name_typed": entry.name_typed == Some(true),
         "type": entry.activity_type,
         "start_date": utc.to_rfc3339_opts(SecondsFormat::Secs, true),
         "start_date_local": local.to_string(),

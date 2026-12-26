@@ -380,7 +380,12 @@ describe('the live session table', () => {
     let root!: ReactTestRenderer;
     await act(async () => {
       root = create(phone.wrap(<LivePage />), {
-        createNodeMock: () => ({ focus: () => undefined, select: () => undefined }),
+        createNodeMock: () => ({
+          focus: () => undefined,
+          select: () => undefined,
+          removeAttribute: () => undefined,
+          setAttribute: () => undefined,
+        }),
       });
     });
     await settle();
@@ -409,7 +414,12 @@ describe('the live session table', () => {
     let root!: ReactTestRenderer;
     await act(async () => {
       root = create(phone.wrap(<LivePage />), {
-        createNodeMock: () => ({ focus: () => undefined, select: () => undefined }),
+        createNodeMock: () => ({
+          focus: () => undefined,
+          select: () => undefined,
+          removeAttribute: () => undefined,
+          setAttribute: () => undefined,
+        }),
       });
     });
     await settle();
@@ -461,7 +471,7 @@ describe('the live session table', () => {
     await enter(root, '45');
     await settle();
     expect(editsOf(phone)).toEqual([{ edit: typedSet(0, 0, 'duration', 45) }]);
-    expect(editsOf(phone)[0]!.edit.kind).toBe('setDuration');
+    expect((editsOf(phone)[0] as { edit: { kind: string } }).edit.kind).toBe('setDuration');
     root.unmount();
   });
 

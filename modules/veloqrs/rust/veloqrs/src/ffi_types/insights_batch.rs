@@ -171,8 +171,7 @@ pub struct FfiInsightRow {
 ///
 /// The engine decides what qualifies and the app puts it into words: `key`
 /// names the message, `args` fill it, and everything else is what the card,
-/// its sheet and the ranking read. A category not yet decided here sends no
-/// candidate, and its card is still made from the rest of the bundle.
+/// its sheet and the ranking read.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiInsightCandidate {
@@ -259,19 +258,9 @@ pub struct FfiInsightsData {
     pub ranked_sections: Vec<FfiRankedSectionsBySport>,
     /// Every eligible section trend, independent of the ranked-list display limit.
     pub trend_sections: Vec<FfiRankedSectionsBySport>,
-    /// Unit: count.
-    pub trend_faster_count: u32,
-    /// Unit: count.
-    pub trend_slower_count: u32,
     /// Every route bucket holding a recent record or an eligible trend, recent
     /// records first and then newest attempt. Not capped.
     pub route_insights: Vec<FfiRouteInsight>,
-    /// Unit: count.
-    pub route_record_count: u32,
-    /// Unit: count.
-    pub route_faster_count: u32,
-    /// Unit: count.
-    pub route_slower_count: u32,
     /// Aerobic efficiency trends worth surfacing, already filtered and capped
     pub efficiency_trends: Vec<FfiEfficiencyTrend>,
     /// Whether any strength activity exists
@@ -297,8 +286,8 @@ pub struct FfiInsightsData {
     /// How many rides of the active window intervals.icu served the figures of.
     /// Unit: count.
     pub served_rides: u32,
-    /// The insights the engine found worth saying, for the categories it
-    /// decides, in no particular order: the app words and ranks them.
+    /// The insights the engine found worth saying, in the order the ranking
+    /// breaks a tie of scores in: the app words and ranks them.
     pub candidates: Vec<FfiInsightCandidate>,
 }
 
@@ -337,18 +326,6 @@ pub struct FfiInsightsParams {
     /// Sections last visited beyond this many days get no efficiency trend
     /// Unit: day.
     pub active_window_days: u32,
-    /// Efficiency candidates taken from each sport's ranked list
-    /// Unit: count.
-    pub efficiency_per_sport: u32,
-    /// Smallest rounded heart-rate change, in bpm, an efficiency trend may report
-    /// Unit: beat_per_minute.
-    pub efficiency_min_hr_change_bpm: u32,
-    /// Efficiency trends to return at most
-    /// Unit: count.
-    pub efficiency_limit: u32,
-    /// Minimum matched efforts before an efficiency trend counts
-    /// Unit: count.
-    pub efficiency_min_efforts: u32,
     /// Trailing month the strength summary covers
     pub strength_month: FfiTimestampRange,
     /// Trailing weeks the strength summary covers
@@ -357,28 +334,4 @@ pub struct FfiInsightsParams {
     pub wellness_oldest: String,
     /// Newest day of it, which is normally today in the athlete's own zone
     pub wellness_newest: String,
-    /// Trailing days the HRV trend is read over
-    /// Unit: day.
-    pub hrv_window_days: u32,
-    /// Trailing days the section-change list covers
-    /// Unit: day.
-    pub section_change_window_days: u32,
-    /// A section unvisited for this many days is stale
-    /// Unit: day.
-    pub stale_threshold_days: u32,
-    /// Fitness has to have risen by this much for a stale section to qualify
-    /// Unit: percent.
-    pub stale_min_gain_percent: f64,
-    /// Stale-PR opportunities to return at most
-    /// Unit: count.
-    pub stale_max_opportunities: u32,
-    /// Fewest traversals a stale section needs to be offered
-    /// Unit: count.
-    pub stale_min_traversals: u32,
-    /// A section record counts as recent when set within this many days
-    /// Unit: day.
-    pub recent_pr_window_days: u32,
-    /// Fewest outings a section needs to hold a recent-record slot
-    /// Unit: count.
-    pub recent_pr_min_outings: u32,
 }

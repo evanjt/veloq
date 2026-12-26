@@ -33,7 +33,7 @@ appId: ${APP_ID}
           optional: true
 
 # The alert's words follow the app's language, so on Android its accept is
-# reached by the dialog's own positive button, which every language shares.
+# reached by the themed dialog's accept id, which every language shares.
 - runFlow:
     when:
       platform: Android
@@ -42,7 +42,7 @@ appId: ${APP_ID}
           id: "review-discard-button"
       - extendedWaitUntil:
           visible:
-            id: "android:id/button1"
+            id: "dialog-accept"
           timeout: 5000
       - tapOn:
-          id: "android:id/button1"
+          id: "dialog-accept"

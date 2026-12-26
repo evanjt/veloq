@@ -16,7 +16,11 @@ import { isFrontUnlocked } from '@/shared/app/appLock';
 import { ensureI18nInitialised } from '@/shared/app/ensureI18nInitialised';
 import { getEngine, isEngineReady, resolveRouteDbPath } from '@/shared/native/engine';
 import { withEngineForWake } from '@/shared/native/engineSuspension';
-import { libraryOpenCount, openLibraryAsync } from '@/shared/storage/routeDbLocation';
+import {
+  deviceSecretSettled,
+  libraryOpenCount,
+  openLibraryAsync,
+} from '@/shared/storage/routeDbLocation';
 import { LINK_WAKE_EVENT, type LinkWake } from '@/features/insights/light';
 import { handleLinkWake, openLibraryForWake, type LinkWakeDeps } from './linkWake';
 import {
@@ -111,6 +115,8 @@ async function carryOut(
   // A wake can reach a process the athlete swiped away, or one the system
   // started in the background for the push, which opens no library of its own.
   if (deadline !== null) await openLibraryOutOfFront();
+  // Joining a room signs with the device secret the open hands over without waiting for it.
+  await deviceSecretSettled();
   const deps: LinkWakeDeps = {
     wakeRoom: (id) => remote.wakeRoom(id) ?? null,
     inFront,

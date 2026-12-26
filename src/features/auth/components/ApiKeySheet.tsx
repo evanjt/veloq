@@ -8,13 +8,13 @@ import { ApiKeyLoginForm } from './ApiKeyLoginForm';
 import { openExternal } from '@/shared/app/openExternal';
 import { useTheme } from '@/shared/app';
 import { Button, FullWindowModal, KeyboardLift } from '@/shared/ui';
-import { colors, darkColors, layout, opacity, spacing } from '@/theme';
+import { colors, darkColors, layout, opacity, spacing, stroke } from '@/theme';
 
 interface ApiKeySheetProps {
   visible: boolean;
   onDismiss: () => void;
   /** Runs once a key has been accepted and has replaced the token. */
-  onReplaced?: () => void;
+  onReplaced?: (() => void) | undefined;
 }
 
 /**
@@ -49,8 +49,7 @@ export function ApiKeySheet({ visible, onDismiss, onReplaced }: ApiKeySheetProps
         if (outcome.kind === 'replaced') {
           onReplaced?.();
           onDismiss();
-        }
-        else if (outcome.kind === 'rejected') setError(t('login.invalidApiKey'));
+        } else if (outcome.kind === 'rejected') setError(t('login.invalidApiKey'));
         else if (outcome.kind === 'busy') {
           setError(
             outcome.retryAtMs == null
@@ -84,21 +83,21 @@ export function ApiKeySheet({ visible, onDismiss, onReplaced }: ApiKeySheetProps
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-            <ApiKeyLoginForm
-              onLogin={submit}
-              isLoading={busy}
-              disabled={false}
-              onOpenDeveloperSettings={() => void openExternal(INTERVALS_URLS.developerSettings)}
-              error={error}
-            />
-            <Button
-              testID="api-key-sheet-cancel"
-              label={t('common.cancel')}
-              variant="ghost"
-              size="sm"
-              onPress={onDismiss}
-              disabled={busy}
-            />
+              <ApiKeyLoginForm
+                onLogin={submit}
+                isLoading={busy}
+                disabled={false}
+                onOpenDeveloperSettings={() => void openExternal(INTERVALS_URLS.developerSettings)}
+                error={error}
+              />
+              <Button
+                testID="api-key-sheet-cancel"
+                label={t('common.cancel')}
+                variant="ghost"
+                size="sm"
+                onPress={onDismiss}
+                disabled={busy}
+              />
             </ScrollView>
           </View>
         </KeyboardLift>
@@ -117,7 +116,7 @@ const styles = StyleSheet.create({
   lift: { flexShrink: 1 },
   sheet: {
     flexShrink: 1,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: stroke.hairline,
     borderRadius: layout.borderRadiusXxl,
     overflow: 'hidden',
   },

@@ -26,13 +26,13 @@ appId: ${APP_ID}
     timeout: 20000
 - tapOn:
     id: "linked-device-remove"
-# The dialog's words follow the app's language, its positive button does not.
+# The dialog's words follow the app's language, its accept id does not.
 - extendedWaitUntil:
     visible:
-      id: "android:id/button1"
+      id: "dialog-accept"
     timeout: 5000
 - tapOn:
-    id: "android:id/button1"
+    id: "dialog-accept"
 - extendedWaitUntil:
     notVisible:
       id: "linked-device-screen"

@@ -752,9 +752,9 @@ pub fn finish_batch_for(install: u64, keys: &[String]) -> bool {
 /// and a failed read of the library places it nowhere.
 ///
 /// A file that names a Veloq session is the same ride as the row that session
-/// is held under when their spans lie within a few hours of each other, unless
-/// the library already holds the file itself. A file that names an old session
-/// on another day is placed by its start alone.
+/// is held under when their spans overlap, unless the library already holds the
+/// file itself. A file that names a session but ran apart from it is placed by
+/// its start alone.
 pub fn place_file(
     engine: &PersistentEngine,
     prepared: &Result<Prepared, IngestError>,
@@ -1010,6 +1010,13 @@ pub fn link_to_row_owing(
         && let Err(e) = engine.settle_joined_fit(row, fit, Origin::from(source))
     {
         log::warn!("veloqrs: [garmin] sets of {row} not kept: {e}");
+    }
+    if format == Some("fit")
+        && source != SourceKind::Phone
+        && let Err(e) =
+            crate::persistence::lift_pairing::set_aside_arrived_sets(&engine.db, row, fit)
+    {
+        log::warn!("veloqrs: [garmin] sets of {row} not set aside: {e}");
     }
     // A watch's file of a lift the phone followed fills the sets it missed.
     if let Ok(Prepared {

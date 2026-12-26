@@ -9,7 +9,8 @@
 //! name, members, representative, bests, pins, ledger, badges and place in
 //! every list the screens sort, whatever the order the rides came in and
 //! whichever way the library was restored, and every saved view opens the
-//! same route or section. All of it is read through the screen reads.
+//! same route or section. All of it is read through the screen reads, and
+//! every row of the route history comes back with the restore.
 //!
 //! A route or section is matched across two libraries by its members, so an
 //! id that came back different is one difference and not every difference.
@@ -568,6 +569,9 @@ struct Shown {
     /// The figures of the sections that left the list: removed by the athlete,
     /// and retired with their ledger kept.
     gone: Facts,
+    /// Every route history row: its route, time, kind, details and whether it
+    /// is told, the routes it names keyed by their members.
+    route_history: BTreeSet<String>,
 }
 
 fn digest(bytes: &[u8]) -> u64 {
@@ -914,6 +918,28 @@ fn shown(engine: &PersistentEngine) -> Shown {
         ),
     );
 
+    let mut stmt = engine
+        .db
+        .prepare("SELECT route_id, at, kind, details, quiet FROM route_history")
+        .unwrap();
+    out.route_history = stmt
+        .query_map([], |row| {
+            let route: String = row.get(0)?;
+            let at: String = row.get(1)?;
+            let kind: String = row.get(2)?;
+            let details: Option<String> = row.get(3)?;
+            let quiet: bool = row.get(4)?;
+            let details = details
+                .and_then(|raw| serde_json::from_str::<Value>(&raw).ok())
+                .map_or_else(String::new, |d| by_members(d, &ids).to_string());
+            let route = ids.get(&route).cloned().unwrap_or(route);
+            Ok(format!("{route} {at} {kind} {details} quiet={quiet}"))
+        })
+        .unwrap()
+        .map(Result::unwrap)
+        .collect();
+    drop(stmt);
+
     for view in super::saved_views::list(&engine.db).unwrap() {
         let target = view
             .address
@@ -1184,14 +1210,25 @@ fn shown_the_same_after_restore(arrivals: &[Arrival]) {
         for ((arrival, source), before) in arrivals.iter().zip(&sources).zip(&views) {
             let dir = tempfile::tempdir().unwrap();
             let engine = restored(source, dir.path(), how, *arrival);
+            let after = shown(&engine);
             compare(
                 how,
                 &format!("{how:?} of {arrival:?}"),
                 before,
-                &shown(&engine),
+                &after,
                 &mut found,
                 &mut report,
             );
+            // A restored library writes rows of its own as its rides group
+            // again, so the record's rows are each held among them.
+            for row in before.route_history.difference(&after.route_history) {
+                found.insert(Difference {
+                    path: how,
+                    kind: "route",
+                    fact: "history",
+                });
+                report.push(format!("{how:?} of {arrival:?}: route history lost {row}"));
+            }
         }
     }
 

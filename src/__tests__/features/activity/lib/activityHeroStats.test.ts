@@ -72,3 +72,49 @@ describe('the climb stat of an activity', () => {
     expect(activityHeroStats(flat, true, t)[2]).toBeNull();
   });
 });
+
+describe('the effort slot of a pace sport', () => {
+  const run = {
+    ...ride,
+    sportType: 'Run',
+    avgPower: 240,
+    avgHr: 150,
+    trainingLoad: 60,
+  } as unknown as Parameters<typeof activityHeroStats>[0];
+  const ridden = { ...run, sportType: 'Ride' } as typeof run;
+  const swim = { ...run, sportType: 'Swim', avgPower: null } as unknown as typeof run;
+  const pace = { shownAveragePaceMetricText: '5:22', shownAveragePaceImperialText: '8:38' };
+
+  it('leads a run with its average pace, in either unit, over power', () => {
+    expect(activityHeroStats(run, true, t, undefined, pace)[3]).toEqual({
+      text: '5:22 /km',
+      label: 'Average pace: 5:22 /km',
+    });
+    expect(activityHeroStats(run, false, t, undefined, pace)[3]?.text).toBe('8:38 /mi');
+  });
+
+  it('writes a swim per 100 m', () => {
+    const swimPace = { shownAveragePaceMetricText: '1:56', shownAveragePaceImperialText: '1:46' };
+
+    expect(activityHeroStats(swim, true, t, undefined, swimPace)[3]?.text).toBe('1:56 /100m');
+  });
+
+  it('leaves a ride on its power whatever pace is passed', () => {
+    expect(activityHeroStats(ridden, true, t, undefined, pace)[3]?.label).toBe(
+      'Average power: 240 W'
+    );
+  });
+
+  it('falls back to heart rate, then load, never power, when the run has no pace', () => {
+    expect(activityHeroStats(run, true, t, undefined, null)[3]?.label).toBe(
+      'Average heart rate: 150 bpm'
+    );
+    const noHr = { ...run, avgHr: null } as unknown as typeof run;
+    expect(activityHeroStats(noHr, true, t, undefined, null)[3]?.label).toContain('Training load');
+  });
+
+  it('holds the slot empty while the summary is still loading', () => {
+    expect(activityHeroStats(run, true, t, undefined, undefined)[3]).toBeNull();
+    expect(activityHeroStats(ridden, true, t, undefined, undefined)[3]?.label).toContain('power');
+  });
+});

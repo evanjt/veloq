@@ -1000,6 +1000,8 @@ describe('syncHealthConnectWellness', () => {
         hrvMethod: 'rmssd',
         zones: [],
         today: '2026-03-12',
+        scopeKinds: ['restingHr', 'hrv', 'sleep', 'weight', 'steps'],
+        scopeEarliest: '2026-02-10',
       },
     ]);
     expect(f.cursor()).toBe('2026-03-12');

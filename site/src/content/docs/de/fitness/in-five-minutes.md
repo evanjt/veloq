@@ -3,12 +3,12 @@ title: Fitness in fünf Minuten
 description: Der Fitness-Tab, seine vier Seiten und die eine Idee, die erklärt, wessen Zahl du gerade ansiehst.
 sidebar:
   order: 2
-translatedFrom: c501eb3cebf1560863eca219bdef6e7029001f58
+translatedFrom: 3c57dc3e4abf3463f82c616ca3eff6ca147ce3ed
 claims:
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
   - says: One range picker serves the Fitness, Performance and Trends pages, and the sport chips sit on Performance and Trends.
-    proof: src/features/fitness/components/SportToggleSelector.tsx
+    proof: src/features/fitness/components/FitnessSportRow.tsx
   - says: On the Fitness page the range picker sits over a strip of the year's days, and pressing or dragging on it selects a day that the fitness and wellness charts read until it is cleared.
     proof: src/features/stats/components/PeriodDayBar.tsx
   - says: The cards on a page can be hidden or reordered from the screen's edit sheet.

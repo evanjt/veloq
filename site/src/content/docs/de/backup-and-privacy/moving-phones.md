@@ -7,6 +7,8 @@ translatedFrom: 83d61349ec3a0d91b8f1a6056f387ad43d17904f
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue
+  - says: A sealed record from another library on the phone holds backups until you restore it or replace it, and is never offered on the feed.
+    proof: src/features/settings/lib/backup/foreignRecord.ts
   - says: Restoring replaces settings and section names with the backup's.
     proof: src/i18n/locales/en-GB.json#restoreInfo
   - says: A backup can be opened from a file with Import backup.
@@ -51,6 +53,10 @@ Google Drive gibt es nur auf Android, und seine Backups liegen in einem Ordner, 
 Das Wiederherstellen ersetzt deine Einstellungen und Abschnittsnamen durch die des Backups. Deine Aktivitäten kommen von dort zurück, woher sie stammen, von intervals.icu oder Garmin, sobald sie wieder synchronisiert werden, und deine Abschnittsnamen finden sie, sobald sie angekommen sind. Aktivitäten, die keine verbundene Quelle hält, stecken nur im Backup, wenn du unter **{{label backup.sectionDestinations}}** die Aktivitätsdaten eingeschaltet hast.
 
 Jedes Telefon führt seine eigene Bibliothek. Namen, Abschnitte, Labels und gekoppelte Lifts, die du auf einem Telefon änderst, erreichen das andere nicht. Aktivitäten schon, über die Dienste, die du verbindest.
+
+## Ein Backup einer anderen Bibliothek auf dem Telefon
+
+Hält das Telefon schon ein Backup einer anderen Bibliothek, hält Veloq die eigenen Backups an, damit es nichts überschreibt. Auf dem Feed einer genutzten Bibliothek wird es nie angeboten. Öffne **{{label backup.title}}**: Der Eintrag heißt **{{label backup.foreignRecordTitle}}**. **{{label backup.foreignRecordRestore}}** öffnet ihn und fragt, bevor etwas ersetzt wird. **{{label backup.foreignRecordReplace}}** fragt noch einmal und lässt dann das nächste Backup darüberschreiben.
 
 ## Eine Sache, die es nicht mitnimmt
 

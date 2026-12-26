@@ -79,7 +79,7 @@ import {
 } from '@/features/recording';
 import { sensorSessionPort } from '@/features/sensors';
 import { formatLocalDate } from '@/shared/time/localDay';
-import { resetTimezoneCache } from '@/shared/time/zone';
+import { onSystemZoneChange, resetTimezoneCache } from '@/shared/time/zone';
 import { seedSyncRange } from '@/shared/app/syncRangeSeed';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { i18n } from '@/i18n';
@@ -100,6 +100,7 @@ import { GlobalDataSync } from '@/composition/GlobalDataSync';
 import { EngineInitBanner } from '@/shared/app/EngineInitBanner';
 import {
   captureQuarantineReport,
+  warnWhenLibraryReplaced,
   runLaunchRestores,
   resumeImportAtLaunch,
   onAppForeground,
@@ -119,6 +120,7 @@ import {
   restoreGarminKey,
   remoteLink,
   RemoteLinkBanner,
+  syncSectionsToWatch,
   useLinkedSettingsFollowEngine,
   useLinkNoticesFollowEngine,
 } from '@/features/settings';
@@ -133,6 +135,7 @@ import {
 } from '@/shared/app/engineInitRun';
 import {
   DEMO_LIBRARY_SETTING,
+  readLibraryIdMirror,
   rememberStoredActivityCount,
   migrateSettingsToSqlite,
   wipeLibrary,
@@ -151,7 +154,7 @@ import { initialiseApp, retryStartupAreas } from '@/composition/launch';
 import '@/shared/app/splash';
 // eslint-disable-next-line import/no-duplicates
 import { FEED_HOLD_MS, releaseSplash, shouldReleaseSplash } from '@/shared/app/splash';
-import { openLibraryAsync } from '@/shared/storage/routeDbLocation';
+import { deviceSecretSettled, openLibraryAsync } from '@/shared/storage/routeDbLocation';
 import { StartupErrorBanner, type StartupArea } from '@/shared/ui/StartupErrorBanner';
 import { rootScreenLayout } from '@/shared/ui/rootScreenLayout';
 import { ReduceMotionSync } from '@/shared/ui/reduceMotion';
@@ -186,8 +189,12 @@ let cancelFrontJoin: (() => void) | null = null;
 function joinLinkedRooms(afterJoin?: () => void): void {
   cancelFrontJoin?.();
   cancelFrontJoin = whenFrontUnlocked(() => {
-    remoteLink.foreground();
-    afterJoin?.();
+    // The relay signs with the device secret, so it waits for the hand-over.
+    void deviceSecretSettled().then(() => {
+      if (cancelFrontJoin === null) return;
+      remoteLink.foreground();
+      afterJoin?.();
+    });
   });
 }
 
@@ -326,7 +333,8 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           settleLaunchIdentity('settled');
           // No count is not a count of 0: the login screen reads 0 in this mirror
           // as no library on the device, so a failed read leaves the last one.
-          if (stats) rememberStoredActivityCount(stats.libraryCount).catch(() => {});
+          if (stats)
+            rememberStoredActivityCount(stats.libraryCount, stats.holdsAthleteData).catch(() => {});
           // A library filled from files is named by its own id alone, and the
           // login screen it is left for on a cold start reads that id from the
           // mirror this read writes.
@@ -362,7 +370,9 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
           } else {
             // The count is read before the launch sync stores any, so an
             // empty library is offered a backup it can see.
-            const launchCount = stats?.activityCount ?? 0;
+            // libraryCount, not activityCount: indoor activities have no GPS row. An
+            // unread count offers nothing.
+            const launchCount = stats ? stats.libraryCount : null;
             runLaunchRestores(launchCount, i18n.t, () => run.live).catch(() => {});
           }
           // Initialise SyncDateRangeStore from engine's actual cached data
@@ -377,11 +387,13 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         let wipeRejected = false;
 
         const attemptInit = async (attempt: number): Promise<EngineInitAttempt> => {
+          // Read before the open: a later `getLibraryId` rewrites the mirror.
+          const mirroredLibraryId = await readLibraryIdMirror();
           if (await openLibraryAsync(engine, dbPath)) {
             // The run can end while an upgrade runs (a sign-out, a retry). Nothing
             // below may then reach the athlete's identity or a wipe.
             if (!run.live) return 'failed';
-            captureQuarantineReport();
+            warnWhenLibraryReplaced(mirroredLibraryId, captureQuarantineReport());
             // An older build's crash backups go to this library's own id, read
             // before the identity check below can wipe it. A demo library is the
             // one that check wipes, and its id goes with the wipe, so nothing
@@ -492,6 +504,14 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
     }
   };
 
+  // The runtime caches the zone offset, so it is read again before the day is.
+  const onZoneMayHaveMoved = () => {
+    resetTimezoneCache();
+    rollOverDay();
+  };
+
+  useEffect(() => onSystemZoneChange(onZoneMayHaveMoved), []);
+
   useEffect(() => {
     const sub = AppState.addEventListener('change', (state) => {
       if (state === 'background') {
@@ -504,9 +524,7 @@ export function AuthGate({ children }: { children: React.ReactNode }) {
         followLiveLiftOnWatch();
         // Coming to front joins every linked room, so the fallback entry is done.
         joinLinkedRooms(() => void dismissLinkWakeNotifications());
-        // The runtime caches the zone offset, so it is read again before the day is.
-        resetTimezoneCache();
-        rollOverDay();
+        onZoneMayHaveMoved();
 
         void reconcilePushRegistrationOnForeground();
       }
@@ -701,6 +719,8 @@ export default function RootLayout() {
     // The watch link belongs to the lift, so a lift the app was closed in follows it again here
     // rather than when its screen is next opened.
     followLiveLiftOnWatch();
+    // A watch screen open in a run takes the sections it is owed as Veloq opens.
+    if (Platform.OS === 'android') void syncSectionsToWatch();
   }, [engineReadyNonce]);
 
   // Re-register push token on app open (refreshes TTL on server)

@@ -401,7 +401,8 @@ pub(crate) fn csv_of(document: &Document) -> String {
     let session_start = document.time(document.start).unwrap_or_default();
     for (index, set) in document.sets.iter().enumerate() {
         let of = set.exercise;
-        let (primary, secondary) = of.map_or_else(Default::default, |e| muscles(e.category, e.name));
+        let (primary, secondary) =
+            of.map_or_else(Default::default, |e| muscles(e.category, e.name));
         let cells = [
             (index + 1).to_string(),
             number(of.map(|e| e.category)),

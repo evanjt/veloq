@@ -111,6 +111,11 @@ pub(crate) fn holds() -> bool {
     HOLD.lock_recover().is_some()
 }
 
+/// Whether a copy is running on its thread.
+pub(crate) fn running() -> bool {
+    RUNNING.load(Ordering::SeqCst)
+}
+
 fn held_install() -> Option<u64> {
     HOLD.lock_recover().as_ref().map(|(install, _)| *install)
 }
@@ -164,6 +169,7 @@ pub fn run_owed() {
 /// ended, so the held work can start; a library replaced meanwhile ends it
 /// with nothing to start.
 fn run_for(install: u64) -> bool {
+    let started_ms = crate::persistence::attempts::now_ms();
     let Some(mut copy) =
         crate::persistence::with_persistent_engine_for(install, |engine| owed(&engine.db))
     else {
@@ -205,7 +211,7 @@ fn run_for(install: u64) -> bool {
                     break;
                 }
             }
-            std::thread::yield_now();
+            crate::persistence::yield_to_waiters();
         }
     }
     let had_source = src.is_some();
@@ -236,6 +242,7 @@ fn run_for(install: u64) -> bool {
             }
         };
         lost = rides.lost.len();
+        record_copy_run(&engine.db, rides.carried, lost, failed, started_ms);
         if let Err(error) = crate::persistence::library_rebuild::settle_rides(
             &engine.db,
             &copy_from,
@@ -271,6 +278,42 @@ fn run_for(install: u64) -> bool {
         );
     }
     true
+}
+
+/// Record the run of a copy that ended: the rides it carried, and those read
+/// from a file that it lost, as failed.
+pub(crate) fn record_copy_run(
+    conn: &Connection,
+    carried: usize,
+    lost: usize,
+    failed: bool,
+    started_ms: i64,
+) {
+    use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome};
+    let whole = |n: usize| u32::try_from(n).unwrap_or(u32::MAX);
+    let (outcome, ended_because) = if failed {
+        (
+            RunOutcome::Failed,
+            FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other),
+        )
+    } else if lost > 0 {
+        (RunOutcome::Partial, FfiRunEnd::OutOfReach)
+    } else {
+        (RunOutcome::Complete, FfiRunEnd::Finished)
+    };
+    let run = JobRun {
+        job: BackgroundJob::LibraryCopy,
+        finished_at: crate::WholeNumber(crate::persistence::attempts::now_ms()),
+        outcome,
+        handled: whole(carried.saturating_add(lost)),
+        added: 0,
+        changed: whole(carried),
+        retired: 0,
+        failed: whole(lost),
+        ended_because: Some(ended_because),
+        left: Some(0),
+    };
+    crate::persistence::job_runs::record_job_run(conn, &run, Some(started_ms));
 }
 
 /// Whether both files carry the same schema version, so the copy's rows are

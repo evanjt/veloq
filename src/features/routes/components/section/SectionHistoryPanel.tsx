@@ -3,24 +3,27 @@
  * detector recorded, each with its headline, one reason and the rides that followed it.
  */
 
-import React, { useMemo, useState } from 'react';
-import { View, StyleSheet } from 'react-native';
+import React, { useEffect, useMemo, useRef } from 'react';
+import { View, StyleSheet, type ViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { FfiSectionLink } from 'veloqrs';
-import { formatDuration, formatFullDate } from '@/shared/format/format';
+import { formatDistance, formatDuration, formatFullDate } from '@/shared/format/format';
 import { useMetricSystem } from '@/shared/app';
-import { colors, darkColors, spacing, typography, stroke } from '@/theme';
+import { colors, darkColors, spacing, typography } from '@/theme';
 import { Button, Card, EmptyState, Txt } from '@/shared/ui';
 import type {
   SectionGeometryVersion,
   SectionHistoryEvent,
 } from '@/features/routes/hooks/useSectionLedger';
-import { ledgerDate, NO_EVENT_DETAILS } from '@/features/routes/lib/sectionLedger';
+import {
+  FIXED_LABEL_LEDGER_KINDS,
+  ledgerDate,
+  NO_EVENT_DETAILS,
+} from '@/features/routes/lib/sectionLedger';
 import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
-
-const MAX_CHIPS = 3;
+import { ActivityChips, ChangeEventRow } from './ChangeEventRow';
 
 interface SectionHistoryPanelProps {
   isDark: boolean;
@@ -29,14 +32,22 @@ interface SectionHistoryPanelProps {
   pinnedVersion: number | null;
   shownVersion: number | null;
   onShowVersion: (version: number | null) => void;
+  /** Shows a change's line before it and the line it drew, those two alone. */
+  onShowPair?: ((before: number, after: number) => void) | undefined;
   onRevert: (version: number) => void;
   onUnpin: () => void;
   /** A revert is running: revert and unpin are disabled until it ends. */
   isReverting?: boolean;
   /** Activity display names by id. Ids absent from it draw as themselves. */
   activityNames?: Record<string, string>;
+  /** The section has no row: its versions can be read but not reverted or unpinned. */
+  readOnly?: boolean;
   /** Off where the screen's own header already names the history. */
   showTitle?: boolean;
+  /** The ledger row the panel was opened for: marked, and handed to `onScrollToEntry`. */
+  focusEventId?: number | undefined;
+  /** Called once with the marked row's view so the card's scroll can bring it into sight. */
+  onScrollToEntry?: ((row: ViewInstance) => void) | undefined;
 }
 
 function SplitTarget({ link, direction }: { link: FfiSectionLink; direction: 'from' | 'into' }) {
@@ -46,11 +57,21 @@ function SplitTarget({ link, direction }: { link: FfiSectionLink; direction: 'fr
   const testID = `section-history-split-${direction}-${link.id}`;
   if (!link.available) {
     return (
-      <Txt role="bodySmall" tone="secondary" testID={testID}>
-        {link.name
-          ? `${link.name} · ${t('sectionHistory.unavailable')}`
-          : t('sectionHistory.unavailable')}
-      </Txt>
+      <View style={styles.chips}>
+        <Txt role="bodySmall" tone="secondary" testID={testID}>
+          {link.name
+            ? `${link.name} · ${t('sectionHistory.unavailable')}`
+            : t('sectionHistory.unavailable')}
+        </Txt>
+        <Button
+          testID={`${testID}-history`}
+          label={t('sectionHistory.title')}
+          accessibilityLabel={`${t('sectionHistory.title')}, ${name}`}
+          variant="ghost"
+          size="sm"
+          onPress={() => openDetail({ kind: 'section-history', id: link.id })}
+        />
+      </View>
     );
   }
   return (
@@ -65,60 +86,6 @@ function SplitTarget({ link, direction }: { link: FfiSectionLink; direction: 'fr
   );
 }
 
-/**
- * What a chip says: the activity's name, or the id when there is none.
- *
- * A blank name is no name. It would draw an empty chip, which is worse than
- * the id it replaced.
- */
-function chipLabel(id: string, names?: Record<string, string>): string {
-  const name = names?.[id]?.trim();
-  return name ? name : id;
-}
-
-/** The first few activities a change was around, and a count that opens the rest in place. */
-function Chips({
-  ids,
-  testID,
-  names,
-}: {
-  ids: string[];
-  testID: string;
-  names?: Record<string, string> | undefined;
-}) {
-  const { t } = useTranslation();
-  const openDetail = useOpenDetail();
-  const [expanded, setExpanded] = useState(false);
-  const shown = expanded ? ids : ids.slice(0, MAX_CHIPS);
-  const rest = ids.length - shown.length;
-  return (
-    <View style={styles.chips} testID={testID}>
-      {shown.map((id) => (
-        <Button
-          key={id}
-          testID={`${testID}-${id}`}
-          label={chipLabel(id, names)}
-          variant="secondary"
-          size="sm"
-          icon="map-marker-path"
-          style={styles.activityChip}
-          onPress={() => openDetail({ kind: 'activity', id })}
-        />
-      ))}
-      {rest > 0 && (
-        <Button
-          testID={`${testID}-more`}
-          label={`+${rest}`}
-          accessibilityLabel={t('sectionHistory.showMoreRides', { count: rest })}
-          variant="ghost"
-          size="sm"
-          onPress={() => setExpanded(true)}
-        />
-      )}
-    </View>
-  );
-}
-
 export function SectionHistoryPanel({
   isDark,
   history,
@@ -126,14 +93,23 @@ export function SectionHistoryPanel({
   pinnedVersion,
   shownVersion,
   onShowVersion,
+  onShowPair,
   onRevert,
   onUnpin,
   isReverting = false,
   activityNames,
   showTitle = true,
+  readOnly = false,
+  focusEventId,
+  onScrollToEntry,
 }: SectionHistoryPanelProps) {
   const { t } = useTranslation();
   const isMetric = useMetricSystem();
+  const markedRow = useRef<ViewInstance>(null);
+  const hasMarked = focusEventId != null && history.some((e) => e.id === focusEventId);
+  useEffect(() => {
+    if (hasMarked && markedRow.current) onScrollToEntry?.(markedRow.current);
+  }, [hasMarked, focusEventId, onScrollToEntry]);
   const newest = useMemo(() => Math.max(0, ...versions.map((v) => v.version)), [versions]);
 
   // A record is held within one sport and one direction, so a line about one
@@ -149,9 +125,19 @@ export function SectionHistoryPanel({
     return [...parts, line].join(' · ');
   };
 
+  // A version reads when it was stored, how long it is and the change that wrote it.
+  const versionFacts = (v: SectionGeometryVersion): string => {
+    const parts = [formatFullDate(ledgerDate(v.createdAt))];
+    if (v.lengthMetres != null) parts.push(formatDistance(v.lengthMetres, isMetric));
+    if (v.eventKind && FIXED_LABEL_LEDGER_KINDS.has(v.eventKind)) {
+      parts.push(t(`sectionHistory.kind_${v.eventKind}` as never));
+    }
+    return parts.join(' · ');
+  };
+
   // Without a title the card has no header to carry the unpin control, so it leads the body.
   const unpin =
-    pinnedVersion != null ? (
+    pinnedVersion != null && !readOnly ? (
       <Button
         testID="section-history-unpin"
         label={t('sectionHistory.unpin')}
@@ -186,11 +172,21 @@ export function SectionHistoryPanel({
                 style={styles.versionRow}
                 testID={`section-version-${v.version}`}
               >
-                <Text style={[styles.versionText, isDark && styles.textDark]}>
-                  {t('sectionHistory.version', { version: v.version })}
-                  {isCurrent ? ` · ${t('sectionHistory.current')}` : ''}
-                  {isPinned ? ` · ${t('sections.pinned')}` : ''}
-                </Text>
+                <View style={styles.versionText}>
+                  <Text style={[styles.versionTitle, isDark && styles.textDark]} numberOfLines={1}>
+                    {t('sectionHistory.version', { version: v.version })}
+                    {isCurrent ? ` · ${t('sectionHistory.current')}` : ''}
+                    {isPinned ? ` · ${t('sections.pinned')}` : ''}
+                  </Text>
+                  <Txt
+                    role="bodySmall"
+                    tone="secondary"
+                    numberOfLines={1}
+                    testID={`section-version-${v.version}-facts`}
+                  >
+                    {versionFacts(v)}
+                  </Txt>
+                </View>
                 <Button
                   testID={`section-version-${v.version}-show`}
                   label={isShown ? t('sectionHistory.hideOnMap') : t('sectionHistory.showOnMap')}
@@ -199,7 +195,7 @@ export function SectionHistoryPanel({
                   size="sm"
                   onPress={() => onShowVersion(isShown ? null : v.version)}
                 />
-                {!isPinned && !isCurrent && (
+                {!isPinned && !isCurrent && !readOnly && (
                   <Button
                     testID={`section-version-${v.version}-revert`}
                     label={t('sectionHistory.revert')}
@@ -232,35 +228,33 @@ export function SectionHistoryPanel({
               siblingCount: d.siblings.length,
               version: d.version ?? e.geometryVersion ?? undefined,
               anchoredInPlace: d.moved === false,
-              rideCount: d.around.length,
+              rideCount: d.memberCount ?? d.around.length,
+              sportFrom: d.sportFrom,
+              sportTo: d.sportTo,
             },
             isMetric
           );
           const headline = copy.headline ?? e.kind;
           const isMuted = e.kind === 'baseline' || e.kind === 'algorithm_changed';
           const folded = e.kind === 'pr_rebased' && d.summary?.foldedInto != null;
-          const records = d.summary?.records ?? [];
+          const marked = hasMarked && e.id === focusEventId;
+          const before = d.summary?.versionBefore;
+          const after = d.summary?.versionAfter;
+          const shownLine = after ?? before;
           return (
-            <View
+            <ChangeEventRow
               key={e.id}
-              style={[
-                styles.event,
-                index > 0 && styles.eventRule,
-                index > 0 && isDark && styles.eventRuleDark,
-              ]}
+              ref={marked ? markedRow : undefined}
+              isDark={isDark}
+              date={formatFullDate(ledgerDate(e.at))}
+              headline={headline}
+              reason={copy.reason}
+              muted={isMuted}
+              marked={marked}
+              ruled={index > 0}
               testID={`section-history-event-${e.kind}`}
+              reasonTestID={`section-history-reason-${e.id}`}
             >
-              <Txt role="caption" tone="secondary">
-                {formatFullDate(ledgerDate(e.at))}
-              </Txt>
-              <Txt role={isMuted ? 'bodySmall' : 'body'} tone={isMuted ? 'secondary' : 'primary'}>
-                {headline}
-              </Txt>
-              {copy.reason != null && (
-                <Txt role="bodySmall" tone="secondary" testID={`section-history-reason-${e.id}`}>
-                  {copy.reason}
-                </Txt>
-              )}
               {e.kind === 'formed' && d.splitFrom ? (
                 <View style={styles.block}>
                   <Text style={[styles.label, isDark && styles.textSecondaryDark]}>
@@ -293,20 +287,28 @@ export function SectionHistoryPanel({
                   )}
                 </Txt>
               )}
-              {records.map((record) => (
-                <Txt
-                  role="bodySmall"
-                  tone="secondary"
-                  key={`${record.sport ?? ''}-${record.direction ?? ''}`}
-                >
-                  {inSport(
-                    record.sport ?? undefined,
-                    record.direction ?? undefined,
-                    t('sectionHistory.prMoved', {
-                      from: formatDuration(record.from ?? 0),
-                      to: formatDuration(record.to ?? 0),
-                    })
-                  )}
+              {before != null && after != null && onShowPair ? (
+                <Button
+                  testID={`section-history-pair-${e.id}`}
+                  label={t('sectionHistory.beforeAndAfter')}
+                  variant="secondary"
+                  size="sm"
+                  style={styles.lineAction}
+                  onPress={() => onShowPair(before, after)}
+                />
+              ) : shownLine != null ? (
+                <Button
+                  testID={`section-history-line-${e.id}`}
+                  label={t('sectionHistory.showOnMap')}
+                  variant="secondary"
+                  size="sm"
+                  style={styles.lineAction}
+                  onPress={() => onShowVersion(shownLine)}
+                />
+              ) : null}
+              {copy.records.map((line, i) => (
+                <Txt role="bodySmall" tone="secondary" key={`${i}-${line}`}>
+                  {line}
                 </Txt>
               ))}
               {d.around.length > 0 && (
@@ -314,14 +316,14 @@ export function SectionHistoryPanel({
                   <Text style={[styles.label, isDark && styles.textSecondaryDark]}>
                     {t('sectionHistory.ridesAfter', { count: d.around.length })}
                   </Text>
-                  <Chips
+                  <ActivityChips
                     ids={d.around}
                     testID={`section-history-around-${e.id}`}
                     names={activityNames}
                   />
                 </>
               )}
-            </View>
+            </ChangeEventRow>
           );
         })
       )}
@@ -346,29 +348,21 @@ const styles = StyleSheet.create({
     paddingVertical: spacing.xs,
   },
   versionText: {
-    ...typography.bodySmall,
-    color: colors.textPrimary,
     flex: 1,
   },
-  event: {
-    paddingVertical: spacing.sm,
+  versionTitle: {
+    ...typography.bodySmall,
+    color: colors.textPrimary,
   },
-  // Between events only, so the first one has no rule above it.
-  eventRule: {
-    borderTopWidth: stroke.hairline,
-    borderTopColor: colors.border,
-  },
-  eventRuleDark: {
-    borderTopColor: darkColors.border,
+  lineAction: {
+    alignSelf: 'flex-start',
+    marginTop: spacing.xs,
   },
   chips: {
     flexDirection: 'row',
     flexWrap: 'wrap',
     gap: spacing.xs,
     alignItems: 'center',
-  },
-  activityChip: {
-    maxWidth: 160,
   },
   splitTarget: {
     maxWidth: '100%',

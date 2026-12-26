@@ -9,7 +9,7 @@ use serde_json::Value;
 use tracematch::GpsPoint;
 use tracematch::geo_utils::{LineTie, project_onto_line};
 
-use super::history::{KIND_FORMED, KIND_REFERENCE_REANCHORED};
+use super::history::{KIND_FORMED, KIND_REFERENCE_REANCHORED, KIND_SPORT_CHANGED};
 
 use crate::{
     FfiBoundaryReason, FfiChangeReason, FfiSectionChangeSummary, FfiSectionEraRecord,
@@ -36,6 +36,7 @@ pub(crate) fn event_details(
         .flatten()
         .map(|id| link(&id));
     let reanchored = kind == KIND_REFERENCE_REANCHORED;
+    let sport_changed = kind == KIND_SPORT_CHANGED;
     let split_into = if kind == KIND_SPLIT {
         siblings.iter().map(|id| link(id)).collect()
     } else {
@@ -58,6 +59,16 @@ pub(crate) fn event_details(
         split_into,
         boundaries: boundary_reasons(stored.get("boundaries")),
         summary: None,
+        member_count: stored
+            .get("activities_after")
+            .and_then(Value::as_u64)
+            .and_then(|count| u32::try_from(count).ok()),
+        sport_from: sport_changed
+            .then(|| text(stored.get("from_sport")))
+            .flatten(),
+        sport_to: sport_changed
+            .then(|| text(stored.get("to_sport")))
+            .flatten(),
     })
 }
 
@@ -181,11 +192,16 @@ const END_MOVED_METRES: f64 = 25.0;
 /// A record is the reason only when it sits within the matcher's reach of the
 /// part that moved: a record stored without a place, by a build before
 /// records carried one, is the reason only when it is the row's only record.
+///
+/// `told` is whether the writer judged the row a change worth telling. A told
+/// re-cut whose ends stayed was judged on its sideways move, so it reads as
+/// moved to the side; a quiet one with the same offset reads as no move.
 pub(crate) fn change_summary(
     raw: Option<&str>,
     kind: &str,
     before: &[GpsPoint],
     after: &[GpsPoint],
+    told: bool,
     link: &mut dyn FnMut(&str) -> FfiSectionLink,
 ) -> Option<FfiSectionChangeSummary> {
     if !is_summarised(kind) {
@@ -200,6 +216,7 @@ pub(crate) fn change_summary(
             length_after: number(measured.get("length_after")).or(adopted.map(|a| a.1)),
             moved: text(measured.get("moved")),
             at_metres: number(measured.get("at_metres")),
+            offset_metres: number(measured.get("sideways_m")),
             ..Default::default()
         };
         let found = measured
@@ -220,6 +237,9 @@ pub(crate) fn change_summary(
         let (summary, index) = measure_lines(kind, &records, before, after);
         (summary, index.map(|i| records[i]))
     };
+    if kind == "recut" && told && summary.moved.is_none() && summary.offset_metres.is_some() {
+        summary.moved = Some(MOVED_SIDE.to_string());
+    }
     if matches!(kind, "recut" | "split") {
         summary.reason = found.and_then(|record| reason(record, link));
     }
@@ -231,8 +251,30 @@ pub(crate) fn change_summary(
         summary.role = Some(role.to_string());
         summary.other = Some(link(&other));
     }
+    if matches!(kind, "recut" | "split") {
+        let count = |key: &str| {
+            stored
+                .get(key)
+                .and_then(Value::as_u64)
+                .and_then(|n| u32::try_from(n).ok())
+        };
+        summary.passes_new_line = count(PASSES_NEW_LINE);
+        summary.passes_old_line = count(PASSES_OLD_LINE);
+        summary.confirmed = count(CONFIRMED);
+        summary.confirmations_needed = count(CONFIRMATIONS_NEEDED);
+    }
     Some(summary)
 }
+
+/// The part that moved on a told re-cut whose ends stayed where they were.
+const MOVED_SIDE: &str = "side";
+
+/// The keys under which a moved line's row stores the section's passes nearer
+/// each line, and the confirmations it reached and needed before it was shown.
+pub(crate) const PASSES_NEW_LINE: &str = "passes_new_line";
+pub(crate) const PASSES_OLD_LINE: &str = "passes_old_line";
+pub(crate) const CONFIRMED: &str = "confirmed";
+pub(crate) const CONFIRMATIONS_NEEDED: &str = "confirmations_needed";
 
 /// Which side of a hand-over a row is, and the id of the other section. A
 /// replaced section stored `superseded_by`, the one that stayed stored
@@ -289,6 +331,23 @@ pub(crate) fn measure(
     );
     put("record", index.map(Value::from));
     Some(Value::Object(measured))
+}
+
+/// The `measured` object of a row that names only its own line, as a baseline
+/// does: its length, when the line has one.
+pub(crate) fn measure_own(line: &[GpsPoint]) -> Value {
+    let mut measured = serde_json::Map::new();
+    if line.len() >= 2 {
+        measured.insert("length_after".to_string(), length(line).into());
+    }
+    Value::Object(measured)
+}
+
+/// The `measured` object of an adoption, which stored the lengths of the line
+/// it gave up and the one it took. `None` for a row that stored no such pair.
+pub(crate) fn adopted_measure(raw: Option<&str>) -> Option<Value> {
+    let (before, after) = adopted_lengths(&stored_object(raw))?;
+    Some(serde_json::json!({ "length_before": before, "length_after": after }))
 }
 
 /// How far the new line runs beside the old over the ground they share: the
@@ -620,6 +679,23 @@ mod tests {
     }
 
     #[test]
+    fn a_row_reads_its_member_count_and_a_sport_row_both_sports() {
+        let formed = read("formed", r#"{"activities_after":14,"around":["a1"]}"#).expect("d");
+        assert_eq!(formed.member_count, Some(14));
+        let sport = read(
+            "sport_changed",
+            r#"{"from_sport":"Ride","to_sport":"Run","activities_after":21}"#,
+        )
+        .expect("details");
+        assert_eq!(
+            (sport.sport_from.as_deref(), sport.sport_to.as_deref()),
+            (Some("Ride"), Some("Run"))
+        );
+        let older = read("recut", r#"{"around":["a1"]}"#).expect("details");
+        assert_eq!(older.member_count, None, "a row from before the counts");
+    }
+
+    #[test]
     fn wrongly_typed_values_read_as_absent_and_the_rest_still_reads() {
         let details = read(
             "recut",
@@ -668,10 +744,12 @@ mod tests {
         before: &[GpsPoint],
         after: &[GpsPoint],
     ) -> Option<FfiSectionChangeSummary> {
-        change_summary(Some(raw), kind, before, after, &mut |id| FfiSectionLink {
-            id: id.to_string(),
-            name: Some(format!("name of {id}")),
-            available: true,
+        change_summary(Some(raw), kind, before, after, true, &mut |id| {
+            FfiSectionLink {
+                id: id.to_string(),
+                name: Some(format!("name of {id}")),
+                available: true,
+            }
         })
     }
 
@@ -715,6 +793,43 @@ mod tests {
         assert_eq!(summary.length_after, Some(1480.0));
         assert_eq!(summary.moved.as_deref(), Some("end"));
         assert_eq!(reason_of(&summary).kind, "seam_clip");
+    }
+
+    /// Scenario: a told re-cut moved the line 28 m beside the old one with
+    /// both ends staying put, and a quiet redraw stored the same offset.
+    /// Expected behaviour: the told row reads its offset and says the line
+    /// moved to the side; the quiet one states the offset and no move; a row
+    /// from before the offset was stored states neither.
+    #[test]
+    fn a_told_re_cut_whose_ends_stayed_reads_as_moved_to_the_side() {
+        let sideways =
+            r#"{"measured":{"length_before":1000.0,"length_after":1004.0,"sideways_m":28.0}}"#;
+        let read = |raw: &str, told: bool| {
+            change_summary(Some(raw), "recut", &[], &[], told, &mut |id| {
+                FfiSectionLink {
+                    id: id.to_string(),
+                    name: None,
+                    available: true,
+                }
+            })
+            .expect("summary")
+        };
+        let told = read(sideways, true);
+        assert_eq!(told.offset_metres, Some(28.0));
+        assert_eq!(told.moved.as_deref(), Some("side"));
+        let quiet = read(sideways, false);
+        assert_eq!(quiet.offset_metres, Some(28.0));
+        assert_eq!(quiet.moved, None);
+        let end = read(
+            r#"{"measured":{"length_before":1000.0,"length_after":1400.0,"moved":"end","sideways_m":3.0}}"#,
+            true,
+        );
+        assert_eq!(end.moved.as_deref(), Some("end"));
+        let older = read(
+            r#"{"measured":{"length_before":1000.0,"length_after":1004.0}}"#,
+            true,
+        );
+        assert_eq!((older.offset_metres, older.moved), (None, None));
     }
 
     #[test]

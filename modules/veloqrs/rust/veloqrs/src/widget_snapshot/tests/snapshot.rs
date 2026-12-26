@@ -1067,3 +1067,22 @@ fn a_run_with_no_distance_or_time_has_no_pace_to_print() {
     let latest = latest_of(&raw);
     assert!(latest.stats.iter().all(|s| s.id != "pace"));
 }
+
+/// Scenario: a library with no fitness leads with the week's time and its
+/// count, and the week is empty.
+///
+/// Expected behaviour: no plot is drawn under the headline, the empty week
+/// reads in minutes and the count carries its word.
+#[test]
+fn a_week_headline_has_no_plot_and_an_empty_week_reads_in_minutes() {
+    let mut raw = make_raw();
+    raw.summary_prefs = Some(prefs("weekHours", &["weekCount"]));
+    let card = card_of(&raw);
+    assert_eq!(card.sparkline, "none");
+    assert!(card.hero_sparkline.is_empty());
+    assert_ne!(card.entries[0].label, "#");
+
+    raw.summary.as_mut().unwrap().current_week.total_duration = 0.0;
+    let card = card_of(&raw);
+    assert_eq!(card.hero.value, "0 min");
+}

@@ -36,6 +36,13 @@ class LiftField extends WatchUi.DataField {
     const SILENT_MS = 15000;
     // The simulator fails on a longer string field. A session id is about 20 characters.
     const SESSION_BYTES = 32;
+    // Building many sections in one compute trips the watchdog, so a few go in each.
+    const FILL_PER_TICK = 4;
+    // The follower stops taking sections with this little memory free: a section loads through
+    // about 3 KB of its stored form, and the rest is for the field's own work.
+    const FILL_RESERVE_BYTES = 8192;
+    // A position older than this is no longer a fix.
+    const FIX_STALE_S = 10.0;
 
     var mLift as Lift = new Lift();
     var mOutbox as Outbox = new Outbox();
@@ -63,11 +70,20 @@ class LiftField extends WatchUi.DataField {
     var mRole as Number = Lift.ROLE_LIFT;
     // The phone spoke a later version than this field reads, so the field is the side to update.
     var mNewer as Boolean = false;
-    // Follows the sections in a run. It holds the sections it was handed, none until the sync
-    // stores them.
+    // Follows the sections in a run, filled from the store a few a tick.
     var mFollow as Follow = new Follow([]);
+    // The sections the phone sent, one storage key each.
+    var mSections as SectionStore = new SectionStore();
+    // The follower holds less than the store: it starts again once nothing is being followed.
+    var mStale as Boolean = true;
+    // How many of the store's sections the follower has taken.
+    var mFilled as Number = 0;
     // The follower's clock starts with the field, so its seconds stay small enough for a float.
     var mClockStart as Number = 0;
+    // The follower's second of the last usable position, or null before one.
+    var mFixAt as Float or Null = null;
+    // The finishes the athlete has been buzzed for.
+    var mBuzzedFinishes as Number = 0;
 
     function initialize() {
         DataField.initialize();
@@ -76,7 +92,8 @@ class LiftField extends WatchUi.DataField {
             { :mesgType => FitContributor.MESG_TYPE_SESSION, :count => SESSION_BYTES });
         var kept = Application.Storage.getValue("lift");
         if (kept instanceof Dictionary) {
-            mLift.restore(kept);
+            // An empty lift an older field kept goes now, so the hello names none.
+            mLift.reopen(kept);
             if (mLift.id == null) { saveLift(); }
         }
         readRole();
@@ -152,6 +169,8 @@ class LiftField extends WatchUi.DataField {
             // Its waiting presses go out before the hello, so the phone reads them first.
             pump();
             sayHello();
+        } else if ("sec".equals(kind)) {
+            takeSections(data);
         } else if (!inLift()) {
             return;
         } else if ("ack".equals(kind) && data["id"] instanceof String) {
@@ -201,6 +220,34 @@ class LiftField extends WatchUi.DataField {
         }
         pump();
         WatchUi.requestUpdate();
+    }
+
+    // A batch of sections from the phone, kept in any role and answered with every section held.
+    // The answer is not queued or resent: a lost one leaves the batch owed at the next sync.
+    function takeSections(batch as Dictionary) as Void {
+        if (mSections.take(batch)) { mStale = true; }
+        Communications.transmit(mSections.held(batch), null, new SendListener(method(:onBegun)));
+    }
+
+    // Moves a few stored sections into the follower. A changed store starts it again, though not
+    // while a section is being followed.
+    function fill() as Void {
+        if (mStale) {
+            if (mFollow.busy()) { return; }
+            var before = mFollow;
+            mFollow = new Follow([]);
+            mFollow.lastName = before.lastName;
+            mFollow.lastTime = before.lastTime;
+            mFollow.finished = before.finished;
+            mFilled = 0;
+            mStale = false;
+        }
+        for (var n = 0; n < FILL_PER_TICK && mFilled < mSections.size(); n++) {
+            if (System.getSystemStats().freeMemory < FILL_RESERVE_BYTES) { return; }
+            var section = mSections.load(mFilled);
+            if (section != null) { mFollow.add(section); }
+            mFilled++;
+        }
     }
 
     function onTimerLap() as Void {
@@ -371,10 +418,10 @@ class LiftField extends WatchUi.DataField {
 
     function compute(info as Activity.Info) as Void {
         mElapsedMs = info.timerTime == null ? 0 : info.timerTime as Number;
-        mHeartRate = info.currentHeartRate == null || !inLift() ? 0 : info.currentHeartRate as Number;
+        mHeartRate = info.currentHeartRate == null ? 0 : info.currentHeartRate as Number;
         mAverageHeartRate = info.averageHeartRate == null ? 0 : info.averageHeartRate as Number;
         mTimerState = info.timerState == null ? Activity.TIMER_STATE_ON : info.timerState as Number;
-        if (!mBuzzed && mLift.resting && mLift.restEnd > 0 && mLift.restLeft(now()) == 0) {
+        if (!mBuzzed && mSections.buzzRest && mLift.resting && mLift.restEnd > 0 && mLift.restLeft(now()) == 0) {
             mBuzzed = true;
             if (Attention has :vibrate) {
                 Attention.vibrate([new Attention.VibeProfile(75, 400),
@@ -389,7 +436,10 @@ class LiftField extends WatchUi.DataField {
         }
         mLinked = linked;
         if (turned && inLift()) { writeSession(); }
-        if (mRole == Lift.ROLE_SECTIONS) { follow(info); }
+        if (mRole == Lift.ROLE_SECTIONS) {
+            fill();
+            follow(info);
+        }
         if (!inLift()) { return; }
         pump();
         sendPulse();
@@ -403,7 +453,25 @@ class LiftField extends WatchUi.DataField {
         // A last known position is an old one repeated, and none at all is no fix.
         if (at == null || accuracy == null || accuracy < Position.QUALITY_POOR) { return; }
         var degrees = at.toDegrees();
+        mFixAt = clock();
         mFollow.fix(clock(), degrees[0].toDouble(), degrees[1].toDouble());
+        // One buzz for a finish, and none for a start.
+        if (mFollow.finished > mBuzzedFinishes) {
+            mBuzzedFinishes = mFollow.finished;
+            if (mSections.buzzFinish && Attention has :vibrate) { Attention.vibrate([new Attention.VibeProfile(75, 300)]); }
+        }
+    }
+
+    // A recent position is in hand.
+    function fixed() as Boolean {
+        var at = mFixAt;
+        return at != null && clock() - (at as Float) < FIX_STALE_S;
+    }
+
+    // What the run screen shows now, as RunScreen.state describes it.
+    function runState(now as Number) as Dictionary {
+        return RunScreen.state(mFollow.screen(clock()), mSections.size(), fixed(), mFollow.lastName,
+            mFollow.lastTime, mSections.came, now, Face.paused(mTimerState));
     }
 
     // Seconds since the field started, on the system clock.

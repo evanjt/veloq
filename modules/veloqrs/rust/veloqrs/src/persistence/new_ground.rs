@@ -453,13 +453,25 @@ pub(crate) mod pooled {
 /// a read waits for rows being inserted and not for the walk. A store refused
 /// for a removal mid-walk measures again.
 fn run_pass(install: u64) {
+    let started_at = super::attempts::now_ms();
+    let mut measured_ids: Vec<String> = Vec::new();
+    // The pass is one run however many rounds it took, written before a
+    // failure so the page ends on the failure.
+    let flush = |ids: &mut Vec<String>| {
+        if !ids.is_empty() {
+            with_persistent_engine_for(install, |engine| {
+                record_run(&engine.db, started_at, ids);
+            });
+            ids.clear();
+        }
+    };
     for _ in 0..MAX_ROUNDS {
         let Some(measured_at) =
             with_persistent_engine_for(install, |engine| engine.new_ground.generation())
         else {
+            flush(&mut measured_ids);
             return;
         };
-        let started_at = super::attempts::now_ms();
         let measured = match crate::error::with_reader(measure_owed) {
             Ok(Ok(measured)) => {
                 log::debug!(
@@ -471,29 +483,31 @@ fn run_pass(install: u64) {
             }
             Ok(Err(error)) => {
                 log::warn!("veloqrs: [new-ground] measure failed: {error}");
+                flush(&mut measured_ids);
                 with_persistent_engine_for(install, |engine| {
                     record_failed_run(&engine.db, started_at, &error.to_string());
                 });
                 return;
             }
-            Err(_) => return,
+            Err(_) => {
+                flush(&mut measured_ids);
+                return;
+            }
         };
         match with_persistent_engine_for(install, |engine| {
-            let stored = store_measured(&engine.db, &engine.new_ground, measured_at, &measured);
-            if matches!(stored, Ok(true)) {
-                record_run(&engine.db, started_at, measured.rows.len());
-            }
-            stored
+            store_measured(&engine.db, &engine.new_ground, measured_at, &measured)
         }) {
             // The feed and the detail read the values with the highlights, and
             // the pass lands after they first read, so they are asked to read
             // again.
             Some(Ok(true)) => {
+                measured_ids.extend(measured.rows.iter().map(|(id, _)| id.clone()));
                 crate::observer::notify(crate::observer::Announcement::ActivitiesStored)
             }
             Some(Ok(false)) => continue,
             Some(Err(error)) => {
                 log::warn!("veloqrs: [new-ground] store failed: {error}");
+                flush(&mut measured_ids);
                 with_persistent_engine_for(install, |engine| {
                     record_failed_run(&engine.db, started_at, &error.to_string());
                 });
@@ -502,11 +516,12 @@ fn run_pass(install: u64) {
             None => return,
         }
         match crate::error::with_reader(owed_count) {
-            Ok(Ok(0)) | Err(_) => return,
+            Ok(Ok(0)) | Err(_) => break,
             Ok(Ok(_)) => {}
-            Ok(Err(_)) => return,
+            Ok(Err(_)) => break,
         }
     }
+    flush(&mut measured_ids);
 }
 
 /// Record a pass whose measure or store failed as the job's last run, with the
@@ -535,11 +550,18 @@ pub(crate) fn record_failed_run(conn: &Connection, started_at: i64, error: &str)
     );
 }
 
-/// Record a stored measurement of `handled` activities as the job's last run.
-pub(crate) fn record_run(conn: &Connection, started_at: i64, handled: usize) {
-    use super::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
-    let handled = u32::try_from(handled).unwrap_or(u32::MAX);
-    record_job_run(
+/// Record a pass that stored the measurement of the activities `measured` as
+/// the job's last run, naming each.
+pub(crate) fn record_run(conn: &Connection, started_at: i64, measured: &[String]) {
+    use super::job_runs::{
+        BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
+    };
+    let items: Vec<RunItem> = measured
+        .iter()
+        .map(|id| RunItem::activity(RunItemRole::Changed, id.as_str()))
+        .collect();
+    let handled = u32::try_from(measured.len()).unwrap_or(u32::MAX);
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::NewGround,
@@ -554,6 +576,7 @@ pub(crate) fn record_run(conn: &Connection, started_at: i64, handled: usize) {
             left: Some(0),
         },
         Some(started_at),
+        &items,
     );
 }
 

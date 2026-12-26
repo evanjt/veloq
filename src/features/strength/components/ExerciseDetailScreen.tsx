@@ -53,10 +53,7 @@ function ExerciseDetailScreen() {
   const { isDark } = useTheme();
   const isMetric = useMetricSystem();
   const { data, isLoading, isError, error, refetch } = useQuery({
-    queryKey: [
-      ...queryKeys.strength.exerciseDetail(exerciseCategory, exerciseName),
-      engineOpened,
-    ],
+    queryKey: [...queryKeys.strength.exerciseDetail(exerciseCategory, exerciseName), engineOpened],
     queryFn: () => readExerciseDetailData(exerciseCategory, exerciseName),
     enabled:
       Number.isInteger(exerciseCategory) &&

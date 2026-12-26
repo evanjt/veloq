@@ -8,9 +8,9 @@ import insightsAsk from './insightsAsk.json';
 const ASKED = insightsAsk.limits;
 
 /**
- * Single source of truth for insight curation. Every threshold, cap, window,
- * and score bonus used by the rules pipeline lives here. Generators and the
- * push scheduler both import from this file - one edit affects both.
+ * The ranking's thresholds, caps, windows and score bonuses. What makes a card
+ * a candidate is the engine's, in `persistence/insights/`, with its own
+ * thresholds. The windows it is asked for are held in `insightsAsk.json`.
  *
  * Each field is annotated with the rule it implements (G1, G3, R5–R8, D9–D11).
  */
@@ -30,45 +30,19 @@ export interface InsightsConfig {
   /** G1 - per-category max event age, in days. Inherits activeWindowDays unless overridden. */
   recency: Partial<Record<InsightCategory, RecencyBounds>>;
 
-  /** G3 - minimum lifetime repetitions for trend-type insights. */
-  repetition: {
-    efficiency_trend_min: number;
-    /** Outings a section needs to hold a recent-record slot. */
-    section_pr_min_outings: number;
-    stale_pr_min_lifetime: number;
-    strength_min_sets: number;
-  };
-
   /** Named versions of previously-inline magic numbers. */
   thresholds: {
-    volumeChangePct: number;
-    minFtpChangeWatts: number;
-    minFtpDeclineWatts: number;
-    minPaceDeclinePercent: number;
-    staleMinGainPercent: number;
     /** R6 - lower/upper bounds of the flow corridor on |delta|/stddev. */
     signalFloorDelta: number;
     signalCeilingDelta: number;
-    /** Most stale PR opportunities the engine returns for the one group card. */
-    staleMaxOpportunities: number;
-    /** Smallest rounded heart-rate change, in bpm, an efficiency trend may report. */
-    efficiencyMinHrChangeBpm: number;
   };
 
   /** Caps on what the engine reads and what the panel keeps. */
   limits: {
     /** Ranked sections requested per sport. */
     rankedPerSport: number;
-    /** Efficiency candidates taken from each sport's ranked list. */
-    efficiencyPerSport: number;
     /** Section stories (stale PR, efficiency trend) the panel keeps in total. */
     sectionStories: number;
-  };
-
-  /** Trailing windows, in days, the engine reads over. */
-  windows: {
-    /** The window the HRV verdict is read over. */
-    hrvDays: number;
   };
 
   /** R5/R7 + category base bonuses. Tunable without code changes. */
@@ -83,12 +57,6 @@ export interface InsightsConfig {
     confidenceWeight: number;
     /** R9 - points a section the engine rates at its ceiling is worth. */
     rankingWeight: number;
-    /**
-     * R4 - observations at which a category's claim is as well founded as it
-     * gets. Categories absent from this table have no population to count and
-     * declare that instead of computing one.
-     */
-    confidenceSaturation: Partial<Record<InsightCategory, number>>;
     specificityBonus: { all3: number; any2: number };
     temporalSelfBonus: number;
     categoryBase: Record<InsightCategory, number>;
@@ -125,38 +93,18 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
     // (`staleThresholdDays`), not a bound on the card's age.
     // "This week" loses meaning outside the week.
     period_comparison: { max: 7 },
-    // A re-cut is news for a fortnight, then it is just the section.
-    section_changed: { max: ASKED.sectionChangeWindowDays },
+    // A re-cut is news for a fortnight: the engine's own window, so the default holds.
     // Everything else defaults to activeWindowDays.
   },
 
-  repetition: {
-    efficiency_trend_min: ASKED.efficiencyMinEfforts,
-    section_pr_min_outings: ASKED.recentPrMinOutings, // a record is earned by returning
-    stale_pr_min_lifetime: ASKED.staleMinTraversals, // had to have been meaningful at least once
-    strength_min_sets: 4,
-  },
-
   thresholds: {
-    volumeChangePct: 0.15,
-    minFtpChangeWatts: 5,
-    minFtpDeclineWatts: 10,
-    minPaceDeclinePercent: 2,
-    staleMinGainPercent: ASKED.staleMinGainPercent,
     signalFloorDelta: 0.5,
     signalCeilingDelta: 2.0,
-    staleMaxOpportunities: ASKED.staleMaxOpportunities,
-    efficiencyMinHrChangeBpm: ASKED.efficiencyMinHrChangeBpm,
   },
 
   limits: {
     rankedPerSport: ASKED.rankedLimit,
-    efficiencyPerSport: ASKED.efficiencyPerSport,
     sectionStories: 2,
-  },
-
-  windows: {
-    hrvDays: ASKED.hrvWindowDays,
   },
 
   scoring: {
@@ -169,25 +117,6 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
     // under the priority step, so alone it reorders within a priority and
     // never across one.
     rankingWeight: 20,
-    // Each saturation is a multiple of the category's repetition floor, which
-    // is the point the generator may speak at all. Reaching it means the claim
-    // has as much behind it as this generator can put there; below it the
-    // score is proportionally thinner, so a trend over two efforts ranks under
-    // the same trend over ten.
-    confidenceSaturation: {
-      efficiency_trend: 10,
-      // A daily FTP series and a pace history are both read in snapshots, and
-      // the pace query caps at twenty, so twenty is as much as either shows.
-      fitness_milestone: 20,
-      section_pr: 10,
-      hrv_trend: 7,
-      period_comparison: 10,
-      // The section trend's is the engine's, which decides that card.
-      route: 10,
-      stale_pr: 10,
-      strength_balance: 8,
-      strength_progression: 6,
-    },
     specificityBonus: { all3: 10, any2: 5 },
     temporalSelfBonus: 5,
     categoryBase: {
@@ -211,7 +140,6 @@ export const INSIGHTS_CONFIG: InsightsConfig = {
     // Section/route insights are Veloq's niche - allow a bit more headroom.
     maxPerCategoryOverride: {
       section_pr: 3,
-      efficiency_trend: ASKED.efficiencyLimit,
     },
   },
 
@@ -248,45 +176,4 @@ export function maxPerCategoryFor(
   cfg: InsightsConfig = INSIGHTS_CONFIG
 ): number {
   return cfg.surface.maxPerCategoryOverride[category] ?? cfg.surface.maxPerCategory;
-}
-
-/**
- * Whether a period's change is large enough to show a comparison card. The
- * ratio is judged unrounded and the threshold is inclusive, so a change of
- * exactly `volumeChangePct` shows.
- */
-export function isMaterialVolumeChange(
-  ratio: number,
-  cfg: InsightsConfig = INSIGHTS_CONFIG
-): boolean {
-  return Math.abs(ratio) >= cfg.thresholds.volumeChangePct;
-}
-
-// R4 - how much population an insight's claim stands on. A generator either
-// counts what it measured or says it counted nothing, and the ranker treats
-// the two differently. An uncomputed confidence used to take a flat 0.5, which
-// is why a generator that measured nothing outscored one that honestly
-// measured two days of seven.
-
-/**
- * A generator with no population to count says so with this rather than
- * leaving the field out. A section that was recut is a ledger fact, and a
- * personal record is one measured effort, not a sample of them.
- */
-const NO_POPULATION = null;
-
-/**
- * Confidence from `observations`, against the category's saturation count.
- * A category with no saturation entry has nothing to count against, so it
- * declares an absence rather than inventing one.
- */
-export function confidenceFrom(
-  category: InsightCategory,
-  observations: number,
-  cfg: InsightsConfig = INSIGHTS_CONFIG
-): number | null {
-  const saturation = cfg.scoring.confidenceSaturation[category];
-  if (saturation == null || saturation <= 0) return NO_POPULATION;
-  if (!Number.isFinite(observations) || observations <= 0) return 0;
-  return Math.min(1, observations / saturation);
 }

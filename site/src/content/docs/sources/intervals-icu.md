@@ -35,6 +35,10 @@ Open the source from your **{{label sources.title}}** list to switch from one to
 
 {{gallery source-detail intervals}}
 
+## When you delete an activity there
+
+An activity you delete on intervals.icu is gone from the phone at the next sync, unless another source also holds it. Veloq keeps a history entry for it with its name, sport, start, distance and the reason it went. The entry stays after the activity is gone.
+
 ## Taking it off
 
 Removing intervals.icu keeps every activity and figure it brought. An OAuth sign-in is also ended at intervals.icu, which signs out any other phone using the same account. See [removing a source](../removing-a-source/).

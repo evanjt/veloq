@@ -27,6 +27,7 @@ fn lap(activity: &str, start: u32, time: f64, coverage: f64) -> crate::SectionLa
         outside_distance_band: false,
         match_percentage: None,
         is_record: false,
+        is_recent_record: false,
         estimated: false,
         vam_m_per_h: None,
         vertical_w_per_kg: None,
@@ -345,7 +346,10 @@ fn a_lone_descent_of_a_climbed_section_holds_no_record_and_no_count() {
         crate::persistence::records::standing_record_outings(&result, 100.0),
         Some(5)
     );
-    assert_eq!(crate::persistence::records::standing_record_outings(&result, 90.0), None);
+    assert_eq!(
+        crate::persistence::records::standing_record_outings(&result, 90.0),
+        None
+    );
 }
 
 /// Scenario: two outings tie on the best time, and one outing laps the best
@@ -360,7 +364,10 @@ fn a_tie_between_outings_has_no_count_and_laps_of_one_outing_count_once() {
         outing("b", 20, vec![lap("b", 0, 100.0, 1.0)]),
         outing("c", 10, vec![lap("c", 0, 110.0, 1.0)]),
     ]);
-    assert_eq!(crate::persistence::records::standing_record_outings(&tie, 100.0), None);
+    assert_eq!(
+        crate::persistence::records::standing_record_outings(&tie, 100.0),
+        None
+    );
 
     let double = result_of(vec![
         outing(
@@ -376,7 +383,10 @@ fn a_tie_between_outings_has_no_count_and_laps_of_one_outing_count_once() {
     );
 
     let lone = result_of(vec![outing("a", 30, vec![lap("a", 0, 100.0, 1.0)])]);
-    assert_eq!(crate::persistence::records::standing_record_outings(&lone, 100.0), None);
+    assert_eq!(
+        crate::persistence::records::standing_record_outings(&lone, 100.0),
+        None
+    );
 }
 
 #[test]
@@ -385,4 +395,41 @@ fn a_first_record_falls_from_nothing() {
     let progress = data.progress.forward.as_ref().expect("forward efforts");
     assert_eq!(progress.record_falls, 0);
     assert_eq!(progress.latest_record_fall, None);
+}
+
+/// The lap ids the lap list flags as a record whose outing is recent.
+fn recent_marked(data: &crate::FfiSectionPerformanceData) -> Vec<String> {
+    data.lap_records
+        .iter()
+        .flat_map(|r| &r.laps)
+        .filter(|l| l.is_recent_record)
+        .map(|l| l.id.clone())
+        .collect()
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_record_set_inside_the_window_is_recent_on_the_lap_the_calendar_and_the_best() {
+    let data = detail(vec![
+        outing("quick", 2, vec![lap("quick", 0, 100.2, 1.0)]),
+        outing("slow", 1, vec![lap("slow", 0, 100.4, 1.0)]),
+    ]);
+    assert_eq!(marked(&data), vec!["quick-0"]);
+    assert_eq!(recent_marked(&data), vec!["quick-0"]);
+    let calendar = data.calendar_summary.as_ref().expect("a calendar");
+    assert!(calendar.forward_pr_is_recent);
+}
+
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_record_set_long_ago_is_a_record_but_not_recent() {
+    let data = detail(vec![
+        outing("quick", 400, vec![lap("quick", 0, 100.2, 1.0)]),
+        outing("slow", 390, vec![lap("slow", 0, 100.4, 1.0)]),
+    ]);
+    assert_eq!(marked(&data), vec!["quick-0"]);
+    assert!(recent_marked(&data).is_empty());
+    let calendar = data.calendar_summary.as_ref().expect("a calendar");
+    assert!(!calendar.forward_pr_is_recent);
+    assert!(data.best_forward_is_record);
 }

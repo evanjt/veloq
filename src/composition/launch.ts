@@ -49,12 +49,13 @@ import {
   excludeLocalBackupsFromDeviceBackup,
   moveOlderBackupsToSharedFolder,
   cleanUpRetiredBackupSettings,
-  resumeRecordImport,
+  resumePausedRecordImport,
   sweepIdleBackupFiles,
 } from '@/features/settings';
 import { migrateSettingsToSqlite } from '@/shared/storage/migrateSettingsToSqlite';
 import { forgetLegacyAthleteIdMirror, forgetRetiredCaches } from '@/shared/storage/libraryMirror';
 import { initialiseI18n } from '@/i18n';
+import { afterSplash } from '@/shared/app/splash';
 import { pushNotificationTemplates } from '@/i18n/notificationTemplates';
 import { handExerciseLabels } from '@/i18n/exerciseLabels';
 import type { StartupArea } from '@/shared/ui/StartupErrorBanner';
@@ -188,7 +189,7 @@ function openTerrainPreviews(): void {
  * behind Try again in backup settings.
  */
 function resumePausedImport(): void {
-  resumeRecordImport().catch((reason) => {
+  resumePausedRecordImport().catch((reason) => {
     console.warn(
       '[launch] paused record import stays paused:',
       errorMessage(reason, UNKNOWN_STARTUP_ERROR)
@@ -209,7 +210,8 @@ const STORE_INITIALISERS: readonly [StartupArea, () => Promise<unknown>][] = [
     () =>
       initialiseLanguage()
         .then(initialiseI18n)
-        .then(pushNotificationTemplates)
+        // The engine's English wording serves a push before this runs.
+        .then(() => afterSplash(pushNotificationTemplates))
         .then(handExerciseLabels),
   ],
   ['preferences', initialiseTheme],

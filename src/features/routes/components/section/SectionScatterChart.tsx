@@ -182,6 +182,9 @@ export function SectionScatterChart({
     () => splitAndPositionChartData(chartData),
     [chartData]
   );
+  // The engine says on each best point whether its outing is recent: the row's record shines on that.
+  const forwardBestIsRecent = forwardPoints.some((p) => p.isBest && p.isRecentBest);
+  const reverseBestIsRecent = reversePoints.some((p) => p.isBest && p.isRecentBest);
   const originDirection =
     allPoints.find((point) => point.activityId === highlightedActivityId)?.direction === 'reverse'
       ? 'reverse'
@@ -580,6 +583,7 @@ export function SectionScatterChart({
           <StatsRow
             direction="forward"
             bestIsRecord={bestForwardIsRecord}
+            bestIsRecentRecord={forwardBestIsRecent}
             pointCount={forwardPoints.length}
             isDark={isDark}
           />
@@ -590,6 +594,7 @@ export function SectionScatterChart({
           <StatsRow
             direction="reverse"
             bestIsRecord={bestReverseIsRecord}
+            bestIsRecentRecord={reverseBestIsRecent}
             pointCount={reversePoints.length}
             isDark={isDark}
           />

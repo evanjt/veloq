@@ -140,6 +140,8 @@ const phone = fakePhone((method, params) => {
         total: 5,
         hasMore: false,
       };
+    case 'insights.plannedEvents':
+      return { events: [] };
     case 'activity.summary':
       return { movingTime: 1800 + at * 60, elapsedTime: 1900, averageSpeed: 5 + at, maxSpeed: 9 };
     default:

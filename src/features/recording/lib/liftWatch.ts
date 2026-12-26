@@ -11,7 +11,11 @@ import { debug } from '@/shared/debug/debug';
 import { getEngine } from '@/shared/native/engine';
 
 import { holdLiveLiftActions } from './recordingNotification';
-import { drawStrengthSurfaces, endStrengthSurfaces, settleStrengthSurfaces } from './strengthSurfaces';
+import {
+  drawStrengthSurfaces,
+  endStrengthSurfaces,
+  settleStrengthSurfaces,
+} from './strengthSurfaces';
 import {
   followStrengthWatch,
   isFollowingStrengthWatch,

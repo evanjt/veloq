@@ -171,6 +171,11 @@ export type FfiActivitiesUnderPoint = {
 };
 
 /**
+ * Whether detection has changed a section of an activity.
+ */
+export type FfiActivityChangeState = 'pending' | 'unchanged' | 'changed';
+
+/**
  * The figures `fitness.activities` packs as columns, and the ones a trend
  * pairs.
  */
@@ -383,6 +388,17 @@ export type FfiActivityDetailDataItem = {
    */
   ledgerChanges: FfiActivityLedgerChange[];
   /**
+   * Whether detection has changed a section of this activity: `Pending`
+   * until detection has processed it, then `Changed` when a change names
+   * it and `Unchanged` when none does.
+   */
+  changeState: FfiActivityChangeState;
+  /**
+   * The sections `ledger_changes` names, each counted once.
+   * Unit: count.
+   */
+  changedSectionCount: number;
+  /**
    * The intervals.icu id a web link may name. None for a demo row and for
    * a recording no server has named, which have no page there.
    */
@@ -509,6 +525,10 @@ export type FfiActivityDetailDataItem = {
    * of the rest. A series the ride's own source gave is not listed.
    */
   filledSeries: FfiFilledSeries[];
+  /**
+   * The "Where it is" row's line, cut from the same read as its sheet.
+   */
+  placesSummary: FfiPlacesSummary;
 };
 
 /**
@@ -603,11 +623,13 @@ export type FfiActivityFitnessStep = {
   /**
    * Whole seconds the printed pace gained per kilometre or per 100 m,
    * negative when it lost them.
+   * Unit: second.
    */
   secondsMetric: number | null;
   /**
    * Whole seconds the printed pace gained per mile or per 100 yd, negative
    * when it lost them.
+   * Unit: second.
    */
   secondsImperial: number | null;
 };
@@ -791,7 +813,8 @@ export type FfiActivityLedgerChange = {
   kind: string;
   /**
    * How the row names the activity: around, fork_around, reanchored_from,
-   * reanchored_to, record_gained, record_lost or reference.
+   * reanchored_to, record_gained, record_lost or reference. `run` on a
+   * run's page, where the row is a change the run made.
    */
   relation: string;
   /**
@@ -1607,6 +1630,12 @@ export type FfiBestEffortsData = {
  */
 export type FfiBestEffortsSport = {
   sport: string;
+  /**
+   * Whether the library has ever held this sport, over all time and not the
+   * period read: any activity of its family, a ride that carried power for
+   * Ride, or any stored effort. The screen draws only the held sports.
+   */
+  held: boolean;
   /**
    * False when the curve for this period was never fetched, which is the
    * cue to ask for it. Every value is then empty.
@@ -2916,6 +2945,11 @@ export type FfiExerciseSession = {
    * longer sent. `None` while it is sent or owes nothing.
    */
   replacementParked: string | null;
+  /**
+   * What the watch's own file holds for finished sets of a phone-recorded
+   * session, offered beside the athlete's values and never applied.
+   */
+  watchOffers: FfiWatchSetOffer[];
 };
 
 /**
@@ -2969,21 +3003,6 @@ export type FfiExerciseSet = {
    * recorded it or the file's developer field `side` named it.
    */
   side: string | null;
-};
-
-/**
- * Moving hours in one sport family.
- */
-export type FfiFamilyHours = {
-  /**
-   * The family's lower-case name: `ride`, `winter`, `run`, `water`, `foot`,
-   * `strength` or `other`.
-   */
-  family: string;
-  /**
-   * Unit: hour.
-   */
-  hours: number;
 };
 
 /**
@@ -3109,6 +3128,15 @@ export type FfiFeedCard = {
    * Unit: metre_per_second.
    */
   averageSpeed: number | null;
+  /**
+   * The average as pace per kilometre or per 100 m, for a sport read as a
+   * pace. None for any other sport and for a speed with no pace.
+   */
+  averagePaceMetricText: string | null;
+  /**
+   * The average as pace per mile or per 100 yd, for a sport read as a pace.
+   */
+  averagePaceImperialText: string | null;
   /**
    * Metres per second.
    * Unit: metre_per_second.
@@ -3465,6 +3493,7 @@ export type FfiFilledSeries = {
   source: FfiSourceKind;
   /**
    * The seconds the recording was shifted to line up with the ride.
+   * Unit: second.
    */
   lagSecs: number;
 };
@@ -3478,10 +3507,12 @@ export type FfiFilledSeries = {
  */
 export type FfiFitnessScreenData = {
   /**
-   * Whether a best effort is new since the athlete last visited the Best
-   * Efforts page.
+   * The period, in days, the Best Efforts page should open on to show what
+   * is new since the athlete last visited, zero being all time. Absent when
+   * nothing is new.
+   * Unit: day.
    */
-  hasNewBestEfforts: boolean;
+  newBestEffortsDays: number | null;
   /**
    * The cycling eFTP compared across the chart's three months, with the
    * daily series of that window and every activity that moved it.
@@ -3540,12 +3571,11 @@ export type FfiFitnessScreenData = {
    */
   loadTrend: FfiLoadTrend | null;
   /**
-   * Moving hours per week and sport family over the twelve weeks ending at
-   * the latest week that holds an activity, oldest first. A week with
-   * nothing in it stays in the series with no hours. It does not follow the
-   * spans the read was asked for.
+   * Volume for each span the read was asked for, in the order asked: days
+   * for 30 days or fewer, weeks beyond, each with its sports, totals and
+   * the average of its whole bars.
    */
-  weeklyHours: FfiWeeklyHours[];
+  volume: FfiVolumeSpan[];
   /**
    * Days with activities from `calendar_first_day` to the window's last
    * day, oldest first.
@@ -4932,8 +4962,7 @@ export type FfiInsightArg = {
  *
  * The engine decides what qualifies and the app puts it into words: `key`
  * names the message, `args` fill it, and everything else is what the card,
- * its sheet and the ranking read. A category not yet decided here sends no
- * candidate, and its card is still made from the rest of the bundle.
+ * its sheet and the ranking read.
  */
 export type FfiInsightCandidate = {
   /**
@@ -5103,30 +5132,10 @@ export type FfiInsightsData = {
    */
   trendSections: FfiRankedSectionsBySport[];
   /**
-   * Unit: count.
-   */
-  trendFasterCount: number;
-  /**
-   * Unit: count.
-   */
-  trendSlowerCount: number;
-  /**
    * Every route bucket holding a recent record or an eligible trend, recent
    * records first and then newest attempt. Not capped.
    */
   routeInsights: FfiRouteInsight[];
-  /**
-   * Unit: count.
-   */
-  routeRecordCount: number;
-  /**
-   * Unit: count.
-   */
-  routeFasterCount: number;
-  /**
-   * Unit: count.
-   */
-  routeSlowerCount: number;
   /**
    * Aerobic efficiency trends worth surfacing, already filtered and capped
    */
@@ -5173,8 +5182,8 @@ export type FfiInsightsData = {
    */
   servedRides: number;
   /**
-   * The insights the engine found worth saying, for the categories it
-   * decides, in no particular order: the app words and ranks them.
+   * The insights the engine found worth saying, in the order the ranking
+   * breaks a tie of scores in: the app words and ranks them.
    */
   candidates: FfiInsightCandidate[];
 };
@@ -5235,26 +5244,6 @@ export type FfiInsightsParams = {
    */
   activeWindowDays: number;
   /**
-   * Efficiency candidates taken from each sport's ranked list
-   * Unit: count.
-   */
-  efficiencyPerSport: number;
-  /**
-   * Smallest rounded heart-rate change, in bpm, an efficiency trend may report
-   * Unit: beat_per_minute.
-   */
-  efficiencyMinHrChangeBpm: number;
-  /**
-   * Efficiency trends to return at most
-   * Unit: count.
-   */
-  efficiencyLimit: number;
-  /**
-   * Minimum matched efforts before an efficiency trend counts
-   * Unit: count.
-   */
-  efficiencyMinEfforts: number;
-  /**
    * Trailing month the strength summary covers
    */
   strengthMonth: FfiTimestampRange;
@@ -5270,46 +5259,6 @@ export type FfiInsightsParams = {
    * Newest day of it, which is normally today in the athlete's own zone
    */
   wellnessNewest: string;
-  /**
-   * Trailing days the HRV trend is read over
-   * Unit: day.
-   */
-  hrvWindowDays: number;
-  /**
-   * Trailing days the section-change list covers
-   * Unit: day.
-   */
-  sectionChangeWindowDays: number;
-  /**
-   * A section unvisited for this many days is stale
-   * Unit: day.
-   */
-  staleThresholdDays: number;
-  /**
-   * Fitness has to have risen by this much for a stale section to qualify
-   * Unit: percent.
-   */
-  staleMinGainPercent: number;
-  /**
-   * Stale-PR opportunities to return at most
-   * Unit: count.
-   */
-  staleMaxOpportunities: number;
-  /**
-   * Fewest traversals a stale section needs to be offered
-   * Unit: count.
-   */
-  staleMinTraversals: number;
-  /**
-   * A section record counts as recent when set within this many days
-   * Unit: day.
-   */
-  recentPrWindowDays: number;
-  /**
-   * Fewest outings a section needs to hold a recent-record slot
-   * Unit: count.
-   */
-  recentPrMinOutings: number;
 };
 
 /**
@@ -5322,7 +5271,7 @@ export type FfiIntervalKind =
  * One thing the athlete can ask of a job.
  */
 export type FfiJobControl =
-  'pause' | 'resume' | 'runNow' | 'cancelRun' | 'catchUpFaster' | 'retryFailed';
+  'pause' | 'resume' | 'runNow' | 'cancelRun' | 'catchUpFaster' | 'retryFailed' | 'openSource';
 
 /**
  * A control a job offers, and whether it can be taken now.
@@ -5359,15 +5308,36 @@ export type FfiJobGroup =
   'syncAndDownloads' | 'sectionsAndRoutes' | 'libraryUpkeep' | 'maps' | 'backupsAndExports';
 
 /**
+ * What a job needs from the athlete before it can go on. A pause, a wait or
+ * a stop the athlete asked for never sets it, so the mark does not turn red
+ * for them.
+ */
+export type FfiJobNeeds = 'failed' | 'newGarminKey';
+
+/**
+ * Which block of the jobs page a job belongs in, from what it asks of the
+ * athlete and what it is doing now.
+ */
+export type FfiJobPlace = 'needsYou' | 'running' | 'waiting' | 'resting';
+
+/**
  * One job as the jobs list shows it.
  */
 export type FfiJobRow = {
   job: BackgroundJob;
   /**
+   * The unit of each count the job's runs keep.
+   */
+  units: FfiJobUnits;
+  /**
    * The heading the job is listed under.
    */
   group: FfiJobGroup;
   state: FfiJobState;
+  /**
+   * The block of the page the job is drawn in.
+   */
+  place: FfiJobPlace;
   /**
    * What the run in flight has done of `total`, zero when the job counts
    * nothing.
@@ -5386,6 +5356,11 @@ export type FfiJobRow = {
   owed: number;
   waitsOn: FfiJobWait;
   /**
+   * What the athlete has to do for the job to go on, `None` while nothing
+   * is asked of them.
+   */
+  needs: FfiJobNeeds | null;
+  /**
    * When the wait ends, in epoch milliseconds, when it has an end.
    * Unit: epoch_millisecond.
    */
@@ -5403,7 +5378,8 @@ export type FfiJobRow = {
   /**
    * The job must not be stopped, so it offers no pause or cancel and refuses
    * both: the pass recount rewrites every section's passes under one rule,
-   * and the library check is read only and short.
+   * the library check is read only and short, and the library copy holds
+   * the sync and the jobs that would fetch what it brings across.
    */
   notStoppable: boolean;
   /**
@@ -5412,6 +5388,11 @@ export type FfiJobRow = {
    * Unit: count.
    */
   failedActivities: number;
+  /**
+   * The backup destinations whose failure the athlete is told of, by id in
+   * id order, each once. Empty for every other job.
+   */
+  failedDestinations: string[];
 };
 
 /**
@@ -5423,7 +5404,7 @@ export type FfiJobRun = {
    * libraryCheck, partRepair, temperatureBackfill, rederive, sync,
    * originalFiles, garminPull, collectionImport, backup, trackDownload,
    * activityRefetch, recordingUpload, heatmapTiles, newGround, offlineMap,
-   * routeGrouping or gpxExport.
+   * routeGrouping, gpxExport, activityFigures or libraryCopy.
    */
   job: BackgroundJob;
   /**
@@ -5468,9 +5449,78 @@ export type FfiJobRun = {
 };
 
 /**
+ * One past run, as the history lists it.
+ */
+export type FfiJobRunEntry = {
+  /**
+   * The row's own id, unique within the history.
+   */
+  id: WholeNumber;
+  job: BackgroundJob;
+  /**
+   * When the run started, in epoch milliseconds. `None` for a job that
+   * does not say, and for a run an upgrade carried over.
+   */
+  startedAt: WholeNumber | null;
+  /**
+   * When the run finished, in epoch milliseconds.
+   */
+  finishedAt: WholeNumber;
+  outcome: RunOutcome;
+  /**
+   * Unit: count.
+   */
+  handled: number;
+  /**
+   * Unit: count.
+   */
+  added: number;
+  /**
+   * Unit: count.
+   */
+  changed: number;
+  /**
+   * Unit: count.
+   */
+  retired: number;
+  /**
+   * Unit: count.
+   */
+  failed: number;
+  /**
+   * What started a sync. `None` for every other job.
+   */
+  cause: SyncCause | null;
+  /**
+   * Why the run ended. `None` for a run written before the engine kept it.
+   */
+  endedBecause: FfiRunEnd | null;
+  /**
+   * Items the run left owed for a later one. `None` when not known.
+   * Unit: count.
+   */
+  left: number | null;
+};
+
+/**
  * Where a job stands now.
  */
 export type FfiJobState = 'running' | 'waiting' | 'paused' | 'done' | 'failed' | 'held' | 'idle';
+
+/**
+ * The unit of each count a job's run keeps. `None` is a count the job does not
+ * measure, which no screen draws.
+ */
+export type FfiJobUnits = {
+  /**
+   * What the run took on.
+   */
+  handled: FfiRunUnit | null;
+  added: FfiRunUnit | null;
+  changed: FfiRunUnit | null;
+  retired: FfiRunUnit | null;
+  failed: FfiRunUnit | null;
+};
 
 /**
  * What a job waits on while it rests.
@@ -5484,6 +5534,24 @@ export type FfiJobWait =
   | { anotherJob: { job: BackgroundJob } }
   | 'athlete'
   | 'nextLaunch';
+
+/**
+ * How many jobs sit in each upper block of the page.
+ */
+export type FfiJobsHeadline = {
+  /**
+   * Unit: count.
+   */
+  needsYou: number;
+  /**
+   * Unit: count.
+   */
+  running: number;
+  /**
+   * Unit: count.
+   */
+  waiting: number;
+};
 
 /**
  * The jobs list: every engine job in one row shape and the day's request share.
@@ -5504,6 +5572,15 @@ export type FfiJobsListData = {
    * written, and for a library that never staged.
    */
   stagedHistory: FfiStagedHistory | null;
+  /**
+   * How many jobs need the athlete, run and wait.
+   */
+  headline: FfiJobsHeadline;
+  /**
+   * The newest runs that added, changed or removed something, at most
+   * three, newest first.
+   */
+  recent: FfiJobRunEntry[];
 };
 
 /**
@@ -8856,7 +8933,8 @@ export type FfiLinkPreferences = {
 
 /**
  * The route an activity belongs to and where it ranks by moving time among
- * the route's outings, 1 the quickest.
+ * the route's outings, 1 the quickest. `rank` is absent for an activity the
+ * route leaves out, or one with no other outing to rank against.
  */
 export type FfiLinkPreviewRoute = {
   id: string;
@@ -8864,7 +8942,7 @@ export type FfiLinkPreviewRoute = {
   /**
    * Unit: index.
    */
-  rank: number;
+  rank: number | null;
   /**
    * Unit: count.
    */
@@ -9820,11 +9898,14 @@ export type FfiLinkWeekAddAsk = {
 };
 
 /**
- * What `calendar.weekEdit` is asked: the line and what it becomes.
+ * What `calendar.weekEdit` is asked: the line, what it becomes, and the
+ * fields to empty. A field the draft leaves unset and `clear` does not name
+ * stays as it was.
  */
 export type FfiLinkWeekEditAsk = {
   id: string;
   draft: FfiWeekPlanDraft;
+  clear: FfiWeekPlanField[];
 };
 
 /**
@@ -9852,6 +9933,10 @@ export type FfiLinkWeekFillPreviewAsk = {
    * Unit: iso_date.
    */
   fromWeek: string;
+  /**
+   * Lines or activities. Unset takes the lines when the week held any.
+   */
+  source: FfiWeekPlanSource | null;
 };
 
 /**
@@ -11486,6 +11571,41 @@ export type FfiPickerMuscle = {
 };
 
 /**
+ * What a place can claim about the activity. Each claims only what was read
+ * or sent, never more: a holder that left is noticed gone, not deleted.
+ */
+export type FfiPlaceStatus =
+  | 'notUploaded'
+  | 'waiting'
+  | 'uploading'
+  | 'sentNotConfirmed'
+  | 'needsPermission'
+  | 'uploadFailed'
+  | 'uploaded'
+  | 'listed'
+  | 'gone'
+  | 'otherAccount'
+  | 'notConnected'
+  | 'cameFromGarmin'
+  | 'read';
+
+/**
+ * The activity row's one line: the places it is held, or the one thing that
+ * needs attention.
+ */
+export type FfiPlacesSummary = {
+  /**
+   * The services or stores that hold it now, beside this phone.
+   */
+  heldAt: FfiSourceKind[];
+  /**
+   * The intervals.icu status to show in place of the list, none when
+   * nothing needs attention.
+   */
+  attention: FfiPlaceStatus | null;
+};
+
+/**
  * One line of the flat list the athlete follows.
  */
 export type FfiPlanLine = {
@@ -12720,6 +12840,22 @@ export type FfiRouteDetailDataItem = {
    * registered.
    */
   imagerySharp: boolean | null;
+  /**
+   * How many changes the route's history lists by name: every row but the
+   * quiet ones and the upgrade's baseline.
+   * Unit: count.
+   */
+  historyCount: number;
+  /**
+   * When the history began for a route that stood before the record did:
+   * the time of its baseline row. `None` when its whole life is recorded.
+   */
+  recordedSince: string | null;
+  /**
+   * How the route left, when the ID names no route and its history holds
+   * its departure.
+   */
+  retirement: FfiRouteRetirement | null;
 };
 
 /**
@@ -13029,6 +13165,7 @@ export type FfiRoutePerformance = {
    * its sport and direction: first only for a strict record, a tie for first
    * showing second. `None` for an attempt that is not counted (partial,
    * untimed, outside the band) and for one with no other outing to place against.
+   * Unit: index.
    */
   rank: number | null;
   /**
@@ -13102,6 +13239,26 @@ export type FfiRoutePerformanceResult = {
    * The histogram of those attempts' elapsed times, per direction.
    */
   histograms: FfiAttemptHistograms;
+};
+
+/**
+ * How a route left the catalogue, read from its history.
+ */
+export type FfiRouteRetirement = {
+  /**
+   * merged or dissolved
+   */
+  kind: string;
+  at: string;
+  /**
+   * The live route that took its activities, following later merges to
+   * the live end. `None` for a dissolve, or a chain that ends in no route.
+   */
+  into: string | null;
+  /**
+   * The name `into` is shown under.
+   */
+  intoName: string | null;
 };
 
 /**
@@ -13374,6 +13531,12 @@ export type FfiRunEnd =
   | { error: { reason: FfiJobFailureReason } };
 
 /**
+ * What a run's count is a count of.
+ */
+export type FfiRunUnit =
+  'activities' | 'sections' | 'routes' | 'tiles' | 'days' | 'files' | 'parts' | 'recordings';
+
+/**
  * A page the athlete named and kept.
  */
 export type FfiSavedView = {
@@ -13512,6 +13675,18 @@ export type FfiSectionBestEfforts = {
  * A recent change on a live section, for the insights feed.
  */
 export type FfiSectionChange = {
+  /**
+   * `section` or `route`: what `section_id` names.
+   */
+  subject: string;
+  /**
+   * The ledger row's id, which the history opens at.
+   * Unit: identifier.
+   */
+  eventId: number;
+  /**
+   * The section's id, or the route's when `subject` is `route`.
+   */
   sectionId: string;
   /**
    * The name the athlete is shown for the section: their own, else its
@@ -13521,6 +13696,12 @@ export type FfiSectionChange = {
   sectionName: string;
   kind: string;
   at: string;
+  /**
+   * What the change did: the lengths either side, the end that moved, the
+   * reason and the survivor of a hand-over. Absent on a route, and on a row
+   * that stored none.
+   */
+  summary: FfiSectionChangeSummary | null;
   /**
    * The section's line as it now stands, delta+varint encoded and thinned
    * as `FfiRecentPr.encoded_polyline` is. Empty when it cannot be read.
@@ -13544,10 +13725,31 @@ export type FfiSectionChangeSummary = {
    */
   lengthAfter: number | null;
   /**
-   * The part of the line that moved: `start`, `end`, `both`, or `split`
-   * for a split. Absent when neither end moved.
+   * The part of the line that moved: `start`, `end`, `both`, `side` for a
+   * told re-cut whose ends stayed and whose line moved beside the old one,
+   * or `split` for a split. Absent when nothing moved.
    */
   moved: string | null;
+  /**
+   * How far the new line runs beside the old over the ground they share,
+   * the mean distance as the writer measured it. Absent on a row written
+   * before the writer measured it, and on a kind that is not a re-cut or a
+   * split.
+   * Unit: metre.
+   */
+  offsetMetres: number | null;
+  /**
+   * The stored version of the line the change replaced, present only
+   * while that line is stored. Absent outside the section's history.
+   * Unit: identifier.
+   */
+  versionBefore: number | null;
+  /**
+   * The stored version of the line the change drew, present only while
+   * that line is stored. Absent outside the section's history.
+   * Unit: identifier.
+   */
+  versionAfter: number | null;
   /**
    * For a split, the distance along the line in metres where it was cut.
    * Unit: metre.
@@ -13584,6 +13786,31 @@ export type FfiSectionChangeSummary = {
    * Unit: count.
    */
   pieceCount: number | null;
+  /**
+   * For a change that moved the line, the section's passes over the ground
+   * that moved that run nearer the new line. A pass that never covers that
+   * ground is in neither count. Absent when the row recorded none: a row
+   * written before the count was kept, or a change shown quietly.
+   * Unit: count.
+   */
+  passesNewLine: number | null;
+  /**
+   * The section's passes over the ground that moved that run nearer the
+   * line the change replaced.
+   * Unit: count.
+   */
+  passesOldLine: number | null;
+  /**
+   * The detects that confirmed the change before it was shown. Absent on a
+   * change that waited for none.
+   * Unit: count.
+   */
+  confirmed: number | null;
+  /**
+   * The confirmations the change needed before it was shown.
+   * Unit: count.
+   */
+  confirmationsNeeded: number | null;
 };
 
 /**
@@ -14090,6 +14317,17 @@ export type FfiSectionEventDetails = {
    * detector change.
    */
   summary: FfiSectionChangeSummary | null;
+  /**
+   * The activities on the section once the change was made. Absent on a
+   * row written before rows counted them.
+   * Unit: count.
+   */
+  memberCount: number | null;
+  /**
+   * A sport change's sport before and after.
+   */
+  sportFrom: string | null;
+  sportTo: string | null;
 };
 
 /**
@@ -14203,6 +14441,19 @@ export type FfiSectionGeometryVersion = {
   createdAt: string;
   milestone: boolean;
   pinned: boolean;
+  /**
+   * The line's length, as the row that wrote it measured it, else as the
+   * stored line reads. Absent when neither gives one.
+   * Unit: metre.
+   */
+  lengthMetres: number | null;
+  /**
+   * The ledger row that wrote this version, its id and kind. Absent on a
+   * version no listed row names.
+   * Unit: identifier.
+   */
+  eventId: number | null;
+  eventKind: string | null;
 };
 
 /**
@@ -14763,6 +15014,10 @@ export type FfiSectionRetirement = {
    * Display name of `into`, when it has one
    */
   intoName: string | null;
+  /**
+   * The version a restore rolls it back to, `None` when no state can recreate it
+   */
+  restorableVersion: WholeNumber | null;
 };
 
 /**
@@ -16217,7 +16472,7 @@ export type FfiTimestampRange = {
 /**
  * The span a totals bucket covers.
  */
-export type FfiTotalsBucket = 'week' | 'month' | 'year';
+export type FfiTotalsBucket = 'day' | 'week' | 'month' | 'year';
 
 /**
  * One bucket of the series. A bucket with no activity keeps its place.
@@ -16477,6 +16732,96 @@ export type FfiUnreadableOriginal = {
 };
 
 /**
+ * The mean of the whole bars of a span.
+ */
+export type FfiVolumeAverage = {
+  /**
+   * The bars averaged over.
+   * Unit: count.
+   */
+  bars: number;
+  /**
+   * Activities per bar.
+   * Unit: count.
+   */
+  count: number;
+  /**
+   * Unit: second.
+   */
+  movingSeconds: number;
+  /**
+   * Unit: metre.
+   */
+  metres: number;
+  /**
+   * Unit: metre.
+   */
+  climbMetres: number;
+  /**
+   * Unit: tss.
+   */
+  load: number;
+};
+
+/**
+ * One span's volume: its bars, the sports across them and their average.
+ */
+export type FfiVolumeSpan = {
+  /**
+   * The span's length in days, back from today.
+   * Unit: day.
+   */
+  days: number;
+  /**
+   * Days up to 30 days, weeks beyond.
+   */
+  bucket: FfiTotalsBucket;
+  /**
+   * Every bar from the one holding the span's first day to today's, a bar
+   * with nothing in it kept. A week bar opens on its Monday, so the first
+   * one is whole.
+   */
+  bars: FfiTotalsBucketRow[];
+  /**
+   * Each sport family's figures across the bars.
+   */
+  bySport: FfiTotalsCell[];
+  /**
+   * The figures across the bars.
+   */
+  total: FfiTotalsFigures;
+  /**
+   * The mean of the bars that have ended, so the running one neither lifts
+   * nor drags it. Absent when none has.
+   */
+  average: FfiVolumeAverage | null;
+  /**
+   * Whether the span's days were downloaded, so an empty chart says why.
+   */
+  coverage: RangeCoverage;
+};
+
+/**
+ * The reps and weight a watch's file holds for one finished set, where they
+ * differ from the set's own.
+ */
+export type FfiWatchSetOffer = {
+  /**
+   * The set's `set_order` in the session's sets.
+   * Unit: identifier.
+   */
+  setOrder: number;
+  /**
+   * Unit: count.
+   */
+  reps: number | null;
+  /**
+   * Unit: kilogram.
+   */
+  weightKg: number | null;
+};
+
+/**
  * What a write did: the lines it touched as they stood before, and as they
  * stand after. A line added has no before, a line removed no after.
  */
@@ -16487,6 +16832,11 @@ export type FfiWeekPlanChange = {
 
 /**
  * A line as the athlete writes it, or as a fill offers it.
+ *
+ * In an edit the first seven fields say what the line becomes, as they
+ * always have. Every field after them left `None` keeps what the line holds,
+ * and an edit's `clear` empties one, so a page that predates a field never
+ * blanks it. In an add a `None` is empty, and the kind a session.
  */
 export type FfiWeekPlanDraft = {
   /**
@@ -16509,7 +16859,55 @@ export type FfiWeekPlanDraft = {
    * line without one. A yes on a line with no steps is not kept.
    */
   follow: boolean | null;
+  kind: FfiWeekPlanKind | null;
+  /**
+   * The last day, inclusive. An add with none on a dated entry ends on its
+   * day, except time away, which is then still going.
+   * Unit: iso_date.
+   */
+  endDay: string | null;
+  /**
+   * Local `HH:MM`.
+   */
+  startsAt: string | null;
+  /**
+   * Unit: second.
+   */
+  plannedSeconds: number | null;
+  /**
+   * Unit: metre.
+   */
+  plannedMetres: number | null;
+  /**
+   * Unit: tss.
+   */
+  targetLoad: number | null;
+  note: string | null;
+  workoutId: string | null;
+  priority: FfiWeekPlanPriority | null;
+  /**
+   * Unit: second.
+   */
+  goalSeconds: number | null;
+  seriesId: string | null;
+  onlyInVeloq: boolean | null;
 };
+
+/**
+ * A field an edit empties. An edit leaves a field it does not name and does
+ * not set as it was, so a page that knows nothing of a field never blanks it.
+ */
+export type FfiWeekPlanField =
+  | 'endDay'
+  | 'startsAt'
+  | 'plannedSeconds'
+  | 'plannedMetres'
+  | 'targetLoad'
+  | 'note'
+  | 'workoutId'
+  | 'priority'
+  | 'goalSeconds'
+  | 'seriesId';
 
 /**
  * What filling a week from another would add. Nothing is written.
@@ -16526,7 +16924,7 @@ export type FfiWeekPlanFill = {
    */
   fromEnd: string;
   /**
-   * Whether the lines are that week's activities, because it held no list.
+   * Whether the lines are that week's activities.
    */
   fromActivities: boolean;
   /**
@@ -16534,7 +16932,39 @@ export type FfiWeekPlanFill = {
    * already on its list.
    */
   lines: FfiWeekPlanDraft[];
+  /**
+   * The weeks a fill can copy from, newest first, each with what it holds,
+   * so a choice of week is offered beside the lines.
+   */
+  weeks: FfiWeekPlanFillWeek[];
 };
+
+/**
+ * A week a fill can copy from, with what it holds.
+ */
+export type FfiWeekPlanFillWeek = {
+  /**
+   * The Monday of the week.
+   * Unit: iso_date.
+   */
+  week: string;
+  /**
+   * Lines on the week's list.
+   * Unit: count.
+   */
+  planned: number;
+  /**
+   * Activities done in the week.
+   * Unit: count.
+   */
+  done: number;
+};
+
+/**
+ * What an entry of the plan is. Each kind needs some fields and refuses
+ * others, as [`checked`] holds them.
+ */
+export type FfiWeekPlanKind = 'session' | 'race' | 'note' | 'away' | 'target';
 
 /**
  * One line of the athlete's week plan.
@@ -16588,6 +17018,57 @@ export type FfiWeekPlanLine = {
    * them. Never true for a line with no steps.
    */
   follow: boolean;
+  kind: FfiWeekPlanKind;
+  /**
+   * The last day, inclusive: the line's own day for a one-day entry. `None`
+   * for a line on no day, and for time away that is still going.
+   * Unit: iso_date.
+   */
+  endDay: string | null;
+  /**
+   * The local time it starts, `HH:MM`.
+   */
+  startsAt: string | null;
+  /**
+   * The time the athlete typed.
+   * Unit: second.
+   */
+  plannedSeconds: number | null;
+  /**
+   * The distance the athlete typed.
+   * Unit: metre.
+   */
+  plannedMetres: number | null;
+  /**
+   * The load a target asks for, as the athlete typed it.
+   * Unit: tss.
+   */
+  targetLoad: number | null;
+  /**
+   * The athlete's note, trimmed. Empty for none.
+   */
+  note: string;
+  /**
+   * The entry's own workout.
+   */
+  workoutId: string | null;
+  /**
+   * A race's priority.
+   */
+  priority: FfiWeekPlanPriority | null;
+  /**
+   * A race's goal time.
+   * Unit: second.
+   */
+  goalSeconds: number | null;
+  /**
+   * Shared by the entries one repeat made.
+   */
+  seriesId: string | null;
+  /**
+   * Kept in Veloq and never sent to a calendar.
+   */
+  onlyInVeloq: boolean;
   /**
    * Where the line sits among its week's lines, in the order they were added.
    * Unit: count.
@@ -16602,6 +17083,16 @@ export type FfiWeekPlanLine = {
    */
   updatedAt: number;
 };
+
+/**
+ * How much a race matters, A the most.
+ */
+export type FfiWeekPlanPriority = 'a' | 'b' | 'c';
+
+/**
+ * Where a fill takes its lines from.
+ */
+export type FfiWeekPlanSource = 'planned' | 'done';
 
 /**
  * One step a line's text reads as.
@@ -16625,21 +17116,6 @@ export type FfiWeekPlanStep = {
    * The words of the line the step came from, targets included.
    */
   text: string;
-};
-
-/**
- * One week's moving hours, by the sport families that have any.
- */
-export type FfiWeeklyHours = {
-  /**
-   * The week's Monday, `YYYY-MM-DD`.
-   */
-  weekStart: string;
-  /**
-   * The families with moving time that week, in the order a stack of them
-   * is drawn; empty for a week with no activity.
-   */
-  hours: FfiFamilyHours[];
 };
 
 /**
@@ -16980,7 +17456,8 @@ export type FfiWellnessSummary = {
   hrv: number | null;
   hrvTrend: string | null;
   /**
-   * The day `hrv` was read from. Unit: epoch_second.
+   * The day `hrv` was read from.
+   * Unit: epoch_second.
    */
   hrvDate: number | null;
   /**
@@ -16994,7 +17471,8 @@ export type FfiWellnessSummary = {
   rhr: number | null;
   rhrTrend: string | null;
   /**
-   * The day `rhr` was read from. Unit: epoch_second.
+   * The day `rhr` was read from.
+   * Unit: epoch_second.
    */
   rhrDate: number | null;
   /**
@@ -17003,7 +17481,8 @@ export type FfiWellnessSummary = {
   weight: number | null;
   weightTrend: string | null;
   /**
-   * The day `weight` was read from. Unit: epoch_second.
+   * The day `weight` was read from.
+   * Unit: epoch_second.
    */
   weightDate: number | null;
   /**
@@ -17374,6 +17853,8 @@ export type SuggestedHome = {
    */
   endpointShare: number;
 };
+
+export type SyncCause = string;
 
 /**
  * The lifecycle state TypeScript renders.

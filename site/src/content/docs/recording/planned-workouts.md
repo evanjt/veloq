@@ -12,7 +12,7 @@ claims:
     proof: src/features/recording/lib/planFollow.ts
   - says: A target is shown in the plan's own units, with the figure worked out from the athlete's threshold beside it for power and heart rate.
     proof: src/features/recording/lib/planFollow.ts
-  - says: The record screen also lists the lines of your own week plan for today and the ones on no day, and a line already recorded from is not offered again.
+  - says: The record screen also lists the sessions and races of your own week plan for today and the ones on no day, never a note, time away or a target, and a line already recorded from is not offered again.
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
@@ -30,7 +30,7 @@ If you plan your training in intervals.icu, Veloq can start the plan for you. A 
 
 ## Starting from a plan
 
-Open **{{label recording.startActivity}}**. Today's planned workouts are listed there. Tap **{{label recording.startWithPlan}}** beside one and the sport is set and the plan is attached.
+Open **{{label recording.startActivity}}**. Today's planned workouts are listed there. Tap **{{label recording.startWithPlan}}** beside one and the plan is attached. The recording starts in the workout's own sport, unless you picked a different sport on that screen from the same family, cycling or running. So **{{label activityTypes.VirtualRide}}** over a planned ride keeps the plan indoors, and **{{label activityTypes.Treadmill}}** over a planned run does the same. Any other pick, or none, leaves the workout's sport alone, and a sport that is only the default never changes a plan.
 
 {{walk feed-record}}
 
@@ -38,7 +38,7 @@ Veloq copies the plan when you start. If you change the workout in intervals.icu
 
 ## Starting from a line of your week plan
 
-The lines of your own week plan for today, and the ones on no day, are listed under the calendar's workouts with the same **{{label recording.startWithPlan}}**. A saved strength workout or a copied session starts from its sets, and any other line starts a plain recording of its sport. When you save, the activity is joined to the line, and a line already recorded from is not offered again. Discarding the recording leaves the line as it was. The line is never sent to intervals.icu: only a calendar workout is paired with the upload.
+The sessions and races of your own week plan for today, and the ones on no day, are listed under the calendar's workouts with the same **{{label recording.startWithPlan}}**. A note, time away or a target is something to read, not to start, so it never is. A saved strength workout or a copied session starts from its sets, and any other line starts a plain recording of its sport, or of the sport you picked from the same family, as above. When you save, the activity is joined to the line, and a line already recorded from is not offered again. Discarding the recording leaves the line as it was. The line is never sent to intervals.icu: only a calendar workout is paired with the upload.
 
 ### Steps in a line
 

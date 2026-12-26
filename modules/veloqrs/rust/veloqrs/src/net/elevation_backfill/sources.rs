@@ -60,6 +60,7 @@ pub(super) fn settle_held_elevation(install: u64) -> usize {
         .unwrap_or_default();
         settled += moved.len();
         announce(moved, Vec::new());
+        crate::persistence::yield_to_waiters();
     }
     if settled > 0 {
         log::info!("[Elevation] {} tracks settled from held series", settled);

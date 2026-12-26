@@ -18,11 +18,18 @@ import { guardRoot } from './lib/guardArgs.mjs';
 const ROOT = guardRoot(import.meta.url);
 const SRC = join(ROOT, 'src');
 const OWNER = 'src/shared/ui/reduceMotion.tsx';
-const EXEMPT = ['src/__tests__/', OWNER];
+const EXEMPT = ['src/__tests__/', OWNER, 'src/theme/motion.ts'];
 
 /** A direct call that ignores the setting, allowing whitespace around the dot. */
 const DIRECT =
   /\b(Animated\s*\.\s*(?:timing|spring|loop)|LayoutAnimation\s*\.\s*configureNext)\s*\(/g;
+
+/**
+ * An `entering` or `exiting` set straight on a view, or a preset spread
+ * without the hook. With the setting on, Android can leave an entering view
+ * at opacity 0, so both go through `useMotion`.
+ */
+const LAYOUT_PROP = /\b(?:entering|exiting)\s*=\s*\{|\.\.\.\s*motionPresets\b/g;
 
 /** Blanks comments, keeping line breaks so a match still has its line. */
 function withoutComments(text) {
@@ -45,6 +52,10 @@ for (const file of tree.files(
     const line = code.slice(0, match.index).split('\n').length;
     found.push(`${rel}:${line}  ${match[1].replace(/\s+/g, '')}`);
   }
+  for (const match of code.matchAll(LAYOUT_PROP)) {
+    const line = code.slice(0, match.index).split('\n').length;
+    found.push(`${rel}:${line}  entering/exiting without useMotion`);
+  }
 }
 
 if (found.length === 0) {
@@ -57,6 +68,8 @@ if (found.length === 0) {
 console.error(
   'Motion that ignores Reduce Motion. Use motionTiming, motionSpring or motionLoop from'
 );
-console.error(`${OWNER}, and a Reanimated layout transition in place of LayoutAnimation:\n`);
+console.error(
+  `${OWNER}, \`useMotion\` for every entering and exiting, and a Reanimated layout transition in place of LayoutAnimation:\n`
+);
 for (const entry of found) console.error(`  ${entry}`);
 process.exit(1);

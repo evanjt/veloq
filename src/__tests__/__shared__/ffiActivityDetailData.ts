@@ -1,4 +1,5 @@
 import type {
+  FfiActivityChangeState,
   FfiActivityDetailData,
   FfiCadenceUnit,
   FfiMaxHrSource,
@@ -12,6 +13,7 @@ type Overrides = { [K in keyof FfiActivityDetailData]?: FfiActivityDetailData[K]
 const ACTIVITY_ZONES = 0 as FfiMaxHrSource;
 const RPM = 0 as FfiCadenceUnit;
 const NOT_STUB = 1 as FfiStubVerdict;
+const UNCHANGED = 1 as FfiActivityChangeState;
 
 /**
  * The engine's detail read of one activity, with every field the generated record holds. A case
@@ -50,6 +52,9 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     hrZoneSeconds: 0,
     powerZoneSeconds: 0,
     ledgerChanges: [],
+    routeChanges: [],
+    changeState: UNCHANGED,
+    changedSectionCount: 0,
     stub: NOT_STUB,
     lostTrack: false,
     originalUnreadable: false,
@@ -62,6 +67,7 @@ export function ffiActivityDetailData(overrides: Overrides = {}): FfiActivityDet
     seriesComputedHere: false,
     suppliedParts: [],
     filledSeries: [],
+    placesSummary: { heldAt: [] },
     serverFigures: false,
   };
   const merged: Record<string, unknown> = { ...complete };

@@ -756,17 +756,125 @@ pub(crate) fn activity_record(
     conn: &Connection,
     activity_id: &str,
 ) -> SqlResult<Option<crate::FfiActivityRecord>> {
+    Ok(match activity_read(conn, activity_id)? {
+        crate::FfiActivityRead::Held { record } => Some(record),
+        _ => None,
+    })
+}
+
+/// What the detail screen finds under `activity_id`: the record, or why
+/// there is none.
+pub(crate) fn activity_read(
+    conn: &Connection,
+    activity_id: &str,
+) -> SqlResult<crate::FfiActivityRead> {
     let read = |key: &str| -> SqlResult<Option<crate::FfiActivityRecord>> {
         Ok(activity_body(conn, key)?.and_then(|raw| super::activity_record(key, &raw)))
     };
     if let Some(record) = read(activity_id)? {
-        return Ok(Some(record));
+        return Ok(crate::FfiActivityRead::Held { record });
     }
     let key = crate::persistence::ride_sources::stored_key(conn, activity_id)?;
-    if key == activity_id {
+    if key != activity_id {
+        if let Some(record) = read(&key)? {
+            return Ok(crate::FfiActivityRead::Held { record });
+        }
+    }
+    if let Some(gone) = removal_of(conn, activity_id)? {
+        return Ok(crate::FfiActivityRead::Removed { gone });
+    }
+    if let Some(gone) = lost_details_of(conn, &key)? {
+        return Ok(crate::FfiActivityRead::DetailsLost { gone });
+    }
+    Ok(crate::FfiActivityRead::NotHeld)
+}
+
+/// The newest removal of `id`: its history row, which carries what the
+/// activity was and why it went, else the bare tombstone of a removal from
+/// before the history, which gives a day and no reason.
+fn removal_of(conn: &Connection, id: &str) -> SqlResult<Option<crate::FfiActivityGone>> {
+    let row: Option<(Option<i64>, Option<String>)> = conn
+        .prepare_cached(
+            "SELECT CAST(strftime('%s', at) AS INTEGER), details FROM activity_history
+             WHERE activity_id = ?1 AND event = 'removed'
+             ORDER BY id DESC LIMIT 1",
+        )?
+        .query_row(params![id], |row| Ok((row.get(0)?, row.get(1)?)))
+        .optional()?;
+    if let Some((at, details)) = row {
+        let details: serde_json::Value = details
+            .and_then(|text| serde_json::from_str(&text).ok())
+            .unwrap_or_default();
+        let text = |key: &str| {
+            details
+                .get(key)
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        };
+        return Ok(Some(crate::FfiActivityGone {
+            name: text("name"),
+            sport_type: text("sport"),
+            start_day: text("start").map(|start| start.chars().take(10).collect()),
+            distance: details.get("distance").and_then(|v| v.as_f64()),
+            at: at.map(|at: i64| at as f64),
+            cause: text("cause"),
+        }));
+    }
+    let at: Option<i64> = conn
+        .prepare_cached("SELECT removed_at FROM removed_rides WHERE activity_id = ?1")?
+        .query_row(params![id], |row| row.get(0))
+        .optional()?;
+    Ok(at.map(|at| crate::FfiActivityGone {
+        name: None,
+        sport_type: None,
+        start_day: None,
+        distance: None,
+        at: Some(at as f64),
+        cause: None,
+    }))
+}
+
+/// The stored body of `key` failed its check and nothing could rebuild it, so
+/// the repair marked it lost. A repair still owed is not this: it may yet
+/// succeed, and the screen keeps waiting.
+fn lost_details_of(conn: &Connection, key: &str) -> SqlResult<Option<crate::FfiActivityGone>> {
+    use crate::persistence::part_repairs::{Part, unreadable_parts};
+    if !unreadable_parts(conn, key)?.contains(&Part::Body) {
         return Ok(None);
     }
-    read(&key)
+    let at: Option<i64> = conn
+        .prepare_cached(
+            "SELECT lost_at FROM stored_part_repairs WHERE activity_id = ?1 AND part = ?2",
+        )?
+        .query_row(params![key, Part::Body.token()], |row| row.get(0))
+        .optional()?
+        .flatten();
+    let held: Option<(String, String, i64, f64)> = conn
+        .prepare_cached(
+            "SELECT name, sport_type, date, distance FROM activity_metrics
+             WHERE activity_id = ?1",
+        )?
+        .query_row(params![key], |row| {
+            Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?))
+        })
+        .optional()?;
+    let (name, sport_type, start_day, distance) = match held {
+        Some((name, sport, date, distance)) => (
+            Some(name).filter(|n| !n.is_empty()),
+            Some(sport).filter(|s| !s.is_empty()),
+            chrono::DateTime::from_timestamp(date, 0).map(|t| t.format("%Y-%m-%d").to_string()),
+            Some(distance).filter(|d| d.is_finite()),
+        ),
+        None => (None, None, None, None),
+    };
+    Ok(Some(crate::FfiActivityGone {
+        name,
+        sport_type,
+        start_day,
+        distance,
+        at: at.map(|at| at as f64),
+        cause: None,
+    }))
 }
 
 /// The activities either side of one in the feed's own order, which is
@@ -1566,4 +1674,33 @@ pub(crate) fn signature_with_track_elevation(
     let config = crate::persistence::settings::match_config_from(conn).unwrap_or_default();
     RouteSignature::from_points(id, &points, &config)
         .filter(|rebuilt| super::carries_elevation(&rebuilt.points))
+}
+
+/// Every recorded change to the ride `key`, newest first: the rows written
+/// under its own key and under each key that joined it, since a row names the
+/// key the ride had when it was written. A join made before joins were
+/// recorded cannot be followed.
+#[cfg_attr(
+    not(test),
+    expect(
+        dead_code,
+        reason = "the activity's change list is the first to read it"
+    )
+)]
+pub(crate) fn changes_of(
+    conn: &Connection,
+    key: &str,
+) -> SqlResult<Vec<super::history::HistoryRow>> {
+    let keys = crate::persistence::ride_sources::keys_of_ride(conn, key)?;
+    let marks = vec!["?"; keys.len()].join(", ");
+    let mut stmt = conn.prepare(&format!(
+        "SELECT {} FROM activity_history WHERE activity_id IN ({marks})
+         ORDER BY at DESC, id DESC",
+        super::history::ROW_COLUMNS
+    ))?;
+    stmt.query_map(
+        rusqlite::params_from_iter(keys.iter()),
+        super::history::row_of,
+    )?
+    .collect()
 }

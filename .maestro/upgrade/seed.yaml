@@ -16,8 +16,8 @@ appId: ${APP_ID}
       id: "login-screen"
     timeout: 60000
 
-- tapOn:
-    id: "login-demo-button"
+- runFlow:
+    file: ../helpers/tap-login-demo.yaml
 
 - extendedWaitUntil:
     visible:

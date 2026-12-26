@@ -54,6 +54,7 @@ const EMPTY_SESSION: FfiExerciseSession = {
   phoneRecorded: false,
   uploaded: false,
   replacementOwed: false,
+  watchOffers: [],
 };
 const unsettled: ExerciseSetsRead = { session: EMPTY_SESSION, settled: false };
 

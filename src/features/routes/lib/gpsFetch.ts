@@ -16,7 +16,11 @@ import { i18n } from '@/i18n';
 import { getNativeModule } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 import { activities, engine, FfiStartOutcome, type ActivitySportMapping, detection } from 'veloqrs';
-import { getSyncGeneration, trackPassRange, useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
+import {
+  getSyncGeneration,
+  trackPassRange,
+  useSyncDateRange,
+} from '@/shared/app/SyncDateRangeStore';
 import { isRouteMatchingEnabled } from '@/features/routes/stores/RouteSettingsStore';
 import type { SyncProgress } from '@/features/routes/hooks/useRouteSyncProgress';
 import { backfillTimeStreams, timeStreamsProgress } from '@/features/routes/lib/timeStreamBackfill';

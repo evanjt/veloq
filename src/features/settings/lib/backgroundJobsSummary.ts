@@ -8,7 +8,7 @@ export type BackgroundJobsSummary =
   | { kind: 'failed'; count: number }
   | { kind: 'paused'; until: number; source: FfiSourceKind | null }
   | { kind: 'refreshing' }
-  | { kind: 'idle'; count: 0 };
+  | { kind: 'idle'; waiting: number };
 
 /** The state the mark reads beyond the job list. */
 export interface BackgroundJobsContext {
@@ -22,19 +22,24 @@ export interface BackgroundJobsContext {
 
 const NO_CONTEXT: BackgroundJobsContext = { offline: false, paused: null, refreshing: false };
 
-/** Whether a job's last run ended early, or the job is stopped now. */
-function stoppedEarly(row: FfiJobRow): boolean {
+/**
+ * Whether a job rests with work still to do: waiting, held or paused, or work
+ * owed. The athlete's own stop is not a failure, so it is counted here and not
+ * in the failed count.
+ */
+function leavesWork(row: FfiJobRow): boolean {
   return (
-    row.state === FfiJobState.Failed ||
-    row.lastRun?.outcome === 'failed' ||
-    row.lastRun?.outcome === 'stopped'
+    row.state === FfiJobState.Waiting ||
+    row.state === FfiJobState.Held ||
+    row.state === FfiJobState.Paused ||
+    row.owed > 0
   );
 }
 
 /**
  * The one state the jobs mark shows, so the athlete need not open the jobs
  * screen to learn whether anything is running. The order is offline, running,
- * failed, paused, refreshing, then idle. Offline comes first because no job or
+ * failed (a job that needs the athlete), paused, refreshing, then idle. Offline comes first because no job or
  * sync reaches the engine without a network. A refresh with no job behind it
  * comes last of the held states, so its ring never hides a failure.
  *
@@ -51,7 +56,7 @@ export function summariseBackgroundJobs(
   const running = rows.filter((row) => row.state === FfiJobState.Running);
   if (running.length > 0) return { kind: 'running', count: running.length };
 
-  const failed = rows.filter(stoppedEarly);
+  const failed = rows.filter((row) => row.needs !== undefined);
   if (failed.length > 0) return { kind: 'failed', count: failed.length };
 
   if (context.paused !== null) {
@@ -59,7 +64,7 @@ export function summariseBackgroundJobs(
   }
 
   if (context.refreshing) return { kind: 'refreshing' };
-  return { kind: 'idle', count: 0 };
+  return { kind: 'idle', waiting: rows.filter(leavesWork).length };
 }
 
 /** What the ring on the jobs mark says: work going on, a warning, or an error. */

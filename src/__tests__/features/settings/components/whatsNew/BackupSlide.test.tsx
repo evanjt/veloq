@@ -31,6 +31,7 @@ jest.mock('@/shared/native/engine', () => ({
     getSetting: (key: string) => mockSettings.get(key),
     setSetting: (key: string, value: string) => mockSettings.set(key, value),
     deleteSetting: (key: string) => mockSettings.delete(key),
+    ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
     engineInstall: () => 1,
     runRecordBackup: (path: string) => mockRunRecordBackup(path),
   }),

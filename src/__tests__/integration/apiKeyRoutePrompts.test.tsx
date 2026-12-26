@@ -18,7 +18,7 @@ import { replaceApiKey } from '@/features/auth/lib/replaceApiKey';
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
 jest.mock('@/shared/app', () => ({
   ...jest.requireActual('@/shared/app'),
-  useTheme: () => ({ isDark: false }),
+  useTheme: () => ({ isDark: false, colors: jest.requireActual('@/theme').colors }),
 }));
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),

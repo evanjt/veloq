@@ -50,8 +50,8 @@ interface FitnessParts {
   loadDots: DayActivity[];
   /** Rides of the longest span intervals.icu served the figures of */
   servedRides: number;
-  /** Whether a best effort is new since the athlete last opened the best-efforts page. */
-  hasNewBestEfforts: boolean;
+  /** The period in days Best efforts opens on to show what is new, absent when nothing is. */
+  newBestEffortsDays: number | undefined;
 }
 
 /** What the fitness tab paints with that stays fixed while it is mounted. */
@@ -80,7 +80,7 @@ const NO_FITNESS_PARTS: FitnessParts = {
   decouplingBySpan: new Map(),
   loadDots: [],
   servedRides: 0,
-  hasNewBestEfforts: false,
+  newBestEffortsDays: undefined,
 };
 
 function fitnessPartsView(read: FitnessScreenData): FitnessParts {
@@ -120,7 +120,7 @@ function fitnessPartsView(read: FitnessScreenData): FitnessParts {
       )
     ),
     servedRides: read.servedRides,
-    hasNewBestEfforts: read.hasNewBestEfforts,
+    newBestEffortsDays: read.newBestEffortsDays,
     loadDots: read.loadDots.map((dot) => ({
       id: dot.activityId,
       name: dot.name,

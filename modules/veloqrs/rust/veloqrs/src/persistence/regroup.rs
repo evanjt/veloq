@@ -228,11 +228,12 @@ pub(super) fn group_pool(
     signatures: &[RouteSignature],
     existing_groups: &[RouteGroup],
     chosen: &HashSet<String>,
+    moved: &HashSet<String>,
     rule_changed: bool,
     match_config: &MatchConfig,
 ) -> (tracematch::GroupingResult, GroupingMode) {
     let live: HashSet<&str> = signatures.iter().map(|s| s.activity_id.as_str()).collect();
-    let seed_groups = super::routes::groups_of_live_members(existing_groups, &live);
+    let seed_groups = super::routes::groups_of_live_members(existing_groups, &live, moved);
     let already_grouped: HashSet<&str> = seed_groups
         .iter()
         .flat_map(|g| g.activity_ids.iter().map(|s| s.as_str()))
@@ -242,8 +243,10 @@ pub(super) fn group_pool(
         .cloned()
         .partition(|s| already_grouped.contains(s.activity_id.as_str()));
 
+    // A ride whose track moved is paired like a new one, but alone it leaves
+    // the routes it left unjudged, which the whole pool does.
     let incremental = !seed_groups.is_empty()
-        && !new_sigs.is_empty()
+        && new_sigs.iter().any(|s| !moved.contains(&s.activity_id))
         && (new_sigs.len() as f64) < (signatures.len() as f64 * 0.9)
         && !rule_changed;
     if incremental {
@@ -307,8 +310,8 @@ pub(super) fn reach_metres(match_config: &MatchConfig) -> f64 {
 /// routes the grouping can change with every member's signature, and the
 /// routes it leaves as they are held.
 pub(super) struct NearPool {
-    new: Vec<RouteSignature>,
-    reached: Vec<RouteGroup>,
+    pub(super) new: Vec<RouteSignature>,
+    pub(super) reached: Vec<RouteGroup>,
     /// Which new rides and reached routes can group with one another. Each is
     /// grouped and measured alone, so only its members are held at once.
     components: Vec<ReachComponent>,
@@ -394,17 +397,10 @@ pub(super) fn near_pool(
     let mut seed: Vec<RouteGroup> = Vec::new();
     let mut touched: BTreeSet<usize> = BTreeSet::new();
     for group in existing_groups {
-        let mut kept = group.clone();
-        kept.activity_ids.retain(|id| live.contains(id.as_str()));
-        if kept.activity_ids.is_empty() {
+        let Some(kept) = super::routes::held_members(group, live, moved) else {
             continue;
-        }
-        if !live.contains(kept.representative_id.as_str()) {
-            kept.representative_id.clear();
-        }
-        if kept.activity_ids.len() != group.activity_ids.len()
-            || kept.representative_id.is_empty()
-            || kept.activity_ids.iter().any(|id| moved.contains(id))
+        };
+        if kept.activity_ids.len() != group.activity_ids.len() || kept.representative_id.is_empty()
         {
             touched.insert(seed.len());
         }
@@ -530,10 +526,8 @@ pub(super) fn group_near(
                 .flat_map(|group| group.activity_ids.iter().map(String::as_str))
                 .collect();
             let signatures = every_signature_of(conn, &ids)?;
-            let result = tracematch::group_signatures_parallel_with_matches(
-                &signatures,
-                match_config,
-            );
+            let result =
+                tracematch::group_signatures_parallel_with_matches(&signatures, match_config);
             groups.extend(result.groups);
             activity_matches.extend(result.activity_matches);
             continue;
@@ -677,14 +671,16 @@ fn recompute_and_save_groups_of(
     let result = match near {
         Some(result) => result,
         None => {
-            let Some(signatures) = read_piece(|| usable_signatures(conn, "BG Groups")).flatten()
-            else {
-                return (existing_groups.to_vec(), GroupSave::Kept);
+            let signatures = match read_piece(|| usable_signatures(conn, "BG Groups")) {
+                None => return (existing_groups.to_vec(), GroupSave::Kept),
+                Some(None) => return (existing_groups.to_vec(), GroupSave::Refused),
+                Some(Some(signatures)) => signatures,
             };
             group_pool(
                 &signatures,
                 existing_groups,
                 &chosen,
+                moved_tracks,
                 rule_changed,
                 match_config,
             )
@@ -978,8 +974,11 @@ pub(crate) enum GroupSave {
     /// That write need not have regrouped: a representative choice does not, so
     /// the regroup this run was for is still owed.
     Superseded,
-    /// Nothing was written: the pool was empty or unusable, or the save failed.
+    /// Nothing was written: a read was refused, or the save failed.
     Kept,
+    /// Nothing was written: the signature pool was unusable, so grouping it
+    /// would dissolve routes that stand.
+    Refused,
 }
 
 impl GroupSave {
@@ -1032,6 +1031,16 @@ pub(crate) fn save_groups_to_db(
             superseded = true;
             return Err(rusqlite::Error::InvalidQuery);
         }
+        // The route history rows this save writes name the run, and both
+        // passes of one run share its rows.
+        let prior_members: HashSet<String> = match (run, stored) {
+            (None, _) => HashSet::new(),
+            (Some(_), Some(stored)) => members_of(stored.groups),
+            (Some(_), None) => members_of(&load_groups_from_db(conn)),
+        };
+        if let Some(run) = run {
+            super::job_runs::hold_run_key(conn, &run.key)?;
+        }
         super::routes::write_group_catalogue(
             conn,
             groups,
@@ -1040,6 +1049,9 @@ pub(crate) fn save_groups_to_db(
             match_config,
             stored,
         )?;
+        if run.is_some() {
+            super::job_runs::release_run_key(conn)?;
+        }
         advance_group_generation(conn)?;
         let lines = match stored {
             Some(stored) => super::route_lines::patch(conn, generation, groups, stored.redrawn),
@@ -1047,12 +1059,21 @@ pub(crate) fn save_groups_to_db(
         };
         lines?;
         match run {
-            Some(run) => write_keyed_run(
-                conn,
-                &regroup_job_run(GroupSave::Committed, placed_in(groups)),
-                Some(run.started_at),
-                &run.key,
-            ),
+            Some(run) => {
+                let (arrived, items) = arrivals(conn, &run.key, &prior_members, groups)?;
+                write_keyed_run(
+                    conn,
+                    &regroup_job_run(conn, &run.key, GroupSave::Committed, placed_in(groups))?,
+                    Some(run.started_at),
+                    &run.key,
+                    Some(&items),
+                )?;
+                // The items a second pass carries from the first are capped,
+                // and the count is not.
+                conn.prepare_cached("UPDATE job_run_log SET arrived = ?2 WHERE run_key = ?1")?
+                    .execute(rusqlite::params![run.key.as_str(), arrived])?;
+                Ok(())
+            }
             None => Ok(()),
         }
     });
@@ -1326,12 +1347,81 @@ pub(crate) struct GroupRun {
 /// placed. A pass whose save committed wrote the row already, in its own
 /// transaction, and this updates it with the last pass's ending.
 pub(crate) fn record_regroup_run(conn: &Connection, run: &GroupRun, save: GroupSave, handled: u32) {
-    record_keyed_job_run(
-        conn,
-        &regroup_job_run(save, handled),
-        Some(run.started_at),
-        &run.key,
-    );
+    let job_run = match regroup_job_run(conn, &run.key, save, handled) {
+        Ok(job_run) => job_run,
+        Err(e) => {
+            log::warn!("veloqrs: [regroup] Could not count the run's routes: {e}");
+            return;
+        }
+    };
+    record_keyed_job_run(conn, &job_run, Some(run.started_at), &run.key);
+    // The row keeps the arrivals the committed passes wrote, and a run that
+    // committed nothing arrived zero, which tells it from a run written before
+    // arrivals were kept.
+    let kept = conn
+        .prepare_cached("UPDATE job_run_log SET arrived = COALESCE(arrived, 0) WHERE run_key = ?1")
+        .and_then(|mut stmt| stmt.execute([run.key.as_str()]))
+        .and_then(|_| {
+            conn.prepare_cached(
+                "UPDATE job_runs SET arrived =
+                     (SELECT arrived FROM job_run_log WHERE run_key = ?1)
+                 WHERE job = ?2 AND finished_at = ?3",
+            )?
+            .execute(rusqlite::params![
+                run.key.as_str(),
+                BackgroundJob::RouteGrouping.token(),
+                job_run.finished_at
+            ])
+        });
+    if let Err(e) = kept {
+        log::warn!("veloqrs: [regroup] Could not keep the run's arrivals: {e}");
+    }
+}
+
+/// Every activity `groups` place into a route.
+fn members_of(groups: &[RouteGroup]) -> HashSet<String> {
+    groups
+        .iter()
+        .flat_map(|group| group.activity_ids.iter().cloned())
+        .collect()
+}
+
+/// The activities a pass newly placed, as the run's `trigger` items, beside the
+/// ones an earlier pass of the same run placed. The count is the whole of both.
+fn arrivals(
+    conn: &Connection,
+    key: &RunKey,
+    prior: &HashSet<String>,
+    groups: &[RouteGroup],
+) -> SqlResult<(u32, Vec<super::job_runs::RunItem>)> {
+    use super::job_runs::{RunItem, RunItemRole};
+    let before: u32 = conn
+        .query_row(
+            "SELECT COALESCE(arrived, 0) FROM job_run_log WHERE run_key = ?1",
+            [key.as_str()],
+            |row| row.get(0),
+        )
+        .optional()?
+        .unwrap_or(0);
+    let mut items: Vec<RunItem> = conn
+        .prepare_cached(
+            "SELECT item_id FROM job_run_items WHERE run_key = ?1 AND role = 'trigger'",
+        )?
+        .query_map([key.as_str()], |row| {
+            Ok(RunItem::activity(
+                RunItemRole::Trigger,
+                row.get::<_, String>(0)?,
+            ))
+        })?
+        .collect::<SqlResult<_>>()?;
+    let mut new = 0u32;
+    for id in groups.iter().flat_map(|group| &group.activity_ids) {
+        if !prior.contains(id) {
+            items.push(RunItem::activity(RunItemRole::Trigger, id.clone()));
+            new = new.saturating_add(1);
+        }
+    }
+    Ok((before.saturating_add(new), items))
 }
 
 /// The activities `groups` place into a route.
@@ -1340,33 +1430,42 @@ fn placed_in(groups: &[RouteGroup]) -> u32 {
     u32::try_from(placed).unwrap_or(u32::MAX)
 }
 
-/// A regroup's history row: how its last pass's save ended and the activities
-/// it placed. The added, changed, retired and failed counts stay zero, since a
-/// regroup has no measure of them.
-fn regroup_job_run(save: GroupSave, handled: u32) -> JobRun {
+/// A regroup's history row: how its last pass's save ended, the activities it
+/// placed, and the routes every pass of the run formed, changed and retired,
+/// read from the history rows held under the run's key. The failed count stays
+/// zero, since a regroup has no measure of it.
+fn regroup_job_run(
+    conn: &Connection,
+    key: &RunKey,
+    save: GroupSave,
+    handled: u32,
+) -> SqlResult<JobRun> {
+    let routes = super::route_changes::routes_of_run(conn, key.as_str())?;
     let outcome = match save {
         GroupSave::Committed => RunOutcome::Complete,
         GroupSave::Superseded => RunOutcome::Partial,
-        GroupSave::Kept => RunOutcome::Failed,
+        GroupSave::Kept | GroupSave::Refused => RunOutcome::Failed,
     };
     // A superseded save gave way to a newer pass, which is stopping it.
     let ended_because = match save {
         GroupSave::Committed => FfiRunEnd::Finished,
         GroupSave::Superseded => FfiRunEnd::Stopped,
-        GroupSave::Kept => FfiRunEnd::error(super::job_failures::FfiJobFailureReason::Other),
+        GroupSave::Kept | GroupSave::Refused => {
+            FfiRunEnd::error(super::job_failures::FfiJobFailureReason::Other)
+        }
     };
-    JobRun {
+    Ok(JobRun {
         job: BackgroundJob::RouteGrouping,
         finished_at: crate::WholeNumber(now_ms()),
         outcome,
         handled,
-        added: 0,
-        changed: 0,
-        retired: 0,
+        added: routes.added,
+        changed: routes.changed,
+        retired: routes.retired,
         failed: 0,
         ended_because: Some(ended_because),
         left: None,
-    }
+    })
 }
 
 /// A regroup whose snapshot is taken and whose slot is held, waiting to be

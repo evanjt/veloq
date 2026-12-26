@@ -260,25 +260,24 @@ pub(crate) fn fails_check(conn: &Connection, id: &str, part: &Part) -> SqlResult
     use rusqlite::OptionalExtension;
     match part {
         Part::Track => match codec::track_blob(conn, id)? {
-            Some(blob) => Ok(matches!(
-                TrackRead::from_blob(&blob),
-                TrackRead::Corrupt(_)
-            )),
+            Some(blob) => Ok(matches!(TrackRead::from_blob(&blob), TrackRead::Corrupt(_))),
             None => lost_in_rebuild(conn, id, part),
         },
         Part::Body => crate::persistence::body_check::fails(conn, id),
         Part::Original => crate::persistence::originals::fails_check(conn, id),
-        Part::Series(kind) => match conn
-            .prepare_cached(
-                "SELECT data FROM activity_streams WHERE activity_id = ?1 AND kind = ?2",
-            )?
-            .query_row(params![id, kind], |row| row.get::<_, Vec<u8>>(0))
-            .optional()?
-        {
-            Some(blob) => Ok(codec::decode_series(&blob).is_none()
-                && codec::decode_list_series(&blob).is_none()),
-            None => lost_in_rebuild(conn, id, part),
-        },
+        Part::Series(kind) => {
+            match conn
+                .prepare_cached(
+                    "SELECT data FROM activity_streams WHERE activity_id = ?1 AND kind = ?2",
+                )?
+                .query_row(params![id, kind], |row| row.get::<_, Vec<u8>>(0))
+                .optional()?
+            {
+                Some(blob) => Ok(codec::decode_series(&blob).is_none()
+                    && codec::decode_list_series(&blob).is_none()),
+                None => lost_in_rebuild(conn, id, part),
+            }
+        }
     }
 }
 

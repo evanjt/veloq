@@ -43,7 +43,7 @@ The change covers the days the plot shows, and the caption says how many. With l
 
 The plot draws the headline alone. Fatigue's line is off by default, so it no longer shares the plot. To turn it on, use **Show fatigue line** in the summary card settings in the app, or the choice on the widget's own setup screen on Android and in its edit screen on iPhone. Fatigue then gets a plot of its own, with its name, number and limits. On a small or medium widget it takes room from the last supporting figures. When the box is too small for both, fatigue stays a number.
 
-The plot's scale does not start at zero. It runs from the lowest to the highest value of the days shown, rounded out, and is never narrower than 10 points. Both limits are printed, and there is no fill under the line. A steady month can therefore look steep, so read the limits and the change in words.
+The plot's scale does not start at zero. It runs from the lowest to the highest value of the days shown, rounded out, and is never narrower than 10 points. Both limits are printed, and there is no fill under the line. A steady month can therefore look steep, so read the limits and the change in words. <!-- figure: LOAD_PLOT_SPAN in home/lib/plotScale.ts -->
 
 Widgets refresh after every sync. Android also refreshes them every six hours when it has network and battery to spare, and where you have turned on the background Garmin check, that runs first in the same pass. An iPhone reloads about every four hours, but iOS decides when. Past a day without a refresh, the age line turns amber on both. Signed out or in the demo, a widget shows sample figures marked as the demo.
 

@@ -3,7 +3,7 @@ title: Importer et exporter sur un ordinateur
 description: Dépose un dossier d'anciennes activités sur la page, ou sors toute la bibliothèque, le téléphone faisant le travail et toi confirmant.
 sidebar:
   order: 4
-translatedFrom: cbaead6c5eeb617aa9207fb899b452623ea9ca1d
+translatedFrom: 862b802f6f46dc1721a68d8ff9ede853f85f5cda
 claims:
   - says: Importing needs the import right, and a browser linked without it says so and does nothing on a drop.
     proof: src/i18n/locales/en-GB.json#noRightTitle
@@ -37,7 +37,7 @@ Ouvre **Bibliothèque**, puis **Importer**, ou dépose des fichiers n'importe o�
 
 {{walk connect-import}}
 
-La page accepte les fichiers FIT, GPX et TCX, des dossiers qui en contiennent, et les mêmes archives et fichiers compressés que le téléphone ouvre (ZIP, 7z, TAR, gzip, bzip2, xz et Zstandard), y compris un export d'un autre service. On cherche dans un dossier les fichiers d'activités qu'il contient, et les listes CSV et JSON qu'un export garde à côté de ses activités les accompagnent, de sorte que chaque activité garde le nom que l'export lui avait donné. Un export de bibliothèque Veloq est restauré en entier.
+La page accepte les fichiers FIT, GPX et TCX, des dossiers qui en contiennent, et les mêmes archives et fichiers compressés que le téléphone ouvre (ZIP, 7z, TAR, gzip, bzip2, xz et Zstandard), y compris un export d'un autre service. On cherche dans un dossier les fichiers d'activités qu'il contient, et les listes CSV et JSON qu'un export garde à côté de ses activités les accompagnent, de sorte que chaque activité garde le nom que l'export lui avait donné. Un export de bibliothèque Veloq est restauré en entier. Il remplace les réglages et les noms sur le téléphone, donc la liaison a besoin du droit de modifier en plus du droit d'importer, et la restauration est listée comme une seule modification sous l'ordinateur.
 
 1. Dépose les fichiers. Ils se mettent en file, et rien n'est encore envoyé.
 2. Appuie sur **Démarrer**. La page vérifie quels fichiers le téléphone a déjà et n'envoie que le reste.

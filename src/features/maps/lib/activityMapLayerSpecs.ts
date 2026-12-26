@@ -22,8 +22,9 @@ import { getMapLibreBounds, type LatLng } from '@/shared/geo/polyline';
 import {
   SECTION_END_ICON_ID,
   SECTION_START_ICON_ID,
+  prMarkerIconImage,
+  shiningTrophyIcon,
   trophyIcon,
-  trophyIconId,
 } from '@/features/maps/lib/mapIcons';
 import {
   sectionCreationLinePaint,
@@ -131,7 +132,7 @@ const activityImages = new Map<boolean, MapImageSpec[]>();
 export function activityMapImages(isDark: boolean): MapImageSpec[] {
   let images = activityImages.get(isDark);
   if (images === undefined) {
-    images = [trophyIcon(isDark), ...ENDPOINT_IMAGES];
+    images = [trophyIcon(isDark), shiningTrophyIcon(isDark), ...ENDPOINT_IMAGES];
     activityImages.set(isDark, images);
   }
   return images;
@@ -143,7 +144,9 @@ export function activityMapImages(isDark: boolean): MapImageSpec[] {
  */
 export const FULLSCREEN_MAP_IMAGES: MapImageSpec[] = [
   trophyIcon(false),
+  shiningTrophyIcon(false),
   trophyIcon(true),
+  shiningTrophyIcon(true),
   ...ENDPOINT_IMAGES,
 ];
 
@@ -359,7 +362,7 @@ export function buildActivityLayers(input: ActivityLayerInput): MapLayerSpec[] {
       source: 'section-markers',
       filter: ['==', ['get', 'isPR'], true],
       layout: {
-        'icon-image': trophyIconId(palette.isDark),
+        'icon-image': prMarkerIconImage(palette.isDark),
         'icon-size': 0.6,
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,
@@ -480,7 +483,7 @@ export function buildFullscreenSectionLayers(
       type: 'symbol',
       source: 'pr-markers',
       layout: {
-        'icon-image': trophyIconId(palette.isDark),
+        'icon-image': prMarkerIconImage(palette.isDark),
         'icon-size': 0.54,
         'icon-allow-overlap': true,
         'icon-ignore-placement': true,

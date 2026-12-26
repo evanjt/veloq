@@ -150,6 +150,8 @@ export function chartDataOf(streams: Streams | undefined, packed = false): Chart
   };
 }
 
+const OTHER_KIND: ParseKeys = 'intervalTypes.other.long';
+
 /**
  * A lap's type in the locale, the words the phone's interval table reads. An
  * unknown kind reads as other.
@@ -162,7 +164,7 @@ const KIND: Record<string, ParseKeys> = {
   cooldown: 'intervalTypes.cooldown.long',
   activeRecovery: 'intervalTypes.activeRecovery.long',
   lap: 'intervalTypes.lap.long',
-  other: 'intervalTypes.other.long',
+  other: OTHER_KIND,
 };
 
 type Portion = { from: number; to: number };
@@ -464,10 +466,8 @@ export function fitToSave(
 const signed = (value: number) => `${value < 0 ? '-' : '+'}${Math.abs(value).toFixed(1)}`;
 
 /**
- * The line a ride names its one source with, as the phone's header does. The
- * page reads its own bundle, which carries no `activity` namespace, so each
- * single-source line here is a copy of the phone's key in every locale. The
- * locale tests hold each copy equal to the phone's line.
+ * The line a ride names its one source with. The page reads its own bundle,
+ * which carries no `activity` namespace, so the lines are its own.
  */
 const PROVENANCE_KEYS = {
   intervals: 'connectPage.activity.provenance.intervals',
@@ -512,7 +512,10 @@ export function sourceTextOf(
   t: TFunction,
   filledSeries?: readonly FfiFilledSeries[] | null
 ): string | null {
-  const filledFrom = (filledSeries ?? []).map((filled) => ({ part: 'series', source: filled.source }));
+  const filledFrom = (filledSeries ?? []).map((filled) => ({
+    part: 'series',
+    source: filled.source,
+  }));
   const parts = [...(suppliedParts ?? []), ...filledFrom]
     .flatMap((held) =>
       Object.hasOwn(PART_KEYS, held.part)
@@ -693,7 +696,7 @@ export function factsOfDetail(
       const pace = paceOf(lap, imperial);
       const band = bandOf(lap.averageWatts, powerBands) ?? bandOf(lap.averageHeartrate, heartBands);
       return {
-        name: lap.label ?? t(KIND[lap.kind] ?? KIND.other),
+        name: lap.label ?? t(KIND[lap.kind] ?? OTHER_KIND),
         time: durationOf(lap.movingTime) ?? '',
         distance: km(lap.distance) ?? '',
         portion: { from: lap.startIndex, to: lap.endIndex },

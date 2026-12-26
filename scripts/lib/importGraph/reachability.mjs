@@ -23,7 +23,7 @@
 // Modules reached only from a test are reported separately as test-only. That is a different
 // judgement and does not fail the rule.
 
-import { resolveSpecifier } from './resolve.mjs';
+import { platformTwins, resolveSpecifier } from './resolve.mjs';
 
 export const name = 'lint:reachability';
 export const label = 'Reachability';
@@ -226,6 +226,7 @@ function graphOver(sources) {
     if (seen.has(key)) return;
     seen.add(key);
     reached.add(target);
+    for (const twin of platformTwins(target, has)) markDemand(twin, names, reached, seen);
     if (!isBarrel(target)) return;
 
     const entry = load(target);

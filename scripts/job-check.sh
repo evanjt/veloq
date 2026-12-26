@@ -67,7 +67,7 @@ contract_paths=$(cat scripts/lib/contract-paths.regex)
 if printf '%s\n' "$changed" | grep -Eq "$contract_paths"; then
   run npx jest --config config/jest.config.js --selectProjects app tooling --runTestsByPath \
     src/__tests__/contracts/nativeContracts.test.ts src/__tests__/bindings/ffiBindingValidation.test.ts \
-    src/__tests__/scripts/linkSchemaUnits.test.ts
+    src/__tests__/scripts/linkSchemaUnits.test.ts src/__tests__/scripts/docsTranslations.test.ts
 fi
 if printf '%s\n' "$changed" | grep -Eq '(^|/)Cargo\.(toml|lock)$'; then
   run node scripts/check-apple-crypto.mjs

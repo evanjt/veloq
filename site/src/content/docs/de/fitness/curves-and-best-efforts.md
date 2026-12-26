@@ -3,7 +3,7 @@ title: Kurven und Bestleistungen
 description: Die Leistungs- und Tempokurven auf der Seite „Leistung“ und der Bestleistungen-Bildschirm, der deine Rekorde auflistet.
 sidebar:
   order: 6
-translatedFrom: 4110aad25a2117ff97ecbb3e82dfff04f3ad9a97
+translatedFrom: 10910d9d7506f405ea98b69f01b2b2ff72b47c48
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -17,6 +17,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/bests.rs#POWER_CHECKPOINTS_S
   - says: A best that is new since you last looked is marked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
+  - says: A new best shines on its row, and a line under the period chips names the sports with something new.
+    proof: src/features/fitness/screens/BestEffortsScreen.tsx
 ---
 
 Die Seite {{label fitnessScreen.places.performance}} beantwortet „Was ist das Beste, das ich leisten kann?“, für jede Belastungsdauer auf einmal.
@@ -52,9 +54,9 @@ Wähle einen Zeitraum (von einer Woche bis zur gesamten Zeit), und du bekommst f
 - **Laufen:** von 400 m bis zum Marathon, einschließlich der Meile und des Halbmarathons. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **Schwimmen:** von 100 m bis 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 
-Beim Radfahren steht Watt vorn, beim Laufen und Schwimmen die Zeit. Eine Zeile öffnet die Aktivität, die sie gesetzt hat.
+Beim Radfahren steht Watt vorn, beim Laufen und Schwimmen die Zeit. Eine Zeile öffnet die Aktivität, die sie gesetzt hat. Eine Sportart, die deine Bibliothek noch nie enthielt, bekommt keine Karte: Wer läuft, sieht nur das Laufen, und das Radfahren erscheint, sobald eine Fahrt Leistungsdaten hat. Eine Bibliothek ohne eine davon zeigt stattdessen eine Zeile.
 
-Eine Bestleistung, die neu ist, seit du zuletzt nachgesehen hast, ist markiert: Die Trophäe glänzt, der Zeitraum-Chip ist hervorgehoben, und das Datum nimmt die Rekordfarbe an. Eine Bestleistung ist nur dann neu, wenn jetzt eine andere Aktivität sie hält, diese Aktivität nach deinem letzten Besuch aufs Telefon kam und ihr Wert den schlägt, den du gesehen hast. Eine Bestleistung, die aus ihrem Zeitfenster herausfällt, ein höher berechneter Wert oder ein Zeitfenster, das sich leert, wird nicht markiert.
+Eine Bestleistung, die seit deinem letzten Blick neu ist, wird markiert: Die Trophäe glänzt, der Zeitraum-Chip ist hervorgehoben, der Wert in ihrer Zeile glänzt golden, und das Datum nimmt die Rekordfarbe an. Ein Screenreader liest in dieser Zeile «{{label common.newBest}}». Eine Zeile unter den Chips lautet «{{label bestEffortsScreen.newSince_other}}» mit den Sportarten, die eine haben, oder «{{label bestEffortsScreen.nothingNew}}». Eine Bestleistung ist nur neu, wenn jetzt eine andere Aktivität sie hält, diese Aktivität höchstens eine Woche vor deinem letzten Besuch oder später begann und ihr Wert den bisher gesehenen übertrifft. Ältere Historie, die später aufs Telefon kommt, wird nicht markiert, und eine Bestleistung, die aus ihrem Fenster fällt, ein höher berechneter Wert oder ein Fenster, das sich leert, senkt den gesehenen Wert nicht.
 
 Eine experimentelle Karte **{{label bestEffortsScreen.climbingBests}}** lässt sich unter den experimentellen Funktionen einschalten. Siehe [experimentelle Funktionen](../../data/advanced/experimental-features/).
 

@@ -16,280 +16,18 @@ use self::naming::{mint_order, mint_route_numbers, route_display_names, route_di
 use super::{GroupSummary, PersistentEngine, codec, get_route_word};
 
 pub(crate) mod follower;
+mod match_rule;
+mod measurement;
 mod naming;
 pub(crate) mod pooled;
+mod representative;
+pub(crate) use match_rule::*;
+pub(super) use measurement::*;
+pub(super) use representative::*;
 
 /// The engine-lock visit in which the groups were last announced, so a flag
 /// cleared later in the same hold is not announced twice.
 static GROUPS_ANNOUNCED_IN_HOLD: AtomicU64 = AtomicU64::new(u64::MAX);
-
-/// `schema_info` key holding the digest of the match rule the stored groups
-/// were made under.
-pub(crate) const GROUPS_MATCH_RULE_KEY: &str = "groups_match_rule";
-
-/// `schema_info` key holding the [`ROUTE_MATCHER_REVISION`] the stored
-/// signatures were built under. Absent means revision 0.
-pub(crate) const SIGNATURES_MATCHER_REVISION_KEY: &str = "signatures_matcher_revision";
-
-/// Revision of the route matcher's code, bumped by hand whenever a change makes
-/// the same track build a different signature, or the same two signatures pair
-/// differently, with no [`tracematch::MatchConfig`] field moving.
-///
-/// It is folded into [`match_rule_digest`], so a bump reads as a changed rule
-/// and both writers group the whole library again, and the stored signatures
-/// are rebuilt from their tracks before that regroup. Revision 0 is the config
-/// alone, which is the digest every group stamped before this constant carries.
-pub(crate) const ROUTE_MATCHER_REVISION: u32 = 2;
-
-/// Share of the travelled line within the active match rule's near-route distance.
-pub(crate) fn live_overlap_percentage(
-    track: &[GpsPoint],
-    route: &[GpsPoint],
-    config: &tracematch::MatchConfig,
-) -> f64 {
-    use rstar::{AABB, RTree};
-    use tracematch::geo_utils::haversine_distance;
-    use tracematch::matching::{amd_to_percentage, calculate_route_distance, resample_route};
-
-    if track.len() < 2 || route.len() < 2 {
-        return 0.0;
-    }
-    let sample = |points: &[GpsPoint]| {
-        let count = ((calculate_route_distance(points) / 20.0).ceil() as usize + 1).clamp(2, 2000);
-        resample_route(points, count)
-    };
-    let track = sample(track);
-    let route = sample(route);
-    let index = RTree::bulk_load(route.iter().map(|p| [p.latitude, p.longitude]).collect());
-    let score: f64 = track
-        .iter()
-        .map(|point| {
-            let lat_delta = config.zero_threshold / 110_000.0;
-            let lon_delta = config.zero_threshold
-                / (110_000.0 * point.latitude.to_radians().cos().abs().max(0.01));
-            let bounds = AABB::from_corners(
-                [point.latitude - lat_delta, point.longitude - lon_delta],
-                [point.latitude + lat_delta, point.longitude + lon_delta],
-            );
-            let distance = index
-                .locate_in_envelope_intersecting(&bounds)
-                .map(|candidate| {
-                    haversine_distance(point, &GpsPoint::new(candidate[0], candidate[1]))
-                })
-                .fold(f64::INFINITY, f64::min);
-            amd_to_percentage(distance, config.perfect_threshold, config.zero_threshold)
-        })
-        .sum();
-    score / track.len() as f64
-}
-
-/// The rule a grouping is made under, as the text stored beside the groups.
-pub(crate) fn match_rule_digest(config: &tracematch::MatchConfig) -> String {
-    match_rule_digest_at(config, ROUTE_MATCHER_REVISION)
-}
-
-/// [`match_rule_digest`] under an explicit matcher revision.
-pub(crate) fn match_rule_digest_at(config: &tracematch::MatchConfig, revision: u32) -> String {
-    if revision == 0 {
-        format!("{config:?}")
-    } else {
-        format!("{config:?}|matcher_revision={revision}")
-    }
-}
-
-/// Record the rule the groups just written were made under. Called inside the
-/// transaction that writes them, so the two commit or roll back together.
-pub(crate) fn stamp_groups_match_rule(
-    conn: &Connection,
-    config: &tracematch::MatchConfig,
-) -> SqlResult<()> {
-    schema_info::set(conn, GROUPS_MATCH_RULE_KEY, &match_rule_digest(config))
-}
-
-/// Record a rule for groups that carry none, which are groups saved before the
-/// rule was stamped. They are taken to have been made under `config`, by the
-/// matcher of that time, which is revision 0.
-pub(crate) fn stamp_groups_match_rule_if_absent(
-    conn: &Connection,
-    config: &tracematch::MatchConfig,
-) -> SqlResult<()> {
-    conn.execute(
-        "INSERT OR IGNORE INTO schema_info (key, value) VALUES (?, ?)",
-        params![GROUPS_MATCH_RULE_KEY, match_rule_digest_at(config, 0)],
-    )
-    .map(|_| ())
-}
-
-/// Record the stored signatures as built under the current matcher revision.
-pub(crate) fn stamp_signatures_matcher_revision(conn: &Connection) -> SqlResult<()> {
-    schema_info::set(
-        conn,
-        SIGNATURES_MATCHER_REVISION_KEY,
-        &ROUTE_MATCHER_REVISION.to_string(),
-    )
-}
-
-/// Record a library holding no signature as at the current matcher revision,
-/// so a new library's first regroup rebuilds nothing.
-pub(crate) fn stamp_signatures_matcher_revision_if_empty(conn: &Connection) -> SqlResult<()> {
-    conn.execute(
-        "INSERT OR IGNORE INTO schema_info (key, value)
-         SELECT ?, ? WHERE NOT EXISTS (SELECT 1 FROM signatures)",
-        params![
-            SIGNATURES_MATCHER_REVISION_KEY,
-            ROUTE_MATCHER_REVISION.to_string()
-        ],
-    )
-    .map(|_| ())
-}
-
-/// Whether the stored signatures were built by an earlier matcher revision.
-/// No stamp is revision 0. An unreadable stamp counts as current: a rebuild
-/// that cannot write would hold every regroup back.
-pub(crate) fn signatures_behind_matcher(conn: &Connection) -> bool {
-    match schema_info::get(conn, SIGNATURES_MATCHER_REVISION_KEY) {
-        Ok(Some(stored)) => stored
-            .parse::<u32>()
-            .map_or(true, |revision| revision < ROUTE_MATCHER_REVISION),
-        Ok(None) => true,
-        Err(error) => {
-            log::warn!("veloqrs: [signatures_matcher_revision] read failed: {error}");
-            false
-        }
-    }
-}
-
-/// Rebuild every stored signature from its stored track under the current
-/// matcher, then stamp the revision. Runs inside the caller's transaction, so
-/// the stamp commits with every row it vouches for and a kill part-way leaves
-/// the old rows and the old stamp for the next regroup to redo. A signature
-/// whose track is missing, unreadable or now too short to build one stays as
-/// it was. Answers how many rows it rewrote.
-pub(crate) fn rebuild_signatures(
-    conn: &Connection,
-    config: &tracematch::MatchConfig,
-) -> SqlResult<usize> {
-    let ids: Vec<String> = conn
-        .prepare("SELECT activity_id FROM signatures")?
-        .query_map([], |row| row.get(0))?
-        .collect::<SqlResult<_>>()?;
-    let mut rebuilt = 0;
-    for id in &ids {
-        let Some(blob) = codec::track_blob(conn, id)? else {
-            continue;
-        };
-        let codec::TrackRead::Present(points) = codec::TrackRead::of_row(conn, id, &blob) else {
-            continue;
-        };
-        if let Some(signature) = RouteSignature::from_points(id, &points, config) {
-            super::activities::write_signature(conn, id, &signature)?;
-            // The bounds and the drawn line are derived from the same stored
-            // points, so a ride held from before they were is brought level.
-            if let Some(bounds) = tracematch::Bounds::from_points(&points) {
-                conn.execute(
-                    "UPDATE activities SET min_lat = ?, max_lat = ?, min_lng = ?, max_lng = ?
-                     WHERE id = ?",
-                    rusqlite::params![
-                        bounds.min_lat,
-                        bounds.max_lat,
-                        bounds.min_lng,
-                        bounds.max_lng,
-                        id
-                    ],
-                )?;
-            }
-            super::activity_lines::write(conn, id, &points)?;
-            rebuilt += 1;
-        }
-    }
-    stamp_signatures_matcher_revision(conn)?;
-    Ok(rebuilt)
-}
-
-/// A ride that arrives with its track and no signature, as a restored one
-/// does, reads as a signature no route holds, and the next load owes the
-/// library a regroup, so a restore builds them. The activities owed one are
-/// built one at a time, each its own guarded write. A track too short or
-/// unreadable to build one is left alone.
-pub(crate) fn ids_missing_signatures(conn: &Connection) -> SqlResult<Vec<String>> {
-    conn.prepare(
-        "SELECT g.activity_id FROM gps_tracks g
-         WHERE NOT EXISTS (SELECT 1 FROM signatures s WHERE s.activity_id = g.activity_id)",
-    )?
-    .query_map([], |row| row.get(0))?
-    .collect()
-}
-
-/// Build and store one activity's signature. False when its track is absent
-/// or does not read, or holds too little to match.
-pub(crate) fn build_signature(
-    conn: &Connection,
-    id: &str,
-    config: &tracematch::MatchConfig,
-) -> SqlResult<bool> {
-    let Some(blob) = codec::track_blob(conn, id)? else {
-        return Ok(false);
-    };
-    let codec::TrackRead::Present(points) = codec::TrackRead::of_row(conn, id, &blob) else {
-        return Ok(false);
-    };
-    let Some(signature) = RouteSignature::from_points(id, &points, config) else {
-        return Ok(false);
-    };
-    super::activities::write_signature(conn, id, &signature)?;
-    Ok(true)
-}
-
-/// Whether the stored groups were made under a rule other than `config`. Only
-/// a full regroup re-evaluates pairs of activities already grouped, so a
-/// changed rule rules out the incremental path. An unreadable stamp counts as
-/// changed, since a full regroup is the safe side of that doubt.
-pub(crate) fn groups_match_rule_changed(
-    conn: &Connection,
-    config: &tracematch::MatchConfig,
-) -> bool {
-    match schema_info::get(conn, GROUPS_MATCH_RULE_KEY) {
-        Ok(Some(stored)) => stored != match_rule_digest(config),
-        Ok(None) => false,
-        Err(error) => {
-            log::warn!("veloqrs: [groups_match_rule] read failed: {error}");
-            true
-        }
-    }
-}
-
-fn has_ungrouped_usable_signature(conn: &Connection, groups: &[RouteGroup]) -> SqlResult<bool> {
-    let members: HashSet<&str> = groups
-        .iter()
-        .flat_map(|group| group.activity_ids.iter().map(String::as_str))
-        .collect();
-    let mut stmt = conn.prepare("SELECT activity_id FROM signatures")?;
-    let mut unmatched = false;
-    let mut signed: HashSet<String> = HashSet::new();
-    for row in stmt.query_map([], |row| row.get::<_, String>(0))? {
-        let id = row?;
-        if !members.contains(id.as_str()) {
-            unmatched = true;
-        }
-        signed.insert(id);
-    }
-    // A member whose signature is gone was removed after the groups were
-    // stored, so the stored group is stale.
-    if members.iter().any(|member| !signed.contains(*member)) {
-        return Ok(true);
-    }
-    if !unmatched {
-        return Ok(false);
-    }
-
-    let (signatures, corrupt) = super::regroup::load_all_signatures(conn)?;
-    if !super::sections::detection::pool_is_usable(signatures.len(), corrupt.len()) {
-        return Ok(false);
-    }
-    Ok(signatures
-        .iter()
-        .any(|signature| !members.contains(signature.activity_id.as_str())))
-}
 
 #[cfg(test)]
 #[path = "tests/route_decode.rs"]
@@ -356,346 +94,6 @@ fn decode_group_row(row: &Row<'_>) -> SqlResult<RouteGroup> {
         best_pace: None,
         best_activity_id: None,
     })
-}
-
-/// The direction of `track` against `representative`, judged by the same
-/// endpoint rule the grouping applies to signatures, so a member the grouping
-/// never compared against the representative still gets a measured direction.
-fn endpoint_direction(
-    track: &[GpsPoint],
-    representative: &[GpsPoint],
-    endpoint_threshold: f64,
-) -> Direction {
-    let signature = |points: &[GpsPoint]| {
-        let (start, end) = (points[0], points[points.len() - 1]);
-        let bounds = tracematch::Bounds::from_points(&[start, end]).unwrap();
-        tracematch::RouteSignature {
-            activity_id: String::new(),
-            points: vec![start, end],
-            total_distance: 0.0,
-            start_point: start,
-            end_point: end,
-            bounds,
-            center: bounds.center(),
-        }
-    };
-    tracematch::matching::determine_direction_by_endpoints(
-        &signature(track),
-        &signature(representative),
-        endpoint_threshold,
-    )
-}
-
-/// The direction stored for a member: `Partial` under the partial threshold,
-/// otherwise the endpoint direction.
-pub(super) fn direction_for_percentage(
-    percentage: f64,
-    endpoint_direction: Direction,
-) -> Direction {
-    if percentage < tracematch::PARTIAL_MATCH_PERCENTAGE {
-        Direction::Partial
-    } else {
-        endpoint_direction
-    }
-}
-
-/// The routes of `groups` whose match percentages a regroup measures again.
-///
-/// A stored percentage was measured from one member's track against one
-/// representative's track, so it stands while its route keeps the members and
-/// representative it had in `previous` and none of their tracks is in
-/// `moved_tracks`. A route `previous` does not hold is owed, and so is one with a
-/// member `held` has no row for, or only the zero row both backfills write
-/// before anything is measured. A caller whose match rule changed passes no
-/// `previous`, since every percentage was measured under the old thresholds.
-pub(super) fn groups_owing_measurement(
-    previous: &[RouteGroup],
-    groups: &[RouteGroup],
-    held: &HashMap<String, Vec<ActivityMatchInfo>>,
-    moved_tracks: &HashSet<String>,
-) -> HashSet<String> {
-    let previous: HashMap<&str, &RouteGroup> = previous
-        .iter()
-        .map(|group| (group.group_id.as_str(), group))
-        .collect();
-    let members =
-        |group: &RouteGroup| -> HashSet<String> { group.activity_ids.iter().cloned().collect() };
-    groups
-        .iter()
-        .filter(|group| {
-            let Some(before) = previous.get(group.group_id.as_str()) else {
-                return true;
-            };
-            let measured: HashMap<&str, f64> = held
-                .get(&group.group_id)
-                .into_iter()
-                .flatten()
-                .map(|m| (m.activity_id.as_str(), m.match_percentage))
-                .collect();
-            before.representative_id != group.representative_id
-                || members(before) != members(group)
-                || group.activity_ids.iter().any(|id| {
-                    moved_tracks.contains(id)
-                        || measured
-                            .get(id.as_str())
-                            .is_none_or(|percentage| *percentage == 0.0)
-                })
-        })
-        .map(|group| group.group_id.clone())
-        .collect()
-}
-
-/// What measuring one route's members cost, for the log lines.
-#[derive(Default)]
-struct GroupMeasurement {
-    tracks_loaded: usize,
-    points_loaded: usize,
-    pairs: usize,
-}
-
-/// One member's measured match against the representative: its id, the average
-/// minimum distance both ways, its length, and its direction.
-type MemberMeasurement = (String, f64, usize, Direction);
-
-/// Members loaded and compared together. A route's pass holds the
-/// representative, its index and one chunk of members, whatever the route's size.
-const MEASURE_CHUNK: usize = 8;
-
-/// Measures the members of one route other than `representative_id` against
-/// the representative, only those in `only` when it is given. A route with no
-/// such member loads no track. Otherwise the representative is loaded and
-/// indexed once, members are loaded a chunk at a time, and each chunk's pairs
-/// run in parallel before the chunk drops.
-fn measure_group(
-    representative_id: &str,
-    members: &[String],
-    only: Option<&HashSet<String>>,
-    load_track: &impl Fn(&str) -> Option<Vec<GpsPoint>>,
-    match_config: &tracematch::MatchConfig,
-) -> (Vec<MemberMeasurement>, GroupMeasurement) {
-    use crate::sections::track_index::TrackIndex;
-    use rayon::prelude::*;
-
-    let mut stats = GroupMeasurement::default();
-    let to_measure: Vec<&String> = members
-        .iter()
-        .filter(|id| id.as_str() != representative_id)
-        .filter(|id| only.is_none_or(|ids| ids.contains(id.as_str())))
-        .collect();
-    if to_measure.is_empty() {
-        return (Vec::new(), stats);
-    }
-    let Some(rep_track) = load_track(representative_id).filter(|t| t.len() >= 2) else {
-        return (Vec::new(), stats);
-    };
-    stats.tracks_loaded += 1;
-    stats.points_loaded += rep_track.len();
-    let rep_index = TrackIndex::new(Arc::new(rep_track));
-
-    let mut results = Vec::new();
-    for chunk in to_measure.chunks(MEASURE_CHUNK) {
-        let mut loaded: Vec<(&String, Arc<Vec<GpsPoint>>)> = Vec::new();
-        for id in chunk {
-            if let Some(track) = load_track(id).filter(|t| t.len() >= 2) {
-                stats.tracks_loaded += 1;
-                stats.points_loaded += track.len();
-                loaded.push((id, Arc::new(track)));
-            }
-        }
-        stats.pairs += loaded.len();
-        let measured: Vec<MemberMeasurement> = loaded
-            .par_iter()
-            .map(|(id, activity_track)| {
-                let rep_points = rep_index.points();
-                let amd_1_to_2 = rep_index.average_min_distance_from(activity_track);
-                let amd_2_to_1 = TrackIndex::new(Arc::clone(activity_track))
-                    .average_min_distance_from(rep_points);
-                (
-                    (*id).clone(),
-                    (amd_1_to_2 + amd_2_to_1) / 2.0,
-                    activity_track.len(),
-                    endpoint_direction(activity_track, rep_points, match_config.endpoint_threshold),
-                )
-            })
-            .collect();
-        results.extend(measured);
-    }
-    (results, stats)
-}
-
-/// The members of `group` whose percentage a regroup measures again, or `None`
-/// when the whole route is owed. With the representative unchanged since
-/// `previous`, a stored percentage and direction stand for a member whose track
-/// has not moved and which holds a measured row, so only the rest are owed.
-pub(super) fn members_owing_measurement(
-    previous: &[RouteGroup],
-    group: &RouteGroup,
-    held: &HashMap<String, Vec<ActivityMatchInfo>>,
-    moved_tracks: &HashSet<String>,
-) -> Option<HashSet<String>> {
-    let before = previous.iter().find(|p| p.group_id == group.group_id)?;
-    if before.representative_id != group.representative_id {
-        return None;
-    }
-    let measured: HashMap<&str, f64> = held
-        .get(&group.group_id)
-        .into_iter()
-        .flatten()
-        .map(|m| (m.activity_id.as_str(), m.match_percentage))
-        .collect();
-    Some(
-        group
-            .activity_ids
-            .iter()
-            .filter(|id| {
-                moved_tracks.contains(*id)
-                    || measured
-                        .get(id.as_str())
-                        .is_none_or(|percentage| *percentage == 0.0)
-            })
-            .cloned()
-            .collect(),
-    )
-}
-
-/// The member filter for every owed route: each route that keeps its
-/// representative names only the members owed a measurement.
-pub(super) fn owed_members(
-    previous: &[RouteGroup],
-    groups: &[RouteGroup],
-    owed: &HashSet<String>,
-    held: &HashMap<String, Vec<ActivityMatchInfo>>,
-    moved_tracks: &HashSet<String>,
-) -> HashMap<String, HashSet<String>> {
-    groups
-        .iter()
-        .filter(|g| owed.contains(&g.group_id))
-        .filter_map(|g| {
-            members_owing_measurement(previous, g, held, moved_tracks)
-                .map(|members| (g.group_id.clone(), members))
-        })
-        .collect()
-}
-
-/// Each member's match against its route's representative, measured on the
-/// stored tracks rather than the simplified signatures. `seed` carries any
-/// percentage already held. The direction is measured again against the
-/// representative on every call, because a stored one belongs to whichever
-/// representative it was measured against. Both regroup writers call this,
-/// so the foreground and the worker cannot measure differently.
-///
-/// Routes are measured one at a time, so the tracks held at once are one
-/// route's. `scope` narrows the work to the groups it names, and no track of
-/// any other group is loaded; their percentages are returned as `seed` holds
-/// them. `representative_override` measures against a representative other
-/// than the stored one. `only_members` narrows an in-scope route to the
-/// members it names, which keep every other row as `seed` holds it; a route
-/// it does not name is measured whole.
-pub(super) fn measure_match_percentages(
-    groups: &[RouteGroup],
-    seed: &HashMap<String, Vec<ActivityMatchInfo>>,
-    match_config: &tracematch::MatchConfig,
-    load_track: impl Fn(&str) -> Option<Vec<GpsPoint>>,
-    scope: Option<&HashSet<String>>,
-    only_members: &HashMap<String, HashSet<String>>,
-    representative_override: Option<&str>,
-) -> HashMap<String, Vec<ActivityMatchInfo>> {
-    use crate::matching::amd_to_percentage;
-    use std::time::Instant;
-
-    let func_start = Instant::now();
-
-    let in_scope = |group: &RouteGroup| scope.is_none_or(|ids| ids.contains(&group.group_id));
-
-    log::info!(
-        "veloqrs: [PERF] recalculate_match_percentages: {} of {} groups, parallel AMD via rayon",
-        groups.iter().filter(|g| in_scope(g)).count(),
-        groups.len()
-    );
-
-    let mut calculated = seed.clone();
-    let mut total = GroupMeasurement::default();
-    let mut skipped_self = 0u32;
-
-    for group in groups.iter().filter(|g| in_scope(g)) {
-        let representative_id = representative_override.unwrap_or(&group.representative_id);
-        if group.activity_ids.iter().any(|id| id == representative_id) {
-            skipped_self += 1;
-            let matches = calculated.entry(group.group_id.clone()).or_default();
-            if let Some(info) = matches
-                .iter_mut()
-                .find(|m| m.activity_id == representative_id)
-            {
-                info.match_percentage = 100.0;
-            } else {
-                matches.push(ActivityMatchInfo {
-                    activity_id: representative_id.to_string(),
-                    match_percentage: 100.0,
-                    direction: Direction::Same,
-                });
-            }
-        }
-
-        let only = if representative_override.is_some() {
-            None
-        } else {
-            only_members.get(&group.group_id)
-        };
-        let (results, stats) = measure_group(
-            representative_id,
-            &group.activity_ids,
-            only,
-            &load_track,
-            match_config,
-        );
-        total.tracks_loaded += stats.tracks_loaded;
-        total.points_loaded += stats.points_loaded;
-        total.pairs += stats.pairs;
-
-        let matches = calculated.entry(group.group_id.clone()).or_default();
-        for (activity_id, avg_amd, activity_len, direction) in results {
-            let new_percentage = amd_to_percentage(
-                avg_amd,
-                match_config.perfect_threshold,
-                match_config.zero_threshold,
-            );
-            if let Some(match_info) = matches.iter_mut().find(|m| m.activity_id == activity_id) {
-                log::debug!(
-                    "veloqrs: recalc match % for {}: {:.1}% -> {:.1}% (AMD: {:.1}m, {} points)",
-                    activity_id,
-                    match_info.match_percentage,
-                    new_percentage,
-                    avg_amd,
-                    activity_len
-                );
-                match_info.match_percentage = new_percentage;
-                match_info.direction = direction_for_percentage(new_percentage, direction);
-            } else {
-                matches.push(ActivityMatchInfo {
-                    activity_id,
-                    match_percentage: new_percentage,
-                    direction: direction_for_percentage(new_percentage, direction),
-                });
-            }
-        }
-    }
-
-    log::info!(
-        "[RUST: PERF] Track loading: {} tracks, {} total points",
-        total.tracks_loaded,
-        total.points_loaded
-    );
-    log::info!(
-        "[RUST: PERF] AMD work: {} pairs computed ({} AMD calls), {} self-comparisons skipped",
-        total.pairs,
-        total.pairs * 2,
-        skipped_self
-    );
-    log::info!(
-        "[RUST: PERF] recalculate_match_percentages TOTAL: {}ms",
-        func_start.elapsed().as_millis()
-    );
-    calculated
 }
 
 /// Load route groups for a worker with its own database connection, in the
@@ -1077,10 +475,11 @@ pub(crate) struct StoredCatalogue<'a> {
 /// Bring the stored route catalogue to `groups`, inside the caller's
 /// transaction: the groups, the athlete's representative choices, the names of
 /// dissolved routes, the route numbers, the match rows, the registry and the
-/// rule the groups were made under. Both group writers save through this, so a
-/// regroup stores the same rows whichever of them ran it, and each writes only
-/// the rows the regroup changed. With `stored`, only the rows of the routes
-/// that differ from it are read as well.
+/// rule the groups were made under, and what the write did to each route in
+/// its history. The one group writer, `regroup::save_groups_to_db`, saves
+/// through this whether a read or the background regroup ran it, and writes
+/// only the rows the regroup changed. With `stored`, only the rows of the
+/// routes that differ from it are read as well.
 pub(super) fn write_group_catalogue(
     conn: &Connection,
     groups: &[RouteGroup],
@@ -1090,6 +489,16 @@ pub(super) fn write_group_catalogue(
     stored: Option<&StoredCatalogue<'_>>,
 ) -> SqlResult<()> {
     let held = super::route_hold::read_held(conn);
+    // Read before the write replaces them: what the history compares with.
+    let read_prior;
+    let prior: &[RouteGroup] = match stored {
+        Some(stored) => stored.groups,
+        None => {
+            read_prior = load_groups_from_db(conn);
+            &read_prior
+        }
+    };
+    let names_before = super::route_changes::typed_names(conn)?;
     let carried = carried_choices(conn, groups, stored.map(|s| s.groups), &held)?;
     write_route_groups(conn, groups, stored.map(|s| s.groups))?;
     let mut keep_pick = conn.prepare_cached(
@@ -1149,6 +558,7 @@ pub(super) fn write_group_catalogue(
         routes
     });
     write_activity_matches(conn, groups, matches, rewritten.as_ref(), &carried.excluded)?;
+    super::route_changes::record_catalogue_on(conn, prior, &held, &verdict, groups, &names_before)?;
 
     if verdict.kept != held {
         super::route_hold::write_held(conn, &verdict.kept)?;
@@ -1277,92 +687,6 @@ fn carried_choices(
             .push((groups[i].group_id.clone(), stored_names[route].clone()));
     }
     Ok(carried)
-}
-
-/// Each route whose representative the athlete chose, with that representative.
-pub(super) fn chosen_representatives(conn: &Connection) -> SqlResult<Vec<(String, String)>> {
-    let mut stmt = conn.prepare(
-        "SELECT id, representative_id FROM route_groups WHERE representative_chosen = 1",
-    )?;
-    stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?)))?
-        .collect()
-}
-
-/// The routes a regroup carries the representative of: those whose
-/// representative the athlete chose. Every other representative is the
-/// grouping's own pick and is made again. When the record cannot be read,
-/// every route in `prior` keeps its representative, so no choice is lost.
-pub(super) fn routes_keeping_representative(
-    conn: &Connection,
-    prior: &[RouteGroup],
-) -> HashSet<String> {
-    match chosen_representatives(conn) {
-        Ok(chosen) => chosen.into_iter().map(|(id, _)| id).collect(),
-        Err(error) => {
-            log::warn!("route_groups: chosen representatives unread, keeping every one: {error}");
-            prior.iter().map(|group| group.group_id.clone()).collect()
-        }
-    }
-}
-
-/// `groups` as the incremental grouping takes them. It keeps an existing
-/// group's representative while that is still a member, matched by group id,
-/// so a representative the athlete did not choose is cleared and the grouping
-/// makes its own pick there.
-pub(super) fn groups_keeping_chosen_representatives(
-    groups: &[RouteGroup],
-    chosen: &HashSet<String>,
-) -> Vec<RouteGroup> {
-    groups
-        .iter()
-        .map(|group| {
-            let mut group = group.clone();
-            if !chosen.contains(&group.group_id) {
-                group.representative_id.clear();
-            }
-            group
-        })
-        .collect()
-}
-
-/// The stored groups with every member that has no signature in the live pool
-/// taken out, and the groups that leaves empty dropped. An activity removed
-/// since the groups were written is still listed in them, and an incremental
-/// regroup seeds from every listed id: the removed ride would stay in its
-/// route, and stay its representative, until the next full regroup. A
-/// representative that left is cleared so the grouping picks another.
-pub(super) fn groups_of_live_members(
-    groups: &[RouteGroup],
-    live: &HashSet<&str>,
-) -> Vec<RouteGroup> {
-    groups
-        .iter()
-        .filter_map(|group| {
-            let mut group = group.clone();
-            group.activity_ids.retain(|id| live.contains(id.as_str()));
-            if group.activity_ids.is_empty() {
-                return None;
-            }
-            if !live.contains(group.representative_id.as_str()) {
-                group.representative_id.clear();
-            }
-            Some(group)
-        })
-        .collect()
-}
-
-#[cfg(test)]
-type RepresentativeWriteHook = Box<dyn FnOnce() + Send>;
-
-#[cfg(test)]
-static BEFORE_REPRESENTATIVE_WRITE: std::sync::Mutex<Option<RepresentativeWriteHook>> =
-    std::sync::Mutex::new(None);
-
-/// Run `hook` once, at the next representative write, before its transaction
-/// opens and after the choice has followed the database.
-#[cfg(test)]
-pub(crate) fn before_next_representative_write(hook: impl FnOnce() + Send + 'static) {
-    *BEFORE_REPRESENTATIVE_WRITE.lock().unwrap() = Some(Box::new(hook));
 }
 
 impl PersistentEngine {
@@ -1553,6 +877,7 @@ impl PersistentEngine {
     /// Put the shown name on each group `prior` did not hold, the ids a save
     /// has just numbered. Every other group carries the name it was held
     /// under, so a change of route word since then names them all again.
+    #[cfg(test)]
     fn apply_route_names_to_new(&mut self, prior: &[RouteGroup]) -> SqlResult<()> {
         let route_word = get_route_word();
         if route_word != self.route_names_word {
@@ -1767,265 +1092,57 @@ impl PersistentEngine {
         Ok(())
     }
 
-    /// Rebuild the stored signatures when an earlier matcher revision built
-    /// them. Answers false when the rebuild failed, and the regroup then waits
-    /// for the next read rather than grouping the signatures it replaces.
-    fn bring_signatures_to_matcher(&mut self) -> bool {
-        if !signatures_behind_matcher(&self.db) {
-            return true;
-        }
-        let started = std::time::Instant::now();
-        let rebuilt = super::begin_write_txn(&self.db).and_then(|()| {
-            match rebuild_signatures(&self.db, &self.match_config) {
-                Ok(rebuilt) => super::commit_write_txn(&self.db).map(|()| rebuilt),
-                Err(error) => {
-                    super::rollback_write_txn(&self.db);
-                    Err(error)
-                }
-            }
-        });
-        match rebuilt {
-            Ok(rebuilt) => {
-                self.signature_cache.clear();
-                log::info!(
-                    "veloqrs: [recompute_groups] rebuilt {} signatures for matcher revision {} in {}ms",
-                    rebuilt,
-                    ROUTE_MATCHER_REVISION,
-                    started.elapsed().as_millis()
-                );
-                true
-            }
-            Err(e) => {
-                log::error!(
-                    "veloqrs: [recompute_groups] signature rebuild failed: {}",
-                    e
-                );
-                false
-            }
-        }
-    }
-
-    /// Recompute route groups.
+    /// Regroup the library through the one group writer the background
+    /// regroup runs, over the catalogue this engine holds, and adopt what it
+    /// committed. A pool too unreadable to group keeps the routes and settles
+    /// the flag, so the next read does not group it again; a save that could
+    /// not commit leaves the regroup owed.
     fn recompute_groups(&mut self) {
-        use std::time::Instant;
-        let total_start = Instant::now();
-        log::info!("[RUST: PERF] recompute_groups: starting...");
-
+        let started = std::time::Instant::now();
         // A background regroup can commit after the adopt meant for it, as the
-        // cutover's detect does once its wait has given up. Remapping over the
-        // groups that commit replaced would mint ids it already holds and carry
-        // its names onto other routes, so the regroup starts from the commit.
+        // cutover's detect does once its wait has given up. Grouping over the
+        // groups that commit replaced would be refused, so the regroup starts
+        // from the commit.
         self.follow_committed_groups();
-
-        // Grouping signatures an earlier matcher built would stamp them with
-        // the current rule, and nothing would group them again.
-        let rebuilt = signatures_behind_matcher(&self.db);
-        if !self.bring_signatures_to_matcher() {
-            return;
-        }
-
-        let group_start = Instant::now();
-        let chosen = routes_keeping_representative(&self.db, &self.groups);
-        // A changed rule re-evaluates pairs the incremental path never looks at.
-        let rule_changed = groups_match_rule_changed(&self.db, &self.match_config);
+        let prior = self.groups.clone();
         let moved_tracks: HashSet<String> = self.moved_tracks.keys().cloned().collect();
-
-        // A few new rides are grouped from the signatures they can reach, the
-        // rest of the catalogue staying as it is held. Anything else reads the
-        // whole pool in one statement: the signature cache holds 200, so asking
-        // it per activity evicts what the same walk just loaded and decodes
-        // every blob again on any library past that size. The pool is judged
-        // as the background regroup judges it: a refusal keeps the groups and
-        // names held and settles the flag, so the next read does not regroup
-        // the same pool again. A rebuilt pool or a changed rule moves routes no
-        // new ride reaches, and they group the whole pool.
-        let near = if rebuilt || rule_changed {
-            None
-        } else {
-            let live: HashSet<&str> = self.activity_metadata.keys().map(String::as_str).collect();
-            super::regroup::near_pool(
-                &self.db,
-                &self.groups,
-                &live,
-                |signature| {
-                    super::activities::activities_near(
-                        &self.spatial_index,
-                        &signature.points,
-                        super::regroup::reach_metres(&self.match_config),
-                    )
-                },
-                &moved_tracks,
-            )
-            .and_then(|pool| {
-                super::regroup::group_near(&self.db, pool, &chosen, &self.match_config)
-            })
+        let reach = Arc::clone(&self.spatial_index);
+        let held = super::regroup::HeldCatalogue {
+            groups: &prior,
+            generation: self.group_generation,
+            moved_tracks: &moved_tracks,
+            reach: &reach,
         };
-        let near_grouped = near.is_some();
-        let result = match near {
-            Some(result) => result,
-            None => {
-                let Some(signatures) =
-                    super::regroup::usable_signatures(&self.db, "recompute_groups")
-                else {
-                    self.set_groups_dirty(false);
-                    return;
-                };
-                let signatures: Vec<RouteSignature> = signatures
-                    .into_iter()
-                    .filter(|sig| self.activity_metadata.contains_key(&sig.activity_id))
-                    .collect();
-                super::regroup::group_pool(
-                    &signatures,
-                    &self.groups,
-                    &chosen,
-                    rule_changed,
-                    &self.match_config,
-                )
-                .0
-            }
-        };
-
-        let group_ms = group_start.elapsed().as_millis();
-        log::info!(
-            "[RUST: PERF] Group signatures: {} groups in {}ms",
-            result.groups.len(),
-            group_ms
-        );
-
-        // Remap the freshly-grouped catalogue onto stable assign-once ids. The
-        // grouping assigned each group the Union-Find root as its id (which the
-        // full and incremental paths pick differently, re-keying to the min member
-        // on a resync); the registry carries the prior stable id and the user's
-        // representative onto the matching group by member overlap instead.
-        let prior_groups = std::mem::take(&mut self.groups);
-        let prior_matches = self.activity_matches.clone();
-        let prior_identity = self.route_identity.clone();
-        let (remapped, id_map) =
-            self.route_identity_remap(prior_groups.clone(), result.groups, &chosen);
-        self.groups = remapped;
-        // A regroup rebuilds the in-memory groups from geometry; the names and
-        // numbers live in `route_names` and `route_numbers` and ride back onto
-        // the ids that survived.
-        // An id the prior catalogue held carries its name over; one it did not
-        // is named once the save has numbered it.
-        let held_names: HashMap<&str, &Option<String>> = prior_groups
-            .iter()
-            .map(|group| (group.group_id.as_str(), &group.custom_name))
-            .collect();
-        for group in &mut self.groups {
-            group.custom_name = held_names
-                .get(group.group_id.as_str())
-                .and_then(|name| (*name).clone());
-        }
-        // Only the routes whose members, representative or member tracks moved
-        // are measured again; every other route keeps the rows it holds.
-        let measured_against: &[RouteGroup] = if rule_changed { &[] } else { &prior_groups };
-        let owed = groups_owing_measurement(
-            measured_against,
-            &self.groups,
-            &prior_matches,
-            &moved_tracks,
-        );
-        let only_members = owed_members(
-            measured_against,
-            &self.groups,
-            &owed,
-            &prior_matches,
-            &moved_tracks,
-        );
-        // Re-key the grouping's match info (which carries each member's
-        // direction) by the stable ids the remap assigned, or the direction
-        // lookup in route highlights would miss the new id and default every
-        // traversal to forward. The incremental path reports only the groups
-        // that took a new member, so merge over what is already held and then
-        // drop the ids the grouping no longer emits.
-        for (old_id, matches) in result.activity_matches {
-            let id = id_map.get(&old_id).cloned().unwrap_or(old_id);
-            if !owed.contains(&id) {
-                continue;
-            }
-            let entry = self.activity_matches.entry(id.clone()).or_default();
-            let kept = only_members.get(&id);
-            for info in matches {
-                let keeps_held = kept.is_some_and(|ids| !ids.contains(&info.activity_id))
-                    && entry.iter().any(|m| m.activity_id == info.activity_id);
-                if keeps_held {
-                    continue;
-                }
-                entry.retain(|m| m.activity_id != info.activity_id);
-                entry.push(info);
-            }
-        }
-        let live: std::collections::HashSet<String> =
-            self.groups.iter().map(|g| g.group_id.clone()).collect();
-        self.activity_matches.retain(|id, _| live.contains(id));
-
-        // Phase 3: Recalculate match percentages using ORIGINAL GPS tracks (not simplified signatures)
-        // This captures actual GPS variation that was smoothed out by Douglas-Peucker
-        // NOTE: This is the BOTTLENECK - see PERF logs inside this function
-        self.activity_matches = measure_match_percentages(
-            &self.groups,
-            &self.activity_matches,
+        let (_, save) = super::regroup::recompute_and_save_groups(
+            &self.db,
+            super::engine_install(),
             &self.match_config,
-            |id| self.load_gps_track_from_db(id),
-            Some(&owed),
-            &only_members,
-            None,
+            &held,
         );
-
-        // Log match info computed
-        let total_matches: usize = self.activity_matches.values().map(|v| v.len()).sum();
+        // The writer rebuilds signatures an earlier matcher built.
+        self.signature_cache.clear();
+        match save {
+            super::regroup::GroupSave::Committed => {
+                self.reload_groups_from_db();
+                self.set_groups_dirty(false);
+                self.moved_tracks.clear();
+                // A route regroup moves no section badge, so only the sections
+                // a write marked since the last pass are rewritten, as the
+                // worker's swap does.
+                if let Err(e) = self.recompute_owed_indicators() {
+                    log::warn!(
+                        "veloqrs: [recompute_groups] Indicator recomputation failed: {}",
+                        e
+                    );
+                }
+            }
+            super::regroup::GroupSave::Refused => self.set_groups_dirty(false),
+            super::regroup::GroupSave::Superseded => self.reload_groups_from_db(),
+            super::regroup::GroupSave::Kept => self.set_groups_dirty(true),
+        }
         log::info!(
-            "[RUST: PERF] Phase 3 complete: {} groups with {} total match entries",
-            self.groups.len(),
-            total_matches
-        );
-
-        for group in &mut self.groups {
-            group.sport_type.clear();
-        }
-
-        // Phase 4: Save to database
-        let save_start = Instant::now();
-        // The save writes the route registry blob in its own transaction
-        // (mint counter + seniority), atomic with the groups it describes.
-        // After a near grouping it reads and writes the rows of the routes
-        // that moved and leaves every other route's as they are stored; a
-        // whole regroup compares every row.
-        let stored = StoredCatalogue {
-            groups: &prior_groups,
-            rematched: &owed,
-            redrawn: &moved_tracks,
-        };
-        if let Err(e) = self.save_catalogue(near_grouped.then_some(&stored)) {
-            log::error!("veloqrs: Failed to save groups to database: {}", e);
-            self.groups = prior_groups;
-            self.activity_matches = prior_matches;
-            self.route_identity = prior_identity;
-            self.set_groups_dirty(true);
-            return;
-        }
-        let save_ms = save_start.elapsed().as_millis();
-        self.set_groups_dirty(false);
-        self.moved_tracks.clear();
-
-        // A route regroup moves no section badge, so only the sections a
-        // write marked since the last pass are rewritten, as the worker's
-        // swap does.
-        if let Err(e) = self.recompute_owed_indicators() {
-            log::warn!(
-                "veloqrs: [recompute_groups] Indicator recomputation failed: {}",
-                e
-            );
-        }
-
-        let total_ms = total_start.elapsed().as_millis();
-        log::info!("[RUST: PERF] Phase 4 - Save groups: {}ms", save_ms);
-        log::info!(
-            "[RUST: PERF] recompute_groups TOTAL: {}ms (grouping={}ms + AMD_recalc=see_above + save={}ms)",
-            total_ms,
-            group_ms,
-            save_ms
+            "[RUST: PERF] recompute_groups: {}ms ({save:?})",
+            started.elapsed().as_millis()
         );
     }
 
@@ -2116,6 +1233,7 @@ impl PersistentEngine {
     /// Write the catalogue from memory. With `stored`, only the rows of the
     /// routes that differ from it are read and written, and the route-line
     /// layer is patched rather than drawn again.
+    #[cfg(test)]
     fn save_catalogue(&mut self, stored: Option<&StoredCatalogue<'_>>) -> SqlResult<()> {
         // The catalogue write below must be atomic: a failure mid-way would
         // otherwise leave the groups and their match rows disagreeing.
@@ -2286,20 +1404,37 @@ impl PersistentEngine {
             }
         }
         let typed = name;
+        let tx = super::WriteTxn::begin(&self.db)?;
+        let before: Option<String> = tx
+            .query_row(
+                "SELECT custom_name FROM route_names WHERE route_id = ?",
+                params![route_id],
+                |row| row.get(0),
+            )
+            .optional()?;
         match typed {
             Some(name) => {
-                self.db.execute(
+                tx.execute(
                     "INSERT OR REPLACE INTO route_names (route_id, custom_name) VALUES (?, ?)",
                     params![route_id, name],
                 )?;
             }
             None => {
-                self.db.execute(
+                tx.execute(
                     "DELETE FROM route_names WHERE route_id = ?",
                     params![route_id],
                 )?;
             }
         }
+        if before.as_deref() != typed {
+            super::route_changes::write_athlete_change_on(
+                &tx,
+                route_id,
+                super::route_changes::KIND_RENAMED,
+                serde_json::json!({"name": {"before": before, "after": typed}}),
+            )?;
+        }
+        tx.commit()?;
         let shown = match typed {
             Some(name) => Some(name.to_string()),
             None => route_display_names_for(&self.db, &route_word, &[route_id])?.remove(route_id),
@@ -2329,8 +1464,9 @@ impl PersistentEngine {
         activity_id: &str,
         excluded: bool,
     ) -> Result<(), String> {
-        let changed = self
-            .db
+        let tx = super::WriteTxn::begin(&self.db)
+            .map_err(|e| format!("Failed to set the route exclusion: {e}"))?;
+        let changed = tx
             .execute(
                 "UPDATE activity_matches SET excluded = ? WHERE route_id = ? AND activity_id = ?",
                 params![i64::from(excluded), route_id, activity_id],
@@ -2341,6 +1477,20 @@ impl PersistentEngine {
                 "Route {route_id} holds no match of activity {activity_id} to change"
             ));
         }
+        let (kind, side) = if excluded {
+            (super::route_changes::KIND_EXCLUDED, "activities_out")
+        } else {
+            (super::route_changes::KIND_INCLUDED, "activities_in")
+        };
+        super::route_changes::write_athlete_change_on(
+            &tx,
+            route_id,
+            kind,
+            serde_json::json!({ side: [activity_id] }),
+        )
+        .map_err(|e| format!("Failed to record the route exclusion: {e}"))?;
+        tx.commit()
+            .map_err(|e| format!("Failed to set the route exclusion: {e}"))?;
         Ok(())
     }
 
@@ -2366,254 +1516,6 @@ impl PersistentEngine {
     pub fn get_excluded_route_activity_ids(&self, route_id: &str) -> Vec<String> {
         pooled::excluded_route_activity_ids(&self.db, route_id)
     }
-
-    /// Choose a route's representative. A group write committed on another
-    /// connection while the match percentages are recalculated refuses the
-    /// write, and the choice runs again over the catalogue that write left,
-    /// a bounded number of times.
-    pub fn set_route_representative(
-        &mut self,
-        route_id: &str,
-        activity_id: &str,
-    ) -> Result<(), String> {
-        const ATTEMPTS: usize = 3;
-        for _ in 0..ATTEMPTS {
-            match self.try_set_route_representative(route_id, activity_id, true)? {
-                RepresentativeWrite::Written => return Ok(()),
-                RepresentativeWrite::Superseded => {}
-            }
-        }
-        Err(format!(
-            "Route groups kept changing while choosing a representative for {route_id}"
-        ))
-    }
-
-    /// Restore the representative chosen by route grouping for the current members.
-    pub fn reset_route_representative(&mut self, route_id: &str) -> Result<(), String> {
-        const ATTEMPTS: usize = 3;
-        for _ in 0..ATTEMPTS {
-            self.follow_committed_groups();
-            let automatic = self.automatic_route_representative(route_id)?;
-            match self.try_set_route_representative(route_id, &automatic, false)? {
-                RepresentativeWrite::Written => return Ok(()),
-                RepresentativeWrite::Superseded => {}
-            }
-        }
-        Err(format!(
-            "Route groups kept changing while resetting the representative for {route_id}"
-        ))
-    }
-
-    fn automatic_route_representative(&mut self, route_id: &str) -> Result<String, String> {
-        let members = self
-            .groups
-            .iter()
-            .find(|group| group.group_id == route_id)
-            .ok_or_else(|| format!("Route group {route_id} not found"))?
-            .activity_ids
-            .clone();
-        let signatures: Vec<RouteSignature> = members
-            .iter()
-            .map(|id| {
-                self.get_signature(id)
-                    .map(|signature| signature.as_ref().clone())
-                    .ok_or_else(|| format!("Route signature {id} not found"))
-            })
-            .collect::<Result<_, _>>()?;
-        let groups = tracematch::group_signatures(&signatures, &self.match_config);
-        if groups.len() != 1 || groups[0].activity_ids.len() != members.len() {
-            return Err(format!("Route group {route_id} has changed during reset"));
-        }
-        Ok(groups[0].representative_id.clone())
-    }
-
-    fn try_set_route_representative(
-        &mut self,
-        route_id: &str,
-        activity_id: &str,
-        chosen: bool,
-    ) -> Result<RepresentativeWrite, String> {
-        self.follow_committed_groups();
-        let member = self
-            .groups
-            .iter()
-            .find(|g| g.group_id == route_id)
-            .ok_or_else(|| format!("Route group {} not found", route_id))?
-            .activity_ids
-            .iter()
-            .any(|id| id == activity_id);
-
-        if !member {
-            return Err(format!(
-                "Activity {} is not a member of route {}",
-                activity_id, route_id
-            ));
-        }
-
-        let calculated = self
-            .recalculate_match_percentages_from_tracks(Some(route_id), Some(activity_id))
-            .remove(route_id)
-            .unwrap_or_default();
-
-        let Some(generation) =
-            self.write_representative_selection(route_id, activity_id, chosen, &calculated)?
-        else {
-            return Ok(RepresentativeWrite::Superseded);
-        };
-        self.group_generation = generation;
-
-        self.groups
-            .iter_mut()
-            .find(|group| group.group_id == route_id)
-            .unwrap()
-            .representative_id = activity_id.to_string();
-        self.activity_matches
-            .insert(route_id.to_string(), calculated);
-
-        Ok(RepresentativeWrite::Written)
-    }
-
-    /// Write the choice and advance the generation, or `None` when a group
-    /// write committed since this engine last followed the database, in which
-    /// case nothing is written. Compared inside the write's own transaction,
-    /// as the background regroup compares, so nothing commits in between.
-    fn write_representative_selection(
-        &mut self,
-        route_id: &str,
-        activity_id: &str,
-        chosen: bool,
-        calculated: &[ActivityMatchInfo],
-    ) -> Result<Option<u64>, String> {
-        #[cfg(test)]
-        {
-            let hook = BEFORE_REPRESENTATIVE_WRITE.lock().unwrap().take();
-            if let Some(hook) = hook {
-                hook();
-            }
-        }
-        let mut superseded = false;
-        let written = self.in_write_txn(|engine| {
-            let stored = super::route_identity::read_group_generation(&engine.db)
-                .map_err(|error| format!("DB read failed: {error}"))?;
-            if stored != engine.group_generation {
-                superseded = true;
-                return Err(String::from("superseded"));
-            }
-            store_representative(
-                &engine.db,
-                route_id,
-                activity_id,
-                chosen,
-                calculated,
-                stored,
-            )
-        });
-        match written {
-            Err(_) if superseded => Ok(None),
-            written => written.map(Some),
-        }
-    }
-}
-
-/// Write a route's representative and the match percentages measured against
-/// it, advance the group generation, and redraw the route's line. Answers the
-/// new generation. The caller holds the write transaction and has checked
-/// `stored` is the generation it read.
-fn store_representative(
-    db: &Connection,
-    route_id: &str,
-    activity_id: &str,
-    chosen: bool,
-    calculated: &[ActivityMatchInfo],
-    stored: u64,
-) -> Result<u64, String> {
-    let updated = db
-        .execute(
-            "UPDATE route_groups SET representative_id = ?, representative_chosen = ?
-             WHERE id = ?",
-            params![activity_id, chosen, route_id],
-        )
-        .map_err(|error| format!("DB update failed: {error}"))?;
-    if updated != 1 {
-        return Err(format!("Route group {route_id} is no longer stored"));
-    }
-    for item in calculated {
-        db.execute(
-            "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction)
-             VALUES (?, ?, ?, ?)
-             ON CONFLICT(route_id, activity_id) DO UPDATE SET
-                 match_percentage = excluded.match_percentage,
-                 direction = excluded.direction",
-            params![
-                route_id,
-                item.activity_id,
-                item.match_percentage,
-                item.direction.to_string()
-            ],
-        )
-        .map_err(|error| format!("DB update failed: {error}"))?;
-    }
-    let generation = super::route_identity::advance_group_generation(db)
-        .map_err(|error| format!("DB update failed: {error}"))?;
-    super::route_lines::replace_representative(db, route_id, activity_id, stored)
-        .map_err(|error| format!("DB update failed: {error}"))?;
-    Ok(generation)
-}
-
-impl PersistentEngine {
-    /// Make `activity_id` the athlete's chosen reference of the stored route
-    /// `route_id`, from the database alone: a restore places it inside its own
-    /// transaction, where the groups this engine holds may be older than the
-    /// ones stored. `false` when the route is not stored or the ride is not
-    /// one of its members. The engine follows the advanced generation on its
-    /// next lock take.
-    pub(crate) fn place_chosen_representative(
-        &self,
-        route_id: &str,
-        activity_id: &str,
-    ) -> Result<bool, String> {
-        let group = self
-            .db
-            .query_row(
-                "SELECT id, representative_id, activity_ids,
-                        bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng,
-                        activity_ids_blob
-                 FROM route_groups WHERE id = ?",
-                [route_id],
-                decode_group_row,
-            )
-            .optional()
-            .map_err(|error| format!("DB read failed: {error}"))?;
-        let Some(group) = group else {
-            return Ok(false);
-        };
-        if !group.activity_ids.iter().any(|id| id == activity_id) {
-            return Ok(false);
-        }
-        let calculated = measure_match_percentages(
-            std::slice::from_ref(&group),
-            &HashMap::new(),
-            &self.match_config,
-            |id| self.load_gps_track_from_db(id),
-            None,
-            &HashMap::new(),
-            Some(activity_id),
-        )
-        .remove(route_id)
-        .unwrap_or_default();
-        let stored = super::route_identity::read_group_generation(&self.db)
-            .map_err(|error| format!("DB read failed: {error}"))?;
-        store_representative(&self.db, route_id, activity_id, true, &calculated, stored)?;
-        Ok(true)
-    }
-}
-
-/// What became of one attempt at a representative choice.
-enum RepresentativeWrite {
-    Written,
-    /// A group write committed between the follow and the write, so nothing
-    /// was written and the choice is to run again over that write's groups.
-    Superseded,
 }
 
 impl PersistentEngine {

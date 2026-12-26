@@ -15,8 +15,9 @@
 //
 // A named savepoint nests inside a transaction and is left alone.
 //
-// Test code is every file under a `tests/` directory and everything from a
-// file's first `#[cfg(test)]` on.
+// Test code is every file under a `tests/` directory, a `tests.rs` or `*_tests.rs` file a
+// parent mounts under `#[cfg(test)]` by `#[path]`, and everything from a file's first
+// `#[cfg(test)]` on.
 
 const PERSISTENCE = 'modules/veloqrs/rust/veloqrs/src/persistence';
 
@@ -35,6 +36,7 @@ function withoutComments(source) {
 function hits(rel, source) {
   const parts = rel.split('/');
   if (parts.includes('tests') || parts.includes('migrations')) return [];
+  if (/(?:^|_)tests\.rs$/.test(parts.at(-1))) return [];
   if (OWNERS.has(parts.at(-1)) && parts.length === PERSISTENCE.split('/').length + 1) return [];
   const code = withoutComments(source);
   const test = code.search(/#\[cfg\(test\)\]/);

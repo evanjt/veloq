@@ -232,7 +232,7 @@ describe('bootEmulator', () => {
 
   /**
    * Scenario: a host with memory for several emulators sets
-   * VELOQ_EMULATORS_PER_HOST, so device passes need not queue on one serial.
+   * VELOQ_EMULATORS, so device passes need not queue on one serial.
    *
    * Expected behaviour: a boot reuses a running emulator of the image whose
    * device lock is free, else launches a read-only instance of the image on the
@@ -291,8 +291,9 @@ describe('bootEmulator', () => {
         VELOQ_EMULATOR_POLL: '0.1',
         VELOQ_EMULATOR_BOOT_TIMEOUT: '20',
       };
-      if (limit) env.VELOQ_EMULATORS_PER_HOST = limit;
-      else delete env.VELOQ_EMULATORS_PER_HOST;
+      if (limit) env.VELOQ_EMULATORS = limit;
+      else delete env.VELOQ_EMULATORS;
+      delete env.VELOQ_EMULATORS_PER_HOST;
       for (const name of [
         'ANDROID_SERIAL',
         'VELOQ_DEVICE_SERIAL',
@@ -363,6 +364,7 @@ describe('bootEmulator', () => {
 
         expect(result.status).not.toBe(0);
         expect(result.stdout).toBe('');
+        expect(result.stderr).toContain('this host runs 3 emulators, 3 of 3 are in use');
         expect(result.stderr).toContain(`emulator-5554 is running ${IMAGE}`);
         expect(result.stderr).toContain(`emulator-5558 is running ${IMAGE}`);
         expect(launches(dir)).toEqual([]);

@@ -49,6 +49,7 @@ import {
   SelectButton,
   Shimmer,
   SheetHeader,
+  DatePicker,
   Spinner,
   StatTile,
   StatusLine,
@@ -657,6 +658,24 @@ const sharedEntries: GalleryEntry[] = [
       { name: 'selected', props: { value: 'metric' } },
       { name: 'unmatched', props: { value: null } },
       { name: 'disabled', props: { value: 'metric', disabled: true } },
+    ],
+  }),
+  entry<{ stepped: boolean }>({
+    id: 'date-picker',
+    title: 'DatePicker',
+    source: 'src/shared/ui/DatePicker.tsx',
+    render: ({ stepped }) => (
+      <DatePicker
+        chosen="2026-12-25"
+        first="2026-12-10"
+        last="2027-06-30"
+        stepped={stepped}
+        onPick={noop}
+      />
+    ),
+    variants: [
+      { name: 'grid', props: { stepped: false } },
+      { name: 'stepped', props: { stepped: true } },
     ],
   }),
   entry<StepperFixture>({

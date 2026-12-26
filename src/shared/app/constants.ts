@@ -48,6 +48,6 @@ export const INTERVALS_URLS = {
  * year, and those rows are kept and not compared with these: a year curve's
  * critical speed is the athlete's best year where a six-week curve's is recent
  * form, and the difference between them is not an improvement. Agreed with
- * `SYNC_PACE_WINDOW_DAYS` in `persistence/fitness/derivations.rs`.
+ * `SYNC_PACE_WINDOW_DAYS` in `persistence/fitness/derivations/pooled/trends.rs`.
  */
 export const PACE_SNAPSHOT_WINDOW_DAYS = 42;

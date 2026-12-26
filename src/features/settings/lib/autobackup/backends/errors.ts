@@ -14,6 +14,7 @@
  * the library lacks, `packs_held`, stays until the athlete restores them or lets them go.
  */
 
+import { FfiBackupFailureKind, settings } from 'veloqrs';
 import { errorMessage } from '@/shared/format/errorMessage';
 
 export type BackupFailureKind =
@@ -31,28 +32,27 @@ export type BackupFailureKind =
   | 'device'
   | 'packs_held';
 
-const PERMANENT_KINDS: readonly BackupFailureKind[] = [
-  'address',
-  'auth',
-  'signin',
-  'quota',
-  'path',
-  'folder_unavailable',
-  'icloud_unavailable',
-  'icloud_scope',
-  'packs_held',
-];
+/** Each failure kind as the engine names it. */
+export const ENGINE_KINDS: Record<BackupFailureKind, FfiBackupFailureKind> = {
+  auth: FfiBackupFailureKind.Auth,
+  signin: FfiBackupFailureKind.Signin,
+  quota: FfiBackupFailureKind.Quota,
+  path: FfiBackupFailureKind.Path,
+  server: FfiBackupFailureKind.Server,
+  transport: FfiBackupFailureKind.Transport,
+  folder_unavailable: FfiBackupFailureKind.FolderUnavailable,
+  icloud_unavailable: FfiBackupFailureKind.IcloudUnavailable,
+  icloud_scope: FfiBackupFailureKind.IcloudScope,
+  unverified: FfiBackupFailureKind.Unverified,
+  address: FfiBackupFailureKind.Address,
+  device: FfiBackupFailureKind.Device,
+  packs_held: FfiBackupFailureKind.PacksHeld,
+};
 
 /** Whether a failure of this kind is still there on the next attempt without the athlete acting. */
 export function isPermanentFailureKind(kind: BackupFailureKind): boolean {
-  return PERMANENT_KINDS.includes(kind);
+  return settings.backupFailurePermanent(ENGINE_KINDS[kind]);
 }
-
-/**
- * How long a failure that passes on its own may last before the athlete is
- * told about it. A night offline is not worth a line, a week of it is.
- */
-export const OWED_NOTICE_AFTER_MS = 3 * 24 * 60 * 60 * 1000;
 
 export class BackupTransferError extends Error {
   readonly kind: BackupFailureKind;
@@ -70,16 +70,6 @@ export class BackupTransferError extends Error {
   /** True when retrying without the user changing something will fail the same way. */
   get permanent(): boolean {
     return isPermanentFailureKind(this.kind);
-  }
-
-  /**
-   * True when the carrier is still owed this run's copy. A failure that passes
-   * on its own is retried by the next trigger. A lapsed sign-in waits for the
-   * athlete, and the copy goes as soon as they sign in again rather than at
-   * the next scheduled run.
-   */
-  get keepsCopyOwed(): boolean {
-    return !this.permanent || this.kind === 'signin';
   }
 }
 
@@ -130,7 +120,9 @@ export type BackupFailureMessageKey =
   | 'backup.backupFailedUnverified'
   | 'backup.backupFailedAddress'
   | 'backup.backupFailedDevice'
-  | 'backup.backupFailedPacksHeld';
+  | 'backup.backupFailedPacksHeld'
+  | 'backup.backupFailedFolderWrite'
+  | 'backup.backupFailedKeyRead';
 
 const MESSAGE_KEYS: Record<BackupFailureKind, BackupFailureMessageKey> = {
   auth: 'backup.backupFailedAuth',
@@ -151,6 +143,36 @@ const MESSAGE_KEYS: Record<BackupFailureKind, BackupFailureMessageKey> = {
 /** Translation key describing a failure in terms of what the user can do about it. */
 export function failureMessageKey(kind: BackupFailureKind): BackupFailureMessageKey {
   return MESSAGE_KEYS[kind];
+}
+
+/** The slot a recovery key read that failed is kept under, apart from the archive's own. */
+export const KEY_FAILURE_ID = 'key';
+
+/**
+ * The words for a failure in a slot. A folder never mentions a server, so its out-of-room and
+ * dropped-write failures have their own, and the key read has its own beside the archive's.
+ */
+export function failureMessageKeyFor(
+  slot: string,
+  kind: BackupFailureKind
+): BackupFailureMessageKey {
+  if (slot === KEY_FAILURE_ID) return 'backup.backupFailedKeyRead';
+  const destination = slot.replace(/:objects$/, '');
+  if (destination === 'folder' && (kind === 'quota' || kind === 'transport')) {
+    return 'backup.backupFailedFolderWrite';
+  }
+  return failureMessageKey(kind);
+}
+
+const OUT_OF_ROOM = /ENOSPC|no space|not enough (?:free )?space|disk full|insufficient storage/i;
+
+/**
+ * The kind an error that names none is recorded as. Out of room on a folder is `quota`. Anything
+ * else passes on its own, so a destination failing every day is still told after a few.
+ */
+export function untypedFailureKind(slot: string, error: unknown): BackupFailureKind {
+  const destination = slot.replace(/:objects$/, '');
+  return destination === 'folder' && OUT_OF_ROOM.test(errorMessage(error)) ? 'quota' : 'transport';
 }
 
 /** Wrap a thrown network error, which is never a decision the server made. */

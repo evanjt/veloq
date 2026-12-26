@@ -374,6 +374,8 @@ function calendarOf(): FfiCalendarSummary {
       };
     }),
     forwardPr: bestOf(attempts),
+    forwardPrIsRecent: false,
+    reversePrIsRecent: false,
     sectionDistance: routeLengthM,
   };
 }
@@ -439,6 +441,8 @@ const demoRead: FfiSectionPerformanceData = {
   lapRecords: [],
   bestForwardIsRecord: true,
   bestReverseIsRecord: false,
+  bestForwardIsRecentRecord: false,
+  bestReverseIsRecentRecord: false,
   trendCurves: {},
   histograms: {
     forward: {
@@ -549,6 +553,7 @@ const lap = (n: number) => ({
   excluded: false,
   outsideDistanceBand: false,
   isRecord: false,
+  isRecentRecord: false,
   estimated: false,
 });
 

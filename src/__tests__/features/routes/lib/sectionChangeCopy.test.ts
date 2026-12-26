@@ -8,14 +8,14 @@
  */
 
 import { createInstance, type TFunction } from 'i18next';
-import type { FfiChangeReason, FfiSectionChangeSummary } from 'veloqrs';
+import type { FfiChangeReason, FfiSectionChangeSummary, FfiSectionLink } from 'veloqrs';
 import { changeCopy } from '@/features/routes/lib/sectionChangeCopy';
 import { resolvedLocale } from '../../../i18n/resolvedLocale';
 
 const COUNTED_KINDS = ['usage_change', 'fork', 'traffic_cliff', 'terminus'];
 const PARTS = ['start', 'end', 'both'] as const;
 type Part = (typeof PARTS)[number];
-const CASES: Array<[string, Part]> = COUNTED_KINDS.flatMap((kind) =>
+const CASES: [string, Part][] = COUNTED_KINDS.flatMap((kind) =>
   PARTS.map((part): [string, Part] => [kind, part])
 );
 
@@ -100,8 +100,25 @@ describe('the reason sentence for a counted change', () => {
   });
 });
 
+describe('the headline for a section whose activities changed sport', () => {
+  it("names both sports in the athlete's words, and draws nothing when one is missing", async () => {
+    const t = await translator();
+    const sport = (sportFrom?: string, sportTo?: string) =>
+      changeCopy(t, { kind: 'sport_changed', sportFrom, sportTo }, true).headline;
+
+    expect(sport('Ride', 'Run')).toBe(
+      `Sport changed from ${t('activityTypes.Ride' as never)} to ${t('activityTypes.Run' as never)}`
+    );
+    expect(sport('Ride', undefined)).toBeNull();
+  });
+});
+
 describe('the headline for a section that handed over to or from another', () => {
-  const link = (name: string | undefined) => ({ id: 'other', name, available: true });
+  const link = (name: string | undefined): FfiSectionLink => ({
+    id: 'other',
+    available: true,
+    ...(name === undefined ? {} : { name }),
+  });
   const headlineOf = async (kind: string, role: string, name: string | undefined) => {
     const t = await translator();
     const summary: FfiSectionChangeSummary = { records: [], role, other: link(name) };
@@ -122,7 +139,9 @@ describe('the headline for a section that handed over to or from another', () =>
     expect(await headlineOf('absorbed', 'absorbed', 'Hill climb')).toBe(
       'Hill climb merged into this section'
     );
-    expect(await headlineOf('merged', 'merged_into', undefined)).toBe('Merged into Unnamed section');
+    expect(await headlineOf('merged', 'merged_into', undefined)).toBe(
+      'Merged into Unnamed section'
+    );
   });
 
   it('words a split from the engine piece count when the caller passes none', async () => {
@@ -132,4 +151,3 @@ describe('the headline for a section that handed over to or from another', () =>
     expect(changeCopy(t, { kind: 'split', summary }, true).headline).toBe('Split into 3 sections');
   });
 });
-

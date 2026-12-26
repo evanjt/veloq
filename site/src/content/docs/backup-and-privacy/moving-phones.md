@@ -6,6 +6,8 @@ sidebar:
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue
+  - says: A sealed record from another library on the phone holds backups until you restore it or replace it, and is never offered on the feed.
+    proof: src/features/settings/lib/backup/foreignRecord.ts
   - says: Restoring replaces settings and section names with the backup's.
     proof: src/i18n/locales/en-GB.json#restoreInfo
   - says: A backup can be opened from a file with Import backup.
@@ -50,6 +52,10 @@ Google Drive is offered on Android only, and its backups sit in a folder that on
 Restoring replaces your settings and section names with the backup's. Your activities come back from where they came from, intervals.icu or Garmin, as they sync again, and your section names find them once they arrive. Activities that no connected source holds are in the backup only if you turned on activity data under **{{label backup.sectionDestinations}}**.
 
 Each phone keeps its own library. Names, sections, labels and paired lifts you change on one phone do not reach the other. Activities do, through the services you connect.
+
+## A backup from another library on the phone
+
+If the phone already holds a backup written under another library, Veloq stops writing its own backups so it cannot overwrite it. It never offers that backup on the feed of a library in use. Open **{{label backup.title}}** and the record is named as **{{label backup.foreignRecordTitle}}**. **{{label backup.foreignRecordRestore}}** opens that record and asks before it replaces anything. **{{label backup.foreignRecordReplace}}** asks once more, then lets the next backup overwrite it.
 
 ## One thing it will not carry
 

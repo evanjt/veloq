@@ -250,3 +250,24 @@ fn a_partial_pass_with_no_stored_pace_reads_its_own_ground() {
     assert!((part.lap_pace - 300.0 / 90.0).abs() < 1e-9);
     assert_eq!(part.lap_pace_metric_text.as_deref(), Some("5:00"));
 }
+
+fn card_of(sport: &str) -> crate::FfiFeedCard {
+    let raw = format!(
+        r#"{{"id":"i1","type":"{sport}","distance":5000,"moving_time":1500,"average_speed":2.5}}"#
+    );
+    crate::persistence::activities::feed_card(|| None, "i1", None, &raw, false, None).expect("card")
+}
+
+#[test]
+fn a_feed_card_carries_a_pace_sports_average_in_both_units_and_a_ride_none() {
+    let run = card_of("Run");
+    assert_eq!(run.average_pace_metric_text.as_deref(), Some("5:00"));
+    assert_eq!(run.average_pace_imperial_text.as_deref(), Some("8:03"));
+
+    let swim = card_of("Swim");
+    assert_eq!(swim.average_pace_metric_text.as_deref(), Some("0:30"));
+
+    let ride = card_of("Ride");
+    assert_eq!(ride.average_pace_metric_text, None);
+    assert_eq!(ride.average_pace_imperial_text, None);
+}

@@ -3,7 +3,7 @@ title: Courbes et meilleurs efforts
 description: Les courbes de puissance et d'allure de la page Performance, et l'écran des meilleurs efforts qui liste tes records.
 sidebar:
   order: 6
-translatedFrom: 4110aad25a2117ff97ecbb3e82dfff04f3ad9a97
+translatedFrom: 10910d9d7506f405ea98b69f01b2b2ff72b47c48
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -17,6 +17,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/bests.rs#POWER_CHECKPOINTS_S
   - says: A best that is new since you last looked is marked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
+  - says: A new best shines on its row, and a line under the period chips names the sports with something new.
+    proof: src/features/fitness/screens/BestEffortsScreen.tsx
 ---
 
 La page {{label fitnessScreen.places.performance}} répond à « quel est le meilleur effort dont je suis capable ? », pour toutes les durées d'effort à la fois.
@@ -52,9 +54,9 @@ Choisis une période (d'une semaine à tout l'historique) et tu obtiens une cart
 - **Course à pied :** de 400 m au marathon, mile et semi-marathon compris. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **Natation :** de 100 m à 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 
-Le vélo met les watts en avant, la course à pied et la natation le temps. Une ligne ouvre l'activité qui a établi le record.
+Le vélo met les watts en avant, la course à pied et la natation le temps. Une ligne ouvre l'activité qui a établi le record. Un sport que ta bibliothèque n'a jamais contenu n'a pas de carte : un coureur ne voit que la course à pied, et le vélo apparaît dès qu'une sortie porte de la puissance. Une bibliothèque sans aucun d'eux affiche une seule ligne à la place.
 
-Un record nouveau depuis ta dernière visite est signalé : le trophée brille, la pastille de période est mise en valeur, et la date prend la couleur du record. Un record n'est nouveau que si une autre activité le détient désormais, que cette activité est arrivée sur le téléphone après ta dernière visite, et que son chiffre bat celui que tu avais vu. Un record qui sort de sa fenêtre, un chiffre recalculé à la hausse ou une fenêtre qui se vide ne sont pas signalés.
+Un meilleur effort nouveau depuis ton dernier coup d'œil est marqué : le trophée brille, la pastille de période est mise en avant, la valeur de sa ligne brille en or, et la date prend la couleur du record. Un lecteur d'écran dit « {{label common.newBest}} » sur cette ligne. Une ligne sous les pastilles indique « {{label bestEffortsScreen.newSince_other}} » avec les sports qui en ont un, ou « {{label bestEffortsScreen.nothingNew}} ». Un meilleur effort n'est nouveau que si une autre activité le détient maintenant, que cette activité a commencé au plus une semaine avant ta dernière visite ou après, et que son chiffre bat celui que tu avais vu. Un historique plus ancien qui arrive plus tard sur le téléphone n'est pas marqué, et un meilleur effort qui sort de sa fenêtre, un chiffre recalculé à la hausse ou une fenêtre qui se vide n'abaisse pas le chiffre que tu avais vu.
 
 Une carte expérimentale **{{label bestEffortsScreen.climbingBests}}** peut être activée dans les fonctions expérimentales. Voir [fonctions expérimentales](../../data/advanced/experimental-features/).
 

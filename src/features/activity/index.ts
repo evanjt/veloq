@@ -100,6 +100,7 @@ export type { DayActivitiesInput } from './lib/dayActivitiesSheet';
 /** The sheet routes this feature opens, merged into the shared contract map. */
 declare module '@/shared/app/sheetRequest' {
   interface SheetContracts {
+    'sheets/activity-changes': { input: { activityId: string }; result: string };
     'sheets/activity-edit': { input: ActivityEditSheetInput; result: true };
     'sheets/activity-labels': { input: ActivityLabelsSheetInput; result: true };
     'sheets/day-activities': { input: DayActivitiesInput; result: string };
@@ -107,3 +108,4 @@ declare module '@/shared/app/sheetRequest' {
   }
 }
 export { IntervalsAddsSheet } from './components/stats/IntervalsAddsSheet';
+export { ActivityPlacesList } from './components/ActivityPlaces';

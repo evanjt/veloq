@@ -14,32 +14,28 @@ appId: ${APP_ID}
     when:
       visible: { id: "review-screen" }
     file: ../../helpers/confirm-review-discard.yaml
-# A strength session outlives the screen. After one set is done its Discard button asks first; before
-# any set, the menu's change of workout drops it at once.
-- runFlow:
-    when:
-      visible: { id: "strength-discard" }
-    commands:
-      - tapOn: { id: "strength-discard" }
-      - runFlow:
-          when:
-            visible: { id: "android:id/button1" }
-          commands:
-            - tapOn: { id: "android:id/button1" }
-      - extendedWaitUntil:
-          visible: { id: "strength-start" }
-          timeout: 10000
+# A strength session outlives the screen. The menu holds Discard after a set is done and change of
+# workout before, and both end the session.
 - runFlow:
     when:
       visible: { id: "strength-header-menu" }
     commands:
       - tapOn: { id: "strength-header-menu" }
-      - tapOn: { id: "strength-menu-change-workout" }
       - runFlow:
           when:
-            visible: { id: "android:id/button1" }
+            visible: { id: "strength-menu-discard" }
           commands:
-            - tapOn: { id: "android:id/button1" }
+            - tapOn: { id: "strength-menu-discard" }
+      - runFlow:
+          when:
+            visible: { id: "strength-menu-change-workout" }
+          commands:
+            - tapOn: { id: "strength-menu-change-workout" }
+      - runFlow:
+          when:
+            visible: { id: "dialog-accept" }
+          commands:
+            - tapOn: { id: "dialog-accept" }
       - extendedWaitUntil:
           visible: { id: "strength-start" }
           timeout: 10000

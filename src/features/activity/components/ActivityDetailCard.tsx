@@ -51,6 +51,7 @@ import {
   useRouteSettings,
   useSectionMatches,
 } from '@/features/routes';
+import { ActivityAbsenceNotice } from './ActivityAbsenceNotice';
 import { useWellnessForDate } from '@/features/wellness';
 import { useDebugStore } from '@/features/settings';
 import { MuscleGroupView, useExerciseSets } from '@/features/strength';
@@ -141,7 +142,15 @@ export function ActivityDetailCard({
   const { hostKey, index: cardIndex } = useMapSheetCardAddress('activity', id);
   const card = useMemo(() => activityCardWriter(hostKey, cardIndex), [hostKey, cardIndex]);
 
-  const { data: activity, isLoading, error, refetch, bodyStatus, retryBody } = useActivity(id);
+  const {
+    data: activity,
+    absence,
+    isLoading,
+    error,
+    refetch,
+    bodyStatus,
+    retryBody,
+  } = useActivity(id);
   const {
     data: streams,
     isLoading: streamsLoading,
@@ -253,6 +262,8 @@ export function ActivityDetailCard({
       prs: standing?.prs ?? 0,
       faster: standing?.faster ?? 0,
       slower: standing?.slower ?? 0,
+      changeState: detail.changeState,
+      changed: detail.changedSectionCount,
     };
   }, [detail, id, sectionCardCount]);
 
@@ -508,7 +519,9 @@ export function ActivityDetailCard({
     return (
       <View testID="activity-detail-screen" style={[styles.fill, styles.notFoundColumn, ground]}>
         <View style={styles.notFoundLead} />
-        {timedOut ? (
+        {absence ? (
+          <ActivityAbsenceNotice absence={absence} isMetric={isMetric} textStyle={secondaryText} />
+        ) : timedOut ? (
           <ErrorState
             error={undefined}
             fallbackKey="activitySummary.unavailable"
@@ -562,13 +575,16 @@ export function ActivityDetailCard({
       </ComponentErrorBoundary>
     ) : null;
 
+  // Undefined while the read is still coming, so the slot waits rather than showing heart rate first.
+  const heroPace = detail ? detail.summary : detailReadFailed ? null : undefined;
+
   const peek = inSheet ? (
     <ActivityPeek
       activityId={id}
       name={activity.name ?? ''}
       activityType={activityType}
       startDateLocal={activity.startDateLocal}
-      stats={activityHeroStats(activity, isMetric, t, detail?.replacedClimb)}
+      stats={activityHeroStats(activity, isMetric, t, detail?.replacedClimb, heroPace)}
       debugEnabled={debugEnabled}
     />
   ) : null;
@@ -583,6 +599,7 @@ export function ActivityDetailCard({
           isMetric={isMetric}
           isDark={isDark}
           replacedClimb={detail?.replacedClimb}
+          pace={heroPace}
         />
       )}
       <ActivityLabelRow labels={labels ?? NO_LABELS} />
@@ -670,10 +687,8 @@ export function ActivityDetailCard({
             newGround={newGround}
             hrZones={detail?.hrZones}
             powerZones={detail?.powerZones}
-            provenance={detail?.provenance}
-            provenanceWriter={detail?.provenanceWriter}
-            suppliedParts={detail?.suppliedParts}
-            filledSeries={detail?.filledSeries}
+            placesSummary={detail?.placesSummary}
+            showPlaces={!isStrength}
             notificationClaim={detail?.notificationClaim}
             heldBack={detail?.heldBack}
             origins={detail}
@@ -694,6 +709,7 @@ export function ActivityDetailCard({
               exerciseGroups={detail?.exerciseGroups}
               strengthRecord={detail?.strengthRecord}
               liftPairing={detail?.liftPairing}
+              placesSummary={detail?.placesSummary}
               onPairingChanged={(key) => {
                 // Pairing moves the lift onto its partner's row, so the page follows it.
                 if (key === id) refreshDetail();
@@ -724,6 +740,7 @@ export function ActivityDetailCard({
               cacheDays={cacheDays}
               isDark={isDark}
               routeGroups={detail?.routeGroups ?? NO_ROUTE_GROUPS}
+              routeChanges={detail?.routeChanges}
             />
           ) : null}
 

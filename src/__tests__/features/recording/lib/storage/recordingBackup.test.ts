@@ -1090,7 +1090,8 @@ describe('recordingBackup', () => {
       expect(loaded?.streams.latlng).toEqual(makeStreams().latlng);
       expect(mockFileStore.has(encoded)).toBe(false);
       await clearRecordingBackup('lib-9');
-      expect((await loadRecordingBackup('lib-9'))?.athleteId).toBe('lib-9');
+      // 0.4.0 kept no set-aside files, so one file gives one activity.
+      expect(await loadRecordingBackup('lib-9')).toBeNull();
     });
 
     it('adopts only the files naming the library account and leaves the rest', async () => {

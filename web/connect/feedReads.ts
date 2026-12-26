@@ -14,7 +14,7 @@ export type Card = {
   id: string;
   name: string;
   startDateLocal?: string;
-  sportType?: string;
+  sportType?: string | null;
   /** Whether the activity recorded a track. */
   hasGps?: boolean;
   distance?: number | null;
@@ -52,6 +52,12 @@ export type Detail = {
   /** The average the activity screen shows: distance over moving time when there is one. */
   shownAverageSpeed?: number | null;
   maxSpeed?: number | null;
+  /** The shown average as a pace, for a sport the phone writes as pace. */
+  shownAveragePaceMetricText?: string | null;
+  shownAveragePaceImperialText?: string | null;
+  /** The top speed as a pace, for a sport the phone writes as pace. */
+  maxPaceMetricText?: string | null;
+  maxPaceImperialText?: string | null;
   cadenceUnit?: FfiCadenceUnit;
 };
 

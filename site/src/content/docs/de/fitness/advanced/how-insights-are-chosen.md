@@ -3,16 +3,20 @@ title: Wie Insights ausgewählt werden
 description: Was eine Karte in Insights erscheinen lässt, wie die Karten gegeneinander gewertet werden und warum manche fehlen.
 sidebar:
   order: 5
-translatedFrom: e22098ae2460e1027b36890df94549e7b26340f1
+translatedFrom: 43840636a7db8b1a9d1990d1754e9e36fa5e2d36
 claims:
   - says: Insights are chosen by rules in the app from your own library, with no model and no server.
     proof: src/features/insights/lib/rules.ts
   - says: The section trend card counts the sections that got faster and slower, and lists the faster ones first by their gain, then the unchanged ones, then the slower ones by their loss.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/section_trend.rs#by_relative_change
+  - says: One route with a recent record or a trend gets a card of its own, and two or more share one card that counts them.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/route.rs#candidate
+  - says: A section that changed is named once, by its newest change, and only so many changed sections are named at a time.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/section_changed.rs#LIMIT
   - says: A card's triggering event must be recent enough, and the age limit differs by card.
     proof: src/features/insights/lib/rules.ts#passesRecency
   - says: Some cards need a minimum number of efforts before they speak.
-    proof: src/features/insights/lib/rules.ts#passesRepetition
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/efficiency.rs#MIN_EFFORTS
   - says: A heart rate trend compares a section's most recent activities with the ones before them, needs a number of activities before it gives a direction, and a change past its margin and over a share of mean heart rate.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#efficiency_claim
   - says: A card's score is the sum of its priority, confidence, card kind, specificity, self comparison, signal and section terms.
@@ -22,7 +26,7 @@ claims:
   - says: Signal gives credit for a move between half and two standard deviations, and less above that.
     proof: src/features/insights/lib/rules.ts#signalScore
   - says: Confidence is the observations behind a card over the number at which that kind of card is as sure as it gets, up to one.
-    proof: src/features/insights/lib/config.ts#confidenceFrom
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/mod.rs#confidence_from
   - says: A card that compares you with yourself earns a bonus.
     proof: src/features/insights/lib/rules.ts#temporalSelfScore
   - says: A section's relevance is a weighted blend of recency, improvement, unusualness and engagement.
@@ -32,15 +36,15 @@ claims:
   - says: The total and the number per kind of card are capped, and an improvement waiting outside a kind's slots takes the place of a decline inside them.
     proof: src/features/insights/lib/rules.ts#applyMixAndCap
   - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/pooled/trends.rs#INSIGHT_STEP_LIFE_DAYS
   - says: A route record needs three attempts.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/highlights.rs#MIN_RECORD_ATTEMPTS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: A week against last week appears when the change reaches a share.
-    proof: src/features/insights/lib/config.ts#isMaterialVolumeChange
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/period_comparison.rs#is_material
   - says: A heart rate variability card is always given, including when the week shows no clear change.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness.rs#HRV_WORTHWHILE_SPREADS
   - says: The strength cards need a month with a number of weighted sets.
-    proof: src/features/insights/generators/strength.ts
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/insights/strength.rs#MIN_SETS
   - says: The sheet for a section card shows its ranking terms.
     proof: src/features/insights/lib/aboutCopy.ts
 ---
@@ -57,14 +61,14 @@ Eine Karte muss zwei Prüfungen bestehen, bevor sie gewertet wird.
 
 | Karte                         | Zeitfenster                                                                                   |
 | ----------------------------- | --------------------------------------------------------------------------------------------- |
-| Ein jüngster Abschnittsrekord | Die letzten {{fact insights.asked.recentPrWindowDays}} Tage                                   |
-| Ein Abschnitt, der sich änderte | Die letzten {{fact insights.asked.sectionChangeWindowDays}} Tage                            |
+| Ein jüngster Abschnittsrekord | Die letzten {{fact insights.recentPrWindowDays}} Tage                                   |
+| Ein Abschnitt, der sich änderte | Die letzten {{fact insights.sectionChangeWindowDays}} Tage                            |
 | Diese Woche gegen letzte      | Diese Woche                                                                                   |
-| Ein Rekord, den du schlagen könntest | Die Fitness hat den Zuwachs innerhalb der letzten {{fact insights.asked.staleCrossingWindowDays}} Tage überschritten |
+| Ein Rekord, den du schlagen könntest | Die Fitness hat den Zuwachs innerhalb der letzten {{fact insights.staleCrossingWindowDays}} Tage überschritten |
 
-Ein Rekord, den du schlagen könntest, wird angeboten, wenn deine Fitness gerade um {{fact insights.asked.staleMinGainPercent}} % über ihr Niveau an dem Tag gestiegen ist, an dem du den Rekord aufgestellt hast, und vor {{fact insights.asked.staleCrossingWindowDays}} Tagen noch nicht so weit darüber lag. Der Rekord ist höchstens {{fact insights.asked.staleRecordMaxAgeDays}} Tage alt, der Abschnitt wurde zuletzt vor mindestens {{fact insights.asked.staleThresholdDays}} Tagen gemacht, und der neueste Wert für eFTP oder kritische Geschwindigkeit liegt innerhalb von {{fact insights.asked.staleCrossingWindowDays}} Tagen. Eine Fitness, die sich vor langer Zeit über einem alten Rekord eingependelt hat, wird nicht angeboten.
+Ein Rekord, den du schlagen könntest, wird angeboten, wenn deine Fitness gerade um {{fact insights.staleMinGainPercent}} % über ihr Niveau an dem Tag gestiegen ist, an dem du den Rekord aufgestellt hast, und vor {{fact insights.staleCrossingWindowDays}} Tagen noch nicht so weit darüber lag. Der Rekord ist höchstens {{fact insights.staleRecordMaxAgeDays}} Tage alt, der Abschnitt wurde zuletzt vor mindestens {{fact insights.staleThresholdDays}} Tagen gemacht, und der neueste Wert für eFTP oder kritische Geschwindigkeit liegt innerhalb von {{fact insights.staleCrossingWindowDays}} Tagen. Eine Fitness, die sich vor langer Zeit über einem alten Rekord eingependelt hat, wird nicht angeboten.
 
-**Oft genug wiederholt.** Ein Trend braucht genug Leistungen hinter sich, um ein Trend zu sein. Ein Herzfrequenztrend bei gleichem Tempo nimmt von jeder Aktivität auf einem Abschnitt eine Leistung und vergleicht deine letzten {{fact insights.efficiencyRecentBlock}} Aktivitäten dort mit bis zu {{fact insights.efficiencyBaselineBlock}} davor, keine davon älter als {{fact insights.efficiencyOldestDays}} Tage. Er braucht {{fact insights.efficiencyComparisonActivities}} Aktivitäten, bevor er eine Richtung nennt, und wenn es weniger Aktivitäten gibt, als beide Blöcke fassen, sind die Blöcke kleiner. Die Seite eines Abschnitts zeichnet stattdessen den Bereich, den du wählst. Ein Rekord, den du schlagen könntest, braucht mindestens {{fact insights.asked.staleMinTraversals}} frühere Durchläufe, ein jüngster Abschnittsrekord mindestens {{fact insights.asked.recentPrMinOutings}} Ausfahrten auf dem Abschnitt.
+**Oft genug wiederholt.** Ein Trend braucht genug Leistungen hinter sich, um ein Trend zu sein. Ein Herzfrequenztrend bei gleichem Tempo nimmt von jeder Aktivität auf einem Abschnitt eine Leistung und vergleicht deine letzten {{fact insights.efficiencyRecentBlock}} Aktivitäten dort mit bis zu {{fact insights.efficiencyBaselineBlock}} davor, keine davon älter als {{fact insights.efficiencyOldestDays}} Tage. Er braucht {{fact insights.efficiencyComparisonActivities}} Aktivitäten, bevor er eine Richtung nennt, und wenn es weniger Aktivitäten gibt, als beide Blöcke fassen, sind die Blöcke kleiner. Die Seite eines Abschnitts zeichnet stattdessen den Bereich, den du wählst. Ein Rekord, den du schlagen könntest, braucht mindestens {{fact insights.staleMinTraversals}} frühere Durchläufe, ein jüngster Abschnittsrekord mindestens {{fact insights.recentPrMinOutings}} Ausfahrten auf dem Abschnitt.
 
 ## Die Wertung
 
@@ -97,8 +101,8 @@ Manche der Auslöser sind schlichte Schwellen:
 - Fitness-Meilenstein: Deine geschätzte FTP steigt um {{fact insights.ftpRiseWatts}} Watt oder fällt um {{fact insights.ftpFallWatts}} gegenüber einem Wert von vor 30 bis 112 Tagen. Die Karte trägt das Datum des Tages, an dem der Wert seine Schwelle überschritt, und verschwindet nach 28 Tagen. Beim Laufen und Schwimmen zählt jeder Zuwachs über die Tempo-Toleranz hinaus oder ein Verlust von {{fact insights.paceFallPercent}} Prozent.
 - Abschnittsrekord: eine neue Bestzeit auf einem Abschnitt. Die Zeile sagt, von wie vielen Leistungen sie die schnellste ist, und nennt Monat und Jahr der geschlagenen Bestzeit, wenn die vor mehr als einem Jahr aufgestellt wurde. Ein Routenrekord braucht drei Versuche.
 - Diese Woche gegen letzte: Die Veränderung erreicht {{fact insights.volumeChangePercent}} Prozent.
-- Herzfrequenztrend: braucht eine Veränderung von mehr als dem {{fact insights.efficiencyMargins}}-Fachen ihres 95-Prozent-Intervalls, mehr als {{fact insights.efficiencyChangePercent}} Prozent deiner mittleren Herzfrequenz und gerundet mindestens {{fact insights.asked.efficiencyMinHrChangeBpm}} bpm. Er zählt nur dann als neu, wenn in den letzten {{fact insights.efficiencyNewClaimDays}} Tagen eine Aktivität auf dem Abschnitt gelandet ist und dieselbe Veränderung {{fact insights.efficiencyNewClaimDays}} Tage zuvor noch nicht da war. Herzfrequenztrends werden nach der Stärke ihrer Belege geordnet, in welche Richtung sie auch zeigen.
-- Herzfrequenzvariabilität: über die letzten {{fact insights.asked.hrvWindowDays}} Tage gelesen, und sie sagt immer etwas, auch dass es keine klare Veränderung gibt.
+- Herzfrequenztrend: braucht eine Veränderung von mehr als dem {{fact insights.efficiencyMargins}}-Fachen ihres 95-Prozent-Intervalls, mehr als {{fact insights.efficiencyChangePercent}} Prozent deiner mittleren Herzfrequenz und gerundet mindestens {{fact insights.efficiencyMinHrChangeBpm}} bpm. Er zählt nur dann als neu, wenn in den letzten {{fact insights.efficiencyNewClaimDays}} Tagen eine Aktivität auf dem Abschnitt gelandet ist und dieselbe Veränderung {{fact insights.efficiencyNewClaimDays}} Tage zuvor noch nicht da war. Herzfrequenztrends werden nach der Stärke ihrer Belege geordnet, in welche Richtung sie auch zeigen.
+- Herzfrequenzvariabilität: über die letzten {{fact insights.hrvWindowDays}} Tage gelesen, und sie sagt immer etwas, auch dass es keine klare Veränderung gibt.
 - Kraft: ein Monat mit mindestens {{fact insights.strengthMinSets}} gewichteten Sätzen. [Kraftwerte](../strength-figures/) sagt, wie eine Ausgewogenheit oder eine Progression gelesen wird.
 
 Das Blatt jeder Karte hat **{{label insights.howCalculated}}**, das die Methode hinter dieser Karte nennt.

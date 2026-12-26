@@ -363,7 +363,7 @@ struct RunEnd {
 impl Drop for RunEnd {
     fn drop(&mut self) {
         if let Some(on_end) = self.on_end.take() {
-            on_end(self.end, self.tally);
+            on_end(self.end, std::mem::take(&mut self.tally));
         }
     }
 }
@@ -1064,6 +1064,9 @@ fn start_fetch_and_store_run_ending(
             landed: success_count,
             failed: failed_ids.len() as u32,
             owed: owed_ids.len() as u32,
+            landed_ids: synced_ids.clone(),
+            failed_ids: failed_ids.clone(),
+            owed_ids: owed_ids.clone(),
         };
 
         // File the result under this run, so only the caller that started it

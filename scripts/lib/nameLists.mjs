@@ -17,7 +17,8 @@ const PUSH_RS = `${RUST}/push`;
 const TILE_ANDROID = 'modules/veloqrs/android/src/main/java/com/veloq';
 const LIVE_ACTIVITY = 'widget/ios/VeloqWidget/RecordingActivityAttributes.swift';
 const HEALTH_IOS = 'modules/veloq-health/ios';
-const WIDGET_RS = `${RUST}/widget_snapshot.rs`;
+const WIDGET_RS = `${RUST}/widget_snapshot/types.rs`;
+const WIDGET_SUMMARY_RS = `${RUST}/widget_snapshot/summary.rs`;
 const IMPACT_SWIFT = 'widget/ios/VeloqWidget/WidgetSnapshotModel.swift';
 const WIDGET_KOTLIN = 'widget/android/java/WidgetSnapshot.kt';
 
@@ -792,8 +793,11 @@ export function nameListSets(root) {
         return [...body.matchAll(/^\s*case (\w+)/gm)].map((m) => m[1]);
       },
       b: () => {
-        const rust = read(WIDGET_RS);
-        const body = /const SUMMARY_METRIC_IDS: \[&str; \d+\] = \[([^\]]*)\]/.exec(rust)?.[1] ?? '';
+        const rust = read(WIDGET_SUMMARY_RS);
+        const body =
+          /(?:pub\(super\) )?const SUMMARY_METRIC_IDS: \[&str; \d+\] = \[([^\]]*)\]/.exec(
+            rust
+          )?.[1] ?? '';
         return [...body.matchAll(/"(\w+)"/g)].map((m) => m[1]);
       },
     },

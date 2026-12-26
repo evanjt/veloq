@@ -19,6 +19,7 @@ export {
   rememberStoredActivityCount,
   forgetStoredActivityCount,
   readStoredActivityCountMirror,
+  readHoldsAthleteDataMirror,
   rememberLibraryId,
   forgetLibraryIdMirror,
   forgetIntervalsLibraryMirror,

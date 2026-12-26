@@ -262,7 +262,10 @@ mod tests {
         assert!(body.starts_with("New section found: Quarry Lane"), "{body}");
         assert_eq!(outcome, PushRunOutcome::Owed.as_str());
         let owed = super::super::recorded_entry("a0").expect("the owed update");
-        assert!(owed.replace, "an update of a confirmed entry is a replacement");
+        assert!(
+            owed.replace,
+            "an update of a confirmed entry is a replacement"
+        );
         assert_eq!(owed.kind, "newSection", "it names its own channel");
         let held = crate::persistence::with_persistent_engine(|engine| {
             engine.last_posted_push("a0").expect("read")

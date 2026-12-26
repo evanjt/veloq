@@ -89,6 +89,7 @@ pub(crate) const INTERNAL_SETTINGS: &[(&str, SettingClass)] = &[
     // downloads held, and only a yes lifts it.
     (crate::net::stream_backfill::STREAM_HOLD_KEY, Library),
     (crate::net::original_backfill::ORIGINALS_HOLD_KEY, Library),
+    (crate::net::garmin::pull::PULL_HOLD_KEY, Library),
     (
         crate::net::import::rebuild::rederive::REDERIVE_HOLD_KEY,
         Library,
@@ -136,6 +137,8 @@ pub(crate) const INTERNAL_SETTING_PREFIXES: &[(&str, SettingClass)] = &[
     (crate::net::garmin_swap::CHECK_KEY_PREFIX, Library),
     // The pace fit's per-sport state lists the days served for the rides held.
     (super::fitness::curves_local::PACE_FIT_STATE_PREFIX, Library),
+    // When each athlete's whole intervals.icu list was last read.
+    (super::activity::CENSUS_CHECKED_AT_PREFIX, Library),
     // Where the activity window starts, per athlete id.
     (super::activity::ACTIVITY_WINDOW_KEY_PREFIX, Athlete),
 ];

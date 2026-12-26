@@ -139,6 +139,16 @@ pub struct FfiActivityDetailData {
     pub power_zone_seconds: f64,
     /// Section changes whose ledger rows name this activity, newest first.
     pub ledger_changes: Vec<crate::persistence::sections::history::ActivityLedgerChange>,
+    /// Route changes whose history rows name this activity, newest first. The
+    /// quiet rows and each route's baseline are left out.
+    pub route_changes: Vec<crate::FfiActivityRouteChange>,
+    /// Whether detection has changed a section of this activity: `Pending`
+    /// until detection has processed it, then `Changed` when a change names
+    /// it and `Unchanged` when none does.
+    pub change_state: FfiActivityChangeState,
+    /// The sections `ledger_changes` names, each counted once.
+    /// Unit: count.
+    pub changed_section_count: u32,
     /// The intervals.icu id a web link may name. None for a demo row and for
     /// a recording no server has named, which have no page there.
     pub intervals_id: Option<String>,
@@ -216,10 +226,12 @@ pub struct FfiActivityDetailData {
     /// the source it was read from, so the page can name it beside the source
     /// of the rest. A series the ride's own source gave is not listed.
     pub filled_series: Vec<FfiFilledSeries>,
+    /// The "Where it is" row's line, cut from the same read as its sheet.
+    pub places_summary: crate::persistence::screens::places::FfiPlacesSummary,
 }
 
 /// One series of a ride that a second recording filled.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiFilledSeries {
     /// The stream kind: `heartrate`, `watts`, `cadence` and so on.
@@ -227,7 +239,8 @@ pub struct FfiFilledSeries {
     /// The source that recorded it.
     pub source: crate::persistence::library_sources::FfiSourceKind,
     /// The seconds the recording was shifted to line up with the ride.
-    pub lag_secs: i64,
+    /// Unit: second.
+    pub lag_secs: f64,
 }
 
 /// One part of a ride and the source that gave it.
@@ -398,6 +411,18 @@ pub enum FfiCadenceUnit {
     StepsPerMinute,
     /// Strokes a minute, as stored.
     StrokesPerMinute,
+}
+
+/// Whether detection has changed a section of an activity.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiActivityChangeState {
+    /// Detection has not processed the activity yet, so "nothing changed" is not known.
+    Pending,
+    /// Detection processed it and no change names it.
+    Unchanged,
+    /// At least one section change names it.
+    Changed,
 }
 
 /// Where an activity's max HR came from.

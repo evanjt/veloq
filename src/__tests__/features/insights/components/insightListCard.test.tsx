@@ -18,11 +18,11 @@ import { StyleSheet } from 'react-native';
 import { fireEvent, render, within } from '@testing-library/react-native';
 
 import { InsightListCard } from '@/features/insights/components/InsightListCard';
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
 import { sectionTrendCard as wordedTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import type { Insight, SectionTrendData, TFunc } from '@/features/insights/types';
 import { navigateTo } from '@/shared/app/navigation';
 import { layout } from '@/theme';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysWithValues());
@@ -76,7 +76,7 @@ function sectionTrendCard(): Insight {
 function hrvCard(): Insight {
   const start = NOW / 1000 - 12 * DAY;
   const readings = [48, 50, 49, 51, 52, 50, 53, 54, 52, 55, 56, 57];
-  const [card] = generateHrvTrendInsight(
+  const [card] = hrvCards(
     {
       label: 'trendingUp',
       avg: 52,

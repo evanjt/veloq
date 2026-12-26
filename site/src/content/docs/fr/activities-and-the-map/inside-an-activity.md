@@ -3,7 +3,7 @@ title: Dans une activité
 description: La carte derrière la feuille, ses onglets, les cartes de statistiques, et d'où vient chaque chiffre.
 sidebar:
   order: 4
-translatedFrom: 3637ffc9f669c81df6276606984e3c3570a0ea15
+translatedFrom: 07b8343571ac2826c4b171c13dbf20924cb44351
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -19,10 +19,14 @@ claims:
     proof: src/features/activity/components/stats/useActivityStats.ts
   - says: The sections tab marks a section on the map on the first tap and opens it on the second.
     proof: src/features/activity/components/ActivitySectionsSection.tsx
-  - says: A line at the foot names the source when it is not intervals.icu.
-    proof: src/features/activity/components/ActivityProvenance.tsx
+  - says: A Where it is row at the foot of the first tab names the places that hold the activity, or the one that needs a look, and opens a list of every place with its status, what it gave and what can be done there.
+    proof: src/features/activity/components/ActivityPlaces.tsx
+  - says: intervals.icu reads as checked on the day its whole list last named the activity, uploaded on the day it read an upload back, and no longer there from the day the activity left its list.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#activity_places
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
+  - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
 Touche une carte dans le fil et l'activité s'ouvre.
@@ -57,8 +61,8 @@ Le style, la 3D ou la caméra avec lesquels tu quittes une activité sont conser
 - **{{label activityDetail.tabs.charts}}** est toujours là. Voir [lire les graphiques](../reading-the-charts/).
 - **Exercises** est le premier onglet d'une séance de musculation.
 - **Lengths** est pour une séance de natation en bassin : un tableau par nage et chaque longueur.
-- **{{label activityDetail.tabs.route}}** compare cette activité à tes autres sur le même itinéraire, ou dit qu'il n'y a pas encore de correspondance.
-- **{{label activityDetail.tabs.sections}}** a une carte pour chaque section que l'activité traverse, chacune avec un petit graphique de tes temps. La ligne du haut compte les records, plus rapides et plus lents. Touche une carte une fois pour la repérer sur la carte et une seconde fois pour l'ouvrir. Écarte-en une d'un geste pour la retirer de cette activité, avec la possibilité d'annuler.
+- **{{label activityDetail.tabs.route}}** compare cette activité à tes autres sur le même itinéraire, ou dit qu'il n'y a pas encore de correspondance. En dessous, **{{label routeHistory.changesTitle}}** liste chaque changement d'un itinéraire qui nomme cette activité, comme rejoindre un itinéraire ou le déplacement de l'itinéraire dont elle a été tracée, avec la correspondance au moment où elle l'a rejoint. Un itinéraire fusionné depuis garde la liste de ses changements. Touche-en un pour l'ouvrir dans l'historique de cet itinéraire.
+- **{{label activityDetail.tabs.sections}}** a une carte pour chaque section que l'activité traverse, chacune avec un petit graphique de tes temps. La ligne du haut compte les records, plus rapides et plus lents, puis dit combien de sections ont changé, qu'aucune n'a changé, ou que la vérification est en cours. Touche une carte une fois pour la repérer sur la carte et une seconde fois pour l'ouvrir. Écarte-en une d'un geste pour la retirer de cette activité, avec la possibilité d'annuler. Quand la ligne d'une section a été retracée ou que son record a bougé autour de cette activité, sa carte le dit en une ligne sous le graphique. Touche la ligne pour ouvrir l'historique de cette section à cet endroit. Sous les cartes, **{{label sectionHistory.changesTitle}}** garde les changements sans carte au-dessus, comme une section qui a disparu depuis, avec la raison et le record. Elle dit où se trouvait l'activité autour du changement, jamais qu'elle l'a causé.
 
 Les onglets itinéraire et sections apparaissent pour les activités avec GPS, et seulement si la correspondance d'itinéraires est activée. Voir [itinéraires et sections](../../routes-and-sections/).
 
@@ -76,9 +80,27 @@ Quelques-unes indiquent leur provenance :
 
 - **Needs intervals.icu** prend la place de la récupération cardiaque, de la tension ou de la météo, pour une activité qu'intervals.icu n'a pas fournie.
 - **New ground** est la part des carrés de carte que tu as touchés et qu'aucune activité précédente n'avait touchés. Voir [terrains nouveaux](../../maps-and-charts/advanced/new-ground/).
+- **{{label activity.stats.conditions}}** donne la température de la météo qu'intervals.icu a pour l'activité, et la carte nomme intervals.icu. Une mesure du capteur est celle de ton appareil, et la carte la nomme **{{label activity.stats.deviceSensor}}**.
 
-## D'où elle vient
+## Où elle se trouve
 
-Une ligne en bas dit d'où vient l'activité quand ce n'est pas intervals.icu : enregistrée sur ce téléphone, importée depuis un fichier, depuis Health Connect ou Apple Health, ou complétée à partir de ton fichier Garmin.
+En bas du premier onglet, sous les graphiques ou les exercices d'une séance de musculation, il y a une ligne : **{{label activity.places.title}}**. Elle nomme **{{label activity.places.thisPhone}}** et chaque service qui détient l'activité, ou la seule chose qui mérite un coup d'œil, comme **{{label activity.places.status.notUploaded}}**. Touche-la pour toute l'histoire.
+
+La liste a une ligne par endroit, et chaque endroit n'affirme que ce que Veloq a vu :
+
+- **{{label activity.places.onThisPhone}}**, c'est ta bibliothèque. Elle dit quand le fichier d'origine est conservé, et quand Veloq a enregistré l'activité lui-même.
+- **intervals.icu** est vérifié le jour où sa liste complète a nommé l'activité pour la dernière fois, envoyé le jour où il a relu un envoi, ou plus là depuis le jour où Veloq a remarqué qu'elle a quitté la liste. Une copie sous un autre compte ne dit rien du présent.
+- **Garmin** est lu le jour où Veloq l'a lu. Une activité qu'intervals.icu a reçue de Garmin dit qu'elle vient de Garmin, ce qui n'est pas la même chose qu'être dans Garmin aujourd'hui.
+- **Health Connect**, **Apple Health** et **{{label activity.places.files}}** disent quand ils ont été lus.
+
+Sous chaque endroit figure ce qu'il a apporté, comme la carte, les graphiques, les tours ou les séries. Un endroit qui n'a rien apporté n'est crédité de rien, donc la fréquence cardiaque n'est nommée que si une source a été enregistrée pour elle.
+
+Depuis la liste, tu peux ouvrir l'activité sur intervals.icu, envoyer ou renvoyer un enregistrement fait par Veloq, connecter Garmin, ou dissocier une séance de musculation.
 
 Si une partie d'une activité n'a pas pu être lue, un avis dit laquelle, le tracé ou les flux.
+
+## Une activité que tu ne peux pas ouvrir
+
+Une activité supprimée ouvre une page avec son nom, son sport, son jour et sa distance, et le jour où elle a disparu. Elle en donne la raison quand elle la connaît : elle a quitté intervals.icu, elle a été supprimée dans le magasin de santé d'où elle venait, ou tu l'as retirée dans Veloq. Il n'y a pas de nouvel essai, car il ne reste rien à télécharger.
+
+Si les détails enregistrés d'une activité sont endommagés et qu'il ne reste aucune copie pour les reconstruire, la page le dit, avec le jour où Veloq l'a constaté. Veloq essaie d'abord ses copies, donc tu ne vois cela qu'une fois qu'elles sont épuisées.

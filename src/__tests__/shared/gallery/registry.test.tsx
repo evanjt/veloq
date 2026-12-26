@@ -1,4 +1,4 @@
-import { render } from '@testing-library/react-native';
+import { fireEvent, render } from '@testing-library/react-native';
 import '@/composition/gallery';
 import { findVariant, GALLERY_ENTRIES, galleryEnabled } from '@/shared/gallery/registry';
 import committedCatalogue from '../../../../scripts/lib/galleryCatalogue.json';
@@ -69,6 +69,9 @@ const STATES: Record<string, { job: string; label: string }> = {
   done: { job: 'cutover', label: 'backgroundJobs.row.done' },
 };
 
+// Jobs that rest sit under All jobs, which starts folded.
+const RESTING = new Set(['paused', 'done']);
+
 const KEBAB = /^[a-z0-9-]+$/;
 
 const ROOT = path.resolve(__dirname, '../../../..');
@@ -89,6 +92,7 @@ describe('backgroundJobsGallery', () => {
       const found = findVariant('background-jobs-list', name);
       expect(found).toBeDefined();
       const tree = render(found!.entry.render(found!.variant.props));
+      if (RESTING.has(name)) fireEvent.press(tree.getByTestId('background-jobs-all'));
       expect(tree.getByTestId(`background-job-${job}`)).toBeTruthy();
       expect(tree.getAllByText(label).length).toBeGreaterThan(0);
       tree.unmount();

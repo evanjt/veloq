@@ -118,6 +118,23 @@ describe('SectionHistoryPanel', () => {
     expect(getAllByText('sectionHistory.prMoved:10:00,9:40')).toHaveLength(1);
   });
 
+  it('marks the entry the panel was opened for and hands its row to the scroll', async () => {
+    const onScrollToEntry = jest.fn();
+    const { getByTestId } = await renderPanel({ focusEventId: 3, onScrollToEntry });
+    expect(getByTestId('section-history-event-pr_rebased').props.accessibilityState).toEqual({
+      selected: true,
+    });
+    expect(getByTestId('section-history-event-recut').props.accessibilityState).toBeUndefined();
+    expect(onScrollToEntry).toHaveBeenCalledTimes(1);
+  });
+
+  it('marks nothing when the entry is gone', async () => {
+    const onScrollToEntry = jest.fn();
+    const { getByTestId } = await renderPanel({ focusEventId: 99, onScrollToEntry });
+    expect(getByTestId('section-history-event-recut').props.accessibilityState).toBeUndefined();
+    expect(onScrollToEntry).not.toHaveBeenCalled();
+  });
+
   it('reverts a stored version and shows it on the map', async () => {
     const { getByTestId, queryByTestId, props } = await renderPanel();
     expect(queryByTestId('section-version-2-revert')).toBeNull();
@@ -230,6 +247,74 @@ describe('one headline and one reason per change', () => {
     } finally {
       mockMetric = true;
     }
+  });
+
+  it('counts a new section by the activities the engine says follow it', async () => {
+    const { getByText } = await renderPanel({
+      history: [
+        {
+          id: 25,
+          at: '2026-10-12 00:00:00',
+          kind: 'formed',
+          details: details({ around: ['r1'], memberCount: 14 }),
+          geometryVersion: 1,
+        },
+      ],
+    });
+    expect(getByText('sectionHistory.headline_formed:14')).toBeTruthy();
+  });
+
+  it('dates each stored version and states its length', async () => {
+    const { getByTestId } = await renderPanel({
+      versions: [
+        {
+          version: 2,
+          createdAt: '2026-09-12 06:00:00',
+          milestone: false,
+          pinned: false,
+          lengthMetres: 1480,
+          eventKind: 'recut',
+        },
+        { version: 1, createdAt: '2026-08-01 06:00:00', milestone: true, pinned: false },
+      ],
+    });
+    const facts = getByTestId('section-version-2-facts');
+    expect(facts).toHaveTextContent(/12 Sept? 2026/);
+    expect(facts).toHaveTextContent(/1\.5 km/);
+    expect(facts).toHaveTextContent(/sectionHistory\.kind_recut/);
+    expect(getByTestId('section-version-1-facts')).toHaveTextContent(/1 Aug 2026/);
+  });
+
+  it('shows a moved line before and after, the one line left, or nothing', async () => {
+    const onShowPair = jest.fn();
+    const { getByTestId, getByText, queryByTestId, props } = await renderPanel({
+      onShowPair,
+      history: [
+        summaryEvent(31, 'recut', {
+          moved: 'side',
+          offsetMetres: 28,
+          passesNewLine: 12,
+          passesOldLine: 8,
+          versionBefore: 3,
+          versionAfter: 4,
+        }),
+        summaryEvent(32, 'recut', {
+          moved: 'end',
+          lengthBefore: 900,
+          lengthAfter: 1000,
+          versionAfter: 2,
+        }),
+        summaryEvent(33, 'recut', { moved: 'end', lengthBefore: 900, lengthAfter: 1000 }),
+      ],
+    });
+    expect(getByText('sectionHistory.headline_side:28 m')).toBeTruthy();
+    expect(getByText('sectionHistory.passesNewLine:12,20')).toBeTruthy();
+    await fireEvent.press(getByTestId('section-history-pair-31'));
+    expect(onShowPair).toHaveBeenCalledWith(3, 4);
+    await fireEvent.press(getByTestId('section-history-line-32'));
+    expect(props.onShowVersion).toHaveBeenCalledWith(2);
+    expect(queryByTestId('section-history-pair-33')).toBeNull();
+    expect(queryByTestId('section-history-line-33')).toBeNull();
   });
 
   it('expands the rides past three in place when the count is pressed', async () => {

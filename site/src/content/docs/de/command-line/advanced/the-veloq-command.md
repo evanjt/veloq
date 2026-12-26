@@ -3,7 +3,7 @@ title: Der Befehl veloq
 description: Alle Unterbefehle von veloq, die gemeinsamen Flags, wie er für Skripte ausgibt, seine Exit-Codes und wo er seine Verknüpfung ablegt.
 sidebar:
   order: 1
-translatedFrom: 007f13f1e6c8c4fcf2dd30160d996d8ea027fba3
+translatedFrom: f3053c897d4650db8c7d99219f2525fde770cd3c
 claims:
   - says: Pairing again replaces the pairing, so a state file holds one phone.
     proof: modules/veloqrs/rust/veloq-link-client/src/saved.rs
@@ -76,7 +76,7 @@ Die Verknüpfung wird in einer Datei abgelegt, ein Telefon pro Datei. Erneutes V
 
 ## Exportieren
 
-`veloq export` schreibt `fit`, `gpx`, `table` oder `decrypted`, passend zu FIT-Dateien, GPX-Dateien, Aktivitätstabelle und Offenes Archiv der Connect-Seite. Eine versiegelte Form gibt es nicht, die die Seite und Python haben. `--since` und `--until` nehmen einen Tag als `YYYY-MM-DD` in der Zeitzone dieses Computers oder Unix-Sekunden, und `--sports` nimmt Sportfamilien aus Ride, Winter, Run, Water, Foot, Strength und Other.
+`veloq export` schreibt `fit`, `gpx`, `table` oder `decrypted`, passend zu FIT-Dateien, GPX-Dateien, Aktivitätstabelle und Offenes Archiv der Connect-Seite. Eine versiegelte Form gibt es nicht, die die Seite und Python haben. `--since` und `--until` nehmen einen Tag als `YYYY-MM-DD`, gelesen als die Uhrzeit vor Ort, zu der die Aktivität aufgezeichnet wurde, und nicht in die Zeitzone dieses Computers verschoben, oder Sekunden auf derselben Uhr, und `--sports` nimmt Sportfamilien aus Ride, Winter, Run, Water, Foot, Strength und Other.
 
 ## Ausgabe und Exit-Codes
 

@@ -362,6 +362,10 @@ struct Listed {
     /// original.
     #[serde(default)]
     kinds: Vec<String>,
+    /// The source each file beside the original was kept from, by its entry name.
+    /// An archive written before these were listed names none.
+    #[serde(default, rename = "extraSources")]
+    extra_sources: std::collections::HashMap<String, String>,
 }
 
 fn read_entry<R: std::io::Read + std::io::Seek>(
@@ -422,6 +426,7 @@ fn extra_entries<R: std::io::Read + std::io::Seek>(
     archive: &mut zip::ZipArchive<R>,
     base: &str,
     kinds: &[String],
+    sources: &std::collections::HashMap<String, String>,
 ) -> Vec<RideEntry> {
     kinds
         .iter()
@@ -433,7 +438,7 @@ fn extra_entries<R: std::io::Read + std::io::Seek>(
             Some(RideEntry {
                 kind,
                 bytes,
-                source: None,
+                source: sources.get(name).cloned(),
             })
         })
         .collect()
@@ -479,7 +484,12 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
                 }
                 // The files beside it are read whatever the original's format is, from the
                 // names the listing gives, so no number is missed for a gap before it.
-                entries.extend(extra_entries(archive, &base, &ride.kinds));
+                entries.extend(extra_entries(
+                    archive,
+                    &base,
+                    &ride.kinds,
+                    &ride.extra_sources,
+                ));
                 let packed = PackRide {
                     key: ride.key,
                     source: if ride.source.is_empty() {
@@ -535,7 +545,7 @@ fn import_decrypted<R: std::io::Read + std::io::Seek>(
         .collect();
     let (tables, unreadable) = table_files(archive, &library);
     done.refused += unreadable;
-    placed(conn, stop, || place_library_rows(conn, &tables))?;
+    placed(conn, stop, || place_library_rows(conn, &tables, None))?;
     Ok(done)
 }
 
@@ -709,7 +719,7 @@ fn import_encrypted<R: std::io::Read + std::io::Seek>(
             done.refused += rides;
         }
     }
-    placed(conn, stop, || place_library_rows(conn, library_rows))?;
+    placed(conn, stop, || place_library_rows(conn, library_rows, None))?;
     Ok(done)
 }
 

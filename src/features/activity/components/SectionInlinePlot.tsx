@@ -50,8 +50,8 @@ import { RankRing } from '@/shared/charts/RankRing';
 import { seriesSummary, type SparklinePoint } from '@/shared/charts';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
 import { toActivityType } from '@/types';
-import { SectionSparkline } from '@/features/routes';
-import type { SectionEncounter } from 'veloqrs';
+import { changeCopy, SectionSparkline } from '@/features/routes';
+import type { ActivityLedgerChange, SectionEncounter } from 'veloqrs';
 import type { SectionEncounterGroup } from '@/features/activity/lib/groupSectionEncounters';
 import { rowIsUnchanged } from '@/shared/ui/rowMemo';
 import { NameText } from '@/shared/ui/NameText';
@@ -66,6 +66,7 @@ import {
   SECTION_KEY_SIZE,
   SECTION_PLOT_HEIGHT,
   SECTION_PLOT_WIDTH,
+  SECTION_CHANGE_LINE_HEIGHT,
   sectionRowHeight,
   sectionRowShowsRange,
   SECTION_ROW_PADDING,
@@ -107,6 +108,10 @@ interface SectionInlinePlotProps {
   swipeableRefs: React.MutableRefObject<Map<string, SwipeableMethods | null>>;
   /** The hold-to-scrub, attached to the plot so the rest of the card scrolls and swipes. */
   scrubHandlers?: SectionScrubHandlers | undefined;
+  /** The section's newest change that names this activity. Its headline draws under the plot. */
+  change?: ActivityLedgerChange | undefined;
+  /** Opens the history entry of `change`. */
+  onOpenChange?: ((change: ActivityLedgerChange) => void) | undefined;
 }
 
 /** Pace for foot and water sports, elapsed time otherwise, as the section charts do. */
@@ -179,7 +184,8 @@ function sectionCardAccessibilityLabel(
   sportType: string | undefined,
   isMetric: boolean,
   t: TFunction,
-  sparklines: readonly (SectionSparklineData | undefined)[] = []
+  sparklines: readonly (SectionSparklineData | undefined)[] = [],
+  changeHeadline: string | null = null
 ): string {
   const directions = group.encounters.map((encounter, i) => {
     const isReverse = encounter.direction === 'reverse';
@@ -196,12 +202,14 @@ function sectionCardAccessibilityLabel(
       bestTimeText(encounter, sportType, isMetric, t),
       encounter.lapTime > 0 && formatLap(encounter, sportType, isMetric),
       !encounter.isComplete && !isPartialDirection && t('sections.partial'),
-      encounter.isComplete && encounter.isPr && t('a11y.personalRecord'),
+      encounter.isComplete &&
+        encounter.isPr &&
+        t(encounter.isRecentPr ? 'a11y.newPersonalRecord' : 'a11y.personalRecord'),
       place && t(place),
       sparklines[i]?.summary
     );
   });
-  return composeAccessibilityLabel(group.sectionName, ...directions);
+  return composeAccessibilityLabel(group.sectionName, ...directions, changeHeadline);
 }
 
 /** One direction's sparkline: its points, this activity's place among them, and what it speaks. */
@@ -346,8 +354,25 @@ export const SectionInlinePlot = memo(
     actionsFor,
     swipeableRefs,
     scrubHandlers,
+    change,
+    onOpenChange,
   }: SectionInlinePlotProps) {
     const { t } = useTranslation();
+
+    const changeHeadline = useMemo(
+      () =>
+        change
+          ? changeCopy(
+              t,
+              { kind: change.kind, summary: change.summary, relation: change.relation },
+              isMetric
+            ).headline
+          : null,
+      [change, isMetric, t]
+    );
+    const handleOpenChange = useCallback(() => {
+      if (change) onOpenChange?.(change);
+    }, [change, onOpenChange]);
 
     const handlePress = useCallback(() => {
       onPress?.(group.sectionId);
@@ -424,7 +449,13 @@ export const SectionInlinePlot = memo(
           <PressTarget
             style={[
               styles.row,
-              { minHeight: sectionRowHeight({ directions: group.encounters.length, fontScale }) },
+              {
+                minHeight: sectionRowHeight({
+                  directions: group.encounters.length,
+                  fontScale,
+                  hasChange: changeHeadline != null,
+                }),
+              },
               isHighlighted && markedRowStyle,
             ]}
             accessibilityRole="button"
@@ -434,7 +465,8 @@ export const SectionInlinePlot = memo(
               sportType,
               isMetric,
               t,
-              sparklines
+              sparklines,
+              changeHeadline
             )}
             {...accessibleActions(cardActions)}
             {...scrubRowPressProps}
@@ -551,8 +583,10 @@ export const SectionInlinePlot = memo(
                       <GoldTrophy
                         testID={`section-inline-trophy-${suffix}`}
                         size={iconSize.xs}
-                        shine={false}
-                        label={t('a11y.personalRecord')}
+                        shine={encounter.isRecentPr}
+                        label={t(
+                          encounter.isRecentPr ? 'a11y.newPersonalRecord' : 'a11y.personalRecord'
+                        )}
                       />
                     ) : null}
                     {encounter.isComplete && (encounter.rank === 2 || encounter.rank === 3) ? (
@@ -586,6 +620,22 @@ export const SectionInlinePlot = memo(
                 </View>
               );
             })}
+            {changeHeadline != null ? (
+              <View importantForAccessibility="no-hide-descendants" accessibilityElementsHidden>
+                <Row
+                  testID={`section-inline-change-${index}`}
+                  onPress={handleOpenChange}
+                  behaviour="navigate"
+                  inset="none"
+                  drawnHeight={SECTION_CHANGE_LINE_HEIGHT}
+                  accessibilityLabel={changeHeadline}
+                >
+                  <Txt role="caption" tone="secondary" numberOfLines={1} style={styles.changeLine}>
+                    {changeHeadline}
+                  </Txt>
+                </Row>
+              </View>
+            ) : null}
           </PressTarget>
         </Swipeable>
         <Divider />
@@ -606,6 +656,8 @@ export const SectionInlinePlot = memo(
           prev.renderRightActions,
           prev.actionsFor,
           prev.scrubHandlers,
+          prev.change,
+          prev.onOpenChange,
         ],
       },
       {
@@ -620,6 +672,8 @@ export const SectionInlinePlot = memo(
           next.renderRightActions,
           next.actionsFor,
           next.scrubHandlers,
+          next.change,
+          next.onOpenChange,
         ],
       }
     )
@@ -687,6 +741,10 @@ const styles = StyleSheet.create({
   },
   textLight: {
     color: darkColors.textPrimary,
+  },
+  changeLine: {
+    paddingLeft: DIRECTION_LABEL_WIDTH,
+    paddingTop: spacing.xxs,
   },
   pace: {
     ...PACE_TYPE,

@@ -59,7 +59,7 @@ export interface PlatformWellnessRead {
   /** The watermark held before the read; none when absent. */
   watermark?: string;
   /** The figure types the read covered; the engine clears none when empty. */
-  scopeKinds?: PlatformWellnessKind[];
+  scopeKinds: PlatformWellnessKind[];
   /** The first day the read can see when it reads whole; the beginning when absent. */
   scopeEarliest?: string;
   today: string;
@@ -78,7 +78,7 @@ export type PlatformWellnessKind = 'hrv' | 'restingHr' | 'weight' | 'sleep' | 's
 interface PlatformWellnessScope {
   kinds: readonly PlatformWellnessKind[];
   /** The first day the read can see when it reads whole; the beginning when absent. */
-  earliest?: string;
+  earliest?: string | undefined;
 }
 
 export interface PlatformWellnessEngine {
@@ -173,7 +173,7 @@ export async function syncPlatformWellness(
       today,
       ...(sinceDate === null ? {} : { sinceDate }),
       ...(watermark === null ? {} : { watermark }),
-      ...(scoped ? { scopeKinds: [...scope.kinds] } : {}),
+      scopeKinds: scoped ? [...scope.kinds] : [],
       ...(scope?.earliest ? { scopeEarliest: scope.earliest } : {}),
     });
     if (stored.watermark !== undefined) await store.save(stored.watermark);

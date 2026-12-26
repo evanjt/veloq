@@ -56,7 +56,8 @@ import {
   styles,
 } from '@/features/recording';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
-import { useSensorIssue } from '@/features/sensors';
+import { useSensorIssue, useSensorStore } from '@/features/sensors';
+import { useSuppliedMetrics } from '../hooks/useSuppliedMetrics';
 import { spacing, themePalette } from '@/theme';
 import type { ActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
@@ -214,9 +215,17 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
     location: currentLocation,
     enabled: mode === 'gps',
   });
+  // The default tiles are fixed when the recording starts, so a sensor that
+  // connects mid-ride moves none of them.
+  const pairedSupplied = useSuppliedMetrics();
+  const sensorsLoaded = useSensorStore((s) => s.isLoaded);
+  const [supplied, setSupplied] = useState(pairedSupplied);
+  if ((status === 'idle' || !sensorsLoaded) && supplied !== pairedSupplied) {
+    setSupplied(pairedSupplied);
+  }
   const effectiveFields = useMemo(
-    () => fieldsForMode(dataFields, mode, currentActivityType),
-    [dataFields, mode, currentActivityType]
+    () => fieldsForMode(dataFields, mode, currentActivityType, supplied),
+    [dataFields, mode, currentActivityType, supplied]
   );
   const mapCollapsed = mapCollapsedByMode[mode] ?? false;
   const toggleMapCollapsed = useCallback(
@@ -240,9 +249,10 @@ function RecordingContent({ activityType }: { activityType: ActivityType }) {
       const result = await openSheet('sheets/field-picker', {
         selectedField: effectiveFields[index] ?? null,
       });
-      if (result.kind === 'selected') setSlotField(mode, index, result.value, currentActivityType);
+      if (result.kind === 'selected')
+        setSlotField(mode, index, result.value, currentActivityType, supplied);
     },
-    [openSheet, effectiveFields, mode, currentActivityType, setSlotField]
+    [openSheet, effectiveFields, mode, currentActivityType, setSlotField, supplied]
   );
 
   const openTypePicker = useCallback(async () => {

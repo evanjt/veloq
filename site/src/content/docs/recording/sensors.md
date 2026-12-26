@@ -26,7 +26,7 @@ Open **{{label navigation.settings}}**, then **{{label sensors.title}}** under *
 
 {{walk settings-sensors}}
 
-Wake the sensor first: wear the strap, or turn the cranks. Then tap **{{label sensors.scan}}**, and **{{label sensors.pair}}** beside yours. Paired sensors reconnect on their own when you start a recording. You can also tap an empty sensor tile on the recording screen, or the sensor chip on the record screen.
+Wake the sensor first: wear the strap, or turn the cranks. Then tap **{{label sensors.scan}}**, and **{{label sensors.pair}}** beside yours. Paired sensors reconnect on their own when you start a recording. A heart rate, power or cadence tile only shows by default once a sensor that supplies it is paired, and it comes back at the next start after you pair one. You can also tap the sensor chip on the record screen.
 
 ## What it can read
 

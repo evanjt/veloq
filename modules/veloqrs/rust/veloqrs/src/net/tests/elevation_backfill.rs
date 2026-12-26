@@ -292,3 +292,51 @@ mod offline {
         assert_eq!(walk.unasked.len(), 2 * BATCH);
     }
 }
+
+/// What the planner says it does for `sql`, one line per step.
+fn plan_of(conn: &rusqlite::Connection, sql: &str, binds: &[i64]) -> Vec<String> {
+    conn.prepare(&format!("EXPLAIN QUERY PLAN {sql}"))
+        .unwrap()
+        .query_map(rusqlite::params_from_iter(binds), |r| r.get::<_, String>(3))
+        .unwrap()
+        .map(Result::unwrap)
+        .collect()
+}
+
+/// Scenario: the elevation queues look for the tracks owed work among stored
+/// tracks whose point bodies are large.
+///
+/// Expected behaviour: each queue finds its tracks from an index on the
+/// track's state columns, never by scanning `gps_tracks`, so the pages read do
+/// not grow with the size of the bodies.
+#[test]
+fn the_elevation_queues_find_their_tracks_without_scanning_bodies() {
+    let engine = PersistentEngine::in_memory().expect("engine");
+    let fetched = i64::from(crate::persistence::ELEVATION_STATE_FETCHED);
+    let corrected = i64::from(crate::persistence::ELEVATION_SOURCE_CORRECTED);
+    let queues = [
+        (
+            "source queue",
+            ELEVATION_SOURCE_QUEUE_SQL,
+            source_queue_params().to_vec(),
+        ),
+        (
+            "held elevation",
+            crate::persistence::activities::HELD_ELEVATION_SQL,
+            vec![fetched, corrected],
+        ),
+        ("backfill queue", ELEVATION_QUEUE_SQL, vec![fetched]),
+    ];
+    for (name, sql, binds) in queues {
+        let plan = plan_of(&engine.db, sql, &binds);
+        assert!(
+            plan.iter().all(|step| !step.starts_with("SCAN g")),
+            "{name} scans gps_tracks: {plan:?}"
+        );
+        assert!(
+            plan.iter()
+                .any(|step| step.contains("gps_tracks") && step.contains("INDEX")),
+            "{name} reads no index on gps_tracks: {plan:?}"
+        );
+    }
+}

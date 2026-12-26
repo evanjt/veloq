@@ -108,6 +108,10 @@ const ENGINE_ONLY_KEYS = new Map([
   ],
   ['__last_backup_failure', 'Engine backup diagnostic'],
   [
+    '__last_backup_failure_target',
+    'Engine backup diagnostic: the target each failure was recorded against',
+  ],
+  [
     '__last_auto_backup_attempt',
     'Engine backup state: when a run last failed for good on every destination, so the schedule waits',
   ],
@@ -116,6 +120,7 @@ const ENGINE_ONLY_KEYS = new Map([
     'Engine backup state: the object names each destination must still lose',
   ],
   ['__backup_owed_carriers', 'Engine backup state: the carriers still owed the last zip'],
+  ['__backup_owed_asked', 'Engine backup state: which owed carriers a Back up now asked for'],
   ['__backup_waiting_on_key', 'Engine backup state: runs are held until the recovery key is saved'],
   [
     '__backup_key_id',
@@ -135,9 +140,15 @@ const ENGINE_ONLY_KEYS = new Map([
   ['__last_backup_by_destination', 'Engine backup history, per destination'],
   ['__backup_folder', 'Engine-only backup folder grant, bound to this device'],
   ['__backup_folder_name', 'Engine-only backup folder grant, bound to this device'],
+  ['__backup_folder_on_phone', 'Engine-only backup folder grant, bound to this device'],
   ['__backup_folder_off', 'Engine-only device copy switch, bound to this device'],
+  [
+    '__backup_folder_on_phone',
+    'Engine-only judgement of where the held backup folder lives, bound to this device',
+  ],
   ['__backup_icloud_enabled', 'Engine-only backup preference: the iCloud destination switch'],
   ['__platform_record_answered', 'Engine library restore marker'],
+  ['__foreign_record_answered', 'Answer for another library’s sealed record on this phone'],
   [
     '__backup_icloud_notice_answered',
     'Engine-only backup state: the athlete answered the notice that backups left iCloud Drive',
@@ -285,6 +296,16 @@ for (const file of writers) {
           failures.push(`${rel}:${first.getText(source)} (unresolved key)`);
         } else {
           for (const property of first.properties) {
+            if (ts.isSpreadAssignment(property)) {
+              // A spread's keys are the property names of its type, across every union member.
+              const type = checker.getTypeAtLocation(property.expression);
+              for (const member of type.isUnion() ? type.types : [type]) {
+                for (const prop of member.getProperties()) {
+                  if (!covered.has(prop.name)) failures.push(`${rel}: ${prop.name}`);
+                }
+              }
+              continue;
+            }
             const key = property.name;
             if (key && ts.isComputedPropertyName(key)) check(key.expression);
             else if (key && covered.has(key.text)) continue;

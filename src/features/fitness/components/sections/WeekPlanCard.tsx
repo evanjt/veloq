@@ -5,12 +5,12 @@ import {
   fitness,
   strength,
   FfiWeekPlanCommand,
-  type FfiPlannedEvent,
+  type FfiWeekPlanActivity,
   type FfiWeekPlanChange,
+  type FfiWeekPlanEntry,
   type FfiWeekPlanLine,
 } from 'veloqrs';
 
-import type { DayActivity } from '@/features/activity/light';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { useSheetOpener } from '@/shared/app/sheetRequest';
@@ -20,7 +20,6 @@ import { engineErrorTag } from '@/shared/native/engineError';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import { addLocalDays, formatLocalDate, parseDay } from '@/shared/time/localDay';
-import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDate';
 import {
   Button,
   CardHeader,
@@ -34,24 +33,11 @@ import {
 import { showNotice } from '@/shared/ui/Notice';
 import { iconSize, layout, spacing } from '@/theme';
 
-import {
-  lineName,
-  sportName,
-  undoOf,
-  weekOf,
-  weekPlanView,
-  type WeekPlanEntry,
-} from '../../lib/weekPlanView';
+import { lineName, sportName, undoOf, weekOf } from '../../lib/weekPlanView';
 
 interface WeekPlanCardProps {
   /** The athlete's local day now, which names the week the card draws. */
   today: string;
-  /** The activities of the week, for the day each is on. */
-  activities: readonly DayActivity[];
-}
-
-function readEvents(monday: string, sunday: string): FfiPlannedEvent[] {
-  return fitness.getPlannedEvents(dayStartEpochSeconds(monday), dayEndEpochSeconds(sunday));
 }
 
 /**
@@ -60,12 +46,13 @@ function readEvents(monday: string, sunday: string): FfiPlannedEvent[] {
  * the lines as they were and as they are, and Undo puts the former back. Add, a line and Fill
  * each open a sheet that answers the commands to write.
  */
-export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
+export function WeekPlanCard({ today }: WeekPlanCardProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const [version, refresh] = useReducer((n: number) => n + 1, 0);
-  const { monday, sunday } = useMemo(() => weekOf(today), [today]);
-  const read = useEngineRead(['settings', 'calendar'], [monday, version]);
+  const { monday } = useMemo(() => weekOf(today), [today]);
+  // Activities are on the list because the first sync's arrive after the card is first drawn.
+  const read = useEngineRead(['settings', 'calendar', 'activities'], [monday, version]);
 
   // A source's planned workouts that sync in are announced by kind, which a read of
   // channels alone does not hear.
@@ -76,19 +63,7 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
       if (payloadKind(payload) === 'calendar') refresh();
     });
   }, []);
-  const view = useMemo(
-    () =>
-      read(() =>
-        weekPlanView(
-          fitness.getWeekPlan(monday),
-          readEvents(monday, sunday),
-          activities,
-          monday,
-          sunday
-        )
-      ),
-    [read, monday, sunday, activities]
-  );
+  const view = useMemo(() => read(() => fitness.getWeekPlanScreen(monday)), [read, monday]);
 
   const write = useCallback((command: FfiWeekPlanCommand): FfiWeekPlanChange => {
     const change = fitness.changeWeekPlan(command);
@@ -196,10 +171,13 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
     [refuse, t, undo, write]
   );
 
-  const empty = view.undated.length === 0 && view.days.length === 0;
+  const slots = (view?.slots ?? []).filter(
+    (slot) => slot.entries.length > 0 || slot.otherActivities.length > 0
+  );
+  const empty = slots.length === 0;
   const ink = textTone('secondary', isDark);
 
-  const renderLine = (line: FfiWeekPlanLine, recorded: DayActivity | undefined) => (
+  const renderLine = (line: FfiWeekPlanLine, recorded: FfiWeekPlanActivity | undefined) => (
     <View key={line.id}>
       <Stack row align="center" gap="sm" testID={`week-plan-line-${line.id}`}>
         <PressTarget
@@ -231,20 +209,23 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
     </View>
   );
 
-  const renderEntry = (entry: WeekPlanEntry) =>
-    entry.kind === 'source' ? (
-      <PressTarget
-        key={`source-${entry.key}`}
-        testID={`week-plan-source-${entry.key}`}
-        accessibilityRole="text"
-      >
-        <Txt role="bodyBold">{entry.event.name}</Txt>
-        <Txt role="caption" tone="secondary">
-          {t('weekPlan.source')}
-        </Txt>
-      </PressTarget>
+  const renderEntry = (entry: FfiWeekPlanEntry) =>
+    entry.line ? (
+      renderLine(entry.line, entry.activity)
     ) : (
-      renderLine(entry.line, entry.recorded)
+      <View key={`source-${entry.key}`}>
+        <PressTarget testID={`week-plan-source-${entry.key}`} accessibilityRole="text">
+          <Txt role="bodyBold">{entry.name}</Txt>
+          <Txt role="caption" tone="secondary">
+            {t('weekPlan.source')}
+          </Txt>
+        </PressTarget>
+        {entry.activity ? (
+          <Txt role="caption" tone="secondary" testID={`week-plan-recorded-${entry.activity.id}`}>
+            {entry.activity.name}
+          </Txt>
+        ) : null}
+      </View>
     );
 
   const actions = (
@@ -273,21 +254,16 @@ export function WeekPlanCard({ today, activities }: WeekPlanCardProps) {
         </Txt>
       ) : (
         <Stack gap="md" style={{ paddingTop: spacing.sm }}>
-          {view.undated.length > 0 ? (
-            <View testID="week-plan-undated">
+          {slots.map((slot) => (
+            <View
+              key={slot.day ?? 'any'}
+              testID={slot.day == null ? 'week-plan-undated' : `week-plan-day-${slot.day}`}
+            >
               <Txt role="captionBold" tone="secondary">
-                {t('weekPlan.anyDay')}
+                {slot.day == null ? t('weekPlan.anyDay') : formatShortDateWithWeekday(slot.day)}
               </Txt>
-              {view.undated.map(({ line, recorded }) => renderLine(line, recorded))}
-            </View>
-          ) : null}
-          {view.days.map((day) => (
-            <View key={day.day} testID={`week-plan-day-${day.day}`}>
-              <Txt role="captionBold" tone="secondary">
-                {formatShortDateWithWeekday(day.day)}
-              </Txt>
-              {day.entries.map(renderEntry)}
-              {day.activities.map((activity) => (
+              {slot.entries.map(renderEntry)}
+              {slot.otherActivities.map((activity) => (
                 <PressTarget
                   key={activity.id}
                   testID={`week-plan-activity-${activity.id}`}

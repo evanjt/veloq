@@ -43,9 +43,15 @@ pub fn heatmap_tile_bytes(z: u8, x: u32, y: u32) -> Option<Vec<u8>> {
     if !deep {
         // A PNG left empty by a power loss is a hole only a pass fills, and a
         // pass plans only marked ground, so mark this tile for the next one.
-        let png = base.join(z.to_string()).join(x.to_string()).join(format!("{y}.png"));
+        let png = base
+            .join(z.to_string())
+            .join(x.to_string())
+            .join(format!("{y}.png"));
         if std::fs::metadata(png).is_ok_and(|meta| meta.is_file() && meta.len() == 0) {
-            mark_tiles_swept(&source.dir, &[crate::heatmap::raster::TileSpan::tile(z, x, y)]);
+            mark_tiles_swept(
+                &source.dir,
+                &[crate::heatmap::raster::TileSpan::tile(z, x, y)],
+            );
         }
         return None;
     }

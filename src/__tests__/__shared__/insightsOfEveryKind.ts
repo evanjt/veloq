@@ -3,19 +3,19 @@
  * suites that check something every card must carry.
  */
 
-import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
 import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
-import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
 import { routeCards } from '@/__tests__/__shared__/routeCandidate';
-import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
-import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
 import { sectionChangedCards } from '@/__tests__/__shared__/sectionChangedCandidate';
-import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import type { Insight, TFunc } from '@/features/insights/types';
 import type { StrengthProgressionRecord, StrengthSummary } from '@/features/strength/types';
 import type { EfficiencyTrend, StalePrOpportunity } from 'veloqrs';
+import { sectionPrCards } from '@/__tests__/__shared__/sectionPrCandidate';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
+import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
+import { fitnessMilestoneCards } from '@/__tests__/__shared__/fitnessMilestoneCandidate';
+import { stalePrCards } from '@/__tests__/__shared__/stalePrCandidate';
+import { efficiencyCards } from '@/__tests__/__shared__/efficiencyCandidate';
+import { strengthCards } from '@/__tests__/__shared__/strengthCandidate';
 
 export const NOW = 1_700_000_000_000;
 export const DAY = 86_400;
@@ -131,7 +131,7 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
   }));
 
   return [
-    ...generateSectionPRInsights(
+    ...sectionPrCards(
       [
         {
           sectionId: 'ridge',
@@ -172,7 +172,7 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
       NOW,
       t
     ),
-    ...generateStalePRInsights([stale], t, NOW),
+    ...stalePrCards([stale], t, NOW),
     ...routeCards(
       [
         {
@@ -192,7 +192,7 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
       t,
       { counts: { records: 1, faster: 0, slower: 0 } }
     ),
-    ...generateFitnessMilestoneInsights(
+    ...fitnessMilestoneCards(
       {
         previousFtp: 230,
         latestFtp: 250,
@@ -207,7 +207,7 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
       NOW,
       t
     ),
-    ...generatePeriodComparisonInsights(
+    ...periodComparisonCards(
       week(400),
       week(300),
       week(200),
@@ -229,7 +229,7 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
       NOW,
       t
     ),
-    ...generateHrvTrendInsight(
+    ...hrvCards(
       {
         label: 'trendingUp',
         avg: 52,
@@ -241,12 +241,12 @@ export function oneOfEach(t: TFunc, progressions: StrengthProgressionRecord[] = 
       NOW,
       t
     ),
-    ...generateEfficiencyTrendInsights([efficiency], NOW, t),
+    ...efficiencyCards([efficiency], NOW, t),
     ...sectionChangedCards(
       [{ sectionId: 'weir', sectionName: 'Weir', kind: 'recut', at: NOW }],
       NOW,
       t
     ),
-    ...generateStrengthInsights(summary(18, 8, [lopsided]), weekly, progressions, NOW, t),
+    ...strengthCards(summary(18, 8, [lopsided]), weekly, progressions, NOW, t),
   ];
 }

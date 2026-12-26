@@ -6,7 +6,7 @@
 //! control the job does not offer in this state is absent from the row. One it
 //! offers and cannot take now is listed with its reason.
 
-use super::{Facts, FfiJobRow, FfiJobState, Status};
+use super::{Facts, FfiJobRow, FfiJobState, FfiJobWait, Status};
 use crate::net::resume::DownloadsHold;
 use crate::net::stream_backfill::SeriesPermission;
 use crate::persistence::job_runs::BackgroundJob;
@@ -27,6 +27,9 @@ pub enum FfiJobControl {
     CatchUpFaster,
     /// Ask again for what the job gave up on.
     RetryFailed,
+    /// Open the page of the source the job pulls from, where a refused key is
+    /// replaced.
+    OpenSource,
 }
 
 /// Why a control cannot be taken.
@@ -79,6 +82,7 @@ pub(super) fn not_stoppable(job: BackgroundJob) -> bool {
             | BackgroundJob::LibraryCheck
             | BackgroundJob::NewGround
             | BackgroundJob::RouteGrouping
+            | BackgroundJob::LibraryCopy
     )
 }
 
@@ -104,6 +108,7 @@ fn cancellable(job: BackgroundJob) -> bool {
             | BackgroundJob::ActivityRefetch
             | BackgroundJob::HeatmapTiles
             | BackgroundJob::GpxExport
+            | BackgroundJob::GarminPull
     )
 }
 
@@ -117,9 +122,13 @@ fn can_run_now(job: BackgroundJob) -> bool {
             | BackgroundJob::LibraryCheck
             | BackgroundJob::PartRepair
             | BackgroundJob::TemperatureBackfill
+            | BackgroundJob::KeptFileRestore
             | BackgroundJob::Sync
             | BackgroundJob::GarminPull
             | BackgroundJob::RecordingUpload
+            | BackgroundJob::ActivityFigures
+            | BackgroundJob::HeatmapTiles
+            | BackgroundJob::RouteGrouping
     )
 }
 
@@ -143,7 +152,9 @@ fn owes_work(job: BackgroundJob, f: &Facts<'_>) -> Option<u64> {
         BackgroundJob::PartRepair => Some(f.owed.part_repairs),
         BackgroundJob::TemperatureBackfill => Some(f.owed.temperature),
         BackgroundJob::PartRederive => Some(f.owed.rederive),
+        BackgroundJob::KeptFileRestore => Some(f.owed.kept_file_restore),
         BackgroundJob::RecordingUpload => Some(f.owed.pending_uploads),
+        BackgroundJob::ActivityFigures => Some(f.owed.activity_figures),
         _ => None,
     }
 }
@@ -190,6 +201,16 @@ fn run_now_refusal(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason
 fn waits_for_another_stage(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason> {
     use crate::net::stream_backfill::STREAM_CONSENT_THRESHOLD;
     match job {
+        BackgroundJob::Sync
+        | BackgroundJob::Detection
+        | BackgroundJob::ElevationBackfill
+        | BackgroundJob::StreamBackfill
+        | BackgroundJob::OriginalFiles
+        | BackgroundJob::ActivityFigures
+            if f.copy_holds() =>
+        {
+            Some(FfiControlReason::WaitsBehind)
+        }
         BackgroundJob::Detection | BackgroundJob::ElevationBackfill
             if f.live.route_matching_off =>
         {
@@ -280,6 +301,48 @@ fn garmin_has_given_up_rides(f: &Facts<'_>) -> bool {
     })
 }
 
+/// What `job`, one of the downloads, gave up on or was refused, which Retry
+/// failed asks for again. What it simply has nothing extra for is not counted.
+fn downloads_given_up(job: BackgroundJob, f: &Facts<'_>) -> u64 {
+    match job {
+        BackgroundJob::ElevationBackfill => f.owed.given_up.elevation,
+        BackgroundJob::StreamBackfill => f.owed.given_up.series,
+        BackgroundJob::OriginalFiles => f.owed.given_up.originals,
+        BackgroundJob::TrackDownload => f.owed.given_up.tracks,
+        _ => 0,
+    }
+}
+
+/// Why a retry cannot ask now, if it cannot: Run now's refusals for the network
+/// and a hold, without its "nothing owed", which is the case a retry is for.
+fn retry_refusal(job: BackgroundJob, f: &Facts<'_>) -> Option<FfiControlReason> {
+    if f.live.offline {
+        return Some(FfiControlReason::Offline);
+    }
+    f.live.hold_of(job).map(|hold| FfiControlReason::HeldUntil {
+        until_ms: crate::WholeNumber(hold.until.timestamp_millis()),
+    })
+}
+
+/// Put back what `job` gave up on, so its next pass owes it again. Each store
+/// is released for its own job alone.
+pub(crate) fn release_given_up(
+    conn: &rusqlite::Connection,
+    job: BackgroundJob,
+) -> rusqlite::Result<u64> {
+    use crate::persistence::PersistentEngine;
+    match job {
+        BackgroundJob::ElevationBackfill => PersistentEngine::release_withheld_elevation_on(conn),
+        BackgroundJob::StreamBackfill => {
+            crate::persistence::streams::release_withheld_streams_on(conn)
+        }
+        BackgroundJob::OriginalFiles => {
+            crate::persistence::originals::release_withheld_originals(conn)
+        }
+        _ => Ok(0),
+    }
+}
+
 /// The controls `job` offers in the state `status` reads.
 pub(super) fn controls_of(
     job: BackgroundJob,
@@ -289,6 +352,18 @@ pub(super) fn controls_of(
     let running = status.state == FfiJobState::Running;
     let stopped = matches!(status.state, FfiJobState::Paused | FfiJobState::Held);
     let mut out = Vec::new();
+    if job == BackgroundJob::GarminPull {
+        // A refused key reads held too, and has nothing to resume: it is
+        // replaced on the source's page.
+        if status.state == FfiJobState::Paused {
+            out.push(offered(FfiJobControl::Resume));
+        } else if running || status.waits_on == FfiJobWait::Upstream {
+            out.push(offered(FfiJobControl::Pause));
+        }
+        if status.state == FfiJobState::Held {
+            out.push(offered(FfiJobControl::OpenSource));
+        }
+    }
     if pausable(job) {
         if stopped {
             out.push(offered(FfiJobControl::Resume));
@@ -314,6 +389,12 @@ pub(super) fn controls_of(
     }
     if job == BackgroundJob::GarminPull && !running && garmin_has_given_up_rides(f) {
         out.push(offered(FfiJobControl::RetryFailed));
+    }
+    if downloads_given_up(job, f) > 0 && !running {
+        out.push(match retry_refusal(job, f) {
+            Some(reason) => refused(FfiJobControl::RetryFailed, reason),
+            None => offered(FfiJobControl::RetryFailed),
+        });
     }
     out
 }
@@ -453,6 +534,18 @@ fn perform(
                 FfiControlReason::NotOffered,
             );
         }
+        (BackgroundJob::ActivityFigures, RunNow) => {
+            return outcome_of(
+                crate::persistence::activity_figures::start_all().into(),
+                FfiControlReason::NotOffered,
+            );
+        }
+        (BackgroundJob::KeptFileRestore, RunNow) => {
+            return outcome_of(
+                crate::net::import::rebuild::start_backfill().into(),
+                FfiControlReason::NotOffered,
+            );
+        }
         (BackgroundJob::PartRederive, Pause) => {
             crate::net::import::rebuild::rederive::pause_pass_on(conn);
         }
@@ -468,7 +561,57 @@ fn perform(
                 Err(crate::net::garmin::pull::Refused::Held(_)) => FfiJobCommandOutcome::Refused {
                     reason: FfiControlReason::AlreadyRunning,
                 },
+                Err(crate::net::garmin::pull::Refused::Paused) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::NotOffered,
+                },
             };
+        }
+        (BackgroundJob::GarminPull, Pause) => crate::net::garmin::pull::pause(conn),
+        (BackgroundJob::GarminPull, Resume) => {
+            return match crate::net::garmin::pull::resume(conn, install) {
+                Ok(()) | Err(crate::net::garmin::pull::Refused::Held(_)) => {
+                    FfiJobCommandOutcome::Done
+                }
+                Err(_) => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::SignedOut,
+                },
+            };
+        }
+        (BackgroundJob::GarminPull, CancelRun) => crate::net::garmin::pull::stop(),
+        (
+            BackgroundJob::ElevationBackfill
+            | BackgroundJob::StreamBackfill
+            | BackgroundJob::OriginalFiles,
+            RetryFailed,
+        ) => {
+            if let Err(error) = release_given_up(conn, job) {
+                log::warn!("[Jobs] releasing {} failed: {error}", job.token());
+                return FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::NotOffered,
+                };
+            }
+            match job {
+                BackgroundJob::ElevationBackfill => {
+                    elevation::start_owed_work();
+                }
+                BackgroundJob::StreamBackfill => {
+                    stream::autostart_stream_backfill();
+                }
+                _ => {
+                    originals::autostart_original_backfill();
+                }
+            }
+        }
+        (BackgroundJob::TrackDownload, RetryFailed) => {
+            let reopened =
+                crate::persistence::with_persistent_engine(|e| e.reopen_given_up_tracks());
+            if let Some(Ok(Some(days))) = reopened {
+                crate::net::gps_pass::request(crate::net::gps_pass::PassRange {
+                    oldest: days.oldest,
+                    newest: days.newest,
+                    head: Vec::new(),
+                });
+            }
         }
         (BackgroundJob::GarminPull, RetryFailed) => {
             return started_or(
@@ -485,6 +628,28 @@ fn perform(
         }
         (BackgroundJob::ActivityRefetch, CancelRun) => {
             crate::net::ready_many::READY_MANY.stop();
+        }
+        (BackgroundJob::HeatmapTiles, RunNow) => {
+            // A refusal is a pass already running or nothing to draw.
+            let started = crate::persistence::with_persistent_engine(|engine| {
+                engine.start_tile_pass()
+            });
+            return started_or(started == Some(true), FfiControlReason::NothingOwed);
+        }
+        (BackgroundJob::RouteGrouping, RunNow) => {
+            let scheduled = crate::persistence::with_persistent_engine(|engine| {
+                engine.schedule_regroup()
+            })
+            .flatten();
+            return match scheduled {
+                Some(regroup) => {
+                    regroup.start();
+                    FfiJobCommandOutcome::Done
+                }
+                None => FfiJobCommandOutcome::Refused {
+                    reason: FfiControlReason::NothingOwed,
+                },
+            };
         }
         (BackgroundJob::HeatmapTiles, CancelRun) => {
             crate::persistence::tiles::cancel_tile_pass();

@@ -14,6 +14,8 @@ pub struct FfiSectionRetirement {
     pub into: Option<String>,
     /// Display name of `into`, when it has one
     pub into_name: Option<String>,
+    /// The version a restore rolls it back to, `None` when no state can recreate it
+    pub restorable_version: Option<crate::WholeNumber>,
 }
 
 /// An activity row in the section detail read.
@@ -215,6 +217,11 @@ pub struct FfiSectionPerformanceData {
     pub best_forward_is_record: bool,
     /// The same for the reverse best.
     pub best_reverse_is_record: bool,
+    /// True when the forward best is the record and its holder started inside
+    /// the recent window.
+    pub best_forward_is_recent_record: bool,
+    /// The same for the reverse best.
+    pub best_reverse_is_recent_record: bool,
     /// The trend curve and band over the counted attempts of the range, for
     /// the scatter chart.
     pub trend_curves: FfiSectionTrendCurves,

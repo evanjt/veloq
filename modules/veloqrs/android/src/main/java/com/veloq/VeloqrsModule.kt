@@ -1,6 +1,9 @@
 package com.veloq
 
+import android.content.Intent
+import android.content.IntentFilter
 import com.facebook.react.bridge.ReactApplicationContext
+import com.facebook.react.modules.core.DeviceEventManagerModule
 import com.facebook.react.module.annotations.ReactModule
 import com.facebook.react.turbomodule.core.interfaces.CallInvokerHolder
 
@@ -10,6 +13,18 @@ class VeloqrsModule(reactContext: ReactApplicationContext) :
 
   override fun getName(): String {
     return NAME
+  }
+
+  private val zoneReceiver = ZoneChangeReceiver {
+    if (reactApplicationContext.hasActiveReactInstance()) {
+      reactApplicationContext
+        .getJSModule(DeviceEventManagerModule.RCTDeviceEventEmitter::class.java)
+        .emit(ZONE_CHANGED_EVENT, null)
+    }
+  }
+
+  init {
+    reactContext.registerReceiver(zoneReceiver, IntentFilter(Intent.ACTION_TIMEZONE_CHANGED))
   }
 
   // Two native methods implemented in cpp-adapter.cpp, and ultimately
@@ -37,12 +52,14 @@ class VeloqrsModule(reactContext: ReactApplicationContext) :
   // without running clearObserver, so the observer it registered is let go
   // here, before the next runtime installs its own.
   override fun invalidate() {
+    reactApplicationContext.unregisterReceiver(zoneReceiver)
     nativeRuntimeTornDown()
     super.invalidate()
   }
 
   companion object {
     const val NAME = "Veloqrs"
+    const val ZONE_CHANGED_EVENT = "veloqTimezoneChanged"
 
     init {
       System.loadLibrary("veloqrs")

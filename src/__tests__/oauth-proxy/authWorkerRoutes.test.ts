@@ -220,6 +220,7 @@ describe('authWorkerRoutes', () => {
             WEBHOOK_SECRET: 'test-secret',
             EXPO_ACCESS_TOKEN: 'expo-access-token-test',
             OAUTH_STATES: store(),
+            PUSH_LEDGER: pushLedgerStub(),
             DEVICE_TOKENS: store({
               [`athlete:${ATHLETE}`]: JSON.stringify([
                 { token: TOKEN, platform: 'android', registeredAt: '2026-09-01', legacy: false },
@@ -761,8 +762,9 @@ describe('authWorkerRoutes', () => {
       const storedTokens = (env: ReturnType<typeof environment>) =>
         env.DEVICE_TOKENS.values.get(`athlete:${ATHLETE}`)?.value ?? '';
 
-      const receiptKeys = (env: ReturnType<typeof environment>) =>
-        [...env.PUSH_LEDGER.receipts.keys()];
+      const receiptKeys = (env: ReturnType<typeof environment>) => [
+        ...env.PUSH_LEDGER.receipts.keys(),
+      ];
 
       describe('Expo push refusals', () => {
         const originalFetch = global.fetch;
@@ -894,9 +896,11 @@ describe('authWorkerRoutes', () => {
 
           it('reads the receipts with the access token as a bearer header', async () => {
             const env = environment([device(TOKEN, 'ios')]);
-            env.DEVICE_TOKENS.values.set('receipt:ticket-apns', {
-              value: '',
-              metadata: { athleteId: ATHLETE, token: TOKEN, platform: 'ios', legacy: false },
+            env.PUSH_LEDGER.receipts.set('ticket-apns', {
+              athleteId: ATHLETE,
+              token: TOKEN,
+              platform: 'ios',
+              legacy: false,
             });
             global.fetch = jest.fn(
               async () => new Response(JSON.stringify({ data: {} }), { status: 200 })
@@ -926,7 +930,12 @@ describe('authWorkerRoutes', () => {
         describe('the scheduled receipt check', () => {
           function withTickets(env: ReturnType<typeof environment>) {
             const keep = (id: string, token: string, platform: string) =>
-              env.PUSH_LEDGER.receipts.set(id, { athleteId: ATHLETE, token, platform, legacy: false });
+              env.PUSH_LEDGER.receipts.set(id, {
+                athleteId: ATHLETE,
+                token,
+                platform,
+                legacy: false,
+              });
             keep('ticket-apns', TOKEN, 'ios');
             keep('ticket-gone', SECOND_TOKEN, 'android');
             keep('ticket-pending', TOKEN, 'ios');
@@ -2276,7 +2285,8 @@ describe('authWorkerRoutes', () => {
           function meteredEnv() {
             const env = makeEnv();
             let spent = 0;
-            const spend = <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
+            const spend =
+              <A extends unknown[], R>(call: (...args: A) => Promise<R>) =>
               async (...args: A) => {
                 if (spent >= ALLOWANCE) throw new Error('KV put() limit exceeded for the day.');
                 spent += 1;

@@ -56,3 +56,17 @@ export function resolveSpecifier(spec, fromRel, has) {
   const candidates = [base, ...EXTENSIONS.map((e) => base + e), ...INDEXES.map((i) => base + i)];
   return [...stems, ...candidates].find((c) => has(c)) ?? null;
 }
+
+// Metro takes `x.native.ts`, `x.ios.ts` or `x.android.ts` in place of `x.ts` on a phone, and the
+// web build keeps `x.ts`, so an import of `./x` reaches every one of them.
+const PLATFORMS = ['', '.native', '.ios', '.android', '.web'];
+const PLATFORM_FILE = /^(.*?)(?:\.(?:native|ios|android|web))?(\.(?:tsx?|jsx?|mjs))$/;
+
+/** The files Metro may take in place of `rel` on another platform, `rel` itself left out. */
+export function platformTwins(rel, has) {
+  const stem = PLATFORM_FILE.exec(rel)?.[1];
+  if (stem === undefined) return [];
+  return PLATFORMS.flatMap((platform) =>
+    EXTENSIONS.map((ext) => `${stem}${platform}${ext}`)
+  ).filter((candidate) => candidate !== rel && has(candidate));
+}

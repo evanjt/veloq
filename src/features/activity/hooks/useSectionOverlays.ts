@@ -62,11 +62,13 @@ export function useSectionOverlays(
     const directionToSortOrder = new Map<string, number>();
     const directionsBySection = new Map<string, string[]>();
     const prDirections = new Set<string>();
+    const recentDirections = new Set<string>();
 
     for (let index = 0; index < activeSectionEncounters.length; index += 1) {
       const encounter = activeSectionEncounters[index];
       const directionKey = makeDirectionKey(encounter);
       if (encounter.isPr) prDirections.add(directionKey);
+      if (encounter.isRecentPr) recentDirections.add(directionKey);
 
       if (!directionToSortOrder.has(directionKey)) {
         directionToSortOrder.set(directionKey, index);
@@ -100,6 +102,7 @@ export function useSectionOverlays(
           sectionPolyline,
           activityPortion,
           isPR: direction == null ? prSectionIds.has(sectionId) : prDirections.has(overlayKey),
+          isRecent: direction != null && recentDirections.has(overlayKey),
           overlayKey,
           sortOrder: directionToSortOrder.get(overlayKey) ?? fallbackSortOrder++,
           encounterDirection: direction,

@@ -27,22 +27,22 @@ function PermissionUpgradeBannerInner() {
 
   return (
     <>
-    <InlineNotice
-      testID="permission-upgrade-banner"
-      tone="warning"
-      icon="shield-lock-outline"
-      title={t('recording.permissionNeeded', 'Permission needed to upload activities')}
-      detail={error}
-      action={
-        <>
-          <GrantAccessButton onPress={upgradePermissions} loading={isUpgrading} small />
-          {offersApiKey ? <UseApiKeyButton onPress={apiKey.switchToApiKey} small /> : null}
-        </>
-      }
-      onDismiss={dismissBanner}
-      style={styles.container}
-    />
-    {apiKey.keySheet}
+      <InlineNotice
+        testID="permission-upgrade-banner"
+        tone="warning"
+        icon="shield-lock-outline"
+        title={t('recording.permissionNeeded', 'Permission needed to upload activities')}
+        detail={error}
+        action={
+          <>
+            <GrantAccessButton onPress={upgradePermissions} loading={isUpgrading} small />
+            {offersApiKey ? <UseApiKeyButton onPress={apiKey.switchToApiKey} small /> : null}
+          </>
+        }
+        onDismiss={dismissBanner}
+        style={styles.container}
+      />
+      {apiKey.keySheet}
     </>
   );
 }

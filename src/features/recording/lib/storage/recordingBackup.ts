@@ -496,7 +496,11 @@ async function adoptAthleteKeyedBackups(
     if (!owner) return;
     const target = backupPath(owner);
     await prepareDraftFolder(target);
-    const candidates = athleteFiles.filter((name) => documentFile(name) !== target);
+    const ownLoose = legacyDraftPath(target);
+    const candidates = athleteFiles.filter((name) => {
+      const file = documentFile(name);
+      return file !== target && file !== ownLoose;
+    });
     const account = libraryAccount();
     const sole = new Set(candidates.map(athleteOfFile)).size === 1;
     for (const name of candidates) {

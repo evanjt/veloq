@@ -15,7 +15,7 @@ claims:
   - says: A home that was chosen and is not held trims around where each track starts and stops.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
   - says: With no radius chosen yet, each activity file leaves out its start and end.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#UNANSWERED_RADIUS_M
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export/privacy.rs#UNANSWERED_RADIUS_M
 ---
 
 An activity that starts at your door shows your door. If you share the track, or post the file, that is where you live.
@@ -34,7 +34,7 @@ With **{{label settings.exportPrivacyTitle}}** on, GPX and FIT files leave out e
 
 ## Leaving out the start and end without a home
 
-The first time you share an activity, Veloq asks whether to leave the start and end out. If you choose that, each file leaves out the first and last 250 m of the track and no home is set. **{{label settings.exportPrivacyRowTitle}}** then reads that the start and end are left out, and **{{label settings.exportPrivacyTitle}}** is on. Turn it off to share whole files, with no home needed. Setting a home later trims around it instead. If you have not chosen yet, each activity file leaves out its start and end until you do, and the sheet says so.
+The first time you share an activity, Veloq asks whether to leave the start and end out. If you choose that, each file leaves out the first and last 250 m of the track and no home is set. **{{label settings.exportPrivacyRowTitle}}** then reads that the start and end are left out, and **{{label settings.exportPrivacyTitle}}** is on. Turn it off to share whole files, with no home needed. Setting a home later trims around it instead. If you have not chosen yet, each activity file leaves out its start and end until you do, and the sheet says so. <!-- figure: the 250 m radius, UNANSWERED_RADIUS_M in persistence/export.rs -->
 
 ## What it covers
 

@@ -1,4 +1,4 @@
-import { activities, sync, type ActivityRecord } from 'veloqrs';
+import { activities, sync, type ActivityAbsence, type ActivityRecord } from 'veloqrs';
 import { dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDate';
 import type { FeedCard } from '../types';
 
@@ -15,6 +15,21 @@ import type { FeedCard } from '../types';
 export function readActivityRecord(id: string): ActivityRecord | null {
   if (!id) return null;
   return activities.getActivityRecord(id) ?? null;
+}
+
+/**
+ * Why an activity with no record cannot be opened: removed, or its details
+ * damaged beyond repair. Null when a download may still fill it. A read that
+ * fails is not an absence, so it answers null and the screen keeps waiting.
+ */
+export function readActivityAbsence(id: string): ActivityAbsence | null {
+  if (!id) return null;
+  try {
+    return activities.getActivityAbsence(id) ?? null;
+  } catch {
+    // empty-on-error: a failed read is not an absence, so the screen keeps waiting for the record.
+    return null;
+  }
 }
 
 /**

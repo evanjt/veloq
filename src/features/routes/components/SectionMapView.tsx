@@ -93,6 +93,7 @@ import {
   buildSectionSources,
   drawnSectionDirection,
   sectionMapSpecs,
+  versionPairShown,
 } from './sectionMapLayerSpecs';
 import { useStableBy } from '@/shared/app/useStableBy';
 import {
@@ -121,6 +122,13 @@ interface SectionMapViewProps {
   enableFullscreen?: boolean | undefined;
   /** Optional full activity track to show as a shadow behind the section */
   shadowTrack?: [number, number][] | undefined;
+  /**
+   * The line a change drew, as `[lat, lng]`. While set, it and `shadowTrack`, the line before the
+   * change, are drawn alone and the section's own line is hidden.
+   */
+  afterTrack?: [number, number][] | undefined;
+  /** When the change drew `afterTrack`, which the key dates both lines by. */
+  changeDate?: Date | undefined;
   /** Points, as longitude and latitude, the map fits when `seq` moves: a picked subject shown on the map. */
   focusFrame?: { seq: number; points: [number, number][] } | undefined;
   /** Activity ID to highlight (show prominently) */
@@ -197,6 +205,8 @@ export const SectionMapView = memo(function SectionMapView({
   interactive = false,
   enableFullscreen = false,
   shadowTrack,
+  afterTrack,
+  changeDate,
   focusFrame,
   highlightedActivityId = null,
   highlightedLapPoints,
@@ -511,6 +521,7 @@ export const SectionMapView = memo(function SectionMapView({
     section,
     displayPoints,
     shadowTrack,
+    afterTrack,
     highlightedActivityId,
     highlightedLapPoints,
     allActivityTraces,
@@ -541,11 +552,13 @@ export const SectionMapView = memo(function SectionMapView({
     [deltaBands]
   );
 
+  const pairShown = versionPairShown(sectionLayerData);
   const legendLayers = {
     showActivity:
       sectionLayerData.highlightedTraceGeoJSON !== EMPTY_FEATURE_COLLECTION ||
       sectionLayerData.highlightedTraceFilter !== undefined,
-    showEarlierVersion: sectionLayerData.shadowGeoJSON !== EMPTY_FEATURE_COLLECTION,
+    showEarlierVersion: sectionLayerData.shadowGeoJSON !== EMPTY_FEATURE_COLLECTION && !pairShown,
+    versionPair: pairShown ? { date: changeDate } : undefined,
     attemptColour: sectionColour,
     showDelta: deltaBands !== null,
     showDeltaGaps: deltaGapsGeoJSON.features.length > 0,

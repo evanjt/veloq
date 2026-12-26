@@ -1,8 +1,22 @@
 import type { TFunction } from 'i18next';
 import type { HeroStat } from '@/shared/ui';
-import type { ActivityRecord, ReplacedClimb } from 'veloqrs';
-import { formatElevation, formatHeartRate, formatLoad, formatPower } from '@/shared/format/format';
+import type { ActivityRecord, FfiActivitySummary, ReplacedClimb } from 'veloqrs';
+import {
+  formatAveragePace,
+  formatElevation,
+  formatHeartRate,
+  formatLoad,
+  formatPower,
+} from '@/shared/format/format';
+import { readsAsPace } from '@/shared/activity/activityUtils';
+import { toActivityType } from '@/features/routes/types';
 import { cardPrimaryStats } from './cardPrimaryStats';
+
+/** The average pace the engine wrote for an activity, in both unit systems. */
+export type PaceTexts = Pick<
+  FfiActivitySummary,
+  'shownAveragePaceMetricText' | 'shownAveragePaceImperialText'
+>;
 
 /**
  * The distance, time, climb and effort under an activity's name, with or
@@ -11,7 +25,10 @@ import { cardPrimaryStats } from './cardPrimaryStats';
  *
  * The effort is the average power when the activity has one, else the average
  * heart rate, else the training load. A zero is no reading, as a zero distance
- * is no distance.
+ * is no distance. A sport read as a pace leads with its average pace instead,
+ * as the engine wrote it, and falls back to heart rate, then load, with no pace.
+ * While the engine's summary is still loading (`pace` undefined) that slot
+ * stays empty, so the row never shows heart rate and then swaps to pace.
  *
  * The climb is drawn with a mark so it never reads as a second distance, and
  * spoken by its name rather than the mark. When the engine says the climb is
@@ -30,10 +47,12 @@ export function activityHeroStats(
     | 'avgPower'
     | 'avgHr'
     | 'trainingLoad'
+    | 'sportType'
   >,
   isMetric: boolean,
   t: TFunction,
-  replacedClimb?: ReplacedClimb | null | undefined
+  replacedClimb?: ReplacedClimb | null | undefined,
+  pace?: PaceTexts | null
 ): [HeroStat | null, HeroStat, HeroStat | null, HeroStat | null] {
   const stats = cardPrimaryStats(
     {
@@ -48,8 +67,30 @@ export function activityHeroStats(
     stats.distance != null ? labelled(t('activity.distance'), stats.distance) : null,
     labelled(t('activity.duration'), stats.duration),
     climbStat(stats.elevation, isMetric, t, replacedClimb),
-    effortStat(activity, t),
+    paceOrEffort(activity, isMetric, t, pace),
   ];
+}
+
+/**
+ * The fourth slot. A sport read as a pace shows its average pace, else heart rate, else load, and
+ * nothing while the summary is still to come. Every other sport shows power, heart rate, then load.
+ */
+function paceOrEffort(
+  activity: Pick<ActivityRecord, 'sportType' | 'avgPower' | 'avgHr' | 'trainingLoad'>,
+  isMetric: boolean,
+  t: TFunction,
+  pace: PaceTexts | null | undefined
+): HeroStat | null {
+  const sport = toActivityType(activity.sportType);
+  if (!readsAsPace(sport)) return effortStat(activity, t, true);
+  if (pace === undefined) return null;
+  const text =
+    pace &&
+    formatAveragePace(sport, isMetric, {
+      metricText: pace.shownAveragePaceMetricText,
+      imperialText: pace.shownAveragePaceImperialText,
+    });
+  return text ? labelled(t('activity.averagePace'), text) : effortStat(activity, t, false);
 }
 
 function climbStat(
@@ -89,9 +130,10 @@ function climbStat(
 /** The first of power, heart rate and load the activity carries, each with its unit. */
 function effortStat(
   activity: Pick<ActivityRecord, 'avgPower' | 'avgHr' | 'trainingLoad'>,
-  t: TFunction
+  t: TFunction,
+  withPower: boolean
 ): HeroStat | null {
-  if (isReading(activity.avgPower)) {
+  if (withPower && isReading(activity.avgPower)) {
     return labelled(t('activity.averagePower'), formatPower(activity.avgPower));
   }
   if (isReading(activity.avgHr)) {

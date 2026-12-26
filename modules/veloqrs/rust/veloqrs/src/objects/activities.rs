@@ -14,6 +14,8 @@ pub(crate) fn highlights_bundle(
         section_counts: crate::persistence::indicators::section_counts_of(
             activity_ids,
             &indicators,
+            &crate::persistence::indicators::pooled::activity_starts(conn, activity_ids),
+            crate::clock::Clock::now().now_wall_seconds as i64,
         ),
         indicators,
         route_highlights: crate::persistence::fitness::derivations::pooled::route_highlights(
@@ -340,6 +342,17 @@ impl ActivityManager {
         })
     }
 
+    /// What the detail screen finds under an activity id: the record, or why
+    /// there is none. A removed activity and one whose details are lost beyond
+    /// repair are told apart from one not yet downloaded, so the screen does
+    /// not wait for a download that cannot come. A read that fails is an
+    /// error.
+    fn get_activity_read(&self, activity_id: String) -> Result<crate::FfiActivityRead, VeloqError> {
+        with_reader_try(|conn| {
+            crate::persistence::activities::pooled::activity_read(conn, &activity_id)
+        })
+    }
+
     /// The feed's read: one typed card per stored activity in a window,
     /// newest first, narrowed by a search and a sport chip and then paged. A
     /// search or a chip reaches every stored activity, not only the windows
@@ -348,7 +361,11 @@ impl ActivityManager {
         &self,
         query: crate::FfiActivityBodiesQuery,
     ) -> Result<crate::FfiFeedCardsPage, VeloqError> {
-        with_reader_try(|conn| crate::persistence::activities::pooled::feed_card_page(conn, &query))
+        let page = with_reader_try(|conn| {
+            crate::persistence::activities::pooled::feed_card_page(conn, &query)
+        });
+        crate::net::owed_work::feed_answered();
+        page
     }
 
     /// The first and last stored start, read from the metrics alone. The
@@ -596,7 +613,10 @@ impl ActivityManager {
                     msg: referencing.join(","),
                 });
             }
-            Ok(e.remove_activity(&activity_id)?)
+            Ok(e.remove_activity_for(
+                &activity_id,
+                crate::persistence::activity::removal::RemovalCause::RemovedInVeloq,
+            )?)
         })
     }
 
@@ -630,6 +650,23 @@ impl ActivityManager {
                 .map_err(|e| VeloqError::database(e.to_string()))
         })
         .await
+    }
+
+    /// Where `activity_id` sits: this library's copy and every service or
+    /// store that holds it, held it or was sent it, with each one's status,
+    /// what it gave and what can be done there. Read on a worker thread.
+    async fn activity_places(
+        &self,
+        activity_id: String,
+    ) -> Result<crate::persistence::screens::places::FfiActivityPlaces, VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                with_reader_try(|conn| {
+                    crate::persistence::screens::places::activity_places(conn, &activity_id)
+                })
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
     }
 
     /// Part the pair `activity_id`: the recording that joined it is stored
@@ -1941,6 +1978,16 @@ pub(crate) mod tests {
             dir: &std::path::Path,
             start: i64,
         ) -> Vec<u8> {
+            finish_as(engine, dir, start, "r1")
+        }
+
+        /// [`finish_on_phone`] as the recording `recording_id`.
+        pub(crate) fn finish_as(
+            engine: &PersistentEngine,
+            dir: &std::path::Path,
+            start: i64,
+            recording_id: &str,
+        ) -> Vec<u8> {
             engine
                 .start_live_strength_session(
                     &StartFrom::Plan {
@@ -1963,7 +2010,7 @@ pub(crate) mod tests {
             }
             let finished = engine
                 .finish_strength_recording(&FinishRecording {
-                    recording_id: "r1",
+                    recording_id,
                     name: "Strength",
                     athlete_id: None,
                     now: start + 600,
@@ -1974,7 +2021,7 @@ pub(crate) mod tests {
                 })
                 .unwrap();
             assert!(matches!(finished, StrengthFinish::Finished(_)));
-            std::fs::read(dir.join("recordings/r1.fit")).unwrap()
+            std::fs::read(dir.join(format!("recordings/{recording_id}.fit"))).unwrap()
         }
 
         pub(crate) fn sets_under(engine: &PersistentEngine, key: &str) -> i64 {
@@ -2324,6 +2371,27 @@ pub(crate) mod tests {
             engine: &mut PersistentEngine,
             dir: &std::path::Path,
         ) -> (String, String, Vec<u8>) {
+            let (session_id, watch_row) = live_lift_with_stored_watch_file(engine);
+            let finished = engine
+                .finish_strength_recording(&FinishRecording {
+                    recording_id: "r1",
+                    name: "Strength",
+                    athlete_id: None,
+                    now: START + 700,
+                    rpe: None,
+                    keep_on_device: false,
+                    files_root: dir,
+                    save_as_workout: false,
+                })
+                .unwrap();
+            assert!(matches!(finished, StrengthFinish::Finished(_)));
+            let phone_fit = std::fs::read(dir.join("recordings/r1.fit")).unwrap();
+            (session_id, watch_row, phone_fit)
+        }
+
+        /// The live lift with one set ticked on the phone, and the watch's file naming it stored
+        /// as its own ride. Returns the session's id and the watch's row.
+        fn live_lift_with_stored_watch_file(engine: &mut PersistentEngine) -> (String, String) {
             engine
                 .start_live_strength_session(
                     &StartFrom::Plan {
@@ -2384,22 +2452,42 @@ pub(crate) mod tests {
             crate::net::garmin::ingest::ingest_into(engine, &listed, &fit).unwrap();
             let watch_row = crate::persistence::origin::garmin_source_key(9002);
             assert!(engine.has_stored_activity(&watch_row));
+            (session_id, watch_row)
+        }
 
-            let finished = engine
-                .finish_strength_recording(&FinishRecording {
-                    recording_id: "r1",
-                    name: "Strength",
-                    athlete_id: None,
-                    now: START + 700,
-                    rpe: None,
-                    keep_on_device: false,
-                    files_root: dir,
-                    save_as_workout: false,
-                })
+        /// Scenario: the athlete stops a lift on the phone and leaves its review, and the watch's
+        /// own file of the lift is stored a minute later with the sets the phone missed.
+        ///
+        /// Expected behaviour: the engine's next look saves the lift at once, without the 3 h
+        /// wait, joined to the watch's row with the missed sets filled from its file.
+        #[test]
+        fn a_lift_whose_watch_copy_is_stored_saves_itself_joined_to_it() {
+            let dir = tempfile::tempdir().unwrap();
+            let mut engine =
+                PersistentEngine::new(dir.path().join("library.db").to_str().unwrap()).unwrap();
+            let (session_id, watch_row) = live_lift_with_stored_watch_file(&mut engine);
+            engine
+                .edit_live_strength_session(&LiveEdit::Stop { at_last_set: false }, START + 700)
                 .unwrap();
-            assert!(matches!(finished, StrengthFinish::Finished(_)));
-            let phone_fit = std::fs::read(dir.join("recordings/r1.fit")).unwrap();
-            (session_id, watch_row, phone_fit)
+            let context = crate::strength::recording::SettleContext {
+                files_root: dir.path().to_path_buf(),
+                library_account: None,
+                signed_in: None,
+                can_upload: true,
+                default_name: "Strength".to_string(),
+            };
+
+            let settled = engine.settle_due_lift(START + 760, &context).unwrap();
+            engine.place_settled_lifts();
+
+            assert!(settled.is_some());
+            assert!(engine.live_strength_session().unwrap().is_none());
+            let session = engine.get_strength_session(&session_id).unwrap().unwrap();
+            assert_eq!(session.activity_key.as_deref(), Some(watch_row.as_str()));
+            assert_eq!(
+                session.exercises[0].sets.iter().filter(|s| s.done).count(),
+                3
+            );
         }
 
         /// Scenario: the watch's file names the live session and is stored as

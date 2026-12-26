@@ -8,27 +8,17 @@
 import React from 'react';
 import { StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
-import Animated, { FadeInDown, FadeOutUp } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 
 import { navigateTo } from '@/shared/app/navigation';
-import {
-  colors,
-  colorWithOpacity,
-  duration,
-  opacity,
-  iconSize,
-  layout,
-  spacing,
-  typography,
-} from '@/theme';
+import { colors, colorWithOpacity, opacity, iconSize, layout, spacing, typography } from '@/theme';
 import { selectStatusMessage, type StatusSlotInput } from '../lib/statusSlot';
 import { InlineNotice, OpenSettingsButton } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
+import { useMotion } from '@/shared/ui/reduceMotion';
 import { useAnnounceOnAppear } from '@/shared/ui/useAnnounceOnAppear';
 
 // Every message drops in and lifts out alike, so a swap reads as one slot.
-const ENTERING = FadeInDown.duration(duration.exit);
-const EXITING = FadeOutUp.duration(duration.quick);
 
 interface StatusSlotProps extends StatusSlotInput {
   onDismissGpsWarning: () => void;
@@ -56,6 +46,7 @@ function StatusSlotInner({
   // A rider with the phone mounted or pocketed learns the slot by ear. A fault
   // interrupts, through an assertive live region on Android; a split waits.
   useAnnounceOnAppear(message?.spoken);
+  const statusMotion = useMotion('status');
   if (!message) return null;
 
   // Each fault is a warning notice the slot speaks itself, through the live
@@ -67,8 +58,7 @@ function StatusSlotInner({
     return (
       <Animated.View
         key={message.kind}
-        entering={ENTERING}
-        exiting={EXITING}
+        {...statusMotion}
         style={styles.slot}
         testID={`status-slot-${message.kind}`}
         accessibilityLiveRegion="assertive"
@@ -87,8 +77,7 @@ function StatusSlotInner({
     return (
       <Animated.View
         key="gps"
-        entering={ENTERING}
-        exiting={EXITING}
+        {...statusMotion}
         style={styles.slot}
         testID="status-slot-gps"
         accessibilityLiveRegion="assertive"
@@ -113,8 +102,7 @@ function StatusSlotInner({
     return (
       <Animated.View
         key="sensor"
-        entering={ENTERING}
-        exiting={EXITING}
+        {...statusMotion}
         style={styles.slot}
         testID="status-slot-sensor"
         accessibilityLiveRegion="assertive"
@@ -134,8 +122,7 @@ function StatusSlotInner({
   return (
     <Animated.View
       key={message.kind}
-      entering={ENTERING}
-      exiting={EXITING}
+      {...statusMotion}
       style={[styles.row, styles.splitRow]}
       testID={`status-slot-${message.kind}`}
       accessibilityLiveRegion="polite"

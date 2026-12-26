@@ -13,6 +13,7 @@ import { postPanelNotice } from '../notifications/panelNotice';
 import { quarantineLossText } from './quarantineNotice';
 
 const LIBRARY_REBUILT_WARNING_ID = 'library-rebuilt-warning';
+const LIBRARY_REPLACED_WARNING_ID = 'library-replaced-warning';
 
 export async function postQuarantineWarning(report: FfiQuarantineReport | null): Promise<void> {
   const lost = quarantineLossText(report);
@@ -21,5 +22,14 @@ export async function postQuarantineWarning(report: FfiQuarantineReport | null):
     id: LIBRARY_REBUILT_WARNING_ID,
     title: i18n.t('engine.quarantine.warningTitle'),
     body: i18n.t('engine.quarantine.warningBody', { lost }),
+  });
+}
+
+/** The library this device remembered is not the one that opened, and no rebuild says why. */
+export async function postLibraryReplacedWarning(): Promise<void> {
+  await postPanelNotice({
+    id: LIBRARY_REPLACED_WARNING_ID,
+    title: i18n.t('engine.quarantine.replacedTitle'),
+    body: i18n.t('engine.quarantine.replacedBody'),
   });
 }

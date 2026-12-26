@@ -74,6 +74,7 @@ if (!lstatSafe(here)?.isDirectory() || lstatSafe(here)?.isSymbolicLink()) {
   // A whole-directory symlink is the other worktree form, and it is level with
   // the main checkout by construction. An absent one is an install that has not
   // been run, which fails loudly on its own.
+  applyInstallPatches();
   console.log('Worktree modules: no per-entry set here, nothing to link.');
   process.exit(0);
 }
@@ -101,6 +102,8 @@ if (lstatSafe(join(here, '.package-lock.json'))?.isFile()) {
 }
 
 if (!lstatSafe(there)?.isDirectory()) {
+  // Nothing to link does not excuse an unpatched install, or a patch that cannot apply.
+  applyInstallPatches();
   console.log(`Worktree modules: ${there} is not a directory, nothing to link.`);
   process.exit(0);
 }

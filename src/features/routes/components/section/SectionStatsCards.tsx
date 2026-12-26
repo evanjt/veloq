@@ -13,14 +13,7 @@ import { getIntlLocale } from '@/shared/format/format';
 import { formatAttemptFigure, type AttemptBasis } from '@/features/routes/lib/attemptBasis';
 import { colors, darkColors, iconSize, layout, spacing, typography } from '@/theme';
 import { markedRowStyle } from '@/shared/ui/Card';
-import {
-  Card,
-  CardHeader,
-  CollapsibleSection,
-  GoldTrophy,
-  PressTarget,
-  Stack,
-} from '@/shared/ui';
+import { Card, CardHeader, CollapsibleSection, GoldTrophy, PressTarget, Stack } from '@/shared/ui';
 import { useOpenDetail } from '@/shared/app/MapSheetCards';
 import { rowIsMarked, rowPressAction, useRowPress } from '@/shared/app/rowFocus';
 import type { MapSelection } from '@/shared/app/mapSelection';
@@ -63,6 +56,10 @@ export interface CalendarSummary {
   years: CalendarYearSummary[];
   forwardPr?: CalendarDirectionBest;
   reversePr?: CalendarDirectionBest;
+  /** The forward record's outing started no more than the recent record window before now. */
+  forwardPrIsRecent?: boolean | undefined;
+  /** The reverse record's outing started no more than the recent record window before now. */
+  reversePrIsRecent?: boolean | undefined;
   sectionDistance: number;
 }
 
@@ -198,6 +195,8 @@ export function SectionStatsCards({
 
   const forwardPr = recordsSettled ? calendarSummary.forwardPr : undefined;
   const reversePr = recordsSettled ? calendarSummary.reversePr : undefined;
+  const forwardPrIsRecent = recordsSettled && calendarSummary.forwardPrIsRecent === true;
+  const reversePrIsRecent = recordsSettled && calendarSummary.reversePrIsRecent === true;
   // The trophy marks the record and nothing else, in the one gold on every
   // row. A year's best that is not the record is told by its bold time.
   const forwardColour = directionColour('forward', isDark);
@@ -276,8 +275,10 @@ export function SectionStatsCards({
                       <View style={styles.calendarTrophy}>
                         <GoldTrophy
                           size={iconSize.sm}
-                          shine={false}
-                          label={t('a11y.personalRecord')}
+                          shine={forwardPrIsRecent}
+                          label={t(
+                            forwardPrIsRecent ? 'a11y.newPersonalRecord' : 'a11y.personalRecord'
+                          )}
                         />
                         {yearRev ? (
                           <DirectionArrow
@@ -292,8 +293,10 @@ export function SectionStatsCards({
                       <View style={styles.calendarTrophy}>
                         <GoldTrophy
                           size={iconSize.sm}
-                          shine={false}
-                          label={t('a11y.personalRecord')}
+                          shine={reversePrIsRecent}
+                          label={t(
+                            reversePrIsRecent ? 'a11y.newPersonalRecord' : 'a11y.personalRecord'
+                          )}
                         />
                         {yearFwd ? (
                           <DirectionArrow
@@ -385,8 +388,12 @@ export function SectionStatsCards({
                               {isMonthFwdOverallPr ? (
                                 <GoldTrophy
                                   size={iconSize.xs}
-                                  shine={false}
-                                  label={t('a11y.personalRecord')}
+                                  shine={forwardPrIsRecent}
+                                  label={t(
+                                    forwardPrIsRecent
+                                      ? 'a11y.newPersonalRecord'
+                                      : 'a11y.personalRecord'
+                                  )}
                                 />
                               ) : null}
                               {isMonthFwdOverallPr ? (
@@ -448,8 +455,12 @@ export function SectionStatsCards({
                               {isMonthRevOverallPr ? (
                                 <GoldTrophy
                                   size={iconSize.xs}
-                                  shine={false}
-                                  label={t('a11y.personalRecord')}
+                                  shine={reversePrIsRecent}
+                                  label={t(
+                                    reversePrIsRecent
+                                      ? 'a11y.newPersonalRecord'
+                                      : 'a11y.personalRecord'
+                                  )}
                                 />
                               ) : null}
                               {isMonthRevOverallPr ? (

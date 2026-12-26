@@ -504,6 +504,7 @@ struct KeptRow {
     body: Vec<u8>,
     codec: String,
     format: String,
+    source: String,
 }
 
 impl KeptRow {
@@ -514,7 +515,7 @@ impl KeptRow {
 
 fn kept_row(conn: &Connection, key: &str) -> SqlResult<Option<KeptRow>> {
     conn.prepare_cached(
-        "SELECT raw_len, sha256, body, body_codec, format FROM ride_originals
+        "SELECT raw_len, sha256, body, body_codec, format, source FROM ride_originals
          WHERE activity_id = ?1",
     )?
     .query_row(params![key], |r| {
@@ -524,9 +525,72 @@ fn kept_row(conn: &Connection, key: &str) -> SqlResult<Option<KeptRow>> {
             body: r.get(2)?,
             codec: r.get(3)?,
             format: r.get(4)?,
+            source: r.get(5)?,
         })
     })
     .optional()
+}
+
+/// One activity's kept original, its row read once and its body held to its
+/// digest at most once, so a screen read that asks several things of the file
+/// checks it once.
+pub(crate) struct KeptOriginal<'c> {
+    conn: &'c Connection,
+    key: &'c str,
+    row: std::cell::OnceCell<SqlResult<Option<KeptRow>>>,
+    bytes: std::cell::OnceCell<Option<Vec<u8>>>,
+}
+
+impl<'c> KeptOriginal<'c> {
+    pub(crate) fn of(conn: &'c Connection, key: &'c str) -> Self {
+        Self {
+            conn,
+            key,
+            row: std::cell::OnceCell::new(),
+            bytes: std::cell::OnceCell::new(),
+        }
+    }
+
+    fn row(&self) -> Option<&KeptRow> {
+        self.row
+            .get_or_init(|| kept_row(self.conn, self.key))
+            .as_ref()
+            .ok()?
+            .as_ref()
+    }
+
+    /// The format and source of the kept original, read without checking its body.
+    pub(crate) fn format_and_source(&self) -> Option<(&str, SourceKind)> {
+        let row = self.row()?;
+        Some((row.format.as_str(), SourceKind::parse(&row.source)?))
+    }
+
+    /// The kept file once it matches its digest. A body that fails is noted
+    /// for repair once.
+    pub(crate) fn verified(&self) -> Option<&[u8]> {
+        self.bytes
+            .get_or_init(|| {
+                let bytes = self.row()?.verified(self.key);
+                if bytes.is_none() {
+                    note_damaged(self.conn, self.key);
+                }
+                bytes
+            })
+            .as_deref()
+    }
+
+    /// An original is kept and its body does not read back to what was kept.
+    pub(crate) fn unreadable(&self) -> bool {
+        match self.row.get_or_init(|| kept_row(self.conn, self.key)) {
+            Ok(None) => false,
+            Ok(Some(_)) => self.verified().is_none(),
+            Err(_) => self
+                .conn
+                .prepare_cached("SELECT 1 FROM ride_originals WHERE activity_id = ?1")
+                .and_then(|mut statement| statement.exists(params![self.key]))
+                .unwrap_or(false),
+        }
+    }
 }
 
 /// Note that the kept original of `key`, read through `conn`, failed its check.
@@ -623,21 +687,7 @@ pub fn original_kept_at(conn: &Connection, key: &str) -> SqlResult<Option<i64>> 
 /// the one [`original_of`] makes, and nothing is compressed to make it: a detail
 /// read asks this on every open.
 pub fn original_unreadable(conn: &Connection, key: &str) -> bool {
-    let kept = conn
-        .prepare_cached("SELECT 1 FROM ride_originals WHERE activity_id = ?1")
-        .and_then(|mut statement| statement.exists(params![key]))
-        .unwrap_or(false);
-    if !kept {
-        return false;
-    }
-    let Ok(Some(row)) = kept_row(conn, key) else {
-        return true;
-    };
-    let intact = row.verified(key).is_some();
-    if !intact {
-        note_damaged(conn, key);
-    }
-    !intact
+    KeptOriginal::of(conn, key).unreadable()
 }
 
 /// The beat intervals of the `hrv` messages of the kept original of `key`, in
@@ -950,6 +1000,14 @@ macro_rules! linked_from_sql {
     };
 }
 
+/// The answers about one activity's file, other than a refusal, after which it
+/// leaves the queue until its version moves or the athlete asks again.
+macro_rules! original_attempt_limit {
+    () => {
+        "3"
+    };
+}
+
 /// The owed queue's `FROM` and `WHERE`, shared by [`originals_owed`] and
 /// [`originals_owed_count`] so the list and its count read the same rows.
 macro_rules! owed_from_sql {
@@ -958,9 +1016,104 @@ macro_rules! owed_from_sql {
             linked_from_sql!(),
             "
             AND NOT EXISTS (SELECT 1 FROM ride_originals o WHERE o.activity_id = a.id)
-            AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)"
+            AND NOT EXISTS (SELECT 1 FROM original_absent n WHERE n.activity_id = a.id)
+            AND NOT EXISTS (SELECT 1 FROM original_backfill b
+                             WHERE b.activity_id = a.id
+                               AND (b.withheld = 1 OR b.attempts >= ",
+            original_attempt_limit!(),
+            "))"
         )
     };
+}
+
+/// The version the census names now for the activity bound to `?1`, under
+/// either of its ids. NULL when the census holds no row for it.
+const ORIGINAL_CENSUS_VERSION: &str = concat!(
+    "(SELECT c.icu_sync_date FROM activity_census c
+      WHERE (c.intervals_id = ?1 OR ",
+    crate::persistence::ride_sources::intervals_names_sql!("?1", "c.intervals_id"),
+    ")
+      LIMIT 1)"
+);
+
+/// Record that intervals.icu refused the file of `key` with a 403. That is a
+/// block on the data, not an answer about the file, so it never counts as an
+/// ask: the activity waits for a new version or for the athlete's Try again.
+pub(crate) fn withhold_original(conn: &Connection, key: &str, at: i64) -> SqlResult<()> {
+    conn.execute(
+        &format!(
+            "INSERT INTO original_backfill (activity_id, withheld, settled_version, updated_at)
+             VALUES (?1, 1, {ORIGINAL_CENSUS_VERSION}, ?2)
+             ON CONFLICT(activity_id) DO UPDATE SET
+                withheld = 1,
+                settled_version = excluded.settled_version,
+                updated_at = excluded.updated_at"
+        ),
+        params![key, at],
+    )?;
+    Ok(())
+}
+
+/// Count one ask for the file of `key` that settled nothing for a cause of that
+/// activity's own: an error about it, or a file that would not store. The queue
+/// is read newest first every pass, so without a count one such file is asked
+/// for ahead of every older one forever.
+pub(crate) fn count_original_attempt(conn: &Connection, key: &str, at: i64) -> SqlResult<()> {
+    conn.execute(
+        &format!(
+            "INSERT INTO original_backfill (activity_id, attempts, settled_version, updated_at)
+             VALUES (?1, 1, {ORIGINAL_CENSUS_VERSION}, ?2)
+             ON CONFLICT(activity_id) DO UPDATE SET
+                attempts = attempts + 1,
+                settled_version = excluded.settled_version,
+                updated_at = excluded.updated_at"
+        ),
+        params![key, at],
+    )?;
+    Ok(())
+}
+
+/// Ask again for every file refused or counted out, on the athlete's request.
+pub(crate) fn release_withheld_originals(conn: &Connection) -> SqlResult<u64> {
+    Ok(conn.execute("DELETE FROM original_backfill", [])? as u64)
+}
+
+/// How many files were refused or counted out, which Retry failed asks for again.
+pub(crate) fn given_up_originals_count(conn: &Connection) -> SqlResult<u64> {
+    let count: i64 = conn.query_row(
+        concat!(
+            "SELECT COUNT(*) FROM original_backfill WHERE withheld = 1 OR attempts >= ",
+            original_attempt_limit!()
+        ),
+        [],
+        |row| row.get(0),
+    )?;
+    Ok(count.max(0) as u64)
+}
+
+/// Put back in the queue every refused or counted-out file whose activity the
+/// census now names at another version. Run by each census write.
+pub(crate) fn reopen_changed_originals_on(conn: &Connection) -> SqlResult<u64> {
+    const NOW: &str = concat!(
+        "(SELECT c.icu_sync_date FROM activity_census c
+          WHERE (c.intervals_id = original_backfill.activity_id OR ",
+        crate::persistence::ride_sources::intervals_names_sql!(
+            "original_backfill.activity_id",
+            "c.intervals_id"
+        ),
+        ")
+          LIMIT 1)"
+    );
+    let reopened = conn.execute(
+        &format!(
+            "DELETE FROM original_backfill
+              WHERE settled_version IS NOT NULL
+                AND {NOW} IS NOT NULL
+                AND {NOW} IS NOT settled_version"
+        ),
+        [],
+    )?;
+    Ok(reopened as u64)
 }
 
 /// The activities a connected intervals.icu holder names that hold no original

@@ -18,8 +18,8 @@
 # are set by the lander. VELOQ_RESOLVE_MODEL picks the model.
 # VELOQ_REGENERATE and VELOQ_REGENERATE_CHECKSUMS replace the commands that regenerate the
 # generated files and the checksum golden.
-# VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds. A warm run takes
-# about 8 s, so the default leaves room for a cold engine build.
+# VELOQ_PROVISION_TIMEOUT bounds provisioning in seconds, run only before a regenerate step.
+# A warm run takes about 8 s, so the default leaves room for a cold engine build.
 set -eu
 export LANG=en_AU.UTF-8
 cd "$(git rev-parse --show-toplevel)"
@@ -29,19 +29,23 @@ cd "$(git rev-parse --show-toplevel)"
 trap bounded_reap EXIT
 trap 'exit 1' HUP INT TERM
 
-status=0
-run_step "${VELOQ_PROVISION_TIMEOUT:-900}" scripts/provision-job-tree.sh >/dev/null || status=$?
-case $status in
-  0) ;;
-  124 | 137)
-    echo "resolve: provisioning the tree timed out after ${VELOQ_PROVISION_TIMEOUT:-900}s" >&2
-    exit 1
-    ;;
-  *)
-    echo "resolve: provisioning the tree failed" >&2
-    exit 1
-    ;;
-esac
+# Provisioning builds the engine when the replay changed Rust, minutes per conflict, so only the
+# regenerate steps that read the engine pay for it. Ordinary source goes to the model as it is.
+provision() {
+  status=0
+  run_step "${VELOQ_PROVISION_TIMEOUT:-900}" scripts/provision-job-tree.sh >/dev/null || status=$?
+  case $status in
+    0) ;;
+    124 | 137)
+      echo "resolve: provisioning the tree timed out after ${VELOQ_PROVISION_TIMEOUT:-900}s" >&2
+      exit 1
+      ;;
+    *)
+      echo "resolve: provisioning the tree failed" >&2
+      exit 1
+      ;;
+  esac
+}
 
 ENGINE=modules/veloqrs/rust/tracematch
 GOLDEN=modules/veloqrs/rust/veloqrs/tests/fixtures/migration_checksums.txt
@@ -114,13 +118,13 @@ all_files=$VELOQ_LAND_FILES
 remaining=$(unsettled)
 if [ -n "$remaining" ]; then VELOQ_LAND_FILES=$remaining; fi
 
-model=${VELOQ_RESOLVE_MODEL:-claude-sonnet-5-5}
+model=${VELOQ_RESOLVE_MODEL:-claude-opus-5-5}
 brief="You are finishing a git merge in $(pwd). The build for work item $VELOQ_LAND_ITEM, on branch $VELOQ_LAND_BRANCH, is being merged onto main at $VELOQ_LAND_BASE and conflicts in:
 $VELOQ_LAND_FILES
 
-Resolve every conflicted file so that both sides' changes survive: read each side's commits (git log -p $VELOQ_LAND_BASE..$VELOQ_LAND_BRANCH -- <file>, and the commits main gained since the branch's merge base) to learn what each change meant. Where both sides add to a list, keep both entries. Where both sides renumber the same thing (a schema version, a migration number), take the next free number and renumber the branch's side. Then git add each resolved file.
+First learn why the two sides meet here: read the work item behind this build and behind each commit main gained in these files since the branch's merge base. Resolve every conflicted file so that both sides' changes survive and each item's intent still holds: read each side's commits (git log -p $VELOQ_LAND_BASE..$VELOQ_LAND_BRANCH -- <file>, and the commits main gained since the branch's merge base) to learn what each change meant. Where both sides add to a list, keep both entries. Where both sides renumber the same thing (a schema version, a migration number), take the next free number and renumber the branch's side. Then git add each resolved file.
 
-Running checks here is not needed: the land gate type-checks the merged batch once every build in it is resolved.
+Leave a tree that builds. After resolving, check the code you touched: cargo check -p veloqrs --features synthetic (from modules/veloqrs/rust) when a Rust file conflicted, npx tsc --noEmit -p . when a TypeScript file did. Fix what the merge broke, in the conflicted files or in a call site the other side renamed.
 
 Rules: do not commit, do not run git merge --abort, git reset, git checkout or git stash, and change no file the merge did not conflict in unless a check you ran needs it. If you cannot tell what one side meant, stop and leave that file unstaged. Read AGENTS.md files only for the directories you touch."
 
@@ -129,12 +133,15 @@ if [ -n "$remaining" ] || [ "$settled_any" = no ]; then
   brief="$brief
 
 These files follow from others and are regenerated after you finish, so leave them alone: $(printf '%s ' $generated_files $checksum_files)"
-  run_step 5m claude -p "$brief" --model "$model" --effort medium --dangerously-skip-permissions || exit $?
+  run_step 20m claude -p "$brief" --model "$model" --effort high --dangerously-skip-permissions || exit $?
 fi
 
 if [ -n "$(unsettled)" ]; then
   echo "resolve: paths are still unmerged"
   exit 1
+fi
+if [ -n "$generated_files$checksum_files" ]; then
+  provision
 fi
 if [ -n "$generated_files" ]; then
   run_step 10m sh -c "$regenerate" || { echo "resolve: regenerating the generated files failed"; exit 1; }

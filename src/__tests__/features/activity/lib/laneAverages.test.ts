@@ -54,11 +54,7 @@ describe('engineLaneAverages', () => {
     const configs = chartConfigsFor('Run');
     const withoutPaceMotion = { ...configs, pace: { ...configs.pace } };
     delete withoutPaceMotion.pace.motion;
-    const averages = engineLaneAverages(
-      {},
-      { shownAverageSpeed: 5 } as never,
-      withoutPaceMotion
-    );
+    const averages = engineLaneAverages({}, { shownAverageSpeed: 5 } as never, withoutPaceMotion);
     expect(averages.speed).toBeCloseTo(18, 6);
     expect(averages.pace).toBeUndefined();
   });

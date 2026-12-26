@@ -52,7 +52,7 @@ async function mirrorLibraryCount(): Promise<void> {
   try {
     const stats = getEngine()?.getStats();
     if (!stats) return;
-    await rememberStoredActivityCount(stats.libraryCount);
+    await rememberStoredActivityCount(stats.libraryCount, stats.holdsAthleteData);
     const sources = settings.getLibrarySources();
     if (sources) {
       await rememberIntervalsLibrary(sources.some((s) => s.kind === FfiSourceKind.Intervals));

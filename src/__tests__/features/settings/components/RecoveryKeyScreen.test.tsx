@@ -9,7 +9,13 @@ import { savePasswordCredential } from '@/shared/native/passwordManager';
 import { shareSecretText } from '@/shared/native/shareFile';
 import { chooseAction, confirmAction, inform } from '@/shared/ui/dialog';
 import { useBackIntercept } from '@/shared/app/useBackIntercept';
-import { hideAppPicture, holdAppSecure, initialLockState, reduceLock, useAppLock } from '@/shared/app/appLock';
+import {
+  hideAppPicture,
+  holdAppSecure,
+  initialLockState,
+  reduceLock,
+  useAppLock,
+} from '@/shared/app/appLock';
 
 /**
  * The key owner is the real one over a fake vault and engine. Each key it makes

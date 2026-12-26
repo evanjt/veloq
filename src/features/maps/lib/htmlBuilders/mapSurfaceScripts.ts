@@ -317,16 +317,75 @@ export function surfaceRuntimeScript(config: MapSurfaceHtmlConfig): string {
             var ctx = canvas.getContext('2d');
             var scale = d.size / d.box;
             ctx.scale(scale, scale);
-            var gradient = ctx.createLinearGradient(0, d.box, 0, 0);
-            gradient.addColorStop(0, d.bottom);
-            gradient.addColorStop(1, d.top);
-            ctx.fillStyle = gradient;
-            ctx.fill(new Path2D(d.path), 'evenodd');
-            if (!window.map.hasImage(spec.id)) {
-              window.map.addImage(spec.id, ctx.getImageData(0, 0, d.size, d.size), {
-                pixelRatio: d.pixelRatio,
-                sdf: false,
+            var shape = new Path2D(d.path);
+            // The metal, and with a progress the light crossing it: the band over the metal only,
+            // then the stars at the rim.
+            function paint(progress) {
+              ctx.clearRect(0, 0, d.box, d.box);
+              var gradient = ctx.createLinearGradient(0, d.box, 0, 0);
+              gradient.addColorStop(0, d.bottom);
+              gradient.addColorStop(1, d.top);
+              ctx.fillStyle = gradient;
+              ctx.fill(shape, 'evenodd');
+              var s = d.shine;
+              if (!s || progress === null) return;
+              var travel = d.box + s.bandWidth;
+              var band = ctx.createLinearGradient(
+                -s.bandWidth + progress * travel, 0, progress * travel, s.bandDrop);
+              band.addColorStop(0, s.glintClear);
+              band.addColorStop(0.5, s.glint);
+              band.addColorStop(1, s.glintClear);
+              ctx.save();
+              ctx.globalAlpha = s.bandOpacity;
+              ctx.fillStyle = band;
+              ctx.fill(shape, 'evenodd');
+              ctx.restore();
+              var sparkle = new Path2D(s.sparklePath);
+              s.sparkles.forEach(function(star) {
+                var local = Math.min(1, Math.max(0, (progress - star.start) / s.sparkleSpan));
+                var level = Math.sin(Math.PI * local);
+                if (level <= 0.001) return;
+                ctx.save();
+                ctx.translate(star.x, star.y);
+                ctx.scale(level * star.radius, level * star.radius);
+                ctx.globalAlpha = level;
+                ctx.fillStyle = s.glint;
+                ctx.fill(sparkle);
+                ctx.restore();
               });
+            }
+            paint(null);
+            if (!window.map.hasImage(spec.id)) {
+              if (d.shine && !window._veloqReduceMotion) {
+                // MapLibre calls render before each frame a drawn feature uses the image. It
+                // counts from its first call, so the light plays once per page.
+                var pixels = new Uint8Array(ctx.getImageData(0, 0, d.size, d.size).data);
+                var startedAt = null;
+                var finished = false;
+                var shining = {
+                  width: d.size,
+                  height: d.size,
+                  data: pixels,
+                  render: function() {
+                    if (finished) return false;
+                    var now = performance.now();
+                    if (startedAt === null) startedAt = now;
+                    var elapsed = now - startedAt;
+                    var over = elapsed >= d.shine.loopMs * d.shine.passes;
+                    paint(over ? null : (elapsed % d.shine.loopMs) / d.shine.loopMs);
+                    pixels.set(ctx.getImageData(0, 0, d.size, d.size).data);
+                    if (over) finished = true; else window.map.triggerRepaint();
+                    return true;
+                  },
+                };
+                (window._veloqShining = window._veloqShining || {})[spec.id] = shining;
+                window.map.addImage(spec.id, shining, { pixelRatio: d.pixelRatio, sdf: false });
+              } else {
+                window.map.addImage(spec.id, ctx.getImageData(0, 0, d.size, d.size), {
+                  pixelRatio: d.pixelRatio,
+                  sdf: false,
+                });
+              }
             }
           } catch (e) {
             window._rn_log('image ' + spec.id + ': ' + e.message);

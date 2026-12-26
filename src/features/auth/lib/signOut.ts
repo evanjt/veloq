@@ -8,7 +8,7 @@ import {
 import { clearAccountData, clearAuthOnly } from '@/shared/storage';
 
 /** The state a session end resets alongside its credentials. */
-export interface SessionEndDeps {
+interface SessionEndDeps {
   queryClient: QueryClient;
   resetSyncDateRange: () => void;
   resetUploadPermission: () => void;
@@ -47,14 +47,6 @@ export async function endSession(deps: SessionEndDeps, clearAll: boolean): Promi
   const store = useAuthStore.getState();
   // A wipe takes the whole library, so it always ends the session.
   await tearDown(deps, clearAll, clearAll ? store.clearCredentials : store.signOut);
-}
-
-/**
- * Ends the session at the login screen whatever the library holds, for the
- * switch to an API key sign-in, which needs the login screen.
- */
-async function endSessionAtLogin(deps: SessionEndDeps): Promise<void> {
-  await tearDown(deps, false, () => useAuthStore.getState().clearCredentials());
 }
 
 async function tearDown(

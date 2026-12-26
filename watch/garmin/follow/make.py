@@ -127,8 +127,11 @@ run = path([(-100, 0, 0), (500, 0, 4), (40, 0, 0), (1100, 0, 4)])
 start, time = east_crossings(run, 0, 1000)
 write("stop", [lake], run, [["start", "s-lake", 0, start], ["finish", "s-lake", 0, time]])
 
-# A 120 second detour round roadworks, 140 m off the line, back on it 200 m further along.
-run = path([(-100, 0, 0), (400, 0, 4), (400, 140, 4), (600, 140, 4), (600, 0, 4), (1100, 0, 4)])
+# A detour round roadworks, 140 m off the line, back on it 50 m further along after a stand at
+# the far side: a re-join may skip a tenth of the line, so this one is taken back.
+run = path(
+    [(-100, 0, 0), (400, 0, 4), (400, 140, 4), (450, 140, 4), (20, 0, 0), (450, 0, 4), (1100, 0, 4)]
+)
 start, time = east_crossings(run, 0, 1000)
 write(
     "detour",
@@ -140,6 +143,19 @@ write(
         ["back", "s-lake", 0, -1],
         ["finish", "s-lake", 0, time],
     ],
+)
+
+# Leaves the line at 300 m and meets it again at 700 m: that skips more than a tenth of the line,
+# so the re-join is refused, the section is dropped and the end gate finishes nothing.
+run = path(
+    [(-100, 0, 0), (300, 0, 4), (300, 140, 4), (700, 140, 4), (700, 0, 4), (1100, 0, 4), (80, 0, 0)]
+)
+start, _ = east_crossings(run, 0, 1000)
+write(
+    "shortcut",
+    [lake],
+    run,
+    [["start", "s-lake", 0, start], ["off", "s-lake", 0, -1], ["drop", "s-lake", 0, -1]],
 )
 
 # The whole length 60 m to one side of the line.

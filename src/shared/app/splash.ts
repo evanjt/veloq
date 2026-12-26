@@ -16,11 +16,20 @@ try {
 
 let released = false;
 
+const afterRelease: (() => void)[] = [];
+
+/** Run `work` once the splash is gone, so it is not on the path the athlete waits behind. */
+export function afterSplash(work: () => void): void {
+  if (released) work();
+  else afterRelease.push(work);
+}
+
 /** Hides the native splash once; later calls and a rejected hide do nothing. */
 export function releaseSplash(): void {
   if (released) return;
   released = true;
   void SplashScreen.hideAsync().catch(() => {});
+  for (const work of afterRelease.splice(0)) work();
 }
 
 /** The longest a signed-in launch holds the splash for a feed read that never settles. */

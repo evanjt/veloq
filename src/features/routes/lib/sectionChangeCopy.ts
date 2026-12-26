@@ -6,7 +6,7 @@
 
 import type { TFunction } from 'i18next';
 import type { FfiChangeReason, FfiSectionChangeSummary } from 'veloqrs';
-import { formatDistance } from '@/shared/format/format';
+import { formatDistance, formatDuration } from '@/shared/format/format';
 import { FIXED_LABEL_LEDGER_KINDS } from './sectionLedger';
 
 type Translate = TFunction;
@@ -36,13 +36,46 @@ interface ChangeSource {
   version?: number | string | undefined;
   /** Whether a reference anchoring moved the line. */
   anchoredInPlace?: boolean | undefined;
-  /** Rides on the line when it formed. */
+  /** Activities on the line when it formed. */
   rideCount?: number | undefined;
+  /** A sport change's sport before and after. */
+  sportFrom?: string | undefined;
+  sportTo?: string | undefined;
+  /** How the row names the activity it is read for. Absent on the section's own history. */
+  relation?: string | undefined;
 }
 
 interface ChangeCopy {
   headline: string | null;
   reason: string | null;
+  /** How the row names the activity it is read for, when that is worth saying. */
+  relationLine: string | null;
+  /** The records that moved with the change, one line each. */
+  records: string[];
+}
+
+/** The relations that say something about the activity beyond the change itself. */
+const RELATION_LINES = new Set(['record_gained', 'record_lost', 'reference']);
+
+/** One record move. A record is held within one sport and one direction, so the line names both. */
+function recordLine(
+  t: Translate,
+  record: { sport?: string | undefined; direction?: string | undefined; from?: number; to?: number }
+): string {
+  const parts: string[] = [];
+  if (record.sport) {
+    parts.push(t(`activityTypes.${record.sport}` as never, { defaultValue: record.sport }));
+  }
+  if (record.direction) {
+    parts.push(t(record.direction === 'reverse' ? 'sections.reverse' : 'sections.forward'));
+  }
+  parts.push(
+    t('sectionHistory.prMoved', {
+      from: formatDuration(record.from ?? 0),
+      to: formatDuration(record.to ?? 0),
+    })
+  );
+  return parts.join(' · ');
 }
 
 const NAME_FALLBACK = 'sectionHistory.pairUnnamed';
@@ -85,8 +118,42 @@ function reasonLine(
 
 /** The headline and the one reason for a change, in the approved wording. */
 export function changeCopy(t: Translate, source: ChangeSource, isMetric: boolean): ChangeCopy {
+  const { headline, reason } = headlineAndReason(t, source, isMetric);
+  const relation = source.relation;
+  return {
+    headline,
+    reason,
+    relationLine:
+      relation != null && RELATION_LINES.has(relation)
+        ? t(`sectionHistory.relation_${relation}` as never)
+        : null,
+    records: (source.summary?.records ?? []).map((record) =>
+      recordLine(t, {
+        sport: record.sport ?? undefined,
+        direction: record.direction ?? undefined,
+        from: record.from ?? 0,
+        to: record.to ?? 0,
+      })
+    ),
+  };
+}
+
+function headlineAndReason(
+  t: Translate,
+  source: ChangeSource,
+  isMetric: boolean
+): { headline: string | null; reason: string | null } {
   const { kind, summary } = source;
   const reason = summary?.reason;
+
+  if (kind === 'recut' && summary?.moved === 'side' && summary.offsetMetres != null) {
+    return {
+      headline: t('sectionHistory.headline_side' as never, {
+        distance: formatDistance(summary.offsetMetres, isMetric),
+      }),
+      reason: passesLine(t, summary),
+    };
+  }
 
   if (
     kind === 'recut' &&
@@ -126,6 +193,16 @@ export function changeCopy(t: Translate, source: ChangeSource, isMetric: boolean
   return { headline: kindHeadline(t, source), reason: null };
 }
 
+/** How many of the passes over the moved ground now take the new line, when the row counted them. */
+function passesLine(t: Translate, summary: FfiSectionChangeSummary): string | null {
+  const { passesNewLine, passesOldLine } = summary;
+  if (passesNewLine == null || passesOldLine == null) return null;
+  return t('sectionHistory.passesNewLine' as never, {
+    count: passesNewLine,
+    of: passesNewLine + passesOldLine,
+  });
+}
+
 /** The sentence for a row that names the other section it handed over to or from. */
 function handOverHeadline(
   t: Translate,
@@ -154,6 +231,15 @@ function kindHeadline(t: Translate, source: ChangeSource): string | null {
           ? 'sectionHistory.kind_reference_anchored_in_place'
           : 'sectionHistory.kind_reference_anchored') as never
       );
+    case 'sport_changed': {
+      const { sportFrom, sportTo } = source;
+      if (!sportFrom || !sportTo) return null;
+      const sport = (name: string) => t(`activityTypes.${name}` as never, { defaultValue: name });
+      return t('sectionHistory.kind_sport_changed' as never, {
+        from: sport(sportFrom),
+        to: sport(sportTo),
+      });
+    }
     case 'formed':
       return source.rideCount
         ? t('sectionHistory.headline_formed' as never, { count: source.rideCount })

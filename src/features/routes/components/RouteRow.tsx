@@ -29,11 +29,7 @@ interface RouteRowProps {
   distanceFromUser?: number | null | undefined;
 }
 
-function RouteRowComponent({
-  route,
-  navigable = false,
-  distanceFromUser,
-}: RouteRowProps) {
+function RouteRowComponent({ route, navigable = false, distanceFromUser }: RouteRowProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = themePalette(isDark);

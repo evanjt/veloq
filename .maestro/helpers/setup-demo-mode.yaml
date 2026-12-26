@@ -47,26 +47,8 @@ appId: ${APP_ID}
       visible:
         id: "login-screen"
     commands:
-      # At the largest text sizes the demo button sits below the fold, and a scroll gesture slower
-      # than a swipe does not move the login screen there.
-      - repeat:
-          while:
-            notVisible:
-              id: "login-demo-button"
-          times: 8
-          commands:
-            - swipe:
-                start: 50%, 75%
-                end: 50%, 30%
-                duration: 400
-      # A debug build's warning toast sits over the foot of the screen and takes a tap
-      # aimed at a button beneath it, so the button is brought clear of it first.
-      - swipe:
-          start: 50%, 75%
-          end: 50%, 30%
-          duration: 400
-      - tapOn:
-          id: "login-demo-button"
+      - runFlow:
+          file: tap-login-demo.yaml
 
 # After demo login, multiple dialogs may appear in sequence.
 # Wait for SOMETHING to show up (home screen, a dialog, or WhatsNewModal)
@@ -126,8 +108,8 @@ appId: ${APP_ID}
             visible:
               id: "login-screen"
           commands:
-            - tapOn:
-                id: "login-demo-button"
+            - runFlow:
+                file: tap-login-demo.yaml
       - extendedWaitUntil:
           visible:
             id: "home-screen"

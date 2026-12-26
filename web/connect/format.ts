@@ -203,7 +203,13 @@ export function speedOf(
   const text = units === 'imperial' ? imperialText : metricText;
   if (!text) return kmh(speed);
   const swim = !!sport && (SPORT_FAMILIES.swimming as readonly string[]).includes(sport);
-  const over = swim ? (units === 'imperial' ? '100 yd' : '100 m') : units === 'imperial' ? 'mi' : 'km';
+  const over = swim
+    ? units === 'imperial'
+      ? '100 yd'
+      : '100 m'
+    : units === 'imperial'
+      ? 'mi'
+      : 'km';
   return `${text} /${over}`;
 }
 

@@ -25,7 +25,8 @@ import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { useBannerTopPadding } from '@/shared/app/TopSafeAreaContext';
 import { useTopBannerHeights, type ShownBanner } from '@/shared/app/topBanner';
-import { controlHeight, iconSize, motionPresets, spacing, stroke, typography } from '@/theme';
+import { controlHeight, iconSize, spacing, stroke, typography } from '@/theme';
+import { useMotion } from './reduceMotion';
 import { Icon } from './Icon';
 import { Button } from './Button';
 import { IconButton } from './IconButton';
@@ -69,6 +70,7 @@ export function NoticeBanner({
   const setHeight = useTopBannerHeights((s) => s.setHeight);
   const ground = noticePalette(tone, isDark);
   const stacked = useLargeText();
+  const bannerMotion = useMotion('banner');
 
   useAnnounceOnAppear([title, ...detail].join('. '));
 
@@ -78,7 +80,7 @@ export function NoticeBanner({
   const hasControls = actions.length > 0 || onDismiss !== undefined;
 
   return (
-    <Animated.View {...motionPresets.banner}>
+    <Animated.View {...bannerMotion}>
       <View
         testID={testID}
         onLayout={onLayout}

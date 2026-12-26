@@ -81,8 +81,8 @@ describe('ThresholdChanges', () => {
   it('lists two changes newest first with both values, grouped by sport', async () => {
     const { findByTestId, getByTestId, getAllByTestId, queryByTestId } = renderList();
     const newest = await findByTestId(`threshold-change-${FfiThresholdField.Ftp}-a-new-${MAY_3}`);
-    expect(newest).toHaveTextContent('262 units.watts');
-    expect(newest).toHaveTextContent('thresholds.changes.was:{"value":"256 units.watts"}');
+    expect(newest).toHaveTextContent(/262 units\.watts/);
+    expect(newest).toHaveTextContent(/thresholds\.changes\.was:\{"value":"256 units\.watts"\}/);
     expect(getByTestId('threshold-changes-group-Ride')).toBeTruthy();
     expect(queryByTestId('threshold-changes-group-Run')).toBeNull();
     const order = [
@@ -112,17 +112,25 @@ describe('ThresholdChanges', () => {
       history({
         sports: [{ sport: 'Run', lanes: [] }],
         thresholdPaces: [
-          { sport: 'Run', date: JAN_12, pace: { speed: 3.5, metricText: '4:46', imperialText: '7:41' } },
-          { sport: 'Run', date: MAY_3, pace: { speed: 3.6, metricText: '4:38', imperialText: '7:27' } },
+          {
+            sport: 'Run',
+            date: JAN_12,
+            pace: { speed: 3.5, metricText: '4:46', imperialText: '7:41' },
+          },
+          {
+            sport: 'Run',
+            date: MAY_3,
+            pace: { speed: 3.6, metricText: '4:38', imperialText: '7:27' },
+          },
         ],
       })
     );
     const { findByTestId } = renderList();
     const latest = await findByTestId(`threshold-change-pace-${MAY_3}`);
-    expect(latest).toHaveTextContent('4:38');
-    expect(latest).toHaveTextContent('thresholds.changes.was:{"value":"4:46');
+    expect(latest).toHaveTextContent(/4:38/);
+    expect(latest).toHaveTextContent(/thresholds\.changes\.was:\{"value":"4:46/);
     expect(await findByTestId(`threshold-change-pace-${JAN_12}`)).not.toHaveTextContent(
-      'thresholds.changes.was'
+      /thresholds\.changes\.was/
     );
     fireEvent.press(latest);
     expect(mockNavigateTo).not.toHaveBeenCalled();

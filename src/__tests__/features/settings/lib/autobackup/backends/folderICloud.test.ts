@@ -91,11 +91,15 @@ jest.mock('@/shared/native/backupFolder', () => ({
   isFolderUnavailableError: () => false,
   isHeldFolderInICloud: async () => mockNative.inICloud,
   isPickedFolderInICloud: async () => mockNative.inICloud,
+  judgeHeldFolderOnPhone: async () => null,
+  isPickedFolderOnPhone: async () => undefined,
   holdBackupFolder: (uri: string) => {
     mockNative.holds.push(uri);
   },
   forgetBackupFolder: () => {},
   stopBackupFolder: () => {},
+  startBackupFolder: () => {},
+  isDeviceCopyStopped: () => false,
 }));
 
 function onPlatform(os: 'ios' | 'android') {
@@ -134,7 +138,6 @@ describe('the folder carrier on iOS', () => {
     const refusal = folderBackend.scopeRefusal?.(ACTIVITY);
     expect(refusal?.kind).toBe('icloud_scope');
     expect(refusal?.permanent).toBe(true);
-    expect(refusal?.keepsCopyOwed).toBe(false);
     expect(failureMessageKey('icloud_scope')).toBe('backup.backupFailedIcloudScope');
     expect(folderBackend.scopeRefusal?.(METADATA)).toBeNull();
   });

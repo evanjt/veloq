@@ -22,8 +22,6 @@ const r = await build({
       name: 'shims',
       setup(b) {
         const S = [
-          [/^react-native$/, ['src/shared/format/format.ts'], 'reactNative.ts'],
-          [/^expo-localization$/, ['src/shared/format/format.ts'], 'expoLocalization.ts'],
           [
             /^@\/i18n$/,
             ['src/shared/format/format.ts', 'src/shared/format/locale.ts'],

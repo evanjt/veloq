@@ -18,6 +18,7 @@ use rusqlite::Connection;
 use rusqlite::types::{Value as SqlValue, ValueRef};
 use serde::{Deserialize, Serialize};
 
+use crate::persistence::calendar_store::TABLE as CALENDAR_EVENTS;
 use crate::persistence::sql::{column_names, table_exists};
 use crate::persistence::suspension;
 use crate::persistence::tables::{BackupScope, scope_rows_of};
@@ -171,11 +172,13 @@ pub(crate) fn place_rows(
     tables: &[TableRows],
     declared: &Declared,
     held: Held,
+    account: Option<&str>,
 ) -> Result<u32, String> {
     let _write = suspension::begin_write()
         .ok_or_else(|| "The restore was refused while the engine is suspended".to_string())?;
     let transaction = crate::persistence::WriteTxn::begin(conn).map_err(sql)?;
     let mut written = 0u32;
+    let mut events_placed = Vec::new();
     for table in tables {
         let conditions: Vec<&str> = declared
             .iter()
@@ -256,6 +259,11 @@ pub(crate) fn place_rows(
             .as_ref()
             .map(|(sql_text, _, _)| transaction.prepare(sql_text).map_err(sql))
             .transpose()?;
+        // A received event's typed columns are read from its body, so a row
+        // carried with fewer columns than this build's table answers its day.
+        let event_id_at = (table.name == CALENDAR_EVENTS)
+            .then(|| names.iter().position(|n| *n == "event_id"))
+            .flatten();
         let mut write = transaction
             .prepare(&format!(
                 "{verb} INTO {} ({}) VALUES ({})",
@@ -304,8 +312,15 @@ pub(crate) fn place_rows(
                 .execute(rusqlite::params_from_iter(values.iter()))
                 .map_err(sql)?;
             written += u32::from(changed > 0);
+            if changed > 0
+                && let Some(SqlValue::Text(id)) = event_id_at.map(|at| &values[at])
+            {
+                events_placed.push(id.clone());
+            }
         }
     }
+    crate::persistence::calendar_store::fill_placed(&transaction, &events_placed, account)
+        .map_err(sql)?;
     transaction.commit().map_err(sql)?;
     Ok(written)
 }
@@ -377,9 +392,19 @@ pub(crate) fn library_rows(conn: &Connection) -> Result<Vec<TableRows>, String> 
 /// # Errors
 ///
 /// Fails, having written nothing, when a row cannot be written.
-pub(crate) fn place_library_rows(conn: &Connection, tables: &[TableRows]) -> Result<u32, String> {
+pub(crate) fn place_library_rows(
+    conn: &Connection,
+    tables: &[TableRows],
+    account: Option<&str>,
+) -> Result<u32, String> {
     if tables.is_empty() {
         return Ok(0);
     }
-    place_rows(conn, tables, &library_activity_tables(conn)?, Held::Kept)
+    place_rows(
+        conn,
+        tables,
+        &library_activity_tables(conn)?,
+        Held::Kept,
+        account,
+    )
 }

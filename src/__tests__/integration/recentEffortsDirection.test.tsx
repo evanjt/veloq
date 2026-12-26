@@ -17,6 +17,7 @@ import type { DirectionBests } from '@/features/insights/lib/directionBests';
 import type { SectionPerformanceRecord } from '@/features/routes/hooks/useSectionPerformances';
 import { navigateTo } from '@/shared/app/navigation';
 import { Row } from '@/shared/ui/Row';
+import { Badge } from '@/shared/ui/Badge';
 import { ValueRow } from '@/shared/ui/ValueRow';
 import { layout } from '@/theme';
 
@@ -167,5 +168,22 @@ describe('the recent efforts list', () => {
     expect(rows.map((row) => row.props.activity?.id).sort()).toEqual(
       records.map((r) => r.activityId).sort()
     );
+  });
+  it('shines the record badge only when the engine says the record is recent', async () => {
+    const bests: DirectionBests = {
+      forward: climbBest,
+      reverse: records[3],
+      forwardIsPr: true,
+      reverseIsPr: false,
+      forwardIsRecent: true,
+    };
+    const shining = await render(<RecentEffortsList records={records} bests={bests} />);
+    expect(shining.UNSAFE_getAllByType(Badge).map((b) => b.props.shine)).toEqual([true]);
+    shining.unmount();
+
+    const older = await render(
+      <RecentEffortsList records={records} bests={{ ...bests, forwardIsRecent: false }} />
+    );
+    expect(older.UNSAFE_getAllByType(Badge).map((b) => b.props.shine)).toEqual([false]);
   });
 });

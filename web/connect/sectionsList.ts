@@ -15,7 +15,7 @@ import {
   type Chip,
   type Query,
 } from './routesList';
-import { insightsParamsFor } from '@/features/insights/lib/insightsParamsFor';
+import { recentRecordWindow as recentRecordWindowOf } from '@/features/insights/lib/insightsParamsFor';
 
 import { formatOrder, queryValue, type Route } from './router';
 import { FILTER_KEY, readFilterText } from './ui/filterText';
@@ -122,7 +122,7 @@ export function queryOf(view: SectionsView, at = 0): Query {
     sectionFilters: {
       ...query.sectionFilters,
       recentRecordDays: view.recent,
-      recentRecordMinOutings: view.recent > 0 ? insightsParamsFor(true).recentPrMinOutings : 0,
+      recentRecordMinOutings: view.recent > 0 ? recentRecordWindowOf().minOutings : 0,
       onlyWellnessLinks: false,
       markWellnessLinks: false,
       trendFilter: 0,
@@ -141,7 +141,7 @@ export function queryOf(view: SectionsView, at = 0): Query {
 }
 
 /** The days the insights page reads its recent records over. */
-export const recentRecordWindow = () => insightsParamsFor(true).recentPrWindowDays;
+export const recentRecordWindow = () => recentRecordWindowOf().days;
 
 /** The sections list narrowed to the window the insights page reads its recent records over. */
 export function recentRecordsRoute(): Route {

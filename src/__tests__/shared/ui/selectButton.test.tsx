@@ -11,7 +11,7 @@
 
 import { useState } from 'react';
 import { Platform } from 'react-native';
-import { act, fireEvent, render, screen, waitFor } from '@testing-library/react-native';
+import { act, fireEvent, render, screen } from '@testing-library/react-native';
 import * as Haptics from 'expo-haptics';
 import { PaperProvider } from 'react-native-paper';
 
@@ -63,7 +63,15 @@ async function openList() {
   await act(async () => {
     await fireEvent.press(screen.getByTestId('tide-select'));
   });
-  await screen.findAllByRole('menuitem');
+  await flushAnimations();
+  expect(screen.getAllByRole('menuitem').length).toBeGreaterThan(0);
+}
+
+/** Runs every pending timer inside act, so the menu's open and close finish without polling the wall clock. */
+async function flushAnimations() {
+  await act(async () => {
+    jest.runAllTimers();
+  });
 }
 
 beforeEach(() => {
@@ -92,7 +100,8 @@ describe('SelectButton', () => {
     expect(Haptics.performAndroidHapticsAsync).toHaveBeenCalledWith(
       Haptics.AndroidHaptics.Segment_Tick
     );
-    await waitFor(() => expect(screen.queryAllByRole('menuitem')).toHaveLength(0));
+    await flushAnimations();
+    expect(screen.queryAllByRole('menuitem')).toHaveLength(0);
     expect(screen.getByTestId('tide-select')).toHaveTextContent('King');
   });
 });

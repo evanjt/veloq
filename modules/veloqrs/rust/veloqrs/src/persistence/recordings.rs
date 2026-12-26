@@ -626,7 +626,7 @@ impl PersistentEngine {
     /// disk stays the one the upload streams from; this is the second copy.
     /// A manual entry has no file, a Garmin ride's original is kept by its
     /// ingest, and a file that cannot be read is logged and left to the disk.
-    fn keep_recording_fit(&self, entry: &FfiRecordingEntry) {
+    pub(crate) fn keep_recording_fit(&self, entry: &FfiRecordingEntry) {
         if entry.kind != "fit" {
             return;
         }

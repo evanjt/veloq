@@ -22,7 +22,7 @@ export type MapSheetKind = 'route' | 'section' | 'activity';
 
 /**
  * What a card in a host's sheet shows: a detail subject, or an activity's zones, a section's
- * history, its laps or its calendar, or a route's calendar, which open from the subject's card and so stay inside the
+ * history, its laps or its calendar, or a route's calendar or history, which open from the subject's card and so stay inside the
  * sheet too.
  */
 export type MapSheetCardKind =
@@ -31,7 +31,8 @@ export type MapSheetCardKind =
   | 'section-history'
   | 'section-laps'
   | 'section-calendar'
-  | 'route-calendar';
+  | 'route-calendar'
+  | 'route-history';
 
 /** What a card was opened with beyond its id, such as the activity a section was opened from. */
 export type MapSheetCardParams = Readonly<Record<string, string | undefined>>;

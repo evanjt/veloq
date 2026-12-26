@@ -3,7 +3,7 @@ title: Meldingen
 description: De berichten die Veloq kan sturen, hoe je ze aanzet en welke niets van een server nodig hebben.
 sidebar:
   order: 7
-translatedFrom: 2582495fe362b44636460f8448de676901932a86
+translatedFrom: 6587648572dbe7779773f9c7ca9e0d5390e719bf
 claims:
   - says: Finish on the Android notification of a strength workout stops it and opens its review, as Finish on the workout screen does.
     proof: src/features/recording/lib/endStrengthSession.ts
@@ -37,7 +37,7 @@ Meldingen hebben een intervals.icu-aanmelding met OAuth nodig, of een Garmin-ver
 
 Deze hebben alleen de eigen toestemming van de telefoon nodig, en er is geen server bij betrokken:
 
-- **Opname bezig.** De Android-melding, of de Live Activity op de iPhone, terwijl je opneemt. Druk erop om terug te komen bij de opname. Op Android heeft een rit Pauze, Ronde en Afronden, en een krachttraining heeft Afronden, dat hem stopt en de beoordeling opent.
+- **Opname bezig.** De Android-melding, of de Live Activity op de iPhone, terwijl je opneemt. Druk erop om terug te komen bij de opname. Op Android heeft een activiteit Pauze, Ronde en Afronden, en een krachttraining heeft Afronden, dat hem stopt en de beoordeling opent.
 - **Opname onderbroken.** Sluit Android Veloq tijdens een activiteit af, dan biedt een melding aan hem te hervatten.
 - **Rust voorbij.** Bij een krachttraining, als een rust eindigt, met de volgende set.
 

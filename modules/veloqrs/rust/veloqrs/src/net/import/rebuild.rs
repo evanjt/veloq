@@ -28,6 +28,11 @@
 //! that gives none, is given its wall clock by [`zone`], on the same thread
 //! after the rebuild.
 //!
+//! A key the pass cannot store is filed in the attempt store under
+//! [`ATTEMPT_KIND`], with the cause, and cleared when the key is stored. A key
+//! whose original does not decode is not owed again until its file changes: the
+//! athlete imports the file again. A key that failed to write stays owed.
+//!
 //! The pass is resumable: a batch asks for the keys after a cursor, so a key
 //! that fails is passed over within a run and met again by the next one.
 
@@ -37,8 +42,54 @@ pub(crate) mod temperature;
 pub(crate) mod zone;
 
 use crate::net::garmin::ingest::{IngestError, Ingested, Kept, finish_batch, settle};
+use crate::persistence::attempts::{JobKey, Release, now_ms, record_failure_in, release_job_in};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
+};
+use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::originals::original_of;
 use crate::persistence::{PersistentEngine, SourceKind};
+
+/// The attempt-store kind under which a key the pass could not store is filed.
+pub(crate) const ATTEMPT_KIND: &str = "rebuild";
+
+/// What the stored error of a failure that reads as unreadable starts with.
+const UNREADABLE: &str = "decode error";
+
+fn attempt_key(key: &str) -> JobKey {
+    JobKey::new(ATTEMPT_KIND, &[key])
+}
+
+/// File why `key` could not be stored.
+fn file_failure(conn: &rusqlite::Connection, key: &str, error: &str) {
+    if let Err(e) = record_failure_in(
+        conn,
+        &attempt_key(key),
+        FfiStartOutcome::Failed,
+        error,
+        now_ms(),
+    ) {
+        log::warn!("veloqrs: [rebuild] the failure of {key} was not filed: {e}");
+    }
+}
+
+/// Forget a failure of `key`, which is stored.
+fn clear_failure(conn: &rusqlite::Connection, key: &str) {
+    if let Err(e) = release_job_in(conn, &attempt_key(key), Release::Done, now_ms()) {
+        log::warn!("veloqrs: [rebuild] the failure of {key} was not cleared: {e}");
+    }
+}
+
+/// Whether a failure standing for `key` says its file does not read, which no
+/// retry of the same bytes changes.
+fn is_unreadable(conn: &rusqlite::Connection, key: &str) -> bool {
+    conn.query_row(
+        "SELECT 1 FROM job_attempts WHERE key = ?1 AND attempts > 0 AND last_error LIKE ?2",
+        rusqlite::params![attempt_key(key).as_str(), format!("{UNREADABLE}%")],
+        |_| Ok(()),
+    )
+    .is_ok()
+}
 
 /// What one batch did.
 #[derive(Debug, Default, Clone, PartialEq, Eq)]
@@ -207,7 +258,8 @@ pub fn rebuild_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -
                     .and_then(|path| std::fs::read(path).ok())
                 else {
                     // No file, or the documents directory is not known yet:
-                    // the ride is owed again at the next launch.
+                    // filed, and owed again if the file is back.
+                    file_failure(&engine.db, &key, "not found: the recording file is missing");
                     continue;
                 };
                 (
@@ -228,6 +280,11 @@ pub fn rebuild_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -
                 ),
                 _ => {
                     out.failed.push(key.clone());
+                    file_failure(
+                        &engine.db,
+                        &key,
+                        &format!("{UNREADABLE}: the kept original failed its digest"),
+                    );
                     if let Err(e) = release_sources(&engine.db, &key) {
                         log::warn!("veloqrs: [rebuild] sources of {key} not released: {e}");
                     }
@@ -240,15 +297,30 @@ pub fn rebuild_batch(engine: &mut PersistentEngine, after: &str, limit: usize) -
             prepared.body.raw = lay_over(&prepared.body.raw, &given);
         }
         match settle(engine, &key, kept, &bytes, prepared) {
-            Ok(Ingested::Stored { .. }) => out.rebuilt.push(key),
+            Ok(Ingested::Stored { .. }) => {
+                clear_failure(&engine.db, &key);
+                out.rebuilt.push(key);
+            }
             Ok(_) => {}
-            Err(IngestError::Fit(_) | IngestError::Undecodable(_) | IngestError::Storage(_)) => {
+            Err(IngestError::Fit(_) | IngestError::Undecodable(_)) => {
                 out.failed.push(key.clone());
+                file_failure(&engine.db, &key, &format!("{UNREADABLE}: the file did not decode"));
                 if let Err(e) = release_sources(&engine.db, &key) {
                     log::warn!("veloqrs: [rebuild] sources of {key} not released: {e}");
                 }
             }
-            Err(_) => out.failed.push(key),
+            Err(e) => {
+                // A write that failed leaves the key owed.
+                let text = e.to_string();
+                let full = crate::persistence::job_failures::reason_of(None, Some(&text))
+                    == crate::persistence::job_failures::FfiJobFailureReason::StorageFull;
+                file_failure(
+                    &engine.db,
+                    &key,
+                    if full { &text } else { "storage error" },
+                );
+                out.failed.push(key);
+            }
         }
     }
     if !out.rebuilt.is_empty() {
@@ -279,8 +351,13 @@ const BATCH: usize = 25;
 
 static RUNNING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
 
-/// The keys the pass can rebuild now: no row stands behind them and their
-/// bytes are held.
+/// Whether the restore pass is running.
+pub(crate) fn running() -> bool {
+    RUNNING.load(std::sync::atomic::Ordering::SeqCst)
+}
+
+/// The keys the pass can store now: no row stands behind them, their bytes are
+/// held, and no failure says the bytes do not read.
 pub(crate) fn owed_keys(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<String>> {
     let mut keys = Vec::new();
     let mut after = String::new();
@@ -291,6 +368,7 @@ pub(crate) fn owed_keys(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Str
         };
         keys.extend(
             page.into_iter()
+                .filter(|o| !is_unreadable(conn, &o.key))
                 .filter(|o| {
                     o.recording_file.as_deref().is_none_or(|stored| {
                         crate::net::upload_recording::recording_file(stored)
@@ -303,10 +381,15 @@ pub(crate) fn owed_keys(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<Str
     }
 }
 
-/// The rides the thread owes: those to rebuild, and the recordings owed the
-/// series their file holds.
+/// The activities the restore job owes: those it can store, and the recordings
+/// owed the series their file holds.
+pub(crate) fn restore_owed_count(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
+    Ok(owed_keys(conn)?.len() as i64 + phone_series::owed_count(conn)?)
+}
+
+/// The rides the thread owes: the restore, and the rides owed their wall clock.
 fn owed_count(conn: &rusqlite::Connection) -> rusqlite::Result<i64> {
-    Ok(owed_keys(conn)?.len() as i64 + phone_series::owed_count(conn)? + zone::owed_count(conn)?)
+    Ok(restore_owed_count(conn)? + zone::owed_count(conn)?)
 }
 
 /// Rebuild the rides owed on a thread of its own, a batch at a time, then
@@ -326,15 +409,22 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
     let install = crate::persistence::engine_install();
     crate::threads::spawn_named("veloq-rebuild", move || {
         let _slot = slot;
+        let _mark = crate::persistence::job_now::begin(BackgroundJob::KeptFileRestore);
+        let started_at = now_ms();
+        let mut restored = Vec::new();
+        let mut failed = Vec::new();
+        let mut series = 0u32;
         let mut after = String::new();
         let mut rebuilt = false;
         while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
             rebuild_batch(engine, &after, BATCH)
         }) {
             rebuilt |= !batch.rebuilt.is_empty();
+            restored.extend(batch.rebuilt);
+            failed.extend(batch.failed);
             let Some(last) = batch.last else { break };
             after = last;
-            std::thread::yield_now();
+            crate::persistence::yield_to_waiters();
         }
         // After the rebuild, which stores a rebuilt recording with its series.
         let mut after = String::new();
@@ -342,10 +432,14 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
             phone_series::phone_series_batch(engine, &after, BATCH)
         }) {
             rebuilt |= !batch.added.is_empty();
+            series += u32::try_from(batch.added.len()).unwrap_or(u32::MAX);
             let Some(last) = batch.last else { break };
             after = last;
-            std::thread::yield_now();
+            crate::persistence::yield_to_waiters();
         }
+        crate::persistence::with_persistent_engine_for(install, |engine| {
+            record_run(&engine.db, &restored, &failed, series, started_at);
+        });
         let mut after = String::new();
         while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
             zone::zone_batch(engine, &after, BATCH)
@@ -353,13 +447,66 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
             rebuilt |= !batch.rezoned.is_empty();
             let Some(last) = batch.last else { break };
             after = last;
-            std::thread::yield_now();
+            crate::persistence::yield_to_waiters();
         }
         if rebuilt {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
     });
     FfiStartOutcome::Started
+}
+
+/// Record the restore pass: the activities it stored, the keys it could not,
+/// and the recordings that gained their series. A pass that met nothing writes
+/// no row. What it left is what the next one is still owed.
+pub(crate) fn record_run(
+    conn: &rusqlite::Connection,
+    restored: &[String],
+    failed: &[String],
+    series: u32,
+    started_at: i64,
+) {
+    let count = |keys: &[String]| u32::try_from(keys.len()).unwrap_or(u32::MAX);
+    let (stored, lost) = (count(restored), count(failed));
+    if stored + lost + series == 0 {
+        return;
+    }
+    let items: Vec<RunItem> = restored
+        .iter()
+        .map(|key| RunItem::activity(RunItemRole::Changed, key.as_str()))
+        .chain(failed.iter().map(|key| {
+            RunItem::activity(RunItemRole::Failed, key.as_str())
+                .with_reason(FfiRunEnd::OutOfReach.token())
+        }))
+        .collect();
+    let left = restore_owed_count(conn)
+        .ok()
+        .and_then(|owed| u32::try_from(owed).ok());
+    record_job_run_items(
+        conn,
+        &JobRun {
+            job: BackgroundJob::KeptFileRestore,
+            finished_at: crate::WholeNumber(now_ms()),
+            outcome: if lost == 0 {
+                RunOutcome::Complete
+            } else {
+                RunOutcome::Partial
+            },
+            handled: stored + lost + series,
+            added: 0,
+            changed: stored + series,
+            retired: 0,
+            failed: lost,
+            ended_because: Some(if lost == 0 {
+                FfiRunEnd::Finished
+            } else {
+                FfiRunEnd::OutOfReach
+            }),
+            left,
+        },
+        Some(started_at),
+        &items,
+    );
 }
 
 pub use rederive::start_pass as start_rederive_pass;

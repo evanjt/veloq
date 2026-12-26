@@ -3,7 +3,7 @@ title: Importeren en exporteren op een computer
 description: Zet een map met oude activiteiten op de pagina, of haal de hele bibliotheek eruit, waarbij de telefoon het werk doet en jij het bevestigt.
 sidebar:
   order: 4
-translatedFrom: cbaead6c5eeb617aa9207fb899b452623ea9ca1d
+translatedFrom: 862b802f6f46dc1721a68d8ff9ede853f85f5cda
 claims:
   - says: Importing needs the import right, and a browser linked without it says so and does nothing on a drop.
     proof: src/i18n/locales/en-GB.json#noRightTitle
@@ -37,7 +37,7 @@ Open **Bibliotheek**, dan **Importeren**, of zet bestanden ergens op de pagina n
 
 {{walk connect-import}}
 
-De pagina neemt FIT-, GPX- en TCX-bestanden aan, mappen ervan, en dezelfde archieven en gecomprimeerde bestanden die de telefoon opent (ZIP, 7z, TAR, gzip, bzip2, xz en Zstandard), ook een export van een andere dienst. In een map wordt naar activiteitenbestanden gezocht, en de CSV- en JSON-lijsten die een export naast zijn activiteiten bewaart gaan mee, zodat elke activiteit de naam houdt die de export gaf. Een Veloq-bibliotheekexport wordt in zijn geheel hersteld.
+De pagina neemt FIT-, GPX- en TCX-bestanden aan, mappen ervan, en dezelfde archieven en gecomprimeerde bestanden die de telefoon opent (ZIP, 7z, TAR, gzip, bzip2, xz en Zstandard), ook een export van een andere dienst. In een map wordt naar activiteitenbestanden gezocht, en de CSV- en JSON-lijsten die een export naast zijn activiteiten bewaart gaan mee, zodat elke activiteit de naam houdt die de export gaf. Een Veloq-bibliotheekexport wordt in zijn geheel hersteld. Dat vervangt instellingen en namen op de telefoon, dus de koppeling heeft naast het recht om te importeren ook het recht om te bewerken nodig, en het herstel staat als één wijziging onder de computer.
 
 1. Zet de bestanden neer. Ze komen in de wachtrij, en er wordt nog niets verstuurd.
 2. Druk op **Starten**. De pagina controleert welke bestanden de telefoon al heeft en stuurt alleen de rest.

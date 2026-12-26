@@ -49,7 +49,12 @@ export const AVAILABLE_METRICS: MetricDefinition[] = [
  * picker offers these and nothing else, so a stored hero outside them is a
  * value no code path writes and is rewritten on load.
  */
-export const HERO_METRICS = ['fitness', 'form', 'hrv'] as const satisfies readonly MetricId[];
+export const HERO_METRICS = [
+  'fitness',
+  'form',
+  'hrv',
+  'weekHours',
+] as const satisfies readonly MetricId[];
 
 export type HeroMetricId = (typeof HERO_METRICS)[number];
 

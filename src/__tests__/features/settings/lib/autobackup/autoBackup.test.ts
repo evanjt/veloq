@@ -18,8 +18,12 @@ import {
   isBackupPausedForRecoveryKey,
   subscribeBackupPausedForKey,
   getRidePackProgress,
+  setAutoBackupEnabled,
 } from '@/features/settings/lib/autobackup';
-import { markPlatformRecordAnswered } from '@/features/settings/lib/autobackup/autoBackup';
+import {
+  answerForeignRecord,
+  markPlatformRecordAnswered,
+} from '@/features/settings/lib/autobackup/autoBackup';
 import { askHealthBackupNotice } from '@/features/settings/lib/autobackup/healthNotice';
 import {
   DEVICE_FAILURE_ID,
@@ -28,6 +32,10 @@ import {
   carryWebdavStamp,
   hasOffPhoneBackup,
   offPhonePlacesHoldingBackups,
+  recordBackupFailure,
+  recordDeviceFailure,
+  writeBackupAttempt,
+  backupAttemptHolds,
 } from '@/features/settings/lib/autobackup/backupLedger';
 import { declineShownPackOffer } from '@/features/settings/lib/backup/offerBesideRecord';
 import { inBackupSlot } from '@/features/settings/lib/backup/backupSlot';
@@ -43,12 +51,13 @@ import {
   BackupTransferError,
   transportFailure,
   isMissingObject,
+  failureMessageKeyFor,
 } from '@/features/settings/lib/autobackup/backends/errors';
 import * as keyRetirement from '@/features/settings/lib/autobackup/keyRetirement';
 import * as FileSystem from 'expo-file-system/legacy';
 import * as Network from 'expo-network';
 import * as webdavConfig from '@/features/settings/lib/autobackup/webdavConfig';
-import { FfiSourceKind } from 'veloqrs';
+import { FfiBackupFailureKind, FfiDestinationStep_Tags, FfiSourceKind, settings } from 'veloqrs';
 import {
   SEAL_WITHHELD,
   setBackupSealSource,
@@ -108,6 +117,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         engineInstall: () => mockInstall,
         ...mockSealedRecord,
@@ -119,6 +129,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
@@ -131,6 +142,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
@@ -143,6 +155,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         ...mockSealedRecord,
@@ -154,6 +167,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
@@ -166,6 +180,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
@@ -180,6 +195,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         ...mockSealedRecord,
@@ -191,6 +207,7 @@ jest.mock('@/shared/native/engine', () =>
       isEngineReady: () => true,
       getEngine: () => ({
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
@@ -215,6 +232,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         deleteSetting: (key: string) => mockSettings.delete(key),
         engineInstall: () => 1,
@@ -1261,6 +1279,43 @@ describe('autoBackupCarriers', () => {
     mockCarriers.push(carrier('webdav', webdavUpload), carrier('folder', folderUpload));
   });
 
+  describe('automatic backup with the device copy stopped', () => {
+    it('writes no archive on a due trigger when nothing else is set up', async () => {
+      mockSettings.set('__backup_folder_off', '1');
+      mockCarriers.length = 0;
+      mockCarriers.push(
+        carrier('webdav', webdavUpload, false),
+        carrier('folder', folderUpload, false)
+      );
+
+      const result = await performBackup();
+
+      expect(result.wroteZip).toBe(false);
+      expect(mockRunRecordBackupAutoBackupCarriers).not.toHaveBeenCalled();
+    });
+
+    it('still makes the sealed file for a destination that is set up', async () => {
+      mockSettings.set('__backup_folder_off', '1');
+      mockCarriers.length = 0;
+      mockCarriers.push(carrier('webdav', webdavUpload), carrier('folder', folderUpload, false));
+
+      const result = await performBackup();
+
+      expect(result.wroteZip).toBe(true);
+      expect(webdavUpload).toHaveBeenCalledTimes(1);
+    });
+
+    it('still writes when the athlete asks with Back up now', async () => {
+      mockSettings.set('__backup_folder_off', '1');
+      mockCarriers.length = 0;
+      mockCarriers.push(carrier('folder', folderUpload, false));
+
+      const result = await performBackup(true);
+
+      expect(result.wroteZip).toBe(true);
+    });
+  });
+
   describe('automatic backup carriers', () => {
     it('uploads the same zip to every available carrier', async () => {
       const result = await performBackup();
@@ -1273,6 +1328,53 @@ describe('autoBackupCarriers', () => {
       });
       expect(mockSettings.get('__last_auto_backup')).toBeDefined();
       expect(mockSettings.get('__last_auto_backup_sealed')).toBe('1');
+    });
+
+    it('opens and closes each destination through the engine, a failure with its kind', async () => {
+      webdavUpload.mockRejectedValue(transferFailure('Upload backup', 401));
+
+      await performBackup(true);
+
+      // A clear forgets a failure with nothing sent, so it opens and closes no upload.
+      const steps = (settings.backupDestinationStep as jest.Mock).mock.calls
+        .filter(
+          ([, step]: [string, { tag: string }]) => step.tag !== FfiDestinationStep_Tags.Cleared
+        )
+        .map(([id, step]: [string, { tag: string; inner?: unknown }]) => [
+          id,
+          step.tag,
+          step.inner,
+        ]);
+      expect(steps).toEqual([
+        ['device', FfiDestinationStep_Tags.Sent, { target: 'device' }],
+        ['webdav', FfiDestinationStep_Tags.Started, undefined],
+        [
+          'webdav',
+          FfiDestinationStep_Tags.Failed,
+          { kind: FfiBackupFailureKind.Auth, status: 401, asked: true },
+        ],
+        ['folder', FfiDestinationStep_Tags.Started, undefined],
+        ['folder', FfiDestinationStep_Tags.Sent, {}],
+      ]);
+      expect(getBackupFailures().webdav).toMatchObject({ kind: 'auth', status: 401 });
+    });
+
+    it('sends nothing more once the athlete stops the backup during an upload', async () => {
+      // The engine answers the end of the first upload with the stop.
+      const step = settings.backupDestinationStep as jest.Mock;
+      const throughEngine = step.getMockImplementation();
+      step.mockImplementation(
+        (_id: string, next: { tag: string }) => next.tag === FfiDestinationStep_Tags.Started
+      );
+      try {
+        const result = await performBackup(true);
+
+        expect(webdavUpload).toHaveBeenCalledTimes(1);
+        expect(folderUpload).not.toHaveBeenCalled();
+        expect(result.carriers).toEqual({ webdav: { status: 'written' } });
+      } finally {
+        step.mockImplementation(throughEngine);
+      }
     });
 
     it('owes a carrier whose setup could not be read, and leaves the stamp unwritten', async () => {
@@ -1382,7 +1484,7 @@ describe('autoBackupCarriers', () => {
         await performBackup();
 
         expect(webdavUpload).toHaveBeenCalledTimes(1);
-        expect(mockRunRecordBackup).toHaveBeenCalledTimes(1);
+        expect(mockRunRecordBackupAutoBackupCarriers).toHaveBeenCalledTimes(1);
         expect(getLastBackupTimestamp()).toBeNull();
 
         await performBackup(true);
@@ -1395,7 +1497,9 @@ describe('autoBackupCarriers', () => {
       });
 
       it('retries a failure that passes on every trigger', async () => {
-        webdavUpload.mockRejectedValue(new BackupTransferError('upload', 'server', 'timed out', 503));
+        webdavUpload.mockRejectedValue(
+          new BackupTransferError('upload', 'server', 'timed out', 503)
+        );
 
         await performBackup();
         await performBackup();
@@ -1682,6 +1786,104 @@ describe('autoBackupDestinationStamps', () => {
     expect(getDestinationLastBackup('device')).toBeNull();
     expect(getDestinationLastBackup('webdav')).toBeNull();
     expect(getDestinationLastBackup('folder')).toBeNull();
+  });
+
+  describe('a failure that belongs to a target', () => {
+    const DAY_MS = 86_400_000;
+
+    it('ends with its destination, and a replacement starts a run of its own', () => {
+      recordBackupFailure(
+        'folder',
+        new BackupTransferError('Back up', 'folder_unavailable', 'gone')
+      );
+      mockFolderUri = null;
+      expect(getBackupFailures()).toEqual({});
+
+      mockFolderUri = 'content://tree/primary%3AArchive';
+      expect(getBackupFailures()).toEqual({});
+      recordBackupFailure(
+        'folder',
+        new BackupTransferError('Back up', 'folder_unavailable', 'gone')
+      );
+      expect(getBackupFailures().folder).toMatchObject({ since: RUN_AT });
+    });
+
+    it('ends when the server is removed or changed, and waits while it is unread', () => {
+      recordBackupFailure('webdav', new BackupTransferError('Upload', 'quota', 'full', 507));
+      mockWebdavUnread = true;
+      mockWebdavUrl = null;
+      expect(getBackupFailures().webdav).toBeDefined();
+
+      mockWebdavUnread = false;
+      expect(getBackupFailures()).toEqual({});
+      mockWebdavUrl = 'https://dav.example.net/files/other';
+      expect(getBackupFailures()).toEqual({});
+    });
+
+    it('ends an objects failure once no object scope is on', () => {
+      recordBackupFailure('webdav:objects', new BackupTransferError('Packs', 'auth', 'no', 401));
+      expect(getBackupFailures()['webdav:objects']).toBeDefined();
+
+      mockActivityChosen.value = false;
+      try {
+        expect(getBackupFailures()).toEqual({});
+      } finally {
+        mockActivityChosen.value = true;
+      }
+    });
+
+    it('records an untyped error as one that passes, told after days', () => {
+      const now = jest.spyOn(Date, 'now').mockReturnValue(RUN_AT);
+      recordBackupFailure('folder', new Error('write failed'));
+      expect(getBackupFailures()).toEqual({});
+      now.mockReturnValue(RUN_AT + 4 * DAY_MS);
+      recordBackupFailure('folder', new Error('write failed'));
+      expect(getBackupFailures().folder).toMatchObject({ since: RUN_AT });
+    });
+
+    it('records a full folder as out of room', () => {
+      recordBackupFailure('folder', new Error('write failed: No space left on device'));
+      expect(getRecordedFailures().folder?.kind).toBe('quota');
+    });
+
+    it('words a folder failure without a server', () => {
+      expect(failureMessageKeyFor('folder', 'quota')).toBe('backup.backupFailedFolderWrite');
+      expect(failureMessageKeyFor('folder', 'transport')).toBe('backup.backupFailedFolderWrite');
+      expect(failureMessageKeyFor('webdav', 'transport')).toBe('backup.backupFailedTransport');
+    });
+
+    it('lifts the one-day hold when the folder changes', () => {
+      writeBackupAttempt();
+      expect(backupAttemptHolds(DAY_MS)).toBe(true);
+      mockFolderUri = 'content://tree/primary%3AArchive';
+      expect(backupAttemptHolds(DAY_MS)).toBe(false);
+    });
+  });
+
+  describe('a recovery key that could not be read', () => {
+    it('is forgotten by the next good read, with automatic backup off and nothing due', async () => {
+      mockSettings.set('__auto_backup_enabled', '0');
+      setBackupSealSource(async () => {
+        throw new Error('keystore locked');
+      });
+      await expect(performBackup()).rejects.toThrow('keystore locked');
+      expect(getBackupFailures().key).toMatchObject({ kind: 'device' });
+      expect(getBackupFailures().device).toBeUndefined();
+
+      setBackupSealSource(async () => sealedRecordSeal());
+      await performBackup();
+
+      expect(getBackupFailures()).toEqual({});
+    });
+
+    it('leaves a standing archive failure alone on a run that is skipped', async () => {
+      mockSettings.set('__auto_backup_enabled', '0');
+      recordDeviceFailure();
+
+      await performBackup();
+
+      expect(getBackupFailures().device).toBeDefined();
+    });
   });
 
   describe('the date the settings row shows', () => {
@@ -2116,6 +2318,20 @@ describe('autoBackupOwedCopy', () => {
       expect(folderUpload).toHaveBeenCalledTimes(1);
     });
 
+    it('drops a copy the schedule owed when automatic backup goes off, and keeps one Back up now owed', async () => {
+      mockSettings.set('__auto_backup_enabled', '1');
+      radio(false);
+      await performBackup();
+      expect(owedCarriers()).toEqual(['webdav']);
+      setAutoBackupEnabled(false);
+      expect(owedCarriers()).toEqual([]);
+
+      await performBackup(true);
+      expect(owedCarriers()).toEqual(['webdav']);
+      setAutoBackupEnabled(false);
+      expect(owedCarriers()).toEqual(['webdav']);
+    });
+
     it('is sent once, and a later trigger retries nothing', async () => {
       await backUpNowOffline();
 
@@ -2545,9 +2761,19 @@ describe('autoBackupRecordArchive', () => {
         expect(isPlatformRecordAnswered()).toBe(false);
       });
 
-      it('is overwritten once the offer is answered, and the run reads no key id first', async () => {
+      it('stays refused when a card for another place is answered', async () => {
+        mockSealedKeyId.mockImplementationOnce(async () => OTHER_KEY_ID);
         mockRunRecordBackupAutoBackupRecordArchive.mockClear();
         markPlatformRecordAnswered();
+
+        await expect(performBackup(true)).rejects.toThrow(/another library/);
+
+        expect(mockRunRecordBackupAutoBackupRecordArchive).not.toHaveBeenCalled();
+      });
+
+      it('is overwritten once the athlete replaces it, and the run reads no key id first', async () => {
+        mockRunRecordBackupAutoBackupRecordArchive.mockClear();
+        answerForeignRecord();
 
         await performBackup(true);
 
@@ -2576,7 +2802,7 @@ describe('autoBackupRecordArchive', () => {
     });
 
     it('sends nothing to any carrier, and records a device failure, when the record is not sealed', async () => {
-      markPlatformRecordAnswered();
+      answerForeignRecord();
       mockSealedKeyId.mockImplementationOnce(async () => undefined);
 
       await expect(performBackup(true)).rejects.toThrow(/not sealed under this run's key/);
@@ -2586,7 +2812,7 @@ describe('autoBackupRecordArchive', () => {
     });
 
     it('sends nothing to any carrier when the record is sealed under another run key', async () => {
-      markPlatformRecordAnswered();
+      answerForeignRecord();
       mockSealedKeyId.mockImplementationOnce(async () => new Uint8Array([9, 9, 9, 9]).buffer);
 
       await expect(performBackup(true)).rejects.toThrow(/not sealed under this run's key/);
@@ -3055,6 +3281,12 @@ describe('autoBackupRidePacks', () => {
 
     it('restores a damaged part from the carried pack before the months are sealed again', async () => {
       mockPacksOwedRepair.mockReturnValue(['2025-01.pack']);
+      // The engine stops owing the pack once the part is restored.
+      mockRepairFromPack.mockImplementationOnce(async () => {
+        mockCalls.push('repair');
+        mockPacksOwedRepair.mockReturnValue([]);
+        return 1;
+      });
 
       await performBackup(true);
 
@@ -3245,6 +3477,35 @@ describe('autoBackupRidePacks', () => {
       expect(deleted).not.toContain(`${STAGING}manifest.bin`);
     });
 
+    it('opens each pack upload in the engine and sends no further pack once a stop is answered', async () => {
+      const step = settings.backupDestinationStep as jest.Mock;
+      const throughEngine = step.getMockImplementation();
+      let openAtPut: string[] = [];
+      const open = new Set<string>();
+      step.mockImplementation((id: string, next: { tag: string }) => {
+        if (next.tag === FfiDestinationStep_Tags.Started) open.add(id);
+        else open.delete(id);
+        // The engine answers the stop at the end of the first pack upload to alpha.
+        return !(
+          id === 'alpha:objects' &&
+          next.tag !== FfiDestinationStep_Tags.Started &&
+          alphaPut.mock.calls.length === 1
+        );
+      });
+      alphaPut.mockImplementation(async () => {
+        openAtPut = [...open];
+      });
+      try {
+        await performBackup(true);
+
+        expect(openAtPut).toContain('alpha:objects');
+        expect(alphaPut.mock.calls.map((c) => c[0])).toEqual(['2025-01.pack']);
+        expect(betaPut.mock.calls.map((c) => c[0])).not.toContain('2025-02.pack');
+      } finally {
+        step.mockImplementation(throughEngine);
+      }
+    });
+
     it('keeps a full destination as its own failure after the record landed, and counts nothing as sent', async () => {
       alphaPut.mockImplementation(async (name: string) => {
         if (name === '2025-02.pack') throw new BackupTransferError('Upload', 'quota', 'full', 507);
@@ -3405,7 +3666,7 @@ describe('autoBackupRidePacks', () => {
 
       await expect(performBackup(true)).rejects.toThrow('keychain locked');
 
-      expect(getBackupFailures().device).toMatchObject({ kind: 'device' });
+      expect(getBackupFailures().key).toMatchObject({ kind: 'device' });
     });
 
     it('records a device failure when the backup key cannot be read on an automatic trigger', async () => {
@@ -3416,7 +3677,7 @@ describe('autoBackupRidePacks', () => {
       onSyncComplete();
       await settle();
 
-      expect(getBackupFailures().device).toMatchObject({ kind: 'device' });
+      expect(getBackupFailures().key).toMatchObject({ kind: 'device' });
     });
 
     it('sends only the owed objects on the next trigger, without writing a record', async () => {

@@ -52,6 +52,7 @@ describe('pushNotificationTemplates', () => {
       ...Object.values(NOTIFICATION_DATE_KEYS),
       'names.routeWord',
       'names.sectionWord',
+      'names.strengthSession',
     ]);
   });
 

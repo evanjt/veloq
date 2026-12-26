@@ -913,7 +913,7 @@ fn read_identity(conn: &Connection, key: &str) -> Result<Option<IdentityRow>, Ro
         .optional()?)
 }
 
-fn read_census(conn: &Connection, key: &str) -> Result<Option<CensusRow>, RowsError> {
+pub(super) fn read_census(conn: &Connection, key: &str) -> Result<Option<CensusRow>, RowsError> {
     Ok(conn
         .prepare_cached(concat!(
             "SELECT athlete_id, intervals_id, start_date_local, created, icu_sync_date,

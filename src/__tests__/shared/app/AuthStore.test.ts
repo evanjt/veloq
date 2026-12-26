@@ -1390,7 +1390,10 @@ describe('authStore', () => {
           await gate;
           return engine.storeHealthSession();
         });
-        const outcome = read.then(() => 'stored', (error: unknown) => error);
+        const outcome = read.then(
+          () => 'stored',
+          (error: unknown) => error
+        );
 
         const removal = useAuthStore.getState().removeSource(FfiSourceKind.HealthConnect);
         release();

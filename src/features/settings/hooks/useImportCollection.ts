@@ -4,12 +4,12 @@ import { Directory } from 'expo-file-system';
 import * as FileSystem from 'expo-file-system/legacy';
 import { Platform } from 'react-native';
 import {
+  FfiImportHalt,
   FfiImportOrigin,
   FfiImportPhase,
   FfiImportRunState,
   type FfiArchiveImport,
   type FfiWriterHolder,
-  type FfiImportHalt,
   type FfiImportHistoryRun,
   type FfiImportSummary,
   type FfiImportProgress,
@@ -511,7 +511,15 @@ export function useImportCollection(openedRunId?: number) {
       }
       if (imported.record) {
         setRunning(false);
-        setProgress(exportProgress(imported));
+        setProgress(
+          imported.ridesError === undefined
+            ? exportProgress(imported)
+            : {
+                ...exportProgress(imported),
+                phase: FfiImportPhase.Stopped,
+                halt: new FfiImportHalt.Unreadable({ detail: imported.ridesError }),
+              }
+        );
         setRecordPlaced(imported.record.placed);
         await deleteCopies();
       } else if (imported.jobStarted) {

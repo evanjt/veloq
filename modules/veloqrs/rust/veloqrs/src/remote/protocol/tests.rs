@@ -496,6 +496,29 @@ fn a_read_only_device_cannot_add_a_week_plan_line() {
     assert!(lines.is_empty());
 }
 
+/// Scenario: a page previews a fill from an earlier week and is offered the
+/// weeks it can copy from, newest first, beside the lines.
+///
+/// Expected behaviour: the preview lists the week holding a line, so the page
+/// can offer the choice the phone offers.
+#[test]
+fn a_fill_preview_lists_the_weeks_it_can_copy_from() {
+    let mut engine = engine_with_a_section();
+    written(
+        &mut engine,
+        r#"{"id":1,"method":"calendar.weekAdd","params":{"draft":{"week":"2026-06-01","day":"2026-06-02","sport":"Ride","text":"Hills"}}}"#,
+    );
+    let preview = reply(
+        &engine,
+        r#"{"id":2,"method":"calendar.weekFillPreview","params":{"week":"2026-06-08","fromWeek":"2026-06-01"}}"#,
+    );
+    assert_eq!(
+        preview["result"]["weeks"][0]["week"], "2026-06-01",
+        "{preview}"
+    );
+    assert_eq!(preview["result"]["weeks"][0]["planned"], 1, "{preview}");
+}
+
 /// Scenario: a page previews a fill from a week holding a line, accepts it,
 /// edits the copy and removes it.
 ///
@@ -868,7 +891,7 @@ fn sample_params(method: &str) -> &'static str {
         "activity.streams" => r#"{"id":"i1","types":["time","watts"]}"#,
         "activity.range" => r#"{"id":"i1","from":0,"to":10}"#,
         "insights.data" => {
-            r#"{"currentStart":0,"currentEnd":1737050000,"prevStart":0,"prevEnd":0,"chronicStart":0,"todayStart":1737000000,"includeSections":true,"rankedLimit":50,"historyLimit":20,"activeWindowDays":90,"efficiencyPerSport":5,"efficiencyMinHrChangeBpm":1,"efficiencyLimit":2,"efficiencyMinEfforts":1,"strengthMonth":{"startTs":1734630000,"endTs":1737050000},"strengthWeeks":[],"wellnessOldest":"2025-01-01","wellnessNewest":"2025-01-31","hrvWindowDays":7,"sectionChangeWindowDays":14,"staleThresholdDays":30,"staleMinGainPercent":3.0,"staleMaxOpportunities":3,"staleMinTraversals":1,"recentPrWindowDays":7,"recentPrMinOutings":3}"#
+            r#"{"currentStart":0,"currentEnd":1737050000,"prevStart":0,"prevEnd":0,"chronicStart":0,"todayStart":1737000000,"includeSections":true,"rankedLimit":50,"historyLimit":20,"activeWindowDays":90,"strengthMonth":{"startTs":1734630000,"endTs":1737050000},"strengthWeeks":[],"wellnessOldest":"2025-01-01","wellnessNewest":"2025-01-31"}"#
         }
         "insights.plannedEvents" => r#"{"oldestTs":0,"newestTs":86400}"#,
         "insights.workoutSections" => r#"{"sportType":"Ride","limit":5}"#,
@@ -1672,7 +1695,8 @@ const NOW_WALL: i64 = WEIGHT_TRAINING_BASE + 2 * DAY + 1_000;
 
 #[test]
 fn the_period_is_the_days_ending_tonight_and_the_weeks_are_seven_days_each() {
-    let (start, end, weeks) = crate::objects::strength::screen_windows(NOW_WALL, 7, None, STRENGTH_WEEKS);
+    let (start, end, weeks) =
+        crate::objects::strength::screen_windows(NOW_WALL, 7, None, STRENGTH_WEEKS);
     let day_start = |ts: i64| ts.div_euclid(DAY) * DAY;
     assert_eq!(end, day_start(NOW_WALL) + DAY - 1);
     assert_eq!(start, day_start(NOW_WALL) - 6 * DAY);
@@ -1692,20 +1716,16 @@ fn a_period_that_closed_before_today_counts_only_its_own_days() {
     let first_day_end = WEIGHT_TRAINING_BASE.div_euclid(DAY) * DAY + DAY - 1;
     let activity_count = |ask: &str| {
         let request = write_request("strength.screen", ask);
-        let got: Value = serde_json::from_str(&answer_from(
-            &engine.db,
-            &Caller::default(),
-            &request,
-        ))
-        .expect("a JSON reply");
+        let got: Value =
+            serde_json::from_str(&answer_from(&engine.db, &Caller::default(), &request))
+                .expect("a JSON reply");
         assert!(got.get("error").is_none(), "{got}");
         got["result"]["summary"]["activityCount"].as_u64().unwrap()
     };
     let to_today = format!(r#"{{"nowWallSeconds":{NOW_WALL},"periodDays":30}}"#);
     assert_eq!(activity_count(&to_today), 2);
-    let closed = format!(
-        r#"{{"nowWallSeconds":{NOW_WALL},"periodDays":30,"endTs":{first_day_end}}}"#
-    );
+    let closed =
+        format!(r#"{{"nowWallSeconds":{NOW_WALL},"periodDays":30,"endTs":{first_day_end}}}"#);
     assert_eq!(activity_count(&closed), 1);
     let none = format!(r#"{{"nowWallSeconds":{NOW_WALL},"periodDays":30,"endTs":null}}"#);
     assert_eq!(activity_count(&none), 2);
@@ -2026,10 +2046,6 @@ fn insights_ask(now: i64) -> crate::FfiInsightsParams {
         include_sections: true,
         ranked_limit: 50,
         active_window_days: 90,
-        efficiency_per_sport: 5,
-        efficiency_min_hr_change_bpm: 1,
-        efficiency_limit: 2,
-        efficiency_min_efforts: 1,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -2037,14 +2053,6 @@ fn insights_ask(now: i64) -> crate::FfiInsightsParams {
         strength_weeks: Vec::new(),
         wellness_oldest: "2025-01-01".into(),
         wellness_newest: "2025-01-31".into(),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 3,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     }
 }
 
@@ -2337,7 +2345,12 @@ fn nearby_places_lists_the_kinds_asked_so_sections_do_not_crowd_routes() {
         );
     }
     for (i, north) in [100.0, 200.0, 300.0].into_iter().enumerate() {
-        add_section(&mut engine, &format!("climb{i}"), north, &[(80.0, 1_695_000_000)]);
+        add_section(
+            &mut engine,
+            &format!("climb{i}"),
+            north,
+            &[(80.0, 1_695_000_000)],
+        );
     }
     let kinds_answered = |kinds: &str| -> Vec<String> {
         let got = reply(
@@ -2354,9 +2367,8 @@ fn nearby_places_lists_the_kinds_asked_so_sections_do_not_crowd_routes() {
             .map(|place| place["kind"].as_str().expect("a kind").to_owned())
             .collect()
     };
-    let of_kind = |kinds: &[String], kind: &str| {
-        kinds.iter().filter(|k| k.as_str() == kind).count()
-    };
+    let of_kind =
+        |kinds: &[String], kind: &str| kinds.iter().filter(|k| k.as_str() == kind).count();
 
     let routes_only = kinds_answered(r#","kinds":["route"]"#);
     assert_eq!(routes_only, vec!["route".to_owned(); NEARBY_LIMIT]);
@@ -2365,7 +2377,10 @@ fn nearby_places_lists_the_kinds_asked_so_sections_do_not_crowd_routes() {
     assert_eq!(both.len(), NEARBY_LIMIT);
     assert_eq!(of_kind(&both, "section"), 3);
     assert_eq!(of_kind(&both, "route"), 7);
-    assert!(both[..3].iter().all(|k| k.as_str() == "section"), "{both:?}");
+    assert!(
+        both[..3].iter().all(|k| k.as_str() == "section"),
+        "{both:?}"
+    );
     assert_eq!(kinds_answered(r#","kinds":[]"#), both);
 
     let unknown = reply(
@@ -4028,6 +4043,83 @@ fn an_activity_preview_says_whether_its_route_leaves_it_out() {
     assert_eq!(other["route"]["excluded"], false);
 }
 
+/// Scenario: a route holds three activities and the athlete left the fastest
+/// out because it was a bad recording.
+/// Expected behaviour: the next fastest is first of the two the route page
+/// counts, the left-out one has no place, and a route with one activity left
+/// has no rank to give.
+#[test]
+fn an_activity_preview_ranks_among_the_attempts_the_route_page_counts() {
+    let mut engine = engine_with_a_route_and_a_section();
+    engine
+        .add_activity(
+            "r3".into(),
+            (0..60)
+                .map(|i| crate::GpsPoint {
+                    latitude: 46.0 + f64::from(i) * 0.001,
+                    longitude: 7.0,
+                    elevation: None,
+                })
+                .collect(),
+            "Ride".into(),
+        )
+        .expect("activity");
+    engine
+        .set_activity_metrics(vec![crate::types::ActivityMetrics {
+            activity_id: "r3".into(),
+            name: "Loop r3".into(),
+            date: 1_700_172_800,
+            distance: 1000.0,
+            moving_time: 300,
+            elapsed_time: 300,
+            elevation_gain: 0.0,
+            avg_hr: None,
+            avg_power: None,
+            sport_type: "Ride".into(),
+            training_load: None,
+            ftp: None,
+            power_zone_times: None,
+            hr_zone_times: None,
+        }])
+        .expect("metrics");
+    engine
+        .db
+        .execute_batch(
+            "UPDATE activity_metrics SET moving_time = 200 WHERE activity_id = 'r1';
+             UPDATE activity_metrics SET moving_time = 250 WHERE activity_id = 'r2';
+             UPDATE route_groups SET activity_ids = '[\"r1\",\"r2\",\"r3\"]', activity_count = 3
+              WHERE id = 'g1';
+             INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction, excluded)
+             VALUES ('g1', 'r1', 100.0, 'same', 0), ('g1', 'r2', 100.0, 'same', 0),
+                    ('g1', 'r3', 100.0, 'same', 0)",
+        )
+        .expect("a route of three");
+    let before = result_of(&engine, "activity.preview", r#"{"id":"r2"}"#);
+    assert_eq!(before["route"]["rank"], 2);
+    assert_eq!(before["route"]["attempts"], 3);
+
+    send(
+        &mut engine,
+        "route.excludeActivity",
+        r#"{"id":"g1","activityId":"r1"}"#,
+    );
+    let after = result_of(&engine, "activity.preview", r#"{"id":"r2"}"#);
+    assert_eq!(after["route"]["rank"], 1);
+    assert_eq!(after["route"]["attempts"], 2);
+    let left_out = result_of(&engine, "activity.preview", r#"{"id":"r1"}"#);
+    assert_eq!(left_out["route"]["excluded"], true);
+    assert!(left_out["route"]["rank"].is_null());
+
+    send(
+        &mut engine,
+        "route.excludeActivity",
+        r#"{"id":"g1","activityId":"r3"}"#,
+    );
+    let alone = result_of(&engine, "activity.preview", r#"{"id":"r2"}"#);
+    assert!(alone["route"]["rank"].is_null());
+    assert_eq!(alone["route"]["attempts"], 1);
+}
+
 #[test]
 fn raw_frames_carry_the_bytes_under_the_raw_flag_and_never_gzip() {
     let bytes: Vec<u8> = (0..3 * (FRAME_BYTES - FRAME_HEADER_BYTES) + 7)
@@ -4789,7 +4881,7 @@ const READS_THE_WALL_CLOCK: &[&str] = &[
 ];
 
 /// An export's answer with the instant it was made taken out, so two answers differ only when
-/// the file they carry does. A GPX loses its `<time>` lines. A FIT file is binary and carries
+/// the file they carry does. A GPX loses its `<time>` and `Exported` description lines. A FIT file is binary and carries
 /// the clock in its header, so it is compared by its name and length.
 fn without_export_time(name: &str, answer: &Value) -> Value {
     if !name.starts_with("export.") {
@@ -4803,7 +4895,10 @@ fn without_export_time(name: &str, answer: &Value) -> Value {
         let kept = if name.ends_with("Gpx") {
             content
                 .lines()
-                .filter(|line| !line.trim_start().starts_with("<time>"))
+                .filter(|line| {
+                    let line = line.trim_start();
+                    !line.starts_with("<time>") && !line.starts_with("<desc>Exported ")
+                })
                 .collect::<Vec<_>>()
                 .join("\n")
         } else {
@@ -4897,23 +4992,24 @@ fn a_write_moves_only_the_answers_that_declare_its_domain() {
             Domain::Wellness,
             Box::new(|engine| {
                 // 1970-01-02 is the last day of the periods window the fixture asks for.
-                let day = |date: &str, ctl: f64, atl: f64| crate::persistence::wellness::WellnessRow {
-                    date: date.into(),
-                    ctl: Some(ctl),
-                    atl: Some(atl),
-                    ramp_rate: None,
-                    hrv: None,
-                    resting_hr: None,
-                    weight: None,
-                    sleep_secs: None,
-                    sleep_score: None,
-                    soreness: None,
-                    fatigue: None,
-                    stress: None,
-                    mood: None,
-                    motivation: None,
-                    raw: None,
-                };
+                let day =
+                    |date: &str, ctl: f64, atl: f64| crate::persistence::wellness::WellnessRow {
+                        date: date.into(),
+                        ctl: Some(ctl),
+                        atl: Some(atl),
+                        ramp_rate: None,
+                        hrv: None,
+                        resting_hr: None,
+                        weight: None,
+                        sleep_secs: None,
+                        sleep_score: None,
+                        soreness: None,
+                        fatigue: None,
+                        stress: None,
+                        mood: None,
+                        motivation: None,
+                        raw: None,
+                    };
                 engine
                     .upsert_wellness(&[day("1970-01-02", 12.0, 9.0)])
                     .expect("a wellness day in the periods window");

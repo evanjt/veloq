@@ -29,6 +29,8 @@ export interface SectionOverlayGeoJSON {
   sectionGeo: GeoJSON.Feature | null;
   portionGeo: GeoJSON.Feature | null;
   isPR?: boolean | undefined;
+  /** The engine calls this PR recent, so its marker shines. */
+  isRecent?: boolean | undefined;
 }
 
 interface UseMapLayersParams {
@@ -201,6 +203,7 @@ export function useMapLayers({
         sectionGeo,
         portionGeo,
         isPR: overlay.isPR,
+        isRecent: overlay.isRecent,
       });
     });
 

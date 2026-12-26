@@ -291,7 +291,7 @@ export interface InsightMeta {
    * 'other' compares to population/others. 'none' for pure status facts.
    */
   comparisonKind?: 'self' | 'other' | 'none' | undefined;
-  /** Lifetime count of the repeated behaviour - drives repetition gate (G3). */
+  /** Lifetime count of the repeated behaviour the claim rests on. */
   repetitionCount?: number | undefined;
   /** The section this insight is about, which is what R9's scores are keyed on. */
   sectionId?: string | undefined;

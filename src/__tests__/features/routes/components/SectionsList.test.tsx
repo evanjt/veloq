@@ -726,6 +726,26 @@ describe('SectionsList', () => {
         expect(ids).toEqual(['auto_c', 'auto_a', 'auto_b']);
       });
 
+      vaultIt(
+        'shines the latest-record trophy only on a row whose record the engine calls recent',
+        async () => {
+          const tree = await renderList({
+            batchSections: [
+              { ...PAGE[0]!, latestIsRecord: true, latestIsRecentRecord: true },
+              { ...PAGE[1]!, latestIsRecord: true, latestIsRecentRecord: false },
+              PAGE[2]!,
+            ],
+          });
+
+          expect(tree.getByTestId('section-row-record-auto_c-canvas')).toBeTruthy();
+          expect(tree.getByTestId('section-row-record-auto_c').props.accessibilityLabel).toBe(
+            'New personal record'
+          );
+          expect(tree.queryByTestId('section-row-record-auto_a-canvas')).toBeNull();
+          expect(tree.queryByTestId('section-row-record-auto_b')).toBeNull();
+        }
+      );
+
       it('shows a section the page repeats once', async () => {
         const tree = await renderList({
           batchSections: [

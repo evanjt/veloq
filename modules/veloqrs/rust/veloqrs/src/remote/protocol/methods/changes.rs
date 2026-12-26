@@ -648,7 +648,10 @@ pub(super) const CHANGES: &[Method] = &[
         result: "FfiLinkImportCommitted",
         read: None,
         scope: Scope::Import,
-        run: Run::Spool(import_commit, Logging::NotLogged("a scan stores nothing, and a library restore logs its own line")),
+        run: Run::Spool(
+            import_commit,
+            Logging::NotLogged("a scan stores nothing, and a library restore logs its own line"),
+        ),
     },
     Method {
         name: "import.entries",

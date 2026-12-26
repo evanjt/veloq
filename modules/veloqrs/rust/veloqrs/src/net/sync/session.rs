@@ -55,7 +55,7 @@ pub(crate) fn session_has_no_account() -> bool {
 }
 
 /// The credential JavaScript hands over once the library is open. Owed work
-/// that was waiting on it starts here, so no caller has to remember to ask.
+/// that was waiting on it is asked for here, so no caller has to remember.
 pub(crate) fn give_credentials(
     method: &str,
     secret: String,
@@ -70,7 +70,7 @@ pub(crate) fn give_credentials(
     })?;
     SYNC_SERVICE.set_credentials(kind, secret, athlete_id);
     SYNC_SERVICE.note_credentials_given(&governor::GOVERNOR, kind);
-    crate::net::elevation_backfill::start_owed_work();
+    crate::net::owed_work::ask();
     Ok(())
 }
 

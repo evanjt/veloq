@@ -631,11 +631,12 @@ fn a_run_tells_its_end_hook_what_it_landed() {
     assert_eq!(result.synced_ids.len(), 3);
     assert_eq!(end, crate::net::gps_pass::PassEnd::Settled);
     assert_eq!(
-        tally,
-        crate::net::gps_pass::RunTally {
-            landed: 3,
-            failed: 0,
-            owed: 0
-        }
+        (
+            tally.landed,
+            tally.failed,
+            tally.owed,
+            tally.landed_ids.len()
+        ),
+        (3, 0, 0, 3)
     );
 }

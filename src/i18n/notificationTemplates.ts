@@ -113,15 +113,20 @@ function datePairs(): { key: string; value: string }[] {
   ];
 }
 
+/** The key the name an ended lift is saved under goes by, `STRENGTH_NAME_KEY` in the engine. */
+export const STRENGTH_NAME_KEY = 'names.strengthSession';
+
 /**
  * The words a generated route or section name is built from, stored beside the
- * templates so a handler in a fresh process names them as the screens do. The
- * keys match `ROUTE_WORD_KEY` and `SECTION_WORD_KEY` in the engine.
+ * templates so a handler in a fresh process names them as the screens do, and
+ * the name a lift the engine saves by itself takes. The keys match
+ * `ROUTE_WORD_KEY`, `SECTION_WORD_KEY` and `STRENGTH_NAME_KEY` in the engine.
  */
 function nameWordPairs(): { key: string; value: string }[] {
   return [
     { key: 'names.routeWord', value: i18n.t('routes.routeWord') },
     { key: 'names.sectionWord', value: i18n.t('routes.sectionWord') },
+    { key: STRENGTH_NAME_KEY, value: i18n.t('strength.recorder.reviewName') },
   ];
 }
 

@@ -15,13 +15,17 @@
 //! not touched cannot hide what an earlier one found.
 
 use std::collections::HashMap;
+use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::{LazyLock, Mutex};
 use std::time::{Duration, Instant};
 
 use rusqlite::{Connection, OpenFlags, Result as SqlResult};
 
 use crate::persistence::job_failures::FfiJobFailureReason;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemKind, RunItemRole, RunOutcome,
+    record_job_run_items,
+};
 use crate::persistence::open_failure::{is_corruption_error, is_disk_full, transient_open_failure};
 use crate::persistence::schema_info;
 
@@ -263,7 +267,32 @@ pub fn run_check(conn: &Connection, db_path: &str) -> Option<LibraryCheck> {
     run_check_waiting(conn, db_path, CHECK_BUSY_TIMEOUT)
 }
 
+/// Checks in flight now, on any thread.
+static CHECKING: AtomicUsize = AtomicUsize::new(0);
+
+/// Whether a check is in flight, so the jobs list reads it running.
+pub(crate) fn running() -> bool {
+    CHECKING.load(Ordering::SeqCst) > 0
+}
+
+/// One check counted in flight until it is dropped.
+struct Checking;
+
+impl Checking {
+    fn begin() -> Self {
+        CHECKING.fetch_add(1, Ordering::SeqCst);
+        Self
+    }
+}
+
+impl Drop for Checking {
+    fn drop(&mut self) {
+        CHECKING.fetch_sub(1, Ordering::SeqCst);
+    }
+}
+
 fn run_check_waiting(conn: &Connection, db_path: &str, busy: Duration) -> Option<LibraryCheck> {
+    let _checking = Checking::begin();
     let started_at = crate::persistence::attempts::now_ms();
     let started = Instant::now();
     let (verdict, repaired) = check_and_repair(conn, db_path, busy)?;
@@ -318,7 +347,11 @@ fn run_check_waiting(conn: &Connection, db_path: &str, busy: Duration) -> Option
         );
     }
     let failed = u32::from(verdict != Verdict::Clean);
-    record_job_run(
+    let items: Vec<RunItem> = repaired
+        .iter()
+        .map(|name| RunItem::new(RunItemRole::Changed, RunItemKind::Index, name.as_str()))
+        .collect();
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::LibraryCheck,
@@ -333,6 +366,7 @@ fn run_check_waiting(conn: &Connection, db_path: &str, busy: Duration) -> Option
             left: Some(0),
         },
         Some(started_at),
+        &items,
     );
     last_check(conn).ok().flatten()
 }

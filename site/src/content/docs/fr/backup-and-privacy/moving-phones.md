@@ -7,6 +7,8 @@ translatedFrom: 83d61349ec3a0d91b8f1a6056f387ad43d17904f
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue
+  - says: A sealed record from another library on the phone holds backups until you restore it or replace it, and is never offered on the feed.
+    proof: src/features/settings/lib/backup/foreignRecord.ts
   - says: Restoring replaces settings and section names with the backup's.
     proof: src/i18n/locales/en-GB.json#restoreInfo
   - says: A backup can be opened from a file with Import backup.
@@ -51,6 +53,10 @@ Google Drive n'est proposé que sur Android, et ses sauvegardes se trouvent dans
 La restauration remplace tes réglages et les noms de tes sections par ceux de la sauvegarde. Tes activités reviennent de là où elles venaient, intervals.icu ou Garmin, au fil de la nouvelle synchronisation, et les noms de tes sections les retrouvent à mesure qu'elles arrivent. Les activités qu'aucune source connectée ne détient ne sont dans la sauvegarde que si tu as activé les données d'activités sous **{{label backup.sectionDestinations}}**.
 
 Chaque téléphone garde sa propre bibliothèque. Les noms, les sections, les étiquettes et les appairages d'haltères que tu modifies sur un téléphone n'atteignent pas l'autre. Les activités, si, par les services que tu connectes.
+
+## Une sauvegarde d’une autre bibliothèque sur le téléphone
+
+Si le téléphone garde déjà une sauvegarde d’une autre bibliothèque, Veloq suspend les siennes pour ne pas l’écraser. Elle n’est jamais proposée sur le fil d’une bibliothèque en cours d’usage. Ouvre **{{label backup.title}}** : elle y figure sous **{{label backup.foreignRecordTitle}}**. **{{label backup.foreignRecordRestore}}** l’ouvre et demande avant de remplacer quoi que ce soit. **{{label backup.foreignRecordReplace}}** redemande, puis laisse la prochaine sauvegarde l’écraser.
 
 ## Une chose qu'elle ne transporte pas
 

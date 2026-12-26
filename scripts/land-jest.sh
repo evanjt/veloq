@@ -47,7 +47,7 @@ done
 if [ -n "$contracts" ]; then
   exec $jest --config "${VELOQ_JEST_CONFIG:-config/jest.config.js}" --selectProjects app tooling \
     --passWithNoTests --runTestsByPath src/__tests__/contracts/nativeContracts.test.ts \
-    src/__tests__/bindings/ffiBindingValidation.test.ts src/__tests__/scripts/linkSchemaUnits.test.ts
+    src/__tests__/bindings/ffiBindingValidation.test.ts src/__tests__/scripts/linkSchemaUnits.test.ts src/__tests__/scripts/docsTranslations.test.ts
 fi
 base=${VELOQ_MERGE_BASE:-}
 if [ -n "${VELOQ_LAND_PATHS:-}" ]; then

@@ -132,11 +132,15 @@ pub(crate) struct GuideDirection {
 #[serde(rename_all = "camelCase")]
 pub(crate) struct SectionGuide {
     pub id: String,
-    /// The section's newest stored geometry version, 0 when none: it changes when the line does.
+    /// A digest of everything else the guide carries, below 2^31 so a watch reads it as a
+    /// plain number: a new best, a rename or a recut line changes it.
     pub revision: i64,
     /// The name the athlete sees.
     pub name: String,
     pub length_meters: f64,
+    /// The line's first point, latitude then longitude in degrees, which the points are measured
+    /// from.
+    pub origin: [f64; 2],
     /// The line in metres east and north of its first point.
     pub points: Vec<[f64; 2]>,
     /// The start gate's heading then the end gate's, each east then north, for the line's own
@@ -148,6 +152,16 @@ pub(crate) struct SectionGuide {
     /// [`GUIDE_TIME_TOLERANCE_S`] at the points the line has, which a section that still misses
     /// at [`GUIDE_MAX_POINTS`] is not.
     pub within_tolerance: bool,
+}
+
+/// The revision of a guide: the first 31 bits of a SHA-256 over its serialised form with the
+/// revision itself left at 0, so the same section composed again answers the same number.
+pub(crate) fn guide_revision(guide: &SectionGuide) -> i64 {
+    let mut unrevised = guide.clone();
+    unrevised.revision = 0;
+    let bytes = serde_json::to_vec(&unrevised).unwrap_or_default();
+    let digest = veloq_link::digest::sha256(&[&bytes]);
+    i64::from(u32::from_be_bytes([digest[0], digest[1], digest[2], digest[3]]) & 0x7fff_ffff)
 }
 
 /// Metres from the point to `start`.
@@ -431,12 +445,9 @@ pub(crate) mod pooled {
         places
     }
 
-    /// Every visible section whose start lies within the radius of the point, as (metres, id).
     /// The section as the watch follows it: see [`SectionGuide`]. The record always, whatever
     /// reference the athlete chose, because the watch says best. `None` when the section is
     /// gone, has no line or no gates, or no pass in the sport's family has a clock to follow.
-    // Read by the watch link once it carries a section guide.
-    #[allow(dead_code)]
     pub(crate) fn section_guide(
         conn: &Connection,
         section_id: &str,
@@ -640,20 +651,22 @@ pub(crate) mod pooled {
                 kept.iter().map(|&i| clock[i]).collect()
             };
         }
-        Some(SectionGuide {
+        let mut guide = SectionGuide {
             id: section_id.to_string(),
-            revision: crate::persistence::sections::history::pooled::current_geometry_version(
-                conn, section_id,
-            ),
+            revision: 0,
             name,
             length_meters: length,
+            origin: [first.latitude, first.longitude],
             points: kept.iter().map(|&i| metres[i]).collect(),
             headings: timing.headings(),
             directions,
             within_tolerance,
-        })
+        };
+        guide.revision = super::guide_revision(&guide);
+        Some(guide)
     }
 
+    /// Every visible section whose start lies within the radius of the point, as (metres, id).
     fn section_starts(conn: &Connection, latitude: f64, longitude: f64) -> Vec<(f64, String)> {
         let lat_pad = NEARBY_RADIUS_METRES / METRES_PER_DEGREE;
         let lng_pad = lat_pad / latitude.to_radians().cos().abs().max(0.01);

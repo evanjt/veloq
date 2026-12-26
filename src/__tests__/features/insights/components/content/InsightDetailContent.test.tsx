@@ -7,23 +7,23 @@ import type {
   SectionRankingScores,
   Insight as InsightMilestoneSheetFiguresOnce,
 } from '@/features/insights/types';
-import { generateStrengthInsights } from '@/features/insights/generators/strength';
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
-import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
 import { InsightDetailContent } from '@/features/insights/components/content/InsightDetailContent';
 import { InsightDetailSheet } from '@/features/insights/components/InsightDetailSheet';
 import type { StrengthSummary } from '@/features/strength/types';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
 import type { TextStyle } from 'react-native';
-import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
-import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
-import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
 import { navigateTo } from '@/shared/app/navigation';
 import { typography } from '@/theme';
 import type { Insight } from '@/types';
 import { SectionTrendContent } from '@/features/insights/components/content/SectionTrendContent';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { sectionPrCards } from '@/__tests__/__shared__/sectionPrCandidate';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
+import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
+import { fitnessMilestoneCards } from '@/__tests__/__shared__/fitnessMilestoneCandidate';
+import { stalePrCards } from '@/__tests__/__shared__/stalePrCandidate';
+import { efficiencyCards } from '@/__tests__/__shared__/efficiencyCandidate';
+import { strengthCards } from '@/__tests__/__shared__/strengthCandidate';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
@@ -172,7 +172,7 @@ const efforts = [
   { value: 250, date: DAY * 3, activityId: 'ride-3' },
 ];
 
-const sectionPr = generateSectionPRInsights(
+const sectionPr = sectionPrCards(
   [
     {
       sectionId: 'quarry',
@@ -188,7 +188,7 @@ const sectionPr = generateSectionPRInsights(
   tInsightSheetsShareOneHierarchy
 )[0];
 
-const stalePr = generateStalePRInsights(
+const stalePr = stalePrCards(
   [
     {
       sectionId: 'quarry',
@@ -210,7 +210,7 @@ const stalePr = generateStalePRInsights(
   NOWInsightSheetsShareOneHierarchy
 )[0];
 
-const hrvTrend = generateHrvTrendInsight(
+const hrvTrend = hrvCards(
   {
     label: 'trendingUp',
     avg: 52,
@@ -226,7 +226,7 @@ const hrvTrend = generateHrvTrendInsight(
   tInsightSheetsShareOneHierarchy
 )[0];
 
-const efficiencyTrend = generateEfficiencyTrendInsights(
+const efficiencyTrend = efficiencyCards(
   [
     {
       sectionId: 'quarry',
@@ -258,7 +258,7 @@ const efficiencyTrend = generateEfficiencyTrendInsights(
   tInsightSheetsShareOneHierarchy
 )[0];
 
-const fitnessMilestone = generateFitnessMilestoneInsights(
+const fitnessMilestone = fitnessMilestoneCards(
   {
     previousFtp: 220,
     latestFtp: 250,
@@ -276,7 +276,7 @@ const fitnessMilestone = generateFitnessMilestoneInsights(
 
 const week = (totalTss: number) => ({ count: 2, totalDuration: 3600, totalDistance: 1, totalTss });
 
-const periodComparison = generatePeriodComparisonInsights(
+const periodComparison = periodComparisonCards(
   week(400),
   week(300),
   week(200),
@@ -396,7 +396,7 @@ function eftpMilestone(
   withHistory: boolean,
   origin: { latestComputed?: boolean; previousComputed?: boolean } = {}
 ): InsightMilestoneSheetFiguresOnce {
-  const [insight] = generateFitnessMilestoneInsights(
+  const [insight] = fitnessMilestoneCards(
     {
       ...origin,
       previousFtp: 233,
@@ -419,7 +419,7 @@ function eftpMilestone(
 }
 
 function runMilestone(): InsightMilestoneSheetFiguresOnce {
-  const [insight] = generateFitnessMilestoneInsights(
+  const [insight] = fitnessMilestoneCards(
     null,
     {
       latestPace: 3.9,
@@ -488,13 +488,9 @@ describe('InsightDetailContent', () => {
       });
 
       it('shows the strength balance ratio in the card caption', () => {
-        const balance = generateStrengthInsights(
-          strengthSummary(),
-          [strengthSummary()],
-          [],
-          NOW,
-          t
-        ).find((i) => i.category === 'strength_balance');
+        const balance = strengthCards(strengthSummary(), [strengthSummary()], [], NOW, t).find(
+          (i) => i.category === 'strength_balance'
+        );
         if (!balance) throw new Error('no balance card');
 
         // The decimal is the language's own: a comma in German and Italian.
@@ -503,7 +499,7 @@ describe('InsightDetailContent', () => {
       });
 
       it('shows the latest HRV and the average on the HRV sheet', async () => {
-        const [hrv] = generateHrvTrendInsight(
+        const [hrv] = hrvCards(
           {
             label: 'trendingDown',
             avg: 62,
@@ -521,7 +517,7 @@ describe('InsightDetailContent', () => {
       });
 
       it('shows the effort count on the efficiency sheet', async () => {
-        const [efficiency] = generateEfficiencyTrendInsights([EFFICIENCY], NOW, t);
+        const [efficiency] = efficiencyCards([EFFICIENCY], NOW, t);
         const { getAllByText, getByTestId } = await render(
           <InsightDetailSheet insight={efficiency} onClose={() => undefined} />
         );

@@ -66,6 +66,24 @@ async function fetchFix(): Promise<Fix | null> {
 }
 
 /**
+ * The position the phone already holds, read without asking for the grant and
+ * without starting a fix: the fix held here while it stands, else the OS's own
+ * taken inside the window. Null when location is not allowed or none is held.
+ */
+export async function readHeldPosition(): Promise<LatLngShort | null> {
+  if (!(await readLocationGrant()).granted) return null;
+  const now = Date.now();
+  if (cachedFix && !fixIsStale(cachedFix, now)) return cachedFix.value;
+  const last = await Location.getLastKnownPositionAsync({ maxAge: LOCATION_TTL_MS });
+  if (!last) return null;
+  const held: Fix = {
+    value: { lat: last.coords.latitude, lng: last.coords.longitude },
+    at: Math.min(last.timestamp, now),
+  };
+  return fixIsStale(held, now) ? null : held.value;
+}
+
+/**
  * Said when permission is given and no fix came in time, so a tap on Nearby
  * that orders nothing does not look like a control that does not work.
  */
@@ -100,7 +118,7 @@ export function useUserLocation(): {
     try {
       // The grant is read on every foreground, not only when the fix is stale, so
       // a permission withdrawn in Settings clears the position at once. An
-      // approximate grant is enough to centre on and to ask the weather for.
+      // approximate grant is enough to sort the insights by distance.
       if (!(await readLocationGrant()).granted) {
         cachedFix = null;
         if (!isCancelled()) {

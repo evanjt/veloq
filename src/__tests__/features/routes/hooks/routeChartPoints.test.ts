@@ -193,5 +193,24 @@ describe('routeChartPoints', () => {
         ['harbour-once', 1],
       ]);
     });
+
+    vaultIt(
+      'carries the engine recent-record flag of a best point onto the chart point',
+      async () => {
+        const { result } = await renderHook(() =>
+          useSectionChartData({
+            preComputedChart: chart([
+              attempt('fresh-best', { isBest: true, isRecentBest: true }),
+              attempt('old-best', { isBest: true, isRecentBest: false }),
+            ]),
+          })
+        );
+
+        expect(result.current.chartData.map((p) => [p.activityId, p.isRecentBest])).toEqual([
+          ['fresh-best', true],
+          ['old-best', false],
+        ]);
+      }
+    );
   });
 });

@@ -3,7 +3,7 @@ title: Laisser ton domicile de côté
 description: Comment garder le début et la fin de tes activités, là où tu habites, hors d'un tracé partagé.
 sidebar:
   order: 6
-translatedFrom: 6cdfffe6038346915ba872637d29bf7a1771e60c
+translatedFrom: c2558ea2fa8434f3701bb0432ddbff2b3d3ccf13
 claims:
   - says: With a home set and a radius, GPX and FIT files leave out every part of each track inside a displaced circle that holds the radius around home, and only the exported copy is shortened.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
@@ -15,6 +15,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/record_backup.rs#home_as_marker
   - says: A home that was chosen and is not held trims around where each track starts and stops.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
+  - says: With no radius chosen yet, each activity file leaves out its start and end.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export/privacy.rs#UNANSWERED_RADIUS_M
 ---
 
 Une activité qui part de ta porte montre ta porte. Si tu partages le tracé, ou publies le fichier, c'est là que tu habites.
@@ -30,6 +32,10 @@ Veloq regarde où la plupart de tes activités commencent. Si un endroit ressort
 {{walk backup-export-home}}
 
 Avec **{{label settings.exportPrivacyTitle}}** activé, les fichiers GPX et FIT omettent toute partie d'un tracé située dans un cercle autour du domicile, où que ce soit dans l'activité. Ce cercle n'est pas centré sur ta porte : il en est décalé d'un tiers à la moitié du rayon et élargi de la même quantité, si bien que le rayon que tu as choisi y est toujours contenu et que des fichiers partagés au fil du temps ne permettent pas de situer ton domicile. Le décalage est fixé par un secret gardé sur l'appareil et change quand tu déplaces ton domicile. La carte montre ce cercle, et le nombre d'activités raccourcies est calculé par rapport à lui, y compris les activités qui passent près de chez toi en cours de route. Seule la copie exportée est raccourcie. Rien ne change dans ta bibliothèque, et tes sections et tes temps sont mesurés sur les tracés complets.
+
+## Laisser de côté le départ et l'arrivée sans domicile
+
+La première fois que tu partages une activité, Veloq demande s'il faut laisser de côté le départ et l'arrivée. Si tu choisis cela, chaque fichier laisse de côté les 250 premiers et derniers mètres de la trace, et aucun domicile n'est défini. **{{label settings.exportPrivacyRowTitle}}** indique alors que le départ et l'arrivée sont laissés de côté, et **{{label settings.exportPrivacyTitle}}** est activé. Désactive-le pour partager des fichiers entiers, sans avoir besoin de domicile. Définir un domicile plus tard coupe autour de lui à la place. Si tu n'as pas encore choisi, chaque fichier d'activité laisse de côté son départ et son arrivée jusqu'à ce que tu le fasses, et la feuille le dit. <!-- figure: the 250 m radius, UNANSWERED_RADIUS_M in persistence/export.rs -->
 
 ## Ce que cela couvre
 

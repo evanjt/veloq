@@ -353,19 +353,6 @@ export type Pass = SectionRow & {
   pr: boolean;
 };
 
-/** The pass table's rows: each with its gap to the fastest pass, ordered as asked. */
-export function passes(rows: readonly SectionRow[], order: PassOrder): Pass[] {
-  const fastest = rows.reduce((best, row) => Math.min(best, row.movingTime), Infinity);
-  const marked = rows.map((row) => ({
-    ...row,
-    delta: row.movingTime - fastest,
-    pr: row.movingTime === fastest,
-  }));
-  const key = (row: Pass) => (order.column === 'date' ? row.startTime : row.movingTime);
-  const sign = order.descending ? -1 : 1;
-  return marked.sort((a, b) => sign * (key(a) - key(b)) || a.startTime - b.startTime);
-}
-
 /** Press a column head: a new column orders by it, the same one reverses. */
 export function pressed(order: PassOrder, column: PassColumn): PassOrder {
   return order.column === column

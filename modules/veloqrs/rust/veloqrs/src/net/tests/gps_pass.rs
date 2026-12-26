@@ -147,8 +147,9 @@ fn a_pass_that_does_not_start_frees_the_slot() {
 fn a_hold_whose_time_has_passed_is_lifted_by_the_next_ask() {
     let (h, _wakes) = waking_harness();
     h.service.request(range("2024-01-01", "2024-03-31"));
-    h.service
-        .finish(PassEnd::HeldUntil(chrono::Utc::now() - chrono::Duration::minutes(1)));
+    h.service.finish(PassEnd::HeldUntil(
+        chrono::Utc::now() - chrono::Duration::minutes(1),
+    ));
     assert_eq!(h.started().len(), 1, "finishing starts nothing");
 
     let asked = h.service.request(range("2024-04-01", "2024-04-30"));
@@ -163,8 +164,9 @@ fn a_hold_whose_time_has_passed_is_lifted_by_the_next_ask() {
 fn a_hold_still_in_the_future_keeps_holding_the_ask() {
     let (h, _wakes) = waking_harness();
     h.service.request(range("2024-01-01", "2024-03-31"));
-    h.service
-        .finish(PassEnd::HeldUntil(chrono::Utc::now() + chrono::Duration::hours(1)));
+    h.service.finish(PassEnd::HeldUntil(
+        chrono::Utc::now() + chrono::Duration::hours(1),
+    ));
 
     let asked = h.service.request(range("2024-04-01", "2024-04-30"));
 

@@ -20,7 +20,7 @@
 
 import * as FileSystem from 'expo-file-system/legacy';
 import { File } from 'expo-file-system';
-import { settings, type FfiSeal, type FfiSourceKind } from 'veloqrs';
+import { FfiDestinationStep, settings, type FfiSeal, type FfiSourceKind } from 'veloqrs';
 import { debug } from '@/shared/debug/debug';
 import { errorMessage } from '@/shared/format/errorMessage';
 import { fromHex } from '@/shared/format/hex';
@@ -140,7 +140,9 @@ function readSuperseded(): Record<string, string[]> {
     const parsed = JSON.parse(raw) as Record<string, unknown>;
     const kept: Record<string, string[]> = {};
     for (const [id, names] of Object.entries(parsed ?? {})) {
-      const own = Array.isArray(names) ? names.filter((n): n is string => typeof n === 'string') : [];
+      const own = Array.isArray(names)
+        ? names.filter((n): n is string => typeof n === 'string')
+        : [];
       if (own.length > 0) kept[id] = own;
     }
     return kept;
@@ -487,6 +489,38 @@ export function beginRidePackRun(): void {
   stopRequested = false;
 }
 
+/**
+ * Open a carrier's object upload in the engine, so the jobs row reads running and a stop the
+ * athlete asked for lands before the next object. The upload is kept under the carrier's objects
+ * slot, apart from its record. Answers false, and keeps the stop, when the engine says stop.
+ */
+function openObjectUpload(carrierId: string): boolean {
+  try {
+    if (settings.backupDestinationStep(`${carrierId}:objects`, new FfiDestinationStep.Started())) {
+      return true;
+    }
+  } catch {
+    // An engine closed under the run, as a wipe closes it, has no row to read the upload on.
+    return true;
+  }
+  closeObjectUpload(carrierId);
+  stopRequested = true;
+  return false;
+}
+
+/** End the upload opened for a carrier, leaving its failure and what it is owed as they are. */
+function closeObjectUpload(carrierId: string): void {
+  try {
+    const goOn = settings.backupDestinationStep(
+      `${carrierId}:objects`,
+      new FfiDestinationStep.Skipped({ asked: false })
+    );
+    if (!goOn) stopRequested = true;
+  } catch {
+    // As for opening.
+  }
+}
+
 /** Run one staging-and-carrying pass, which a stop request reaches until it ends. */
 async function whileCarrying<T>(work: () => Promise<T>): Promise<T> {
   stopRequested = false;
@@ -796,7 +830,7 @@ async function carry(
       for (const carrier of recipients) {
         const left = remaining.get(carrier.id);
         if (!left || !left.packs.includes(name) || dead.has(carrier.id)) continue;
-        if (stopRequested || !stillCurrent()) return failures;
+        if (stopRequested || !stillCurrent() || !openObjectUpload(carrier.id)) return failures;
         try {
           await putVerified(carrier, dir, name);
           left.packs = left.packs.filter((n) => n !== name);
@@ -805,6 +839,8 @@ async function carry(
           log.warn(`Carrying ${name} to ${carrier.id} failed:`, errorMessage(error));
           failures[carrier.id] = error;
           dead.add(carrier.id);
+        } finally {
+          closeObjectUpload(carrier.id);
         }
       }
       markTakenPacks([name], recipients, plans, remaining);
@@ -818,6 +854,7 @@ async function carry(
       if (left.packs.length > 0 || dead.has(carrier.id) || stopRequested || !stillCurrent()) {
         continue;
       }
+      if (!openObjectUpload(carrier.id)) continue;
       try {
         await putVerified(carrier, dir, manifest);
         left.manifest = null;
@@ -825,6 +862,8 @@ async function carry(
       } catch (error) {
         log.warn(`Carrying ${manifest} to ${carrier.id} failed:`, errorMessage(error));
         failures[carrier.id] = error;
+      } finally {
+        closeObjectUpload(carrier.id);
       }
     }
   } finally {

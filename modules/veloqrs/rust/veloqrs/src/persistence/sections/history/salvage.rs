@@ -106,8 +106,7 @@ fn walk_rows(
     let (Ok(mut keyed), Ok(mut one)) = (keyed, one) else {
         // A table without a rowid is walked by its primary key; one with no
         // key to walk is read by a scan.
-        let Some(tally) =
-            walk_by_primary_key(src, table, list, columns, condition, &mut each)
+        let Some(tally) = walk_by_primary_key(src, table, list, columns, condition, &mut each)
         else {
             return (scan_rows(src, table, list, columns, condition, each), None);
         };
@@ -300,8 +299,7 @@ fn walk_by_primary_key(
                 };
                 let Some(anchor) = anchor else { break };
                 let Some(start) = first_readable(anchor, LAST_DAY, |number| {
-                    day_text(number)
-                        .is_some_and(|day| read(&mut from, &[Value::Text(day)]).is_ok())
+                    day_text(number).is_some_and(|day| read(&mut from, &[Value::Text(day)]).is_ok())
                 }) else {
                     break;
                 };
@@ -459,6 +457,23 @@ pub(super) fn salvage_declared_records(
     records
 }
 
+/// Carry every readable received event across on the shared columns, with
+/// its account and departure, and fill the typed columns again through the
+/// reader, since a damaged file's columns cannot be trusted. A sync fetches
+/// only the connected account's events again, so a removed or replaced
+/// account's would be lost. Answers the rows written.
+pub(super) fn salvage_received_events(
+    src: &rusqlite::Connection,
+    dst: &rusqlite::Connection,
+) -> usize {
+    let table = crate::persistence::calendar_store::TABLE;
+    let carried = salvage_table(src, dst, table, "");
+    if let Err(error) = crate::persistence::calendar_store::refill_all(dst) {
+        log::warn!("veloqrs: [salvage] {table}: could not fill the columns: {error}");
+    }
+    carried
+}
+
 /// The settings the backup does not carry by its own rule and a rebuild still
 /// keeps: the export home, the backup folder, switches and scopes, and the
 /// restored records still waiting for their activity, which are library state
@@ -507,15 +522,22 @@ pub(super) fn salvage_settings(
         "INSERT OR IGNORE INTO settings ({list}) VALUES ({})",
         question_marks(columns.len())
     );
+    // The fresh open drew a seed already, and the athlete's own must replace it
+    // or the hidden zone around home moves.
+    let replace = insert.replacen("INSERT OR IGNORE", "INSERT OR REPLACE", 1);
     let kept = kept_setting_keys();
     let mut written = 0;
     let reading = read_rows(src, "settings", &list, columns.len(), "", |values| {
         let Some(rusqlite::types::Value::Text(key)) = values.get(key_at) else {
             return;
         };
+        let sql = if key == crate::persistence::settings_keys::EXPORT_ZONE_SEED {
+            &replace
+        } else {
+            &insert
+        };
         if carried_by_rebuild(key, &kept)
-            && noting_full(dst.execute(&insert, rusqlite::params_from_iter(values.iter())))
-                .is_some()
+            && noting_full(dst.execute(sql, rusqlite::params_from_iter(values.iter()))).is_some()
         {
             written += 1;
         }
@@ -777,9 +799,9 @@ fn lost_rides(dst: &rusqlite::Connection) -> rusqlite::Result<Vec<LostRide>> {
     let mut lost: Vec<LostRide> = first
         .into_iter()
         .map(|(key, kind)| {
-            let (start_local, sport) = dst
-                .query_row(
-                    "SELECT start_local, sport FROM ride_identity WHERE activity_id = ?1",
+            let identity = |table: &str| {
+                dst.query_row(
+                    &format!("SELECT start_local, sport FROM {table} WHERE activity_id = ?1"),
                     params![key],
                     |row| {
                         Ok((
@@ -788,6 +810,20 @@ fn lost_rides(dst: &rusqlite::Connection) -> rusqlite::Result<Vec<LostRide>> {
                         ))
                     },
                 )
+                .ok()
+            };
+            let kept = dst
+                .query_row(
+                    "SELECT 1 FROM sqlite_temp_master WHERE name = 'ride_identity_before'",
+                    [],
+                    |_| Ok(()),
+                )
+                .is_ok();
+            let (start_local, sport) = identity("ride_identity")
+                .or_else(|| {
+                    kept.then(|| identity("temp.ride_identity_before"))
+                        .flatten()
+                })
                 .unwrap_or((None, None));
             LostRide {
                 key,
@@ -1000,8 +1036,43 @@ pub(crate) fn finish_catalogue_copy(
         before.insert(table.name, tally.before);
     }
     settle_derived_rows(src, dst, &tables, &before);
-    owe_what_was_lost(src, dst, &tables)?;
-    Ok(release_catalogue_copy(dst))
+    snapshot_identities(src, dst);
+    let owed = owe_what_was_lost(src, dst, &tables);
+    let salvage = owed.map(|()| release_catalogue_copy(dst));
+    let _ = dst.execute_batch("DROP TABLE IF EXISTS temp.ride_identity_before");
+    salvage
+}
+
+/// Keep each ride's start and sport before `owe_what_was_lost` deletes the
+/// bodies of rides the fresh file lacks, since a trigger takes their identity
+/// rows with them and the list of lost rides reads the day and sport from it.
+/// The old file's own identity row is preferred, since the copied bodies
+/// rewrite the fresh row from a body that may name no sport.
+fn snapshot_identities(src: &rusqlite::Connection, dst: &rusqlite::Connection) {
+    let kept = dst.execute_batch(
+        "DROP TABLE IF EXISTS temp.ride_identity_before;
+         CREATE TEMP TABLE ride_identity_before AS
+           SELECT activity_id, start_local, sport FROM ride_identity",
+    );
+    if let Err(error) = kept {
+        log::warn!("veloqrs: [salvage] could not keep the identities before a copy: {error}");
+        return;
+    }
+    let old: Vec<(String, Option<i64>, Option<String>)> = src
+        .prepare("SELECT activity_id, start_local, sport FROM ride_identity")
+        .and_then(|mut stmt| {
+            stmt.query_map([], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))
+                .map(|rows| rows.flatten().collect())
+        })
+        .unwrap_or_default();
+    for (key, start_local, sport) in old {
+        let _ = dst.execute(
+            "UPDATE temp.ride_identity_before
+                SET start_local = COALESCE(?2, start_local), sport = COALESCE(?3, sport)
+              WHERE activity_id = ?1",
+            params![key, start_local, sport],
+        );
+    }
 }
 
 /// End a catalogue copy that has no source to read: let go of every source

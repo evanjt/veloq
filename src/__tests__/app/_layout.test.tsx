@@ -1,6 +1,6 @@
 import type { RoutePath } from '@/shared/app/navigation';
 import React from 'react';
-import { AppState, Pressable, Text, type ColorSchemeName } from 'react-native';
+import { AppState, DeviceEventEmitter, Pressable, Text, type ColorSchemeName } from 'react-native';
 import { Stack, router, type Href } from 'expo-router';
 import { AuthGate, unstable_settings } from '@/app/_layout';
 import TabsLayout from '@/app/(tabs)/_layout';
@@ -883,20 +883,25 @@ describe('_layout', () => {
      * the new zone resets the feed's query, and a day that is the same leaves it alone.
      */
     const resetHost = '__veloqResetTimezoneCache';
-    let change: ((state: string) => void) | null = null;
+    let changes: ((state: string) => void)[] = [];
     let reset: jest.Mock;
     let resetQueries: jest.SpyInstance;
 
     beforeEach(() => {
       jest.setSystemTime(new Date(2026, 5, 10, 12, 0, 0));
       signedIn();
-      change = null;
+      changes = [];
       jest.spyOn(AppState, 'addEventListener').mockImplementation(((
         type: string,
         listener: (state: string) => void
       ) => {
-        if (type === 'change') change = listener;
-        return { remove: jest.fn() };
+        if (type !== 'change') return { remove: jest.fn() };
+        changes.push(listener);
+        return {
+          remove: jest.fn(() => {
+            changes = changes.filter((l) => l !== listener);
+          }),
+        };
       }) as never);
       reset = jest.fn();
       (globalThis as Record<string, unknown>)[resetHost] = reset;
@@ -913,7 +918,7 @@ describe('_layout', () => {
       await settle();
       resetQueries.mockClear();
       reset.mockClear();
-      await act(async () => change?.('active'));
+      await act(async () => changes.slice().forEach((l) => l('active')));
     }
 
     it('resets the offset before the day is read, so a new day resets the feed', async () => {
@@ -934,13 +939,32 @@ describe('_layout', () => {
       expect(resetQueries).not.toHaveBeenCalled();
     });
 
+    it('resets the offset then the day when the zone changes with no AppState change', async () => {
+      await open({ initialUrl: '/' });
+      await settle();
+      resetQueries.mockClear();
+      reset.mockClear();
+      reset.mockImplementation(() => jest.setSystemTime(new Date(2026, 5, 11, 12, 0, 0)));
+
+      await act(async () => {
+        DeviceEventEmitter.emit('veloqTimezoneChanged');
+      });
+
+      expect(reset).toHaveBeenCalledTimes(1);
+      expect(resetQueries).toHaveBeenCalledWith({
+        queryKey: queryKeys.activities.infinite.all,
+      });
+    });
+
     it('resets on every foreground, and survives a runtime with no host function', async () => {
       await comeToFront();
-      await act(async () => change?.('active'));
+      await act(async () => changes.slice().forEach((l) => l('active')));
       expect(reset).toHaveBeenCalledTimes(2);
 
       delete (globalThis as Record<string, unknown>)[resetHost];
-      await expect(act(async () => change?.('active'))).resolves.not.toThrow();
+      await expect(
+        act(async () => changes.slice().forEach((l) => l('active')))
+      ).resolves.not.toThrow();
     });
   });
 });

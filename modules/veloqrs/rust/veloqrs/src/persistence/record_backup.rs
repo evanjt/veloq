@@ -206,6 +206,11 @@ pub(crate) struct RecordGround {
     pub(crate) rep_reversed: bool,
     pub(crate) point_count: Option<i64>,
     pub(crate) polyline_json: Option<String>,
+    /// The line as the library stores it, base64 of the encoded points, for a
+    /// line no activity carries: the stored bytes need no decode and re-encode
+    /// on the way through. A reader takes this form or `polyline_json`.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub(crate) polyline_encoded: Option<String>,
     /// A route's members, which a restore resolves its group by. A route has
     /// no line of its own and its representative is whichever member the
     /// grouping picked on that device.
@@ -441,10 +446,21 @@ fn geometry_ground(
     statement
         .query_row((section_id, version), |row| {
             let blob: Vec<u8> = row.get(4)?;
-            let polyline_json = if blob.is_empty() {
-                None
+            let orphan = row.get::<_, Option<String>>(0)?.is_none();
+            let (polyline_json, polyline_encoded) = if blob.is_empty() {
+                (None, None)
+            } else if orphan {
+                use base64::Engine;
+                (
+                    None,
+                    Some(base64::engine::general_purpose::STANDARD.encode(&blob)),
+                )
             } else {
-                codec::decode_polyline(&blob).and_then(|points| serde_json::to_string(&points).ok())
+                (
+                    codec::decode_polyline(&blob)
+                        .and_then(|points| serde_json::to_string(&points).ok()),
+                    None,
+                )
             };
             Ok(RecordGround {
                 rep_activity_id: row.get(0)?,
@@ -453,6 +469,7 @@ fn geometry_ground(
                 rep_reversed: row.get(5)?,
                 point_count: row.get(3)?,
                 polyline_json,
+                polyline_encoded,
                 activity_ids: None,
                 milestone: row.get(6)?,
                 version_created_at: row.get(7)?,
@@ -564,6 +581,7 @@ fn section_row_ground(db: &Connection, section_id: &str) -> Result<Option<Record
                     rep_reversed,
                     point_count: None,
                     polyline_json,
+                    polyline_encoded: None,
                     activity_ids: None,
                     milestone: None,
                     version_created_at: None,
@@ -645,6 +663,7 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
             rep_reversed: false,
             point_count: None,
             polyline_json: string(values, "polyline_json").map(str::to_string),
+            polyline_encoded: None,
             activity_ids: None,
             milestone: None,
             version_created_at: None,
@@ -663,10 +682,10 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
         "section_pins" => string(values, "section_id").map_or(Ok(None), |id| {
             section_ground(db, id, integer(values, "version"))
         }),
-        "section_forced_matches" => {
+        "section_forced_matches" | "watch_section_choices" => {
             string(values, "section_id").map_or(Ok(None), |id| section_ground(db, id, None))
         }
-        "route_names" | "route_numbers" | "activity_matches" | "route_groups" => {
+        "route_names" | "route_numbers" | "activity_matches" | "route_groups" | "route_history" => {
             let key = if row.table == "route_groups" {
                 "id"
             } else {
@@ -714,6 +733,7 @@ fn row_ground(db: &Connection, row: &RecordRow) -> Result<Option<RecordGround>, 
                 rep_reversed: false,
                 point_count: None,
                 polyline_json: None,
+                polyline_encoded: None,
                 activity_ids: Some(members),
                 milestone: None,
                 version_created_at: None,
@@ -808,6 +828,9 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     // The routes whose reference the athlete picked. A restore sets it on the
     // route its members land in, once the route stands.
     ("route_groups", "representative_chosen = 1"),
+    // In the order they were written, which a restore keeps. A row lands
+    // once the route stands on its ground.
+    ("route_history", "1 = 1 ORDER BY id"),
     (
         "sections",
         concat!(
@@ -819,14 +842,17 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("section_history", "1 = 1"),
     ("section_pins", "1 = 1"),
     ("section_forced_matches", "1 = 1"),
+    ("watch_section_choices", "1 = 1"),
     ("heatmap_hidden_activities", "1 = 1"),
     ("activity_edits", "1 = 1"),
     // In the order the athlete added them, which a restore keeps.
     ("activity_labels", "1 = 1 ORDER BY added_at, rowid"),
+    // In the order they were written, which a restore keeps.
+    ("activity_history", "1 = 1 ORDER BY id"),
     // In the athlete's order, which a restore places them in.
     ("saved_views", "1 = 1 ORDER BY position, id"),
     // Each week's lines in the order they were added, which a restore keeps.
-    // After the strength tables, so a saved workout a line names is in place.
+    // Before the strength tables: a line names its saved workout by id, read when shown.
     ("week_plan_lines", "1 = 1 ORDER BY week_start, position, id"),
     // A restore places the source and its account, not where its pull stands.
     ("library_sources", "1 = 1"),
@@ -845,6 +871,11 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("strength_session_sets", "1 = 1"),
     ("strength_session_groups", "1 = 1"),
     ("strength_session_rests", "1 = 1"),
+    // Only a session the record carries, in the order the phone took them.
+    (
+        "strength_watch_press",
+        "session_id IN (SELECT id FROM strength_sessions WHERE kind != 'saved') ORDER BY no",
+    ),
     ("strength_session_heart_rate", "1 = 1"),
     // One setup in three tables, which a restore puts in place whole, the bars
     // in the athlete's order.
@@ -867,6 +898,15 @@ pub(crate) const RECORD_TABLES: &[(&str, &str)] = &[
     ("section_numbers", "section_id NOT LIKE 'restored:%'"),
     ("route_numbers", "route_id NOT LIKE 'restored:%'"),
 ];
+
+/// Record tables whose rows a backup carries inside another row's ground, with
+/// where. A restore mints new section ids, so a version's line is placed from
+/// the history or pin row that names it, never as a row of its own.
+#[cfg(test)]
+const CARRIED_IN_GROUNDS: &[(&str, &str)] = &[(
+    "section_geometry",
+    "the line of each version a history or pin row names, in that row's ground",
+)];
 
 /// The stored columns a restore writes as its own time or order, not the value
 /// the backup held, with the reason. A column of a record table that is not
@@ -911,6 +951,13 @@ pub(crate) const EXPORT_HOME: &[&str] = &[
     super::settings_keys::EXPORT_ZONE_SEED,
 ];
 
+/// The settings of [`EXPORT_HOME`] that say a home was chosen. Every library
+/// draws a zone seed, so the seed says nothing about a home.
+pub(crate) const EXPORT_HOME_CHOSEN_BY: &[&str] = &[
+    super::settings_keys::EXPORT_HOME_LAT,
+    super::settings_keys::EXPORT_HOME_LNG,
+];
+
 /// What an automatic record leaves out. The home is not here because no record
 /// carries it.
 const AUTOMATIC_LEFT_OUT: &[&str] = &[];
@@ -931,10 +978,12 @@ fn setting_row(key: &str, value: &str) -> RecordRow {
 /// release that still holds the pair reads the same as one that carries only
 /// the marker. `also` is a reason beyond the rows to carry it.
 pub(crate) fn home_as_marker(entries: &mut Vec<RecordRow>, also: bool) -> bool {
-    let before = entries.len();
+    let named_home = entries
+        .iter()
+        .any(|row| names_setting(row, EXPORT_HOME_CHOSEN_BY));
     entries.retain(|row| !names_setting(row, EXPORT_HOME));
     let chosen = also
-        || entries.len() != before
+        || named_home
         || entries
             .iter()
             .any(|row| names_setting(row, &[super::settings_keys::EXPORT_HOME_CHOSEN]));
@@ -1307,7 +1356,9 @@ fn collect_rows_of(
             }
             // A force-match whose section is gone has nothing to re-key it
             // on, so a restore could never place it.
-            if table == "section_forced_matches" && row.ground.is_none() {
+            if matches!(table, "section_forced_matches" | "watch_section_choices")
+                && row.ground.is_none()
+            {
                 continue;
             }
             if matches!(table, "section_numbers" | "section_forced_matches") {
@@ -1315,6 +1366,11 @@ fn collect_rows_of(
             }
             if matches!(table, "section_history" | "section_numbers") {
                 mark_departed(db, &mut row)?;
+            }
+            // A route that merged away or dissolved has no ground, and its
+            // history is placed under its own id.
+            if table == "route_history" && row.ground.is_none() {
+                row.values.insert(DEPARTED.to_string(), Value::from(1));
             }
             entries.push(row);
         }
@@ -1351,7 +1407,7 @@ fn collect_rows_of(
             }
         }
     }
-    let home_held = EXPORT_HOME
+    let home_held = EXPORT_HOME_CHOSEN_BY
         .iter()
         .any(|key| setting(db, key).ok().flatten().is_some());
     if scope.is_none_or(|scope| scope == BackupScope::Metadata) {
@@ -2521,6 +2577,32 @@ mod tests {
         );
     }
 
+    /// Scenario: a library holds the zone seed every library draws, and the
+    /// athlete never chose a home.
+    ///
+    /// Expected behaviour: the record says no home was chosen, so a restore
+    /// does not ask the athlete to set one again.
+    #[test]
+    fn test_record_backup_marks_no_home_when_only_the_zone_seed_is_held() {
+        let dir = tempfile::tempdir().unwrap();
+        let source =
+            crate::persistence::PersistentEngine::new(dir.path().join("a.db").to_str().unwrap())
+                .unwrap();
+        assert!(
+            source
+                .get_setting(crate::persistence::settings_keys::EXPORT_ZONE_SEED)
+                .unwrap()
+                .is_some()
+        );
+
+        let payload = collect_record_payload(&source.db).unwrap();
+
+        assert!(!payload.entries.iter().any(|row| super::names_setting(
+            row,
+            &[crate::persistence::settings_keys::EXPORT_HOME_CHOSEN]
+        )));
+    }
+
     /// Scenario: a trimmed section's original line and a section intent's
     /// footprint are stored as quantised blobs, which a row read skips.
     ///
@@ -2600,7 +2682,7 @@ mod tests {
         let (blob, json): (Vec<u8>, Option<String>) = target
             .db
             .query_row(
-                "SELECT polyline_blob, polyline_json FROM section_intents WHERE id = 'ri_hidden'",
+                "SELECT polyline_blob, polyline_json FROM section_intents WHERE id = 'hidden'",
                 [],
                 |r| Ok((r.get(0)?, r.get(1)?)),
             )
@@ -2740,6 +2822,11 @@ mod tests {
             .any(|(name, _)| name == table)
         });
         let declared: std::collections::BTreeSet<&str> = tables_of(TableClass::Record)
+            .filter(|table| {
+                !super::CARRIED_IN_GROUNDS
+                    .iter()
+                    .any(|(name, _)| name == table)
+            })
             .chain(mixed)
             .chain(metadata_mirrors)
             .collect();
@@ -3235,6 +3322,49 @@ mod tests {
             .map(|e| e.unwrap().file_name())
             .collect();
         assert_eq!(beside, vec![std::ffi::OsString::from("record.zip")]);
+    }
+
+    /// Scenario: a pinned version whose line belongs to no activity.
+    /// Expected behaviour: the backup carries the stored bytes, no JSON points,
+    /// and the reader gets the same line back from them.
+    #[test]
+    fn test_record_backup_carries_an_orphan_line_encoded() {
+        let db = fixture();
+        let line: Vec<crate::GpsPoint> = (0..6)
+            .map(|i| crate::GpsPoint::new(46.0 + f64::from(i) * 0.0005, 7.0))
+            .collect();
+        db.execute(
+            "INSERT INTO section_geometry VALUES ('orphan-section', 3, NULL, NULL, NULL, 6, ?1)",
+            [super::codec::encode_polyline(&line)],
+        )
+        .unwrap();
+        db.execute(
+            "INSERT INTO section_pins VALUES ('orphan-section', 3, '2026-01-02')",
+            [],
+        )
+        .unwrap();
+
+        let payload = collect_record_payload(&db).unwrap();
+        let ground = payload
+            .entries
+            .iter()
+            .find(|r| {
+                r.table == "section_pins"
+                    && super::string(&r.values, "section_id") == Some("orphan-section")
+            })
+            .and_then(|r| r.ground.as_ref())
+            .expect("the pin carries a ground");
+
+        assert!(ground.polyline_json.is_none());
+        assert!(ground.polyline_encoded.is_some());
+        use base64::Engine;
+        let bytes = base64::engine::general_purpose::STANDARD
+            .decode(ground.polyline_encoded.as_deref().unwrap())
+            .unwrap();
+        assert_eq!(
+            super::codec::decode_polyline(&bytes).map(|p| p.len()),
+            Some(line.len())
+        );
     }
 
     #[test]

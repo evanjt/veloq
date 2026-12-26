@@ -14,11 +14,13 @@ import type {
   FfiActivityDetailData,
   FfiActivityEdit,
   FfiActivityEditField,
+  FfiActivityPlaces,
   FfiActivityIndicator,
   FfiActivityNewGround,
   FfiActivitySectionCounts,
   FfiActivityNotification,
   FfiPulledRideEntry,
+  FfiActivityGone,
   FfiActivityRecord,
   FfiActivityRouteHighlight,
   FfiActivityStreams,
@@ -37,7 +39,11 @@ import type {
   FfiStrengthCardSummary,
   FfiTerrainPose,
 } from '../generated/veloqrs';
-import { FfiHealthSessionOutcome_Tags, WindowClass } from '../generated/veloqrs';
+import {
+  FfiActivityRead_Tags,
+  FfiHealthSessionOutcome_Tags,
+  WindowClass,
+} from '../generated/veloqrs';
 import { validateId } from '../conversions';
 import type { DelegateHost } from './host';
 
@@ -301,6 +307,21 @@ export async function partLift(host: DelegateHost, activityId: string): Promise<
   } catch (e) {
     return refused(e);
   }
+}
+
+/**
+ * Where one activity sits: this phone's copy and every service or store, with each one's status,
+ * read on a Rust thread. Undefined before the engine opens.
+ */
+export async function activityPlaces(
+  host: DelegateHost,
+  activityId: string
+): Promise<FfiActivityPlaces | undefined> {
+  if (!host.ready) return undefined;
+  validateId(activityId, 'activityId');
+  return host.timedAsync('activityPlaces', () =>
+    host.engine.activities().activityPlaces(activityId)
+  );
 }
 
 /** A label write's answer, or the engine's sentence for why it refused. */
@@ -592,6 +613,31 @@ export function getActivityRecord(
     'getActivityRecord',
     () => host.engine.activities().getActivityRecord(activityId) ?? null
   );
+}
+
+/** Why an activity the detail screen asked for has no record to open. */
+export type ActivityAbsence =
+  { kind: 'removed'; gone: FfiActivityGone } | { kind: 'detailsLost'; gone: FfiActivityGone };
+
+/**
+ * Why an activity has no record, when the engine knows: it was removed, or its
+ * stored details were damaged and no copy is left. Null for an activity that
+ * is held or not yet downloaded, where a download may still fill it.
+ */
+export function getActivityAbsence(host: DelegateHost, activityId: string): ActivityAbsence | null {
+  if (!host.ready) return null;
+  validateId(activityId, 'activity ID');
+  return host.timed('getActivityAbsence', () => {
+    const read = host.engine.activities().getActivityRead(activityId);
+    switch (read.tag) {
+      case FfiActivityRead_Tags.Removed:
+        return { kind: 'removed', gone: read.inner.gone };
+      case FfiActivityRead_Tags.DetailsLost:
+        return { kind: 'detailsLost', gone: read.inner.gone };
+      default:
+        return null;
+    }
+  });
 }
 
 /**

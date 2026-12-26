@@ -489,7 +489,11 @@ fn platform_day(
     }
 }
 
-fn covering(from: &str, to: &str, kinds: &[&str]) -> crate::persistence::wellness::HealthReadCoverage {
+fn covering(
+    from: &str,
+    to: &str,
+    kinds: &[&str],
+) -> crate::persistence::wellness::HealthReadCoverage {
     crate::persistence::wellness::HealthReadCoverage {
         from: from.to_string(),
         to: to.to_string(),

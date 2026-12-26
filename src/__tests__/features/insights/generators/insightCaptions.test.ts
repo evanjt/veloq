@@ -11,12 +11,12 @@
  * sentence states the estimate against the earlier one.
  */
 
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
-import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
 import type { TFunc } from '@/features/insights/types';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
 import type { HrvTrend } from 'veloqrs';
 import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
+import { sectionPrCards } from '@/__tests__/__shared__/sectionPrCandidate';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
@@ -26,7 +26,7 @@ const NOW = Date.UTC(2026, 8, 20);
 describe('insight card captions', () => {
   it('reads a section PR time the way the rest of the app does', () => {
     const caption = (bestTime: number) =>
-      generateSectionPRInsights(
+      sectionPrCards(
         [{ sectionId: 's1', sectionName: 'Orchard Lane', bestTime, daysAgo: 2, traversalCount: 5 }],
         NOW,
         t
@@ -86,7 +86,7 @@ describe('hrvCardSaysWhatItMeasured', () => {
   }
 
   function bodyFor(trend: HrvTrend): string {
-    const [insight] = generateHrvTrendInsight(trend, NOW, t);
+    const [insight] = hrvCards(trend, NOW, t);
     return insight.body ?? '';
   }
 

@@ -644,6 +644,70 @@ fn the_library_holds_a_garmin_ride_complete_when_it_is_stored_or_served_in_full(
     assert_eq!(held, HashSet::from([101, 202, 505]));
 }
 
+/// Scenario: intervals.icu serves two Garmin lifts in full. A phone lift the
+/// watch followed and let presses go from ran during the first, and nothing
+/// the watch followed ran during the second.
+///
+/// Expected behaviour: the first is not complete, so its original is fetched
+/// for the sets the phone never heard. The second is complete.
+#[test]
+fn a_served_ride_over_a_followed_lift_with_a_gap_is_not_complete() {
+    let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+    let insert = |id: &str, raw: String| {
+        engine
+            .db
+            .execute(
+                "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 1, ?2)",
+                rusqlite::params![id, raw],
+            )
+            .unwrap();
+    };
+    insert(
+        "i1",
+        body(json!({"source": "GARMIN_CONNECT", "external_id": "1001"})),
+    );
+    insert(
+        "i2",
+        body(json!({"source": "GARMIN_CONNECT", "external_id": "1002"})),
+    );
+    // 2026-12-20 10:00:00 UTC is 1_797_760_800.
+    let lift_start = 1_797_760_800_i64;
+    engine
+        .db
+        .execute(
+            "INSERT INTO strength_sessions (id, kind, started_at, ended_at, created_at)
+             VALUES ('s1', 'finished', ?1, ?2, ?1)",
+            rusqlite::params![lift_start + 60, lift_start + 3000],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "INSERT INTO strength_watch_press
+                 (session_id, src, seq, at, meaning, activity, message, outcome, received_at)
+             VALUES ('s1', 'w', 4, ?1, 'gap', NULL, '{}', 'lost', ?1)",
+            [lift_start + 600],
+        )
+        .unwrap();
+    let ride = |id: i64, gmt: &str| -> ListedActivity {
+        serde_json::from_value(json!({
+            "activityId": id,
+            "startTimeGMT": gmt,
+            "startTimeLocal": gmt,
+            "elapsedDuration": 3600.0,
+        }))
+        .unwrap()
+    };
+    let listed = [
+        ride(1001, "2026-12-20 10:00:00"),
+        ride(1002, "2026-12-21 10:00:00"),
+    ];
+
+    let complete = completed_among(&engine.db, &listed).unwrap();
+
+    assert_eq!(complete, HashSet::from([1002]));
+}
+
 /// Scenario: Garmin answers every download with a 503 for three passes, each
 /// of which halts after five failures, then recovers.
 ///
@@ -1459,6 +1523,44 @@ fn a_foreground_start_wakes_a_pass_whose_hold_has_lapsed() {
     assert_eq!(started, Ok(()));
     assert!(RESUME_NOW.swap(false, Ordering::SeqCst));
     drop(pass);
+    set_state(PullState::Idle);
+}
+
+/// Scenario: the athlete pauses the pull, then a webhook, a sync or a light
+/// check makes a start.
+///
+/// Expected behaviour: each answers paused and takes nothing, the checkpoints
+/// stay, and a resume lifts the pause so a start is no longer refused for it.
+#[test]
+fn a_paused_pull_refuses_every_start_until_resumed() {
+    let _serial = crate::test_globals::serial_global_state();
+    set_state(PullState::Idle);
+    let dir = tempfile::TempDir::new().unwrap();
+    let path = dir.path().join("pull.db").to_str().unwrap().to_string();
+    let writer = rusqlite::Connection::open(&path).unwrap();
+    writer
+        .pragma_update_and_check(None, "journal_mode", "WAL", |_| Ok(()))
+        .unwrap();
+    writer
+        .execute(
+            "CREATE TABLE settings (key TEXT PRIMARY KEY, value TEXT, updated_at INTEGER)",
+            [],
+        )
+        .unwrap();
+    crate::persistence::read_pool::bind(&path);
+
+    pause(&writer);
+
+    assert_eq!(start(0), Err(Refused::Paused));
+    assert_eq!(pull_now(0), Err(Refused::Paused));
+    assert_eq!(start_light(0), Err(Refused::Paused));
+    assert_eq!(pull_for_webhook(0, "1"), false);
+    assert!(!is_active());
+
+    let resumed = resume(&writer, 0);
+    assert_ne!(resumed, Err(Refused::Paused));
+    assert!(!paused_on(&writer));
+    crate::persistence::read_pool::close();
     set_state(PullState::Idle);
 }
 

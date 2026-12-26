@@ -20,10 +20,7 @@ import { activities } from 'veloqrs';
 import { feedSportGroup, type FeedGroup } from '@/features/activity/lib/feedActivityGroups';
 import { queryKeys } from '@/shared/query/queryKeys';
 
-export function useFeedFilterBounds(
-  groups: ReadonlySet<FeedGroup> | undefined,
-  enabled: boolean
-) {
+export function useFeedFilterBounds(groups: ReadonlySet<FeedGroup> | undefined, enabled: boolean) {
   const families = useMemo(() => [...(groups ?? [])].map(feedSportGroup).sort(), [groups]);
 
   return useQuery({

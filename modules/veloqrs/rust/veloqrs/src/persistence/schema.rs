@@ -2,7 +2,10 @@
 
 mod applied;
 mod blob_migrations;
+mod catalogue_repairs;
+mod current_tables;
 mod heatmap;
+mod section_columns;
 use crate::{GpsPoint, persistence::schema_info};
 pub(in crate::persistence) use heatmap::{recompute_all_heatmap, recompute_heatmap_day};
 use rusqlite::{Connection, Result as SqlResult, params};
@@ -300,8 +303,24 @@ const MIGRATION_SQL: &[Migration] = &[
     include_str!("../migrations/m20261224_063920_library_rebuilds_owned_unread.sql"),
     include_str!("../migrations/m20261224_081249_uneven_curves_held.sql"),
     include_str!("../migrations/m20261224_081915_part_repair_rebuilt.sql"),
-    include_str!("../migrations/m20261224_093747_job_run_items.sql"),
+    include_str!("../migrations/m20261224_082718_representative_direction_same.sql"),
     include_str!("../migrations/m20261224_093746_section_change_marks.sql"),
+    include_str!("../migrations/m20261224_093747_job_run_items.sql"),
+    include_str!("../migrations/m20261224_102105_watch_sections.sql"),
+    include_str!("../migrations/m20261224_102229_activity_history.sql"),
+    include_str!("../migrations/m20261224_132858_original_backfill.sql"),
+    include_str!("../migrations/m20261224_135728_stream_backfill_unreachable.sql"),
+    include_str!("../migrations/m20261224_160832_route_history.sql"),
+    include_str!("../migrations/m20261224_182841_section_change_fill.sql"),
+    include_str!("../migrations/m20261225_022411_retired_section_counts.sql"),
+    include_str!("../migrations/m20261225_030358_strength_watch_press.sql"),
+    include_str!("../migrations/m20261225_031014_original_deflate_fit_index.sql"),
+    include_str!("../migrations/m20261225_032656_calendar_event_columns.sql"),
+    include_str!("../migrations/m20261225_161036_week_plan_entry_kinds.sql"),
+    include_str!("../migrations/m20261225_203000_job_run_log_job_index.sql"),
+    include_str!("../migrations/m20261225_215053_strength_sets_corrected.sql"),
+    include_str!("../migrations/m20261225_225850_watch_section_choices.sql"),
+    include_str!("../migrations/m20261225_235504_lift_settle_state.sql"),
 ];
 }
 
@@ -351,6 +370,37 @@ const HEATMAP_TOTAL_VERSION: i32 = 137;
 /// series, each owed an ask for the recorded one.
 const RECORDED_ELEVATION_VERSION: i32 = 159;
 
+/// The schema version whose step fills what older section changes never
+/// stored, where the stored lines prove it.
+const SECTION_CHANGE_FILL_VERSION: i32 = step_of("m20261224_182841_section_change_fill.sql");
+
+/// The schema version that added the typed columns of the received calendar
+/// events. A library from before it holds rows no reader filled.
+const CALENDAR_COLUMNS_VERSION: i32 = step_of("m20261225_032656_calendar_event_columns.sql");
+
+/// The schema version a file reaches once the migration named `name` has run:
+/// its place in the list, counted from one. Found by name, so a migration
+/// listed before it on another branch moves the number with it.
+const fn step_of(name: &str) -> i32 {
+    let name = name.as_bytes();
+    let mut index = 0;
+    while index < MIGRATION_SQL.len() {
+        let path = MIGRATION_SQL[index].path.as_bytes();
+        if path.len() >= name.len() {
+            let offset = path.len() - name.len();
+            let mut at = 0;
+            while at < name.len() && path[offset + at] == name[at] {
+                at += 1;
+            }
+            if at == name.len() {
+                return index as i32 + 1;
+            }
+        }
+        index += 1;
+    }
+    panic!("the migration is not listed");
+}
+
 /// A hook the schema pass runs for a file stamped below `before`, once the
 /// migrations have run. It belongs to the step that reaches `before`: a file
 /// walked one migration at a time meets it there.
@@ -386,6 +436,16 @@ pub const VERSIONED_HOOKS: &[VersionedHook] = &[
         name: "recompute_all_heatmap",
         before: HEATMAP_TOTAL_VERSION,
         run: recompute_all_heatmap,
+    },
+    VersionedHook {
+        name: "fill_section_changes",
+        before: SECTION_CHANGE_FILL_VERSION,
+        run: sections::ledger_fill::fill,
+    },
+    VersionedHook {
+        name: "fill_calendar_columns",
+        before: CALENDAR_COLUMNS_VERSION,
+        run: super::calendar_store::fill_calendar_columns,
     },
 ];
 
@@ -544,6 +604,8 @@ impl PersistentEngine {
     /// so a table a later migration rebuilt under a temporary name is not
     /// claimed. Index and trigger DDL is not a table and is passed over.
     pub(super) fn tables_after_each() -> Vec<std::collections::BTreeSet<String>> {
+        #[cfg(any(test, feature = "synthetic"))]
+        template::SCRIPT_PARSES.with(|parses| parses.set(parses.get() + 1));
         let mut tables: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
         let mut after = vec![tables.clone()];
         for script in Self::migration_scripts() {
@@ -580,6 +642,8 @@ impl PersistentEngine {
         after
     }
 
+    pub(super) const CURRENT_TABLES: &[&str] = current_tables::CURRENT_TABLES;
+
     /// Refuse a file whose `PRAGMA user_version` claims migrations that did not
     /// leave their tables behind.
     ///
@@ -597,12 +661,23 @@ impl PersistentEngine {
         if pragma <= 0 {
             return Ok(());
         }
-        let after = Self::tables_after_each();
-        let from = (pragma as usize).min(after.len() - 1);
-        let mut expected = after[from].clone();
-        for later in &after[from + 1..] {
-            expected.retain(|table| later.contains(table));
-        }
+        // A file at this build's version expects the final table set, held in a list so the
+        // scripts are not parsed on every launch.
+        let expected: std::collections::BTreeSet<String> =
+            if pragma >= i64::from(Self::SCHEMA_VERSION) {
+                Self::CURRENT_TABLES
+                    .iter()
+                    .map(|table| (*table).to_string())
+                    .collect()
+            } else {
+                let after = Self::tables_after_each();
+                let from = (pragma as usize).min(after.len() - 1);
+                let mut held = after[from].clone();
+                for later in &after[from + 1..] {
+                    held.retain(|table| later.contains(table));
+                }
+                held
+            };
         if expected.is_empty() {
             return Ok(());
         }
@@ -777,6 +852,7 @@ impl PersistentEngine {
         Self::ensure_gps_track_elevation_state(conn)?;
         Self::ensure_gps_track_elevation_attempts(conn)?;
         Self::ensure_gps_track_elevation_source(conn)?;
+        Self::ensure_gps_track_elevation_queue_index(conn)?;
         Self::ensure_section_elevation_columns(conn)?;
         Self::ensure_sections_polyline_nullable(conn)?;
         Self::ensure_section_geometry_baseline(conn, current_version);
@@ -789,6 +865,7 @@ impl PersistentEngine {
         Self::ensure_catalogue_write_bounds(conn)?;
         Self::ensure_shown_names_stamp(conn)?;
         Self::ensure_route_list_counts(conn)?;
+        sections::history::pooled::ensure_retired_section_counts(conn)?;
         // After every rebuild of `sections`, which drops the trigger, and
         // before the fill, so a start stored from here on follows its line.
         sections::geometry::ensure_start_follows_line(conn)?;
@@ -921,6 +998,18 @@ impl PersistentEngine {
                 [],
             )?;
         }
+        Ok(())
+    }
+
+    /// Index the columns the elevation queues filter on, so they find their
+    /// tracks without reading each track's point body. Created here because the
+    /// columns it names may be added by the ensures above.
+    fn ensure_gps_track_elevation_queue_index(conn: &Connection) -> SqlResult<()> {
+        conn.execute(
+            "CREATE INDEX IF NOT EXISTS idx_gps_tracks_elevation_queue
+             ON gps_tracks(elevation_state, elevation_source, elevation_attempts, activity_id)",
+            [],
+        )?;
         Ok(())
     }
 
@@ -1183,6 +1272,9 @@ impl PersistentEngine {
              DROP TRIGGER IF EXISTS section_activities_summary_amove;
              DROP TRIGGER IF EXISTS activity_metrics_sports_ai;
              DROP TRIGGER IF EXISTS activity_metrics_sports_au;
+             DROP TRIGGER IF EXISTS retired_section_history_ai;
+             DROP TRIGGER IF EXISTS retired_section_history_ad;
+             DROP TRIGGER IF EXISTS retired_section_history_au;
              DROP TABLE sections;
              ALTER TABLE sections_rebuild RENAME TO sections;
              CREATE INDEX IF NOT EXISTS idx_sections_type ON sections(section_type);
@@ -1287,944 +1379,6 @@ impl PersistentEngine {
             )?;
         }
         Ok(())
-    }
-
-    /// Move a hand-cut section's source range across to the reference triple.
-    ///
-    /// `create_section` wrote `source_activity_id`, `start_index` and
-    /// `end_index` and left the triple the resolver reads empty, so every
-    /// section the athlete cut from a ride reads as having no provenance and
-    /// cannot re-slice the stream it came from. The source range is inclusive
-    /// and the triple is half-open, hence the `+ 1`. Scoped to rows that carry
-    /// a source range that spans more than one point and no triple, which no
-    /// other writer produces, and rerunnable because the same predicate stops
-    /// matching once it has run.
-    fn backfill_custom_section_reference(conn: &Connection) -> SqlResult<()> {
-        let repaired = conn.execute(
-            "UPDATE sections
-                SET rep_start_index = start_index,
-                    rep_end_index = end_index + 1,
-                    geometry_source = 'exact'
-              WHERE source_activity_id IS NOT NULL
-                AND source_activity_id <> ''
-                AND start_index IS NOT NULL
-                AND end_index > start_index
-                AND rep_start_index IS NULL",
-            [],
-        )?;
-        if repaired > 0 {
-            log::info!(
-                "veloqrs: [Migration] Gave {repaired} hand-cut sections their reference triple"
-            );
-        }
-        Ok(())
-    }
-
-    /// Give every pre-ledger section a birth geometry version and one backdated
-    /// event, so the first change to it has a prior to sit beside. One-shot and
-    /// non-fatal: this runs on the open that quarantines a database it cannot
-    /// migrate, and a missing baseline is a thinner history, not a broken one.
-    fn ensure_section_geometry_baseline(conn: &Connection, schema_from: i32) {
-        match sections::history::seed_baseline_geometry_on(conn, schema_from) {
-            Ok((0, 0)) => {}
-            // A skipped section has an undecodable or empty line, which no
-            // later open can improve on, so the marker still lands and the
-            // count is the only record that it was passed over.
-            Ok((seeded, skipped)) => log::info!(
-                "veloqrs: [Migration] Seeded baseline geometry for {seeded} sections, skipped {skipped}"
-            ),
-            Err(e) => log::warn!("veloqrs: [Migration] Baseline geometry seeding failed: {e}"),
-        }
-    }
-
-    /// Add the visit_count column, backfill it once, and create the
-    /// recompute triggers. Idempotent and self-healing: the column is added only
-    /// when absent (SQLite has no ADD COLUMN IF NOT EXISTS), the backfill runs only
-    /// on that first add (a fresh column is all-zero), and the triggers use
-    /// CREATE ... IF NOT EXISTS, except the insert trigger, which is recreated
-    /// once when it predates the bulk guard. get_section_summaries then reads visit_count
-    /// straight off the row instead of a per-open GROUP BY over the junction; the
-    /// triggers keep it correct on every section_activities write,
-    /// including the merge paths that reassign rows with UPDATE ... SET
-    /// section_id (both sides recompute) and foreign-key cascade deletes
-    /// (recursive_triggers only gates trigger re-entry, not user triggers
-    /// under FK actions; probed live). remove_activity still recomputes the
-    /// affected sections as a redundant backstop.
-    fn ensure_visit_count_denormalisation(conn: &Connection) -> SqlResult<()> {
-        let has_column = conn
-            .prepare("SELECT visit_count FROM sections LIMIT 0")
-            .is_ok();
-        // A database opened by a build whose trigger set missed row moves can
-        // hold counts a merge left behind, so repair alongside the first add.
-        let has_move_trigger: bool = conn
-            .query_row(
-                "SELECT COUNT(*) > 0 FROM sqlite_master
-                 WHERE type = 'trigger' AND name = 'section_activities_visit_count_amove'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(false);
-        if !has_column {
-            conn.execute(
-                "ALTER TABLE sections ADD COLUMN visit_count INTEGER NOT NULL DEFAULT 0",
-                [],
-            )?;
-        }
-        // Triggers that predate the complete-traversal rule count every row,
-        // fragments included, so they are replaced and the counts redone.
-        let counts_fragments =
-            !trigger_sql_contains(conn, "section_activities_visit_count_ai", "'partial'")
-                || !trigger_sql_contains(
-                    conn,
-                    "section_activities_visit_count_section_au",
-                    "'partial'",
-                );
-        if counts_fragments {
-            conn.execute_batch(
-                "DROP TRIGGER IF EXISTS section_activities_visit_count_ai;
-                 DROP TRIGGER IF EXISTS section_activities_visit_count_ad;
-                 DROP TRIGGER IF EXISTS section_activities_visit_count_au;
-                 DROP TRIGGER IF EXISTS section_activities_visit_count_amove;",
-            )?;
-        }
-        if !has_column || !has_move_trigger || counts_fragments {
-            recount_section_summaries_visits(conn)?;
-        }
-        for name in [
-            "section_activities_visit_count_ai",
-            "section_activities_visit_count_au",
-        ] {
-            if !trigger_has_guard(conn, name) {
-                conn.execute_batch(&format!("DROP TRIGGER IF EXISTS {name}"))?;
-            }
-        }
-        let new_count = visit_count_sql("NEW.section_id");
-        let old_count = visit_count_sql("OLD.section_id");
-        conn.execute_batch(&format!(
-            "CREATE TRIGGER IF NOT EXISTS section_activities_visit_count_ai
-             AFTER INSERT ON section_activities {SUMMARY_TRIGGER_GUARD} BEGIN
-                 UPDATE sections SET visit_count = ({new_count}) WHERE id = NEW.section_id;
-             END;
-             CREATE TRIGGER IF NOT EXISTS section_activities_visit_count_ad
-             AFTER DELETE ON section_activities BEGIN
-                 UPDATE sections SET visit_count = ({old_count}) WHERE id = OLD.section_id;
-             END;
-             CREATE TRIGGER IF NOT EXISTS section_activities_visit_count_au
-             AFTER UPDATE OF excluded, direction, coverage, distance_meters ON section_activities
-             {SUMMARY_TRIGGER_GUARD} BEGIN
-                 UPDATE sections SET visit_count = ({new_count}) WHERE id = NEW.section_id;
-             END;
-             CREATE TRIGGER IF NOT EXISTS section_activities_visit_count_amove
-             AFTER UPDATE OF section_id ON section_activities BEGIN
-                 UPDATE sections SET visit_count = ({new_count}) WHERE id = NEW.section_id;
-                 UPDATE sections SET visit_count = ({old_count}) WHERE id = OLD.section_id;
-             END;
-             CREATE TRIGGER IF NOT EXISTS section_activities_coverage_empty_indices_au
-             AFTER UPDATE OF start_index, end_index ON section_activities
-             WHEN NEW.coverage_empty = 1 BEGIN
-                 UPDATE section_activities SET coverage_empty = 0
-                 WHERE rowid = NEW.rowid;
-             END;
-             CREATE TRIGGER IF NOT EXISTS section_activities_coverage_empty_track_ai
-             AFTER INSERT ON gps_tracks BEGIN
-                 UPDATE section_activities SET coverage_empty = 0
-                 WHERE activity_id = NEW.activity_id AND coverage_empty = 1;
-             END;
-             CREATE TRIGGER IF NOT EXISTS section_activities_coverage_empty_track_au
-             AFTER UPDATE OF track_data ON gps_tracks BEGIN
-                 UPDATE section_activities SET coverage_empty = 0
-                 WHERE activity_id = NEW.activity_id AND coverage_empty = 1;
-             END;
-             CREATE TRIGGER IF NOT EXISTS section_activities_visit_count_section_au
-             AFTER UPDATE OF distance_meters ON sections BEGIN
-                 UPDATE sections SET visit_count = ({section_count}) WHERE id = NEW.id;
-             END;",
-            section_count = visit_count_sql("NEW.id"),
-        ))?;
-        Ok(())
-    }
-
-    /// Denormalise the two summary aggregates the section list reads on
-    /// every render, `activity_count` (distinct included activities) and
-    /// `sport_types` (their sports, comma-joined), onto the row, kept by
-    /// triggers beside the visit_count ones so a junction change updates the
-    /// summary in the same statement.
-    fn ensure_section_summary_denormalisation(conn: &Connection) -> SqlResult<()> {
-        let has_columns = conn
-            .prepare("SELECT activity_count, sport_types FROM sections LIMIT 0")
-            .is_ok();
-        if !has_columns {
-            conn.execute_batch(
-                "ALTER TABLE sections ADD COLUMN activity_count INTEGER NOT NULL DEFAULT 0;
-                 ALTER TABLE sections ADD COLUMN sport_types TEXT;",
-            )?;
-        }
-        let has_trigger: bool = conn
-            .query_row(
-                "SELECT COUNT(*) > 0 FROM sqlite_master
-                 WHERE type = 'trigger' AND name = 'section_activities_summary_ai'",
-                [],
-                |row| row.get(0),
-            )
-            .unwrap_or(false);
-        let has_guard = trigger_has_guard(conn, "section_activities_summary_ai");
-        let has_metrics_trigger = trigger_has_guard(conn, "activity_metrics_sports_ai");
-        if has_columns && has_trigger && has_guard && has_metrics_trigger {
-            return Ok(());
-        }
-        recount_section_summaries(conn, "1")?;
-        // One body, four firings: the recount for whichever section the row
-        // touched, on insert, delete, exclusion flip and section move.
-        let recount = |key: &str| {
-            format!(
-                "UPDATE sections SET
-                     activity_count = (
-                         SELECT COUNT(DISTINCT activity_id) FROM section_activities
-                         WHERE section_id = {key} AND excluded = 0),
-                     sport_types = ({})
-                 WHERE id = {key};",
-                section_sports_sql(key)
-            )
-        };
-        conn.execute_batch(&format!(
-            "DROP TRIGGER IF EXISTS section_activities_summary_ai;
-             DROP TRIGGER IF EXISTS section_activities_summary_ad;
-             DROP TRIGGER IF EXISTS section_activities_summary_au;
-             DROP TRIGGER IF EXISTS section_activities_summary_amove;
-             CREATE TRIGGER section_activities_summary_ai
-             AFTER INSERT ON section_activities {SUMMARY_TRIGGER_GUARD} BEGIN {new_} END;
-             CREATE TRIGGER section_activities_summary_ad
-             AFTER DELETE ON section_activities BEGIN {old} END;
-             CREATE TRIGGER section_activities_summary_au
-             AFTER UPDATE OF excluded ON section_activities BEGIN {new_} END;
-             CREATE TRIGGER section_activities_summary_amove
-             AFTER UPDATE OF section_id ON section_activities BEGIN {new_} {old} END;
-             DROP TRIGGER IF EXISTS activity_metrics_sports_ai;
-             DROP TRIGGER IF EXISTS activity_metrics_sports_au;
-             CREATE TRIGGER activity_metrics_sports_ai
-             AFTER INSERT ON activity_metrics {SUMMARY_TRIGGER_GUARD} BEGIN {sports} END;
-             CREATE TRIGGER activity_metrics_sports_au
-             AFTER UPDATE OF sport_type ON activity_metrics BEGIN {sports} END;",
-            new_ = recount("NEW.section_id"),
-            old = recount("OLD.section_id"),
-            sports = format!(
-                "UPDATE sections SET sport_types = ({})
-                 WHERE id IN (SELECT section_id FROM section_activities
-                              WHERE activity_id = NEW.activity_id);",
-                section_sports_sql("sections.id")
-            ),
-        ))?;
-        Ok(())
-    }
-
-    /// The triggers that keep the stored ranking inputs honest: any change to a
-    /// traversal, to what makes one complete or a section visible, to an
-    /// activity's date or sport, marks the section for a recompute.
-    ///
-    /// They are made on every open and not by the migration, because the
-    /// rebuilds of `sections` and `section_activities` drop the triggers on
-    /// those tables, and a trigger body that names a table a rebuild has
-    /// dropped makes the rename fail. Each inserts with `ON CONFLICT DO
-    /// NOTHING` and not `OR IGNORE`: a statement that fires a trigger imposes
-    /// its own conflict policy on the trigger's inserts, so an `INSERT OR
-    /// REPLACE` on the junction would otherwise fail on a section already
-    /// marked.
-    fn ensure_section_rank_triggers(conn: &Connection) -> SqlResult<()> {
-        conn.execute_batch(
-            r#"CREATE TRIGGER IF NOT EXISTS section_rank_dirty_sections_au
-AFTER UPDATE OF distance_meters, disabled, superseded_by ON sections BEGIN
-    INSERT INTO section_rank_dirty (section_id) VALUES (NEW.id) ON CONFLICT DO NOTHING;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_sections_ad AFTER DELETE ON sections BEGIN
-    DELETE FROM section_rank_inputs WHERE section_id = OLD.id;
-    DELETE FROM section_rank_dirty WHERE section_id = OLD.id;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_sa_ai AFTER INSERT ON section_activities BEGIN
-    INSERT INTO section_rank_dirty (section_id) VALUES (NEW.section_id) ON CONFLICT DO NOTHING;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_sa_ad AFTER DELETE ON section_activities BEGIN
-    INSERT INTO section_rank_dirty (section_id) VALUES (OLD.section_id) ON CONFLICT DO NOTHING;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_sa_au AFTER UPDATE ON section_activities BEGIN
-    INSERT INTO section_rank_dirty (section_id) VALUES (OLD.section_id) ON CONFLICT DO NOTHING;
-    INSERT INTO section_rank_dirty (section_id) VALUES (NEW.section_id) ON CONFLICT DO NOTHING;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_metrics_ai AFTER INSERT ON activity_metrics BEGIN
-    INSERT INTO section_rank_dirty_activity (activity_id) VALUES (NEW.activity_id) ON CONFLICT DO NOTHING;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_metrics_au AFTER UPDATE OF date ON activity_metrics BEGIN
-    INSERT INTO section_rank_dirty_activity (activity_id) VALUES (NEW.activity_id) ON CONFLICT DO NOTHING;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_metrics_sport_au AFTER UPDATE OF sport_type ON activity_metrics BEGIN
-    INSERT INTO section_rank_dirty_activity (activity_id) VALUES (NEW.activity_id) ON CONFLICT DO NOTHING;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_metrics_ad AFTER DELETE ON activity_metrics BEGIN
-    INSERT INTO section_rank_dirty_activity (activity_id) VALUES (OLD.activity_id) ON CONFLICT DO NOTHING;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_rank_dirty_activities_au AFTER UPDATE OF sport_type ON activities BEGIN
-    INSERT INTO section_rank_dirty_activity (activity_id) VALUES (NEW.id) ON CONFLICT DO NOTHING;
-END;"#,
-        )
-    }
-
-    /// The marks and indexes that keep storing one activity from reading the
-    /// whole library: the lap backfill's owed mark on every lap written and
-    /// every time stream, series or kept mean stored, a rank measure leaving
-    /// with its section, and indexes holding only the
-    /// excluded passes, the superseded sections, the routes whose
-    /// representative the athlete chose and the match rows never measured,
-    /// which four probes on the store path ask for.
-    ///
-    /// Made on every open, like the ranking triggers, because a rebuild of a
-    /// table drops the triggers and indexes on it. A mark is inserted when it is not there rather than with
-    /// `OR IGNORE`, whose policy the statement firing the trigger overrides.
-    fn ensure_store_path_marks(conn: &Connection) -> SqlResult<()> {
-        conn.execute_batch(
-            "CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_lap_ai AFTER INSERT ON section_activities
-             WHEN NEW.end_index > NEW.start_index
-               AND (NEW.lap_time IS NULL OR NEW.avg_hr IS NULL OR NEW.avg_power IS NULL)
-             BEGIN
-                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
-                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_lap_au
-             AFTER UPDATE OF activity_id, start_index, end_index, lap_time, avg_hr, avg_power,
-                 time_empty, hr_empty, power_empty ON section_activities
-             WHEN NEW.end_index > NEW.start_index
-               AND (NEW.lap_time IS NULL OR NEW.avg_hr IS NULL OR NEW.avg_power IS NULL)
-             BEGIN
-                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
-                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_times_ai AFTER INSERT ON time_streams
-             BEGIN
-                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
-                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_times_au AFTER UPDATE ON time_streams
-             BEGIN
-                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
-                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_series_ai AFTER INSERT ON activity_streams
-             WHEN NEW.kind IN ('heartrate', 'watts')
-             BEGIN
-                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
-                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_series_au AFTER UPDATE ON activity_streams
-             WHEN NEW.kind IN ('heartrate', 'watts')
-             BEGIN
-                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
-                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_kept_ai AFTER INSERT ON kept_lap_means
-             BEGIN
-                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
-                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS lap_backfill_owed_kept_au AFTER UPDATE ON kept_lap_means
-             BEGIN
-                 INSERT INTO lap_backfill_owed (activity_id) SELECT NEW.activity_id
-                 WHERE NOT EXISTS (SELECT 1 FROM lap_backfill_owed WHERE activity_id = NEW.activity_id);
-             END;
-
-             CREATE TRIGGER IF NOT EXISTS section_rank_measures_sections_ad
-             AFTER DELETE ON sections BEGIN
-                 DELETE FROM section_rank_measures WHERE section_id = OLD.id;
-             END;
-
-             CREATE INDEX IF NOT EXISTS idx_section_activities_excluded
-                 ON section_activities (section_id) WHERE excluded = 1;
-
-             CREATE INDEX IF NOT EXISTS idx_sections_superseded_only
-                 ON sections (superseded_by) WHERE superseded_by IS NOT NULL;
-
-             CREATE INDEX IF NOT EXISTS idx_route_groups_chosen
-                 ON route_groups (id, representative_id) WHERE representative_chosen = 1;
-
-             CREATE INDEX IF NOT EXISTS idx_activity_matches_unmeasured
-                 ON activity_matches (route_id) WHERE match_percentage = 0;",
-        )
-    }
-
-    /// The indexes and the stamp that keep a detection apply from reading
-    /// every section and every pass: an index holding only the sections a
-    /// detection owns, which the apply's wipe and its reads before it ask for,
-    /// an index holding only the passes with no coverage yet, which the
-    /// coverage backfill after it asks for, and a stamp every write to a
-    /// section the athlete owns sets afresh, so the lines of those sections
-    /// are read again only after one of them changed.
-    ///
-    /// The derived index leads with the columns the predicate tests for
-    /// equality, so it is chosen over the index on `disabled` alone. Made on
-    /// every open, for the same reason as the marks above, and the stamp is
-    /// set there when a library has none, so a library whose sections were
-    /// written before the triggers has one to hold its lines under. A trigger
-    /// updates that row rather than inserting it, so no conflict policy of the
-    /// statement firing it applies. The stamp is a random value rather than a
-    /// count, so a write a rollback undoes cannot leave a later write under the
-    /// stamp a reader saw.
-    fn ensure_catalogue_write_bounds(conn: &Connection) -> SqlResult<()> {
-        use sections::DURABLE_SECTIONS_STAMP_KEY as STAMP;
-        let derived = sections::DERIVED_SECTION_PREDICATE;
-        let owned = |row: &str| {
-            format!(
-                "({row}.section_type = 'custom' OR {row}.is_user_defined = 1
-                  OR {row}.original_polyline_blob IS NOT NULL
-                  OR {row}.original_polyline_json IS NOT NULL)"
-            )
-        };
-        let (old, new) = (owned("OLD"), owned("NEW"));
-        let stamp =
-            format!("UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = '{STAMP}';");
-        conn.execute_batch(&format!(
-            "CREATE INDEX IF NOT EXISTS idx_sections_derived
-                 ON sections (section_type, is_user_defined, disabled) WHERE {derived};
-
-             CREATE INDEX IF NOT EXISTS idx_section_activities_unmeasured
-                 ON section_activities (section_id)
-                 WHERE coverage IS NULL AND coverage_empty = 0 AND excluded = 0;
-
-             CREATE TRIGGER IF NOT EXISTS durable_sections_stamp_ai
-             AFTER INSERT ON sections WHEN {new}
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS durable_sections_stamp_au
-             AFTER UPDATE OF id, section_type, is_user_defined, disabled,
-                 original_polyline_blob, original_polyline_json, polyline_blob, polyline_json,
-                 representative_activity_id, rep_start_index, rep_end_index, rep_reversed,
-                 bounds_min_lat, bounds_max_lat, bounds_min_lng, bounds_max_lng
-             ON sections WHEN {old} OR {new}
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS durable_sections_stamp_ad
-             AFTER DELETE ON sections WHEN {old}
-             BEGIN {stamp} END;
-
-             INSERT OR IGNORE INTO schema_info (key, value)
-             VALUES ('{STAMP}', hex(randomblob(8)));"
-        ))
-    }
-
-    /// The stamp every write that can move the name a section's badges carry
-    /// sets afresh: a row name or its disabled flag, a number of a section
-    /// holding badges, a corridor name, the deletion of a section holding
-    /// badges, and, while a corridor is named, a line or a section that could
-    /// take or lose that name. The owed-badge pass compares the badges' names
-    /// only once the stamp has moved since it last did.
-    ///
-    /// The catalogue write takes and writes again the sections that changed,
-    /// whose badges are owed by their passes, so its own inserts and deletes
-    /// leave the stamp alone under the bulk key it holds, and it moves the
-    /// stamp itself when it moves a corridor name. Made on every open, as the
-    /// rank triggers are, because the rebuilds of `sections` drop them.
-    fn ensure_shown_names_stamp(conn: &Connection) -> SqlResult<()> {
-        use crate::persistence::indicators::SHOWN_NAMES_STAMP_KEY as STAMP;
-        let stamp =
-            format!("UPDATE schema_info SET value = hex(randomblob(8)) WHERE key = '{STAMP}';");
-        let named = "EXISTS (SELECT 1 FROM section_intents WHERE kind = 'named')";
-        let unbulked = "NOT EXISTS (SELECT 1 FROM schema_info WHERE key = 'section_summary_bulk')";
-        let badged =
-            |id: &str| format!("EXISTS (SELECT 1 FROM activity_indicators WHERE target_id = {id})");
-        let (old_badged, new_badged) = (badged("OLD.section_id"), badged("NEW.section_id"));
-        let deleted_badged = badged("OLD.id");
-        conn.execute_batch(&format!(
-            "CREATE TRIGGER IF NOT EXISTS shown_names_stamp_sections_au
-             AFTER UPDATE OF name, disabled, polyline_blob ON sections
-             WHEN OLD.name IS NOT NEW.name OR OLD.disabled IS NOT NEW.disabled
-                  OR (OLD.polyline_blob IS NOT NEW.polyline_blob AND {named})
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_sections_ai
-             AFTER INSERT ON sections WHEN {unbulked} AND {named}
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_sections_ad
-             AFTER DELETE ON sections WHEN {unbulked} AND ({deleted_badged} OR {named})
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_numbers_ai
-             AFTER INSERT ON section_numbers WHEN {new_badged}
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_numbers_au
-             AFTER UPDATE ON section_numbers WHEN {old_badged} OR {new_badged}
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_numbers_ad
-             AFTER DELETE ON section_numbers WHEN {old_badged}
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_intents_ai
-             AFTER INSERT ON section_intents WHEN NEW.kind = 'named'
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_intents_au
-             AFTER UPDATE ON section_intents WHEN OLD.kind = 'named' OR NEW.kind = 'named'
-             BEGIN {stamp} END;
-
-             CREATE TRIGGER IF NOT EXISTS shown_names_stamp_intents_ad
-             AFTER DELETE ON section_intents WHEN OLD.kind = 'named'
-             BEGIN {stamp} END;
-
-             INSERT OR IGNORE INTO schema_info (key, value)
-             VALUES ('{STAMP}', hex(randomblob(8)));"
-        ))
-    }
-
-    /// The routes screen's stored counts and their triggers, the indexes its
-    /// lists page through, the index its length range is read from the ends
-    /// of, and the index that lists the sections with no name of their own.
-    ///
-    /// Made on every open, like the ranking triggers, because a rebuild of
-    /// `sections` drops the triggers and the indexes and copies its rows
-    /// without firing them. The counts are reseeded here for the same reason.
-    /// A writer that replaces a row would skip the delete trigger, so sections
-    /// and groups are written by insert, upsert or update only.
-    ///
-    /// Each order index leads with the removed flag, because a removed section
-    /// follows every shown one, and ends with the id, which breaks ties. A
-    /// group's ties are broken by its id too, the order routes are minted in,
-    /// so a list reads the same however its groups came to be written. The
-    /// count index that broke them by rowid is dropped.
-    fn ensure_route_list_counts(conn: &Connection) -> SqlResult<()> {
-        use sections::queries::pooled::{SECTION_REMOVED, SECTION_USER_DEFINED};
-        conn.execute_batch(&format!(
-            r#"CREATE INDEX IF NOT EXISTS idx_sections_unnamed ON sections(id) WHERE name IS NULL;
-
-CREATE INDEX IF NOT EXISTS idx_sections_list_visits
-    ON sections({SECTION_REMOVED}, visit_count DESC, id);
-CREATE INDEX IF NOT EXISTS idx_sections_list_distance
-    ON sections({SECTION_REMOVED}, distance_meters DESC, id);
-CREATE INDEX IF NOT EXISTS idx_sections_list_signature
-    ON sections({SECTION_REMOVED}, COALESCE(rank_score, -1.0) DESC, id);
-CREATE INDEX IF NOT EXISTS idx_sections_live_distance
-    ON sections(distance_meters) WHERE COALESCE(disabled, 0) = 0 AND superseded_by IS NULL;
-DROP INDEX IF EXISTS idx_route_groups_activity_count;
-CREATE INDEX IF NOT EXISTS idx_route_groups_list_count
-    ON route_groups(activity_count DESC, id);
-
-CREATE TRIGGER IF NOT EXISTS section_list_counts_ai AFTER INSERT ON sections BEGIN
-    INSERT INTO section_list_counts (section_type, user_defined, removed, n)
-    VALUES (NEW.section_type, COALESCE(NEW.is_user_defined, 0) != 0,
-            NEW.disabled != 0 OR NEW.superseded_by IS NOT NULL, 1)
-    ON CONFLICT(section_type, user_defined, removed) DO UPDATE SET n = n + 1;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_list_counts_ad AFTER DELETE ON sections BEGIN
-    INSERT INTO section_list_counts (section_type, user_defined, removed, n)
-    VALUES (OLD.section_type, COALESCE(OLD.is_user_defined, 0) != 0,
-            OLD.disabled != 0 OR OLD.superseded_by IS NOT NULL, -1)
-    ON CONFLICT(section_type, user_defined, removed) DO UPDATE SET n = n - 1;
-END;
-
-CREATE TRIGGER IF NOT EXISTS section_list_counts_au
-AFTER UPDATE OF section_type, is_user_defined, disabled, superseded_by ON sections BEGIN
-    INSERT INTO section_list_counts (section_type, user_defined, removed, n)
-    VALUES (OLD.section_type, COALESCE(OLD.is_user_defined, 0) != 0,
-            OLD.disabled != 0 OR OLD.superseded_by IS NOT NULL, -1)
-    ON CONFLICT(section_type, user_defined, removed) DO UPDATE SET n = n - 1;
-    INSERT INTO section_list_counts (section_type, user_defined, removed, n)
-    VALUES (NEW.section_type, COALESCE(NEW.is_user_defined, 0) != 0,
-            NEW.disabled != 0 OR NEW.superseded_by IS NOT NULL, 1)
-    ON CONFLICT(section_type, user_defined, removed) DO UPDATE SET n = n + 1;
-END;
-
-CREATE TRIGGER IF NOT EXISTS route_group_sizes_ai
-AFTER INSERT ON route_groups WHEN NEW.activity_count IS NOT NULL BEGIN
-    INSERT INTO route_group_sizes (activity_count, n) VALUES (NEW.activity_count, 1)
-    ON CONFLICT(activity_count) DO UPDATE SET n = n + 1;
-END;
-
-CREATE TRIGGER IF NOT EXISTS route_group_sizes_ad
-AFTER DELETE ON route_groups WHEN OLD.activity_count IS NOT NULL BEGIN
-    INSERT INTO route_group_sizes (activity_count, n) VALUES (OLD.activity_count, -1)
-    ON CONFLICT(activity_count) DO UPDATE SET n = n - 1;
-END;
-
-CREATE TRIGGER IF NOT EXISTS route_group_sizes_au_old
-AFTER UPDATE OF activity_count ON route_groups WHEN OLD.activity_count IS NOT NULL BEGIN
-    INSERT INTO route_group_sizes (activity_count, n) VALUES (OLD.activity_count, -1)
-    ON CONFLICT(activity_count) DO UPDATE SET n = n - 1;
-END;
-
-CREATE TRIGGER IF NOT EXISTS route_group_sizes_au_new
-AFTER UPDATE OF activity_count ON route_groups WHEN NEW.activity_count IS NOT NULL BEGIN
-    INSERT INTO route_group_sizes (activity_count, n) VALUES (NEW.activity_count, 1)
-    ON CONFLICT(activity_count) DO UPDATE SET n = n + 1;
-END;
-
-DELETE FROM section_list_counts;
-INSERT INTO section_list_counts (section_type, user_defined, removed, n)
-SELECT section_type, {SECTION_USER_DEFINED}, {SECTION_REMOVED}, COUNT(*)
-FROM sections GROUP BY 1, 2, 3;
-
-DELETE FROM route_group_sizes;
-INSERT INTO route_group_sizes (activity_count, n)
-SELECT activity_count, COUNT(*) FROM route_groups
-WHERE activity_count IS NOT NULL GROUP BY activity_count;"#
-        ))
-    }
-
-    /// Re-mint every clock-minted section id as a content id and re-key
-    /// every table that holds it, once, in one transaction. Ids used to be
-    /// `s_<millis>__<seq>`: unique, but two devices cutting the same ground
-    /// could never agree. A content id is the global cell of the section's
-    /// heart, so they can. Foreign keys are deferred to the
-    /// commit, so parents and children move in any order.
-    fn ensure_content_ids(conn: &Connection) -> SqlResult<()> {
-        const MARKER: &str = "content_ids_v1";
-        let done: Option<String> = schema_info::get(conn, MARKER).ok().flatten();
-        if done.is_some() {
-            return Ok(());
-        }
-        let has_columns = conn
-            .prepare("SELECT polyline_blob, polyline_json FROM sections LIMIT 0")
-            .is_ok();
-        if !has_columns {
-            return Ok(());
-        }
-        // The triple arrived later than the blob. A database old enough to
-        // reach here without it has nothing to rebuild from, so the read is
-        // the blob alone on that path and the resolver's on every other.
-        let has_reference = conn
-            .prepare("SELECT rep_start_index FROM sections LIMIT 0")
-            .is_ok();
-
-        // Every clock-minted auto id with the line to anchor it, oldest
-        // first so a shared cell resolves in first-seen order.
-        type ClockMinted = (
-            String,
-            Option<Vec<u8>>,
-            Option<String>,
-            Option<String>,
-            Option<u32>,
-            Option<u32>,
-        );
-        let mut stmt = conn.prepare(if has_reference {
-            "SELECT id, polyline_blob, polyline_json,
-                    representative_activity_id, rep_start_index, rep_end_index
-             FROM sections
-             WHERE id GLOB 's_[0-9]*__[0-9]*'
-             ORDER BY created_at, id"
-        } else {
-            "SELECT id, polyline_blob, polyline_json,
-                    NULL, NULL, NULL
-             FROM sections
-             WHERE id GLOB 's_[0-9]*__[0-9]*'
-             ORDER BY created_at, id"
-        })?;
-        let rows: Vec<ClockMinted> = stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            })?
-            .filter_map(|r| r.ok())
-            .collect();
-        drop(stmt);
-
-        let mut taken: std::collections::BTreeSet<String> = conn
-            .prepare("SELECT id FROM sections")?
-            .query_map([], |row| row.get::<_, String>(0))?
-            .filter_map(|r| r.ok())
-            .collect();
-        let mut renames: Vec<(String, String)> = Vec::new();
-        for (old, blob, json, rep_id, start, end) in rows {
-            // The blob is a cache, and the new id is a function of the line.
-            // A cleared cache would leave the row on its clock-minted id for
-            // ever, which is the one id two devices can never agree on.
-            // Read forwards: the id comes from the line's heart, which a
-            // direction does not move, and the rows predate the flag.
-            let reference = sections::geometry::reference(rep_id.as_deref(), start, end, false);
-            let Ok(polyline) =
-                sections::geometry::line(conn, blob.as_deref(), json.as_deref(), reference)
-            else {
-                continue;
-            };
-            let Some(new) = sections::content_id_for(&polyline, &taken) else {
-                continue;
-            };
-            taken.remove(&old);
-            taken.insert(new.clone());
-            renames.push((old, new));
-        }
-
-        let tx = crate::persistence::WriteTxn::begin(conn)?;
-        tx.execute("PRAGMA defer_foreign_keys = ON", [])?;
-        for (old, new) in &renames {
-            for sql in [
-                "UPDATE sections SET id = ?2 WHERE id = ?1",
-                "UPDATE sections SET superseded_by = ?2 WHERE superseded_by = ?1",
-                "UPDATE section_activities SET section_id = ?2 WHERE section_id = ?1",
-                "UPDATE section_history SET section_id = ?2 WHERE section_id = ?1",
-                "UPDATE section_geometry SET section_id = ?2 WHERE section_id = ?1",
-                "UPDATE section_pins SET section_id = ?2 WHERE section_id = ?1",
-                "UPDATE section_intents SET id = ?2 WHERE id = ?1",
-                "UPDATE activity_indicators SET target_id = ?2
-                 WHERE target_id = ?1 AND indicator_type IN ('section_pr', 'section_trend')",
-            ] {
-                tx.execute(sql, params![old, new])?;
-            }
-        }
-        // The registry blob names the old ids; it reseeds from the rows.
-        tx.execute(
-            "DELETE FROM identity_state WHERE key = ?",
-            params![sections::SECTION_IDENTITY_KEY],
-        )?;
-        schema_info::set(&tx, MARKER, "1")?;
-        tx.commit()?;
-        if !renames.is_empty() {
-            log::info!(
-                "veloqrs: [Schema] Re-keyed {} sections to content ids",
-                renames.len()
-            );
-        }
-        Ok(())
-    }
-
-    /// Backfill legacy auto-section names once. Migration 017 creates the
-    /// named intent columns and 032 widens its key to `(id, kind)`.
-    fn ensure_section_intents_named_shape(conn: &Connection) -> SqlResult<()> {
-        let backfill_done: Option<String> =
-            schema_info::get(conn, "named_backfill_done").ok().flatten();
-        if backfill_done.is_none() {
-            Self::backfill_named_intents(conn)?;
-            schema_info::set(conn, "named_backfill_done", "1")?;
-        }
-        Self::backfill_legacy_suppression_intents(conn)
-    }
-
-    /// Give every row hidden or replaced before suppression intents existed a
-    /// disabled intent, once. Older builds recorded both only on the row, and
-    /// the cutover's cold detect reads suppression from intents alone, so a
-    /// hidden section's ground would come back under a new id.
-    fn backfill_legacy_suppression_intents(conn: &Connection) -> SqlResult<()> {
-        const MARKER: &str = "legacy_suppression_backfill_done";
-        if schema_info::get(conn, MARKER)?.is_some() {
-            return Ok(());
-        }
-        let has_reference = conn
-            .prepare("SELECT rep_start_index, rep_end_index FROM sections LIMIT 0")
-            .is_ok();
-        let query = if has_reference {
-            "SELECT id, polyline_json, polyline_blob,
-                    representative_activity_id, rep_start_index, rep_end_index
-             FROM sections WHERE disabled = 1 OR superseded_by IS NOT NULL"
-        } else {
-            "SELECT id, polyline_json, polyline_blob, NULL, NULL, NULL
-             FROM sections WHERE disabled = 1 OR superseded_by IS NOT NULL"
-        };
-        type SuppressedRow = (
-            String,
-            Option<String>,
-            Option<Vec<u8>>,
-            Option<String>,
-            Option<u32>,
-            Option<u32>,
-        );
-        let rows: Vec<SuppressedRow> = conn
-            .prepare(query)?
-            .query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                ))
-            })?
-            .flatten()
-            .collect();
-        let tx = crate::persistence::WriteTxn::begin(conn)?;
-        let mut promoted = 0usize;
-        for (id, polyline_json, blob, rep_id, start, end) in rows {
-            // Read forwards: a footprint is the same ground whichever way the
-            // line runs, and the rows predate the flag.
-            let reference =
-                super::sections::geometry::reference(rep_id.as_deref(), start, end, false);
-            let Ok(polyline) = super::sections::geometry::line(
-                conn,
-                blob.as_deref(),
-                polyline_json.as_deref(),
-                reference,
-            ) else {
-                continue;
-            };
-            if polyline.is_empty() {
-                continue;
-            }
-            promoted += tx.execute(
-                "INSERT OR IGNORE INTO section_intents (id, kind, polyline_blob, created_at)
-                 VALUES (?, 'disabled', ?, datetime('now'))",
-                params![id, codec::serialize_track_points(&polyline)],
-            )?;
-        }
-        tx.execute(
-            "INSERT INTO schema_info (key, value) VALUES (?, '1')",
-            params![MARKER],
-        )?;
-        tx.commit()?;
-        if promoted > 0 {
-            log::info!(
-                "veloqrs: [Schema] Promoted {promoted} legacy hidden sections to disabled intents"
-            );
-        }
-        Ok(())
-    }
-
-    fn repair_orphan_supersession(conn: &Connection) -> SqlResult<()> {
-        const MARKER: &str = "orphan_superseded_repair_done";
-        if schema_info::get(conn, MARKER)?.is_some() {
-            return Ok(());
-        }
-        let tx = crate::persistence::WriteTxn::begin(conn)?;
-        tx.execute(
-            "UPDATE sections SET superseded_by = NULL
-             WHERE superseded_by IS NOT NULL
-               AND NOT EXISTS (
-                   SELECT 1 FROM sections owner WHERE owner.id = sections.superseded_by
-               )",
-            [],
-        )?;
-        tx.execute(
-            "INSERT INTO schema_info (key, value) VALUES (?, '1')",
-            params![MARKER],
-        )?;
-        tx.commit()
-    }
-
-    /// Promote legacy user names on auto rows into named intents. Before named
-    /// corridors, `set_section_name` wrote plain row names that die with the
-    /// row on the next re-cut; any auto-row name that is not a section
-    /// handle ("<word> N", legacy "<sport> <word> N", in any shipped
-    /// language) is user data and becomes a durable intent seeded with the
-    /// row's footprint.
-    fn backfill_named_intents(conn: &Connection) -> SqlResult<()> {
-        Self::promote_legacy_named_rows(conn, conn, true)?;
-        Ok(())
-    }
-
-    pub(crate) fn promote_legacy_named_rows(
-        source: &Connection,
-        destination: &Connection,
-        clear_source_names: bool,
-    ) -> SqlResult<usize> {
-        use super::sections::is_section_handle;
-
-        let has_reference = source
-            .prepare("SELECT rep_start_index, rep_end_index FROM sections LIMIT 0")
-            .is_ok();
-        let query = if has_reference {
-            "SELECT id, name, polyline_json, sport_type, polyline_blob,
-                    representative_activity_id, rep_start_index, rep_end_index
-             FROM sections WHERE section_type = 'auto' AND is_user_defined = 0
-               AND name IS NOT NULL"
-        } else {
-            "SELECT id, name, polyline_json, sport_type, polyline_blob,
-                    NULL, NULL, NULL
-             FROM sections WHERE section_type = 'auto' AND is_user_defined = 0
-               AND name IS NOT NULL"
-        };
-        let mut stmt = source.prepare(query)?;
-        type NamedRow = (
-            String,
-            String,
-            Option<String>,
-            String,
-            Option<Vec<u8>>,
-            Option<String>,
-            Option<u32>,
-            Option<u32>,
-        );
-        let rows: Vec<NamedRow> = stmt
-            .query_map([], |row| {
-                Ok((
-                    row.get(0)?,
-                    row.get(1)?,
-                    row.get(2)?,
-                    row.get(3)?,
-                    row.get(4)?,
-                    row.get(5)?,
-                    row.get(6)?,
-                    row.get(7)?,
-                ))
-            })?
-            .flatten()
-            .collect();
-        let mut promoted = 0usize;
-        for (section_id, name, polyline_json, sport_type, polyline_blob, rep_id, start, end) in rows
-        {
-            if is_section_handle(&name) {
-                continue;
-            }
-            // Read forwards: a footprint is the same ground whichever way the
-            // line runs, and the rows predate the flag.
-            let reference =
-                super::sections::geometry::reference(rep_id.as_deref(), start, end, false);
-            // A line that reads as empty would give the intent no footprint,
-            // and one without a footprint never resolves, so the row keeps
-            // its name instead.
-            let Ok(polyline) = super::sections::geometry::line(
-                source,
-                polyline_blob.as_deref(),
-                polyline_json.as_deref(),
-                reference,
-            ) else {
-                continue;
-            };
-            if polyline.is_empty() {
-                continue;
-            }
-            destination.execute(
-                "INSERT OR IGNORE INTO section_intents (id, kind, polyline_blob, created_at, name, sport_type)
-                 VALUES (?, 'named', ?, datetime('now'), ?, ?)",
-                params![
-                    format!("ni_bf_{section_id}"),
-                    codec::serialize_track_points(&polyline),
-                    name,
-                    sport_type
-                ],
-            )?;
-            // The intent is the name's home now; a surviving row copy would
-            // resurface after an unname and make the name unremovable.
-            if clear_source_names {
-                source.execute(
-                    "UPDATE sections SET name = NULL WHERE id = ?",
-                    params![section_id],
-                )?;
-            }
-            promoted += 1;
-        }
-        if promoted > 0 {
-            log::info!(
-                "veloqrs: [Schema] Promoted {promoted} legacy section names to named intents"
-            );
-        }
-        Ok(promoted)
     }
 }
 

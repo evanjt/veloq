@@ -206,9 +206,60 @@ pub(super) fn exact_line<'a>(
 pub(super) const CARRIED_LINE_TOLERANCE_M: f64 = 1.0;
 
 pub(super) fn carried_line(ground: &RecordGround) -> Option<Vec<GpsPoint>> {
-    serde_json::from_str::<Vec<GpsPoint>>(ground.polyline_json.as_deref()?)
-        .ok()
-        .filter(|points| points.len() >= 2)
+    let points = match (&ground.polyline_json, &ground.polyline_encoded) {
+        (Some(json), _) => serde_json::from_str::<Vec<GpsPoint>>(json).ok()?,
+        (None, Some(encoded)) => {
+            use base64::Engine;
+            let bytes = base64::engine::general_purpose::STANDARD
+                .decode(encoded)
+                .ok()?;
+            codec::decode_polyline(&bytes)?
+        }
+        (None, None) => return None,
+    };
+    (points.len() >= 2).then_some(points)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn ground(json: Option<String>, encoded: Option<String>) -> RecordGround {
+        RecordGround {
+            rep_activity_id: None,
+            rep_start_index: None,
+            rep_end_index: None,
+            rep_reversed: false,
+            point_count: None,
+            polyline_json: json,
+            polyline_encoded: encoded,
+            activity_ids: None,
+            milestone: None,
+            version_created_at: None,
+            version_missing: false,
+        }
+    }
+
+    #[test]
+    fn a_carried_line_reads_from_json_points_or_the_encoded_bytes() {
+        use base64::Engine;
+        let line: Vec<GpsPoint> = (0..5)
+            .map(|i| GpsPoint::new(46.0 + f64::from(i) * 0.0005, 7.0))
+            .collect();
+        let json = serde_json::to_string(&line).unwrap();
+        let encoded =
+            base64::engine::general_purpose::STANDARD.encode(codec::encode_polyline(&line));
+        assert_eq!(
+            carried_line(&ground(Some(json), None)).map(|p| p.len()),
+            Some(5)
+        );
+        assert_eq!(
+            carried_line(&ground(None, Some(encoded))).map(|p| p.len()),
+            Some(5)
+        );
+        assert!(carried_line(&ground(None, Some("not base64!".into()))).is_none());
+        assert!(carried_line(&ground(None, None)).is_none());
+    }
 }
 
 /// Where a restored hand-cut lands: its source ride, its half-open range when

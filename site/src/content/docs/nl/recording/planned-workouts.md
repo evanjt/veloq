@@ -3,7 +3,7 @@ title: Geplande trainingen en routes
 description: Een training starten vanuit je intervals.icu-kalender, hoe de stappen lopen en een opgeslagen route volgen terwijl je opneemt.
 sidebar:
   order: 4
-translatedFrom: e9cad4a1616fbd3b3fb61e1592f8b7b55ffc6266
+translatedFrom: 9405e822c53bd3f6d4497a7129df274c4fdc4ab1
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -13,7 +13,7 @@ claims:
     proof: src/features/recording/lib/planFollow.ts
   - says: A target is shown in the plan's own units, with the figure worked out from the athlete's threshold beside it for power and heart rate.
     proof: src/features/recording/lib/planFollow.ts
-  - says: The record screen also lists the lines of your own week plan for today and the ones on no day, and a line already recorded from is not offered again.
+  - says: The record screen also lists the sessions and races of your own week plan for today and the ones on no day, never a note, time away or a target, and a line already recorded from is not offered again.
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
@@ -31,7 +31,7 @@ Plan je je training in intervals.icu, dan kan Veloq het plan voor je starten. Ee
 
 ## Starten vanuit een plan
 
-Open **{{label recording.startActivity}}**. De geplande trainingen van vandaag staan daar. Tik op **{{label recording.startWithPlan}}** naast een training en de sport wordt ingesteld en het plan gekoppeld.
+Open **{{label recording.startActivity}}**. De geplande trainingen van vandaag staan daar. Tik op **{{label recording.startWithPlan}}** naast een training en het plan wordt gekoppeld. De opname start in de sport van de training, tenzij je op dat scherm een andere sport uit dezelfde familie hebt gekozen, fietsen of hardlopen. Dus **{{label activityTypes.VirtualRide}}** boven een geplande rit houdt het plan ook binnen, en **{{label activityTypes.Treadmill}}** boven een geplande run doet hetzelfde. Elke andere keuze, of geen, laat de sport van de training staan, en een sport die alleen de standaard is verandert nooit een plan.
 
 {{walk feed-record}}
 
@@ -39,7 +39,7 @@ Veloq kopieert het plan als je start. Wijzig je de training halverwege in interv
 
 ## Starten vanuit een regel van je weekplan
 
-De regels van je eigen weekplan voor vandaag, en die op geen enkele dag, staan onder de trainingen van de kalender met dezelfde **{{label recording.startWithPlan}}**. Een opgeslagen krachttraining of een gekopieerde sessie start vanuit zijn sets, en elke andere regel start een gewone opname van zijn sport. Als je opslaat wordt de activiteit aan de regel gekoppeld, en een regel waarvan al is opgenomen wordt niet opnieuw aangeboden. De opname weggooien laat de regel zoals hij was. De regel wordt nooit naar intervals.icu gestuurd: alleen een kalendertraining wordt met de upload gekoppeld.
+De sessies en wedstrijden van je eigen weekplan voor vandaag, en die op geen enkele dag, staan onder de trainingen van de kalender met dezelfde **{{label recording.startWithPlan}}**. Een notitie, tijd weg of een doel lees je en start je niet, dus die staat er nooit. Een opgeslagen krachttraining of een gekopieerde sessie start vanuit zijn sets, en elke andere regel start een gewone opname van zijn sport, of van de sport uit dezelfde familie die je hebt gekozen, zoals hierboven. Als je opslaat wordt de activiteit aan de regel gekoppeld, en een regel waarvan al is opgenomen wordt niet opnieuw aangeboden. De opname weggooien laat de regel zoals hij was. De regel wordt nooit naar intervals.icu gestuurd: alleen een kalendertraining wordt met de upload gekoppeld.
 
 ### Stappen in een regel
 

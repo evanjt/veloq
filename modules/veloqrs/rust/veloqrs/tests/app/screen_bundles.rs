@@ -606,10 +606,6 @@ fn insights_params() -> veloqrs::FfiInsightsParams {
         include_sections: true,
         ranked_limit: 50,
         active_window_days: 90,
-        efficiency_per_sport: 5,
-        efficiency_min_hr_change_bpm: 1,
-        efficiency_limit: 2,
-        efficiency_min_efforts: 3,
         strength_month: veloqrs::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -620,14 +616,6 @@ fn insights_params() -> veloqrs::FfiInsightsParams {
         }],
         wellness_oldest: "2026-01-01".to_string(),
         wellness_newest: "2026-12-31".to_string(),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 3,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     }
 }
 
@@ -690,7 +678,7 @@ fn test_insights_pr_candidates_that_are_not_fresh_records_have_no_recent_record(
             "test_insights_first_reverse_outing_has_no_recent_record",
             1_700_850_000,
             "UPDATE section_activities SET direction = 'reverse', lap_time = 150.0 WHERE section_id = 'auto1' AND activity_id = 'a3'",
-            1_700_900_000,
+            1_701_400_000,
         ),
         (
             "test_insights_tied_best_has_no_recent_record",
@@ -1123,7 +1111,6 @@ fn insights_with_history_to_mark() -> Setup {
 
 fn history_params() -> veloqrs::FfiInsightsParams {
     let mut p = insights_params_ending(INSIGHTS_END);
-    p.hrv_window_days = 14;
     // Four whole weeks before the compared week, as the app asks for them.
     p.chronic_start = p.prev_start - 28.0 * 86_400.0;
     p

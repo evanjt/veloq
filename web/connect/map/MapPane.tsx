@@ -7,6 +7,7 @@ import { useEffect, useRef, useState, type ReactNode } from 'react';
 import { useTranslation } from 'react-i18next';
 
 import type {
+  MapDrawnImageSpec,
   MapLayerSpec,
   MapSourceSpec,
   MapSurfaceSpec,
@@ -207,6 +208,17 @@ function apply(map: maplibregl.Map, previous: MapSurfaceSpec | null, next: MapSu
   }
   for (const image of next.images ?? []) {
     if (map.hasImage(image.id)) continue;
+    if ('drawn' in image) {
+      try {
+        map.addImage(image.id, drawnImage(image.drawn), {
+          pixelRatio: image.drawn.pixelRatio,
+          sdf: false,
+        });
+      } catch (error) {
+        console.warn(`map: image ${image.id}: ${String(error)}`);
+      }
+      continue;
+    }
     const picture = new Image();
     picture.onload = () => {
       if (removedMaps.has(map)) return;
@@ -214,6 +226,23 @@ function apply(map: maplibregl.Map, previous: MapSurfaceSpec | null, next: MapSu
     };
     picture.src = image.uri;
   }
+}
+
+// The outline filled even-odd with a top-to-bottom gradient, the way the phone's map page draws it.
+function drawnImage(drawn: MapDrawnImageSpec['drawn']): ImageData {
+  const canvas = document.createElement('canvas');
+  canvas.width = drawn.size;
+  canvas.height = drawn.size;
+  const context = canvas.getContext('2d');
+  if (!context) throw new Error('no 2D canvas');
+  const scale = drawn.size / drawn.box;
+  context.scale(scale, scale);
+  const gradient = context.createLinearGradient(0, drawn.box, 0, 0);
+  gradient.addColorStop(0, drawn.bottom);
+  gradient.addColorStop(1, drawn.top);
+  context.fillStyle = gradient;
+  context.fill(new Path2D(drawn.path), 'evenodd');
+  return context.getImageData(0, 0, drawn.size, drawn.size);
 }
 
 const geojsonSources = (spec: MapSurfaceSpec) =>

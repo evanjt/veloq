@@ -83,9 +83,9 @@ describe('leftovers after Delete library', () => {
     const real: Rules = JSON.parse(
       fs.readFileSync(path.join(REPO, 'scripts/wipe-leftover-allowlist.json'), 'utf8')
     );
-    expect(
-      judge({ 'cache/heatmap-tiles/14/8580/5737.png': 'png' }, [], real).left
-    ).toEqual(['left after Delete library (path): cache/heatmap-tiles/14/8580/5737.png']);
+    expect(judge({ 'cache/heatmap-tiles/14/8580/5737.png': 'png' }, [], real).left).toEqual([
+      'left after Delete library (path): cache/heatmap-tiles/14/8580/5737.png',
+    ]);
     expect(
       judge({ 'cache/heatmap-tiles/version.txt': '3', 'cache/heatmap-tiles/.dirty': '' }, [], real)
         .left

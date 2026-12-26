@@ -144,7 +144,7 @@ pub(crate) enum PassEnd {
 /// What one download run did with its own tracks, counted by the run itself.
 /// The queue's counter counts fetches, not stored tracks, and forgets a run
 /// the moment it leaves, so the end hook reads this instead.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub(crate) struct RunTally {
     /// Tracks stored.
     pub(crate) landed: u32,
@@ -152,6 +152,10 @@ pub(crate) struct RunTally {
     pub(crate) failed: u32,
     /// Tracks still owed: backing off, held by the budget or lost to the network.
     pub(crate) owed: u32,
+    /// The tracks counted in `landed`, `failed` and `owed`, in that order.
+    pub(crate) landed_ids: Vec<String>,
+    pub(crate) failed_ids: Vec<String>,
+    pub(crate) owed_ids: Vec<String>,
 }
 
 type StartPass = Box<dyn Fn(&PassRange) -> PassStart + Send + Sync>;
@@ -461,12 +465,13 @@ fn start_download(range: &PassRange) -> PassStart {
     let install = crate::persistence::engine_install();
     let run_id = Arc::new(std::sync::atomic::AtomicU64::new(0));
     let named = Arc::clone(&run_id);
-    let run = crate::net::tracks::run::start_fetch_and_store_pass(ids, candidates, move |end, tally| {
-        let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
-            record_download_run(&engine.db, started_at, total, tally, end);
+    let run =
+        crate::net::tracks::run::start_fetch_and_store_pass(ids, candidates, move |end, tally| {
+            let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
+                record_download_run(&engine.db, started_at, total, tally, end);
+            });
+            GPS_PASSES.finish(end)
         });
-        GPS_PASSES.finish(end)
-    });
     if let Some(run) = run {
         run_id.store(run, std::sync::atomic::Ordering::SeqCst);
     }
@@ -493,7 +498,7 @@ pub(crate) fn record_download_run(
     end: PassEnd,
 ) {
     use crate::persistence::job_runs::{
-        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+        BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
     };
     let unreached = total.saturating_sub(tally.landed + tally.failed);
     let (outcome, ended_because, left) = match end {
@@ -512,7 +517,20 @@ pub(crate) fn record_download_run(
         ),
         PassEnd::Cancelled => (RunOutcome::Stopped, FfiRunEnd::Stopped, unreached),
     };
-    record_job_run(
+    let held = ended_because.token();
+    let items: Vec<RunItem> = tally
+        .landed_ids
+        .iter()
+        .map(|id| RunItem::activity(RunItemRole::Added, id.as_str()))
+        .chain(tally.failed_ids.iter().map(|id| {
+            RunItem::activity(RunItemRole::Failed, id.as_str())
+                .with_reason(FfiRunEnd::OutOfReach.token())
+        }))
+        .chain(tally.owed_ids.iter().map(|id| {
+            RunItem::activity(RunItemRole::Skipped, id.as_str()).with_reason(held.as_str())
+        }))
+        .collect();
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::TrackDownload,
@@ -527,6 +545,7 @@ pub(crate) fn record_download_run(
             left: Some(left),
         },
         Some(started_at),
+        &items,
     );
 }
 

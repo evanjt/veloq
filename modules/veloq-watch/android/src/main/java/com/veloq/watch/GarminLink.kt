@@ -51,6 +51,9 @@ internal const val SECTION_ACKNOWLEDGEMENT = "held"
 /** The kinds of message from the watch that belong to the section sync, which the engine reads. */
 internal val SECTION_MESSAGE_KINDS = setOf(SECTION_ACKNOWLEDGEMENT)
 
+/** The kind of message the field opens with, which names its role and starts a section sync. */
+internal const val HELLO = "hello"
+
 /** Where the link reports what it hears. */
 internal interface WatchLinkListener {
   fun onMessage(message: Map<String, Any?>)
@@ -128,8 +131,8 @@ internal const val RETRY_MAX_MS = 60_000L
  * as it is, for the apps already wanted, and only a lift reopens it for other apps. Sync messages
  * go in a lane of their own behind the lift's, and none starts while a lift is held. A sync message
  * is measured with [measure] and refused over [SYNC_MESSAGE_LIMIT_BYTES]. A message from the watch
- * of one of the [SECTION_MESSAGE_KINDS] goes to [sections] while one is set, and every other to the
- * listener.
+ * of one of the [SECTION_MESSAGE_KINDS] goes to [sections] while one is set and to the listener, and
+ * every other to the listener alone.
  *
  * A start for the apps already open or opening keeps that link and every send in it. Anything
  * else closes the library in full and opens it again. A start the library does not answer within
@@ -635,11 +638,18 @@ internal class GarminLink(
         log("the watch sent a message that is not a dictionary", null)
         continue
       }
-      // A section message goes to the engine while it reads them, and to JavaScript until it does.
-      val engine = sections
       val kind = message["k"] as? String
-      if (engine != null && kind != null && kind in SECTION_MESSAGE_KINDS) engine(message)
-      else listener?.onMessage(message)
+      if (kind == null || (kind !in SECTION_MESSAGE_KINDS && kind != HELLO)) {
+        listener?.onMessage(message)
+        continue
+      }
+      // The watch does not name itself, so the link adds which one sent it, which a sync is kept
+      // by. A lift's own messages carry a weight under that key, so they go as they came.
+      val named = message + ("w" to (watch?.id?.toString() ?: ""))
+      // A section message goes to the engine while it reads them, so it is kept with no JavaScript
+      // running, and to JavaScript as well, which sends the next batch once it is heard.
+      if (kind in SECTION_MESSAGE_KINDS) sections?.invoke(named)
+      listener?.onMessage(named)
     }
   }
 

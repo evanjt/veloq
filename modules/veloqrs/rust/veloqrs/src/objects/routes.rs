@@ -280,6 +280,20 @@ impl RouteManager {
         with_reader(|conn| crate::persistence::screens::pooled::route_detail_data(conn, &group_id))
     }
 
+    /// A page of the route's history, newest first, read from the rows before
+    /// the line `before` names. The history outlives the route, so a route
+    /// that merged away still reads its own.
+    fn get_history(
+        &self,
+        route_id: String,
+        before: Option<f64>,
+        limit: u32,
+    ) -> Result<crate::FfiRouteHistoryPage, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::screens::pooled::route_history(conn, &route_id, before, limit)
+        })
+    }
+
     /// The route detail reads that answer one sport and one range, in the
     /// section performance read's shape: the chart, calendar, ranged bests,
     /// trend, histogram, correlations, sport counts and excluded attempts.

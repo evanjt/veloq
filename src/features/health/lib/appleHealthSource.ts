@@ -233,12 +233,15 @@ export async function readAppleHealthIfEnabled(): Promise<boolean> {
   if (Platform.OS !== 'ios' || !APPLE_HEALTH_AVAILABLE) return false;
   const source = connectedSource();
   if (!source) return false;
-  if (source.needsAccess || (await newTypesNeedAccess())) {
-    stampHealthSource(FfiSourceKind.AppleHealth, { error: new HealthPermissionWithdrawn() });
-    return false;
-  }
   if (reading) return reading;
   const run = runHealthRead(async (ticket) => {
+    // Inside the ticket, so a cancel or removal during the check still sees this read.
+    const needsAccess = source.needsAccess || (await newTypesNeedAccess());
+    if (ticket.cancelled) return false;
+    if (needsAccess) {
+      stampHealthSource(FfiSourceKind.AppleHealth, { error: new HealthPermissionWithdrawn() });
+      return false;
+    }
     const workouts = await readWorkouts(ticket);
     // A cancelled read leaves the wellness unread too.
     const wellness = ticket.cancelled ? null : await readWellness(ticket);

@@ -106,6 +106,45 @@ fn shared_locality<'a>(names: impl Iterator<Item = &'a str>) -> Option<String> {
         .map(|(place, _)| place.to_string())
 }
 
+/// The region of each point, as the lowest index of the points it is linked
+/// to: two points share a region when a chain of points, each within `gap_m`
+/// of the next, joins them.
+pub(crate) fn linked_regions(points: &[(f64, f64)], gap_m: f64) -> Vec<usize> {
+    let mut order: Vec<usize> = (0..points.len()).collect();
+    order.sort_by(|&a, &b| points[a].0.total_cmp(&points[b].0));
+    let gap_lat_deg = gap_m / 111_132.0;
+
+    let mut parent: Vec<usize> = (0..points.len()).collect();
+    fn root(parent: &mut [usize], mut i: usize) -> usize {
+        while parent[i] != i {
+            parent[i] = parent[parent[i]];
+            i = parent[i];
+        }
+        i
+    }
+    for (rank, &i) in order.iter().enumerate() {
+        for &j in &order[rank + 1..] {
+            if points[j].0 - points[i].0 > gap_lat_deg {
+                break;
+            }
+            let (ri, rj) = (root(&mut parent, i), root(&mut parent, j));
+            if ri == rj {
+                continue;
+            }
+            if crate::persistence::haversine_distance_meters(
+                points[i].0,
+                points[i].1,
+                points[j].0,
+                points[j].1,
+            ) <= gap_m
+            {
+                parent[rj.max(ri)] = rj.min(ri);
+            }
+        }
+    }
+    (0..points.len()).map(|i| root(&mut parent, i)).collect()
+}
+
 /// Group centres into riding regions by single linkage: two centres share a
 /// region when a chain of centres, each within `gap_m` of the next, joins
 /// them. A region is therefore the same however a grid would have cut it, and
@@ -124,38 +163,8 @@ pub(crate) fn riding_regions(
     count_sections: bool,
     source: &str,
 ) -> Vec<PreviewCentre> {
-    let mut order: Vec<usize> = (0..members.len()).collect();
-    order.sort_by(|&a, &b| members[a].lat.total_cmp(&members[b].lat));
-    let gap_lat_deg = gap_m / 111_132.0;
-
-    let mut parent: Vec<usize> = (0..members.len()).collect();
-    fn root(parent: &mut [usize], mut i: usize) -> usize {
-        while parent[i] != i {
-            parent[i] = parent[parent[i]];
-            i = parent[i];
-        }
-        i
-    }
-    for (rank, &i) in order.iter().enumerate() {
-        for &j in &order[rank + 1..] {
-            if members[j].lat - members[i].lat > gap_lat_deg {
-                break;
-            }
-            let (ri, rj) = (root(&mut parent, i), root(&mut parent, j));
-            if ri == rj {
-                continue;
-            }
-            if crate::persistence::haversine_distance_meters(
-                members[i].lat,
-                members[i].lng,
-                members[j].lat,
-                members[j].lng,
-            ) <= gap_m
-            {
-                parent[rj.max(ri)] = rj.min(ri);
-            }
-        }
-    }
+    let points: Vec<(f64, f64)> = members.iter().map(|m| (m.lat, m.lng)).collect();
+    let region_of = linked_regions(&points, gap_m);
 
     struct Region {
         lat_sum: f64,
@@ -166,7 +175,7 @@ pub(crate) fn riding_regions(
     }
     let mut regions: HashMap<usize, Region> = HashMap::new();
     for (i, m) in members.iter().enumerate() {
-        let r = regions.entry(root(&mut parent, i)).or_insert(Region {
+        let r = regions.entry(region_of[i]).or_insert(Region {
             lat_sum: 0.0,
             lng_sum: 0.0,
             visit_total: 0,
@@ -194,7 +203,7 @@ pub(crate) fn riding_regions(
             .filter(|&(_, d)| d <= gap_m)
             .min_by(|a, b| a.1.total_cmp(&b.1).then_with(|| a.0.cmp(&b.0)));
         if let Some((i, _)) = nearest
-            && let Some(r) = regions.get_mut(&root(&mut parent, i))
+            && let Some(r) = regions.get_mut(&region_of[i])
         {
             r.routes += 1;
         }
@@ -202,7 +211,7 @@ pub(crate) fn riding_regions(
     let mut names: HashMap<usize, Vec<&str>> = HashMap::new();
     for (i, m) in members.iter().enumerate() {
         if let Some(name) = m.name.as_deref() {
-            names.entry(root(&mut parent, i)).or_default().push(name);
+            names.entry(region_of[i]).or_default().push(name);
         }
     }
 
@@ -524,7 +533,11 @@ fn within_component(
     padded_bbox: DegreeBox,
     pool: &HashSet<&str>,
 ) -> bool {
-    if !section.activity_ids.iter().any(|id| pool.contains(id.as_str())) {
+    if !section
+        .activity_ids
+        .iter()
+        .any(|id| pool.contains(id.as_str()))
+    {
         return false;
     }
     let b = tracematch::geo_utils::compute_bounds(&section.polyline);

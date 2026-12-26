@@ -33,7 +33,7 @@ import { Badge } from './Badge';
 import { composeAccessibilityLabel } from './accessibilityLabel';
 import { DENSE_TEXT_SCALE } from './DenseText';
 import { FitText } from './FitText';
-import { GoldShine } from './GoldShine';
+import { GoldShine, goldShineInk } from './GoldShine';
 import { hiddenFromScreenReader } from './Icon';
 
 export interface SegmentedSwitchOption<T extends string> {
@@ -95,7 +95,12 @@ export function SegmentedSwitch<T extends string>({
       {options.map((option) => {
         const selected = option.value === value;
         const disabled = option.disabled === true;
-        const ink = selected ? palette.textPrimary : palette.textSecondary;
+        const ink =
+          option.highlight === true
+            ? goldShineInk(isDark)
+            : selected
+              ? palette.textPrimary
+              : palette.textSecondary;
         const content = (
           <>
             {option.mark !== undefined ? (

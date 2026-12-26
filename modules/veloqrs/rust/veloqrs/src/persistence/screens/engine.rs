@@ -423,6 +423,12 @@ impl crate::persistence::PersistentEngine {
         crate::persistence::fitness::bests_seen::refresh(&self.db, clock)
     }
 
+    /// Give the demo library a prior visit and judge it, so the page shows new
+    /// bests. Run once the demo curves are stored.
+    pub fn seed_demo_best_efforts_seen(&self, clock: crate::clock::Clock) -> rusqlite::Result<()> {
+        crate::persistence::fitness::bests_seen::seed_demo_prior(&self.db, clock)
+    }
+
     /// Begin a visit to the Best Efforts page: what is new is highlighted for
     /// this visit and counts as seen afterwards.
     pub fn begin_best_efforts_visit(&self, now: i64) -> rusqlite::Result<()> {

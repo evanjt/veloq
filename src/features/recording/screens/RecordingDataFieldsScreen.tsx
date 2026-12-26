@@ -1,4 +1,4 @@
-import React, { useCallback } from 'react';
+import React, { useCallback, useMemo } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import { Card, PressTarget, ScreenSafeAreaView } from '@/shared/ui';
@@ -18,8 +18,9 @@ import {
 } from '@/theme';
 import {
   fieldsForMode,
-  latestSportInMode,
+  layoutCards,
   MAX_DATA_FIELDS,
+  useSuppliedMetrics,
   useRecordingPreferences,
   tileBorders,
   TILE_COLUMNS,
@@ -28,8 +29,6 @@ import { useSheetOpener } from '@/shared/app/sheetRequest';
 import type { ActivityType, DataFieldType } from '@/types';
 import { SettingsScreen } from '@/features/settings';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
-
-const FIELD_MODES = ['gps', 'indoor'] as const;
 
 const MODE_LABEL_KEYS = {
   gps: 'recording.fieldModeGps',
@@ -41,6 +40,8 @@ function RecordingDataFieldsScreenContent() {
   const { isDark } = useTheme();
   const dataFields = useRecordingPreferences((s) => s.dataFields);
   const recordedActivityTypes = useRecordingPreferences((s) => s.recordedActivityTypes);
+  const supplied = useSuppliedMetrics();
+  const cards = useMemo(() => layoutCards(recordedActivityTypes), [recordedActivityTypes]);
 
   const columns = useTextScaleColumns(TILE_COLUMNS);
   const largeText = useLargeText();
@@ -50,16 +51,17 @@ function RecordingDataFieldsScreenContent() {
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
 
   const handleRemoveField = useCallback(
-    (mode: string, sport: ActivityType | null, field: DataFieldType) => {
-      const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode, sport);
+    (mode: string, sport: ActivityType | null, key: string, field: DataFieldType) => {
+      const { dataFields } = useRecordingPreferences.getState();
+      const current = fieldsForMode(dataFields, mode, sport, supplied);
       // A mode keeps at least one field.
       if (current.length <= 1) return;
       useRecordingPreferences.getState().setDataFields(
-        mode,
+        key,
         current.filter((f) => f !== field)
       );
     },
-    []
+    [supplied]
   );
 
   // The same picker and the same write as a hold on a live tile, so the order can
@@ -67,30 +69,40 @@ function RecordingDataFieldsScreenContent() {
   const openSheet = useSheetOpener();
   const handleEditTile = useCallback(
     async (mode: string, sport: ActivityType | null, index: number) => {
-      const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode, sport);
+      const current = fieldsForMode(
+        useRecordingPreferences.getState().dataFields,
+        mode,
+        sport,
+        supplied
+      );
       const result = await openSheet('sheets/field-picker', {
         selectedField: current[index] ?? null,
       });
       if (result.kind === 'selected') {
-        useRecordingPreferences.getState().setSlotField(mode, index, result.value, sport);
+        useRecordingPreferences.getState().setSlotField(mode, index, result.value, sport, supplied);
       }
     },
-    [openSheet]
+    [openSheet, supplied]
   );
 
   const handleAddField = useCallback(
-    async (mode: string, sport: ActivityType | null) => {
-      const current = fieldsForMode(useRecordingPreferences.getState().dataFields, mode, sport);
+    async (mode: string, sport: ActivityType | null, key: string) => {
+      const current = fieldsForMode(
+        useRecordingPreferences.getState().dataFields,
+        mode,
+        sport,
+        supplied
+      );
       if (current.length >= MAX_DATA_FIELDS) return;
       const result = await openSheet('sheets/field-picker', {
         selectedField: null,
         excludedFields: current,
       });
       if (result.kind === 'selected' && !current.includes(result.value)) {
-        useRecordingPreferences.getState().setDataFields(mode, [...current, result.value]);
+        useRecordingPreferences.getState().setDataFields(key, [...current, result.value]);
       }
     },
-    [openSheet]
+    [openSheet, supplied]
   );
 
   return (
@@ -105,16 +117,18 @@ function RecordingDataFieldsScreenContent() {
               {t('recording.tileOrderDescription')}
             </Text>
           </View>
-          {FIELD_MODES.map((mode) => {
-            const sport = latestSportInMode(mode, recordedActivityTypes);
-            const selectedFields = fieldsForMode(dataFields, mode, sport);
+          {cards.map(({ mode, sport, key }, cardIndex) => {
+            // The first card of a mode keeps the mode's id, a later family adds its own.
+            const id =
+              cardIndex > 0 && cards[cardIndex - 1].mode === mode ? key.replace(':', '-') : mode;
+            const selectedFields = fieldsForMode(dataFields, mode, sport, supplied);
             const atCap = selectedFields.length >= MAX_DATA_FIELDS;
             const canRemove = selectedFields.length > 1;
             return (
-              <View key={mode} style={styles.modeFrame}>
+              <View key={key} style={styles.modeFrame}>
                 <Card variant="flat">
                   <View
-                    testID={`data-fields-header-${mode}`}
+                    testID={`data-fields-header-${id}`}
                     style={[styles.modeHeader, largeText && styles.modeHeaderStacked]}
                   >
                     <Text style={[styles.modeLabel, { color: textPrimary }]}>
@@ -122,7 +136,7 @@ function RecordingDataFieldsScreenContent() {
                     </Text>
                     <View style={styles.headerEnd}>
                       <Text
-                        testID={`settings-field-count-${mode}`}
+                        testID={`settings-field-count-${id}`}
                         style={[styles.fieldCount, { color: textSecondary }]}
                       >
                         {sport
@@ -139,11 +153,11 @@ function RecordingDataFieldsScreenContent() {
                       {atCap ? null : (
                         // press-area: the add link beside the count, lifted to the minimum tap target by its slop
                         <PressTarget
-                          testID={`settings-add-${mode}`}
+                          testID={`settings-add-${id}`}
                           accessibilityRole="button"
                           accessibilityLabel={t('recording.addField')}
                           hitSlop={slopToMinTapTarget(typography.caption.lineHeight)}
-                          onPress={() => handleAddField(mode, sport)}
+                          onPress={() => handleAddField(mode, sport, key)}
                         >
                           <Text style={[styles.addText, { color: textPrimary }]}>
                             {t('recording.addField')}
@@ -152,7 +166,7 @@ function RecordingDataFieldsScreenContent() {
                       )}
                     </View>
                   </View>
-                  <View testID={`data-fields-grid-${mode}`} style={styles.grid}>
+                  <View testID={`data-fields-grid-${id}`} style={styles.grid}>
                     {selectedFields.map((field, index) => {
                       const borders = tileBorders(index, selectedFields.length, columns);
                       const cellStyle = [
@@ -169,7 +183,7 @@ function RecordingDataFieldsScreenContent() {
                         <View key={field} style={cellStyle}>
                           {/* press-area: a tile of the grid, which opens its field choice */}
                           <PressTarget
-                            testID={`settings-tile-${mode}-${index}`}
+                            testID={`settings-tile-${id}-${index}`}
                             accessibilityRole="button"
                             accessibilityLabel={t('recording.tileSlotLabel', {
                               number: index + 1,
@@ -188,11 +202,11 @@ function RecordingDataFieldsScreenContent() {
                           {canRemove ? (
                             // press-area: the remove mark in the corner of a tile, sized to the tile and not to a button
                             <PressTarget
-                              testID={`settings-tile-remove-${mode}-${index}`}
+                              testID={`settings-tile-remove-${id}-${index}`}
                               accessibilityRole="button"
                               accessibilityLabel={t('recording.removeField', { field: fieldLabel })}
                               hitSlop={slopToMinTapTarget(iconSize.md, iconSize.md)}
-                              onPress={() => handleRemoveField(mode, sport, field)}
+                              onPress={() => handleRemoveField(mode, sport, key, field)}
                               style={styles.removeButton}
                             >
                               <Icon name="close" size={iconSize.md} color={textSecondary} />
@@ -205,7 +219,7 @@ function RecordingDataFieldsScreenContent() {
                 </Card>
                 {atCap ? (
                   <Text
-                    testID={`settings-cap-${mode}`}
+                    testID={`settings-cap-${id}`}
                     style={[styles.capCaption, { color: textSecondary }]}
                   >
                     {t('recording.fieldsCapReached', { max: MAX_DATA_FIELDS })}

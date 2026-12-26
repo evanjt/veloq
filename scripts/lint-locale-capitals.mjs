@@ -58,6 +58,7 @@ const ACRONYMS = new Map([
   ['RHF', 'resting heart rate, in German'],
   ['AGB', 'terms and conditions, in German'],
   ['FCR', 'resting heart rate, in Spanish, French, Italian and Portuguese'],
+  ['III', 'the Roman numeral three, which numbers a pose such as Warrior III'],
   ['VFC', 'heart rate variability, in Spanish, French and Portuguese'],
   ['VNC', 'critical swim speed, in Spanish'],
   ['VCC', 'critical swim speed, in French'],

@@ -35,7 +35,13 @@ export const packageOverrides = {
 
 // The entries of the licences screen's data module, each with the string fields it states.
 export function parseLicenceEntries(ts, source) {
-  const ast = ts.createSourceFile('licences.ts', source, ts.ScriptTarget.Latest, true, ts.ScriptKind.TS);
+  const ast = ts.createSourceFile(
+    'licences.ts',
+    source,
+    ts.ScriptTarget.Latest,
+    true,
+    ts.ScriptKind.TS
+  );
   const entries = new Map();
   function visit(node) {
     if (ts.isObjectLiteralExpression(node)) {
@@ -57,7 +63,9 @@ const LICENCE_FILE = /^(licen[sc]e|copying|unlicen[sc]e|notice)/i;
 
 export function licenceFiles(dir) {
   if (!existsSync(dir)) return [];
-  return readdirSync(dir).filter((file) => LICENCE_FILE.test(file) && !/\.(js|ts|json)$/.test(file));
+  return readdirSync(dir).filter(
+    (file) => LICENCE_FILE.test(file) && !/\.(js|ts|json)$/.test(file)
+  );
 }
 
 // The installed version of a crate, from the lock file.

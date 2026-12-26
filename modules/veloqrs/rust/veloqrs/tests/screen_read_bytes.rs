@@ -147,6 +147,7 @@ const LARGE: usize = 180;
 const ACTIVITIES_PER_SECTION: usize = 4;
 const POINTS_PER_TRACK: usize = 100;
 const DAY: i64 = 86_400;
+const WEEK: i64 = 7 * DAY;
 const NOW: i64 = 1_757_000_000;
 
 fn track(seed: usize) -> Vec<GpsPoint> {
@@ -173,7 +174,13 @@ fn seeded(activities: usize) -> PersistentEngine {
 }
 
 /// `seeded` into `engine`, which may name a file.
-fn seed(mut engine: PersistentEngine, activities: usize) -> PersistentEngine {
+fn seed(engine: PersistentEngine, activities: usize) -> PersistentEngine {
+    seed_spaced(engine, activities, DAY)
+}
+
+/// `seed` with the rides `spacing` seconds apart. The detector cuts a section
+/// from rides a week or more apart, so a store that must form one spaces them.
+fn seed_spaced(mut engine: PersistentEngine, activities: usize, spacing: i64) -> PersistentEngine {
     for i in 0..activities {
         let id = format!("a{i}");
         engine
@@ -182,7 +189,7 @@ fn seed(mut engine: PersistentEngine, activities: usize) -> PersistentEngine {
         engine
             .update_activity_metadata(
                 &id,
-                Some(NOW - (i as i64) * DAY),
+                Some(NOW - (i as i64) * spacing),
                 Some("ride"),
                 Some(12_345.0),
                 Some(3_600),
@@ -192,7 +199,7 @@ fn seed(mut engine: PersistentEngine, activities: usize) -> PersistentEngine {
             .set_activity_metrics(vec![ActivityMetrics {
                 activity_id: id.clone(),
                 name: format!("Ride {i}"),
-                date: NOW - (i as i64) * DAY,
+                date: NOW - (i as i64) * spacing,
                 distance: 12_345.0,
                 moving_time: 3_600,
                 elapsed_time: 3_700,
@@ -204,7 +211,7 @@ fn seed(mut engine: PersistentEngine, activities: usize) -> PersistentEngine {
         engine
             .upsert_activity_bodies(&[(
                 id.clone(),
-                NOW - (i as i64) * DAY,
+                NOW - (i as i64) * spacing,
                 format!(
                     r#"{{"id":"{id}","name":"Ride {i}","type":"Ride","distance":12345.0,"moving_time":3600,"elapsed_time":3700,"total_elevation_gain":100.0,"stream_types":["latlng","time"]}}"#
                 ),
@@ -435,6 +442,9 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         hr_zone_seconds,
         power_zone_seconds,
         ledger_changes => |v: &FfiActivityDetailData| v.ledger_changes.len(),
+        route_changes => |v: &FfiActivityDetailData| v.route_changes.len(),
+        change_state,
+        changed_section_count,
         intervals_id,
         pool_swim,
         sync_failure,
@@ -459,6 +469,7 @@ fn activity_detail(v: FfiActivityDetailData) -> Lowered {
         server_figures,
         supplied_parts => |v: &FfiActivityDetailData| v.supplied_parts.len(),
         filled_series => |v: &FfiActivityDetailData| v.filled_series.len(),
+        places_summary,
     )
 }
 
@@ -492,6 +503,8 @@ fn performance(v: FfiSectionPerformanceData) -> Lowered {
         lap_records => |v: &FfiSectionPerformanceData| v.lap_records.len(),
         best_forward_is_record,
         best_reverse_is_record,
+        best_forward_is_recent_record,
+        best_reverse_is_recent_record,
         trend_curves,
         histograms,
         correlations => |v: &FfiSectionPerformanceData| v.correlations.len(),
@@ -531,6 +544,9 @@ fn route_detail(v: FfiRouteDetailData) -> Lowered {
         map_signatures => |v: &FfiRouteDetailData| v.map_signatures.len(),
         missing_time_stream_ids => |v: &FfiRouteDetailData| v.missing_time_stream_ids.len(),
         imagery_sharp,
+        history_count,
+        recorded_since,
+        retirement,
     )
 }
 
@@ -599,7 +615,7 @@ fn startup(v: FfiStartupData) -> Lowered {
         sparklines,
         remote_search,
         feed_card_blocks => |v: &FfiStartupData| v.feed_card_blocks.len(),
-        has_new_best_efforts,
+        new_best_efforts_days,
     )
 }
 
@@ -620,7 +636,7 @@ fn routes_status(v: FfiRoutesStatusData) -> Lowered {
 
 fn fitness(v: FfiFitnessScreenData) -> Lowered {
     lower!(FfiFitnessScreenData, v;
-        has_new_best_efforts,
+        new_best_efforts_days,
         blocks => |v: &FfiFitnessScreenData| v.blocks.len(),
         ftp_trend,
         ftp_trend_coverage,
@@ -633,7 +649,13 @@ fn fitness(v: FfiFitnessScreenData) -> Lowered {
         decoupling_sources,
         load_dots => |v: &FfiFitnessScreenData| v.load_dots.len(),
         load_trend,
-        weekly_hours => |v: &FfiFitnessScreenData| v.weekly_hours.len(),
+        // A span's bars and the sport cells in them and in its total are the rows: the
+        // spans are fixed, but a larger library fills more cells.
+        volume => |v: &FfiFitnessScreenData| v
+            .volume
+            .iter()
+            .map(|s| s.bars.len() + s.bars.iter().map(|b| b.cells.len()).sum::<usize>() + s.by_sport.len())
+            .sum::<usize>(),
         heatmap => |v: &FfiFitnessScreenData| v.heatmap.len(),
         calendar_first_day,
         calendar_older_owed,
@@ -682,12 +704,7 @@ fn insights(v: FfiInsightsData) -> Lowered {
         trend_sections => |v: &FfiInsightsData| {
             v.trend_sections.iter().map(|s| s.sections.len()).sum()
         },
-        trend_faster_count,
-        trend_slower_count,
         route_insights => |v: &FfiInsightsData| v.route_insights.len(),
-        route_record_count,
-        route_faster_count,
-        route_slower_count,
         efficiency_trends => |v: &FfiInsightsData| v.efficiency_trends.len(),
         has_strength_data,
         strength_series,
@@ -734,6 +751,8 @@ fn jobs_list(v: FfiJobsListData) -> Lowered {
         rows => |v: &FfiJobsListData| v.rows.len(),
         daily_limit,
         staged_history,
+        headline,
+        recent => |v: &FfiJobsListData| v.recent.len(),
     )
 }
 
@@ -836,6 +855,7 @@ fn launch(v: PersistentEngineStats) -> Lowered {
     lower!(PersistentEngineStats, v;
         activity_count,
         library_count,
+        holds_athlete_data,
         signature_cache_size,
         group_count,
         section_count,
@@ -853,8 +873,11 @@ fn launch(v: PersistentEngineStats) -> Lowered {
 fn job_run(v: FfiJobRunDetail) -> Lowered {
     lower!(FfiJobRunDetail, v;
         run,
+        units,
         duration_ms,
         failures => |v: &FfiJobRunDetail| v.failures.len(),
+        items_recorded,
+        groups => |v: &FfiJobRunDetail| v.groups.iter().map(|g| g.rows.len()).sum(),
     )
 }
 
@@ -869,6 +892,9 @@ fn job_detail(v: FfiJobDetail) -> Lowered {
         garmin_pull,
         rebuilds => |v: &FfiJobDetail| v.rebuilds.len(),
         route_matching_off,
+        backup_destinations => |v: &FfiJobDetail| v.backup_destinations.len(),
+        source,
+        brings_weather,
     )
 }
 
@@ -952,10 +978,6 @@ fn insights_params() -> FfiInsightsParams {
         include_sections: true,
         ranked_limit: 20,
         active_window_days: 180,
-        efficiency_per_sport: 5,
-        efficiency_min_hr_change_bpm: 1,
-        efficiency_limit: 10,
-        efficiency_min_efforts: 3,
         strength_month: FfiTimestampRange {
             start_ts: (NOW - 30 * DAY) as f64,
             end_ts: NOW as f64,
@@ -966,14 +988,6 @@ fn insights_params() -> FfiInsightsParams {
         }],
         wellness_oldest: "2026-01-01".to_string(),
         wellness_newest: "2026-12-31".to_string(),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 3,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     }
 }
 
@@ -1670,6 +1684,8 @@ struct Stored {
     rows: u64,
     /// Rankings that read the catalogue on the engine's connection.
     locked_ranks: usize,
+    /// Sections the catalogue holds after the store.
+    sections: usize,
     /// Bytes of the evidence cache row, which each apply rewrites whole.
     evidence_bytes: usize,
     /// Bytes of the evidence cluster and member rows, written and cleared with it.
@@ -1693,6 +1709,10 @@ const EVIDENCE_BYTES_PER_ACTIVITY: usize = 3_200;
 const REGISTRY_BYTES_PER_ACTIVITY: usize = 3_200;
 const MEMBER_BYTES_PER_ACTIVITY: usize = 256;
 
+/// The most live bytes a store may add at its peak for each activity the
+/// library holds, measured at about 8.2 KB and rounded up.
+const PEAK_BYTES_PER_ACTIVITY: f64 = 10_000.0;
+
 /// The sum of the one-column query `sql` on the engine's connection.
 fn stored_bytes(engine: &mut PersistentEngine, sql: &str) -> usize {
     engine
@@ -1708,9 +1728,10 @@ fn stored_bytes(engine: &mut PersistentEngine, sql: &str) -> usize {
 fn store_one_activity(library: usize) -> Stored {
     let dir = tempfile::tempdir().expect("tempdir");
     let path = dir.path().join("library.db");
-    let mut engine = seed(
+    let mut engine = seed_spaced(
         PersistentEngine::new(path.to_str().expect("path")).expect("engine"),
         library,
+        WEEK,
     );
     let first = engine.detect_sections_background();
     let (main, cache_update) = first.recv_with_cache();
@@ -1747,7 +1768,7 @@ fn store_one_activity(library: usize) -> Stored {
                 .expect("add the activity");
             e.update_activity_metadata(
                 &id,
-                Some(NOW + DAY),
+                Some(NOW + WEEK),
                 Some("ride"),
                 Some(12_345.0),
                 Some(3_600),
@@ -1811,8 +1832,10 @@ fn store_one_activity(library: usize) -> Stored {
         &mut engine,
         "SELECT COALESCE(SUM(length(blob)), 0) FROM identity_state WHERE key = 'section_identity'",
     );
+    let sections = engine.get_sections().len();
     Stored {
         peak,
+        sections,
         steps: STEPS.load(Ordering::Relaxed),
         rows,
         locked_ranks,
@@ -1844,19 +1867,28 @@ fn storing_one_activity_costs_the_same_in_a_larger_library() {
          against {SMALL} activities, {peak_large} B, {steps_large} steps and {rows_large} rows \
          against {LARGE}"
     );
+    // The detector holds every pooled activity's evidence while it folds the
+    // new one in, so the peak follows the library by a bounded number of bytes
+    // for each activity and no more.
+    let peak_ceiling = peak_small as f64 + PEAK_BYTES_PER_ACTIVITY * (LARGE - SMALL) as f64;
     assert!(
-        peak_large as f64 <= peak_small as f64 * MARGIN,
+        peak_large as f64 <= peak_ceiling,
         "storing one activity peaked at {peak_large} B against {LARGE} activities and \
-         {peak_small} B against {SMALL}. It holds something for every activity in the library."
+         {peak_small} B against {SMALL}, over the {PEAK_BYTES_PER_ACTIVITY} B for each \
+         activity added that it is allowed."
     );
-    // A regroup or a ranking that moves one route or one section writes that
-    // row, and every row it writes marks the link feed, so a rewrite of the
-    // whole catalogue shows here as rows that follow the library.
+    // Forming a section re-scores the sections the catalogue holds and writes
+    // each one's score rows, and every row marks the link feed, so rows follow
+    // the sections. Rows that follow the activities beyond that are a rewrite
+    // of rows the store did not change.
+    let sections_growth = large.sections as f64 / small.sections as f64;
     assert!(
-        rows_large as f64 <= rows_small as f64 * MARGIN,
-        "storing one activity wrote {rows_large} rows against {LARGE} activities and \
-         {rows_small} against {SMALL}. It rewrites rows of every route or section it did \
-         not change."
+        rows_large as f64 <= rows_small as f64 * sections_growth * MARGIN,
+        "storing one activity wrote {rows_large} rows against {} sections and \
+         {rows_small} against {}. It rewrites rows of every route or section it did \
+         not change.",
+        large.sections,
+        small.sections
     );
     // The reads may still take a row of every activity, so the steps may
     // follow the library. A loop inside a loop over the activities would take

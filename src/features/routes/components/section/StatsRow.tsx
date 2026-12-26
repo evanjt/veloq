@@ -17,11 +17,19 @@ interface StatsRowProps {
   direction: 'forward' | 'reverse';
   /** True when the direction's best is its record, as the engine judges it. */
   bestIsRecord: boolean;
+  /** `bestIsRecord`, and the record's outing started no more than the recent record window before now. */
+  bestIsRecentRecord?: boolean | undefined;
   pointCount: number;
   isDark: boolean;
 }
 
-export function StatsRow({ direction, bestIsRecord, pointCount, isDark }: StatsRowProps) {
+export function StatsRow({
+  direction,
+  bestIsRecord,
+  bestIsRecentRecord,
+  pointCount,
+  isDark,
+}: StatsRowProps) {
   const { t } = useTranslation();
   if (pointCount === 0) return null;
   const color = directionColour(direction, isDark);
@@ -38,8 +46,8 @@ export function StatsRow({ direction, bestIsRecord, pointCount, isDark }: StatsR
           <GoldTrophy
             testID={`stats-row-trophy-${direction}`}
             size={iconSize.xs}
-            shine={false}
-            label={t('sections.legendPr')}
+            shine={bestIsRecentRecord === true}
+            label={t(bestIsRecentRecord ? 'a11y.newPersonalRecord' : 'sections.legendPr')}
           />
         ) : null}
       </View>

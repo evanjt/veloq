@@ -172,6 +172,7 @@ pub fn place_wellness(conn: &Connection, tables: &[TableRows]) -> Result<u32, St
         tables,
         &scope_rows_of(BackupScope::Wellness),
         Held::Newer,
+        None,
     )
 }
 

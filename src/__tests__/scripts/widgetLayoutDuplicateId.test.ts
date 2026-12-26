@@ -6,13 +6,14 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { cpSync, mkdirSync, mkdtempSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { gitFreeEnv } from '../__shared__/gitFixture';
 
-const SCRIPT = join(__dirname, '../../../scripts/lint-widget-layouts.mjs');
+const REPO = join(__dirname, '../../..');
+const SCRIPT = join(REPO, 'scripts/lint-widget-layouts.mjs');
 const roots: string[] = [];
 
 function layout(ids: string[]): string {
@@ -25,10 +26,14 @@ function layout(ids: string[]): string {
   return `<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android">\n${views}\n</FrameLayout>`;
 }
 
-function run(files: Record<string, string>): { status: number; output: string } {
+function run(
+  files: Record<string, string>,
+  copies: string[] = []
+): { status: number; output: string } {
   const root = mkdtempSync(join(tmpdir(), 'widget-layout-ids-'));
   roots.push(root);
   execFileSync('git', ['init', '-q'], { cwd: root, env: gitFreeEnv() });
+  for (const rel of copies) cpSync(join(REPO, rel), join(root, rel), { recursive: true });
   for (const [rel, text] of Object.entries(files)) {
     mkdirSync(join(root, rel, '..'), { recursive: true });
     writeFileSync(join(root, rel), text);
@@ -75,9 +80,11 @@ it('accepts the same id in two layouts', () => {
   expect(status).toBe(0);
 });
 
-it('accepts the tree\'s own layouts', () => {
-  const root = join(__dirname, '../../..');
-  expect(() =>
-    execFileSync('node', [SCRIPT, '--root', root], { stdio: 'pipe', env: gitFreeEnv() })
-  ).not.toThrow();
+it("accepts the tree's own layouts", () => {
+  // A copy under a fixture root: the runner lists the guard, so a run over the checkout is refused.
+  const res = 'widget/android/res';
+  const layouts = readdirSync(join(REPO, res), { recursive: true, encoding: 'utf8' });
+  expect(layouts.some((rel) => rel.endsWith('.xml'))).toBe(true);
+  const { status, output } = run({}, [res]);
+  expect({ status, output }).toEqual({ status: 0, output: expect.any(String) });
 });

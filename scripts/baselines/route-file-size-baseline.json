@@ -48,6 +48,7 @@
   "src/app/route-grouping-preview.tsx": 3,
   "src/app/route/[id]/index.tsx": 22,
   "src/app/route/[id]/sheet.tsx": 19,
+  "src/app/route/history/[id].tsx": 17,
   "src/app/routes.tsx": 30,
   "src/app/section/[id]/index.tsx": 29,
   "src/app/section/[id]/sheet.tsx": 19,

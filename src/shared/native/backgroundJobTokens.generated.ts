@@ -22,6 +22,9 @@ export const BACKGROUND_JOB_TOKENS = [
   'offlineMap',
   'routeGrouping',
   'gpxExport',
+  'activityFigures',
+  'libraryCopy',
+  'restoreFromFiles',
 ] as const;
 
 export type BackgroundJobToken = (typeof BACKGROUND_JOB_TOKENS)[number];

@@ -121,8 +121,7 @@ export function methodRuns<T extends WellnessPoint>(points: readonly T[]): T[][]
 }
 
 /** What a row draws for one run of a method: a line through two or more points, a dot for one. */
-type RunMark<T extends WellnessPoint> =
-  { kind: 'line'; points: T[] } | { kind: 'dot'; point: T };
+type RunMark<T extends WellnessPoint> = { kind: 'line'; points: T[] } | { kind: 'dot'; point: T };
 
 /** One mark per run, so a lone reading between two runs of another method is still drawn. */
 export function runMarks<T extends WellnessPoint>(points: readonly T[]): RunMark<T>[] {

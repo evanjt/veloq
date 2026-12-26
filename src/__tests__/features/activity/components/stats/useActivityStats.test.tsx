@@ -1366,6 +1366,38 @@ describe('useActivityStats', () => {
           expect(card?.context).toContain('activity.stats.feelsLike:{"temp":"34°C"}');
           expect(card?.context).toContain('activity.stats.windSpeed:{"speed":"18.0 km/h"}');
         });
+
+        it('names intervals.icu as the source of a weather temperature', async () => {
+          const activity = activityRecord({
+            id: 'a2',
+            sportType: 'Ride',
+            name: 'Ride',
+            startDateLocal: '2026-09-05T08:00:00',
+            weatherTemp: 22,
+            hasWeather: true,
+          });
+          const card = await stat(activity, 'activity.stats.conditions', {});
+          expect(card?.context).toBe('activity.stats.weatherFromIntervals');
+          expect(rowActivityStatsUnitsAndMaxHR(card, 'activity.stats.weatherSource')).toBe(
+            'activity.stats.intervalsIcu'
+          );
+        });
+
+        it('names the device sensor, and no service, for a temperature from the sensor', async () => {
+          const activity = activityRecord({
+            id: 'a3',
+            sportType: 'Ride',
+            name: 'Ride',
+            startDateLocal: '2026-09-05T08:00:00',
+            sensorTemp: 18,
+            hasWeather: true,
+          });
+          const card = await stat(activity, 'activity.stats.conditions', {});
+          expect(card?.context).toBe('activity.stats.deviceSensor');
+          expect(
+            rowActivityStatsUnitsAndMaxHR(card, 'activity.stats.weatherSource')
+          ).toBeUndefined();
+        });
       });
 
       describe('the Power card', () => {

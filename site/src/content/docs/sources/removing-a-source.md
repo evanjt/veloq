@@ -31,7 +31,7 @@ Every activity and figure the source brought stays and still counts in your sect
 The source's page has a row, **{{label sources.remove}}**, that removes it. It asks once and lists, for that source:
 
 - what stops: planned workouts, search, uploads, alerts, how you felt, and weather and other activity figures, where they come from that source alone
-- planned workouts that are hidden until you add intervals.icu again
+- planned workouts from today on, which are hidden until you add intervals.icu again. Days already past keep what was planned for them
 - recordings waiting to upload, which are refused
 - how many activities another source also holds, and how many are in no other and stay on the phone
 - the profile details and thresholds it supplied, the only things deleted

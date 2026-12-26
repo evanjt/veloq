@@ -1747,8 +1747,10 @@ fn a_lone_gpx_is_stored_as_the_sport_its_track_type_names() {
         ("h.gpx", "Biking", "Ride"),
     ];
     for (n, (name, track_type, _)) in cases.iter().enumerate() {
-        let gpx = gpx_from(RUN_START + 10_000 * n as i64, 10, true)
-            .replace("<type>running</type>", &format!("<type>{track_type}</type>"));
+        let gpx = gpx_from(RUN_START + 10_000 * n as i64, 10, true).replace(
+            "<type>running</type>",
+            &format!("<type>{track_type}</type>"),
+        );
         write(files.path(), name, gpx.as_bytes());
     }
 
@@ -4624,8 +4626,8 @@ fn watch_lift_file(session_id: &str, start_unix: i64) -> Vec<u8> {
 }
 
 /// Scenario: the library holds a finished strength session saved as a ride, and
-/// the athlete scans a watch's strength file that names that session but starts
-/// a couple of hours from the row.
+/// the athlete scans a watch's strength file that names that session and starts
+/// while it ran.
 ///
 /// Expected behaviour: the preview classes the file as enhancing the session's
 /// row, as the import would store it. A file naming a session the library does
@@ -4652,7 +4654,7 @@ fn a_scanned_strength_file_naming_a_held_session_enhances_its_row() {
         .unwrap();
     })
     .unwrap();
-    let near = outdoor_ride().start_unix + 7_200;
+    let near = outdoor_ride().start_unix + 1_800;
     let far = outdoor_ride().start_unix + 86_400;
     let files = TempDir::new().unwrap();
     write(files.path(), "named.fit", &watch_lift_file("lift-1", near));

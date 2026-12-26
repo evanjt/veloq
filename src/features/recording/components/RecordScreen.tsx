@@ -1,5 +1,5 @@
 import React, { useState, useEffect, useCallback, useMemo, useRef } from 'react';
-import { View, ScrollView, StyleSheet, Platform } from 'react-native';
+import { View, ScrollView, StyleSheet, Platform, type ScrollViewInstance } from 'react-native';
 import { Text } from 'react-native-paper';
 import {
   Button,
@@ -45,8 +45,8 @@ import { SportIcon } from '@/shared/activity/SportIcon';
 import { sportMarkColour } from '@/shared/activity/sportCategories';
 import { getRecordingMode } from '../lib/recordingModes';
 import {
-  defaultEntrySport,
   entrySportChips,
+  planStartSport,
   recordingEntryHref,
   startableLines,
   startableWorkouts,
@@ -61,6 +61,7 @@ import { useEntryLocation } from '../hooks/useEntryLocation';
 import { useForgetAbandonedRouteChoice } from '../hooks/useForgetAbandonedRouteChoice';
 import { useCanRecord } from '../hooks/useCanRecord';
 import { useLibrarySports } from '../hooks/useLibrarySports';
+import { useHeldEntrySport } from '../hooks/useHeldEntrySport';
 import { usePermissionUpgrade } from '../hooks/usePermissionUpgrade';
 import { useSwitchToApiKey } from '../hooks/useSwitchToApiKey';
 import { promptInterruptedRecording } from '../lib/interruptedRecording';
@@ -125,16 +126,21 @@ function RecordScreenContent() {
   const isLoaded = useRecordingPreferences((s) => s.isLoaded);
   const sessionStatus = useRecordingStore((s) => s.status);
 
-  // Null until the athlete chooses, so the default follows the recent list
-  // once preferences load rather than freezing on the first empty read.
+  // Null until the athlete chooses; the default is held from the first read that names a sport.
   const [chosenSport, setChosenSport] = useState<ActivityType | null>(null);
-  const sport = chosenSport ?? defaultEntrySport(recentTypes);
-  const mode = getRecordingMode(sport);
   const librarySports = useLibrarySports();
+  const defaultSport = useHeldEntrySport(recentTypes, librarySports);
+  const sport = chosenSport ?? defaultSport;
+  const mode = getRecordingMode(sport);
   const chips = useMemo(
     () => entrySportChips(recentTypes, sport, librarySports),
     [recentTypes, sport, librarySports]
   );
+  // A pick from More leads the row, but the row is still scrolled to More at its end.
+  const chipRowRef = useRef<ScrollViewInstance>(null);
+  useEffect(() => {
+    chipRowRef.current?.scrollTo({ x: 0, animated: false });
+  }, [chosenSport]);
   const [gpsWarningDismissed, setGpsWarningDismissed] = useState(false);
 
   // Read at first render rather than in an effect. An engine that is not open
@@ -249,6 +255,10 @@ function RecordScreenContent() {
     });
     if (result.kind === 'selected') chooseRoute(result.value);
   }, [openSheet, sport, route.followedRouteId, route.nearby, chooseRoute]);
+
+  // The icon, spoken label and Start of a plan row all read this one sport.
+  const planRowSport = (planned: string) => planStartSport(chosenSport, toActivityType(planned));
+  const sportNameOf = (type: ActivityType) => t(`activityTypes.${type}` as never, type) as string;
 
   const textPrimary = isDark ? darkColors.textPrimary : colors.textPrimary;
   const textSecondary = isDark ? darkColors.textSecondary : colors.textSecondary;
@@ -394,9 +404,9 @@ function RecordScreenContent() {
               >
                 <UiStack row gap="sm" style={!stacked && styles.eventDetails}>
                   <SportIcon
-                    type={toActivityType(event.sport)}
+                    type={planRowSport(event.sport)}
                     size={iconSize.lg}
-                    color={sportMarkColour(toActivityType(event.sport), isDark)}
+                    color={sportMarkColour(planRowSport(event.sport), isDark)}
                     style={styles.eventIcon}
                   />
                   <View style={styles.eventDetails}>
@@ -421,11 +431,12 @@ function RecordScreenContent() {
                   label={t('recording.startWithPlan')}
                   variant="secondary"
                   size="sm"
-                  onPress={() => start(toActivityType(event.sport), event.id)}
+                  onPress={() => start(planRowSport(event.sport), event.id)}
                   accessibilityLabel={composeAccessibilityLabel(
                     event.name,
                     event.movingTime != null ? formatDuration(event.movingTime) : undefined,
-                    t('recording.startWithPlan')
+                    t('recording.startWithPlan'),
+                    sportNameOf(planRowSport(event.sport))
                   )}
                 />
               </UiStack>
@@ -444,9 +455,9 @@ function RecordScreenContent() {
                 >
                   <UiStack row gap="sm" style={!stacked && styles.eventDetails}>
                     <SportIcon
-                      type={toActivityType(line.sport)}
+                      type={planRowSport(line.sport)}
                       size={iconSize.lg}
-                      color={sportMarkColour(toActivityType(line.sport), isDark)}
+                      color={sportMarkColour(planRowSport(line.sport), isDark)}
                       style={styles.eventIcon}
                     />
                     <View style={styles.eventDetails}>
@@ -463,10 +474,11 @@ function RecordScreenContent() {
                     label={t('recording.startWithPlan')}
                     variant="secondary"
                     size="sm"
-                    onPress={() => start(toActivityType(line.sport), undefined, line.id)}
+                    onPress={() => start(planRowSport(line.sport), undefined, line.id)}
                     accessibilityLabel={composeAccessibilityLabel(
                       name,
-                      t('recording.startWithPlan')
+                      t('recording.startWithPlan'),
+                      sportNameOf(planRowSport(line.sport))
                     )}
                   />
                 </UiStack>
@@ -482,6 +494,7 @@ function RecordScreenContent() {
         <View testID="record-sport-choice" style={styles.group}>
           <UiStack row={!stacked} align={stacked ? 'stretch' : undefined} gap="sm">
             <ScrollView
+              ref={chipRowRef}
               testID="record-sport-row"
               horizontal
               showsHorizontalScrollIndicator={false}

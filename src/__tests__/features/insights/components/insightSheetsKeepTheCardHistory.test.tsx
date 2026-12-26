@@ -21,9 +21,9 @@ import { InsightDetailSheet } from '@/features/insights/components/InsightDetail
 import { InsightDetailContent } from '@/features/insights/components/content/InsightDetailContent';
 import { SupportingDataSection } from '@/features/insights/components/SupportingDataSection';
 import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
-import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
 import type { StalePrOpportunity } from 'veloqrs';
 import type { Insight, InsightHistory, SectionTrendData } from '@/features/insights/types';
+import { stalePrCards } from '@/__tests__/__shared__/stalePrCandidate';
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn() }));
@@ -91,7 +91,7 @@ function staleRecord(efforts: { value: number; date: number }[]): Insight {
       { value: 4.1, date: efforts[5].date },
     ],
   } as StalePrOpportunity;
-  return generateStalePRInsights([row], i18n.t.bind(i18n) as never, Date.UTC(2026, 9, 1))[0];
+  return stalePrCards([row], i18n.t.bind(i18n) as never, Date.UTC(2026, 9, 1))[0];
 }
 
 /** The bars inside the sheet's history chart, which draws its grid as one picture. */

@@ -181,7 +181,8 @@ fn time_streams_on_the_track(engine: &mut crate::persistence::PersistentEngine) 
         .expect("ids");
     let refs: Vec<&str> = ids.iter().map(String::as_str).collect();
     let streams =
-        crate::persistence::sections::track_pool::load_time_streams_chunked(&engine.db, &refs);
+        crate::persistence::sections::track_pool::load_time_streams_chunked(&engine.db, &refs)
+            .expect("streams");
     let mut kept = Vec::new();
     let mut flat = Vec::new();
     let mut offsets = Vec::new();

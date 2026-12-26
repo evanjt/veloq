@@ -9,7 +9,7 @@
  */
 
 import React from 'react';
-import { MaterialCommunityIcons } from '@expo/vector-icons';
+import MaterialCommunityIcons from '@expo/vector-icons/MaterialCommunityIcons';
 
 export type IconName = keyof typeof MaterialCommunityIcons.glyphMap;
 

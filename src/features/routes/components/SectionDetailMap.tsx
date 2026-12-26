@@ -19,6 +19,7 @@ import { useSectionDetailData } from '../hooks/useSectionDetailData';
 import { useSectionDataRefresh } from '../hooks/useSectionDataRefresh';
 import { useSectionLedger } from '../hooks/useSectionLedger';
 import { useSectionTrim } from '../hooks/useSectionTrim';
+import { ledgerDate } from '../lib/sectionLedger';
 import { useRouteSettings } from '../stores/RouteSettingsStore';
 import {
   detailCardWriter,
@@ -29,7 +30,7 @@ import {
   useCardSport,
 } from '../lib/detailCardState';
 import { mapSheetHostKey, useHostCardCount } from '@/shared/app/mapSheetHost';
-import { focusedVersion } from '../lib/sectionFocusSubject';
+import { focusedVersions } from '../lib/sectionFocusSubject';
 import { useMapSheetHost } from '@/shared/app/MapSheetHost';
 import { selectOnMap, useHostFocusSeq, useHostSelection } from '@/shared/app/mapSelection';
 import {
@@ -57,7 +58,7 @@ interface SectionDetailMapProps {
   sectionId: string;
   /** The activity the page was opened from, the only one the map key calls "This activity". */
   pageActivityId?: string | undefined;
-  /** A stored version History asked to show, drawn as a shadow behind the section. */
+  /** A stored version History asked to show, or a change's pair of them, as `before:after`. */
   previewVersion?: string | undefined;
 }
 
@@ -112,21 +113,31 @@ export function SectionDetailMap({
     true
   );
 
-  // A version History asked to show is drawn as a shadow behind the section.
+  // A version History asked to show is drawn as a shadow behind the section. A change's pair is
+  // drawn alone: the line before it behind the line it drew, with the section's own line hidden.
   const ledger = useSectionLedger(sectionId, ledgerBundle);
-  // A version the top card's selection holds is shown and framed as it is picked.
-  const shownVersion = focusedVersion(selection, previewVersion);
+  // What the top card's selection holds is shown and framed as it is picked.
+  const shown = focusedVersions(selection, previewVersion);
+  const behindVersion = shown == null ? null : shown.kind === 'one' ? shown.version : shown.before;
+  const afterVersion = shown?.kind === 'pair' ? shown.after : null;
   const shadowTrack = useMemo<[number, number][] | undefined>(() => {
-    if (shownVersion == null) return undefined;
-    return ledger.versionPolyline(shownVersion).map((p) => [p.lat, p.lng]);
-  }, [shownVersion, ledger]);
-  const focusFrame = useMemo(
-    () =>
-      selection?.kind === 'version' && shadowTrack
-        ? { seq: focusSeq, points: shadowTrack.map(([lat, lng]): [number, number] => [lng, lat]) }
-        : undefined,
-    [selection, shadowTrack, focusSeq]
+    if (behindVersion == null) return undefined;
+    return ledger.versionPolyline(behindVersion).map((p) => [p.lat, p.lng]);
+  }, [behindVersion, ledger]);
+  const afterTrack = useMemo<[number, number][] | undefined>(() => {
+    if (afterVersion == null) return undefined;
+    return ledger.versionPolyline(afterVersion).map((p) => [p.lat, p.lng]);
+  }, [afterVersion, ledger]);
+  const afterCreatedAt = ledger.versions.find((v) => v.version === afterVersion)?.createdAt;
+  const changeDate = useMemo(
+    () => (afterCreatedAt ? ledgerDate(afterCreatedAt) : undefined),
+    [afterCreatedAt]
   );
+  const focusFrame = useMemo(() => {
+    if (selection?.kind !== 'version' || !shadowTrack) return undefined;
+    const drawn = [...shadowTrack, ...(afterTrack ?? [])];
+    return { seq: focusSeq, points: drawn.map(([lat, lng]): [number, number] => [lng, lat]) };
+  }, [selection, shadowTrack, afterTrack, focusSeq]);
 
   const trim = useSectionTrim(section, refresh, detail?.hasOriginalBounds ?? false);
   const { isTrimming, startTrim } = trim;
@@ -202,6 +213,8 @@ export function SectionDetailMap({
           height={height}
           interactive
           shadowTrack={shadowTrack}
+          afterTrack={afterTrack}
+          changeDate={changeDate}
           focusFrame={focusFrame}
           highlightedActivityId={drawnActivityId}
           highlightedLapPoints={attempt.lapPoints}

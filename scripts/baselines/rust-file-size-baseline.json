@@ -1,20 +1,3 @@
 {
-  "modules/veloqrs/rust/veloqrs/src/net/elevation_backfill.rs": 2391,
-  "modules/veloqrs/rust/veloqrs/src/persistence/cutover.rs": 1531,
-  "modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs": 2487,
-  "modules/veloqrs/rust/veloqrs/src/persistence/fitness/performances.rs": 1756,
-  "modules/veloqrs/rust/veloqrs/src/persistence/mod.rs": 1909,
-  "modules/veloqrs/rust/veloqrs/src/persistence/record_restore.rs": 2283,
-  "modules/veloqrs/rust/veloqrs/src/persistence/routes.rs": 1864,
-  "modules/veloqrs/rust/veloqrs/src/persistence/schema.rs": 1658,
-  "modules/veloqrs/rust/veloqrs/src/persistence/screens/pooled.rs": 2486,
-  "modules/veloqrs/rust/veloqrs/src/persistence/sections/detection.rs": 2079,
-  "modules/veloqrs/rust/veloqrs/src/persistence/sections/editing.rs": 1637,
-  "modules/veloqrs/rust/veloqrs/src/persistence/sections/history.rs": 2407,
-  "modules/veloqrs/rust/veloqrs/src/persistence/sections/identity.rs": 2730,
-  "modules/veloqrs/rust/veloqrs/src/persistence/sections/mod.rs": 1965,
-  "modules/veloqrs/rust/veloqrs/src/remote/protocol/handlers.rs": 3263,
-  "modules/veloqrs/rust/veloqrs/src/remote/protocol/params.rs": 2339,
-  "modules/veloqrs/rust/veloqrs/src/strength/catalogue_table.rs": 13024,
-  "modules/veloqrs/rust/veloqrs/src/widget_snapshot.rs": 2215
+  "modules/veloqrs/rust/veloqrs/src/strength/catalogue_table.rs": 13024
 }

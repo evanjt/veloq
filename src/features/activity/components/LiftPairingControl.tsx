@@ -1,6 +1,6 @@
 /**
  * The lift page's pairing control: for a lift this phone recorded, pair it with a recording of
- * the same workout from elsewhere on its day, or part a pair back into two.
+ * the same workout from elsewhere on its day. A pair is parted from the "Where it is" sheet.
  */
 import React, { useState } from 'react';
 import { useTranslation } from 'react-i18next';
@@ -46,44 +46,8 @@ export function LiftPairingControl({ activityId, pairing, onChanged }: LiftPairi
   const [choosing, setChoosing] = useState(false);
   const [selected, setSelected] = useState<string | null>(null);
 
-  if (pairing.paired) {
-    const source = isSourceNameKey(pairing.source) ? t(pairing.source) : t('strength.otherSource');
-    return (
-      <Stack gap="sm" testID="lift-pairing">
-        <Txt role="bodySmall" testID="lift-pair-note">
-          {t('strength.pairedNote', { source })}
-        </Txt>
-        {pairing.intervalsCopies >= 2 ? (
-          <Txt role="bodySmall" testID="lift-intervals-twice">
-            {t('strength.intervalsTwice')}
-          </Txt>
-        ) : null}
-        {pairing.canPart ? (
-          <Button
-            label={t('strength.unpair')}
-            variant="secondary"
-            size="sm"
-            testID="lift-unpair"
-            onPress={async () => {
-              const parted = await activities.partLift(activityId);
-              if (parted.ok) onChanged(activityId);
-              else
-                inform({
-                  title: t('strength.unpairFailed'),
-                  message: t(REFUSAL_KEYS[parted.reason]),
-                });
-            }}
-          />
-        ) : (
-          <Txt role="bodySmall" testID="lift-cannot-unpair">
-            {t('strength.cannotUnpair')}
-          </Txt>
-        )}
-      </Stack>
-    );
-  }
-
-  if (pairing.partners.length === 0) return null;
+  // A paired lift is shown, and unpaired, in the activity's "Where it is" sheet.
+  if (pairing.paired || pairing.partners.length === 0) return null;
   const locale = getIntlLocale();
   const chosen = pairing.partners.find((partner) => partner.activityId === selected);
   const sourceName = isSourceNameKey(chosen?.source) ? t(chosen.source) : t('strength.otherSource');

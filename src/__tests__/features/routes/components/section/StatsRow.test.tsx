@@ -23,10 +23,21 @@ describe('the stats row record mark', () => {
     render(<StatsRow direction="forward" bestIsRecord pointCount={3} isDark={false} />);
 
     expect(screen.queryByTestId('stats-row-trophy-forward-canvas')).toBeNull();
-    expect(screen.getByTestId('stats-row-trophy-forward-glyph')).toHaveStyle({
+    expect(
+      screen.getByTestId('stats-row-trophy-forward-glyph', { includeHiddenElements: true })
+    ).toHaveStyle({
       color: trophyMetal(false).top,
     });
     expect(screen.getByRole('image', { name: 'PR' })).toBeTruthy();
+  });
+
+  vaultIt('shines the record as a new record when the engine says the best is recent', () => {
+    render(
+      <StatsRow direction="forward" bestIsRecord bestIsRecentRecord pointCount={3} isDark={false} />
+    );
+
+    expect(screen.getByTestId('stats-row-trophy-forward-canvas')).toBeTruthy();
+    expect(screen.getByRole('image', { name: 'New personal record' })).toBeTruthy();
   });
 
   it('draws no mark when the direction best is not the record', () => {

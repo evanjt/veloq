@@ -107,7 +107,10 @@ export {
   fieldsForMode,
   groupDataFields,
   latestSportInMode,
+  layoutCards,
+  layoutKey,
 } from './lib/dataFields';
+export { useSuppliedMetrics } from './hooks/useSuppliedMetrics';
 export { formatAutoPauseDelay } from './lib/autoPauseDelay';
 export { CALORIES_ASSUMED_AGE, useCaloriesWeight } from './hooks/useCaloriesWeight';
 export { recordingActions } from './lib/recordingActions';

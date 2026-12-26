@@ -87,6 +87,11 @@ export function canWriteSharedFolder(): boolean {
   }
 }
 
+/** Whether the athlete has stopped the device copy, so a scheduled run with nowhere else to send writes nothing. */
+export function isDeviceCopyStopped(): boolean {
+  return settings.getSetting(SETTING_FOLDER_OFF) === '1';
+}
+
 /** Whether a run writes to the shared `Documents/Veloq`, which it does while no folder is picked. */
 export function isSharedBackupFolder(): boolean {
   return heldBackupFolder() === null && canWriteSharedFolder();
@@ -147,11 +152,15 @@ export function holdBackupFolder(uri: string, name: string, onPhone?: boolean): 
   const reference = Platform.OS === 'ios' ? folderModule().bookmarkFolder(uri) : uri;
   const previous = heldBackupFolder();
   const shown = name || endOfAddress(uri);
-  const judged = onPhone === undefined ? {} : { [SETTING_FOLDER_ON_PHONE]: onPhone ? '1' : '0' };
-  if (
-    !writeSettingsNow({ [SETTING_FOLDER]: reference, [SETTING_FOLDER_NAME]: shown, ...judged })
-  )
-    return false;
+  const written =
+    onPhone === undefined
+      ? writeSettingsNow({ [SETTING_FOLDER]: reference, [SETTING_FOLDER_NAME]: shown })
+      : writeSettingsNow({
+          [SETTING_FOLDER]: reference,
+          [SETTING_FOLDER_NAME]: shown,
+          [SETTING_FOLDER_ON_PHONE]: onPhone ? '1' : '0',
+        });
+  if (!written) return false;
   if (onPhone === undefined) settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
   settings.deleteSetting(SETTING_FOLDER_OFF);
   if (previous && previous !== reference) releaseFolderGrant(previous);
@@ -186,6 +195,11 @@ export function stopBackupFolder(): boolean {
   settings.deleteSetting(SETTING_FOLDER_ON_PHONE);
   if (folder) releaseFolderGrant(folder);
   return true;
+}
+
+/** Turn the device copy back on after a stop: the shared `Documents/Veloq` again, until a folder is picked. */
+export function startBackupFolder(): void {
+  settings.deleteSetting(SETTING_FOLDER_OFF);
 }
 
 /**

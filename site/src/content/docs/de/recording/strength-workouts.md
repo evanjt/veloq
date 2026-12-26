@@ -3,7 +3,7 @@ title: Krafttraining
 description: Eine Krafteinheit Satz für Satz aufzeichnen, zwischen den Sätzen pausieren, Stangen und Hantelscheiben einrichten und Trainings hinein- und herausbekommen.
 sidebar:
   order: 5
-translatedFrom: 518eb24e0dac4b3cc2e786155fdcbd90742a672e
+translatedFrom: 099bd9ace69dfd4ab3f051a6d2d3a36eae8e8f76
 claims:
   - says: Weight Training opens the strength recorder, which starts empty, from a plan, from a previous session or from a saved workout.
     proof: src/features/recording/components/StrengthStart.tsx
@@ -25,10 +25,16 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
   - says: On Android a Garmin watch running Veloq's data field follows the live workout, its presses move the workout on the phone, and the last one can be undone.
     proof: src/features/recording/lib/strengthWatch.ts
-  - says: A workout is finished with a name, a rating and an option to save it as a workout, and one line per exercise can be written into the activity's description.
+  - says: A stopped workout left on its review is saved when the watch starts the next one, and one with no set ticked is put aside instead.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs#start_live_strength_session_with
+  - says: A stopped workout saves itself a while after its stop, or once the watch's copy is stored, and one left running is stopped at the last thing done and saved later, never while its review is on screen.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/recording.rs#settle_due_lift
+  - says: A workout is finished with a name, and one line per exercise can be written into the activity's description.
     proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
-  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with, and offers to unpair a pair.
+  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with.
     proof: src/features/activity/components/LiftPairingControl.tsx#LiftPairingControl
+  - says: A paired lift's Where it is list says its sources are linked as one activity and unpairs it, or says why it cannot be unpaired.
+    proof: src/features/activity/components/ActivityPlaces.tsx#ActivityPlacesList
   - says: Pairing puts the phone's session, sets and sources onto the watch's recording, keeps the phone's file beside the watch's, and the phone's own row goes.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#pair_lift
   - says: The watch's sets are set aside when the phone's sets replace them, so parting gives them back.
@@ -78,13 +84,15 @@ Wenn du einen Satz beendest, zeigt sein Blatt die Zahl, die du geschafft hast, u
 
 {{gallery strength-focus rest}}
 
-Auf Android folgt eine Garmin-Uhr, auf der das Datenfeld von Veloq läuft, dem Training mit dir. Sie bekommt den Plan, wenn das Training startet, und nach jeder Änderung, die du auf dem Telefon machst, und ein Druck auf die Rundentaste der Uhr hakt den Satz auch hier ab. Ein kleines Uhrsymbol in der Kopfzeile sagt, ob die Uhr verbunden ist, noch auf den Plan wartet oder nicht mehr antwortet. **{{label strength.watch.undo}}** nimmt den letzten Druck von der Uhr zurück und bewegt die Uhr mit zurück. Ohne Uhr ändert sich nichts.
+Auf Android folgt eine Garmin-Uhr, auf der das Datenfeld von Veloq läuft, dem Training mit dir. Sie bekommt den Plan, wenn das Training startet, und nach jeder Änderung, die du auf dem Telefon machst, und ein Druck auf die Rundentaste der Uhr hakt den Satz auch hier ab. Ein kleines Uhrsymbol in der Kopfzeile sagt, ob die Uhr verbunden ist, noch auf den Plan wartet oder nicht mehr antwortet. **{{label strength.watch.undo}}** nimmt den letzten Druck von der Uhr zurück und bewegt die Uhr mit zurück. Ohne Uhr ändert sich nichts. Ein Satz, den die Uhr verspätet schickt, zählt trotzdem: Er landet im Training, auch nachdem du es auf dem Telefon gestoppt oder beendet hast, und ein hier verworfenes Training bleibt {{fact recording.watchKeepDays}} Tage unsichtbar aufbewahrt, falls die Uhr noch Sätze schickt.
+
+Das nächste Training schon auf der Uhr gestartet, während das letzte noch auf seinem Abschlussbildschirm stand? Kein Problem. Veloq speichert das gestoppte Training unter seinem üblichen Namen, mit jedem abgehakten Satz, und das neue läuft weiter. Ein gestopptes Training ohne abgehakten Satz wird beiseitegelegt statt gespeichert.
 
 Um die Uhr auch bei gesperrtem Telefon weiter zu hören, braucht Android für Veloq die Berechtigung für Geräte in der Nähe. Sagst du Nein, folgt die Uhr trotzdem, solange Veloq auf dem Bildschirm ist.
 
 Die Pause ist aus, bis du sie einschaltest. Wähle einen Standard unter **{{label recording.settings}}** oder lege sie für eine einzelne Übung fest. Wenn eine Pause endet, bekommst du eine Benachrichtigung mit dem nächsten Satz, auf Android und iPhone, sodass du den Bildschirm verlassen kannst. Auf Android kann eine Benachrichtigung verspätet eintreffen, weil Veloq keine exakten Alarme anfordert.
 
-Wenn du vergisst, abzuschließen, fragt Veloq nach {{fact recording.forgottenHours}} Stunden, in denen nichts abgehakt wurde, ob das Training ab dem Zeitpunkt beendet werden soll, an dem du zuletzt etwas getan hast. Jede Änderung wird gespeichert, während du sie machst, das Schließen der App verliert also nichts.
+Speichern vergessen? Veloq kümmert sich darum. Ein gestopptes Training speichert sich {{fact recording.forgottenHours}} Stunden später selbst, oder sobald die eigene Kopie deiner Uhr ankommt. Eines, das weiterläuft und {{fact recording.forgottenHours}} Stunden lang nichts abgehakt bekommt, wird bei deiner letzten Aktion gestoppt und speichert sich {{fact recording.assumedSaveHours}} Stunden danach. Solange die Übersicht auf dem Bildschirm ist, speichert sich nichts selbst, ein dort eingegebener Name wird übernommen, und ist die App geschlossen, passiert alles beim nächsten Öffnen. Jede Änderung wird gespeichert, während du sie machst, das Schließen der App verliert also nichts.
 
 ## Stangen und Hantelscheiben
 
@@ -100,7 +108,7 @@ Ein Krafttraining kann gleichzeitig auf diesem Telefon und auf einer Uhr aufgeze
 
 Wenn die beiden mindestens zur Hälfte der kürzeren gleichzeitig laufen, macht Veloq daraus ein Training, wie [welcher Wert gewinnt](../../sources/advanced/which-figure-wins/) beschreibt. Tun sie das nicht, koppelst du sie selbst. Öffne das Krafttraining auf diesem Telefon, wähle **{{label strength.pairWithWatch}}** und such die Aufzeichnung dieses Tages aus. Die Sätze des Telefons ersetzen dann die Sätze der Uhr im gemeinsamen Training, und die Datei des Telefons wird neben der der Uhr aufbewahrt.
 
-**{{label strength.unpair}}** auf derselben Seite gibt beide so zurück, wie sie waren: Das Krafttraining des Telefons wird wieder aus seiner eigenen Datei gespeichert, und die Sätze der Uhr kommen zurück.
+**{{label strength.unpair}}** in der Liste **{{label activity.places.title}}** des Krafttrainings gibt beide so zurück, wie sie waren: Das Krafttraining des Telefons wird wieder aus seiner eigenen Datei gespeichert, und die Sätze der Uhr kommen zurück.
 
 Eine Kopplung von Hand bleibt über spätere Synchronisierungen gekoppelt, und eine Trennung bleibt getrennt. Veloq koppelt eine getrennte Aufzeichnung nicht von selbst wieder.
 
@@ -108,7 +116,7 @@ Das Krafttraining des Telefons wird wie jede Aufzeichnung an intervals.icu gesen
 
 ## Abschließen
 
-Beim Abschließen siehst du die Dauer, die Sätze, das Gesamtvolumen und die durchschnittliche Herzfrequenz, falls es eine gibt. Gib der Einheit einen Namen und eine Bewertung und wähle **{{label strength.recorder.saveAsWorkout}}**, wenn du wieder von ihr aus starten willst.
+Beim Abschließen siehst du die Dauer, die Sätze, das Gesamtvolumen und die durchschnittliche Herzfrequenz, falls es eine gibt. Gib der Einheit einen Namen.
 
 Aufwärmsätze bleiben aus der gespeicherten Datei und der Zusammenfassung heraus. Lässt du **Krafttraining-Zusammenfassung** in den Aufzeichnungseinstellungen eingeschaltet, wird eine Zeile pro Übung in die Beschreibung der Aktivität auf intervals.icu geschrieben, danach deine eigenen Notizen.
 

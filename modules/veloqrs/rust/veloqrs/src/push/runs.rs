@@ -54,11 +54,10 @@ impl PushRunOutcome {
     }
 }
 
-/// How many runs are kept. Twenty is what the JavaScript task's ring holds,
-/// and a dashboard list longer than that is scrolled past rather than read.
+/// How many runs are kept.
 /// The newest posted entry of each ride is kept beyond this while the ride is
 /// news, since the next run for the ride is compared with it.
-pub(crate) const KEPT: i64 = 20;
+pub(crate) const KEPT: i64 = 200;
 
 /// One run of `activity_push_json`, as the dashboard shows it.
 #[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]

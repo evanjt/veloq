@@ -137,6 +137,7 @@ pub struct RoutePerformance {
     /// its sport and direction: first only for a strict record, a tie for first
     /// showing second. `None` for an attempt that is not counted (partial,
     /// untimed, outside the band) and for one with no other outing to place against.
+    /// Unit: index.
     pub rank: Option<u32>,
     /// Seconds behind the fastest counted attempt in its sport and direction, 0
     /// for that attempt. `None` for an attempt that is not counted.
@@ -245,6 +246,10 @@ pub struct SectionLap {
     /// section read, false everywhere else.
     #[serde(default)]
     pub is_record: bool,
+    /// `is_record`, and the record's outing started no more than the recent
+    /// record window before now. Never true when `is_record` is false.
+    #[serde(default)]
+    pub is_recent_record: bool,
     /// The lap's time was projected to a gate over ground the recording did
     /// not cover, far enough that it is an estimate. It is charted and ranked,
     /// and never the record while a lap timed on the ground stands.
@@ -491,6 +496,14 @@ pub struct CalendarSummary {
     pub years: Vec<CalendarYearSummary>,
     /// The forward record's outing, absent when no outing holds the record
     pub forward_pr: Option<CalendarDirectionBest>,
+    /// The forward record's outing started no more than the recent record window
+    /// before now. Never true when `forward_pr` is absent.
+    #[serde(default)]
+    pub forward_pr_is_recent: bool,
+    /// The reverse record's outing started no more than the recent record window
+    /// before now. Never true when `reverse_pr` is absent.
+    #[serde(default)]
+    pub reverse_pr_is_recent: bool,
     /// The reverse record's outing, absent when no outing holds the record
     pub reverse_pr: Option<CalendarDirectionBest>,
     /// Section distance in meters

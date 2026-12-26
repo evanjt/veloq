@@ -65,8 +65,8 @@ const CALLS_THAT_PASS = [
   "export const extra = (t: T) => t('kilnNotes.cooled', { degrees: 40, unused: 1 });",
   "export const options = (t: T) => t('kilnNotes.cooled', { degrees: 40, defaultValue: 'x' });",
   "export const spread = (t: T, o: object) => t('kilnNotes.cooled', { ...o });",
-  "export const built = (t: T, k: string) => t(`kilnNotes.${k}`, { temperature: 40 });",
-  "export const dynamic = (t: T, k: string) => t(k, { temperature: 40 });",
+  'export const built = (t: T, k: string) => t(`kilnNotes.${k}`, { temperature: 40 });',
+  'export const dynamic = (t: T, k: string) => t(k, { temperature: 40 });',
 ].join('\n');
 
 describe('a t() call names the placeholders its en-GB string holds', () => {

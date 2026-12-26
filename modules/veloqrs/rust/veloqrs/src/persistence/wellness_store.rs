@@ -305,10 +305,9 @@ pub(crate) fn clear_uncovered(
                  WHERE source = ?1 AND date BETWEEN ?2 AND ?3 AND {column} IS NOT NULL"
             ))?;
             let dates: Vec<String> = held
-                .query_map(
-                    params![source.as_str(), coverage.from, coverage.to],
-                    |r| r.get(0),
-                )?
+                .query_map(params![source.as_str(), coverage.from, coverage.to], |r| {
+                    r.get(0)
+                })?
                 .collect::<SqlResult<_>>()?;
             for date in dates.into_iter().filter(|d| !kept.contains(d.as_str())) {
                 conn.execute(

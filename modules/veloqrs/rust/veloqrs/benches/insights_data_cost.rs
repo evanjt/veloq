@@ -41,8 +41,6 @@ const RANKED_LIMIT: u32 = 50;
 /// History points a card carries, as `insightsParams.ts` asks for them. The
 /// bench measures what ships, so it asks for the same tail the screen does.
 const HISTORY_LIMIT: u32 = 20;
-/// Efficiency candidates taken from each sport's ranked list.
-const EFFICIENCY_PER_SPORT: u32 = 5;
 /// The trailing window the HRV verdict is read over, as `insightsParams.ts` asks.
 const HRV_WINDOW_DAYS: u32 = 7;
 /// The trailing window the section-change list covers.
@@ -108,10 +106,6 @@ fn params(now: i64) -> veloqrs::FfiInsightsParams {
         ranked_limit: RANKED_LIMIT,
         history_limit: HISTORY_LIMIT,
         active_window_days: ACTIVE_WINDOW_DAYS,
-        efficiency_per_sport: EFFICIENCY_PER_SPORT,
-        efficiency_limit: 2,
-        efficiency_min_efforts: 3,
-        efficiency_min_hr_change_bpm: 1,
         strength_month: veloqrs::FfiTimestampRange {
             start_ts: (now - 28 * day) as f64,
             end_ts: now as f64,
@@ -124,14 +118,6 @@ fn params(now: i64) -> veloqrs::FfiInsightsParams {
             .collect(),
         wellness_oldest: iso_days_before(now, 30),
         wellness_newest: iso_days_before(now, 0),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 3,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     }
 }
 

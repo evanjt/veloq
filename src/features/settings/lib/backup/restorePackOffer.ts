@@ -32,6 +32,7 @@ import {
   type StagedFiles,
 } from './packRestore';
 import { restoreRefusal } from './restoreRefusal';
+import { isMissingObject } from '../autobackup/backends/errors';
 import type { BackupBackend } from '../autobackup/backends/types';
 import { toHex } from '@/shared/format/hex';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
@@ -44,7 +45,9 @@ export interface PackOfferEngine extends PackRestoreEngine {
 }
 
 type PackCarrier = Pick<BackupBackend, 'id' | 'listObjects' | 'fetchObject'>;
-type RecordCarrier = PackCarrier & Pick<BackupBackend, 'download'>;
+type RecordCarrier = PackCarrier &
+  Pick<BackupBackend, 'download'> &
+  Partial<Pick<BackupBackend, 'listBackups'>>;
 
 const deviceOpener: PlatformKeyOpener = {
   open: (keyId, openers) => deviceKey.openSealedBackup(keyId, openers),
@@ -406,6 +409,8 @@ export async function resumeOwedPackOffer<C extends RecordCarrier = RecordCarrie
   /** A local uri the record is downloaded to. */
   restoreCopy: (name: string) => Promise<string>;
   remove?: (uri: string) => Promise<void>;
+  /** Set once the entry was repointed to another record, so a second miss ends the resume. */
+  repointed?: boolean;
 }): Promise<ResumedPackOffer | null> {
   const { engine, carriers, files, owed = deviceOwedLedger } = args;
   const waiting = owed.read();
@@ -461,6 +466,16 @@ export async function resumeOwedPackOffer<C extends RecordCarrier = RecordCarrie
     }
     return { kind: 'summary', summary };
   } catch (error) {
+    if (isMissingObject(error) && !args.repointed) {
+      const next = await newestRecordOfKey(args, carrier, waiting);
+      if (next) {
+        owed.write({ ...waiting, entryId: next });
+        return resumeOwedPackOffer({ ...args, repointed: true });
+      }
+      // A held entry stays so Let them go is still offered. Any other has nothing left to wait on.
+      if (!waiting.held) owed.write(null);
+      return null;
+    }
     // Marked, so the card and the row ask for the key and no sync downloads the record again.
     if (restoreRefusal(error) === 'recoveryKeyNeeded') {
       await backupKey.holdsRecoveryKey(waiting.keyId ?? '');
@@ -471,4 +486,40 @@ export async function resumeOwedPackOffer<C extends RecordCarrier = RecordCarrie
   } finally {
     await args.remove?.(uri).catch(() => {});
   }
+}
+
+/**
+ * The newest record at the carrier, other than the one gone, under the key id the entry waits on.
+ * Null when the carrier lists none, cannot be read, or holds no such record.
+ */
+async function newestRecordOfKey(
+  args: {
+    engine: PackOfferEngine;
+    restoreCopy: (name: string) => Promise<string>;
+    remove?: (uri: string) => Promise<void>;
+  },
+  carrier: RecordCarrier,
+  waiting: { entryId: string; keyId?: string }
+): Promise<string | null> {
+  let listed: Awaited<ReturnType<BackupBackend['listBackups']>>;
+  try {
+    listed = (await carrier.listBackups?.()) ?? [];
+  } catch {
+    // empty-on-error: an unreadable listing leaves the entry for the next try.
+    return null;
+  }
+  for (const entry of listed) {
+    if (entry.id === waiting.entryId) continue;
+    const uri = await args.restoreCopy(`pack-owed-${Date.now()}`);
+    try {
+      await carrier.download(entry.id, uri);
+      const keyId = await args.engine.sealedKeyId(plainPath(uri));
+      if (!waiting.keyId || (keyId && toHex(keyId) === waiting.keyId)) return entry.id;
+    } catch {
+      // A record that cannot be read is not the one to work from.
+    } finally {
+      await args.remove?.(uri).catch(() => {});
+    }
+  }
+  return null;
 }

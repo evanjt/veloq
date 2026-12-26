@@ -122,10 +122,6 @@ fn test_insights_stale_pr_is_excluded_only_in_the_sport_of_the_recent_record() {
         include_sections: true,
         ranked_limit: 50,
         active_window_days: 90,
-        efficiency_per_sport: 5,
-        efficiency_min_hr_change_bpm: 1,
-        efficiency_limit: 2,
-        efficiency_min_efforts: 3,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -133,14 +129,6 @@ fn test_insights_stale_pr_is_excluded_only_in_the_sport_of_the_recent_record() {
         strength_weeks: Vec::new(),
         wellness_oldest: "2000-01-01".to_string(),
         wellness_newest: "2100-01-01".to_string(),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 5,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     };
     let pooled = fitness
         .get_insights_data(params.clone())
@@ -278,10 +266,6 @@ fn test_sections_list_recent_record_filter_matches_the_insights_records() {
         include_sections: true,
         ranked_limit: 50,
         active_window_days: 90,
-        efficiency_per_sport: 5,
-        efficiency_min_hr_change_bpm: 1,
-        efficiency_limit: 2,
-        efficiency_min_efforts: 3,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -289,14 +273,6 @@ fn test_sections_list_recent_record_filter_matches_the_insights_records() {
         strength_weeks: Vec::new(),
         wellness_oldest: "2000-01-01".to_string(),
         wellness_newest: "2100-01-01".to_string(),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 5,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     };
     let insight: Vec<String> = crate::with_persistent_engine(|e| e.insights_data(&params))
         .expect("engine")

@@ -39,6 +39,19 @@ function aDetourStillFinishesAndBlanksTheGapWhileOff(logger as Logger) as Boolea
 }
 
 (:test)
+function aReJoinThatSkipsATenthOfTheLineIsNotTakenBack(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowShortcut);
+    // Past the end gate, 345 s, and still off the line: no finish is shown.
+    Test.assertEqual((run.screenAt(360) as Dictionary)["k"], "off");
+    // Let go REJOIN_S after it left the line, at 122 s.
+    Test.assert(run.screenAt(430) == null);
+    run.play(-1);
+    run.check();
+    Test.assertEqual(run.finished(), -1.0);
+    return true;
+}
+
+(:test)
 function aTrackBesideTheLineStartsNothing(logger as Logger) as Boolean {
     var run = new FollowRun(Rez.JsonData.FollowAside);
     Test.assert(run.screenAt(150) == null);
@@ -151,9 +164,56 @@ function aSectionWithNoLineOrNoTimeIsNotFollowed(logger as Logger) as Boolean {
             "d" => [[0, 10, 10, 0]] },
         "not a section"
     ]);
-    Test.assertEqual(follow.followings.size(), 0);
+    Test.assertEqual(follow.lines.size(), 0);
     follow.fix(0.0, 46.5d, 6.5d);
     follow.fix(1.0, 46.50001d, 6.50001d);
     Test.assert(follow.screen(1.0) == null);
+    return true;
+}
+
+(:test)
+function aLongSectionWestAndSouthKeepsItsLengthAndItsClockInBothDirections(logger as Logger) as Boolean {
+    // 64 points 600 m apart, 37.8 km, past what a 0.1 m step holds, with 150 s between points.
+    var points = [];
+    var forward = [0, 5000.0, 4900.0];
+    var back = [1, 5100.0, 5000.0];
+    for (var i = 0; i < 64; i++) {
+        points.add(-600 * i);
+        points.add(-(i % 3));
+        forward.add(150 * i);
+        back.add(150 * i);
+    }
+    var follow = new Follow([{ "id" => "s-long", "name" => "Long road", "o" => [46.5, 6.5], "p" => points,
+        "h" => [-1.0, 0.0, -0.7071, -0.7071], "d" => [forward, back] }]);
+    var line = follow.lines[0];
+    Test.assert(about(line.length, 37800.0, 4.0));
+    Test.assert(about(line.x(63), -37800.0, 1.0));
+    Test.assert(about(line.heading(3), -0.7071, 0.0001));
+    Test.assert(about(line.time(false, 1), 5000.0, 0.1));
+    Test.assert(about(line.time(true, 4), 5000.0, 0.1));
+    var there = new Following(line, false);
+    var home = new Following(line, true);
+    Test.assert(about(there.bestAt(18900.0), 4725.0, 1.0));
+    Test.assert(about(there.bestAt(0.0), 0.0, 1.0));
+    Test.assert(about(there.bestAt(1000000.0), 9450.0, 1.0));
+    // The reverse pass meets the points in its own order, with its own seconds.
+    Test.assert(about(home.x(0), -37800.0, 1.0));
+    Test.assert(about(home.bestAt(18900.0), 4725.0, 1.0));
+    Test.assert(about(home.bestAt(37800.0), 9450.0, 1.0));
+    return true;
+}
+
+(:test)
+function aSectionTimedOnlyOneWayHoldsOnlyThatDirection(logger as Logger) as Boolean {
+    var follow = new Follow([{ "id" => "s-back", "name" => "Hill", "o" => [46.5, 6.5],
+        "p" => [0, 0, 100, 0, 200, 0], "h" => [1.0, 0.0, 1.0, 0.0], "d" => [[1, 60.0, 64.5, 0, 30.5, 60]] }]);
+    var line = follow.lines[0];
+    Test.assert(line.record(false) < 0);
+    Test.assert(line.record(true) >= 0);
+    var back = new Following(line, true);
+    Test.assert(about(back.best, 60.0, 0.1));
+    Test.assert(about(back.last, 64.5, 0.1));
+    // Half a second is held, not rounded to a whole one.
+    Test.assert(about(back.bestAt(100.0), 30.5, 0.2));
     return true;
 }

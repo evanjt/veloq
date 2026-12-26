@@ -414,6 +414,15 @@ fn handset(engine: &PersistentEngine) {
     engine
         .db
         .execute(
+            "INSERT INTO strength_watch_press
+                 (session_id, src, seq, at, meaning, message, outcome, received_at)
+             VALUES ('lift', 'w1', 1, 1800000040, 'end', '{}', 'applied', 1800000041)",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
             "INSERT INTO lift_pairs (recording_id, parted_at) VALUES ('lift', 1)",
             [],
         )
@@ -689,14 +698,22 @@ const ALLOWED: &[Allowed] = &[
     ("evidence_clusters", ROWS, DETECTED_HERE),
     ("job_runs", "finished_at", DETECTED_HERE),
     ("job_runs", "handled", DETECTED_HERE),
+    ("job_runs", "arrived", DETECTED_HERE),
     ("job_runs", ROWS, IMPORTED_HERE),
     ("job_run_log", ROWS, RAN_HERE),
     ("job_run_log", "added", RAN_HERE),
+    ("job_run_log", "arrived", RAN_HERE),
+    ("job_run_items", ROWS, RAN_HERE),
     ("job_run_log", "finished_at", RAN_HERE),
     ("job_run_log", "started_at", RAN_HERE),
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
     ("strength_watch_link", ROWS, HANDSET),
+    (
+        "strength_watch_press",
+        ROWS,
+        "a press of a lift the library holds no session for stays behind",
+    ),
     ("link_wakes", ROWS, HANDSET),
 ];
 
@@ -835,6 +852,7 @@ fn round_trip(replayed: &[Upstream]) {
     let mut report = Vec::new();
     let mut found = BTreeSet::new();
     let mut gone_with_the_rides = 0;
+    let mut census_read_again = 0;
     for difference in row_differences(&source, &restored, &|_| true) {
         // The upstream rows the read named are checked above; the shown day of a
         // date only one of them gave goes with it, whole when nothing else
@@ -858,6 +876,18 @@ fn round_trip(replayed: &[Upstream]) {
         {
             continue;
         }
+        // When this device last read the athlete's whole intervals.icu list,
+        // which the sync after the restore reads again; every other setting
+        // value is held.
+        if difference.difference.table == "settings"
+            && difference.difference.column == "value"
+            && difference
+                .line
+                .contains(super::activity::CENSUS_CHECKED_AT_PREFIX)
+        {
+            census_read_again += 1;
+            continue;
+        }
         if difference
             .held
             .iter()
@@ -872,6 +902,10 @@ fn round_trip(replayed: &[Upstream]) {
     assert!(
         gone_with_the_rides > 0,
         "no row went with the rides intervals.icu does not hold"
+    );
+    assert_eq!(
+        census_read_again, 1,
+        "the sync after the restore did not read the whole list again"
     );
     let allowed: BTreeSet<Difference> = ALLOWED
         .iter()

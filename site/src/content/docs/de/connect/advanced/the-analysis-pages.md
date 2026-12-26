@@ -3,7 +3,7 @@ title: Die Analyseseiten
 description: Was Umfang, Kurven, Zonen, Zeiträume und Erkunden auf einem Computer berechnen, und die Grenzen und Regeln hinter jedem Wert.
 sidebar:
   order: 1
-translatedFrom: 2df6e892d8d75c6ddcad304b49efcc08bceaea23
+translatedFrom: 5bfd95b778851f01aa1c52a9bc0b9dd51dd30d2c
 claims:
   - says: The Analysis group lists Fitness, Volume, Curves, Zones, Periods, Explore and Insights.
     proof: web/connect/pages.ts#NAV
@@ -54,6 +54,8 @@ Ein Diagramm fasst bis zu {{fact link.curveWindows}} Fenster, jedes ein Zeitraum
 ## Zeiträume
 
 Zwei Zeiträume nebeneinander, **{{label connectPage.periods.a}}** und **{{label connectPage.periods.b}}**, mit der Summe jedes Werts und der Veränderung dazwischen. **{{label connectPage.periods.swap}}** vertauscht sie.
+
+Die Felder für Zeit in Zonen und Kurven lesen eine Sportart, die darüber gewählt und in der Adresse gehalten wird. Die Seite beginnt mit der Sportart mit der meisten Zeit in beiden Zeiträumen. Radfahren wird nach Leistung gelesen. Laufen und Schwimmen werden für die Zonen nach Herzfrequenz und für die Kurve nach Pace gelesen.
 
 Eine Markierung wird nur gezeichnet, wenn die Veränderung eine Totzone überschreitet, die zum jeweiligen Wert gehört: Fitness und Ermüdung müssen sich um mehr als einen Punkt bewegen und die Form um doppelt so viel, denn die Form ist die Differenz der beiden. Die Prozentangabe ist die Veränderung im Verhältnis zur früheren Summe, auf eine ganze Zahl gerundet, und sie entfällt, wenn die frühere Summe null ist.
 

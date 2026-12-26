@@ -119,7 +119,15 @@ describe('the writes', () => {
 });
 
 describe('liveVersionOf', () => {
-  const version = (n: number) => ({ version: n, createdAt: '', milestone: false, pinned: false });
+  const version = (n: number) => ({
+    version: n,
+    createdAt: '',
+    milestone: false,
+    pinned: false,
+    lengthMetres: null,
+    eventId: null,
+    eventKind: null,
+  });
 
   it('is the pinned version when there is one', () => {
     expect(liveVersionOf({ geometryVersions: [version(1), version(4)], pinnedVersion: 1 })).toBe(1);

@@ -1413,15 +1413,30 @@ describe('detectionPreview', () => {
     const RETIRED_MAP = {
       retired: [
         {
-          section: { sectionId: 'old-1', kind: 'dissolved', name: 'Old Lake Loop' },
+          section: {
+            sectionId: 'old-1',
+            kind: 'dissolved',
+            name: 'Old Lake Loop',
+            at: '2026-03-04 09:30:00',
+          },
           encodedPolyline: line(46.95, 7.44),
         },
         {
-          section: { sectionId: 'old-2', kind: 'dissolved', name: 'Old Hill' },
+          section: {
+            sectionId: 'old-2',
+            kind: 'dissolved',
+            name: 'Old Hill',
+            at: '2026-03-04 09:30:00',
+          },
           encodedPolyline: line(46.96, 7.45),
         },
         {
-          section: { sectionId: 'old-far', kind: 'dissolved', name: 'Old Far' },
+          section: {
+            sectionId: 'old-far',
+            kind: 'dissolved',
+            name: 'Old Far',
+            at: '2026-03-04 09:30:00',
+          },
           encodedPolyline: line(47.5, 8.7),
         },
       ],
@@ -1594,7 +1609,14 @@ describe('detectionPreview', () => {
         ...RETIRED_MAP,
         retired: [
           ...RETIRED_MAP.retired,
-          { section: { sectionId: 'old-bare', kind: 'dissolved', name: 'Old Bare' } },
+          {
+            section: {
+              sectionId: 'old-bare',
+              kind: 'dissolved',
+              name: 'Old Bare',
+              at: '2026-03-04 09:30:00',
+            },
+          },
         ],
       });
       mockEnv.params = { layer: 'retired' };

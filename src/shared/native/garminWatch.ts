@@ -110,12 +110,7 @@ export function startWatchLink(appId: string, lift?: { session: number }): Watch
     // The service's first notification opens the lift and can finish it, so a miss of the full
     // one leaves nothing that cannot be ended from the shade.
     const started = lift
-      ? module.start(
-          appId,
-          title,
-          lift.session,
-          i18n.t('recording.controls.finish', 'Finish')
-        )
+      ? module.start(appId, title, lift.session, i18n.t('recording.controls.finish', 'Finish'))
       : module.start(appId, title);
     return { state: asState(started?.state), heldLocked: started?.heldLocked === true };
   } catch (e) {
@@ -161,6 +156,52 @@ export async function sendToWatch(message: WatchMessage): Promise<WatchSendResul
       : 'failed';
   } catch (e) {
     log.warn('watch send failed:', e);
+    return 'failed';
+  }
+}
+
+/** A sync send's result: `tooLarge` when the link refused a batch over its limit. */
+export type WatchSyncSendResult = WatchSendResult | 'tooLarge';
+
+const SYNC_SEND_RESULTS: readonly WatchSyncSendResult[] = [...SEND_RESULTS, 'tooLarge'];
+
+/**
+ * Hold the link to the data field `appId` for a section sync, with no foreground service. A
+ * JavaScript reload does not release it: `releaseWatchSync` does.
+ */
+export function holdWatchSync(appId: string): WatchState {
+  const module = veloqWatch();
+  if (!module) return 'unavailable';
+  try {
+    return asState(module.holdSync(appId));
+  } catch (e) {
+    log.warn('watch sync hold failed:', e);
+    return 'unavailable';
+  }
+}
+
+/** Release the section sync's hold. The link closes once no hold is left. */
+export function releaseWatchSync(): void {
+  const module = veloqWatch();
+  if (!module) return;
+  try {
+    module.releaseSync();
+  } catch (e) {
+    log.warn('watch sync release failed:', e);
+  }
+}
+
+/** Send one section batch, behind every lift message and never while a lift holds the link. */
+export async function sendSyncToWatch(message: WatchMessage): Promise<WatchSyncSendResult> {
+  const module = veloqWatch();
+  if (!module) return 'unavailable';
+  try {
+    const result = await module.sendSync(message);
+    return SYNC_SEND_RESULTS.includes(result as WatchSyncSendResult)
+      ? (result as WatchSyncSendResult)
+      : 'failed';
+  } catch (e) {
+    log.warn('watch sync send failed:', e);
     return 'failed';
   }
 }

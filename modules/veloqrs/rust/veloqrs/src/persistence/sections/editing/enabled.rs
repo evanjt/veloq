@@ -46,6 +46,12 @@ impl PersistentEngine {
             } else {
                 self.try_record_section_intent(id, "disabled")?;
             }
+            let kind = if enabled {
+                super::super::history::KIND_SHOWN
+            } else {
+                super::super::history::KIND_HIDDEN
+            };
+            self.record_edit_event(id, kind, serde_json::json!({}), None)?;
         }
         Ok(())
     }

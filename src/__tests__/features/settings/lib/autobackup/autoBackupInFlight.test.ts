@@ -81,6 +81,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         engineInstall: () => 1,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         setSettings: (pairs: { key: string; value: string }[]) =>
@@ -100,6 +101,7 @@ jest.mock('@/shared/native/engine', () =>
       isEngineReady: () => true,
       getEngine: () => ({
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         deleteSetting: (key: string) => mockSettings.delete(key),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         setSettings: (pairs: { key: string; value: string }[]) =>
@@ -111,6 +113,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         setSettings: (pairs: { key: string; value: string }[]) =>
           pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),
@@ -130,6 +133,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         ...mockStagesNothing,
         getSetting: (key: string) => mockSettings.get(key),
+        ...require('@/__tests__/__shared__/destinationLedger').destinationLedgerOver(mockSettings),
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
         setSettings: (pairs: { key: string; value: string }[]) =>
           pairs.forEach((pair) => mockSettings.set(pair.key, pair.value)),

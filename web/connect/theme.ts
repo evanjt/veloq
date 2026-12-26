@@ -11,6 +11,7 @@ export {
   darkColors,
   mixColour,
   sportFamilyColours,
+  trophyMetal,
   zoneColorsDark,
   zoneColorsLight,
 } from '@/theme/colors';

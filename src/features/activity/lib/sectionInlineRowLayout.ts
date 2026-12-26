@@ -33,27 +33,33 @@ export const PACE_TYPE = typography.bodyCompactBold;
 
 /** The pace line over the distance and traversals line, which the plot sits beside. */
 const DIRECTION_TEXT_HEIGHT = PACE_TYPE.lineHeight + typography.caption.lineHeight;
+/** The change headline's height, one caption line under the plot. */
+export const SECTION_CHANGE_LINE_HEIGHT = typography.caption.lineHeight;
 /** The hairline above a second direction's line. */
 const DIRECTION_DIVIDER = stroke.hairline;
 
 /**
  * A section row's height, in dp, at the default layout: the name line, then one
- * line per direction. Text lines grow with the text size up to the dense cap, and
+ * line per direction, then the change headline when the row has one. Text lines grow with the text size up to the dense cap, and
  * the plot, which is drawn at a fixed size, is never the taller part.
  */
 export function sectionRowHeight({
   directions,
   fontScale,
+  hasChange = false,
 }: {
   directions: number;
   fontScale: number;
+  /** Whether the row draws the headline of the change it took part in under its plot. */
+  hasChange?: boolean;
 }): number {
   const scale = Math.min(Math.max(fontScale, 1), DENSE_TEXT_SCALE);
   const name = Math.ceil(SECTION_NAME_LINE_HEIGHT * scale);
   const line = Math.max(Math.ceil(DIRECTION_TEXT_HEIGHT * scale), SECTION_PLOT_HEIGHT);
   const count = Math.max(directions, 1);
   const dividers = (count - 1) * (spacing.xs + DIRECTION_DIVIDER);
-  return 2 * SECTION_ROW_PADDING + name + count * line + dividers;
+  const change = hasChange ? Math.ceil(SECTION_CHANGE_LINE_HEIGHT * scale) + spacing.xxs : 0;
+  return 2 * SECTION_ROW_PADDING + name + count * line + dividers + change;
 }
 
 /** The longest pace the headline holds unshrunk, such as "10:30 /100yd" at its narrow glyphs. */

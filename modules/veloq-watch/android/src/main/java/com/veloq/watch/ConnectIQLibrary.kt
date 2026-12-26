@@ -57,7 +57,7 @@ internal class ConnectIQLibrary(application: Context) : GarminLibrary {
   override fun connectedDevices(): List<WatchDevice> = watches(sdk.connectedDevices)
 
   override fun onDeviceEvents(device: WatchDevice, changed: (connected: Boolean) -> Unit) {
-    sdk.registerForDeviceEvents(device(device)) { _, status -> changed(status == ConnectIQ.IQDeviceStatus.CONNECTED) }
+    sdk.registerForDeviceEvents(device(device)) { _, status -> changed(status == IQDevice.IQDeviceStatus.CONNECTED) }
   }
 
   override fun onAppEvents(device: WatchDevice, appId: String, heard: (List<Any?>?, String) -> Unit) {

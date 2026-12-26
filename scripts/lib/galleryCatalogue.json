@@ -184,7 +184,8 @@
   ],
   "gold-trophy": [
     "medium",
-    "small"
+    "small",
+    "still"
   ],
   "workout-step-bar": [
     "intervals",
@@ -274,6 +275,10 @@
   "data-table": [
     "three-columns",
     "long-header"
+  ],
+  "date-picker": [
+    "grid",
+    "stepped"
   ],
   "signal-status": [
     "micro-good",

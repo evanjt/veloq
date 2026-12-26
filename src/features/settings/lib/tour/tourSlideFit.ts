@@ -48,35 +48,59 @@ function tourPictureScale(naturalHeight: number, space: number): number {
  */
 const TOUR_PICTURE_FLOOR = 0.5;
 
+/** The share of the slide the title and body keep once they scroll. */
+const TOUR_TEXT_MIN_SHARE = 0.35;
+
 interface TourSlideLayout {
   pictureScale: number;
   scrolls: boolean;
   /** The height the scrolling title and body may take; undefined when they do not scroll. */
   textHeight: number | undefined;
+  /** True when the picture is cut to the space left and scrolls at its own size. */
+  pictureScrolls: boolean;
+  /** The height of the scrolling picture's frame; undefined when it does not scroll. */
+  pictureFrameHeight: number | undefined;
 }
 
 /**
  * How a slide fits its area: the picture shrinks to the space under the title
  * and body down to its floor, and once even that does not fit, the title and
- * body scroll above it. A header not yet laid out changes nothing, so the
- * first frame neither shrinks nor scrolls.
+ * body scroll above it. The text never drops below a share of the slide: a
+ * picture still too tall then scrolls at full size in the space left. A header
+ * not yet laid out changes nothing, so the first frame neither shrinks nor scrolls.
  */
 export function tourSlideLayout(
   slideHeight: number,
   headerHeight: number,
   pictureHeight: number
 ): TourSlideLayout {
-  if (headerHeight <= 0) return { pictureScale: 1, scrolls: false, textHeight: undefined };
+  const whole = {
+    pictureScale: 1,
+    scrolls: false,
+    textHeight: undefined,
+    pictureScrolls: false,
+    pictureFrameHeight: undefined,
+  };
+  if (headerHeight <= 0) return whole;
   const fit = tourPictureScale(pictureHeight, tourPictureSpace(slideHeight, headerHeight));
   const pictureScale = pictureHeight > 0 ? Math.max(TOUR_PICTURE_FLOOR, fit) : 1;
   const pictureDrawn = pictureHeight * pictureScale;
   const needed = TOUR_SLIDE_PADDING_TOP + headerHeight + TOUR_PICTURE_GAP + pictureDrawn;
-  if (needed <= slideHeight) return { pictureScale, scrolls: false, textHeight: undefined };
-  const textHeight = Math.max(
-    0,
-    slideHeight - TOUR_SLIDE_PADDING_TOP - TOUR_PICTURE_GAP - pictureDrawn
-  );
-  return { pictureScale, scrolls: true, textHeight };
+  if (needed <= slideHeight) return { ...whole, pictureScale };
+  const room = slideHeight - TOUR_SLIDE_PADDING_TOP - TOUR_PICTURE_GAP;
+  const minText = Math.min(headerHeight, slideHeight * TOUR_TEXT_MIN_SHARE);
+  const textHeight = Math.max(minText, room - pictureDrawn);
+  if (pictureDrawn <= room - textHeight) {
+    return { ...whole, pictureScale, scrolls: true, textHeight };
+  }
+  const textScrolls = textHeight < headerHeight;
+  return {
+    pictureScale: 1,
+    scrolls: textScrolls,
+    textHeight: textScrolls ? textHeight : undefined,
+    pictureScrolls: true,
+    pictureFrameHeight: Math.max(0, room - textHeight),
+  };
 }
 
 /** The least space between two of the tour's footer buttons. */

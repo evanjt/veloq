@@ -313,9 +313,9 @@ jobs:
           path: modules/veloqrs/build/rust/android
           key: ${{ steps.rust-android-cache.outputs.cache-primary-key }}
 
-      # The module's JVM tests cover the Kotlin push worker's decisions and
-      # run nowhere else. The Rust library is built above, so this compiles
-      # only the Kotlin.
+      # The modules' JVM tests cover their Kotlin decisions and the simulated
+      # watch, and run nowhere else. The Rust library is built above, so this
+      # compiles only the Kotlin.
       - name: Run Android JVM unit tests
         if: steps.apk-cache.outputs.cache-hit != 'true' && env.RELEASE_BUILD != 'true'
         env:
@@ -330,6 +330,7 @@ jobs:
             :veloq-focus:testDebugUnitTest \
             :veloq-watch:testDebugUnitTest \
             :veloq-app-lock:testDebugUnitTest \
+            :veloq-usb-watch:testDebugUnitTest \
             -PreactNativeArchitectures="$ABIS" \
             --build-cache --no-daemon
 

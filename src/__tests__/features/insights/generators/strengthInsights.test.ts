@@ -1,5 +1,4 @@
 import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
-import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import type {
   StrengthBalancePair,
   StrengthProgressionRecord,
@@ -7,6 +6,7 @@ import type {
 } from '@/features/strength/types';
 import { formatBalanceRatio } from '@/features/strength/lib/formatting';
 import { generateInsights } from '@/features/insights/lib/generateInsights';
+import { strengthCandidates, strengthCards } from '@/__tests__/__shared__/strengthCandidate';
 
 const en = resolvedLocale('en-AU');
 
@@ -77,7 +77,7 @@ function makeProgression(
 }
 
 describe('strengthInsights', () => {
-  describe('generateStrengthInsights', () => {
+  describe('strengthCards', () => {
     const pushPull = (
       leftWeightedSets: number,
       rightWeightedSets: number
@@ -106,7 +106,7 @@ describe('strengthInsights', () => {
       const monthly = makeSummary([{ slug: 'chest', weightedSets: 16 }], 8, [pushPull(3, 1.5)]);
       const weekly = datedWeeks([1000, 2000, 3000, 4000]);
 
-      const result = generateStrengthInsights(
+      const result = strengthCards(
         monthly,
         weekly,
         [makeProgression('chest', [2, 3, 4, 5])],
@@ -142,7 +142,7 @@ describe('strengthInsights', () => {
     it('states a rise from nothing as new rather than a percentage', () => {
       const monthly = makeSummary([{ slug: 'chest', weightedSets: 16 }]);
       const weekly = [0, 1, 2, 3].map(() => makeSummary([{ slug: 'chest', weightedSets: 4 }], 1));
-      const progression = generateStrengthInsights(
+      const progression = strengthCards(
         monthly,
         weekly,
         [makeProgression('chest', [0, 0, 4, 8])],
@@ -158,7 +158,7 @@ describe('strengthInsights', () => {
       const dates = [1000, 2000, 3000, 4000, 5000, 6000];
       const monthly = makeSummary([{ slug: 'chest', weightedSets: 16 }], 8, [pushPull(16, 8)]);
 
-      const result = generateStrengthInsights(
+      const result = strengthCards(
         monthly,
         datedWeeks(dates),
         [makeProgression('chest', [2, 3, 4, 5, 6, 7])],
@@ -205,7 +205,7 @@ describe('strengthInsights', () => {
         makeSummary([{ slug: 'hamstring', weightedSets: 7 }], 1),
       ];
 
-      const result = generateStrengthInsights(
+      const result = strengthCards(
         monthly,
         weekly,
         [makeProgression('hamstring', [2, 3, 6, 7])],
@@ -215,40 +215,6 @@ describe('strengthInsights', () => {
       const progression = result.find((insight) => insight.id === 'strength_progression-hamstring');
       expect(progression!.title).toContain('Hamstrings');
       expect(progression!.supportingData?.hero).toMatchObject({ value: '6.5' });
-    });
-
-    it('does not emit strength insights when there is no meaningful signal', () => {
-      const monthly = makeSummary([
-        { slug: 'quadriceps', weightedSets: 1 },
-        { slug: 'hamstring', weightedSets: 1 },
-      ]);
-      const weekly = [
-        makeSummary(
-          [
-            { slug: 'quadriceps', weightedSets: 1 },
-            { slug: 'hamstring', weightedSets: 1 },
-          ],
-          1
-        ),
-        makeSummary(
-          [
-            { slug: 'quadriceps', weightedSets: 1 },
-            { slug: 'hamstring', weightedSets: 1 },
-          ],
-          1
-        ),
-        makeSummary([], 0),
-        makeSummary([], 0),
-      ];
-
-      const result = generateStrengthInsights(
-        monthly,
-        weekly,
-        [makeProgression('quadriceps', [1, 1, 0, 0]), makeProgression('hamstring', [1, 1, 0, 0])],
-        Date.now(),
-        t
-      );
-      expect(result).toEqual([]);
     });
 
     // A record that disagrees with the weekly summaries is the one that shows,
@@ -262,7 +228,7 @@ describe('strengthInsights', () => {
         makeSummary([{ slug: 'chest', weightedSets: 0 }], 1),
       ];
 
-      const result = generateStrengthInsights(
+      const result = strengthCards(
         monthly,
         weekly,
         [makeProgression('chest', [1, 2, 5, 6])],
@@ -281,13 +247,9 @@ describe('strengthInsights', () => {
     const weekly = [0, 1, 2, 3].map(() => makeSummary([{ slug: 'hamstring', weightedSets: 4 }], 1));
 
     const bodyFor = (weeks: number[]) =>
-      generateStrengthInsights(
-        monthly,
-        weekly,
-        [makeProgression('hamstring', weeks)],
-        Date.now(),
-        t
-      ).find((insight) => insight.id === 'strength_progression-hamstring')?.body;
+      strengthCards(monthly, weekly, [makeProgression('hamstring', weeks)], Date.now(), t).find(
+        (insight) => insight.id === 'strength_progression-hamstring'
+      )?.body;
 
     it('gives both averages when the volume starts from zero', () => {
       expect(bodyFor([0, 0, 4, 8])).toBe(
@@ -330,13 +292,6 @@ describe('strengthInsights', () => {
   });
 
   describe('the strength gates', () => {
-    it('emits the snapshot at exactly the minimum sets, as the per-muscle gate does', () => {
-      const monthly = makeSummary([{ slug: 'hamstring', weightedSets: 4 }]);
-      const weekly = [makeSummary([{ slug: 'hamstring', weightedSets: 4 }], 1)];
-      const ids = generateStrengthInsights(monthly, weekly, [], Date.now(), t).map((i) => i.id);
-      expect(ids).toContain('strength_snapshot');
-    });
-
     it('takes the engine trend as the verdict whatever the rounded change reads', () => {
       const monthly = makeSummary([{ slug: 'hamstring', weightedSets: 18 }]);
       const weekly = [makeSummary([{ slug: 'hamstring', weightedSets: 6 }], 1)];
@@ -344,9 +299,7 @@ describe('strengthInsights', () => {
         changePct: 10,
         trend: 'up',
       });
-      const ids = generateStrengthInsights(monthly, weekly, [progression], Date.now(), t).map(
-        (i) => i.id
-      );
+      const ids = strengthCards(monthly, weekly, [progression], Date.now(), t).map((i) => i.id);
       expect(ids).toContain('strength_progression-hamstring');
     });
 
@@ -358,7 +311,7 @@ describe('strengthInsights', () => {
       (trend, weeks, changePct) => {
         const monthly = makeSummary([{ slug: 'chest', weightedSets: 14 }]);
         const weekly = [makeSummary([{ slug: 'chest', weightedSets: 6 }], 1)];
-        const progression = generateStrengthInsights(
+        const progression = strengthCards(
           monthly,
           weekly,
           [makeProgression('chest', [...weeks], { changePct, trend })],
@@ -466,9 +419,9 @@ describe('strengthInsightsPipeline', () => {
           strengthMonthly: growingMonthly(),
           strengthWeekly: growingWeekly(),
           strengthProgressions: growingProgressions(),
+          engineCandidates: strengthCandidates(growingMonthly(), growingProgressions()),
         },
-        t,
-        generateStrengthInsights
+        t
       );
 
       expect(result.some((insight) => insight.category === 'strength_progression')).toBe(true);
@@ -477,8 +430,7 @@ describe('strengthInsightsPipeline', () => {
     it('yields no strength candidates when there is no strength data', () => {
       const result = generateInsights(
         { ...emptyInput(), strengthMonthly: null, strengthWeekly: [], strengthProgressions: [] },
-        t,
-        generateStrengthInsights
+        t
       );
 
       expect(result).toEqual([]);

@@ -16,6 +16,8 @@ import { useSyncExternalStore } from 'react';
 import { AccessibilityInfo, Animated } from 'react-native';
 import { ReducedMotionConfig, ReduceMotion } from 'react-native-reanimated';
 
+import { motionPresets } from '@/theme/motion';
+
 // Null until the first read answers.
 let setting: boolean | null = null;
 let following = false;
@@ -62,6 +64,22 @@ export function isReduceMotionOn(): boolean {
 /** Whether reduce motion is on, re-rendering when the athlete changes it. */
 export function useReduceMotion(): boolean {
   return useSyncExternalStore(subscribe, readEnabled, readEnabled);
+}
+
+const NO_LAYOUT_MOTION = {} as const;
+
+/**
+ * The entering and exiting props of a preset, or none with reduce motion on.
+ * Reanimated's Android layout animation inserts an entering view at opacity 0,
+ * and with the setting on its end can be lost against the insert, leaving the
+ * view invisible. So no view animates its arrival or leaving then. Every
+ * `entering` and `exiting` goes through here, and `scripts/lint-reduce-motion.mjs`
+ * refuses one set directly.
+ */
+export function useMotion<K extends keyof typeof motionPresets>(
+  name: K
+): (typeof motionPresets)[K] | typeof NO_LAYOUT_MOTION {
+  return useReduceMotion() ? NO_LAYOUT_MOTION : motionPresets[name];
 }
 
 /** The duration to animate over: none with reduce motion on. */

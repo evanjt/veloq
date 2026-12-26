@@ -694,10 +694,16 @@ pub(super) async fn sync_planned_activity_window(
     }
 
     let owner = source.account().to_string();
+    let run_key = crate::net::sync::SYNC_SERVICE.run_key();
     crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
-        let stored =
-            engine.store_synced_activity_bodies_counted(&owner, &bodies, &fetched, metrics)?;
-        crate::net::sync::SYNC_SERVICE.note_bodies_changed(stored.changed);
+        let stored = engine.store_synced_activity_bodies_in_run(
+            &owner,
+            &bodies,
+            &fetched,
+            metrics,
+            run_key.as_ref(),
+        )?;
+        crate::net::sync::SYNC_SERVICE.note_bodies_stored(&stored);
         let ambiguous = stored.ambiguous;
         if ambiguous > 0 {
             log::info!(

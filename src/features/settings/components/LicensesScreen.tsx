@@ -1,6 +1,7 @@
 import React, { useState } from 'react';
+import { useMotion } from '@/shared/ui/reduceMotion';
 import { View } from 'react-native';
-import Animated, { FadeIn } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { openExternal } from '@/shared/app/openExternal';
 import {
   CollapsibleSection,
@@ -85,6 +86,7 @@ interface LicenseEntryRowProps {
 function LicenseEntryRow({ entry, isDark, isLast, testID }: LicenseEntryRowProps) {
   const { t } = useTranslation();
   const [showLicense, setShowLicense] = useState(false);
+  const panelMotion = useMotion('panel');
   const themeColors = isDark ? darkColors : colors;
 
   const handlePress = () => {
@@ -134,11 +136,7 @@ function LicenseEntryRow({ entry, isDark, isLast, testID }: LicenseEntryRowProps
           {summary}
         </Row>
       ) : (
-        <Row
-          testID={testID ? `${testID}-row` : undefined}
-          inset="none"
-          accessory={repositoryLink}
-        >
+        <Row testID={testID ? `${testID}-row` : undefined} inset="none" accessory={repositoryLink}>
           {summary}
         </Row>
       )}
@@ -148,12 +146,9 @@ function LicenseEntryRow({ entry, isDark, isLast, testID }: LicenseEntryRowProps
         </Txt>
       ) : null}
       {showLicense && notice ? (
-        <Animated.View entering={FadeIn} style={styles.licenseTextContainer(isDark)}>
+        <Animated.View {...panelMotion} style={styles.licenseTextContainer(isDark)}>
           {notice.copyright.map((line) => (
-            <Txt
-              key={line}
-              style={[styles.licenseText, { color: themeColors.textPrimary }]}
-            >
+            <Txt key={line} style={[styles.licenseText, { color: themeColors.textPrimary }]}>
               {line}
             </Txt>
           ))}

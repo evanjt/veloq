@@ -9,10 +9,6 @@ use std::collections::{HashMap, HashSet};
 use rusqlite::Connection;
 use tracematch::Direction;
 
-/// A route record needs this many counted attempts. Two make a pair, and the
-/// faster of a pair is not a record the athlete would call one.
-pub(crate) const MIN_RECORD_ATTEMPTS: u32 = 3;
-
 /// One route group, as this computation needs it.
 pub(crate) struct GroupView<'a> {
     pub group_id: &'a str,
@@ -349,11 +345,12 @@ where
                 best.date as f64,
                 window.now,
                 window.recent_window_days,
-            ) && attempts >= MIN_RECORD_ATTEMPTS
-                && crate::persistence::records::is_personal_record(
-                    f64::from(best.moving_time),
-                    rival,
-                );
+            ) && crate::persistence::records::route_record_floor_met(
+                attempts,
+            ) && crate::persistence::records::is_personal_record(
+                f64::from(best.moving_time),
+                rival,
+            );
             let days_since_last = crate::calendar_days_between(newest.date, window.now);
             let efforts: Vec<crate::stats::trend::DatedTime> =
                 counted.iter().map(|m| m.dated()).collect();
@@ -600,7 +597,8 @@ where
                 (*second_best_moving_time != u32::MAX).then_some(*second_best_moving_time as f64),
             );
             let is_pr = crate::persistence::records::is_personal_record(moving_time as f64, rival);
-            let is_pr = is_pr && counted && *attempts >= MIN_RECORD_ATTEMPTS;
+            let is_pr =
+                is_pr && counted && crate::persistence::records::route_record_floor_met(*attempts);
             let is_recent_pr = crate::persistence::records::is_recent_when_record(
                 is_pr,
                 this_effort.date as f64,

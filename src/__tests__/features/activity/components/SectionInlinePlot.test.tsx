@@ -9,7 +9,7 @@ import {
 } from '@/features/activity/lib/groupSectionEncounters';
 import { DELIBERATE_HOLD_MS } from '@/shared/ui/holdDurations';
 import { colors, darkColors, sectionPaletteIndex, stroke, trophyMetal } from '@/theme';
-import type { SectionEncounter } from 'veloqrs';
+import type { ActivityLedgerChange, SectionEncounter } from 'veloqrs';
 import { GestureDetector } from 'react-native-gesture-handler';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { contrastRatio } from '@/__tests__/__shared__/contrast';
@@ -252,11 +252,50 @@ describe('sectionInlinePlot', () => {
         encounter({ sectionId: 'sec-63', direction: 'same', isPr: true }),
       ]);
 
-      expect(queryByTestId('section-inline-trophy-0-canvas')).toBeNull();
-      expect(getByTestId('section-inline-trophy-0-glyph')).toHaveStyle({
+      expect(queryByTestId('section-inline-trophy-0-canvas', { hidden: true })).toBeNull();
+      expect(getByTestId('section-inline-trophy-0-glyph', { hidden: true })).toHaveStyle({
         color: trophyMetal(false).top,
       });
     });
+
+    vaultIt(
+      'shines the PR trophy and speaks it as a new record when the engine says it is recent',
+      async () => {
+        const { getByTestId, queryByTestId } = await renderGroup([
+          encounter({ sectionId: 'sec-63', direction: 'same', isPr: true, isRecentPr: true }),
+        ]);
+
+        expect(queryByTestId('section-inline-trophy-0-canvas', { hidden: true })).toBeTruthy();
+        expect(
+          getByTestId('section-inline-trophy-0', { hidden: true }).props.accessibilityLabel
+        ).toBe('a11y.newPersonalRecord');
+      }
+    );
+
+    vaultIt(
+      'keeps the still trophy and its plain label for a PR the engine does not call recent',
+      async () => {
+        const { getByTestId, queryByTestId } = await renderGroup([
+          encounter({ sectionId: 'sec-63', direction: 'same', isPr: true, isRecentPr: false }),
+        ]);
+
+        expect(queryByTestId('section-inline-trophy-0-canvas', { hidden: true })).toBeNull();
+        expect(
+          getByTestId('section-inline-trophy-0', { hidden: true }).props.accessibilityLabel
+        ).toBe('a11y.personalRecord');
+      }
+    );
+
+    vaultIt.each([false, true])(
+      'draws no trophy for an under-coverage pass whether or not it is recent (recent: %s)',
+      async (isRecentPr) => {
+        const { queryByTestId } = await renderGroup([
+          encounter({ sectionId: 'sec-short', isComplete: false, isPr: true, isRecentPr }),
+        ]);
+
+        expect(queryByTestId('section-inline-trophy-0', { hidden: true })).toBeNull();
+      }
+    );
 
     it('labels an under-coverage pass without a trophy', async () => {
       const { getByTestId, queryByTestId } = await renderGroup([
@@ -516,6 +555,58 @@ describe('sectionScrubGesture', () => {
         .find((c) => c?.activateAfterLongPress === DELIBERATE_HOLD_MS);
       expect(scrub?.failOffsetXStart).toBeLessThan(0);
       expect(scrub?.failOffsetXEnd).toBeGreaterThan(0);
+    });
+  });
+
+  /**
+   * Scenario: this activity's pass changed a section, and the engine named the change on the
+   * section's row.
+   * Expected behaviour: the row draws the change's headline on its own line inside the card, a
+   * press on it opens that history entry, and a row with no change draws no line.
+   */
+  describe('the change the activity took part in', () => {
+    const change = {
+      eventId: 41,
+      sectionId: 'mont-d-orge',
+      sectionName: 'Mont d’Orge',
+      sectionType: 'auto',
+      at: '2026-09-12 08:15:00',
+      kind: 'recut',
+      relation: 'around',
+      available: true,
+      summary: { lengthBefore: 3000, lengthAfter: 1500, moved: 'end' },
+    } as unknown as ActivityLedgerChange;
+
+    it('draws the headline under the plot and opens the entry on a press', () => {
+      const [group] = groupSectionEncounters([encounter({ sectionId: 'mont-d-orge' })]);
+      const onOpenChange = jest.fn();
+      const screen = render(
+        <SectionInlinePlot
+          group={group}
+          activityId="act-1"
+          sportType="Ride"
+          index={0}
+          isHighlighted={false}
+          isDark={false}
+          isMetric
+          onPress={jest.fn()}
+          onSwipeableOpen={jest.fn()}
+          renderRightActions={() => null}
+          actionsFor={() => []}
+          swipeableRefs={{ current: new Map() }}
+          change={change}
+          onOpenChange={onOpenChange}
+        />
+      );
+      const line = screen.getByTestId('section-inline-change-0', { hidden: true });
+      expect(within(line).getByText(/\S/, { hidden: true })).toBeTruthy();
+      fireEvent.press(line);
+      expect(onOpenChange).toHaveBeenCalledWith(change);
+    });
+
+    it('draws no line for a section no change names', () => {
+      const screen = renderGroup([encounter({ sectionId: 'mont-d-orge' })]);
+      expect(screen.queryByTestId('section-inline-change-0', { hidden: true })).toBeNull();
     });
   });
 });

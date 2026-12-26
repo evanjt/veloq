@@ -16,6 +16,7 @@ import { MAP_SOURCE_CREDITS } from '@/features/maps/lib/mapSourceCredits';
 import { REGION_SETTLE_DEBOUNCE_MS } from '@/features/maps/lib/mapBudgets';
 import { TERRAIN_UNAVAILABLE_TEST_ID } from '@/features/maps/components/TerrainUnavailableNotice';
 import { decodeCoords } from 'veloqrs';
+import { initialiseI18n } from '@/i18n';
 import { mapTabFitInset } from '@/features/maps/lib/cameraPadding';
 import { popupMaxHeight } from '@/features/maps/lib/filterSheet';
 import type { ActivityBoundsItem } from '@/types';
@@ -74,7 +75,7 @@ jest.mock('@/features/maps/lib/mapSurfacePatch', () => {
 const mockFitBounds = jest.fn();
 
 /** The callbacks and the style the map surface was last rendered with, so a test can read them. */
-const mockSurface: { onMapReady?: () => void; mapStyle?: string } = {};
+const mockSurface: { onMapReady?: (() => void) | undefined; mapStyle?: string | undefined } = {};
 
 /** What the page answers a viewport query with, set by a test to the page's state then. */
 let mockViewportFeatures: MapFeatureHit[] = [];
@@ -654,9 +655,7 @@ describe('RegionalMapView', () => {
       });
       await postFromPage({ type: 'mapReady' });
       const sent = mockPatches.flatMap((patch) =>
-        patch.sources?.[CLUSTER_SOURCE_ID]
-          ? [JSON.stringify(patch.sources[CLUSTER_SOURCE_ID])]
-          : []
+        patch.sources?.[CLUSTER_SOURCE_ID] ? [JSON.stringify(patch.sources[CLUSTER_SOURCE_ID])] : []
       );
       await view.unmount();
       return sent;
@@ -915,11 +914,13 @@ describe('RegionalMapView', () => {
 
   describe('the cluster counts a screen reader hears', () => {
     let screenReader: jest.SpyInstance;
-    beforeEach(() => {
+    beforeEach(async () => {
+      // The spoken label is translated, so the count only reaches it once the locale is loaded.
+      await initialiseI18n();
       screenReader = jest.spyOn(AccessibilityInfo, 'isScreenReaderEnabled').mockResolvedValue(true);
     });
     afterEach(() => {
-      screenReader.mockRestore();
+      screenReader.mockResolvedValue(false);
       mockViewportFeatures = [];
     });
 

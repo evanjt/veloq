@@ -11,6 +11,8 @@ import {
   type FfiActivityHeldBack,
   type NotificationClaim,
   FfiLayoutBlock,
+  FfiSourceKind,
+  type FfiPlacesSummary,
 } from 'veloqrs';
 import { ActivityNotificationClaim } from '@/features/activity/components/ActivityNotificationClaim';
 import { activityRecord } from '@/__tests__/__shared__/activityRecord';
@@ -784,6 +786,7 @@ function renderSectionActivityChartsSection(props: {
   intervalsOutcome?: 'loaded' | 'empty' | 'pending';
   hrZones?: HrZoneBand[];
   transitionSettled?: boolean;
+  placesSummary?: FfiPlacesSummary;
 }) {
   return render(
     <ActivityChartsSection
@@ -794,6 +797,7 @@ function renderSectionActivityChartsSection(props: {
       intervalsData={props.intervalsData}
       intervalsOutcome={props.intervalsOutcome}
       hrZones={props.hrZones}
+      placesSummary={props.placesSummary}
       activityWellness={null}
       isDark={false}
       isMetric
@@ -1479,6 +1483,36 @@ describe('ActivityChartsSection.chartSections', () => {
     const at = sequence.map((id) => order.indexOf(id));
     expect(at).not.toContain(-1);
     expect([...at].sort((a, b) => a - b)).toEqual(at);
+  });
+
+  /**
+   * Scenario: the line saying where an activity came from was drawn at the foot of the tab only
+   * for an activity with no zones, and inside the zones card for one with zones, so an activity
+   * with zones showed it on no tab at all.
+   *
+   * Expected behaviour: the "Where it is" row is on the tab with zones and without, below the
+   * zones row when there is one, and reads the places the detail read names.
+   */
+  it.each([
+    ['without zones', undefined],
+    ['with zones', hrZonesActivityChartsSection],
+  ])('draws the Where it is row %s', async (_case, zones) => {
+    await renderSections({
+      streams: streamsActivityChartsSection,
+      ...(zones ? { hrZones: zones } : {}),
+      placesSummary: { heldAt: [FfiSourceKind.Intervals] },
+    });
+
+    const order = idsInTab();
+    expect(order).toContain('activity-places-row');
+    if (zones) {
+      expect(order.indexOf('activity-places-row')).toBeGreaterThan(
+        order.indexOf('activity-zones-row')
+      );
+    }
+    expect(screen.getByTestId('activity-places-value')).toHaveTextContent(
+      'activity.places.thisPhone, activity.places.intervals'
+    );
   });
 });
 

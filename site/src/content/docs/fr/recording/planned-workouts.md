@@ -3,7 +3,7 @@ title: Séances planifiées et parcours
 description: Démarrer une séance depuis ton calendrier intervals.icu, comment les étapes se déroulent, et suivre un parcours enregistré pendant que tu enregistres.
 sidebar:
   order: 4
-translatedFrom: e9cad4a1616fbd3b3fb61e1592f8b7b55ffc6266
+translatedFrom: 9405e822c53bd3f6d4497a7129df274c4fdc4ab1
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -13,7 +13,7 @@ claims:
     proof: src/features/recording/lib/planFollow.ts
   - says: A target is shown in the plan's own units, with the figure worked out from the athlete's threshold beside it for power and heart rate.
     proof: src/features/recording/lib/planFollow.ts
-  - says: The record screen also lists the lines of your own week plan for today and the ones on no day, and a line already recorded from is not offered again.
+  - says: The record screen also lists the sessions and races of your own week plan for today and the ones on no day, never a note, time away or a target, and a line already recorded from is not offered again.
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
@@ -31,7 +31,7 @@ Si tu planifies ton entraînement dans intervals.icu, Veloq peut lancer le plan 
 
 ## Partir d'un plan
 
-Ouvre **{{label recording.startActivity}}**. Les séances planifiées du jour y sont listées. Appuie sur **{{label recording.startWithPlan}}** à côté de l'une d'elles : le sport est réglé et le plan est attaché.
+Ouvre **{{label recording.startActivity}}**. Les séances planifiées du jour y sont listées. Appuie sur **{{label recording.startWithPlan}}** à côté de l'une d'elles : le plan est attaché. L'enregistrement démarre dans le sport de la séance, sauf si tu as choisi sur cet écran un autre sport de la même famille, le vélo ou la course à pied. Ainsi **{{label activityTypes.VirtualRide}}** au-dessus d'une sortie planifiée garde le plan en intérieur, et **{{label activityTypes.Treadmill}}** au-dessus d'une course planifiée fait de même. Tout autre choix, ou aucun, laisse le sport de la séance, et un sport qui n'est que la valeur par défaut ne change jamais un plan.
 
 {{walk feed-record}}
 
@@ -39,7 +39,7 @@ Veloq copie le plan au démarrage. Si tu modifies la séance dans intervals.icu 
 
 ## Partir d'une ligne de ton plan de la semaine
 
-Les lignes de ton propre plan de la semaine pour aujourd'hui, et celles qui n'ont aucun jour, sont listées sous les séances du calendrier avec le même **{{label recording.startWithPlan}}**. Une séance de musculation enregistrée ou une séance copiée démarre à partir de ses séries, et toute autre ligne lance un enregistrement simple de son sport. Quand tu enregistres, l'activité est rattachée à la ligne, et une ligne déjà utilisée pour enregistrer n'est plus proposée. Abandonner l'enregistrement laisse la ligne comme elle était. La ligne n'est jamais envoyée à intervals.icu : seule une séance du calendrier est associée à l'envoi.
+Les séances et les courses de ton propre plan de la semaine pour aujourd'hui, et celles qui n'ont aucun jour, sont listées sous les séances du calendrier avec le même **{{label recording.startWithPlan}}**. Une note, une absence ou un objectif se lit et ne se démarre pas, donc il n'y est jamais. Une séance de musculation enregistrée ou une séance copiée démarre à partir de ses séries, et toute autre ligne lance un enregistrement simple de son sport, ou du sport de la même famille que tu as choisi, comme plus haut. Quand tu enregistres, l'activité est rattachée à la ligne, et une ligne déjà utilisée pour enregistrer n'est plus proposée. Abandonner l'enregistrement laisse la ligne comme elle était. La ligne n'est jamais envoyée à intervals.icu : seule une séance du calendrier est associée à l'envoi.
 
 ### Les étapes d'une ligne
 

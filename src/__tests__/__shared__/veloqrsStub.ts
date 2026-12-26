@@ -115,6 +115,23 @@ export enum FfiSourceKind {
   AppleHealth = 6,
 }
 
+/** `FfiPlaceStatus` as generated, what a place can claim about an activity. */
+export enum FfiPlaceStatus {
+  NotUploaded,
+  Waiting,
+  Uploading,
+  SentNotConfirmed,
+  NeedsPermission,
+  UploadFailed,
+  Uploaded,
+  Listed,
+  Gone,
+  OtherAccount,
+  NotConnected,
+  CameFromGarmin,
+  Read,
+}
+
 /** `FfiRecordAccount` as generated. */
 export enum FfiRecordAccount {
   Unnamed = 1,
@@ -410,6 +427,40 @@ export enum FfiJobGroup {
   BackupsAndExports,
 }
 
+/** `FfiRunUnit` as generated, what a run's count counts. */
+export enum FfiRunUnit {
+  Activities,
+  Sections,
+  Routes,
+  Tiles,
+  Days,
+  Files,
+  Parts,
+  Recordings,
+}
+
+/** `FfiRunRole` as generated, what a run did with a group of things. */
+export enum FfiRunRole {
+  Trigger,
+  Added,
+  Changed,
+  Removed,
+  Failed,
+  Skipped,
+}
+
+/** `FfiRunThing` as generated, what kind of thing a run's group holds. */
+export enum FfiRunThing {
+  Activity,
+  Section,
+  Route,
+  File,
+  Recording,
+  Month,
+  Import,
+  Index,
+}
+
 /** `FfiJobState` as generated, where a job stands now. */
 export enum FfiJobState {
   Running,
@@ -421,6 +472,85 @@ export enum FfiJobState {
   Idle,
 }
 
+/** `FfiJobPlace` as generated, the block of the jobs page a job is drawn in. */
+export enum FfiJobPlace {
+  NeedsYou,
+  Running,
+  Waiting,
+  Resting,
+}
+
+/** `FfiJobSource` as generated, the service a job gets its data from. */
+export enum FfiJobSource {
+  IntervalsIcu,
+  Garmin,
+  MapTiles,
+  BackupPlaces,
+  ThisDevice,
+}
+
+/** `FfiJobNeeds` as generated, what a job asks of the athlete. */
+export enum FfiJobNeeds {
+  Failed,
+  NewGarminKey,
+}
+
+/** `FfiBackupFailureKind` as generated, why a backup destination did not take a copy. */
+export enum FfiBackupFailureKind {
+  Auth,
+  Signin,
+  Quota,
+  Path,
+  Server,
+  Transport,
+  FolderUnavailable,
+  IcloudUnavailable,
+  IcloudScope,
+  Unverified,
+  Address,
+  Device,
+  PacksHeld,
+}
+
+/** The kinds the engine reads as passing on their own, as its `permanent` says. */
+const NON_PERMANENT_KINDS = new Set([
+  FfiBackupFailureKind.Server,
+  FfiBackupFailureKind.Transport,
+  FfiBackupFailureKind.Unverified,
+  FfiBackupFailureKind.Device,
+]);
+
+/** `FfiDestinationStep_Tags` as generated, one step of an upload to a destination. */
+export enum FfiDestinationStep_Tags {
+  Started = 'Started',
+  Sent = 'Sent',
+  Failed = 'Failed',
+  Skipped = 'Skipped',
+  Cleared = 'Cleared',
+}
+
+/** `FfiDestinationStep` as generated: one class a tag, a failure's kind in `inner`. */
+export const FfiDestinationStep = {
+  Started: class {
+    readonly tag = FfiDestinationStep_Tags.Started;
+  },
+  Sent: class {
+    readonly tag = FfiDestinationStep_Tags.Sent;
+    constructor(readonly inner: { target?: string } = {}) {}
+  },
+  Failed: class {
+    readonly tag = FfiDestinationStep_Tags.Failed;
+    constructor(readonly inner: { kind?: FfiBackupFailureKind; status?: number; asked: boolean }) {}
+  },
+  Skipped: class {
+    readonly tag = FfiDestinationStep_Tags.Skipped;
+    constructor(readonly inner: { owed?: boolean; asked: boolean }) {}
+  },
+  Cleared: class {
+    readonly tag = FfiDestinationStep_Tags.Cleared;
+  },
+};
+
 /** `FfiJobWait_Tags` as generated, what a resting job waits on. */
 export enum FfiJobWait_Tags {
   None = 'None',
@@ -431,6 +561,7 @@ export enum FfiJobWait_Tags {
   AnotherJob = 'AnotherJob',
   Athlete = 'Athlete',
   NextLaunch = 'NextLaunch',
+  NextTrigger = 'NextTrigger',
 }
 
 /** `FfiJobWait` as generated: one class a tag, the job a wait names in `inner`. */
@@ -459,6 +590,9 @@ export const FfiJobWait = {
   },
   NextLaunch: class {
     readonly tag = FfiJobWait_Tags.NextLaunch;
+  },
+  NextTrigger: class {
+    readonly tag = FfiJobWait_Tags.NextTrigger;
   },
 };
 
@@ -511,6 +645,7 @@ export enum FfiJobControl {
   CancelRun,
   CatchUpFaster,
   RetryFailed,
+  OpenSource,
 }
 
 /** `FfiFailedKind` as generated, what a failed row is about and so what a press opens. */
@@ -709,6 +844,13 @@ export enum ThresholdSource {
 export enum ZoneSource {
   SportSettings = 0,
   Default = 1,
+}
+
+/** `FfiActivityChangeState` as generated, whether detection changed a section of an activity. */
+export enum FfiActivityChangeState {
+  Pending,
+  Unchanged,
+  Changed,
 }
 
 /** `FfiPoolSwimState` as generated, where a pool swim's lengths stand. */
@@ -1030,6 +1172,15 @@ export enum FfiPlanOwner {
   Athlete,
 }
 
+/** `FfiWeekPlanKind` as generated, held to the source by the same test. */
+export enum FfiWeekPlanKind {
+  Session,
+  Race,
+  Note,
+  Away,
+  Target,
+}
+
 /** The tags of `FfiWeekPlanCommand` as generated, held to the source by the same test. */
 export enum FfiWeekPlanCommand_Tags {
   Add = 'Add',
@@ -1209,6 +1360,7 @@ const INTERVALS_KINDS = [
   FfiDataKind.WriteBack,
   FfiDataKind.SelfReport,
   FfiDataKind.ActivityExtras,
+  FfiDataKind.Fitness,
 ];
 
 /** What the engine's start comparison answers, in the order it answers it. */
@@ -1283,12 +1435,17 @@ export const settings = {
   getLastBackupAt: jest.fn(),
   getBackupScopes: jest.fn(() => []),
   getRunningBackupRun: jest.fn(),
+  backupDestinationStep: jest.fn(() => true),
+  backupFailurePermanent: jest.fn((kind: FfiBackupFailureKind) => !NON_PERMANENT_KINDS.has(kind)),
+  getBackupDestinationFailures: jest.fn(() => []),
   getExportHomeSuggestion: jest.fn(),
   getCacheScreenData: jest.fn(),
   getJobsListData: jest.fn(),
   jobCommand: jest.fn(),
   getJobDetailData: jest.fn(),
   getJobRunData: jest.fn(),
+  getJobRunRows: jest.fn(() => []),
+  getJobRunsBefore: jest.fn(() => []),
   getJobFailureActivities: jest.fn(() => []),
   exportPrivacyPreview: jest.fn(),
   engineInstall: jest.fn(),
@@ -1430,7 +1587,7 @@ export const recordings = {
   clearRecordingPermissionBlocked: jest.fn(),
   wakeUploadSchedule: jest.fn(),
   uploadRecording: jest.fn(),
-  finishStrengthRecording: jest.fn(),
+  saveReviewedLift: jest.fn(),
   importStrengthRecording: jest.fn(),
   recordingDestination: jest.fn(() => null),
   writeRecordingFit: jest.fn(),
@@ -1459,6 +1616,8 @@ export const strength = {
   startLiveStrengthSessionFromPlan: jest.fn(),
   editLiveStrengthSession: jest.fn(),
   discardLiveStrengthSession: jest.fn(),
+  setLiftReviewOpen: jest.fn(),
+  keepLiftDraftName: jest.fn(() => true),
   recordLiveHeartRate: jest.fn(),
   watchJoin: jest.fn(),
   watchOwed: jest.fn(),
@@ -1560,12 +1719,15 @@ export const fitness = {
   getPaceCurve: jest.fn(),
   getBestEffortsData: jest.fn(),
   beginBestEffortsVisit: jest.fn(),
+  seedDemoBestEffortsSeen: jest.fn(),
   getActivityIntervals: jest.fn(),
   getPlannedEvents: jest.fn(() => []),
   getWeekPlan: jest.fn(() => []),
+  getWeekPlanScreen: jest.fn(() => null),
   readWeekPlanSteps: jest.fn(() => []),
   changeWeekPlan: jest.fn(() => ({ before: [], after: [] })),
   weekPlanFill: jest.fn(),
+  weekPlanFillWeeks: jest.fn(),
   getWellnessSparklines: jest.fn(),
 };
 
@@ -1672,6 +1834,7 @@ export const activities = {
   setTimeStreams: jest.fn(),
   getActivitiesMissingTimeStreams: jest.fn(),
   getActivityRecord: jest.fn(),
+  getActivityAbsence: jest.fn(),
   getFeedCards: jest.fn(),
   searchFeedCards: jest.fn(),
   upsertActivityBodies: jest.fn(),
@@ -1690,6 +1853,11 @@ export const activities = {
 
 /** The section delegates, answering what the closed handle does: empty lists and `false` for a write. */
 export const sections = {
+  watchSectionBatch: jest.fn(async () => undefined),
+  watchSectionHeld: jest.fn(() => null),
+  watchSectionCounts: jest.fn(async () => undefined),
+  watchSectionSetChoice: jest.fn(),
+  watchSectionChoices: jest.fn(() => []),
   getRetiredMapData: jest.fn(),
   getSectionCount: jest.fn(),
   getSectionSummaries: jest.fn(() => ({ totalCount: 0, summaries: [] })),
@@ -1825,6 +1993,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     Preset,
     FfiSourceAdd,
     FfiSourceKind,
+    FfiPlaceStatus,
     FfiActivityEditField,
     FfiRecordAccount,
     FfiHealthSessionOutcome_Tags,
@@ -1864,7 +2033,13 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiUnderPointKind,
     FfiHoldCause,
     FfiJobGroup,
+    FfiRunUnit,
+    FfiRunRole,
+    FfiRunThing,
     FfiJobState,
+    FfiJobPlace,
+    FfiJobSource,
+    FfiJobNeeds,
     FfiJobWait,
     FfiJobControl,
     FfiJobFailureReason,
@@ -1872,6 +2047,9 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiControlReason,
     FfiJobCommandOutcome,
     FfiJobWait_Tags,
+    FfiBackupFailureKind,
+    FfiDestinationStep,
+    FfiDestinationStep_Tags,
     FfiRunEnd,
     FfiRunEnd_Tags,
     FfiControlReason_Tags,
@@ -1887,6 +2065,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiThresholdSource: ThresholdSource,
     FfiZoneSource: ZoneSource,
     FfiPoolSwimState,
+    FfiActivityChangeState,
     FfiPoolUnit,
     FfiCadenceUnit,
     FfiWeightUnit,
@@ -1923,6 +2102,7 @@ export function withOverrides(overrides: Record<string, unknown> = {}): Record<s
     FfiPlanOwner,
     FfiWeekPlanCommand,
     FfiWeekPlanCommand_Tags,
+    FfiWeekPlanKind,
     FfiPlanTarget,
     FfiPlanLineKind,
     FfiTargetMetric,

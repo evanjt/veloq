@@ -1,7 +1,9 @@
 import {
   Easing,
   FadeIn,
+  FadeInDown,
   FadeOut,
+  FadeOutUp,
   SlideInUp,
   SlideOutUp,
   withTiming,
@@ -64,7 +66,7 @@ export const motionPairs = {
   /**
    * A status notice branching out of the jobs mark and folding back into it.
    * Its words fade over `words` at the end of the entry and the start of the
-   * exit, and under reduce motion it fades in place over `reduced` both ways.
+   * exit, and under reduce motion the anchored pill fades over `reduced`.
    */
   notice: {
     enter: duration.standard,
@@ -90,6 +92,21 @@ export const motionPresets = {
   card: {
     entering: FadeIn.duration(motionPairs.card.enter),
     exiting: FadeOut.duration(motionPairs.card.exit),
+  },
+  /** A view laid over another that appears and leaves in place. */
+  overlay: {
+    entering: FadeIn.duration(duration.standard),
+    exiting: FadeOut.duration(duration.exit),
+  },
+  /** A panel that opens in place under its control. */
+  panel: {
+    entering: FadeIn.duration(duration.standard),
+    exiting: FadeOut.duration(duration.quick),
+  },
+  /** A status line dropping in from above and lifting away. */
+  status: {
+    entering: FadeInDown.duration(duration.exit),
+    exiting: FadeOutUp.duration(duration.quick),
   },
   message: {
     entering: FadeIn.duration(motionPairs.message.enter),
@@ -132,11 +149,6 @@ export const motionPresets = {
         },
       };
     },
-  },
-  /** The notice under reduce motion: a fade in place. */
-  noticeReduced: {
-    entering: FadeIn.duration(motionPairs.notice.reduced),
-    exiting: FadeOut.duration(motionPairs.notice.reduced),
   },
 };
 

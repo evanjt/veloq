@@ -41,6 +41,9 @@ const log = debug.create('StrengthWatch');
 /** How long to wait before sending the plan again, by attempt, in ms. The last repeats. */
 const RESEND_AFTER_MS = [5_000, 10_000, 20_000, 40_000, 60_000];
 
+/** How long after a connect the status waits for the field's answer to the hello, in ms. */
+const HELLO_WAIT_MS = 6_500;
+
 /** How many things the link did are kept for the Garmin watch page to list. */
 const HISTORY_LENGTH = 20;
 
@@ -192,6 +195,8 @@ let resendDueAt: number | null = null;
 let unlisten: (() => void)[] = [];
 /** When the link last became connected, epoch seconds. */
 let connectedAt: number | null = null;
+/** Reads the status again once the wait for the field's answer is over. */
+let helloTimer: ReturnType<typeof setTimeout> | null = null;
 /** When every message the watch was owed last went through, epoch seconds. */
 let deliveredAt: number | null = null;
 let watchName: string | null = null;
@@ -234,6 +239,8 @@ function linkFacts(): FfiWatchLinkFacts {
     ...(liftFieldInstalled == null ? {} : { liftFieldInstalled }),
     ...(deliveredAt == null ? {} : { deliveredAt }),
     ...(connectedAt == null ? {} : { connectedAt }),
+    // The engine ends its wait for the field's answer by this clock, not its own.
+    now: Math.floor(nowSeconds()),
     ...(nearbyGranted == null ? {} : { nearbyGranted }),
     ...(lockedGrantApplies() ? { heldLocked } : {}),
   };
@@ -247,6 +254,14 @@ function lockedGrantApplies(): boolean {
 /** The connected watch, else the one Garmin Connect knows while none is in reach. */
 function watchNameForStatus(): string | null {
   return watchName ?? (state === 'noWatch' ? (knownWatches[0] ?? null) : null);
+}
+
+function waitForHello(): void {
+  if (helloTimer != null) clearTimeout(helloTimer);
+  helloTimer = setTimeout(() => {
+    helloTimer = null;
+    publish();
+  }, HELLO_WAIT_MS);
 }
 
 function readStatus(): FfiWatchStatus | null {
@@ -422,6 +437,10 @@ function joinNewSession(): void {
 }
 
 async function join(at: number): Promise<void> {
+  // A field open all along says nothing of its own when a new link rises, so the phone asks it to
+  // answer. What it holds and its version then settle, before the plan goes.
+  await send({ k: 'hello', v: 1 });
+  if (epoch !== at) return;
   let messages: string[];
   try {
     const live = liveSessionId();
@@ -599,6 +618,7 @@ function onState(next: WatchState, detail?: WatchStateDetail): void {
   repostStrengthNotification();
   if (next === 'connected' && was !== 'connected') {
     connectedAt = nowSeconds();
+    waitForHello();
     deliveredAt = null;
     clearResend();
     attempt = 0;
@@ -659,6 +679,7 @@ function startFollowing(forPage = false): void {
   resetSender();
   attempt = 0;
   connectedAt = state === 'connected' ? nowSeconds() : null;
+  if (state === 'connected') waitForHello();
   deliveredAt = null;
   watchName = null;
   unavailableReason = null;
@@ -762,6 +783,8 @@ export function stopStrengthWatch(): void {
   for (const stop of unlisten) stop();
   unlisten = [];
   clearResend();
+  if (helloTimer != null) clearTimeout(helloTimer);
+  helloTimer = null;
   stopWatchLink();
   state = 'stopped';
   remember({ at: Date.now(), kind: 'state', state });

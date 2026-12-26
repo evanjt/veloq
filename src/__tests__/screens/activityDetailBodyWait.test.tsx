@@ -220,6 +220,56 @@ describe('activity detail for an activity that is not stored', () => {
     }
   );
 
+  it.each([
+    [
+      'removed',
+      {
+        kind: 'removed',
+        gone: {
+          name: 'Hill loop',
+          sportType: 'Ride',
+          startDay: '2026-03-12',
+          distance: 42100,
+          at: 1_777_800_000,
+          cause: 'gone_at_intervals',
+        },
+      },
+      'activity-detail-removed',
+      ['Hill loop', 'activitySummary.removedOn', 'activitySummary.removedGoneAtIntervals'],
+    ],
+    [
+      'details lost',
+      {
+        kind: 'detailsLost',
+        gone: {
+          name: 'Hill loop',
+          sportType: 'Ride',
+          startDay: '2026-03-12',
+          distance: 42100,
+          at: 1_777_800_000,
+          cause: null,
+        },
+      },
+      'activity-detail-details-lost',
+      ['Hill loop', 'activitySummary.detailsLost', 'activitySummary.detailsLostFound'],
+    ],
+  ])(
+    'says an activity that is %s is, with no retry, no spinner and no download wait',
+    async (_name, absence, testID, lines) => {
+      const retryBody = jest.fn();
+      answer({ absence, bodyStatus: 'idle', retryBody });
+
+      const { getByTestId, queryByTestId } = await render(<ActivityDetailScreen />);
+
+      const block = getByTestId(testID);
+      for (const line of lines) expect(block).toHaveTextContent(new RegExp(line));
+      expect(queryByTestId('activity-detail-waiting')).toBeNull();
+      expect(queryByTestId('error-state')).toBeNull();
+      expect(queryByTestId('activity-detail-not-downloaded-retry')).toBeNull();
+      expect(retryBody).not.toHaveBeenCalled();
+    }
+  );
+
   it('keeps the failure state and a re-read for a real query error', async () => {
     const retryBody = jest.fn();
     const refetch = jest.fn();

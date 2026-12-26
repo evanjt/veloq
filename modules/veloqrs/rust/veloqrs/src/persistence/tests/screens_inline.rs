@@ -22,6 +22,7 @@ pub(super) fn lap_record(age_days: i64, time: f64) -> crate::SectionPerformanceR
             outside_distance_band: false,
             match_percentage: None,
             is_record: false,
+            is_recent_record: false,
             estimated: false,
             vam_m_per_h: None,
             vertical_w_per_kg: None,
@@ -432,6 +433,289 @@ fn the_athletes_stored_days_answer_nothing_once_intervals_icu_is_removed() {
     assert_eq!(kept, 2);
 }
 
+/// One activity's rows for the places table: holders as `(kind, account,
+/// upstream id, first seen, gone at)`, the kept original's source, the
+/// stamped parts as `(part, origin)` and the body intervals.icu served.
+struct PlacesCase {
+    name: &'static str,
+    key: &'static str,
+    holders: &'static [(&'static str, &'static str, &'static str, i64, Option<i64>)],
+    original: Option<&'static str>,
+    parts: &'static [(&'static str, &'static str)],
+    body: Option<&'static str>,
+}
+
+/// What a case should read as.
+struct PlacesExpect {
+    summary_held: &'static [crate::persistence::SourceKind],
+    attention: Option<super::places::FfiPlaceStatus>,
+    places: &'static [(
+        crate::persistence::SourceKind,
+        super::places::FfiPlaceStatus,
+        Option<i64>,
+    )],
+    recorded_here: bool,
+    linked: u32,
+    can_upload: bool,
+    can_connect: bool,
+}
+
+/// Scenario: an intervals.icu account `ath` is connected and its whole list,
+/// read on day `LISTED`, names `i2` and `l3`. Six activities: a phone
+/// recording never sent, a Garmin activity that reached intervals.icu with
+/// no Garmin key, a phone lift paired with its intervals.icu copy that gave
+/// laps and no heart rate, a file import, one whose intervals.icu copy left
+/// under this account, and one held only under another account.
+///
+/// Expected behaviour: each place claims only what was read. The recording
+/// is not uploaded and says so on the row. The Garmin route is never called
+/// "in Garmin" and offers to connect it. The lift is two linked sources and
+/// names no heart rate source. The import is read and not uploaded with no
+/// alarm. The departed copy is no longer there from the day it was noticed,
+/// and the other account's claims nothing about now.
+#[test]
+fn every_activity_lists_each_place_and_what_it_can_claim() {
+    use super::places::FfiPlaceStatus as S;
+    use crate::persistence::SourceKind as K;
+    const DAY: i64 = 86_400;
+    const RECORDED: i64 = 1_766_620_800;
+    const LISTED: i64 = RECORDED + 9 * DAY;
+    const GONE: i64 = RECORDED + 4 * DAY;
+    let cases: [(PlacesCase, PlacesExpect); 6] = [
+        (
+            PlacesCase {
+                name: "phone recording, not uploaded",
+                key: "p1",
+                holders: &[("phone", "", "p1", RECORDED, None)],
+                original: Some("phone"),
+                parts: &[("track", "phone"), ("series", "phone")],
+                body: None,
+            },
+            PlacesExpect {
+                summary_held: &[],
+                attention: Some(S::NotUploaded),
+                places: &[(K::Intervals, S::NotUploaded, None)],
+                recorded_here: true,
+                linked: 1,
+                can_upload: true,
+                can_connect: false,
+            },
+        ),
+        (
+            PlacesCase {
+                name: "Garmin activity through intervals.icu, no Garmin key",
+                key: "i2",
+                holders: &[("intervals", "ath", "i2", RECORDED - 20 * DAY, None)],
+                original: None,
+                parts: &[("track", "intervals"), ("series", "intervals")],
+                body: Some(r#"{"name":"Morning Ride","source":"GARMIN_CONNECT"}"#),
+            },
+            PlacesExpect {
+                summary_held: &[K::Intervals],
+                attention: None,
+                places: &[
+                    (K::Intervals, S::Listed, Some(LISTED)),
+                    (K::Garmin, S::CameFromGarmin, None),
+                ],
+                recorded_here: false,
+                linked: 1,
+                can_upload: false,
+                can_connect: true,
+            },
+        ),
+        (
+            PlacesCase {
+                name: "paired lift",
+                key: "l3",
+                holders: &[
+                    ("phone", "", "l3-phone", RECORDED, None),
+                    ("intervals", "ath", "l3", RECORDED, None),
+                ],
+                original: Some("phone"),
+                parts: &[("strength", "phone"), ("laps", "intervals")],
+                body: None,
+            },
+            PlacesExpect {
+                summary_held: &[K::Intervals],
+                attention: None,
+                places: &[(K::Intervals, S::Listed, Some(LISTED))],
+                recorded_here: true,
+                linked: 2,
+                can_upload: false,
+                can_connect: false,
+            },
+        ),
+        (
+            PlacesCase {
+                name: "file import",
+                key: "f4",
+                holders: &[("files", "", "digest-f4", RECORDED + DAY, None)],
+                original: Some("files"),
+                parts: &[("track", "files")],
+                body: None,
+            },
+            PlacesExpect {
+                summary_held: &[],
+                attention: None,
+                places: &[
+                    (K::Intervals, S::NotUploaded, None),
+                    (K::Files, S::Read, Some(RECORDED + DAY)),
+                ],
+                recorded_here: false,
+                linked: 1,
+                can_upload: false,
+                can_connect: false,
+            },
+        ),
+        (
+            PlacesCase {
+                name: "left intervals.icu under this account",
+                key: "g5",
+                holders: &[("intervals", "ath", "g5", RECORDED, Some(GONE))],
+                original: None,
+                parts: &[],
+                body: None,
+            },
+            PlacesExpect {
+                summary_held: &[],
+                attention: Some(S::Gone),
+                places: &[(K::Intervals, S::Gone, Some(GONE))],
+                recorded_here: false,
+                linked: 0,
+                can_upload: false,
+                can_connect: false,
+            },
+        ),
+        (
+            PlacesCase {
+                name: "left under another account",
+                key: "o6",
+                holders: &[("intervals", "other", "o6", RECORDED, Some(GONE))],
+                original: None,
+                parts: &[],
+                body: None,
+            },
+            PlacesExpect {
+                summary_held: &[],
+                attention: None,
+                places: &[(K::Intervals, S::OtherAccount, None)],
+                recorded_here: false,
+                linked: 0,
+                can_upload: false,
+                can_connect: false,
+            },
+        ),
+    ];
+
+    let (_dir, mut engine) = days_engine();
+    engine
+        .db
+        .execute(
+            "INSERT INTO library_sources (kind, enabled, added_at, account_ref)
+             VALUES ('intervals', 1, 0, 'ath')",
+            [],
+        )
+        .unwrap();
+    for (case, _) in &cases {
+        for (kind, account, upstream, first_seen, gone_at) in case.holders {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO ride_sources
+                         (activity_id, kind, account_ref, upstream_ref, first_seen, gone_at)
+                     VALUES (?1, ?2, ?3, ?4, ?5, ?6)",
+                    rusqlite::params![case.key, kind, account, upstream, first_seen, gone_at],
+                )
+                .unwrap();
+        }
+        if let Some(source) = case.original {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO ride_originals
+                         (activity_id, source, format, raw_len, sha256, body, kept_at)
+                     VALUES (?1, ?2, 'fit', 0, x'', x'', 0)",
+                    rusqlite::params![case.key, source],
+                )
+                .unwrap();
+        }
+        for (part, origin) in case.parts {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO ride_parts (activity_id, part, origin, stamped_at, derivation)
+                     VALUES (?1, ?2, ?3, 0, 0)",
+                    rusqlite::params![case.key, part, origin],
+                )
+                .unwrap();
+        }
+        if let Some(raw) = case.body {
+            engine
+                .db
+                .execute(
+                    "INSERT INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, ?2)",
+                    rusqlite::params![case.key, raw],
+                )
+                .unwrap();
+        }
+    }
+    let listed = ["i2", "l3"].map(|id| crate::net::types::ActivityCensusEntry {
+        id: id.to_string(),
+        ..Default::default()
+    });
+    engine
+        .record_activity_census_at("ath", &listed, LISTED)
+        .unwrap();
+
+    for (case, expect) in &cases {
+        let read = super::places::activity_places(&engine.db, case.key).unwrap();
+        let name = case.name;
+        assert_eq!(read.summary.held_at, expect.summary_held, "{name}: summary");
+        assert_eq!(
+            read.summary.attention, expect.attention,
+            "{name}: attention"
+        );
+        assert_eq!(
+            read.places
+                .iter()
+                .map(|place| (place.kind, place.status, place.day.map(|day| day as i64)))
+                .collect::<Vec<_>>(),
+            expect.places,
+            "{name}: places"
+        );
+        assert_eq!(
+            read.here.recorded_here, expect.recorded_here,
+            "{name}: recorded"
+        );
+        assert_eq!(read.linked_sources, expect.linked, "{name}: linked");
+        assert_eq!(
+            read.places.iter().any(|place| place.can_upload),
+            expect.can_upload,
+            "{name}: upload offered"
+        );
+        assert_eq!(
+            read.places.iter().any(|place| place.can_connect),
+            expect.can_connect,
+            "{name}: connect offered"
+        );
+        assert_eq!(
+            super::places::places_summary(&engine.db, case.key),
+            read.summary,
+            "{name}: the row and the sheet read one answer"
+        );
+        let gave_heart_rate = read
+            .places
+            .iter()
+            .flat_map(|place| place.gave.iter())
+            .chain(read.here.gave.iter())
+            .any(|part| part == "heartrate");
+        assert!(!gave_heart_rate, "{name}: no heart rate source was stamped");
+    }
+    let lift = super::places::activity_places(&engine.db, "l3").unwrap();
+    assert_eq!(lift.here.gave, ["strength"]);
+    assert_eq!(lift.places[0].gave, ["laps"]);
+}
+
 use super::*;
 
 /// Scenario: the live recording tile named a zone from fixed bands of 190,
@@ -605,7 +889,8 @@ mod saved_hr_zones {
     /// calendar row above the chart.
     ///
     /// Expected behaviour: the route read returns the stored layout, the
-    /// chart stays shown, and an unstored library returns every block.
+    /// chart stays shown, an unstored library returns every block, and a
+    /// layout stored before the history row keeps its order and gains it.
     #[test]
     fn the_route_read_carries_the_stored_block_layout() {
         use crate::persistence::screen_layout::{Screen, encode};
@@ -641,6 +926,35 @@ mod saved_hr_zones {
         assert!(read[at("performance")].shown && read[at("performance")].anchor);
         assert!(read.iter().all(|b| b.id != "gone"));
         assert_eq!(read.len(), default.len());
+
+        let before_history = r#"[{"id":"stats","shown":true},{"id":"performance","shown":true},{"id":"directions","shown":false},{"id":"calendar","shown":true},{"id":"export","shown":true}]"#;
+        crate::persistence::settings::set_settings_on(
+            &engine.db,
+            &[(
+                Screen::Route.settings_key().to_string(),
+                before_history.to_string(),
+            )],
+        )
+        .unwrap();
+        let read: Vec<(String, bool)> = pooled::route_detail_data(&engine.db, "none")
+            .blocks
+            .into_iter()
+            .map(|b| (b.id, b.shown))
+            .collect();
+        let ids: Vec<&str> = read.iter().map(|(id, _)| id.as_str()).collect();
+        assert_eq!(
+            ids,
+            [
+                "stats",
+                "performance",
+                "directions",
+                "calendar",
+                "history",
+                "export"
+            ],
+            "a layout stored before the history row keeps its order and gains the row"
+        );
+        assert!(read[4].1 && !read[2].1);
     }
 
     /// Scenario: the athlete chose two chart lanes and hid the stat cards.
@@ -886,6 +1200,69 @@ fn pooled_insights_data(
     data
 }
 
+/// Scenario: a live section with a re-cut that moved little (stored quiet) and
+/// one that cut 1.5 km off its end, and a section that was dissolved and a
+/// route that merged away.
+/// Expected behaviour: the insights read lists the loud re-cut with both
+/// lengths and its event id, the dissolved section under its stored name, and
+/// the route, and skips the quiet re-cut.
+#[test]
+fn test_insights_changes_cover_leavers_and_routes_and_skip_quiet_recuts() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::TempDir::new().expect("directory");
+    let path = dir.path().join("changed_insights.db");
+    let mut engine = engine_with_a_traversed_section(path.to_str().unwrap());
+    let quiet = engine
+        .append_section_history("auto1", "recut", None, None)
+        .expect("quiet row");
+    engine
+        .db
+        .execute("UPDATE section_history SET quiet = 1 WHERE id = ?", [quiet])
+        .expect("quiet");
+    let loud = engine
+        .append_section_history(
+            "auto1",
+            "recut",
+            Some(r#"{"measured":{"length_before":3000.0,"length_after":1500.0,"moved":"end"}}"#),
+            None,
+        )
+        .expect("loud row");
+    engine
+        .append_section_history("gone1", "dissolved", Some(r#"{"name":"Hill climb"}"#), None)
+        .expect("dissolved row");
+    engine
+        .db
+        .execute(
+            "INSERT INTO route_history (route_id, kind, details) VALUES ('route_a', 'merged', '{\"routes\":[\"route_b\"]}')",
+            [],
+        )
+        .expect("route row");
+    let changes = pooled_insights_data(&engine, &coverage_params()).recent_section_changes;
+    let of = |id: &str| {
+        changes
+            .iter()
+            .filter(|c| c.section_id == id)
+            .collect::<Vec<_>>()
+    };
+    let recuts = of("auto1");
+    assert_eq!(recuts.len(), 1, "the quiet re-cut is skipped");
+    assert_eq!(recuts[0].event_id, loud as f64);
+    assert_eq!(recuts[0].subject, "section");
+    let summary = recuts[0].summary.as_ref().expect("a summary");
+    assert_eq!(summary.length_before, Some(3000.0));
+    assert_eq!(summary.length_after, Some(1500.0));
+    let gone = of("gone1");
+    assert_eq!(gone.len(), 1);
+    assert_eq!(gone[0].section_name, "Hill climb");
+    assert_eq!(gone[0].kind, "dissolved");
+    let route = of("route_a");
+    assert_eq!(route.len(), 1);
+    assert_eq!(
+        (route[0].subject.as_str(), route[0].kind.as_str()),
+        ("route", "merged")
+    );
+}
+
 #[test]
 fn test_insights_recent_section_record_reaches_the_screen() {
     let _serial = crate::test_globals::serial_global_state();
@@ -1030,8 +1407,7 @@ fn test_insights_recent_prs_newest_first_with_visits_breaking_ties() {
             ("tied-4", now - 6 * DAY, 240.0),
         ],
     );
-    let mut params = coverage_params();
-    params.recent_pr_window_days = 14;
+    let params = coverage_params();
     let order: Vec<String> = pooled_insights_data(&engine, &params)
         .recent_prs
         .into_iter()
@@ -1095,23 +1471,20 @@ fn test_recent_pr_counts_group_by_sport_family_and_count_a_section_once() {
 }
 
 #[test]
-fn test_insights_recent_record_window_and_outing_floor_follow_the_params() {
-    // Scenario: a record set ten days ago on a section ridden three times.
-    // Expected behaviour: the window and the floor decide whether it is returned.
+fn test_insights_recent_record_is_returned_inside_the_engine_window() {
+    // Scenario: a record set ten days before the read, on a section ridden three times.
+    // Expected behaviour: it is returned inside the engine's recent window and not past it.
     let _serial = crate::test_globals::serial_global_state();
     crate::persistence::read_cache::clear();
     let dir = tempfile::TempDir::new().expect("directory");
     let path = dir.path().join("recent_window.db");
     let engine = engine_with_a_recent_section_record(path.to_str().unwrap());
     let mut params = params_a_fortnight_after_the_record();
-
-    params.recent_pr_window_days = 7;
-    assert!(pooled_insights_data(&engine, &params).recent_prs.is_empty());
-
-    params.recent_pr_window_days = 14;
     assert_eq!(pooled_insights_data(&engine, &params).recent_prs.len(), 1);
 
-    params.recent_pr_min_outings = 4;
+    let past = 1_700_172_800i64
+        + i64::from(crate::persistence::insights::section_pr::RECENT_WINDOW_DAYS + 1) * 86_400;
+    params.current_end = past as f64;
     assert!(pooled_insights_data(&engine, &params).recent_prs.is_empty());
 }
 
@@ -1177,17 +1550,17 @@ fn outing_date(i: i32) -> i64 {
     chrono::Utc::now().timestamp() - (30 - i64::from(i) * 4) * 86_400
 }
 
-/// Insights params whose window ends now.
-fn params_ending_now(record_window_days: u32) -> crate::FfiInsightsParams {
+/// Insights params whose window ends `days_on` days from now, so the newest
+/// outing, ten days old today, is that much older to the read.
+fn params_ending_now(days_on: i64) -> crate::FfiInsightsParams {
     let mut params = coverage_params();
-    let then = chrono::Utc::now().timestamp();
+    let then = chrono::Utc::now().timestamp() + days_on * 86_400;
     params.current_end = then as f64;
     params.current_start = (then - 7 * 86_400) as f64;
     params.prev_end = params.current_start;
     params.prev_start = (then - 14 * 86_400) as f64;
     params.chronic_start = (then - 35 * 86_400) as f64;
     params.today_start = (then - 86_400) as f64;
-    params.recent_pr_window_days = record_window_days;
     params
 }
 
@@ -1236,6 +1609,18 @@ fn ridden_and_run_section(dir: &tempfile::TempDir) -> crate::persistence::Persis
     engine
 }
 
+/// The faster sections the read's section trend card counts, none counting
+/// as zero.
+fn trend_faster(data: &crate::FfiInsightsData) -> f64 {
+    data.candidates
+        .iter()
+        .filter(|c| c.category == "section_trend")
+        .flat_map(|c| c.args.iter())
+        .find(|a| a.name == "faster")
+        .and_then(|a| a.number)
+        .unwrap_or(0.0)
+}
+
 #[test]
 fn test_insights_sport_filter_narrows_a_category_and_its_counts() {
     // Scenario: one section ridden and run, both trending faster.
@@ -1245,10 +1630,10 @@ fn test_insights_sport_filter_narrows_a_category_and_its_counts() {
     crate::persistence::read_cache::clear();
     let dir = tempfile::TempDir::new().expect("directory");
     let engine = ridden_and_run_section(&dir);
-    let params = params_ending_now(7);
+    let params = params_ending_now(10);
 
     let unfiltered = pooled_insights_data(&engine, &params);
-    assert_eq!(unfiltered.trend_faster_count, 2, "both sports trend faster");
+    assert_eq!(trend_faster(&unfiltered), 2.0, "both sports trend faster");
     let trend_rows = |data: &crate::FfiInsightsData| -> Vec<(String, String)> {
         let mut rows: Vec<(String, String)> = data
             .candidates
@@ -1270,7 +1655,7 @@ fn test_insights_sport_filter_narrows_a_category_and_its_counts() {
 
     set_insights_sport_filter(&engine, "section_trend", &[crate::FfiSportFamily::Run]);
     let filtered = pooled_insights_data(&engine, &params);
-    assert_eq!(filtered.trend_faster_count, 1);
+    assert_eq!(trend_faster(&filtered), 1.0);
     assert_eq!(
         trend_rows(&filtered),
         [("auto1".to_string(), "Ride".to_string())]
@@ -1282,7 +1667,7 @@ fn test_insights_sport_filter_narrows_a_category_and_its_counts() {
         .collect();
     assert_eq!(trend_sports, ["Ride"]);
 
-    let with_records = pooled_insights_data(&engine, &params_ending_now(30));
+    let with_records = pooled_insights_data(&engine, &params_ending_now(0));
     assert!(
         with_records
             .recent_prs
@@ -1313,7 +1698,7 @@ fn test_insights_section_trend_lists_no_pair_that_holds_a_record() {
             .collect()
     };
 
-    let with_records = pooled_insights_data(&engine, &params_ending_now(30));
+    let with_records = pooled_insights_data(&engine, &params_ending_now(0));
     let recorded: Vec<(String, String)> = with_records
         .recent_prs
         .iter()
@@ -1327,7 +1712,7 @@ fn test_insights_section_trend_lists_no_pair_that_holds_a_record() {
         );
     }
 
-    let without_records = pooled_insights_data(&engine, &params_ending_now(7));
+    let without_records = pooled_insights_data(&engine, &params_ending_now(10));
     assert!(without_records.recent_prs.is_empty());
     assert_eq!(trend_rows(&without_records).len(), 2);
 }
@@ -1341,7 +1726,7 @@ fn test_insights_sport_filter_hides_a_record_without_raising_a_stale_card() {
     crate::persistence::read_cache::clear();
     let dir = tempfile::TempDir::new().expect("directory");
     let engine = ridden_and_run_section(&dir);
-    let params = params_ending_now(30);
+    let params = params_ending_now(0);
     let before = pooled_insights_data(&engine, &params);
     assert!(before.recent_prs.iter().any(|pr| pr.sport_type == "Run"));
 
@@ -1354,7 +1739,7 @@ fn test_insights_sport_filter_hides_a_record_without_raising_a_stale_card() {
             .iter()
             .all(|o| o.sport_type != "Run")
     );
-    assert_eq!(after.trend_faster_count, before.trend_faster_count);
+    assert_eq!(trend_faster(&after), trend_faster(&before));
 }
 
 #[test]
@@ -1384,10 +1769,6 @@ fn coverage_params() -> crate::FfiInsightsParams {
         include_sections: true,
         ranked_limit: 50,
         active_window_days: 90,
-        efficiency_per_sport: 5,
-        efficiency_min_hr_change_bpm: 1,
-        efficiency_limit: 2,
-        efficiency_min_efforts: 1,
         strength_month: crate::FfiTimestampRange {
             start_ts: (now - 28 * 86_400) as f64,
             end_ts: now as f64,
@@ -1398,14 +1779,6 @@ fn coverage_params() -> crate::FfiInsightsParams {
         }],
         wellness_oldest: "2026-01-01".to_string(),
         wellness_newest: "2026-12-31".to_string(),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 3,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     }
 }
 
@@ -2510,6 +2883,43 @@ fn a_record_set_in_the_range_is_flagged_on_that_range() {
 
     let month = performance_detail(&mut engine, 30, None);
     assert!(month.best_forward_is_record);
+}
+
+/// Expected behaviour: the section page's best is recent when it is the record
+/// and its holder started inside the window, 13 days yes and 15 days no, and a
+/// record that is not shown as the best is never recent.
+#[test]
+fn a_record_is_recent_by_the_window_and_only_when_it_is_a_record() {
+    let _serial = crate::test_globals::serial_global_state();
+    for (days_ago, recent) in [(13, true), (15, false)] {
+        let dir = tempfile::TempDir::new().expect("tempdir");
+        let path = dir.path().join("recent_record.db");
+        let mut engine = section_detail_engine(
+            path.to_str().expect("utf-8"),
+            &[
+                ("older", "Ride", 700, &[(300.0, false)]),
+                ("holder", "Ride", days_ago, &[(240.0, false)]),
+            ],
+        );
+        let all = performance_detail(&mut engine, 0, None);
+        assert!(all.best_forward_is_record);
+        assert_eq!(all.best_forward_is_recent_record, recent, "{days_ago} days");
+        assert!(!all.best_reverse_is_recent_record, "no reverse lap");
+    }
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("recent_not_record.db");
+    let mut engine = section_detail_engine(
+        path.to_str().expect("utf-8"),
+        &[
+            ("old_pr", "Ride", 700, &[(150.0, false)]),
+            ("this_month", "Ride", 4, &[(240.0, false)]),
+        ],
+    );
+    let month = performance_detail(&mut engine, 30, None);
+    assert!(
+        !month.best_forward_is_recent_record,
+        "a recent best that is not the record does not shine"
+    );
 }
 
 /// Expected behaviour: a lone lap has beaten nothing, and two laps tied at
@@ -3910,6 +4320,70 @@ fn the_activity_read_keeps_the_changes_of_a_gone_section_and_lists_records_and_r
     );
 }
 
+/// Scenario: three activities. One detection has not processed, one it
+/// processed that no ledger row names, one named by a quiet row alone, and one
+/// named by two changes to one section and one to another.
+///
+/// Expected behaviour: the first reads `Pending`, the second and third read
+/// `Unchanged`, and the last reads `Changed` with two changed sections.
+#[test]
+fn the_activity_read_says_whether_detection_changed_a_section_of_it() {
+    use crate::FfiActivityChangeState as State;
+    let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+    for id in ["quiet", "silent", "busy"] {
+        engine
+            .db
+            .execute(
+                "INSERT INTO processed_activities (activity_id) VALUES (?1)",
+                [id],
+            )
+            .expect("processed");
+    }
+    let row = |section: &str, at: &str, quiet: i64, details: &str| {
+        engine
+            .db
+            .execute(
+                "INSERT INTO section_history (section_id, at, kind, details, quiet)
+                 VALUES (?1, ?2, 'recut', ?3, ?4)",
+                rusqlite::params![section, at, details, quiet],
+            )
+            .expect("history");
+    };
+    row(
+        "s1",
+        "2026-02-01T00:00:00Z",
+        1,
+        r#"{"around":["quiet"],"around_judged":true}"#,
+    );
+    row(
+        "s1",
+        "2026-02-02T00:00:00Z",
+        0,
+        r#"{"around":["busy"],"around_judged":true}"#,
+    );
+    row(
+        "s1",
+        "2026-02-03T00:00:00Z",
+        0,
+        r#"{"around":["busy"],"around_judged":true}"#,
+    );
+    row(
+        "s2",
+        "2026-02-04T00:00:00Z",
+        0,
+        r#"{"around":["busy"],"around_judged":true}"#,
+    );
+
+    let read = |id: &str| {
+        let detail = engine.activity_detail_data(id, 1);
+        (detail.change_state, detail.changed_section_count)
+    };
+    assert_eq!(read("fresh"), (State::Pending, 0));
+    assert_eq!(read("silent"), (State::Unchanged, 0));
+    assert_eq!(read("quiet"), (State::Unchanged, 0));
+    assert_eq!(read("busy"), (State::Changed, 2));
+}
+
 /// Scenario: a re-cut names one copy of a ride, and that copy then joins a
 /// second copy which joins the copy that stays. A later re-cut names two of
 /// the copies at once.
@@ -4010,8 +4484,258 @@ fn the_thresholds_page_reads_the_wall_clock_for_a_figure_from_this_morning() {
         ride_figure(&screen, crate::FfiThresholdField::Ftp).value,
         Some(255.0)
     );
-    let held = crate::persistence::fitness::sport_settings::thresholds_now_on(
-        &engine.db, "Ride", clock,
-    );
+    let held =
+        crate::persistence::fitness::sport_settings::thresholds_now_on(&engine.db, "Ride", clock);
     assert_eq!(held.ftp.map(|figure| figure.value), Some(255.0));
+}
+
+fn told_route_row(conn: &rusqlite::Connection, route: &str, at: &str, kind: &str, details: &str) {
+    conn.execute(
+        "INSERT INTO route_history (route_id, at, kind, details, quiet) VALUES (?1, ?2, ?3, ?4, 0)",
+        rusqlite::params![route, at, kind, details],
+    )
+    .unwrap();
+}
+
+/// Scenario: route `r_1` merged into `r_2`, which later merged into `r_3`,
+/// the one route still standing.
+///
+/// Expected behaviour: the detail read of the first id says it merged and
+/// names the live end of the chain with its name, and the live route has no
+/// retirement and counts its own told changes.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_route_absorbed_twice_names_its_live_survivor() {
+    let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+    let conn = &engine.db;
+    conn.execute(
+        "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type)
+         VALUES ('r_3', 'a1', '[\"a1\",\"a2\",\"a3\"]', 'Ride')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO route_names (route_id, custom_name) VALUES ('r_3', 'River loop')",
+        [],
+    )
+    .unwrap();
+    told_route_row(
+        conn,
+        "r_1",
+        "2026-05-01 08:00:00",
+        "merged",
+        r#"{"routes":["r_2"],"count":{"before":2,"after":0}}"#,
+    );
+    told_route_row(
+        conn,
+        "r_2",
+        "2026-05-01 08:00:00",
+        "absorbed",
+        r#"{"routes":["r_1"],"count":{"before":2,"after":4}}"#,
+    );
+    told_route_row(
+        conn,
+        "r_2",
+        "2026-09-12 08:00:00",
+        "merged",
+        r#"{"routes":["r_3"],"count":{"before":4,"after":0}}"#,
+    );
+    told_route_row(
+        conn,
+        "r_3",
+        "2026-09-12 08:00:00",
+        "absorbed",
+        r#"{"routes":["r_2"],"count":{"before":2,"after":6}}"#,
+    );
+
+    let gone = pooled::route_detail_data(conn, "r_1");
+    assert!(gone.group.is_none());
+    let retirement = gone
+        .retirement
+        .expect("the merged route says where it went");
+    assert_eq!(retirement.kind, "merged");
+    assert_eq!(retirement.into.as_deref(), Some("r_3"));
+    assert_eq!(retirement.into_name.as_deref(), Some("River loop"));
+    assert_eq!(gone.history_count, 1);
+
+    let live = pooled::route_detail_data(conn, "r_3");
+    assert!(live.retirement.is_none());
+    assert_eq!(live.history_count, 1);
+    assert!(pooled::route_detail_data(conn, "r_9").retirement.is_none());
+}
+
+/// Scenario: activity `a1` joined `r_2` from `r_1`, a hundred other activities then joined
+/// `r_2`, and `r_1` merged away into it.
+///
+/// Expected behaviour: the activity's detail read names the join on `r_2`, the one that took
+/// it from `r_1`, and the one it left on `r_1`. It lists `r_1` as gone with `r_2` as its
+/// survivor, carries the match percentage the activity holds on `r_2`, leaves quiet rows out,
+/// and lists nothing for an activity no row names.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn an_activity_lists_the_route_changes_that_name_it_after_the_history_grows() {
+    let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+    let conn = &engine.db;
+    conn.execute(
+        "INSERT INTO route_groups (id, representative_id, activity_ids, sport_type)
+         VALUES ('r_2', 'a2', '[\"a1\",\"a2\"]', 'Ride')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO route_names (route_id, custom_name) VALUES ('r_2', 'River loop')",
+        [],
+    )
+    .unwrap();
+    conn.execute(
+        "INSERT INTO activity_matches (route_id, activity_id, match_percentage, direction)
+         VALUES ('r_2', 'a1', 96.0, 'same')",
+        [],
+    )
+    .unwrap();
+    told_route_row(
+        conn,
+        "r_1",
+        "2026-04-01 08:00:00",
+        "left",
+        r#"{"activities_out":["a1"],"routes":["r_2"],"count":{"before":3,"after":2}}"#,
+    );
+    told_route_row(
+        conn,
+        "r_2",
+        "2026-04-01 08:00:00",
+        "joined",
+        r#"{"activities_in":["a1"],"routes":["r_1"],"count":{"before":1,"after":2}}"#,
+    );
+    conn.execute(
+        "INSERT INTO route_history (route_id, at, kind, details, quiet)
+         VALUES ('r_2', '2026-04-02 08:00:00', 'joined', '{\"activities_in\":[\"a1\"]}', 1)",
+        [],
+    )
+    .unwrap();
+    for n in 0..100 {
+        told_route_row(
+            conn,
+            "r_2",
+            &format!("2026-06-01 08:{:02}:00", n % 60),
+            "joined",
+            &format!(r#"{{"activities_in":["x{n}"],"count":{{"before":2,"after":3}}}}"#),
+        );
+    }
+    told_route_row(
+        conn,
+        "r_1",
+        "2026-07-01 08:00:00",
+        "merged",
+        r#"{"routes":["r_2"],"count":{"before":2,"after":0}}"#,
+    );
+
+    let changes = pooled::activity_detail_data(conn, "a1", 1).route_changes;
+    let mut seen: Vec<_> = changes
+        .iter()
+        .map(|c| (c.route_id.as_str(), c.event.kind.as_str(), c.available))
+        .collect();
+    seen.sort();
+    assert_eq!(seen, vec![("r_1", "left", false), ("r_2", "joined", true)]);
+    let left = changes.iter().find(|c| c.route_id == "r_1").unwrap();
+    assert_eq!(left.survivor.as_ref().map(|s| s.id.as_str()), Some("r_2"));
+    assert_eq!(left.event.routes[0].id, "r_2");
+    let joined = changes.iter().find(|c| c.route_id == "r_2").unwrap();
+    assert_eq!(joined.route_name.as_deref(), Some("River loop"));
+    assert_eq!(joined.match_percentage, Some(96.0));
+    assert_eq!(joined.event.routes[0].id, "r_1");
+    assert!(pooled::activity_detail_data(conn, "a9", 1).route_changes.is_empty());
+}
+
+/// Scenario: a route's history holds five told changes written in one second
+/// and two older ones, a run of three quiet joins between them, and the
+/// upgrade's baseline.
+///
+/// Expected behaviour: paging two lines at a time, newest first, lists every
+/// told change once, folds the quiet run into one line, leaves the baseline
+/// to the recorded-since date, and ends with no further cursor.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn route_history_pages_over_equal_times_drop_and_repeat_nothing() {
+    let engine = crate::persistence::PersistentEngine::in_memory().expect("engine");
+    let conn = &engine.db;
+    conn.execute(
+        "INSERT INTO route_history (route_id, at, kind, details, actor)
+         VALUES ('r_1', '2026-01-01 00:00:00', 'baseline',
+                 '{\"activities_in\":[\"a1\",\"a2\"],\"count\":{\"after\":2}}', 'upgrade')",
+        [],
+    )
+    .unwrap();
+    told_route_row(
+        conn,
+        "r_1",
+        "2026-02-01 00:00:00",
+        "joined",
+        r#"{"activities_in":["a3"],"routes":["r_2"],"count":{"before":2,"after":3}}"#,
+    );
+    told_route_row(
+        conn,
+        "r_1",
+        "2026-02-02 00:00:00",
+        "left",
+        r#"{"activities_out":["a3"],"routes":["r_2"],"count":{"before":3,"after":2}}"#,
+    );
+    for activity in ["a4", "a5", "a6"] {
+        conn.execute(
+            "INSERT INTO route_history (route_id, at, kind, details, quiet)
+             VALUES ('r_1', '2026-03-01 00:00:00', 'joined', ?1, 1)",
+            [format!(r#"{{"activities_in":["{activity}"]}}"#)],
+        )
+        .unwrap();
+    }
+    for _ in 0..5 {
+        told_route_row(
+            conn,
+            "r_1",
+            "2026-04-01 00:00:00",
+            "reference_moved",
+            r#"{"reference":{"before":"a1","after":"a2"}}"#,
+        );
+    }
+    let told: Vec<i64> = conn
+        .prepare("SELECT id FROM route_history WHERE quiet = 0 AND kind <> 'baseline'")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+
+    let mut seen: Vec<f64> = Vec::new();
+    let mut quiet_lines = Vec::new();
+    let mut before = None;
+    let mut pages = 0;
+    loop {
+        let page = pooled::route_history(conn, "r_1", before, 2);
+        assert!(page.events.len() <= 2);
+        for event in &page.events {
+            if event.quiet_count > 0 {
+                quiet_lines.push(event.quiet_count);
+            } else {
+                seen.push(event.id);
+            }
+        }
+        pages += 1;
+        assert!(pages < 10, "the cursor never ended");
+        match page.next_before {
+            Some(next) => before = Some(next),
+            None => break,
+        }
+    }
+
+    let mut expected: Vec<f64> = told.iter().map(|&id| id as f64).collect();
+    expected.sort_by(|a, b| b.total_cmp(a));
+    assert_eq!(seen, expected, "every told change once, newest first");
+    assert_eq!(quiet_lines, [3]);
+    assert_eq!(
+        pooled::route_detail_data(conn, "r_1")
+            .recorded_since
+            .as_deref(),
+        Some("2026-01-01 00:00:00")
+    );
+    assert_eq!(pooled::route_detail_data(conn, "r_1").history_count, 7);
 }

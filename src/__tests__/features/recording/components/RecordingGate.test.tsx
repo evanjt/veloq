@@ -47,7 +47,10 @@ jest.mock('@/features/recording/lib/storage/provisionalActivity', () => ({
 jest.mock('@/features/recording/lib/storage/recordingBackup', () => ({
   clearRecordingBackup: jest.fn().mockResolvedValue(undefined),
 }));
-jest.mock('@/features/auth', () => ({ isOAuthConfigured: () => true }));
+jest.mock('@/features/auth', () => ({
+  isOAuthConfigured: () => true,
+  useIntervalsKeySwitch: () => ({ switchToApiKey: jest.fn(), keySheet: null }),
+}));
 jest.mock('@/features/recording/lib/upload/intervalsUploads', () => ({
   uploadRecordingNow: jest.fn(),
 }));

@@ -74,8 +74,8 @@ fn install_panic_hook(db_path: &str) {
 /// How the last init in this process ended, for the banner to translate.
 pub use crate::persistence::init::last_init_outcome;
 
-/// Initialise the persistent engine with a database path.
-/// Called by VeloqEngine::create() - not exported via FFI directly.
+/// Initialise the persistent engine with a database path, and start the owed
+/// work on this thread, for a caller that reads its effects straight after.
 /// The bare `bool` is "is the engine usable"; `last_init_outcome` carries
 /// why it is not.
 pub fn persistent_engine_init(db_path: String) -> bool {
@@ -95,12 +95,13 @@ pub fn persistent_engine_init_without_owed_work(db_path: String) -> bool {
 
 /// Open once under the lifecycle lock. A native push may cold-start the
 /// engine, but cannot reopen it after JavaScript began replacing the file.
+/// The owed work is asked for and runs off this thread.
 pub fn open_if_closed(db_path: String, owner_reopen: bool) -> Option<bool> {
     let swept_db = db_path.clone();
     let opened = open_if_closed_with_mode(db_path, owner_reopen, EngineOpenMode::Foreground);
     if opened == Some(true) {
         crate::remote::service::sweep_spools_at_launch(&swept_db);
-        crate::net::elevation_backfill::start_owed_work();
+        crate::net::owed_work::ask();
     }
     opened
 }
@@ -122,7 +123,7 @@ fn open_if_closed_with_mode(
     } else if RESTORE_CLOSING.load(Ordering::Acquire) {
         return None;
     }
-    if PERSISTENT_ENGINE.lock_recover().is_some() {
+    if super::lock_engine_recover().is_some() {
         return Some(false);
     }
     persistent_engine_init_locked(db_path, mode).then_some(true)
@@ -380,7 +381,7 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
         crate::persistence::library::carry::arm(&engine.db, engine_install() + 1);
     }
 
-    let mut guard = PERSISTENT_ENGINE.lock_recover();
+    let mut guard = super::lock_engine_recover();
     publish_for_readers(&engine);
     *guard = Some(engine);
     // Under the same lock as the install, so a worker taking the lock next
@@ -400,9 +401,9 @@ fn persistent_engine_init_locked(db_path: String, mode: EngineOpenMode) -> bool 
 /// A file that cannot be opened or migrated would otherwise brick every
 /// engine-backed feature on every launch. The file also holds athlete
 /// records and handset recordings, so salvage every readable owned row
-/// before the next sync refills the replaceable data. Keep one quarantined
-/// generation, the oldest, for recovery from anything the damaged file
-/// could not read, and delete nothing until the fresh file has opened.
+/// before the next sync refills the replaceable data. Delete no earlier
+/// generation unless the rebuild carried every row, and nothing until the
+/// fresh file has opened.
 fn reopen_after_quarantine(db_path: &str, facts: &RebuildFacts) -> Rebuilt {
     reopen_after_quarantine_with(
         db_path,
@@ -681,7 +682,10 @@ fn restore_moved(db_path: &str, moved: &[(String, String)]) {
 /// main file is back under the library's name. Opening a WAL file even for
 /// reading makes them, and nothing else would ever name or prune them.
 fn drop_read_sidecars(db_path: &str, ts: u64) {
-    for suffix in QUARANTINE_SUFFIXES.iter().filter(|suffix| !suffix.is_empty()) {
+    for suffix in QUARANTINE_SUFFIXES
+        .iter()
+        .filter(|suffix| !suffix.is_empty())
+    {
         let _ = std::fs::remove_file(format!("{}.corrupt-{}{}", db_path, ts, suffix));
     }
 }

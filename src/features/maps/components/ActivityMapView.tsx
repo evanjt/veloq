@@ -110,6 +110,8 @@ export interface SectionOverlay {
   activityPortion?: LatLng[] | undefined;
   /** Whether the current activity holds the PR for this section */
   isPR?: boolean | undefined;
+  /** The engine calls the record recent, so its marker shines */
+  isRecent?: boolean | undefined;
   /** Stable map identity for direction-aware overlays */
   overlayKey?: string | undefined;
   /** Tie-breaker for equal track order */

@@ -9,6 +9,7 @@ import type { Write } from './useBatch';
 import type { Methods } from './schema';
 
 export type LineDraft = Methods['calendar.weekAdd']['params']['draft'];
+type LineField = Methods['calendar.weekEdit']['params']['clear'][number];
 type Change = Methods['calendar.weekAdd']['result'];
 
 /**
@@ -21,7 +22,7 @@ export function lineSportChoices(start: string): readonly string[] {
     : [start, ...PLAN_LINE_SPORTS];
 }
 
-/** The draft a line would be written from, with `changes` applied. */
+/** The draft a line would be written from, every field it holds, with `changes` applied. */
 export function draftOf(line: WeekLine, changes: Partial<LineDraft> = {}): LineDraft {
   return {
     week: line.week,
@@ -31,8 +32,40 @@ export function draftOf(line: WeekLine, changes: Partial<LineDraft> = {}): LineD
     savedWorkoutId: line.savedWorkoutId,
     copiedFromActivityId: line.copiedFromActivityId,
     follow: null,
+    kind: line.kind,
+    endDay: line.endDay,
+    startsAt: line.startsAt,
+    plannedSeconds: line.plannedSeconds,
+    plannedMetres: line.plannedMetres,
+    targetLoad: line.targetLoad,
+    note: line.note,
+    workoutId: line.workoutId,
+    priority: line.priority,
+    goalSeconds: line.goalSeconds,
+    seriesId: line.seriesId,
+    onlyInVeloq: line.onlyInVeloq,
     ...changes,
   };
+}
+
+/**
+ * The fields a line holds empty. An edit leaves a field it sends empty as it was, so writing a
+ * line back as it stood names these to empty them.
+ */
+export function emptyFields(line: WeekLine): LineField[] {
+  const empty: [LineField, boolean][] = [
+    ['endDay', line.endDay == null],
+    ['startsAt', line.startsAt == null],
+    ['plannedSeconds', line.plannedSeconds == null],
+    ['plannedMetres', line.plannedMetres == null],
+    ['targetLoad', line.targetLoad == null],
+    ['note', line.note === ''],
+    ['workoutId', line.workoutId == null],
+    ['priority', line.priority == null],
+    ['goalSeconds', line.goalSeconds == null],
+    ['seriesId', line.seriesId == null],
+  ];
+  return empty.filter(([, isEmpty]) => isEmpty).map(([field]) => field);
 }
 
 /** A line the athlete types: a day or none, a sport and what to do. */
@@ -50,6 +83,18 @@ export function typedDraft(
     savedWorkoutId: null,
     copiedFromActivityId: null,
     follow: null,
+    kind: null,
+    endDay: null,
+    startsAt: null,
+    plannedSeconds: null,
+    plannedMetres: null,
+    targetLoad: null,
+    note: null,
+    workoutId: null,
+    priority: null,
+    goalSeconds: null,
+    seriesId: null,
+    onlyInVeloq: null,
   };
 }
 
@@ -78,12 +123,15 @@ export function addLine(draft: LineDraft): LineEdit {
 export function editLine(line: WeekLine, changes: Partial<LineDraft>): LineEdit {
   return {
     writes: [
-      { method: 'calendar.weekEdit', params: { id: line.id, draft: draftOf(line, changes) } },
+      {
+        method: 'calendar.weekEdit',
+        params: { id: line.id, draft: draftOf(line, changes), clear: [] },
+      },
     ],
     undo: (answers) =>
       (changeOf(answers)?.before ?? []).map((before) => ({
         method: 'calendar.weekEdit' as const,
-        params: { id: before.id, draft: draftOf(before) },
+        params: { id: before.id, draft: draftOf(before), clear: emptyFields(before) },
       })),
   };
 }
@@ -102,7 +150,7 @@ export function moveLine(line: WeekLine, days: number, withLater: boolean): Line
     undo: (answers) =>
       (changeOf(answers)?.before ?? []).map((before) => ({
         method: 'calendar.weekEdit' as const,
-        params: { id: before.id, draft: draftOf(before) },
+        params: { id: before.id, draft: draftOf(before), clear: emptyFields(before) },
       })),
   };
 }

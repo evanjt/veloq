@@ -303,6 +303,7 @@ export function StrengthLiveSession({ live, onLogManual }: StrengthLiveSessionPr
             setsDone={session.setsDone}
             setCount={session.setCount}
             heartRate={session.latestHeartRate}
+            heartRateTrace={session.heartRateTrace}
             watch={watch.mark}
             onWatchPress={openWatchSheet}
           />

@@ -13,7 +13,7 @@ namespace veloqrs {
 		auto reset = jsi::Function::createFromHostFunction(
 			runtime, name, 0,
 			[](jsi::Runtime &rt, const jsi::Value &, const jsi::Value *, size_t) -> jsi::Value {
-				if (auto *runtimeApi = jsi::castInterface<hermes::IHermes>(&rt)) {
+				if (auto *runtimeApi = jsi::castInterface<facebook::hermes::IHermes>(&rt)) {
 					runtimeApi->resetTimezoneCache();
 				}
 				return jsi::Value::undefined();

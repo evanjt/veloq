@@ -178,3 +178,57 @@ describe('commit-gates.sh', () => {
     expect(read('justfile')).toContain('./scripts/commit-gates.sh --tree');
   });
 });
+
+describe('the staged lint gate', () => {
+  const LINT = join(__dirname, '../../../scripts/check-staged-lint.sh');
+  const APP = join(__dirname, '../../..');
+  const PIN = '1111111111111111111111111111111111111111';
+
+  /** A repository whose index holds a submodule pin and, optionally, a file with a lint error. */
+  function stage(withBadFile: boolean): { status: number; output: string } {
+    const root = mkdtempSync(join(tmpdir(), 'staged-lint-'));
+    roots.push(root);
+    writeFileSync(
+      join(root, 'eslint.config.js'),
+      "module.exports = [{ files: ['**/*.js'], rules: { 'no-debugger': 'error' } }];\n"
+    );
+    writeFileSync(join(root, 'ok.js'), 'module.exports = 1;\n');
+    runGit(['init', '-q'], root);
+    runGit(['add', '-A'], root);
+    runGit(['update-index', '--add', '--cacheinfo', `160000,${PIN},vendor/pinned`], root);
+    if (withBadFile) {
+      writeFileSync(join(root, 'bad.js'), 'debugger;\n');
+      runGit(['add', 'bad.js'], root);
+    }
+    try {
+      const output = execFileSync('sh', [LINT], {
+        cwd: root,
+        encoding: 'utf8',
+        env: { ...gitFreeEnv(), VELOQ_STAGED_LINT_REPO: APP },
+        stdio: ['ignore', 'pipe', 'pipe'],
+      });
+      return { status: 0, output };
+    } catch (error) {
+      const e = error as { status: number; stdout?: string; stderr?: string };
+      return { status: e.status, output: `${e.stdout ?? ''}${e.stderr ?? ''}` };
+    }
+  }
+
+  /**
+   * Scenario: a commit that only moves a submodule pin stages one path, a gitlink.
+   * ESLint was handed it and exited with "No files matching the pattern", so the
+   * commit was refused with nothing wrong.
+   *
+   * Expected behaviour: a gitlink is never linted, and a real finding beside it
+   * still fails the commit.
+   */
+  it('passes a commit that stages only a submodule pin', () => {
+    expect(stage(false).status).toBe(0);
+  });
+
+  it('still fails a lint error staged beside a submodule pin', () => {
+    const { status, output } = stage(true);
+    expect(status).not.toBe(0);
+    expect(output).toContain('no-debugger');
+  });
+});

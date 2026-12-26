@@ -1,5 +1,5 @@
 import React from 'react';
-import { Platform, StyleSheet } from 'react-native';
+import { Platform, ScrollView, StyleSheet } from 'react-native';
 import {
   act,
   fireEvent,
@@ -25,7 +25,7 @@ import {
   releaseSensors,
   requestBlePermissions,
 } from '@/features/sensors/lib/sensorManager';
-import { type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
+import { FfiWeekPlanKind, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
 import { plannedEvent } from '../__shared__/plannedEvent';
 import RecordingScreen from '@/app/recording/[type]';
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
@@ -523,6 +523,24 @@ describe('recordEntryScreen', () => {
       expect(replaceTo).toHaveBeenCalledWith('/recording/Run?from=entry');
     });
 
+    vaultIt(
+      'holds the default sport from the first recorded read, so a sync never moves Start',
+      async () => {
+        const entry = await render(<RecordScreen />);
+        expect(entry.getByTestId('record-start')).toHaveTextContent(/Ride/);
+
+        await act(async () => {
+          useRecordingPreferences.setState({ recentActivityTypes: ['Run'] });
+        });
+        expect(entry.getByTestId('record-start')).toHaveTextContent(/Run/);
+
+        await act(async () => {
+          useRecordingPreferences.setState({ recentActivityTypes: ['Swim', 'Run'] });
+        });
+        expect(entry.getByTestId('record-start')).toHaveTextContent(/Run/);
+      }
+    );
+
     it('a sport chosen from More joins the chips and is the one Start starts', async () => {
       const entry = await render(<RecordScreen />);
 
@@ -533,6 +551,18 @@ describe('recordEntryScreen', () => {
       expect(entry.getByTestId('record-type-GravelRide')).toBeTruthy();
       await fireEvent.press(entry.getByTestId('record-start'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/GravelRide?from=entry');
+    });
+
+    it('scrolls the chip row back to its start after a pick, so the pick is in view', async () => {
+      const entry = await render(<RecordScreen />);
+      const scrollTo = jest.spyOn(ScrollView.prototype, 'scrollTo').mockImplementation(() => {});
+
+      void fireEvent.press(entry.getByTestId('record-sport-more'));
+      mockOpenedSheets.at(-1)!.settle({ kind: 'selected', value: 'Yoga' });
+      await act(async () => {});
+
+      expect(scrollTo).toHaveBeenCalledWith({ x: 0, animated: false });
+      scrollTo.mockRestore();
     });
   });
 
@@ -567,6 +597,7 @@ describe('recordEntryScreen', () => {
         day: null,
         sport: 'Run',
         text: 'Easy run',
+        kind: FfiWeekPlanKind.Session,
         position: 0,
         createdAt: 0,
         updatedAt: 0,
@@ -607,6 +638,27 @@ describe('recordEntryScreen', () => {
 
       await fireEvent.press(screen.getByTestId('record-event-start-77'));
       expect(replaceTo).toHaveBeenCalledWith('/recording/Run?from=entry&pairedEventId=77');
+    });
+
+    vaultIt('starts the sport tapped in the plan family, with the plan attached', async () => {
+      useRecordingPreferences.setState({ recentActivityTypes: ['Ride', 'Treadmill'] });
+      mockEvents = [planned];
+      await render(<RecordScreen />);
+
+      await fireEvent.press(screen.getByTestId('record-type-Treadmill'));
+      await fireEvent.press(screen.getByTestId('record-event-start-77'));
+      expect(replaceTo).toHaveBeenCalledWith('/recording/Treadmill?from=entry&pairedEventId=77');
+    });
+
+    vaultIt('names the sport it starts in the spoken label of Start with plan', async () => {
+      useRecordingPreferences.setState({ recentActivityTypes: ['Ride', 'Treadmill'] });
+      mockEvents = [planned];
+      await render(<RecordScreen />);
+
+      await fireEvent.press(screen.getByTestId('record-type-Treadmill'));
+      expect(screen.getByTestId('record-event-start-77').props.accessibilityLabel).toContain(
+        'Treadmill'
+      );
     });
 
     it('puts Start with plan under the title at large text', async () => {

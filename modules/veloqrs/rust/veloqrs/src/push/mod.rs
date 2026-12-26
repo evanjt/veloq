@@ -96,6 +96,18 @@ pub fn open_native_engine(db_path: &str) -> Result<(), String> {
         .ok_or_else(|| format!("the engine did not open at {db_path}"))
 }
 
+/// Records one `held` message from a watch against the library at `db_path`, opening the engine
+/// when the process has none. Runs with no JavaScript, so an acknowledgement that arrives while
+/// Veloq is closed is kept.
+pub fn record_watch_held(db_path: &str, message: &str) -> Result<usize, String> {
+    open_native_engine(db_path)?;
+    let now = chrono::Utc::now().timestamp();
+    crate::error::with_engine(|engine| {
+        crate::persistence::watch_sections::apply_held_message(&engine.db, message, now)
+    })
+    .map_err(|e| e.to_string())?
+}
+
 fn prepare_extension_session(
     db_path: &str,
     auth_method: &str,
@@ -735,10 +747,7 @@ fn activity_push_json_for(
                 &times,
             );
             if delivers_old {
-                return Ok(Some(quiet_json(
-                    garmin::stored_name(&key).as_deref(),
-                    &key,
-                )));
+                return Ok(Some(quiet_json(garmin::stored_name(&key).as_deref(), &key)));
             }
             Ok(None)
         }
@@ -2184,7 +2193,7 @@ mod tests {
         })
         .expect("the engine");
 
-        activity_push_json_for("i9", "i1", Some("ACTIVITY_ANALYZED"), test_now())
+        activity_push_json_for("i9", "i1", Some("ACTIVITY_ANALYZED"), test_now(), false)
             .expect("not an error the worker drops")
             .expect("an entry");
         activity_push_json_at("i8", "i1", test_now())

@@ -1,0 +1,332 @@
+diff --git a/src/sections/grid.rs b/src/sections/grid.rs
+index 2572dee..7374565 100644
+--- a/src/sections/grid.rs
++++ b/src/sections/grid.rs
+@@ -28,7 +28,7 @@ impl CellGrid {
+ 
+     pub fn cell_of(&self, lat: f64, lng: f64) -> (i32, i32) {
+         let lat_idx = (lat * self.lat_to_m / self.cell_size_m).floor() as i32;
+-        let lng_idx = (lng * self.lng_to_m / self.cell_size_m).floor() as i32;
++        let lng_idx = ((lng - super::probe::origin_lng()) * self.lng_to_m / self.cell_size_m).floor() as i32;
+         (lat_idx, lng_idx)
+     }
+ 
+@@ -36,7 +36,7 @@ impl CellGrid {
+     pub fn centre_of(&self, cell: (i32, i32)) -> (f64, f64) {
+         (
+             (cell.0 as f64 + 0.5) * self.cell_size_m / self.lat_to_m,
+-            (cell.1 as f64 + 0.5) * self.cell_size_m / self.lng_to_m,
++            (cell.1 as f64 + 0.5) * self.cell_size_m / self.lng_to_m + super::probe::origin_lng(),
+         )
+     }
+ }
+diff --git a/src/sections/mod.rs b/src/sections/mod.rs
+index 96de152..2a4650a 100644
+--- a/src/sections/mod.rs
++++ b/src/sections/mod.rs
+@@ -17,6 +17,7 @@ pub mod interestingness;
+ mod medoid;
+ mod naming;
+ mod portions;
++pub mod probe;
+ mod rtree;
+ mod traces;
+ mod unified;
+diff --git a/src/sections/probe.rs b/src/sections/probe.rs
+new file mode 100644
+index 0000000..1327d28
+--- /dev/null
++++ b/src/sections/probe.rs
+@@ -0,0 +1,83 @@
++//! Measurement hooks, applied as a patch for one run and never landed.
++
++use crate::GpsPoint;
++use std::hash::{Hash, Hasher};
++use std::sync::Mutex;
++use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
++
++pub static CHAIN_OFF: AtomicBool = AtomicBool::new(false);
++pub static ORIGIN_LNG_BITS: AtomicU64 = AtomicU64::new(0);
++pub static QUANT_BITS: AtomicU64 = AtomicU64::new(0);
++pub static CALLS: AtomicU64 = AtomicU64::new(0);
++pub static LOG: Mutex<Vec<Attempt>> = Mutex::new(Vec::new());
++
++pub fn origin_lng() -> f64 {
++    f64::from_bits(ORIGIN_LNG_BITS.load(Ordering::Relaxed))
++}
++
++#[derive(Clone, Debug, Default)]
++pub struct Attempt {
++    pub call: u64,
++    pub ref_lat: f64,
++    pub cluster_tracks: usize,
++    pub order: usize,
++    pub requeued: bool,
++    pub parent: Option<(u64, u64)>,
++    pub cells: u64,
++    pub ncells: usize,
++    pub tracks: u64,
++    pub portions_in: u64,
++    pub stage: u8,
++    pub portions: u64,
++    pub trimmed: bool,
++    pub required: usize,
++    pub opportunity: usize,
++    pub emit: Option<usize>,
++    pub drawn: u64,
++    pub members_drawn: u64,
++    pub chain: u64,
++    pub chain_dropped: bool,
++    pub seam: u64,
++    pub fin: u64,
++}
++
++pub fn digest<T: Hash>(v: &T) -> u64 {
++    let mut h = std::collections::hash_map::DefaultHasher::new();
++    v.hash(&mut h);
++    h.finish()
++}
++
++/// The same key for a line and its reverse.
++pub fn line_key(l: &[GpsPoint]) -> u64 {
++    let bits = |p: &GpsPoint| (p.latitude.to_bits(), p.longitude.to_bits());
++    let f: Vec<(u64, u64)> = l.iter().map(bits).collect();
++    let r: Vec<(u64, u64)> = l.iter().rev().map(bits).collect();
++    digest(&f).min(digest(&r))
++}
++
++pub fn push(a: Attempt) {
++    LOG.lock().unwrap().push(a);
++}
++
++pub fn last(f: impl FnOnce(&mut Attempt)) {
++    if let Some(a) = LOG.lock().unwrap().last_mut() {
++        f(a);
++    }
++}
++
++/// The attempt of this call that emitted section `emit`.
++pub fn emitted(call: u64, emit: usize, f: impl FnOnce(&mut Attempt)) {
++    let mut log = LOG.lock().unwrap();
++    if let Some(a) = log
++        .iter_mut()
++        .rev()
++        .take_while(|a| a.call == call)
++        .find(|a| a.emit == Some(emit))
++    {
++        f(a);
++    }
++}
++
++pub fn drain() -> Vec<Attempt> {
++    std::mem::take(&mut *LOG.lock().unwrap())
++}
+diff --git a/src/sections/unified.rs b/src/sections/unified.rs
+index fd0c76c..977de0d 100644
+--- a/src/sections/unified.rs
++++ b/src/sections/unified.rs
+@@ -1324,7 +1324,11 @@ pub fn same_traffic_share(config: &SectionConfig) -> f64 {
+ /// Snaps a latitude to the quantisation lattice, so the projection is a step
+ /// function of the activity set (see `Tunables::ref_lat_quant_deg`).
+ fn snap_projection_lat(lat: f64, tun: &Tunables) -> f64 {
+-    (lat / tun.ref_lat_quant_deg).round() * tun.ref_lat_quant_deg
++    let q = match f64::from_bits(super::probe::QUANT_BITS.load(std::sync::atomic::Ordering::Relaxed)) {
++        q if q > 0.0 => q,
++        _ => tun.ref_lat_quant_deg,
++    };
++    (lat / q).round() * q
+ }
+ 
+ /// The latitude a pool projects at: the mean of every fiftieth point of its
+@@ -6268,6 +6272,9 @@ fn detect_for_cluster_with_grid(
+     routed: &HashSet<&str>,
+ ) -> Vec<FrequentSection> {
+     let cluster_first_record = records.len();
++    let probe_call = super::probe::CALLS.fetch_add(1, std::sync::atomic::Ordering::Relaxed);
++    let mut probe_order = 0usize;
++    let mut probe_parent: HashMap<u64, (u64, u64)> = HashMap::new();
+     // Start epochs by track index: every support test reads these
+     // instead of hashing an id per portion.
+     let epochs: Vec<Option<i64>> = sport_tracks
+@@ -6644,6 +6651,29 @@ fn detect_for_cluster_with_grid(
+             continue;
+         };
+         let iteration_first_record = records.len();
++        {
++            let mut cells = node.cells.clone();
++            cells.sort_unstable();
++            let mut ids: Vec<&str> = node.tracks.iter().map(|&t| sport_tracks[t as usize].0).collect();
++            ids.sort_unstable();
++            let mut ps: Vec<(&str, usize, usize)> =
++                portions.iter().map(|p| (sport_tracks[p.0].0, p.1, p.2)).collect();
++            ps.sort_unstable();
++            super::probe::push(super::probe::Attempt {
++                call: probe_call,
++                ref_lat: coverage.ref_lat,
++                cluster_tracks: sport_tracks.len(),
++                order: probe_order,
++                requeued: mark == usize::MAX,
++                parent: probe_parent.get(&super::probe::digest(&cells)).copied(),
++                cells: super::probe::digest(&cells),
++                ncells: cells.len(),
++                tracks: super::probe::digest(&ids),
++                portions_in: super::probe::digest(&ps),
++                ..Default::default()
++            });
++            probe_order += 1;
++        }
+         // Selection backoff (rule 6): ground already represented by an
+         // accepted polyline is never re-emitted. The probe walks the
+         // candidate's best portion; representation means accepted
+@@ -6863,6 +6893,20 @@ fn detect_for_cluster_with_grid(
+         };
+ 
+         lap!(0);
++        {
++            let mut ps: Vec<(&str, usize, usize)> =
++                portions.iter().map(|p| (sport_tracks[p.0].0, p.1, p.2)).collect();
++            ps.sort_unstable();
++            let d = super::probe::digest(&ps);
++            let opp = opportunity(leaves, &node, coverage);
++            super::probe::last(|a| {
++                a.opportunity = opp;
++                a.stage = 1;
++                a.portions = d;
++                a.trimmed = was_trimmed;
++                a.required = creating_required;
++            });
++        }
+         let (ckey, rkey) = candidate_keys(
+             &portions,
+             &track_nums,
+@@ -7107,6 +7151,7 @@ fn detect_for_cluster_with_grid(
+                 });
+                 continue;
+             };
++            super::probe::last(|a| a.stage = 2);
+             let (t_idx, s, e, dist) = portions[i];
+             // Trim a minority end-branch off the DISPLAY: a stretch at
+             // one end that most of the section's own traffic skips (a
+@@ -8004,12 +8049,47 @@ fn detect_for_cluster_with_grid(
+                             requeued_cells: rem_node.cells.len() as u32,
+                         },
+                     });
++                    {
++                        let sorted = |cells: &[Cell]| {
++                            let mut c = cells.to_vec();
++                            c.sort_unstable();
++                            super::probe::digest(&c)
++                        };
++                        let mut ids: Vec<&str> =
++                            node.tracks.iter().map(|&t| sport_tracks[t as usize].0).collect();
++                        ids.sort_unstable();
++                        probe_parent.insert(
++                            sorted(&rem_node.cells),
++                            (sorted(&node.cells), super::probe::digest(&ids)),
++                        );
++                    }
+                     queue.push_back((usize::MAX, rem_node, rem_portions, rem_score, shaped));
+                 }
+             }
+             emitted_cells.push(node.cells.iter().copied().collect());
+             creating_floors.push(creating_required);
+             emitted_opportunity.push(opportunity(leaves, &node, coverage));
++            {
++                let mut ms: Vec<(&str, u32, u32)> = section
++                    .activity_portions
++                    .iter()
++                    .map(|p| (p.activity_id.as_str(), p.start_index, p.end_index))
++                    .collect();
++                ms.sort_unstable();
++                let (emit, drawn, members, opp) = (
++                    sections.len(),
++                    super::probe::line_key(&section.polyline),
++                    super::probe::digest(&ms),
++                    *emitted_opportunity.last().unwrap(),
++                );
++                super::probe::last(|a| {
++                    a.stage = 3;
++                    a.emit = Some(emit);
++                    a.drawn = drawn;
++                    a.members_drawn = members;
++                    let _ = opp;
++                });
++            }
+             sections.push(section);
+             emitted_portions.push(portions);
+         }
+@@ -8099,18 +8179,22 @@ fn detect_for_cluster_with_grid(
+         }
+     }
+     let t_chains = web_time::Instant::now();
+-    let realigned = unify_chain_references(
+-        &mut sections,
+-        &emitted_portions,
+-        sport_tracks,
+-        AlignScale {
+-            cell_size,
+-            divergence,
+-            min_len: config.min_section_length,
+-        },
+-        tun,
+-        leaves,
+-    );
++    let realigned = if super::probe::CHAIN_OFF.load(std::sync::atomic::Ordering::Relaxed) {
++        Vec::new()
++    } else {
++        unify_chain_references(
++            &mut sections,
++            &emitted_portions,
++            sport_tracks,
++            AlignScale {
++                cell_size,
++                divergence,
++                min_len: config.min_section_length,
++            },
++            tun,
++            leaves,
++        )
++    };
+     // The alignment re-cut these lines after their members were counted, so
+     // the population is decided again on the line now shown: members, rows
+     // and visits belong to the line the athlete sees. A line nothing runs
+@@ -8163,6 +8247,17 @@ fn detect_for_cluster_with_grid(
+             dropped.push(r.section);
+         }
+     }
++    let mut probe_alive: Vec<usize> = Vec::new();
++    for (i, s) in sections.iter().enumerate() {
++        let (k, d) = (super::probe::line_key(&s.polyline), dropped.contains(&i));
++        super::probe::emitted(probe_call, i, |a| {
++            a.chain = k;
++            a.chain_dropped = d;
++        });
++        if !d {
++            probe_alive.push(i);
++        }
++    }
+     if !dropped.is_empty() {
+         let gone: HashSet<String> = dropped.iter().map(|&i| sections[i].id.clone()).collect();
+         for r in &mut records[cluster_first_record..] {
+@@ -8187,6 +8282,10 @@ fn detect_for_cluster_with_grid(
+         config.min_section_length,
+         records,
+     );
++    for (s, &i) in sections.iter().zip(&probe_alive) {
++        let k = super::probe::line_key(&s.polyline);
++        super::probe::emitted(probe_call, i, |a| a.seam = k);
++    }
+     name_cut_sides(&sections, &emitted_cells, &cut_sides, records);
+     for r in &mut records[cluster_first_record..] {
+         r.section_ids.sort();
+@@ -8227,6 +8326,10 @@ fn detect_for_cluster_with_grid(
+         .collect();
+     reorient_portion_flags(&mut sections, &track_map, config, &mut leaves.passes);
+     orient_to_majority(&mut sections);
++    for (s, &i) in sections.iter().zip(&probe_alive) {
++        let k = super::probe::line_key(&s.polyline);
++        super::probe::emitted(probe_call, i, |a| a.fin = k);
++    }
+ 
+     sections
+ }

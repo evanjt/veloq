@@ -80,7 +80,7 @@ jest.mock('@/features/auth/hooks/useApiKeyLogin', () =>
         return {
           handleApiKeyLogin: jest.fn(),
           isApiKeyLoading: false,
-          queuedMessage: heldKeyNotice,
+          queuedMessage: mockHeldKeyNotice,
           discardQueuedKey: jest.fn(),
         };
       },
@@ -294,6 +294,7 @@ function stubServer() {
   const listing =
     '<?xml version="1.0"?><d:multistatus xmlns:d="DAV:">' +
     '<d:response><d:href>/remote.php/dav/files/rider/Veloq/</d:href></d:response>' +
+    `<d:response><d:href>/remote.php/dav/files/rider/Veloq/${BACKUP_ID}</d:href></d:response>` +
     `<d:response><d:href>/remote.php/dav/files/rider/Veloq/${BACKUP_ID}.meta.json</d:href></d:response>` +
     '</d:multistatus>';
   const sidecar = JSON.stringify({
@@ -332,7 +333,7 @@ const mockHandleOAuthLogin = jest.fn(async () => undefined);
 let reportApiKeyError: ((message: string | null) => void) | null = null;
 
 /** The held-key notice the API key hook reports, read at render. */
-let heldKeyNotice: string | null = null;
+let mockHeldKeyNotice: string | null = null;
 
 let reportCardError: ((message: string | null) => void) | null = null;
 
@@ -748,6 +749,15 @@ describe('login', () => {
       expect(intervals?.kindKeys).toContain('login.compareKindCalendar');
     });
 
+    it('names fitness for intervals.icu alone', () => {
+      const rows = startRows(
+        compareStartsAnswer(FfiSourceKind.HealthConnect),
+        FfiSourceKind.HealthConnect
+      );
+      const naming = rows.filter((r) => r.kindKeys.includes('login.compareKindFitness'));
+      expect(naming.map((r) => r.start)).toEqual([FfiStart.Intervals]);
+    });
+
     it('keeps the write kind out of what a start brings and names it on its own line', () => {
       const rows = startRows(
         compareStartsAnswer(FfiSourceKind.HealthConnect),
@@ -826,6 +836,59 @@ describe('login', () => {
           athleteId: null,
         });
         expect(takePostEntryRoute()).toBe('/import-collection?pick=1');
+      });
+
+      it('enters files mode with the record screen as its landing for the recording start', async () => {
+        await render(<LoginScreen />);
+
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-record-start-button'));
+        });
+
+        expect(useAuthStore.getState()).toMatchObject({
+          isAuthenticated: true,
+          authMethod: 'files',
+          athleteId: null,
+        });
+        expect(takePostEntryRoute()).toBe('/record');
+      });
+
+      it('leads with Try demo above every start and keeps the rest behind Other ways in', async () => {
+        await render(<LoginScreen />);
+
+        const drawn = testIdsInOrder(screen.toJSON());
+        const at = (id: string) => drawn.indexOf(id);
+        for (const start of [
+          'login-record-start-button',
+          'login-oauth-button',
+          'login-garmin-start-button',
+          'login-start-without-account-button',
+        ]) {
+          expect(at('login-demo-button')).toBeGreaterThanOrEqual(0);
+          expect(at('login-demo-button')).toBeLessThan(at(start));
+        }
+        for (const hidden of [
+          'login-restore-button',
+          'login-both-button',
+          'login-link-browser-button',
+          'login-create-account-button',
+          'login-apikey-section',
+        ]) {
+          expect(screen.queryByTestId(hidden)).toBeNull();
+        }
+
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-other-ways-button'));
+        });
+        for (const reachable of [
+          'login-restore-button',
+          'login-both-button',
+          'login-link-browser-button',
+          'login-create-account-button',
+          'login-apikey-section',
+        ]) {
+          expect(screen.getByTestId(reachable)).toBeTruthy();
+        }
       });
 
       it('explains both starts with one comparison entry each', async () => {
@@ -929,6 +992,9 @@ describe('login', () => {
       it('sets up both by keeping the choice and running the intervals.icu sign-in', async () => {
         await render(<LoginScreen />);
         await act(async () => {
+          fireEvent.press(screen.getByTestId('login-other-ways-button'));
+        });
+        await act(async () => {
           fireEvent.press(screen.getByTestId('login-both-button'));
         });
 
@@ -949,6 +1015,9 @@ describe('login', () => {
       it('offers the computer import beside the files start, with the other ways collapsed, and asks for its screen', async () => {
         await render(<LoginScreen />);
         expect(screen.queryByTestId('login-restore-button')).toBeNull();
+        await act(async () => {
+          fireEvent.press(screen.getByTestId('login-other-ways-button'));
+        });
         await act(async () => {
           fireEvent.press(screen.getByTestId('login-link-browser-button'));
         });
@@ -1131,11 +1200,11 @@ describe('login', () => {
 
     describe('a held API key notice', () => {
       afterEach(() => {
-        heldKeyNotice = null;
+        mockHeldKeyNotice = null;
       });
 
       it('stays on screen with its discard button when a card-level error shows', async () => {
-        heldKeyNotice = 'login.queuedOffline';
+        mockHeldKeyNotice = 'login.queuedOffline';
         await render(<LoginScreen />);
 
         await act(() => reportCardError?.('Sign in failed. Please try again.'));

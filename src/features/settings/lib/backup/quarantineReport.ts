@@ -4,7 +4,9 @@ import { getEngine, getRouteDbPath } from '@/shared/native/engine';
 import { engineErrorTag } from '@/shared/native/engineError';
 
 import { excludeSetAsideCopies, recoverPanicLog } from './databaseSidecars';
-import { postQuarantineWarning } from './quarantineWarning';
+import { readLibraryId } from '@/shared/native/libraryId';
+
+import { postLibraryReplacedWarning, postQuarantineWarning } from './quarantineWarning';
 
 /**
  * Read what the open just salvaged, warn when it lost something owned, and keep every copy of the library set
@@ -15,10 +17,12 @@ import { postQuarantineWarning } from './quarantineWarning';
  * every build before the App Group move quarantined there and the move takes
  * only the database.
  */
-export function captureQuarantineReport(): void {
+export function captureQuarantineReport(): boolean {
+  let tookReport = false;
   try {
     const report = getEngine()?.takeQuarantineReport();
     if (report) {
+      tookReport = true;
       // The engine hands the report over once, so it is acted on here and kept nowhere.
       void postQuarantineWarning(report).catch((error: unknown) => {
         console.warn('[Quarantine] Could not post the warning:', engineErrorTag(error) ?? error);
@@ -34,4 +38,33 @@ export function captureQuarantineReport(): void {
     if (dbPath) void excludeSetAsideCopies(dbPath);
     if (dbPath) void recoverPanicLog(dbPath);
   }
+  return tookReport;
+}
+
+/**
+ * Whether the library the device remembered is gone: an id was mirrored, the
+ * library that opened has another, and no rebuild report explains it. A rebuild
+ * posts its own warning, and no mirror means a fresh install or an upgrade.
+ */
+export function libraryReplaced(
+  mirroredId: string | null,
+  openedId: string | null,
+  tookReport: boolean
+): boolean {
+  return !tookReport && !!mirroredId && !!openedId && mirroredId !== openedId;
+}
+
+/** Read the mirror before the open: any `getLibraryId` call after it rewrites the mirror. */
+export function warnWhenLibraryReplaced(mirroredId: string | null, tookReport: boolean): void {
+  let openedId: string | null = null;
+  try {
+    openedId = readLibraryId();
+  } catch (error) {
+    console.warn('[Quarantine] Could not read the library id:', engineErrorTag(error) ?? error);
+    return;
+  }
+  if (!libraryReplaced(mirroredId, openedId, tookReport)) return;
+  void postLibraryReplacedWarning().catch((error: unknown) => {
+    console.warn('[Quarantine] Could not post the warning:', engineErrorTag(error) ?? error);
+  });
 }

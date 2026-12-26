@@ -64,6 +64,8 @@ const JOBS = new Set([
   'passRecount',
   'libraryCheck',
   'partRepair',
+  'activityFigures',
+  'libraryCopy',
 ]);
 const OUTCOMES = new Set(['complete', 'partial', 'failed', 'paused', 'stopped', 'deferred']);
 const HOLDS = new Set(['upstream', 'pool', 'budget']);

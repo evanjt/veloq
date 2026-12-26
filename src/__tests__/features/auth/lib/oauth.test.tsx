@@ -165,8 +165,12 @@ it('says the sign-in was interrupted when nothing is stored', async () => {
 
   const { result } = await renderHook(() => useOAuthLogin({ setError }));
 
-  await waitFor(() => expect(shown()).toBe('login.oauthInterrupted'));
-  expect(result.current.isLoading).toBe(false);
+  // The notice and the cleared flag land in separate microtasks, so the
+  // athlete's settled view is both together.
+  await waitFor(() => {
+    expect(shown()).toBe('login.oauthInterrupted');
+    expect(result.current.isLoading).toBe(false);
+  });
   expect(global.fetch).not.toHaveBeenCalled();
   expect(mockSetOAuthCredentials).not.toHaveBeenCalled();
 });

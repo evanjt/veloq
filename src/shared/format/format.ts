@@ -5,9 +5,6 @@
  * across the application. Handles localization and unit conversion.
  */
 
-import { AppState, I18nManager } from 'react-native';
-import { getCalendars } from 'expo-localization';
-
 import { i18n } from '@/i18n';
 import { isPaceSport, isSwimmingActivity } from '@/shared/activity/activityUtils';
 import type { ActivityType } from '@/types';
@@ -15,6 +12,7 @@ import { TIME } from '@/shared/app/time';
 import { addLocalDays, parseDay } from '@/shared/time/localDay';
 
 import { ABSENT } from './absent';
+import { isRtl, onAppForeground, uses24hourClock } from './hostEnv';
 import { getIntlLocale } from './locale';
 import { formatDecimal, formatDecimalTrimmed } from './number';
 import { KM_TO_MI, YARDS_100_IN_METRES, paceUnitLabel, swimPaceUnitLabel } from './paceUnits';
@@ -49,17 +47,17 @@ function systemHourCycle(): 'h23' | 'h12' | undefined {
   if (!hourCycleRead) {
     hourCycleRead = true;
     hourCycle = readHourCycle();
-    AppState.addEventListener('change', (state) => {
-      if (state === 'active') hourCycle = readHourCycle();
+    onAppForeground(() => {
+      hourCycle = readHourCycle();
     });
   }
   return hourCycle;
 }
 
 function readHourCycle(): 'h23' | 'h12' | undefined {
-  const uses24hourClock = getCalendars()[0]?.uses24hourClock;
-  if (uses24hourClock == null) return undefined;
-  return uses24hourClock ? 'h23' : 'h12';
+  const uses24 = uses24hourClock();
+  if (uses24 == null) return undefined;
+  return uses24 ? 'h23' : 'h12';
 }
 
 /**
@@ -188,7 +186,7 @@ export function formatSecondsValue(seconds: number): string {
 }
 
 /** Whole minutes in the locale's unit: "45 min". */
-function formatMinutesValue(minutes: number): string {
+export function formatMinutesValue(minutes: number): string {
   return durationUnit('units.minutesValue', { value: minutes });
 }
 
@@ -329,6 +327,22 @@ export function formatSportSpeedText(
   if (!swimming && !isPaceSport(sportType)) return formatSpeed(metersPerSecond, isMetric);
   const text = isMetric ? paceText.metricText : paceText.imperialText;
   if (text == null) return '--:--';
+  return `${text} ${swimming ? swimPaceUnitLabel(isMetric) : paceUnitLabel(isMetric)}`;
+}
+
+/**
+ * A sport's average pace as the engine wrote it, with its unit, or null for a sport read as a
+ * speed and for an activity the engine wrote no pace for. Works out nothing.
+ */
+export function formatAveragePace(
+  sportType: ActivityType,
+  isMetric: boolean,
+  paceText: { metricText?: string | null | undefined; imperialText?: string | null | undefined }
+): string | null {
+  const swimming = isSwimmingActivity(sportType);
+  if (!swimming && !isPaceSport(sportType)) return null;
+  const text = isMetric ? paceText.metricText : paceText.imperialText;
+  if (text == null) return null;
   return `${text} ${swimming ? swimPaceUnitLabel(isMetric) : paceUnitLabel(isMetric)}`;
 }
 
@@ -991,7 +1005,7 @@ export function formatCalorieRate(kcalPerHour: number): string {
  * ```
  */
 export function isolateNumeric(text: string): string {
-  if (!text || !I18nManager.isRTL) return text;
+  if (!text || !isRtl()) return text;
   return `\u2068${text}\u2069`;
 }
 

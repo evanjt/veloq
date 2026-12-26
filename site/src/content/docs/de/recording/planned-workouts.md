@@ -3,7 +3,7 @@ title: Geplantes Training und Routen
 description: Ein Training aus deinem intervals.icu-Kalender starten, wie die Schritte ablaufen und wie du beim Aufzeichnen einer gespeicherten Route folgst.
 sidebar:
   order: 4
-translatedFrom: e9cad4a1616fbd3b3fb61e1592f8b7b55ffc6266
+translatedFrom: 9405e822c53bd3f6d4497a7129df274c4fdc4ab1
 claims:
   - says: Planned workouts come from the intervals.icu calendar, and the record screen lists today's.
     proof: src/features/recording/components/RecordScreen.tsx
@@ -13,7 +13,7 @@ claims:
     proof: src/features/recording/lib/planFollow.ts
   - says: A target is shown in the plan's own units, with the figure worked out from the athlete's threshold beside it for power and heart rate.
     proof: src/features/recording/lib/planFollow.ts
-  - says: The record screen also lists the lines of your own week plan for today and the ones on no day, and a line already recorded from is not offered again.
+  - says: The record screen also lists the sessions and races of your own week plan for today and the ones on no day, never a note, time away or a target, and a line already recorded from is not offered again.
     proof: src/features/recording/lib/recordEntry.ts
   - says: A line of a running, riding or swimming line whose words read as timed or distance steps, such as 4x8min hard, 2min easy, shows those steps in its sheet beside a switch, off for a new line, and a recording started from the line follows them only once the switch is on.
     proof: src/app/sheets/plan-line.tsx
@@ -31,7 +31,7 @@ Wenn du dein Training in intervals.icu planst, kann Veloq den Plan für dich sta
 
 ## Aus einem Plan starten
 
-Öffne **{{label recording.startActivity}}**. Dort steht das geplante Training von heute. Tippe daneben auf **{{label recording.startWithPlan}}**, und die Sportart ist eingestellt und der Plan angehängt.
+Öffne **{{label recording.startActivity}}**. Dort steht das geplante Training von heute. Tippe daneben auf **{{label recording.startWithPlan}}**, und der Plan ist angehängt. Die Aufzeichnung beginnt in der Sportart des Trainings, außer du hast auf diesem Bildschirm eine andere Sportart aus derselben Familie gewählt, Radfahren oder Laufen. So hält **{{label activityTypes.VirtualRide}}** über einer geplanten Fahrt den Plan auch drinnen, und **{{label activityTypes.Treadmill}}** über einem geplanten Lauf tut dasselbe. Jede andere Wahl oder keine lässt die Sportart des Trainings, und eine Sportart, die nur der Standard ist, ändert nie einen Plan.
 
 {{walk feed-record}}
 
@@ -39,7 +39,7 @@ Veloq kopiert den Plan, wenn du startest. Änderst du das Training in intervals.
 
 ## Aus einer Zeile deines Wochenplans starten
 
-Die Zeilen deines eigenen Wochenplans für heute und die, die auf keinem Tag stehen, werden unter dem Kalendertraining mit demselben **{{label recording.startWithPlan}}** aufgelistet. Ein gespeichertes Krafttraining oder eine kopierte Einheit startet mit ihren Sätzen, und jede andere Zeile startet eine schlichte Aufzeichnung ihrer Sportart. Wenn du speicherst, wird die Aktivität mit der Zeile verbunden, und eine Zeile, aus der schon aufgezeichnet wurde, wird nicht noch einmal angeboten. Verwirfst du die Aufzeichnung, bleibt die Zeile, wie sie war. Die Zeile wird nie an intervals.icu gesendet: Nur ein Kalendertraining wird dem Upload zugeordnet.
+Die Einheiten und Rennen deines eigenen Wochenplans für heute und die, die auf keinem Tag stehen, werden unter dem Kalendertraining mit demselben **{{label recording.startWithPlan}}** aufgelistet. Eine Notiz, eine Auszeit oder ein Ziel liest man und startet man nicht, darum steht es nie dort. Ein gespeichertes Krafttraining oder eine kopierte Einheit startet mit ihren Sätzen, und jede andere Zeile startet eine schlichte Aufzeichnung ihrer Sportart oder der Sportart aus derselben Familie, die du gewählt hast, wie oben. Wenn du speicherst, wird die Aktivität mit der Zeile verbunden, und eine Zeile, aus der schon aufgezeichnet wurde, wird nicht noch einmal angeboten. Verwirfst du die Aufzeichnung, bleibt die Zeile, wie sie war. Die Zeile wird nie an intervals.icu gesendet: Nur ein Kalendertraining wird dem Upload zugeordnet.
 
 ### Schritte in einer Zeile
 

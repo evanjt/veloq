@@ -16,6 +16,7 @@ const input = (
   ({
     palette: mapPalette(base),
     shadowGeoJSON: empty,
+    afterGeoJSON: empty,
     extensionGeoJSON: empty,
     sectionGeoJSON: empty,
     trimmedGeoJSON: empty,

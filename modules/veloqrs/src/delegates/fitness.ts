@@ -31,7 +31,10 @@ import type {
   FfiWeekPlanChange,
   FfiWeekPlanCommand,
   FfiWeekPlanFill,
+  FfiWeekPlanFillWeek,
   FfiWeekPlanLine,
+  FfiWeekPlanScreen,
+  FfiWeekPlanSource,
   FfiWeekPlanStep,
   FfiWellnessRow,
   FfiWellnessSummary,
@@ -90,13 +93,13 @@ export function getInsightsData(
   return host.timed('getInsightsData', () => host.engine.fitness().getInsightsData(params));
 }
 
-export function getStartupData(
+export async function getStartupData(
   host: DelegateHost,
   params: FfiInsightsParams,
   previewActivityIds: string[]
-): FfiStartupData | undefined {
+): Promise<FfiStartupData | undefined> {
   if (!host.ready) return undefined;
-  return host.timed('getStartupData', () =>
+  return host.timedAsync('getStartupData', () =>
     host.engine.fitness().getStartupData(params, previewActivityIds)
   );
 }
@@ -140,7 +143,6 @@ export function getFitnessScreenData(
       previousCoverage: RangeCoverage.NotFetched,
     };
     return {
-      hasNewBestEfforts: false,
       servedRides: 0,
       blocks: [],
       ftpTrend: EMPTY_FTP_TREND,
@@ -152,7 +154,7 @@ export function getFitnessScreenData(
       fatigueDays: 0,
       decouplingSources: [],
       loadDots: [],
-      weeklyHours: [],
+      volume: [],
       heatmap: [],
       calendarFirstDay: windows.heatmapFirstDay,
       calendarOlderOwed: 0,
@@ -534,6 +536,14 @@ export function beginBestEffortsVisit(host: DelegateHost): void {
   host.write('beginBestEffortsVisit', () => host.engine.fitness().beginBestEffortsVisit());
 }
 
+/**
+ * Give the demo library a prior Best Efforts visit and judge it, so a demo
+ * visit shows new bests. Call once the demo curves are stored.
+ */
+export function seedDemoBestEffortsSeen(host: DelegateHost): void {
+  host.write('seedDemoBestEffortsSeen', () => host.engine.fitness().seedDemoBestEffortsSeen());
+}
+
 /** An activity's laps, or null if its body was never fetched or will not parse. */
 export function getActivityIntervals(
   host: DelegateHost,
@@ -573,6 +583,17 @@ export function getWeekPlan(host: DelegateHost, week: string): FfiWeekPlanLine[]
 }
 
 /**
+ * One week as the Plan card draws it: Any day, then Monday to Sunday, each slot with its workouts
+ * and races and the activity that answered each. An engine that is not open answers nothing.
+ */
+export function getWeekPlanScreen(host: DelegateHost, week: string): FfiWeekPlanScreen | null {
+  if (!host.ready) return null;
+  return (
+    host.timed('getWeekPlanScreen', () => host.engine.fitness().getWeekPlanScreen(week)) ?? null
+  );
+}
+
+/**
  * One write to the athlete's own week plan. It answers the lines it touched as they were and as
  * they are, so an Undo restores the former, and a write the engine refuses throws and changes
  * nothing. An engine that is not open changes nothing and answers no lines.
@@ -586,14 +607,26 @@ export function changeWeekPlan(host: DelegateHost, command: FfiWeekPlanCommand):
   return change;
 }
 
-/** What filling the week holding `week` from the week holding `fromWeek` would add. Writes nothing. */
+/**
+ * What filling the week holding `week` from the week holding `fromWeek` would add, from its
+ * planned lines or its done activities. Unset takes the lines when it held any. Writes nothing.
+ */
 export function weekPlanFill(
   host: DelegateHost,
   week: string,
-  fromWeek: string
+  fromWeek: string,
+  source?: FfiWeekPlanSource
 ): FfiWeekPlanFill | undefined {
   if (!host.ready) return undefined;
-  return host.timed('weekPlanFill', () => host.engine.fitness().weekPlanFill(week, fromWeek));
+  return host.timed('weekPlanFill', () =>
+    host.engine.fitness().weekPlanFill(week, fromWeek, source)
+  );
+}
+
+/** The weeks before `week` a fill can copy from, newest first, with the lines and activities each holds. */
+export function weekPlanFillWeeks(host: DelegateHost, week: string): FfiWeekPlanFillWeek[] {
+  if (!host.ready) return [];
+  return host.timed('weekPlanFillWeeks', () => host.engine.fitness().weekPlanFillWeeks(week)) ?? [];
 }
 
 /** The steps `text` reads as for `sport`, empty when the line stays text. Writes nothing. */

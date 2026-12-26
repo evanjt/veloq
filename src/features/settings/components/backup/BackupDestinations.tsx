@@ -65,6 +65,8 @@ export function BackupDestinationsView({
   const {
     folderName,
     sharedFolder,
+    autoBackupOn,
+    onFolderSwitch,
     driveSupported,
     driveAccount,
     signingInToDrive,
@@ -92,40 +94,19 @@ export function BackupDestinationsView({
     icloud: carrierFailures.icloud,
   };
   const ridesNoSourceReturns = backupStatus?.ridesNoSourceReturns ?? 0;
+  const folderActions = destinationActions({
+    carrier: 'folder',
+    set: folderName !== null,
+    platform: Platform.OS === 'ios' ? 'ios' : 'android',
+  });
 
   return (
     <>
-      <SectionTitle level="group" style={settingsStyles.groupLabel}>
-        {t('backup.sectionWhat')}
-      </SectionTitle>
-      <SettingsCard>
-        <RowGroup>
-          <Row>
-            <View style={styles.fill} testID="backup-scope-metadata">
-              <Text style={labelStyle}>{t('backup.scopeMetadata')}</Text>
-              <Txt testID="backup-scope-metadata-caption" role="caption" tone="secondary">
-                {metadataCaption(t, origin, scopes.activity, ridesNoSourceReturns)}
-              </Txt>
-            </View>
-          </Row>
-          <SwitchRow
-            testID="backup-scope-activity"
-            title={t('backup.scopeActivity')}
-            description={t('backup.scopeActivityCaption')}
-            value={scopes.activity}
-            onValueChange={(on) => onScopeChange('activity', on)}
-          />
-          {wellnessListed ? (
-            <SwitchRow
-              testID="backup-scope-wellness"
-              title={t('backup.scopeWellness')}
-              description={t('backup.scopeWellnessCaption')}
-              value={scopes.wellness}
-              onValueChange={(on) => onScopeChange('wellness', on)}
-            />
-          ) : null}
-        </RowGroup>
-      </SettingsCard>
+      {autoBackupOn ? null : (
+        <Txt testID="backup-destinations-auto-off" role="caption" tone="secondary">
+          {t('backup.destinationsAutoOff')}
+        </Txt>
+      )}
       <SettingsCard>
         {icloudListed ? (
           <>
@@ -152,42 +133,66 @@ export function BackupDestinationsView({
             </View>
             {icloudActive && shown.icloud ? (
               <View style={styles.failure}>
-                <CarrierFailure failure={shown.icloud} testID="backup-carrier-failure-icloud" />
+                <CarrierFailure
+                  failure={shown.icloud}
+                  slot="icloud"
+                  testID="backup-carrier-failure-icloud"
+                />
               </View>
             ) : null}
             <RowDivider />
           </>
         ) : null}
         <View testID="backup-carrier-folder">
-          <Row>
-            <Icon name="folder-outline" size={iconSize.lg} color={iconColor} />
-            <View style={styles.fill}>
-              <Text style={labelStyle}>{t('backupDestinations.folder')}</Text>
-              <Txt role="caption" tone="secondary">
-                {folderName ?? t('backup.carrierFolderNone')}
-              </Txt>
-              {sharedFolder ? (
-                <Txt testID="backup-shared-folder-loss" role="caption" tone="secondary">
-                  {t('backup.sharedFolderLossHint')}
-                </Txt>
-              ) : null}
-              {folderName ? (
-                <DestinationLastBackup
-                  at={destinationStamps.folder}
-                  testID="backup-carrier-last-folder"
-                />
-              ) : null}
-            </View>
-            <DestinationActionsControl
-              carrier="folder"
-              actions={destinationActions({
-                carrier: 'folder',
-                set: folderName !== null,
-                platform: Platform.OS === 'ios' ? 'ios' : 'android',
-              })}
-              handlers={handlers}
+          {Platform.OS === 'android' ? (
+            <SwitchRow
+              testID="backup-carrier-folder-switch"
+              icon="folder-outline"
+              title={t('backupDestinations.folder')}
+              description={folderName ?? t('backup.carrierFolderNone')}
+              value={folderName !== null}
+              onValueChange={onFolderSwitch}
+              accessory={
+                folderName ? (
+                  <DestinationActionsControl
+                    carrier="folder"
+                    actions={folderActions}
+                    handlers={handlers}
+                  />
+                ) : undefined
+              }
             />
-          </Row>
+          ) : (
+            <Row>
+              <Icon name="folder-outline" size={iconSize.lg} color={iconColor} />
+              <View style={styles.fill}>
+                <Text style={labelStyle}>{t('backupDestinations.folder')}</Text>
+                <Txt role="caption" tone="secondary">
+                  {folderName ?? t('backup.carrierFolderNone')}
+                </Txt>
+              </View>
+              <DestinationActionsControl
+                carrier="folder"
+                actions={folderActions}
+                handlers={handlers}
+              />
+            </Row>
+          )}
+          {sharedFolder ? (
+            <View style={styles.failure}>
+              <Txt testID="backup-shared-folder-loss" role="caption" tone="secondary">
+                {t('backup.sharedFolderLossHint')}
+              </Txt>
+            </View>
+          ) : null}
+          {folderName ? (
+            <View style={styles.failure}>
+              <DestinationLastBackup
+                at={destinationStamps.folder}
+                testID="backup-carrier-last-folder"
+              />
+            </View>
+          ) : null}
           {folderName ? (
             <View style={styles.failure}>
               <PlainCopiesLine carrier="folder" count={plainCopies.folder ?? 0} />
@@ -195,7 +200,11 @@ export function BackupDestinationsView({
           ) : null}
           {shown.folder ? (
             <View style={styles.failure}>
-              <CarrierFailure failure={shown.folder} testID="backup-carrier-failure-folder" />
+              <CarrierFailure
+                failure={shown.folder}
+                slot="folder"
+                testID="backup-carrier-failure-folder"
+              />
             </View>
           ) : null}
         </View>
@@ -237,6 +246,7 @@ export function BackupDestinationsView({
                 <View style={styles.failure}>
                   <CarrierFailure
                     failure={shown.googleDrive}
+                    slot="googleDrive"
                     testID="backup-carrier-failure-google-drive"
                   />
                 </View>
@@ -280,11 +290,46 @@ export function BackupDestinationsView({
           ) : null}
           {shown.webdav ? (
             <View style={styles.failure}>
-              <CarrierFailure failure={shown.webdav} testID="backup-carrier-failure-webdav" />
+              <CarrierFailure
+                failure={shown.webdav}
+                slot="webdav"
+                testID="backup-carrier-failure-webdav"
+              />
             </View>
           ) : null}
         </View>
         <RetiredKeyHolds />
+      </SettingsCard>
+      <SectionTitle level="group" style={settingsStyles.groupLabel}>
+        {t('backup.sectionWhat')}
+      </SectionTitle>
+      <SettingsCard>
+        <RowGroup>
+          <Row>
+            <View style={styles.fill} testID="backup-scope-metadata">
+              <Text style={labelStyle}>{t('backup.scopeMetadata')}</Text>
+              <Txt testID="backup-scope-metadata-caption" role="caption" tone="secondary">
+                {metadataCaption(t, origin, scopes.activity, ridesNoSourceReturns)}
+              </Txt>
+            </View>
+          </Row>
+          <SwitchRow
+            testID="backup-scope-activity"
+            title={t('backup.scopeActivity')}
+            description={t('backup.scopeActivityCaption')}
+            value={scopes.activity}
+            onValueChange={(on) => onScopeChange('activity', on)}
+          />
+          {wellnessListed ? (
+            <SwitchRow
+              testID="backup-scope-wellness"
+              title={t('backup.scopeWellness')}
+              description={t('backup.scopeWellnessCaption')}
+              value={scopes.wellness}
+              onValueChange={(on) => onScopeChange('wellness', on)}
+            />
+          ) : null}
+        </RowGroup>
       </SettingsCard>
     </>
   );

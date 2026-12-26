@@ -217,6 +217,45 @@ describe('the nearby devices grant', () => {
   });
 });
 
+describe('a connect', () => {
+  it('says hello to the field before the join, as a link that opened after the page closed one', async () => {
+    (startWatchLink as jest.Mock).mockReturnValue({ state: 'connected', heldLocked: false });
+    (holdWatchPage as jest.Mock).mockReturnValue({ state: 'connected', heldLocked: false });
+    (strength.watchJoin as jest.Mock).mockReturnValue([
+      JSON.stringify({ k: 'plan', v: 1, id: 'lift-1' }),
+    ]);
+    const held = holdWatchLink();
+    held.release();
+    mockSend.mockClear();
+
+    followStrengthWatch();
+    await jest.advanceTimersByTimeAsync(0);
+
+    const kinds = mockSend.mock.calls.map(([message]) => message.k);
+    expect(kinds).toEqual(['hello', 'plan']);
+    (startWatchLink as jest.Mock)
+      .mockReset()
+      .mockReturnValue({ state: 'noWatch', heldLocked: false });
+    (holdWatchPage as jest.Mock)
+      .mockReset()
+      .mockReturnValue({ state: 'noWatch', heldLocked: false });
+    (strength.watchJoin as jest.Mock).mockReset();
+  });
+
+  it('gives the engine the clock, and reads the status again once the wait is over', async () => {
+    (startWatchLink as jest.Mock).mockReturnValueOnce({ state: 'connected', heldLocked: false });
+    followStrengthWatch();
+    await jest.advanceTimersByTimeAsync(0);
+    const status = strength.watchStatus as jest.Mock;
+    expect(status.mock.calls.at(-1)?.[0].now).toEqual(expect.any(Number));
+    const before = status.mock.calls.length;
+
+    await jest.advanceTimersByTimeAsync(10_000);
+
+    expect(status.mock.calls.length).toBeGreaterThan(before);
+  });
+});
+
 describe('the lift screen install', () => {
   it('is read again when the field says hello, not kept from the connect', async () => {
     (startWatchLink as jest.Mock).mockReturnValueOnce({ state: 'connected', heldLocked: false });

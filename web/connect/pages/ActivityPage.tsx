@@ -618,7 +618,12 @@ function HeaderBody(props: HeaderProps) {
   const { t } = useTranslation();
   const { run } = useSingleExport();
   const mark = sportMark(record?.sportType);
-  const source = sourceTextOf(detailData?.provenance, detailData?.suppliedParts, t, detailData?.filledSeries);
+  const source = sourceTextOf(
+    detailData?.provenance,
+    detailData?.suppliedParts,
+    t,
+    detailData?.filledSeries
+  );
   const intervalsId = detailData?.intervalsId;
   const exportItems = activityExportItems({
     t,

@@ -13,6 +13,11 @@ export function bestEffortsDays(period: Period): number {
   return periodRangeDays(period);
 }
 
+/** The period an engine day count names: trailing days, or zero for the whole history. */
+export function bestEffortsPeriodFromDays(days: number): Period | undefined {
+  return BEST_EFFORTS_PERIODS.find((option) => periodRangeDays(option.id) === days)?.id;
+}
+
 /** The link to Best Efforts that opens it on a period, so a drill-down keeps its window. */
 export function bestEffortsHref(period: Period): RoutePath {
   return `/best-efforts?period=${period}`;

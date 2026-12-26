@@ -21,10 +21,17 @@ import { settings } from 'veloqrs';
  * where the count is known and the engine is open, and read where it is not.
  */
 const STORED_ACTIVITY_COUNT_KEY = 'stored_activity_count';
+// Whether the library holds any work of the athlete's own beside its activities,
+// which the count alone cannot say: a week plan or a saved workout is not one.
+const HOLDS_ATHLETE_DATA_KEY = 'stored_holds_athlete_data';
 
-export async function rememberStoredActivityCount(count: number): Promise<void> {
+export async function rememberStoredActivityCount(
+  count: number,
+  holdsAthleteData = false
+): Promise<void> {
   try {
     await AsyncStorage.setItem(STORED_ACTIVITY_COUNT_KEY, String(count));
+    await AsyncStorage.setItem(HOLDS_ATHLETE_DATA_KEY, holdsAthleteData ? '1' : '0');
   } catch {
     // Best-effort: the engine stays authoritative while it is open
   }
@@ -33,6 +40,7 @@ export async function rememberStoredActivityCount(count: number): Promise<void> 
 export async function forgetStoredActivityCount(): Promise<void> {
   try {
     await AsyncStorage.removeItem(STORED_ACTIVITY_COUNT_KEY);
+    await AsyncStorage.removeItem(HOLDS_ATHLETE_DATA_KEY);
   } catch {
     // Best-effort, as above
   }
@@ -46,6 +54,14 @@ export async function readStoredActivityCountMirror(): Promise<number> {
     return Number.isFinite(parsed) && parsed > 0 ? parsed : 0;
   } catch {
     return 0;
+  }
+}
+
+export async function readHoldsAthleteDataMirror(): Promise<boolean> {
+  try {
+    return (await AsyncStorage.getItem(HOLDS_ATHLETE_DATA_KEY)) === '1';
+  } catch {
+    return false;
   }
 }
 

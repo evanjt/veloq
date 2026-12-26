@@ -3,7 +3,7 @@ title: Eine Quelle entfernen
 description: Was das Entfernen einer Quelle stoppt, was es behält und das eine, was es löscht.
 sidebar:
   order: 6
-translatedFrom: e8143bedbbec511e3551a7b111e75225243818eb
+translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -27,10 +27,12 @@ Jede Aktivität und jeder Wert, den die Quelle gebracht hat, bleibt und zählt w
 
 ## Was die Bestätigung dir sagt
 
-Die Seite der Quelle hat eine Zeile, die sie entfernt. Sie fragt einmal und listet für diese Quelle auf:
+{{gallery source-detail intervals}}
+
+Die Seite der Quelle hat eine Zeile, **{{label sources.remove}}**, die sie entfernt. Sie fragt einmal und listet für diese Quelle auf:
 
 - was aufhört: geplante Workouts, Suche, Uploads, Benachrichtigungen, wie du dich gefühlt hast, und Wetter und andere Aktivitätswerte, wo sie nur von dieser Quelle kommen
-- geplante Workouts, die ausgeblendet wird, bis du intervals.icu wieder hinzufügst
+- geplante Workouts ab heute, die ausgeblendet werden, bis du intervals.icu wieder hinzufügst. Vergangene Tage behalten, was für sie geplant war
 - Aufzeichnungen, die auf den Upload warten und abgelehnt werden
 - wie viele Aktivitäten auch eine andere Quelle hat und wie viele in keiner anderen sind und auf dem Telefon bleiben
 - die Profildaten und Schwellenwerte, die sie geliefert hat, das Einzige, was gelöscht wird

@@ -297,7 +297,12 @@ export function StrengthFocusView({
                         set.weightUnit === FfiWeightUnit.Pound
                           ? 'strength.recorder.weightLb'
                           : 'strength.recorder.weightKg',
-                        { value: formatDecimalTrimmed(set.displayWeight, set.weightUnit === FfiWeightUnit.Pound ? 1 : 2) }
+                        {
+                          value: formatDecimalTrimmed(
+                            set.displayWeight,
+                            set.weightUnit === FfiWeightUnit.Pound ? 1 : 2
+                          ),
+                        }
                       )
                 )
               : null}

@@ -278,7 +278,10 @@ describe('webdavBackend', () => {
       const fetchMock = routeFetch({
         PROPFIND: () => response(207, xml),
         GET: () =>
-          response(200, entryJson('veloq-backup-2026-03-14-073005.sealed', '2026-03-14T07:30:05.000Z')),
+          response(
+            200,
+            entryJson('veloq-backup-2026-03-14-073005.sealed', '2026-03-14T07:30:05.000Z')
+          ),
       });
 
       await expect(webdavBackend.listBackups()).resolves.toEqual([]);

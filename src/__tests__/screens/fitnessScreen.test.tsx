@@ -437,7 +437,7 @@ jest.mock('@/features/fitness', () =>
           WellnessTrendsCard: ({ drawn }: { drawn: boolean }) => (
             <View testID={drawn ? 'wellness-chart-canvas' : 'wellness-chart-shimmer'} />
           ),
-          SportToggleSelector: () => <View testID="sport-toggle" />,
+          FitnessSportRow: () => <View testID="sport-toggle" />,
           BestEffortsHeaderButton: () => null,
           FitnessHeaderMenu: (props: { onEditLayout: () => void }) => {
             const {
@@ -494,7 +494,7 @@ jest.mock('@/features/fitness', () =>
             return <View testID="fitness-trends" />;
           },
           WellnessTrendsCard: () => <View testID="wellness-card" />,
-          SportToggleSelector: ({ sportMode }: { sportMode: string }) => (
+          FitnessSportRow: ({ sportMode }: { sportMode: string }) => (
             <View testID="fitness-sport-toggle">
               <Text>{sportMode}</Text>
             </View>
@@ -561,7 +561,7 @@ jest.mock('@/features/fitness', () =>
             mockWellnessCardProps.push(props);
             return <View testID="wellness-card" />;
           },
-          SportToggleSelector: () => <View testID="sport-toggle" />,
+          FitnessSportRow: () => <View testID="sport-toggle" />,
           BestEffortsHeaderButton: () => null,
           FitnessHeaderMenu: (props: { onEditLayout: () => void }) => {
             const {
@@ -1037,12 +1037,12 @@ describe('fitnessBestEffortsTrophy', () => {
    */
 
   it.each([
-    [true, 1],
-    [false, 0],
-  ])('with hasNewBestEfforts %s draws %s new trophies', async (isNew, shines) => {
+    [7, 1],
+    [undefined, 0],
+  ])('with newBestEffortsDays %s draws %s new trophies', async (isNew, shines) => {
     const engineNew = {
       ...engineFitness,
-      getFitnessScreenData: fitnessScreenRead({ hasNewBestEfforts: isNew }),
+      getFitnessScreenData: fitnessScreenRead({ newBestEffortsDays: isNew }),
     };
     (getEngine as jest.MockedFunction<typeof getEngine>).mockReturnValue(
       engineNew as unknown as ReturnType<typeof getEngine>
@@ -1051,7 +1051,9 @@ describe('fitnessBestEffortsTrophy', () => {
     await mountScreenFitnessScreenReads();
 
     expect(screen.getAllByTestId('fitness-best-efforts-button').length).toBeGreaterThan(0);
-    expect(screen.queryAllByTestId('fitness-best-efforts-trophy')).toHaveLength(shines);
+    expect(
+      screen.queryAllByTestId('fitness-best-efforts-trophy', { includeHiddenElements: true })
+    ).toHaveLength(shines);
   });
 
   it('carries the jobs mark at the far right of the title bar, after the best-efforts button', async () => {

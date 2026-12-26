@@ -21,8 +21,8 @@
 # `with-maestro.sh`. The emulator outlives this script and is left running for
 # the next session, so stopping it is `adb -s <serial> emu kill`.
 #
-# A host with memory for more sets VELOQ_EMULATORS_PER_HOST=N (default 1, the
-# rule above). A boot then reuses a running emulator of the image whose device
+# A host with memory for more sets VELOQ_EMULATORS=N (default 1, the
+# rule above; the older name VELOQ_EMULATORS_PER_HOST still works). A boot then reuses a running emulator of the image whose device
 # lock is free, else launches a read-only instance of the image on the first
 # free port pair (5554, 5556, ...), so no second image is copied, and refuses
 # once N emulators run, naming them. The host lock still covers each boot.
@@ -53,10 +53,10 @@ avd=${1:-}
 lock=$VELOQ_EMULATOR_LOCK_PATH
 poll=${VELOQ_EMULATOR_POLL:-2}
 boot_timeout=${VELOQ_EMULATOR_BOOT_TIMEOUT:-600}
-limit=${VELOQ_EMULATORS_PER_HOST:-1}
+limit=${VELOQ_EMULATORS:-${VELOQ_EMULATORS_PER_HOST:-1}}
 case $limit in
   '' | *[!0-9]* | 0)
-    echo "boot-emulator: VELOQ_EMULATORS_PER_HOST must be a positive number, not '$limit'." >&2
+    echo "boot-emulator: VELOQ_EMULATORS must be a positive number, not '$limit'." >&2
     exit 2
     ;;
 esac
@@ -150,14 +150,14 @@ elif [ "$limit" -gt 1 ]; then
     fi
   done
   if [ "$count" -ge "$limit" ]; then
-    echo "boot-emulator: this host runs $limit emulators, and all are in use:" >&2
+    echo "boot-emulator: this host runs $limit emulators, $count of $limit are in use:" >&2
     for serial in $running; do
       echo "boot-emulator:   $serial is running $(image_of "$serial")" >&2
     done
     if [ -s "$lock" ]; then
       echo "boot-emulator: the last boot through this script: $(cat "$lock")" >&2
     fi
-    echo "boot-emulator: wait for one to be released, or raise VELOQ_EMULATORS_PER_HOST." >&2
+    echo "boot-emulator: wait for one to be released, or raise VELOQ_EMULATORS." >&2
     exit 3
   fi
   port=5554
@@ -178,7 +178,7 @@ if [ -n "$running" ]; then
       exit 0
     fi
   done
-  echo "boot-emulator: this host runs one emulator at a time, and asked for $avd:" >&2
+  echo "boot-emulator: this host runs 1 emulator, 1 of 1 is in use, and asked for $avd (VELOQ_EMULATORS raises it):" >&2
   for serial in $running; do
     echo "boot-emulator:   $serial is running $(image_of "$serial")" >&2
   done

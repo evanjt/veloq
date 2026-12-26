@@ -10,11 +10,14 @@
 //! tracks for. The rows are computed from the tracks and carry nothing else.
 
 use std::collections::HashMap;
+use std::sync::atomic::AtomicBool;
 
 use rusqlite::{Connection, Result as SqlResult, params};
 
 use crate::GpsPoint;
+use crate::persistence::activity_figures::{Part, Tally};
 use crate::persistence::codec::{self, TrackRead};
+use crate::persistence::start::FfiStartOutcome;
 
 /// The tracks one backfill transaction writes lines for. The write lock is held
 /// for one batch at a time, so a sync commit waits for this many thinnings.
@@ -38,33 +41,47 @@ pub(crate) fn write(conn: &Connection, id: &str, points: &[GpsPoint]) -> SqlResu
     Ok(())
 }
 
+/// The stored tracks that have no line, as a `FROM` clause whose activity is
+/// `t.activity_id`.
+pub(crate) fn owed_from_sql() -> &'static str {
+    "FROM gps_tracks t
+     WHERE NOT EXISTS (SELECT 1 FROM activity_lines l WHERE l.activity_id = t.activity_id)"
+}
+
 /// Write the lines of up to `limit` stored tracks that have none, from their
 /// stored points. A track that cannot be read is marked settled with an empty
 /// line. Answers how many lines were written, and none once every track has one.
 pub(crate) fn backfill_batch(conn: &Connection, limit: usize) -> SqlResult<usize> {
+    backfill_batch_counted(conn, limit).map(|(taken, _)| taken)
+}
+
+/// [`backfill_batch`], and how many of the tracks it took were read.
+fn backfill_batch_counted(conn: &Connection, limit: usize) -> SqlResult<(usize, usize)> {
     let ids: Vec<String> = conn
-        .prepare(
-            "SELECT t.activity_id FROM gps_tracks t
-             LEFT JOIN activity_lines l ON l.activity_id = t.activity_id
-             WHERE l.activity_id IS NULL
-             LIMIT ?1",
-        )?
+        .prepare(&format!(
+            "SELECT t.activity_id {} LIMIT ?1",
+            owed_from_sql()
+        ))?
         .query_map([limit as i64], |row| row.get(0))?
         .collect::<SqlResult<_>>()?;
     if ids.is_empty() {
-        return Ok(0);
+        return Ok((0, 0));
     }
     // Immediate, so the write lock is waited for up front: a deferred transaction that reads
     // first and then writes fails at once when another writer commits in between.
     let tx = crate::persistence::WriteTxn::begin(conn)?;
+    let mut read = 0;
     for id in &ids {
         match codec::track_blob(&tx, id)?.map(|blob| TrackRead::of_row(&tx, id, &blob)) {
-            Some(TrackRead::Present(points)) => write(&tx, id, &points)?,
+            Some(TrackRead::Present(points)) => {
+                write(&tx, id, &points)?;
+                read += 1;
+            }
             _ => write(&tx, id, &[])?,
         }
     }
     tx.commit()?;
-    Ok(ids.len())
+    Ok((ids.len(), read))
 }
 
 /// Write every missing line, one batch per transaction, and answer how many.
@@ -79,29 +96,63 @@ pub fn backfill(conn: &Connection) -> SqlResult<usize> {
     }
 }
 
+static RUNNING: AtomicBool = AtomicBool::new(false);
+
 /// Write the lines the library owes, off the engine lock, a batch at a time on
 /// the write connection the settings use, pausing between batches so a sync
 /// commit is not queued behind the whole pass. A failed batch ends the pass:
-/// the next open offers the same tracks again.
-pub(crate) fn backfill_in_background() {
-    let started = crate::threads::try_spawn_background("veloq-lines", || {
-        loop {
-            let batch = crate::persistence::settings_conn::with_settings_conn(|conn| {
-                backfill_batch(conn, BACKFILL_BATCH)
-            });
-            match batch {
-                Some(Ok(0)) | None => return,
-                Some(Ok(_)) => std::thread::sleep(std::time::Duration::from_millis(20)),
-                Some(Err(error)) => {
-                    log::warn!("[activity_lines] backfill stopped: {error}");
-                    return;
-                }
+/// the next open offers the same tracks again. A track that does not read is
+/// settled with no line and counted failed.
+pub(crate) fn start_backfill() -> FfiStartOutcome {
+    let owed = |conn: &Connection| -> SqlResult<bool> {
+        conn.query_row(
+            &format!("SELECT EXISTS (SELECT 1 {})", owed_from_sql()),
+            [],
+            |row| row.get(0),
+        )
+    };
+    // A read that cannot answer yet leaves the pass to find out for itself.
+    if let Ok(Ok(false)) = crate::error::with_reader(owed) {
+        return FfiStartOutcome::NotOwed;
+    }
+    let Some(slot) = crate::threads::JobSlot::claim(&RUNNING) else {
+        return FfiStartOutcome::Busy;
+    };
+    let part = Part::begin();
+    let started = crate::threads::try_spawn_background("veloq-lines", move || {
+        let _slot = slot;
+        part.set_out();
+        run_pass();
+    });
+    match started {
+        Ok(_) => FfiStartOutcome::Started,
+        Err(error) => {
+            log::warn!("[activity_lines] could not start the backfill: {error}");
+            FfiStartOutcome::NotReady
+        }
+    }
+}
+
+fn run_pass() {
+    use crate::persistence::settings_conn::with_settings_conn;
+    let started_ms = crate::persistence::attempts::now_ms();
+    let mut tally = Tally::default();
+    loop {
+        match with_settings_conn(|conn| backfill_batch_counted(conn, BACKFILL_BATCH)) {
+            None => return,
+            Some(Ok((0, _))) => break,
+            Some(Ok((taken, read))) => {
+                tally.page(taken, read);
+                std::thread::sleep(std::time::Duration::from_millis(20));
+            }
+            Some(Err(error)) => {
+                log::warn!("[activity_lines] backfill stopped: {error}");
+                tally.error = Some(error.to_string());
+                break;
             }
         }
-    });
-    if let Err(error) = started {
-        log::warn!("[activity_lines] could not start the backfill: {error}");
     }
+    with_settings_conn(|conn| tally.record(conn, started_ms));
 }
 
 /// The stored lines of `ids` that have one, by id. An id with no row, or with

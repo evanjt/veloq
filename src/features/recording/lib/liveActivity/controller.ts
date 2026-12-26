@@ -83,10 +83,7 @@ function activityLabel(type: string): string {
  */
 function recordingStoppedLabel(type: ActivityType): string {
   return getRecordingMode(type) === 'gps'
-    ? translated(
-        'recording.interruptedNotice.card',
-        'Recording stopped. Open Veloq to resume.'
-      )
+    ? translated('recording.interruptedNotice.card', 'Recording stopped. Open Veloq to resume.')
     : translated(
         'recording.interruptedNotice.cardPaused',
         'Card updates paused. Open Veloq for the recording.'

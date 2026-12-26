@@ -16,6 +16,7 @@ import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 const NAMED_KINDS = [
   [FfiDataKind.Activities, 'login.compareKindActivities'],
   [FfiDataKind.Wellness, 'login.compareKindWellness'],
+  [FfiDataKind.Fitness, 'login.compareKindFitness'],
   [FfiDataKind.Calendar, 'login.compareKindCalendar'],
   [FfiDataKind.SelfReport, 'login.compareKindSelfReport'],
   [FfiDataKind.ActivityExtras, 'login.compareKindActivityExtras'],

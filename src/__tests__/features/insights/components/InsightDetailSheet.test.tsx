@@ -3,11 +3,11 @@ import type { StalePrOpportunity } from 'veloqrs';
 import { changeLanguage, i18n, initialiseI18n } from '@/i18n';
 import type { TFunc } from '@/features/insights/types';
 import { InsightDetailSheet } from '@/features/insights/components/InsightDetailSheet';
-import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
 import { navigateTo } from '@/shared/app/navigation';
 import type { Insight } from '@/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
+import { stalePrCards } from '@/__tests__/__shared__/stalePrCandidate';
 
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 
@@ -45,7 +45,7 @@ const t = i18n.t.bind(i18n) as unknown as TFunc;
 const DAY = 86_400;
 
 function staleRecord(): Insight {
-  const [card] = generateStalePRInsights(
+  const [card] = stalePrCards(
     [
       {
         sectionId: 'quarry',
@@ -80,7 +80,7 @@ function weekOnWeek(): Insight {
     totalDistance: 1,
     totalTss,
   });
-  const [card] = generatePeriodComparisonInsights(
+  const [card] = periodComparisonCards(
     week(400),
     week(300),
     null,

@@ -1,6 +1,6 @@
 # Background jobs list and a job's page
-# Opens the list from Settings, checks it holds one row shape and none of the
-# earlier per-job rows, opens the first job's page and one of its runs.
+# Opens the list from Settings, checks it opens with the headline and keeps All jobs folded,
+# opens All jobs, then the first job's page and one of its runs, and a section that run changed.
 
 appId: ${APP_ID}
 tags:
@@ -23,7 +23,11 @@ tags:
     visible: { id: "background-jobs-screen" }
     timeout: 10000
 - assertVisible: { id: "background-jobs-activity" }
+- assertVisible: { id: "background-jobs-headline-title" }
 - takeScreenshot: "screenshots/background-jobs-list"
+
+# All jobs starts folded, and a job at rest is listed once it opens.
+- tapOn: { id: "background-jobs-all" }
 
 # A job's row is named by its title and its state word.
 - tapOn: { text: "Finding sections, (Done|Not running|Running|Waiting|Paused|Failed|Held)" }
@@ -64,3 +68,14 @@ tags:
     visible: { id: "job-run-screen" }
     timeout: 10000
 - takeScreenshot: "screenshots/background-job-run-from-page"
+
+# A run names the sections it changed, and a listed section opens at that change in its history.
+- scrollUntilVisible:
+    element: { id: "job-run-row-changed-section-0" }
+    direction: DOWN
+    timeout: 20000
+- tapOn: { id: "job-run-row-changed-section-0" }
+- extendedWaitUntil:
+    visible: { id: "section-history-panel" }
+    timeout: 10000
+- takeScreenshot: "screenshots/background-job-run-section"

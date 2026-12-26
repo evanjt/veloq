@@ -16,8 +16,6 @@ import {
   SectionTitle,
   TextLink,
   TextSeparator,
-  Divider,
-  Stack,
   Txt,
   useLargeText,
 } from '@/shared/ui';
@@ -258,7 +256,7 @@ function LoginScreenContent() {
           <Txt tone="secondary">{t('login.subtitle')}</Txt>
         </View>
 
-        {/* Two equal starts above the fold, demo below them, the other ways behind one row */}
+        {/* The demo first, then every start, the other ways behind one row */}
         <View style={styles.frame}>
           <Card variant="flat">
             {sessionNotice ? <SessionExpiredNotice notice={sessionNotice} /> : null}
@@ -302,44 +300,35 @@ function LoginScreenContent() {
               />
             ) : null}
 
+            <Button
+              testID="login-demo-button"
+              label={t('login.tryDemo', { defaultValue: 'Try demo' })}
+              onPress={handleTryDemo}
+              disabled={isLoading || isApiKeyLoading}
+              icon="play-circle-outline"
+            />
+            <Text style={[styles.demoCaption, isDark && styles.textDark]}>
+              {t('login.demoCaption')}
+            </Text>
+
             <SectionTitle level="section" style={styles.startHeading}>
               {t('login.loginHeading')}
             </SectionTitle>
-            <OAuthLoginForm onLogin={handleIntervalsStart} isLoading={isLoading} />
-            {renderBrings('intervals')}
             <Button
-              testID="login-garmin-start-button"
-              label={t('login.startGarmin')}
+              testID="login-record-start-button"
+              label={t('login.startRecord')}
               variant="secondary"
-              onPress={() => setGarminSheetOpen(true)}
-              disabled={isLoading || isApiKeyLoading || isGarminLoading}
-              icon="key-outline"
-              style={styles.importButton}
+              onPress={() => handleFilesEntry('/record')}
+              disabled={isLoading || isApiKeyLoading}
+              icon="record-circle-outline"
             />
-            {renderBrings('garmin')}
-            <Button
-              testID="login-both-button"
-              label={t('login.startBoth')}
-              variant="secondary"
-              onPress={handleSetUpBoth}
-              disabled={isLoading || isApiKeyLoading || isGarminLoading}
-              icon="link-variant"
-              style={styles.importButton}
-            />
-            <View testID="login-compare-both" style={styles.brings}>
+            <View testID="login-compare-record" style={styles.brings}>
               <Txt role="bodySmall" tone="secondary">
-                {t('login.compareBothDescription')}
+                {t('login.recordBrings')}
               </Txt>
             </View>
-            <Button
-              testID="login-start-without-account-button"
-              label={t('login.startWithoutAccount')}
-              onPress={() => handleFilesEntry('/import-collection?pick=1')}
-              disabled={isLoading || isApiKeyLoading}
-              icon="file-import-outline"
-              style={styles.importButton}
-            />
-            {renderBrings('local')}
+            <OAuthLoginForm onLogin={handleIntervalsStart} isLoading={isLoading} />
+            {renderBrings('intervals')}
             {storeRow?.storeKey ? (
               <>
                 <Button
@@ -355,46 +344,27 @@ function LoginScreenContent() {
               </>
             ) : null}
             <Button
-              testID="login-link-browser-button"
-              label={t('login.importFromComputer')}
+              testID="login-garmin-start-button"
+              label={t('login.startGarmin')}
               variant="secondary"
-              onPress={() => handleFilesEntry('/linked-devices')}
-              disabled={isLoading || isApiKeyLoading}
-              icon="laptop"
+              onPress={() => setGarminSheetOpen(true)}
+              disabled={isLoading || isApiKeyLoading || isGarminLoading}
+              icon="key-outline"
               style={styles.importButton}
             />
+            {renderBrings('garmin')}
+            <Button
+              testID="login-start-without-account-button"
+              label={t('login.startWithoutAccount')}
+              variant="secondary"
+              onPress={() => handleFilesEntry('/import-collection?pick=1')}
+              disabled={isLoading || isApiKeyLoading}
+              icon="file-import-outline"
+              style={styles.importButton}
+            />
+            {renderBrings('local')}
             <Text style={[styles.demoCaption, isDark && styles.textDark]}>
               {t('login.noAccountCaption')}
-            </Text>
-
-            <Button
-              testID="login-create-account-button"
-              label={t('login.createAccount')}
-              variant="ghost"
-              size="sm"
-              onPress={handleCreateAccount}
-              icon="open-in-new"
-              style={styles.createAccountButton}
-            />
-
-            <Stack row gap="md" style={styles.orRow}>
-              <Divider style={styles.orRule} />
-              <Txt role="bodySmall" tone="secondary">
-                {t('common.or', { defaultValue: 'or' })}
-              </Txt>
-              <Divider style={styles.orRule} />
-            </Stack>
-
-            <Button
-              testID="login-demo-button"
-              label={t('login.tryDemo', { defaultValue: 'Try demo' })}
-              variant="secondary"
-              onPress={handleTryDemo}
-              disabled={isLoading || isApiKeyLoading}
-              icon="play-circle-outline"
-            />
-            <Text style={[styles.demoCaption, isDark && styles.textDark]}>
-              {t('login.demoCaption')}
             </Text>
 
             {/* Restore, the API key and Garmin: each enters a different way in */}
@@ -406,7 +376,7 @@ function LoginScreenContent() {
               icon="dots-horizontal"
               style={styles.otherWays}
             >
-              {/* Restore comes before the sign-in forms, as the athlete reads down the list */}
+              {/* Restore comes first, as the athlete reads down the list */}
               <Button
                 testID="login-restore-button"
                 label={t('backup.restoreFromBackup', {
@@ -424,6 +394,36 @@ function LoginScreenContent() {
                   <RestoreChooser />
                 </View>
               ) : null}
+
+              <Button
+                testID="login-both-button"
+                label={t('login.startBoth')}
+                variant="ghost"
+                size="sm"
+                onPress={handleSetUpBoth}
+                disabled={isLoading || isApiKeyLoading || isGarminLoading}
+                icon="link-variant"
+                style={styles.restoreButton}
+              />
+              <Button
+                testID="login-link-browser-button"
+                label={t('login.importFromComputer')}
+                variant="ghost"
+                size="sm"
+                onPress={() => handleFilesEntry('/linked-devices')}
+                disabled={isLoading || isApiKeyLoading}
+                icon="laptop"
+                style={styles.restoreButton}
+              />
+              <Button
+                testID="login-create-account-button"
+                label={t('login.createAccount')}
+                variant="ghost"
+                size="sm"
+                onPress={handleCreateAccount}
+                icon="open-in-new"
+                style={styles.restoreButton}
+              />
 
               <ApiKeyLoginForm
                 onLogin={handleApiKeyLogin}
@@ -538,12 +538,6 @@ const styles = StyleSheet.create({
   frame: {
     marginBottom: spacing.md,
   },
-  orRow: {
-    marginVertical: spacing.md,
-  },
-  orRule: {
-    flex: 1,
-  },
   demoCaption: {
     ...typography.caption,
     marginTop: spacing.xs,
@@ -558,9 +552,6 @@ const styles = StyleSheet.create({
   },
   restoreChooser: {
     marginTop: spacing.md,
-  },
-  createAccountButton: {
-    alignSelf: 'center',
   },
   disclaimerContainer: {
     alignItems: 'center',

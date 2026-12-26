@@ -108,10 +108,7 @@ function ActivityBody({ data, compact }: { data: FfiLinkActivityPreview; compact
       </p>
       <dl className="facts">
         <Fact label={t('connectPage.facts.distance')} value={km(data.distanceMeters)} />
-        <Fact
-          label={t('connectPage.facts.movingTime')}
-          value={attemptTime(data.movingTimeSecs)}
-        />
+        <Fact label={t('connectPage.facts.movingTime')} value={attemptTime(data.movingTimeSecs)} />
         <Fact label={t('connectPage.facts.climbing')} value={climbText(data.elevationGainM)} />
         {compact ? null : (
           <>
@@ -153,9 +150,11 @@ function MatchedRoute({ route }: { route: FfiLinkActivityPreview['route'] }) {
       <a href={`#/route/${encodeURIComponent(route.id)}`}>
         {route.name ?? t('connectPage.preview.unnamed')}
       </a>{' '}
-      <span className="meta">
-        {t('connectPage.preview.rank', { rank: route.rank, attempts: route.attempts })}
-      </span>
+      {typeof route.rank === 'number' && (
+        <span className="meta">
+          {t('connectPage.preview.rank', { rank: route.rank, attempts: route.attempts })}
+        </span>
+      )}
     </p>
   );
 }

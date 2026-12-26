@@ -3,7 +3,7 @@ title: Dateien, die Veloq liest und schreibt
 description: Der Aufbau eines Bibliotheksexports, woran Veloq ein Archiv vom anderen unterscheidet, was ein GPX- oder FIT-Export enthält und welche Backup-Dateien eine Wiederherstellung annimmt.
 sidebar:
   order: 2
-translatedFrom: c4d8aa5467460fa9edb2e797067b818b9993b99c
+translatedFrom: 0e710359ee8eb1891fb1565d0cc25f1b1f1335a2
 claims:
   - says: A library export comes in two forms, open files that any unzip tool reads and sealed objects that need the recovery key.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/export.rs#LibraryExportForm
@@ -18,7 +18,7 @@ claims:
   - says: A single GPX file is GPX 1.1 with latitude and longitude to six places, and the start time only in the metadata.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#generate_gpx
   - says: A single FIT file is the original with only the messages that describe the activity, and the serial number and sensor numbers blanked, unless the home trim cut the track, and then it is rebuilt from what is stored.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#kept_fit_original
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#kept_fit_original_with_source
   - says: The export sheet's FIT line says whether the file is the kept original or one rebuilt from stored rows, and a kept original holds no edits made in Veloq.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#fit_source_of
   - says: A FIT course made from a route or a section holds a Start and a Finish point.

@@ -64,8 +64,7 @@ const RouteRow = React.memo(function RouteRow({ route }: { route: SupportingRout
             <GoldTrophy
               testID={`route-insight-record-${route.rowKey}`}
               size={iconSize.sm}
-              shine={false}
-              label={t('a11y.personalRecord')}
+              label={t('a11y.newPersonalRecord')}
             />
           ) : null}
         </Stack>

@@ -10,6 +10,8 @@ interface SectionMapLayersInput {
   section: FrequentSection;
   displayPoints: RoutePoint[];
   shadowTrack?: [number, number][] | undefined;
+  /** A change's line, drawn over `shadowTrack` as the line before it. */
+  afterTrack?: [number, number][] | undefined;
   highlightedActivityId?: string | null | undefined;
   highlightedLapPoints?: RoutePoint[] | undefined;
   allActivityTraces?: Record<string, RoutePoint[]> | undefined;
@@ -21,6 +23,7 @@ export interface SectionMapLayers {
   sectionGeoJSON: FeatureOrCollection;
   trimmedGeoJSON: FeatureOrCollection;
   shadowGeoJSON: FeatureOrCollection;
+  afterGeoJSON: FeatureOrCollection;
   extensionGeoJSON: FeatureOrCollection;
   allTracesFeatureCollection: GeoJSON.FeatureCollection;
   hasAllTraces: boolean;
@@ -48,6 +51,21 @@ function lineFeature(
   };
 }
 
+/** A line of `[lat, lng]` pairs as a feature, empty when fewer than two points are placed. */
+function latLngLine(track: [number, number][] | undefined): FeatureOrCollection {
+  if (!track || track.length < 2) return EMPTY_FEATURE_COLLECTION;
+  const validCoords = track.filter(([lat, lng]) => isPositioned(lat, lng));
+  if (validCoords.length < 2) return EMPTY_FEATURE_COLLECTION;
+  return {
+    type: 'Feature',
+    properties: {},
+    geometry: {
+      type: 'LineString',
+      coordinates: validCoords.map(([lat, lng]) => [lng, lat]),
+    },
+  };
+}
+
 // Builds every GeoJSON overlay the section map renders: the section polyline,
 // the trimmed/shadow/extension overlays for bounds editing,
 // and the pre-loaded activity traces used for fast scrubbing.
@@ -55,6 +73,7 @@ export function useSectionMapLayers({
   section,
   displayPoints,
   shadowTrack,
+  afterTrack,
   highlightedActivityId,
   highlightedLapPoints,
   allActivityTraces,
@@ -80,19 +99,8 @@ export function useSectionMapLayers({
     return lineFeature(validPoints);
   }, [displayPoints, extensionTrack, trimRange]);
 
-  const shadowGeoJSON = useMemo<FeatureOrCollection>(() => {
-    if (!shadowTrack || shadowTrack.length < 2) return EMPTY_FEATURE_COLLECTION;
-    const validCoords = shadowTrack.filter(([lat, lng]) => isPositioned(lat, lng));
-    if (validCoords.length < 2) return EMPTY_FEATURE_COLLECTION;
-    return {
-      type: 'Feature',
-      properties: {},
-      geometry: {
-        type: 'LineString',
-        coordinates: validCoords.map(([lat, lng]) => [lng, lat]),
-      },
-    };
-  }, [shadowTrack]);
+  const shadowGeoJSON = useMemo(() => latLngLine(shadowTrack), [shadowTrack]);
+  const afterGeoJSON = useMemo(() => latLngLine(afterTrack), [afterTrack]);
 
   const extensionGeoJSON = useMemo<FeatureOrCollection>(() => {
     if (!extensionTrack || extensionTrack.length < 2) return EMPTY_FEATURE_COLLECTION;
@@ -156,6 +164,7 @@ export function useSectionMapLayers({
     sectionGeoJSON,
     trimmedGeoJSON,
     shadowGeoJSON,
+    afterGeoJSON,
     extensionGeoJSON,
     allTracesFeatureCollection,
     hasAllTraces,

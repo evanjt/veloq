@@ -11,6 +11,9 @@ export interface DirectionBests {
   reverse: SectionPerformanceRecord | null;
   forwardIsPr: boolean;
   reverseIsPr: boolean;
+  /** The engine's verdict that each direction's record is recent. Absent is not recent. */
+  forwardIsRecent?: boolean | undefined;
+  reverseIsRecent?: boolean | undefined;
 }
 
 /** The record the engine judges a PR, the most recently set when both directions hold one. */
@@ -33,6 +36,8 @@ interface DirectionEffort {
   direction: EffortDirection;
   time: number;
   isPr: boolean;
+  /** A record the engine judges recent, so its badge shines. */
+  isRecent: boolean;
   /** Seconds slower than the best of this direction, null for the best itself or when it has none. */
   delta: number | null;
 }
@@ -59,6 +64,7 @@ export function directionEfforts(
       if (!isTime(time)) continue;
       const best = reverse ? bests.reverse : bests.forward;
       const bestIsPr = reverse ? bests.reverseIsPr : bests.forwardIsPr;
+      const bestIsRecent = (reverse ? bests.reverseIsRecent : bests.forwardIsRecent) === true;
       const isBest = best?.activityId === record.activityId;
       const bestTime = reverse ? best?.bestReverseTime : best?.bestForwardTime;
       efforts.push({
@@ -66,6 +72,7 @@ export function directionEfforts(
         direction,
         time,
         isPr: bestIsPr && isBest,
+        isRecent: bestIsPr && isBest && bestIsRecent,
         delta: isBest || !isTime(bestTime) ? null : time - bestTime,
       });
     }

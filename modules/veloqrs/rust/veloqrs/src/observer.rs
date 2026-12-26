@@ -103,7 +103,10 @@ pub(crate) enum Announcement {
     SyncProgress,
     SyncSettled,
     ActivitiesStored,
-    BodyStored { kind: String, activity_id: String },
+    BodyStored {
+        kind: String,
+        activity_id: String,
+    },
     TimeStreamsStored(Vec<String>),
     GpsTrackStored(String),
     GpsTracksMutated(Vec<String>),

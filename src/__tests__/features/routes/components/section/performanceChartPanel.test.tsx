@@ -674,7 +674,7 @@ describe('PerformanceChartPanel on a map sheet', () => {
     expect(stopOf()).toBe(MAP_SHEET_HALF_STOP);
     expect(present).not.toHaveBeenCalled();
     expect(hostFocusSeq(key, 0)).toBe(0);
-    expect(hostSelection(key, 0)).toEqual({ kind: 'effort', id: 'act-4' });
+    expect(hostSelection(key, 0)).toEqual({ kind: 'effort', id: 'act-4', lapId: 'lap-4' });
     expect(onActivitySelect).toHaveBeenLastCalledWith('act-4', undefined, FORWARD_POINTS[2]!.date);
   });
 });

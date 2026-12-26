@@ -14,6 +14,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
   - says: A route's record counts an attempt only when its distance is within the sport's band of the median distance of the route's attempts in that sport and direction.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#counted_for_route_record
+  - says: A route's record needs at least three counted outings in that sport and direction.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: The band is 5% for cycling and running and 10% for every other sport.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#route_distance_band
   - says: The stored counts and times are recounted when the pass rule changes between versions.
@@ -63,6 +65,10 @@ For example, a loop whose attempts have a median of 40 km, ridden by bike, has a
 | Long way round | 43 km | No <!-- figure: an attempt in the worked example --> |
 
 An attempt outside the band is still in your list, with its own time. It cannot be your record.
+
+A route also needs at least three counted outings in that sport and direction before any of them is a
+record. The faster of two is not one yet. Copies of the same outing count once. The route page, the
+feed, the notification and Insights all use this rule. A section has no such minimum.
 
 ## Ties and two laps
 

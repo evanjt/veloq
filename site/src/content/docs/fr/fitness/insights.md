@@ -3,7 +3,7 @@ title: L'onglet Insights
 description: Ce que sont les cartes d'Insights, pourquoi celles-ci et pas d'autres, et que faire quand l'une d'elles te surprend.
 sidebar:
   order: 8
-translatedFrom: 07aae9d847e157c23f9402588fe632bdf3c3d567
+translatedFrom: adef884a660a47442543d4e6e0d9c4003b629e58
 claims:
   - says: Insights are chosen by rules in the app from your own library, with no model and no server.
     proof: src/features/insights/lib/rules.ts
@@ -12,9 +12,9 @@ claims:
   - says: The total and the number per kind of card are capped.
     proof: src/features/insights/lib/rules.ts#applyMixAndCap
   - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/pooled/trends.rs#INSIGHT_STEP_LIFE_DAYS
   - says: A route record needs three attempts.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/highlights.rs#MIN_RECORD_ATTEMPTS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: Given enough readings, a heart rate variability card is always shown, including when the week shows no clear change.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness.rs#HRV_WORTHWHILE_SPREADS
   - says: Heart rate at a matched pace compares your most recent activities on a section with the ones before them, and needs a number of activities before it gives a direction.
@@ -44,7 +44,7 @@ Tu en verras certaines, selon ce que tu as fait :
 - **VFC :** comment cette semaine se place par rapport à la dernière. Dès qu'il y a assez de mesures dans la semaine, cette carte donne toujours une réponse, et « pas de changement net » en est une honnête.
 - **Cette semaine contre la dernière :** quand l'écart est assez grand pour compter.
 - **Une tendance de section ou une carte d'itinéraire :** tu vas plus vite ou plus lentement sur un tronçon où tu reviens souvent.
-- **Une section modifiée :** tu en as retaillé, scindé ou fusionné une récemment.
+- **Une section modifiée :** la détection a retaillé, scindé, fusionné, dissous ou remplacé une de tes sections ces deux dernières semaines, ou une route a été fusionnée dans une autre ou dissoute. La carte dit ce qui a bougé et, quand elle le sait, pourquoi, et ouvre cette entrée dans l'historique. Les retailles minimes et les premières détections n'y figurent pas.
 - **Équilibre et progression en musculation :** voir [Musculation et carte musculaire](../strength-and-the-muscle-map/).
 
 ## Pourquoi celles-ci

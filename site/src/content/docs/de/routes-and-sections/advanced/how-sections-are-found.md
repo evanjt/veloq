@@ -3,7 +3,7 @@ title: Wie Abschnitte gefunden werden
 description: Die Regel der Erkennung dafür, was ein Abschnitt ist, Schritt für Schritt.
 sidebar:
   order: 1
-translatedFrom: 92cade66c209ba03c0c4d1a7c5cff3fb11ccb886
+translatedFrom: 2b4f815d3cb037a98a89c5e470e7e68794e01307
 claims:
   - says: A section is a maximal corridor stretch of near-constant traffic composition.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs
@@ -19,6 +19,8 @@ claims:
     proof: modules/veloqrs/rust/tracematch/src/sections/mod.rs#pool_sports
   - says: The visit floor depends on length, from two visits for 800 metres and over to six under 200 metres, with one more when the library holds over 200 activities.
     proof: modules/veloqrs/rust/tracematch/src/sections/unified.rs#required_visits_for_length
+  - says: A line that moves more than 10 metres sideways is redrawn only after three activities in a row draw it there.
+    proof: modules/veloqrs/rust/tracematch/src/sections/identity.rs#RECUT_SIDEWAYS_M
 ---
 
 Eine Regel legt fest, was ein Abschnitt ist: **ein maximales Korridorstück mit nahezu gleichbleibender Verkehrszusammensetzung.** Der Rest dieser Seite ist dieser Satz, auseinandergenommen.
@@ -57,6 +59,10 @@ Eine Bibliothek mit mehr als {{fact sections.visitTiers.libraryOver}} Aktivität
 ## 5. Geometrie
 
 Das Stück jeder Aktivität wird auf eine Durchfahrt reduziert. Die Erkennung wählt das Medoid, die Aktivität, die allen anderen am nächsten liegt, und zeichnet den Abschnitt entlang der eigenen Punkte dieser Aktivität. Die anderen Durchfahrten werden an dieser Linie gemessen, für die Sicherheit und die Streuung des Abschnitts. Ein Abschnitt ist immer Strecke, die jemand gefahren ist. Er ist nie ein Durchschnitt und nie aus mehreren Aktivitäten zusammengesetzt.
+
+## 6. Wenn sich eine Linie verschiebt
+
+Eine neue Aktivität kann dazu führen, dass die Erkennung für einen Abschnitt eine etwas andere Linie bevorzugt. Eine Linie, die sich um bis zu {{fact sections.sidewaysWaitMetres}} Meter seitlich verschiebt und deren Enden sich um weniger als {{fact sections.endWaitMetres}} Meter verschieben, wird sofort neu gezeichnet. Eine Linie, die sich weiter seitlich verschiebt oder deren Ende sich weiter verschiebt, wartet, bis {{fact sections.changeConfirmations}} Aktivitäten in Folge sie dort zeichnen. Verlagert sich die Nutzung eines Abschnitts auf einen Weg daneben, folgt er ihr, aber zwei Wege wenige Meter auseinander können nicht abwechselnd gezeichnet werden. Gemeinsam synchronisierte Aktivitäten zählen jede für sich, eine auf einmal synchronisierte Bibliothek endet also auf derselben Linie wie eine, die Fahrt für Fahrt synchronisiert wurde.
 
 ## Ein Topf
 

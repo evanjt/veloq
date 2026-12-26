@@ -252,42 +252,35 @@ export function recordingDestination(host: DelegateHost): KeptReason | null {
 export type StrengthFinishResult = { kind: 'finished'; entry: RecordingEntry } | { kind: 'noSets' };
 
 /**
- * Finish the live strength session as the recording `recordingId`. The engine
- * writes the FIT of the done sets in the athlete's own weight unit under
- * `filesRoot`, finishes the session under the recording's key and adds the
- * row, which the upload then sends and relinks. A session with no done set
- * answers `noSets` and stays live. `nowSeconds` is Unix seconds, `rpe` the
- * effort from 1 to 10. With `saveAsWorkout` a copy of the session is saved as a
- * workout called `name` in the same transaction.
+ * Save the live lift `sessionId` from its review, through the same save a lift that saves itself
+ * takes: the engine writes its FIT under `filesRoot`, finishes the session, adds the recording
+ * row, writes the activity row and joins the plan line it came from. `nameTyped` says the athlete
+ * changed the suggested name, and `keepOnDevice` keeps the row out of the upload queue. A lift
+ * with no done set answers `noSets` and stays live. Throws when that lift is no longer the live
+ * one, since a start or its own time saved it already.
  */
-export function finishStrengthRecording(
+export function saveReviewedLift(
   host: DelegateHost,
   input: {
-    recordingId: string;
+    sessionId: string;
     name: string;
-    athleteId: string | undefined;
-    nowSeconds: number;
-    rpe: number | undefined;
-    /** The row waits on the device instead of joining the upload queue. */
+    nameTyped: boolean;
     keepOnDevice: boolean;
     filesRoot: string;
-    /** Keep the finished session as a saved workout called `name` as well. */
-    saveAsWorkout: boolean;
+    nowSeconds: number;
   }
 ): StrengthFinishResult {
   if (!host.ready) throw new Error('Engine not initialised');
-  const answer = host.timed('finishStrengthRecording', () =>
+  const answer = host.timed('saveReviewedLift', () =>
     host.engine
-      .recordings()
-      .finishStrengthRecording(
-        input.recordingId,
+      .strength()
+      .saveReviewedLift(
+        input.sessionId,
         input.name,
-        input.athleteId,
-        input.nowSeconds,
-        input.rpe,
+        input.nameTyped,
         input.keepOnDevice,
         input.filesRoot,
-        input.saveAsWorkout
+        input.nowSeconds
       )
   );
   return answer.tag === FfiStrengthFinish_Tags.Finished

@@ -158,7 +158,8 @@ export function saveCommands(
     draft.savedWorkoutId === line.savedWorkoutId &&
     draft.follow === undefined;
   const commands: FfiWeekPlanCommand[] = [];
-  if (!unchanged) commands.push(FfiWeekPlanCommand.Edit.new({ id: line.id, draft }) as never);
+  if (!unchanged)
+    commands.push(FfiWeekPlanCommand.Edit.new({ id: line.id, draft, clear: [] }) as never);
   if (later) {
     commands.push(
       FfiWeekPlanCommand.Move.new({

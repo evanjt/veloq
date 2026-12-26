@@ -103,6 +103,9 @@ export function RoutePerformanceSection({
     routeRead?.gradeAdjustedWithheld
   );
   const isRecord = chartData.some((p) => p.activityId === activityId && p.isBest === true);
+  const isRecentRecord = chartData.some(
+    (p) => p.activityId === activityId && p.isBest === true && p.isRecentBest === true
+  );
 
   // The exact times are the route highlight's, so the page spells out the
   // number the feed card's chip shows; the rank and percentile are the page's.
@@ -205,8 +208,8 @@ export function RoutePerformanceSection({
                       <GoldTrophy
                         testID="route-performance-record"
                         size={iconSize.xs}
-                        shine={false}
-                        label={t('a11y.personalRecord')}
+                        shine={isRecentRecord}
+                        label={t(isRecentRecord ? 'a11y.newPersonalRecord' : 'a11y.personalRecord')}
                         style={{ marginLeft: spacing.xxs }}
                       />
                     ) : null}

@@ -22,6 +22,7 @@ const HERO_LABEL_KEYS = {
   fitness: 'metrics.fitness',
   form: 'metrics.form',
   hrv: 'metrics.hrv',
+  weekHours: 'metrics.week',
 } as const satisfies Record<HeroMetricId, string>;
 
 export function SummaryCardSection() {

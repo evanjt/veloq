@@ -711,6 +711,37 @@ impl StrengthManager {
     }
 }
 
+/// What the watch's own file offers the sets of `recorded`. The file is read as
+/// each source kept it, since the phone's own file holds the session's sets and
+/// not the watch's. Empty when no kept file names the session.
+fn watch_offers_for(
+    conn: &rusqlite::Connection,
+    key: &str,
+    recorded: &crate::persistence::strength_sessions::StrengthSession,
+) -> Vec<crate::FfiWatchSetOffer> {
+    let files = crate::persistence::originals::kept_files_of(conn, key).unwrap_or_default();
+    let lift = files
+        .into_iter()
+        .filter(|(source, _)| *source != crate::persistence::SourceKind::Phone)
+        .filter_map(|(_, bytes)| {
+            crate::fit::parse::parse_fit_watch_lift(&bytes)
+                .ok()
+                .flatten()
+        })
+        .find(|lift| lift.session_id == recorded.id);
+    let Some(lift) = lift else {
+        return Vec::new();
+    };
+    crate::strength::watch_link::watch_offers(recorded, &lift.active_sets)
+        .into_iter()
+        .map(|offer| crate::FfiWatchSetOffer {
+            set_order: offer.set_order,
+            reps: offer.reps,
+            weight_kg: offer.weight_kg,
+        })
+        .collect()
+}
+
 /// One session's cached sets with their totals, empty when none are stored.
 /// The phone's read and the link's are this one.
 pub(crate) fn exercise_session_from(
@@ -742,6 +773,7 @@ pub(crate) fn exercise_session_from(
             .unwrap_or((false, None));
         session.replacement_owed = session.uploaded && owed && parked.is_none();
         session.replacement_parked = parked.filter(|_| session.uploaded && owed);
+        session.watch_offers = watch_offers_for(conn, activity_id, recorded);
     }
     Ok(session)
 }

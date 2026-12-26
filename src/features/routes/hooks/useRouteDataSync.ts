@@ -22,7 +22,11 @@ import {
   detection,
   strength,
 } from 'veloqrs';
-import { getSyncGeneration, trackPassRange, useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
+import {
+  getSyncGeneration,
+  trackPassRange,
+  useSyncDateRange,
+} from '@/shared/app/SyncDateRangeStore';
 import { useEngineSubscription } from '@/shared/native/useEngineSubscription';
 import { useEngineReady } from '@/shared/native/useEngineReady';
 import type { SyncProgress } from './useRouteSyncProgress';

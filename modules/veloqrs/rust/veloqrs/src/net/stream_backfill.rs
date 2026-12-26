@@ -56,13 +56,13 @@ use crate::net::governor::Lane;
 use crate::net::intervals::endpoints::DEFAULT_STREAM_TYPES;
 use crate::net::original_backfill::owed_original_bytes;
 use crate::net::source::Source;
-use crate::net::transport::{NetError, Transport};
+use crate::net::transport::{FailedAsk, NetError, Transport};
 use crate::net::types::{
     StreamDto, TrackClock, parse_streams, storable_series, track_clock, trackless_series,
 };
 use crate::net::{LiveSource, live_source};
 use crate::observer::Announcement;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunOutcome};
+use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, RunItem, RunItemRole, RunOutcome};
 use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{PersistentEngine, StreamGap, engine_install, with_persistent_engine_for};
 use crate::threads::JobSlot;
@@ -527,7 +527,7 @@ pub(crate) fn pass_running() -> bool {
 }
 
 /// What one pass did.
-#[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StreamBackfillOutcome {
     /// Activities the derived queue held when the pass began.
     pub queued: u32,
@@ -538,6 +538,8 @@ pub struct StreamBackfillOutcome {
     pub empty: u32,
     /// Activities whose fetch failed. Unchanged, so the next pass asks again.
     pub failed: u32,
+    /// Each activity the pass answered, stored, empty, failed or refused.
+    pub items: Vec<RunItem>,
 }
 
 /// How a call to [`run_stream_backfill`] ended.
@@ -591,20 +593,6 @@ enum Fetched {
     Nothing,
     /// The ask did not reach an answer about this activity.
     Failed(NetError),
-}
-
-/// Whether this failure is upstream answering for the one activity asked
-/// about, so the ask counts against it. A refused credential speaks for the
-/// whole account and is not counted. A 404 or a body that will not parse is
-/// upstream replying about one activity, and not counting those would wedge
-/// the queue, since it is derived in the same order every pass.
-///
-/// A connectivity failure speaks for the activity only when the link is known
-/// to work (`link_works`): another ask in the batch was answered, or a response
-/// to some other request arrived recently. Otherwise it is indistinguishable
-/// from the connection being down, and counts nothing.
-fn says_something_about_the_activity(e: &NetError, link_works: bool) -> bool {
-    !e.is_refusal() && !matches!(e, NetError::Unauthorized) && (link_works || !e.is_connectivity())
 }
 
 /// One activity's series, reduced to the index space its stored track is in,
@@ -682,6 +670,35 @@ async fn fetch_batch(
     .await
 }
 
+/// What the pass names for each answer in a batch. A refusal is owed again,
+/// not failed.
+fn stream_items(results: &[(String, Fetched)]) -> Vec<RunItem> {
+    let empty = || FfiRunEnd::OutOfReach.token();
+    results
+        .iter()
+        .map(|(id, result)| match result {
+            Fetched::Series(series, _) if series.is_empty() => {
+                RunItem::activity(RunItemRole::Skipped, id.as_str()).with_reason(empty())
+            }
+            Fetched::Series(..) | Fetched::Samples(_) => {
+                RunItem::activity(RunItemRole::Changed, id.as_str())
+            }
+            Fetched::Nothing => {
+                RunItem::activity(RunItemRole::Skipped, id.as_str()).with_reason(empty())
+            }
+            Fetched::Failed(e) => {
+                let role = if e.is_refusal() {
+                    RunItemRole::Skipped
+                } else {
+                    RunItemRole::Failed
+                };
+                RunItem::activity(role, id.as_str())
+                    .with_reason(FfiRunEnd::from_error_text(&e.to_string()).token())
+            }
+        })
+        .collect()
+}
+
 /// What one batch's store step did.
 #[derive(Debug, Default)]
 struct Applied {
@@ -741,23 +758,30 @@ impl PersistentEngine {
                         log::warn!("[Streams] counting the ask for {} failed: {}", id, e);
                     }
                 }
-                // A 403 is what a block on the data looks like. It waits for a
-                // new version or for the athlete, and never retires.
-                Fetched::Failed(NetError::Http { status: 403, .. }) => {
-                    log::info!("[Streams] {} withheld by upstream (403)", id);
-                    if let Err(e) = self.withhold_stream_backfill(id) {
-                        log::warn!("[Streams] withholding {} failed: {}", id, e);
+                Fetched::Failed(e) => match e.failed_ask() {
+                    FailedAsk::Withheld => {
+                        log::info!("[Streams] {} withheld by upstream (403)", id);
+                        if let Err(e) = self.withhold_stream_backfill(id) {
+                            log::warn!("[Streams] withholding {} failed: {}", id, e);
+                        }
                     }
-                }
-                Fetched::Failed(e) => {
-                    if says_something_about_the_activity(e, link_works) {
+                    FailedAsk::Walk => {}
+                    // With no proof the link works, a failed connection or
+                    // server cannot be told from the phone being offline.
+                    FailedAsk::Unreachable if !link_works => {}
+                    ask => {
                         let reason =
                             crate::persistence::job_failures::reason_of(None, Some(&e.to_string()));
-                        if let Err(e) = self.record_stream_backfill_failure(id, reason.token()) {
+                        let counted = if ask == FailedAsk::Unreachable {
+                            self.record_stream_backfill_unreachable(id, reason.token())
+                        } else {
+                            self.record_stream_backfill_failure(id, reason.token())
+                        };
+                        if let Err(e) = counted {
                             log::warn!("[Streams] counting the ask for {} failed: {}", id, e);
                         }
                     }
-                }
+                },
             }
         }
         // Once for the batch: the scan is whole-table, and the portions a new
@@ -808,6 +832,7 @@ fn run_in_slot(_slot: JobSlot, install: u64, session: &LiveSource) -> StreamBack
 /// the pass settled on, so no early return can skip it.
 pub(crate) fn record_run(conn: &rusqlite::Connection, run: &StreamBackfillRun, started_at: i64) {
     crate::net::elevation_backfill::settle_upgrade_day(conn);
+    let no_items = Vec::new();
     let ended = match run {
         StreamBackfillRun::Refused => Ended::Refused,
         StreamBackfillRun::Failed(message) => Ended::Failed(FfiRunEnd::from_error_text(message)),
@@ -826,6 +851,10 @@ pub(crate) fn record_run(conn: &rusqlite::Connection, run: &StreamBackfillRun, s
         &ended,
         stream_backfill_progress().phase,
         (STREAM_PHASE_STOPPED, RunOutcome::Stopped),
+        match run {
+            StreamBackfillRun::Finished(outcome) => &outcome.items,
+            _ => &no_items,
+        },
     );
 }
 
@@ -1023,6 +1052,7 @@ fn drain_queue_with_auth(
                 .collect();
             match apply(&answered) {
                 Ok((stored, empty)) => {
+                    outcome.items.extend(stream_items(&answered));
                     outcome.stored += stored;
                     outcome.empty += empty;
                     BACKFILL.stored.fetch_add(stored, Ordering::Relaxed);
@@ -1051,10 +1081,10 @@ fn drain_queue_with_auth(
             let rate_limited = refusals
                 .iter()
                 .any(|e| !matches!(e, NetError::Deferred { .. }));
-            let answered: Vec<(String, Fetched)> = results
+            let (refused, answered): (Vec<_>, Vec<_>) = results
                 .into_iter()
-                .filter(|(_, f)| !matches!(f, Fetched::Failed(e) if e.is_refusal()))
-                .collect();
+                .partition(|(_, f)| matches!(f, Fetched::Failed(e) if e.is_refusal()));
+            outcome.items.extend(stream_items(&refused));
             outcome.failed += answered
                 .iter()
                 .filter(|(_, f)| matches!(f, Fetched::Failed(_)))
@@ -1063,6 +1093,7 @@ fn drain_queue_with_auth(
                 Ok(counts) => counts,
                 Err(_) => return (outcome, Some(Stopped::StorageFull)),
             };
+            outcome.items.extend(stream_items(&answered));
             outcome.stored += stored;
             outcome.empty += empty;
             BACKFILL.stored.fetch_add(stored, Ordering::Relaxed);
@@ -1090,6 +1121,7 @@ fn drain_queue_with_auth(
             Ok(counts) => counts,
             Err(_) => return (outcome, Some(Stopped::StorageFull)),
         };
+        outcome.items.extend(stream_items(&results));
         outcome.stored += stored;
         outcome.empty += empty;
         BACKFILL.stored.fetch_add(stored, Ordering::Relaxed);
@@ -1192,6 +1224,18 @@ pub fn start_stream_backfill() -> FfiStartOutcome {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn without_items(run: StreamBackfillRun) -> StreamBackfillRun {
+        match run {
+            StreamBackfillRun::Finished(outcome) => {
+                StreamBackfillRun::Finished(StreamBackfillOutcome {
+                    items: Vec::new(),
+                    ..outcome
+                })
+            }
+            other => other,
+        }
+    }
 
     fn gaps(n: usize) -> Vec<StreamGap> {
         (0..n)
@@ -1452,7 +1496,7 @@ mod tests {
                 then.status(500);
             });
 
-            let run = run_stream_backfill(&transport(&server), "1");
+            let run = without_items(run_stream_backfill(&transport(&server), "1"));
 
             assert_eq!(
                 run,
@@ -1461,6 +1505,7 @@ mod tests {
                     stored: 2,
                     empty: 1,
                     failed: 1,
+                    items: Vec::new(),
                 })
             );
             sensors.assert_calls(1);
@@ -1478,6 +1523,49 @@ mod tests {
             assert_eq!((progress.completed, progress.total), (4, 4));
             assert_eq!((progress.stored, progress.failed), (2, 1));
             assert_eq!(progress.percent(), 100);
+        }
+
+        /// Scenario: the streams endpoint fails with a 500 for one activity
+        /// through every pass the attempt limit allows, while other requests
+        /// prove the link works, and a second activity is answered with no
+        /// series each time. The athlete then presses Try again.
+        ///
+        /// Expected behaviour: both leave the queue at the limit. Try again
+        /// asks again for the one that never reached an answer, and the one
+        /// upstream answered stays settled.
+        #[test]
+        fn try_again_reopens_series_a_server_fault_retired() {
+            let _serial = serial_global_state();
+            connectivity::reset();
+            let _tmp = engine_with(&["i1", "i2"]);
+
+            let server = MockServer::start();
+            let fault = server.mock(|when, then| {
+                when.method(GET).path("/activity/i1/streams.json");
+                then.status(500);
+            });
+            let bare = serves(&server, "i2", &[("latlng", &latlng(POINTS))]);
+            let gov = Governor::new(1000, Box::new(NoopPolicy)).without_backoff_waits();
+            let transport = Transport::with_governor(
+                server.base_url(),
+                AuthMethod::ApiKey("secret"),
+                Arc::new(gov),
+            )
+            .unwrap();
+
+            for _ in 0..STREAM_ATTEMPT_LIMIT {
+                connectivity::note_link_proof();
+                run_stream_backfill(&transport, "1");
+            }
+            assert!(fault.calls() > 0);
+            bare.assert_calls(STREAM_ATTEMPT_LIMIT as usize);
+            assert!(queue().is_empty(), "both retire at the attempt limit");
+
+            with_persistent_engine(|e| e.release_withheld_downloads())
+                .expect("engine")
+                .expect("release");
+
+            assert_eq!(queue(), vec!["i1".to_string()]);
         }
 
         /// Scenario: a strength session recorded with heart rate and no
@@ -1526,7 +1614,7 @@ mod tests {
                 &[("time", "[0,1,2,3]"), ("heartrate", "[90,95,100,104]")],
             );
 
-            let run = run_stream_backfill(&transport(&server), "1");
+            let run = without_items(run_stream_backfill(&transport(&server), "1"));
 
             assert_eq!(
                 run,
@@ -1535,6 +1623,7 @@ mod tests {
                     stored: 2,
                     empty: 0,
                     failed: 0,
+                    items: Vec::new(),
                 })
             );
             ride.assert_calls(1);

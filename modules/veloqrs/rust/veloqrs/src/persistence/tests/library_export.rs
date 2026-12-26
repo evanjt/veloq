@@ -2067,7 +2067,9 @@ fn a_route_course_shared_before_the_privacy_question_is_answered_leaves_out_its_
     let engine = two_rides_and_a_strength_session();
     route_of_ride_a(&engine);
 
-    let shared = crate::fit::inspect(&single_route_a_fit(&engine)).expect("decodes").record_count;
+    let shared = crate::fit::inspect(&single_route_a_fit(&engine))
+        .expect("decodes")
+        .record_count;
 
     assert!(shared < whole, "{shared} of {whole}");
 }

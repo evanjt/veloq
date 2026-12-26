@@ -41,13 +41,14 @@ pub(super) const CENSUS_VERSION_OF_TRACK: &str = concat!(
      LIMIT 1"
 );
 
-/// Put back in both download queues every settled or withheld answer whose
+/// Put back in the download queues every settled or withheld answer whose
 /// activity the census now names at another version. The one place a version
 /// moves is a census write, so each of those runs this in its own transaction
 /// and the next pass finds the activity owed.
 pub(in crate::persistence) fn reopen_changed_answers(conn: &rusqlite::Connection) -> SqlResult<()> {
     reopen_changed_elevation_on(conn)?;
     super::super::streams::reopen_changed_streams_on(conn)?;
+    super::super::originals::reopen_changed_originals_on(conn)?;
     Ok(())
 }
 
@@ -139,6 +140,24 @@ pub(crate) static METRICS_TRACK_OWED: LazyLock<String> = LazyLock::new(|| {
     )
 });
 
+/// Prefix of one key per athlete, valued with the epoch second their whole
+/// intervals.icu list was last read. An activity listed in that read was on
+/// intervals.icu that day, which is all the census can claim.
+pub(crate) const CENSUS_CHECKED_AT_PREFIX: &str = "__census_checked_at:";
+
+pub(crate) fn census_checked_key(athlete_id: &str) -> String {
+    format!("{CENSUS_CHECKED_AT_PREFIX}{athlete_id}")
+}
+
+/// When the whole list of `athlete_id` was last read, none before the first
+/// census since the stamp was added. Unit: epoch_second.
+pub(crate) fn census_checked_at(conn: &rusqlite::Connection, athlete_id: &str) -> Option<i64> {
+    crate::persistence::settings::setting_from(conn, &census_checked_key(athlete_id))
+        .ok()
+        .flatten()
+        .and_then(|value| value.parse().ok())
+}
+
 /// Why a track can never be stored from what the server returned.
 ///
 /// Only the two refusals that are final: a failed fetch is not one, and is
@@ -149,6 +168,14 @@ pub enum TrackRefusalKind {
     NoTrack,
     /// The series is under two storable points.
     TooShort,
+}
+
+/// What a census did to the library: the activities it removed, and those
+/// that left intervals.icu but stay for a section's sake.
+#[derive(Debug, Clone, Default, PartialEq, Eq)]
+pub struct CensusOutcome {
+    pub removed: Vec<String>,
+    pub kept: Vec<String>,
 }
 
 impl TrackRefusalKind {
@@ -208,6 +235,18 @@ impl PersistentEngine {
         athlete_id: &str,
         entries: &[ActivityCensusEntry],
     ) -> SqlResult<()> {
+        self.record_activity_census_at(athlete_id, entries, chrono::Utc::now().timestamp())
+    }
+
+    /// [`Self::record_activity_census`] read at `now`, which the census
+    /// stamp records as the time this athlete's whole list was last read.
+    /// Unit: epoch_second.
+    pub fn record_activity_census_at(
+        &mut self,
+        athlete_id: &str,
+        entries: &[ActivityCensusEntry],
+        now: i64,
+    ) -> SqlResult<()> {
         if athlete_id.is_empty() || entries.is_empty() {
             return Ok(());
         }
@@ -251,6 +290,12 @@ impl PersistentEngine {
                  WHERE athlete_id = ?1
                    AND intervals_id NOT IN (SELECT value FROM json_each(?2))",
                 params![athlete_id, ids],
+            )?;
+            tx.execute(
+                "INSERT INTO settings (key, value, updated_at) VALUES (?1, ?2, ?3)
+                 ON CONFLICT(key) DO UPDATE SET value = excluded.value,
+                                                updated_at = excluded.updated_at",
+                params![census_checked_key(athlete_id), now.to_string(), now],
             )?;
             reopen_changed_answers(&tx)?;
             Ok(())
@@ -326,6 +371,22 @@ impl PersistentEngine {
             }
         }
         tx.commit()
+    }
+
+    /// How many tracks the engine gave up on that Retry failed would ask for
+    /// again: those a refusal for good does not explain.
+    pub(crate) fn given_up_track_count(conn: &rusqlite::Connection) -> SqlResult<u64> {
+        let count: i64 = conn.query_row(
+            &format!(
+                "SELECT COUNT(*) FROM activity_census c
+                 WHERE ({unavailable}) AND NOT ({refused})",
+                unavailable = CENSUS_TRACK_UNAVAILABLE.as_str(),
+                refused = CENSUS_TRACK_REFUSED,
+            ),
+            [],
+            |row| row.get(0),
+        )?;
+        Ok(count.max(0) as u64)
     }
 
     /// Ask again for every track the engine gave up on, on the athlete's
@@ -516,6 +577,42 @@ impl PersistentEngine {
     /// and a blind difference then wipes the library, so an empty one removes
     /// nothing and says so.
     pub fn reconcile_against_census(&mut self, upstream: &[String], newest: &str) -> Vec<String> {
+        self.reconcile_against_census_in_run(upstream, newest, None)
+    }
+
+    /// [`Self::reconcile_against_census`] for a run, whose key each removal's
+    /// history row carries so the run can list what it removed.
+    pub(crate) fn reconcile_against_census_in_run(
+        &mut self,
+        upstream: &[String],
+        newest: &str,
+        run_key: Option<&crate::persistence::job_runs::RunKey>,
+    ) -> Vec<String> {
+        self.reconcile_census_for_run(upstream, newest, run_key)
+            .removed
+    }
+
+    /// [`Self::reconcile_against_census_in_run`], also naming the activities
+    /// that left intervals.icu and stay because a section has no other member.
+    /// A claim released to another source is neither.
+    pub(crate) fn reconcile_census_for_run(
+        &mut self,
+        upstream: &[String],
+        newest: &str,
+        run_key: Option<&crate::persistence::job_runs::RunKey>,
+    ) -> CensusOutcome {
+        let mut kept = Vec::new();
+        let removed = self.reconcile_census_inner(upstream, newest, run_key, &mut kept);
+        CensusOutcome { removed, kept }
+    }
+
+    fn reconcile_census_inner(
+        &mut self,
+        upstream: &[String],
+        newest: &str,
+        run_key: Option<&crate::persistence::job_runs::RunKey>,
+        kept: &mut Vec<String>,
+    ) -> Vec<String> {
         if upstream.is_empty() {
             log::info!("veloqrs: [census] empty census, nothing reconciled");
             return Vec::new();
@@ -575,9 +672,10 @@ impl PersistentEngine {
                         e
                     );
                 }
+                kept.push(key);
                 continue;
             }
-            match self.remove_departed_activity(&key) {
+            match self.remove_departed_activity_in_run(&key, run_key) {
                 Ok(bounds) => {
                     if let Some(bounds) = bounds {
                         swept.push(bounds);
@@ -681,11 +779,13 @@ impl PersistentEngine {
         )? {
             return Ok(false);
         }
-        super::super::ride_sources::depart_intervals_claim(
+        if super::super::ride_sources::depart_intervals_claim(
             &tx,
             key,
             chrono::Utc::now().timestamp(),
-        )?;
+        )? {
+            super::history::note_left_source(&tx, key, "intervals", "held_by_another_source")?;
+        }
         tx.commit()?;
         log::info!(
             "veloqrs: [census] {} left intervals.icu, kept for its other source",

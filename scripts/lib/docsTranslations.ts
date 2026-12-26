@@ -35,10 +35,7 @@ const TOKEN = /\{\{[a-z]+ [^}]*\}\}/g;
 /** The hash git gives a file with this text, as `git hash-object` prints it. */
 export function englishBlobHash(text: string): string {
   const bytes = Buffer.from(text, 'utf8');
-  return createHash('sha1')
-    .update(`blob ${bytes.length}\0`)
-    .update(bytes)
-    .digest('hex');
+  return createHash('sha1').update(`blob ${bytes.length}\0`).update(bytes).digest('hex');
 }
 
 /** The language a page is in, from its folder, and the path of the English page it translates. */

@@ -10,6 +10,7 @@ import type {
   FfiNearbyKind,
   FfiNearbyPlace,
   FfiRouteDetailData,
+  FfiRouteHistoryPage,
   FfiRoutePerformanceResult,
   FfiRetiredCounts,
   FfiRoutesScreenData,
@@ -214,6 +215,24 @@ export function getRouteDetailData(
 ): RouteDetailData | undefined {
   if (!host.ready || !groupId) return undefined;
   return host.timed('getRouteDetailData', () => host.engine.routes().getDetailData(groupId));
+}
+
+/**
+ * A page of a route's history, newest first, read from the lines before `before`. The history
+ * outlives the route, so a route that merged away still reads its own.
+ */
+export type RouteHistoryPage = FfiRouteHistoryPage;
+
+export function getRouteHistory(
+  host: DelegateHost,
+  routeId: string,
+  before: number | undefined,
+  limit: number
+): RouteHistoryPage | undefined {
+  if (!host.ready || !routeId) return undefined;
+  return host.timed('getRouteHistory', () =>
+    host.engine.routes().getHistory(routeId, before, limit)
+  );
 }
 
 /**

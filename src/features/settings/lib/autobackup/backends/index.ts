@@ -9,7 +9,9 @@ export {
   forgetBackupFolder,
   isBackupFolderOnPhone,
   isSharedBackupFolder,
+  startBackupFolder,
   stopBackupFolder,
+  isDeviceCopyStopped,
 } from './folderBackend';
 export { googleDriveBackend } from './googleDriveBackend';
 export {

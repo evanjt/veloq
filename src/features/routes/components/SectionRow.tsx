@@ -104,7 +104,8 @@ export const SectionRow = memo(function SectionRow({
     proximityText,
     section.sectionType === 'custom' && t('routes.custom'),
     isDisabled && t('sections.disabled'),
-    section.latestIsRecord && t('sections.latestIsRecord'),
+    section.latestIsRecord &&
+      t(section.latestIsRecentRecord ? 'a11y.newPersonalRecord' : 'sections.latestIsRecord'),
     wellnessLinkWord,
     trendWord,
     countLabel
@@ -148,8 +149,10 @@ export const SectionRow = memo(function SectionRow({
             <GoldTrophy
               testID={`section-row-record-${section.id}`}
               size={iconSize.xs}
-              shine={false}
-              label={t('sections.latestIsRecord')}
+              shine={section.latestIsRecentRecord === true}
+              label={t(
+                section.latestIsRecentRecord ? 'a11y.newPersonalRecord' : 'sections.latestIsRecord'
+              )}
               style={styles.mark}
             />
           ) : null}

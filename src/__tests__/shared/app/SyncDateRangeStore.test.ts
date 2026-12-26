@@ -93,7 +93,7 @@ describe('SyncDateRangeStore', () => {
 
       const state = useSyncDateRange.getState();
       expect(state.oldest).toBe('2025-10-08');
-      expect(state.newest).toBe('2026-10-08');
+      expect(state.newest).toBe(daysFromToday(0));
     });
 
     it('widens each end on its own', () => {

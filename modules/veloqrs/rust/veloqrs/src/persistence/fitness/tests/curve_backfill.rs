@@ -5,6 +5,7 @@
 //! every library, and leaves alone one with nothing to summarise and one with
 //! a row.
 
+use super::super::curves_local::{rides_ending, stored_curve};
 use super::*;
 use crate::net::types::StreamDto;
 use rusqlite::params;
@@ -173,25 +174,66 @@ fn a_row_of_the_old_sports_kind_does_not_stand_for_the_new_sports() {
     assert!(owed_ids(&engine.db).unwrap().is_empty());
 }
 
+/// Scenario: a ride whose power meter read zero all the way. The streams
+/// were read and hold no figure.
+///
+/// Expected behaviour: one pass settles it, so it is not owed again. The empty
+/// row it leaves shows no figure and moves no window's earliest date, and real
+/// watts stored later give it one. A series that will not decode is not a
+/// reading of zero: that activity stays owed.
 #[test]
-fn an_activity_whose_streams_hold_only_zero_watts_is_tried_once_per_pass() {
+fn an_activity_whose_streams_hold_only_zero_watts_is_settled_by_one_pass() {
     let (_dir, mut engine) = engine();
-    add(&engine, "i-flat", "Ride", AT, 0.0);
+    add(&engine, "i-real", "Ride", AT, 250.0);
+    add(&engine, "i-flat", "Ride", AT - 86_400, 0.0);
+    forget_figures(&engine);
+    assert_eq!(owed_ids(&engine.db).unwrap().len(), 2);
 
     let mut attempted = HashSet::new();
-    assert_eq!(
-        engine
-            .backfill_curve_figures_page(&mut attempted, PAGE)
-            .unwrap(),
-        1
+    let (tried, stored) = engine
+        .backfill_curve_figures_page_counted(&mut attempted, PAGE)
+        .unwrap();
+
+    assert_eq!((tried, stored), (2, 1));
+    assert!(owed_ids(&engine.db).unwrap().is_empty());
+    assert_eq!(stored_curve(&engine.db, "i-flat", "power").unwrap(), None);
+    let (rides, window) = rides_ending(&engine.db, "power", "Ride", 0, AT + 1).unwrap();
+    assert_eq!(rides.len(), 1);
+    assert_eq!(window.earliest, AT);
+
+    let time: Vec<f64> = (0..1300).map(f64::from).collect();
+    engine
+        .store_trackless_streams(
+            "i-flat",
+            &[stream("time", time), stream("watts", vec![300.0; 1300])],
+        )
+        .unwrap();
+    assert!(
+        stored_curve(&engine.db, "i-flat", "power")
+            .unwrap()
+            .is_some()
     );
-    assert_eq!(rows(&engine, "i-flat"), 0);
-    assert_eq!(
-        engine
-            .backfill_curve_figures_page(&mut attempted, PAGE)
-            .unwrap(),
-        0
-    );
+}
+
+#[test]
+fn a_series_that_will_not_decode_leaves_the_activity_owed() {
+    let (_dir, mut engine) = engine();
+    add(&engine, "i-torn", "Ride", AT, 250.0);
+    forget_figures(&engine);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_streams SET data = x'ff' WHERE activity_id = 'i-torn' AND kind = 'watts'",
+            [],
+        )
+        .unwrap();
+
+    let mut attempted = HashSet::new();
+    engine
+        .backfill_curve_figures_page(&mut attempted, PAGE)
+        .unwrap();
+
+    assert_eq!(owed_ids(&engine.db).unwrap(), ["i-torn"]);
 }
 
 #[test]

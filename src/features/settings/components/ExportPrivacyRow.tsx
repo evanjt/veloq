@@ -184,8 +184,7 @@ export function ExportPrivacyRow() {
     return suggestion ? [suggestion.longitude, suggestion.latitude] : null;
   }, [home, suggestion]);
   // Off, the row describes and draws the radius the switch would turn back on.
-  const mapRadius =
-    activeRadius > 0 ? activeRadius : (radius ?? stored.last ?? DEFAULT_RADIUS_M);
+  const mapRadius = activeRadius > 0 ? activeRadius : (radius ?? stored.last ?? DEFAULT_RADIUS_M);
 
   // Measured at the radius the map draws, so off it still shows the zone the
   // switch would apply; the count is only worded when the trim is on.
@@ -256,11 +255,11 @@ export function ExportPrivacyRow() {
                   radius: formatElevation(activeRadius, isMetric),
                 })
               : mapHome
-              ? t(
-                  'settings.exportPrivacyNeedsHome',
-                  'Off until a home is set. Use the suggested place below, or tap the map.'
-                )
-              : t('settings.exportPrivacyNeedsHomeNoSuggestion', 'Off until a home is set.')
+                ? t(
+                    'settings.exportPrivacyNeedsHome',
+                    'Off until a home is set. Use the suggested place below, or tap the map.'
+                  )
+                : t('settings.exportPrivacyNeedsHomeNoSuggestion', 'Off until a home is set.')
         }
         value={enabled}
         onValueChange={handleToggle}

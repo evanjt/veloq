@@ -15,13 +15,7 @@ import {
 } from 'react-native';
 import { Picture, Skia } from '@shopify/react-native-skia';
 import { Gesture, GestureDetector } from 'react-native-gesture-handler';
-import Animated, {
-  FadeIn,
-  FadeOut,
-  runOnJS,
-  useAnimatedStyle,
-  useSharedValue,
-} from 'react-native-reanimated';
+import Animated, { runOnJS, useAnimatedStyle, useSharedValue } from 'react-native-reanimated';
 import { useTranslation } from 'react-i18next';
 import type { HeatmapDay } from 'veloqrs';
 
@@ -32,6 +26,7 @@ import type { TimeRange } from '@/shared/app/timeRange';
 import { useScrubActivation } from '@/shared/charts/useScrubPan';
 import { formatDurationHuman, formatShortDateWithWeekday } from '@/shared/format/format';
 import { trailingDays } from '@/shared/time/trailingWeeks';
+import { useMotion } from '@/shared/ui/reduceMotion';
 import { IconButton, PeriodPicker, TextLink, type PeriodPickerOption } from '@/shared/ui';
 import { accessibleActions } from '@/shared/ui/accessibleActions';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
@@ -101,6 +96,7 @@ export function PeriodDayBar({
   onInteractionChange,
 }: PeriodDayBarProps) {
   const { t } = useTranslation();
+  const overlayMotion = useMotion('overlay');
   const grid = training.windows.heatmap;
   const { heatmap } = training.data;
 
@@ -142,8 +138,7 @@ export function PeriodDayBar({
         {selectedDate ? (
           <Animated.View
             testID="fitness-range-day-overlay"
-            entering={FadeIn}
-            exiting={FadeOut}
+            {...overlayMotion}
             style={styles.overlay}
           >
             <DayLine

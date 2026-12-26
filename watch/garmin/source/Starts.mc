@@ -65,7 +65,7 @@ class Starts {
 
     // The line an entry is listed under: a blank lift is named in the field's own language, any
     // other by the phone, whose names are the athlete's own.
-    function nameOf(entry as Array) as String {
+    static function nameOf(entry as Array) as String {
         if ((entry[START_KIND] as String).equals("blank")) {
             return WatchUi.loadResource(Rez.Strings.StartEmpty) as String;
         }
@@ -74,7 +74,7 @@ class Starts {
 
     // The line under an entry's name, worded from its counts in the field's own language with a
     // singular where the count is one. With no counts it is the phone's own text.
-    function detailOf(entry as Array) as String {
+    static function detailOf(entry as Array) as String {
         var counts = entry[START_COUNTS] as Array;
         var kind = entry[START_KIND] as String;
         if (kind.equals("workout") && counts.size() == 2) {
@@ -87,7 +87,7 @@ class Starts {
         return entry[START_DETAIL] as String;
     }
 
-    function countText(count as Number, one as ResourceId, many as ResourceId) as String {
+    static function countText(count as Number, one as ResourceId, many as ResourceId) as String {
         return Lang.format(WatchUi.loadResource(count == 1 ? one : many) as String, [count]);
     }
 

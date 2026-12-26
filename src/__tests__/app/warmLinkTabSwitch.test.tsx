@@ -235,6 +235,8 @@ it('a link to /record over the live screen returns to it and stacks no second on
   await openLink('/record');
   await openLink('/record');
 
-  const root = (app.getRouterState() as unknown as NavState).routes.map((route) => route.name);
+  // The router wraps the app's root stack in its own `__root` route.
+  const wrapper = (app.getRouterState() as unknown as NavState).routes[0];
+  const root = (wrapper?.state?.routes ?? []).map((route) => route.name);
   expect(root).toEqual(['(tabs)', 'recording/[type]']);
 });

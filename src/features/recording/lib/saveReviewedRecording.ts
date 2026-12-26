@@ -40,7 +40,6 @@ export interface ReviewedRecording {
     elevationGain: number;
   };
   notes: string;
-  rpe: number | null;
   startTime: number | null;
   pausedSecondsInWindow: number;
   laps: RecordingLap[];
@@ -156,7 +155,6 @@ export async function saveReviewedRecording(
     nameTyped = false,
     summary,
     notes,
-    rpe,
     startTime,
     pausedSecondsInWindow,
     laps,
@@ -269,7 +267,6 @@ export async function saveReviewedRecording(
         avgHeartrate: summary.avgHeartrate,
         pairedEventId: pairedEventId ?? undefined,
         notes,
-        rpe: rpe ?? undefined,
         uploadStatus: uploadable ? 'pending' : 'localOnly',
         ownerId: owner,
       });
@@ -352,7 +349,6 @@ export async function saveReviewedRecording(
         avgHeartrate: summary.avgHeartrate,
         pairedEventId: pairedEventId ?? undefined,
         notes,
-        rpe: rpe ?? undefined,
         uploadStatus: uploadable ? 'pending' : 'localOnly',
         ownerId: owner,
       });

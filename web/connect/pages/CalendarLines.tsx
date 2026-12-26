@@ -17,6 +17,7 @@ import {
 import { addDays, lineName, type WeekLine } from '../calendarPage';
 import { dayTextOf, weekdayOf } from '../format';
 import { useSportName } from '../names';
+import type { FfiWeekPlanSource } from '../schema';
 import { Alert, Button, Checkbox, ConfirmDialog, Select, TextField, TitleButton } from '../ui';
 import { useBatch } from '../useBatch';
 import { useQueries, useRead } from '../useRead';
@@ -203,48 +204,98 @@ export function AddLine({
   );
 }
 
-/** The fill of a week from the one before: the lines on offer, and the one step that adds them. */
+/** The fill of a week from one before it: the week to copy from, the lines on offer, and the one step that adds them. */
 export function FillWeek({ week }: { week: string }) {
   const { t } = useTranslation();
   const sportName = useSportName();
   const { send, busy, batch } = useLineWrites();
   const [open, setOpen] = useState(false);
-  const read = useRead(
-    'calendar.weekFillPreview',
-    open ? { week, fromWeek: addDays(week, -7) } : null
-  );
+  const [chosen, setChosen] = useState<string | null>(null);
+  const [source, setSource] = useState<FfiWeekPlanSource | null>(null);
+  const fromWeek = chosen ?? addDays(week, -7);
+  const read = useRead('calendar.weekFillPreview', open ? { week, fromWeek, source } : null);
+  const weeks = read.data?.weeks ?? [];
   const lines = read.data?.lines ?? [];
+  const picked = weeks.find((w) => w.week === fromWeek);
+  const both = picked !== undefined && picked.planned > 0 && picked.done > 0;
+  const weekOption = (w: { week: string; planned: number; done: number }) =>
+    t('connectPage.calendar.line.weekOption', {
+      start: dayTextOf(w.week),
+      end: dayTextOf(addDays(w.week, 6)),
+      planned: w.planned,
+      done: w.done,
+    });
   return (
     <div className="calendar-line-fill">
       <Button size="sm" aria-expanded={open} onClick={() => setOpen(!open)}>
         {t('connectPage.calendar.line.fill')}
       </Button>
       {open && read.data ? (
-        lines.length === 0 ? (
-          <p className="calendar-note">{t('connectPage.calendar.line.fillNone')}</p>
+        weeks.length === 0 ? (
+          <p className="calendar-note">{t('connectPage.calendar.line.noEarlier')}</p>
         ) : (
           <>
-            <ul>
-              {lines.map((line, at) => (
-                <li key={`${line.day ?? 'any'}-${at}`}>
-                  {`${line.day ? weekdayOf(line.day) : t('connectPage.calendar.line.anyDay')}: ${lineName(line, sportName)}`}
-                </li>
-              ))}
-            </ul>
-            <Button
-              size="sm"
+            <Select
+              id="calendar-fill-week"
+              label={t('connectPage.calendar.line.weekPick')}
+              value={fromWeek}
+              options={[
+                ...weeks.map((w) => ({ value: w.week, label: weekOption(w) })),
+                ...(picked
+                  ? []
+                  : [
+                      {
+                        value: fromWeek,
+                        label: weekOption({ week: fromWeek, planned: 0, done: 0 }),
+                      },
+                    ]),
+              ]}
+              onChange={(value) => {
+                setChosen(value);
+                setSource(null);
+              }}
               disabled={busy}
-              {...(batch.blocked ? { disabledReason: t(batch.blocked) } : {})}
-              onClick={() =>
-                void send(acceptFill(week, lines), t('connectPage.calendar.line.filled')).then(
-                  (done) => {
-                    if (done) setOpen(false);
-                  }
-                )
-              }
-            >
-              {t('connectPage.calendar.line.fillAdd', { count: lines.length })}
-            </Button>
+            />
+            {both ? (
+              <Select
+                id="calendar-fill-source"
+                label={t('connectPage.calendar.line.sourcePick')}
+                value={source ?? 'planned'}
+                options={[
+                  { value: 'planned', label: t('connectPage.calendar.line.sourcePlanned') },
+                  { value: 'done', label: t('connectPage.calendar.line.sourceDone') },
+                ]}
+                onChange={(value) => setSource(value as FfiWeekPlanSource)}
+                disabled={busy}
+              />
+            ) : null}
+            {lines.length === 0 ? (
+              <p className="calendar-note">{t('connectPage.calendar.line.fillNone')}</p>
+            ) : (
+              <ul>
+                {lines.map((line, at) => (
+                  <li key={`${line.day ?? 'any'}-${at}`}>
+                    {`${line.day ? weekdayOf(line.day) : t('connectPage.calendar.line.anyDay')}: ${lineName(line, sportName)}`}
+                  </li>
+                ))}
+              </ul>
+            )}
+            {lines.length > 0 ? (
+              <Button
+                size="sm"
+                disabled={busy}
+                {...(batch.blocked ? { disabledReason: t(batch.blocked) } : {})}
+                onClick={() =>
+                  void send(acceptFill(week, lines), t('connectPage.calendar.line.filled')).then(
+                    (done) => {
+                      if (done) setOpen(false);
+                    }
+                  )
+                }
+              >
+                {t('connectPage.calendar.line.fillAdd', { count: lines.length })}
+              </Button>
+            ) : null}
           </>
         )
       ) : null}

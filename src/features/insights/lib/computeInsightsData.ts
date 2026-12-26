@@ -1,6 +1,5 @@
 import { ledgerDate, isRouteMatchingEnabled } from '@/features/routes/light';
 import { normaliseStrengthProgression, normaliseStrengthSummary } from '@/features/strength/light';
-import { generateStrengthInsights } from '../generators/strength';
 import {
   hasWellnessSourceNow,
   wellnessSourceKind,
@@ -53,7 +52,6 @@ export function computeInsightsFromData(
     strength: {
       summary: normaliseStrengthSummary,
       progression: normaliseStrengthProgression,
-      cards: generateStrengthInsights,
     },
   });
 }

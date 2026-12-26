@@ -46,6 +46,6 @@ De feed zegt welke filters hij gebruikte en biedt **{{label common.clearFilters}
 
 ## Als de telefoon het niet heeft
 
-Is de lijst uitgeput en heb je een naam getypt of een datumbereik ingesteld, dan verschijnt **{{label feed.remote.offer}}**. Het vraagt het aan intervals.icu, toont wat het vindt onder een eigen kop, en tikken op een resultaat downloadt en opent het. Hiervoor moet een intervals.icu-account verbonden zijn. Intervals.icu beperkt hoeveel resultaten een zoekopdracht op naam geeft, en de app zegt het wanneer dat gebeurt.
+Is de lijst uitgeput en heb je een naam getypt of een datumbereik ingesteld, dan verschijnt **{{label feed.remote.offer}}**. Het vraagt het aan intervals.icu, toont wat het vindt onder een eigen kop, en tikken op een resultaat downloadt en opent het. Hiervoor moet een intervals.icu-account verbonden zijn. intervals.icu beperkt hoeveel resultaten een zoekopdracht op naam geeft, en de app zegt het wanneer dat gebeurt.
 
 De kaart heeft eigen filters, beschreven in [de kaart](../the-map/).

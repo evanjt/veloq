@@ -14,10 +14,16 @@ tags:
 - takeScreenshot: "screenshots/smoke-home-loaded"
 
 # Only the engine's own data puts a card here, so a build that never reaches the engine stops at
-# this assert. The scroll after it runs the feed's gesture worklets on whatever build is under test.
+# this assert. Later demo rides sit above it, so it is scrolled to, not waited for on the first screen.
+# The scroll after it runs the feed's gesture worklets on whatever build is under test.
 - extendedWaitUntil:
-    visible: { id: "activity-card-demo-test-0" }
+    visible: { id: "activity-card-.*" }
     timeout: 60000
+- runFlow:
+    file: helpers/reveal.yaml
+    env:
+      ELEMENT: "activity-card-demo-test-0"
+      LIST: "home-activity-list"
 - repeat:
     times: 3
     commands:

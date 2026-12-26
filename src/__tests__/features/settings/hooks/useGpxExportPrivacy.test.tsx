@@ -52,12 +52,32 @@ beforeEach(() => {
   jest.mocked(settings.getSetting).mockReturnValue('0');
 });
 
-/** Press the dialog button the athlete would, by its label. */
-function press(label: string) {
+/** Start an export that is waiting on the question, without waiting for it to settle. */
+async function startAsking(call: () => Promise<void>): Promise<{ pending: Promise<void> }> {
+  let pending: Promise<void> = Promise.resolve();
+  await act(async () => {
+    pending = call();
+  });
+  // Boxed, because an async function returning a promise would wait for the export itself.
+  return { pending };
+}
+
+/** Press the dialog button the athlete would, by its label, and let the export finish. */
+async function answer(pending: Promise<void>, label: string) {
   const buttons = jest.mocked(Alert.alert).mock.calls.at(-1)?.[2] ?? [];
   const button = buttons.find((b) => b.text === label);
-  return act(async () => {
+  await act(async () => {
     await button?.onPress?.();
+    await pending;
+  });
+}
+
+/** Dismiss the dialog by back or a scrim tap, and let the export finish. */
+async function dismiss(pending: Promise<void>) {
+  const options = jest.mocked(Alert.alert).mock.calls.at(-1)?.[3];
+  await act(async () => {
+    options?.onDismiss?.();
+    await pending;
   });
 }
 
@@ -70,7 +90,8 @@ describe('before the athlete has said whether to leave the start and end out', (
   });
 
   it('asks before building anything, and shares nothing when it is dismissed', async () => {
-    await run();
+    const { result } = await renderHook(() => useGpxExport());
+    const { pending } = await startAsking(() => result.current.exportGpx({ id: 'a1' }));
 
     expect(Alert.alert).toHaveBeenCalledWith(
       'export.privacyAskTitle',
@@ -80,12 +101,19 @@ describe('before the athlete has said whether to leave the start and end out', (
     );
     expect(settings.buildActivityGpxFile).not.toHaveBeenCalled();
     expect(mockShare).not.toHaveBeenCalled();
+
+    await dismiss(pending);
+
+    expect(settings.buildActivityGpxFile).not.toHaveBeenCalled();
+    expect(mockShare).not.toHaveBeenCalled();
     expect(settings.setSettings).not.toHaveBeenCalled();
   });
 
   it('stores a no-home trim and shares when the athlete leaves the ends out', async () => {
-    await run();
-    await press('export.privacyAskLeaveOut');
+    const { result } = await renderHook(() => useGpxExport());
+    const { pending } = await startAsking(() => result.current.exportGpx({ id: 'a1' }));
+    expect(mockShare).not.toHaveBeenCalled();
+    await answer(pending, 'export.privacyAskLeaveOut');
 
     expect(settings.setSettings).toHaveBeenCalledWith([
       { key: '__export_privacy_radius_m', value: '250' },
@@ -95,8 +123,10 @@ describe('before the athlete has said whether to leave the start and end out', (
   });
 
   it('stores a zero radius and shares when the athlete chooses the whole track', async () => {
-    await run();
-    await press('export.privacyAskWhole');
+    const { result } = await renderHook(() => useGpxExport());
+    const { pending } = await startAsking(() => result.current.exportGpx({ id: 'a1' }));
+    expect(mockShare).not.toHaveBeenCalled();
+    await answer(pending, 'export.privacyAskWhole');
 
     expect(settings.setSettings).toHaveBeenCalledWith([
       { key: '__export_privacy_radius_m', value: '0' },
@@ -110,9 +140,9 @@ describe('before the athlete has said whether to leave the start and end out', (
       .mockReturnValueOnce({ filename: 'Lake_loop.gpx', content: '<gpx/>' });
     const { result } = await renderHook(() => useGpxExport());
 
-    await act(async () => {
-      await result.current.exportRouteGpx('g1', { sport: 'Ride' });
-    });
+    const { pending } = await startAsking(() =>
+      result.current.exportRouteGpx('g1', { sport: 'Ride' })
+    );
 
     expect(Alert.alert).toHaveBeenCalledWith(
       'export.privacyAskTitle',
@@ -120,6 +150,11 @@ describe('before the athlete has said whether to leave the start and end out', (
       expect.any(Array),
       expect.anything()
     );
+    expect(settings.buildRouteGpxFile).not.toHaveBeenCalled();
+    expect(mockShare).not.toHaveBeenCalled();
+
+    await dismiss(pending);
+
     expect(settings.buildRouteGpxFile).not.toHaveBeenCalled();
     expect(mockShare).not.toHaveBeenCalled();
     expect(settings.setSettings).not.toHaveBeenCalled();
@@ -130,26 +165,24 @@ describe('before the athlete has said whether to leave the start and end out', (
       .mocked(settings.buildRouteGpxFile)
       .mockReturnValueOnce({ filename: 'Lake_loop.gpx', content: '<gpx/>' });
     const { result } = await renderHook(() => useGpxExport());
-    await act(async () => {
-      await result.current.exportRouteGpx('g1', { sport: 'Ride' });
-    });
+    const { pending } = await startAsking(() =>
+      result.current.exportRouteGpx('g1', { sport: 'Ride' })
+    );
+    expect(settings.buildRouteGpxFile).not.toHaveBeenCalled();
 
-    await press('export.privacyAskLeaveOut');
+    await answer(pending, 'export.privacyAskLeaveOut');
 
     expect(settings.buildRouteGpxFile).toHaveBeenCalledWith('g1', 'Ride');
     expect(mockShare).toHaveBeenCalledTimes(1);
   });
 
   it('asks before a route FIT course is built, and shares nothing when it is dismissed', async () => {
-    jest.mocked(settings.buildRouteFitCourse).mockReturnValueOnce({
-      filename: 'Lake_loop.fit',
-      content: new Uint8Array([0x0e]).buffer,
-    });
+    // No queued return: a dismissed ask builds nothing, and an unread queue would leak to the next test.
     const { result } = await renderHook(() => useGpxExport());
 
-    await act(async () => {
-      await result.current.exportRouteFit('g1', { sport: 'Ride' });
-    });
+    const { pending } = await startAsking(() =>
+      result.current.exportRouteFit('g1', { sport: 'Ride' })
+    );
 
     expect(Alert.alert).toHaveBeenCalledWith(
       'export.privacyAskTitle',
@@ -157,6 +190,11 @@ describe('before the athlete has said whether to leave the start and end out', (
       expect.any(Array),
       expect.anything()
     );
+    expect(settings.buildRouteFitCourse).not.toHaveBeenCalled();
+    expect(mockShareBytes).not.toHaveBeenCalled();
+
+    await dismiss(pending);
+
     expect(settings.buildRouteFitCourse).not.toHaveBeenCalled();
     expect(mockShareBytes).not.toHaveBeenCalled();
   });

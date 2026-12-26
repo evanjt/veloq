@@ -124,6 +124,7 @@ jest.mock('@/features/recording', () =>
       UploadPermissionNotice: () => null,
       ...jest.requireActual('@/features/recording/lib/strengthRest'),
       fieldsForMode: () => [],
+      useSuppliedMetrics: () => [],
       latestSportInMode: () => 'running',
       MAX_DATA_FIELDS: 6,
       formatAutoPauseDelay: (ms: number) => String(ms),

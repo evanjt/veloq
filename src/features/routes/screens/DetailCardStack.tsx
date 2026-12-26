@@ -19,6 +19,7 @@ import { parseComparedBlocks } from '@/shared/format/efficiencyBlocks';
 import { RouteCalendarCard, SectionCalendarCard } from './DetailCalendarCard';
 import { RouteDetailCard } from './RouteDetailCard';
 import { SectionDetailCard } from './SectionDetailCard';
+import { RouteHistoryCard } from './RouteHistoryCard';
 import { SectionHistoryCard } from './SectionHistoryCard';
 import { SectionLapsCard } from './SectionLapsCard';
 
@@ -51,8 +52,12 @@ function ActivityZones({ id }: MapSheetCardProps) {
   return <ActivityZonesCard id={id} />;
 }
 
-function SectionHistory({ id }: MapSheetCardProps) {
-  return <SectionHistoryCard id={id} />;
+function SectionHistory({ id, params }: MapSheetCardProps) {
+  return <SectionHistoryCard id={id} event={params.event} />;
+}
+
+function RouteHistory({ id, params }: MapSheetCardProps) {
+  return <RouteHistoryCard id={id} event={params.event} />;
 }
 
 function SectionLaps({ id, params }: MapSheetCardProps) {
@@ -83,6 +88,7 @@ export const DETAIL_CARDS: MapSheetCardRegistry = {
   'section-laps': SectionLaps,
   'section-calendar': SectionCalendar,
   'route-calendar': RouteCalendar,
+  'route-history': RouteHistory,
 };
 
 /** The host's sheet of cards. `rootParams` are what the host's route was opened with. */

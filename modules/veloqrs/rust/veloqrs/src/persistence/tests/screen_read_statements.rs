@@ -138,10 +138,6 @@ fn insights_params() -> FfiInsightsParams {
         include_sections: true,
         ranked_limit: 20,
         active_window_days: 180,
-        efficiency_per_sport: 5,
-        efficiency_min_hr_change_bpm: 1,
-        efficiency_limit: 10,
-        efficiency_min_efforts: 3,
         strength_month: FfiTimestampRange {
             start_ts: (NOW - 30 * DAY) as f64,
             end_ts: NOW as f64,
@@ -152,14 +148,6 @@ fn insights_params() -> FfiInsightsParams {
         }],
         wellness_oldest: "2026-01-01".to_string(),
         wellness_newest: "2026-12-31".to_string(),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 3,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     }
 }
 
@@ -559,7 +547,10 @@ fn judged_ledger_of(rows: usize) -> PersistentEngine {
 
 fn naming_target(
     engine: &mut PersistentEngine,
-) -> (usize, Vec<crate::persistence::sections::history::ActivityLedgerChange>) {
+) -> (
+    usize,
+    Vec<crate::persistence::sections::history::ActivityLedgerChange>,
+) {
     let mut found = Vec::new();
     let statements = statements_in(engine, |e| {
         found = crate::persistence::sections::history::pooled::ledger_changes_naming_activity(

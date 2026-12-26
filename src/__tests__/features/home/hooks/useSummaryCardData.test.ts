@@ -735,8 +735,8 @@ describe('useSummaryCardData', () => {
         // card draws can only be the one the engine handed it.
         expect(result.current.heroValue).toBe(62);
         expect(result.current.heroTrend).toBe('↑');
-        expect(metric(metrics, '⚖️')).toMatchObject({ value: '70.4kg' });
-        expect(metric(metrics, '⚖️')?.trend).toBeUndefined();
+        expect(metric(metrics, 'metrics.weight')).toMatchObject({ value: '70.4kg' });
+        expect(metric(metrics, 'metrics.weight')?.trend).toBeUndefined();
       });
     });
 

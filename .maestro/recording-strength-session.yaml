@@ -168,11 +168,11 @@ onFlowComplete:
     commands:
       - extendedWaitUntil:
           visible:
-            id: "android:id/button1"
+            id: "dialog-accept"
           timeout: 5000
       - takeScreenshot: "screenshots/strength-finish-unticked"
       - tapOn:
-          id: "android:id/button1"
+          id: "dialog-accept"
 - runFlow:
     when:
       platform: iOS

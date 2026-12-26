@@ -210,7 +210,7 @@ pub fn retry_downloads_now() -> RetryNow {
 /// has nothing owed, and the governor decides what is sent.
 fn restart_downloads() {
     crate::net::gps_pass::budget_lifted();
-    crate::net::elevation_backfill::start_owed_work();
+    crate::net::owed_work::ask();
     crate::net::stream_backfill::autostart_stream_backfill();
 }
 
@@ -315,10 +315,7 @@ fn sleep_until_idle(sleeper: &Sleeper, mut resume: impl FnMut(), respawn: impl F
         };
         // Waited in short steps, since the timer is monotonic and stops while
         // the device sleeps: the wall clock is read again after each.
-        let wait = (at - now)
-            .to_std()
-            .unwrap_or_default()
-            .min(MAX_SLEEP_STEP);
+        let wait = (at - now).to_std().unwrap_or_default().min(MAX_SLEEP_STEP);
         due = sleeper
             .wake
             .wait_timeout(due, wait)

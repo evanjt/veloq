@@ -24,7 +24,6 @@ import {
   FfiConverterFloat32,
   FfiConverterFloat64,
   FfiConverterInt32,
-  FfiConverterInt64,
   FfiConverterInt8,
   FfiConverterMap,
   FfiConverterObject,
@@ -6129,11 +6128,13 @@ export type FfiActivityFitnessStep = {
   /**
    * Whole seconds the printed pace gained per kilometre or per 100 m,
    * negative when it lost them.
+   * Unit: second.
    */
   secondsMetric?: number;
   /**
    * Whole seconds the printed pace gained per mile or per 100 yd, negative
    * when it lost them.
+   * Unit: second.
    */
   secondsImperial?: number;
 };
@@ -8802,10 +8803,31 @@ export type FfiSectionChangeSummary = {
    */
   lengthAfter?: number;
   /**
-   * The part of the line that moved: `start`, `end`, `both`, or `split`
-   * for a split. Absent when neither end moved.
+   * The part of the line that moved: `start`, `end`, `both`, `side` for a
+   * told re-cut whose ends stayed and whose line moved beside the old one,
+   * or `split` for a split. Absent when nothing moved.
    */
   moved?: string;
+  /**
+   * How far the new line runs beside the old over the ground they share,
+   * the mean distance as the writer measured it. Absent on a row written
+   * before the writer measured it, and on a kind that is not a re-cut or a
+   * split.
+   * Unit: metre.
+   */
+  offsetMetres?: number;
+  /**
+   * The stored version of the line the change replaced, present only
+   * while that line is stored. Absent outside the section's history.
+   * Unit: identifier.
+   */
+  versionBefore?: number;
+  /**
+   * The stored version of the line the change drew, present only while
+   * that line is stored. Absent outside the section's history.
+   * Unit: identifier.
+   */
+  versionAfter?: number;
   /**
    * For a split, the distance along the line in metres where it was cut.
    * Unit: metre.
@@ -8842,6 +8864,31 @@ export type FfiSectionChangeSummary = {
    * Unit: count.
    */
   pieceCount?: number;
+  /**
+   * For a change that moved the line, the section's passes over the ground
+   * that moved that run nearer the new line. A pass that never covers that
+   * ground is in neither count. Absent when the row recorded none: a row
+   * written before the count was kept, or a change shown quietly.
+   * Unit: count.
+   */
+  passesNewLine?: number;
+  /**
+   * The section's passes over the ground that moved that run nearer the
+   * line the change replaced.
+   * Unit: count.
+   */
+  passesOldLine?: number;
+  /**
+   * The detects that confirmed the change before it was shown. Absent on a
+   * change that waited for none.
+   * Unit: count.
+   */
+  confirmed?: number;
+  /**
+   * The confirmations the change needed before it was shown.
+   * Unit: count.
+   */
+  confirmationsNeeded?: number;
 };
 
 /**
@@ -8871,6 +8918,9 @@ const FfiConverterTypeFfiSectionChangeSummary = (() => {
         lengthBefore: FfiConverterOptionalFloat64.readFromCursor(c),
         lengthAfter: FfiConverterOptionalFloat64.readFromCursor(c),
         moved: FfiConverterOptionalString.readFromCursor(c),
+        offsetMetres: FfiConverterOptionalFloat64.readFromCursor(c),
+        versionBefore: FfiConverterOptionalFloat64.readFromCursor(c),
+        versionAfter: FfiConverterOptionalFloat64.readFromCursor(c),
         atMetres: FfiConverterOptionalFloat64.readFromCursor(c),
         reason: FfiConverterOptionalTypeFfiChangeReason.readFromCursor(c),
         records: FfiConverterSequenceTypeFfiRecordMove.readFromCursor(c),
@@ -8878,12 +8928,19 @@ const FfiConverterTypeFfiSectionChangeSummary = (() => {
         role: FfiConverterOptionalString.readFromCursor(c),
         other: FfiConverterOptionalTypeFfiSectionLink.readFromCursor(c),
         pieceCount: FfiConverterOptionalUInt32.readFromCursor(c),
+        passesNewLine: FfiConverterOptionalUInt32.readFromCursor(c),
+        passesOldLine: FfiConverterOptionalUInt32.readFromCursor(c),
+        confirmed: FfiConverterOptionalUInt32.readFromCursor(c),
+        confirmationsNeeded: FfiConverterOptionalUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterOptionalFloat64.writeIntoCursor(value.lengthBefore, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.lengthAfter, c);
       FfiConverterOptionalString.writeIntoCursor(value.moved, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.offsetMetres, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.versionBefore, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.versionAfter, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.atMetres, c);
       FfiConverterOptionalTypeFfiChangeReason.writeIntoCursor(value.reason, c);
       FfiConverterSequenceTypeFfiRecordMove.writeIntoCursor(value.records, c);
@@ -8891,19 +8948,30 @@ const FfiConverterTypeFfiSectionChangeSummary = (() => {
       FfiConverterOptionalString.writeIntoCursor(value.role, c);
       FfiConverterOptionalTypeFfiSectionLink.writeIntoCursor(value.other, c);
       FfiConverterOptionalUInt32.writeIntoCursor(value.pieceCount, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.passesNewLine, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.passesOldLine, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.confirmed, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.confirmationsNeeded, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterOptionalFloat64.allocationSize(value.lengthBefore) +
         FfiConverterOptionalFloat64.allocationSize(value.lengthAfter) +
         FfiConverterOptionalString.allocationSize(value.moved) +
+        FfiConverterOptionalFloat64.allocationSize(value.offsetMetres) +
+        FfiConverterOptionalFloat64.allocationSize(value.versionBefore) +
+        FfiConverterOptionalFloat64.allocationSize(value.versionAfter) +
         FfiConverterOptionalFloat64.allocationSize(value.atMetres) +
         FfiConverterOptionalTypeFfiChangeReason.allocationSize(value.reason) +
         FfiConverterSequenceTypeFfiRecordMove.allocationSize(value.records) +
         FfiConverterOptionalFloat64.allocationSize(value.foldedInto) +
         FfiConverterOptionalString.allocationSize(value.role) +
         FfiConverterOptionalTypeFfiSectionLink.allocationSize(value.other) +
-        FfiConverterOptionalUInt32.allocationSize(value.pieceCount)
+        FfiConverterOptionalUInt32.allocationSize(value.pieceCount) +
+        FfiConverterOptionalUInt32.allocationSize(value.passesNewLine) +
+        FfiConverterOptionalUInt32.allocationSize(value.passesOldLine) +
+        FfiConverterOptionalUInt32.allocationSize(value.confirmed) +
+        FfiConverterOptionalUInt32.allocationSize(value.confirmationsNeeded)
       );
     }
   }
@@ -8940,7 +9008,8 @@ export type FfiActivityLedgerChange = {
   kind: string;
   /**
    * How the row names the activity: around, fork_around, reanchored_from,
-   * reanchored_to, record_gained, record_lost or reference.
+   * reanchored_to, record_gained, record_lost or reference. `run` on a
+   * run's page, where the row is a change the run made.
    */
   relation: string;
   /**
@@ -9027,6 +9096,56 @@ const FfiConverterTypeFfiActivityLedgerChange = (() => {
           value.summary,
         )
       );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * Whether detection has changed a section of an activity.
+ */
+export enum FfiActivityChangeState {
+  /**
+   * Detection has not processed the activity yet, so "nothing changed" is not known.
+   */
+  Pending,
+  /**
+   * Detection processed it and no change names it.
+   */
+  Unchanged,
+  /**
+   * At least one section change names it.
+   */
+  Changed,
+}
+
+const FfiConverterTypeFfiActivityChangeState = (() => {
+  type TypeName = FfiActivityChangeState;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiActivityChangeState.Pending;
+        case 2:
+          return FfiActivityChangeState.Unchanged;
+        case 3:
+          return FfiActivityChangeState.Changed;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiActivityChangeState.Pending:
+          return c.writeI32(1);
+        case FfiActivityChangeState.Unchanged:
+          return c.writeI32(2);
+        case FfiActivityChangeState.Changed:
+          return c.writeI32(3);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
     }
   }
   return new FFIConverter();
@@ -10052,8 +10171,9 @@ export type FfiFilledSeries = {
   source: FfiSourceKind;
   /**
    * The seconds the recording was shifted to line up with the ride.
+   * Unit: second.
    */
-  lagSecs: bigint;
+  lagSecs: number;
 };
 
 /**
@@ -10080,19 +10200,212 @@ const FfiConverterTypeFfiFilledSeries = (() => {
       return {
         kind: FfiConverterString.readFromCursor(c),
         source: FfiConverterTypeFfiSourceKind.readFromCursor(c),
-        lagSecs: FfiConverterInt64.readFromCursor(c),
+        lagSecs: FfiConverterFloat64.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterString.writeIntoCursor(value.kind, c);
       FfiConverterTypeFfiSourceKind.writeIntoCursor(value.source, c);
-      FfiConverterInt64.writeIntoCursor(value.lagSecs, c);
+      FfiConverterFloat64.writeIntoCursor(value.lagSecs, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.kind) +
         FfiConverterTypeFfiSourceKind.allocationSize(value.source) +
-        FfiConverterInt64.allocationSize(value.lagSecs)
+        FfiConverterFloat64.allocationSize(value.lagSecs)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What a place can claim about the activity. Each claims only what was read
+ * or sent, never more: a holder that left is noticed gone, not deleted.
+ */
+export enum FfiPlaceStatus {
+  /**
+   * Veloq has not sent it: no upload, or one kept on this phone.
+   */
+  NotUploaded,
+  /**
+   * The upload is queued and waits its turn, a sign-in or a connection.
+   */
+  Waiting,
+  /**
+   * A request is in flight.
+   */
+  Uploading,
+  /**
+   * The target took it and has not yet read it back, or an attempt may
+   * have created it without saying so.
+   */
+  SentNotConfirmed,
+  /**
+   * The target refused the write for want of a permission.
+   */
+  NeedsPermission,
+  /**
+   * The upload parked as failed, with its stored reason.
+   */
+  UploadFailed,
+  /**
+   * The target read the upload back on the place's day.
+   */
+  Uploaded,
+  /**
+   * The service listed it in the last whole list, on the place's day. No
+   * day before the first whole list was read.
+   */
+  Listed,
+  /**
+   * It left the service's list under the connected account, noticed on the
+   * place's day.
+   */
+  Gone,
+  /**
+   * It is held under an account that is not the connected one.
+   */
+  OtherAccount,
+  /**
+   * The source is off or removed, so nothing is claimed about now.
+   */
+  NotConnected,
+  /**
+   * intervals.icu names Garmin as its source, and no Garmin copy was read.
+   */
+  CameFromGarmin,
+  /**
+   * The source served it on the place's day.
+   */
+  Read,
+}
+
+const FfiConverterTypeFfiPlaceStatus = (() => {
+  type TypeName = FfiPlaceStatus;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiPlaceStatus.NotUploaded;
+        case 2:
+          return FfiPlaceStatus.Waiting;
+        case 3:
+          return FfiPlaceStatus.Uploading;
+        case 4:
+          return FfiPlaceStatus.SentNotConfirmed;
+        case 5:
+          return FfiPlaceStatus.NeedsPermission;
+        case 6:
+          return FfiPlaceStatus.UploadFailed;
+        case 7:
+          return FfiPlaceStatus.Uploaded;
+        case 8:
+          return FfiPlaceStatus.Listed;
+        case 9:
+          return FfiPlaceStatus.Gone;
+        case 10:
+          return FfiPlaceStatus.OtherAccount;
+        case 11:
+          return FfiPlaceStatus.NotConnected;
+        case 12:
+          return FfiPlaceStatus.CameFromGarmin;
+        case 13:
+          return FfiPlaceStatus.Read;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiPlaceStatus.NotUploaded:
+          return c.writeI32(1);
+        case FfiPlaceStatus.Waiting:
+          return c.writeI32(2);
+        case FfiPlaceStatus.Uploading:
+          return c.writeI32(3);
+        case FfiPlaceStatus.SentNotConfirmed:
+          return c.writeI32(4);
+        case FfiPlaceStatus.NeedsPermission:
+          return c.writeI32(5);
+        case FfiPlaceStatus.UploadFailed:
+          return c.writeI32(6);
+        case FfiPlaceStatus.Uploaded:
+          return c.writeI32(7);
+        case FfiPlaceStatus.Listed:
+          return c.writeI32(8);
+        case FfiPlaceStatus.Gone:
+          return c.writeI32(9);
+        case FfiPlaceStatus.OtherAccount:
+          return c.writeI32(10);
+        case FfiPlaceStatus.NotConnected:
+          return c.writeI32(11);
+        case FfiPlaceStatus.CameFromGarmin:
+          return c.writeI32(12);
+        case FfiPlaceStatus.Read:
+          return c.writeI32(13);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The activity row's one line: the places it is held, or the one thing that
+ * needs attention.
+ */
+export type FfiPlacesSummary = {
+  /**
+   * The services or stores that hold it now, beside this phone.
+   */
+  heldAt: Array<FfiSourceKind>;
+  /**
+   * The intervals.icu status to show in place of the list, none when
+   * nothing needs attention.
+   */
+  attention?: FfiPlaceStatus;
+};
+
+/**
+ * Generated factory for {@link FfiPlacesSummary} record objects.
+ */
+export const FfiPlacesSummary = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiPlacesSummary, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiPlacesSummary>,
+  });
+})();
+
+const FfiConverterTypeFfiPlacesSummary = (() => {
+  type TypeName = FfiPlacesSummary;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        heldAt: FfiConverterSequenceTypeFfiSourceKind.readFromCursor(c),
+        attention: FfiConverterOptionalTypeFfiPlaceStatus.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiSourceKind.writeIntoCursor(value.heldAt, c);
+      FfiConverterOptionalTypeFfiPlaceStatus.writeIntoCursor(
+        value.attention,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterSequenceTypeFfiSourceKind.allocationSize(value.heldAt) +
+        FfiConverterOptionalTypeFfiPlaceStatus.allocationSize(value.attention)
       );
     }
   }
@@ -10271,6 +10584,17 @@ export type FfiActivityDetailData = {
    */
   ledgerChanges: Array<FfiActivityLedgerChange>;
   /**
+   * Whether detection has changed a section of this activity: `Pending`
+   * until detection has processed it, then `Changed` when a change names
+   * it and `Unchanged` when none does.
+   */
+  changeState: FfiActivityChangeState;
+  /**
+   * The sections `ledger_changes` names, each counted once.
+   * Unit: count.
+   */
+  changedSectionCount: number;
+  /**
    * The intervals.icu id a web link may name. None for a demo row and for
    * a recording no server has named, which have no page there.
    */
@@ -10397,6 +10721,10 @@ export type FfiActivityDetailData = {
    * of the rest. A series the ride's own source gave is not listed.
    */
   filledSeries: Array<FfiFilledSeries>;
+  /**
+   * The "Where it is" row's line, cut from the same read as its sheet.
+   */
+  placesSummary: FfiPlacesSummary;
 };
 
 /**
@@ -10463,6 +10791,8 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         powerZoneSeconds: FfiConverterFloat64.readFromCursor(c),
         ledgerChanges:
           FfiConverterSequenceTypeFfiActivityLedgerChange.readFromCursor(c),
+        changeState: FfiConverterTypeFfiActivityChangeState.readFromCursor(c),
+        changedSectionCount: FfiConverterUInt32.readFromCursor(c),
         intervalsId: FfiConverterOptionalString.readFromCursor(c),
         poolSwim: FfiConverterOptionalTypeFfiPoolSwim.readFromCursor(c),
         syncFailure:
@@ -10491,6 +10821,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         suppliedParts:
           FfiConverterSequenceTypeFfiSuppliedPart.readFromCursor(c),
         filledSeries: FfiConverterSequenceTypeFfiFilledSeries.readFromCursor(c),
+        placesSummary: FfiConverterTypeFfiPlacesSummary.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -10570,6 +10901,11 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         value.ledgerChanges,
         c,
       );
+      FfiConverterTypeFfiActivityChangeState.writeIntoCursor(
+        value.changeState,
+        c,
+      );
+      FfiConverterUInt32.writeIntoCursor(value.changedSectionCount, c);
       FfiConverterOptionalString.writeIntoCursor(value.intervalsId, c);
       FfiConverterOptionalTypeFfiPoolSwim.writeIntoCursor(value.poolSwim, c);
       FfiConverterOptionalTypeFfiActivitySyncFailure.writeIntoCursor(
@@ -10625,6 +10961,7 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         value.filledSeries,
         c,
       );
+      FfiConverterTypeFfiPlacesSummary.writeIntoCursor(value.placesSummary, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -10689,6 +11026,10 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         FfiConverterSequenceTypeFfiActivityLedgerChange.allocationSize(
           value.ledgerChanges,
         ) +
+        FfiConverterTypeFfiActivityChangeState.allocationSize(
+          value.changeState,
+        ) +
+        FfiConverterUInt32.allocationSize(value.changedSectionCount) +
         FfiConverterOptionalString.allocationSize(value.intervalsId) +
         FfiConverterOptionalTypeFfiPoolSwim.allocationSize(value.poolSwim) +
         FfiConverterOptionalTypeFfiActivitySyncFailure.allocationSize(
@@ -10733,7 +11074,89 @@ const FfiConverterTypeFfiActivityDetailData = (() => {
         ) +
         FfiConverterSequenceTypeFfiFilledSeries.allocationSize(
           value.filledSeries,
-        )
+        ) +
+        FfiConverterTypeFfiPlacesSummary.allocationSize(value.placesSummary)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What the library knows of an activity it no longer opens: what it was
+ * called and when it started, from the rows that outlive the body. Each is
+ * `None` when nothing held it.
+ */
+export type FfiActivityGone = {
+  name?: string;
+  sportType?: string;
+  /**
+   * The local start day, as `YYYY-MM-DD`.
+   */
+  startDay?: string;
+  /**
+   * Metres.
+   */
+  distance?: number;
+  /**
+   * When it was removed, or when its details were found lost, as epoch
+   * seconds.
+   * Unit: epoch_second.
+   */
+  at?: number;
+  /**
+   * Why it was removed: `gone_at_intervals`, `deleted_in_health_store` or
+   * `removed_in_veloq`. `None` for a removal that predates the history row.
+   */
+  cause?: string;
+};
+
+/**
+ * Generated factory for {@link FfiActivityGone} record objects.
+ */
+export const FfiActivityGone = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiActivityGone, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiActivityGone>,
+  });
+})();
+
+const FfiConverterTypeFfiActivityGone = (() => {
+  type TypeName = FfiActivityGone;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        name: FfiConverterOptionalString.readFromCursor(c),
+        sportType: FfiConverterOptionalString.readFromCursor(c),
+        startDay: FfiConverterOptionalString.readFromCursor(c),
+        distance: FfiConverterOptionalFloat64.readFromCursor(c),
+        at: FfiConverterOptionalFloat64.readFromCursor(c),
+        cause: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterOptionalString.writeIntoCursor(value.name, c);
+      FfiConverterOptionalString.writeIntoCursor(value.sportType, c);
+      FfiConverterOptionalString.writeIntoCursor(value.startDay, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.distance, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.at, c);
+      FfiConverterOptionalString.writeIntoCursor(value.cause, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterOptionalString.allocationSize(value.name) +
+        FfiConverterOptionalString.allocationSize(value.sportType) +
+        FfiConverterOptionalString.allocationSize(value.startDay) +
+        FfiConverterOptionalFloat64.allocationSize(value.distance) +
+        FfiConverterOptionalFloat64.allocationSize(value.at) +
+        FfiConverterOptionalString.allocationSize(value.cause)
       );
     }
   }
@@ -11276,6 +11699,277 @@ const FfiConverterTypeFfiActivityNotification = (() => {
         FfiConverterString.allocationSize(value.title) +
         FfiConverterString.allocationSize(value.body) +
         FfiConverterOptionalString.allocationSize(value.sentence)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One service or store an activity sits in, was read from or was sent to.
+ */
+export type FfiActivityPlace = {
+  kind: FfiSourceKind;
+  status: FfiPlaceStatus;
+  /**
+   * The day the status names, none where it names none. Unit: epoch_second.
+   */
+  day?: number;
+  /**
+   * The upload's stored reason, under a failed or waiting upload.
+   */
+  reason?: string;
+  /**
+   * The parts this place gave, as `ride_parts` and the filled series name
+   * them. A part nobody stamped is not listed.
+   */
+  gave: Array<string>;
+  /**
+   * Live copies under the connected account. Two or more is listed twice.
+   */
+  copies: number;
+  /**
+   * intervals.icu lists the activity and withholds its details.
+   */
+  withheld: boolean;
+  /**
+   * The id the service holds it under, for opening it there. Set only for
+   * a live copy under the connected account.
+   */
+  openRef?: string;
+  /**
+   * An upload can be started or retried from the activity.
+   */
+  canUpload: boolean;
+  /**
+   * The source is not connected and can be.
+   */
+  canConnect: boolean;
+  /**
+   * The app that wrote a health store's session, as the store named it.
+   */
+  writer?: string;
+};
+
+/**
+ * Generated factory for {@link FfiActivityPlace} record objects.
+ */
+export const FfiActivityPlace = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiActivityPlace, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiActivityPlace>,
+  });
+})();
+
+const FfiConverterTypeFfiActivityPlace = (() => {
+  type TypeName = FfiActivityPlace;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        kind: FfiConverterTypeFfiSourceKind.readFromCursor(c),
+        status: FfiConverterTypeFfiPlaceStatus.readFromCursor(c),
+        day: FfiConverterOptionalFloat64.readFromCursor(c),
+        reason: FfiConverterOptionalString.readFromCursor(c),
+        gave: FfiConverterSequenceString.readFromCursor(c),
+        copies: FfiConverterUInt32.readFromCursor(c),
+        withheld: FfiConverterBool.readFromCursor(c),
+        openRef: FfiConverterOptionalString.readFromCursor(c),
+        canUpload: FfiConverterBool.readFromCursor(c),
+        canConnect: FfiConverterBool.readFromCursor(c),
+        writer: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiSourceKind.writeIntoCursor(value.kind, c);
+      FfiConverterTypeFfiPlaceStatus.writeIntoCursor(value.status, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.day, c);
+      FfiConverterOptionalString.writeIntoCursor(value.reason, c);
+      FfiConverterSequenceString.writeIntoCursor(value.gave, c);
+      FfiConverterUInt32.writeIntoCursor(value.copies, c);
+      FfiConverterBool.writeIntoCursor(value.withheld, c);
+      FfiConverterOptionalString.writeIntoCursor(value.openRef, c);
+      FfiConverterBool.writeIntoCursor(value.canUpload, c);
+      FfiConverterBool.writeIntoCursor(value.canConnect, c);
+      FfiConverterOptionalString.writeIntoCursor(value.writer, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiSourceKind.allocationSize(value.kind) +
+        FfiConverterTypeFfiPlaceStatus.allocationSize(value.status) +
+        FfiConverterOptionalFloat64.allocationSize(value.day) +
+        FfiConverterOptionalString.allocationSize(value.reason) +
+        FfiConverterSequenceString.allocationSize(value.gave) +
+        FfiConverterUInt32.allocationSize(value.copies) +
+        FfiConverterBool.allocationSize(value.withheld) +
+        FfiConverterOptionalString.allocationSize(value.openRef) +
+        FfiConverterBool.allocationSize(value.canUpload) +
+        FfiConverterBool.allocationSize(value.canConnect) +
+        FfiConverterOptionalString.allocationSize(value.writer)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * This library's own copy of the activity.
+ */
+export type FfiPlaceHere = {
+  /**
+   * The source whose original file is kept here, none when none is.
+   */
+  originalFrom?: FfiSourceKind;
+  /**
+   * The day the first holder named it here, none when no holder dates it.
+   * Unit: epoch_second.
+   */
+  addedOn?: number;
+  /**
+   * Veloq recorded it. The phone that did may not be this one.
+   */
+  recordedHere: boolean;
+  /**
+   * The day it was recorded, none when the holder carries no day.
+   * Unit: epoch_second.
+   */
+  recordedOn?: number;
+  /**
+   * The parts the recording gave.
+   */
+  gave: Array<string>;
+};
+
+/**
+ * Generated factory for {@link FfiPlaceHere} record objects.
+ */
+export const FfiPlaceHere = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiPlaceHere, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiPlaceHere>,
+  });
+})();
+
+const FfiConverterTypeFfiPlaceHere = (() => {
+  type TypeName = FfiPlaceHere;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        originalFrom: FfiConverterOptionalTypeFfiSourceKind.readFromCursor(c),
+        addedOn: FfiConverterOptionalFloat64.readFromCursor(c),
+        recordedHere: FfiConverterBool.readFromCursor(c),
+        recordedOn: FfiConverterOptionalFloat64.readFromCursor(c),
+        gave: FfiConverterSequenceString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterOptionalTypeFfiSourceKind.writeIntoCursor(
+        value.originalFrom,
+        c,
+      );
+      FfiConverterOptionalFloat64.writeIntoCursor(value.addedOn, c);
+      FfiConverterBool.writeIntoCursor(value.recordedHere, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.recordedOn, c);
+      FfiConverterSequenceString.writeIntoCursor(value.gave, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterOptionalTypeFfiSourceKind.allocationSize(
+          value.originalFrom,
+        ) +
+        FfiConverterOptionalFloat64.allocationSize(value.addedOn) +
+        FfiConverterBool.allocationSize(value.recordedHere) +
+        FfiConverterOptionalFloat64.allocationSize(value.recordedOn) +
+        FfiConverterSequenceString.allocationSize(value.gave)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * Every place of one activity, for its "Where it is" sheet.
+ */
+export type FfiActivityPlaces = {
+  summary: FfiPlacesSummary;
+  here: FfiPlaceHere;
+  /**
+   * Each service or store, in the sheet's order.
+   */
+  places: Array<FfiActivityPlace>;
+  /**
+   * The sources that share this one activity. Two or more are linked.
+   */
+  linkedSources: number;
+  /**
+   * Garmin has a match Veloq could not settle.
+   */
+  garminUnresolved: boolean;
+  /**
+   * Set for a paired lift: whether it can be unpaired.
+   */
+  liftCanPart?: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiActivityPlaces} record objects.
+ */
+export const FfiActivityPlaces = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiActivityPlaces, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiActivityPlaces>,
+  });
+})();
+
+const FfiConverterTypeFfiActivityPlaces = (() => {
+  type TypeName = FfiActivityPlaces;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        summary: FfiConverterTypeFfiPlacesSummary.readFromCursor(c),
+        here: FfiConverterTypeFfiPlaceHere.readFromCursor(c),
+        places: FfiConverterSequenceTypeFfiActivityPlace.readFromCursor(c),
+        linkedSources: FfiConverterUInt32.readFromCursor(c),
+        garminUnresolved: FfiConverterBool.readFromCursor(c),
+        liftCanPart: FfiConverterOptionalBoolean.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiPlacesSummary.writeIntoCursor(value.summary, c);
+      FfiConverterTypeFfiPlaceHere.writeIntoCursor(value.here, c);
+      FfiConverterSequenceTypeFfiActivityPlace.writeIntoCursor(value.places, c);
+      FfiConverterUInt32.writeIntoCursor(value.linkedSources, c);
+      FfiConverterBool.writeIntoCursor(value.garminUnresolved, c);
+      FfiConverterOptionalBoolean.writeIntoCursor(value.liftCanPart, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiPlacesSummary.allocationSize(value.summary) +
+        FfiConverterTypeFfiPlaceHere.allocationSize(value.here) +
+        FfiConverterSequenceTypeFfiActivityPlace.allocationSize(value.places) +
+        FfiConverterUInt32.allocationSize(value.linkedSources) +
+        FfiConverterBool.allocationSize(value.garminUnresolved) +
+        FfiConverterOptionalBoolean.allocationSize(value.liftCanPart)
       );
     }
   }
@@ -12083,6 +12777,11 @@ export type FfiArchiveImport = {
   ridesSkipped: number;
   ridesRefused: number;
   /**
+   * Why storing the rides stopped after the record had committed. The
+   * record is restored, and importing the file again resumes the rides.
+   */
+  ridesError?: string;
+  /**
    * Whether the file import started on a zip of recordings, which the
    * import's progress then follows. Always false for a library.
    */
@@ -12122,6 +12821,7 @@ const FfiConverterTypeFfiArchiveImport = (() => {
         ridesStored: FfiConverterUInt32.readFromCursor(c),
         ridesSkipped: FfiConverterUInt32.readFromCursor(c),
         ridesRefused: FfiConverterUInt32.readFromCursor(c),
+        ridesError: FfiConverterOptionalString.readFromCursor(c),
         jobStarted: FfiConverterBool.readFromCursor(c),
         refusedBy: FfiConverterOptionalTypeFfiWriterHolder.readFromCursor(c),
       };
@@ -12135,6 +12835,7 @@ const FfiConverterTypeFfiArchiveImport = (() => {
       FfiConverterUInt32.writeIntoCursor(value.ridesStored, c);
       FfiConverterUInt32.writeIntoCursor(value.ridesSkipped, c);
       FfiConverterUInt32.writeIntoCursor(value.ridesRefused, c);
+      FfiConverterOptionalString.writeIntoCursor(value.ridesError, c);
       FfiConverterBool.writeIntoCursor(value.jobStarted, c);
       FfiConverterOptionalTypeFfiWriterHolder.writeIntoCursor(
         value.refusedBy,
@@ -12150,6 +12851,7 @@ const FfiConverterTypeFfiArchiveImport = (() => {
         FfiConverterUInt32.allocationSize(value.ridesStored) +
         FfiConverterUInt32.allocationSize(value.ridesSkipped) +
         FfiConverterUInt32.allocationSize(value.ridesRefused) +
+        FfiConverterOptionalString.allocationSize(value.ridesError) +
         FfiConverterBool.allocationSize(value.jobStarted) +
         FfiConverterOptionalTypeFfiWriterHolder.allocationSize(value.refusedBy)
       );
@@ -13317,6 +14019,12 @@ const FfiConverterTypeFfiBestEffort = (() => {
 export type FfiBestEffortsSport = {
   sport: string;
   /**
+   * Whether the library has ever held this sport, over all time and not the
+   * period read: any activity of its family, a ride that carried power for
+   * Ride, or any stored effort. The screen draws only the held sports.
+   */
+  held: boolean;
+  /**
    * False when the curve for this period was never fetched, which is the
    * cue to ask for it. Every value is then empty.
    */
@@ -13347,18 +14055,21 @@ const FfiConverterTypeFfiBestEffortsSport = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         sport: FfiConverterString.readFromCursor(c),
+        held: FfiConverterBool.readFromCursor(c),
         fetched: FfiConverterBool.readFromCursor(c),
         efforts: FfiConverterSequenceTypeFfiBestEffort.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterString.writeIntoCursor(value.sport, c);
+      FfiConverterBool.writeIntoCursor(value.held, c);
       FfiConverterBool.writeIntoCursor(value.fetched, c);
       FfiConverterSequenceTypeFfiBestEffort.writeIntoCursor(value.efforts, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.sport) +
+        FfiConverterBool.allocationSize(value.held) +
         FfiConverterBool.allocationSize(value.fetched) +
         FfiConverterSequenceTypeFfiBestEffort.allocationSize(value.efforts)
       );
@@ -14159,6 +14870,114 @@ const FfiConverterTypeFfiWeekPlanStep = (() => {
 })();
 
 /**
+ * What an entry of the plan is. Each kind needs some fields and refuses
+ * others, as [`checked`] holds them.
+ */
+export enum FfiWeekPlanKind {
+  /**
+   * Something to do: a sport, and words, a workout, a time or a distance.
+   */
+  Session,
+  /**
+   * A race on a day, with its priority.
+   */
+  Race,
+  /**
+   * Words on a day, a span, or the week.
+   */
+  Note,
+  /**
+   * Time away from a first day, to a last day or still going.
+   */
+  Away,
+  /**
+   * A figure for the week: one of a time, a distance or a load.
+   */
+  Target,
+}
+
+const FfiConverterTypeFfiWeekPlanKind = (() => {
+  type TypeName = FfiWeekPlanKind;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiWeekPlanKind.Session;
+        case 2:
+          return FfiWeekPlanKind.Race;
+        case 3:
+          return FfiWeekPlanKind.Note;
+        case 4:
+          return FfiWeekPlanKind.Away;
+        case 5:
+          return FfiWeekPlanKind.Target;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiWeekPlanKind.Session:
+          return c.writeI32(1);
+        case FfiWeekPlanKind.Race:
+          return c.writeI32(2);
+        case FfiWeekPlanKind.Note:
+          return c.writeI32(3);
+        case FfiWeekPlanKind.Away:
+          return c.writeI32(4);
+        case FfiWeekPlanKind.Target:
+          return c.writeI32(5);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * How much a race matters, A the most.
+ */
+export enum FfiWeekPlanPriority {
+  A,
+  B,
+  C,
+}
+
+const FfiConverterTypeFfiWeekPlanPriority = (() => {
+  type TypeName = FfiWeekPlanPriority;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiWeekPlanPriority.A;
+        case 2:
+          return FfiWeekPlanPriority.B;
+        case 3:
+          return FfiWeekPlanPriority.C;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiWeekPlanPriority.A:
+          return c.writeI32(1);
+        case FfiWeekPlanPriority.B:
+          return c.writeI32(2);
+        case FfiWeekPlanPriority.C:
+          return c.writeI32(3);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * One line of the athlete's week plan.
  */
 export type FfiWeekPlanLine = {
@@ -14210,6 +15029,57 @@ export type FfiWeekPlanLine = {
    * them. Never true for a line with no steps.
    */
   follow: boolean;
+  kind: FfiWeekPlanKind;
+  /**
+   * The last day, inclusive: the line's own day for a one-day entry. `None`
+   * for a line on no day, and for time away that is still going.
+   * Unit: iso_date.
+   */
+  endDay?: string;
+  /**
+   * The local time it starts, `HH:MM`.
+   */
+  startsAt?: string;
+  /**
+   * The time the athlete typed.
+   * Unit: second.
+   */
+  plannedSeconds?: number;
+  /**
+   * The distance the athlete typed.
+   * Unit: metre.
+   */
+  plannedMetres?: number;
+  /**
+   * The load a target asks for, as the athlete typed it.
+   * Unit: tss.
+   */
+  targetLoad?: number;
+  /**
+   * The athlete's note, trimmed. Empty for none.
+   */
+  note: string;
+  /**
+   * The entry's own workout.
+   */
+  workoutId?: string;
+  /**
+   * A race's priority.
+   */
+  priority?: FfiWeekPlanPriority;
+  /**
+   * A race's goal time.
+   * Unit: second.
+   */
+  goalSeconds?: number;
+  /**
+   * Shared by the entries one repeat made.
+   */
+  seriesId?: string;
+  /**
+   * Kept in Veloq and never sent to a calendar.
+   */
+  onlyInVeloq: boolean;
   /**
    * Where the line sits among its week's lines, in the order they were added.
    * Unit: count.
@@ -14258,6 +15128,18 @@ const FfiConverterTypeFfiWeekPlanLine = (() => {
         recordedActivityId: FfiConverterOptionalString.readFromCursor(c),
         steps: FfiConverterSequenceTypeFfiWeekPlanStep.readFromCursor(c),
         follow: FfiConverterBool.readFromCursor(c),
+        kind: FfiConverterTypeFfiWeekPlanKind.readFromCursor(c),
+        endDay: FfiConverterOptionalString.readFromCursor(c),
+        startsAt: FfiConverterOptionalString.readFromCursor(c),
+        plannedSeconds: FfiConverterOptionalFloat64.readFromCursor(c),
+        plannedMetres: FfiConverterOptionalFloat64.readFromCursor(c),
+        targetLoad: FfiConverterOptionalFloat64.readFromCursor(c),
+        note: FfiConverterString.readFromCursor(c),
+        workoutId: FfiConverterOptionalString.readFromCursor(c),
+        priority: FfiConverterOptionalTypeFfiWeekPlanPriority.readFromCursor(c),
+        goalSeconds: FfiConverterOptionalFloat64.readFromCursor(c),
+        seriesId: FfiConverterOptionalString.readFromCursor(c),
+        onlyInVeloq: FfiConverterBool.readFromCursor(c),
         position: FfiConverterUInt32.readFromCursor(c),
         createdAt: FfiConverterFloat64.readFromCursor(c),
         updatedAt: FfiConverterFloat64.readFromCursor(c),
@@ -14275,6 +15157,21 @@ const FfiConverterTypeFfiWeekPlanLine = (() => {
       FfiConverterOptionalString.writeIntoCursor(value.recordedActivityId, c);
       FfiConverterSequenceTypeFfiWeekPlanStep.writeIntoCursor(value.steps, c);
       FfiConverterBool.writeIntoCursor(value.follow, c);
+      FfiConverterTypeFfiWeekPlanKind.writeIntoCursor(value.kind, c);
+      FfiConverterOptionalString.writeIntoCursor(value.endDay, c);
+      FfiConverterOptionalString.writeIntoCursor(value.startsAt, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.plannedSeconds, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.plannedMetres, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.targetLoad, c);
+      FfiConverterString.writeIntoCursor(value.note, c);
+      FfiConverterOptionalString.writeIntoCursor(value.workoutId, c);
+      FfiConverterOptionalTypeFfiWeekPlanPriority.writeIntoCursor(
+        value.priority,
+        c,
+      );
+      FfiConverterOptionalFloat64.writeIntoCursor(value.goalSeconds, c);
+      FfiConverterOptionalString.writeIntoCursor(value.seriesId, c);
+      FfiConverterBool.writeIntoCursor(value.onlyInVeloq, c);
       FfiConverterUInt32.writeIntoCursor(value.position, c);
       FfiConverterFloat64.writeIntoCursor(value.createdAt, c);
       FfiConverterFloat64.writeIntoCursor(value.updatedAt, c);
@@ -14292,6 +15189,20 @@ const FfiConverterTypeFfiWeekPlanLine = (() => {
         FfiConverterOptionalString.allocationSize(value.recordedActivityId) +
         FfiConverterSequenceTypeFfiWeekPlanStep.allocationSize(value.steps) +
         FfiConverterBool.allocationSize(value.follow) +
+        FfiConverterTypeFfiWeekPlanKind.allocationSize(value.kind) +
+        FfiConverterOptionalString.allocationSize(value.endDay) +
+        FfiConverterOptionalString.allocationSize(value.startsAt) +
+        FfiConverterOptionalFloat64.allocationSize(value.plannedSeconds) +
+        FfiConverterOptionalFloat64.allocationSize(value.plannedMetres) +
+        FfiConverterOptionalFloat64.allocationSize(value.targetLoad) +
+        FfiConverterString.allocationSize(value.note) +
+        FfiConverterOptionalString.allocationSize(value.workoutId) +
+        FfiConverterOptionalTypeFfiWeekPlanPriority.allocationSize(
+          value.priority,
+        ) +
+        FfiConverterOptionalFloat64.allocationSize(value.goalSeconds) +
+        FfiConverterOptionalString.allocationSize(value.seriesId) +
+        FfiConverterBool.allocationSize(value.onlyInVeloq) +
         FfiConverterUInt32.allocationSize(value.position) +
         FfiConverterFloat64.allocationSize(value.createdAt) +
         FfiConverterFloat64.allocationSize(value.updatedAt)
@@ -17524,6 +18435,218 @@ const FfiConverterTypeFfiDepartedRide = (() => {
 })();
 
 /**
+ * Why a destination did not take a copy.
+ */
+export enum FfiBackupFailureKind {
+  /**
+   * The destination refused the credentials.
+   */
+  Auth,
+  /**
+   * The account's sign-in lapsed.
+   */
+  Signin,
+  /**
+   * The destination is full.
+   */
+  Quota,
+  /**
+   * The destination refused the path.
+   */
+  Path,
+  /**
+   * The server failed to answer, or asked for a wait.
+   */
+  Server,
+  /**
+   * The connection dropped.
+   */
+  Transport,
+  /**
+   * The chosen folder cannot be reached.
+   */
+  FolderUnavailable,
+  /**
+   * iCloud Drive cannot be reached.
+   */
+  IcloudUnavailable,
+  /**
+   * iCloud Drive may not hold what the backup carries.
+   */
+  IcloudScope,
+  /**
+   * The copy did not read back the same.
+   */
+  Unverified,
+  /**
+   * The stored address may not carry the credential.
+   */
+  Address,
+  /**
+   * The phone could not write the record archive.
+   */
+  Device,
+  /**
+   * The pack run is held for rides a destination lists and the library lacks.
+   */
+  PacksHeld,
+}
+
+const FfiConverterTypeFfiBackupFailureKind = (() => {
+  type TypeName = FfiBackupFailureKind;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiBackupFailureKind.Auth;
+        case 2:
+          return FfiBackupFailureKind.Signin;
+        case 3:
+          return FfiBackupFailureKind.Quota;
+        case 4:
+          return FfiBackupFailureKind.Path;
+        case 5:
+          return FfiBackupFailureKind.Server;
+        case 6:
+          return FfiBackupFailureKind.Transport;
+        case 7:
+          return FfiBackupFailureKind.FolderUnavailable;
+        case 8:
+          return FfiBackupFailureKind.IcloudUnavailable;
+        case 9:
+          return FfiBackupFailureKind.IcloudScope;
+        case 10:
+          return FfiBackupFailureKind.Unverified;
+        case 11:
+          return FfiBackupFailureKind.Address;
+        case 12:
+          return FfiBackupFailureKind.Device;
+        case 13:
+          return FfiBackupFailureKind.PacksHeld;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiBackupFailureKind.Auth:
+          return c.writeI32(1);
+        case FfiBackupFailureKind.Signin:
+          return c.writeI32(2);
+        case FfiBackupFailureKind.Quota:
+          return c.writeI32(3);
+        case FfiBackupFailureKind.Path:
+          return c.writeI32(4);
+        case FfiBackupFailureKind.Server:
+          return c.writeI32(5);
+        case FfiBackupFailureKind.Transport:
+          return c.writeI32(6);
+        case FfiBackupFailureKind.FolderUnavailable:
+          return c.writeI32(7);
+        case FfiBackupFailureKind.IcloudUnavailable:
+          return c.writeI32(8);
+        case FfiBackupFailureKind.IcloudScope:
+          return c.writeI32(9);
+        case FfiBackupFailureKind.Unverified:
+          return c.writeI32(10);
+        case FfiBackupFailureKind.Address:
+          return c.writeI32(11);
+        case FfiBackupFailureKind.Device:
+          return c.writeI32(12);
+        case FfiBackupFailureKind.PacksHeld:
+          return c.writeI32(13);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * A failure on record for one destination.
+ */
+export type FfiDestinationFailure = {
+  /**
+   * The destination, its objects slot (`webdav:objects`) or `device`.
+   */
+  id: string;
+  kind: FfiBackupFailureKind;
+  /**
+   * Unit: identifier.
+   */
+  status?: number;
+  /**
+   * The latest attempt.
+   * Unit: epoch_millisecond.
+   */
+  atMs: WholeNumber;
+  /**
+   * The first attempt of the run of failures this one ends.
+   * Unit: epoch_millisecond.
+   */
+  sinceMs: WholeNumber;
+  /**
+   * Whether the athlete is told of it now.
+   */
+  told: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiDestinationFailure} record objects.
+ */
+export const FfiDestinationFailure = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiDestinationFailure,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiDestinationFailure>,
+  });
+})();
+
+const FfiConverterTypeFfiDestinationFailure = (() => {
+  type TypeName = FfiDestinationFailure;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        kind: FfiConverterTypeFfiBackupFailureKind.readFromCursor(c),
+        status: FfiConverterOptionalUInt32.readFromCursor(c),
+        atMs: FfiConverterTypeWholeNumber.readFromCursor(c),
+        sinceMs: FfiConverterTypeWholeNumber.readFromCursor(c),
+        told: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterTypeFfiBackupFailureKind.writeIntoCursor(value.kind, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.status, c);
+      FfiConverterTypeWholeNumber.writeIntoCursor(value.atMs, c);
+      FfiConverterTypeWholeNumber.writeIntoCursor(value.sinceMs, c);
+      FfiConverterBool.writeIntoCursor(value.told, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterTypeFfiBackupFailureKind.allocationSize(value.kind) +
+        FfiConverterOptionalUInt32.allocationSize(value.status) +
+        FfiConverterTypeWholeNumber.allocationSize(value.atMs) +
+        FfiConverterTypeWholeNumber.allocationSize(value.sinceMs) +
+        FfiConverterBool.allocationSize(value.told)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * Section detection progress info.
  */
 export type FfiDetectionProgress = {
@@ -20105,6 +21228,69 @@ const FfiConverterTypeFfiExercisePickerData = (() => {
 })();
 
 /**
+ * The reps and weight a watch's file holds for one finished set, where they
+ * differ from the set's own.
+ */
+export type FfiWatchSetOffer = {
+  /**
+   * The set's `set_order` in the session's sets.
+   * Unit: identifier.
+   */
+  setOrder: number;
+  /**
+   * Unit: count.
+   */
+  reps?: number;
+  /**
+   * Unit: kilogram.
+   */
+  weightKg?: number;
+};
+
+/**
+ * Generated factory for {@link FfiWatchSetOffer} record objects.
+ */
+export const FfiWatchSetOffer = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiWatchSetOffer, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiWatchSetOffer>,
+  });
+})();
+
+const FfiConverterTypeFfiWatchSetOffer = (() => {
+  type TypeName = FfiWatchSetOffer;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        setOrder: FfiConverterUInt32.readFromCursor(c),
+        reps: FfiConverterOptionalUInt32.readFromCursor(c),
+        weightKg: FfiConverterOptionalFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.setOrder, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.reps, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.weightKg, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.setOrder) +
+        FfiConverterOptionalUInt32.allocationSize(value.reps) +
+        FfiConverterOptionalFloat64.allocationSize(value.weightKg)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * One session's stored sets with the totals every surface shows for it.
  */
 export type FfiExerciseSession = {
@@ -20156,6 +21342,11 @@ export type FfiExerciseSession = {
    * longer sent. `None` while it is sent or owes nothing.
    */
   replacementParked?: string;
+  /**
+   * What the watch's own file holds for finished sets of a phone-recorded
+   * session, offered beside the athlete's values and never applied.
+   */
+  watchOffers: Array<FfiWatchSetOffer>;
 };
 
 /**
@@ -20190,6 +21381,7 @@ const FfiConverterTypeFfiExerciseSession = (() => {
         uploaded: FfiConverterBool.readFromCursor(c),
         replacementOwed: FfiConverterBool.readFromCursor(c),
         replacementParked: FfiConverterOptionalString.readFromCursor(c),
+        watchOffers: FfiConverterSequenceTypeFfiWatchSetOffer.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -20203,6 +21395,10 @@ const FfiConverterTypeFfiExerciseSession = (() => {
       FfiConverterBool.writeIntoCursor(value.uploaded, c);
       FfiConverterBool.writeIntoCursor(value.replacementOwed, c);
       FfiConverterOptionalString.writeIntoCursor(value.replacementParked, c);
+      FfiConverterSequenceTypeFfiWatchSetOffer.writeIntoCursor(
+        value.watchOffers,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -20215,7 +21411,10 @@ const FfiConverterTypeFfiExerciseSession = (() => {
         FfiConverterBool.allocationSize(value.phoneRecorded) +
         FfiConverterBool.allocationSize(value.uploaded) +
         FfiConverterBool.allocationSize(value.replacementOwed) +
-        FfiConverterOptionalString.allocationSize(value.replacementParked)
+        FfiConverterOptionalString.allocationSize(value.replacementParked) +
+        FfiConverterSequenceTypeFfiWatchSetOffer.allocationSize(
+          value.watchOffers,
+        )
       );
     }
   }
@@ -20567,61 +21766,6 @@ const FfiConverterTypeFfiFailureCursor = (() => {
 })();
 
 /**
- * Moving hours in one sport family.
- */
-export type FfiFamilyHours = {
-  /**
-   * The family's lower-case name: `ride`, `winter`, `run`, `water`, `foot`,
-   * `strength` or `other`.
-   */
-  family: string;
-  /**
-   * Unit: hour.
-   */
-  hours: number;
-};
-
-/**
- * Generated factory for {@link FfiFamilyHours} record objects.
- */
-export const FfiFamilyHours = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<FfiFamilyHours, ReturnType<typeof defaults>>(
-      defaults,
-    );
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiFamilyHours>,
-  });
-})();
-
-const FfiConverterTypeFfiFamilyHours = (() => {
-  type TypeName = FfiFamilyHours;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        family: FfiConverterString.readFromCursor(c),
-        hours: FfiConverterFloat64.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterString.writeIntoCursor(value.family, c);
-      FfiConverterFloat64.writeIntoCursor(value.hours, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterString.allocationSize(value.family) +
-        FfiConverterFloat64.allocationSize(value.hours)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
  * What the skyline's zones are measured against.
  */
 export enum FfiSkylineBasis {
@@ -20899,6 +22043,15 @@ export type FfiFeedCard = {
    */
   averageSpeed?: number;
   /**
+   * The average as pace per kilometre or per 100 m, for a sport read as a
+   * pace. None for any other sport and for a speed with no pace.
+   */
+  averagePaceMetricText?: string;
+  /**
+   * The average as pace per mile or per 100 yd, for a sport read as a pace.
+   */
+  averagePaceImperialText?: string;
+  /**
    * Metres per second.
    * Unit: metre_per_second.
    */
@@ -21017,6 +22170,8 @@ const FfiConverterTypeFfiFeedCard = (() => {
         labels: FfiConverterSequenceString.readFromCursor(c),
         imagerySharp: FfiConverterOptionalBoolean.readFromCursor(c),
         averageSpeed: FfiConverterOptionalFloat64.readFromCursor(c),
+        averagePaceMetricText: FfiConverterOptionalString.readFromCursor(c),
+        averagePaceImperialText: FfiConverterOptionalString.readFromCursor(c),
         maxSpeed: FfiConverterOptionalFloat64.readFromCursor(c),
         maxHr: FfiConverterOptionalFloat64.readFromCursor(c),
         maxPower: FfiConverterOptionalFloat64.readFromCursor(c),
@@ -21063,6 +22218,14 @@ const FfiConverterTypeFfiFeedCard = (() => {
       FfiConverterSequenceString.writeIntoCursor(value.labels, c);
       FfiConverterOptionalBoolean.writeIntoCursor(value.imagerySharp, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.averageSpeed, c);
+      FfiConverterOptionalString.writeIntoCursor(
+        value.averagePaceMetricText,
+        c,
+      );
+      FfiConverterOptionalString.writeIntoCursor(
+        value.averagePaceImperialText,
+        c,
+      );
       FfiConverterOptionalFloat64.writeIntoCursor(value.maxSpeed, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.maxHr, c);
       FfiConverterOptionalFloat64.writeIntoCursor(value.maxPower, c);
@@ -21116,6 +22279,10 @@ const FfiConverterTypeFfiFeedCard = (() => {
         FfiConverterSequenceString.allocationSize(value.labels) +
         FfiConverterOptionalBoolean.allocationSize(value.imagerySharp) +
         FfiConverterOptionalFloat64.allocationSize(value.averageSpeed) +
+        FfiConverterOptionalString.allocationSize(value.averagePaceMetricText) +
+        FfiConverterOptionalString.allocationSize(
+          value.averagePaceImperialText,
+        ) +
         FfiConverterOptionalFloat64.allocationSize(value.maxSpeed) +
         FfiConverterOptionalFloat64.allocationSize(value.maxHr) +
         FfiConverterOptionalFloat64.allocationSize(value.maxPower) +
@@ -22458,54 +23625,422 @@ const FfiConverterTypeFfiLoadTrend = (() => {
 })();
 
 /**
- * One week's moving hours, by the sport families that have any.
+ * The span a totals bucket covers.
  */
-export type FfiWeeklyHours = {
+export enum FfiTotalsBucket {
+  Day,
   /**
-   * The week's Monday, `YYYY-MM-DD`.
+   * Monday to Sunday.
    */
-  weekStart: string;
+  Week,
+  Month,
+  Year,
+}
+
+const FfiConverterTypeFfiTotalsBucket = (() => {
+  type TypeName = FfiTotalsBucket;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiTotalsBucket.Day;
+        case 2:
+          return FfiTotalsBucket.Week;
+        case 3:
+          return FfiTotalsBucket.Month;
+        case 4:
+          return FfiTotalsBucket.Year;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiTotalsBucket.Day:
+          return c.writeI32(1);
+        case FfiTotalsBucket.Week:
+          return c.writeI32(2);
+        case FfiTotalsBucket.Month:
+          return c.writeI32(3);
+        case FfiTotalsBucket.Year:
+          return c.writeI32(4);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The five measures a totals cell, bucket total or running total carries.
+ */
+export type FfiTotalsFigures = {
   /**
-   * The families with moving time that week, in the order a stack of them
-   * is drawn; empty for a week with no activity.
+   * Unit: count.
    */
-  hours: Array<FfiFamilyHours>;
+  count: number;
+  /**
+   * Unit: second.
+   */
+  movingSeconds: number;
+  /**
+   * Unit: metre.
+   */
+  metres: number;
+  /**
+   * Unit: metre.
+   */
+  climbMetres: number;
+  /**
+   * The recorded loads summed, an activity with none adding nothing.
+   * Unit: tss.
+   */
+  load: number;
+  /**
+   * How many of `count` carry no recorded load.
+   * Unit: count.
+   */
+  loadlessCount: number;
 };
 
 /**
- * Generated factory for {@link FfiWeeklyHours} record objects.
+ * Generated factory for {@link FfiTotalsFigures} record objects.
  */
-export const FfiWeeklyHours = (() => {
+export const FfiTotalsFigures = (() => {
   const defaults = () => ({});
   const create = (() => {
-    return uniffiCreateRecord<FfiWeeklyHours, ReturnType<typeof defaults>>(
+    return uniffiCreateRecord<FfiTotalsFigures, ReturnType<typeof defaults>>(
       defaults,
     );
   })();
   return Object.freeze({
     create,
     new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiWeeklyHours>,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiTotalsFigures>,
   });
 })();
 
-const FfiConverterTypeFfiWeeklyHours = (() => {
-  type TypeName = FfiWeeklyHours;
+const FfiConverterTypeFfiTotalsFigures = (() => {
+  type TypeName = FfiTotalsFigures;
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
     readFromCursor(c: Cursor): TypeName {
       return {
-        weekStart: FfiConverterString.readFromCursor(c),
-        hours: FfiConverterSequenceTypeFfiFamilyHours.readFromCursor(c),
+        count: FfiConverterUInt32.readFromCursor(c),
+        movingSeconds: FfiConverterFloat64.readFromCursor(c),
+        metres: FfiConverterFloat64.readFromCursor(c),
+        climbMetres: FfiConverterFloat64.readFromCursor(c),
+        load: FfiConverterFloat64.readFromCursor(c),
+        loadlessCount: FfiConverterUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterString.writeIntoCursor(value.weekStart, c);
-      FfiConverterSequenceTypeFfiFamilyHours.writeIntoCursor(value.hours, c);
+      FfiConverterUInt32.writeIntoCursor(value.count, c);
+      FfiConverterFloat64.writeIntoCursor(value.movingSeconds, c);
+      FfiConverterFloat64.writeIntoCursor(value.metres, c);
+      FfiConverterFloat64.writeIntoCursor(value.climbMetres, c);
+      FfiConverterFloat64.writeIntoCursor(value.load, c);
+      FfiConverterUInt32.writeIntoCursor(value.loadlessCount, c);
     }
     allocationSize(value: TypeName): number {
       return (
-        FfiConverterString.allocationSize(value.weekStart) +
-        FfiConverterSequenceTypeFfiFamilyHours.allocationSize(value.hours)
+        FfiConverterUInt32.allocationSize(value.count) +
+        FfiConverterFloat64.allocationSize(value.movingSeconds) +
+        FfiConverterFloat64.allocationSize(value.metres) +
+        FfiConverterFloat64.allocationSize(value.climbMetres) +
+        FfiConverterFloat64.allocationSize(value.load) +
+        FfiConverterUInt32.allocationSize(value.loadlessCount)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One sport family's figures in a bucket.
+ */
+export type FfiTotalsCell = {
+  family: FfiSportFamily;
+  figures: FfiTotalsFigures;
+};
+
+/**
+ * Generated factory for {@link FfiTotalsCell} record objects.
+ */
+export const FfiTotalsCell = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiTotalsCell, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiTotalsCell>,
+  });
+})();
+
+const FfiConverterTypeFfiTotalsCell = (() => {
+  type TypeName = FfiTotalsCell;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        family: FfiConverterTypeFfiSportFamily.readFromCursor(c),
+        figures: FfiConverterTypeFfiTotalsFigures.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiSportFamily.writeIntoCursor(value.family, c);
+      FfiConverterTypeFfiTotalsFigures.writeIntoCursor(value.figures, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiSportFamily.allocationSize(value.family) +
+        FfiConverterTypeFfiTotalsFigures.allocationSize(value.figures)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One bucket of the series. A bucket with no activity keeps its place.
+ */
+export type FfiTotalsBucketRow = {
+  /**
+   * The bucket's first day, `YYYY-MM-DD`.
+   */
+  startDay: string;
+  /**
+   * The bucket has not ended, so its figures are still growing.
+   */
+  partial: boolean;
+  cells: Array<FfiTotalsCell>;
+  total: FfiTotalsFigures;
+};
+
+/**
+ * Generated factory for {@link FfiTotalsBucketRow} record objects.
+ */
+export const FfiTotalsBucketRow = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiTotalsBucketRow, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiTotalsBucketRow>,
+  });
+})();
+
+const FfiConverterTypeFfiTotalsBucketRow = (() => {
+  type TypeName = FfiTotalsBucketRow;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        startDay: FfiConverterString.readFromCursor(c),
+        partial: FfiConverterBool.readFromCursor(c),
+        cells: FfiConverterSequenceTypeFfiTotalsCell.readFromCursor(c),
+        total: FfiConverterTypeFfiTotalsFigures.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.startDay, c);
+      FfiConverterBool.writeIntoCursor(value.partial, c);
+      FfiConverterSequenceTypeFfiTotalsCell.writeIntoCursor(value.cells, c);
+      FfiConverterTypeFfiTotalsFigures.writeIntoCursor(value.total, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.startDay) +
+        FfiConverterBool.allocationSize(value.partial) +
+        FfiConverterSequenceTypeFfiTotalsCell.allocationSize(value.cells) +
+        FfiConverterTypeFfiTotalsFigures.allocationSize(value.total)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The mean of the whole bars of a span.
+ */
+export type FfiVolumeAverage = {
+  /**
+   * The bars averaged over.
+   * Unit: count.
+   */
+  bars: number;
+  /**
+   * Activities per bar.
+   * Unit: count.
+   */
+  count: number;
+  /**
+   * Unit: second.
+   */
+  movingSeconds: number;
+  /**
+   * Unit: metre.
+   */
+  metres: number;
+  /**
+   * Unit: metre.
+   */
+  climbMetres: number;
+  /**
+   * Unit: tss.
+   */
+  load: number;
+};
+
+/**
+ * Generated factory for {@link FfiVolumeAverage} record objects.
+ */
+export const FfiVolumeAverage = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiVolumeAverage, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiVolumeAverage>,
+  });
+})();
+
+const FfiConverterTypeFfiVolumeAverage = (() => {
+  type TypeName = FfiVolumeAverage;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        bars: FfiConverterUInt32.readFromCursor(c),
+        count: FfiConverterFloat64.readFromCursor(c),
+        movingSeconds: FfiConverterFloat64.readFromCursor(c),
+        metres: FfiConverterFloat64.readFromCursor(c),
+        climbMetres: FfiConverterFloat64.readFromCursor(c),
+        load: FfiConverterFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.bars, c);
+      FfiConverterFloat64.writeIntoCursor(value.count, c);
+      FfiConverterFloat64.writeIntoCursor(value.movingSeconds, c);
+      FfiConverterFloat64.writeIntoCursor(value.metres, c);
+      FfiConverterFloat64.writeIntoCursor(value.climbMetres, c);
+      FfiConverterFloat64.writeIntoCursor(value.load, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.bars) +
+        FfiConverterFloat64.allocationSize(value.count) +
+        FfiConverterFloat64.allocationSize(value.movingSeconds) +
+        FfiConverterFloat64.allocationSize(value.metres) +
+        FfiConverterFloat64.allocationSize(value.climbMetres) +
+        FfiConverterFloat64.allocationSize(value.load)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One span's volume: its bars, the sports across them and their average.
+ */
+export type FfiVolumeSpan = {
+  /**
+   * The span's length in days, back from today.
+   * Unit: day.
+   */
+  days: number;
+  /**
+   * Days up to 30 days, weeks beyond.
+   */
+  bucket: FfiTotalsBucket;
+  /**
+   * Every bar from the one holding the span's first day to today's, a bar
+   * with nothing in it kept. A week bar opens on its Monday, so the first
+   * one is whole.
+   */
+  bars: Array<FfiTotalsBucketRow>;
+  /**
+   * Each sport family's figures across the bars.
+   */
+  bySport: Array<FfiTotalsCell>;
+  /**
+   * The figures across the bars.
+   */
+  total: FfiTotalsFigures;
+  /**
+   * The mean of the bars that have ended, so the running one neither lifts
+   * nor drags it. Absent when none has.
+   */
+  average?: FfiVolumeAverage;
+  /**
+   * Whether the span's days were downloaded, so an empty chart says why.
+   */
+  coverage: RangeCoverage;
+};
+
+/**
+ * Generated factory for {@link FfiVolumeSpan} record objects.
+ */
+export const FfiVolumeSpan = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiVolumeSpan, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiVolumeSpan>,
+  });
+})();
+
+const FfiConverterTypeFfiVolumeSpan = (() => {
+  type TypeName = FfiVolumeSpan;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        days: FfiConverterUInt32.readFromCursor(c),
+        bucket: FfiConverterTypeFfiTotalsBucket.readFromCursor(c),
+        bars: FfiConverterSequenceTypeFfiTotalsBucketRow.readFromCursor(c),
+        bySport: FfiConverterSequenceTypeFfiTotalsCell.readFromCursor(c),
+        total: FfiConverterTypeFfiTotalsFigures.readFromCursor(c),
+        average: FfiConverterOptionalTypeFfiVolumeAverage.readFromCursor(c),
+        coverage: FfiConverterTypeRangeCoverage.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.days, c);
+      FfiConverterTypeFfiTotalsBucket.writeIntoCursor(value.bucket, c);
+      FfiConverterSequenceTypeFfiTotalsBucketRow.writeIntoCursor(value.bars, c);
+      FfiConverterSequenceTypeFfiTotalsCell.writeIntoCursor(value.bySport, c);
+      FfiConverterTypeFfiTotalsFigures.writeIntoCursor(value.total, c);
+      FfiConverterOptionalTypeFfiVolumeAverage.writeIntoCursor(
+        value.average,
+        c,
+      );
+      FfiConverterTypeRangeCoverage.writeIntoCursor(value.coverage, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.days) +
+        FfiConverterTypeFfiTotalsBucket.allocationSize(value.bucket) +
+        FfiConverterSequenceTypeFfiTotalsBucketRow.allocationSize(value.bars) +
+        FfiConverterSequenceTypeFfiTotalsCell.allocationSize(value.bySport) +
+        FfiConverterTypeFfiTotalsFigures.allocationSize(value.total) +
+        FfiConverterOptionalTypeFfiVolumeAverage.allocationSize(value.average) +
+        FfiConverterTypeRangeCoverage.allocationSize(value.coverage)
       );
     }
   }
@@ -22737,10 +24272,12 @@ const FfiConverterTypeFfiSummaryComparisons = (() => {
  */
 export type FfiFitnessScreenData = {
   /**
-   * Whether a best effort is new since the athlete last visited the Best
-   * Efforts page.
+   * The period, in days, the Best Efforts page should open on to show what
+   * is new since the athlete last visited, zero being all time. Absent when
+   * nothing is new.
+   * Unit: day.
    */
-  hasNewBestEfforts: boolean;
+  newBestEffortsDays?: number;
   /**
    * The cycling eFTP compared across the chart's three months, with the
    * daily series of that window and every activity that moved it.
@@ -22799,12 +24336,11 @@ export type FfiFitnessScreenData = {
    */
   loadTrend?: FfiLoadTrend;
   /**
-   * Moving hours per week and sport family over the twelve weeks ending at
-   * the latest week that holds an activity, oldest first. A week with
-   * nothing in it stays in the series with no hours. It does not follow the
-   * spans the read was asked for.
+   * Volume for each span the read was asked for, in the order asked: days
+   * for 30 days or fewer, weeks beyond, each with its sports, totals and
+   * the average of its whole bars.
    */
-  weeklyHours: Array<FfiWeeklyHours>;
+  volume: Array<FfiVolumeSpan>;
   /**
    * Days with activities from `calendar_first_day` to the window's last
    * day, oldest first.
@@ -22876,7 +24412,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
     readFromCursor(c: Cursor): TypeName {
       return {
-        hasNewBestEfforts: FfiConverterBool.readFromCursor(c),
+        newBestEffortsDays: FfiConverterOptionalUInt32.readFromCursor(c),
         ftpTrend: FfiConverterTypeFfiFtpTrend.readFromCursor(c),
         ftpTrendCoverage: FfiConverterTypeRangeCoverage.readFromCursor(c),
         thresholdPaces:
@@ -22890,7 +24426,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
           FfiConverterSequenceTypeFfiSpanDecoupling.readFromCursor(c),
         loadDots: FfiConverterSequenceTypeFfiLoadDot.readFromCursor(c),
         loadTrend: FfiConverterOptionalTypeFfiLoadTrend.readFromCursor(c),
-        weeklyHours: FfiConverterSequenceTypeFfiWeeklyHours.readFromCursor(c),
+        volume: FfiConverterSequenceTypeFfiVolumeSpan.readFromCursor(c),
         heatmap: FfiConverterSequenceTypeFfiHeatmapDay.readFromCursor(c),
         calendarFirstDay: FfiConverterString.readFromCursor(c),
         calendarOlderOwed: FfiConverterUInt32.readFromCursor(c),
@@ -22904,7 +24440,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterBool.writeIntoCursor(value.hasNewBestEfforts, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.newBestEffortsDays, c);
       FfiConverterTypeFfiFtpTrend.writeIntoCursor(value.ftpTrend, c);
       FfiConverterTypeRangeCoverage.writeIntoCursor(value.ftpTrendCoverage, c);
       FfiConverterSequenceTypeFfiSpanThresholdPaces.writeIntoCursor(
@@ -22922,10 +24458,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
       );
       FfiConverterSequenceTypeFfiLoadDot.writeIntoCursor(value.loadDots, c);
       FfiConverterOptionalTypeFfiLoadTrend.writeIntoCursor(value.loadTrend, c);
-      FfiConverterSequenceTypeFfiWeeklyHours.writeIntoCursor(
-        value.weeklyHours,
-        c,
-      );
+      FfiConverterSequenceTypeFfiVolumeSpan.writeIntoCursor(value.volume, c);
       FfiConverterSequenceTypeFfiHeatmapDay.writeIntoCursor(value.heatmap, c);
       FfiConverterString.writeIntoCursor(value.calendarFirstDay, c);
       FfiConverterUInt32.writeIntoCursor(value.calendarOlderOwed, c);
@@ -22944,7 +24477,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
     }
     allocationSize(value: TypeName): number {
       return (
-        FfiConverterBool.allocationSize(value.hasNewBestEfforts) +
+        FfiConverterOptionalUInt32.allocationSize(value.newBestEffortsDays) +
         FfiConverterTypeFfiFtpTrend.allocationSize(value.ftpTrend) +
         FfiConverterTypeRangeCoverage.allocationSize(value.ftpTrendCoverage) +
         FfiConverterSequenceTypeFfiSpanThresholdPaces.allocationSize(
@@ -22960,9 +24493,7 @@ const FfiConverterTypeFfiFitnessScreenData = (() => {
         ) +
         FfiConverterSequenceTypeFfiLoadDot.allocationSize(value.loadDots) +
         FfiConverterOptionalTypeFfiLoadTrend.allocationSize(value.loadTrend) +
-        FfiConverterSequenceTypeFfiWeeklyHours.allocationSize(
-          value.weeklyHours,
-        ) +
+        FfiConverterSequenceTypeFfiVolumeSpan.allocationSize(value.volume) +
         FfiConverterSequenceTypeFfiHeatmapDay.allocationSize(value.heatmap) +
         FfiConverterString.allocationSize(value.calendarFirstDay) +
         FfiConverterUInt32.allocationSize(value.calendarOlderOwed) +
@@ -29120,8 +30651,7 @@ const FfiConverterTypeFfiInsightChange = (() => {
  *
  * The engine decides what qualifies and the app puts it into words: `key`
  * names the message, `args` fill it, and everything else is what the card,
- * its sheet and the ranking read. A category not yet decided here sends no
- * candidate, and its card is still made from the rest of the bundle.
+ * its sheet and the ranking read.
  */
 export type FfiInsightCandidate = {
   /**
@@ -30738,6 +32268,18 @@ const FfiConverterTypeFfiPeriodComparison = (() => {
  * A recent change on a live section, for the insights feed.
  */
 export type FfiSectionChange = {
+  /**
+   * `section` or `route`: what `section_id` names.
+   */
+  subject: string;
+  /**
+   * The ledger row's id, which the history opens at.
+   * Unit: identifier.
+   */
+  eventId: number;
+  /**
+   * The section's id, or the route's when `subject` is `route`.
+   */
   sectionId: string;
   /**
    * The name the athlete is shown for the section: their own, else its
@@ -30747,6 +32289,12 @@ export type FfiSectionChange = {
   sectionName: string;
   kind: string;
   at: string;
+  /**
+   * What the change did: the lengths either side, the end that moved, the
+   * reason and the survivor of a hand-over. Absent on a route, and on a row
+   * that stored none.
+   */
+  summary?: FfiSectionChangeSummary;
   /**
    * The section's line as it now stands, delta+varint encoded and thinned
    * as `FfiRecentPr.encoded_polyline` is. Empty when it cannot be read.
@@ -30776,26 +32324,41 @@ const FfiConverterTypeFfiSectionChange = (() => {
   class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
     readFromCursor(c: Cursor): TypeName {
       return {
+        subject: FfiConverterString.readFromCursor(c),
+        eventId: FfiConverterFloat64.readFromCursor(c),
         sectionId: FfiConverterString.readFromCursor(c),
         sectionName: FfiConverterString.readFromCursor(c),
         kind: FfiConverterString.readFromCursor(c),
         at: FfiConverterString.readFromCursor(c),
+        summary:
+          FfiConverterOptionalTypeFfiSectionChangeSummary.readFromCursor(c),
         encodedPolyline: FfiConverterArrayBuffer.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.subject, c);
+      FfiConverterFloat64.writeIntoCursor(value.eventId, c);
       FfiConverterString.writeIntoCursor(value.sectionId, c);
       FfiConverterString.writeIntoCursor(value.sectionName, c);
       FfiConverterString.writeIntoCursor(value.kind, c);
       FfiConverterString.writeIntoCursor(value.at, c);
+      FfiConverterOptionalTypeFfiSectionChangeSummary.writeIntoCursor(
+        value.summary,
+        c,
+      );
       FfiConverterArrayBuffer.writeIntoCursor(value.encodedPolyline, c);
     }
     allocationSize(value: TypeName): number {
       return (
+        FfiConverterString.allocationSize(value.subject) +
+        FfiConverterFloat64.allocationSize(value.eventId) +
         FfiConverterString.allocationSize(value.sectionId) +
         FfiConverterString.allocationSize(value.sectionName) +
         FfiConverterString.allocationSize(value.kind) +
         FfiConverterString.allocationSize(value.at) +
+        FfiConverterOptionalTypeFfiSectionChangeSummary.allocationSize(
+          value.summary,
+        ) +
         FfiConverterArrayBuffer.allocationSize(value.encodedPolyline)
       );
     }
@@ -31113,30 +32676,10 @@ export type FfiInsightsData = {
    */
   trendSections: Array<FfiRankedSectionsBySport>;
   /**
-   * Unit: count.
-   */
-  trendFasterCount: number;
-  /**
-   * Unit: count.
-   */
-  trendSlowerCount: number;
-  /**
    * Every route bucket holding a recent record or an eligible trend, recent
    * records first and then newest attempt. Not capped.
    */
   routeInsights: Array<FfiRouteInsight>;
-  /**
-   * Unit: count.
-   */
-  routeRecordCount: number;
-  /**
-   * Unit: count.
-   */
-  routeFasterCount: number;
-  /**
-   * Unit: count.
-   */
-  routeSlowerCount: number;
   /**
    * Aerobic efficiency trends worth surfacing, already filtered and capped
    */
@@ -31183,8 +32726,8 @@ export type FfiInsightsData = {
    */
   servedRides: number;
   /**
-   * The insights the engine found worth saying, for the categories it
-   * decides, in no particular order: the app words and ranks them.
+   * The insights the engine found worth saying, in the order the ranking
+   * breaks a tie of scores in: the app words and ranks them.
    */
   candidates: Array<FfiInsightCandidate>;
 };
@@ -31229,13 +32772,8 @@ const FfiConverterTypeFfiInsightsData = (() => {
           FfiConverterSequenceTypeFfiRankedSectionsBySport.readFromCursor(c),
         trendSections:
           FfiConverterSequenceTypeFfiRankedSectionsBySport.readFromCursor(c),
-        trendFasterCount: FfiConverterUInt32.readFromCursor(c),
-        trendSlowerCount: FfiConverterUInt32.readFromCursor(c),
         routeInsights:
           FfiConverterSequenceTypeFfiRouteInsight.readFromCursor(c),
-        routeRecordCount: FfiConverterUInt32.readFromCursor(c),
-        routeFasterCount: FfiConverterUInt32.readFromCursor(c),
-        routeSlowerCount: FfiConverterUInt32.readFromCursor(c),
         efficiencyTrends:
           FfiConverterSequenceTypeFfiEfficiencyTrend.readFromCursor(c),
         hasStrengthData: FfiConverterBool.readFromCursor(c),
@@ -31287,15 +32825,10 @@ const FfiConverterTypeFfiInsightsData = (() => {
         value.trendSections,
         c,
       );
-      FfiConverterUInt32.writeIntoCursor(value.trendFasterCount, c);
-      FfiConverterUInt32.writeIntoCursor(value.trendSlowerCount, c);
       FfiConverterSequenceTypeFfiRouteInsight.writeIntoCursor(
         value.routeInsights,
         c,
       );
-      FfiConverterUInt32.writeIntoCursor(value.routeRecordCount, c);
-      FfiConverterUInt32.writeIntoCursor(value.routeFasterCount, c);
-      FfiConverterUInt32.writeIntoCursor(value.routeSlowerCount, c);
       FfiConverterSequenceTypeFfiEfficiencyTrend.writeIntoCursor(
         value.efficiencyTrends,
         c,
@@ -31356,14 +32889,9 @@ const FfiConverterTypeFfiInsightsData = (() => {
         FfiConverterSequenceTypeFfiRankedSectionsBySport.allocationSize(
           value.trendSections,
         ) +
-        FfiConverterUInt32.allocationSize(value.trendFasterCount) +
-        FfiConverterUInt32.allocationSize(value.trendSlowerCount) +
         FfiConverterSequenceTypeFfiRouteInsight.allocationSize(
           value.routeInsights,
         ) +
-        FfiConverterUInt32.allocationSize(value.routeRecordCount) +
-        FfiConverterUInt32.allocationSize(value.routeFasterCount) +
-        FfiConverterUInt32.allocationSize(value.routeSlowerCount) +
         FfiConverterSequenceTypeFfiEfficiencyTrend.allocationSize(
           value.efficiencyTrends,
         ) +
@@ -31451,26 +32979,6 @@ export type FfiInsightsParams = {
    */
   activeWindowDays: number;
   /**
-   * Efficiency candidates taken from each sport's ranked list
-   * Unit: count.
-   */
-  efficiencyPerSport: number;
-  /**
-   * Smallest rounded heart-rate change, in bpm, an efficiency trend may report
-   * Unit: beat_per_minute.
-   */
-  efficiencyMinHrChangeBpm: number;
-  /**
-   * Efficiency trends to return at most
-   * Unit: count.
-   */
-  efficiencyLimit: number;
-  /**
-   * Minimum matched efforts before an efficiency trend counts
-   * Unit: count.
-   */
-  efficiencyMinEfforts: number;
-  /**
    * Trailing month the strength summary covers
    */
   strengthMonth: FfiTimestampRange;
@@ -31486,46 +32994,6 @@ export type FfiInsightsParams = {
    * Newest day of it, which is normally today in the athlete's own zone
    */
   wellnessNewest: string;
-  /**
-   * Trailing days the HRV trend is read over
-   * Unit: day.
-   */
-  hrvWindowDays: number;
-  /**
-   * Trailing days the section-change list covers
-   * Unit: day.
-   */
-  sectionChangeWindowDays: number;
-  /**
-   * A section unvisited for this many days is stale
-   * Unit: day.
-   */
-  staleThresholdDays: number;
-  /**
-   * Fitness has to have risen by this much for a stale section to qualify
-   * Unit: percent.
-   */
-  staleMinGainPercent: number;
-  /**
-   * Stale-PR opportunities to return at most
-   * Unit: count.
-   */
-  staleMaxOpportunities: number;
-  /**
-   * Fewest traversals a stale section needs to be offered
-   * Unit: count.
-   */
-  staleMinTraversals: number;
-  /**
-   * A section record counts as recent when set within this many days
-   * Unit: day.
-   */
-  recentPrWindowDays: number;
-  /**
-   * Fewest outings a section needs to hold a recent-record slot
-   * Unit: count.
-   */
-  recentPrMinOutings: number;
 };
 
 /**
@@ -31560,23 +33028,11 @@ const FfiConverterTypeFfiInsightsParams = (() => {
         rankedLimit: FfiConverterUInt32.readFromCursor(c),
         historyLimit: FfiConverterUInt32.readFromCursor(c),
         activeWindowDays: FfiConverterUInt32.readFromCursor(c),
-        efficiencyPerSport: FfiConverterUInt32.readFromCursor(c),
-        efficiencyMinHrChangeBpm: FfiConverterUInt32.readFromCursor(c),
-        efficiencyLimit: FfiConverterUInt32.readFromCursor(c),
-        efficiencyMinEfforts: FfiConverterUInt32.readFromCursor(c),
         strengthMonth: FfiConverterTypeFfiTimestampRange.readFromCursor(c),
         strengthWeeks:
           FfiConverterSequenceTypeFfiTimestampRange.readFromCursor(c),
         wellnessOldest: FfiConverterString.readFromCursor(c),
         wellnessNewest: FfiConverterString.readFromCursor(c),
-        hrvWindowDays: FfiConverterUInt32.readFromCursor(c),
-        sectionChangeWindowDays: FfiConverterUInt32.readFromCursor(c),
-        staleThresholdDays: FfiConverterUInt32.readFromCursor(c),
-        staleMinGainPercent: FfiConverterFloat64.readFromCursor(c),
-        staleMaxOpportunities: FfiConverterUInt32.readFromCursor(c),
-        staleMinTraversals: FfiConverterUInt32.readFromCursor(c),
-        recentPrWindowDays: FfiConverterUInt32.readFromCursor(c),
-        recentPrMinOutings: FfiConverterUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -31590,10 +33046,6 @@ const FfiConverterTypeFfiInsightsParams = (() => {
       FfiConverterUInt32.writeIntoCursor(value.rankedLimit, c);
       FfiConverterUInt32.writeIntoCursor(value.historyLimit, c);
       FfiConverterUInt32.writeIntoCursor(value.activeWindowDays, c);
-      FfiConverterUInt32.writeIntoCursor(value.efficiencyPerSport, c);
-      FfiConverterUInt32.writeIntoCursor(value.efficiencyMinHrChangeBpm, c);
-      FfiConverterUInt32.writeIntoCursor(value.efficiencyLimit, c);
-      FfiConverterUInt32.writeIntoCursor(value.efficiencyMinEfforts, c);
       FfiConverterTypeFfiTimestampRange.writeIntoCursor(value.strengthMonth, c);
       FfiConverterSequenceTypeFfiTimestampRange.writeIntoCursor(
         value.strengthWeeks,
@@ -31601,14 +33053,6 @@ const FfiConverterTypeFfiInsightsParams = (() => {
       );
       FfiConverterString.writeIntoCursor(value.wellnessOldest, c);
       FfiConverterString.writeIntoCursor(value.wellnessNewest, c);
-      FfiConverterUInt32.writeIntoCursor(value.hrvWindowDays, c);
-      FfiConverterUInt32.writeIntoCursor(value.sectionChangeWindowDays, c);
-      FfiConverterUInt32.writeIntoCursor(value.staleThresholdDays, c);
-      FfiConverterFloat64.writeIntoCursor(value.staleMinGainPercent, c);
-      FfiConverterUInt32.writeIntoCursor(value.staleMaxOpportunities, c);
-      FfiConverterUInt32.writeIntoCursor(value.staleMinTraversals, c);
-      FfiConverterUInt32.writeIntoCursor(value.recentPrWindowDays, c);
-      FfiConverterUInt32.writeIntoCursor(value.recentPrMinOutings, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -31622,24 +33066,12 @@ const FfiConverterTypeFfiInsightsParams = (() => {
         FfiConverterUInt32.allocationSize(value.rankedLimit) +
         FfiConverterUInt32.allocationSize(value.historyLimit) +
         FfiConverterUInt32.allocationSize(value.activeWindowDays) +
-        FfiConverterUInt32.allocationSize(value.efficiencyPerSport) +
-        FfiConverterUInt32.allocationSize(value.efficiencyMinHrChangeBpm) +
-        FfiConverterUInt32.allocationSize(value.efficiencyLimit) +
-        FfiConverterUInt32.allocationSize(value.efficiencyMinEfforts) +
         FfiConverterTypeFfiTimestampRange.allocationSize(value.strengthMonth) +
         FfiConverterSequenceTypeFfiTimestampRange.allocationSize(
           value.strengthWeeks,
         ) +
         FfiConverterString.allocationSize(value.wellnessOldest) +
-        FfiConverterString.allocationSize(value.wellnessNewest) +
-        FfiConverterUInt32.allocationSize(value.hrvWindowDays) +
-        FfiConverterUInt32.allocationSize(value.sectionChangeWindowDays) +
-        FfiConverterUInt32.allocationSize(value.staleThresholdDays) +
-        FfiConverterFloat64.allocationSize(value.staleMinGainPercent) +
-        FfiConverterUInt32.allocationSize(value.staleMaxOpportunities) +
-        FfiConverterUInt32.allocationSize(value.staleMinTraversals) +
-        FfiConverterUInt32.allocationSize(value.recentPrWindowDays) +
-        FfiConverterUInt32.allocationSize(value.recentPrMinOutings)
+        FfiConverterString.allocationSize(value.wellnessNewest)
       );
     }
   }
@@ -31674,6 +33106,11 @@ export enum FfiJobControl {
    * Ask again for what the job gave up on.
    */
   RetryFailed,
+  /**
+   * Open the page of the source the job pulls from, where a refused key is
+   * replaced.
+   */
+  OpenSource,
 }
 
 const FfiConverterTypeFfiJobControl = (() => {
@@ -31693,6 +33130,8 @@ const FfiConverterTypeFfiJobControl = (() => {
           return FfiJobControl.CatchUpFaster;
         case 6:
           return FfiJobControl.RetryFailed;
+        case 7:
+          return FfiJobControl.OpenSource;
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
@@ -31711,6 +33150,8 @@ const FfiConverterTypeFfiJobControl = (() => {
           return c.writeI32(5);
         case FfiJobControl.RetryFailed:
           return c.writeI32(6);
+        case FfiJobControl.OpenSource:
+          return c.writeI32(7);
       }
     }
     allocationSize(value: TypeName): number {
@@ -32191,6 +33632,136 @@ export type BackgroundJob = string;
 const FfiConverterTypeBackgroundJob = FfiConverterString;
 
 /**
+ * What a run's count is a count of.
+ */
+export enum FfiRunUnit {
+  Activities,
+  Sections,
+  Routes,
+  Tiles,
+  Days,
+  Files,
+  Parts,
+  Recordings,
+}
+
+const FfiConverterTypeFfiRunUnit = (() => {
+  type TypeName = FfiRunUnit;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiRunUnit.Activities;
+        case 2:
+          return FfiRunUnit.Sections;
+        case 3:
+          return FfiRunUnit.Routes;
+        case 4:
+          return FfiRunUnit.Tiles;
+        case 5:
+          return FfiRunUnit.Days;
+        case 6:
+          return FfiRunUnit.Files;
+        case 7:
+          return FfiRunUnit.Parts;
+        case 8:
+          return FfiRunUnit.Recordings;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiRunUnit.Activities:
+          return c.writeI32(1);
+        case FfiRunUnit.Sections:
+          return c.writeI32(2);
+        case FfiRunUnit.Routes:
+          return c.writeI32(3);
+        case FfiRunUnit.Tiles:
+          return c.writeI32(4);
+        case FfiRunUnit.Days:
+          return c.writeI32(5);
+        case FfiRunUnit.Files:
+          return c.writeI32(6);
+        case FfiRunUnit.Parts:
+          return c.writeI32(7);
+        case FfiRunUnit.Recordings:
+          return c.writeI32(8);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * The unit of each count a job's run keeps. `None` is a count the job does not
+ * measure, which no screen draws.
+ */
+export type FfiJobUnits = {
+  /**
+   * What the run took on.
+   */
+  handled?: FfiRunUnit;
+  added?: FfiRunUnit;
+  changed?: FfiRunUnit;
+  retired?: FfiRunUnit;
+  failed?: FfiRunUnit;
+};
+
+/**
+ * Generated factory for {@link FfiJobUnits} record objects.
+ */
+export const FfiJobUnits = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiJobUnits, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiJobUnits>,
+  });
+})();
+
+const FfiConverterTypeFfiJobUnits = (() => {
+  type TypeName = FfiJobUnits;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        handled: FfiConverterOptionalTypeFfiRunUnit.readFromCursor(c),
+        added: FfiConverterOptionalTypeFfiRunUnit.readFromCursor(c),
+        changed: FfiConverterOptionalTypeFfiRunUnit.readFromCursor(c),
+        retired: FfiConverterOptionalTypeFfiRunUnit.readFromCursor(c),
+        failed: FfiConverterOptionalTypeFfiRunUnit.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterOptionalTypeFfiRunUnit.writeIntoCursor(value.handled, c);
+      FfiConverterOptionalTypeFfiRunUnit.writeIntoCursor(value.added, c);
+      FfiConverterOptionalTypeFfiRunUnit.writeIntoCursor(value.changed, c);
+      FfiConverterOptionalTypeFfiRunUnit.writeIntoCursor(value.retired, c);
+      FfiConverterOptionalTypeFfiRunUnit.writeIntoCursor(value.failed, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterOptionalTypeFfiRunUnit.allocationSize(value.handled) +
+        FfiConverterOptionalTypeFfiRunUnit.allocationSize(value.added) +
+        FfiConverterOptionalTypeFfiRunUnit.allocationSize(value.changed) +
+        FfiConverterOptionalTypeFfiRunUnit.allocationSize(value.retired) +
+        FfiConverterOptionalTypeFfiRunUnit.allocationSize(value.failed)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * The heading a job is listed under.
  */
 export enum FfiJobGroup {
@@ -32338,6 +33909,65 @@ const FfiConverterTypeFfiJobState = (() => {
   return new FFIConverter();
 })();
 
+/**
+ * Which block of the jobs page a job belongs in, from what it asks of the
+ * athlete and what it is doing now.
+ */
+export enum FfiJobPlace {
+  /**
+   * It cannot go on until the athlete acts.
+   */
+  NeedsYou,
+  /**
+   * In flight now.
+   */
+  Running,
+  /**
+   * Owed, and the engine starts it by itself.
+   */
+  Waiting,
+  /**
+   * Anything else: done, never run, paused or held without a request.
+   */
+  Resting,
+}
+
+const FfiConverterTypeFfiJobPlace = (() => {
+  type TypeName = FfiJobPlace;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiJobPlace.NeedsYou;
+        case 2:
+          return FfiJobPlace.Running;
+        case 3:
+          return FfiJobPlace.Waiting;
+        case 4:
+          return FfiJobPlace.Resting;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiJobPlace.NeedsYou:
+          return c.writeI32(1);
+        case FfiJobPlace.Running:
+          return c.writeI32(2);
+        case FfiJobPlace.Waiting:
+          return c.writeI32(3);
+        case FfiJobPlace.Resting:
+          return c.writeI32(4);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
 // Enum: FfiJobWait
 export enum FfiJobWait_Tags {
   None = "None",
@@ -32348,6 +33978,7 @@ export enum FfiJobWait_Tags {
   AnotherJob = "AnotherJob",
   Athlete = "Athlete",
   NextLaunch = "NextLaunch",
+  NextTrigger = "NextTrigger",
 }
 /**
  * What a job waits on while it rests.
@@ -32562,6 +34193,33 @@ export const FfiJobWait = (() => {
     }
   }
 
+  type NextTrigger__interface = {
+    tag: FfiJobWait_Tags.NextTrigger;
+  };
+  /**
+   * A backup destination is still owed a copy, and the next sync, open or
+   * reconnect sends it again.
+   */
+  class NextTrigger_ extends UniffiEnum implements NextTrigger__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiJobWait";
+    readonly tag = FfiJobWait_Tags.NextTrigger;
+    constructor() {
+      super("FfiJobWait", "NextTrigger");
+    }
+
+    static new(): NextTrigger_ {
+      return new NextTrigger_();
+    }
+
+    static instanceOf(obj: any): obj is NextTrigger_ {
+      return obj.tag === FfiJobWait_Tags.NextTrigger;
+    }
+  }
+
   function instanceOf(obj: any): obj is FfiJobWait {
     return obj[uniffiTypeNameSymbol] === "FfiJobWait";
   }
@@ -32576,6 +34234,7 @@ export const FfiJobWait = (() => {
     AnotherJob: AnotherJob_,
     Athlete: Athlete_,
     NextLaunch: NextLaunch_,
+    NextTrigger: NextTrigger_,
   });
 })();
 /**
@@ -32590,7 +34249,8 @@ export type FfiJobWait = InstanceType<
     | "SharedPool"
     | "AnotherJob"
     | "Athlete"
-    | "NextLaunch"]
+    | "NextLaunch"
+    | "NextTrigger"]
 >;
 
 // FfiConverter for enum FfiJobWait
@@ -32617,6 +34277,8 @@ const FfiConverterTypeFfiJobWait = (() => {
           return new FfiJobWait.Athlete();
         case 8:
           return new FfiJobWait.NextLaunch();
+        case 9:
+          return new FfiJobWait.NextTrigger();
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
@@ -32657,6 +34319,10 @@ const FfiConverterTypeFfiJobWait = (() => {
           c.writeI32(8);
           return;
         }
+        case FfiJobWait_Tags.NextTrigger: {
+          c.writeI32(9);
+          return;
+        }
         default:
           // Throwing from here means that FfiJobWait_Tags hasn't matched an ordinal.
           throw new UniffiInternalError.UnexpectedEnumCase();
@@ -32691,9 +34357,56 @@ const FfiConverterTypeFfiJobWait = (() => {
         case FfiJobWait_Tags.NextLaunch: {
           return 4;
         }
+        case FfiJobWait_Tags.NextTrigger: {
+          return 4;
+        }
         default:
           throw new UniffiInternalError.UnexpectedEnumCase();
       }
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What a job needs from the athlete before it can go on. A pause, a wait or
+ * a stop the athlete asked for never sets it, so the mark does not turn red
+ * for them.
+ */
+export enum FfiJobNeeds {
+  /**
+   * The last run failed, and asking again may help.
+   */
+  Failed,
+  /**
+   * The Garmin key was refused, so a new one has to be entered.
+   */
+  NewGarminKey,
+}
+
+const FfiConverterTypeFfiJobNeeds = (() => {
+  type TypeName = FfiJobNeeds;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiJobNeeds.Failed;
+        case 2:
+          return FfiJobNeeds.NewGarminKey;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiJobNeeds.Failed:
+          return c.writeI32(1);
+        case FfiJobNeeds.NewGarminKey:
+          return c.writeI32(2);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
     }
   }
   return new FFIConverter();
@@ -33181,7 +34894,7 @@ export type FfiJobRun = {
    * libraryCheck, partRepair, temperatureBackfill, rederive, sync,
    * originalFiles, garminPull, collectionImport, backup, trackDownload,
    * activityRefetch, recordingUpload, heatmapTiles, newGround, offlineMap,
-   * routeGrouping or gpxExport.
+   * routeGrouping, gpxExport, activityFigures or libraryCopy.
    */
   job: BackgroundJob;
   /**
@@ -33293,10 +35006,18 @@ const FfiConverterTypeFfiJobRun = (() => {
 export type FfiJobRow = {
   job: BackgroundJob;
   /**
+   * The unit of each count the job's runs keep.
+   */
+  units: FfiJobUnits;
+  /**
    * The heading the job is listed under.
    */
   group: FfiJobGroup;
   state: FfiJobState;
+  /**
+   * The block of the page the job is drawn in.
+   */
+  place: FfiJobPlace;
   /**
    * What the run in flight has done of `total`, zero when the job counts
    * nothing.
@@ -33315,6 +35036,11 @@ export type FfiJobRow = {
   owed: number;
   waitsOn: FfiJobWait;
   /**
+   * What the athlete has to do for the job to go on, `None` while nothing
+   * is asked of them.
+   */
+  needs?: FfiJobNeeds;
+  /**
    * When the wait ends, in epoch milliseconds, when it has an end.
    * Unit: epoch_millisecond.
    */
@@ -33332,7 +35058,8 @@ export type FfiJobRow = {
   /**
    * The job must not be stopped, so it offers no pause or cancel and refuses
    * both: the pass recount rewrites every section's passes under one rule,
-   * and the library check is read only and short.
+   * the library check is read only and short, and the library copy holds
+   * the sync and the jobs that would fetch what it brings across.
    */
   notStoppable: boolean;
   /**
@@ -33341,6 +35068,11 @@ export type FfiJobRow = {
    * Unit: count.
    */
   failedActivities: number;
+  /**
+   * The backup destinations whose failure the athlete is told of, by id in
+   * id order, each once. Empty for every other job.
+   */
+  failedDestinations: Array<string>;
 };
 
 /**
@@ -33364,27 +35096,34 @@ const FfiConverterTypeFfiJobRow = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         job: FfiConverterTypeBackgroundJob.readFromCursor(c),
+        units: FfiConverterTypeFfiJobUnits.readFromCursor(c),
         group: FfiConverterTypeFfiJobGroup.readFromCursor(c),
         state: FfiConverterTypeFfiJobState.readFromCursor(c),
+        place: FfiConverterTypeFfiJobPlace.readFromCursor(c),
         done: FfiConverterUInt32.readFromCursor(c),
         total: FfiConverterUInt32.readFromCursor(c),
         owed: FfiConverterUInt32.readFromCursor(c),
         waitsOn: FfiConverterTypeFfiJobWait.readFromCursor(c),
+        needs: FfiConverterOptionalTypeFfiJobNeeds.readFromCursor(c),
         untilMs: FfiConverterOptionalTypeWholeNumber.readFromCursor(c),
         lastRun: FfiConverterOptionalTypeFfiJobRun.readFromCursor(c),
         controls: FfiConverterSequenceTypeFfiJobControlState.readFromCursor(c),
         notStoppable: FfiConverterBool.readFromCursor(c),
         failedActivities: FfiConverterUInt32.readFromCursor(c),
+        failedDestinations: FfiConverterSequenceString.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterTypeBackgroundJob.writeIntoCursor(value.job, c);
+      FfiConverterTypeFfiJobUnits.writeIntoCursor(value.units, c);
       FfiConverterTypeFfiJobGroup.writeIntoCursor(value.group, c);
       FfiConverterTypeFfiJobState.writeIntoCursor(value.state, c);
+      FfiConverterTypeFfiJobPlace.writeIntoCursor(value.place, c);
       FfiConverterUInt32.writeIntoCursor(value.done, c);
       FfiConverterUInt32.writeIntoCursor(value.total, c);
       FfiConverterUInt32.writeIntoCursor(value.owed, c);
       FfiConverterTypeFfiJobWait.writeIntoCursor(value.waitsOn, c);
+      FfiConverterOptionalTypeFfiJobNeeds.writeIntoCursor(value.needs, c);
       FfiConverterOptionalTypeWholeNumber.writeIntoCursor(value.untilMs, c);
       FfiConverterOptionalTypeFfiJobRun.writeIntoCursor(value.lastRun, c);
       FfiConverterSequenceTypeFfiJobControlState.writeIntoCursor(
@@ -33393,23 +35132,28 @@ const FfiConverterTypeFfiJobRow = (() => {
       );
       FfiConverterBool.writeIntoCursor(value.notStoppable, c);
       FfiConverterUInt32.writeIntoCursor(value.failedActivities, c);
+      FfiConverterSequenceString.writeIntoCursor(value.failedDestinations, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterTypeBackgroundJob.allocationSize(value.job) +
+        FfiConverterTypeFfiJobUnits.allocationSize(value.units) +
         FfiConverterTypeFfiJobGroup.allocationSize(value.group) +
         FfiConverterTypeFfiJobState.allocationSize(value.state) +
+        FfiConverterTypeFfiJobPlace.allocationSize(value.place) +
         FfiConverterUInt32.allocationSize(value.done) +
         FfiConverterUInt32.allocationSize(value.total) +
         FfiConverterUInt32.allocationSize(value.owed) +
         FfiConverterTypeFfiJobWait.allocationSize(value.waitsOn) +
+        FfiConverterOptionalTypeFfiJobNeeds.allocationSize(value.needs) +
         FfiConverterOptionalTypeWholeNumber.allocationSize(value.untilMs) +
         FfiConverterOptionalTypeFfiJobRun.allocationSize(value.lastRun) +
         FfiConverterSequenceTypeFfiJobControlState.allocationSize(
           value.controls,
         ) +
         FfiConverterBool.allocationSize(value.notStoppable) +
-        FfiConverterUInt32.allocationSize(value.failedActivities)
+        FfiConverterUInt32.allocationSize(value.failedActivities) +
+        FfiConverterSequenceString.allocationSize(value.failedDestinations)
       );
     }
   }
@@ -34414,8 +36158,318 @@ const FfiConverterTypeFfiJobDetail = (() => {
 })();
 
 /**
- * One past run, opened from its job's page: its record, how long it took and
- * the errors it left standing.
+ * What a run did with the things in one group.
+ */
+export enum FfiRunRole {
+  /**
+   * They arrived to start the run.
+   */
+  Trigger,
+  Added,
+  /**
+   * Changed. A ledger group of sections or routes lists every change the
+   * run made, a forming and a retirement included.
+   */
+  Changed,
+  Removed,
+  Failed,
+  /**
+   * The run passed over them, each for the reason it gives.
+   */
+  Skipped,
+}
+
+const FfiConverterTypeFfiRunRole = (() => {
+  type TypeName = FfiRunRole;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiRunRole.Trigger;
+        case 2:
+          return FfiRunRole.Added;
+        case 3:
+          return FfiRunRole.Changed;
+        case 4:
+          return FfiRunRole.Removed;
+        case 5:
+          return FfiRunRole.Failed;
+        case 6:
+          return FfiRunRole.Skipped;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiRunRole.Trigger:
+          return c.writeI32(1);
+        case FfiRunRole.Added:
+          return c.writeI32(2);
+        case FfiRunRole.Changed:
+          return c.writeI32(3);
+        case FfiRunRole.Removed:
+          return c.writeI32(4);
+        case FfiRunRole.Failed:
+          return c.writeI32(5);
+        case FfiRunRole.Skipped:
+          return c.writeI32(6);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What kind of thing a group holds.
+ */
+export enum FfiRunThing {
+  Activity,
+  Section,
+  Route,
+  /**
+   * A file, by its name.
+   */
+  File,
+  /**
+   * A recording made on the phone.
+   */
+  Recording,
+  /**
+   * A month, as `YYYY-MM`.
+   */
+  Month,
+  /**
+   * An import of a collection.
+   */
+  Import,
+  /**
+   * An index the library keeps.
+   */
+  Index,
+}
+
+const FfiConverterTypeFfiRunThing = (() => {
+  type TypeName = FfiRunThing;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiRunThing.Activity;
+        case 2:
+          return FfiRunThing.Section;
+        case 3:
+          return FfiRunThing.Route;
+        case 4:
+          return FfiRunThing.File;
+        case 5:
+          return FfiRunThing.Recording;
+        case 6:
+          return FfiRunThing.Month;
+        case 7:
+          return FfiRunThing.Import;
+        case 8:
+          return FfiRunThing.Index;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiRunThing.Activity:
+          return c.writeI32(1);
+        case FfiRunThing.Section:
+          return c.writeI32(2);
+        case FfiRunThing.Route:
+          return c.writeI32(3);
+        case FfiRunThing.File:
+          return c.writeI32(4);
+        case FfiRunThing.Recording:
+          return c.writeI32(5);
+        case FfiRunThing.Month:
+          return c.writeI32(6);
+        case FfiRunThing.Import:
+          return c.writeI32(7);
+        case FfiRunThing.Index:
+          return c.writeI32(8);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One thing a run touched.
+ */
+export type FfiRunRow = {
+  /**
+   * The id the run named: an activity's key, a section's or a route's id,
+   * a file's name.
+   */
+  id: string;
+  /**
+   * The id it opens under now, the one a merge moved it to. `None` when the
+   * library no longer holds it or the thing has no page, and the row is
+   * plain text.
+   */
+  opens?: string;
+  /**
+   * The library's name for it, else the name the run kept. `None` when
+   * neither holds one.
+   */
+  name?: string;
+  /**
+   * The part of the thing the row is about, empty for the whole of it.
+   */
+  detail: string;
+  /**
+   * Why it failed or was skipped. `None` on any other row, and for a reason
+   * this build does not know.
+   */
+  reason?: FfiRunEnd;
+  /**
+   * The ledger row of a section change, as the section's history reads it.
+   */
+  sectionChange?: FfiActivityLedgerChange;
+  /**
+   * What happened to a route: formed, joined, left, split, absorbed,
+   * reference_moved, merged or dissolved.
+   */
+  routeChange?: string;
+};
+
+/**
+ * Generated factory for {@link FfiRunRow} record objects.
+ */
+export const FfiRunRow = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRunRow, ReturnType<typeof defaults>>(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRunRow>,
+  });
+})();
+
+const FfiConverterTypeFfiRunRow = (() => {
+  type TypeName = FfiRunRow;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        opens: FfiConverterOptionalString.readFromCursor(c),
+        name: FfiConverterOptionalString.readFromCursor(c),
+        detail: FfiConverterString.readFromCursor(c),
+        reason: FfiConverterOptionalTypeFfiRunEnd.readFromCursor(c),
+        sectionChange:
+          FfiConverterOptionalTypeFfiActivityLedgerChange.readFromCursor(c),
+        routeChange: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterOptionalString.writeIntoCursor(value.opens, c);
+      FfiConverterOptionalString.writeIntoCursor(value.name, c);
+      FfiConverterString.writeIntoCursor(value.detail, c);
+      FfiConverterOptionalTypeFfiRunEnd.writeIntoCursor(value.reason, c);
+      FfiConverterOptionalTypeFfiActivityLedgerChange.writeIntoCursor(
+        value.sectionChange,
+        c,
+      );
+      FfiConverterOptionalString.writeIntoCursor(value.routeChange, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterOptionalString.allocationSize(value.opens) +
+        FfiConverterOptionalString.allocationSize(value.name) +
+        FfiConverterString.allocationSize(value.detail) +
+        FfiConverterOptionalTypeFfiRunEnd.allocationSize(value.reason) +
+        FfiConverterOptionalTypeFfiActivityLedgerChange.allocationSize(
+          value.sectionChange,
+        ) +
+        FfiConverterOptionalString.allocationSize(value.routeChange)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One group of what a run touched.
+ */
+export type FfiRunGroup = {
+  role: FfiRunRole;
+  thing: FfiRunThing;
+  /**
+   * Every row the group holds, beyond the ones carried.
+   * Unit: count.
+   */
+  total: number;
+  /**
+   * The first rows, at most fifty. The rest come a page at a time from the
+   * run's rows read.
+   */
+  rows: Array<FfiRunRow>;
+};
+
+/**
+ * Generated factory for {@link FfiRunGroup} record objects.
+ */
+export const FfiRunGroup = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRunGroup, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRunGroup>,
+  });
+})();
+
+const FfiConverterTypeFfiRunGroup = (() => {
+  type TypeName = FfiRunGroup;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        role: FfiConverterTypeFfiRunRole.readFromCursor(c),
+        thing: FfiConverterTypeFfiRunThing.readFromCursor(c),
+        total: FfiConverterUInt32.readFromCursor(c),
+        rows: FfiConverterSequenceTypeFfiRunRow.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeFfiRunRole.writeIntoCursor(value.role, c);
+      FfiConverterTypeFfiRunThing.writeIntoCursor(value.thing, c);
+      FfiConverterUInt32.writeIntoCursor(value.total, c);
+      FfiConverterSequenceTypeFfiRunRow.writeIntoCursor(value.rows, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeFfiRunRole.allocationSize(value.role) +
+        FfiConverterTypeFfiRunThing.allocationSize(value.thing) +
+        FfiConverterUInt32.allocationSize(value.total) +
+        FfiConverterSequenceTypeFfiRunRow.allocationSize(value.rows)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One past run, opened from its job's page: its record, how long it took,
+ * what it touched by name and what failed.
  */
 export type FfiJobRunDetail = {
   /**
@@ -34423,15 +36477,31 @@ export type FfiJobRunDetail = {
    */
   run: FfiJobRunEntry;
   /**
+   * The unit of each count the run keeps.
+   */
+  units: FfiJobUnits;
+  /**
    * Finish less start, `None` when the start is not known.
    * Unit: millisecond.
    */
   durationMs?: WholeNumber;
   /**
-   * The errors the run wrote that still stand, each reason with its count
-   * of activities, largest first. A failure a later run cleared is gone.
+   * What failed, each reason with its count of items, largest first. A run
+   * that kept what it touched reads its own failed items, which a later
+   * success does not clear. An older run reads the errors written inside
+   * its time that still stand.
    */
   failures: Array<FfiJobFailureCount>;
+  /**
+   * Whether the run kept what it touched. A run from before items were kept
+   * lists no group and says so.
+   */
+  itemsRecorded: boolean;
+  /**
+   * What the run touched, a group per role and kind, in the order the page
+   * shows them. A group carries its true total and its first rows.
+   */
+  groups: Array<FfiRunGroup>;
 };
 
 /**
@@ -34457,25 +36527,95 @@ const FfiConverterTypeFfiJobRunDetail = (() => {
     readFromCursor(c: Cursor): TypeName {
       return {
         run: FfiConverterTypeFfiJobRunEntry.readFromCursor(c),
+        units: FfiConverterTypeFfiJobUnits.readFromCursor(c),
         durationMs: FfiConverterOptionalTypeWholeNumber.readFromCursor(c),
         failures: FfiConverterSequenceTypeFfiJobFailureCount.readFromCursor(c),
+        itemsRecorded: FfiConverterBool.readFromCursor(c),
+        groups: FfiConverterSequenceTypeFfiRunGroup.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterTypeFfiJobRunEntry.writeIntoCursor(value.run, c);
+      FfiConverterTypeFfiJobUnits.writeIntoCursor(value.units, c);
       FfiConverterOptionalTypeWholeNumber.writeIntoCursor(value.durationMs, c);
       FfiConverterSequenceTypeFfiJobFailureCount.writeIntoCursor(
         value.failures,
         c,
       );
+      FfiConverterBool.writeIntoCursor(value.itemsRecorded, c);
+      FfiConverterSequenceTypeFfiRunGroup.writeIntoCursor(value.groups, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterTypeFfiJobRunEntry.allocationSize(value.run) +
+        FfiConverterTypeFfiJobUnits.allocationSize(value.units) +
         FfiConverterOptionalTypeWholeNumber.allocationSize(value.durationMs) +
         FfiConverterSequenceTypeFfiJobFailureCount.allocationSize(
           value.failures,
-        )
+        ) +
+        FfiConverterBool.allocationSize(value.itemsRecorded) +
+        FfiConverterSequenceTypeFfiRunGroup.allocationSize(value.groups)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * How many jobs sit in each upper block of the page.
+ */
+export type FfiJobsHeadline = {
+  /**
+   * Unit: count.
+   */
+  needsYou: number;
+  /**
+   * Unit: count.
+   */
+  running: number;
+  /**
+   * Unit: count.
+   */
+  waiting: number;
+};
+
+/**
+ * Generated factory for {@link FfiJobsHeadline} record objects.
+ */
+export const FfiJobsHeadline = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiJobsHeadline, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiJobsHeadline>,
+  });
+})();
+
+const FfiConverterTypeFfiJobsHeadline = (() => {
+  type TypeName = FfiJobsHeadline;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        needsYou: FfiConverterUInt32.readFromCursor(c),
+        running: FfiConverterUInt32.readFromCursor(c),
+        waiting: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.needsYou, c);
+      FfiConverterUInt32.writeIntoCursor(value.running, c);
+      FfiConverterUInt32.writeIntoCursor(value.waiting, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.needsYou) +
+        FfiConverterUInt32.allocationSize(value.running) +
+        FfiConverterUInt32.allocationSize(value.waiting)
       );
     }
   }
@@ -34565,6 +36705,15 @@ export type FfiJobsListData = {
    * written, and for a library that never staged.
    */
   stagedHistory?: FfiStagedHistory;
+  /**
+   * How many jobs need the athlete, run and wait.
+   */
+  headline: FfiJobsHeadline;
+  /**
+   * The newest runs that added, changed or removed something, at most
+   * three, newest first.
+   */
+  recent: Array<FfiJobRunEntry>;
 };
 
 /**
@@ -34593,6 +36742,8 @@ const FfiConverterTypeFfiJobsListData = (() => {
         dailyLimit: FfiConverterOptionalTypeFfiDailyLimit.readFromCursor(c),
         stagedHistory:
           FfiConverterOptionalTypeFfiStagedHistory.readFromCursor(c),
+        headline: FfiConverterTypeFfiJobsHeadline.readFromCursor(c),
+        recent: FfiConverterSequenceTypeFfiJobRunEntry.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -34605,6 +36756,8 @@ const FfiConverterTypeFfiJobsListData = (() => {
         value.stagedHistory,
         c,
       );
+      FfiConverterTypeFfiJobsHeadline.writeIntoCursor(value.headline, c);
+      FfiConverterSequenceTypeFfiJobRunEntry.writeIntoCursor(value.recent, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -34612,7 +36765,9 @@ const FfiConverterTypeFfiJobsListData = (() => {
         FfiConverterOptionalTypeFfiDailyLimit.allocationSize(value.dailyLimit) +
         FfiConverterOptionalTypeFfiStagedHistory.allocationSize(
           value.stagedHistory,
-        )
+        ) +
+        FfiConverterTypeFfiJobsHeadline.allocationSize(value.headline) +
+        FfiConverterSequenceTypeFfiJobRunEntry.allocationSize(value.recent)
       );
     }
   }
@@ -36891,7 +39046,8 @@ const FfiConverterTypeFfiLinkPreviewSection = (() => {
 
 /**
  * The route an activity belongs to and where it ranks by moving time among
- * the route's outings, 1 the quickest.
+ * the route's outings, 1 the quickest. `rank` is absent for an activity the
+ * route leaves out, or one with no other outing to rank against.
  */
 export type FfiLinkPreviewRoute = {
   id: string;
@@ -36899,7 +39055,7 @@ export type FfiLinkPreviewRoute = {
   /**
    * Unit: index.
    */
-  rank: number;
+  rank?: number;
   /**
    * Unit: count.
    */
@@ -36934,7 +39090,7 @@ const FfiConverterTypeFfiLinkPreviewRoute = (() => {
       return {
         id: FfiConverterString.readFromCursor(c),
         name: FfiConverterOptionalString.readFromCursor(c),
-        rank: FfiConverterUInt32.readFromCursor(c),
+        rank: FfiConverterOptionalUInt32.readFromCursor(c),
         attempts: FfiConverterUInt32.readFromCursor(c),
         excluded: FfiConverterBool.readFromCursor(c),
       };
@@ -36942,7 +39098,7 @@ const FfiConverterTypeFfiLinkPreviewRoute = (() => {
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterString.writeIntoCursor(value.id, c);
       FfiConverterOptionalString.writeIntoCursor(value.name, c);
-      FfiConverterUInt32.writeIntoCursor(value.rank, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.rank, c);
       FfiConverterUInt32.writeIntoCursor(value.attempts, c);
       FfiConverterBool.writeIntoCursor(value.excluded, c);
     }
@@ -36950,7 +39106,7 @@ const FfiConverterTypeFfiLinkPreviewRoute = (() => {
       return (
         FfiConverterString.allocationSize(value.id) +
         FfiConverterOptionalString.allocationSize(value.name) +
-        FfiConverterUInt32.allocationSize(value.rank) +
+        FfiConverterOptionalUInt32.allocationSize(value.rank) +
         FfiConverterUInt32.allocationSize(value.attempts) +
         FfiConverterBool.allocationSize(value.excluded)
       );
@@ -53490,6 +55646,17 @@ export type FfiSectionEventDetails = {
    * detector change.
    */
   summary?: FfiSectionChangeSummary;
+  /**
+   * The activities on the section once the change was made. Absent on a
+   * row written before rows counted them.
+   * Unit: count.
+   */
+  memberCount?: number;
+  /**
+   * A sport change's sport before and after.
+   */
+  sportFrom?: string;
+  sportTo?: string;
 };
 
 /**
@@ -53533,6 +55700,9 @@ const FfiConverterTypeFfiSectionEventDetails = (() => {
         boundaries: FfiConverterSequenceTypeFfiBoundaryReason.readFromCursor(c),
         summary:
           FfiConverterOptionalTypeFfiSectionChangeSummary.readFromCursor(c),
+        memberCount: FfiConverterOptionalUInt32.readFromCursor(c),
+        sportFrom: FfiConverterOptionalString.readFromCursor(c),
+        sportTo: FfiConverterOptionalString.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -53564,6 +55734,9 @@ const FfiConverterTypeFfiSectionEventDetails = (() => {
         value.summary,
         c,
       );
+      FfiConverterOptionalUInt32.writeIntoCursor(value.memberCount, c);
+      FfiConverterOptionalString.writeIntoCursor(value.sportFrom, c);
+      FfiConverterOptionalString.writeIntoCursor(value.sportTo, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -53586,7 +55759,10 @@ const FfiConverterTypeFfiSectionEventDetails = (() => {
         ) +
         FfiConverterOptionalTypeFfiSectionChangeSummary.allocationSize(
           value.summary,
-        )
+        ) +
+        FfiConverterOptionalUInt32.allocationSize(value.memberCount) +
+        FfiConverterOptionalString.allocationSize(value.sportFrom) +
+        FfiConverterOptionalString.allocationSize(value.sportTo)
       );
     }
   }
@@ -53687,6 +55863,19 @@ export type FfiSectionGeometryVersion = {
   createdAt: string;
   milestone: boolean;
   pinned: boolean;
+  /**
+   * The line's length, as the row that wrote it measured it, else as the
+   * stored line reads. Absent when neither gives one.
+   * Unit: metre.
+   */
+  lengthMetres?: number;
+  /**
+   * The ledger row that wrote this version, its id and kind. Absent on a
+   * version no listed row names.
+   * Unit: identifier.
+   */
+  eventId?: number;
+  eventKind?: string;
 };
 
 /**
@@ -53717,6 +55906,9 @@ const FfiConverterTypeFfiSectionGeometryVersion = (() => {
         createdAt: FfiConverterString.readFromCursor(c),
         milestone: FfiConverterBool.readFromCursor(c),
         pinned: FfiConverterBool.readFromCursor(c),
+        lengthMetres: FfiConverterOptionalFloat64.readFromCursor(c),
+        eventId: FfiConverterOptionalFloat64.readFromCursor(c),
+        eventKind: FfiConverterOptionalString.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -53724,13 +55916,19 @@ const FfiConverterTypeFfiSectionGeometryVersion = (() => {
       FfiConverterString.writeIntoCursor(value.createdAt, c);
       FfiConverterBool.writeIntoCursor(value.milestone, c);
       FfiConverterBool.writeIntoCursor(value.pinned, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.lengthMetres, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.eventId, c);
+      FfiConverterOptionalString.writeIntoCursor(value.eventKind, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterFloat64.allocationSize(value.version) +
         FfiConverterString.allocationSize(value.createdAt) +
         FfiConverterBool.allocationSize(value.milestone) +
-        FfiConverterBool.allocationSize(value.pinned)
+        FfiConverterBool.allocationSize(value.pinned) +
+        FfiConverterOptionalFloat64.allocationSize(value.lengthMetres) +
+        FfiConverterOptionalFloat64.allocationSize(value.eventId) +
+        FfiConverterOptionalString.allocationSize(value.eventKind)
       );
     }
   }
@@ -55948,200 +58146,6 @@ const FfiConverterTypeFfiLinkThresholdHistoryAsk = (() => {
 })();
 
 /**
- * The five measures a totals cell, bucket total or running total carries.
- */
-export type FfiTotalsFigures = {
-  /**
-   * Unit: count.
-   */
-  count: number;
-  /**
-   * Unit: second.
-   */
-  movingSeconds: number;
-  /**
-   * Unit: metre.
-   */
-  metres: number;
-  /**
-   * Unit: metre.
-   */
-  climbMetres: number;
-  /**
-   * The recorded loads summed, an activity with none adding nothing.
-   * Unit: tss.
-   */
-  load: number;
-  /**
-   * How many of `count` carry no recorded load.
-   * Unit: count.
-   */
-  loadlessCount: number;
-};
-
-/**
- * Generated factory for {@link FfiTotalsFigures} record objects.
- */
-export const FfiTotalsFigures = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<FfiTotalsFigures, ReturnType<typeof defaults>>(
-      defaults,
-    );
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiTotalsFigures>,
-  });
-})();
-
-const FfiConverterTypeFfiTotalsFigures = (() => {
-  type TypeName = FfiTotalsFigures;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        count: FfiConverterUInt32.readFromCursor(c),
-        movingSeconds: FfiConverterFloat64.readFromCursor(c),
-        metres: FfiConverterFloat64.readFromCursor(c),
-        climbMetres: FfiConverterFloat64.readFromCursor(c),
-        load: FfiConverterFloat64.readFromCursor(c),
-        loadlessCount: FfiConverterUInt32.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterUInt32.writeIntoCursor(value.count, c);
-      FfiConverterFloat64.writeIntoCursor(value.movingSeconds, c);
-      FfiConverterFloat64.writeIntoCursor(value.metres, c);
-      FfiConverterFloat64.writeIntoCursor(value.climbMetres, c);
-      FfiConverterFloat64.writeIntoCursor(value.load, c);
-      FfiConverterUInt32.writeIntoCursor(value.loadlessCount, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterUInt32.allocationSize(value.count) +
-        FfiConverterFloat64.allocationSize(value.movingSeconds) +
-        FfiConverterFloat64.allocationSize(value.metres) +
-        FfiConverterFloat64.allocationSize(value.climbMetres) +
-        FfiConverterFloat64.allocationSize(value.load) +
-        FfiConverterUInt32.allocationSize(value.loadlessCount)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * One sport family's figures in a bucket.
- */
-export type FfiTotalsCell = {
-  family: FfiSportFamily;
-  figures: FfiTotalsFigures;
-};
-
-/**
- * Generated factory for {@link FfiTotalsCell} record objects.
- */
-export const FfiTotalsCell = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<FfiTotalsCell, ReturnType<typeof defaults>>(
-      defaults,
-    );
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiTotalsCell>,
-  });
-})();
-
-const FfiConverterTypeFfiTotalsCell = (() => {
-  type TypeName = FfiTotalsCell;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        family: FfiConverterTypeFfiSportFamily.readFromCursor(c),
-        figures: FfiConverterTypeFfiTotalsFigures.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterTypeFfiSportFamily.writeIntoCursor(value.family, c);
-      FfiConverterTypeFfiTotalsFigures.writeIntoCursor(value.figures, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterTypeFfiSportFamily.allocationSize(value.family) +
-        FfiConverterTypeFfiTotalsFigures.allocationSize(value.figures)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * One bucket of the series. A bucket with no activity keeps its place.
- */
-export type FfiTotalsBucketRow = {
-  /**
-   * The bucket's first day, `YYYY-MM-DD`.
-   */
-  startDay: string;
-  /**
-   * The bucket has not ended, so its figures are still growing.
-   */
-  partial: boolean;
-  cells: Array<FfiTotalsCell>;
-  total: FfiTotalsFigures;
-};
-
-/**
- * Generated factory for {@link FfiTotalsBucketRow} record objects.
- */
-export const FfiTotalsBucketRow = (() => {
-  const defaults = () => ({});
-  const create = (() => {
-    return uniffiCreateRecord<FfiTotalsBucketRow, ReturnType<typeof defaults>>(
-      defaults,
-    );
-  })();
-  return Object.freeze({
-    create,
-    new: create,
-    defaults: () => Object.freeze(defaults()) as Partial<FfiTotalsBucketRow>,
-  });
-})();
-
-const FfiConverterTypeFfiTotalsBucketRow = (() => {
-  type TypeName = FfiTotalsBucketRow;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      return {
-        startDay: FfiConverterString.readFromCursor(c),
-        partial: FfiConverterBool.readFromCursor(c),
-        cells: FfiConverterSequenceTypeFfiTotalsCell.readFromCursor(c),
-        total: FfiConverterTypeFfiTotalsFigures.readFromCursor(c),
-      };
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      FfiConverterString.writeIntoCursor(value.startDay, c);
-      FfiConverterBool.writeIntoCursor(value.partial, c);
-      FfiConverterSequenceTypeFfiTotalsCell.writeIntoCursor(value.cells, c);
-      FfiConverterTypeFfiTotalsFigures.writeIntoCursor(value.total, c);
-    }
-    allocationSize(value: TypeName): number {
-      return (
-        FfiConverterString.allocationSize(value.startDay) +
-        FfiConverterBool.allocationSize(value.partial) +
-        FfiConverterSequenceTypeFfiTotalsCell.allocationSize(value.cells) +
-        FfiConverterTypeFfiTotalsFigures.allocationSize(value.total)
-      );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
  * The running total after a day with activity.
  */
 export type FfiTotalsRunningDay = {
@@ -56305,50 +58309,6 @@ const FfiConverterTypeFfiLinkTotals = (() => {
         FfiConverterSequenceTypeFfiTotalsYear.allocationSize(value.cumulative) +
         FfiConverterTypeRangeCoverage.allocationSize(value.coverage)
       );
-    }
-  }
-  return new FFIConverter();
-})();
-
-/**
- * The span a totals bucket covers.
- */
-export enum FfiTotalsBucket {
-  /**
-   * Monday to Sunday.
-   */
-  Week,
-  Month,
-  Year,
-}
-
-const FfiConverterTypeFfiTotalsBucket = (() => {
-  type TypeName = FfiTotalsBucket;
-  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
-    readFromCursor(c: Cursor): TypeName {
-      switch (c.readI32()) {
-        case 1:
-          return FfiTotalsBucket.Week;
-        case 2:
-          return FfiTotalsBucket.Month;
-        case 3:
-          return FfiTotalsBucket.Year;
-        default:
-          throw new UniffiInternalError.UnexpectedEnumCase();
-      }
-    }
-    writeIntoCursor(value: TypeName, c: Cursor): void {
-      switch (value) {
-        case FfiTotalsBucket.Week:
-          return c.writeI32(1);
-        case FfiTotalsBucket.Month:
-          return c.writeI32(2);
-        case FfiTotalsBucket.Year:
-          return c.writeI32(3);
-      }
-    }
-    allocationSize(value: TypeName): number {
-      return 4;
     }
   }
   return new FFIConverter();
@@ -56736,6 +58696,11 @@ const FfiConverterTypeFfiLinkViewSaveAsk = (() => {
 
 /**
  * A line as the athlete writes it, or as a fill offers it.
+ *
+ * In an edit the first seven fields say what the line becomes, as they
+ * always have. Every field after them left `None` keeps what the line holds,
+ * and an edit's `clear` empties one, so a page that predates a field never
+ * blanks it. In an add a `None` is empty, and the kind a session.
  */
 export type FfiWeekPlanDraft = {
   /**
@@ -56758,6 +58723,38 @@ export type FfiWeekPlanDraft = {
    * line without one. A yes on a line with no steps is not kept.
    */
   follow?: boolean;
+  kind?: FfiWeekPlanKind;
+  /**
+   * The last day, inclusive. An add with none on a dated entry ends on its
+   * day, except time away, which is then still going.
+   * Unit: iso_date.
+   */
+  endDay?: string;
+  /**
+   * Local `HH:MM`.
+   */
+  startsAt?: string;
+  /**
+   * Unit: second.
+   */
+  plannedSeconds?: number;
+  /**
+   * Unit: metre.
+   */
+  plannedMetres?: number;
+  /**
+   * Unit: tss.
+   */
+  targetLoad?: number;
+  note?: string;
+  workoutId?: string;
+  priority?: FfiWeekPlanPriority;
+  /**
+   * Unit: second.
+   */
+  goalSeconds?: number;
+  seriesId?: string;
+  onlyInVeloq?: boolean;
 };
 
 /**
@@ -56789,6 +58786,18 @@ const FfiConverterTypeFfiWeekPlanDraft = (() => {
         savedWorkoutId: FfiConverterOptionalString.readFromCursor(c),
         copiedFromActivityId: FfiConverterOptionalString.readFromCursor(c),
         follow: FfiConverterOptionalBoolean.readFromCursor(c),
+        kind: FfiConverterOptionalTypeFfiWeekPlanKind.readFromCursor(c),
+        endDay: FfiConverterOptionalString.readFromCursor(c),
+        startsAt: FfiConverterOptionalString.readFromCursor(c),
+        plannedSeconds: FfiConverterOptionalFloat64.readFromCursor(c),
+        plannedMetres: FfiConverterOptionalFloat64.readFromCursor(c),
+        targetLoad: FfiConverterOptionalFloat64.readFromCursor(c),
+        note: FfiConverterOptionalString.readFromCursor(c),
+        workoutId: FfiConverterOptionalString.readFromCursor(c),
+        priority: FfiConverterOptionalTypeFfiWeekPlanPriority.readFromCursor(c),
+        goalSeconds: FfiConverterOptionalFloat64.readFromCursor(c),
+        seriesId: FfiConverterOptionalString.readFromCursor(c),
+        onlyInVeloq: FfiConverterOptionalBoolean.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -56799,6 +58808,21 @@ const FfiConverterTypeFfiWeekPlanDraft = (() => {
       FfiConverterOptionalString.writeIntoCursor(value.savedWorkoutId, c);
       FfiConverterOptionalString.writeIntoCursor(value.copiedFromActivityId, c);
       FfiConverterOptionalBoolean.writeIntoCursor(value.follow, c);
+      FfiConverterOptionalTypeFfiWeekPlanKind.writeIntoCursor(value.kind, c);
+      FfiConverterOptionalString.writeIntoCursor(value.endDay, c);
+      FfiConverterOptionalString.writeIntoCursor(value.startsAt, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.plannedSeconds, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.plannedMetres, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.targetLoad, c);
+      FfiConverterOptionalString.writeIntoCursor(value.note, c);
+      FfiConverterOptionalString.writeIntoCursor(value.workoutId, c);
+      FfiConverterOptionalTypeFfiWeekPlanPriority.writeIntoCursor(
+        value.priority,
+        c,
+      );
+      FfiConverterOptionalFloat64.writeIntoCursor(value.goalSeconds, c);
+      FfiConverterOptionalString.writeIntoCursor(value.seriesId, c);
+      FfiConverterOptionalBoolean.writeIntoCursor(value.onlyInVeloq, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -56808,7 +58832,21 @@ const FfiConverterTypeFfiWeekPlanDraft = (() => {
         FfiConverterString.allocationSize(value.text) +
         FfiConverterOptionalString.allocationSize(value.savedWorkoutId) +
         FfiConverterOptionalString.allocationSize(value.copiedFromActivityId) +
-        FfiConverterOptionalBoolean.allocationSize(value.follow)
+        FfiConverterOptionalBoolean.allocationSize(value.follow) +
+        FfiConverterOptionalTypeFfiWeekPlanKind.allocationSize(value.kind) +
+        FfiConverterOptionalString.allocationSize(value.endDay) +
+        FfiConverterOptionalString.allocationSize(value.startsAt) +
+        FfiConverterOptionalFloat64.allocationSize(value.plannedSeconds) +
+        FfiConverterOptionalFloat64.allocationSize(value.plannedMetres) +
+        FfiConverterOptionalFloat64.allocationSize(value.targetLoad) +
+        FfiConverterOptionalString.allocationSize(value.note) +
+        FfiConverterOptionalString.allocationSize(value.workoutId) +
+        FfiConverterOptionalTypeFfiWeekPlanPriority.allocationSize(
+          value.priority,
+        ) +
+        FfiConverterOptionalFloat64.allocationSize(value.goalSeconds) +
+        FfiConverterOptionalString.allocationSize(value.seriesId) +
+        FfiConverterOptionalBoolean.allocationSize(value.onlyInVeloq)
       );
     }
   }
@@ -56858,11 +58896,91 @@ const FfiConverterTypeFfiLinkWeekAddAsk = (() => {
 })();
 
 /**
- * What `calendar.weekEdit` is asked: the line and what it becomes.
+ * A field an edit empties. An edit leaves a field it does not name and does
+ * not set as it was, so a page that knows nothing of a field never blanks it.
+ */
+export enum FfiWeekPlanField {
+  EndDay,
+  StartsAt,
+  PlannedSeconds,
+  PlannedMetres,
+  TargetLoad,
+  Note,
+  WorkoutId,
+  Priority,
+  GoalSeconds,
+  SeriesId,
+}
+
+const FfiConverterTypeFfiWeekPlanField = (() => {
+  type TypeName = FfiWeekPlanField;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiWeekPlanField.EndDay;
+        case 2:
+          return FfiWeekPlanField.StartsAt;
+        case 3:
+          return FfiWeekPlanField.PlannedSeconds;
+        case 4:
+          return FfiWeekPlanField.PlannedMetres;
+        case 5:
+          return FfiWeekPlanField.TargetLoad;
+        case 6:
+          return FfiWeekPlanField.Note;
+        case 7:
+          return FfiWeekPlanField.WorkoutId;
+        case 8:
+          return FfiWeekPlanField.Priority;
+        case 9:
+          return FfiWeekPlanField.GoalSeconds;
+        case 10:
+          return FfiWeekPlanField.SeriesId;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiWeekPlanField.EndDay:
+          return c.writeI32(1);
+        case FfiWeekPlanField.StartsAt:
+          return c.writeI32(2);
+        case FfiWeekPlanField.PlannedSeconds:
+          return c.writeI32(3);
+        case FfiWeekPlanField.PlannedMetres:
+          return c.writeI32(4);
+        case FfiWeekPlanField.TargetLoad:
+          return c.writeI32(5);
+        case FfiWeekPlanField.Note:
+          return c.writeI32(6);
+        case FfiWeekPlanField.WorkoutId:
+          return c.writeI32(7);
+        case FfiWeekPlanField.Priority:
+          return c.writeI32(8);
+        case FfiWeekPlanField.GoalSeconds:
+          return c.writeI32(9);
+        case FfiWeekPlanField.SeriesId:
+          return c.writeI32(10);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * What `calendar.weekEdit` is asked: the line, what it becomes, and the
+ * fields to empty. A field the draft leaves unset and `clear` does not name
+ * stays as it was.
  */
 export type FfiLinkWeekEditAsk = {
   id: string;
   draft: FfiWeekPlanDraft;
+  clear: Array<FfiWeekPlanField>;
 };
 
 /**
@@ -56889,16 +59007,19 @@ const FfiConverterTypeFfiLinkWeekEditAsk = (() => {
       return {
         id: FfiConverterString.readFromCursor(c),
         draft: FfiConverterTypeFfiWeekPlanDraft.readFromCursor(c),
+        clear: FfiConverterSequenceTypeFfiWeekPlanField.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterString.writeIntoCursor(value.id, c);
       FfiConverterTypeFfiWeekPlanDraft.writeIntoCursor(value.draft, c);
+      FfiConverterSequenceTypeFfiWeekPlanField.writeIntoCursor(value.clear, c);
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.id) +
-        FfiConverterTypeFfiWeekPlanDraft.allocationSize(value.draft)
+        FfiConverterTypeFfiWeekPlanDraft.allocationSize(value.draft) +
+        FfiConverterSequenceTypeFfiWeekPlanField.allocationSize(value.clear)
       );
     }
   }
@@ -56960,6 +59081,48 @@ const FfiConverterTypeFfiLinkWeekFillAcceptAsk = (() => {
 })();
 
 /**
+ * Where a fill takes its lines from.
+ */
+export enum FfiWeekPlanSource {
+  /**
+   * The week's own list of lines.
+   */
+  Planned,
+  /**
+   * The week's activities, each as a line.
+   */
+  Done,
+}
+
+const FfiConverterTypeFfiWeekPlanSource = (() => {
+  type TypeName = FfiWeekPlanSource;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return FfiWeekPlanSource.Planned;
+        case 2:
+          return FfiWeekPlanSource.Done;
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value) {
+        case FfiWeekPlanSource.Planned:
+          return c.writeI32(1);
+        case FfiWeekPlanSource.Done:
+          return c.writeI32(2);
+      }
+    }
+    allocationSize(value: TypeName): number {
+      return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What `calendar.weekFillPreview` is asked: the week to fill and the week
  * the lines come from, each any day of it.
  */
@@ -56972,6 +59135,10 @@ export type FfiLinkWeekFillPreviewAsk = {
    * Unit: iso_date.
    */
   fromWeek: string;
+  /**
+   * Lines or activities. Unset takes the lines when the week held any.
+   */
+  source?: FfiWeekPlanSource;
 };
 
 /**
@@ -57000,16 +59167,22 @@ const FfiConverterTypeFfiLinkWeekFillPreviewAsk = (() => {
       return {
         week: FfiConverterString.readFromCursor(c),
         fromWeek: FfiConverterString.readFromCursor(c),
+        source: FfiConverterOptionalTypeFfiWeekPlanSource.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterString.writeIntoCursor(value.week, c);
       FfiConverterString.writeIntoCursor(value.fromWeek, c);
+      FfiConverterOptionalTypeFfiWeekPlanSource.writeIntoCursor(
+        value.source,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.week) +
-        FfiConverterString.allocationSize(value.fromWeek)
+        FfiConverterString.allocationSize(value.fromWeek) +
+        FfiConverterOptionalTypeFfiWeekPlanSource.allocationSize(value.source)
       );
     }
   }
@@ -60743,8 +62916,10 @@ const FfiConverterTypeFfiPhoneAsk = (() => {
 })();
 
 /**
- * One line of a planned workout as the plan holds it: its text, and the length
- * of its step, which stays apart from the text.
+ * One line of a planned workout: its text, and the length of its step in
+ * seconds, which the plan holds apart from the text. The text is read alone.
+ * The length is the rest of a line with no text, and the hold of a timed
+ * exercise named with no sets; for any other line it is ignored.
  */
 export type FfiPlanStep = {
   text: string;
@@ -63084,6 +65259,72 @@ const FfiConverterTypeFfiRideHolds = (() => {
 })();
 
 /**
+ * How a route left the catalogue, read from its history.
+ */
+export type FfiRouteRetirement = {
+  /**
+   * merged or dissolved
+   */
+  kind: string;
+  at: string;
+  /**
+   * The live route that took its activities, following later merges to
+   * the live end. `None` for a dissolve, or a chain that ends in no route.
+   */
+  into?: string;
+  /**
+   * The name `into` is shown under.
+   */
+  intoName?: string;
+};
+
+/**
+ * Generated factory for {@link FfiRouteRetirement} record objects.
+ */
+export const FfiRouteRetirement = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRouteRetirement, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRouteRetirement>,
+  });
+})();
+
+const FfiConverterTypeFfiRouteRetirement = (() => {
+  type TypeName = FfiRouteRetirement;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        kind: FfiConverterString.readFromCursor(c),
+        at: FfiConverterString.readFromCursor(c),
+        into: FfiConverterOptionalString.readFromCursor(c),
+        intoName: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.kind, c);
+      FfiConverterString.writeIntoCursor(value.at, c);
+      FfiConverterOptionalString.writeIntoCursor(value.into, c);
+      FfiConverterOptionalString.writeIntoCursor(value.intoName, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.kind) +
+        FfiConverterString.allocationSize(value.at) +
+        FfiConverterOptionalString.allocationSize(value.into) +
+        FfiConverterOptionalString.allocationSize(value.intoName)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * Everything the route detail screen paints with that one sport and one
  * range do not change. It carries this route and nothing of any other, so it
  * stays the same size as the library grows; the attempt times come from the
@@ -63143,6 +65384,22 @@ export type FfiRouteDetailData = {
    * registered.
    */
   imagerySharp?: boolean;
+  /**
+   * How many changes the route's history lists by name: every row but the
+   * quiet ones and the upgrade's baseline.
+   * Unit: count.
+   */
+  historyCount: number;
+  /**
+   * When the history began for a route that stood before the record did:
+   * the time of its baseline row. `None` when its whole life is recorded.
+   */
+  recordedSince?: string;
+  /**
+   * How the route left, when the ID names no route and its history holds
+   * its departure.
+   */
+  retirement?: FfiRouteRetirement;
 };
 
 /**
@@ -63179,6 +65436,10 @@ const FfiConverterTypeFfiRouteDetailData = (() => {
         missingTimeStreamIds: FfiConverterSequenceString.readFromCursor(c),
         blocks: FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
         imagerySharp: FfiConverterOptionalBoolean.readFromCursor(c),
+        historyCount: FfiConverterUInt32.readFromCursor(c),
+        recordedSince: FfiConverterOptionalString.readFromCursor(c),
+        retirement:
+          FfiConverterOptionalTypeFfiRouteRetirement.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -63198,6 +65459,12 @@ const FfiConverterTypeFfiRouteDetailData = (() => {
       FfiConverterSequenceString.writeIntoCursor(value.missingTimeStreamIds, c);
       FfiConverterSequenceTypeFfiLayoutBlock.writeIntoCursor(value.blocks, c);
       FfiConverterOptionalBoolean.writeIntoCursor(value.imagerySharp, c);
+      FfiConverterUInt32.writeIntoCursor(value.historyCount, c);
+      FfiConverterOptionalString.writeIntoCursor(value.recordedSince, c);
+      FfiConverterOptionalTypeFfiRouteRetirement.writeIntoCursor(
+        value.retirement,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
@@ -63214,7 +65481,12 @@ const FfiConverterTypeFfiRouteDetailData = (() => {
         ) +
         FfiConverterSequenceString.allocationSize(value.missingTimeStreamIds) +
         FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(value.blocks) +
-        FfiConverterOptionalBoolean.allocationSize(value.imagerySharp)
+        FfiConverterOptionalBoolean.allocationSize(value.imagerySharp) +
+        FfiConverterUInt32.allocationSize(value.historyCount) +
+        FfiConverterOptionalString.allocationSize(value.recordedSince) +
+        FfiConverterOptionalTypeFfiRouteRetirement.allocationSize(
+          value.retirement,
+        )
       );
     }
   }
@@ -63547,6 +65819,316 @@ const FfiConverterTypeFfiRouteFollow = (() => {
 })();
 
 /**
+ * An activity a route history row names, with the name it is shown under
+ * when the library still holds it.
+ */
+export type FfiRouteHistoryActivity = {
+  id: string;
+  name?: string;
+};
+
+/**
+ * Generated factory for {@link FfiRouteHistoryActivity} record objects.
+ */
+export const FfiRouteHistoryActivity = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiRouteHistoryActivity,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () =>
+      Object.freeze(defaults()) as Partial<FfiRouteHistoryActivity>,
+  });
+})();
+
+const FfiConverterTypeFfiRouteHistoryActivity = (() => {
+  type TypeName = FfiRouteHistoryActivity;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        name: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterOptionalString.writeIntoCursor(value.name, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterOptionalString.allocationSize(value.name)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * Another route a history row names: its name as the row stored it, else as
+ * it is shown now, and whether it still stands.
+ */
+export type FfiRouteLink = {
+  id: string;
+  name?: string;
+  available: boolean;
+};
+
+/**
+ * Generated factory for {@link FfiRouteLink} record objects.
+ */
+export const FfiRouteLink = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRouteLink, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRouteLink>,
+  });
+})();
+
+const FfiConverterTypeFfiRouteLink = (() => {
+  type TypeName = FfiRouteLink;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        name: FfiConverterOptionalString.readFromCursor(c),
+        available: FfiConverterBool.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterOptionalString.writeIntoCursor(value.name, c);
+      FfiConverterBool.writeIntoCursor(value.available, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterOptionalString.allocationSize(value.name) +
+        FfiConverterBool.allocationSize(value.available)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One line of a route's history: a told change, or a run of quiet ones
+ * folded into one.
+ */
+export type FfiRouteHistoryEvent = {
+  /**
+   * The row's id; for a folded run, its oldest row's.
+   * Unit: identifier.
+   */
+  id: number;
+  at: string;
+  /**
+   * formed, joined, left, merged, absorbed, split, dissolved or
+   * reference_moved.
+   */
+  kind: string;
+  /**
+   * How many quiet changes this line stands for, zero for a told one.
+   * Unit: count.
+   */
+  quietCount: number;
+  /**
+   * Unit: count.
+   */
+  countBefore?: number;
+  /**
+   * Unit: count.
+   */
+  countAfter?: number;
+  activitiesIn: Array<FfiRouteHistoryActivity>;
+  activitiesOut: Array<FfiRouteHistoryActivity>;
+  /**
+   * The other routes the change names.
+   */
+  routes: Array<FfiRouteLink>;
+  /**
+   * The activity the route's line is drawn from after the change.
+   */
+  referenceAfter?: FfiRouteHistoryActivity;
+  /**
+   * The reference's distance before the change.
+   * Unit: metre.
+   */
+  lengthBefore?: number;
+  /**
+   * Unit: metre.
+   */
+  lengthAfter?: number;
+  /**
+   * The route's typed name before and after.
+   */
+  nameBefore?: string;
+  nameAfter?: string;
+};
+
+/**
+ * Generated factory for {@link FfiRouteHistoryEvent} record objects.
+ */
+export const FfiRouteHistoryEvent = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiRouteHistoryEvent,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRouteHistoryEvent>,
+  });
+})();
+
+const FfiConverterTypeFfiRouteHistoryEvent = (() => {
+  type TypeName = FfiRouteHistoryEvent;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterFloat64.readFromCursor(c),
+        at: FfiConverterString.readFromCursor(c),
+        kind: FfiConverterString.readFromCursor(c),
+        quietCount: FfiConverterUInt32.readFromCursor(c),
+        countBefore: FfiConverterOptionalUInt32.readFromCursor(c),
+        countAfter: FfiConverterOptionalUInt32.readFromCursor(c),
+        activitiesIn:
+          FfiConverterSequenceTypeFfiRouteHistoryActivity.readFromCursor(c),
+        activitiesOut:
+          FfiConverterSequenceTypeFfiRouteHistoryActivity.readFromCursor(c),
+        routes: FfiConverterSequenceTypeFfiRouteLink.readFromCursor(c),
+        referenceAfter:
+          FfiConverterOptionalTypeFfiRouteHistoryActivity.readFromCursor(c),
+        lengthBefore: FfiConverterOptionalFloat64.readFromCursor(c),
+        lengthAfter: FfiConverterOptionalFloat64.readFromCursor(c),
+        nameBefore: FfiConverterOptionalString.readFromCursor(c),
+        nameAfter: FfiConverterOptionalString.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterFloat64.writeIntoCursor(value.id, c);
+      FfiConverterString.writeIntoCursor(value.at, c);
+      FfiConverterString.writeIntoCursor(value.kind, c);
+      FfiConverterUInt32.writeIntoCursor(value.quietCount, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.countBefore, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.countAfter, c);
+      FfiConverterSequenceTypeFfiRouteHistoryActivity.writeIntoCursor(
+        value.activitiesIn,
+        c,
+      );
+      FfiConverterSequenceTypeFfiRouteHistoryActivity.writeIntoCursor(
+        value.activitiesOut,
+        c,
+      );
+      FfiConverterSequenceTypeFfiRouteLink.writeIntoCursor(value.routes, c);
+      FfiConverterOptionalTypeFfiRouteHistoryActivity.writeIntoCursor(
+        value.referenceAfter,
+        c,
+      );
+      FfiConverterOptionalFloat64.writeIntoCursor(value.lengthBefore, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.lengthAfter, c);
+      FfiConverterOptionalString.writeIntoCursor(value.nameBefore, c);
+      FfiConverterOptionalString.writeIntoCursor(value.nameAfter, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterFloat64.allocationSize(value.id) +
+        FfiConverterString.allocationSize(value.at) +
+        FfiConverterString.allocationSize(value.kind) +
+        FfiConverterUInt32.allocationSize(value.quietCount) +
+        FfiConverterOptionalUInt32.allocationSize(value.countBefore) +
+        FfiConverterOptionalUInt32.allocationSize(value.countAfter) +
+        FfiConverterSequenceTypeFfiRouteHistoryActivity.allocationSize(
+          value.activitiesIn,
+        ) +
+        FfiConverterSequenceTypeFfiRouteHistoryActivity.allocationSize(
+          value.activitiesOut,
+        ) +
+        FfiConverterSequenceTypeFfiRouteLink.allocationSize(value.routes) +
+        FfiConverterOptionalTypeFfiRouteHistoryActivity.allocationSize(
+          value.referenceAfter,
+        ) +
+        FfiConverterOptionalFloat64.allocationSize(value.lengthBefore) +
+        FfiConverterOptionalFloat64.allocationSize(value.lengthAfter) +
+        FfiConverterOptionalString.allocationSize(value.nameBefore) +
+        FfiConverterOptionalString.allocationSize(value.nameAfter)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * A page of a route's history, newest first.
+ */
+export type FfiRouteHistoryPage = {
+  events: Array<FfiRouteHistoryEvent>;
+  /**
+   * The `before` that reads the next page, `None` once the history ends.
+   * Unit: identifier.
+   */
+  nextBefore?: number;
+};
+
+/**
+ * Generated factory for {@link FfiRouteHistoryPage} record objects.
+ */
+export const FfiRouteHistoryPage = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRouteHistoryPage, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRouteHistoryPage>,
+  });
+})();
+
+const FfiConverterTypeFfiRouteHistoryPage = (() => {
+  type TypeName = FfiRouteHistoryPage;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        events: FfiConverterSequenceTypeFfiRouteHistoryEvent.readFromCursor(c),
+        nextBefore: FfiConverterOptionalFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterSequenceTypeFfiRouteHistoryEvent.writeIntoCursor(
+        value.events,
+        c,
+      );
+      FfiConverterOptionalFloat64.writeIntoCursor(value.nextBefore, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterSequenceTypeFfiRouteHistoryEvent.allocationSize(
+          value.events,
+        ) + FfiConverterOptionalFloat64.allocationSize(value.nextBefore)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * A single performance point for route comparison.
  */
 export type FfiRoutePerformance = {
@@ -63620,6 +66202,7 @@ export type FfiRoutePerformance = {
    * its sport and direction: first only for a strict record, a tie for first
    * showing second. `None` for an attempt that is not counted (partial,
    * untimed, outside the band) and for one with no other outing to place against.
+   * Unit: index.
    */
   rank?: number;
   /**
@@ -65499,6 +68082,62 @@ const FfiConverterTypeFfiRoutesStatusData = (() => {
 })();
 
 /**
+ * Where a page of a job's runs starts: the oldest run the page before
+ * listed.
+ */
+export type FfiRunCursor = {
+  /**
+   * When that run finished.
+   * Unit: epoch_millisecond.
+   */
+  finishedAt: WholeNumber;
+  /**
+   * Its id in the history.
+   */
+  id: WholeNumber;
+};
+
+/**
+ * Generated factory for {@link FfiRunCursor} record objects.
+ */
+export const FfiRunCursor = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiRunCursor, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiRunCursor>,
+  });
+})();
+
+const FfiConverterTypeFfiRunCursor = (() => {
+  type TypeName = FfiRunCursor;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        finishedAt: FfiConverterTypeWholeNumber.readFromCursor(c),
+        id: FfiConverterTypeWholeNumber.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterTypeWholeNumber.writeIntoCursor(value.finishedAt, c);
+      FfiConverterTypeWholeNumber.writeIntoCursor(value.id, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterTypeWholeNumber.allocationSize(value.finishedAt) +
+        FfiConverterTypeWholeNumber.allocationSize(value.id)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * Where a run stands.
  *
  * The wire carries the variant's position, so the order here is the
@@ -67038,6 +69677,10 @@ export type FfiSectionRetirement = {
    * Display name of `into`, when it has one
    */
   intoName?: string;
+  /**
+   * The version a restore rolls it back to, `None` when no state can recreate it
+   */
+  restorableVersion?: WholeNumber;
 };
 
 /**
@@ -67067,6 +69710,8 @@ const FfiConverterTypeFfiSectionRetirement = (() => {
         at: FfiConverterString.readFromCursor(c),
         into: FfiConverterOptionalString.readFromCursor(c),
         intoName: FfiConverterOptionalString.readFromCursor(c),
+        restorableVersion:
+          FfiConverterOptionalTypeWholeNumber.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -67074,13 +69719,20 @@ const FfiConverterTypeFfiSectionRetirement = (() => {
       FfiConverterString.writeIntoCursor(value.at, c);
       FfiConverterOptionalString.writeIntoCursor(value.into, c);
       FfiConverterOptionalString.writeIntoCursor(value.intoName, c);
+      FfiConverterOptionalTypeWholeNumber.writeIntoCursor(
+        value.restorableVersion,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.kind) +
         FfiConverterString.allocationSize(value.at) +
         FfiConverterOptionalString.allocationSize(value.into) +
-        FfiConverterOptionalString.allocationSize(value.intoName)
+        FfiConverterOptionalString.allocationSize(value.intoName) +
+        FfiConverterOptionalTypeWholeNumber.allocationSize(
+          value.restorableVersion,
+        )
       );
     }
   }
@@ -69621,7 +72273,8 @@ export type FfiWellnessSummary = {
   hrv?: number;
   hrvTrend?: string;
   /**
-   * The day `hrv` was read from. Unit: epoch_second.
+   * The day `hrv` was read from.
+   * Unit: epoch_second.
    */
   hrvDate?: number;
   /**
@@ -69635,7 +72288,8 @@ export type FfiWellnessSummary = {
   rhr?: number;
   rhrTrend?: string;
   /**
-   * The day `rhr` was read from. Unit: epoch_second.
+   * The day `rhr` was read from.
+   * Unit: epoch_second.
    */
   rhrDate?: number;
   /**
@@ -69644,7 +72298,8 @@ export type FfiWellnessSummary = {
   weight?: number;
   weightTrend?: string;
   /**
-   * The day `weight` was read from. Unit: epoch_second.
+   * The day `weight` was read from.
+   * Unit: epoch_second.
    */
   weightDate?: number;
   /**
@@ -70133,11 +72788,11 @@ export type FfiStartupData = {
    */
   feedCardBlocks: Array<FfiLayoutBlock>;
   /**
-   * Whether a best effort is new since the athlete last opened Best efforts,
+   * The period, in days, Best efforts should open on to show what is new,
    * the same fact the Fitness read carries, so the summary card's trophy
-   * shines without a second call.
+   * shines without a second call. Absent when nothing is new.
    */
-  hasNewBestEfforts: boolean;
+  newBestEffortsDays?: number;
 };
 
 /**
@@ -70170,7 +72825,7 @@ const FfiConverterTypeFfiStartupData = (() => {
         remoteSearch: FfiConverterBool.readFromCursor(c),
         feedCardBlocks:
           FfiConverterSequenceTypeFfiLayoutBlock.readFromCursor(c),
-        hasNewBestEfforts: FfiConverterBool.readFromCursor(c),
+        newBestEffortsDays: FfiConverterOptionalUInt32.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -70188,7 +72843,7 @@ const FfiConverterTypeFfiStartupData = (() => {
         value.feedCardBlocks,
         c,
       );
-      FfiConverterBool.writeIntoCursor(value.hasNewBestEfforts, c);
+      FfiConverterOptionalUInt32.writeIntoCursor(value.newBestEffortsDays, c);
     }
     allocationSize(value: TypeName): number {
       return (
@@ -70203,7 +72858,7 @@ const FfiConverterTypeFfiStartupData = (() => {
         FfiConverterSequenceTypeFfiLayoutBlock.allocationSize(
           value.feedCardBlocks,
         ) +
-        FfiConverterBool.allocationSize(value.hasNewBestEfforts)
+        FfiConverterOptionalUInt32.allocationSize(value.newBestEffortsDays)
       );
     }
   }
@@ -71865,6 +74520,12 @@ export type FfiWatchLinkFacts = {
    */
   connectedAt?: WholeNumber;
   /**
+   * The phone's clock now, which ends the wait for the field's answer to a new
+   * connect. `None` never waits.
+   * Unit: epoch_second.
+   */
+  now?: WholeNumber;
+  /**
    * Whether the grant that finds nearby devices is held.
    */
   nearbyGranted?: boolean;
@@ -71904,6 +74565,7 @@ const FfiConverterTypeFfiWatchLinkFacts = (() => {
         liftFieldInstalled: FfiConverterOptionalBoolean.readFromCursor(c),
         deliveredAt: FfiConverterOptionalTypeWholeNumber.readFromCursor(c),
         connectedAt: FfiConverterOptionalTypeWholeNumber.readFromCursor(c),
+        now: FfiConverterOptionalTypeWholeNumber.readFromCursor(c),
         nearbyGranted: FfiConverterOptionalBoolean.readFromCursor(c),
         heldLocked: FfiConverterOptionalBoolean.readFromCursor(c),
       };
@@ -71918,6 +74580,7 @@ const FfiConverterTypeFfiWatchLinkFacts = (() => {
       FfiConverterOptionalBoolean.writeIntoCursor(value.liftFieldInstalled, c);
       FfiConverterOptionalTypeWholeNumber.writeIntoCursor(value.deliveredAt, c);
       FfiConverterOptionalTypeWholeNumber.writeIntoCursor(value.connectedAt, c);
+      FfiConverterOptionalTypeWholeNumber.writeIntoCursor(value.now, c);
       FfiConverterOptionalBoolean.writeIntoCursor(value.nearbyGranted, c);
       FfiConverterOptionalBoolean.writeIntoCursor(value.heldLocked, c);
     }
@@ -71931,8 +74594,63 @@ const FfiConverterTypeFfiWatchLinkFacts = (() => {
         FfiConverterOptionalBoolean.allocationSize(value.liftFieldInstalled) +
         FfiConverterOptionalTypeWholeNumber.allocationSize(value.deliveredAt) +
         FfiConverterOptionalTypeWholeNumber.allocationSize(value.connectedAt) +
+        FfiConverterOptionalTypeWholeNumber.allocationSize(value.now) +
         FfiConverterOptionalBoolean.allocationSize(value.nearbyGranted) +
         FfiConverterOptionalBoolean.allocationSize(value.heldLocked)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * Where a watch's sections stand: how many it should hold, how many it confirmed at their
+ * revision, and how many were sent and not confirmed.
+ */
+export type FfiWatchSectionCounts = {
+  wanted: number;
+  confirmed: number;
+  unconfirmed: number;
+};
+
+/**
+ * Generated factory for {@link FfiWatchSectionCounts} record objects.
+ */
+export const FfiWatchSectionCounts = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<
+      FfiWatchSectionCounts,
+      ReturnType<typeof defaults>
+    >(defaults);
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiWatchSectionCounts>,
+  });
+})();
+
+const FfiConverterTypeFfiWatchSectionCounts = (() => {
+  type TypeName = FfiWatchSectionCounts;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        wanted: FfiConverterUInt32.readFromCursor(c),
+        confirmed: FfiConverterUInt32.readFromCursor(c),
+        unconfirmed: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterUInt32.writeIntoCursor(value.wanted, c);
+      FfiConverterUInt32.writeIntoCursor(value.confirmed, c);
+      FfiConverterUInt32.writeIntoCursor(value.unconfirmed, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterUInt32.allocationSize(value.wanted) +
+        FfiConverterUInt32.allocationSize(value.confirmed) +
+        FfiConverterUInt32.allocationSize(value.unconfirmed)
       );
     }
   }
@@ -72184,6 +74902,64 @@ const FfiConverterTypeFfiWatchStatus = (() => {
 })();
 
 /**
+ * An activity as a week entry names it.
+ */
+export type FfiWeekPlanActivity = {
+  /**
+   * The id the library keys the activity by.
+   */
+  id: string;
+  name: string;
+  /**
+   * Unit: second.
+   */
+  movingTime: number;
+};
+
+/**
+ * Generated factory for {@link FfiWeekPlanActivity} record objects.
+ */
+export const FfiWeekPlanActivity = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiWeekPlanActivity, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiWeekPlanActivity>,
+  });
+})();
+
+const FfiConverterTypeFfiWeekPlanActivity = (() => {
+  type TypeName = FfiWeekPlanActivity;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        id: FfiConverterString.readFromCursor(c),
+        name: FfiConverterString.readFromCursor(c),
+        movingTime: FfiConverterFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.id, c);
+      FfiConverterString.writeIntoCursor(value.name, c);
+      FfiConverterFloat64.writeIntoCursor(value.movingTime, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.id) +
+        FfiConverterString.allocationSize(value.name) +
+        FfiConverterFloat64.allocationSize(value.movingTime)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What a write did: the lines it touched as they stood before, and as they
  * stand after. A line added has no before, a line removed no after.
  */
@@ -72233,6 +75009,174 @@ const FfiConverterTypeFfiWeekPlanChange = (() => {
 })();
 
 /**
+ * One planned entry of a week: the source's workout or race, or the athlete's
+ * line, with the activity that answered it.
+ */
+export type FfiWeekPlanEntry = {
+  /**
+   * The source's event id as text, or the line's id.
+   */
+  key: string;
+  owner: FfiPlanOwner;
+  /**
+   * Whether the athlete can change it here: only their own lines.
+   */
+  editable: boolean;
+  sport: string;
+  /**
+   * What the entry is called: the event's name, or the line's text or saved
+   * workout's name.
+   */
+  name: string;
+  /**
+   * The athlete's line in full, `None` for a source's event.
+   */
+  line?: FfiWeekPlanLine;
+  /**
+   * The activity that answered the entry, `None` when none did.
+   */
+  activity?: FfiWeekPlanActivity;
+  /**
+   * Unit: second.
+   */
+  plannedMovingTime?: number;
+  /**
+   * Unit: metre.
+   */
+  plannedDistance?: number;
+};
+
+/**
+ * Generated factory for {@link FfiWeekPlanEntry} record objects.
+ */
+export const FfiWeekPlanEntry = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiWeekPlanEntry, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiWeekPlanEntry>,
+  });
+})();
+
+const FfiConverterTypeFfiWeekPlanEntry = (() => {
+  type TypeName = FfiWeekPlanEntry;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        key: FfiConverterString.readFromCursor(c),
+        owner: FfiConverterTypeFfiPlanOwner.readFromCursor(c),
+        editable: FfiConverterBool.readFromCursor(c),
+        sport: FfiConverterString.readFromCursor(c),
+        name: FfiConverterString.readFromCursor(c),
+        line: FfiConverterOptionalTypeFfiWeekPlanLine.readFromCursor(c),
+        activity: FfiConverterOptionalTypeFfiWeekPlanActivity.readFromCursor(c),
+        plannedMovingTime: FfiConverterOptionalFloat64.readFromCursor(c),
+        plannedDistance: FfiConverterOptionalFloat64.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.key, c);
+      FfiConverterTypeFfiPlanOwner.writeIntoCursor(value.owner, c);
+      FfiConverterBool.writeIntoCursor(value.editable, c);
+      FfiConverterString.writeIntoCursor(value.sport, c);
+      FfiConverterString.writeIntoCursor(value.name, c);
+      FfiConverterOptionalTypeFfiWeekPlanLine.writeIntoCursor(value.line, c);
+      FfiConverterOptionalTypeFfiWeekPlanActivity.writeIntoCursor(
+        value.activity,
+        c,
+      );
+      FfiConverterOptionalFloat64.writeIntoCursor(value.plannedMovingTime, c);
+      FfiConverterOptionalFloat64.writeIntoCursor(value.plannedDistance, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.key) +
+        FfiConverterTypeFfiPlanOwner.allocationSize(value.owner) +
+        FfiConverterBool.allocationSize(value.editable) +
+        FfiConverterString.allocationSize(value.sport) +
+        FfiConverterString.allocationSize(value.name) +
+        FfiConverterOptionalTypeFfiWeekPlanLine.allocationSize(value.line) +
+        FfiConverterOptionalTypeFfiWeekPlanActivity.allocationSize(
+          value.activity,
+        ) +
+        FfiConverterOptionalFloat64.allocationSize(value.plannedMovingTime) +
+        FfiConverterOptionalFloat64.allocationSize(value.plannedDistance)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * A week a fill can copy from, with what it holds.
+ */
+export type FfiWeekPlanFillWeek = {
+  /**
+   * The Monday of the week.
+   * Unit: iso_date.
+   */
+  week: string;
+  /**
+   * Lines on the week's list.
+   * Unit: count.
+   */
+  planned: number;
+  /**
+   * Activities done in the week.
+   * Unit: count.
+   */
+  done: number;
+};
+
+/**
+ * Generated factory for {@link FfiWeekPlanFillWeek} record objects.
+ */
+export const FfiWeekPlanFillWeek = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiWeekPlanFillWeek, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiWeekPlanFillWeek>,
+  });
+})();
+
+const FfiConverterTypeFfiWeekPlanFillWeek = (() => {
+  type TypeName = FfiWeekPlanFillWeek;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        week: FfiConverterString.readFromCursor(c),
+        planned: FfiConverterUInt32.readFromCursor(c),
+        done: FfiConverterUInt32.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.week, c);
+      FfiConverterUInt32.writeIntoCursor(value.planned, c);
+      FfiConverterUInt32.writeIntoCursor(value.done, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.week) +
+        FfiConverterUInt32.allocationSize(value.planned) +
+        FfiConverterUInt32.allocationSize(value.done)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
  * What filling a week from another would add. Nothing is written.
  */
 export type FfiWeekPlanFill = {
@@ -72247,7 +75191,7 @@ export type FfiWeekPlanFill = {
    */
   fromEnd: string;
   /**
-   * Whether the lines are that week's activities, because it held no list.
+   * Whether the lines are that week's activities.
    */
   fromActivities: boolean;
   /**
@@ -72255,6 +75199,11 @@ export type FfiWeekPlanFill = {
    * already on its list.
    */
   lines: Array<FfiWeekPlanDraft>;
+  /**
+   * The weeks a fill can copy from, newest first, each with what it holds,
+   * so a choice of week is offered beside the lines.
+   */
+  weeks: Array<FfiWeekPlanFillWeek>;
 };
 
 /**
@@ -72283,6 +75232,7 @@ const FfiConverterTypeFfiWeekPlanFill = (() => {
         fromEnd: FfiConverterString.readFromCursor(c),
         fromActivities: FfiConverterBool.readFromCursor(c),
         lines: FfiConverterSequenceTypeFfiWeekPlanDraft.readFromCursor(c),
+        weeks: FfiConverterSequenceTypeFfiWeekPlanFillWeek.readFromCursor(c),
       };
     }
     writeIntoCursor(value: TypeName, c: Cursor): void {
@@ -72290,13 +75240,141 @@ const FfiConverterTypeFfiWeekPlanFill = (() => {
       FfiConverterString.writeIntoCursor(value.fromEnd, c);
       FfiConverterBool.writeIntoCursor(value.fromActivities, c);
       FfiConverterSequenceTypeFfiWeekPlanDraft.writeIntoCursor(value.lines, c);
+      FfiConverterSequenceTypeFfiWeekPlanFillWeek.writeIntoCursor(
+        value.weeks,
+        c,
+      );
     }
     allocationSize(value: TypeName): number {
       return (
         FfiConverterString.allocationSize(value.fromWeek) +
         FfiConverterString.allocationSize(value.fromEnd) +
         FfiConverterBool.allocationSize(value.fromActivities) +
-        FfiConverterSequenceTypeFfiWeekPlanDraft.allocationSize(value.lines)
+        FfiConverterSequenceTypeFfiWeekPlanDraft.allocationSize(value.lines) +
+        FfiConverterSequenceTypeFfiWeekPlanFillWeek.allocationSize(value.weeks)
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * One day of a week, or the lines on no day.
+ */
+export type FfiWeekPlanSlot = {
+  /**
+   * `None` for the athlete's lines on any day of the week.
+   * Unit: iso_date.
+   */
+  day?: string;
+  /**
+   * The source's entries, then the athlete's lines.
+   */
+  entries: Array<FfiWeekPlanEntry>;
+  /**
+   * The day's activities no entry of the week answers.
+   */
+  otherActivities: Array<FfiWeekPlanActivity>;
+};
+
+/**
+ * Generated factory for {@link FfiWeekPlanSlot} record objects.
+ */
+export const FfiWeekPlanSlot = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiWeekPlanSlot, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiWeekPlanSlot>,
+  });
+})();
+
+const FfiConverterTypeFfiWeekPlanSlot = (() => {
+  type TypeName = FfiWeekPlanSlot;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        day: FfiConverterOptionalString.readFromCursor(c),
+        entries: FfiConverterSequenceTypeFfiWeekPlanEntry.readFromCursor(c),
+        otherActivities:
+          FfiConverterSequenceTypeFfiWeekPlanActivity.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterOptionalString.writeIntoCursor(value.day, c);
+      FfiConverterSequenceTypeFfiWeekPlanEntry.writeIntoCursor(
+        value.entries,
+        c,
+      );
+      FfiConverterSequenceTypeFfiWeekPlanActivity.writeIntoCursor(
+        value.otherActivities,
+        c,
+      );
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterOptionalString.allocationSize(value.day) +
+        FfiConverterSequenceTypeFfiWeekPlanEntry.allocationSize(value.entries) +
+        FfiConverterSequenceTypeFfiWeekPlanActivity.allocationSize(
+          value.otherActivities,
+        )
+      );
+    }
+  }
+  return new FFIConverter();
+})();
+
+/**
+ * A week as the Plan card draws it: Any day, then Monday to Sunday.
+ */
+export type FfiWeekPlanScreen = {
+  /**
+   * The Monday of the week.
+   * Unit: iso_date.
+   */
+  week: string;
+  slots: Array<FfiWeekPlanSlot>;
+};
+
+/**
+ * Generated factory for {@link FfiWeekPlanScreen} record objects.
+ */
+export const FfiWeekPlanScreen = (() => {
+  const defaults = () => ({});
+  const create = (() => {
+    return uniffiCreateRecord<FfiWeekPlanScreen, ReturnType<typeof defaults>>(
+      defaults,
+    );
+  })();
+  return Object.freeze({
+    create,
+    new: create,
+    defaults: () => Object.freeze(defaults()) as Partial<FfiWeekPlanScreen>,
+  });
+})();
+
+const FfiConverterTypeFfiWeekPlanScreen = (() => {
+  type TypeName = FfiWeekPlanScreen;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      return {
+        week: FfiConverterString.readFromCursor(c),
+        slots: FfiConverterSequenceTypeFfiWeekPlanSlot.readFromCursor(c),
+      };
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      FfiConverterString.writeIntoCursor(value.week, c);
+      FfiConverterSequenceTypeFfiWeekPlanSlot.writeIntoCursor(value.slots, c);
+    }
+    allocationSize(value: TypeName): number {
+      return (
+        FfiConverterString.allocationSize(value.week) +
+        FfiConverterSequenceTypeFfiWeekPlanSlot.allocationSize(value.slots)
       );
     }
   }
@@ -74661,6 +77739,11 @@ export type PersistentEngineStats = {
    * Activities in the library, with or without GPS: what the athlete holds.
    */
   libraryCount: number;
+  /**
+   * Any row of a table that holds the athlete's own work, a plan line or a saved
+   * workout as much as an activity. The library is not empty when this is set.
+   */
+  holdsAthleteData: boolean;
   signatureCacheSize: number;
   groupCount: number;
   sectionCount: number;
@@ -74718,6 +77801,7 @@ const FfiConverterTypePersistentEngineStats = (() => {
       return {
         activityCount: FfiConverterUInt32.readFromCursor(c),
         libraryCount: FfiConverterUInt32.readFromCursor(c),
+        holdsAthleteData: FfiConverterBool.readFromCursor(c),
         signatureCacheSize: FfiConverterUInt32.readFromCursor(c),
         groupCount: FfiConverterUInt32.readFromCursor(c),
         sectionCount: FfiConverterUInt32.readFromCursor(c),
@@ -74734,6 +77818,7 @@ const FfiConverterTypePersistentEngineStats = (() => {
     writeIntoCursor(value: TypeName, c: Cursor): void {
       FfiConverterUInt32.writeIntoCursor(value.activityCount, c);
       FfiConverterUInt32.writeIntoCursor(value.libraryCount, c);
+      FfiConverterBool.writeIntoCursor(value.holdsAthleteData, c);
       FfiConverterUInt32.writeIntoCursor(value.signatureCacheSize, c);
       FfiConverterUInt32.writeIntoCursor(value.groupCount, c);
       FfiConverterUInt32.writeIntoCursor(value.sectionCount, c);
@@ -74750,6 +77835,7 @@ const FfiConverterTypePersistentEngineStats = (() => {
       return (
         FfiConverterUInt32.allocationSize(value.activityCount) +
         FfiConverterUInt32.allocationSize(value.libraryCount) +
+        FfiConverterBool.allocationSize(value.holdsAthleteData) +
         FfiConverterUInt32.allocationSize(value.signatureCacheSize) +
         FfiConverterUInt32.allocationSize(value.groupCount) +
         FfiConverterUInt32.allocationSize(value.sectionCount) +
@@ -75086,6 +78172,457 @@ const FfiConverterTypeEngineLogLevel = (() => {
     }
     allocationSize(value: TypeName): number {
       return 4;
+    }
+  }
+  return new FFIConverter();
+})();
+
+// Enum: FfiActivityRead
+export enum FfiActivityRead_Tags {
+  Held = "Held",
+  Removed = "Removed",
+  DetailsLost = "DetailsLost",
+  NotHeld = "NotHeld",
+}
+/**
+ * What the detail screen finds under an activity id.
+ */
+export const FfiActivityRead = (() => {
+  type Held__interface = {
+    tag: FfiActivityRead_Tags.Held;
+    inner: Readonly<{ record: FfiActivityRecord }>;
+  };
+  /**
+   * The activity is held, and this is its record.
+   */
+  class Held_ extends UniffiEnum implements Held__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiActivityRead";
+    readonly tag = FfiActivityRead_Tags.Held;
+    readonly inner: Readonly<{ record: FfiActivityRecord }>;
+    constructor(inner: { record: FfiActivityRecord }) {
+      super("FfiActivityRead", "Held");
+
+      this.inner = Object.freeze(inner);
+    }
+    static new(inner: { record: FfiActivityRecord }): Held_ {
+      return new Held_(inner);
+    }
+
+    static instanceOf(obj: any): obj is Held_ {
+      return obj.tag === FfiActivityRead_Tags.Held;
+    }
+  }
+
+  type Removed__interface = {
+    tag: FfiActivityRead_Tags.Removed;
+    inner: Readonly<{ gone: FfiActivityGone }>;
+  };
+  /**
+   * The library removed it, so no download will bring it back.
+   */
+  class Removed_ extends UniffiEnum implements Removed__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiActivityRead";
+    readonly tag = FfiActivityRead_Tags.Removed;
+    readonly inner: Readonly<{ gone: FfiActivityGone }>;
+    constructor(inner: { gone: FfiActivityGone }) {
+      super("FfiActivityRead", "Removed");
+
+      this.inner = Object.freeze(inner);
+    }
+    static new(inner: { gone: FfiActivityGone }): Removed_ {
+      return new Removed_(inner);
+    }
+
+    static instanceOf(obj: any): obj is Removed_ {
+      return obj.tag === FfiActivityRead_Tags.Removed;
+    }
+  }
+
+  type DetailsLost__interface = {
+    tag: FfiActivityRead_Tags.DetailsLost;
+    inner: Readonly<{ gone: FfiActivityGone }>;
+  };
+  /**
+   * Its stored details failed their check and no copy is left to repair
+   * them from.
+   */
+  class DetailsLost_ extends UniffiEnum implements DetailsLost__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiActivityRead";
+    readonly tag = FfiActivityRead_Tags.DetailsLost;
+    readonly inner: Readonly<{ gone: FfiActivityGone }>;
+    constructor(inner: { gone: FfiActivityGone }) {
+      super("FfiActivityRead", "DetailsLost");
+
+      this.inner = Object.freeze(inner);
+    }
+    static new(inner: { gone: FfiActivityGone }): DetailsLost_ {
+      return new DetailsLost_(inner);
+    }
+
+    static instanceOf(obj: any): obj is DetailsLost_ {
+      return obj.tag === FfiActivityRead_Tags.DetailsLost;
+    }
+  }
+
+  type NotHeld__interface = {
+    tag: FfiActivityRead_Tags.NotHeld;
+  };
+  /**
+   * Nothing is stored, or a repair is still owed: a download may fill it.
+   */
+  class NotHeld_ extends UniffiEnum implements NotHeld__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiActivityRead";
+    readonly tag = FfiActivityRead_Tags.NotHeld;
+    constructor() {
+      super("FfiActivityRead", "NotHeld");
+    }
+
+    static new(): NotHeld_ {
+      return new NotHeld_();
+    }
+
+    static instanceOf(obj: any): obj is NotHeld_ {
+      return obj.tag === FfiActivityRead_Tags.NotHeld;
+    }
+  }
+
+  function instanceOf(obj: any): obj is FfiActivityRead {
+    return obj[uniffiTypeNameSymbol] === "FfiActivityRead";
+  }
+
+  return Object.freeze({
+    instanceOf,
+    Held: Held_,
+    Removed: Removed_,
+    DetailsLost: DetailsLost_,
+    NotHeld: NotHeld_,
+  });
+})();
+/**
+ * What the detail screen finds under an activity id.
+ */
+export type FfiActivityRead = InstanceType<
+  (typeof FfiActivityRead)["Held" | "Removed" | "DetailsLost" | "NotHeld"]
+>;
+
+// FfiConverter for enum FfiActivityRead
+const FfiConverterTypeFfiActivityRead = (() => {
+  type TypeName = FfiActivityRead;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return new FfiActivityRead.Held({
+            record: FfiConverterTypeFfiActivityRecord.readFromCursor(c),
+          });
+        case 2:
+          return new FfiActivityRead.Removed({
+            gone: FfiConverterTypeFfiActivityGone.readFromCursor(c),
+          });
+        case 3:
+          return new FfiActivityRead.DetailsLost({
+            gone: FfiConverterTypeFfiActivityGone.readFromCursor(c),
+          });
+        case 4:
+          return new FfiActivityRead.NotHeld();
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value.tag) {
+        case FfiActivityRead_Tags.Held: {
+          c.writeI32(1);
+          const inner = value.inner;
+          FfiConverterTypeFfiActivityRecord.writeIntoCursor(inner.record, c);
+          return;
+        }
+        case FfiActivityRead_Tags.Removed: {
+          c.writeI32(2);
+          const inner = value.inner;
+          FfiConverterTypeFfiActivityGone.writeIntoCursor(inner.gone, c);
+          return;
+        }
+        case FfiActivityRead_Tags.DetailsLost: {
+          c.writeI32(3);
+          const inner = value.inner;
+          FfiConverterTypeFfiActivityGone.writeIntoCursor(inner.gone, c);
+          return;
+        }
+        case FfiActivityRead_Tags.NotHeld: {
+          c.writeI32(4);
+          return;
+        }
+        default:
+          // Throwing from here means that FfiActivityRead_Tags hasn't matched an ordinal.
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    allocationSize(value: TypeName): number {
+      switch (value.tag) {
+        case FfiActivityRead_Tags.Held: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterTypeFfiActivityRecord.allocationSize(
+            inner.record,
+          );
+          return size;
+        }
+        case FfiActivityRead_Tags.Removed: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterTypeFfiActivityGone.allocationSize(inner.gone);
+          return size;
+        }
+        case FfiActivityRead_Tags.DetailsLost: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterTypeFfiActivityGone.allocationSize(inner.gone);
+          return size;
+        }
+        case FfiActivityRead_Tags.NotHeld: {
+          return 4;
+        }
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+  }
+  return new FFIConverter();
+})();
+
+// Enum: FfiDestinationStep
+export enum FfiDestinationStep_Tags {
+  Started = "Started",
+  Sent = "Sent",
+  Failed = "Failed",
+  Cleared = "Cleared",
+}
+/**
+ * One step of an upload to a destination.
+ */
+export const FfiDestinationStep = (() => {
+  type Started__interface = {
+    tag: FfiDestinationStep_Tags.Started;
+  };
+  /**
+   * The upload to the destination begins.
+   */
+  class Started_ extends UniffiEnum implements Started__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiDestinationStep";
+    readonly tag = FfiDestinationStep_Tags.Started;
+    constructor() {
+      super("FfiDestinationStep", "Started");
+    }
+
+    static new(): Started_ {
+      return new Started_();
+    }
+
+    static instanceOf(obj: any): obj is Started_ {
+      return obj.tag === FfiDestinationStep_Tags.Started;
+    }
+  }
+
+  type Sent__interface = {
+    tag: FfiDestinationStep_Tags.Sent;
+  };
+  /**
+   * The destination took what it was sent, so its failure is forgotten.
+   */
+  class Sent_ extends UniffiEnum implements Sent__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiDestinationStep";
+    readonly tag = FfiDestinationStep_Tags.Sent;
+    constructor() {
+      super("FfiDestinationStep", "Sent");
+    }
+
+    static new(): Sent_ {
+      return new Sent_();
+    }
+
+    static instanceOf(obj: any): obj is Sent_ {
+      return obj.tag === FfiDestinationStep_Tags.Sent;
+    }
+  }
+
+  type Failed__interface = {
+    tag: FfiDestinationStep_Tags.Failed;
+    inner: Readonly<{ kind?: FfiBackupFailureKind; status?: number }>;
+  };
+  /**
+   * The destination did not take it. With no kind the upload ended on an
+   * error no kind names, and the failure on record is left as it was.
+   */
+  class Failed_ extends UniffiEnum implements Failed__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiDestinationStep";
+    readonly tag = FfiDestinationStep_Tags.Failed;
+    readonly inner: Readonly<{ kind?: FfiBackupFailureKind; status?: number }>;
+    constructor(inner: { kind?: FfiBackupFailureKind; status?: number }) {
+      super("FfiDestinationStep", "Failed");
+
+      this.inner = Object.freeze(inner);
+    }
+    static new(inner: {
+      kind?: FfiBackupFailureKind;
+      status?: number;
+    }): Failed_ {
+      return new Failed_(inner);
+    }
+
+    static instanceOf(obj: any): obj is Failed_ {
+      return obj.tag === FfiDestinationStep_Tags.Failed;
+    }
+  }
+
+  type Cleared__interface = {
+    tag: FfiDestinationStep_Tags.Cleared;
+  };
+  /**
+   * The failure is forgotten with nothing sent: the athlete signed in again.
+   */
+  class Cleared_ extends UniffiEnum implements Cleared__interface {
+    /**
+     * @private
+     * This field is private and should not be used, use `tag` instead.
+     */
+    readonly [uniffiTypeNameSymbol] = "FfiDestinationStep";
+    readonly tag = FfiDestinationStep_Tags.Cleared;
+    constructor() {
+      super("FfiDestinationStep", "Cleared");
+    }
+
+    static new(): Cleared_ {
+      return new Cleared_();
+    }
+
+    static instanceOf(obj: any): obj is Cleared_ {
+      return obj.tag === FfiDestinationStep_Tags.Cleared;
+    }
+  }
+
+  function instanceOf(obj: any): obj is FfiDestinationStep {
+    return obj[uniffiTypeNameSymbol] === "FfiDestinationStep";
+  }
+
+  return Object.freeze({
+    instanceOf,
+    Started: Started_,
+    Sent: Sent_,
+    Failed: Failed_,
+    Cleared: Cleared_,
+  });
+})();
+/**
+ * One step of an upload to a destination.
+ */
+export type FfiDestinationStep = InstanceType<
+  (typeof FfiDestinationStep)["Started" | "Sent" | "Failed" | "Cleared"]
+>;
+
+// FfiConverter for enum FfiDestinationStep
+const FfiConverterTypeFfiDestinationStep = (() => {
+  type TypeName = FfiDestinationStep;
+  class FFIConverter extends AbstractFfiConverterByteArray<TypeName> {
+    readFromCursor(c: Cursor): TypeName {
+      switch (c.readI32()) {
+        case 1:
+          return new FfiDestinationStep.Started();
+        case 2:
+          return new FfiDestinationStep.Sent();
+        case 3:
+          return new FfiDestinationStep.Failed({
+            kind: FfiConverterOptionalTypeFfiBackupFailureKind.readFromCursor(
+              c,
+            ),
+            status: FfiConverterOptionalUInt32.readFromCursor(c),
+          });
+        case 4:
+          return new FfiDestinationStep.Cleared();
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    writeIntoCursor(value: TypeName, c: Cursor): void {
+      switch (value.tag) {
+        case FfiDestinationStep_Tags.Started: {
+          c.writeI32(1);
+          return;
+        }
+        case FfiDestinationStep_Tags.Sent: {
+          c.writeI32(2);
+          return;
+        }
+        case FfiDestinationStep_Tags.Failed: {
+          c.writeI32(3);
+          const inner = value.inner;
+          FfiConverterOptionalTypeFfiBackupFailureKind.writeIntoCursor(
+            inner.kind,
+            c,
+          );
+          FfiConverterOptionalUInt32.writeIntoCursor(inner.status, c);
+          return;
+        }
+        case FfiDestinationStep_Tags.Cleared: {
+          c.writeI32(4);
+          return;
+        }
+        default:
+          // Throwing from here means that FfiDestinationStep_Tags hasn't matched an ordinal.
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
+    }
+    allocationSize(value: TypeName): number {
+      switch (value.tag) {
+        case FfiDestinationStep_Tags.Started: {
+          return 4;
+        }
+        case FfiDestinationStep_Tags.Sent: {
+          return 4;
+        }
+        case FfiDestinationStep_Tags.Failed: {
+          const inner = value.inner;
+          let size = 4;
+          size += FfiConverterOptionalTypeFfiBackupFailureKind.allocationSize(
+            inner.kind,
+          );
+          size += FfiConverterOptionalUInt32.allocationSize(inner.status);
+          return size;
+        }
+        case FfiDestinationStep_Tags.Cleared: {
+          return 4;
+        }
+        default:
+          throw new UniffiInternalError.UnexpectedEnumCase();
+      }
     }
   }
   return new FFIConverter();
@@ -78832,11 +82369,16 @@ export const FfiWeekPlanCommand = (() => {
 
   type Edit__interface = {
     tag: FfiWeekPlanCommand_Tags.Edit;
-    inner: Readonly<{ id: string; draft: FfiWeekPlanDraft }>;
+    inner: Readonly<{
+      id: string;
+      draft: FfiWeekPlanDraft;
+      clear: Array<FfiWeekPlanField>;
+    }>;
   };
   /**
-   * Change a line's text, sport, saved workout, week or day. The activity
-   * recorded from it stays joined.
+   * Change a line's text, sport, saved workout, week or day, any field the
+   * draft sets, and empty the fields `clear` names. The activity recorded
+   * from it stays joined.
    */
   class Edit_ extends UniffiEnum implements Edit__interface {
     /**
@@ -78845,13 +82387,25 @@ export const FfiWeekPlanCommand = (() => {
      */
     readonly [uniffiTypeNameSymbol] = "FfiWeekPlanCommand";
     readonly tag = FfiWeekPlanCommand_Tags.Edit;
-    readonly inner: Readonly<{ id: string; draft: FfiWeekPlanDraft }>;
-    constructor(inner: { id: string; draft: FfiWeekPlanDraft }) {
+    readonly inner: Readonly<{
+      id: string;
+      draft: FfiWeekPlanDraft;
+      clear: Array<FfiWeekPlanField>;
+    }>;
+    constructor(inner: {
+      id: string;
+      draft: FfiWeekPlanDraft;
+      clear: Array<FfiWeekPlanField>;
+    }) {
       super("FfiWeekPlanCommand", "Edit");
 
       this.inner = Object.freeze(inner);
     }
-    static new(inner: { id: string; draft: FfiWeekPlanDraft }): Edit_ {
+    static new(inner: {
+      id: string;
+      draft: FfiWeekPlanDraft;
+      clear: Array<FfiWeekPlanField>;
+    }): Edit_ {
       return new Edit_(inner);
     }
 
@@ -79052,6 +82606,7 @@ const FfiConverterTypeFfiWeekPlanCommand = (() => {
           return new FfiWeekPlanCommand.Edit({
             id: FfiConverterString.readFromCursor(c),
             draft: FfiConverterTypeFfiWeekPlanDraft.readFromCursor(c),
+            clear: FfiConverterSequenceTypeFfiWeekPlanField.readFromCursor(c),
           });
         case 3:
           return new FfiWeekPlanCommand.Remove({
@@ -79094,6 +82649,10 @@ const FfiConverterTypeFfiWeekPlanCommand = (() => {
           const inner = value.inner;
           FfiConverterString.writeIntoCursor(inner.id, c);
           FfiConverterTypeFfiWeekPlanDraft.writeIntoCursor(inner.draft, c);
+          FfiConverterSequenceTypeFfiWeekPlanField.writeIntoCursor(
+            inner.clear,
+            c,
+          );
           return;
         }
         case FfiWeekPlanCommand_Tags.Remove: {
@@ -79154,6 +82713,9 @@ const FfiConverterTypeFfiWeekPlanCommand = (() => {
           let size = 4;
           size += FfiConverterString.allocationSize(inner.id);
           size += FfiConverterTypeFfiWeekPlanDraft.allocationSize(inner.draft);
+          size += FfiConverterSequenceTypeFfiWeekPlanField.allocationSize(
+            inner.clear,
+          );
           return size;
         }
         case FfiWeekPlanCommand_Tags.Remove: {
@@ -80051,6 +83613,15 @@ export interface ActivityManagerLike {
     activityName: string,
   )/*throws*/ : FfiActivityNotification | undefined;
   /**
+   * Where `activity_id` sits: this library's copy and every service or
+   * store that holds it, held it or was sent it, with each one's status,
+   * what it gave and what can be done there. Read on a worker thread.
+   */
+  activityPlaces(
+    activityId: string,
+    asyncOpts_?: { signal: AbortSignal },
+  )/*throws*/ : Promise<FfiActivityPlaces>;
+  /**
    * Store tracks from flat lat/lng pairs, `offsets` naming the pair each
    * activity starts at. `elevations` is empty, or holds one recorded height
    * in metres for each pair, NaN where there is none.
@@ -80086,6 +83657,14 @@ export interface ActivityManagerLike {
   getActivityNames(
     activityIds: Array<string>,
   )/*throws*/ : Array<FfiActivityName>;
+  /**
+   * What the detail screen finds under an activity id: the record, or why
+   * there is none. A removed activity and one whose details are lost beyond
+   * repair are told apart from one not yet downloaded, so the screen does
+   * not wait for a download that cannot come. A read that fails is an
+   * error.
+   */
+  getActivityRead(activityId: string)/*throws*/ : FfiActivityRead;
   /**
    * One stored activity typed as the detail screen reads it, or None when
    * the engine has not got it.
@@ -80453,6 +84032,65 @@ export class ActivityManager
   }
 
   /**
+   * Where `activity_id` sits: this library's copy and every service or
+   * store that holds it, held it or was sent it, with each one's status,
+   * what it gave and what can be done there. Read on a worker thread.
+   */
+  async activityPlaces(
+    activityId: string,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiActivityPlaces> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_activitymanager_activity_places(
+            uniffiTypeActivityManagerObjectFactory.clonePointer(this),
+            FfiConverterString.lower(
+              activityId,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiActivityPlaces.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
    * Store tracks from flat lat/lng pairs, `offsets` naming the pair each
    * activity starts at. `elevations` is empty, or holds one recorded height
    * in metres for each pair, NaN where there is none.
@@ -80572,6 +84210,34 @@ export class ActivityManager
     );
     try {
       return FfiConverterSequenceTypeFfiActivityName.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * What the detail screen finds under an activity id: the record, or why
+   * there is none. A removed activity and one whose details are lost beyond
+   * repair are told apart from one not yet downloaded, so the screen does
+   * not wait for a download that cannot come. A read that fails is an
+   * error.
+   */
+  getActivityRead(activityId: string): FfiActivityRead /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_activitymanager_get_activity_read(
+          uniffiTypeActivityManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(activityId, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiActivityRead.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -84356,21 +88022,32 @@ export interface FitnessManagerLike {
     days: number,
   )/*throws*/ : FfiPowerCurve | undefined;
   /**
-   * The feed's first paint in a single engine lock: the summary card and
-   * the GPS preview tracks. `params.current_end` supplies wall-clock now;
-   * the rest of the insights bundle is fetched by the insights tab
-   * when it opens, not here.
+   * The feed's first paint: the summary card and the GPS preview tracks.
+   * `params.current_end` supplies wall-clock now; the rest of the insights
+   * bundle is fetched by the insights tab when it opens, not here.
+   *
+   * Read on a worker thread, off the engine lock: the feed's first paint is
+   * committed rows and nothing the engine holds in memory, so a sync page
+   * mid-transaction does not hold the first screen, and the JS thread keeps
+   * drawing while it runs.
    */
   getStartupData(
     params: FfiInsightsParams,
     previewActivityIds: Array<string>,
-  )/*throws*/ : FfiStartupData;
+    asyncOpts_?: { signal: AbortSignal },
+  )/*throws*/ : Promise<FfiStartupData>;
   getSummaryCardData(nowWallSeconds: number)/*throws*/ : FfiSummaryCardData;
   /**
    * The athlete's lines for the week holding `week`, any day of it, each on
    * a day of it or on none, in the order they were added.
    */
   getWeekPlan(week: string)/*throws*/ : Array<FfiWeekPlanLine>;
+  /**
+   * One week, any day of it, as the Plan card draws it: Any day, then Monday
+   * to Sunday, each with its workouts and races and the activity that
+   * answered each.
+   */
+  getWeekPlanScreen(week: string)/*throws*/ : FfiWeekPlanScreen;
   /**
    * Stored wellness days over an inclusive date window, oldest first, with
    * whether the window was pulled at all.
@@ -84403,6 +88080,11 @@ export interface FitnessManagerLike {
     text: string,
   )/*throws*/ : Array<FfiWeekPlanStep>;
   /**
+   * Give the demo library a prior Best Efforts visit and judge it, so a
+   * demo visit shows new bests. Call after the demo curves are stored.
+   */
+  seedDemoBestEffortsSeen()/*throws*/ : void;
+  /**
    * Store the widget context, so a push handler with no JavaScript can
    * compose the snapshot the app would. Answers whether anything was
    * written.
@@ -84433,9 +88115,19 @@ export interface FitnessManagerLike {
   upsertWellness(rows: Array<FfiWellnessRow>)/*throws*/ : void;
   /**
    * What filling the week holding `week` from the week holding `from_week`
-   * would add, both any day of their week. Writes nothing.
+   * would add, both any day of their week, from its lines or its
+   * activities as `source` says. Writes nothing.
    */
-  weekPlanFill(week: string, fromWeek: string)/*throws*/ : FfiWeekPlanFill;
+  weekPlanFill(
+    week: string,
+    fromWeek: string,
+    source: FfiWeekPlanSource | undefined,
+  )/*throws*/ : FfiWeekPlanFill;
+  /**
+   * The weeks before the one holding `week` that a fill can copy from,
+   * newest first, each with the lines planned and the activities done.
+   */
+  weekPlanFillWeeks(week: string)/*throws*/ : Array<FfiWeekPlanFillWeek>;
 }
 /**
  * @deprecated Use `FitnessManagerLike` instead.
@@ -84820,39 +88512,71 @@ export class FitnessManager
   }
 
   /**
-   * The feed's first paint in a single engine lock: the summary card and
-   * the GPS preview tracks. `params.current_end` supplies wall-clock now;
-   * the rest of the insights bundle is fetched by the insights tab
-   * when it opens, not here.
+   * The feed's first paint: the summary card and the GPS preview tracks.
+   * `params.current_end` supplies wall-clock now; the rest of the insights
+   * bundle is fetched by the insights tab when it opens, not here.
+   *
+   * Read on a worker thread, off the engine lock: the feed's first paint is
+   * committed rows and nothing the engine holds in memory, so a sync page
+   * mid-transaction does not hold the first screen, and the JS thread keeps
+   * drawing while it runs.
    */
-  getStartupData(
+  async getStartupData(
     params: FfiInsightsParams,
     previewActivityIds: Array<string>,
-  ): FfiStartupData /*throws*/ {
-    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
-      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
-        FfiConverterTypeVeloqError,
-      ),
-      /*caller:*/ (callStatus) => {
-        return nativeModule().ubrn_uniffi_veloqrs_fn_method_fitnessmanager_get_startup_data(
-          uniffiTypeFitnessManagerObjectFactory.clonePointer(this),
-          FfiConverterTypeFfiInsightsParams.lower(
-            params,
-            nativeModule().rustbuffer_alloc,
-          ),
-          FfiConverterSequenceString.lower(
-            previewActivityIds,
-            nativeModule().rustbuffer_alloc,
-          ),
-          callStatus,
-        );
-      },
-      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
-    );
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiStartupData> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
     try {
-      return FfiConverterTypeFfiStartupData.lift(__rb);
-    } finally {
-      nativeModule().rustbuffer_free(__rb);
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_fitnessmanager_get_startup_data(
+            uniffiTypeFitnessManagerObjectFactory.clonePointer(this),
+            FfiConverterTypeFfiInsightsParams.lower(
+              params,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterSequenceString.lower(
+              previewActivityIds,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiStartupData.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
     }
   }
 
@@ -84900,6 +88624,32 @@ export class FitnessManager
     );
     try {
       return FfiConverterSequenceTypeFfiWeekPlanLine.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * One week, any day of it, as the Plan card draws it: Any day, then Monday
+   * to Sunday, each with its workouts and races and the activity that
+   * answered each.
+   */
+  getWeekPlanScreen(week: string): FfiWeekPlanScreen /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_fitnessmanager_get_week_plan_screen(
+          uniffiTypeFitnessManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(week, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiWeekPlanScreen.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -85019,6 +88769,25 @@ export class FitnessManager
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
+  }
+
+  /**
+   * Give the demo library a prior Best Efforts visit and judge it, so a
+   * demo visit shows new bests. Call after the demo curves are stored.
+   */
+  seedDemoBestEffortsSeen(): void /*throws*/ {
+    uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        nativeModule().ubrn_uniffi_veloqrs_fn_method_fitnessmanager_seed_demo_best_efforts_seen(
+          uniffiTypeFitnessManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
   }
 
   /**
@@ -85144,9 +88913,14 @@ export class FitnessManager
 
   /**
    * What filling the week holding `week` from the week holding `from_week`
-   * would add, both any day of their week. Writes nothing.
+   * would add, both any day of their week, from its lines or its
+   * activities as `source` says. Writes nothing.
    */
-  weekPlanFill(week: string, fromWeek: string): FfiWeekPlanFill /*throws*/ {
+  weekPlanFill(
+    week: string,
+    fromWeek: string,
+    source: FfiWeekPlanSource | undefined,
+  ): FfiWeekPlanFill /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
       /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
         FfiConverterTypeVeloqError,
@@ -85156,6 +88930,10 @@ export class FitnessManager
           uniffiTypeFitnessManagerObjectFactory.clonePointer(this),
           FfiConverterString.lower(week, nativeModule().rustbuffer_alloc),
           FfiConverterString.lower(fromWeek, nativeModule().rustbuffer_alloc),
+          FfiConverterOptionalTypeFfiWeekPlanSource.lower(
+            source,
+            nativeModule().rustbuffer_alloc,
+          ),
           callStatus,
         );
       },
@@ -85163,6 +88941,31 @@ export class FitnessManager
     );
     try {
       return FfiConverterTypeFfiWeekPlanFill.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * The weeks before the one holding `week` that a fill can copy from,
+   * newest first, each with the lines planned and the activities done.
+   */
+  weekPlanFillWeeks(week: string): Array<FfiWeekPlanFillWeek> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_fitnessmanager_week_plan_fill_weeks(
+          uniffiTypeFitnessManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(week, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterSequenceTypeFfiWeekPlanFillWeek.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -88787,6 +92590,16 @@ export interface RouteManagerLike {
     highlightActivityId: string | undefined,
   )/*throws*/ : FfiSectionPerformanceData;
   /**
+   * A page of the route's history, newest first, read from the rows before
+   * the line `before` names. The history outlives the route, so a route
+   * that merged away still reads its own.
+   */
+  getHistory(
+    routeId: string,
+    before: number | undefined,
+    limit: number,
+  )/*throws*/ : FfiRouteHistoryPage;
+  /**
    * The routes and sections of `sport`'s family, of the `kinds` asked for, that start near the
    * point, nearest start first, each with its best and latest time, passes, elevation gain and
    * a thinned line. The followed route comes back too, wherever it starts. The line ask caps
@@ -88969,6 +92782,41 @@ export class RouteManager
     );
     try {
       return FfiConverterTypeFfiSectionPerformanceData.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * A page of the route's history, newest first, read from the rows before
+   * the line `before` names. The history outlives the route, so a route
+   * that merged away still reads its own.
+   */
+  getHistory(
+    routeId: string,
+    before: number | undefined,
+    limit: number,
+  ): FfiRouteHistoryPage /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_routemanager_get_history(
+          uniffiTypeRouteManagerObjectFactory.clonePointer(this),
+          FfiConverterString.lower(routeId, nativeModule().rustbuffer_alloc),
+          FfiConverterOptionalFloat64.lower(
+            before,
+            nativeModule().rustbuffer_alloc,
+          ),
+          FfiConverterUInt32.lower(limit, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterTypeFfiRouteHistoryPage.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -89577,6 +93425,40 @@ export interface SectionManagerLike {
   setIsLift(sectionId: string, isLift: boolean)/*throws*/ : void;
   setName(sectionId: string, name: string)/*throws*/ : void;
   unpin(sectionId: string)/*throws*/ : void;
+  /**
+   * The next batch of sections the watch `watch_id` is owed, as the JSON message to send in
+   * sync `sync` at `place`, or none when it holds what it should. With no answer from the
+   * watch the same first batch is owed again. `now` is epoch seconds. `here_lat` and
+   * `here_lng` are the phone's position in degrees, when the athlete already allows it to be
+   * read: the sections of the area it is in go first. One sync passes the same position to
+   * every batch.
+   */
+  watchSectionBatch(
+    watchId: string,
+    sync: number,
+    place: number,
+    now: number,
+    hereLat: number | undefined,
+    hereLng: number | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  )/*throws*/ : Promise<string | undefined>;
+  /**
+   * How many sections the watch `watch_id` should hold, how many it confirmed and how many
+   * were sent and not confirmed. `now` is epoch seconds, and `here_lat` and `here_lng` the
+   * position the sync passed, in degrees.
+   */
+  watchSectionCounts(
+    watchId: string,
+    now: number,
+    hereLat: number | undefined,
+    hereLng: number | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  )/*throws*/ : Promise<FfiWatchSectionCounts>;
+  /**
+   * Record a `held` message from the watch, as it came, and answer how many sections it
+   * named. A message that is not one changes nothing and is refused.
+   */
+  watchSectionHeld(message: string, now: number)/*throws*/ : number;
 }
 /**
  * @deprecated Use `SectionManagerLike` instead.
@@ -90621,6 +94503,172 @@ export class SectionManager
     );
   }
 
+  /**
+   * The next batch of sections the watch `watch_id` is owed, as the JSON message to send in
+   * sync `sync` at `place`, or none when it holds what it should. With no answer from the
+   * watch the same first batch is owed again. `now` is epoch seconds. `here_lat` and
+   * `here_lng` are the phone's position in degrees, when the athlete already allows it to be
+   * read: the sections of the area it is in go first. One sync passes the same position to
+   * every batch.
+   */
+  async watchSectionBatch(
+    watchId: string,
+    sync: number,
+    place: number,
+    now: number,
+    hereLat: number | undefined,
+    hereLng: number | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<string | undefined> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_sectionmanager_watch_section_batch(
+            uniffiTypeSectionManagerObjectFactory.clonePointer(this),
+            FfiConverterString.lower(watchId, nativeModule().rustbuffer_alloc),
+            FfiConverterFloat64.lower(sync, nativeModule().rustbuffer_alloc),
+            FfiConverterUInt32.lower(place, nativeModule().rustbuffer_alloc),
+            FfiConverterFloat64.lower(now, nativeModule().rustbuffer_alloc),
+            FfiConverterOptionalFloat64.lower(
+              hereLat,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterOptionalFloat64.lower(
+              hereLng,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterOptionalString.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * How many sections the watch `watch_id` should hold, how many it confirmed and how many
+   * were sent and not confirmed. `now` is epoch seconds, and `here_lat` and `here_lng` the
+   * position the sync passed, in degrees.
+   */
+  async watchSectionCounts(
+    watchId: string,
+    now: number,
+    hereLat: number | undefined,
+    hereLng: number | undefined,
+    asyncOpts_?: { signal: AbortSignal },
+  ): Promise<FfiWatchSectionCounts> /*throws*/ {
+    const __stack = uniffiIsDebug ? new Error().stack : undefined;
+    try {
+      return await uniffiRustCallAsync(
+        /*rustCaller:*/ uniffiCaller,
+        /*rustFutureFunc:*/ () => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_sectionmanager_watch_section_counts(
+            uniffiTypeSectionManagerObjectFactory.clonePointer(this),
+            FfiConverterString.lower(watchId, nativeModule().rustbuffer_alloc),
+            FfiConverterFloat64.lower(now, nativeModule().rustbuffer_alloc),
+            FfiConverterOptionalFloat64.lower(
+              hereLat,
+              nativeModule().rustbuffer_alloc,
+            ),
+            FfiConverterOptionalFloat64.lower(
+              hereLng,
+              nativeModule().rustbuffer_alloc,
+            ),
+          );
+        },
+        /*pollFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_poll_rust_buffer,
+        /*cancelFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_cancel_rust_buffer,
+        /*completeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_complete_rust_buffer,
+        /*freeFunc:*/ nativeModule()
+          .ubrn_ffi_veloqrs_rust_future_free_rust_buffer,
+        // Async returns always go through the JS-side converter: the
+        // FFI symbol returns the future handle (u64), and the user-level
+        // RustBuffer comes back via the shared `rust_future_complete_*`
+        // export. The bytes the runtime hands back must be deserialized
+        // here using the per-callable return-type converter.
+        // Borrowed view over foreign memory: the call site owns the free,
+        // as on the sync paths. Unconditional, a no-op where buffers are
+        // already JS-owned.
+        /*liftFunc:*/ (__rb) => {
+          try {
+            return FfiConverterTypeFfiWatchSectionCounts.lift(__rb);
+          } finally {
+            nativeModule().rustbuffer_free(__rb);
+          }
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+        /*asyncOpts:*/ asyncOpts_,
+        /*errorHandler:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+      );
+    } catch (__error: any) {
+      if (uniffiIsDebug && __error instanceof Error) {
+        __error.stack = __stack;
+      }
+      throw __error;
+    }
+  }
+
+  /**
+   * Record a `held` message from the watch, as it came, and answer how many sections it
+   * named. A message that is not one changes nothing and is refused.
+   */
+  watchSectionHeld(message: string, now: number): number /*throws*/ {
+    return FfiConverterUInt32.lift(
+      uniffiCaller.rustCallWithError(
+        /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+        /*caller:*/ (callStatus) => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_sectionmanager_watch_section_held(
+            uniffiTypeSectionManagerObjectFactory.clonePointer(this),
+            FfiConverterString.lower(message, nativeModule().rustbuffer_alloc),
+            FfiConverterFloat64.lower(now, nativeModule().rustbuffer_alloc),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
   uniffiDestroy(): void {
     const ptr = (this as any)[destructorGuardSymbol];
     if (ptr !== undefined) {
@@ -91081,6 +95129,18 @@ export interface SettingsManagerLike {
    */
   applyNotificationPreset(preset: Preset)/*throws*/ : NotificationPreferences;
   /**
+   * Record one step of an upload to a backup destination, or to its
+   * objects slot or the phone's own (`device`): started, sent, failed with
+   * its kind, or a failure cleared. Answers whether the upload goes on,
+   * false once the athlete stopped the backup while it was in flight.
+   */
+  backupDestination(id: string, step: FfiDestinationStep)/*throws*/ : boolean;
+  /**
+   * Every backup failure on record, each marked with whether the athlete
+   * is told of it now, in id order.
+   */
+  backupDestinationFailures()/*throws*/ : Array<FfiDestinationFailure>;
+  /**
    * The scopes a backup carries beside the metadata record.
    */
   backupScopes()/*throws*/ : Array<FfiBackupScope>;
@@ -91282,10 +95342,29 @@ export interface SettingsManagerLike {
   )/*throws*/ : Array<FfiFailedActivity>;
   /**
    * One past run of a job, by the id its page lists it under: start,
-   * finish, counts, why it ended, what it left and the errors it left
-   * standing. `None` when the history no longer holds it.
+   * finish, counts, why it ended, what it left, the sections, routes and
+   * activities it touched by name, and what failed. `None` when the history
+   * no longer holds it.
    */
   jobRunData(id: WholeNumber)/*throws*/ : FfiJobRunDetail | undefined;
+  /**
+   * A later page of one group of a past run, after the `offset` rows its
+   * page already shows: fifty at most, empty once the group holds no more.
+   */
+  jobRunRows(
+    id: WholeNumber,
+    role: FfiRunRole,
+    thing: FfiRunThing,
+    offset: number,
+  )/*throws*/ : Array<FfiRunRow>;
+  /**
+   * The job's runs older than `before`, the oldest run its page lists,
+   * newest first, twenty at most.
+   */
+  jobRunsBefore(
+    job: BackgroundJob,
+    before: FfiRunCursor,
+  )/*throws*/ : Array<FfiJobDetailRun>;
   /**
    * Every engine job as one row: what it is doing, what it owes, what it
    * waits on and its last run, with the day's request share and the newest
@@ -91654,6 +95733,58 @@ export class SettingsManager
     );
     try {
       return FfiConverterTypeNotificationPreferences.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * Record one step of an upload to a backup destination, or to its
+   * objects slot or the phone's own (`device`): started, sent, failed with
+   * its kind, or a failure cleared. Answers whether the upload goes on,
+   * false once the athlete stopped the backup while it was in flight.
+   */
+  backupDestination(id: string, step: FfiDestinationStep): boolean /*throws*/ {
+    return FfiConverterBool.lift(
+      uniffiCaller.rustCallWithError(
+        /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+          FfiConverterTypeVeloqError,
+        ),
+        /*caller:*/ (callStatus) => {
+          return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_backup_destination(
+            uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+            FfiConverterString.lower(id, nativeModule().rustbuffer_alloc),
+            FfiConverterTypeFfiDestinationStep.lower(
+              step,
+              nativeModule().rustbuffer_alloc,
+            ),
+            callStatus,
+          );
+        },
+        /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+      ),
+    );
+  }
+
+  /**
+   * Every backup failure on record, each marked with whether the athlete
+   * is told of it now, in id order.
+   */
+  backupDestinationFailures(): Array<FfiDestinationFailure> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_backup_destination_failures(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterSequenceTypeFfiDestinationFailure.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -92466,8 +96597,9 @@ export class SettingsManager
 
   /**
    * One past run of a job, by the id its page lists it under: start,
-   * finish, counts, why it ended, what it left and the errors it left
-   * standing. `None` when the history no longer holds it.
+   * finish, counts, why it ended, what it left, the sections, routes and
+   * activities it touched by name, and what failed. `None` when the history
+   * no longer holds it.
    */
   jobRunData(id: WholeNumber): FfiJobRunDetail | undefined /*throws*/ {
     const __rb: Uint8Array = uniffiCaller.rustCallWithError(
@@ -92488,6 +96620,83 @@ export class SettingsManager
     );
     try {
       return FfiConverterOptionalTypeFfiJobRunDetail.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * A later page of one group of a past run, after the `offset` rows its
+   * page already shows: fifty at most, empty once the group holds no more.
+   */
+  jobRunRows(
+    id: WholeNumber,
+    role: FfiRunRole,
+    thing: FfiRunThing,
+    offset: number,
+  ): Array<FfiRunRow> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_job_run_rows(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          FfiConverterTypeWholeNumber.lower(
+            id,
+            nativeModule().rustbuffer_alloc,
+          ),
+          FfiConverterTypeFfiRunRole.lower(
+            role,
+            nativeModule().rustbuffer_alloc,
+          ),
+          FfiConverterTypeFfiRunThing.lower(
+            thing,
+            nativeModule().rustbuffer_alloc,
+          ),
+          FfiConverterUInt32.lower(offset, nativeModule().rustbuffer_alloc),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterSequenceTypeFfiRunRow.lift(__rb);
+    } finally {
+      nativeModule().rustbuffer_free(__rb);
+    }
+  }
+
+  /**
+   * The job's runs older than `before`, the oldest run its page lists,
+   * newest first, twenty at most.
+   */
+  jobRunsBefore(
+    job: BackgroundJob,
+    before: FfiRunCursor,
+  ): Array<FfiJobDetailRun> /*throws*/ {
+    const __rb: Uint8Array = uniffiCaller.rustCallWithError(
+      /*liftError:*/ FfiConverterTypeVeloqError.lift.bind(
+        FfiConverterTypeVeloqError,
+      ),
+      /*caller:*/ (callStatus) => {
+        return nativeModule().ubrn_uniffi_veloqrs_fn_method_settingsmanager_job_runs_before(
+          uniffiTypeSettingsManagerObjectFactory.clonePointer(this),
+          FfiConverterTypeBackgroundJob.lower(
+            job,
+            nativeModule().rustbuffer_alloc,
+          ),
+          FfiConverterTypeFfiRunCursor.lower(
+            before,
+            nativeModule().rustbuffer_alloc,
+          ),
+          callStatus,
+        );
+      },
+      /*liftString:*/ FfiConverterString.lift.bind(FfiConverterString),
+    );
+    try {
+      return FfiConverterSequenceTypeFfiJobDetailRun.lift(__rb);
     } finally {
       nativeModule().rustbuffer_free(__rb);
     }
@@ -99838,9 +104047,24 @@ const FfiConverterSequenceTypeFfiFilledSeries = new FfiConverterArray(
   FfiConverterTypeFfiFilledSeries,
 );
 
+// FfiConverter for Array<FfiSourceKind>
+const FfiConverterSequenceTypeFfiSourceKind = new FfiConverterArray(
+  FfiConverterTypeFfiSourceKind,
+);
+
+// FfiConverter for FfiPlaceStatus | undefined
+const FfiConverterOptionalTypeFfiPlaceStatus = new FfiConverterOptional(
+  FfiConverterTypeFfiPlaceStatus,
+);
+
 // FfiConverter for Array<FfiActivityInterval>
 const FfiConverterSequenceTypeFfiActivityInterval = new FfiConverterArray(
   FfiConverterTypeFfiActivityInterval,
+);
+
+// FfiConverter for Array<FfiActivityPlace>
+const FfiConverterSequenceTypeFfiActivityPlace = new FfiConverterArray(
+  FfiConverterTypeFfiActivityPlace,
 );
 
 // FfiConverter for FfiRangePace | undefined
@@ -99945,6 +104169,11 @@ const FfiConverterSequenceTypeFfiCalendarActivity = new FfiConverterArray(
 // FfiConverter for Array<FfiWeekPlanStep>
 const FfiConverterSequenceTypeFfiWeekPlanStep = new FfiConverterArray(
   FfiConverterTypeFfiWeekPlanStep,
+);
+
+// FfiConverter for FfiWeekPlanPriority | undefined
+const FfiConverterOptionalTypeFfiWeekPlanPriority = new FfiConverterOptional(
+  FfiConverterTypeFfiWeekPlanPriority,
 );
 
 // FfiConverter for FfiWeekPlanLine | undefined
@@ -100153,6 +104382,11 @@ const FfiConverterSequenceTypeFfiPickerMuscle = new FfiConverterArray(
   FfiConverterTypeFfiPickerMuscle,
 );
 
+// FfiConverter for Array<FfiWatchSetOffer>
+const FfiConverterSequenceTypeFfiWatchSetOffer = new FfiConverterArray(
+  FfiConverterTypeFfiWatchSetOffer,
+);
+
 // FfiConverter for Array<FfiSkylineZone>
 const FfiConverterSequenceTypeFfiSkylineZone = new FfiConverterArray(
   FfiConverterTypeFfiSkylineZone,
@@ -100213,14 +104447,24 @@ const FfiConverterOptionalTypeFfiLoadTrend = new FfiConverterOptional(
   FfiConverterTypeFfiLoadTrend,
 );
 
-// FfiConverter for Array<FfiFamilyHours>
-const FfiConverterSequenceTypeFfiFamilyHours = new FfiConverterArray(
-  FfiConverterTypeFfiFamilyHours,
+// FfiConverter for Array<FfiTotalsCell>
+const FfiConverterSequenceTypeFfiTotalsCell = new FfiConverterArray(
+  FfiConverterTypeFfiTotalsCell,
 );
 
-// FfiConverter for Array<FfiWeeklyHours>
-const FfiConverterSequenceTypeFfiWeeklyHours = new FfiConverterArray(
-  FfiConverterTypeFfiWeeklyHours,
+// FfiConverter for Array<FfiTotalsBucketRow>
+const FfiConverterSequenceTypeFfiTotalsBucketRow = new FfiConverterArray(
+  FfiConverterTypeFfiTotalsBucketRow,
+);
+
+// FfiConverter for FfiVolumeAverage | undefined
+const FfiConverterOptionalTypeFfiVolumeAverage = new FfiConverterOptional(
+  FfiConverterTypeFfiVolumeAverage,
+);
+
+// FfiConverter for Array<FfiVolumeSpan>
+const FfiConverterSequenceTypeFfiVolumeSpan = new FfiConverterArray(
+  FfiConverterTypeFfiVolumeSpan,
 );
 
 // FfiConverter for Array<FfiHeatmapDay>
@@ -100330,11 +104574,6 @@ const FfiConverterOptionalSequenceTypeFfiWellnessZoneRun =
 const FfiConverterMapStringTypeFfiCurveActivity = new FfiConverterMap(
   FfiConverterString,
   FfiConverterTypeFfiCurveActivity,
-);
-
-// FfiConverter for Array<FfiSourceKind>
-const FfiConverterSequenceTypeFfiSourceKind = new FfiConverterArray(
-  FfiConverterTypeFfiSourceKind,
 );
 
 // FfiConverter for Array<FfiImportCalendarMonth>
@@ -100511,6 +104750,16 @@ const FfiConverterOptionalTypeFfiControlReason = new FfiConverterOptional(
   FfiConverterTypeFfiControlReason,
 );
 
+// FfiConverter for FfiRunUnit | undefined
+const FfiConverterOptionalTypeFfiRunUnit = new FfiConverterOptional(
+  FfiConverterTypeFfiRunUnit,
+);
+
+// FfiConverter for FfiJobNeeds | undefined
+const FfiConverterOptionalTypeFfiJobNeeds = new FfiConverterOptional(
+  FfiConverterTypeFfiJobNeeds,
+);
+
 // FfiConverter for FfiRunEnd | undefined
 const FfiConverterOptionalTypeFfiRunEnd = new FfiConverterOptional(
   FfiConverterTypeFfiRunEnd,
@@ -100571,6 +104820,20 @@ const FfiConverterSequenceTypeFfiLibraryRebuild = new FfiConverterArray(
   FfiConverterTypeFfiLibraryRebuild,
 );
 
+// FfiConverter for FfiActivityLedgerChange | undefined
+const FfiConverterOptionalTypeFfiActivityLedgerChange =
+  new FfiConverterOptional(FfiConverterTypeFfiActivityLedgerChange);
+
+// FfiConverter for Array<FfiRunRow>
+const FfiConverterSequenceTypeFfiRunRow = new FfiConverterArray(
+  FfiConverterTypeFfiRunRow,
+);
+
+// FfiConverter for Array<FfiRunGroup>
+const FfiConverterSequenceTypeFfiRunGroup = new FfiConverterArray(
+  FfiConverterTypeFfiRunGroup,
+);
+
 // FfiConverter for Array<FfiJobRow>
 const FfiConverterSequenceTypeFfiJobRow = new FfiConverterArray(
   FfiConverterTypeFfiJobRow,
@@ -100579,6 +104842,11 @@ const FfiConverterSequenceTypeFfiJobRow = new FfiConverterArray(
 // FfiConverter for FfiStagedHistory | undefined
 const FfiConverterOptionalTypeFfiStagedHistory = new FfiConverterOptional(
   FfiConverterTypeFfiStagedHistory,
+);
+
+// FfiConverter for Array<FfiJobRunEntry>
+const FfiConverterSequenceTypeFfiJobRunEntry = new FfiConverterArray(
+  FfiConverterTypeFfiJobRunEntry,
 );
 
 // FfiConverter for FfiLineProfile | undefined
@@ -101210,16 +105478,6 @@ const FfiConverterSequenceTypeFfiLinkMuscleExercises = new FfiConverterArray(
   FfiConverterTypeFfiLinkMuscleExercises,
 );
 
-// FfiConverter for Array<FfiTotalsCell>
-const FfiConverterSequenceTypeFfiTotalsCell = new FfiConverterArray(
-  FfiConverterTypeFfiTotalsCell,
-);
-
-// FfiConverter for Array<FfiTotalsBucketRow>
-const FfiConverterSequenceTypeFfiTotalsBucketRow = new FfiConverterArray(
-  FfiConverterTypeFfiTotalsBucketRow,
-);
-
 // FfiConverter for Array<FfiTotalsRunningDay>
 const FfiConverterSequenceTypeFfiTotalsRunningDay = new FfiConverterArray(
   FfiConverterTypeFfiTotalsRunningDay,
@@ -101235,9 +105493,24 @@ const FfiConverterSequenceTypeFfiSavedView = new FfiConverterArray(
   FfiConverterTypeFfiSavedView,
 );
 
+// FfiConverter for FfiWeekPlanKind | undefined
+const FfiConverterOptionalTypeFfiWeekPlanKind = new FfiConverterOptional(
+  FfiConverterTypeFfiWeekPlanKind,
+);
+
+// FfiConverter for Array<FfiWeekPlanField>
+const FfiConverterSequenceTypeFfiWeekPlanField = new FfiConverterArray(
+  FfiConverterTypeFfiWeekPlanField,
+);
+
 // FfiConverter for Array<FfiWeekPlanDraft>
 const FfiConverterSequenceTypeFfiWeekPlanDraft = new FfiConverterArray(
   FfiConverterTypeFfiWeekPlanDraft,
+);
+
+// FfiConverter for FfiWeekPlanSource | undefined
+const FfiConverterOptionalTypeFfiWeekPlanSource = new FfiConverterOptional(
+  FfiConverterTypeFfiWeekPlanSource,
 );
 
 // FfiConverter for FfiLinkWorkout | undefined
@@ -101400,9 +105673,33 @@ const FfiConverterSequenceTypeFfiMapSignature = new FfiConverterArray(
   FfiConverterTypeFfiMapSignature,
 );
 
+// FfiConverter for FfiRouteRetirement | undefined
+const FfiConverterOptionalTypeFfiRouteRetirement = new FfiConverterOptional(
+  FfiConverterTypeFfiRouteRetirement,
+);
+
 // FfiConverter for FfiNextTurn | undefined
 const FfiConverterOptionalTypeFfiNextTurn = new FfiConverterOptional(
   FfiConverterTypeFfiNextTurn,
+);
+
+// FfiConverter for Array<FfiRouteHistoryActivity>
+const FfiConverterSequenceTypeFfiRouteHistoryActivity = new FfiConverterArray(
+  FfiConverterTypeFfiRouteHistoryActivity,
+);
+
+// FfiConverter for Array<FfiRouteLink>
+const FfiConverterSequenceTypeFfiRouteLink = new FfiConverterArray(
+  FfiConverterTypeFfiRouteLink,
+);
+
+// FfiConverter for FfiRouteHistoryActivity | undefined
+const FfiConverterOptionalTypeFfiRouteHistoryActivity =
+  new FfiConverterOptional(FfiConverterTypeFfiRouteHistoryActivity);
+
+// FfiConverter for Array<FfiRouteHistoryEvent>
+const FfiConverterSequenceTypeFfiRouteHistoryEvent = new FfiConverterArray(
+  FfiConverterTypeFfiRouteHistoryEvent,
 );
 
 // FfiConverter for Array<FfiRoutePerformance>
@@ -101654,6 +105951,31 @@ const FfiConverterOptionalTypeFfiLiveStrengthOutcome = new FfiConverterOptional(
   FfiConverterTypeFfiLiveStrengthOutcome,
 );
 
+// FfiConverter for FfiWeekPlanActivity | undefined
+const FfiConverterOptionalTypeFfiWeekPlanActivity = new FfiConverterOptional(
+  FfiConverterTypeFfiWeekPlanActivity,
+);
+
+// FfiConverter for Array<FfiWeekPlanFillWeek>
+const FfiConverterSequenceTypeFfiWeekPlanFillWeek = new FfiConverterArray(
+  FfiConverterTypeFfiWeekPlanFillWeek,
+);
+
+// FfiConverter for Array<FfiWeekPlanEntry>
+const FfiConverterSequenceTypeFfiWeekPlanEntry = new FfiConverterArray(
+  FfiConverterTypeFfiWeekPlanEntry,
+);
+
+// FfiConverter for Array<FfiWeekPlanActivity>
+const FfiConverterSequenceTypeFfiWeekPlanActivity = new FfiConverterArray(
+  FfiConverterTypeFfiWeekPlanActivity,
+);
+
+// FfiConverter for Array<FfiWeekPlanSlot>
+const FfiConverterSequenceTypeFfiWeekPlanSlot = new FfiConverterArray(
+  FfiConverterTypeFfiWeekPlanSlot,
+);
+
 // FfiConverter for Array<FfiSportLoad>
 const FfiConverterSequenceTypeFfiSportLoad = new FfiConverterArray(
   FfiConverterTypeFfiSportLoad,
@@ -101698,6 +106020,11 @@ const FfiConverterSequenceTypeWidgetInsight = new FfiConverterArray(
 // FfiConverter for Array<FfiZoneBucket>
 const FfiConverterSequenceTypeFfiZoneBucket = new FfiConverterArray(
   FfiConverterTypeFfiZoneBucket,
+);
+
+// FfiConverter for FfiBackupFailureKind | undefined
+const FfiConverterOptionalTypeFfiBackupFailureKind = new FfiConverterOptional(
+  FfiConverterTypeFfiBackupFailureKind,
 );
 
 // FfiConverter for FfiActivityNotification | undefined
@@ -101806,6 +106133,11 @@ const FfiConverterOptionalSequenceTypeFfiPreviewSection =
 // FfiConverter for FfiPreviewResult | undefined
 const FfiConverterOptionalTypeFfiPreviewResult = new FfiConverterOptional(
   FfiConverterTypeFfiPreviewResult,
+);
+
+// FfiConverter for Array<FfiDestinationFailure>
+const FfiConverterSequenceTypeFfiDestinationFailure = new FfiConverterArray(
+  FfiConverterTypeFfiDestinationFailure,
 );
 
 // FfiConverter for AthleteProfile | undefined
@@ -102240,6 +106572,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_activitymanager_activity_places() !==
+    35493
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_activitymanager_activity_places",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_activitymanager_add() !==
     29884
   ) {
@@ -102269,6 +106609,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_activitymanager_get_activity_names",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_activitymanager_get_activity_read() !==
+    13624
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_activitymanager_get_activity_read",
     );
   }
   if (
@@ -103073,7 +107421,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_startup_data() !==
-    55824
+    6772
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_fitnessmanager_get_startup_data",
@@ -103093,6 +107441,14 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_fitnessmanager_get_week_plan",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_get_week_plan_screen() !==
+    32945
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_fitnessmanager_get_week_plan_screen",
     );
   }
   if (
@@ -103128,6 +107484,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_seed_demo_best_efforts_seen() !==
+    48625
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_fitnessmanager_seed_demo_best_efforts_seen",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_set_widget_context() !==
     17042
   ) {
@@ -103153,10 +107517,18 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_week_plan_fill() !==
-    17425
+    60303
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_fitnessmanager_week_plan_fill",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_fitnessmanager_week_plan_fill_weeks() !==
+    39871
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_fitnessmanager_week_plan_fill_weeks",
     );
   }
   if (
@@ -103816,6 +108188,14 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_routemanager_get_history() !==
+    11970
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_routemanager_get_history",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_routemanager_get_nearby_places() !==
     8899
   ) {
@@ -104160,6 +108540,30 @@ function uniffiEnsureInitialized() {
     );
   }
   if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_sectionmanager_watch_section_batch() !==
+    60082
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_sectionmanager_watch_section_batch",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_sectionmanager_watch_section_counts() !==
+    698
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_sectionmanager_watch_section_counts",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_sectionmanager_watch_section_held() !==
+    52377
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_sectionmanager_watch_section_held",
+    );
+  }
+  if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_constructor_sectionpreview_new() !==
     51441
   ) {
@@ -104245,6 +108649,22 @@ function uniffiEnsureInitialized() {
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_apply_notification_preset",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_backup_destination() !==
+    56144
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_backup_destination",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_backup_destination_failures() !==
+    22606
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_backup_destination_failures",
     );
   }
   if (
@@ -104473,10 +108893,26 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_job_run_data() !==
-    62325
+    52650
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_settingsmanager_job_run_data",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_job_run_rows() !==
+    33824
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_job_run_rows",
+    );
+  }
+  if (
+    nativeModule().ubrn_uniffi_veloqrs_checksum_method_settingsmanager_job_runs_before() !==
+    16130
+  ) {
+    throw new UniffiInternalError.ApiChecksumMismatch(
+      "uniffi_veloqrs_checksum_method_settingsmanager_job_runs_before",
     );
   }
   if (
@@ -104969,7 +109405,7 @@ function uniffiEnsureInitialized() {
   }
   if (
     nativeModule().ubrn_uniffi_veloqrs_checksum_method_strengthmanager_start_live_strength_session_from_plan() !==
-    20291
+    20047
   ) {
     throw new UniffiInternalError.ApiChecksumMismatch(
       "uniffi_veloqrs_checksum_method_strengthmanager_start_live_strength_session_from_plan",
@@ -105932,6 +110368,7 @@ export default Object.freeze({
     FfiConverterTypeFfiActivitiesUnderPoint,
     FfiConverterTypeFfiActivityBodiesQuery,
     FfiConverterTypeFfiActivityBody,
+    FfiConverterTypeFfiActivityChangeState,
     FfiConverterTypeFfiActivityColumn,
     FfiConverterTypeFfiActivityColumnPair,
     FfiConverterTypeFfiActivityColumnTrend,
@@ -105941,6 +110378,7 @@ export default Object.freeze({
     FfiConverterTypeFfiActivityEdits,
     FfiConverterTypeFfiActivityFitnessImpact,
     FfiConverterTypeFfiActivityFitnessStep,
+    FfiConverterTypeFfiActivityGone,
     FfiConverterTypeFfiActivityHeldBack,
     FfiConverterTypeFfiActivityHighlightsBundle,
     FfiConverterTypeFfiActivityIndicator,
@@ -105952,8 +110390,11 @@ export default Object.freeze({
     FfiConverterTypeFfiActivityName,
     FfiConverterTypeFfiActivityNewGround,
     FfiConverterTypeFfiActivityNotification,
+    FfiConverterTypeFfiActivityPlace,
+    FfiConverterTypeFfiActivityPlaces,
     FfiConverterTypeFfiActivityPreview,
     FfiConverterTypeFfiActivityRange,
+    FfiConverterTypeFfiActivityRead,
     FfiConverterTypeFfiActivityRecord,
     FfiConverterTypeFfiActivityRouteHighlight,
     FfiConverterTypeFfiActivitySectionCounts,
@@ -105967,6 +110408,7 @@ export default Object.freeze({
     FfiConverterTypeFfiAttemptHistograms,
     FfiConverterTypeFfiAvailability,
     FfiConverterTypeFfiBackupDestination,
+    FfiConverterTypeFfiBackupFailureKind,
     FfiConverterTypeFfiBackupKey,
     FfiConverterTypeFfiBackupScope,
     FfiConverterTypeFfiBackupScreenData,
@@ -106018,6 +110460,8 @@ export default Object.freeze({
     FfiConverterTypeFfiDayLoadStatus,
     FfiConverterTypeFfiDecouplingSource,
     FfiConverterTypeFfiDepartedRide,
+    FfiConverterTypeFfiDestinationFailure,
+    FfiConverterTypeFfiDestinationStep,
     FfiConverterTypeFfiDetectionHold,
     FfiConverterTypeFfiDetectionProgress,
     FfiConverterTypeFfiDetectionStatus,
@@ -106050,7 +110494,6 @@ export default Object.freeze({
     FfiConverterTypeFfiFailedActivity,
     FfiConverterTypeFfiFailedKind,
     FfiConverterTypeFfiFailureCursor,
-    FfiConverterTypeFfiFamilyHours,
     FfiConverterTypeFfiFeedCard,
     FfiConverterTypeFfiFeedCardsPage,
     FfiConverterTypeFfiFeedDateSpan,
@@ -106166,13 +110609,17 @@ export default Object.freeze({
     FfiConverterTypeFfiJobFailureReason,
     FfiConverterTypeFfiJobGroup,
     FfiConverterTypeFfiJobLimits,
+    FfiConverterTypeFfiJobNeeds,
+    FfiConverterTypeFfiJobPlace,
     FfiConverterTypeFfiJobProgress,
     FfiConverterTypeFfiJobRow,
     FfiConverterTypeFfiJobRun,
     FfiConverterTypeFfiJobRunDetail,
     FfiConverterTypeFfiJobRunEntry,
     FfiConverterTypeFfiJobState,
+    FfiConverterTypeFfiJobUnits,
     FfiConverterTypeFfiJobWait,
+    FfiConverterTypeFfiJobsHeadline,
     FfiConverterTypeFfiJobsListData,
     FfiConverterTypeFfiKeptReason,
     FfiConverterTypeFfiLabelChange,
@@ -106538,6 +110985,9 @@ export default Object.freeze({
     FfiConverterTypeFfiPeriodStats,
     FfiConverterTypeFfiPhoneAsk,
     FfiConverterTypeFfiPickerMuscle,
+    FfiConverterTypeFfiPlaceHere,
+    FfiConverterTypeFfiPlaceStatus,
+    FfiConverterTypeFfiPlacesSummary,
     FfiConverterTypeFfiPlanLine,
     FfiConverterTypeFfiPlanLineKind,
     FfiConverterTypeFfiPlanOwner,
@@ -106622,19 +111072,30 @@ export default Object.freeze({
     FfiConverterTypeFfiRouteFollow,
     FfiConverterTypeFfiRouteGroup,
     FfiConverterTypeFfiRouteGroupPreview,
+    FfiConverterTypeFfiRouteHistoryActivity,
+    FfiConverterTypeFfiRouteHistoryEvent,
+    FfiConverterTypeFfiRouteHistoryPage,
     FfiConverterTypeFfiRouteInsight,
     FfiConverterTypeFfiRouteLine,
     FfiConverterTypeFfiRouteLineLayer,
+    FfiConverterTypeFfiRouteLink,
     FfiConverterTypeFfiRoutePerformance,
     FfiConverterTypeFfiRoutePerformanceResult,
+    FfiConverterTypeFfiRouteRetirement,
     FfiConverterTypeFfiRouteSpread,
     FfiConverterTypeFfiRouteTurn,
     FfiConverterTypeFfiRoutesScreenData,
     FfiConverterTypeFfiRoutesScreenQuery,
     FfiConverterTypeFfiRoutesStatusData,
+    FfiConverterTypeFfiRunCursor,
     FfiConverterTypeFfiRunEnd,
+    FfiConverterTypeFfiRunGroup,
     FfiConverterTypeFfiRunProgress,
+    FfiConverterTypeFfiRunRole,
+    FfiConverterTypeFfiRunRow,
     FfiConverterTypeFfiRunState,
+    FfiConverterTypeFfiRunThing,
+    FfiConverterTypeFfiRunUnit,
     FfiConverterTypeFfiSampleLibrary,
     FfiConverterTypeFfiSavedView,
     FfiConverterTypeFfiSavedViewSaved,
@@ -106778,19 +111239,31 @@ export default Object.freeze({
     FfiConverterTypeFfiUpdateTiming,
     FfiConverterTypeFfiUploadOutcome,
     FfiConverterTypeFfiUploadResult,
+    FfiConverterTypeFfiVolumeAverage,
+    FfiConverterTypeFfiVolumeSpan,
     FfiConverterTypeFfiWatchAction,
     FfiConverterTypeFfiWatchAnswer,
     FfiConverterTypeFfiWatchLinkFacts,
     FfiConverterTypeFfiWatchLinkPhase,
+    FfiConverterTypeFfiWatchSectionCounts,
+    FfiConverterTypeFfiWatchSetOffer,
     FfiConverterTypeFfiWatchStage,
     FfiConverterTypeFfiWatchStatus,
+    FfiConverterTypeFfiWeekPlanActivity,
     FfiConverterTypeFfiWeekPlanChange,
     FfiConverterTypeFfiWeekPlanCommand,
     FfiConverterTypeFfiWeekPlanDraft,
+    FfiConverterTypeFfiWeekPlanEntry,
+    FfiConverterTypeFfiWeekPlanField,
     FfiConverterTypeFfiWeekPlanFill,
+    FfiConverterTypeFfiWeekPlanFillWeek,
+    FfiConverterTypeFfiWeekPlanKind,
     FfiConverterTypeFfiWeekPlanLine,
+    FfiConverterTypeFfiWeekPlanPriority,
+    FfiConverterTypeFfiWeekPlanScreen,
+    FfiConverterTypeFfiWeekPlanSlot,
+    FfiConverterTypeFfiWeekPlanSource,
     FfiConverterTypeFfiWeekPlanStep,
-    FfiConverterTypeFfiWeeklyHours,
     FfiConverterTypeFfiWeeklyTotal,
     FfiConverterTypeFfiWeightUnit,
     FfiConverterTypeFfiWellnessConnectors,

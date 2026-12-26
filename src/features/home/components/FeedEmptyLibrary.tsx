@@ -15,6 +15,7 @@ import type { TFunction } from 'i18next';
 import { useTranslation } from 'react-i18next';
 import { FfiSourceKind } from 'veloqrs';
 
+import { useTourOnDemand } from '@/features/settings';
 import { useLibraryOrigin, type LibraryOrigin } from '@/shared/app/source/useLibraryOrigin';
 import { navigateTo } from '@/shared/app/navigation';
 import { openAddSource } from '@/shared/app/openAddSource';
@@ -52,6 +53,7 @@ function emptyBody(t: TFunction, sources: readonly FfiSourceKind[]) {
 
 export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
   const sources = readSources(useLibraryOrigin());
+  const takeTour = useTourOnDemand();
   const { t } = useTranslation();
   const { failed, pausedSource } = useSyncHealth();
   const reasons = failed.map((f) => syncErrorLine(t, f.kind, f.reason));
@@ -108,7 +110,12 @@ export function FeedEmptyLibrary({ state, onRetry }: FeedEmptyLibraryProps) {
                 secondaryActionLabel: t('feed.emptyLibrary.addSource'),
                 onSecondaryAction: openAddSource,
               }
-            : {})}
+            : takeTour
+              ? {
+                  secondaryActionLabel: t('whatsNew.tourOfferOpen'),
+                  onSecondaryAction: takeTour,
+                }
+              : {})}
         />
       );
   }

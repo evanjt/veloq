@@ -18,6 +18,7 @@ class Face {
     var mDim as Number = Graphics.COLOR_LT_GRAY;
     var mSize as Number = 260;
     var mPen as Number = 6;
+    var mRun as RunScreen = new RunScreen();
 
     function text(id as ResourceId) as String {
         var found = mStrings.get(id);
@@ -85,8 +86,8 @@ class Face {
     // `began` is epoch seconds and 0 says it was not kept, which leaves the text empty.
     function startedText(began as Number, now as Number) as String {
         if (began <= 0) { return ""; }
-        var at = Time.Gregorian.info(new Time.Moment(began), Time.Gregorian.FORMAT_SHORT);
-        var today = Time.Gregorian.info(new Time.Moment(now), Time.Gregorian.FORMAT_SHORT);
+        var at = Time.Gregorian.info(new Time.Moment(began), Time.FORMAT_SHORT);
+        var today = Time.Gregorian.info(new Time.Moment(now), Time.FORMAT_SHORT);
         var same = at.day == today.day && at.month == today.month && now - began < 86400;
         return Lang.format(text(Rez.Strings.StartedAt),
             [stamp(at.hour as Number, at.min as Number, at.day as Number, at.month as Number, same)]);
@@ -99,16 +100,24 @@ class Face {
 
     // What the screen says outside the lift role, whatever lift the watch still holds.
     function otherRoleText(field as LiftField) as ResourceId {
-        return field.mRole == Lift.ROLE_SECTIONS ? Rez.Strings.SectionsWaiting : Rez.Strings.SectionsOnly;
+        return field.mRole == Lift.ROLE_SECTIONS ? Rez.Strings.SectionsOff : Rez.Strings.SectionsOnly;
+    }
+
+    // The build on the watch, on the screens that wait, so a tester can tell which one is installed.
+    function versionLine(dc as Dc) as Void {
+        line(dc, 0.72, text(Rez.Strings.Version) + " " + FieldVersion.VALUE, "", [Graphics.FONT_XTINY], mDim);
     }
 
     function drawWhole(dc as Dc, field as LiftField, now as Number) as Void {
         var lift = field.mLift;
         mSize = dc.getWidth() < dc.getHeight() ? dc.getWidth() : dc.getHeight();
         mPen = mSize / 40 < 4 ? 4 : mSize / 40;
-        if (!field.inLift()) {
+        if (field.mRole == Lift.ROLE_SECTIONS && field.mSections.shows) {
+            drawRun(dc, field, now);
+        } else if (!field.inLift()) {
             status(dc, field, 0.21, head(field.mTimerState, field.mElapsedMs / 1000));
             line(dc, 0.44, text(otherRoleText(field)), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
+            versionLine(dc);
         } else if (!lift.live()) {
             status(dc, field, 0.21, head(field.mTimerState, field.mElapsedMs / 1000));
             line(dc, 0.44, text(waitingText(field.mStarts, field.mOver, now, field.mNewer, field.reachable(), field.heard())), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
@@ -116,6 +125,7 @@ class Face {
             if (hint != null) {
                 line(dc, 0.58, text(hint), "", [Graphics.FONT_XTINY], mFront);
             }
+            versionLine(dc);
         } else if (lift.finished() && lift.doneCount() == 0) {
             status(dc, field, 0.21, head(field.mTimerState, field.mElapsedMs / 1000));
             line(dc, 0.44, text(Rez.Strings.NoSets), "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], mFront);
@@ -137,6 +147,41 @@ class Face {
             drawSet(dc, field);
         }
         phone(dc, mSize / 2, (mSize * 0.105).toNumber(), (mSize * 0.065).toNumber(), field.phoneState(), field.mOutbox.size());
+    }
+
+    // The run screen: the ring for how far through a section, the head, then the slots at their
+    // fixed heights. A slot with no text is left blank.
+    function drawRun(dc as Dc, field as LiftField, now as Number) as Void {
+        var state = field.runState(now);
+        var rows = mRun.rows(state);
+        ring(dc, state["frac"] as Float, Graphics.COLOR_BLUE);
+        status(dc, field, RunScreen.HEAD_AT, (rows[0] as Array)[RunScreen.ROW_TEXT] as String);
+        var centres = RunScreen.centres(mSize);
+        var measure = new DcMeasure(dc);
+        for (var i = 0; i < centres.size(); i++) {
+            var row = rows[i + 1] as Array;
+            var value = row[RunScreen.ROW_TEXT] as String;
+            if (value.length() == 0) { continue; }
+            var at = centres[i] as Number;
+            var half = dc.getFontHeight((RunScreen.BANDS[i] as Array)[0]) / 2;
+            drawFit(dc, mSize / 2, at, RunScreen.fit(measure, row, RunScreen.room(mSize, at, half, mPen)),
+                (row[RunScreen.ROW_ROLE] as Number) == 1 ? mDim : mFront);
+        }
+    }
+
+    // A run in a shared layout: two lines when there is height for them, else one.
+    function drawRunShared(dc as Dc, field as LiftField, now as Number, w as Number, h as Number,
+            face as Number, flags as Number) as Void {
+        var lines = mRun.shared(field.runState(now));
+        var second = lines[1];
+        var two = second != null
+            && h >= dc.getFontHeight(Graphics.FONT_SMALL) + dc.getFontHeight(Graphics.FONT_MEDIUM);
+        if (two) {
+            boxed(dc, w / 2, h * 3 / 10, lines[0] as String, "", [Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], sharedRoom(w, h, face, flags, h * 3 / 10, dc.getFontHeight(Graphics.FONT_SMALL) / 2), mFront);
+            boxed(dc, w / 2, h * 7 / 10, second as String, "", [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY], sharedRoom(w, h, face, flags, h * 7 / 10, dc.getFontHeight(Graphics.FONT_MEDIUM) / 2), mFront);
+        } else {
+            boxed(dc, w / 2, h / 2, lines[2] as String, "", [Graphics.FONT_MEDIUM, Graphics.FONT_SMALL, Graphics.FONT_TINY, Graphics.FONT_XTINY], sharedRoom(w, h, face, flags, h / 2, dc.getFontHeight(Graphics.FONT_MEDIUM) / 2), mFront);
+        }
     }
 
     function drawSet(dc as Dc, field as LiftField) as Void {
@@ -312,6 +357,10 @@ class Face {
         var placed = sharedMark(w, h, face, flags);
         var mark = placed[1] as Number;
         phone(dc, placed[0] as Number, h / 2, mark, field.phoneState(), field.mOutbox.size());
+        if (field.mRole == Lift.ROLE_SECTIONS && field.mSections.shows) {
+            drawRunShared(dc, field, now, w, h, face, flags);
+            return;
+        }
         var text1 = null;
         var text2 = null;
         var keep = "";
@@ -350,16 +399,16 @@ class Face {
     // edge in the face's own coordinates. A side with its flag alone is flush with that edge, one
     // with both or neither is centred.
     static function fieldLeft(w as Number, face as Number, flags as Number) as Number {
-        var left = (flags & WatchUi.OBSCURE_LEFT) != 0;
-        var right = (flags & WatchUi.OBSCURE_RIGHT) != 0;
+        var left = (flags & WatchUi.DataField.OBSCURE_LEFT) != 0;
+        var right = (flags & WatchUi.DataField.OBSCURE_RIGHT) != 0;
         if (left && !right) { return 0; }
         if (right && !left) { return face - w; }
         return (face - w) / 2;
     }
 
     static function fieldTop(h as Number, face as Number, flags as Number) as Number {
-        var top = (flags & WatchUi.OBSCURE_TOP) != 0;
-        var bottom = (flags & WatchUi.OBSCURE_BOTTOM) != 0;
+        var top = (flags & WatchUi.DataField.OBSCURE_TOP) != 0;
+        var bottom = (flags & WatchUi.DataField.OBSCURE_BOTTOM) != 0;
         if (top && !bottom) { return 0; }
         if (bottom && !top) { return face - h; }
         return (face - h) / 2;

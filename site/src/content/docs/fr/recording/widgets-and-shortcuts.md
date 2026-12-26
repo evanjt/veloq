@@ -3,7 +3,7 @@ title: Widgets et raccourcis
 description: Les widgets d'écran d'accueil, leur fraîcheur, et les façons d'ouvrir Veloq prêt à enregistrer depuis l'extérieur de l'app.
 sidebar:
   order: 6
-translatedFrom: f42f5653bf3889662e74f34d14a1dc468a07cac8
+translatedFrom: 2559180ae8b7f2aecb786108e1c7fe9743e37e89
 claims:
   - says: Every one-tap way into recording opens the record screen idle, so a tap in a pocket does not start a recording.
     proof: src/features/recording/lib/armCountdown.ts
@@ -44,7 +44,7 @@ L'évolution couvre les jours que le graphique montre, et la légende dit combie
 
 Le graphique dessine le titre seul. La ligne de fatigue est désactivée par défaut, donc elle ne partage plus le graphique. Pour l'activer, utilise **Show fatigue line** dans les réglages de la carte de résumé dans l'app, ou le choix de l'écran de réglage du widget lui-même sur Android et de son écran de modification sur iPhone. La fatigue a alors son propre graphique, avec son nom, son nombre et ses limites. Sur un widget petit ou moyen, elle prend la place des derniers chiffres d'appoint. Quand la case est trop petite pour les deux, la fatigue reste un nombre.
 
-L'échelle du graphique ne commence pas à zéro. Elle va de la valeur la plus basse à la plus haute des jours affichés, arrondies vers l'extérieur, et n'est jamais plus étroite que 10 points. Les deux limites sont imprimées, et il n'y a pas de remplissage sous la ligne. Un mois stable peut donc paraître abrupt, alors lis les limites et l'évolution en mots.
+L'échelle du graphique ne commence pas à zéro. Elle va de la valeur la plus basse à la plus haute des jours affichés, arrondies vers l'extérieur, et n'est jamais plus étroite que 10 points. Les deux limites sont imprimées, et il n'y a pas de remplissage sous la ligne. Un mois stable peut donc paraître abrupt, alors lis les limites et l'évolution en mots. <!-- figure: LOAD_PLOT_SPAN in home/lib/plotScale.ts -->
 
 Les widgets se rafraîchissent après chaque synchronisation. Android les rafraîchit aussi toutes les six heures quand il a du réseau et de la batterie à revendre, et là où tu as activé la vérification Garmin en arrière-plan, elle passe en premier dans la même opération. Un iPhone recharge environ toutes les quatre heures, mais c'est iOS qui décide quand. Passé un jour sans rafraîchissement, la ligne d'âge devient ambre sur les deux. Déconnecté ou dans la démo, un widget affiche des chiffres d'exemple marqués comme démo.
 

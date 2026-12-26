@@ -24,7 +24,12 @@ jest.mock('react-i18next', () =>
         ...jest.requireActual('react-i18next'),
         useTranslation: () => ({
           i18n: { language: 'en-GB' },
-          t: (key: string, values?: Record<string, unknown>) => {
+          t: (rawKey: string, values?: Record<string, unknown>) => {
+            // A counted key lives under its plural form, as i18next resolves it for en-GB.
+            const key =
+              typeof values?.count === 'number'
+                ? `${rawKey}_${values.count === 1 ? 'one' : 'other'}`
+                : rawKey;
             const text = key
               .split('.')
               .reduce<unknown>(
@@ -34,7 +39,7 @@ jest.mock('react-i18next', () =>
                     : undefined,
                 bundle
               );
-            if (typeof text !== 'string') return key;
+            if (typeof text !== 'string') return rawKey;
             return text.replace(/\{\{(\w+)\}\}/g, (_, name) => String(values?.[name] ?? ''));
           },
         }),
@@ -118,6 +123,8 @@ jest.mock('@/features/routes', () =>
     () => ({
       ...jest.requireActual('@/features/routes/components/SectionSwipeAction'),
       DataRangeFooter: () => null,
+      changeCopy: jest.requireActual('@/features/routes/lib/sectionChangeCopy').changeCopy,
+      ledgerDate: jest.requireActual('@/features/routes/lib/sectionLedger').ledgerDate,
       removeSectionWithUndo: jest.requireActual('@/features/routes/lib/sectionVisibility')
         .removeSectionWithUndo,
     }),
@@ -614,9 +621,9 @@ describe('ActivitySectionsSection', () => {
       rowsScrolled = 0;
       handlersSeen = null;
       jest.useFakeTimers();
-      mockSectionInlinePlot.mockImplementation(
-        ((props: ScrubRowProbeProps) => <ScrubRowProbe {...props} />) as never
-      );
+      mockSectionInlinePlot.mockImplementation(((props: ScrubRowProbeProps) => (
+        <ScrubRowProbe {...props} />
+      )) as never);
     });
 
     afterEach(() => {
@@ -750,7 +757,7 @@ describe('ActivitySectionsSection', () => {
     beforeAll(() => {
       useVariant('react-i18next', 1);
       useVariant('@/features/activity/components/SectionInlinePlot', 0);
-      useVariant('@/features/routes', 0);
+      useVariant('@/features/routes', 1);
       useVariant('@/shared/native/engine', 0);
       useVariant('@/shared/app/MapSheetCards', 0);
       useVariant('veloqrs', 0);
@@ -761,18 +768,18 @@ describe('ActivitySectionsSection', () => {
     });
 
     /**
-     * Scenario: a section changed near this activity, and the engine lists the
-     * change on the activity's read.
+     * Scenario: a section the activity is no longer on changed near it, and the engine lists
+     * the change on the activity's read.
      *
      * Expected behaviour: the footer draws the change under the real en-GB
      * title with the section's name, the change worded as the ledger words it
-     * and the date of the row, and pressing it opens that section.
+     * and the date of the row, and pressing it opens that section's history at the row.
      */
     it('draws a split in the en-GB words and opens its section', () => {
       mockNavigateTo.mockClear();
       const change = {
         eventId: 7,
-        sectionId: 'trail-0',
+        sectionId: 'gone-0',
         sectionName: 'Berg Loop',
         sectionType: 'auto',
         at: '2026-11-03 08:15:00',
@@ -802,7 +809,67 @@ describe('ActivitySectionsSection', () => {
       expect(row.props.accessibilityLabel).toMatch(/^Berg Loop, .*2026/);
 
       fireEvent.press(row);
-      expect(mockNavigateTo).toHaveBeenCalledWith('/section/trail-0');
+      expect(mockNavigateTo).toHaveBeenCalledWith('/section/history/gone-0?event=7');
+    });
+
+    /**
+     * Scenario: the one change names a section this activity has a row for.
+     * Expected behaviour: the footer card is absent, since the change sits on its section's row.
+     */
+    it('leaves a change that has a row above out of the footer', () => {
+      const change = {
+        eventId: 8,
+        sectionId: 'trail-0',
+        sectionName: 'Trail',
+        sectionType: 'auto',
+        at: '2026-11-03 08:15:00',
+        kind: 'split',
+        relation: 'around',
+        summary: { moved: 'split', atMetres: 800 },
+      } as unknown as ActivityLedgerChange;
+      const screen = render(
+        <ActivitySectionsSection
+          activityId="a1"
+          sportType="Ride"
+          encounters={encountersSectionRowFocus as never}
+          isDark={false}
+          isMetric
+          cacheDays={30}
+          highlightedSectionId={null}
+          onHighlightedSectionIdChange={jest.fn()}
+          removeSection={jest.fn()}
+          ledgerChanges={[change]}
+        />
+      );
+      expect(screen.queryByTestId('activity-ledger-changes')).toBeNull();
+    });
+
+    /**
+     * Scenario: the summary line of an activity detection has not looked at, one it found
+     * nothing in, and one where two sections changed.
+     * Expected behaviour: the line says "checking for changes", "no section changed" and
+     * "2 changed" in the en-GB words, so a quiet activity reads differently from an unchecked one.
+     */
+    it.each([
+      ['pending', 0, 'checking for changes'],
+      ['unchanged', 0, 'no section changed'],
+      ['changed', 2, '2 changed'],
+    ] as const)('says %s on the summary line', (changeState, changed, words) => {
+      const screen = render(
+        <ActivitySectionsSection
+          activityId="a1"
+          sportType="Ride"
+          encounters={encountersSectionRowFocus as never}
+          summaryCounts={{ total: 2, prs: 0, faster: 0, slower: 0, changeState, changed }}
+          isDark={false}
+          isMetric
+          cacheDays={30}
+          highlightedSectionId={null}
+          onHighlightedSectionIdChange={jest.fn()}
+          removeSection={jest.fn()}
+        />
+      );
+      expect(screen.getByTestId('sections-tab-summary').props.children).toContain(words);
     });
 
     it('draws nothing for an activity no change names', () => {

@@ -19,6 +19,9 @@ import { runSettingCommand } from '@/shared/storage/settingsStorage';
 import { useJobDetail } from '../hooks/useBackgroundJobs';
 import { jobErrorFromToken } from '../lib/jobErrorReasons';
 
+/** The job that stores activities again from the files the phone kept. */
+const RESTORE_JOB = 'restoreFromFiles';
+
 /** Rows the engine returns in a page at most. */
 const PAGE_SIZE = 50;
 
@@ -49,7 +52,12 @@ export function JobErrorActivities({ job, reason }: { job: string; reason: strin
   };
 
   return (
-    <JobErrorActivityList title={t(named.key)} read={read} onRetry={retry ? onRetry : undefined} />
+    <JobErrorActivityList
+      title={t(named.key)}
+      read={read}
+      onRetry={retry ? onRetry : undefined}
+      importAgain={job === RESTORE_JOB}
+    />
   );
 }
 
@@ -63,10 +71,13 @@ export function JobErrorActivityList({
   title,
   read,
   onRetry,
+  importAgain = false,
 }: {
   title: string;
   read: (after: FfiFailureCursor | undefined) => FfiFailedActivity[];
   onRetry?: (() => void) | undefined;
+  /** The rows name activities the library does not hold, which importing the file brings back. */
+  importAgain?: boolean;
 }) {
   const { t } = useTranslation();
   const [rows, setRows] = useState<FfiFailedActivity[]>(() => read(undefined));
@@ -82,6 +93,12 @@ export function JobErrorActivityList({
       };
     }
     const date = item.startDateLocal ? formatShortDate(item.startDateLocal) : '';
+    if (importAgain) {
+      return {
+        title: item.name || item.sport || item.activityId,
+        detail: [date, t('backgroundJobs.errors.importAgain')].filter(Boolean).join(' · '),
+      };
+    }
     return {
       title: item.name || item.sport || item.activityId,
       detail: [date, item.sport].filter(Boolean).join(' · '),
@@ -143,7 +160,9 @@ export function JobErrorActivityList({
               testID={`job-error-activity-${item.activityId}`}
               behaviour="navigate"
               accessibilityLabel={item.name || detail || item.activityId}
-              onPress={() => navigateTo(`/activity/${item.activityId}`)}
+              onPress={() =>
+                navigateTo(importAgain ? '/import-collection' : `/activity/${item.activityId}`)
+              }
             >
               {text}
             </Row>

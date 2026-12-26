@@ -332,7 +332,8 @@ fn deleting_a_session_whose_other_holder_was_replaced_with_its_account_keeps_the
 #[test]
 fn deleting_a_session_drops_the_text_it_kept_from_the_other_holders_count() {
     let mut engine = engine();
-    let key = stored_key(store_session(&mut engine, SOURCE, &read_session("rec-1", true, true)).unwrap());
+    let key =
+        stored_key(store_session(&mut engine, SOURCE, &read_session("rec-1", true, true)).unwrap());
     crate::persistence::ride_sources::record(&engine.db, &key, SourceKind::Intervals, "", "i77", 1)
         .unwrap();
     assert!(

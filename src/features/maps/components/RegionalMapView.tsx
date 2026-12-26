@@ -279,14 +279,13 @@ export function RegionalMapView({
     useInitialRegionalCamera(cameraOnBlur);
 
   // Camera and bounds, from the frame the engine found over the kept activities
-  const { mapCenter, currentZoomRef, currentCenterRef, markUserInteracted } =
-    useRegionalMapCamera({
-      openingFrame,
-      surfaceRef,
-      cameraRestored,
-      initialCamera,
-      overviewPadding,
-    });
+  const { mapCenter, currentZoomRef, currentCenterRef, markUserInteracted } = useRegionalMapCamera({
+    openingFrame,
+    surfaceRef,
+    cameraRestored,
+    initialCamera,
+    overviewPadding,
+  });
 
   // Imagery is judged once, at the ground the map opens on, and not again on pan.
   const imagerySharp = useOpenImagerySharp(mapCenter ?? null);

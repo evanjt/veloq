@@ -275,7 +275,7 @@ export function ThresholdTimeline({ history, now }: { history: ThresholdHistory;
               ))}
             </tbody>
           </table>
-          ) : null}
+        ) : null}
       </div>
     </section>
   );

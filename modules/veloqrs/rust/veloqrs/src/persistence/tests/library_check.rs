@@ -383,6 +383,7 @@ fn an_index_missing_a_row_is_repaired_in_the_file_and_the_library_is_not_rebuilt
 /// and the check stays owed.
 #[test]
 fn a_repair_a_busy_file_refused_marks_nothing_and_leaves_the_check_owed() {
+    let _serial = serial_global_state();
     let dir = tempfile::tempdir().unwrap();
     let path = library(dir.path());
     drop_index_entry(&path);
@@ -393,7 +394,11 @@ fn a_repair_a_busy_file_refused_marks_nothing_and_leaves_the_check_owed() {
     let holder = Connection::open(&path).unwrap();
     holder.execute_batch("BEGIN IMMEDIATE").unwrap();
 
-    run_check_waiting(&conn, &path, wait).expect("the check ran");
+    assert_eq!(
+        run_check_waiting(&conn, &path, wait),
+        None,
+        "a check that did not run records no verdict"
+    );
 
     assert_eq!(
         crate::persistence::schema_info::get(&conn, "library_damaged").unwrap(),

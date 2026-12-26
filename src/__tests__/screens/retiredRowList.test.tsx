@@ -34,6 +34,11 @@ jest.mock('@/shared/app', () => ({
 const mockRunSectionBoundsEdit = jest.fn<Promise<unknown[]>, [unknown]>(async () => []);
 const mockShowNotice = jest.fn();
 const mockNavigateTo = jest.fn();
+const mockOpenDetail = jest.fn();
+
+jest.mock('@/shared/app/MapSheetCards', () => ({
+  useOpenDetail: () => mockOpenDetail,
+}));
 
 jest.mock('@/shared/ui/Notice', () => ({
   ...jest.requireActual('@/shared/ui/Notice'),
@@ -119,6 +124,23 @@ describe('each retired row', () => {
   });
 });
 
+describe('how a retired section left', () => {
+  it('shows the kind and the date on the row', async () => {
+    const { screen } = await renderList([{ sectionId: 'sec-1', name: 'Old Quarry' }]);
+
+    expect(screen.getByText(/sectionHistory\.kind_dissolved/)).toBeTruthy();
+    expect(screen.getByText(/2026/)).toBeTruthy();
+  });
+
+  it('opens the section history from the row', async () => {
+    const { screen } = await renderList([{ sectionId: 'sec-1' }]);
+
+    await fireEvent.press(screen.getByTestId('retired-row-history-sec-1'));
+
+    expect(mockOpenDetail).toHaveBeenCalledWith({ kind: 'section-history', id: 'sec-1' });
+  });
+});
+
 describe('restoring a retired section', () => {
   it('offers Restore only on a row whose section has a version to restore from', async () => {
     const { screen } = await renderList([
@@ -147,7 +169,7 @@ describe('restoring a retired section', () => {
     await waitFor(() => expect(mockShowNotice).toHaveBeenCalled());
     expect(mockShowNotice.mock.calls[0][0].message).toBe('sectionHistory.restoredTitle');
     mockShowNotice.mock.calls[0][0].action.onPress();
-    expect(mockNavigateTo).toHaveBeenCalledWith('/section/sec-1');
+    expect(mockOpenDetail).toHaveBeenCalledWith({ kind: 'section', id: 'sec-1' });
   });
 
   it('offers no Open when the restore fails', async () => {

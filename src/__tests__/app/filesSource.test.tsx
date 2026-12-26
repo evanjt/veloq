@@ -111,8 +111,8 @@ function engine(overrides: Partial<MockEngine> = {}): MockEngine {
     setSetting: jest.fn(),
     deleteSetting: jest.fn(),
     getActivityCount: jest.fn(() => 5),
-    getStats: jest.fn(() => ({ activityCount: 5, libraryCount: 5 })),
-    launchData: jest.fn(() => ({ activityCount: 5, libraryCount: 5 })),
+    getStats: jest.fn(() => ({ activityCount: 5, libraryCount: 5, holdsAthleteData: true })),
+    launchData: jest.fn(() => ({ activityCount: 5, libraryCount: 5, holdsAthleteData: true })),
     setSyncCredentials: jest.fn(),
     clearSyncCredentials: jest.fn(),
     subscribe: jest.fn(() => jest.fn()),
@@ -258,7 +258,7 @@ it('keeps every row when an athlete signs in over the library, and writes no ath
   expect(launchIdentityAction(false, 'i1')).toBe('proceed');
   expect(held.clear).not.toHaveBeenCalled();
   expect(stamped(held)).toBe(false);
-  expect(rememberStoredActivityCount).toHaveBeenCalledWith(5);
+  expect(rememberStoredActivityCount).toHaveBeenCalledWith(5, true);
 });
 
 it('takes up an import a kill left running once the library is open', async () => {

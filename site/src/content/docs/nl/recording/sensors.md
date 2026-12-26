@@ -3,7 +3,7 @@ title: Sensoren
 description: Een hartslagband, een vermogensmeter of een cadanssensor koppelen, en wat Veloq doet als twee ervan hetzelfde sturen.
 sidebar:
   order: 3
-translatedFrom: 0bb4a77968ea06d6e46aa72d11d99a920e53b3fd
+translatedFrom: f0424948bdaef00960911befd0d60ee145959844
 claims:
   - says: Veloq reads heart rate, cycling power, cycling speed and cadence, and running speed and cadence sensors over Bluetooth LE.
     proof: src/features/sensors/lib/gatt.ts
@@ -27,7 +27,7 @@ Open **{{label navigation.settings}}**, dan **{{label sensors.title}}** onder **
 
 {{walk settings-sensors}}
 
-Maak de sensor eerst wakker: draag de band of draai aan de trappers. Tik dan op **{{label sensors.scan}}** en op **{{label sensors.pair}}** naast de jouwe. Gekoppelde sensoren maken zelf weer verbinding als je een opname start. Je kunt ook op een lege sensortegel op het opnamescherm tikken, of op de sensorchip op het opnamescherm.
+Maak de sensor eerst wakker: draag de band of draai aan de trappers. Tik dan op **{{label sensors.scan}}** en op **{{label sensors.pair}}** naast de jouwe. Gekoppelde sensoren maken zelf weer verbinding als je een opname start. Een tegel voor hartslag, vermogen of cadans staat standaard pas zichtbaar als een sensor die hem levert is gekoppeld, en komt bij de volgende start na het koppelen terug. Je kunt ook op de sensorchip op het opnamescherm.
 
 ## Wat het kan lezen
 

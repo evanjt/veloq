@@ -40,6 +40,8 @@ export function useSectionSheetReads(sectionId: string | null, sportType?: strin
       reverse: view.bestReverseRecord,
       forwardIsPr: settled && (performance?.bestForwardIsRecord ?? false),
       reverseIsPr: settled && (performance?.bestReverseIsRecord ?? false),
+      forwardIsRecent: settled && (performance?.bestForwardIsRecentRecord ?? false),
+      reverseIsRecent: settled && (performance?.bestReverseIsRecentRecord ?? false),
     }),
     [view, performance, settled]
   );

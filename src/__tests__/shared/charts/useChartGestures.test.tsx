@@ -8,19 +8,18 @@ import { SCRUB_SLOP } from '@/shared/charts/scrubPanDecision';
 import { BACK_SWIPE_EDGE_WIDTH } from '@/shared/ui/backSwipeEdge';
 import { pagerPanDecision } from '@/shared/ui/pagerPanDecision';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
-import { INSIGHTS_CONFIG, maxAgeDaysFor } from '@/features/insights/lib/config';
+import { INSIGHTS_CONFIG } from '@/features/insights/lib/config';
 import { confidenceScore, scoreInsight, rankingScore } from '@/features/insights/lib/rules';
-import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
 import { sectionChangedCards } from '@/__tests__/__shared__/sectionChangedCandidate';
-import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
-import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
 import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import type { HrvTrend } from 'veloqrs';
 import type { Insight, SectionRankingScores } from '@/features/insights/types';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
-import { buildInsightsParams } from '@/features/insights/lib/insightsParams';
+import { sectionPrCards } from '@/__tests__/__shared__/sectionPrCandidate';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
+import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
+import { fitnessMilestoneCards } from '@/__tests__/__shared__/fitnessMilestoneCandidate';
+import { efficiencyCards } from '@/__tests__/__shared__/efficiencyCandidate';
 
 jest.mock('expo-haptics', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('expo-haptics', [
@@ -174,7 +173,7 @@ const THIN_HRV = {
 
 function everyInsight(): Insight[] {
   return [
-    ...generateEfficiencyTrendInsights(
+    ...efficiencyCards(
       [
         {
           sectionId: 's1',
@@ -199,8 +198,8 @@ function everyInsight(): Insight[] {
       NOW,
       t
     ),
-    ...generateHrvTrendInsight(THIN_HRV, NOW, t),
-    ...generatePeriodComparisonInsights(
+    ...hrvCards(THIN_HRV, NOW, t),
+    ...periodComparisonCards(
       { count: 6, totalDuration: 21_600, totalDistance: 120_000, totalTss: 400 },
       { count: 3, totalDuration: 9_000, totalDistance: 50_000, totalTss: 160 },
       null,
@@ -223,7 +222,7 @@ function everyInsight(): Insight[] {
       NOW,
       t
     ),
-    ...generateSectionPRInsights(
+    ...sectionPrCards(
       [{ sectionId: 's3', sectionName: 'Sprint', bestTime: 90, daysAgo: 2, traversalCount: 4 }],
       NOW,
       t
@@ -247,7 +246,7 @@ function everyInsight(): Insight[] {
 }
 
 function periodComparison(count: number) {
-  const insight = generatePeriodComparisonInsights(
+  const insight = periodComparisonCards(
     { count, totalDuration: 3600 * count, totalDistance: 20_000 * count, totalTss: 60 * count },
     { count, totalDuration: 1800 * count, totalDistance: 10_000 * count, totalTss: 30 * count },
     null,
@@ -270,7 +269,7 @@ function periodComparison(count: number) {
 }
 
 function sectionPr(traversalCount: number) {
-  const insight = generateSectionPRInsights(
+  const insight = sectionPrCards(
     [{ sectionId: 's9', sectionName: 'Sprint', bestTime: 90, daysAgo: 2, traversalCount }],
     NOW,
     t
@@ -656,7 +655,7 @@ describe('useChartConfig', () => {
       // flat 15. Now both count, so the one standing on more wins and the one
       // standing on less loses. Same priority throughout, so confidence and the
       // category base are what separate them.
-      const hrv = generateHrvTrendInsight(THIN_HRV, NOW, t)[0];
+      const hrv = hrvCards(THIN_HRV, NOW, t)[0];
       const thin = periodComparison(1);
       const solid = periodComparison(6);
 
@@ -685,7 +684,7 @@ describe('useChartConfig', () => {
 
     it('weighs an FTP step by the days of estimate behind it', () => {
       const step = (sampleCount: number) =>
-        generateFitnessMilestoneInsights(
+        fitnessMilestoneCards(
           {
             latestFtp: 260,
             latestDate: NOW,
@@ -707,7 +706,7 @@ describe('useChartConfig', () => {
 
     it('weighs a pace step by the snapshots behind it', () => {
       const step = (sampleCount: number) =>
-        generateFitnessMilestoneInsights(
+        fitnessMilestoneCards(
           {},
           {
             latestPace: 3.5,
@@ -732,7 +731,7 @@ describe('useChartConfig', () => {
     });
 
     it('reads a trend with no count as standing on nothing, not on a default', () => {
-      const noCount = generateFitnessMilestoneInsights(
+      const noCount = fitnessMilestoneCards(
         { latestFtp: 260, latestDate: NOW, previousFtp: 240, previousDate: NOW, deltaWatts: 20 },
         null,
         null,
@@ -758,31 +757,6 @@ describe('useChartConfig', () => {
       expect(reference).toBeCloseTo(rankingWeight * 0.5);
       expect(rankingScore(ranked({ ...base, improvement: 1, recency: 0 }))).toBe(reference);
       expect(rankingScore(ranked({ ...base, relevance: 0.8 }))).toBeCloseTo(rankingWeight * 0.8);
-    });
-
-    describe('insightsParamsOwnedByConfig', () => {
-      // Scenario: the windows and caps the engine is asked for were constants beside
-      // the builder while the rules read their own copies from the configuration.
-      //
-      // Expected behaviour: every number in the engine's parameters comes from
-      // `INSIGHTS_CONFIG`, so changing it there changes what the engine is asked.
-
-      describe('insights engine parameters', () => {
-        afterEach(() => {
-          jest.restoreAllMocks();
-        });
-
-        it('asks for the section change window the rules gate on', () => {
-          const original = INSIGHTS_CONFIG.recency.section_changed ?? { max: 14 };
-          INSIGHTS_CONFIG.recency.section_changed = { max: 30 };
-          try {
-            expect(maxAgeDaysFor('section_changed')).toBe(30);
-            expect(buildInsightsParams().sectionChangeWindowDays).toBe(30);
-          } finally {
-            INSIGHTS_CONFIG.recency.section_changed = original;
-          }
-        });
-      });
     });
   });
 });

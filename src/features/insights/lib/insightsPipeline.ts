@@ -7,7 +7,6 @@
  */
 import type { SectionChangeInput } from '../generators/sectionChanged';
 import type { TrendDirection, TrendVerdict } from '@/shared/format/trend';
-import type { generateStrengthInsights } from '../generators/strength';
 import type { normaliseStrengthProgression, normaliseStrengthSummary } from '@/features/strength';
 import { decodeCoords } from 'veloqrs/src/coords';
 
@@ -98,6 +97,9 @@ function namedSectionChanges(
       sectionId: c.sectionId,
       sectionName: c.sectionName,
       kind: c.kind,
+      subject: c.subject === 'route' ? 'route' : 'section',
+      eventId: c.eventId,
+      summary: c.summary,
       at: ledgerDate(c.at).getTime(),
       points,
     };
@@ -116,11 +118,10 @@ interface InsightsEnv {
   ledgerDate: (at: string) => Date;
   /** One line for the development log, or nothing. */
   log?: ((line: string) => void) | undefined;
-  /** The strength feature's own normalisers and card generator. */
+  /** The strength feature's own normalisers. */
   strength: {
     summary: typeof normaliseStrengthSummary;
     progression: typeof normaliseStrengthProgression;
-    cards: typeof generateStrengthInsights;
   };
 }
 
@@ -448,8 +449,7 @@ export function computeInsightsWithEnv(
         strengthWeekly: strengthSeries?.weekly.map(env.strength.summary) ?? [],
         strengthProgressions: strengthSeries?.progressions.map(env.strength.progression) ?? [],
       },
-      t,
-      env.strength.cards
+      t
     );
     const coreInsights = withoutRepeatedReading(shownInsights, t);
 

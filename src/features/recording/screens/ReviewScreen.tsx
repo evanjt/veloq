@@ -55,12 +55,6 @@ import type { ActivityType } from '@/types';
 import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 import { confirmAction } from '@/shared/ui/dialog';
 
-/** The effort a manual entry carries in, or null when it carries none on the 1 to 10 scale. */
-function parseRpe(raw: string | undefined): number | null {
-  const value = Number(raw);
-  return raw && Number.isInteger(value) && value >= 1 && value <= 10 ? value : null;
-}
-
 function ignoreBack(): void {}
 
 /** The map-hero header without its own back chip, so the platform's back is the only one. */
@@ -80,11 +74,9 @@ function ReviewScreenContent() {
     distance?: string;
     avgHr?: string;
     notes?: string;
-    rpe?: string;
   }>();
 
   const isManual = params.manual === 'true';
-  const rpe = parseRpe(params.rpe);
   useEffect(() => {
     if (!isManual) return undefined;
     return () => {
@@ -241,7 +233,6 @@ function ReviewScreenContent() {
     nameTyped,
     summary,
     notes,
-    rpe,
     startTime,
     pausedSecondsInWindow,
     laps,

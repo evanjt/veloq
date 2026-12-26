@@ -30,11 +30,11 @@ it('keeps granted scopes after the banner is dismissed and the app relaunches', 
   expect(useUploadPermissionStore.getState().grantedScopes).toBe('ACTIVITY:READ,WELLNESS:READ');
 });
 
-it('keeps granted scopes after an upload loses write permission and the app relaunches', async () => {
+it('lowers the stored list to read after an upload loses write permission, and keeps it on relaunch', async () => {
   useUploadPermissionStore.getState().setFromOAuthScope('ACTIVITY:WRITE,WELLNESS:READ');
   useUploadPermissionStore.getState().setHasWritePermission(false);
   await relaunch();
-  expect(useUploadPermissionStore.getState().grantedScopes).toBe('ACTIVITY:WRITE,WELLNESS:READ');
+  expect(useUploadPermissionStore.getState().grantedScopes).toBe('ACTIVITY:READ,WELLNESS:READ');
 });
 
 it('forgets scopes when account permissions reset', () => {

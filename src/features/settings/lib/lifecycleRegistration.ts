@@ -60,7 +60,9 @@ async function releasePushToken(request: PushReleaseRequest): Promise<void> {
     useNotificationPreferences.getState().clearPendingUnregister();
     return;
   }
-  const releasing = failed.includes(request.athleteId) ? request.athleteId : failed[0];
+  const releasing = failed.includes(request.athleteId)
+    ? request.athleteId
+    : (failed[0] ?? request.athleteId);
   const retryable =
     (!request.credentialEnds && !request.credentialRejected) ||
     (await readPushReleaseKey()) !== null;

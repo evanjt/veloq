@@ -20,6 +20,13 @@ import { shaderWarmup, stroke } from '@/theme';
 const warmupPath = Skia.Path.MakeFromSVGString('M0 0L1 1Z');
 
 export const ShaderWarmup = React.memo(function ShaderWarmup() {
+  // Mounted once the first screen has settled: compiling these shaders is not on the launch path.
+  const [idle, setIdle] = React.useState(false);
+  React.useEffect(() => {
+    const task = requestIdleCallback(() => setIdle(true), { timeout: 2000 });
+    return () => cancelIdleCallback(task);
+  }, []);
+  if (!idle) return null;
   return (
     <View style={styles.container} pointerEvents="none" accessibilityElementsHidden>
       <Canvas style={styles.canvas}>

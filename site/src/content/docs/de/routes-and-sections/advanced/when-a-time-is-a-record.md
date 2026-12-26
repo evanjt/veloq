@@ -3,7 +3,7 @@ title: Wann eine Zeit ein Rekord ist
 description: Warum eine Aktivität auf einer Route oder einem Abschnitt eine persönliche Bestleistung aufgestellt hat oder nicht.
 sidebar:
   order: 3
-translatedFrom: 34d093335ffc953f5b9124916ff6e2e797e541fa
+translatedFrom: d9c66e8151b6110d092fb4420a7d8701951bdd8c
 claims:
   - says: Passes are ranked within their direction, with 1 for the quickest.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/progress.rs#stamp_ranks
@@ -15,6 +15,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/sections/lap_timing.rs
   - says: A route's record counts an attempt only when its distance is within the sport's band of the median distance of the route's attempts in that sport and direction.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#counted_for_route_record
+  - says: A route's record needs at least three counted outings in that sport and direction.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: The band is 5% for cycling and running and 10% for every other sport.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#route_distance_band
   - says: The stored counts and times are recounted when the pass rule changes between versions.

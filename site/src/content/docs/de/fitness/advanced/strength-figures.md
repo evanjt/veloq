@@ -3,7 +3,7 @@ title: Kraftwerte
 description: Wie gewichtete Sätze, die Muskelkarte, Ausgewogenheit, Progression und das geschätzte Ein-Wiederholungs-Maximum berechnet werden.
 sidebar:
   order: 6
-translatedFrom: aa9c9b52356812fbcf2b32f6f6993069b36b3efd
+translatedFrom: 3c5fd0b9a658dd4550d9bdad8a9675abc6bcd713
 claims:
   - says: Sets come from the file of a strength activity, or from a session recorded in Veloq, and only active sets count.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/mod.rs
@@ -49,7 +49,7 @@ Das **Volumen** eines Satzes ist sein Gewicht mal seine Wiederholungen. Ein Satz
 
 Die Karte schattiert {{fact strength.diagramShades}} Stufen über die 15 Muskelgruppen, vorn und hinten. Das obere Ende jeder Stufe ist eine runde Zahl (das 1-, 2-, 2,5- oder 5-Fache einer Zehnerpotenz), so gewählt, dass der am meisten geforderte Muskel in die oberste Stufe fällt. Tippe auf einen Muskel, oder halte und ziehe über die Karte, um ihn zu lesen.
 
-Welche Muskeln eine Übung beansprucht, ist Veloqs eigene Tabelle nach Übungstyp.
+Welche Muskeln eine Übung beansprucht, ist Veloqs eigene Tabelle nach Übungstyp, mit einem Eintrag für jede benannte Übung, die von ihrem Typ abweicht.
 
 ## Ausgewogenheit
 

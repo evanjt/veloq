@@ -10,10 +10,7 @@ import { act, fireEvent, render } from '@testing-library/react-native';
 import { FfiWatchAction, FfiWatchStage, type FfiWatchStatus } from 'veloqrs';
 
 import { GarminWatchPage } from '@/features/settings/components/GarminWatchPage';
-import {
-  FIELD_STORE_IDS,
-  LIFT_FIELD_APP_ID,
-} from '@/shared/native/garminLiftField';
+import { FIELD_STORE_IDS, LIFT_FIELD_APP_ID } from '@/shared/native/garminLiftField';
 
 jest.mock('react-i18next', () => require('../../../__shared__/i18nMock').keysWithValues());
 
@@ -52,6 +49,22 @@ jest.mock('@/features/recording/light', () => ({
   restartWatchLink: jest.fn(),
   sendPlanNow: jest.fn(),
 }));
+let mockSync: {
+  phase: string;
+  watchId: string | null;
+  counts: { wanted: number; confirmed: number; unconfirmed: number } | null;
+};
+const mockSyncNow = jest.fn();
+jest.mock('@/features/settings/lib/garmin/watchSectionSync', () => ({
+  getWatchSectionSync: () => mockSync,
+  subscribeWatchSectionSync: (listener: () => void) => {
+    mockListeners.push(listener);
+    return () => {
+      mockListeners = mockListeners.filter((held) => held !== listener);
+    };
+  },
+  syncSectionsToWatch: () => mockSyncNow(),
+}));
 jest.mock('@/shared/native/garminLiftField', () => ({
   ...jest.requireActual<typeof import('@/shared/native/garminLiftField')>(
     '@/shared/native/garminLiftField'
@@ -86,8 +99,14 @@ function show(over: Partial<View> = {}) {
   };
 }
 
+/** The setup and help fold, opened when the page left it closed. */
+function openHelp(screen: ReturnType<typeof render>) {
+  if (!screen.queryByTestId('watch-help')) fireEvent.press(screen.getByTestId('watch-help-toggle'));
+}
+
 beforeEach(() => {
   jest.clearAllMocks();
+  mockSync = { phase: 'idle', watchId: null, counts: null };
   mockListeners = [];
   mockHistory = [];
   mockTest = null;
@@ -100,7 +119,6 @@ describe('GarminWatchPage', () => {
   it('shows the watch and the plan during a lift, with no in-use notice, and holds the link only while open', () => {
     const screen = render(<GarminWatchPage />);
     expect(screen.getByText('Forerunner 965')).toBeTruthy();
-    expect(screen.getByTestId('watch-plan').props.children).toBe('garminWatch.planOnWatch');
     expect(screen.queryByTestId('watch-in-use')).toBeNull();
     expect(mockHold).toHaveBeenCalledTimes(1);
     expect(mockRelease).not.toHaveBeenCalled();
@@ -117,13 +135,76 @@ describe('GarminWatchPage', () => {
   it('shows the stage as the state line under the watch name', () => {
     show({ status: status({ stage: FfiWatchStage.FieldNotOpen, planOnWatch: false }) });
     const screen = render(<GarminWatchPage />);
-    expect(screen.getByTestId('watch-stage').props.children).toBe('garminWatch.stage.fieldNotOpen');
-    expect(screen.getByTestId('watch-plan').props.children).toBe('garminWatch.planNotOnWatch');
+    expect(screen.getByTestId('watch-stage').props.children).toBe('garminWatch.stage.connected');
+  });
+
+  it('shows no plan row when no lift is on the way, since nothing is wrong without one', () => {
+    show({ status: status({ stage: FfiWatchStage.OpenNoLift, planOnWatch: false }) });
+    const screen = render(<GarminWatchPage />);
+    expect(screen.queryByTestId('watch-plan')).toBeNull();
+    expect(screen.getByTestId('watch-stage').props.children).toBe('garminWatch.stage.connected');
+  });
+
+  it('shows the plan only while a lift plan is on its way or on the watch', () => {
+    show({ status: status({ stage: FfiWatchStage.PlanOnWatch, planOnWatch: true }) });
+    const screen = render(<GarminWatchPage />);
+    expect(screen.getByTestId('watch-plan').props.children).toBe('garminWatch.planOnWatch');
+  });
+
+  it('reads the sections the watch acknowledged, and a section sent and not acknowledged as such', () => {
+    mockSync = {
+      phase: 'confirmed',
+      watchId: 'w',
+      counts: { wanted: 27, confirmed: 24, unconfirmed: 3 },
+    };
+    const screen = render(<GarminWatchPage />);
+    expect(screen.getByTestId('watch-sections-held').props.children).toBe(24);
+    expect(screen.getByTestId('watch-sections-unconfirmed').props.children).toBe(3);
+  });
+
+  it('reads three sent and none acknowledged as sent and not confirmed, never as held', () => {
+    mockSync = {
+      phase: 'sentNotConfirmed',
+      watchId: 'w',
+      counts: { wanted: 3, confirmed: 0, unconfirmed: 3 },
+    };
+    const screen = render(<GarminWatchPage />);
+    expect(screen.queryByTestId('watch-sections-held')).toBeNull();
+    expect(screen.getByTestId('watch-sections-unconfirmed').props.children).toBe(3);
+  });
+
+  it('says no sections have been sent before the engine has counted any', () => {
+    const screen = render(<GarminWatchPage />);
+    expect(screen.getByTestId('watch-sections-none')).toBeTruthy();
+  });
+
+  it('syncs now through the section sync, and says what the button does under it', () => {
+    const screen = render(<GarminWatchPage />);
+    fireEvent.press(screen.getByTestId('watch-sync-now'));
+    expect(mockSyncNow).toHaveBeenCalledTimes(1);
+    expect(screen.getByText('garminWatch.syncNowHint')).toBeTruthy();
+  });
+
+  it('says what only the watch can do, in the setup steps', () => {
+    const screen = render(<GarminWatchPage />);
+    openHelp(screen);
+    expect(screen.getByText('garminWatch.cannotDo')).toBeTruthy();
+  });
+
+  it('keeps the test and the log out of sight until the help is opened', () => {
+    mockHistory = [{ at: 1_700_000_000_000, kind: 'state', state: 'connected' }];
+    const screen = render(<GarminWatchPage />);
+    expect(screen.queryByTestId('watch-test-send')).toBeNull();
+    expect(screen.queryByTestId('watch-history-0')).toBeNull();
+    openHelp(screen);
+    expect(screen.getByTestId('watch-test-send')).toBeTruthy();
+    expect(screen.getByTestId('watch-history-0')).toBeTruthy();
   });
 
   it('lists the one lift screen to install and no second screen', () => {
     show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {}, unknown: [] } });
     const screen = render(<GarminWatchPage />);
+    openHelp(screen);
     expect(screen.getByTestId('watch-field-state-lift')).toBeTruthy();
     expect(screen.queryByTestId('watch-field-state-sets')).toBeNull();
     expect(screen.queryByTestId('watch-store-sets')).toBeNull();
@@ -131,6 +212,7 @@ describe('GarminWatchPage', () => {
 
   it('closes the steps when the screen is installed and opens them when it is missing', () => {
     const closed = render(<GarminWatchPage />);
+    expect(closed.queryByTestId('watch-help')).toBeNull();
     expect(closed.queryByTestId('watch-steps')).toBeNull();
     closed.unmount();
 
@@ -139,21 +221,23 @@ describe('GarminWatchPage', () => {
     expect(open.getByTestId('watch-steps')).toBeTruthy();
   });
 
-  it('opens the steps while the lift screen is not open, and the row toggles them', () => {
+  it('keeps the help closed while the lift screen is not open, since sections need no open screen, and the row toggles it', () => {
     show({ status: status({ stage: FfiWatchStage.FieldNotOpen }) });
     const screen = render(<GarminWatchPage />);
-    expect(screen.getByTestId('watch-steps')).toBeTruthy();
-    fireEvent.press(screen.getByTestId('watch-steps-toggle'));
     expect(screen.queryByTestId('watch-steps')).toBeNull();
+    fireEvent.press(screen.getByTestId('watch-help-toggle'));
+    expect(screen.getByTestId('watch-steps')).toBeTruthy();
   });
 
   it('puts the store only on a field the watch lacks, under the store id', () => {
     FIELD_STORE_IDS.lift = LIFT_STORE_ID;
     const held = render(<GarminWatchPage />);
+    openHelp(held);
     expect(held.queryByTestId('watch-store-lift')).toBeNull();
     held.unmount();
     show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {}, unknown: [] } });
     const screen = render(<GarminWatchPage />);
+    openHelp(screen);
     fireEvent.press(screen.getByTestId('watch-store-lift'));
     expect(mockOpenStore).toHaveBeenCalledWith(LIFT_STORE_ID);
   });
@@ -161,6 +245,7 @@ describe('GarminWatchPage', () => {
   it('says a field with no store entry is not in the store, under its name, with no control', () => {
     show({ fields: { installed: { [LIFT_FIELD_APP_ID]: false }, versions: {}, unknown: [] } });
     const screen = render(<GarminWatchPage />);
+    openHelp(screen);
     expect(screen.getByTestId('watch-field-state-lift').props.children).toBe(
       'garminWatch.notInStore'
     );
@@ -177,6 +262,7 @@ describe('GarminWatchPage', () => {
       },
     });
     const screen = render(<GarminWatchPage />);
+    openHelp(screen);
     expect(screen.getByTestId('watch-field-state-lift').props.children).toBe('garminWatch.notRead');
     expect(screen.queryByTestId('watch-store-lift')).toBeNull();
   });
@@ -184,6 +270,7 @@ describe('GarminWatchPage', () => {
   it('shows the version the field reports', () => {
     show({ status: status({ fieldVersion: '1.2.3' }) });
     const screen = render(<GarminWatchPage />);
+    openHelp(screen);
     expect(screen.getByTestId('watch-field-state-lift').props.children).toContain('1.2.3');
   });
 
@@ -230,6 +317,7 @@ describe('GarminWatchPage', () => {
       { at: 1_700_000_005_000, kind: 'heard', message: 'hello' },
     ];
     const screen = render(<GarminWatchPage />);
+    openHelp(screen);
     const lines = screen.getAllByText(/^garminWatch\.history\.(heard|state):/);
     expect(lines[0]?.props.children).toContain('hello');
     expect(lines[1]?.props.children).toContain('garminWatch.history.state');
@@ -239,14 +327,17 @@ describe('GarminWatchPage', () => {
   it('shows the test result held by the link, so a remount still shows it', () => {
     mockTest = { kind: 'answered', ms: 120, version: '1.2.3' };
     const first = render(<GarminWatchPage />);
+    openHelp(first);
     expect(first.getByTestId('watch-test-result').props.children).toContain('120');
     first.unmount();
     const again = render(<GarminWatchPage />);
+    openHelp(again);
     expect(again.getByTestId('watch-test-result').props.children).toContain('1.2.3');
   });
 
   it('runs the test through the link owner', async () => {
     const screen = render(<GarminWatchPage />);
+    openHelp(screen);
     await act(async () => {
       fireEvent.press(screen.getByTestId('watch-test-send'));
     });

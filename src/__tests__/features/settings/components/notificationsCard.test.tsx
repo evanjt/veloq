@@ -66,6 +66,18 @@ beforeEach(() => {
   useNotificationPrompt.setState({ isLoaded: true, dismissed: false });
 });
 
+afterEach(() => {
+  // The spies sit on jest.fn mocks, so restoring leaves their last return value
+  // behind: clear it by hand so a refused key never reaches the next test.
+  const { settings } = require('veloqrs');
+  const engine = require('@/shared/native/engine');
+  jest.restoreAllMocks();
+  for (const name of ['getLibraryState', 'getLibrarySources', 'getAccountScreenData']) {
+    settings[name]?.mockReset?.();
+  }
+  engine.getEngine?.mockReset?.();
+});
+
 function refuseGarminKey(): void {
   const {
     settings,

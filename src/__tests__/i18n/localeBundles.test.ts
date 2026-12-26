@@ -140,6 +140,29 @@ describe('Italian section rank ordinal', () => {
   });
 });
 
+describe('bestEffortsNewSince', () => {
+  /**
+   * Scenario: the line naming the sections with a new best put the section list before the
+   * plural noun, so one section read "Power bests".
+   *
+   * Expected behaviour: the noun follows the count of sections, singular for one and plural
+   * for more, and the section names are still interpolated.
+   */
+  it.each([
+    [1, 'New best since you last looked: Power'],
+    [2, 'New bests since you last looked: Power, Climbing'],
+  ])('reads %i section(s) in the right number', async (count, text) => {
+    const instance = createInstance();
+    await instance.init({
+      lng: 'en-GB',
+      resources: { 'en-GB': { translation: resolvedLocale('en-GB') } },
+      interpolation: { escapeValue: false },
+    });
+    const sections = count === 1 ? 'Power' : 'Power, Climbing';
+    expect(instance.t('bestEffortsScreen.newSince', { count, sections })).toBe(text);
+  });
+});
+
 describe('Garmin replaced-account notice', () => {
   /**
    * Scenario: the notice that another Garmin account's rides stayed had an
@@ -277,41 +300,25 @@ describe('phoneWorkedNote', () => {
   });
 });
 
-describe('connectSourceLines', () => {
+describe('linkedDevicesGroupLabels', () => {
   /**
-   * Scenario: the connect page reads its own bundle, which holds only the namespaces its
-   * namespaces.json lists and not `activity`, so each single-source line it shows is a copy of the
-   * phone's line. A copy worded differently says where a ride came from one way on the computer
-   * and another on the phone, and it did so for Garmin, where the copy and the phone's line had
-   * drifted apart in every locale.
-   * Expected behaviour: in every locale that carries the copy, the connect page's line for each
-   * single source reads the phone's own line word for word.
+   * Scenario: the Linked devices screen names its two groups with `remoteLink.groupWeb`
+   * and `remoteLink.groupWatches`. A locale that has the screen's other strings but not these
+   * shows the two labels in English.
+   *
+   * Expected behaviour: every locale bundle that carries `remoteLink` words both labels itself.
    */
-  const SOURCE_LINES = ['garminOnPhone', 'fileOnPhone', 'phone', 'healthConnect', 'appleHealth'];
-  type Lines = Record<string, string>;
-  type Carried = {
-    activity?: { provenance?: Lines };
-    connectPage?: { activity?: { provenance?: Lines } };
-  };
-  const phoneLinesOf = (locale: SupportedLocale): Lines =>
-    (loadLocale(locale) as Carried).activity?.provenance ?? {};
-  const pageLinesOf = (locale: SupportedLocale): Lines =>
-    (loadLocale(locale) as Carried).connectPage?.activity?.provenance ?? {};
-
+  type Group = { remoteLink?: { title?: string; groupWeb?: string; groupWatches?: string } };
   const carriers = loadableLocales().filter(
-    (locale) => Object.keys(pageLinesOf(locale)).length > 0
+    (locale) => (loadLocale(locale) as Group).remoteLink?.title !== undefined
   );
 
-  it('is carried by the locales that have the connect page', () => {
+  it('is carried by the locales that have the screen', () => {
     expect(carriers.length).toBeGreaterThan(10);
   });
 
-  it.each(carriers)('%s words each connect source line as the phone does', (locale) => {
-    const phone = phoneLinesOf(locale);
-    const page = pageLinesOf(locale);
-    const drifted = SOURCE_LINES.filter(
-      (line) => page[line] !== undefined && page[line] !== phone[line]
-    );
-    expect(drifted).toEqual([]);
+  it.each(carriers)('%s words both group labels', (locale) => {
+    const { remoteLink } = loadLocale(locale) as Group;
+    expect([remoteLink?.groupWeb, remoteLink?.groupWatches].filter(Boolean)).toHaveLength(2);
   });
 });

@@ -392,14 +392,21 @@ pub(crate) fn record(
     quarantined: &str,
     salvaged: &SalvageCounts,
 ) -> SqlResult<()> {
-    let tx = match fresh.unchecked_transaction() {
-        Ok(tx) => tx,
-        Err(e) => {
-            log::warn!("veloqrs: [rebuild] Could not record the rebuild: {e}");
-            return Err(e);
-        }
-    };
-    let fresh: &Connection = &tx;
+    let kept = crate::persistence::in_write_txn(fresh, || {
+        record_in_txn(fresh, facts, quarantined, salvaged)
+    });
+    if let Err(e) = &kept {
+        log::warn!("veloqrs: [rebuild] Could not record the rebuild: {e}");
+    }
+    kept
+}
+
+fn record_in_txn(
+    fresh: &Connection,
+    facts: &RebuildFacts,
+    quarantined: &str,
+    salvaged: &SalvageCounts,
+) -> SqlResult<()> {
     carry_earlier(fresh, quarantined);
     let (old_schema, old_user) = old_versions(quarantined);
     let file = std::path::Path::new(quarantined)
@@ -462,13 +469,7 @@ pub(crate) fn record(
                 [],
             )
         });
-    let kept = kept
-        .and_then(|_| schema_info::delete(fresh, SALVAGE_OWED_KEY))
-        .and_then(|_| tx.commit());
-    if let Err(e) = &kept {
-        log::warn!("veloqrs: [rebuild] Could not record the rebuild: {e}");
-    }
-    kept.map(|_| ())
+    kept.and_then(|_| schema_info::delete(fresh, SALVAGE_OWED_KEY))
 }
 
 fn report_of(row: &rusqlite::Row<'_>, from: usize) -> SqlResult<FfiQuarantineReport> {

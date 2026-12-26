@@ -77,6 +77,18 @@ describe('jobs reads', () => {
     expect(result.current?.used).toBe(121);
   });
 
+  it('marks the list unreadable when the engine read throws', async () => {
+    mockGetEngine.mockReturnValue({
+      ...engine(),
+      getJobsListData: () => {
+        throw new Error('locked');
+      },
+    } as unknown as ReturnType<typeof getEngine>);
+    const { result } = renderHook(() => useJobsList());
+    expect(result.current.rows).toEqual([]);
+    expect(result.current.unreadable).toBe(true);
+  });
+
   it('reads no daily limit where the governor reports none', async () => {
     const { result } = renderHook(() => useDailyLimit());
     expect(result.current).toBeNull();

@@ -234,8 +234,17 @@ pub(super) async fn fetch_and_store_calendar(
     ) else {
         return Err(NetError::Decode("invalid calendar window".into()));
     };
+    let account = source.account().to_owned();
     store_body_or_fail(install, "calendar", String::new(), move |engine| {
-        engine.replace_calendar_events(oldest_ts, newest_ts, &rows)
+        match engine.store_calendar_and_refill(Some(&account), oldest_ts, newest_ts, &rows) {
+            // Another account connected while this one's answer was in flight:
+            // the answer is dropped, and the new account's own sync fetches.
+            Err(e) if crate::persistence::calendar_store::is_other_account(&e) => {
+                log::info!("[Sync] calendar answer dropped: {e}");
+                Ok(())
+            }
+            stored => stored,
+        }
     })
     .await
 }

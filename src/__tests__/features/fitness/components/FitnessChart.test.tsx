@@ -5,7 +5,7 @@ import { FitnessChart } from '@/features/fitness/components/FitnessChart';
 import { formZoneColor } from '@/features/fitness/lib';
 import { ChartDot } from '@/shared/charts/ChartMarks';
 import { ABSENT } from '@/shared/format/absent';
-import { typography } from '@/theme';
+import { chartHeight, typography } from '@/theme';
 import type { WellnessData } from '@/types';
 import { layoutViews } from '@/__tests__/__shared__/layoutViews';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
@@ -351,6 +351,25 @@ describe('FitnessChart', () => {
         });
       });
 
+      describe('the fitness chart on days with no fitness or fatigue', () => {
+        /**
+         * Scenario: a range holds wellness days with HRV and no fitness or fatigue, and the
+         * chart drew a flat line at zero with dashes beside it.
+         *
+         * Expected behaviour: the no-data state shows and no line or readout is drawn.
+         */
+        it('shows the no-data state rather than a line at zero', async () => {
+          const days = [
+            { id: '2026-04-01', hrv: 60 },
+            { id: '2026-04-02', hrv: 62 },
+          ] as WellnessData[];
+          const tree = await render(<FitnessChart data={days} />);
+
+          expect(tree.queryByTestId('fitness-ctl-value')).toBeNull();
+          expect(tree.getByText('fitness.noData')).toBeTruthy();
+        });
+      });
+
       describe('the fitness chart header on a pinned day with no row', () => {
         it('reads the absent mark rather than the newest day', async () => {
           const tree = await render(<FitnessChart data={PINNED_DAYS} selectedDate={MISSING} />);
@@ -520,7 +539,7 @@ describe('FitnessChart', () => {
           expect(labels).toEqual(['35', '40', '45', '50', '55']);
         });
 
-        it('fits fitness alone and draws fatigue in a lane of its own axis', async () => {
+        it('overlays fitness and fatigue on one plot with one axis fitted to both', async () => {
           const days = [
             { id: '2026-04-01', ctl: 30, atl: 17 },
             { id: '2026-04-02', ctl: 33, atl: 61 },
@@ -529,23 +548,17 @@ describe('FitnessChart', () => {
           const tree = await render(<FitnessChart data={days} />);
           await layoutViews(tree, 300, HEIGHT);
 
-          const fitness = gutterLabels(tree, 'fitness-chart-y-axis').map((n) =>
-            Number(n.props.children)
-          );
-          expect(Math.min(...fitness)).toBeGreaterThan(20);
-          expect(Math.max(...fitness)).toBeLessThan(45);
-          const fatigue = gutterLabels(tree, 'fitness-chart-fatigue-y-axis').map((n) =>
-            Number(n.props.children)
-          );
-          expect(fatigue.length).toBeGreaterThan(1);
-          expect(Math.max(...fatigue)).toBeGreaterThanOrEqual(61);
-
-          fireEvent.press(tree.getByTestId('fitness-atl'));
-          await layoutViews(tree, 300, HEIGHT);
           expect(tree.queryByTestId('fitness-chart-fatigue-row')).toBeNull();
-          expect(
-            gutterLabels(tree, 'fitness-chart-y-axis').map((n) => Number(n.props.children))
-          ).toEqual(fitness);
+          expect(tree.queryByTestId('fitness-chart-fatigue-y-axis-0')).toBeNull();
+          expect(tree.queryAllByTestId('fitness-chart-plot-row')).toHaveLength(1);
+          const axis = gutterLabels(tree, 'fitness-chart-y-axis').map((n) =>
+            Number(n.props.children)
+          );
+          expect(Math.min(...axis)).toBeLessThanOrEqual(17);
+          expect(Math.max(...axis)).toBeGreaterThanOrEqual(61);
+
+          const style = StyleSheet.flatten(tree.getByTestId('fitness-chart-plot-row').props.style);
+          expect(style.height).toBe(chartHeight.trend + typography.caption.lineHeight);
         });
       });
     });

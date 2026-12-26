@@ -7,7 +7,7 @@ import { useTheme } from '@/shared/app';
 import { useWindowInsets } from '@/shared/app/TopSafeAreaContext';
 import { jobsBarSlot, useNoticeAnchor } from '@/shared/app/noticeAnchor';
 import { FitText, IconButton, PressTarget } from '@/shared/ui';
-import { useReduceMotion } from '@/shared/ui/reduceMotion';
+import { useMotion } from '@/shared/ui/reduceMotion';
 import { elevatedGround } from '@/shared/ui/elevatedGround';
 import { FullWindowModal } from '@/shared/ui/FullWindowModal';
 import type { JobsBarState } from '@/shared/ui/useJobsBar';
@@ -16,7 +16,6 @@ import {
   controlHeight,
   darkColors,
   layout,
-  motionPresets,
   slopToMinTapTarget,
   spacing,
   typography,
@@ -44,10 +43,8 @@ export function BackgroundJobsBar({
   const { width: windowWidth } = useWindowDimensions();
   const insets = useWindowInsets();
   const anchor = useNoticeAnchor((s) => s.box);
-  const reduceMotion = useReduceMotion();
+  const noticeMotion = useMotion('notice');
   if (bar.phase === 'closed') return null;
-
-  const motion = reduceMotion ? motionPresets.noticeReduced : motionPresets.notice;
 
   const palette = isDark ? darkColors : colors;
   const flipsLeft = I18nManager.isRTL && I18nManager.getConstants().doLeftAndRightSwapInRTL;
@@ -67,8 +64,7 @@ export function BackgroundJobsBar({
       <View style={[styles.slot, slot]} pointerEvents="box-none">
         {bar.out ? (
           <Animated.View
-            entering={motion.entering}
-            exiting={motion.exiting}
+            {...noticeMotion}
             style={[styles.bar, elevatedGround('pill', isDark)]}
             testID={`${testIDPrefix}-bar`}
           >

@@ -12,8 +12,7 @@ export type { DirectionBests } from './lib/directionBests';
 export { computeInsightsFromData, fetchInsightsDataFromEngine } from './lib/computeInsightsData';
 export { repostActivityNotification } from './lib/regenerateNotification';
 
-export { generateSectionPRInsights } from './generators/sectionPR';
-export { generateFitnessMilestoneInsights } from './generators/fitnessMilestone';
+export { wordCandidates } from './lib/candidateWords';
 
 export { initialiseInsightsStore } from './store';
 

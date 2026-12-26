@@ -146,16 +146,18 @@ jest.mock('@/shared/native/shareFile', () => ({
 }));
 
 jest.mock('@/shared/ui/ContextMenu', () => {
-  const { Pressable, View } = require('react-native');
+  const { Pressable, Text, View } = require('react-native');
   return {
     MenuPopup: ({
       visible,
+      title,
       entries,
       onDismiss,
       closeOnSelect,
       children,
     }: {
       visible: boolean;
+      title?: string;
       entries: { key: string; testID: string; onPress: () => void }[];
       onDismiss: () => void;
       closeOnSelect: boolean;
@@ -163,6 +165,7 @@ jest.mock('@/shared/ui/ContextMenu', () => {
     }) => (
       <View>
         {children}
+        {visible && title ? <Text>{title}</Text> : null}
         {visible
           ? entries.map((entry) => (
               <Pressable
@@ -204,7 +207,10 @@ jest.mock('@/features/recording/components/ManualEntry', () => {
   };
 });
 
-jest.mock('@/features/recording/components/RpeSlider', () => ({ RpeSlider: () => null }));
+jest.mock('@/features/recording/components/RpeSlider', () => {
+  const { View } = require('react-native');
+  return { RpeSlider: () => <View testID="review-rpe" /> };
+});
 
 const mockFinishSession = jest.fn();
 const mockSavedNoticeKey = jest.fn();
@@ -334,6 +340,8 @@ jest.mock('@/shared/native/garminWatch', () => ({
   },
   sendToWatch: (message: Record<string, unknown>) => {
     if (!mockWatch.present) return Promise.resolve('unavailable');
+    // The hello that opens each join is the field's to answer, not a plan or place under test.
+    if (message.k === 'hello') return Promise.resolve('sent');
     mockWatch.sent.push(message);
     if (mockWatch.hold) {
       return new Promise<string>((settle) => mockWatch.held.push({ message, settle }));
@@ -1437,13 +1445,15 @@ describe('the session screen', () => {
     expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
   });
 
-  it('Discard workout after a tick is a button beside Finish, asks first, and discards on confirm', () => {
+  it('Discard after a tick lives in the header menu, asks first, and discards on confirm', () => {
     strength.getLiveStrengthSession.mockReturnValue(
       session([exercise('Bench Press', [set(20, 40, true), set(20, 40)])])
     );
     renderRecorder();
 
-    fireEvent.press(screen.getByTestId('strength-discard'));
+    expect(screen.queryByTestId('strength-discard')).toBeNull();
+    fireEvent.press(screen.getByTestId('strength-header-menu'));
+    fireEvent.press(screen.getByTestId('strength-menu-discard'));
     expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
     act(() => (mockConfirm.mock.calls[0]![0] as { onConfirm: () => void }).onConfirm());
 
@@ -1451,46 +1461,25 @@ describe('the session screen', () => {
     expect(screen.getByTestId('strength-start-blank')).toBeTruthy();
   });
 
-  it('after a tick the header menu holds focus and reorder, and no discard', () => {
-    strength.getLiveStrengthSession.mockReturnValue(
-      session([exercise('Bench Press', [set(20, 40, true), set(20, 40)])])
-    );
-    renderRecorder();
-
-    fireEvent.press(screen.getByTestId('strength-header-menu'));
-
-    expect(screen.getByTestId('strength-menu-focus')).toBeTruthy();
-    expect(screen.queryByTestId('strength-menu-discard')).toBeNull();
-    expect(screen.queryByTestId('strength-menu-change-workout')).toBeNull();
-  });
-
-  it('Discard keeps its label beside Finish on a wide window', () => {
-    strength.getLiveStrengthSession.mockReturnValue(
-      session([exercise('Bench Press', [set(20, 40, true)])])
-    );
-    renderRecorder();
-
-    expect(screen.getByTestId('strength-discard')).toBeTruthy();
-    expect(screen.getByText('strength.recorder.discard')).toBeTruthy();
-  });
-
-  it('Discard becomes an icon named by its label when the window is too narrow for both', () => {
-    strength.getLiveStrengthSession.mockReturnValue(
-      session([exercise('Bench Press', [set(20, 40, true)])])
-    );
+  it('keeps the header one line tall and whole whatever the sets done, on a narrow window', () => {
     const get = Dimensions.get.bind(Dimensions);
     const spy = jest
       .spyOn(Dimensions, 'get')
-      .mockImplementation((dim) => ({ ...get(dim), width: 500, fontScale: 2 }));
-    renderRecorder();
-
-    expect(screen.getByTestId('strength-discard').props.accessibilityLabel).toBe(
-      'strength.recorder.discard'
+      .mockImplementation((dim) => ({ ...get(dim), width: 360, fontScale: 1 }));
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40), set(20, 40)])])
     );
-    expect(screen.queryByText('strength.recorder.discard')).toBeNull();
-    fireEvent.press(screen.getByTestId('strength-discard'));
-    act(() => (mockConfirm.mock.calls[0]![0] as { onConfirm: () => void }).onConfirm());
-    expect(strength.discardLiveStrengthSession).toHaveBeenCalledTimes(1);
+    const view = renderRecorder();
+    const before = JSON.stringify(screen.getByTestId('strength-header').props.style);
+
+    strength.getLiveStrengthSession.mockReturnValue(
+      session([exercise('Bench Press', [set(20, 40, true), set(20, 40)])])
+    );
+    view.rerender(<StrengthRecorder activityType="WeightTraining" />);
+
+    expect(screen.getByTestId('strength-header-clock').props.numberOfLines).toBe(1);
+    expect(JSON.stringify(screen.getByTestId('strength-header').props.style)).toBe(before);
+    expect(screen.queryByTestId('strength-discard')).toBeNull();
     spy.mockRestore();
   });
 
@@ -1721,7 +1710,7 @@ describe('saving the review', () => {
     engineStops(ONE_TICKED);
   });
 
-  it('finishes the session through the engine under the signed-in athlete, not the manual form', async () => {
+  it('saves the lift under review through the engine, not the manual form', async () => {
     mockFinishSession.mockResolvedValue({ kind: 'saved', entry, kept: null, upload: null });
     mockSavedNoticeKey.mockReturnValue(null);
 
@@ -1729,9 +1718,8 @@ describe('saving the review', () => {
 
     expect(mockFinishSession).toHaveBeenCalledWith({
       name: 'Leg day',
-      rpe: null,
-      ownerId: 'i42',
-      saveAsWorkout: false,
+      nameTyped: true,
+      sessionId: 'live-1',
     });
     expect(screen.queryByTestId('review-form')).toBeNull();
     expect(mockRequestSyncRefresh).toHaveBeenCalledTimes(1);
@@ -1741,34 +1729,37 @@ describe('saving the review', () => {
     expect(strength.discardLiveStrengthSession).not.toHaveBeenCalled();
   });
 
-  it('joins the line the engine kept with the session, though the route no longer carries it', async () => {
-    strength.getLiveStrengthSession.mockReturnValue({ ...ONE_TICKED, lineId: 'plan-1' });
-    engineStops({ ...ONE_TICKED, lineId: 'plan-1' });
+  it('saves the suggested name as not typed when the field is left alone', async () => {
     mockFinishSession.mockResolvedValue({ kind: 'saved', entry, kept: null, upload: null });
     mockSavedNoticeKey.mockReturnValue(null);
 
-    await saveReview();
-
-    expect(mockFinishSession).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Leg day', lineId: 'plan-1' })
-    );
-  });
-
-  it('saves the session as a workout only once the save-as-workout switch is turned on', async () => {
-    mockFinishSession.mockResolvedValue({ kind: 'saved', entry, kept: null, upload: null });
-    mockSavedNoticeKey.mockReturnValue(null);
-
-    const view = renderRecorder();
+    renderRecorder();
     finishUnticked();
-    fireEvent.changeText(screen.getByTestId('strength-review-name'), 'Leg day');
-    fireEvent.press(screen.getByTestId('strength-review-save-as-workout'));
     await act(async () => {
       fireEvent.press(screen.getByTestId('strength-review-save'));
     });
 
-    expect(mockFinishSession).toHaveBeenCalledWith(
-      expect.objectContaining({ name: 'Leg day', saveAsWorkout: true })
-    );
+    expect(mockFinishSession).toHaveBeenCalledWith(expect.objectContaining({ nameTyped: false }));
+  });
+
+  it('keeps the typed name and the open review with the engine, so a lift saved meanwhile takes the name', () => {
+    const view = renderRecorder();
+    finishUnticked();
+    expect(strength.setLiftReviewOpen).toHaveBeenLastCalledWith('live-1');
+
+    fireEvent.changeText(screen.getByTestId('strength-review-name'), 'Leg day');
+    expect(strength.keepLiftDraftName).toHaveBeenLastCalledWith('live-1', 'Leg day');
+
+    view.unmount();
+    expect(strength.setLiftReviewOpen).toHaveBeenLastCalledWith(null);
+  });
+
+  it('offers no effort control and no save-as-workout switch on the lift review', () => {
+    const view = renderRecorder();
+    finishUnticked();
+
+    expect(screen.queryByTestId('review-rpe')).toBeNull();
+    expect(screen.queryByTestId('strength-review-save-as-workout')).toBeNull();
     view.unmount();
   });
 
@@ -1878,6 +1869,10 @@ describe('finishing', () => {
     expect(screen.getByText('strength.recorder.pausedOnWatch')).toBeTruthy();
     expect(screen.queryByText('strength.recorder.pausedOnWatchOffer')).toBeNull();
     expect(screen.queryByTestId('strength-review-save')).toBeNull();
+    // Every set stays in view under the banner.
+    expect(screen.getByText('Bench Press')).toBeTruthy();
+    expect(screen.getByText('Bent Over Row')).toBeTruthy();
+    expect(screen.getAllByTestId(/^strength-paused-set-/)).toHaveLength(4);
 
     fireEvent.press(screen.getByTestId('strength-paused-finish'));
     expect(screen.getByTestId('strength-review-save')).toBeTruthy();
@@ -2887,8 +2882,10 @@ describe('the watch', () => {
   it('keeps the last twenty things the link did, and refuses a send or a restart once stopped', async () => {
     renderRecorder();
     await settle();
-    expect(getStrengthWatchHistory().slice(-3)).toEqual([
+    // The hello, then the plan and the place.
+    expect(getStrengthWatchHistory().slice(-4)).toEqual([
       expect.objectContaining({ kind: 'state', state: 'connected' }),
+      expect.objectContaining({ kind: 'send', result: 'sent' }),
       expect.objectContaining({ kind: 'send', result: 'sent' }),
       expect.objectContaining({ kind: 'send', result: 'sent' }),
     ]);

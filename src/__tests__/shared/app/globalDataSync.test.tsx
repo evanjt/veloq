@@ -21,6 +21,7 @@ import {
   isExtendedFetchRunning,
 } from '@/shared/app/extendedFetch';
 import { SyncState } from 'veloqrs';
+import { formatLocalDate } from '@/shared/time/localDay';
 import { useRouteDataSync } from '@/features/routes/hooks/useRouteDataSync';
 import { resetGlobalSyncState } from '@/features/routes/hooks/useRouteSyncContext';
 import { getEngine, getNativeModule } from '@/shared/native/engine';
@@ -334,7 +335,10 @@ describe('the sync tree on an activities announcement', () => {
     await announceActivities();
 
     expect(fakeEngine.getGpsFetchCandidates).toHaveBeenCalledTimes(passesAtMount + 3);
-    expect(fakeEngine.getGpsFetchCandidates).toHaveBeenLastCalledWith('2026-01-01', '2026-03-31');
+    expect(fakeEngine.getGpsFetchCandidates).toHaveBeenLastCalledWith(
+      '2026-01-01',
+      formatLocalDate(new Date())
+    );
     expect(fakeEngine.getFeedCards).not.toHaveBeenCalled();
   });
 

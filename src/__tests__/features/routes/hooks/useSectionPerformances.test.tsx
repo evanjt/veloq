@@ -111,6 +111,7 @@ function lap(id: string, estimated: boolean): FfiLap {
     excluded: false,
     outsideDistanceBand: false,
     isRecord: false,
+    isRecentRecord: false,
     estimated,
   };
 }
@@ -161,7 +162,13 @@ function sectionDetail(activityIds: string[], missingTimeStreamIds: string[]) {
 /** The detail read's performance half: the records, and the engine's record verdicts. */
 function detailPerformance(
   activityIds: string[],
-  verdicts: { forward?: boolean; reverse?: boolean; recordLap?: boolean } = {}
+  verdicts: {
+    forward?: boolean;
+    reverse?: boolean;
+    recordLap?: boolean;
+    forwardRecent?: boolean;
+    reverseRecent?: boolean;
+  } = {}
 ) {
   const all = performances(activityIds);
   const records = verdicts.recordLap
@@ -171,6 +178,8 @@ function detailPerformance(
     performances: { ...all, records, bestForwardRecord: records[0] },
     bestForwardIsRecord: verdicts.forward ?? false,
     bestReverseIsRecord: verdicts.reverse ?? false,
+    bestForwardIsRecentRecord: verdicts.forwardRecent ?? false,
+    bestReverseIsRecentRecord: verdicts.reverseRecent ?? false,
     curvesPending: false,
   };
 }
@@ -330,6 +339,20 @@ describe('section performance reads', () => {
         expect(result.current.bests.forward?.activityId).toBe('a1');
         expect(result.current.bests).toMatchObject({ forwardIsPr: false, reverseIsPr: false });
         expect(result.current.records[0]?.laps.map((l) => l.isRecord)).toEqual([false]);
+      });
+
+      it('passes the engine recent flags through once every stream is stored', async () => {
+        getSectionDetailPerformance.mockReturnValue(
+          detailPerformance(['a1'], { ...verdicts, forwardRecent: true })
+        );
+
+        const { result } = await renderHook(() => useSectionSheetReads(sectionId, 'Ride'));
+        await waitFor(() => expect(result.current.records).toHaveLength(1));
+
+        expect(result.current.bests).toMatchObject({
+          forwardIsRecent: true,
+          reverseIsRecent: false,
+        });
       });
 
       it('passes the PR verdict through once every stream is stored', async () => {

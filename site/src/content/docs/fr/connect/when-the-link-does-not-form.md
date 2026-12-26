@@ -3,7 +3,7 @@ title: Quand la liaison ne se fait pas
 description: Ce que signifie chaque message de la page, et que faire.
 sidebar:
   order: 5
-translatedFrom: d9ef51120ce1c926109be7a3c8cd565894f75935
+translatedFrom: f82f5a47e2284351352743020d27e82c38931bba
 claims:
   - says: Writes need Veloq in front on the phone, and a write while it is locked answers that the phone is locked.
     proof: modules/veloqrs/rust/veloqrs/src/remote/service.rs#PHONE_LOCKED
@@ -45,6 +45,8 @@ La plupart des problèmes avec Connect relèvent d'une de trois choses : le tél
 Une liaison demande que le téléphone soit ouvert pour la plupart des choses. La lecture depuis la copie fonctionne sans, et une notification push peut réveiller le téléphone quelques secondes pour récupérer ce qui a changé. Les écritures, les imports et les exports demandent toujours Veloq ouvert et au premier plan.
 
 Sur un iPhone, un réveil qui n'est pas délivré affiche à la place une notification à toucher.
+
+Après une déconnexion sur le téléphone, ou quand le téléphone est hors de portée depuis un moment, la page propose **Notifier le téléphone**. Elle demande à l'intermédiaire d'afficher une notification sur le téléphone, que tu touches pour ouvrir Veloq. La page dit quand la demande a été envoyée. L'intermédiaire permet une telle notification par jour pour chaque liaison, donc un deuxième appui le même jour est refusé, et la page le dit.
 
 ## Les deux appareils ne se trouvent pas
 

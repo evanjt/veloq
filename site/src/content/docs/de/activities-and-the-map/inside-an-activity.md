@@ -3,7 +3,7 @@ title: Eine Aktivität im Detail
 description: Die Karte hinter dem Sheet, die Tabs darauf, die Statistikkarten und woher jeder Wert kommt.
 sidebar:
   order: 4
-translatedFrom: 26f161950f110ee5b5415b7be689950a385c689c
+translatedFrom: 07b8343571ac2826c4b171c13dbf20924cb44351
 claims:
   - says: An activity opens as a map with a sheet that rests at Peek, Half or Full, and as one plain page when it has no track.
     proof: src/features/activity/components/ActivityDetailScreenContent.tsx
@@ -15,12 +15,18 @@ claims:
     proof: src/features/maps/lib/divergingStep.ts
   - says: The stat cards are load, power, heart rate, cadence, speed, new ground, energy and conditions, and a card whose stream is already drawn as a lane is left out.
     proof: src/features/activity/lib/statListLayout.ts
+  - says: When critical speed moves, the pace card of that run or swim gives the step, as the power card does for an eFTP step.
+    proof: src/features/activity/components/stats/useActivityStats.ts
   - says: The sections tab marks a section on the map on the first tap and opens it on the second.
     proof: src/features/activity/components/ActivitySectionsSection.tsx
-  - says: A line at the foot names the source when it is not intervals.icu.
-    proof: src/features/activity/components/ActivityProvenance.tsx
+  - says: A Where it is row at the foot of the first tab names the places that hold the activity, or the one that needs a look, and opens a list of every place with its status, what it gave and what can be done there.
+    proof: src/features/activity/components/ActivityPlaces.tsx
+  - says: intervals.icu reads as checked on the day its whole list last named the activity, uploaded on the day it read an upload back, and no longer there from the day the activity left its list.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#activity_places
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
+  - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
 Tippe im Feed auf eine Karte, und die Aktivität öffnet sich.
@@ -55,8 +61,8 @@ Welchen Stil, welche 3D-Ansicht oder welche Kamera du beim Verlassen einer Aktiv
 - **{{label activityDetail.tabs.charts}}** ist immer da. Siehe [Diagramme lesen](../reading-the-charts/).
 - **Übungen** ist der erste Tab bei einer Krafteinheit.
 - **Bahnen** gibt es bei einem Bahnschwimmen: eine Tabelle nach Schwimmart und jede einzelne Bahn.
-- **{{label activityDetail.tabs.route}}** vergleicht diese Aktivität mit deinen anderen auf derselben Route oder sagt dir, dass es noch keine Übereinstimmung gibt.
-- **{{label activityDetail.tabs.sections}}** hat eine Karte für jeden Abschnitt, den die Aktivität kreuzt, jeweils mit einem kleinen Diagramm deiner Zeiten. Die oberste Zeile zählt Rekorde, schnellere und langsamere. Tippe einmal auf eine Karte, um sie auf der Karte zu markieren, und noch einmal, um sie zu öffnen. Wische eine weg, um sie aus dieser Aktivität zu entfernen, mit der Möglichkeit, es rückgängig zu machen.
+- **{{label activityDetail.tabs.route}}** vergleicht diese Aktivität mit deinen anderen auf derselben Route oder sagt dir, dass es noch keine Übereinstimmung gibt. Darunter listet **{{label routeHistory.changesTitle}}** jede Änderung an einer Route, die diese Aktivität nennt, etwa wenn sie einer Route beitritt oder sich die Route verschiebt, aus der sie gezeichnet wurde, mit dem Abgleich beim Beitritt. Eine Route, die seither in einer anderen aufgegangen ist, zeigt ihre Änderungen weiter. Tippe auf eine, um sie im Verlauf dieser Route zu öffnen.
+- **{{label activityDetail.tabs.sections}}** hat eine Karte für jeden Abschnitt, den die Aktivität kreuzt, jeweils mit einem kleinen Diagramm deiner Zeiten. Die oberste Zeile zählt Rekorde, schnellere und langsamere und sagt dann, wie viele Abschnitte sich geändert haben, dass es keiner war oder dass noch geprüft wird. Tippe einmal auf eine Karte, um sie auf der Karte zu markieren, und noch einmal, um sie zu öffnen. Wische eine weg, um sie aus dieser Aktivität zu entfernen, mit der Möglichkeit, es rückgängig zu machen. Wenn die Linie eines Abschnitts neu gezogen wurde oder sich sein Rekord rund um diese Aktivität verschob, sagt das seine Karte in einer Zeile unter dem Diagramm. Tippe auf die Zeile, um die Historie dieses Abschnitts an dieser Stelle zu öffnen. Unter den Karten hält **{{label sectionHistory.changesTitle}}** die Änderungen ohne Karte darüber, etwa einen Abschnitt, den es inzwischen nicht mehr gibt, mit dem Grund und dem Rekord. Sie sagt, wo die Aktivität um die Änderung herum war, nie, dass sie sie verursacht hat.
 
 Die Tabs für Route und Abschnitte erscheinen bei Aktivitäten mit GPS, und nur bei eingeschaltetem Routenabgleich. Siehe [Routen und Abschnitte](../../routes-and-sections/).
 
@@ -68,13 +74,33 @@ Eine Aktivität, die eine Benachrichtigung ausgelöst hat, zeigt unter den Stati
 
 Unter den Diagrammen liegen Karten für Trainingsbelastung, Leistung, Herzfrequenz, Trittfrequenz, Geschwindigkeit oder Pace, neues Terrain, Energie und Bedingungen. Eine Karte erscheint, wenn die Aktivität den Wert hat, und eine fällt weg, wenn ihr Datenstrom schon als Spur im Diagramm läuft. Tippe auf eine Karte, um das Sheet dahinter zu öffnen: das Maximum, die Werte daneben und bei der Herzfrequenz die Ruheherzfrequenz und die Variabilität des Tages.
 
+Ein Lauf oder eine Schwimmeinheit, die deine kritische Geschwindigkeit verschoben hat, zeigt den Schritt auf ihrer Pace-Karte anstelle des Maximums: **{{label statsScreen.criticalSpeed}}**, die erreichte Pace und die Sekunden, um die sie sich verschoben hat. Der eFTP-Schritt einer Radaktivität erscheint genauso auf ihrer Leistungskarte. Ein Schritt, der die gezeigte Pace unverändert lässt, wird nicht gezeigt. Ein Rückgang wird so gezeigt, wie er ist.
+
 Einige davon sagen, woher sie kommen:
 
 - **Benötigt intervals.icu** steht dort, wo Herzfrequenz-Erholung, Belastung oder Wetter stünden, bei einer Aktivität, die intervals.icu nicht geliefert hat.
 - **Neues Terrain** ist der Anteil der Kartenquadrate, die du berührt hast und die keine frühere Aktivität hatte. Siehe [Neues Terrain](../../maps-and-charts/advanced/new-ground/).
+- **{{label activity.stats.conditions}}** ist die Temperatur aus dem Wetter, das intervals.icu für die Aktivität hat, und die Karte nennt intervals.icu. Ein Sensorwert ist der deines Geräts, und die Karte nennt ihn **{{label activity.stats.deviceSensor}}**.
 
-## Woher sie kam
+## Wo sie liegt
 
-Eine Zeile am Ende sagt, woher die Aktivität kam, wenn es nicht intervals.icu ist: auf diesem Telefon aufgezeichnet, aus einer Datei importiert, aus Health Connect oder Apple Health oder aus deiner Garmin-Datei ergänzt.
+Am Ende des ersten Tabs, unter den Diagrammen oder den Übungen eines Krafttrainings, steht eine Zeile: **{{label activity.places.title}}**. Sie nennt **{{label activity.places.thisPhone}}** und jeden Dienst, der die Aktivität hat, oder das eine, das einen Blick wert ist, etwa **{{label activity.places.status.notUploaded}}**. Tipp darauf für die ganze Geschichte.
+
+Die Liste hat eine Zeile pro Ort, und jeder Ort behauptet nur, was Veloq gesehen hat:
+
+- **{{label activity.places.onThisPhone}}** ist deine Bibliothek. Sie sagt, wann die Originaldatei behalten wird und wann Veloq die Aktivität selbst aufgezeichnet hat.
+- **intervals.icu** ist geprüft an dem Tag, an dem seine ganze Liste die Aktivität zuletzt nannte, hochgeladen an dem Tag, an dem es einen Upload zurückgelesen hat, oder nicht mehr da ab dem Tag, an dem Veloq bemerkt hat, dass sie die Liste verlassen hat. Eine Kopie unter einem anderen Konto sagt nichts über jetzt.
+- **Garmin** ist gelesen an dem Tag, an dem Veloq es gelesen hat. Eine Aktivität, die intervals.icu von Garmin bekam, sagt, dass sie von Garmin kam, was nicht dasselbe ist, wie heute in Garmin zu sein.
+- **Health Connect**, **Apple Health** und **{{label activity.places.files}}** sagen, wann sie gelesen wurden.
+
+Unter jedem Ort steht, was er beigetragen hat, etwa die Karte, die Diagramme, die Runden oder die Sätze. Ein Ort, der nichts beigetragen hat, bekommt nichts gutgeschrieben, also wird die Herzfrequenz nur genannt, wenn eine Quelle für sie erfasst wurde.
+
+Aus der Liste kannst du die Aktivität auf intervals.icu öffnen, eine Aufzeichnung von Veloq hochladen oder erneut hochladen, Garmin verbinden oder ein Krafttraining entkoppeln.
 
 Wenn ein Teil einer Aktivität nicht gelesen werden konnte, sagt ein Hinweis, welcher, die Strecke oder die Datenströme.
+
+## Eine Aktivität, die du nicht öffnen kannst
+
+Eine entfernte Aktivität öffnet eine Seite mit ihrem Namen, ihrer Sportart, ihrem Tag und ihrer Distanz und dem Tag, an dem sie verschwand. Sie nennt den Grund, wenn er bekannt ist: Sie hat intervals.icu verlassen, sie wurde im Gesundheitsspeicher gelöscht, aus dem sie kam, oder du hast sie in Veloq entfernt. Es gibt keinen Neuversuch, weil nichts mehr zum Herunterladen übrig ist.
+
+Wenn die gespeicherten Details einer Aktivität beschädigt sind und keine Kopie mehr da ist, um sie wiederherzustellen, sagt die Seite das, mit dem Tag, an dem Veloq es bemerkt hat. Veloq probiert zuerst seine Kopien, du siehst das also erst, wenn sie aufgebraucht sind.

@@ -2,14 +2,18 @@ import React from 'react';
 import { View, useWindowDimensions } from 'react-native';
 import {
   FfiControlReason,
+  FfiFailedKind,
   FfiJobControl,
   FfiJobFailureReason,
   FfiJobGroup,
+  FfiJobPlace,
+  FfiRunUnit,
   FfiJobState,
   FfiJobWait,
   FfiMaxHrSource,
   type FfiFailedActivity,
   type FfiJobRow,
+  type FfiJobsHeadline,
   type HrZoneBand,
   type PowerZoneBand,
 } from 'veloqrs';
@@ -78,8 +82,10 @@ const RESUMES_AT = Date.UTC(2026, 11, 6, 8, 30);
 function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
     job: token,
+    units: { handled: FfiRunUnit.Activities, changed: FfiRunUnit.Activities },
     group: FfiJobGroup.SyncAndDownloads,
     state: FfiJobState.Idle,
+    place: placeOfState(over.state ?? FfiJobState.Idle),
     done: 0,
     total: 0,
     owed: 0,
@@ -87,7 +93,24 @@ function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
     controls: [],
     notStoppable: false,
     failedActivities: 0,
+    failedDestinations: [],
     ...over,
+  };
+}
+
+function placeOfState(state: FfiJobState): FfiJobPlace {
+  if (state === FfiJobState.Failed) return FfiJobPlace.NeedsYou;
+  if (state === FfiJobState.Running) return FfiJobPlace.Running;
+  if (state === FfiJobState.Waiting) return FfiJobPlace.Waiting;
+  return FfiJobPlace.Resting;
+}
+
+function headlineOf(rows: readonly FfiJobRow[]): FfiJobsHeadline {
+  const count = (place: FfiJobPlace) => rows.filter((row) => row.place === place).length;
+  return {
+    needsYou: count(FfiJobPlace.NeedsYou),
+    running: count(FfiJobPlace.Running),
+    waiting: count(FfiJobPlace.Waiting),
   };
 }
 
@@ -102,7 +125,10 @@ function jobControls(row: FfiJobRow): JobControlsFixture {
   return { row, refused: null, onControl: () => {}, onDismissRefusal: () => {} };
 }
 
-type BackgroundJobsFixture = React.ComponentProps<typeof BackgroundJobsList>;
+type BackgroundJobsFixture = Omit<
+  React.ComponentProps<typeof BackgroundJobsList>,
+  'headline' | 'recent'
+>;
 type JobErrorsFixture = React.ComponentProps<typeof BackgroundJobErrors>;
 type JobErrorListFixture = React.ComponentProps<typeof JobErrorActivityList>;
 type JobControlsFixture = React.ComponentProps<typeof JobControls>;
@@ -484,7 +510,7 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
     note: 'One row per state stands in for the engine, which reports every job at once.',
     render: (props) => (
       <ScreenWidth>
-        <BackgroundJobsList {...props} />
+        <BackgroundJobsList {...props} headline={headlineOf(props.rows)} recent={[]} />
       </ScreenWidth>
     ),
     variants: [
@@ -521,7 +547,13 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
       {
         name: 'held',
         props: {
-          rows: [job('garminPull', { state: FfiJobState.Held, waitsOn: new FfiJobWait.Athlete() })],
+          rows: [
+            job('garminPull', {
+              state: FfiJobState.Held,
+              place: FfiJobPlace.NeedsYou,
+              waitsOn: new FfiJobWait.Athlete(),
+            }),
+          ],
         },
       },
       {
@@ -572,18 +604,21 @@ export const FEATURE_GALLERY_ENTRIES: readonly GalleryEntry[] = [
           read: (): FfiFailedActivity[] => [
             {
               activityId: 'gallery-failed-1',
+              kind: FfiFailedKind.Activity,
               name: 'Lakeshore loop',
               startDateLocal: '2026-12-05T07:12:00',
               sport: 'Ride',
             },
             {
               activityId: 'gallery-failed-2',
+              kind: FfiFailedKind.Activity,
               name: 'Valley climb',
               startDateLocal: '2026-12-03T17:40:00',
               sport: 'Ride',
             },
             {
               activityId: 'gallery-failed-3',
+              kind: FfiFailedKind.Activity,
               name: 'Railway cutting',
               startDateLocal: '2026-11-28T09:05:00',
               sport: 'Run',

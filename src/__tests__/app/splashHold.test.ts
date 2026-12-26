@@ -32,6 +32,21 @@ describe('splash hold', () => {
     await Promise.resolve();
   });
 
+  it('runs work queued for after the splash only once the splash is released', () => {
+    const { releaseSplash, afterSplash } = load();
+    const work = jest.fn();
+    afterSplash(work);
+    expect(work).not.toHaveBeenCalled();
+
+    releaseSplash();
+    releaseSplash();
+    expect(work).toHaveBeenCalledTimes(1);
+
+    const late = jest.fn();
+    afterSplash(late);
+    expect(late).toHaveBeenCalledTimes(1);
+  });
+
   it('still hides when setting the fade throws', () => {
     mockSetOptions.mockImplementation(() => {
       throw new Error('no native module');

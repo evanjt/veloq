@@ -829,6 +829,23 @@
     "route": "(feed)",
     "crop": "home-filter-panel"
   },
+  "background-jobs": {
+    "steps": [
+      {
+        "tab": "settings",
+        "label": "navigation.settings"
+      },
+      {
+        "tap": "background-jobs-header-item"
+      },
+      {
+        "tap": "background-jobs-header-bar-line"
+      }
+    ],
+    "route": "background-jobs",
+    "crop": "background-jobs-activity",
+    "title": "backgroundJobs.title"
+  },
   "background-job-page": {
     "steps": [
       {

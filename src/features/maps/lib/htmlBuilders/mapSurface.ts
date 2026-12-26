@@ -146,6 +146,24 @@ export interface MapUriImageSpec {
   sdf?: boolean;
 }
 
+/** How a drawn image shines, in the image's `box` units. */
+export interface MapShineSpec {
+  /** The colour of the band and the stars, and the same colour fully clear. */
+  glint: string;
+  glintClear: string;
+  /** The band's peak opacity, 0 to 1. */
+  bandOpacity: number;
+  bandWidth: number;
+  bandDrop: number;
+  sparkles: { x: number; y: number; radius: number; start: number }[];
+  /** An SVG path of radius 1 about the origin. */
+  sparklePath: string;
+  /** How much of a pass one star takes, 0 to 1. */
+  sparkleSpan: number;
+  loopMs: number;
+  passes: number;
+}
+
 /**
  * An image the page draws itself on a 2D canvas: one outline filled even-odd with a top-to-bottom
  * gradient. A signed-distance image carries one colour and a `data:` URI is fixed at the id, so a
@@ -164,6 +182,13 @@ export interface MapDrawnImageSpec {
     size: number;
     /** Device pixels per CSS pixel the image is drawn at, so `icon-size` 1 is `size / pixelRatio`. */
     pixelRatio: number;
+    /**
+     * Present: the image is rendered, not fixed. Each frame in which a drawn feature uses it the
+     * page redraws the metal with a light band and stars at that frame's progress, for `passes`
+     * passes of `loopMs`, then draws the still metal once and asks for no more frames. Never
+     * plays under reduce motion.
+     */
+    shine?: MapShineSpec;
   };
 }
 

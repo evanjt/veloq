@@ -1006,7 +1006,7 @@ const READS: &[Method] = &[
                 Domain::Routes,
                 Domain::Settings,
             ])
-                .item(Domain::Routes, "id"),
+            .item(Domain::Routes, "id"),
         ),
         scope: Scope::Read,
         run: Run::Read(export_route_gpx),
@@ -1023,7 +1023,7 @@ const READS: &[Method] = &[
                 Domain::Routes,
                 Domain::Settings,
             ])
-                .item(Domain::Routes, "id"),
+            .item(Domain::Routes, "id"),
         ),
         scope: Scope::Read,
         run: Run::Read(export_route_fit),

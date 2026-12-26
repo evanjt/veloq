@@ -198,6 +198,8 @@ describe('the Activities table grouped by label', () => {
     });
     await settle();
     expect(foot()).not.toContain('connectPage.table.selected');
-    expect(within(head('label:gravel')).getByRole('checkbox')).not.toBeChecked();
+    expect((within(head('label:gravel')).getByRole('checkbox') as HTMLInputElement).checked).toBe(
+      false
+    );
   });
 });

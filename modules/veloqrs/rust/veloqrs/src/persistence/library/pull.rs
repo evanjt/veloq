@@ -193,6 +193,7 @@ fn garmin_start(
         Ok(()) => (FfiStartOutcome::Started.into(), None),
         Err(Refused::NoKey) => (FfiStartOutcome::NotConfigured.into(), None),
         Err(Refused::Held(holder)) => (FfiStartOutcome::Busy.into(), Some(holder)),
+        Err(Refused::Paused) => (FfiStartOutcome::Held.into(), None),
     }
 }
 

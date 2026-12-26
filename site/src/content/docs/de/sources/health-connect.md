@@ -3,7 +3,7 @@ title: Health Connect
 description: Trainings und Wellnesswerte aus den Apps auf einem Android-Telefon über Health Connect übernehmen.
 sidebar:
   order: 5
-translatedFrom: 9488e5ce3484334f84382431db4afcbeb10d19dc
+translatedFrom: bca3fec3521cf8e0b85c7e3fb9baca57eb73fe46
 claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -23,7 +23,9 @@ Unter Android ist Health Connect der Ort, an dem die Apps auf deinem Telefon ihr
 
 ## Hinzufügen
 
-Füge Health Connect über die Liste der Quellen auf deiner Kontoseite hinzu. Veloq fragt zuerst, ob versiegelte Kopien seiner Daten in deinen Backup-Speicher dürfen, dann fragt Android, welche Arten von Daten geteilt werden sollen. Wird der Zugriff nicht erteilt, sagt die Quellenseite das und verweist dich auf die Einstellungen des Telefons. Veloq liest nur und verlangt keine Schreibrechte.
+Füge Health Connect aus der Liste **{{label sources.title}}** auf deiner Kontoseite hinzu, mit **{{label feed.emptyLibrary.addSource}}**. Veloq fragt zuerst, ob versiegelte Kopien seiner Daten in deinen Backup-Speicher dürfen, dann fragt Android, welche Arten von Daten geteilt werden sollen. Wird der Zugriff nicht erteilt, sagt die Quellenseite das und verweist dich auf die Einstellungen des Telefons. Veloq liest nur und verlangt keine Schreibrechte.
+
+{{gallery sources-screen held}}
 
 ## Dreißig Tage, außer du erlaubst mehr
 

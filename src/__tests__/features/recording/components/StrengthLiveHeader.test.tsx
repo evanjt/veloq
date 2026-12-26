@@ -34,7 +34,8 @@ const FIELD_NOT_OPEN: WatchMark = { group: 'setup', stage: FfiWatchStage.FieldNo
 
 function mount(
   heartRate: { bpm: number; freshUntil: number } | null,
-  watch: WatchMark | null = null
+  watch: WatchMark | null = null,
+  trace: number[] = []
 ) {
   return render(
     <StrengthHeaderTitle
@@ -43,6 +44,7 @@ function mount(
       setCount={4}
       heartRate={heartRate}
       watch={watch}
+      heartRateTrace={trace}
     />
   );
 }
@@ -119,6 +121,32 @@ describe('StrengthHeaderTitle heart rate', () => {
     } finally {
       useSensorStore.setState({ knownSensors: [] });
     }
+  });
+});
+
+describe('StrengthHeaderTitle heart rate trace', () => {
+  beforeEach(() => {
+    jest.useFakeTimers({ now: NOW_MS });
+    useRecordingStore.setState({
+      latestSensor: { heartrate: null, power: null, cadence: null, speed: null },
+    });
+  });
+  afterEach(() => jest.useRealTimers());
+
+  it('draws the trace of recent readings beside the reading', () => {
+    mount({ bpm: 133, freshUntil: NOW_MS / 1000 + 10 }, STARTING, [120, 126, 131, 133]);
+    expect(screen.getByTestId('strength-header-hr-trace')).toBeTruthy();
+  });
+
+  it('holds the trace cell empty with a watch known and no readings, then draws into it', () => {
+    mount(null, STARTING, []);
+    expect(screen.getByTestId('strength-header-hr-trace-cell')).toBeTruthy();
+    expect(screen.queryByTestId('strength-header-hr-trace')).toBeNull();
+  });
+
+  it('draws nothing with no strap, no watch and no readings', () => {
+    mount(null);
+    expect(screen.queryByTestId('strength-header-hr-trace-cell')).toBeNull();
   });
 });
 

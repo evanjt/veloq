@@ -30,6 +30,10 @@ export interface SectionGeometryVersion {
   createdAt: string;
   milestone: boolean;
   pinned: boolean;
+  /** The line's length in metres, absent when the engine has none. */
+  lengthMetres?: number | undefined;
+  /** The kind of ledger row that wrote it, absent when no listed row did. */
+  eventKind?: string | undefined;
 }
 
 interface SectionLedger {
@@ -55,6 +59,8 @@ export interface BundledLedger {
     createdAt: string;
     milestone: boolean;
     pinned: boolean;
+    lengthMetres?: number | undefined;
+    eventKind?: string | undefined;
   }[];
   pinnedVersion?: bigint | number | null | undefined;
 }
@@ -83,6 +89,8 @@ export function useSectionLedger(
       createdAt: v.createdAt,
       milestone: v.milestone,
       pinned: v.pinned,
+      lengthMetres: v.lengthMetres,
+      eventKind: v.eventKind,
     }));
     return {
       versions: versions.reverse(),

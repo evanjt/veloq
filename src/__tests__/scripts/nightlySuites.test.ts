@@ -80,9 +80,11 @@ describe('nightly rust vault lane', () => {
 });
 
 describe('nightly vault browser lane', () => {
-  const scripts = (JSON.parse(fileText(path.join(ROOT, 'package.json'))) as {
-    scripts: Record<string, string>;
-  }).scripts;
+  const scripts = (
+    JSON.parse(fileText(path.join(ROOT, 'package.json'))) as {
+      scripts: Record<string, string>;
+    }
+  ).scripts;
 
   it('runs an npm script that collects the browser suites with the browser and vault switches', () => {
     const run = runNightly().npmCalls.find((c) => c.startsWith('run test:'));

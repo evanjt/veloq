@@ -20,7 +20,6 @@ import {
 } from '@/features/insights/lib/engineEnums';
 import { SOURCE_KIND, trendSourceKind } from '@/shared/format/sourceKind';
 import { ledgerDate } from '@/features/routes/lib/sectionLedger';
-import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import {
   normaliseStrengthProgression,
   normaliseStrengthSummary,
@@ -118,12 +117,7 @@ function reply(): InsightsReply {
       },
     ],
     trendSections: [],
-    trendFasterCount: 0,
-    trendSlowerCount: 0,
     routeInsights: [],
-    routeRecordCount: 0,
-    routeFasterCount: 0,
-    routeSlowerCount: 0,
     efficiencyTrends: [
       {
         sectionId: 's1',
@@ -174,6 +168,42 @@ function reply(): InsightsReply {
       },
     ],
     stalePrOpportunities: [],
+    candidates: [
+      {
+        category: 'period_comparison',
+        key: 'period_comparison.week',
+        args: [
+          { name: 'ratio', number: 0.33 },
+          { name: 'current', number: 120 },
+          { name: 'previous', number: 360 },
+          { name: 'metric', text: 'tss' },
+        ],
+        sourceDate: 1_700_000_000,
+        priority: 2,
+        confidence: 0.7,
+        direction: 'down',
+        verdict: 'moved',
+        rows: [],
+        history: [],
+        changes: [],
+      },
+      {
+        category: 'efficiency_trend',
+        key: 'efficiency_trend.moved',
+        args: [{ name: 'hr_change', number: 6 }],
+        sourceDate: 1_700_000_000,
+        sectionId: 's1',
+        sportType: 'Ride',
+        priority: 1,
+        confidence: 0.5,
+        repetitionCount: 5,
+        direction: 'up',
+        verdict: 'moved',
+        rows: [{ id: 's1', sportType: 'Ride' }],
+        history: [],
+        changes: [],
+      },
+    ],
   } as unknown as InsightsReply;
 }
 
@@ -230,7 +260,6 @@ describe('the cards from the reply', () => {
     strength: {
       summary: normaliseStrengthSummary,
       progression: normaliseStrengthProgression,
-      cards: generateStrengthInsights,
     },
   });
 

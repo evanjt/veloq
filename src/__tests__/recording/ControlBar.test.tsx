@@ -8,7 +8,7 @@ import { initialiseI18n } from '@/i18n';
 import { useInitRecordingEffect } from '@/features/recording/hooks/useInitRecordingEffect';
 import { RecordingReturnPill } from '@/features/recording/components/RecordingReturnPill';
 import { sessionReturnRoute } from '@/features/recording/lib/sessionReturnRoute';
-import { navigateTo } from '@/shared/app/navigation';
+import { returnToLiveSession } from '@/shared/app/navigation';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
@@ -48,7 +48,10 @@ jest.mock('@/shared/ui/haptics', () =>
 jest.mock('@/shared/app/navigation', () =>
   require('../__shared__/moduleVariants').variants(
     '@/shared/app/navigation',
-    [() => jest.requireActual('@/shared/app/navigation'), () => ({ navigateTo: jest.fn() })],
+    [
+      () => jest.requireActual('@/shared/app/navigation'),
+      () => ({ navigateTo: jest.fn(), returnToLiveSession: jest.fn() }),
+    ],
     1
   )
 );
@@ -332,7 +335,7 @@ describe('stoppedRide', () => {
         const { getByTestId } = await render(<RecordingReturnPill />);
         await fireEvent.press(getByTestId('recording-return-pill'));
 
-        expect(navigateTo).toHaveBeenCalledWith('/recording/review');
+        expect(returnToLiveSession).toHaveBeenCalledWith('/recording/review');
       });
 
       it('hides the pill after sign-out', async () => {

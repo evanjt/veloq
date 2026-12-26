@@ -37,15 +37,29 @@ fn members(result: &tracematch::GroupingResult) -> HashSet<String> {
 }
 
 fn held(sigs: &[RouteSignature]) -> Vec<RouteGroup> {
-    group_pool(sigs, &[], &HashSet::new(), false, &MatchConfig::default())
-        .0
-        .groups
+    group_pool(
+        sigs,
+        &[],
+        &HashSet::new(),
+        &HashSet::new(),
+        false,
+        &MatchConfig::default(),
+    )
+    .0
+    .groups
 }
 
 #[test]
 fn an_empty_catalogue_groups_in_full() {
     let sigs = vec![signature("a", 46.2), signature("b", 46.2)];
-    let (result, mode) = group_pool(&sigs, &[], &HashSet::new(), false, &MatchConfig::default());
+    let (result, mode) = group_pool(
+        &sigs,
+        &[],
+        &HashSet::new(),
+        &HashSet::new(),
+        false,
+        &MatchConfig::default(),
+    );
     assert_eq!(mode, GroupingMode::Full);
     assert_eq!(members(&result).len(), 2);
 }
@@ -59,6 +73,7 @@ fn a_few_new_signatures_group_incrementally_into_the_held_route() {
     let (result, mode) = group_pool(
         &sigs,
         &groups,
+        &HashSet::new(),
         &HashSet::new(),
         false,
         &MatchConfig::default(),
@@ -78,6 +93,7 @@ fn a_changed_rule_groups_in_full() {
         &sigs,
         &groups,
         &HashSet::new(),
+        &HashSet::new(),
         true,
         &MatchConfig::default(),
     );
@@ -91,6 +107,7 @@ fn nothing_new_groups_in_full() {
     let (_, mode) = group_pool(
         &sigs,
         &groups,
+        &HashSet::new(),
         &HashSet::new(),
         false,
         &MatchConfig::default(),
@@ -107,6 +124,7 @@ fn a_mostly_new_pool_groups_in_full() {
     let (_, mode) = group_pool(
         &sigs,
         &groups,
+        &HashSet::new(),
         &HashSet::new(),
         false,
         &MatchConfig::default(),
@@ -125,10 +143,79 @@ fn a_removed_activity_leaves_no_group_holding_it() {
         &sigs,
         &groups,
         &HashSet::new(),
+        &HashSet::new(),
         false,
         &MatchConfig::default(),
     );
     assert!(!members(&result).contains("a3"));
+}
+
+/// Scenario: a held member's track is replaced with another line while a new
+/// activity arrives elsewhere.
+///
+/// Expected behaviour: the member leaves its old route, as it does when no
+/// other activity is new.
+#[test]
+fn a_member_whose_track_moved_leaves_its_route_when_another_activity_is_new() {
+    let mut sigs: Vec<RouteSignature> =
+        (0..12).map(|i| signature(&format!("a{i}"), 46.2)).collect();
+    let groups = held(&sigs);
+    sigs.retain(|s| s.activity_id != "a3");
+    sigs.push(signature("a3", 47.0));
+    sigs.push(signature("new", 48.0));
+    let moved: HashSet<String> = ["a3".to_string()].into();
+    let (result, mode) = group_pool(
+        &sigs,
+        &groups,
+        &HashSet::new(),
+        &moved,
+        false,
+        &MatchConfig::default(),
+    );
+    assert_eq!(mode, GroupingMode::Incremental);
+    let old = result
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "a0"))
+        .unwrap();
+    assert!(!old.activity_ids.iter().any(|id| id == "a3"));
+    assert_eq!(old.activity_ids.len(), 11);
+    assert!(old.activity_ids.contains(&old.representative_id));
+}
+
+/// Scenario: as above, and the replaced track is another held route's line.
+///
+/// Expected behaviour: the member joins that route.
+#[test]
+fn a_member_whose_track_moved_joins_the_route_it_now_matches() {
+    let mut sigs: Vec<RouteSignature> =
+        (0..12).map(|i| signature(&format!("a{i}"), 46.2)).collect();
+    sigs.extend((0..3).map(|i| signature(&format!("b{i}"), 47.0)));
+    let groups = held(&sigs);
+    sigs.retain(|s| s.activity_id != "a3");
+    sigs.push(signature("a3", 47.0));
+    sigs.extend((0..2).map(|i| signature(&format!("n{i}"), 48.0 + f64::from(i))));
+    let moved: HashSet<String> = ["a3".to_string()].into();
+    let (result, _) = group_pool(
+        &sigs,
+        &groups,
+        &HashSet::new(),
+        &moved,
+        false,
+        &MatchConfig::default(),
+    );
+    let joined = result
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "b0"))
+        .unwrap();
+    assert!(joined.activity_ids.iter().any(|id| id == "a3"));
+    let old = result
+        .groups
+        .iter()
+        .find(|group| group.activity_ids.iter().any(|id| id == "a0"))
+        .unwrap();
+    assert!(!old.activity_ids.iter().any(|id| id == "a3"));
 }
 
 fn ride(latitude: f64, east: f64) -> Vec<GpsPoint> {
@@ -205,7 +292,14 @@ fn rides_grouped_from_the_signatures_they_reach_form_the_routes_the_whole_pool_d
     let near = group_near(&engine.db, pool, &HashSet::new(), &engine.match_config).unwrap();
     let (pool, corrupt) = load_all_signatures(&engine.db).unwrap();
     assert!(corrupt.is_empty());
-    let (whole, _) = group_pool(&pool, &[], &HashSet::new(), false, &engine.match_config);
+    let (whole, _) = group_pool(
+        &pool,
+        &[],
+        &HashSet::new(),
+        &HashSet::new(),
+        false,
+        &engine.match_config,
+    );
     assert_eq!(partition(&near.groups), partition(&whole.groups));
 
     engine.get_groups();
@@ -365,8 +459,13 @@ fn a_delete_alone_regroups_only_the_touched_route() {
         &HashSet::new(),
     );
     assert!(pool.is_some(), "a delete alone is grouped near");
-    let near = group_near(&engine.db, pool.unwrap(), &HashSet::new(), &engine.match_config)
-        .unwrap();
+    let near = group_near(
+        &engine.db,
+        pool.unwrap(),
+        &HashSet::new(),
+        &engine.match_config,
+    )
+    .unwrap();
     let a = near
         .groups
         .iter()
@@ -375,4 +474,53 @@ fn a_delete_alone_regroups_only_the_touched_route() {
     let mut members = a.activity_ids.clone();
     members.sort();
     assert_eq!(members, vec!["a0", "a1"]);
+}
+
+/// Scenario: a held member's track was replaced and one new ride is stored
+/// elsewhere.
+///
+/// Expected behaviour: the near grouping takes the member out of its route
+/// and pairs it as a new ride, so its new signature is judged.
+#[test]
+fn a_member_whose_track_moved_is_paired_as_a_new_ride_by_the_near_grouping() {
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+    for (id, latitude, east) in [
+        ("a0", 46.0, 0.0),
+        ("a1", 46.0, 0.00002),
+        ("a2", 46.0, 0.00004),
+        ("b0", 46.5, 0.0),
+        ("b1", 46.5, 0.00002),
+        ("c0", 47.0, 0.0),
+        ("c1", 47.0, 0.00002),
+        ("d0", 47.5, 0.0),
+        ("d1", 47.5, 0.00002),
+        ("e0", 48.0, 0.0),
+        ("e1", 48.0, 0.00002),
+    ] {
+        engine
+            .add_activity(id.into(), ride(latitude, east), "Ride".into())
+            .unwrap();
+    }
+    engine.get_groups();
+    engine
+        .add_activity("n0".into(), ride(49.0, 0.0), "Ride".into())
+        .unwrap();
+    let live: HashSet<&str> = engine
+        .activity_metadata
+        .keys()
+        .map(String::as_str)
+        .collect();
+    let moved: HashSet<String> = ["a2".to_string()].into();
+    let pool = near_pool(&engine.db, &engine.groups, &live, |_| Vec::new(), &moved)
+        .expect("one new ride among twelve is grouped near");
+    let mut paired: Vec<&str> = pool.new.iter().map(|s| s.activity_id.as_str()).collect();
+    paired.sort_unstable();
+    assert_eq!(paired, vec!["a2", "n0"]);
+    let held: Vec<&str> = pool
+        .reached
+        .iter()
+        .flat_map(|group| group.activity_ids.iter().map(String::as_str))
+        .collect();
+    assert!(!held.contains(&"a2"));
 }

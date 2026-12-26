@@ -145,7 +145,9 @@ export function PeriodsPage({ route }: PageProps) {
           <Panels
             spans={spans}
             now={now}
-            sport={choices.sport ?? (read.data ? busiestSport(read.data) : read.error ? 'Ride' : null)}
+            sport={
+              choices.sport ?? (read.data ? busiestSport(read.data) : read.error ? 'Ride' : null)
+            }
             onSport={(sport) => choose({ ...choices, sport })}
           />
         </>
@@ -570,7 +572,11 @@ function curveTable(
         kind === 'pace' ? distanceText(sec) : curveDuration(sec),
         ...watts.map((figures) => {
           const y = figures.get(sec);
-          return y === undefined ? null : kind === 'pace' ? attemptTime(y) : groupedNumber(Math.round(y));
+          return y === undefined
+            ? null
+            : kind === 'pace'
+              ? attemptTime(y)
+              : groupedNumber(Math.round(y));
         }),
       ];
     }
@@ -604,7 +610,9 @@ function PairedCurve({
       .filter((p): p is { x: number; y: number } => p.x > 0 && p.y !== undefined)
       .map((p, at) => `${at === 0 ? 'M' : 'L'}${px(p.x).toFixed(1)} ${py(p.y).toFixed(1)}`)
       .join('');
-  const ticks = (kind === 'pace' ? DISTANCE_TICKS : DURATION_TICKS).filter((tick) => tick >= lo && tick <= hi);
+  const ticks = (kind === 'pace' ? DISTANCE_TICKS : DURATION_TICKS).filter(
+    (tick) => tick >= lo && tick <= hi
+  );
   return (
     <>
       <Legend />
@@ -613,11 +621,15 @@ function PairedCurve({
       </Button>
       {tabled ? (
         <ChartTableView
-          table={curveTable(lines, [
-            t('connectPage.chart.rowLabel'),
-            t('connectPage.periods.a'),
-            t('connectPage.periods.b'),
-          ], kind)}
+          table={curveTable(
+            lines,
+            [
+              t('connectPage.chart.rowLabel'),
+              t('connectPage.periods.a'),
+              t('connectPage.periods.b'),
+            ],
+            kind
+          )}
           label={t('connectPage.periods.curves')}
         />
       ) : (

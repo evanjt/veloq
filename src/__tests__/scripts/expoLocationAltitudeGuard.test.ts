@@ -12,12 +12,12 @@
  */
 
 import { execFileSync } from 'node:child_process';
-import { mkdtempSync, mkdirSync, rmSync, symlinkSync } from 'node:fs';
+import { mkdtempSync, mkdirSync, renameSync, rmSync, symlinkSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 
 import { writeExpoLocation } from '../__shared__/expoLocationFixture';
-import { gitFreeEnv } from '../__shared__/gitFixture';
+import { gitFreeEnv, initFixtureRepo } from '../__shared__/gitFixture';
 
 const projectRoot = join(__dirname, '../../..');
 const GUARD = join(projectRoot, 'scripts/lint-expo-location-altitude.mjs');
@@ -128,6 +128,22 @@ describe('the gate runner', () => {
     expect(status).not.toBe(0);
     // The patch's own error, not the runner's summary line, which names
     // altitude whatever failed.
+    expect(output).toContain('expo-location changed the line patched');
+  });
+
+  it('fails inside a repository whose own checkout holds no node_modules', () => {
+    // A temporary directory under a git repository reads that repository as the main
+    // checkout, which has nothing to link, and the run stopped before patching.
+    const outer = mkdtempSync(join(tmpdir(), 'location-outer-'));
+    roots.push(outer);
+    initFixtureRepo(outer);
+    const tree = join(outer, 'tree');
+    mkdirSync(join(tree, 'node_modules'), { recursive: true });
+    writeExpoLocation(tree, { results: '    altitude = location.altitudeOrNull(),\n' });
+
+    const { status, output } = run('sh', [GATES, 'ok:true'], tree);
+
+    expect(status).not.toBe(0);
     expect(output).toContain('expo-location changed the line patched');
   });
 });

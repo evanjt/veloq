@@ -1382,9 +1382,218 @@ fn thresholds_and_planned_rides_follow_the_account_through_remove_add_and_replac
 
     connect_intervals(&engine.db, "a2", 400);
     // Nothing is deleted when another account takes the source: its figures and
-    // plan stay until the new account's first sync writes over them.
+    // plan stay until the new account's first sync writes over them. The plan
+    // is kept and is not offered as the new account's.
     assert_eq!(ftp(&engine.db), Some(250.0));
+    assert_eq!(planned_count(&engine.db), 0);
+    let kept: i64 = engine
+        .db
+        .query_row("SELECT count(*) FROM calendar_event_bodies", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(kept, 1);
+    assert_eq!(
+        departed_of(&engine.db, "7001"),
+        Some(400),
+        "the plan departs with its account"
+    );
+
+    connect_intervals(&engine.db, "a1", 500);
+    assert_eq!(
+        planned_count(&engine.db),
+        1,
+        "the first account's plan returns with it"
+    );
+    assert_eq!(departed_of(&engine.db, "7001"), None);
+}
+
+fn departed_of(db: &Connection, event_id: &str) -> Option<i64> {
+    db.query_row(
+        "SELECT departed_at FROM calendar_event_bodies WHERE event_id = ?1",
+        [event_id],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+fn account_of_event(db: &Connection, event_id: &str) -> Option<String> {
+    db.query_row(
+        "SELECT account_ref FROM calendar_event_bodies WHERE event_id = ?1",
+        [event_id],
+        |row| row.get(0),
+    )
+    .unwrap()
+}
+
+/// Scenario: a library's intervals.icu row names no account when its plan
+/// arrives, as an upgraded library's does. A sign-in names a1, then a2 takes
+/// the source, then a1 comes back.
+/// Expected behaviour: the plan is a1's from the first sign-in, is not offered
+/// while a2 holds the source, and is offered again under a1.
+#[test]
+fn a_plan_stored_with_no_account_is_the_first_named_account_and_departs_with_it() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    add(
+        &engine.db,
+        FfiSourceKind::Intervals,
+        Some(FfiSourceScheme::Oauth),
+        None,
+        100,
+    )
+    .unwrap();
+    store_planned_ride(&mut engine);
+    assert_eq!(account_of_event(&engine.db, "7001"), None);
     assert_eq!(planned_count(&engine.db), 1);
+
+    connect_intervals(&engine.db, "a1", 200);
+    assert_eq!(account_of_event(&engine.db, "7001").as_deref(), Some("a1"));
+    assert_eq!(planned_count(&engine.db), 1);
+
+    connect_intervals(&engine.db, "a2", 300);
+    assert_eq!(
+        planned_count(&engine.db),
+        0,
+        "the first account's plan is not offered as the second's"
+    );
+    assert_eq!(departed_of(&engine.db, "7001"), Some(300));
+    engine
+        .store_calendar_and_refill(Some("a2"), 1_767_312_000, 1_767_312_000 + 86_399, &[])
+        .expect("the second account's empty day");
+    assert_eq!(
+        departed_of(&engine.db, "7001"),
+        Some(300),
+        "the second account's sync of the same day keeps the first's plan"
+    );
+
+    connect_intervals(&engine.db, "a1", 400);
+    assert_eq!(planned_count(&engine.db), 1);
+    assert_eq!(departed_of(&engine.db, "7001"), None);
+}
+
+/// Scenario: a library's row names a1, and a plan arrives with no account, as
+/// a restore with no account writes it. Then a2 takes the source.
+/// Expected behaviour: the plan was a1's and departs with it.
+#[test]
+fn a_plan_with_no_account_under_a_named_source_departs_with_that_account() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    connect_intervals(&engine.db, "a1", 100);
+    store_planned_ride(&mut engine);
+    engine
+        .db
+        .execute("UPDATE calendar_event_bodies SET account_ref = NULL", [])
+        .unwrap();
+    assert_eq!(planned_count(&engine.db), 1);
+
+    connect_intervals(&engine.db, "a2", 200);
+    assert_eq!(planned_count(&engine.db), 0);
+    assert_eq!(account_of_event(&engine.db, "7001").as_deref(), Some("a1"));
+
+    connect_intervals(&engine.db, "a1", 300);
+    assert_eq!(planned_count(&engine.db), 1);
+}
+
+/// Scenario: a sync for a1 fetches its calendar, a2 connects while the answer
+/// is in flight, and then the answer reaches the store.
+/// Expected behaviour: the store refuses it, so nothing of a1 lands as a2's.
+#[test]
+fn an_answer_held_for_one_account_is_refused_once_another_holds_the_source() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    connect_intervals(&engine.db, "a1", 100);
+    connect_intervals(&engine.db, "a2", 200);
+    let body = serde_json::json!({
+        "id": 7002, "name": "Tempo by the canal", "category": "WORKOUT",
+        "start_date_local": "2026-01-02T00:00:00", "type": "Run", "moving_time": 2400
+    });
+    let stored = engine.store_calendar_and_refill(
+        Some("a1"),
+        1_767_312_000,
+        1_767_312_000 + 86_399,
+        &[("7002".to_string(), 1_767_312_000, body.to_string())],
+    );
+    assert!(stored.is_err(), "the other account's answer is refused");
+    let held: i64 = engine
+        .db
+        .query_row("SELECT count(*) FROM calendar_event_bodies", [], |row| {
+            row.get(0)
+        })
+        .unwrap();
+    assert_eq!(held, 0);
+
+    engine
+        .store_calendar_and_refill(
+            Some("a2"),
+            1_767_312_000,
+            1_767_312_000 + 86_399,
+            &[("7002".to_string(), 1_767_312_000, body.to_string())],
+        )
+        .expect("the connected account's answer is stored");
+    assert_eq!(account_of_event(&engine.db, "7002").as_deref(), Some("a2"));
+    assert_eq!(planned_count(&engine.db), 1);
+}
+
+/// Scenario: a library that never had a calendar source, and one whose source
+/// names no account, each hold a received plan.
+/// Expected behaviour: both offer it.
+#[test]
+fn a_plan_is_offered_with_no_source_row_and_with_a_source_naming_no_account() {
+    let mut bare = PersistentEngine::in_memory().expect("engine");
+    store_planned_ride(&mut bare);
+    assert_eq!(planned_count(&bare.db), 1);
+
+    let mut unnamed = PersistentEngine::in_memory().expect("engine");
+    add(
+        &unnamed.db,
+        FfiSourceKind::Intervals,
+        Some(FfiSourceScheme::Oauth),
+        None,
+        100,
+    )
+    .unwrap();
+    store_planned_ride(&mut unnamed);
+    assert_eq!(planned_count(&unnamed.db), 1);
+}
+
+/// Scenario: an account's calendar holds last month's workout and next week's,
+/// and the source is removed between them.
+/// Expected behaviour: last month's stays in the plan, as what was planned
+/// then. Next week's is not offered, since nothing updates it.
+#[test]
+fn a_removed_source_offers_the_days_before_its_removal_and_not_after() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    connect_intervals(&engine.db, "a1", 100);
+    let last_month = 1_765_756_800; // 2025-12-15
+    let next_week = 1_769_040_000; // 2026-01-22
+    let removed_at = 1_768_478_400; // 2026-01-15 12:00 UTC
+    let event = |id: u32, day: &str| {
+        serde_json::json!({
+            "id": id, "name": "Lake loop", "category": "WORKOUT", "type": "Run",
+            "start_date_local": format!("{day}T00:00:00"), "moving_time": 1800
+        })
+        .to_string()
+    };
+    engine
+        .replace_calendar_events(
+            last_month,
+            next_week + 86_399,
+            &[
+                ("8101".to_string(), last_month, event(8101, "2025-12-15")),
+                ("8102".to_string(), next_week, event(8102, "2026-01-22")),
+            ],
+        )
+        .unwrap();
+    remove_source(&engine.db, FfiSourceKind::Intervals, removed_at).unwrap();
+
+    let offered: Vec<String> = crate::persistence::calendar::pooled::planned_events(
+        &engine.db,
+        last_month,
+        next_week + 86_399,
+    )
+    .unwrap()
+    .into_iter()
+    .map(|event| event.key)
+    .collect();
+    assert_eq!(offered, ["8101"]);
 }
 
 #[test]

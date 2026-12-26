@@ -10,9 +10,11 @@ use super::*;
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiFitnessScreenData {
-    /// Whether a best effort is new since the athlete last visited the Best
-    /// Efforts page.
-    pub has_new_best_efforts: bool,
+    /// The period, in days, the Best Efforts page should open on to show what
+    /// is new since the athlete last visited, zero being all time. Absent when
+    /// nothing is new.
+    /// Unit: day.
+    pub new_best_efforts_days: Option<u32>,
     /// The cycling eFTP compared across the chart's three months, with the
     /// daily series of that window and every activity that moved it.
     pub ftp_trend: FfiFtpTrend,
@@ -48,11 +50,10 @@ pub struct FfiFitnessScreenData {
     /// The least-squares line through `load_dots` by day, which the strip's
     /// scatter draws. Absent for fewer than two dots or dots on one day.
     pub load_trend: Option<FfiLoadTrend>,
-    /// Moving hours per week and sport family over the twelve weeks ending at
-    /// the latest week that holds an activity, oldest first. A week with
-    /// nothing in it stays in the series with no hours. It does not follow the
-    /// spans the read was asked for.
-    pub weekly_hours: Vec<FfiWeeklyHours>,
+    /// Volume for each span the read was asked for, in the order asked: days
+    /// for 30 days or fewer, weeks beyond, each with its sports, totals and
+    /// the average of its whole bars.
+    pub volume: Vec<FfiVolumeSpan>,
     /// Days with activities from `calendar_first_day` to the window's last
     /// day, oldest first.
     pub heatmap: Vec<FfiHeatmapDay>,
@@ -189,26 +190,48 @@ pub struct FfiLoadDot {
     pub load: f64,
 }
 
-/// One week's moving hours, by the sport families that have any.
+/// One span's volume: its bars, the sports across them and their average.
 #[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
-pub struct FfiWeeklyHours {
-    /// The week's Monday, `YYYY-MM-DD`.
-    pub week_start: String,
-    /// The families with moving time that week, in the order a stack of them
-    /// is drawn; empty for a week with no activity.
-    pub hours: Vec<FfiFamilyHours>,
+pub struct FfiVolumeSpan {
+    /// The span's length in days, back from today.
+    /// Unit: day.
+    pub days: u32,
+    /// Days up to 30 days, weeks beyond.
+    pub bucket: crate::remote::protocol::FfiTotalsBucket,
+    /// Every bar from the one holding the span's first day to today's, a bar
+    /// with nothing in it kept. A week bar opens on its Monday, so the first
+    /// one is whole.
+    pub bars: Vec<crate::remote::protocol::FfiTotalsBucketRow>,
+    /// Each sport family's figures across the bars.
+    pub by_sport: Vec<crate::remote::protocol::FfiTotalsCell>,
+    /// The figures across the bars.
+    pub total: crate::remote::protocol::FfiTotalsFigures,
+    /// The mean of the bars that have ended, so the running one neither lifts
+    /// nor drags it. Absent when none has.
+    pub average: Option<FfiVolumeAverage>,
+    /// Whether the span's days were downloaded, so an empty chart says why.
+    pub coverage: crate::RangeCoverage,
 }
 
-/// Moving hours in one sport family.
-#[derive(Debug, Clone, serde::Serialize, uniffi::Record)]
+/// The mean of the whole bars of a span.
+#[derive(Debug, Clone, Copy, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
-pub struct FfiFamilyHours {
-    /// The family's lower-case name: `ride`, `winter`, `run`, `water`, `foot`,
-    /// `strength` or `other`.
-    pub family: String,
-    /// Unit: hour.
-    pub hours: f64,
+pub struct FfiVolumeAverage {
+    /// The bars averaged over.
+    /// Unit: count.
+    pub bars: u32,
+    /// Activities per bar.
+    /// Unit: count.
+    pub count: f64,
+    /// Unit: second.
+    pub moving_seconds: f64,
+    /// Unit: metre.
+    pub metres: f64,
+    /// Unit: metre.
+    pub climb_metres: f64,
+    /// Unit: tss.
+    pub load: f64,
 }
 
 /// The latest activities by the three sports the fitness tab draws.

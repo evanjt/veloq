@@ -40,13 +40,15 @@ function monthKey(at: Date): string {
 }
 
 /**
- * The ids to delete: those outside the rule, never `writtenId`, none when it is
- * not listed. `keyIds` maps a sealed record's id to the key id in its header.
+ * The ids to delete: those outside the rule, never `writtenId` or `protectedId` (the record an
+ * unfinished restore waits on), none when `writtenId` is not listed. `keyIds` maps a sealed
+ * record's id to the key id in its header.
  */
 export function backupsToPrune(
   entries: readonly Listed[],
   writtenId: string,
-  keyIds?: ReadonlyMap<string, string>
+  keyIds?: ReadonlyMap<string, string>,
+  protectedId?: string
 ): string[] {
   if (!entries.some((entry) => entry.id === writtenId)) return [];
 
@@ -56,6 +58,7 @@ export function backupsToPrune(
     .sort((a, b) => b.at - a.at || a.id.localeCompare(b.id));
 
   const keep = new Set<string>([writtenId]);
+  if (protectedId !== undefined) keep.add(protectedId);
   for (const entry of dated.slice(0, KEEP_RECENT)) keep.add(entry.id);
 
   const weeks = new Set<string>();
@@ -108,7 +111,8 @@ export type KeyIdOf = (backupId: string) => Promise<string | null>;
 export async function prunable(
   entries: readonly Listed[],
   writtenId: string,
-  keyIdOf?: KeyIdOf
+  keyIdOf?: KeyIdOf,
+  protectedId?: string
 ): Promise<string[]> {
   const keyIds = new Map<string, string>();
   for (const entry of entries) {
@@ -116,5 +120,5 @@ export async function prunable(
     const keyId = await keyIdOf(entry.id).catch(() => null);
     if (keyId) keyIds.set(entry.id, keyId);
   }
-  return backupsToPrune(entries, writtenId, keyIds);
+  return backupsToPrune(entries, writtenId, keyIds, protectedId);
 }

@@ -19,7 +19,7 @@ const channels = (): VeloqPushChannels | null =>
  * kind of a pushed entry and the native poster picks that kind's channel, but
  * an entry posted from JavaScript carries no kind, so it reads as recorded.
  */
-export const RECORDED_CHANNEL_ID = 'veloq-activity-recorded';
+const RECORDED_CHANNEL_ID = 'veloq-activity-recorded';
 
 /**
  * The channel a kind's entry posts on: the engine's registry kind names it,

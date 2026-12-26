@@ -187,6 +187,9 @@ export async function wipeLibrary(): Promise<void> {
     log.warn('The wipe could not settle the ownerless adoptions:', error);
     throw error;
   }
+  // Before the clear, which mints a new id: a kill between the two must not
+  // leave the old id beside an emptied library.
+  await forgetLibraryIdMirror();
   if (engine) {
     try {
       await wipeEngineLibrary(engine, dbPath);

@@ -66,6 +66,13 @@ const GUARDS = [
       'an unreviewed install script in the OAuth proxy dependencies, which CI installs without scripts',
   },
   {
+    name: 'check:capture-scripts-load',
+    kind: 'correctness',
+    cmd: node('check-capture-scripts-load.mjs'),
+    catches:
+      'a React Native or Expo import reaching the docs capture scripts under tsx, which leaves every docs walk uncapturable',
+  },
+  {
     name: 'check:no-mlkit',
     kind: 'correctness',
     cmd: node('check-no-mlkit.mjs'),
@@ -1495,6 +1502,13 @@ const GUARDS = [
     cmd: node('lint-android-local-network.mjs'),
     catches:
       'an Android target of 37 or more with no ACCESS_LOCAL_NETWORK declared, which closes the direct listener on every phone, or the permission declared while the target is below 37',
+  },
+  {
+    name: 'lint:watch-read-only',
+    kind: 'data',
+    cmd: node('lint-watch-read-only.mjs'),
+    catches:
+      "a USB write path that can delete or change files on an athlete's watch: a transfer or claim outside the one transport file, a forced claim, android.mtp, a ninth command, or a reader function that sends caller bytes",
   },
   {
     name: 'lint:ios-privacy-manifests',

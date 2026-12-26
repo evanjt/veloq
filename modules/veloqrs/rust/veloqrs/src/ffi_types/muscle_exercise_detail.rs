@@ -60,6 +60,9 @@ pub struct FfiActivitySectionCounts {
     pub sections: u32,
     /// Unit: count.
     pub prs: u32,
+    /// True when a counted PR is recent: its holder started inside the recent
+    /// window, by the one rule in `persistence/records.rs`.
+    pub has_recent_pr: bool,
     /// Sections whose best standing is a faster trend, not a PR.
     /// Unit: count.
     pub faster: u32,

@@ -127,7 +127,11 @@ declare namespace maplibregl {
     setFilter(layer: string, filter: unknown[] | null): this;
     setLayerZoomRange(layer: string, minzoom: number, maxzoom: number): this;
     hasImage(id: string): boolean;
-    addImage(id: string, image: HTMLImageElement, options?: { sdf?: boolean }): void;
+    addImage(
+      id: string,
+      image: HTMLImageElement | ImageData,
+      options?: { sdf?: boolean; pixelRatio?: number }
+    ): void;
     queryRenderedFeatures(
       geometry: [[number, number], [number, number]],
       options: { layers: string[] }

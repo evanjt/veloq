@@ -35,7 +35,7 @@ Open **{{label backup.title}}**. A failure shows on the destination that failed,
 
 **The server did not respond** and **Veloq could not reach the server** are not your fault, and need nothing from you. Veloq tries again later. The same goes for a backup it wrote but could not read back to check.
 
-A short outage is not shown. If a destination has not answered for three days or more, the Backup & restore screen names it on a line of its own with the day it last answered, and the failure shows on that destination. The top line names only the places that hold the newest copy. Once the destination answers again, its line and the failure go.
+A short outage is not shown. If a destination has not answered for three days or more, the Backup & restore screen names it on a line of its own with the day it last answered, and the failure shows on that destination. The top line names only the places that hold the newest copy. Once the destination answers again, its line and the failure go. The backup row on the background jobs screen gives the same answer: it waits while a copy is owed and needs you only for a failure this screen names.
 
 ## A restore did not take
 

@@ -272,6 +272,7 @@ impl PersistentEngine {
 
     /// Remap a freshly-grouped catalogue onto stable ids against `prior`, the
     /// previous `self.groups`. See [`RouteIdentity::remap`].
+    #[cfg(test)]
     pub(crate) fn route_identity_remap(
         &mut self,
         prior: Vec<RouteGroup>,
@@ -294,6 +295,7 @@ impl RouteIdentity {
     }
 
     /// Forget the carried picks once a write has stored them.
+    #[cfg(test)]
     pub(crate) fn clear_carried_picks(&mut self) {
         self.carried_picks.clear();
     }

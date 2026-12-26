@@ -229,6 +229,28 @@ pub fn row_count(conn: &Connection, table: &str) -> Option<i64> {
     .ok()
 }
 
+/// The settings rows an open writes for the library itself, in key order: its
+/// own id, and the seed that displaces the export privacy zone, drawn for every
+/// library because an unanswered one still trims its exports. Neither is a row
+/// an upgrade kept or a choice the athlete made.
+pub const MINTED_AT_OPEN: &[&str] = &["__export_zone_seed", "__library_id"];
+
+/// Settings rows other than the ones an open mints, so an upgrade can show it
+/// kept every row the library held and added none of the athlete's.
+pub fn kept_settings(conn: &Connection) -> i64 {
+    let minted = MINTED_AT_OPEN
+        .iter()
+        .map(|key| format!("'{key}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    conn.query_row(
+        &format!("SELECT COUNT(*) FROM settings WHERE key NOT IN ({minted})"),
+        [],
+        |row| row.get(0),
+    )
+    .expect("count the kept settings")
+}
+
 /// Keep `bytes` as the original of `key` in the shape `ride_originals` had
 /// when it was created: one raw deflate stream and the seven columns of its
 /// first migration. A test that seeds a library from before a later column

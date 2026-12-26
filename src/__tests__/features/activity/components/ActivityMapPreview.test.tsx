@@ -1181,7 +1181,8 @@ describe('ActivityMapPreview', () => {
       };
       const tree = await render(
         <ActivityMapPreview
-          activity={{ ...activity, terrainPose: stored } as FeedCard}
+          // Jest's window is a side-panel one, so the card reads the panel angle: give both.
+          activity={{ ...activity, terrainPose: stored, terrainPosePanel: stored } as FeedCard}
           snapshotRef={snapshotRef}
           snapshotReady={true}
         />

@@ -1,7 +1,7 @@
 import React, { useCallback, useState } from 'react';
 import { View } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import Animated, { FadeIn, FadeOut } from 'react-native-reanimated';
+import Animated from 'react-native-reanimated';
 import { useTheme } from '@/shared/app';
 import { openExternal } from '@/shared/app/openExternal';
 import { useSupportStore } from '@/shared/app/SupportStore';
@@ -13,7 +13,8 @@ import {
   outsideTipUrl,
 } from '@/shared/app/supportLinks';
 import { useDonation } from '@/shared/app/useDonation';
-import { duration, iconSize, motionPresets, spacing, themePalette } from '@/theme';
+import { iconSize, spacing, themePalette } from '@/theme';
+import { useMotion } from '@/shared/ui/reduceMotion';
 import { TipButtons } from '@/shared/ui/TipButtons';
 import { Card } from '@/shared/ui/Card';
 import { OfferCard, OfferLine } from '@/shared/ui/OfferCard';
@@ -46,6 +47,8 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
   const { isDark } = useTheme();
   const palette = themePalette(isDark);
   const { t } = useTranslation();
+  const cardMotion = useMotion('card');
+  const panelMotion = useMotion('panel');
   const neverShowAgain = useSupportStore((s) => s.neverShowAgain);
   const remindLater = useSupportStore((s) => s.remindLater);
   const recordAction = useSupportStore((s) => s.recordAction);
@@ -98,7 +101,7 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
 
   if (purchaseSuccess) {
     return (
-      <Animated.View {...motionPresets.card}>
+      <Animated.View {...cardMotion}>
         <Card variant="flat" style={{ gap: spacing.sm }}>
           <Stack row gap="sm">
             <Icon name="heart" size={iconSize.md} color={palette.actionPrimary} />
@@ -110,7 +113,7 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
   }
 
   return (
-    <Animated.View {...motionPresets.card}>
+    <Animated.View {...cardMotion}>
       <OfferCard
         testID="support-card"
         icon="star-outline"
@@ -142,10 +145,7 @@ function SupportCardBody({ onDismiss }: { onDismiss: () => void }) {
             {/* Mounted only while open: the panel is as tall as its buttons at any text
                 size, and a collapsed one leaves no purchase button for a screen reader. */}
             {tipsExpanded ? (
-              <Animated.View
-                entering={FadeIn.duration(duration.standard)}
-                exiting={FadeOut.duration(duration.quick)}
-              >
+              <Animated.View {...panelMotion}>
                 {isAvailable ? (
                   <View testID="support-card-tip-buttons">
                     <TipButtons products={products} isPurchasing={isPurchasing} onTip={handleTip} />

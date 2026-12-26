@@ -559,7 +559,7 @@ export function StrengthPage({ route }: PageProps) {
   const read = useRead(
     'strength.screen',
     endTs === null
-      ? { nowWallSeconds, periodDays: rangeDays(period, today) }
+      ? { nowWallSeconds, periodDays: rangeDays(period, today), endTs: null }
       : { nowWallSeconds, periodDays: days, endTs }
   );
   const sex = useRead('settings.profile', { unused: null }).data?.sex;

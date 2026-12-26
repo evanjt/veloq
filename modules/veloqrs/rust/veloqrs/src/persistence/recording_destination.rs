@@ -52,11 +52,34 @@ pub fn recording_destination(
     FfiRecordingDestination::Kept { reason }
 }
 
-/// The stored write permission: `None` when the record is absent, unparsable
-/// or holds no boolean.
-fn stored_write_permission(raw: Option<&str>) -> Option<bool> {
+/// Whether the stored permission record holds write access to one category
+/// (`ACTIVITY`, `CALENDAR`), read from the one record the app keeps.
+///
+/// `None` while the record is absent, unparsable or says nothing, which does
+/// not refuse. A personal key holds everything. A record with no list, from an
+/// older install, holds activity writing by its yes and no other write.
+pub(crate) fn write_held(raw: Option<&str>, category: &str, personal_key: bool) -> Option<bool> {
+    if personal_key {
+        return Some(true);
+    }
     let value: serde_json::Value = serde_json::from_str(raw?).ok()?;
-    value.get("hasWritePermission")?.as_bool()
+    if let Some(list) = value.get("grantedScopes").and_then(|list| list.as_str()) {
+        let wanted = format!("{category}:WRITE");
+        return Some(
+            list.split(',')
+                .any(|entry| entry.trim().eq_ignore_ascii_case(&wanted)),
+        );
+    }
+    let yes = value.get("hasWritePermission")?.as_bool()?;
+    Some(category == "ACTIVITY" && yes)
+}
+
+/// Whether calendar writing is held, for a pass that must never try without it.
+pub fn calendar_write_held_from(conn: &rusqlite::Connection) -> Option<bool> {
+    let permission = setting_from(conn, PERMISSION_KEY).ok().flatten();
+    let personal_key =
+        crate::net::sync::held_auth_kind() == Some(crate::net::sync::AuthKind::ApiKey);
+    write_held(permission.as_deref(), "CALENDAR", personal_key)
 }
 
 /// The stored auto-upload switch: on when the record is absent, unparsable or
@@ -75,7 +98,7 @@ pub fn recording_destination_from(conn: &rusqlite::Connection) -> FfiRecordingDe
     let preferences = setting_from(conn, PREFERENCES_KEY).ok().flatten();
     recording_destination(
         can_upload,
-        stored_write_permission(permission.as_deref()),
+        write_held(permission.as_deref(), "ACTIVITY", false),
         stored_auto_upload(preferences.as_deref()),
     )
 }
@@ -114,6 +137,43 @@ mod tests {
         assert_eq!(
             recording_destination(true, Some(false), false),
             kept(NoUploadScope)
+        );
+    }
+
+    #[test]
+    fn one_record_answers_each_write_category() {
+        let both = r#"{"hasWritePermission":true,"grantedScopes":"ACTIVITY:WRITE,CALENDAR:WRITE,WELLNESS:READ"}"#;
+        assert_eq!(write_held(Some(both), "CALENDAR", false), Some(true));
+        assert_eq!(write_held(Some(both), "ACTIVITY", false), Some(true));
+        let calendar_refused =
+            r#"{"hasWritePermission":true,"grantedScopes":"ACTIVITY:WRITE,CALENDAR:READ"}"#;
+        assert_eq!(
+            write_held(Some(calendar_refused), "CALENDAR", false),
+            Some(false)
+        );
+        assert_eq!(
+            write_held(Some(calendar_refused), "ACTIVITY", false),
+            Some(true)
+        );
+    }
+
+    #[test]
+    fn a_record_without_a_list_holds_activity_writing_by_its_yes_and_no_calendar_writing() {
+        let old = r#"{"hasWritePermission":true}"#;
+        assert_eq!(write_held(Some(old), "ACTIVITY", false), Some(true));
+        assert_eq!(write_held(Some(old), "CALENDAR", false), Some(false));
+        let refused = r#"{"hasWritePermission":false}"#;
+        assert_eq!(write_held(Some(refused), "ACTIVITY", false), Some(false));
+    }
+
+    #[test]
+    fn an_unknown_record_does_not_refuse_and_a_personal_key_holds_everything() {
+        assert_eq!(write_held(None, "CALENDAR", false), None);
+        assert_eq!(write_held(Some("{}"), "ACTIVITY", false), None);
+        assert_eq!(write_held(None, "CALENDAR", true), Some(true));
+        assert_eq!(
+            write_held(Some(r#"{"hasWritePermission":false}"#), "ACTIVITY", true),
+            Some(true)
         );
     }
 }

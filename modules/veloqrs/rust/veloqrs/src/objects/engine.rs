@@ -1,4 +1,6 @@
 mod record_payload;
+mod runs;
+mod seal;
 use crate::error::{VeloqError, with_engine, with_reader, with_reader_try};
 use crate::init_logging;
 use crate::persistence::library::RecordAccount;
@@ -8,6 +10,8 @@ use crate::persistence::{NAME_TRANSLATIONS, PERSISTENT_ENGINE, PersistentEngineS
 use crate::poison::Recover;
 use log::info;
 use record_payload::*;
+pub use runs::*;
+pub use seal::*;
 use std::sync::Arc;
 
 /// What the clear-cache wipe removed.
@@ -64,6 +68,9 @@ pub struct FfiArchiveImport {
     pub rides_stored: u32,
     pub rides_skipped: u32,
     pub rides_refused: u32,
+    /// Why storing the rides stopped after the record had committed. The
+    /// record is restored, and importing the file again resumes the rides.
+    pub rides_error: Option<String>,
     /// Whether the file import started on a zip of recordings, which the
     /// import's progress then follows. Always false for a library.
     pub job_started: bool,
@@ -123,272 +130,6 @@ pub struct FfiRecordCheck {
     pub device_name: Option<String>,
 }
 
-/// One wrap of the data key in a seal: which secret opens it, its nonce and
-/// the wrapped key.
-// link-secret: a wrap of the data key, which every backup file already carries
-#[derive(Debug, Clone, uniffi::Record)]
-pub struct FfiSealWrap {
-    /// `secret`, `recovery` or `platform`.
-    pub by: String,
-    pub nonce: Vec<u8>,
-    pub wrapped: Vec<u8>,
-}
-
-/// What a run needs to write a sealed record: the data key, its id, the
-/// derivation its wraps share and the wraps. Held in the keychain by the app,
-/// and never logged.
-// link-secret: the data key, which opens every backup sealed under it
-#[derive(Clone, uniffi::Record)]
-pub struct FfiSeal {
-    pub dek: Vec<u8>,
-    pub key_id: Vec<u8>,
-    pub kdf_m_kib: u32,
-    pub kdf_t: u32,
-    pub kdf_p: u32,
-    pub kdf_salt: Vec<u8>,
-    pub wraps: Vec<FfiSealWrap>,
-}
-
-impl std::fmt::Debug for FfiSeal {
-    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.write_str("FfiSeal(..)")
-    }
-}
-
-impl From<&crate::persistence::seal::Sealing> for FfiSeal {
-    fn from(sealing: &crate::persistence::seal::Sealing) -> Self {
-        use crate::persistence::seal::WrapBy;
-        Self {
-            dek: sealing.dek.as_bytes().to_vec(),
-            key_id: sealing.key_id.to_vec(),
-            kdf_m_kib: sealing.kdf.m_kib,
-            kdf_t: sealing.kdf.t,
-            kdf_p: sealing.kdf.p,
-            kdf_salt: sealing.kdf.salt.to_vec(),
-            wraps: sealing
-                .wraps
-                .iter()
-                .map(|wrap| FfiSealWrap {
-                    by: match wrap.by {
-                        WrapBy::Secret => "secret",
-                        WrapBy::Recovery => "recovery",
-                        WrapBy::Platform => "platform",
-                    }
-                    .to_string(),
-                    nonce: wrap.nonce.to_vec(),
-                    wrapped: wrap.wrapped.to_vec(),
-                })
-                .collect(),
-        }
-    }
-}
-
-/// A new backup key: what a run seals with, and the recovery key to show the
-/// athlete. Both are held by the app and never logged.
-// link-secret: the data key and the recovery key, which open every backup sealed under them
-#[derive(Clone, uniffi::Record)]
-pub struct FfiBackupKey {
-    pub seal: FfiSeal,
-    /// 26 base32 characters.
-    pub recovery_key: String,
-}
-
-fn seal_error(error: crate::persistence::seal::SealError) -> VeloqError {
-    VeloqError::database(error.to_string())
-}
-
-/// Make the data key and key id, with the recovery wrap and, when a platform
-/// key is given, the platform wrap.
-#[uniffi::export]
-pub fn make_backup_key(platform_key: Option<Vec<u8>>) -> Result<FfiBackupKey, VeloqError> {
-    use crate::persistence::seal::{
-        KdfParams, OsRandom, PlatformKey, make_backup_key_with, make_recovery_key,
-    };
-    let mut rng = OsRandom;
-    let platform = platform_key
-        .map(|bytes| PlatformKey::from_slice(&bytes))
-        .transpose()
-        .map_err(seal_error)?;
-    let recovery_key = make_recovery_key(&mut rng).map_err(seal_error)?;
-    let kdf = KdfParams::standard(&mut rng).map_err(seal_error)?;
-    let sealing = make_backup_key_with(kdf, &recovery_key, platform.as_ref(), &mut rng)
-        .map_err(seal_error)?;
-    Ok(FfiBackupKey {
-        seal: FfiSeal::from(&sealing),
-        recovery_key,
-    })
-}
-
-/// A new data key and key id with a recovery wrap under `recovery_key`, as
-/// typed or as shown, and a platform wrap when a platform key is given. A phone
-/// that restored with a recovery key keeps it through this, with a data key of
-/// its own.
-#[uniffi::export]
-pub fn make_backup_key_for(
-    recovery_key: String,
-    platform_key: Option<Vec<u8>>,
-) -> Result<FfiSeal, VeloqError> {
-    use crate::persistence::seal::{KdfParams, OsRandom, PlatformKey, make_backup_key_with};
-    let mut rng = OsRandom;
-    let platform = platform_key
-        .map(|bytes| PlatformKey::from_slice(&bytes))
-        .transpose()
-        .map_err(seal_error)?;
-    let kdf = KdfParams::standard(&mut rng).map_err(seal_error)?;
-    let sealing = make_backup_key_with(kdf, &recovery_key, platform.as_ref(), &mut rng)
-        .map_err(seal_error)?;
-    Ok(FfiSeal::from(&sealing))
-}
-
-/// The same data key with a platform wrap under `platform_key`, replacing any
-/// platform wrap it carried.
-#[uniffi::export]
-pub fn wrap_backup_key(seal: FfiSeal, platform_key: Vec<u8>) -> Result<FfiSeal, VeloqError> {
-    use crate::persistence::seal::{OsRandom, PlatformKey, Sealing, rewrap_platform};
-    let key = PlatformKey::from_slice(&platform_key).map_err(seal_error)?;
-    let sealing = Sealing::try_from(seal)?;
-    let next = rewrap_platform(&sealing, &key, &mut OsRandom).map_err(seal_error)?;
-    Ok(FfiSeal::from(&next))
-}
-
-/// Hold the backup key a linked browser's sealed export seals under, or clear
-/// it with `None` while the recovery key is not saved, so that export is
-/// refused rather than written open.
-///
-/// # Errors
-///
-/// Fails when the key is malformed.
-#[uniffi::export]
-pub fn hold_link_export_seal(seal: Option<FfiSeal>) -> Result<(), VeloqError> {
-    let sealing = seal
-        .map(crate::persistence::seal::Sealing::try_from)
-        .transpose()?;
-    crate::remote::export::hold_seal(sealing);
-    Ok(())
-}
-
-/// The name of the manifest object the library sealed under `seal` keeps at a
-/// carrier, which a restore lists to find its packs.
-#[uniffi::export]
-pub fn pack_manifest_name(seal: FfiSeal) -> Result<String, VeloqError> {
-    let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
-    Ok(crate::persistence::seal::pack::manifest_name(
-        &sealing.key_id,
-    ))
-}
-
-/// The start of every pack object's name the library sealed under `seal`
-/// keeps at a carrier, which a restore lists to find its packs when the
-/// manifest is missing.
-#[uniffi::export]
-pub fn pack_name_prefix(seal: FfiSeal) -> Result<String, VeloqError> {
-    let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
-    Ok(crate::persistence::seal::pack::pack_name_prefix(
-        &sealing.key_id,
-    ))
-}
-
-/// The offer for the packs a carrier lists under [`pack_name_prefix`] when it
-/// holds no manifest for them: each named by its month, without rides, since
-/// the manifest is what counts them.
-#[uniffi::export]
-pub fn pack_offer_from_listing(
-    listing: Vec<crate::persistence::seal::pack_restore::ListedObject>,
-    seal: FfiSeal,
-) -> Result<crate::persistence::seal::pack_restore::PackOffer, VeloqError> {
-    let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
-    Ok(crate::persistence::seal::pack_restore::pack_offer_from_listing(&listing, &sealing.key_id))
-}
-
-/// The name of the wellness object the library sealed under `seal` keeps at a
-/// carrier, which a restore lists to find it.
-#[uniffi::export]
-pub fn wellness_object_name(seal: FfiSeal) -> Result<String, VeloqError> {
-    let sealing = crate::persistence::seal::Sealing::try_from(seal)?;
-    Ok(crate::persistence::seal::pack::wellness_name(
-        &sealing.key_id,
-    ))
-}
-
-fn fixed<const N: usize>(bytes: &[u8], what: &str) -> Result<[u8; N], VeloqError> {
-    <[u8; N]>::try_from(bytes)
-        .map_err(|_| VeloqError::database(format!("The backup key's {what} is not {N} bytes")))
-}
-
-impl TryFrom<FfiSeal> for crate::persistence::seal::Sealing {
-    type Error = VeloqError;
-
-    fn try_from(seal: FfiSeal) -> Result<Self, VeloqError> {
-        use crate::persistence::seal::{Dek, KdfAlg, KdfParams, Sealing, Wrap, WrapBy};
-        let wraps = seal
-            .wraps
-            .iter()
-            .map(|wrap| {
-                let by = match wrap.by.as_str() {
-                    "secret" => WrapBy::Secret,
-                    "recovery" => WrapBy::Recovery,
-                    "platform" => WrapBy::Platform,
-                    other => {
-                        return Err(VeloqError::database(format!(
-                            "The backup key has a wrap by {other}, which is not a role"
-                        )));
-                    }
-                };
-                Ok(Wrap {
-                    by,
-                    nonce: fixed(&wrap.nonce, "wrap nonce")?,
-                    wrapped: fixed(&wrap.wrapped, "wrapped key")?,
-                })
-            })
-            .collect::<Result<Vec<_>, VeloqError>>()?;
-        Ok(Sealing {
-            dek: Dek::from_bytes(fixed(&seal.dek, "data key")?),
-            key_id: fixed(&seal.key_id, "id")?,
-            kdf: KdfParams {
-                alg: KdfAlg::Argon2id,
-                version: crate::persistence::seal::ARGON2_VERSION,
-                m_kib: seal.kdf_m_kib,
-                t: seal.kdf_t,
-                p: seal.kdf_p,
-                salt: fixed(&seal.kdf_salt, "salt")?,
-            },
-            wraps,
-        })
-    }
-}
-
-impl From<crate::persistence::seal::Sealing> for FfiSeal {
-    fn from(sealing: crate::persistence::seal::Sealing) -> Self {
-        use crate::persistence::seal::WrapBy;
-        FfiSeal {
-            dek: sealing.dek.as_bytes().to_vec(),
-            key_id: sealing.key_id.to_vec(),
-            kdf_m_kib: sealing.kdf.m_kib,
-            kdf_t: sealing.kdf.t,
-            kdf_p: sealing.kdf.p,
-            kdf_salt: sealing.kdf.salt.to_vec(),
-            wraps: sealing
-                .wraps
-                .iter()
-                .map(|wrap| FfiSealWrap {
-                    by: match wrap.by {
-                        WrapBy::Secret => "secret",
-                        WrapBy::Recovery => "recovery",
-                        WrapBy::Platform => "platform",
-                    }
-                    .to_string(),
-                    nonce: wrap.nonce.to_vec(),
-                    wrapped: wrap.wrapped.to_vec(),
-                })
-                .collect(),
-        }
-    }
-}
-
-fn platform_key_from(bytes: &[u8]) -> Result<crate::persistence::seal::PlatformKey, VeloqError> {
-    crate::persistence::seal::PlatformKey::from_slice(bytes).map_err(seal_error)
-}
-
 /// The checks a restore of the record would run, and what it would place.
 fn check_record_payload(
     payload: &crate::persistence::record_backup::RecordPayload,
@@ -424,291 +165,6 @@ fn check_record_payload(
             .and_then(crate::persistence::record_backup::bounded_device_name),
     })
 }
-
-/// One wipe of each kind at a time.
-///
-/// The flag is cleared by the wipe itself rather than by the caller's future,
-/// because the two part company: a caller gives up at its own ceiling and the
-/// wipe carries on, and the next caller has to be refused until the wipe, not
-/// the wait, is over.
-static CLEAR_DERIVED_IN_FLIGHT: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-static CLEAR_ALL_IN_FLIGHT: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-static BACKUP_IN_FLIGHT: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
-static BULK_EXPORT_IN_FLIGHT: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// One run that can be stopped: the id a screen names to stop it, and the
-/// latch its worker reads.
-type StoppableRun<L> = Option<(u64, std::sync::Arc<L>)>;
-
-/// The running export, for the progress read and the stop to find. Held beside
-/// the flag rather than in the handle, which the awaiting task owns.
-static BULK_EXPORT_RUN: std::sync::Mutex<
-    StoppableRun<crate::persistence::export::BulkExportProgress>,
-> = std::sync::Mutex::new(None);
-
-/// The running record backup. The clear snapshot shares its slot and is
-/// never here: it is the rollback a wipe stands on, so it is not the
-/// athlete's to stop.
-static RECORD_BACKUP_RUN: std::sync::Mutex<StoppableRun<std::sync::atomic::AtomicBool>> =
-    std::sync::Mutex::new(None);
-
-static PACK_BACKUP_IN_FLIGHT: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// The running pack run, for `cancel_run` to find.
-static PACK_BACKUP_RUN: std::sync::Mutex<StoppableRun<std::sync::atomic::AtomicBool>> =
-    std::sync::Mutex::new(None);
-
-static WELLNESS_BACKUP_IN_FLIGHT: std::sync::atomic::AtomicBool =
-    std::sync::atomic::AtomicBool::new(false);
-
-/// The running wellness run, for `cancel_run` to find.
-static WELLNESS_BACKUP_RUN: std::sync::Mutex<StoppableRun<std::sync::atomic::AtomicBool>> =
-    std::sync::Mutex::new(None);
-
-/// Run ids for every kind `cancel_run` reaches, so an id never names a run of
-/// another kind. Zero is never handed out.
-static NEXT_STOPPABLE_RUN: std::sync::atomic::AtomicU64 = std::sync::atomic::AtomicU64::new(1);
-
-/// A fresh id for one run that `cancel_run` can stop.
-pub(crate) fn next_stoppable_run() -> u64 {
-    NEXT_STOPPABLE_RUN.fetch_add(1, std::sync::atomic::Ordering::SeqCst)
-}
-
-/// A run held in its slot for as long as the work lasts, however it ends.
-struct RunSlot<L: 'static> {
-    slot: &'static std::sync::Mutex<StoppableRun<L>>,
-    run: u64,
-}
-
-impl<L> RunSlot<L> {
-    fn open(slot: &'static std::sync::Mutex<StoppableRun<L>>, latch: std::sync::Arc<L>) -> Self {
-        let run = next_stoppable_run();
-        *slot.lock_recover() = Some((run, latch));
-        RunSlot { slot, run }
-    }
-}
-
-impl<L> Drop for RunSlot<L> {
-    fn drop(&mut self) {
-        let mut held = self.slot.lock_recover();
-        if held.as_ref().is_some_and(|(run, _)| *run == self.run) {
-            *held = None;
-        }
-    }
-}
-
-/// The run in `slot`, if one is running.
-fn running<L>(slot: &std::sync::Mutex<StoppableRun<L>>) -> StoppableRun<L> {
-    slot.lock_recover().clone()
-}
-
-/// Whether a backup holds its slot now: the record backup, a pack run or a
-/// wellness run.
-pub(crate) fn backup_running() -> bool {
-    use std::sync::atomic::Ordering;
-    running(&RECORD_BACKUP_RUN).is_some()
-        || PACK_BACKUP_IN_FLIGHT.load(Ordering::SeqCst)
-        || WELLNESS_BACKUP_IN_FLIGHT.load(Ordering::SeqCst)
-}
-
-/// How far the running bulk export has got, as tracks visited of tracks
-/// expected, or `None` when none runs.
-pub(crate) fn bulk_export_now() -> Option<(u32, u32)> {
-    running(&BULK_EXPORT_RUN).map(|(_, progress)| progress.read())
-}
-
-/// Ask the running bulk export to stop at its next track. Answers whether one
-/// was going.
-pub(crate) fn cancel_bulk_export() -> bool {
-    match running(&BULK_EXPORT_RUN) {
-        Some((_, progress)) => {
-            progress.cancel();
-            true
-        }
-        None => false,
-    }
-}
-
-/// The id the backup screen's Cancel stops, for `cancel_run`, or nothing
-/// running: the library export when one is going, else the record backup. Each
-/// is single-flight, and the phone's export waits for the backup slot, so the
-/// two do not run together from that screen.
-pub(crate) fn record_backup_run() -> Option<u64> {
-    running(&BULK_EXPORT_RUN)
-        .map(|(run, _)| run)
-        .or_else(|| running(&RECORD_BACKUP_RUN).map(|(run, _)| run))
-}
-
-/// Ask the backup in flight, whichever of its three runs holds a slot, to
-/// stop at its next stage. Answers whether one was going.
-pub(crate) fn cancel_running_backup() -> bool {
-    let mut stopped = false;
-    for slot in [&RECORD_BACKUP_RUN, &PACK_BACKUP_RUN, &WELLNESS_BACKUP_RUN] {
-        if let Some((_, latch)) = running(slot) {
-            latch.store(true, std::sync::atomic::Ordering::SeqCst);
-            stopped = true;
-        }
-    }
-    stopped
-}
-
-/// Ask the export, record backup or detector cutover `run` to stop. Returns
-/// whether that run was still going.
-///
-/// Cooperative: the worker checks between activities, or between stages for
-/// the backup and the cutover, and an export removes what it had written. An
-/// id that names a finished run reaches nothing, so a stop cannot land on the
-/// next one.
-pub(crate) fn cancel_stoppable_run(run: u64) -> bool {
-    if let Some((_, progress)) = running(&BULK_EXPORT_RUN).filter(|(held, _)| *held == run) {
-        progress.cancel();
-        return true;
-    }
-    if let Some((_, latch)) = running(&RECORD_BACKUP_RUN).filter(|(held, _)| *held == run) {
-        latch.store(true, std::sync::atomic::Ordering::SeqCst);
-        return true;
-    }
-    for slot in [&PACK_BACKUP_RUN, &WELLNESS_BACKUP_RUN] {
-        if let Some((_, latch)) = running(slot).filter(|(held, _)| *held == run) {
-            latch.store(true, std::sync::atomic::Ordering::SeqCst);
-            return true;
-        }
-    }
-    crate::persistence::cutover::cancel_cutover_run(run)
-}
-
-/// The error a worker's message crosses as. A stop is its own variant, so a
-/// screen can say cancelled rather than failed.
-fn job_error(msg: String) -> VeloqError {
-    if msg == crate::persistence::export::JOB_CANCELLED {
-        VeloqError::Cancelled
-    } else {
-        VeloqError::database(msg)
-    }
-}
-
-/// A claim on a job slot, released when the work ends however it ends.
-pub(crate) struct InFlight {
-    _slot: crate::threads::JobSlot,
-}
-
-impl InFlight {
-    /// The slot, or the refusal the caller shows.
-    pub(crate) fn claim(
-        flag: &'static std::sync::atomic::AtomicBool,
-        taken: &str,
-    ) -> Result<Self, VeloqError> {
-        crate::threads::JobSlot::claim(flag)
-            .map(|_slot| InFlight { _slot })
-            .ok_or_else(|| VeloqError::Busy {
-                msg: taken.to_string(),
-            })
-    }
-}
-
-/// `record` is the record backup's scope and stop latch. The clear snapshot
-/// takes neither.
-fn backup_handle(
-    dest_path: &str,
-    record: Option<(
-        crate::persistence::record_backup::RecordScope,
-        std::sync::Arc<std::sync::atomic::AtomicBool>,
-        crate::persistence::seal::Sealing,
-    )>,
-) -> Result<crate::persistence::BackupHandle, VeloqError> {
-    with_engine(|engine| match record {
-        // Read inside the engine take, so it names the library this
-        // handle was cut from.
-        Some((scope, cancel, seal)) => engine.record_backup_background(
-            dest_path,
-            scope,
-            crate::persistence::engine_install(),
-            cancel,
-            seal,
-        ),
-        None => engine.clear_snapshot_background(dest_path),
-    })
-}
-
-/// Refuse a record of another athlete than the one signed in, and any record
-/// while signed out. The signed-in account counts beside those the library has
-/// held, so a record sharing any of them passes. A session with no account has
-/// no athlete to compare, so it passes here and the library's own account
-/// check decides. Restore and its pre-offer check both answer through this, so
-/// the offer is never made for a record the restore would refuse.
-fn refuse_another_signed_in_athlete(named: &Accounts) -> Result<(), VeloqError> {
-    let Some(signed_in) = crate::net::sync::signed_in_athlete_id() else {
-        if crate::net::sync::session_has_no_account() {
-            return Ok(());
-        }
-        return Err(VeloqError::NotFound {
-            msg: "Sign in before importing a backup".to_string(),
-        });
-    };
-    with_reader_try(|conn| {
-        crate::persistence::record_restore::check_record_athlete_from_conn(
-            conn,
-            named,
-            Some(&signed_in),
-        )
-    })
-}
-
-/// Ask every running job to stop, without waiting for any of them.
-///
-/// Called before the engine goes away. Each is a latch the worker reads
-/// between stages, so this returns immediately and the workers wind down on
-/// their own.
-fn cancel_every_job() {
-    cancel_jobs_except_sync();
-    crate::net::sync::SYNC_SERVICE.request_cancel();
-}
-
-fn cancel_jobs_except_sync() {
-    crate::net::tracks::queue::cancel_all_downloads();
-    if let Some(handle) = crate::persistence::persistent_engine_ffi::SECTION_DETECTION_HANDLE
-        .lock_recover()
-        .as_ref()
-    {
-        handle.request_cancel();
-    }
-    if let Some(handle) = crate::persistence::persistent_engine_ffi::TILE_GENERATION_HANDLE
-        .lock_recover()
-        .as_ref()
-    {
-        handle.cancel();
-    }
-    crate::persistence::cancel_tile_sweeps();
-}
-
-/// Retire every job ahead of a whole-database wipe, which starts nothing again.
-fn retire_jobs_before_clear() {
-    cancel_every_job();
-    crate::persistence::invalidate_engine_install();
-}
-
-/// Retire every job ahead of a partial wipe, handing back the sync it cut
-/// short so the wipe's end can start it again.
-fn retire_jobs_before_partial_clear() -> Option<crate::net::sync::Interrupted> {
-    cancel_jobs_except_sync();
-    let interrupted = crate::net::sync::interrupt_sync();
-    crate::net::upload_recording::owe_release_to_live_runs();
-    crate::persistence::invalidate_engine_install();
-    interrupted
-}
-
-/// What a partial wipe owes once it has ended: the sync it cut short, and a
-/// pass over a heatmap its retire cancelled or its removals dirtied. Run
-/// outside the engine write lock, on the install the wipe left.
-fn finish_partial_clear(interrupted: Option<crate::net::sync::Interrupted>) {
-    crate::net::sync::resume_sync_after_clear(interrupted);
-    crate::persistence::tiles::request_tile_pass_if_dirty(crate::persistence::engine_install());
-}
-
 #[derive(uniffi::Object)]
 pub struct VeloqEngine;
 
@@ -719,13 +175,10 @@ impl VeloqEngine {
         init_logging();
 
         info!("[VeloqEngine] Initialising at {}", db_path);
-        if let Some(true) = crate::persistence::persistent_engine_ffi::open_if_closed(db_path, true)
-        {
-            crate::persistence::sections::conditioning::condition_pending();
-        }
+        let _ = crate::persistence::persistent_engine_ffi::open_if_closed(db_path, true);
         // Lines owed to tracks stored before the table existed, written off
         // the engine lock.
-        crate::persistence::activity_lines::backfill_in_background();
+        let _ = crate::persistence::activity_lines::start_backfill();
 
         Arc::new(Self)
     }
@@ -789,7 +242,7 @@ impl VeloqEngine {
     }
 
     fn is_initialized(&self) -> bool {
-        PERSISTENT_ENGINE.lock_recover().is_some()
+        crate::persistence::lock_engine_recover().is_some()
     }
 
     fn get_stats(&self) -> Result<PersistentEngineStats, VeloqError> {
@@ -1707,15 +1160,44 @@ pub(crate) async fn import_prepared_counted(
     let rides = crate::runtime::ASYNC_RUNTIME
         .spawn_blocking(move || crate::net::import::archive::rides(install, &path, &prepared))
         .await
-        .map_err(|e| (VeloqError::database(e.to_string()), none()))?
-        .map_err(|(why, kept)| (VeloqError::database(why), kept))?;
-    crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+        .map_err(|e| (VeloqError::database(e.to_string()), none()))?;
+    let answer = archive_answer(form, record, rides)?;
+    if answer.rides_error.is_none() {
+        crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+    }
+    Ok(answer)
+}
+
+/// What an import answers once its rides have been tried. After the record
+/// has committed a failure to store them is carried beside it, so the caller
+/// can settle the restored record rather than read the whole import as lost.
+fn archive_answer(
+    form: crate::persistence::archive_import::ArchiveForm,
+    record: Option<FfiRecordRestoreResult>,
+    rides: Result<
+        crate::persistence::archive_import::RideImport,
+        (String, crate::net::import::Progress),
+    >,
+) -> Result<FfiArchiveImport, (VeloqError, crate::net::import::Progress)> {
+    let (rides, error) = match rides {
+        Ok(rides) => (rides, None),
+        Err((why, kept)) if record.is_some() => (
+            crate::persistence::archive_import::RideImport {
+                stored: kept.stored,
+                skipped: kept.already_stored,
+                refused: 0,
+            },
+            Some(why),
+        ),
+        Err((why, kept)) => return Err((VeloqError::database(why), kept)),
+    };
     Ok(FfiArchiveImport {
         form,
         record,
         rides_stored: rides.stored,
         rides_skipped: rides.skipped,
         rides_refused: rides.refused,
+        rides_error: error,
         job_started: false,
         refused_by: None,
     })
@@ -1753,6 +1235,7 @@ async fn import_archive_with(
             rides_stored: 0,
             rides_skipped: 0,
             rides_refused: 0,
+            rides_error: None,
             job_started: started.is_ok(),
             refused_by: started.err(),
         });

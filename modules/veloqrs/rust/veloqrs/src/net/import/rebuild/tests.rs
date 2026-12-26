@@ -194,6 +194,83 @@ fn a_rebuilt_ride_keeps_the_name_notes_and_effort_its_recording_holds() {
     assert_eq!(raw["icu_rpe"], 7);
 }
 
+/// The failures the restore job holds, each reason with the keys under it.
+fn restore_failures(
+    engine: &PersistentEngine,
+) -> Vec<(crate::persistence::job_failures::FfiJobFailureReason, Vec<String>)> {
+    use crate::persistence::job_failures::{job_failure_activities, job_failures};
+    use crate::persistence::job_runs::BackgroundJob::KeptFileRestore as Job;
+    job_failures(&engine.db, Job)
+        .unwrap()
+        .into_iter()
+        .map(|count| {
+            let keys = job_failure_activities(&engine.db, Job, count.reason, None, 50)
+                .unwrap()
+                .into_iter()
+                .map(|row| row.activity_id)
+                .collect();
+            (count.reason, keys)
+        })
+        .collect()
+}
+
+#[test]
+fn an_original_that_cannot_be_read_is_filed_as_a_failure_until_it_is_stored() {
+    use crate::persistence::job_failures::FfiJobFailureReason as Reason;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let damaged = store(&mut engine, outdoor_ride().to_fit());
+    lose_rows(&mut engine, &damaged);
+    flip_a_byte_of_the_original(&engine, &damaged.key);
+
+    rebuild_all(&mut engine, 5);
+
+    assert_eq!(
+        restore_failures(&engine),
+        vec![(Reason::UnreadableFile, vec![damaged.key.clone()])]
+    );
+    // An original that does not read is not promised back by the loss report.
+    assert_eq!(
+        crate::persistence::sections::history::originals_owed_a_rebuild(&engine.db),
+        0
+    );
+    // Met again, it is still one failure, not two.
+    rebuild_all(&mut engine, 5);
+    assert_eq!(restore_failures(&engine).len(), 1);
+    // A file that decodes later clears it.
+    keep_original(
+        &engine.db,
+        &damaged.key,
+        SourceKind::Files,
+        "fit",
+        &damaged.fit,
+        1,
+    )
+    .unwrap();
+    let pass = rebuild_all(&mut engine, 5);
+    assert_eq!(pass.rebuilt, vec![damaged.key]);
+    assert!(restore_failures(&engine).is_empty());
+}
+
+#[test]
+fn a_recording_with_no_file_on_disk_is_filed_as_not_found() {
+    use crate::persistence::job_failures::FfiJobFailureReason as Reason;
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = tempfile::tempdir().unwrap();
+    crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let mut gone = recording_for("rec-gone", "recordings/missing.fit", "No file");
+    gone.id = "rec-gone".to_string();
+    engine.insert_recording(&gone).unwrap();
+
+    rebuild_all(&mut engine, 5);
+    crate::net::upload_recording::set_files_root("");
+
+    assert_eq!(
+        restore_failures(&engine),
+        vec![(Reason::NotFound, vec!["rec-gone".to_string()])]
+    );
+}
+
 #[test]
 fn a_recording_whose_file_is_on_disk_and_whose_ride_is_gone_is_rebuilt_from_the_file() {
     let _serial = crate::test_globals::serial_global_state();

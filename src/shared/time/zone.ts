@@ -7,6 +7,8 @@
  * clears the cache; this is the only place that calls it.
  */
 
+import { DeviceEventEmitter } from 'react-native';
+
 const HOST_FUNCTION = '__veloqResetTimezoneCache';
 
 /**
@@ -16,4 +18,13 @@ const HOST_FUNCTION = '__veloqResetTimezoneCache';
 export function resetTimezoneCache(): void {
   const reset = (globalThis as Record<string, unknown>)[HOST_FUNCTION];
   if (typeof reset === 'function') reset();
+}
+
+/** The event the engine module emits when the system zone changes, on both platforms. */
+const ZONE_CHANGED_EVENT = 'veloqTimezoneChanged';
+
+/** Calls `listener` whenever the system zone changes. Returns the unsubscribe. */
+export function onSystemZoneChange(listener: () => void): () => void {
+  const sub = DeviceEventEmitter.addListener(ZONE_CHANGED_EVENT, listener);
+  return () => sub.remove();
 }

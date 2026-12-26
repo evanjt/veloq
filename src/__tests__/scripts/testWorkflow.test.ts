@@ -1,3 +1,4 @@
+import { cpSync, existsSync, readdirSync } from 'node:fs';
 import { join } from 'node:path';
 import { runScript, writeTree } from '../__shared__/scriptFixture';
 
@@ -816,5 +817,53 @@ jobs:
   it('refuses a switch the step does not set', () => {
     const output = refused(withGate('VELOQ_VAULT=1 VELOQ_EXTRA=1 npx jest --selectProjects vault'));
     expect(output).toContain('VELOQ_EXTRA=1');
+  });
+});
+
+/**
+ * Scenario: tracematch is a submodule with its own .github, which the guard did
+ * not read. Its release job ran softprops/action-gh-release from a movable tag,
+ * so whoever took over that action's repository ran code with contents: write
+ * on the repository the detector is built from.
+ *
+ * Expected behaviour: the pin rule reads the submodule's workflows, and a
+ * third-party action there that is not pinned to a commit fails the guard. The
+ * submodule's workflows as they stand pass.
+ */
+describe('the tracematch submodule pins its third-party actions', () => {
+  const WORKFLOWS = 'modules/veloqrs/rust/tracematch/.github/workflows';
+  const SUBMODULE_WORKFLOWS = join(__dirname, '../../../', WORKFLOWS);
+
+  it('refuses a third-party action in the submodule that is pinned to a moving tag', () => {
+    const output = refused({
+      ...CLEAN,
+      [`${WORKFLOWS}/release.yml`]: `name: Release
+on:
+  workflow_dispatch:
+permissions:
+  contents: read
+jobs:
+  release:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/checkout@v7
+      - uses: softprops/action-gh-release@v2
+`,
+    });
+    expect(output).toContain(`${WORKFLOWS}/release.yml`);
+    expect(output).toContain('softprops/action-gh-release@v2 is not pinned');
+  });
+
+  // A clone without the submodule checked out has no workflows to read: skip there.
+  const CHECKED_OUT =
+    existsSync(SUBMODULE_WORKFLOWS) && readdirSync(SUBMODULE_WORKFLOWS).length > 0;
+
+  (CHECKED_OUT ? it : it.skip)('passes the submodule workflows as they stand', () => {
+    const root = fixture(CLEAN);
+    cpSync(SUBMODULE_WORKFLOWS, join(root, WORKFLOWS), { recursive: true });
+    expect(runGuard(root).status).toBe(0);
   });
 });

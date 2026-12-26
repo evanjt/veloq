@@ -15,6 +15,7 @@ pub(crate) mod saved;
 pub mod sessions;
 pub(crate) mod signature;
 pub mod watch_link;
+pub(crate) mod watch_press;
 
 /// A settled verdict on an activity's FIT file. Only these four reach
 /// `fit_file_status`; a retryable download failure records nothing at all, which
@@ -101,6 +102,12 @@ impl ParsedFit {
 /// The sports whose activities are owed a FIT download, as an SQL list. One
 /// per intake, so the queue and [`FitIntake::for_sport`] name the same sports.
 const OWED_FIT_SPORTS: &str = "('WeightTraining', 'Swim')";
+
+/// A row no finished session of the phone's holds: its sets are the phone's
+/// own, so a file read can never store them and the row is not owed one.
+const UNCLAIMED_SQL: &str = "NOT EXISTS (SELECT 1 FROM strength_sessions ss
+     WHERE ss.kind = 'finished'
+       AND (ss.activity_key = m.activity_id OR ss.intervals_id = m.activity_id))";
 
 /// Write the settled verdict on an activity's FIT file.
 pub(super) fn write_fit_outcome(
@@ -640,6 +647,35 @@ mod tests {
         assert!(engine.owed_fit_ids().unwrap().is_empty());
     }
 
+    /// Scenario: a lift the phone recorded and finished is held under a row,
+    /// and no verdict is stored for its file.
+    ///
+    /// Expected behaviour: the row is not owed a download, since the sets are
+    /// the phone's own and a file read could never store them, so it neither
+    /// stays in the queue nor counts as unread on the strength tab.
+    #[test]
+    fn a_lift_the_phone_followed_is_not_owed_a_file_read() {
+        let (_dir, engine) = engine();
+        add_activity(&engine, "followed", "WeightTraining", 300);
+        add_activity(&engine, "plain", "WeightTraining", 200);
+        engine
+            .db
+            .execute(
+                "INSERT INTO strength_sessions (id, kind, activity_key, created_at)
+                 VALUES ('s1', 'finished', 'followed', 1)",
+                [],
+            )
+            .unwrap();
+
+        assert_eq!(engine.owed_fit_ids().unwrap(), vec!["plain"]);
+        assert_eq!(
+            engine.get_unprocessed_strength_ids().unwrap(),
+            vec!["plain"]
+        );
+        let counted = pooled::unprocessed_strength_count_in_range(&engine.db, 0, 1000).unwrap();
+        assert_eq!(counted, 1);
+    }
+
     /// A stored length as the test reads it back: index, type, stroke, strokes
     /// and speed.
     type StoredLength = (i64, Option<i64>, Option<i64>, Option<i64>, Option<f64>);
@@ -1095,9 +1131,10 @@ pub(crate) mod pooled {
             "SELECT m.activity_id FROM activity_metrics m
              LEFT JOIN fit_file_status f ON f.activity_id = m.activity_id
              WHERE m.sport_type IN {} AND f.activity_id IS NULL
-               AND {}
+               AND {} AND {}
              ORDER BY m.date DESC",
             super::OWED_FIT_SPORTS,
+            super::UNCLAIMED_SQL,
             crate::persistence::ride_sources::NAMED_UPSTREAM_SQL,
         ))?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
@@ -1191,8 +1228,9 @@ pub(crate) mod pooled {
             "SELECT m.activity_id FROM activity_metrics m
              LEFT JOIN fit_file_status f ON f.activity_id = m.activity_id
              WHERE m.sport_type = 'WeightTraining' AND f.activity_id IS NULL
-               AND {}
+               AND {} AND {}
              ORDER BY m.date DESC",
+            super::UNCLAIMED_SQL,
             crate::persistence::ride_sources::NAMED_UPSTREAM_SQL,
         ))?;
         let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
@@ -1212,8 +1250,9 @@ pub(crate) mod pooled {
                 "SELECT COUNT(*) FROM activity_metrics m
                  LEFT JOIN fit_file_status f ON f.activity_id = m.activity_id
                  WHERE m.sport_type = 'WeightTraining' AND f.activity_id IS NULL
-                   AND {}
+                   AND {} AND {}
                    AND m.date >= ? AND m.date <= ?",
+                super::UNCLAIMED_SQL,
                 crate::persistence::ride_sources::NAMED_UPSTREAM_SQL,
             ),
             params![start_ts, end_ts],

@@ -8,7 +8,10 @@
 import { Alert } from 'react-native';
 import * as Notifications from 'expo-notifications';
 
-import { captureQuarantineReport } from '@/features/settings/lib/backup/quarantineReport';
+import {
+  captureQuarantineReport,
+  warnWhenLibraryReplaced,
+} from '@/features/settings/lib/backup/quarantineReport';
 import { initialiseI18n } from '@/i18n';
 
 const mockTake = jest.fn();
@@ -18,6 +21,9 @@ jest.mock('@/shared/native/engine', () => ({
   getRouteDbPath: () => null,
   isEngineReady: () => true,
 }));
+
+const mockOpenedId = jest.fn();
+jest.mock('@/shared/native/libraryId', () => ({ readLibraryId: () => mockOpenedId() }));
 
 jest.mock('expo-notifications', () => ({
   ...jest.requireActual('expo-notifications'),
@@ -159,6 +165,33 @@ describe('a rebuilt library', () => {
     await capture({ ...none, sectionsUnread: 1, anythingLost: true });
 
     expect(alertSpy).not.toHaveBeenCalled();
+    expect(posted()).toEqual([]);
+  });
+});
+
+describe('a library the device remembered that did not open', () => {
+  async function launch(mirrored: string | null, opened: string | null, tookReport = false) {
+    mockOpenedId.mockReturnValue(opened);
+    warnWhenLibraryReplaced(mirrored, tookReport);
+    await new Promise((resolve) => setImmediate(resolve));
+  }
+
+  it('posts one panel notice when the mirrored id is not the opened one', async () => {
+    await launch('a', 'b');
+
+    expect(alertSpy).not.toHaveBeenCalled();
+    expect(posted()).toHaveLength(1);
+    expect(posted()[0].content.body).toContain('backup');
+  });
+
+  it.each([
+    ['no mirror: a fresh install or an upgrade that wrote none', null, 'b', false],
+    ['the same id: a relaunch, or a sign-out and back in', 'a', 'a', false],
+    ['a wipe: the mirror was forgotten', null, 'c', false],
+    ['a rebuild report, which posts its own warning', 'a', 'b', true],
+    ['an opened library that names no id', 'a', null, false],
+  ])('posts nothing for %s', async (_name, mirrored, opened, tookReport) => {
+    await launch(mirrored, opened, tookReport);
     expect(posted()).toEqual([]);
   });
 });

@@ -547,6 +547,31 @@ mod tests {
     }
 
     #[test]
+    fn one_saved_workout_alone_means_the_library_holds_the_athletes_work() {
+        let dir = TempDir::new().unwrap();
+        let engine = open(&dir, "a.db");
+        assert!(
+            !crate::persistence::pooled_stats(&engine.db)
+                .unwrap()
+                .holds_athlete_data
+        );
+        engine
+            .save_strength_draft(None, "Alone", vec![drafted(None, 28)], vec![], NOW)
+            .unwrap();
+        assert_eq!(
+            crate::persistence::pooled_stats(&engine.db)
+                .unwrap()
+                .library_count,
+            0
+        );
+        assert!(
+            crate::persistence::pooled_stats(&engine.db)
+                .unwrap()
+                .holds_athlete_data
+        );
+    }
+
+    #[test]
     fn a_drafted_group_whose_members_are_apart_is_saved_together() {
         let dir = TempDir::new().unwrap();
         let engine = open(&dir, "a.db");

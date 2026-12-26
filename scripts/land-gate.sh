@@ -60,8 +60,9 @@ export LANG=en_AU.UTF-8
 # processes run at. Measured on the 32-thread build host with the real gate on one touched engine
 # file: 148 to 169 s with only the fleet's jobs running, 412 s with 32 busy loops in 12 scopes and
 # 1,020 s with 128 loops, all at the default weight; 222 s with 128 loops at CPUWeight=1000, and 221 s
-# with 32 loops at CPUWeight=10000.
-gate_cpu_weight=${VELOQ_GATE_CPU_WEIGHT:-1000}
+# with 32 loops at CPUWeight=10000. Weight is shared against every sibling scope, and 38 job scopes
+# at 100 left 1000 about a fifth of the CPU, so the default is the cgroup maximum.
+gate_cpu_weight=${VELOQ_GATE_CPU_WEIGHT:-10000}
 # shellcheck source=bounded-step.sh
 . "$(dirname "$0")/bounded-step.sh"
 trap bounded_reap EXIT
@@ -392,19 +393,25 @@ rust_device_check() {
   cd modules/veloqrs/rust || return 1
   cargo ndk -t x86_64 check -p veloqrs --lib
 }
+# Runs the engine's nextest over the packages and targets given. The build runs at once, beside the
+# regeneration, and the tests wait for it: the migration tests read the golden it rewrites. The
+# run-only flags stay here, since nextest refuses them beside --no-run.
+engine_nextest() {
+  "$LANE_ENV" cargo nextest run "$@" --no-run || return 1
+  await_regeneration || return 1
+  "$LANE_ENV" cargo nextest run "$@" --no-fail-fast --failure-output immediate-final
+}
 # The core engine tests of a landing that touches Rust: the vault tests are ignored without their
 # feature, so this is the set the canary runs, less the doctests and the empty-target check. It
 # shares the build directory with `rust_check`, so the test binaries compile once between them.
 rust_core_tests() {
   cd modules/veloqrs/rust || return 1
-  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --no-fail-fast \
-    --failure-output immediate-final
+  engine_nextest -p veloqrs --features synthetic
 }
 # The migration binary alone: checksums, a fresh install and the upgrade from every release.
 rust_migration_tests() {
   cd modules/veloqrs/rust || return 1
-  "$LANE_ENV" cargo nextest run -p veloqrs --features synthetic --test migration --no-fail-fast \
-    --failure-output immediate-final
+  engine_nextest -p veloqrs --features synthetic --test migration
 }
 # The link files follow from the merged tree. The regeneration runs beside the lanes, and the lanes
 # that read what it writes wait for it. A landing commits its output over the batch after the lanes.

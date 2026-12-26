@@ -165,6 +165,29 @@ const mockSettle = {
 
 afterAll(settleVariants);
 
+/** Pins the local calendar day at midday and leaves every timer real. */
+function setLocalToday(year: number, monthIndex: number, day: number) {
+  jest.useFakeTimers({
+    now: new Date(year, monthIndex, day, 12),
+    doNotFake: [
+      'setTimeout',
+      'clearTimeout',
+      'setInterval',
+      'clearInterval',
+      'setImmediate',
+      'clearImmediate',
+      'nextTick',
+      'queueMicrotask',
+      'requestAnimationFrame',
+      'cancelAnimationFrame',
+      'requestIdleCallback',
+      'cancelIdleCallback',
+      'performance',
+      'hrtime',
+    ],
+  });
+}
+
 describe('useRouteDataSync', () => {
   beforeAll(() => {
     useVariant('veloqrs', 0);
@@ -280,6 +303,7 @@ describe('useRouteDataSync', () => {
         idle = stubIdleScheduler('immediate');
         useAuthStore.setState({ isAuthenticated: true, isDemoMode: false });
         useSyncDateRange.setState({ oldest: '2026-01-01', newest: '2026-03-31' });
+        setLocalToday(2026, 2, 31);
         const setPending = useSyncDateRange.getState().setGpsSyncPendingIds;
         useSyncDateRange.setState({
           setGpsSyncPendingIds: (ids: readonly string[]) => {
@@ -313,6 +337,7 @@ describe('useRouteDataSync', () => {
 
       afterEach(() => {
         idle.restore();
+        jest.useRealTimers();
         jest.restoreAllMocks();
       });
 
@@ -328,6 +353,14 @@ describe('useRouteDataSync', () => {
         expect(pendingSeen[0]).toEqual(['ride', 'run']);
         expect(mockFetchDemoGps).not.toHaveBeenCalled();
         expect(mockGetFeedCards).not.toHaveBeenCalled();
+      });
+
+      it('asks the engine up to today when the stored newest day is older', async () => {
+        setLocalToday(2026, 5, 18);
+        await renderHook(() => useRouteDataSync(true));
+        await act(async () => {});
+
+        expect(mockGetGpsFetchCandidates).toHaveBeenCalledWith('2026-01-01', '2026-06-18');
       });
 
       it('fetches nothing when the engine owes no track', async () => {

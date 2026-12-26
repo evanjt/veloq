@@ -32,6 +32,7 @@ import {
   restOptions,
   UploadPermissionNotice,
   useRecordingPreferences,
+  useSuppliedMetrics,
   type GpsAccuracyMode,
 } from '@/features/recording';
 import { SCREEN_HEADERS, headerTitleOf } from '@/shared/app/screenHeaders';
@@ -171,8 +172,9 @@ function RecordingSettingsScreenContent() {
   );
   const unitSystem = isMetric ? 'metric' : 'imperial';
 
+  const suppliedMetrics = useSuppliedMetrics();
   const gpsSport = latestSportInMode('gps', recordedActivityTypes);
-  const gpsFieldCount = fieldsForMode(dataFields, 'gps', gpsSport).length;
+  const gpsFieldCount = fieldsForMode(dataFields, 'gps', gpsSport, suppliedMetrics).length;
   const fieldsSummary = gpsSport
     ? t('recording.fieldsSelectedFor', {
         selected: gpsFieldCount,

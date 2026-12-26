@@ -3,7 +3,7 @@ title: Wenn die Verknüpfung nicht zustande kommt
 description: Was jede Meldung auf der Seite bedeutet und was du dagegen tun kannst.
 sidebar:
   order: 5
-translatedFrom: d9ef51120ce1c926109be7a3c8cd565894f75935
+translatedFrom: f82f5a47e2284351352743020d27e82c38931bba
 claims:
   - says: Writes need Veloq in front on the phone, and a write while it is locked answers that the phone is locked.
     proof: modules/veloqrs/rust/veloqrs/src/remote/service.rs#PHONE_LOCKED
@@ -45,6 +45,8 @@ Das meiste, was bei Connect schiefgeht, ist eines von dreien: Das Telefon ist ni
 Eine Verknüpfung braucht für die meisten Dinge ein offenes Telefon. Lesen aus der Kopie geht auch ohne, und ein Push kann das Telefon für ein paar Sekunden wecken, damit es bringt, was sich geändert hat. Schreiben, Importe und Exporte brauchen immer ein geöffnetes Veloq im Vordergrund.
 
 Auf einem iPhone zeigt ein Wecken, das nicht ankommt, stattdessen eine Benachrichtigung zum Antippen.
+
+Nachdem du die Verbindung auf dem Telefon getrennt hast, oder wenn das Telefon eine Weile nicht erreichbar war, bietet die Seite **Handy benachrichtigen** an. Sie bittet den Helfer, auf dem Telefon eine Benachrichtigung zu zeigen, die du antippst, um Veloq zu öffnen. Die Seite sagt, wann die Anfrage gesendet wurde. Der Helfer erlaubt eine solche Benachrichtigung am Tag für jede Verknüpfung, also wird ein zweiter Druck am selben Tag abgelehnt, und die Seite sagt das.
 
 ## Die beiden Geräte finden einander nicht
 

@@ -15,7 +15,6 @@ import { act, render, renderHook, screen } from '@testing-library/react-native';
 import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { FfiSourceKind, settings, type HrvTrend } from 'veloqrs';
 
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
 import { aboutInsights } from '@/features/insights/lib/aboutCopy';
 import FeedScreen from '@/app/(tabs)/(feed)';
 import ActivityDetailScreen from '@/app/activity/[id]';
@@ -32,6 +31,7 @@ import { TopSafeAreaProvider } from '@/shared/app/TopSafeAreaContext';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
 import { holdSources } from '@/__tests__/__shared__/librarySources';
 import { summaryCardBundle } from '@/__tests__/__shared__/summaryCardBundle';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides({
@@ -121,7 +121,7 @@ beforeAll(async () => {
 
 describe('the HRV insight', () => {
   it('labels Garmin HRV as its overnight average and names Garmin, not intervals.icu', () => {
-    const [insight] = generateHrvTrendInsight(trend, 0, t, 'garmin');
+    const [insight] = hrvCards(trend, 0, t, 'garmin');
 
     expect(insight.supportingData?.hero?.label).toBe('Latest overnight HRV');
     expect(insight.methodology?.description).toContain('Garmin');
@@ -129,7 +129,7 @@ describe('the HRV insight', () => {
   });
 
   it('names the source of the readings, not the first connected one', () => {
-    const [insight] = generateHrvTrendInsight(
+    const [insight] = hrvCards(
       { ...trend, sources: [FfiSourceKind.Garmin] } as HrvTrend,
       0,
       t,
@@ -141,7 +141,7 @@ describe('the HRV insight', () => {
   });
 
   it('names no source for a window of several', () => {
-    const [insight] = generateHrvTrendInsight(
+    const [insight] = hrvCards(
       { ...trend, sources: [FfiSourceKind.Garmin, FfiSourceKind.Intervals] } as HrvTrend,
       0,
       t,
@@ -153,7 +153,7 @@ describe('the HRV insight', () => {
   });
 
   it('names intervals.icu on an intervals.icu library', () => {
-    const [insight] = generateHrvTrendInsight(trend, 0, t, 'intervals');
+    const [insight] = hrvCards(trend, 0, t, 'intervals');
 
     expect(insight.supportingData?.hero?.label).toBe('Latest HRV');
     expect(insight.methodology?.description).toContain('intervals.icu');

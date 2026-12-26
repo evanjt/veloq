@@ -10,9 +10,9 @@
 //! The states read as follows. `Running` is work in flight now. `Waiting` is
 //! work the engine starts again by itself once the wait ends: the network, the
 //! day's share of the request budget, a wait intervals.icu asked for, the
-//! shared pool, or another job. `Paused` is the athlete's pause, which lifts
-//! on the next open. `Held` is work the athlete has to release by lifting a
-//! stop. At rest a job reads its last run: `Done` when
+//! shared pool, or another job. `Paused` is the athlete's own pause, resumed from the job's
+//! controls. `Held` is work that waits on something the athlete has to
+//! replace, a refused key. At rest a job reads its last run: `Done` when
 //! it finished, `Failed` when it did not, and `Idle` when it has never run or
 //! its last run ended on a hold that has since lifted.
 
@@ -43,6 +43,47 @@ pub enum FfiJobState {
     Held,
     /// Never run, or resting after a hold that has lifted.
     Idle,
+}
+
+/// Which block of the jobs page a job belongs in, from what it asks of the
+/// athlete and what it is doing now.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiJobPlace {
+    /// It cannot go on until the athlete acts.
+    NeedsYou,
+    /// In flight now.
+    Running,
+    /// Owed, and the engine starts it by itself.
+    Waiting,
+    /// Anything else: done, never run, paused or held without a request.
+    Resting,
+}
+
+/// How many jobs sit in each upper block of the page.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobsHeadline {
+    /// Unit: count.
+    pub needs_you: u32,
+    /// Unit: count.
+    pub running: u32,
+    /// Unit: count.
+    pub waiting: u32,
+}
+
+impl FfiJobsHeadline {
+    pub(crate) fn of(rows: &[FfiJobRow]) -> Self {
+        let count = |wanted| {
+            let n = rows.iter().filter(|row| row.place == wanted).count();
+            u32::try_from(n).unwrap_or(u32::MAX)
+        };
+        Self {
+            needs_you: count(FfiJobPlace::NeedsYou),
+            running: count(FfiJobPlace::Running),
+            waiting: count(FfiJobPlace::Waiting),
+        }
+    }
 }
 
 /// The heading a job is listed under.
@@ -90,8 +131,11 @@ const GROUPS: [(FfiJobGroup, &[BackgroundJob]); 5] = [
         FfiJobGroup::LibraryUpkeep,
         &[
             BackgroundJob::LibraryCheck,
+            BackgroundJob::LibraryCopy,
+            BackgroundJob::ActivityFigures,
             BackgroundJob::PartRepair,
             BackgroundJob::PartRederive,
+            BackgroundJob::KeptFileRestore,
             BackgroundJob::CollectionImport,
             BackgroundJob::RecordingUpload,
         ],
@@ -137,6 +181,210 @@ pub enum FfiJobWait {
     /// A run the athlete stopped is still owed, and the next launch runs it
     /// again.
     NextLaunch,
+    /// A backup destination is still owed a copy, and the next sync, open or
+    /// reconnect sends it again.
+    NextTrigger,
+}
+
+/// What a job needs from the athlete before it can go on. A pause, a wait or
+/// a stop the athlete asked for never sets it, so the mark does not turn red
+/// for them.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiJobNeeds {
+    /// The last run failed, and asking again may help.
+    Failed,
+    /// The Garmin key was refused, so a new one has to be entered.
+    NewGarminKey,
+}
+
+/// What a run's count is a count of.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiRunUnit {
+    Activities,
+    Sections,
+    Routes,
+    Tiles,
+    Days,
+    Files,
+    Parts,
+    Recordings,
+}
+
+/// The unit of each count a job's run keeps. `None` is a count the job does not
+/// measure, which no screen draws.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiJobUnits {
+    /// What the run took on.
+    pub handled: Option<FfiRunUnit>,
+    pub added: Option<FfiRunUnit>,
+    pub changed: Option<FfiRunUnit>,
+    pub retired: Option<FfiRunUnit>,
+    pub failed: Option<FfiRunUnit>,
+}
+
+impl FfiJobUnits {
+    const NONE: Self = Self {
+        handled: None,
+        added: None,
+        changed: None,
+        retired: None,
+        failed: None,
+    };
+}
+
+/// The units of a job's run counts. Exhaustive, so a job added without them
+/// does not compile.
+pub fn units_of(job: BackgroundJob) -> FfiJobUnits {
+    use FfiRunUnit::{Activities, Files, Parts, Recordings, Routes, Sections, Tiles};
+    let some = Some;
+    let (handled, changed) = match job {
+        BackgroundJob::Detection => (Activities, Sections),
+        BackgroundJob::Cutover | BackgroundJob::PassRecount => (Sections, Sections),
+        BackgroundJob::RouteGrouping => (Activities, Routes),
+        BackgroundJob::PartRepair | BackgroundJob::LibraryCheck => (Parts, Parts),
+        BackgroundJob::HeatmapTiles | BackgroundJob::OfflineMap => (Tiles, Tiles),
+        BackgroundJob::Backup | BackgroundJob::OriginalFiles => (Files, Files),
+        BackgroundJob::RecordingUpload => (Recordings, Recordings),
+        BackgroundJob::Sync
+        | BackgroundJob::StreamBackfill
+        | BackgroundJob::ElevationBackfill
+        | BackgroundJob::TemperatureBackfill
+        | BackgroundJob::TrackDownload
+        | BackgroundJob::ActivityRefetch
+        | BackgroundJob::GarminPull
+        | BackgroundJob::PartRederive
+        | BackgroundJob::KeptFileRestore
+        | BackgroundJob::CollectionImport
+        | BackgroundJob::NewGround
+        | BackgroundJob::GpxExport
+        | BackgroundJob::ActivityFigures
+        | BackgroundJob::LibraryCopy => (Activities, Activities),
+    };
+    let base = FfiJobUnits {
+        handled: some(handled),
+        changed: some(changed),
+        failed: some(changed),
+        ..FfiJobUnits::NONE
+    };
+    match job {
+        BackgroundJob::Sync | BackgroundJob::GarminPull | BackgroundJob::CollectionImport => {
+            FfiJobUnits {
+                added: some(changed),
+                retired: some(changed),
+                ..base
+            }
+        }
+        BackgroundJob::Detection | BackgroundJob::RouteGrouping => FfiJobUnits {
+            added: some(changed),
+            retired: some(changed),
+            failed: None,
+            ..base
+        },
+        BackgroundJob::OriginalFiles => FfiJobUnits {
+            added: some(Files),
+            changed: None,
+            ..base
+        },
+        BackgroundJob::Cutover | BackgroundJob::PassRecount | BackgroundJob::NewGround => {
+            FfiJobUnits {
+                failed: None,
+                ..base
+            }
+        }
+        // The check counts one run, not what it looked at.
+        BackgroundJob::LibraryCheck => FfiJobUnits {
+            handled: None,
+            ..base
+        },
+        BackgroundJob::GpxExport => FfiJobUnits {
+            changed: None,
+            ..base
+        },
+        _ => base,
+    }
+}
+
+/// The service a job gets its data from.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiJobSource {
+    IntervalsIcu,
+    Garmin,
+    /// The map tile server.
+    MapTiles,
+    /// The places the athlete keeps backups at.
+    BackupPlaces,
+    /// The job makes no request to any service.
+    ThisDevice,
+}
+
+/// The service each job reaches. Exhaustive, so a job added without one does
+/// not compile.
+pub fn source_of(job: BackgroundJob) -> FfiJobSource {
+    match job {
+        BackgroundJob::Sync
+        | BackgroundJob::OriginalFiles
+        | BackgroundJob::StreamBackfill
+        | BackgroundJob::ElevationBackfill
+        | BackgroundJob::TrackDownload
+        | BackgroundJob::ActivityRefetch
+        | BackgroundJob::RecordingUpload => FfiJobSource::IntervalsIcu,
+        BackgroundJob::GarminPull => FfiJobSource::Garmin,
+        BackgroundJob::OfflineMap => FfiJobSource::MapTiles,
+        BackgroundJob::Backup => FfiJobSource::BackupPlaces,
+        BackgroundJob::Detection
+        | BackgroundJob::Cutover
+        | BackgroundJob::PassRecount
+        | BackgroundJob::LibraryCheck
+        | BackgroundJob::PartRepair
+        | BackgroundJob::TemperatureBackfill
+        | BackgroundJob::PartRederive
+        | BackgroundJob::CollectionImport
+        | BackgroundJob::HeatmapTiles
+        | BackgroundJob::NewGround
+        | BackgroundJob::RouteGrouping
+        | BackgroundJob::GpxExport
+        | BackgroundJob::ActivityFigures
+        | BackgroundJob::LibraryCopy
+        | BackgroundJob::KeptFileRestore => FfiJobSource::ThisDevice,
+    }
+}
+
+/// Whether the job's requests to its service carry the weather it holds for
+/// each activity: the list ask and the full streams ask do, the track and
+/// elevation-only asks do not. Exhaustive, so a job added without an answer
+/// does not compile.
+pub fn brings_weather(job: BackgroundJob) -> bool {
+    match job {
+        BackgroundJob::Sync
+        | BackgroundJob::StreamBackfill
+        | BackgroundJob::ElevationBackfill
+        | BackgroundJob::ActivityRefetch => true,
+        BackgroundJob::OriginalFiles
+        | BackgroundJob::TrackDownload
+        | BackgroundJob::RecordingUpload
+        | BackgroundJob::GarminPull
+        | BackgroundJob::OfflineMap
+        | BackgroundJob::Backup
+        | BackgroundJob::Detection
+        | BackgroundJob::Cutover
+        | BackgroundJob::PassRecount
+        | BackgroundJob::LibraryCheck
+        | BackgroundJob::PartRepair
+        | BackgroundJob::TemperatureBackfill
+        | BackgroundJob::PartRederive
+        | BackgroundJob::CollectionImport
+        | BackgroundJob::HeatmapTiles
+        | BackgroundJob::NewGround
+        | BackgroundJob::RouteGrouping
+        | BackgroundJob::GpxExport
+        | BackgroundJob::ActivityFigures
+        | BackgroundJob::LibraryCopy
+        | BackgroundJob::KeptFileRestore => false,
+    }
 }
 
 /// One job as the jobs list shows it.
@@ -144,9 +392,13 @@ pub enum FfiJobWait {
 #[serde(rename_all = "camelCase")]
 pub struct FfiJobRow {
     pub job: BackgroundJob,
+    /// The unit of each count the job's runs keep.
+    pub units: FfiJobUnits,
     /// The heading the job is listed under.
     pub group: FfiJobGroup,
     pub state: FfiJobState,
+    /// The block of the page the job is drawn in.
+    pub place: FfiJobPlace,
     /// What the run in flight has done of `total`, zero when the job counts
     /// nothing.
     /// Unit: count.
@@ -158,6 +410,9 @@ pub struct FfiJobRow {
     /// Unit: count.
     pub owed: u32,
     pub waits_on: FfiJobWait,
+    /// What the athlete has to do for the job to go on, `None` while nothing
+    /// is asked of them.
+    pub needs: Option<FfiJobNeeds>,
     /// When the wait ends, in epoch milliseconds, when it has an end.
     /// Unit: epoch_millisecond.
     pub until_ms: Option<crate::WholeNumber>,
@@ -169,12 +424,16 @@ pub struct FfiJobRow {
     pub controls: Vec<FfiJobControlState>,
     /// The job must not be stopped, so it offers no pause or cancel and refuses
     /// both: the pass recount rewrites every section's passes under one rule,
-    /// and the library check is read only and short.
+    /// the library check is read only and short, and the library copy holds
+    /// the sync and the jobs that would fetch what it brings across.
     pub not_stoppable: bool,
     /// The activities this job has a standing error for, each counted once
     /// whatever its reason, zero when it has none or keeps no error store.
     /// Unit: count.
     pub failed_activities: u32,
+    /// The backup destinations whose failure the athlete is told of, by id in
+    /// id order, each once. Empty for every other job.
+    pub failed_destinations: Vec<String>,
 }
 
 /// A count of work done against a total.
@@ -210,8 +469,17 @@ pub(crate) struct LiveJobs {
     /// pricing the queue again. Zero while no pass has priced one.
     pub(crate) stream_priced_bytes: u64,
     pub(crate) pass_recount: bool,
+    /// A library check is in flight.
+    pub(crate) library_check: bool,
+    /// The activities the figures job set out to work out, `None` while no
+    /// part of it runs.
+    pub(crate) activity_figures: Option<u32>,
+    /// The catalogue copy is running on its thread.
+    pub(crate) library_copy: bool,
     pub(crate) part_repair: bool,
     pub(crate) temperature: bool,
+    /// The restore of activities from kept files, which runs on the rebuild's thread.
+    pub(crate) kept_file_restore: bool,
     /// The parts the re-derive pass set out to bring current, `None` while it
     /// does not run.
     pub(crate) rederive: Option<u32>,
@@ -283,8 +551,12 @@ impl LiveJobs {
             },
             stream_priced_bytes: 0,
             pass_recount: false,
+            library_check: false,
+            activity_figures: None,
+            library_copy: false,
             part_repair: false,
             temperature: false,
+            kept_file_restore: false,
             rederive: None,
             rederive_paused: false,
             originals: false,
@@ -374,15 +646,20 @@ impl LiveJobs {
             pass_recount: conn
                 .path()
                 .is_some_and(crate::persistence::sections::pass_rule::pass_recount_running),
+            library_check: crate::persistence::library::check::running(),
+            activity_figures: crate::persistence::activity_figures::running(),
+            library_copy: crate::persistence::library::carry::running(),
             part_repair: crate::net::import::repair::running(),
             temperature: crate::net::import::rebuild::temperature::running(),
+            kept_file_restore: crate::net::import::rebuild::running(),
             rederive: crate::net::import::rebuild::rederive::running_total(),
             rederive_paused: crate::net::import::rebuild::rederive::paused_on(conn),
             originals: crate::net::original_backfill::running()
                 || crate::net::garmin::redownload::running(),
             garmin: crate::net::garmin::pull::screen_read(conn),
             import: crate::net::import::published(),
-            backup: crate::objects::backup_running(),
+            backup: crate::objects::backup_running()
+                || crate::persistence::backup_destinations::uploading(),
             track_download: crate::net::gps_pass::running_download()
                 .map(|(done, total)| Counted { done, total }),
             track_wait: crate::net::gps_pass::waiting().map(|wait| match wait {
@@ -448,10 +725,16 @@ pub(crate) struct OwedWork {
     /// The athlete paused the original files download, apart from the series
     /// download's stop.
     originals_paused: bool,
+    /// The athlete's stored pause of the re-derive pass, which outlasts the process.
+    rederive_paused: bool,
+    /// The athlete paused the Garmin pull.
+    garmin_paused: bool,
     series_permission: SeriesPermission,
     library_check: bool,
     part_repairs: u64,
     temperature: u64,
+    /// Activities the restore from kept files can still store.
+    kept_file_restore: u64,
     rederive: u64,
     /// Rides owing a re-derivation whose kept original is still to arrive.
     rederive_awaiting_originals: u64,
@@ -461,8 +744,30 @@ pub(crate) struct OwedWork {
     pending_uploads: u64,
     /// Activities with a track and no new ground figure.
     new_ground: u64,
+    /// Activities still missing a best effort, zone time, curve figure or line.
+    activity_figures: u64,
+    /// A rebuilt library still owes the copy of its catalogue.
+    library_copy: bool,
     /// Each job's standing failures, for the jobs that have any.
     failed: Vec<(BackgroundJob, u32)>,
+    /// What each download gave up on and Retry failed asks for again.
+    given_up: GivenUp,
+    /// What each backup destination last failed with, by slot, the failures
+    /// that pass on their own included. Whether one is told is read against
+    /// the clock when the row is made.
+    backup_failures: Vec<(String, crate::persistence::backup_destinations::Failure)>,
+    /// The destinations still owed the last record.
+    backup_owed: std::collections::BTreeSet<String>,
+}
+
+/// The work the downloads gave up on, by job, so a retry is offered to the job
+/// that would ask again and to no other.
+#[derive(Debug, Clone, Copy, Default)]
+pub(crate) struct GivenUp {
+    elevation: u64,
+    series: u64,
+    originals: u64,
+    tracks: u64,
 }
 
 /// The counts last taken and the database stamp they were taken under. The
@@ -488,16 +793,24 @@ impl OwedWork {
             series: 0,
             originals: 0,
             originals_paused: false,
+            rederive_paused: false,
+            garmin_paused: false,
             series_permission: SeriesPermission::Granted,
             library_check: false,
             part_repairs: 0,
             temperature: 0,
+            kept_file_restore: 0,
             rederive: 0,
             rederive_awaiting_originals: 0,
             import_seen: None,
             pending_uploads: 0,
             new_ground: 0,
+            activity_figures: 0,
+            library_copy: false,
             failed: Vec::new(),
+            given_up: GivenUp::default(),
+            backup_failures: Vec::new(),
+            backup_owed: std::collections::BTreeSet::new(),
         }
     }
 
@@ -568,6 +881,10 @@ impl OwedWork {
         }
         Ok(Self {
             failed,
+            backup_failures: crate::persistence::backup_destinations::failures(conn)?
+                .into_iter()
+                .collect(),
+            backup_owed: crate::persistence::backup_destinations::owed_destinations(conn)?,
             detection: crate::persistence::sections::pooled::activities_awaiting_detection(conn)?,
             cutover: crate::persistence::cutover::pooled::cutover_is_owed(conn),
             staged_history: crate::persistence::cutover::pooled::staged_history(conn),
@@ -575,6 +892,8 @@ impl OwedWork {
             series,
             originals,
             originals_paused: crate::net::original_backfill::originals_paused(conn)?,
+            rederive_paused: crate::net::import::rebuild::rederive::paused_on(conn),
+            garmin_paused: crate::net::garmin::pull::paused_on(conn),
             series_permission: crate::net::stream_backfill::series_permission(
                 crate::net::stream_backfill::autostart_held(conn)?,
             ),
@@ -584,6 +903,7 @@ impl OwedWork {
             ),
             part_repairs: whole(crate::persistence::part_repairs::owed_count(conn)?),
             temperature: whole(crate::net::import::rebuild::temperature::owed_count(conn)?),
+            kept_file_restore: whole(crate::net::import::rebuild::restore_owed_count(conn)?),
             rederive: whole(crate::persistence::ride_parts::below_current_count(conn)?),
             rederive_awaiting_originals: whole(
                 crate::persistence::ride_parts::awaiting_original_count(conn)?,
@@ -593,6 +913,14 @@ impl OwedWork {
                 conn,
             )?),
             new_ground: crate::persistence::new_ground::owed_count(conn)?,
+            given_up: GivenUp {
+                elevation: crate::persistence::PersistentEngine::withheld_elevation_count(conn)?,
+                series: crate::persistence::streams::given_up_stream_count(conn)?,
+                originals: crate::persistence::originals::given_up_originals_count(conn)?,
+                tracks: crate::persistence::PersistentEngine::given_up_track_count(conn)?,
+            },
+            activity_figures: crate::persistence::activity_figures::owed_count(conn)?,
+            library_copy: crate::persistence::library::carry::is_owed(conn),
         })
     }
 }
@@ -668,6 +996,26 @@ impl Facts<'_> {
         Status::at(state, owed)
     }
 
+    /// Whether the catalogue copy holds the sync, detection, the downloads and
+    /// the figures, which would fetch or derive what it is about to bring
+    /// across.
+    fn copy_holds(&self) -> bool {
+        self.live.library_copy || self.owed.library_copy
+    }
+
+    /// The wait on the catalogue copy.
+    fn copy_wait(owed: u64) -> Status {
+        Status::waiting(
+            owed,
+            (
+                FfiJobWait::AnotherJob {
+                    job: BackgroundJob::LibraryCopy,
+                },
+                None,
+            ),
+        )
+    }
+
     /// What keeps a network job with work owed from starting: the network,
     /// then a hold on the downloads.
     fn network_wait(&self) -> Option<(FfiJobWait, Option<i64>)> {
@@ -714,6 +1062,7 @@ fn status_of(job: BackgroundJob) -> StatusFn {
         BackgroundJob::PartRepair => part_repair,
         BackgroundJob::TemperatureBackfill => temperature,
         BackgroundJob::PartRederive => part_rederive,
+        BackgroundJob::KeptFileRestore => kept_file_restore,
         BackgroundJob::Sync => sync,
         BackgroundJob::OriginalFiles => original_files,
         BackgroundJob::GarminPull => garmin_pull,
@@ -727,6 +1076,8 @@ fn status_of(job: BackgroundJob) -> StatusFn {
         BackgroundJob::OfflineMap => offline_map,
         BackgroundJob::RouteGrouping => route_grouping,
         BackgroundJob::GpxExport => gpx_export,
+        BackgroundJob::ActivityFigures => activity_figures,
+        BackgroundJob::LibraryCopy => library_copy,
     }
 }
 
@@ -735,6 +1086,9 @@ fn detection(f: &Facts<'_>) -> Status {
     let owed = f.owed.detection;
     if let Some(slot) = f.live.detection {
         return Status::running(slot, owed);
+    }
+    if owed > 0 && f.copy_holds() {
+        return Facts::copy_wait(owed);
     }
     if owed > 0 && (f.live.cutover_running || f.owed.cutover) {
         return Status::waiting(
@@ -769,6 +1123,9 @@ fn elevation(f: &Facts<'_>) -> Status {
         }
         _ => {}
     }
+    if owed > 0 && f.copy_holds() {
+        return Facts::copy_wait(owed);
+    }
     if owed > 0
         && let Some(wait) = f.network_wait()
     {
@@ -797,7 +1154,7 @@ fn stream(f: &Facts<'_>) -> Status {
             );
         }
         FfiStreamBackfillPhase::Stopped => {
-            return Status::on_athlete(FfiJobState::Held, owed);
+            return Status::on_athlete(FfiJobState::Paused, owed);
         }
         _ => {}
     }
@@ -805,13 +1162,16 @@ fn stream(f: &Facts<'_>) -> Status {
     // no Resume for a stop that still stands. It is read before a wait, since
     // a stop made while the download waits is the athlete's and outlasts it.
     if f.owed.series_permission != SeriesPermission::Granted {
-        return Status::on_athlete(FfiJobState::Held, owed);
+        return Status::on_athlete(FfiJobState::Paused, owed);
     }
     if matches!(
         pass.phase,
         FfiStreamBackfillPhase::Waiting | FfiStreamBackfillPhase::Deferred
     ) {
         return Status::waiting(owed, f.pass_wait(pass.resumes_at_ms));
+    }
+    if owed > 0 && f.copy_holds() {
+        return Facts::copy_wait(owed);
     }
     if owed > 0
         && let Some(wait) = f.network_wait()
@@ -868,12 +1228,26 @@ fn pass_recount(f: &Facts<'_>) -> Status {
 /// The check runs on a connection of its own after launch, and owes one when
 /// it is due.
 fn library_check(f: &Facts<'_>) -> Status {
-    f.resting(u64::from(f.owed.library_check))
+    let owed = u64::from(f.owed.library_check);
+    if f.live.library_check {
+        return Status::running(Counted::default(), owed);
+    }
+    f.resting(owed)
 }
 
 fn part_repair(f: &Facts<'_>) -> Status {
     let owed = f.owed.part_repairs;
     if f.live.part_repair {
+        return Status::running(Counted::default(), owed);
+    }
+    f.resting(owed)
+}
+
+/// The restore stores activities again from the files the phone kept, so it
+/// makes no request and carries no share or hold.
+fn kept_file_restore(f: &Facts<'_>) -> Status {
+    let owed = f.owed.kept_file_restore;
+    if f.live.kept_file_restore {
         return Status::running(Counted::default(), owed);
     }
     f.resting(owed)
@@ -903,7 +1277,7 @@ fn part_rederive(f: &Facts<'_>) -> Status {
             owed,
         );
     }
-    if f.live.rederive_paused {
+    if f.live.rederive_paused || f.owed.rederive_paused {
         return Status::on_athlete(FfiJobState::Paused, owed);
     }
     if f.owed.rederive_awaiting_originals > 0 {
@@ -924,6 +1298,9 @@ fn sync(f: &Facts<'_>) -> Status {
     if let Some(running) = f.live.sync {
         return Status::running(running, 0);
     }
+    if f.copy_holds() {
+        return Facts::copy_wait(0);
+    }
     if f.live.offline {
         return Status::waiting(0, (FfiJobWait::Network, None));
     }
@@ -938,10 +1315,13 @@ fn original_files(f: &Facts<'_>) -> Status {
         return Status::running(Counted::default(), owed);
     }
     if f.owed.originals_paused {
-        return Status::on_athlete(FfiJobState::Held, owed);
+        return Status::on_athlete(FfiJobState::Paused, owed);
     }
     if owed == 0 {
         return f.resting(owed);
+    }
+    if f.copy_holds() {
+        return Facts::copy_wait(owed);
     }
     // The series download's stop is not this download's own pause: it waits on
     // that download, which is where the athlete lifts it.
@@ -980,6 +1360,11 @@ fn garmin_pull(f: &Facts<'_>) -> Status {
     let Some(pull) = f.live.garmin.as_ref() else {
         return f.resting(0);
     };
+    // The athlete's pause outlasts the pass it stopped, and a pass still
+    // winding down reads running until it lets go.
+    if f.owed.garmin_paused && pull.phase != FfiGarminPullPhase::Running {
+        return Status::on_athlete(FfiJobState::Paused, 0);
+    }
     match pull.phase {
         FfiGarminPullPhase::Running => Status::running(Counted::default(), 0),
         FfiGarminPullPhase::Paused => Status::waiting(
@@ -1026,13 +1411,57 @@ fn collection_import(f: &Facts<'_>) -> Status {
     }
 }
 
-/// The backup is started by the app on its schedule, so the engine knows only
-/// whether one holds its slot.
+/// The backup is started by the app on its schedule. It runs while the
+/// archive is written or an upload to a destination is in flight. At rest a
+/// failure the athlete is told of reads failed, as the backup page tells it,
+/// and a copy still owed reads waiting, so one night offline is never red.
 fn backup(f: &Facts<'_>) -> Status {
     if f.live.backup {
         return Status::running(Counted::default(), 0);
     }
+    if !told_backup_destinations(f).is_empty() {
+        return Status::at(FfiJobState::Failed, 0);
+    }
+    let owed = backup_copies_owed(f);
+    if owed > 0 {
+        let wait = if f.live.offline {
+            FfiJobWait::Network
+        } else {
+            FfiJobWait::NextTrigger
+        };
+        return Status::waiting(owed, (wait, None));
+    }
     f.resting(0)
+}
+
+/// The destinations whose failure the athlete is told of now, each once. An
+/// objects slot names its destination.
+fn told_backup_destinations(f: &Facts<'_>) -> Vec<String> {
+    use crate::persistence::backup_destinations::{destination_of, told};
+    let named: std::collections::BTreeSet<&str> = f
+        .owed
+        .backup_failures
+        .iter()
+        .filter(|(_, failure)| told(failure, f.live.now_ms))
+        .map(|(slot, _)| destination_of(slot))
+        .collect();
+    named.into_iter().map(str::to_string).collect()
+}
+
+/// The destinations still owed a copy: the ones the last run left owed, and
+/// the ones failing for a reason that passes, each once.
+fn backup_copies_owed(f: &Facts<'_>) -> u64 {
+    use crate::persistence::backup_destinations::destination_of;
+    let mut owed: std::collections::BTreeSet<&str> =
+        f.owed.backup_owed.iter().map(String::as_str).collect();
+    owed.extend(
+        f.owed
+            .backup_failures
+            .iter()
+            .filter(|(_, failure)| !failure.kind.permanent())
+            .map(|(slot, _)| destination_of(slot)),
+    );
+    owed.len() as u64
 }
 
 /// The bulk download is owed to the connection or the request budget after a
@@ -1097,6 +1526,37 @@ fn route_grouping(f: &Facts<'_>) -> Status {
     f.resting(0)
 }
 
+/// Four parts work the figures out, each in a slot of its own, and the job
+/// runs while any of them does. It counts the activities worked out against
+/// those it set out to, which grows when more arrive while it runs.
+fn activity_figures(f: &Facts<'_>) -> Status {
+    let owed = f.owed.activity_figures;
+    if let Some(set_out) = f.live.activity_figures {
+        let total = u64::from(set_out).max(owed);
+        let whole = |n: u64| u32::try_from(n).unwrap_or(u32::MAX);
+        return Status::running(
+            Counted {
+                done: whole(total - owed),
+                total: whole(total),
+            },
+            owed,
+        );
+    }
+    if owed > 0 && f.copy_holds() {
+        return Facts::copy_wait(owed);
+    }
+    f.resting(owed)
+}
+
+/// The copy runs once, after a rebuild, and owes one until it ends.
+fn library_copy(f: &Facts<'_>) -> Status {
+    let owed = u64::from(f.owed.library_copy);
+    if f.live.library_copy {
+        return Status::running(Counted::default(), owed);
+    }
+    f.resting(owed)
+}
+
 fn gpx_export(f: &Facts<'_>) -> Status {
     match f.live.gpx_export {
         Some(counted) => Status::running(counted, 0),
@@ -1130,8 +1590,22 @@ fn job_row(
     let last = runs.iter().find(|run| run.job == job);
     let facts = Facts { live, owed, last };
     let status = status_of(job)(&facts);
+    let needs = match (job, status.state) {
+        (_, FfiJobState::Failed) => Some(FfiJobNeeds::Failed),
+        // The pull holds only when the key is refused.
+        (BackgroundJob::GarminPull, FfiJobState::Held) => Some(FfiJobNeeds::NewGarminKey),
+        _ => None,
+    };
+    let place = match status.state {
+        _ if needs.is_some() => FfiJobPlace::NeedsYou,
+        FfiJobState::Running => FfiJobPlace::Running,
+        FfiJobState::Waiting => FfiJobPlace::Waiting,
+        _ => FfiJobPlace::Resting,
+    };
     FfiJobRow {
+        place,
         controls: controls::controls_of(job, &facts, &status),
+        units: units_of(job),
         not_stoppable: controls::not_stoppable(job),
         job,
         group,
@@ -1140,6 +1614,7 @@ fn job_row(
         total: status.counted.total,
         owed: u32::try_from(status.owed).unwrap_or(u32::MAX),
         waits_on: status.waits_on,
+        needs,
         until_ms: status.until_ms.map(crate::WholeNumber),
         last_run: last.cloned(),
         failed_activities: owed
@@ -1147,6 +1622,10 @@ fn job_row(
             .iter()
             .find(|(failed, _)| *failed == job)
             .map_or(0, |(_, count)| *count),
+        failed_destinations: match (job, status.state) {
+            (BackgroundJob::Backup, FfiJobState::Failed) => told_backup_destinations(&facts),
+            _ => Vec::new(),
+        },
     }
 }
 

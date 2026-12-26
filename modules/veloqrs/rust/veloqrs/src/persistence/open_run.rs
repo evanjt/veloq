@@ -105,6 +105,11 @@ pub fn schema_version(db_path: &str) -> Option<u32> {
         rusqlite::OpenFlags::SQLITE_OPEN_READ_WRITE | rusqlite::OpenFlags::SQLITE_OPEN_NO_MUTEX,
     )
     .and_then(|conn| {
+        // The probe is often the last connection: closing it would checkpoint and delete the log.
+        conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        )?;
         conn.busy_timeout(std::time::Duration::from_millis(250))?;
         conn.query_row("PRAGMA user_version", [], |row| row.get::<_, u32>(0))
     });
@@ -123,11 +128,7 @@ pub fn upgrade_pending(db_path: &str) -> bool {
 /// the foreground launch, and only a push handler is ever refused.
 fn open_to_outcome(db_path: String) -> FfiInitOutcome {
     match crate::persistence::persistent_engine_ffi::open_if_closed(db_path, true) {
-        Some(true) => {
-            crate::persistence::sections::conditioning::condition_pending();
-            FfiInitOutcome::Opened
-        }
-        Some(false) => FfiInitOutcome::Opened,
+        Some(_) => FfiInitOutcome::Opened,
         None => crate::persistence::persistent_engine_ffi::last_init_outcome(),
     }
 }
@@ -231,6 +232,26 @@ mod tests {
 
         assert_eq!(schema_version(&db_path), Some(current - 1));
         assert!(upgrade_pending(&db_path));
+    }
+
+    #[test]
+    fn probing_the_version_leaves_the_log_alone() {
+        let current = super::super::schema::SUPPORTED_SCHEMA_VERSION as u32;
+        let (dir, db_path, conn) = upgraded_in_the_log(current - 1, current);
+        // Close the writer without a checkpoint so the probe is the last connection.
+        conn.set_db_config(
+            rusqlite::config::DbConfig::SQLITE_DBCONFIG_NO_CKPT_ON_CLOSE,
+            true,
+        )
+        .unwrap();
+        drop(conn);
+        let wal = dir.path().join("routes.db-wal");
+        let before = std::fs::read(&wal).unwrap();
+        assert!(!before.is_empty());
+
+        assert_eq!(schema_version(&db_path), Some(current));
+
+        assert_eq!(std::fs::read(&wal).unwrap(), before);
     }
 
     #[test]

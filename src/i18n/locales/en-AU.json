@@ -24,7 +24,6 @@
     "clearCacheMessage": "Clears out cached activity data, tracks, route matching and map cache, then reloads. Might take a few minutes. Local data then covers activities back to {{date}}.",
     "disconnectOffline": "You're offline. Signing in again needs a connection, however you sign in, so wait till it's back.",
     "failedToClear": "Couldn't clear the cache. Give it another go.",
-    "failedToDisconnect": "Couldn't disconnect. Give it another go.",
     "unnamedLibraryMessage_one": "This device holds a library of {{count}} activity that's not linked to an account. If it's yours, keep it and it'll sync to this account. Otherwise delete it.",
     "unnamedLibraryMessage_other": "This device holds a library of {{count}} activities that's not linked to an account. If it's yours, keep it and it'll sync to this account. Otherwise delete it.",
     "unnamedLibraryMine": "Yep, that's mine",
@@ -55,6 +54,9 @@
     "namesNotRestored_other": "{{count}} route names didn't come back, because their routes were merged into others.",
     "historyNotRestored_one": "History for {{count}} section that's gone stays in the backup file and didn't come back.",
     "historyNotRestored_other": "History for {{count}} sections that are gone stays in the backup file and didn't come back.",
+    "itemsNotRead_one": "{{count}} item in the file couldn't be read, so it didn't come back.",
+    "itemsNotRead_other": "{{count}} items in the file couldn't be read, so they didn't come back.",
+    "activitiesStopped": "Names and settings are back, but storing the activities stopped part way. Import the same file again to carry on.",
     "destinationUnavailable": "Can't get to the backup destination.",
     "backupFailedMessage": "Couldn't finish the backup. Check your backup destination and have another go.",
     "backupFailedAuth": "The server knocked back your username or password.",
@@ -63,6 +65,8 @@
     "backupFailedServer": "The server didn't answer. Veloq will have another go later.",
     "backupFailedTransport": "Veloq couldn't reach the server. It'll try again later.",
     "backupFailedFolder": "Veloq can't get to the backup folder any more. Pick the folder again.",
+    "backupFailedFolderWrite": "Veloq couldn't write the backup to the folder. Check it has free space. It'll try again later.",
+    "backupFailedKeyRead": "Veloq couldn't read the recovery key. It'll try again on the next run.",
     "backupFailedUnverified": "Veloq wrote the backup but couldn't read it back to check it. It'll try again later.",
     "backupFailedAddress": "The WebDAV server address has to be a valid https:// or http:// address. Check it in Backup settings.",
     "lastAttemptFailed": "Last go failed on {{date}}",
@@ -138,8 +142,7 @@
       "storageShortfall": "Updating your library needs {{needed}} free on this device. Free up some space, then try again.",
       "wipeFailed": "The previous athlete's activities couldn't be cleared from this device, so they're still showing. Try again.",
       "failed": "Your activity library couldn't be opened, for a reason the app can't put a name to. It's still on your device, untouched."
-    },
-    "quarantine": {}
+    }
   },
   "errorState": {
     "defaultTitle": "Strewth, something went wrong",
@@ -170,7 +173,6 @@
     "noData": "No fitness data yet"
   },
   "login": {
-    "connectionFailed": "Couldn't connect. Check your API key and have another go.",
     "invalidApiKey": "That API key didn't work. Check it and have another go.",
     "queuedOffline": "No connection. Your key's saved and will sign you in once you're back online.",
     "oauthFailed": "Sign in didn't work. Have another go.",

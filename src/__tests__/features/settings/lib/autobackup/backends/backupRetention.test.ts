@@ -63,6 +63,12 @@ describe('backupsToPrune', () => {
     expect(backupsToPrune(entries, 'b6')).toEqual([]);
   });
 
+  it('never names the record an unfinished restore waits on', () => {
+    const entries = daily(400);
+    expect(backupsToPrune(entries, 'b399', undefined, 'b3')).not.toContain('b3');
+    expect(backupsToPrune(entries, 'b399')).toContain('b3');
+  });
+
   it('leaves an entry with no readable time alone', () => {
     const entries = [...daily(40), { id: 'odd', timestamp: '' }];
     expect(backupsToPrune(entries, 'b39')).not.toContain('odd');

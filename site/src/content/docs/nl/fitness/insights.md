@@ -3,7 +3,7 @@ title: De tab Inzichten
 description: Wat de kaarten bij Inzichten zijn, waarom juist deze en niet andere, en wat te doen als er een je verrast.
 sidebar:
   order: 8
-translatedFrom: 07aae9d847e157c23f9402588fe632bdf3c3d567
+translatedFrom: adef884a660a47442543d4e6e0d9c4003b629e58
 claims:
   - says: Insights are chosen by rules in the app from your own library, with no model and no server.
     proof: src/features/insights/lib/rules.ts
@@ -12,9 +12,9 @@ claims:
   - says: The total and the number per kind of card are capped.
     proof: src/features/insights/lib/rules.ts#applyMixAndCap
   - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/pooled/trends.rs#INSIGHT_STEP_LIFE_DAYS
   - says: A route record needs three attempts.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/highlights.rs#MIN_RECORD_ATTEMPTS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: Given enough readings, a heart rate variability card is always shown, including when the week shows no clear change.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness.rs#HRV_WORTHWHILE_SPREADS
   - says: Heart rate at a matched pace compares your most recent activities on a section with the ones before them, and needs a number of activities before it gives a direction.
@@ -44,7 +44,7 @@ Je ziet er een paar van, afhankelijk van wat je hebt gedaan:
 - **HRV:** hoe deze week zich verhoudt tot de vorige. Zodra er genoeg metingen in de week zijn, geeft deze kaart altijd een antwoord, en "geen duidelijke verandering" is een eerlijk antwoord.
 - **Deze week tegenover de vorige:** als het verschil groot genoeg is om te tellen.
 - **Een sectietrend of een routekaart:** je wordt sneller of langzamer op een stuk waar je steeds op terugkomt.
-- **Een sectie veranderd:** je hebt er onlangs een opnieuw geknipt, gesplitst of samengevoegd.
+- **Een sectie veranderd:** de detectie heeft in de afgelopen twee weken een van je secties opnieuw geknipt, gesplitst, samengevoegd, opgelost of vervangen, of een route is in een andere opgegaan of opgelost. De kaart zegt wat er verschoof en, als ze het weet, waarom, en opent dat item in de geschiedenis. Kleine herknipsels en eerste detecties blijven eruit.
 - **Krachtbalans en krachtprogressie:** zie [Kracht en de spierkaart](../strength-and-the-muscle-map/).
 
 ## Waarom juist deze

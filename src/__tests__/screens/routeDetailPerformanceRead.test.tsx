@@ -61,7 +61,7 @@ jest.mock('expo-router', () =>
       useIsFocused: () => true,
       Stack: Object.assign(() => null, { Screen: () => null }),
       useLocalSearchParams: () => mockParams,
-      router: { back: jest.fn(), push: jest.fn() },
+      router: { back: jest.fn(), push: jest.fn(), replace: (path: string) => mockReplace(path) },
     }),
     () => ({
       ...jest.requireActual('expo-router'),
@@ -519,6 +519,10 @@ let mockBelowChart: Record<string, unknown> = {};
 
 let mockBlocks: { id: string; shown: boolean; anchor: boolean }[] = [];
 
+let mockDetail: Record<string, unknown> = {};
+
+const mockReplace = jest.fn();
+
 const mockEngine = {
   subscribe: () => () => {},
   getLibrarySources: () => [],
@@ -539,6 +543,8 @@ const mockEngine = {
     mapSignatures: [],
     missingTimeStreamIds: [],
     blocks: mockBlocks,
+    historyCount: 0,
+    ...mockDetail,
   })),
   getRouteDetailPerformance: jest.fn((_group: string, _days: number, sport?: string) =>
     performanceRead(mockSportCounts, sport)
@@ -847,6 +853,7 @@ describe('routeDetailPerformanceRead', () => {
     mockCounted = true;
     mockBelowChart = {};
     mockBlocks = [];
+    mockDetail = {};
     useDebugStore.setState({ experimentalFeatures: {} });
   });
 
@@ -1076,6 +1083,39 @@ describe('routeDetailPerformanceRead', () => {
       expect(screen.getByTestId('route-detail-stats')).toBeTruthy();
       expect(screen.getByTestId('route-open-calendar')).toBeTruthy();
     });
+
+    vaultIt('names how many changes the history holds on the row that opens it', async () => {
+      mockDetail = { historyCount: 3 };
+
+      const screen = await render(<RouteDetailScreen />);
+
+      expect(screen.getByTestId('route-open-history')).toHaveTextContent(
+        'sectionHistory.title · 3'
+      );
+    });
+  });
+
+  describe('route page for a route that merged away', () => {
+    vaultIt('says where it went and opens the survivor and its own history', async () => {
+      mockDetail = {
+        group: undefined,
+        historyCount: 2,
+        retirement: {
+          kind: 'merged',
+          at: '2026-09-12 08:00:00',
+          into: 'grp-river',
+          intoName: 'River loop',
+        },
+      };
+
+      const screen = await render(<RouteDetailScreen />);
+
+      expect(screen.queryByText('routeDetail.routeNotFound')).toBeNull();
+      expect(screen.getByText('routeHistory.retired_merged')).toBeTruthy();
+      await fireEvent.press(screen.getByTestId('detail-fallback-open'));
+      expect(mockReplace).toHaveBeenCalledWith('/route/grp-river');
+      expect(screen.getByTestId('detail-fallback-history')).toBeTruthy();
+    });
   });
 });
 
@@ -1235,10 +1275,7 @@ describe('routeDetailDeltaPlot', () => {
 /** The direction the route's card records in its host's entry for the map to read. */
 const shownDirectionOnHost = () =>
   topCard(useMapSheetHosts.getState().hosts, 'route:grp-ridge')?.state.shownDirection as
-    | 'forward'
-    | 'reverse'
-    | null
-    | undefined;
+    'forward' | 'reverse' | null | undefined;
 
 describe('routeDetailShownDirection', () => {
   beforeAll(() => {

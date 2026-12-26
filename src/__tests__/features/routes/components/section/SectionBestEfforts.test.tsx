@@ -133,12 +133,61 @@ describe('SectionBestEfforts', () => {
     expect(ids).toEqual([1, 2, 3, 4, 5].map((rank) => `section-best-effort-l${rank}`));
     expect(view.getAllByTestId('section-best-effort-record')).toHaveLength(1);
     expect(view.getByRole('image', { name: 'Personal record' })).toBeTruthy();
-    expect(view.getByTestId('section-best-effort-record-glyph')).toHaveStyle({
+    expect(
+      view.getByTestId('section-best-effort-record-glyph', { includeHiddenElements: true })
+    ).toHaveStyle({
       color: trophyMetal(false).top,
     });
     expect(view.getByText('1:41')).toBeTruthy();
     expect(view.getByText(/151 bpm$/)).toBeTruthy();
     expect(view.getByText('All efforts (42)')).toBeTruthy();
+  });
+
+  vaultIt('shines the record as a new record when the engine says it is recent', async () => {
+    const recent = five.map((row) => (row.rank === 1 ? { ...row, isRecentRecord: true } : row));
+    const view = await render(
+      <SectionBestEfforts
+        rows={bestEffortRows(recent, null, [])}
+        basis="time"
+        selectedActivityId={null}
+        effortCount={5}
+        onSelect={jest.fn()}
+        onOpenAll={jest.fn()}
+      />
+    );
+
+    expect(
+      view.getByTestId('section-best-effort-record-canvas', { includeHiddenElements: true })
+    ).toBeTruthy();
+    expect(view.getByRole('image', { name: 'New personal record' })).toBeTruthy();
+  });
+
+  vaultIt(
+    'keeps the still record and its plain label when the engine does not call it recent',
+    async () => {
+      const view = await render(
+        <SectionBestEfforts
+          rows={bestEffortRows(five, null, [])}
+          basis="time"
+          selectedActivityId={null}
+          effortCount={5}
+          onSelect={jest.fn()}
+          onOpenAll={jest.fn()}
+        />
+      );
+
+      expect(view.queryByTestId('section-best-effort-record-canvas')).toBeNull();
+      expect(view.getByRole('image', { name: 'Personal record' })).toBeTruthy();
+    }
+  );
+
+  vaultIt('carries the recent record flag of a pinned selected effort onto its row', () => {
+    const rows = bestEffortRows(five, { activityId: 'a6' }, [
+      { ...sixth, isBest: true, isRecentBest: true } as FfiSectionChartPoint,
+    ]);
+
+    expect(rows[5]?.effort.isRecord).toBe(true);
+    expect(rows[5]?.effort.isRecentRecord).toBe(true);
   });
 
   it('pins the selected effort as a sixth row carrying its rank', async () => {

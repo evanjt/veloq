@@ -15,7 +15,8 @@ import { notifications } from '@mantine/notifications';
 import type { ReactElement } from 'react';
 
 import { listPageActions } from '../../../web/connect/paletteActions';
-import { SavedViews, SavedViewsPalette } from '../../../web/connect/ViewsControl';
+import { SavedViewsPalette } from '../../../web/connect/SavedViewsPalette';
+import { SavedViews } from '../../../web/connect/ViewsControl';
 import { parse } from '../../../web/connect/router';
 import { ToastProvider } from '../../../web/connect/ui/Toast';
 import { fakePhone } from '../__shared__/connectPhone';

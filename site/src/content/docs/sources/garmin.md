@@ -34,7 +34,7 @@ It needs no intervals.icu account. If you also sign in with intervals.icu, the k
 
 ## When it updates
 
-Garmin sends no push. Veloq pulls when the app opens and on refresh, and in the background, so an activity from this morning is there when you open the app and not the second it ends. A first pull walks back a month at a time and can take a while. The detail is in [how sync works](../advanced/how-sync-works/).
+Garmin sends no push. Veloq pulls when the app opens and on refresh, and in the background, so an activity from this morning is there when you open the app and not the second it ends. A first pull walks back a month at a time and can take a while. You can pause it from its page under Background jobs, and Resume carries on from the month it reached. A pause holds until you lift it, and refresh does not lift it. Cancel run ends the pass in flight without a pause. If Garmin refuses the key, the page offers Open the Garmin page, where you replace it. The detail is in [how sync works](../advanced/how-sync-works/).
 
 ## Taking it off
 

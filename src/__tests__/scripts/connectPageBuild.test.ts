@@ -156,13 +156,25 @@ describe('apiReferenceSite', () => {
   it('reads the notice of each package off the metafile inputs', () => {
     const script =
       "import('./scripts/lib/licenceNotices.mjs').then((m) => {" +
-      "const mf = { inputs: { 'node_modules/@mantine/core/esm/a.mjs': {}, 'node_modules/dayjs/esm/index.js': {}, 'web/connect/boot.ts': {} } };" +
+      "const mf = { inputs: { 'node_modules/@mantine/core/esm/a.mjs': {}, 'node_modules/dayjs/esm/index.js': {}, 'node_modules/react-remove-scroll-bar/dist/es2015/index.js': {}, 'web/connect/boot.ts': {} } };" +
       'process.stdout.write(JSON.stringify([m.bundledPackages(mf), m.licenceNotices(mf, process.cwd())]));})';
     const [packages, text] = JSON.parse(
-      execFileSync(process.execPath, ['-e', script], { cwd: REPO, encoding: 'utf8' })
+      execFileSync(process.execPath, ['-e', script], {
+        cwd: REPO,
+        encoding: 'utf8',
+        env: gitFreeEnv(),
+      })
     );
-    expect(packages).toEqual(['node_modules/@mantine/core', 'node_modules/dayjs']);
+    expect(packages).toEqual([
+      'node_modules/@mantine/core',
+      'node_modules/dayjs',
+      'node_modules/react-remove-scroll-bar',
+    ]);
     expect(text).toContain('@mantine/core ');
+    // A package with no licence file still states its licence and author from its manifest.
+    expect(text).toMatch(
+      /react-remove-scroll-bar [\d.]+\n-+\nLicence: MIT\nAuthor: Anton Korzunov/
+    );
     expect(text).toContain('dayjs ');
   });
 

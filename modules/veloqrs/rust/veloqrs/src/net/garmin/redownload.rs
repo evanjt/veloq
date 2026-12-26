@@ -87,6 +87,8 @@ pub struct Backfilled {
     pub refused: u32,
     /// Whether the pass stopped at a download that could not be made.
     pub stopped: bool,
+    /// The activities counted above, each named once.
+    pub items: Vec<crate::persistence::job_runs::RunItem>,
 }
 
 /// Ask `source` for the original of each stored Garmin activity that keeps
@@ -146,17 +148,34 @@ fn settle_answer(
                 now,
             )?;
             done.kept += 1;
+            done.items
+                .push(crate::persistence::job_runs::RunItem::activity(
+                    crate::persistence::job_runs::RunItemRole::Changed,
+                    &owed.activity_id,
+                ));
         }
         Ok(_) => {
-            crate::persistence::originals::mark_garmin_original_absent(conn, &owed.activity_id, now)?;
+            crate::persistence::originals::mark_garmin_original_absent(
+                conn,
+                &owed.activity_id,
+                now,
+            )?;
             done.refused += 1;
+            done.items.push(
+                crate::persistence::job_runs::RunItem::activity(
+                    crate::persistence::job_runs::RunItemRole::Skipped,
+                    &owed.activity_id,
+                )
+                .with_reason(crate::persistence::job_runs::FfiRunEnd::OutOfReach.token()),
+            );
         }
         Err(_) => done.stopped = true,
     }
     Ok(())
 }
 
-pub(crate) static BACKFILLING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+pub(crate) static BACKFILLING: std::sync::atomic::AtomicBool =
+    std::sync::atomic::AtomicBool::new(false);
 
 /// Whether the pass over stored Garmin activities is running.
 pub(crate) fn running() -> bool {
@@ -239,6 +258,7 @@ pub(crate) fn record_pass(
         &crate::net::original_backfill::Applied {
             kept: done.kept,
             absent: done.refused,
+            items: done.items.clone(),
         },
         stopped.map(Stopped::end),
         started_at,
@@ -306,6 +326,7 @@ fn run_backfill(install: u64, source: &dyn OriginalSource) {
                 Some(Ok(done)) => {
                     total.kept += done.kept;
                     total.refused += done.refused;
+                    total.items.extend(done.items);
                     if done.stopped {
                         total.stopped = true;
                         break 'pass Some(Stopped::Offline);

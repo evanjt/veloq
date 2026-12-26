@@ -38,13 +38,15 @@ pub(crate) struct LiveUndo {
     /// When the watch last joined the live lift, so a press made before that and applied after
     /// it owes the watch a place.
     pub(crate) joined_at: Option<i64>,
-    /// The followed lift the phone finished or discarded, whose watch is owed an `over`.
+    /// The followed lift the phone finished or discarded, whose watch is owed an `over` at once.
     pub(crate) over: Option<String>,
-    /// The lift whose `over` was handed to the link and may not have reached the watch. It stays
-    /// owed until a hello shows the watch no longer holds that lift.
-    pub(crate) over_sent: Option<String>,
-    /// The lift a hello showed the watch still holds after it was over, whose `over` goes again.
+    /// The lift a hello showed the watch still holds after the library holds it as over, whose
+    /// `over` goes again.
     pub(crate) over_due: Option<String>,
+    /// The ended lifts a start saved, whose activity rows wait for the start's transaction.
+    pub(crate) settled: Vec<crate::strength::recording::SettledLift>,
+    /// The lift whose review is open on the phone, which only the athlete or a new start saves.
+    pub(crate) review_open: Option<String>,
 }
 
 impl From<rusqlite::Error> for LiveError {
@@ -149,15 +151,37 @@ impl PersistentEngine {
 
     /// Start the live session from nothing or from a copy of an earlier one,
     /// with nothing done and begun at `now`: the clock, the heart rate and the
-    /// file run from this call. Refused while a session is live.
+    /// file run from this call. Refused while a lift runs or is paused on the
+    /// watch. A lift that has ended is saved first, in the same transaction, so
+    /// its review never blocks the next one.
     pub fn start_live_strength_session(
         &self,
         from: &StartFrom,
         now: i64,
     ) -> Result<StrengthSession, LiveError> {
-        in_connection_write_txn(&self.db, |_| {
-            if self.live_strength_session()?.is_some() {
-                return Ok(Err(LiveError::LiveSessionExists));
+        let context = self.settle_context()?;
+        self.start_live_strength_session_with(from, now, &context)
+    }
+
+    /// [`Self::start_live_strength_session`] with what saving an ended lift reads from outside
+    /// the session given.
+    pub(crate) fn start_live_strength_session_with(
+        &self,
+        from: &StartFrom,
+        now: i64,
+        context: &crate::strength::recording::SettleContext,
+    ) -> Result<StrengthSession, LiveError> {
+        let mut written = None;
+        let mut settled = None;
+        let started = in_connection_write_txn(&self.db, |_| {
+            let ended = self.live_strength_session()?;
+            if let Some(live) = &ended {
+                let paused =
+                    crate::persistence::strength::watch_link::watch_pause(&self.db, live, now)?
+                        .is_some();
+                if live.ended_at.is_none() || paused {
+                    return Ok(Err(LiveError::LiveSessionExists));
+                }
             }
             let mut id = format!("strength-{now}");
             let mut attempt = 1;
@@ -193,7 +217,9 @@ impl PersistentEngine {
                     now,
                 ),
                 StartFrom::Session(source) => match self.get_strength_session(source)? {
-                    Some(found) if found.kind != SessionKind::Live => {
+                    Some(found)
+                        if !matches!(found.kind, SessionKind::Live | SessionKind::Dropped) =>
+                    {
                         prepared_from(&found, id, now)
                     }
                     _ => return Ok(Err(LiveError::NoSuchSource(source.clone()))),
@@ -213,11 +239,37 @@ impl PersistentEngine {
             if matches!(from, StartFrom::Plan { .. } | StartFrom::Activity(_)) {
                 take_default_rest(&self.db, &mut session.exercises)?;
             }
+            // Saved only once the new lift is known to start, so a refused start leaves it as it was.
+            // A watch still naming it is owed its `over` from the library, at its next hello.
+            if let Some(live) = ended {
+                settled = Some(self.settle_ended_in_txn(live, now, context, &mut written)?);
+            }
             session.begin(now);
             self.save_strength_session(&session)?;
+            crate::persistence::strength_sessions::stamp_account(
+                &self.db,
+                &session.id,
+                context.library_account.as_deref(),
+            )?;
             self.forget_live_removal();
             Ok(Ok(session))
-        })?
+        });
+        if !matches!(started, Ok(Ok(_))) {
+            if let Some(path) = written {
+                let _ = std::fs::remove_file(path);
+            }
+            return started?;
+        }
+        if let Some(crate::strength::recording::Settled::Saved { entry, line_id }) = settled {
+            self.live_undo()
+                .settled
+                .push(crate::strength::recording::SettledLift {
+                    entry: *entry,
+                    file: written,
+                    line_id,
+                });
+        }
+        started?
     }
 
     /// The prepared session a plan starts: its lines read one by one. A line's
@@ -421,6 +473,13 @@ impl PersistentEngine {
                 session.settle_position();
             }
             self.save_strength_session(&session)?;
+            if let LiveEdit::Stop { .. } | LiveEdit::Resume = edit {
+                crate::persistence::strength_sessions::mark_end_proved(
+                    &self.db,
+                    &session.id,
+                    session.ended_at.is_some(),
+                )?;
+            }
             crate::persistence::strength::watch_link::note_phone_change(&self.db, &session)?;
             Ok(Ok(LiveOutcome {
                 session,
@@ -486,24 +545,35 @@ impl PersistentEngine {
     }
 
     /// Drop the live session and everything in it. The library is unchanged:
-    /// a live session wrote nothing there.
+    /// a live session wrote nothing there. A lift a watch follows is kept out
+    /// of sight instead, with its link, so a set the watch still sends is held
+    /// against it until the watch can no longer need it.
     pub fn discard_live_strength_session(&self) -> SqlResult<()> {
+        let now = chrono::Utc::now().timestamp();
         let mut followed = None;
         in_connection_write_txn(&self.db, |_| {
-            if let Some(session) = self.live_strength_session()? {
-                followed =
-                    crate::persistence::strength::watch_link::is_followed(&self.db, &session.id)?
-                        .then(|| session.id.clone());
-                for table in &crate::persistence::strength_sessions::SESSION_TABLES[1..] {
-                    self.db.execute(
-                        &format!("DELETE FROM {table} WHERE session_id = ?1"),
-                        [&session.id],
-                    )?;
+            if let Some(mut session) = self.live_strength_session()? {
+                let watched =
+                    crate::persistence::strength::watch_link::is_followed(&self.db, &session.id)?;
+                if watched {
+                    session.kind = SessionKind::Dropped;
+                    session.ended_at.get_or_insert(now);
+                    session.last_used_at = Some(now);
+                    session.put_position(None);
+                    self.save_strength_session(&session)?;
+                    followed = Some(session.id.clone());
+                } else {
+                    for table in &crate::persistence::strength_sessions::SESSION_TABLES[1..] {
+                        self.db.execute(
+                            &format!("DELETE FROM {table} WHERE session_id = ?1"),
+                            [&session.id],
+                        )?;
+                    }
+                    self.db
+                        .execute("DELETE FROM strength_sessions WHERE id = ?1", [&session.id])?;
                 }
-                self.db
-                    .execute("DELETE FROM strength_sessions WHERE id = ?1", [&session.id])?;
             }
-            crate::persistence::strength::watch_link::forget_other_links(&self.db, None)?;
+            crate::persistence::strength::watch_press::forget_settled(&self.db, None, now)?;
             self.forget_live_removal();
             Ok(())
         })?;

@@ -87,6 +87,20 @@ fn stored_layer(conn: &Connection) -> SqlResult<Option<(u64, Vec<RouteLine>)>> {
     Ok(row.and_then(|(generation, blob)| decode_layer(&blob).map(|lines| (generation, lines))))
 }
 
+/// The line the stored layer draws from `representative_id`, whatever its
+/// stamp: a group write reads it before patching the layer, so it is the line
+/// of the reference the write replaces, even once that activity is gone.
+pub(crate) fn held_line(
+    conn: &Connection,
+    representative_id: &str,
+) -> Option<Vec<tracematch::GpsPoint>> {
+    let (_, lines) = stored_layer(conn).ok().flatten()?;
+    lines
+        .iter()
+        .find(|line| line.representative_id == representative_id)
+        .and_then(|line| codec::decode_polyline(&line.polyline))
+}
+
 /// Build the whole layer from the stored groups and stamp it with the current
 /// generation. Every group with at least [`MIN_ROUTE_ACTIVITIES`] activities and
 /// a stored representative signature gets one line, in route id order. The

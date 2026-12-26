@@ -187,7 +187,7 @@ export function ImportCollection({ isDark, runId, pickOnOpen }: ImportCollection
       : state === 'running'
         ? shownRun?.label
         : state === 'result' && shownRun
-          ? shownRun.label ?? t('importCollection.historyUnnamed')
+          ? (shownRun.label ?? t('importCollection.historyUnnamed'))
           : undefined;
   const header =
     state === 'preparing'

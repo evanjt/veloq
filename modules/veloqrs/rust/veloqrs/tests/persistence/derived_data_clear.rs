@@ -104,8 +104,9 @@ fn seed(dir: &TempDir) -> PathBuf {
     insert_section(&db, "s_disabled", "auto", false, true);
     db.execute_batch(
             "INSERT INTO section_geometry
-                 (section_id, version, blob, rep_activity_id, rep_start_index, rep_end_index, source)
-             VALUES ('s_auto', 1, x'00', 'versioned', 0, 12, 'exact');
+                 (section_id, version, blob, rep_activity_id, rep_start_index, rep_end_index, source,
+                  point_count)
+             VALUES ('s_auto', 1, x'', 'versioned', 0, 12, 'exact', 61);
              INSERT INTO section_pins (section_id, version) VALUES ('s_auto', 1);
              INSERT INTO section_history (section_id, kind) VALUES ('s_auto', 'pinned');
              INSERT INTO section_intents (id, kind, polyline_json)
@@ -200,6 +201,37 @@ fn a_clear_keeps_every_activity_a_section_references() {
         members.iter().all(|(_, a)| a != "plain"),
         "a spared section still names the removed activity: {members:?}"
     );
+}
+
+#[test]
+fn a_clear_removes_an_activity_whose_version_stores_its_own_line() {
+    let dir = TempDir::new().unwrap();
+    let path = seed(&dir);
+    let line = codec::serialize_track_points(&track()[0..12]);
+    Connection::open(&path)
+        .expect("raw open")
+        .execute(
+            "UPDATE section_geometry SET blob = ?, point_count = 60 WHERE section_id = 's_auto'",
+            [&line],
+        )
+        .expect("store the line");
+    let mut engine = open(&path);
+
+    let cleared = engine.clear_derived().expect("clear");
+
+    assert_eq!(cleared.activities_removed, 2);
+    let mut kept = engine.get_activity_ids();
+    kept.sort();
+    assert_eq!(kept, vec!["rep".to_string()]);
+    let db = Connection::open(&path).expect("raw open");
+    let stored: Vec<u8> = db
+        .query_row(
+            "SELECT blob FROM section_geometry WHERE section_id = 's_auto'",
+            [],
+            |r| r.get(0),
+        )
+        .expect("geometry row");
+    assert_eq!(stored, line, "the stored line was rewritten");
 }
 
 #[test]
@@ -460,6 +492,10 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "INSERT INTO original_absent (activity_id, checked_at) VALUES (?1, 0)",
         ),
         (
+            "original_backfill",
+            "INSERT INTO original_backfill (activity_id, withheld, updated_at) VALUES (?1, 1, 0)",
+        ),
+        (
             "file_track_checks",
             "INSERT INTO file_track_checks (activity_id, file_records) VALUES (?1, 10)",
         ),
@@ -586,6 +622,33 @@ fn activity_keyed_seeds() -> Vec<(&'static str, &'static str)> {
             "lap_backfill_owed",
             "INSERT OR IGNORE INTO lap_backfill_owed (activity_id) VALUES (?1)",
         ),
+        (
+            "route_members",
+            "INSERT INTO route_members (route_id, activity_id) VALUES ('r_kept', ?1)",
+        ),
+        (
+            "garmin_original_absent",
+            "INSERT INTO garmin_original_absent (activity_id, checked_at) VALUES (?1, 0)",
+        ),
+        (
+            "served_thresholds",
+            "INSERT INTO served_thresholds (activity_id, field, sport, date, value)
+             VALUES (?1, 'icu_ftp', 'Ride', 0, 250.0)",
+        ),
+        (
+            "activity_sports",
+            "INSERT INTO activity_sports (activity_id, sport_type) VALUES (?1, 'Ride')
+             ON CONFLICT(activity_id) DO UPDATE SET sport_type = 'Ride'",
+        ),
+        (
+            "activity_history",
+            "INSERT INTO activity_history (activity_id, event) VALUES (?1, 'seeded')",
+        ),
+        (
+            "route_history_activity",
+            "INSERT INTO route_history (route_id, kind, details)
+             VALUES ('r_kept', 'seeded', json_object('activities_in', json_array(?1)))",
+        ),
     ]
 }
 
@@ -621,7 +684,14 @@ const REACHED_OTHERWISE: &[&str] = &[
 /// The seeded tables whose row outlives its ride: where a ride was sent and
 /// what it is still owed, which the recording's own files answer for, and the
 /// ledger's index of the ids each history row names, which the ledger keeps.
-const OUTLIVES_THE_RIDE: &[&str] = &["ride_uploads", "section_history_activity"];
+/// The activity history and the route history's index of ids are kept the same
+/// way, as the record of what happened to a ride.
+const OUTLIVES_THE_RIDE: &[&str] = &[
+    "ride_uploads",
+    "section_history_activity",
+    "activity_history",
+    "route_history_activity",
+];
 
 const ATHLETE_DECISIONS: &[&str] = &[
     "activity_matches",

@@ -321,7 +321,10 @@ describe('the section page laps', () => {
         ...performance,
         performances: {
           ...performance.performances,
-          bestForwardRecord: { ...performance.performances.bestForwardRecord, bestForwardTime: 409.6 },
+          bestForwardRecord: {
+            ...performance.performances.bestForwardRecord,
+            bestForwardTime: 409.6,
+          },
         },
       },
     });

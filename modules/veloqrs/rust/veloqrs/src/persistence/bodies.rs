@@ -297,21 +297,6 @@ pub(crate) mod pooled {
             other => Err(other),
         })
     }
-
-    /// Calendar event bodies over an inclusive window, oldest first.
-    pub(crate) fn calendar_event_bodies(
-        conn: &Connection,
-        oldest_ts: i64,
-        newest_ts: i64,
-    ) -> SqlResult<Vec<String>> {
-        let mut stmt = conn.prepare(
-            "SELECT raw FROM calendar_event_bodies
-             WHERE date >= ? AND date <= ?
-             ORDER BY date ASC",
-        )?;
-        let rows = stmt.query_map(params![oldest_ts, newest_ts], |r| r.get::<_, String>(0))?;
-        rows.collect()
-    }
 }
 
 #[cfg(test)]
@@ -609,9 +594,9 @@ impl PersistentEngine {
         Ok(owed)
     }
 
-    /// Replace the calendar events in a window. Events are deleted upstream as
-    /// well as added, so the window is cleared first: an upsert alone would
-    /// leave a cancelled workout on the calendar forever.
+    /// Store a source's calendar answer for a window. Events are deleted
+    /// upstream as well as added, so an event the window held and the answer
+    /// does not list is removed. A listed event held as it is is not written.
     pub fn replace_calendar_events(
         &mut self,
         oldest_ts: i64,
@@ -619,33 +604,46 @@ impl PersistentEngine {
         rows: &[(String, i64, String)],
     ) -> SqlResult<()> {
         let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        tx.execute(
-            "DELETE FROM calendar_event_bodies WHERE date >= ? AND date <= ?",
-            params![oldest_ts, newest_ts],
-        )?;
-        {
-            let mut stmt = tx.prepare(
-                "INSERT INTO calendar_event_bodies (event_id, date, raw, updated_at)
-                 VALUES (?, ?, ?, strftime('%s', 'now'))
-                 ON CONFLICT(event_id) DO UPDATE SET
-                    date = excluded.date,
-                    raw = excluded.raw,
-                    updated_at = excluded.updated_at",
-            )?;
-            for (event_id, date, raw) in rows {
-                stmt.execute(params![event_id, date, raw])?;
-            }
-        }
+        super::calendar_store::store_window(&tx, None, oldest_ts, newest_ts, rows)?;
         tx.commit()
     }
 
-    /// Calendar event bodies over an inclusive window, oldest first.
+    /// Store a calendar answer the session of `account` fetched, as
+    /// [`Self::replace_calendar_events`] does, then fill one batch of rows an
+    /// older reader filled, in the same write. Refused, writing nothing, when
+    /// the calendar source holds another account by then.
+    pub(crate) fn store_calendar_and_refill(
+        &mut self,
+        account: Option<&str>,
+        oldest_ts: i64,
+        newest_ts: i64,
+        rows: &[(String, i64, String)],
+    ) -> SqlResult<()> {
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        super::calendar_store::store_window(&tx, account, oldest_ts, newest_ts, rows)?;
+        super::calendar_store::refill_stale(
+            &tx,
+            super::calendar_store::READER_VERSION,
+            super::calendar_store::REFILL_BATCH,
+        )?;
+        tx.commit()
+    }
+
+    /// Every stored calendar body over an inclusive window, oldest first,
+    /// offered or not: what a test checks the store wrote.
+    #[cfg(test)]
     pub fn get_calendar_event_bodies(
         &self,
         oldest_ts: i64,
         newest_ts: i64,
     ) -> SqlResult<Vec<String>> {
-        pooled::calendar_event_bodies(&self.db, oldest_ts, newest_ts)
+        let mut stmt = self.db.prepare(
+            "SELECT raw FROM calendar_event_bodies
+             WHERE date >= ? AND date <= ?
+             ORDER BY date ASC",
+        )?;
+        let rows = stmt.query_map(params![oldest_ts, newest_ts], |r| r.get::<_, String>(0))?;
+        rows.collect()
     }
 }
 

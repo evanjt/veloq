@@ -81,6 +81,7 @@ const liveSet = (over: Partial<FfiLiveStrengthSet>): FfiLiveStrengthSet => ({
   warmUp: false,
   done: false,
   needsValue: false,
+  fromWatchFile: false,
   ...over,
 });
 
@@ -141,6 +142,7 @@ function liveFixture(resting: boolean): LiveFixture {
     setCount: 6,
     workingSetsDone: 1,
     volume: 500,
+    heartRateTrace: [],
     lastDoneExercise: 0,
     watchFinishOffered: false,
   };

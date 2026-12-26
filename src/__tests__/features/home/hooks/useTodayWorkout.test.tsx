@@ -5,7 +5,7 @@ import { QueryClient, QueryClientProvider } from '@tanstack/react-query';
 import { useTodayWorkout } from '@/features/home/hooks/useTodayWorkout';
 import { useClosedScreenInvalidation } from '@/shared/query/useClosedScreenInvalidation';
 import { getEngine } from '@/shared/native/engine';
-import type { FfiPlannedEvent, FfiWeekPlanLine } from 'veloqrs';
+import { FfiWeekPlanKind, type FfiPlannedEvent, type FfiWeekPlanLine } from 'veloqrs';
 import { CLOCK_EDGES, localDay } from '@/__tests__/__shared__/clockEdges';
 import { formatLocalDate } from '@/shared/time/localDay';
 import { plannedEvent } from '@/__tests__/__shared__/plannedEvent';
@@ -196,6 +196,7 @@ describe('a line the athlete plans for today', () => {
           id: 'l1',
           day: formatLocalDate(new Date()),
           name: 'Easy run',
+          kind: FfiWeekPlanKind.Session,
         } as unknown as FfiWeekPlanLine,
       ];
       await act(() => listeners.get('calendar')?.forEach((listener) => listener()));
@@ -275,6 +276,7 @@ describe('an answered workout and line on the banner', () => {
       text: 'Easy run',
       steps: [],
       follow: false,
+      kind: FfiWeekPlanKind.Session,
       position: 0,
       createdAt: 0,
       updatedAt: 0,

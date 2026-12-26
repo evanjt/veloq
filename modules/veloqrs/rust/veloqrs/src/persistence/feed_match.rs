@@ -99,7 +99,9 @@ impl Facts {
                 row.get::<_, Option<f64>>(3)?,
                 row.get::<_, Option<f64>>(4)?,
             ),
-            _ => match serde_json::from_str::<Value>(&row.get::<_, Option<String>>(0)?.unwrap_or_default()) {
+            _ => match serde_json::from_str::<Value>(
+                &row.get::<_, Option<String>>(0)?.unwrap_or_default(),
+            ) {
                 Ok(body) => (
                     body["name"].as_str().unwrap_or_default().to_owned(),
                     body["type"].as_str().unwrap_or_default().to_owned(),

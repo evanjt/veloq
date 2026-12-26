@@ -128,14 +128,14 @@ describe('carriedLoads', () => {
     ]);
   });
 
-  it('starts a leading gap at the first known load, and at zero when none exists', () => {
+  it('starts a leading gap at the first known load, and gives none when none exists', () => {
     expect(
       carriedLoads([dayRow('2026-12-01'), dayRow('2026-12-02', { ctl: 40, atl: 30 })])
     ).toEqual([
       { ctl: 40, atl: 30 },
       { ctl: 40, atl: 30 },
     ]);
-    expect(carriedLoads([dayRow('2026-12-01')])).toEqual([{ ctl: 0, atl: 0 }]);
+    expect(carriedLoads([dayRow('2026-12-01')])).toEqual([]);
   });
 });
 

@@ -45,6 +45,7 @@ jest.mock('react-native-safe-area-context', () => ({
 let mockFeedFocused = true;
 jest.mock('expo-router', () => ({
   ...jest.requireActual('expo-router'),
+  useFocusEffect: () => undefined,
   useIsFocused: () => mockFeedFocused,
   Stack: require('../__shared__/nativeHeaderStandIn').Stack,
 }));

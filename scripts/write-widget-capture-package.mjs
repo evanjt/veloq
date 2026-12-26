@@ -8,7 +8,7 @@
 // composes, with the widget face the extension's Info.plist lists, which the
 // tests register since a package has no Info.plist of its own.
 // `scripts/widget-captures-ios.sh` runs it, and every other test under
-// `widget/ios/tests/` and `push/ios/tests/` with it.
+// `widget/ios/tests/`, `push/ios/tests/` and `modules/veloq-health/tests/` with it.
 
 import { copyFileSync, mkdirSync, readFileSync, readdirSync, rmSync, writeFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
@@ -28,9 +28,10 @@ let package = Package(
   targets: [
     .target(name: "VeloqWidget", path: "Sources/VeloqWidget"),
     .target(name: "VeloqPushExtension", path: "Sources/VeloqPushExtension"),
+    .target(name: "VeloqHealth", path: "Sources/VeloqHealth"),
     .testTarget(
       name: "WidgetCaptureTests",
-      dependencies: ["VeloqWidget", "VeloqPushExtension"],
+      dependencies: ["VeloqWidget", "VeloqPushExtension", "VeloqHealth"],
       path: "Tests/WidgetCaptureTests",
       resources: [.copy("fixtures"), .copy("fonts")]),
   ]
@@ -40,6 +41,10 @@ let package = Package(
 // The push extension's sources that import Foundation and Security alone, so a package builds them
 // without the engine: the tray replacement, the payload and the credential reader.
 const PUSH_SOURCES = ['TrayReplacement.swift', 'VeloqPushPayload.swift', 'VeloqCredentials.swift'];
+
+// The health module's sources that import Foundation alone: the step day windows and the zone run
+// type they take, so a package builds them without HealthKit.
+const HEALTH_SOURCES = ['HealthStepDays.swift', 'WellnessZoneRun.swift'];
 
 const FIXTURES = ['demo.json', 'empty.json', 'long-text.json', 'no-wellness.json'];
 
@@ -83,9 +88,19 @@ export function writeWidgetCapturePackage(out) {
     copyFileSync(join(root, 'push', 'ios', 'VeloqPushExtension', name), join(push, name));
   }
 
+  const health = join(sources, 'VeloqHealth');
+  mkdirSync(health, { recursive: true });
+  for (const name of HEALTH_SOURCES) {
+    copyFileSync(join(root, 'modules', 'veloq-health', 'ios', name), join(health, name));
+  }
+
   const tests = join(out, 'Tests', 'WidgetCaptureTests');
   mkdirSync(join(tests, 'fixtures'), { recursive: true });
-  for (const dir of [join('widget', 'ios', 'tests'), join('push', 'ios', 'tests')]) {
+  for (const dir of [
+    join('widget', 'ios', 'tests'),
+    join('push', 'ios', 'tests'),
+    join('modules', 'veloq-health', 'tests'),
+  ]) {
     const testSources = join(root, dir);
     for (const name of readdirSync(testSources).filter((file) => file.endsWith('.swift'))) {
       copyFileSync(join(testSources, name), join(tests, name));

@@ -32,7 +32,12 @@ import {
   type MetricId,
 } from '@/features/settings';
 import { summaryCardTarget } from '@/features/home/lib/summaryCardTargets';
-import { paceUnitLabel, swimPaceUnitLabel, formatDurationHuman } from '@/shared/format/format';
+import {
+  paceUnitLabel,
+  swimPaceUnitLabel,
+  formatDurationHuman,
+  formatMinutesValue,
+} from '@/shared/format/format';
 import { spokenDuration, spokenPace, spokenSwimPace } from '@/shared/format/spoken';
 import { formatWeightCompact } from '@/shared/format/weight';
 import { localizeFormText } from '@/shared/format/number';
@@ -453,6 +458,12 @@ export function useSummaryCardData(
     [spokenOf, t]
   );
 
+  // An empty week reads in minutes, never as a count of seconds.
+  const weekTime =
+    quickStats.weekSeconds >= 1
+      ? formatDurationHuman(quickStats.weekSeconds)
+      : formatMinutesValue(0);
+
   // Build hero metric data based on summaryCard preferences
   const heroData = useMemo(() => {
     const hero =
@@ -469,25 +480,43 @@ export function useSummaryCardData(
             keyColor: summarySeriesColor('hrv', isDark),
             trend: quickStats.hrvTrend,
           }
-        : summaryCard.heroMetric === 'form'
+        : summaryCard.heroMetric === 'weekHours'
           ? {
-              value: quickStats.formText ?? PLACEHOLDER,
-              label: t('metrics.form'),
-              keyColor: formKeyColor,
-              trend: quickStats.formTrend,
+              value: weekTime,
+              label: t('metrics.week'),
+              keyColor: undefined,
+              trend: quickStats.weekHoursTrend,
             }
-          : {
-              value: quickStats.fitness ?? PLACEHOLDER,
-              label: t('metrics.fitness'),
-              keyColor: summarySeriesColor('fitness', isDark),
-              trend: quickStats.fitnessTrend,
-            };
+          : summaryCard.heroMetric === 'form'
+            ? {
+                value: quickStats.formText ?? PLACEHOLDER,
+                label: t('metrics.form'),
+                keyColor: formKeyColor,
+                trend: quickStats.formTrend,
+              }
+            : {
+                value: quickStats.fitness ?? PLACEHOLDER,
+                label: t('metrics.fitness'),
+                keyColor: summarySeriesColor('fitness', isDark),
+                trend: quickStats.fitnessTrend,
+              };
     const heroId: MetricId =
-      summaryCard.heroMetric === 'hrv' || summaryCard.heroMetric === 'form'
+      summaryCard.heroMetric === 'hrv' ||
+      summaryCard.heroMetric === 'form' ||
+      summaryCard.heroMetric === 'weekHours'
         ? summaryCard.heroMetric
         : 'fitness';
     return { ...hero, accessibilityLabel: describe(heroId, hero.value, hero.trend) };
-  }, [summaryCard.heroMetric, quickStats, t, formKeyColor, describe, isDark, wellnessKind]);
+  }, [
+    summaryCard.heroMetric,
+    quickStats,
+    weekTime,
+    t,
+    formKeyColor,
+    describe,
+    isDark,
+    wellnessKind,
+  ]);
 
   // Sparklines pulled from Rust (wellness persisted in SQLite via
   // `upsertWellness` in useWellness). Rust does the 30-day slice, CTL/ATL
@@ -644,18 +673,18 @@ export function useSummaryCardData(
         case 'weekHours':
           return {
             label: t('metrics.week'),
-            value: formatDurationHuman(quickStats.weekSeconds),
+            value: weekTime,
             trend: quickStats.weekHoursTrend,
           };
         case 'weekCount':
           return {
-            label: '#',
+            label: t('metrics.activityCount'),
             value: quickStats.weekCount,
             trend: quickStats.weekCountTrend,
           };
         case 'weight':
           return {
-            label: '\u2696\uFE0F',
+            label: t('metrics.weight'),
             value: formattedWeight,
             trend: quickStats.weightTrend,
           };
@@ -666,7 +695,7 @@ export function useSummaryCardData(
         }
       }
     }
-  }, [summaryCard, quickStats, formattedWeight, isMetric, t, describe, spokenOf]);
+  }, [summaryCard, quickStats, weekTime, formattedWeight, isMetric, t, describe, spokenOf]);
 
   // Stabilize references to prevent downstream re-renders when values are unchanged
   const stableHeroData = useStableValue(
@@ -723,7 +752,8 @@ export function useSummaryCardData(
       rhrData: stableRhrData,
       hrvRead: stableHrvRead,
       rhrRead: stableRhrRead,
-      showSparkline: summaryCard.showSparkline,
+      // The week's time has no plot of its own.
+      showSparkline: summaryCard.showSparkline && summaryCard.heroMetric !== 'weekHours',
       supportingMetrics: stableSupportingMetrics,
       isLoading,
       refetch,

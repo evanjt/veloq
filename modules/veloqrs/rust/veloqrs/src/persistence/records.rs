@@ -296,9 +296,11 @@ impl Outings {
                     }
                     // A long span must not chain activities that never ran
                     // at once into one outing.
-                    let all_together = members[ra]
-                        .iter()
-                        .all(|&m| members[rb].iter().all(|&n| runs_together(spans[m], spans[n])));
+                    let all_together = members[ra].iter().all(|&m| {
+                        members[rb]
+                            .iter()
+                            .all(|&n| runs_together(spans[m], spans[n]))
+                    });
                     if !all_together {
                         continue;
                     }
@@ -688,6 +690,65 @@ pub fn section_record_lap(
     .then_some((record, lap))
 }
 
+/// A route record needs this many counted outings. Two make a pair, and the
+/// faster of a pair is not a record the athlete would call one. Sections keep
+/// their own rule, which has no such floor.
+pub const MIN_ROUTE_RECORD_ATTEMPTS: u32 = 3;
+
+/// Whether `outings` counted outings are enough for a route to hold a record.
+/// The one owner of the floor: the route page, the route chart, the feed, the
+/// notification and Insights all ask it, counting outings and not copies.
+pub fn route_record_floor_met(outings: u32) -> bool {
+    outings >= MIN_ROUTE_RECORD_ATTEMPTS
+}
+
+/// Whether a route result's direction holds enough outings to have a record
+/// at all, counted over the laps that can hold one.
+pub(crate) fn route_direction_floor_met(
+    result: &crate::SectionPerformanceResult,
+    reverse: bool,
+) -> bool {
+    let outings = Outings::of_result(result);
+    let counted: std::collections::HashSet<&str> =
+        record_direction_efforts(&result.records, reverse)
+            .iter()
+            .map(|(record, _)| outings.key(&record.activity_id))
+            .collect();
+    route_record_floor_met(counted.len() as u32)
+}
+
+/// [`section_record_lap`] for a route, which names none until the direction
+/// has [`MIN_ROUTE_RECORD_ATTEMPTS`] outings.
+pub fn route_record_lap(
+    result: &crate::SectionPerformanceResult,
+    reverse: bool,
+) -> Option<(&crate::SectionPerformanceRecord, &crate::SectionLap)> {
+    section_record_lap(result, reverse).filter(|_| route_direction_floor_met(result, reverse))
+}
+
+/// [`section_record_progression`] for a route: none below the floor.
+pub fn route_record_progression(
+    result: &crate::SectionPerformanceResult,
+    reverse: bool,
+) -> Vec<crate::FfiRecordStep> {
+    if route_direction_floor_met(result, reverse) {
+        section_record_progression(result, reverse)
+    } else {
+        Vec::new()
+    }
+}
+
+/// Whether a route's per-direction best is that direction's record: the lap
+/// [`route_record_lap`] names.
+pub fn is_route_record_pr(
+    result: &crate::SectionPerformanceResult,
+    record: &crate::SectionPerformanceRecord,
+) -> bool {
+    route_record_lap(result, record.direction == "reverse").is_some_and(|(holder, lap)| {
+        holder.activity_id == record.activity_id && lap.time == record.best_time
+    })
+}
+
 /// A direction's record progression, oldest step first: each eligible lap
 /// faster, by more than the tolerance, than the last step before it, over the whole included
 /// history.
@@ -1030,6 +1091,7 @@ mod tests {
             outside_distance_band: false,
             match_percentage: None,
             is_record: false,
+            is_recent_record: false,
             estimated,
             vam_m_per_h: None,
             vertical_w_per_kg: None,
@@ -1395,7 +1457,12 @@ mod tests {
         let now = 10_000_000_i64;
         assert!(!is_recent_when_record(false, now as f64, now, 14));
         assert!(is_recent_when_record(true, now as f64, now, 14));
-        assert!(!is_recent_when_record(true, now as f64 - 15.0 * 86_400.0, now, 14));
+        assert!(!is_recent_when_record(
+            true,
+            now as f64 - 15.0 * 86_400.0,
+            now,
+            14
+        ));
     }
 
     #[test]

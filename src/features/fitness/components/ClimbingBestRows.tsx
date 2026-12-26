@@ -35,6 +35,7 @@ export function ClimbingBestRows({ bests }: ClimbingBestRowsProps) {
             value={formatClimbValue(best, isMetric, units)}
             valueColor={valueInk}
             isLast={index === bests.length - 1}
+            isNew={best.isNew}
             activity={
               best.activity && best.activityId
                 ? {

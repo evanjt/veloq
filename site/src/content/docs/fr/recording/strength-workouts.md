@@ -3,7 +3,7 @@ title: Séances de musculation
 description: Enregistrer une séance de force série par série, se reposer entre les séries, régler tes barres et tes disques, et faire entrer et sortir des séances.
 sidebar:
   order: 5
-translatedFrom: 518eb24e0dac4b3cc2e786155fdcbd90742a672e
+translatedFrom: 099bd9ace69dfd4ab3f051a6d2d3a36eae8e8f76
 claims:
   - says: Weight Training opens the strength recorder, which starts empty, from a plan, from a previous session or from a saved workout.
     proof: src/features/recording/components/StrengthStart.tsx
@@ -25,10 +25,16 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
   - says: On Android a Garmin watch running Veloq's data field follows the live workout, its presses move the workout on the phone, and the last one can be undone.
     proof: src/features/recording/lib/strengthWatch.ts
-  - says: A workout is finished with a name, a rating and an option to save it as a workout, and one line per exercise can be written into the activity's description.
+  - says: A stopped workout left on its review is saved when the watch starts the next one, and one with no set ticked is put aside instead.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs#start_live_strength_session_with
+  - says: A stopped workout saves itself a while after its stop, or once the watch's copy is stored, and one left running is stopped at the last thing done and saved later, never while its review is on screen.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/recording.rs#settle_due_lift
+  - says: A workout is finished with a name, and one line per exercise can be written into the activity's description.
     proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
-  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with, and offers to unpair a pair.
+  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with.
     proof: src/features/activity/components/LiftPairingControl.tsx#LiftPairingControl
+  - says: A paired lift's Where it is list says its sources are linked as one activity and unpairs it, or says why it cannot be unpaired.
+    proof: src/features/activity/components/ActivityPlaces.tsx#ActivityPlacesList
   - says: Pairing puts the phone's session, sets and sources onto the watch's recording, keeps the phone's file beside the watch's, and the phone's own row goes.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#pair_lift
   - says: The watch's sets are set aside when the phone's sets replace them, so parting gives them back.
@@ -78,13 +84,15 @@ Quand tu termines une série, sa feuille montre le nombre de répétitions que t
 
 {{gallery strength-focus rest}}
 
-Sur Android, une montre Garmin qui fait tourner le champ de données de Veloq suit la séance avec toi. Elle reçoit le plan au démarrage et après chaque changement fait sur le téléphone, et un appui sur tour sur la montre coche aussi la série ici. Un petit symbole de montre dans l'en-tête indique si la montre est connectée, attend encore le plan, ou ne répond plus. **{{label strength.watch.undo}}** annule le dernier appui de la montre et la fait revenir en arrière avec lui. Sans montre, rien ne change.
+Sur Android, une montre Garmin qui fait tourner le champ de données de Veloq suit la séance avec toi. Elle reçoit le plan au démarrage et après chaque changement fait sur le téléphone, et un appui sur tour sur la montre coche aussi la série ici. Un petit symbole de montre dans l'en-tête indique si la montre est connectée, attend encore le plan, ou ne répond plus. **{{label strength.watch.undo}}** annule le dernier appui de la montre et la fait revenir en arrière avec lui. Sans montre, rien ne change. Une série que la montre envoie en retard compte quand même : elle arrive dans la séance même après l'arrêt ou la fin sur le téléphone, et une séance abandonnée ici est gardée hors de vue {{fact recording.watchKeepDays}} jours au cas où la montre aurait encore des séries à envoyer.
+
+Tu as lancé la séance suivante sur la montre alors que la précédente attendait encore sur son écran de fin ? Pas de souci. Veloq enregistre la séance arrêtée sous son nom habituel, avec chaque série cochée, et la nouvelle continue. Une séance arrêtée sans aucune série cochée est mise de côté au lieu d'être enregistrée.
 
 Pour continuer à entendre la montre avec le téléphone verrouillé, Android demande que Veloq ait accès aux appareils à proximité. Si tu refuses, la montre suit quand même tant que Veloq est à l'écran.
 
 Le repos est désactivé tant que tu ne l'actives pas. Choisis une valeur par défaut sous **{{label recording.settings}}**, ou règle-le pour un seul exercice. Quand un repos se termine, tu reçois une notification avec la série suivante, sur Android et sur iPhone, donc tu peux quitter l'écran. Sur Android une notification peut arriver en retard, parce que Veloq ne demande pas les alarmes exactes.
 
-Si tu oublies de terminer, Veloq demande après {{fact recording.forgottenHours}} heures sans rien de coché s'il faut terminer la séance à partir du moment de ta dernière action. Chaque changement est conservé au fur et à mesure, donc fermer l'app ne fait rien perdre.
+Oublié d'enregistrer ? Veloq s'en charge. Une séance arrêtée s'enregistre toute seule {{fact recording.forgottenHours}} heures plus tard, ou dès que la copie de ta montre arrive. Une séance restée en cours sans rien de coché pendant {{fact recording.forgottenHours}} heures est arrêtée à ta dernière action, puis s'enregistre {{fact recording.assumedSaveHours}} heures après. Rien ne s'enregistre tout seul tant que le récapitulatif est à l'écran, le nom que tu y as tapé est celui qu'elle prend, et avec l'app fermée tout se fait à la prochaine ouverture. Chaque changement est conservé au fur et à mesure, donc fermer l'app ne fait rien perdre.
 
 ## Barres et disques
 
@@ -100,7 +108,7 @@ Un mouvement peut être enregistré sur ce téléphone et sur une montre en mêm
 
 Quand les deux tournent en même temps pendant au moins la moitié du plus court, Veloq en fait une seule séance, comme le décrit [quelle valeur l'emporte](../../sources/advanced/which-figure-wins/). Quand ce n'est pas le cas, associe-les toi-même. Ouvre le mouvement sur ce téléphone, choisis **{{label strength.pairWithWatch}}**, et prends l'enregistrement de ce jour-là. Les séries du téléphone remplacent alors celles de la montre sur la séance unique, et le fichier du téléphone est gardé à côté de celui de la montre.
 
-**{{label strength.unpair}}** sur la même page rend les deux comme ils étaient : le mouvement du téléphone est de nouveau stocké à partir de son propre fichier, et les séries de la montre reviennent.
+**{{label strength.unpair}}**, dans la liste **{{label activity.places.title}}** de la séance, rend les deux comme ils étaient : le mouvement du téléphone est de nouveau stocké à partir de son propre fichier, et les séries de la montre reviennent.
 
 Une association faite à la main reste associée au fil des synchronisations suivantes, et une dissociation reste dissociée. Veloq n'associe pas de lui-même un enregistrement dissocié.
 
@@ -108,7 +116,7 @@ Le mouvement du téléphone est envoyé à intervals.icu comme n'importe quel en
 
 ## Terminer
 
-Terminer montre la durée, les séries, le volume total et la fréquence cardiaque moyenne s'il y en a une. Donne un nom et une note à la séance, et choisis **{{label strength.recorder.saveAsWorkout}}** si tu veux repartir d'elle.
+Terminer montre la durée, les séries, le volume total et la fréquence cardiaque moyenne s'il y en a une. Donne un nom à la séance.
 
 Les séries d'échauffement restent hors du fichier enregistré et du résumé. Si tu laisses **Strength summary** activé dans les réglages d'enregistrement, une ligne par exercice est écrite dans la description de l'activité sur intervals.icu, puis tes propres notes.
 

@@ -393,27 +393,23 @@ export const webdavBackend: BackupBackend = {
       if (!href.endsWith(sidecarSuffix)) return false;
       return present.has(hrefName(href).slice(0, -sidecarSuffix.length));
     });
-    const sidecars = await mapBounded(
-      sidecarHrefs,
-      SIDECAR_CONCURRENCY,
-      async (metaHref) => {
-        try {
-          const metaUrl = resolveHref(config.url, metaHref);
-          if (!metaUrl) return null;
-          return await readWithDeadline(
-            metaUrl,
-            { headers },
-            NET_DEADLINE_MS.transfer,
-            async (metaRes) => (metaRes.ok ? backupEntryFromSidecar(await metaRes.json()) : null)
-          );
-        } catch (error) {
-          // A sidecar that stalls is a listing that cannot be read, not a corrupt one.
-          if (isFetchTimeout(error)) throw transportFailure('List backups', error);
-          // Skip corrupt metadata
-          return null;
-        }
+    const sidecars = await mapBounded(sidecarHrefs, SIDECAR_CONCURRENCY, async (metaHref) => {
+      try {
+        const metaUrl = resolveHref(config.url, metaHref);
+        if (!metaUrl) return null;
+        return await readWithDeadline(
+          metaUrl,
+          { headers },
+          NET_DEADLINE_MS.transfer,
+          async (metaRes) => (metaRes.ok ? backupEntryFromSidecar(await metaRes.json()) : null)
+        );
+      } catch (error) {
+        // A sidecar that stalls is a listing that cannot be read, not a corrupt one.
+        if (isFetchTimeout(error)) throw transportFailure('List backups', error);
+        // Skip corrupt metadata
+        return null;
       }
-    );
+    });
     for (const meta of sidecars) if (meta) entries.push(meta);
 
     // A zip with no sidecar a listing could read, one the athlete put in the

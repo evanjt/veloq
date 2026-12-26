@@ -3,7 +3,7 @@ title: Garmin
 description: Deine Garmin-Aktivitäten und Wellness-Daten mit einem Schlüssel aus Garmin Connect lesen, allein oder neben intervals.icu.
 sidebar:
   order: 3
-translatedFrom: 580c90e7269db9d12285ce620dadd05478870f8d
+translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -35,7 +35,7 @@ Er braucht kein intervals.icu-Konto. Wenn du dich zusätzlich bei intervals.icu 
 
 ## Wann aktualisiert wird
 
-Garmin sendet keinen Push. Veloq holt Daten, wenn die App geöffnet wird und beim Aktualisieren sowie im Hintergrund, sodass eine Aktivität von heute Morgen da ist, wenn du die App öffnest, und nicht in der Sekunde, in der sie endet. Der erste Abruf geht in Monatsschritten zurück und kann eine Weile dauern. Die Einzelheiten stehen in [So funktioniert die Synchronisierung](../advanced/how-sync-works/).
+Garmin sendet keinen Push. Veloq holt Daten, wenn die App geöffnet wird und beim Aktualisieren sowie im Hintergrund, sodass eine Aktivität von heute Morgen da ist, wenn du die App öffnest, und nicht in der Sekunde, in der sie endet. Der erste Abruf geht in Monatsschritten zurück und kann eine Weile dauern. Du kannst ihn auf seiner Seite unter Hintergrundaufgaben pausieren, und Fortsetzen macht in dem Monat weiter, den er erreicht hat. Eine Pause gilt, bis du sie aufhebst, und Aktualisieren hebt sie nicht auf. Lauf abbrechen beendet den laufenden Durchgang ohne Pause. Lehnt Garmin den Schlüssel ab, bietet die Seite Garmin-Seite öffnen an, wo du ihn ersetzt. Die Einzelheiten stehen in [So funktioniert die Synchronisierung](../advanced/how-sync-works/).
 
 ## Entfernen
 

@@ -9,8 +9,8 @@ import com.veloq.recording.FINISH_LIFT_ACTION
 import com.veloq.recording.ServiceAction
 
 /**
- * The bridge to [WatchLink]: take and release the lift's and the page's holds, read its state, send
- * one message, and hear what arrives and each change of state. Messages cross as maps and are read
+ * The bridge to [WatchLink]: take and release the lift's, the page's and a sync's holds, read its
+ * state, send one message, and hear what arrives and each change of state. Messages cross as maps and are read
  * by nobody here.
  */
 class VeloqWatchModule : Module() {
@@ -106,6 +106,21 @@ class VeloqWatchModule : Module() {
     Function("stop") {
       WatchLink.releaseRuntimeHolds()
       WatchLinkService.stop(context)
+    }
+
+    // A section sync's hold, which a JavaScript reload does not release. It starts no service.
+    Function("holdSync") { appId: String ->
+      takeHold(LinkHold.SYNC, appId) { false }.first
+    }
+
+    Function("releaseSync") { WatchLink.release(LinkHold.SYNC) }
+
+    // A section batch, in the sync lane: behind every lift message and never while a lift holds
+    // the link.
+    AsyncFunction("sendSync") { message: Map<String, Any?>, promise: Promise ->
+      @Suppress("UNCHECKED_CAST")
+      val outgoing = WatchValues.toWatch(message) as Map<String, Any?>
+      WatchLink.sendSync(outgoing) { result -> promise.resolve(result) }
     }
 
     AsyncFunction("send") { message: Map<String, Any?>, promise: Promise ->

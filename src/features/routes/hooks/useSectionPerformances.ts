@@ -40,6 +40,8 @@ export interface SectionLap {
   excluded: boolean;
   /** The engine names this lap as the section's record in its direction. */
   isRecord: boolean;
+  /** `isRecord`, and the record's outing started no more than the recent record window before now. */
+  isRecentRecord?: boolean | undefined;
   /** The time was projected to a gate over ground the recording did not cover. */
   estimated: boolean;
   /** Climb rate in metres per hour from the recorded elevation; null where the engine gives none. */
@@ -124,6 +126,7 @@ export function toPerformanceRecord(
       avgPower: l.avgPower ?? null,
       excluded: l.excluded,
       isRecord: l.isRecord,
+      isRecentRecord: l.isRecentRecord,
       estimated: l.estimated,
       vamMPerH: l.vamMPerH ?? null,
       verticalWPerKg: l.verticalWPerKg ?? null,
@@ -152,7 +155,9 @@ export function withoutRecordMarks(
 ): SectionPerformanceRecord[] {
   return records.map((record) => ({
     ...record,
-    laps: record.laps.map((lap) => (lap.isRecord ? { ...lap, isRecord: false } : lap)),
+    laps: record.laps.map((lap) =>
+      lap.isRecord ? { ...lap, isRecord: false, isRecentRecord: false } : lap
+    ),
   }));
 }
 

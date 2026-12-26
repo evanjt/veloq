@@ -57,9 +57,11 @@ fn sibling_bytes(dir: &TempDir) -> (usize, usize) {
             .map_or(0, |n| n as usize)
     };
     (
-        sum("SELECT COALESCE((SELECT SUM(length(sport) + 8 + length(activity_id))
+        sum(
+            "SELECT COALESCE((SELECT SUM(length(sport) + 8 + length(activity_id))
                                FROM evidence_cluster_members), 0)
-                  + COALESCE((SELECT SUM(length(sport) + 16) FROM evidence_clusters), 0)"),
+                  + COALESCE((SELECT SUM(length(sport) + 16) FROM evidence_clusters), 0)",
+        ),
         sum("SELECT COALESCE(SUM(length(blob)), 0) FROM identity_state
               WHERE key = 'section_identity'"),
     )

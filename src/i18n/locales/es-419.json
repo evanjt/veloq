@@ -194,15 +194,7 @@
   },
   "strength": {
     "recentAvg": "Promedio reciente",
-    "earlierAvg": "Promedio anterior",
-    "watch": {
-      "sheet": {
-        "nearbyNote": "Con el teléfono bloqueado, el reloj espera hasta que abras Veloq.",
-        "stage": {
-          "fieldNeedsUpdate": "La pantalla de Veloq del reloj necesita una actualización. Actualízala desde la tienda Connect IQ."
-        }
-      }
-    }
+    "earlierAvg": "Promedio anterior"
   },
   "support": {
     "tipNote": "Una propina es un donativo. No desbloquea nada: Veloq es gratis para todos."
@@ -217,9 +209,11 @@
     "unavailable": "Sección no disponible"
   },
   "backgroundJobs": {
-    "lastRunSections_one": "{{count}} sección",
-    "lastRunSections_many": "{{count}} de secciones",
-    "lastRunSections_other": "{{count}} secciones"
+    "unit": {
+      "sections_one": "{{count}} sección",
+      "sections_many": "{{count}} de secciones",
+      "sections_other": "{{count}} secciones"
+    }
   },
   "connectPage": {
     "notice": {
@@ -335,12 +329,6 @@
     },
     "libraryPage": {
       "backup": "Respaldo"
-    }
-  },
-  "garminWatch": {
-    "nearbyNote": "Con el teléfono bloqueado, el reloj espera hasta que abras Veloq.",
-    "stage": {
-      "fieldNeedsUpdate": "La pantalla de Veloq necesita una actualización"
     }
   }
 }

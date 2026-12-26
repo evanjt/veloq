@@ -48,7 +48,15 @@ function sameRecord(a: unknown, b: unknown): boolean {
   return keys.every((key) => key in right && sameRecord(left[key], right[key]));
 }
 
-const NO_LIST: FfiJobsListData = { rows: [] };
+/** The jobs list, with a flag for a read the engine could not answer. */
+export type JobsList = FfiJobsListData & { unreadable?: true };
+
+const UNREADABLE: JobsList = {
+  rows: [],
+  headline: { needsYou: 0, running: 0, waiting: 0 },
+  recent: [],
+  unreadable: true,
+};
 
 const LIST_CHANNELS = [
   'activities',
@@ -66,7 +74,7 @@ const LIST_CHANNELS = [
  * hands the same rows to every reader.
  */
 const listStore = {
-  data: null as FfiJobsListData | null,
+  data: null as JobsList | null,
   readers: 0,
   focused: 0,
   lastKey: null as string | null,
@@ -74,16 +82,17 @@ const listStore = {
   unsubscribes: [] as (() => void)[],
   timer: null as ReturnType<typeof setInterval> | null,
 
-  read(): FfiJobsListData {
+  read(): JobsList {
     try {
-      return settings.getJobsListData() ?? NO_LIST;
+      return settings.getJobsListData() ?? UNREADABLE;
     } catch {
-      // empty-on-error: an unanswered read draws no rows rather than a wrong state.
-      return NO_LIST;
+      // empty-on-error: UNREADABLE is flagged unreadable, so the list says it could not read
+      // rather than drawing a wrong state.
+      return UNREADABLE;
     }
   },
 
-  snapshot(): FfiJobsListData {
+  snapshot(): JobsList {
     if (listStore.data === null) listStore.data = listStore.read();
     return listStore.data;
   },
@@ -91,7 +100,10 @@ const listStore = {
   /** Read again; readers are told only when the read differs from the one held. */
   refresh() {
     const next = listStore.read();
-    const changed = listStore.data === null || !sameRecord(listStore.data, next);
+    const changed =
+      listStore.data === null ||
+      listStore.data.unreadable !== next.unreadable ||
+      !sameRecord(listStore.data, next);
     if (changed) listStore.data = next;
     listStore.syncTimer();
     if (changed) listStore.listeners.forEach((listener) => listener());
@@ -170,7 +182,7 @@ const listStore = {
  * reader that is not live, such as a header mark, follows the channels alone.
  * A read equal to the held one notifies nobody.
  */
-export function useJobsList(options: { live?: boolean } = {}): FfiJobsListData {
+export function useJobsList(options: { live?: boolean } = {}): JobsList {
   const live = options.live ?? false;
   const syncState = useSyncState();
   const focused = useIsFocused();

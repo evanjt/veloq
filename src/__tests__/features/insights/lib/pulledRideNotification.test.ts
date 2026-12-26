@@ -7,9 +7,12 @@
  * one post nothing. A quiet ride's plain entry is posted.
  */
 
-import { createPulledRidePoster } from '@/features/insights/lib/pulledRideNotification';
+import {
+  createPulledRidePoster,
+  type PulledRideEntry,
+} from '@/features/insights/lib/pulledRideNotification';
 
-function setup(entry: { title: string; body: string } | null = { title: 'Ride', body: 'A PR' }) {
+function setup(entry: PulledRideEntry | null = { title: 'Ride', body: 'A PR' }) {
   const present = jest.fn(async (_id: string, _title: string, _body: string) => undefined);
   const readEntry = jest.fn((_id: string) => entry);
   const confirm = jest.fn((_id: string, _title: string, _body: string) => undefined);
@@ -28,7 +31,7 @@ describe('the pulled ride notification poster', () => {
     const { post, present } = setup();
 
     expect(await post(owed)).toBe(true);
-    expect(present).toHaveBeenCalledWith('src-garmin-7001', 'Ride', 'A PR');
+    expect(present).toHaveBeenCalledWith('src-garmin-7001', 'Ride', 'A PR', undefined);
 
     expect(await post(owed)).toBe(false);
     expect(present).toHaveBeenCalledTimes(1);
@@ -72,7 +75,8 @@ describe('the pulled ride notification poster', () => {
     expect(present).toHaveBeenLastCalledWith(
       'src-garmin-7001',
       'Ride',
-      'New section found: Quarry Lane'
+      'New section found: Quarry Lane',
+      undefined
     );
     expect(await post(owed)).toBe(false);
     expect(present).toHaveBeenCalledTimes(2);
@@ -92,7 +96,7 @@ describe('the pulled ride notification poster', () => {
     for (const body of ['Morning Ride', '']) {
       const { post, present } = setup({ title: 'Ride recorded', body });
       expect(await post(owed)).toBe(true);
-      expect(present).toHaveBeenCalledWith('src-garmin-7001', 'Ride recorded', body);
+      expect(present).toHaveBeenCalledWith('src-garmin-7001', 'Ride recorded', body, undefined);
     }
   });
 

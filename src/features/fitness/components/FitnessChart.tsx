@@ -103,8 +103,9 @@ const xOf = (d: ChartDataPoint) => d.x;
 const MARKER_INSET = TRIANGLE_SIZE / 2 + chartStroke.ring;
 /** Steps the load axis is cut into, so the gutter carries three or four round values. */
 const Y_INTERVALS = 3;
-/** The least fitness or fatigue range an axis draws, so a steady month does not fill the plot. */
+/** The least load range the axis draws, so a steady month does not fill the plot. */
 const MIN_SPAN = 10;
+/** One axis for both lines: where fatigue crosses fitness is the point of the chart. */
 const fitLoad = (values: number[]) =>
   fittedAxis(values, { baseline: 'free', minSpan: MIN_SPAN, intervals: Y_INTERVALS, floor: 0 });
 
@@ -137,7 +138,6 @@ export const FitnessChart = React.memo(function FitnessChart({
   const largeText = useLargeText();
   const chartColors = useChartColors();
   const plotBox = plotBoxHeight(plotHeight, CHART_PADDING);
-  const laneBox = plotBoxHeight(chartHeight.glance, CHART_PADDING);
   const [tooltipData, setTooltipData] = useState<ChartDataPoint | null>(null);
   const [visibleLines, setVisibleLines] = useState({
     fitness: true,
@@ -148,9 +148,9 @@ export const FitnessChart = React.memo(function FitnessChart({
   }, []);
 
   // Process data for the chart
-  const { chartData, yScale, fatigueScale } = useMemo(() => {
+  const { chartData, yScale } = useMemo(() => {
     if (!data || data.length === 0) {
-      return { chartData: [], yScale: fitLoad([]), fatigueScale: fitLoad([]) };
+      return { chartData: [], yScale: fitLoad([]) };
     }
 
     const points: ChartDataPoint[] = [];
@@ -158,14 +158,13 @@ export const FitnessChart = React.memo(function FitnessChart({
     // Sort by date
     const sorted = calendarDays(data);
     const loads = carriedLoads(sorted);
+    if (loads.length === 0) return { chartData: [], yScale: fitLoad([]) };
 
-    const fitnessValues: number[] = [];
-    const fatigueValues: number[] = [];
+    const lines: number[] = [];
 
     sorted.forEach((day, idx) => {
       const { ctl: fitness, atl: fatigue } = loads[idx] ?? { ctl: 0, atl: 0 };
-      fitnessValues.push(fitness);
-      fatigueValues.push(fatigue);
+      lines.push(fitness, fatigue);
 
       points.push({
         x: idx,
@@ -182,8 +181,7 @@ export const FitnessChart = React.memo(function FitnessChart({
 
     return {
       chartData: points,
-      yScale: fitLoad(fitnessValues),
-      fatigueScale: fitLoad(fatigueValues),
+      yScale: fitLoad(lines),
     };
   }, [data]);
 
@@ -298,8 +296,6 @@ export const FitnessChart = React.memo(function FitnessChart({
   const rampRate = displayData?.rampRate ?? null;
   const yDomain: [number, number] = [yScale.low, yScale.high];
   const yTicks = yScale.ticks.map((value) => ({ value, label: String(value) }));
-  const fatigueDomain: [number, number] = [fatigueScale.low, fatigueScale.high];
-  const fatigueTicks = fatigueScale.ticks.map((value) => ({ value, label: String(value) }));
   const markerChanges = tooltipData ? eftpChangesOn(markers, tooltipData.date) : [];
   const markerIndices = markerIndicesOf(chartData, markers);
   // The day the scrub, a step or the sibling chart pinned, which each line marks with a dot.
@@ -429,6 +425,9 @@ export const FitnessChart = React.memo(function FitnessChart({
                           {visibleLines.fitness ? (
                             <CurveLine points={points.fitness} color={chartColors.fitness} />
                           ) : null}
+                          {visibleLines.fatigue ? (
+                            <CurveLine points={points.fatigue} color={chartColors.fatigue} />
+                          ) : null}
                           {markerIndices.map((idx) => {
                             const day = chartData[idx];
                             const at = points.fitness[idx];
@@ -444,6 +443,9 @@ export const FitnessChart = React.memo(function FitnessChart({
                           {visibleLines.fitness ? (
                             <ScrubDot at={points.fitness[scrubIndex]} color={chartColors.fitness} />
                           ) : null}
+                          {visibleLines.fatigue ? (
+                            <ScrubDot at={points.fatigue[scrubIndex]} color={chartColors.fatigue} />
+                          ) : null}
                         </>
                       );
                     }}
@@ -456,37 +458,6 @@ export const FitnessChart = React.memo(function FitnessChart({
                   />
                 </View>
               </View>
-              {visibleLines.fatigue ? (
-                <View
-                  style={[styles.plotRow, { height: laneBox }]}
-                  testID="fitness-chart-fatigue-row"
-                >
-                  <View style={chartStyles.chartWrapper}>
-                    <ChartCanvas
-                      data={chartData}
-                      x={xOf}
-                      series={SERIES}
-                      yDomain={fatigueDomain}
-                      padding={CHART_PADDING}
-                      gridValues={fatigueScale.ticks}
-                    >
-                      {({ points }) => (
-                        <>
-                          <CurveLine points={points.fatigue} color={chartColors.fatigue} />
-                          <ScrubDot at={points.fatigue[scrubIndex]} color={chartColors.fatigue} />
-                        </>
-                      )}
-                    </ChartCanvas>
-                    <YAxisLabels
-                      ticks={fatigueTicks}
-                      domain={fatigueDomain}
-                      padding={CHART_PADDING}
-                      testID="fitness-chart-fatigue-y-axis"
-                    />
-                  </View>
-                </View>
-              ) : null}
-
               {/* Animated crosshair - runs at native 120Hz using synced point coordinates */}
               <ChartCrosshair style={crosshairStyle} topOffset={8} />
             </View>

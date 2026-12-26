@@ -364,12 +364,16 @@ fn every_release_upgrades_to_the_fresh_schema() {
 }
 
 /// Scenario: a library from each shipped release, from before the athlete
-/// could keep a week plan, is upgraded and a line is written to it.
-/// Expected behaviour: the list starts empty and keeps the line, on a day and
-/// in its week, while every other row stands as the row check above holds it.
+/// could keep a week plan, is upgraded, and a line and a race over a weekend
+/// are written to it.
+/// Expected behaviour: the list starts empty and keeps both, each on its days
+/// and in its week, the race with its priority, while every other row stands
+/// as the row check above holds it.
 #[test]
-fn every_upgraded_release_starts_with_an_empty_week_plan_that_keeps_a_line() {
-    use veloqrs::persistence::week_plan::{WeekPlanCommand, WeekPlanDraft, apply, list_week};
+fn every_upgraded_release_starts_with_an_empty_week_plan_that_keeps_a_line_and_a_race() {
+    use veloqrs::persistence::week_plan::{
+        WeekPlanCommand, WeekPlanDraft, WeekPlanKind, WeekPlanPriority, apply, list_week,
+    };
     for upgraded in upgraded_releases() {
         let dir = TempDir::new().expect("tempdir");
         let path = upgraded.copy_after_into(dir.path());
@@ -384,14 +388,51 @@ fn every_upgraded_release_starts_with_an_empty_week_plan_that_keeps_a_line() {
             day: Some("2026-01-08".into()),
             sport: "Ride".into(),
             text: "Hill repeats".into(),
-            saved_workout_id: None,
-            copied_from_activity_id: None,
-            follow: None,
+            ..WeekPlanDraft::default()
         };
         apply(&conn, WeekPlanCommand::Add { draft }, 1).expect("add a line");
+        let race = WeekPlanDraft {
+            week: "2026-01-05".into(),
+            day: Some("2026-01-10".into()),
+            sport: "Run".into(),
+            text: "Harbour half".into(),
+            kind: Some(WeekPlanKind::Race),
+            end_day: Some("2026-01-11".into()),
+            priority: Some(WeekPlanPriority::B),
+            ..WeekPlanDraft::default()
+        };
+        apply(&conn, WeekPlanCommand::Add { draft: race }, 2).expect("add a race");
         let lines = list_week(&conn, "2026-01-05").expect("list the week");
-        assert_eq!(lines.len(), 1, "the upgraded {} library", upgraded.name);
-        assert_eq!(lines[0].day.as_deref(), Some("2026-01-08"));
+        let held: Vec<_> = lines
+            .iter()
+            .map(|line| {
+                (
+                    line.kind,
+                    line.day.as_deref(),
+                    line.end_day.as_deref(),
+                    line.priority,
+                )
+            })
+            .collect();
+        assert_eq!(
+            held,
+            [
+                (
+                    WeekPlanKind::Session,
+                    Some("2026-01-08"),
+                    Some("2026-01-08"),
+                    None
+                ),
+                (
+                    WeekPlanKind::Race,
+                    Some("2026-01-10"),
+                    Some("2026-01-11"),
+                    Some(WeekPlanPriority::B)
+                ),
+            ],
+            "the upgraded {} library",
+            upgraded.name
+        );
     }
 }
 
@@ -559,4 +600,302 @@ fn every_table_of_a_captured_release_holds_two_rows_unless_the_ledger_names_it_a
         "an upgrade that drops these tables' rows would pass:\n{}",
         thin.join("\n")
     );
+}
+
+/// The received events an upgraded library holds: id, body, first day, name,
+/// reader version and account, by id.
+type HeldEvent = (
+    String,
+    String,
+    Option<String>,
+    Option<String>,
+    i64,
+    Option<String>,
+);
+
+fn held_events(conn: &Connection) -> Vec<HeldEvent> {
+    conn.prepare(
+        "SELECT event_id, raw, first_day, name, reader_version, account_ref
+         FROM calendar_event_bodies ORDER BY event_id",
+    )
+    .expect("events")
+    .query_map([], |row| {
+        Ok((
+            row.get(0)?,
+            row.get(1)?,
+            row.get(2)?,
+            row.get(3)?,
+            row.get(4)?,
+            row.get(5)?,
+        ))
+    })
+    .expect("events")
+    .collect::<Result<_, _>>()
+    .expect("events")
+}
+
+fn intervals_account(conn: &Connection) -> Option<String> {
+    conn.query_row(
+        "SELECT account_ref FROM library_sources WHERE kind = 'intervals'",
+        [],
+        |row| row.get(0),
+    )
+    .unwrap_or(None)
+}
+
+/// Scenario: each shipped release's library is upgraded. The 0.4.x libraries
+/// hold two received events, a dated workout and an empty body.
+/// Expected behaviour: from 0.3.x the table is empty. From 0.4.x both events
+/// stay with their bodies as they were, the workout's day and name are read
+/// into their columns under the account the source names, and the empty body
+/// keeps empty columns, marked read so no pass reads it again.
+#[test]
+fn every_upgraded_release_keeps_its_received_events_and_fills_the_readable_one() {
+    for upgraded in upgraded_releases() {
+        let conn = open_read_only(&upgraded.after);
+        let events = held_events(&conn);
+        if upgraded.user_version == 12 {
+            assert!(events.is_empty(), "{}: {events:?}", upgraded.name);
+            continue;
+        }
+        let before: Vec<(String, String)> = open_read_only(&upgraded.before)
+            .prepare("SELECT event_id, raw FROM calendar_event_bodies ORDER BY event_id")
+            .expect("events")
+            .query_map([], |row| Ok((row.get(0)?, row.get(1)?)))
+            .expect("events")
+            .collect::<Result<_, _>>()
+            .expect("events");
+        let after: Vec<(String, String)> = events
+            .iter()
+            .map(|event| (event.0.clone(), event.1.clone()))
+            .collect();
+        assert_eq!(after, before, "{}", upgraded.name);
+        let account = intervals_account(&conn);
+        assert_eq!(
+            events,
+            [
+                (
+                    before[0].0.clone(),
+                    before[0].1.clone(),
+                    Some("2025-10-27".to_string()),
+                    Some("Hill repeats".to_string()),
+                    1,
+                    account.clone(),
+                ),
+                (
+                    "lib-event-2".to_string(),
+                    "{}".to_string(),
+                    None,
+                    None,
+                    1,
+                    account,
+                ),
+            ],
+            "{}",
+            upgraded.name
+        );
+    }
+}
+
+/// Scenario: a 0.5.0 development library, from before the received events had typed columns,
+/// holds a week plan line, an intervals.icu source, and three received events:
+/// a workout, an empty body and one that is not JSON. The source is connected
+/// with an account, removed with it, or connected with none.
+/// Expected behaviour: the upgrade keeps the line and every event as they
+/// were, fills the workout's columns under the account the source names, even
+/// a removed one, and keeps the two unreadable events with empty columns. No
+/// event departs, so the account offers them as it did before.
+#[test]
+fn a_development_library_keeps_its_plan_lines_and_events_and_fills_the_events() {
+    let present = "INSERT INTO library_sources (kind, scheme, account_ref, enabled, added_at)
+         VALUES ('intervals', 'oauth', 'i40001', 1, 1);";
+    let removed = "INSERT INTO library_sources
+             (kind, scheme, account_ref, enabled, added_at, removed_at)
+         VALUES ('intervals', 'oauth', 'i40001', 0, 1, 1798329600);";
+    let unnamed = "INSERT INTO library_sources (kind, scheme, account_ref, enabled, added_at)
+         VALUES ('intervals', 'oauth', NULL, 1, 1);";
+    for (state, source, account) in [
+        ("present", present, Some("i40001".to_string())),
+        ("removed", removed, Some("i40001".to_string())),
+        ("without an account", unnamed, None),
+    ] {
+        let dir = TempDir::new().expect("tempdir");
+        let path = dir.path().join("routes.db");
+        let short_of = super::migration_support::version_before(include_str!(
+            "../../src/migrations/m20261225_032656_calendar_event_columns.sql"
+        ));
+        {
+            let conn = super::migration_support::seed_at_version(&path, short_of);
+            conn.execute_batch(source).expect("seed the source");
+            conn.execute_batch(
+                r#"
+                INSERT INTO week_plan_lines
+                    (id, week_start, day, sport, text, position, created_at, updated_at)
+                    VALUES ('line-1', '2026-12-21', '2026-12-23', 'Run', 'Easy by the river', 0, 5, 5);
+                INSERT INTO calendar_event_bodies (event_id, date, raw, updated_at) VALUES
+                    ('8001', 1798416000,
+                     '{"id":8001,"category":"WORKOUT","type":"Ride","name":"Threshold 4x8","start_date_local":"2026-12-28T18:00:00","moving_time":4200}',
+                     7),
+                    ('8002', 0, '{}', NULL),
+                    ('8003', 1798502400, 'not json', 8);
+                "#,
+            )
+            .expect("seed the development library");
+        }
+        let lines_before: Vec<(String, String, Option<String>, String, String)> = {
+            let conn = Connection::open(&path).expect("open");
+            lines_of(&conn)
+        };
+
+        drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
+
+        let conn = Connection::open(&path).expect("reopen");
+        assert_eq!(lines_of(&conn), lines_before, "{state}");
+        let threshold = r#"{"id":8001,"category":"WORKOUT","type":"Ride","name":"Threshold 4x8","start_date_local":"2026-12-28T18:00:00","moving_time":4200}"#;
+        assert_eq!(
+            held_events(&conn),
+            [
+                (
+                    "8001".to_string(),
+                    threshold.to_string(),
+                    Some("2026-12-28".to_string()),
+                    Some("Threshold 4x8".to_string()),
+                    1,
+                    account.clone(),
+                ),
+                (
+                    "8002".to_string(),
+                    "{}".to_string(),
+                    None,
+                    None,
+                    1,
+                    account.clone()
+                ),
+                (
+                    "8003".to_string(),
+                    "not json".to_string(),
+                    None,
+                    None,
+                    1,
+                    account
+                ),
+            ],
+            "{state}"
+        );
+        let departed: i64 = conn
+            .query_row(
+                "SELECT count(*) FROM calendar_event_bodies WHERE departed_at IS NOT NULL",
+                [],
+                |row| row.get(0),
+            )
+            .expect("departed");
+        assert_eq!(departed, 0, "{state}");
+    }
+}
+
+fn lines_of(conn: &Connection) -> Vec<(String, String, Option<String>, String, String)> {
+    conn.prepare("SELECT id, week_start, day, sport, text FROM week_plan_lines ORDER BY id")
+        .expect("lines")
+        .query_map([], |row| {
+            Ok((
+                row.get(0)?,
+                row.get(1)?,
+                row.get(2)?,
+                row.get(3)?,
+                row.get(4)?,
+            ))
+        })
+        .expect("lines")
+        .collect::<Result<_, _>>()
+        .expect("lines")
+}
+
+/// Scenario: a 0.5.0 development library from before a plan line had a kind
+/// holds a line on a day, one on no day, one the athlete accepted the steps
+/// of, one an activity was recorded from and one naming a saved workout.
+/// Expected behaviour: the upgrade keeps every line and every value it held,
+/// and each reads as a session: a dated one on its own day alone, with no
+/// note, figure or priority.
+#[test]
+fn a_development_library_keeps_every_plan_line_as_a_session() {
+    use veloqrs::persistence::week_plan::{WeekPlanKind, list_week};
+    let dir = TempDir::new().expect("tempdir");
+    let path = dir.path().join("routes.db");
+    let short_of = super::migration_support::version_before(include_str!(
+        "../../src/migrations/m20261225_161036_week_plan_entry_kinds.sql"
+    ));
+    {
+        let conn = super::migration_support::seed_at_version(&path, short_of);
+        conn.execute_batch(
+            r#"
+            INSERT INTO week_plan_lines
+                (id, week_start, day, sport, text, saved_workout_id, copied_from_activity_id,
+                 recorded_activity_id, position, created_at, updated_at, follow)
+            VALUES
+                ('line-day', '2026-12-21', '2026-12-22', 'Run', 'Easy by the river',
+                 NULL, NULL, NULL, 0, 5, 5, 0),
+                ('line-any', '2026-12-21', NULL, 'Ride', 'Coffee ride',
+                 NULL, NULL, NULL, 1, 6, 6, 0),
+                ('line-followed', '2026-12-21', '2026-12-23', 'Run', '4x8min hard, 2min easy',
+                 NULL, NULL, NULL, 2, 7, 7, 1),
+                ('line-recorded', '2026-12-21', '2026-12-24', 'Ride', 'Hill repeats',
+                 NULL, 'i500', 'i501', 3, 8, 9, 0),
+                ('line-saved', '2026-12-21', '2026-12-25', 'WeightTraining', '',
+                 'saved-upper-b', NULL, NULL, 4, 10, 10, 0);
+            "#,
+        )
+        .expect("seed the development library");
+    }
+    let held_columns = "id, week_start, day, sport, text, saved_workout_id, \
+        copied_from_activity_id, recorded_activity_id, position, created_at, updated_at, follow";
+    let before = {
+        let conn = Connection::open(&path).expect("open");
+        super::migration_support::rows_of(
+            &conn,
+            "week_plan_lines",
+            &held_columns
+                .split(", ")
+                .map(str::to_owned)
+                .collect::<Vec<_>>(),
+        )
+    };
+    assert_eq!(before.len(), 5);
+
+    drop(PersistentEngine::new(path.to_str().unwrap()).expect("upgrade"));
+
+    let conn = Connection::open(&path).expect("reopen");
+    assert_eq!(
+        super::migration_support::rows_of(
+            &conn,
+            "week_plan_lines",
+            &held_columns
+                .split(", ")
+                .map(str::to_owned)
+                .collect::<Vec<_>>(),
+        ),
+        before
+    );
+    let lines = list_week(&conn, "2026-12-21").expect("list the week");
+    assert_eq!(lines.len(), 5);
+    for line in &lines {
+        assert_eq!(line.kind, WeekPlanKind::Session, "{}", line.id);
+        assert_eq!(line.end_day, line.day, "{}", line.id);
+        assert_eq!(
+            (
+                line.note.as_str(),
+                line.planned_seconds,
+                line.planned_metres,
+                line.priority,
+                line.only_in_veloq,
+            ),
+            ("", None, None, None, false),
+            "{}",
+            line.id
+        );
+    }
+    let followed = lines
+        .iter()
+        .find(|line| line.id == "line-followed")
+        .unwrap();
+    assert!(followed.follow, "the accepted steps stay accepted");
 }

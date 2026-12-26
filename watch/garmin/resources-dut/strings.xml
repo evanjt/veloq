@@ -1,6 +1,6 @@
 <resources>
     <strings>
-        <string id="AppName">Veloq lift</string>
+        <string id="AppName">Veloq</string>
         <string id="Rest">Rust</string>
         <string id="SetOf">Set $1$ van $2$</string>
         <string id="LastTime">Vorige keer $1$</string>
@@ -18,6 +18,8 @@
         <string id="Version">Versie</string>
         <string id="Waiting">Nog geen training</string>
         <string id="WaitingHint">Start er een in Veloq</string>
+        <string id="UpdateField">Werk het Veloq-scherm bij</string>
+        <string id="UpdateFieldHint">Werk het bij via de Connect IQ-store</string>
         <string id="Starting">Training wordt gestart</string>
         <string id="NoAnswer">Veloq reageerde niet</string>
         <string id="NoAnswerHint">Open het krachtscherm op de telefoon</string>
@@ -26,6 +28,17 @@
         <string id="AvgHr">Gem. HS</string>
         <string id="Now">Nu</string>
         <string id="Done">Klaar</string>
+        <string id="SectionsReadyOne">$1$ sectie klaar</string>
+        <string id="SectionsReadyMany">$1$ secties klaar</string>
+        <string id="CameOn">Ontvangen $1$</string>
+        <string id="CameToday">Vandaag ontvangen</string>
+        <string id="LastRun">Laatst $1$</string>
+        <string id="WaitingGps">Wachten op GPS</string>
+        <string id="NoSectionsYet">Nog geen secties</string>
+        <string id="FirstTime">Eerste keer</string>
+        <string id="GapSeconds">$1$ s</string>
+        <string id="SectionsOnly">Secties zijn voor hardlopen</string>
+        <string id="SectionsOff">Secties staan uit</string>
         <string id="NoLift">Geen training bezig</string>
         <string id="StartEmpty">Leeg</string>
         <string id="ExercisesOne">$1$ oefening</string>
@@ -36,7 +49,7 @@
         <string id="TimesMany">$1$ keer</string>
         <string id="PhoneAway">Telefoon buiten bereik</string>
         <string id="PhoneAwayHint">Houd hem dichtbij, Bluetooth aan</string>
-        <string id="OpenVeloq">Open Veloq op de telefoon</string>
+        <string id="OpenVeloq">Open Veloq</string>
         <string id="PressStart">Druk op START</string>
         <string id="Paused">Gepauzeerd</string>
         <string id="LapEnds">LAP beëindigt de set</string>

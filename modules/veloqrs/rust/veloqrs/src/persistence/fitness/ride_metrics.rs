@@ -15,6 +15,7 @@ use std::sync::atomic::AtomicBool;
 
 use super::sport_settings::{POWER_ZONE_OPEN_TOP_PERCENT, SportSettings, thresholds_for};
 use super::zone_settings::{ZoneKind, usable_bounds, zone_bounds};
+use crate::persistence::activity_figures::{Library, Published, Tally, work_off};
 use crate::persistence::ride_parts::{self, Part};
 use crate::persistence::start::FfiStartOutcome;
 use crate::persistence::{Origin, PersistentEngine, with_persistent_engine_for};
@@ -369,7 +370,7 @@ fn origin_sql(key: &str, part: Part, relation: &str) -> String {
 /// and whose figures and zones nobody has marked, which zones or an FTP set
 /// since may now bin. A recording waiting for its upload is owed too, so it
 /// has zone times until the server's replace them.
-fn owed_from_where() -> String {
+pub(crate) fn owed_from_where() -> String {
     format!(
         "FROM activity_metrics m
      WHERE NOT {}
@@ -421,23 +422,18 @@ fn run_pass(install: u64) -> usize {
         Some(Ok(_)) | None => {}
         Some(Err(error)) => log::warn!("[Metrics] earlier figures not cleared: {error}"),
     }
-    let mut attempted = HashSet::new();
-    loop {
-        match with_persistent_engine_for(install, |engine| {
-            engine.backfill_zone_times_page_counted(&mut attempted, PAGE)
-        }) {
-            Some(Ok((0, _))) | None => {
-                settle_day(install);
-                return changed;
-            }
-            Some(Ok((_, done))) => changed += done,
-            Some(Err(error)) => {
-                log::warn!("[Metrics] zone times backfill stopped: {error}");
-                return changed;
-            }
-        }
-        std::thread::yield_now();
+    let tally = run_pass_in(&mut Published(install));
+    if tally.error.is_none() {
+        settle_day(install);
     }
+    changed + tally.changed as usize
+}
+
+/// Work the owed rows off in pages and record the run.
+pub(crate) fn run_pass_in(library: &mut impl Library) -> Tally {
+    work_off(library, "zone times", |engine, attempted| {
+        engine.backfill_zone_times_page_counted(attempted, PAGE)
+    })
 }
 
 /// Roll the library's curves over to today when a day has passed since they
@@ -479,8 +475,10 @@ pub fn start_backfill() -> FfiStartOutcome {
         return FfiStartOutcome::Busy;
     };
     let install = crate::persistence::engine_install();
+    let part = crate::persistence::activity_figures::Part::begin();
     crate::threads::spawn_named("veloq-ridescore", move || {
         let _slot = slot;
+        part.set_out();
         if run_pass(install) > 0 {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }

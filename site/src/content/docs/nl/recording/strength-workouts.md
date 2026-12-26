@@ -3,7 +3,7 @@ title: Krachttrainingen
 description: Een krachtsessie set voor set opnemen, rusten tussen sets, je stangen en schijven instellen en trainingen erin en eruit krijgen.
 sidebar:
   order: 5
-translatedFrom: 518eb24e0dac4b3cc2e786155fdcbd90742a672e
+translatedFrom: 099bd9ace69dfd4ab3f051a6d2d3a36eae8e8f76
 claims:
   - says: Weight Training opens the strength recorder, which starts empty, from a plan, from a previous session or from a saved workout.
     proof: src/features/recording/components/StrengthStart.tsx
@@ -25,10 +25,16 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
   - says: On Android a Garmin watch running Veloq's data field follows the live workout, its presses move the workout on the phone, and the last one can be undone.
     proof: src/features/recording/lib/strengthWatch.ts
-  - says: A workout is finished with a name, a rating and an option to save it as a workout, and one line per exercise can be written into the activity's description.
+  - says: A stopped workout left on its review is saved when the watch starts the next one, and one with no set ticked is put aside instead.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs#start_live_strength_session_with
+  - says: A stopped workout saves itself a while after its stop, or once the watch's copy is stored, and one left running is stopped at the last thing done and saved later, never while its review is on screen.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/recording.rs#settle_due_lift
+  - says: A workout is finished with a name, and one line per exercise can be written into the activity's description.
     proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
-  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with, and offers to unpair a pair.
+  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with.
     proof: src/features/activity/components/LiftPairingControl.tsx#LiftPairingControl
+  - says: A paired lift's Where it is list says its sources are linked as one activity and unpairs it, or says why it cannot be unpaired.
+    proof: src/features/activity/components/ActivityPlaces.tsx#ActivityPlacesList
   - says: Pairing puts the phone's session, sets and sources onto the watch's recording, keeps the phone's file beside the watch's, and the phone's own row goes.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#pair_lift
   - says: The watch's sets are set aside when the phone's sets replace them, so parting gives them back.
@@ -78,13 +84,15 @@ Als je een set beëindigt, toont zijn blad het aantal dat je deed en telt het af
 
 {{gallery strength-focus rest}}
 
-Op Android volgt een Garmin-horloge met het gegevensveld van Veloq de training met je mee. Het krijgt het plan als de training start en na elke wijziging die je op de telefoon maakt, en een druk op ronde op het horloge vinkt ook hier de set af. Een klein horlogeteken in de kop zegt of het horloge verbonden is, nog op het plan wacht of niet meer antwoordt. **{{label strength.watch.undo}}** neemt de laatste druk van het horloge terug en zet het horloge mee terug. Zonder horloge verandert er niets.
+Op Android volgt een Garmin-horloge met het gegevensveld van Veloq de training met je mee. Het krijgt het plan als de training start en na elke wijziging die je op de telefoon maakt, en een druk op ronde op het horloge vinkt ook hier de set af. Een klein horlogeteken in de kop zegt of het horloge verbonden is, nog op het plan wacht of niet meer antwoordt. **{{label strength.watch.undo}}** neemt de laatste druk van het horloge terug en zet het horloge mee terug. Zonder horloge verandert er niets. Een set die het horloge te laat stuurt, telt toch: hij komt in de training, ook nadat je die op de telefoon hebt gestopt of afgerond, en een training die je hier weggooit, blijft {{fact recording.watchKeepDays}} dagen onzichtbaar bewaard voor het geval het horloge nog sets stuurt.
+
+De volgende training al op het horloge gestart terwijl de vorige nog op het afrondscherm stond? Geen probleem. Veloq slaat de gestopte training op onder de gewone naam, met elke afgevinkte set, en de nieuwe loopt door. Een gestopte training zonder afgevinkte set wordt apart gezet in plaats van opgeslagen.
 
 Om het horloge te blijven horen met de telefoon op slot heeft Android apparaten in de buurt nodig voor Veloq. Zeg je nee, dan volgt het horloge nog steeds zolang Veloq op het scherm staat.
 
 Rust staat uit tot je hem aanzet. Kies een standaard onder **{{label recording.settings}}**, of stel hem in voor één oefening. Als een rust eindigt krijg je een melding met de volgende set, op Android en iPhone, zodat je het scherm kunt verlaten. Op Android kan een melding te laat komen, omdat Veloq niet om exacte alarmen vraagt.
 
-Vergeet je af te ronden, dan vraagt Veloq na {{fact recording.forgottenHours}} uur zonder iets afgevinkt of hij de training moet beëindigen vanaf het moment waarop je voor het laatst iets deed. Elke wijziging wordt bewaard terwijl je hem maakt, dus de app sluiten verliest niets.
+Vergeten op te slaan? Veloq regelt het. Een gestopte training slaat zichzelf {{fact recording.forgottenHours}} uur later op, of zodra de eigen kopie van je horloge binnen is. Een training die doorloopt zonder dat er {{fact recording.forgottenHours}} uur iets is afgevinkt, wordt gestopt bij het laatste wat je deed en slaat zichzelf {{fact recording.assumedSaveHours}} uur daarna op. Zolang het overzicht op het scherm staat, slaat niets zichzelf op, een naam die je daar typte is de naam die hij krijgt, en is de app dicht, dan gebeurt het allemaal bij de volgende keer openen. Elke wijziging wordt bewaard terwijl je hem maakt, dus de app sluiten verliest niets.
 
 ## Stangen en schijven
 
@@ -100,7 +108,7 @@ Een lift kan op deze telefoon en op een horloge tegelijk worden opgenomen. De op
 
 Als de twee minstens de helft van de kortste tegelijk liepen, maakt Veloq er één training van, zoals [welk cijfer wint](../../sources/advanced/which-figure-wins/) beschrijft. Zo niet, koppel ze dan zelf. Open de lift op deze telefoon, kies **{{label strength.pairWithWatch}}** en kies de opname van die dag. De sets van de telefoon vervangen dan de sets van het horloge op die ene training, en het bestand van de telefoon wordt naast dat van het horloge bewaard.
 
-**{{label strength.unpair}}** op dezelfde pagina geeft beide terug zoals ze waren: de lift van de telefoon wordt opnieuw opgeslagen uit zijn eigen bestand, en de sets van het horloge komen terug.
+**{{label strength.unpair}}**, in de lijst **{{label activity.places.title}}** van de krachttraining, geeft beide terug zoals ze waren: de lift van de telefoon wordt opnieuw opgeslagen uit zijn eigen bestand, en de sets van het horloge komen terug.
 
 Een met de hand gemaakt paar blijft gekoppeld door latere synchronisaties heen, en een scheiding blijft gescheiden. Veloq koppelt een gescheiden opname niet uit zichzelf opnieuw.
 
@@ -108,7 +116,7 @@ De lift van de telefoon wordt naar intervals.icu gestuurd zoals elke opname. Hee
 
 ## Afronden
 
-Afronden toont de duur, de sets, het totale volume en de gemiddelde hartslag als die er is. Geef de sessie een naam en een beoordeling, en kies **{{label strength.recorder.saveAsWorkout}}** als je er opnieuw vanuit wilt beginnen.
+Afronden toont de duur, de sets, het totale volume en de gemiddelde hartslag als die er is. Geef de sessie een naam.
 
 Warming-upsets blijven buiten het opgeslagen bestand en de samenvatting. Laat je **Krachttraining-overzicht** aan staan in de opname-instellingen, dan wordt één regel per oefening in de beschrijving van de activiteit op intervals.icu geschreven, daarna je eigen notities.
 

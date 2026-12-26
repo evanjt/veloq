@@ -134,6 +134,127 @@ fn test_census_still_removes_a_ride_only_intervals_holds() {
     assert_eq!(removed, vec!["i456".to_string()]);
 }
 
+fn insert_metrics(engine: &PersistentEngine, id: &str) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics
+                 (activity_id, name, date, distance, moving_time, elapsed_time, elevation_gain, sport_type)
+             VALUES (?1, 'Lunch loop', unixepoch('2025-01-01 07:30:00'), 21500.0, 3600, 3700, 0, 'Run')",
+            params![id],
+        )
+        .unwrap();
+}
+
+fn removal_rows(engine: &PersistentEngine, id: &str) -> Vec<serde_json::Value> {
+    crate::persistence::activities::pooled::changes_of(&engine.db, id)
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.change.event == "removed")
+        .map(|row| row.change.details.unwrap())
+        .collect()
+}
+
+/// Expected behaviour: a ride that left intervals.icu leaves one history row
+/// with its name, sport, start, distance and the reason, under the run's key.
+#[test]
+fn a_census_removal_leaves_a_history_row_with_what_the_ride_was() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    insert_synced_row(&engine, "i456");
+    insert_metrics(&engine, "i456");
+    let run = crate::persistence::job_runs::RunKey::mint();
+
+    let removed =
+        engine.reconcile_against_census_in_run(&["i_other".to_string()], "2025-01-02", Some(&run));
+
+    assert_eq!(removed, vec!["i456".to_string()]);
+    let rows = crate::persistence::activities::pooled::changes_of(&engine.db, "i456").unwrap();
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0].run_key.as_deref(), Some(run.as_str()));
+    let details = rows[0].change.details.clone().unwrap();
+    assert_eq!(details["cause"], "gone_at_intervals");
+    assert_eq!(details["name"], "Lunch loop");
+    assert_eq!(details["sport"], "Run");
+    assert_eq!(details["start"], "2025-01-01T07:30:00");
+    assert_eq!(details["distance"], 21500.0);
+}
+
+/// Expected behaviour: a removed id reads as removed with its cause, name and
+/// day, and one removed before the history row existed reads as removed with
+/// a day and no cause.
+#[test]
+fn a_removed_id_reads_as_removed_with_its_cause() {
+    use crate::FfiActivityRead::Removed;
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    insert_synced_row(&engine, "i456");
+    insert_metrics(&engine, "i456");
+    engine
+        .remove_activity_for(
+            "i456",
+            crate::persistence::activity::removal::RemovalCause::GoneAtIntervals,
+        )
+        .unwrap();
+
+    let read = crate::persistence::activities::pooled::activity_read(&engine.db, "i456").unwrap();
+    let Removed { gone } = read else {
+        panic!("expected removed, got {read:?}");
+    };
+    assert_eq!(gone.cause.as_deref(), Some("gone_at_intervals"));
+    assert_eq!(gone.name.as_deref(), Some("Lunch loop"));
+    assert_eq!(gone.sport_type.as_deref(), Some("Run"));
+    assert_eq!(gone.start_day.as_deref(), Some("2025-01-01"));
+    assert!(gone.at.is_some());
+
+    engine
+        .db
+        .execute(
+            "INSERT INTO removed_rides (activity_id, removed_at) VALUES ('old1', 1700000000)",
+            [],
+        )
+        .unwrap();
+    let read = crate::persistence::activities::pooled::activity_read(&engine.db, "old1").unwrap();
+    let Removed { gone } = read else {
+        panic!("expected removed, got {read:?}");
+    };
+    assert_eq!(
+        (gone.at, gone.cause, gone.name),
+        (Some(1_700_000_000.0), None, None)
+    );
+
+    let never = crate::persistence::activities::pooled::activity_read(&engine.db, "never").unwrap();
+    assert_eq!(never, crate::FfiActivityRead::NotHeld);
+}
+
+/// Expected behaviour: a deletion is told as a removal, and a ride that joined
+/// another copy, was covered by its legs or was replaced is not.
+#[test]
+fn only_a_removal_cause_writes_a_history_row() {
+    use crate::persistence::activity::removal::RemovalCause::*;
+    for (cause, told) in [
+        (GoneAtIntervals, Some("gone_at_intervals")),
+        (DeletedInHealthStore, Some("deleted_in_health_store")),
+        (RemovedInVeloq, Some("removed_in_veloq")),
+        (JoinedAnother, None),
+        (CoveredByLegs, None),
+        (ReplacedByChangedSession, None),
+    ] {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        insert_synced_row(&engine, "i1");
+        insert_metrics(&engine, "i1");
+
+        engine.remove_activity_for("i1", cause).unwrap();
+
+        let rows = removal_rows(&engine, "i1");
+        match told {
+            Some(token) => {
+                assert_eq!(rows.len(), 1, "{cause:?}");
+                assert_eq!(rows[0]["cause"], token);
+            }
+            None => assert!(rows.is_empty(), "{cause:?}: {rows:?}"),
+        }
+    }
+}
+
 /// A census that drops a ride announces its id, so the pictures and the saved
 /// camera drawn for it are dropped too. The ride the census still names is not
 /// announced.
@@ -279,4 +400,96 @@ fn marking_for_recomputation_makes_groups_and_sections_stale_once() {
     let epoch = engine.groups_dirty_epoch;
     engine.mark_for_recomputation();
     assert_eq!(engine.groups_dirty_epoch, epoch);
+}
+
+/// Scenario: an activity leaves intervals.icu but a phone recording also holds it.
+///
+/// Expected behaviour: the census names it neither removed nor kept, so a
+/// sync run does not count it as retired.
+#[test]
+fn a_ride_another_source_holds_is_neither_removed_nor_kept() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    connect_intervals(&engine, "a1");
+    engine
+        .store_activity_detail_body("local-ab12", 1_735_689_600, r#"{"id":"local-ab12"}"#)
+        .unwrap();
+    assert!(engine.record_upload("local-ab12", "i900").unwrap());
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "local-ab12",
+        crate::persistence::SourceKind::Phone,
+        "",
+        "ab12",
+        1,
+    )
+    .unwrap();
+
+    let outcome = engine.reconcile_census_for_run(&["i_other".to_string()], "2025-01-02", None);
+
+    assert_eq!(
+        outcome,
+        crate::persistence::activity::CensusOutcome::default()
+    );
+}
+
+fn left_source_rows(engine: &PersistentEngine, id: &str) -> Vec<serde_json::Value> {
+    crate::persistence::activities::pooled::changes_of(&engine.db, id)
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.change.event == "left_source")
+        .map(|row| row.change.details.unwrap())
+        .collect()
+}
+
+/// Scenario: a ride a file also holds is left out of the census twice.
+///
+/// Expected behaviour: intervals.icu's claim leaves once, so one dated row
+/// gives the reason, and the second census adds none.
+#[test]
+fn a_ride_kept_for_its_file_leaves_one_departure_row_with_the_reason() {
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    insert_synced_row(&engine, "i789");
+    crate::persistence::ride_sources::record(
+        &engine.db,
+        "i789",
+        crate::persistence::SourceKind::Files,
+        "",
+        "f1",
+        1,
+    )
+    .unwrap();
+
+    for _ in 0..2 {
+        let removed = engine.reconcile_against_census(&["i_other".to_string()], "2025-01-02");
+        assert!(removed.is_empty(), "{removed:?}");
+    }
+
+    let rows = left_source_rows(&engine, "i789");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["cause"], "held_by_another_source");
+}
+
+/// Expected behaviour: a departure kept for a section writes its row when the
+/// marker is new, none when the same departure is found again, and a return
+/// writes one when the marker clears.
+#[test]
+fn a_departure_kept_for_a_section_is_written_once_and_its_return_once() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    insert_synced_row(&engine, "i790");
+
+    let mut engine = engine;
+    engine.stamp_kept_departure("i790").unwrap();
+    engine.stamp_kept_departure("i790").unwrap();
+    let rows = left_source_rows(&engine, "i790");
+    assert_eq!(rows.len(), 1, "{rows:?}");
+    assert_eq!(rows[0]["cause"], "section_drawn_from");
+
+    engine.forget_returned_departures(&[]);
+    engine.forget_returned_departures(&[]);
+    let back: Vec<_> = crate::persistence::activities::pooled::changes_of(&engine.db, "i790")
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.change.event == "returned")
+        .collect();
+    assert_eq!(back.len(), 1, "{back:?}");
 }

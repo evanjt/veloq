@@ -31,7 +31,6 @@ import { providerStateText, providerWarns } from '../lib/providerState';
 import { confirmRemoveSource, removalLines } from '../lib/sourceRemoval';
 import { askThenRequestHealth } from '../lib/autobackup/healthNotice';
 import { pullSources } from '@/shared/native/pullSources';
-import { watchModuleBuilt } from '@/shared/native/garminWatch';
 import { useIntervalsKeySwitch, useOAuthLogin } from '@/features/auth';
 import { parseScopes } from '@/features/auth/light';
 import { UseApiKeyButton } from '@/features/recording';
@@ -218,17 +217,6 @@ export function SourcesListView({
           testID={`source-row-${sourceKindKey(provider.kind)}`}
         />
       )),
-    ...(wanted({ kind: FfiSourceKind.Garmin }) && watchModuleBuilt()
-      ? [
-          <NavRow
-            key="garmin-watch"
-            icon="watch-variant"
-            title={t('garminWatch.title')}
-            onPress={() => navigateTo('/garmin-watch')}
-            testID="source-row-garmin-watch"
-          />,
-        ]
-      : []),
     ...(canAdd
       ? [
           <Row

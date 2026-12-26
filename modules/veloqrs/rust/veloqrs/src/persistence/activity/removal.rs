@@ -13,6 +13,114 @@ enum Removal {
     Track,
 }
 
+/// Why a ride's rows went. No default: a caller names it.
+///
+/// The first three are removals the athlete is told about, and write an
+/// `activity_history` row. The rest move the ride's rows to another copy or
+/// replace them, so the ride is still held and nothing was removed.
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum RemovalCause {
+    /// The census no longer carries it at intervals.icu.
+    GoneAtIntervals,
+    /// Deleted in the health store it came from.
+    DeletedInHealthStore,
+    /// The athlete removed it in Veloq.
+    RemovedInVeloq,
+    /// Joined another copy of the same ride.
+    JoinedAnother,
+    /// A race now held as its legs.
+    CoveredByLegs,
+    /// A changed health session replaced it.
+    ReplacedByChangedSession,
+}
+
+impl RemovalCause {
+    /// The token a history row carries, for a cause told as a removal.
+    fn told_as(self) -> Option<&'static str> {
+        match self {
+            Self::GoneAtIntervals => Some("gone_at_intervals"),
+            Self::DeletedInHealthStore => Some("deleted_in_health_store"),
+            Self::RemovedInVeloq => Some("removed_in_veloq"),
+            Self::JoinedAnother | Self::CoveredByLegs | Self::ReplacedByChangedSession => None,
+        }
+    }
+}
+
+impl RemovalCause {
+    /// Who a section's ledger names for a removal told as one: the athlete's
+    /// own, or the source's. A move to another copy is no removal.
+    fn section_actor(self) -> Option<super::super::sections::changes::Actor> {
+        use super::super::sections::changes::Actor;
+        match self {
+            Self::RemovedInVeloq => Some(Actor::Athlete),
+            Self::GoneAtIntervals | Self::DeletedInHealthStore => Some(Actor::Source),
+            Self::JoinedAnother | Self::CoveredByLegs | Self::ReplacedByChangedSession => None,
+        }
+    }
+}
+
+/// Write the history row of a removal, from what the rows hold before the
+/// delete. A figure not held is left out.
+fn write_removal_history(
+    conn: &rusqlite::Connection,
+    id: &str,
+    cause: RemovalCause,
+    run_key: Option<&crate::persistence::job_runs::RunKey>,
+) -> SqlResult<()> {
+    let Some(token) = cause.told_as() else {
+        return Ok(());
+    };
+    let held: Option<(Option<String>, Option<String>, Option<i64>, Option<f64>)> = conn
+        .query_row(
+            "SELECT name, sport_type, date, distance FROM activity_metrics WHERE activity_id = ?1",
+            [id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?, row.get(3)?)),
+        )
+        .optional()?;
+    let body_start = super::super::body_check::read(conn, id)
+        .ok()
+        .flatten()
+        .and_then(|raw| serde_json::from_str::<serde_json::Value>(&raw).ok())
+        .and_then(|body| {
+            body.get("start_date_local")
+                .and_then(|v| v.as_str())
+                .map(str::to_string)
+        });
+    let mut details = serde_json::Map::new();
+    details.insert("cause".into(), token.into());
+    if let Some((name, sport, date, distance)) = held {
+        if let Some(name) = name.filter(|n| !n.is_empty()) {
+            details.insert("name".into(), name.into());
+        }
+        if let Some(sport) = sport.filter(|s| !s.is_empty()) {
+            details.insert("sport".into(), sport.into());
+        }
+        let start = body_start.or_else(|| {
+            date.and_then(|d| chrono::DateTime::from_timestamp(d, 0))
+                .map(|t| t.format("%Y-%m-%dT%H:%M:%S").to_string())
+        });
+        if let Some(start) = start {
+            details.insert("start".into(), start.into());
+        }
+        if let Some(distance) = distance.filter(|d| d.is_finite()) {
+            details.insert("distance".into(), distance.into());
+        }
+    } else if let Some(start) = body_start {
+        details.insert("start".into(), start.into());
+    }
+    super::history::write_on(
+        conn,
+        run_key,
+        &super::history::Change {
+            activity_id: id.to_string(),
+            event: "removed".to_string(),
+            details: Some(serde_json::Value::Object(details)),
+            ..super::history::Change::default()
+        },
+    )?;
+    Ok(())
+}
+
 pub(super) struct RemovalMemory {
     identity: super::super::sections::SectionIdentity,
     sections: Vec<std::sync::Arc<FrequentSection>>,
@@ -194,7 +302,13 @@ pub(super) fn spawn_tile_sweep(tiles_path: String, ground: Vec<SweepGround>, rea
 }
 
 /// The kinds of attempt-store key whose first discriminant is an activity id.
-const ATTEMPT_KINDS: [&str; 4] = ["gps_track", "streams", "detail", "intervals"];
+const ATTEMPT_KINDS: [&str; 5] = [
+    "gps_track",
+    "streams",
+    "detail",
+    "intervals",
+    crate::net::import::rebuild::ATTEMPT_KIND,
+];
 
 /// The tables keyed on an activity id that carry no foreign key to it, so a
 /// removal has to clear them by hand. `overlap_cache` holds a pair, so it is
@@ -203,6 +317,7 @@ pub(super) const ACTIVITY_KEYED_TABLES: &[&str] = &[
     "ride_originals",
     "ride_original_extras",
     "original_absent",
+    "original_backfill",
     "garmin_original_absent",
     "recorded_climbs",
     "file_track_checks",
@@ -287,12 +402,16 @@ fn stamp_curve_removal(conn: &rusqlite::Connection, id: &str) -> SqlResult<()> {
 /// stamp so neither lands without the other.
 pub(super) fn stamp_kept_departure(conn: &rusqlite::Connection, id: &str) -> SqlResult<()> {
     stamp_curve_removal(conn, id)?;
-    conn.execute(
+    let fresh = conn.execute(
         "INSERT INTO settings (key, value, updated_at)
          VALUES (?1 || ?2, strftime('%s', 'now'), strftime('%s', 'now'))
          ON CONFLICT(key) DO NOTHING",
         params![super::super::settings_keys::CURVE_DEPARTED_PREFIX, id],
     )?;
+    // Only a new marker is a new departure: a daily census finds it again.
+    if fresh > 0 {
+        super::history::note_left_source(conn, id, "intervals", "section_drawn_from")?;
+    }
     Ok(())
 }
 
@@ -325,7 +444,9 @@ pub(super) fn drop_trackless_copy(
         return Ok(false);
     }
     super::super::ride_rows::move_record_rows(db, id, kept)?;
+    let source = super::history::holder_token(db, id).unwrap_or_else(|| "intervals".to_string());
     delete_activity_keyed_rows(db, id, KeepAthleteRows::No)?;
+    super::history::note_joined(db, kept, id, Some(&source))?;
     Ok(true)
 }
 
@@ -487,8 +608,13 @@ impl PersistentEngine {
         Ok(self.sections_referencing_activity(id))
     }
 
-    /// Remove an activity.
+    /// Remove an activity the athlete removed.
     pub fn remove_activity(&mut self, id: &str) -> SqlResult<()> {
+        self.remove_activity_for(id, RemovalCause::RemovedInVeloq)
+    }
+
+    /// Remove an activity for `cause`.
+    pub(crate) fn remove_activity_for(&mut self, id: &str, cause: RemovalCause) -> SqlResult<()> {
         // Capture bounds before removal for heatmap tile invalidation
         let removed_bounds = self.activity_metadata.get(id).map(|m| m.bounds);
 
@@ -497,7 +623,7 @@ impl PersistentEngine {
         // processed set were separate autocommits, so deleting an activity in
         // a dozen sections paid fifteen fsyncs under the engine lock. The tile
         // sweep stays outside it: that is filesystem work, not a row.
-        self.remove_activity_transaction(id)?;
+        self.remove_activity_transaction(id, cause)?;
 
         self.forget_activity_in_memory(id);
         self.rebuild_spatial_index();
@@ -519,12 +645,23 @@ impl PersistentEngine {
     ///
     /// The same transaction stamps the activity's sport for the curve sweep,
     /// so the curves the server drew with it are fetched again.
+    #[doc(hidden)]
     pub fn remove_departed_activity(&mut self, id: &str) -> SqlResult<Option<Bounds>> {
+        self.remove_departed_activity_in_run(id, None)
+    }
+
+    /// [`Self::remove_departed_activity`] for a run, whose key the history row
+    /// of the removal carries.
+    pub(crate) fn remove_departed_activity_in_run(
+        &mut self,
+        id: &str,
+        run_key: Option<&crate::persistence::job_runs::RunKey>,
+    ) -> SqlResult<Option<Bounds>> {
         let removed_bounds = self.activity_metadata.get(id).map(|m| m.bounds);
 
         crate::persistence::begin_write_txn(&self.db)?;
         let result = stamp_curve_removal(&self.db, id)
-            .and_then(|()| self.remove_activity_rows(id))
+            .and_then(|()| self.remove_activity_rows(id, RemovalCause::GoneAtIntervals, run_key))
             .and_then(|memory| self.commit_activity_removal(memory));
         if result.is_err() {
             crate::persistence::rollback_write_txn(&self.db);
@@ -544,7 +681,7 @@ impl PersistentEngine {
         // The lines cut from the track are stored while it can still give them.
         let result = self
             .orphan_geometry_cut_from(id)
-            .and_then(|_| self.remove_rows(id, Removal::Track))
+            .and_then(|_| self.remove_rows(id, Removal::Track, None, None))
             .and_then(|memory| self.commit_activity_removal(memory));
         if result.is_err() {
             crate::persistence::rollback_write_txn(&self.db);
@@ -578,7 +715,8 @@ impl PersistentEngine {
     /// A ride whose track moved owes its route a regrouping from the new line.
     fn owe_regroup_of_moved(&mut self, id: &str) {
         self.set_groups_dirty(true);
-        self.moved_tracks.insert(id.to_owned(), self.groups_dirty_epoch);
+        self.moved_tracks
+            .insert(id.to_owned(), self.groups_dirty_epoch);
     }
 
     /// Write a ride's track back over a stored row that failed its check,
@@ -741,10 +879,10 @@ impl PersistentEngine {
         tx.commit()
     }
 
-    fn remove_activity_transaction(&mut self, id: &str) -> SqlResult<()> {
+    fn remove_activity_transaction(&mut self, id: &str, cause: RemovalCause) -> SqlResult<()> {
         crate::persistence::begin_write_txn(&self.db)?;
         let result = self
-            .remove_activity_rows(id)
+            .remove_activity_rows(id, cause, None)
             .and_then(|memory| self.commit_activity_removal(memory));
         if result.is_err() {
             crate::persistence::rollback_write_txn(&self.db);
@@ -753,6 +891,9 @@ impl PersistentEngine {
     }
 
     pub(super) fn commit_activity_removal(&mut self, memory: RemovalMemory) -> SqlResult<()> {
+        // Judged inside the removal's transaction, so the removal stays one
+        // commit. A failed judgement leaves the mark owed for the next read.
+        super::super::climb_bests::settle_judgement(&self.db);
         super::super::commit_write_txn(&self.db)?;
         let announcement = crate::observer::Announcement::ActivitiesRemoved {
             ids: vec![memory.id.clone()],
@@ -810,7 +951,7 @@ impl PersistentEngine {
         self.section_cache.clear();
         self.time_streams.pop(&id.to_string());
         self.set_groups_dirty(true);
-        self.sections_dirty = true;
+        self.owe_detect(crate::persistence::sections::changes::ChangeBatch::Removal);
         self.invalidate_perf_cache();
     }
 
@@ -818,12 +959,23 @@ impl PersistentEngine {
     /// caller commits them together.
     ///
     /// Returns the next registry and section tiers for publication after commit.
-    pub(super) fn remove_activity_rows(&mut self, id: &str) -> SqlResult<RemovalMemory> {
-        self.remove_rows(id, Removal::Ride)
+    pub(super) fn remove_activity_rows(
+        &mut self,
+        id: &str,
+        cause: RemovalCause,
+        run_key: Option<&crate::persistence::job_runs::RunKey>,
+    ) -> SqlResult<RemovalMemory> {
+        self.remove_rows(id, Removal::Ride, Some(cause), run_key)
     }
 
     /// What [`Self::remove_activity_rows`] removes, over `scope`.
-    fn remove_rows(&mut self, id: &str, scope: Removal) -> SqlResult<RemovalMemory> {
+    fn remove_rows(
+        &mut self,
+        id: &str,
+        scope: Removal,
+        cause: Option<RemovalCause>,
+        run_key: Option<&crate::persistence::job_runs::RunKey>,
+    ) -> SqlResult<RemovalMemory> {
         self.identity_restore_if_owed();
         let metric_date = self
             .db
@@ -845,7 +997,26 @@ impl PersistentEngine {
                     .map(|rows| rows.filter_map(|r| r.ok()).collect())
             })
             .unwrap_or_default();
+        // What each of those sections held, to tell what the removal took.
+        let held_before: Vec<(String, super::super::sections::changes::Members)> =
+            match (scope, cause.and_then(RemovalCause::section_actor)) {
+                (Removal::Ride, Some(_)) => affected_sections
+                    .iter()
+                    .map(|sid| {
+                        super::super::sections::changes::members_on(&self.db, sid)
+                            .map(|held| (sid.clone(), held))
+                    })
+                    .collect::<SqlResult<_>>()?,
+                _ => Vec::new(),
+            };
 
+        // The history row reads the rows the delete is about to take.
+        if let (Removal::Ride, Some(cause)) = (scope, cause) {
+            write_removal_history(&self.db, id, cause, run_key)?;
+        }
+        if matches!(scope, Removal::Ride) {
+            super::super::climb_bests::owe_judgement(&self.db)?;
+        }
         // Remove from database (cascade deletes signature and track)
         let had_track = self
             .db
@@ -893,6 +1064,21 @@ impl PersistentEngine {
                 ),
                 params![sid],
             );
+        }
+
+        if let Some(actor) = cause.and_then(RemovalCause::section_actor) {
+            for (sid, held) in &held_before {
+                super::super::sections::changes::write_change_on(
+                    &self.db,
+                    super::super::sections::changes::ChangeDraft::new(
+                        sid,
+                        super::super::sections::history::KIND_ACTIVITY_REMOVED,
+                        actor,
+                    )
+                    .details(Some(serde_json::json!({ "left": [id] }).to_string()))
+                    .members_before(Some(held)),
+                )?;
+            }
         }
 
         // Prepare the registry and section tiers without publishing them.
@@ -954,8 +1140,12 @@ impl PersistentEngine {
              DELETE FROM section_forced_matches;
              DELETE FROM section_history_activity;
              DELETE FROM section_history;
+             DELETE FROM retired_section_ids;
+             DELETE FROM retired_section_counts;
              DELETE FROM section_geometry;
              DELETE FROM section_pins;
+             DELETE FROM watch_sections;
+             DELETE FROM watch_section_choices;
              DELETE FROM section_intents;
              DELETE FROM identity_state;
              DELETE FROM route_groups;
@@ -975,6 +1165,9 @@ impl PersistentEngine {
              DELETE FROM exercise_set_corrections;
              DELETE FROM activity_edits;
              DELETE FROM activity_labels;
+             DELETE FROM activity_history;
+             DELETE FROM route_history_activity;
+             DELETE FROM route_history;
              DELETE FROM manual_entries;
              DELETE FROM gps_tracks;
              DELETE FROM activity_terrain_pose;
@@ -999,6 +1192,7 @@ impl PersistentEngine {
              DELETE FROM ride_originals;
              DELETE FROM ride_original_extras;
              DELETE FROM original_absent;
+             DELETE FROM original_backfill;
              DELETE FROM garmin_original_absent;
              DELETE FROM library_rebuild_losses;
              DELETE FROM recorded_climbs;
@@ -1366,7 +1560,7 @@ impl PersistentEngine {
     pub fn mark_for_recomputation(&mut self) {
         if !self.groups_dirty && !self.sections_dirty {
             self.set_groups_dirty(true);
-            self.sections_dirty = true;
+            self.owe_detect(crate::persistence::sections::changes::ChangeBatch::History);
             log::info!("veloqrs: [PersistentEngine] Marked for re-computation (cache expanded)");
         }
     }
@@ -1391,15 +1585,20 @@ impl PersistentEngine {
             if vanished.iter().any(|gone| gone == id) {
                 continue;
             }
-            if let Err(e) = self
+            match self
                 .db
                 .execute("DELETE FROM settings WHERE key = ?1", params![key])
             {
-                log::warn!(
+                Ok(_) => {
+                    if let Err(e) = super::history::note_returned(&self.db, id, "intervals") {
+                        log::warn!("veloqrs: [census] return of {} not noted: {}", id, e);
+                    }
+                }
+                Err(e) => log::warn!(
                     "veloqrs: [census] kept departure {} not forgotten: {}",
                     id,
                     e
-                );
+                ),
             }
         }
     }

@@ -11,9 +11,11 @@
 import { ScrollView, StyleSheet } from 'react-native';
 import { fireEvent, render, screen } from '@testing-library/react-native';
 
+import { contrastRatio } from '@/__tests__/__shared__/contrast';
 import { SportIconRow } from '@/shared/ui/SportIconRow';
 import { FeedFilterChips } from '@/features/activity/components/FeedFilterChips';
 import { FEED_GROUPS, type FeedGroup } from '@/features/activity/lib/feedActivityGroups';
+import { colors, darkColors, sportFamilyColours } from '@/theme';
 
 jest.mock('react-i18next', () => ({
   ...jest.requireActual('react-i18next'),
@@ -88,5 +90,54 @@ describe('sport icon row', () => {
     await render(<SportIconRow cells={rowCells} selected={new Set()} onToggle={onToggle} />);
     await fireEvent.press(screen.getByTestId('cell-run'));
     expect(onToggle).toHaveBeenCalledWith('Run');
+  });
+
+  it('draws every family and shade at 3:1 or more on the chip ground in both themes', () => {
+    // A glyph with no label carries the meaning alone, so it needs the non-text 3:1.
+    const failing = (['light', 'dark'] as const).flatMap((theme) => {
+      const ground = (theme === 'dark' ? darkColors : colors).fillNeutral;
+      return Object.entries(sportFamilyColours[theme]).flatMap(([family, shades]) =>
+        shades.flatMap((ink, shade) => {
+          const ratio = contrastRatio(ink, ground);
+          return ratio < 3 ? [`${theme} ${family} shade ${shade} ${ink} ${ratio.toFixed(2)}`] : [];
+        })
+      );
+    });
+    expect(failing).toEqual([]);
+  });
+});
+
+describe('single-choice sport icon row', () => {
+  const cells = [
+    { family: 'Cycling', label: 'filters.cycling', testID: 'fitness-sport-toggle-Cycling' },
+    { family: 'Running', label: 'filters.running', testID: 'fitness-sport-toggle-Running' },
+    { family: 'Swimming', label: 'filters.swimming', testID: 'fitness-sport-toggle-Swimming' },
+  ];
+
+  it('draws spoken cells with no label each and the chosen name once', async () => {
+    await render(
+      <SportIconRow cells={cells} selected={new Set(['Running'])} onToggle={jest.fn()} named />
+    );
+    expect(screen.getByTestId('fitness-sport-toggle-Cycling').props.accessibilityLabel).toBe(
+      'Cycling'
+    );
+    expect(
+      screen.getByTestId('fitness-sport-toggle-Running').props.accessibilityState.selected
+    ).toBe(true);
+    expect(screen.getAllByText('Running')).toHaveLength(1);
+    expect(screen.queryByText('Cycling')).toBeNull();
+    expect(screen.queryByText('Swimming')).toBeNull();
+  });
+
+  it('draws no name when none is chosen', async () => {
+    await render(<SportIconRow cells={cells} selected={new Set()} onToggle={jest.fn()} named />);
+    expect(screen.queryByText('Running')).toBeNull();
+  });
+
+  it('gives each cell half the gap as press area', async () => {
+    await render(<SportIconRow cells={cells} selected={new Set()} onToggle={jest.fn()} named />);
+    const slop = screen.getByTestId('fitness-sport-toggle-Cycling').props.hitSlop;
+    expect(slop.left).toBeGreaterThan(0);
+    expect(slop.right).toBe(slop.left);
   });
 });

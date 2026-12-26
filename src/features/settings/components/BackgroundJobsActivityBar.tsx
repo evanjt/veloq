@@ -1,4 +1,4 @@
-import React from 'react';
+import React, { useState } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
 import type { MaterialCommunityIcons } from '@expo/vector-icons';
@@ -9,8 +9,11 @@ import { navigateTo } from '@/shared/app/navigation';
 import { routeFromData } from '@/shared/app/entryRoutes';
 import {
   Card,
+  CardHeader,
+  CollapsibleSection,
   Dot,
   EmptyState,
+  FitText,
   ProgressBar,
   Row,
   RowGroup,
@@ -21,13 +24,20 @@ import { useNetwork } from '@/shared/app/NetworkContext';
 import { usePausedSync } from '@/shared/ui/StatusPills';
 import { Icon } from '@/shared/ui/Icon';
 import { formatClockOrDate } from '@/shared/format/format';
+import { destinationNames } from '@/features/settings/lib/backup/destinationNames';
 import type { ParseKeys, TFunction } from 'i18next';
 import {
   FfiJobGroup,
+  FfiJobPlace,
   FfiJobState,
   FfiJobWait_Tags,
+  FfiRunEnd_Tags,
+  FfiRunUnit,
   type FfiDailyLimit,
+  type FfiJobUnits,
   type FfiJobRow,
+  type FfiJobRunEntry,
+  type FfiJobsHeadline,
   type FfiSourceKind,
 } from 'veloqrs';
 import { useJobsList } from '@/features/settings/hooks/useBackgroundJobs';
@@ -44,6 +54,11 @@ interface JobPresentation {
   title: ParseKeys;
   /** The key of the sentence its page says the job is for. */
   purpose: ParseKeys;
+  /**
+   * Its run measures new activities against the whole library, so the count
+   * it took on is what it compared with, not what it worked through.
+   */
+  comparesPool?: true;
 }
 
 /**
@@ -55,6 +70,7 @@ export const JOB_PRESENTATION: Record<BackgroundJobToken, JobPresentation> = {
     icon: 'map-marker-path',
     title: 'backgroundJobs.jobTitle.detection',
     purpose: 'backgroundJobs.page.purpose.detection',
+    comparesPool: true,
   },
   elevationBackfill: {
     icon: 'terrain',
@@ -95,6 +111,11 @@ export const JOB_PRESENTATION: Record<BackgroundJobToken, JobPresentation> = {
     icon: 'database-refresh-outline',
     title: 'backgroundJobs.jobTitle.partRederive',
     purpose: 'backgroundJobs.page.purpose.partRederive',
+  },
+  restoreFromFiles: {
+    icon: 'backup-restore',
+    title: 'backgroundJobs.jobTitle.restoreFromFiles',
+    purpose: 'backgroundJobs.page.purpose.restoreFromFiles',
   },
   sync: {
     icon: 'sync',
@@ -162,6 +183,16 @@ export const JOB_PRESENTATION: Record<BackgroundJobToken, JobPresentation> = {
     title: 'backgroundJobs.jobTitle.gpxExport',
     purpose: 'backgroundJobs.page.purpose.gpxExport',
   },
+  activityFigures: {
+    icon: 'calculator-variant-outline',
+    title: 'backgroundJobs.jobTitle.activityFigures',
+    purpose: 'backgroundJobs.page.purpose.activityFigures',
+  },
+  libraryCopy: {
+    icon: 'database-import-outline',
+    title: 'backgroundJobs.jobTitle.libraryCopy',
+    purpose: 'backgroundJobs.page.purpose.libraryCopy',
+  },
 };
 
 const UNKNOWN_ICON: JobIcon = 'cog-outline';
@@ -192,16 +223,15 @@ export function jobTitle(t: TFunction, token: string): string {
   return title === undefined ? t('backgroundJobs.jobTitle.unknown') : t(title);
 }
 
+/** Whether a job's handled count is the library its run compared with. */
+export function comparesPool(token: string): boolean {
+  return presentationOf(token)?.comparesPool === true;
+}
+
 /** The route of a job's own page. */
 export function jobPath(token: string) {
   return routeFromData({ pathname: '/background-jobs/[job]', params: { job: token } });
 }
-
-/** What a run's items are called, per job. A job not listed counts activities. */
-const HANDLED_KEYS: Record<string, 'backgroundJobs.lastRunSections' | undefined> = {
-  cutover: 'backgroundJobs.lastRunSections',
-  passRecount: 'backgroundJobs.lastRunSections',
-};
 
 /** How a run that did not complete ended. A complete run says nothing more. */
 const OUTCOME_KEYS: Record<
@@ -233,27 +263,51 @@ interface RunSummary {
   failed: number;
 }
 
+const UNIT_KEYS = {
+  [FfiRunUnit.Activities]: 'backgroundJobs.unit.activities',
+  [FfiRunUnit.Sections]: 'backgroundJobs.unit.sections',
+  [FfiRunUnit.Routes]: 'backgroundJobs.unit.routes',
+  [FfiRunUnit.Tiles]: 'backgroundJobs.unit.tiles',
+  [FfiRunUnit.Days]: 'backgroundJobs.unit.days',
+  [FfiRunUnit.Files]: 'backgroundJobs.unit.files',
+  [FfiRunUnit.Parts]: 'backgroundJobs.unit.parts',
+  [FfiRunUnit.Recordings]: 'backgroundJobs.unit.recordings',
+} as const satisfies Record<FfiRunUnit, ParseKeys>;
+
+/** A count with its unit, such as "2 sections". */
+export function unitCount(t: TFunction, unit: FfiRunUnit, count: number): string {
+  return t(UNIT_KEYS[unit], { count });
+}
+
 /**
- * A run's line: when it finished, how many it handled and what changed,
- * naming only the counts that are not zero. A complete run that changed
- * nothing says so; a run that did not finish says how it ended.
+ * A run's line: when it finished, what it took on and what changed, each in
+ * the unit the engine names for the job. A count the job does not measure is
+ * not drawn, and "No change" needs at least one measured change.
  */
-export function runLine(t: TFunction, job: string, run: RunSummary): string {
+export function runLine(t: TFunction, units: FfiJobUnits, run: RunSummary, job?: string): string {
   const parts = [formatClockOrDate(run.finishedAt)];
   const outcome = OUTCOME_KEYS[run.outcome];
   if (outcome) parts.push(t(outcome));
-  if (run.handled > 0) {
-    parts.push(t(HANDLED_KEYS[job] ?? 'backgroundJobs.lastRunActivities', { count: run.handled }));
+  if (units.handled !== undefined && run.handled > 0) {
+    const amount = unitCount(t, units.handled, run.handled);
+    parts.push(
+      job !== undefined && comparesPool(job)
+        ? t('backgroundJobs.lastRunCompared', { amount })
+        : amount
+    );
   }
-  const changes = [
-    run.added > 0 ? t('backgroundJobs.lastRunAdded', { count: run.added }) : null,
-    run.changed > 0 ? t('backgroundJobs.lastRunChanged', { count: run.changed }) : null,
-    run.retired > 0 ? t('backgroundJobs.lastRunRetired', { count: run.retired }) : null,
-    run.failed > 0 ? t('backgroundJobs.lastRunFailed', { count: run.failed }) : null,
-  ].filter((change): change is string => change !== null);
+  const measured: [FfiRunUnit | undefined, number, ParseKeys][] = [
+    [units.added, run.added, 'backgroundJobs.lastRunAdded'],
+    [units.changed, run.changed, 'backgroundJobs.lastRunChanged'],
+    [units.retired, run.retired, 'backgroundJobs.lastRunRetired'],
+    [units.failed, run.failed, 'backgroundJobs.lastRunFailed'],
+  ];
+  const changes = measured
+    .filter(([unit, count]) => unit !== undefined && count > 0)
+    .map(([unit, count, key]) => t(key, { amount: unitCount(t, unit as FfiRunUnit, count) }));
   if (changes.length > 0) {
     parts.push(changes.join(', '));
-  } else if (run.outcome === 'complete') {
+  } else if (run.outcome === 'complete' && measured.some(([unit]) => unit !== undefined)) {
     parts.push(t('backgroundJobs.lastRunNoChange'));
   }
   return parts.join(' · ');
@@ -299,9 +353,57 @@ export function waitLine(t: TFunction, row: FfiJobRow, dailyLimit: FfiDailyLimit
       return t('backgroundJobs.row.waitJob', { job: jobTitle(t, wait.inner.job) });
     case FfiJobWait_Tags.Athlete:
       return t('backgroundJobs.row.waitAthlete');
-    default:
-      return null;
+    case FfiJobWait_Tags.NextLaunch:
+      return t('backgroundJobs.row.waitNextLaunch');
+    case FfiJobWait_Tags.NextTrigger:
+      return t('backgroundJobs.row.waitNextTrigger');
+    case FfiJobWait_Tags.None:
+      break;
   }
+  return null;
+}
+
+/** What a job's owed count counts, for the jobs that count whole activities or recordings. */
+const OWED_UNITS: Record<string, 'activities' | 'recordings' | 'copies' | undefined> = {
+  detection: 'activities',
+  elevationBackfill: 'activities',
+  streamBackfill: 'activities',
+  temperatureBackfill: 'activities',
+  originalFiles: 'activities',
+  partRepair: 'activities',
+  partRederive: 'activities',
+  restoreFromFiles: 'activities',
+  trackDownload: 'activities',
+  activityRefetch: 'activities',
+  recordingUpload: 'recordings',
+  activityFigures: 'activities',
+  backup: 'copies',
+};
+
+/** What a resting job still has to do, or null when its owed count is not a count of things. */
+function owedLine(t: TFunction, row: FfiJobRow): string | null {
+  const unit = OWED_UNITS[row.job];
+  if (unit === undefined || row.owed <= 0 || row.state === FfiJobState.Running) return null;
+  if (unit === 'copies') return t('backgroundJobs.row.owedCopies', { count: row.owed });
+  return unit === 'recordings'
+    ? t('backgroundJobs.row.owedRecordings', { count: row.owed })
+    : t('backgroundJobs.row.owedActivities', { count: row.owed });
+}
+
+/** The destinations a failed backup did not reach, by name, or null when none is told. */
+function failedDestinationsLine(t: TFunction, row: FfiJobRow): string | null {
+  if (row.failedDestinations.length === 0) return null;
+  return t('backgroundJobs.row.failedDestinations', {
+    names: destinationNames(t, row.failedDestinations),
+  });
+}
+
+/** Who stopped the last run, when the athlete did, or null. */
+function stoppedByLine(t: TFunction, row: FfiJobRow): string | null {
+  const run = row.lastRun;
+  if (run === undefined || run.outcome !== 'stopped') return null;
+  if (run.endedBecause?.tag !== FfiRunEnd_Tags.Stopped) return null;
+  return t('backgroundJobs.row.stoppedBy', { time: formatClockOrDate(run.finishedAt) });
 }
 
 const GROUP_TITLES = {
@@ -339,9 +441,11 @@ function groupRows(rows: readonly FfiJobRow[]): { group: FfiJobGroup; rows: FfiJ
 function JobRowView({
   row,
   dailyLimit,
+  showLastRun = false,
 }: {
   row: FfiJobRow;
   dailyLimit: FfiDailyLimit | undefined;
+  showLastRun?: boolean;
 }) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
@@ -358,6 +462,9 @@ function JobRowView({
     [FfiJobState.Idle]: palette.textSecondary,
   }[row.state];
   const wait = row.state === FfiJobState.Running ? null : waitLine(t, row, dailyLimit);
+  const owed = owedLine(t, row);
+  const failedAt = failedDestinationsLine(t, row);
+  const stoppedBy = row.state === FfiJobState.Running ? null : stoppedByLine(t, row);
   const id = `background-job-${row.job}`;
   // A wait the athlete cannot act on is neutral text with its until line, and no dot.
   const dot = row.state === FfiJobState.Waiting ? null : <Dot color={ink} testID={`${id}-dot`} />;
@@ -392,7 +499,7 @@ function JobRowView({
             </Text>
           </>
         ) : null}
-        {row.state === FfiJobState.Failed && row.failedActivities > 0 ? (
+        {row.failedActivities > 0 ? (
           <Text style={[styles.detail, { color: palette.errorText }]} testID={`${id}-errors`}>
             {t('backgroundJobs.withErrors', { count: row.failedActivities })}
           </Text>
@@ -402,9 +509,77 @@ function JobRowView({
             {wait}
           </Text>
         ) : null}
+        {failedAt !== null ? (
+          <Text style={[styles.detail, { color: palette.errorText }]} testID={`${id}-destinations`}>
+            {failedAt}
+          </Text>
+        ) : null}
+        {owed !== null ? (
+          <Text style={[styles.detail, { color: palette.textSecondary }]} testID={`${id}-owed`}>
+            {owed}
+          </Text>
+        ) : null}
+        {stoppedBy !== null ? (
+          <Text style={[styles.detail, { color: palette.textSecondary }]} testID={`${id}-stopped`}>
+            {stoppedBy}
+          </Text>
+        ) : null}
+        {showLastRun ? (
+          <FitText style={[styles.detail, { color: palette.textSecondary }]} testID={`${id}-last`}>
+            {row.lastRun === undefined
+              ? t('backgroundJobs.notNeededYet')
+              : t('backgroundJobs.lastRan', { time: formatClockOrDate(row.lastRun.finishedAt) })}
+          </FitText>
+        ) : null}
       </View>
     </Row>
   );
+}
+
+/** A recent run as one line that opens the run's own page. */
+function RecentRunRow({ entry, units }: { entry: FfiJobRunEntry; units: FfiJobUnits }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
+  const job = entry.job;
+  const changes = runLine(t, units, entry, job).split(' · ').slice(1).join(', ');
+  const line = `${formatClockOrDate(entry.finishedAt)} ${jobTitle(t, job)}${
+    changes === '' ? '' : `, ${changes}`
+  }`;
+  return (
+    <Row
+      testID={`background-jobs-recent-${entry.id}`}
+      icon={jobIcon(job)}
+      behaviour="navigate"
+      accessibilityLabel={line}
+      onPress={() =>
+        navigateTo(
+          routeFromData({
+            pathname: '/background-jobs/[job]/runs/[id]',
+            params: { job, id: String(entry.id) },
+          })
+        )
+      }
+    >
+      <FitText style={[styles.detail, { color: palette.textSecondary }]}>{line}</FitText>
+    </Row>
+  );
+}
+
+/** The sentence the page opens with: whether anything needs the athlete, then what runs and waits. */
+function headlineText(
+  t: TFunction,
+  headline: FfiJobsHeadline
+): { title: string; detail: string | null } {
+  const title =
+    headline.needsYou > 0
+      ? t('backgroundJobs.headlineNeedsYou', { count: headline.needsYou })
+      : t('backgroundJobs.headlineNothing');
+  const parts = [
+    headline.running > 0 ? t('backgroundJobs.headlineRunning', { count: headline.running }) : null,
+    headline.waiting > 0 ? t('backgroundJobs.headlineWaiting', { count: headline.waiting }) : null,
+  ].filter((part): part is string => part !== null);
+  return { title, detail: parts.length > 0 ? parts.join(', ') : null };
 }
 
 /** Whether a run ended without finishing what it set out to do. */
@@ -478,10 +653,13 @@ function JobsGroup({
 export function BackgroundJobsActivityBar() {
   const { offlineIndicator } = useNetwork();
   const paused = usePausedSync();
-  const { rows, dailyLimit } = useJobsList({ live: true });
+  const { rows, dailyLimit, unreadable, headline, recent } = useJobsList({ live: true });
   return (
     <BackgroundJobsList
       rows={rows}
+      headline={headline}
+      recent={recent}
+      unreadable={unreadable === true}
       dailyLimit={dailyLimit}
       offline={offlineIndicator !== 'none'}
       paused={paused}
@@ -492,17 +670,33 @@ export function BackgroundJobsActivityBar() {
 /** The list a set of job rows is drawn in, apart from the engine that reports them. */
 export function BackgroundJobsList({
   rows,
+  headline,
+  recent,
   dailyLimit,
   offline = false,
   paused = null,
+  unreadable = false,
 }: {
+  unreadable?: boolean;
   rows: readonly FfiJobRow[];
+  headline: FfiJobsHeadline;
+  recent: readonly FfiJobRunEntry[];
   dailyLimit?: FfiDailyLimit | undefined;
   offline?: boolean;
   paused?: { until: number; source: FfiSourceKind | null } | null;
 }) {
   const { t } = useTranslation();
   const hasNow = offline || paused !== null;
+  const [allOpen, setAllOpen] = useState(false);
+  const inBlock = (place: FfiJobPlace) => rows.filter((row) => row.place === place);
+  const blocks = [
+    { place: FfiJobPlace.NeedsYou, id: 'needs-you', title: t('backgroundJobs.needsYou') },
+    { place: FfiJobPlace.Running, id: 'running', title: t('backgroundJobs.runningNow') },
+    { place: FfiJobPlace.Waiting, id: 'waiting', title: t('backgroundJobs.waitingBlock') },
+  ];
+  const resting = rows.filter((row) => row.place === FfiJobPlace.Resting);
+  const unitsOf = (job: string) => rows.find((row) => row.job === job)?.units ?? {};
+  const said = headlineText(t, headline);
 
   return (
     <View testID="background-jobs-activity" style={styles.frame}>
@@ -530,18 +724,61 @@ export function BackgroundJobsList({
           ) : null}
         </JobsGroup>
       ) : null}
-      {groupRows(rows).map(({ group, rows: members }) => (
-        <JobsGroup
-          key={group}
-          testID={`background-jobs-group-${GROUP_IDS[group]}`}
-          title={t(GROUP_TITLES[group])}
-        >
-          {members.map((row) => (
-            <JobRowView key={row.job} row={row} dailyLimit={dailyLimit} />
+      {rows.length > 0 ? (
+        <View style={styles.card}>
+          <CardHeader
+            testID="background-jobs-headline"
+            title={said.title}
+            subtitle={said.detail ?? ' '}
+            singleLine
+          />
+        </View>
+      ) : null}
+      {blocks.map(({ place, id, title }) =>
+        inBlock(place).length > 0 ? (
+          <JobsGroup key={id} testID={`background-jobs-block-${id}`} title={title}>
+            {inBlock(place).map((row) => (
+              <JobRowView key={row.job} row={row} dailyLimit={dailyLimit} />
+            ))}
+          </JobsGroup>
+        ) : null
+      )}
+      {recent.length > 0 ? (
+        <JobsGroup testID="background-jobs-block-recent" title={t('backgroundJobs.recent')}>
+          {recent.map((entry) => (
+            <RecentRunRow key={entry.id} entry={entry} units={unitsOf(entry.job) as FfiJobUnits} />
           ))}
         </JobsGroup>
-      ))}
-      {rows.length === 0 && !hasNow ? (
+      ) : null}
+      {rows.length > 0 ? (
+        <CollapsibleSection
+          testID="background-jobs-all"
+          title={t('backgroundJobs.allJobs')}
+          expanded={allOpen}
+          onToggle={setAllOpen}
+          estimatedHeight={resting.length * 72}
+        >
+          {groupRows(resting).map(({ group, rows: members }) => (
+            <JobsGroup
+              key={group}
+              testID={`background-jobs-group-${GROUP_IDS[group]}`}
+              title={t(GROUP_TITLES[group])}
+            >
+              {members.map((row) => (
+                <JobRowView key={row.job} row={row} dailyLimit={dailyLimit} showLastRun />
+              ))}
+            </JobsGroup>
+          ))}
+        </CollapsibleSection>
+      ) : null}
+      {unreadable && rows.length === 0 ? (
+        <EmptyState
+          variant="inline"
+          testID="background-jobs-unreadable"
+          title={t('backgroundJobs.unreadable')}
+        />
+      ) : null}
+      {rows.length === 0 && !hasNow && !unreadable ? (
         <EmptyState
           variant="inline"
           testID="background-jobs-empty"

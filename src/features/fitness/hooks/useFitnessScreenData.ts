@@ -86,7 +86,7 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     decouplingBySpan,
     loadDots,
     servedRides,
-    hasNewBestEfforts,
+    newBestEffortsDays,
     training,
   } = useFitnessScreenRead([runCurveFetchedAt, swimCurveFetchedAt]);
 
@@ -97,7 +97,7 @@ export function useFitnessScreenData({ timeRange, sportMode, place }: UseFitness
     wellnessHeld,
     loadDots,
     servedRides,
-    hasNewBestEfforts,
+    newBestEffortsDays,
     powerZones,
     hrZones,
     periodCoverage,

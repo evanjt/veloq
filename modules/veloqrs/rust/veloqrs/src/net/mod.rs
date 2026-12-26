@@ -13,7 +13,7 @@ pub(crate) mod client;
 /// The networking governor: the single choke point for outbound requests.
 pub mod governor;
 pub mod transport;
-pub use transport::{FilePart, NetError, Transport};
+pub use transport::{FailedAsk, FilePart, NetError, Transport};
 
 pub mod types;
 
@@ -56,6 +56,8 @@ pub mod tracks;
 
 pub(crate) mod backfill_pass;
 pub mod elevation_backfill;
+/// The owed work an open or a credential asks for, off the caller's thread.
+pub(crate) mod owed_work;
 
 pub mod original_backfill;
 pub mod stream_backfill;

@@ -36,7 +36,7 @@ import { ActivityStubAction } from './ActivityStubAction';
 import { useCardSourceName } from './ActivityProvenance';
 import { useRetryActivitySync } from '../hooks/useRetryActivitySync';
 import { SkylineBar } from './SkylineBar';
-import { cardPrimaryStats, cardStatOrder } from '../lib/cardPrimaryStats';
+import { cardAveragePace, cardPrimaryStats, cardStatOrder } from '../lib/cardPrimaryStats';
 import { feedSectionBadge } from '../lib/feedSectionBadge';
 import { getGradientTheme } from '../lib/cardGradientTheme';
 import { StrengthActivityCard, type StrengthCardData } from '@/features/strength';
@@ -104,6 +104,8 @@ interface ActivityCardProps {
     | {
         routeName: string;
         isPr: boolean;
+        /** The engine's verdict that the record is recent, so its badge shines. */
+        isRecentPr?: boolean | undefined;
         trend: number; // -1=slower, 0=neutral, 1=faster
         timeDeltaSeconds?: number | null | undefined;
         prImprovementSeconds?: number | null | undefined;
@@ -260,6 +262,10 @@ export const ActivityCard = React.memo(
     const secondaryStatsRow = (textColor: string) => {
       const StatText = largeText ? Text : FitText;
       const secondaryStats: { testID: string; text: string }[] = [];
+      const averagePace = cardAveragePace(activity, isMetric);
+      if (averagePace) {
+        secondaryStats.push({ testID: `activity-card-${activity.id}-pace`, text: averagePace });
+      }
       if (activity.trainingLoad) {
         secondaryStats.push({
           testID: `activity-card-${activity.id}-load`,
@@ -485,6 +491,8 @@ export const ActivityCard = React.memo(
               tone="record"
               icon="trophy"
               text={t('activity.prBadge')}
+              shine={routeHighlight.isRecentPr === true}
+              key={activity.id}
               isDark={isDark}
               testID={`activity-card-${activity.id}-route-badge`}
             />
@@ -582,6 +590,8 @@ export const ActivityCard = React.memo(
                       tone="record"
                       icon="trophy"
                       text={sectionBadge.count}
+                      shine={sectionCounts.hasRecentPr === true}
+                      key={activity.id}
                       isDark={isDark}
                       testID={`activity-card-${activity.id}-pr-pill`}
                     />

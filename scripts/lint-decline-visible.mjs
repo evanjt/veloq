@@ -19,7 +19,8 @@
 import { treeSources } from './lib/indexedSources.mjs';
 
 /** Every site that answers "why did this not run", by the text it logs. */
-const ELEVATION = 'modules/veloqrs/rust/veloqrs/src/net/elevation_backfill.rs';
+const ELEVATION_START = 'modules/veloqrs/rust/veloqrs/src/net/elevation_backfill/start.rs';
+const ELEVATION_STORE = 'modules/veloqrs/rust/veloqrs/src/net/elevation_backfill/store.rs';
 const DETECTION = 'modules/veloqrs/rust/veloqrs/src/objects/detection.rs';
 
 // The native push worker's silent outcomes. Each one is the whole answer to
@@ -31,12 +32,12 @@ const PUSH_JNI = 'modules/veloqrs/rust/veloqrs/src/push/jni.rs';
 const DECLINES = [
   { file: DETECTION, text: 'Start refused:' },
   { file: DETECTION, text: 'Force redetect refused:' },
-  { file: ELEVATION, text: 'backfill deferred: queue unreadable' },
-  { file: ELEVATION, text: 'backfill deferred: a pass already holds the slot' },
-  { file: ELEVATION, text: 'backfill deferred: paused' },
-  { file: ELEVATION, text: 'backfill deferred: offline' },
-  { file: ELEVATION, text: 'backfill deferred: no credential yet' },
-  { file: ELEVATION, text: 'refused, worth asking again' },
+  { file: ELEVATION_START, text: 'backfill deferred: queue unreadable' },
+  { file: ELEVATION_START, text: 'backfill deferred: a pass already holds the slot' },
+  { file: ELEVATION_START, text: 'backfill deferred: paused' },
+  { file: ELEVATION_START, text: 'backfill deferred: offline' },
+  { file: ELEVATION_START, text: 'backfill deferred: no credential yet' },
+  { file: ELEVATION_STORE, text: 'refused, worth asking again' },
   { file: PUSH, text: 'notifications are off, leaving' },
   { file: PUSH, text: 'no string bundle yet for' },
   { file: PUSH, text: 'the ladder found nothing for' },

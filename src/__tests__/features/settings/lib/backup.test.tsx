@@ -1,5 +1,6 @@
 import { FfiRecordAccount, FfiSourceKind } from 'veloqrs';
 import '@/composition/lifecycleRegistrations';
+import { destinationLedgerOver } from '@/__tests__/__shared__/destinationLedger';
 // Mock split: veloqrs runs as a set of stub variants switched per case here, where backup.test.ts mocks it once with the plain stub.
 import React from 'react';
 import { act, render, waitFor, renderHook } from '@testing-library/react-native';
@@ -529,6 +530,7 @@ const mockWidget = (
 const mockEngine = {
   clear: jest.fn(async () => {}),
   getSetting: (key: string) => mockEngineSettings.get(key) ?? null,
+  ...destinationLedgerOver(mockEngineSettings),
   setSetting: (key: string, value: string) => mockEngineSettings.set(key, value),
   deleteSetting: (key: string) => mockEngineSettings.delete(key),
   clearSyncCredentials: jest.fn(),
@@ -728,6 +730,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
       'modules/veloq-app-group/ios/VeloqAppGroupModule.swift',
       'modules/veloq-widget/ios/WidgetSnapshotFile.swift',
       'modules/veloqrs/android/src/main/java/com/veloq/ActivityPushWorker.kt',
+      'modules/veloq-watch/android/src/main/java/com/veloq/watch/VeloqWatchSectionsPackage.kt',
       `${RUST}/persistence/library/check.rs`,
       `${RUST}/persistence/mod.rs`,
       `${RUST}/persistence/regroup.rs`,
@@ -1208,7 +1211,8 @@ const DEVICE_WRITES: DeviceWrite[] = [
     writers: [
       'src/features/recording/lib/storage/recordingLibrary.ts',
       'src/features/recording/lib/storage/recordingFiles.ts',
-      `${RUST}/net/upload_recording.rs`,
+      `${RUST}/net/upload_recording/files.rs`,
+      `${RUST}/net/upload_recording/owed.rs`,
       `${RUST}/strength/recording.rs`,
       `${RUST}/persistence/strength/sessions.rs`,
     ],
@@ -1253,6 +1257,15 @@ const DEVICE_WRITES: DeviceWrite[] = [
     ],
     holds: 'notification button presses queued while JavaScript was not running',
     kept: 'session times and action names, no athlete data, drained at the next launch',
+  },
+  {
+    confirm: [],
+    where: 'a watch file copied to a part file in the staging directory the caller names',
+    deviceBackup: 'system cache',
+    leftover: 'replaced',
+    writers: ['modules/veloq-usb-watch/android/src/main/java/com/veloq/usbwatch/WatchReader.kt'],
+    holds: 'an activity file copied from a watch on a cable, before the staged import takes it',
+    kept: 'the reader writes only where the caller points it, in a cache directory; a failed copy deletes its part file, and the caller owns the finished file',
   },
   {
     confirm: [],
@@ -1856,6 +1869,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
         '__auto_backup_enabled',
         '__last_auto_backup',
         '__last_backup_failure',
+        '__last_backup_failure_target',
         '__backup_owed_carriers',
         '__backup_waiting_on_key',
         '__pack_restore_owed',
@@ -1877,7 +1891,14 @@ const DEVICE_WRITES: DeviceWrite[] = [
     leftover: 'replaced',
     writers: ['src/shared/native/backupFolder.ts'],
     holds: "where on the athlete's own storage their records are copied",
-    wiped: { engineSettings: ['__backup_folder', '__backup_folder_name', '__backup_folder_off'] },
+    wiped: {
+      engineSettings: [
+        '__backup_folder',
+        '__backup_folder_name',
+        '__backup_folder_on_phone',
+        '__backup_folder_off',
+      ],
+    },
   },
   {
     confirm: [],
@@ -1958,14 +1979,24 @@ const DEVICE_WRITES: DeviceWrite[] = [
   },
   {
     confirm: [],
-    where: 'stored_activity_count, cached_library_id and demo_library in AsyncStorage',
+    where:
+      'stored_activity_count, stored_holds_athlete_data, cached_library_id, intervals_library and demo_library in AsyncStorage',
     deviceBackup: {
       carried: 'a setting or credential the platform store keeps, holding no activity files',
     },
     leftover: 'replaced',
     writers: ['src/shared/storage/libraryMirror.ts'],
-    holds: "the size of the library, the library's own id and whether it holds the demo fixtures",
-    wiped: { storage: ['stored_activity_count', 'cached_library_id', 'demo_library'] },
+    holds:
+      "the size of the library, whether it holds any athlete data, the library's own id, whether it has an intervals.icu source and whether it holds the demo fixtures",
+    wiped: {
+      storage: [
+        'stored_activity_count',
+        'stored_holds_athlete_data',
+        'cached_library_id',
+        'intervals_library',
+        'demo_library',
+      ],
+    },
   },
 
   {
@@ -1984,7 +2015,7 @@ const DEVICE_WRITES: DeviceWrite[] = [
   {
     confirm: ['exportPrivacy'],
     where:
-      '__export_home_lat, __export_home_lng, __export_home_chosen and __export_privacy_radius_m',
+      '__export_home_lat, __export_home_lng, __export_home_chosen, __export_privacy_radius_m and __export_privacy_last_radius_m',
     deviceBackup: {
       carried: 'a setting or credential the platform store keeps, holding no activity files',
     },

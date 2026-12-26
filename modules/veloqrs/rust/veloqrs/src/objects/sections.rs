@@ -612,7 +612,7 @@ impl SectionManager {
     }
 
     fn unpin(&self, section_id: String) -> Result<(), VeloqError> {
-        with_engine_try(|e| e.unpin_section_geometry(&section_id))
+        with_engine_try(|e| e.unpin_section_by_athlete(&section_id))
     }
 
     /// The old-versus-new sections map in one read: the retired sections with
@@ -870,6 +870,134 @@ impl SectionManager {
     }
 }
 
+/// The watch's section sync. Each read composes up to forty section guides, which reads their
+/// best passes' tracks, so each runs off the JavaScript thread.
+#[uniffi::export]
+impl SectionManager {
+    /// The next batch of sections the watch `watch_id` is owed, as the JSON message to send in
+    /// sync `sync` at `place`, or none when it holds what it should. With no answer from the
+    /// watch the same first batch is owed again. `now` is epoch seconds. `here_lat` and
+    /// `here_lng` are the phone's position in degrees, when the athlete already allows it to be
+    /// read: the sections of the area it is in go first. One sync passes the same position to
+    /// every batch.
+    async fn watch_section_batch(
+        &self,
+        watch_id: String,
+        sync: f64,
+        place: u32,
+        now: f64,
+        here_lat: Option<f64>,
+        here_lng: Option<f64>,
+    ) -> Result<Option<String>, VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                with_engine(|engine| {
+                    let choices = crate::persistence::watch_sections::load_choices(&engine.db)
+                        .map_err(|e| VeloqError::database(e.to_string()))?;
+                    crate::persistence::watch_sections::next_batch(
+                        &engine.db,
+                        &watch_id,
+                        &choices,
+                        crate::ffi_types::int_from_wire(now),
+                        here_lat.zip(here_lng),
+                        crate::ffi_types::int_from_wire(sync),
+                        place,
+                    )
+                    .map(|batch| batch.map(|b| b.to_string()))
+                    .map_err(|e| VeloqError::database(e.to_string()))
+                })?
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+    }
+
+    /// Record a `held` message from the watch, as it came, and answer how many sections it
+    /// named. A message that is not one changes nothing and is refused.
+    fn watch_section_held(&self, message: String, now: f64) -> Result<u32, VeloqError> {
+        with_engine(|engine| {
+            crate::persistence::watch_sections::apply_held_message(
+                &engine.db,
+                &message,
+                crate::ffi_types::int_from_wire(now),
+            )
+            .map(|named| named as u32)
+            .map_err(|msg| VeloqError::ParseError { msg })
+        })?
+    }
+
+    /// How many sections the watch `watch_id` should hold, how many it confirmed and how many
+    /// were sent and not confirmed. `now` is epoch seconds, and `here_lat` and `here_lng` the
+    /// position the sync passed, in degrees.
+    async fn watch_section_counts(
+        &self,
+        watch_id: String,
+        now: f64,
+        here_lat: Option<f64>,
+        here_lng: Option<f64>,
+    ) -> Result<crate::persistence::watch_sections::FfiWatchSectionCounts, VeloqError> {
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                with_reader(|conn| {
+                    let choices = crate::persistence::watch_sections::load_choices(conn)
+                        .map_err(|e| VeloqError::database(e.to_string()))?;
+                    crate::persistence::watch_sections::counts(
+                        conn,
+                        &watch_id,
+                        &choices,
+                        crate::ffi_types::int_from_wire(now),
+                        here_lat.zip(here_lng),
+                    )
+                    .map_err(|e| VeloqError::database(e.to_string()))
+                })?
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
+    }
+}
+
+/// The athlete's choices for sections on the watch.
+#[uniffi::export]
+impl SectionManager {
+    /// Always include a section on the watch, leave it out, or `None` to let the ranking decide.
+    fn watch_section_set_choice(
+        &self,
+        section_id: String,
+        choice: Option<crate::persistence::watch_sections::FfiWatchChoice>,
+    ) -> Result<(), VeloqError> {
+        with_engine(|engine| {
+            crate::persistence::watch_sections::set_choice(
+                &engine.db,
+                &section_id,
+                choice.map(Into::into),
+            )
+            .map_err(|e| VeloqError::database(e.to_string()))
+        })?
+    }
+
+    /// Every section the athlete chose for, as (section id, choice).
+    fn watch_section_choices(
+        &self,
+    ) -> Result<Vec<crate::persistence::watch_sections::FfiWatchSectionChoice>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::watch_sections::load_choices(conn)
+                .map(|choices| {
+                    let mut all: Vec<_> = choices
+                        .into_iter()
+                        .map(|(section_id, choice)| {
+                            crate::persistence::watch_sections::FfiWatchSectionChoice {
+                                section_id,
+                                choice: choice.into(),
+                            }
+                        })
+                        .collect();
+                    all.sort_by(|a, b| a.section_id.cmp(&b.section_id));
+                    all
+                })
+                .map_err(|e| VeloqError::database(e.to_string()))
+        })?
+    }
+}
+
 #[cfg(test)]
 impl SectionManager {
     pub(crate) fn get_all_names(
@@ -1007,14 +1135,17 @@ mod tests {
             1
         );
 
-        // A rename is a ledger event; hiding and showing a section is not.
+        // Drawing, renaming, hiding and showing are each a ledger event.
         let kinds: Vec<String> = sections
             .get_history(id.clone())
             .unwrap()
             .into_iter()
             .map(|event| event.kind)
             .collect();
-        assert_eq!(kinds, vec!["renamed", "renamed"]);
+        assert_eq!(
+            kinds,
+            vec!["drawn", "renamed", "renamed", "hidden", "shown"]
+        );
 
         sections.delete(id.clone()).unwrap();
         assert_eq!(sections.get_count().unwrap(), 0);

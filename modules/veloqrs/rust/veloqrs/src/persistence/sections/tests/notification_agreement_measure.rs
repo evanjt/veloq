@@ -727,7 +727,8 @@ fn split_laps(
 ) {
     let track = engine.get_gps_track(id).unwrap_or_default();
     let times =
-        crate::persistence::sections::track_pool::load_time_streams_chunked(&engine.db, &[id]).unwrap_or_default();
+        crate::persistence::sections::track_pool::load_time_streams_chunked(&engine.db, &[id])
+            .unwrap_or_default();
     let times = times.get(id).map(Vec::as_slice);
     let mut timer = crate::persistence::sections::lap_timing::PassTimer::new(
         engine,

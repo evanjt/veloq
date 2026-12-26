@@ -3,7 +3,7 @@ title: Zuhause auslassen
 description: So hältst du Start und Ende deiner Aktivitäten, also dort, wo du wohnst, aus einer geteilten Strecke heraus.
 sidebar:
   order: 6
-translatedFrom: 6cdfffe6038346915ba872637d29bf7a1771e60c
+translatedFrom: c2558ea2fa8434f3701bb0432ddbff2b3d3ccf13
 claims:
   - says: With a home set and a radius, GPX and FIT files leave out every part of each track inside a displaced circle that holds the radius around home, and only the exported copy is shortened.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
@@ -15,6 +15,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/record_backup.rs#home_as_marker
   - says: A home that was chosen and is not held trims around where each track starts and stops.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/export.rs#PrivacyTrim
+  - says: With no radius chosen yet, each activity file leaves out its start and end.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/export/privacy.rs#UNANSWERED_RADIUS_M
 ---
 
 Eine Aktivität, die an deiner Haustür beginnt, zeigt deine Haustür. Wenn du die Strecke teilst oder die Datei postest, sieht jeder, wo du wohnst.
@@ -30,6 +32,10 @@ Veloq schaut, wo die meisten deiner Aktivitäten starten. Wenn ein Ort heraussti
 {{walk backup-export-home}}
 
 Ist **{{label settings.exportPrivacyTitle}}** eingeschaltet, lassen GPX- und FIT-Dateien jeden Teil einer Strecke weg, der innerhalb eines Kreises um das Zuhause liegt, egal wo in der Aktivität er vorkommt. Dieser Kreis ist nicht auf deiner Haustür zentriert: Er ist um ein Drittel bis die Hälfte des Radius von ihr weg verschoben und um denselben Betrag größer gemacht, sodass der gewählte Radius immer in ihm liegt und Dateien, die du über längere Zeit teilst, nicht festlegen, wo dein Zuhause ist. Die Verschiebung wird von einem Geheimnis bestimmt, das auf dem Gerät bleibt und sich ändert, wenn du das Zuhause verschiebst. Die Karte zeigt diesen Kreis, und die Zahl der gekürzten Aktivitäten wird gegen ihn gezählt, auch für Aktivitäten, die unterwegs am Zuhause vorbeiführen. Nur die exportierte Kopie wird gekürzt. In deiner Bibliothek ändert sich nichts, und deine Abschnitte und Zeiten werden auf den vollständigen Strecken gemessen.
+
+## Start und Ende ohne Zuhause weglassen
+
+Wenn du zum ersten Mal eine Aktivität teilst, fragt Veloq, ob Start und Ende weggelassen werden sollen. Wählst du das, lässt jede Datei die ersten und letzten 250 m der Strecke weg, und es wird kein Zuhause gesetzt. **{{label settings.exportPrivacyRowTitle}}** sagt dann, dass Start und Ende weggelassen werden, und **{{label settings.exportPrivacyTitle}}** ist an. Schalte es aus, um ganze Dateien zu teilen, ganz ohne Zuhause. Setzt du später ein Zuhause, wird stattdessen darum herum gekürzt. Hast du noch nicht gewählt, lässt jede Aktivitätsdatei ihren Start und ihr Ende weg, bis du es tust, und das Sheet sagt es dir. <!-- figure: the 250 m radius, UNANSWERED_RADIUS_M in persistence/export.rs -->
 
 ## Was es abdeckt
 

@@ -18,3 +18,4 @@ export * from './mutations';
 export * from './visibility';
 export * from './bounds';
 export * from './history';
+export * from './watch';

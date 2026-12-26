@@ -1126,7 +1126,12 @@ fn replace_ride(
 ) -> Result<Stored, IngestError> {
     let storage = |e: rusqlite::Error| IngestError::Storage(e.to_string());
     crate::persistence::ride_rows::move_athlete_rows(engine, old, parked).map_err(storage)?;
-    engine.remove_activity(old).map_err(storage)?;
+    engine
+        .remove_activity_for(
+            old,
+            super::activity::removal::RemovalCause::ReplacedByChangedSession,
+        )
+        .map_err(storage)?;
     engine
         .db
         .execute(
@@ -1361,6 +1366,13 @@ pub fn remove_session(
                 chrono::Utc::now().timestamp(),
             )
             .map_err(storage)?;
+            super::activity::history::note_left_source(
+                &engine.db,
+                &holder,
+                source.as_str(),
+                "athletes_own_words",
+            )
+            .map_err(storage)?;
             return Ok(Removed::Kept);
         }
         if !engine.release_section_references(&holder, None) {
@@ -1374,9 +1386,21 @@ pub fn remove_session(
                     rusqlite::params![source, record_id],
                 )
                 .map_err(storage)?;
+            super::activity::history::note_left_source(
+                &engine.db,
+                &holder,
+                source.as_str(),
+                "section_drawn_from",
+            )
+            .map_err(storage)?;
             return Ok(Removed::Kept);
         }
-        engine.remove_activity(&holder).map_err(storage)?;
+        engine
+            .remove_activity_for(
+                &holder,
+                super::activity::removal::RemovalCause::DeletedInHealthStore,
+            )
+            .map_err(storage)?;
         return Ok(Removed::Row);
     }
     engine

@@ -1,26 +1,19 @@
 /**
- * Scenario: an athlete who logs weights in pounds finishes a recorded strength session.
- * Expected behaviour: the session is finished by the engine, which writes the FIT in the
- * athlete's own unit, and that row is what is uploaded. The effort goes with the finish, a
- * session with no done set is not finished, and a row that must stay on the device is never
- * handed to the upload.
+ * Scenario: an athlete saves a recorded strength session from its review.
+ * Expected behaviour: the lift under review is saved by the engine, in the save a lift that saves
+ * itself takes, and the row it wrote is what is uploaded. The typed name goes with the save, a
+ * lift with no done set is not saved, a lift a start already saved is left alone, and a row that
+ * must stay on the device is never handed to the upload.
  */
 
-import {
-  FfiSourceKind,
-  FfiUploadOutcome,
-  FfiWeekPlanCommand,
-  fitness,
-  recordings,
-  settings,
-} from 'veloqrs';
+import { FfiSourceKind, FfiUploadOutcome, recordings, settings, strength } from 'veloqrs';
 
 import { finishStrengthSession, savedNoticeKey } from '@/features/recording/lib/strengthFinish';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides({
     recordings: {
-      finishStrengthRecording: jest.fn(),
+      saveReviewedLift: jest.fn(),
       uploadRecording: jest.fn(),
       recordingDestination: jest.fn(),
     },
@@ -62,20 +55,15 @@ jest.mock('@/features/recording/lib/strengthSurfaces', () => ({
   endStrengthSurfaces: () => mockEndSurfaces(),
 }));
 
-const mockWriteProvisional = jest.fn();
-jest.mock('@/features/recording/lib/storage/provisionalActivity', () => ({
-  writeProvisionalActivity: (entry: unknown) => mockWriteProvisional(entry),
-}));
-
 const mockPermission = { recordingWithoutScope: false };
 jest.mock('@/features/recording/stores/UploadPermissionStore', () => ({
   useUploadPermissionStore: { getState: () => mockPermission },
 }));
 
-const mockFinish = recordings.finishStrengthRecording as jest.Mock;
+const mockSave = recordings.saveReviewedLift as jest.Mock;
 const mockUpload = recordings.uploadRecording as jest.Mock;
 const mockDestination = recordings.recordingDestination as jest.Mock;
-const mockChangeWeekPlan = fitness.changeWeekPlan as jest.Mock;
+const mockLive = strength.getLiveStrengthSession as jest.Mock;
 
 function finishedRow(id: string) {
   return {
@@ -94,129 +82,73 @@ function finishedRow(id: string) {
   };
 }
 
+const LIFT = 'lift-reviewed';
+
 beforeEach(() => {
   jest.clearAllMocks();
-  mockChangeWeekPlan.mockReset();
-  mockWriteProvisional.mockReset();
+  mockLive.mockReturnValue({ id: LIFT });
   mockDestination.mockReturnValue(null);
   mockPermission.recordingWithoutScope = false;
-  mockFinish.mockImplementation((input: { recordingId: string }) => ({
-    kind: 'finished',
-    entry: finishedRow(input.recordingId),
-  }));
+  mockSave.mockReturnValue({ kind: 'finished', entry: finishedRow('rec-1') });
   mockUpload.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded, heldUpstream: false });
 });
 
-describe('finishing a strength session', () => {
-  it('finishes through the engine under the athlete and uploads the row the engine wrote', async () => {
+describe('saving a strength session from its review', () => {
+  it('saves the lift under review through the engine and uploads the row it wrote', async () => {
     const outcome = await finishStrengthSession({
-      name: 'Strength session',
-      rpe: 7,
-      ownerId: 'lib-42',
+      name: 'Pull day',
+      nameTyped: true,
+      sessionId: LIFT,
     });
 
-    expect(mockFinish).toHaveBeenCalledTimes(1);
-    const input = mockFinish.mock.calls[0]?.[0];
+    expect(mockSave).toHaveBeenCalledTimes(1);
+    const input = mockSave.mock.calls[0]?.[0];
     expect(input).toMatchObject({
-      name: 'Strength session',
-      athleteId: 'i42',
-      rpe: 7,
+      sessionId: LIFT,
+      name: 'Pull day',
+      nameTyped: true,
       keepOnDevice: false,
       filesRoot: 'file:///docs/',
     });
     expect(input.nowSeconds).toBeGreaterThan(1_700_000_000);
-    expect(mockUpload).toHaveBeenCalledWith(input.recordingId, true, 'file:///docs/');
-    expect(mockWriteProvisional).toHaveBeenCalledTimes(1);
+    expect(mockUpload).toHaveBeenCalledWith('rec-1', true, 'file:///docs/');
     expect(outcome).toMatchObject({ kind: 'saved', kept: null });
     expect(outcome.kind === 'saved' && outcome.upload?.outcome).toBe(FfiUploadOutcome.Uploaded);
   });
 
-  it('joins the written activity to the week plan line the session was started from', async () => {
-    mockWriteProvisional.mockResolvedValue('local-activity-9');
+  it('says the suggested name was left alone when the athlete did not type one', async () => {
+    await finishStrengthSession({ name: 'Strength session', sessionId: LIFT });
 
-    await finishStrengthSession({
-      name: 'Upper B',
-      rpe: null,
-      ownerId: 'lib-42',
-      lineId: 'plan-1',
-    });
-
-    expect(mockChangeWeekPlan).toHaveBeenCalledTimes(1);
-    expect(mockChangeWeekPlan).toHaveBeenCalledWith(
-      FfiWeekPlanCommand.Record.new({ id: 'plan-1', activityId: 'local-activity-9' })
-    );
+    expect(mockSave.mock.calls[0]?.[0].nameTyped).toBe(false);
   });
 
-  it('joins nothing for a session with no line, or when no activity was written', async () => {
-    mockWriteProvisional.mockResolvedValue('local-activity-9');
-    await finishStrengthSession({ name: 'Upper B', rpe: null, ownerId: 'lib-42' });
-    mockWriteProvisional.mockResolvedValue(null);
-    await finishStrengthSession({
-      name: 'Upper B',
-      rpe: null,
-      ownerId: 'lib-42',
-      lineId: 'plan-1',
-    });
-
-    expect(mockChangeWeekPlan).not.toHaveBeenCalled();
-  });
-
-  it('saves the session when its line was removed meanwhile', async () => {
-    mockWriteProvisional.mockResolvedValue('local-activity-9');
-    mockChangeWeekPlan.mockImplementation(() => {
-      throw new Error('no such line');
-    });
-
-    const outcome = await finishStrengthSession({
-      name: 'Upper B',
-      rpe: null,
-      ownerId: 'lib-42',
-      lineId: 'gone',
-    });
-
-    expect(outcome).toMatchObject({ kind: 'saved' });
-    expect(mockUpload).toHaveBeenCalledTimes(1);
-  });
-
-  it('joins no line for a session with no done set', async () => {
-    mockFinish.mockReturnValue({ kind: 'noSets' });
-    await finishStrengthSession({
-      name: 'Upper B',
-      rpe: null,
-      ownerId: 'lib-42',
-      lineId: 'plan-1',
-    });
-
-    expect(mockChangeWeekPlan).not.toHaveBeenCalled();
-  });
-
-  it('leaves the effort absent when the slider was never moved', async () => {
-    await finishStrengthSession({ name: 'Strength session', rpe: null, ownerId: 'lib-42' });
-
-    expect(mockFinish.mock.calls[0]?.[0].rpe).toBeUndefined();
-  });
-
-  it('ends the lock-screen surfaces once the workout is finished, and not for no sets', async () => {
-    mockFinish.mockReturnValue({ kind: 'noSets' });
-    await finishStrengthSession({ name: 'Strength session', rpe: null, ownerId: 'i42' });
+  it('ends the lock-screen surfaces once the workout is saved, and not for no sets', async () => {
+    mockSave.mockReturnValue({ kind: 'noSets' });
+    await finishStrengthSession({ name: 'Strength session', sessionId: LIFT });
     expect(mockEndSurfaces).not.toHaveBeenCalled();
 
-    mockFinish.mockReturnValue({ kind: 'finished', entry: finishedRow('rec-1') });
-    await finishStrengthSession({ name: 'Strength session', rpe: null, ownerId: 'i42' });
+    mockSave.mockReturnValue({ kind: 'finished', entry: finishedRow('rec-1') });
+    await finishStrengthSession({ name: 'Strength session', sessionId: LIFT });
     expect(mockEndSurfaces).toHaveBeenCalledTimes(1);
   });
 
-  it('answers noSets and writes and uploads nothing when no set was done', async () => {
-    mockFinish.mockReturnValue({ kind: 'noSets' });
+  it('saves and discards nothing when a start already saved the lift under review', async () => {
+    mockLive.mockReturnValue({ id: 'lift-next' });
 
-    const outcome = await finishStrengthSession({
-      name: 'Strength session',
-      rpe: null,
-      ownerId: 'lib-42',
-    });
+    const outcome = await finishStrengthSession({ name: 'Pull day', sessionId: LIFT });
+
+    expect(outcome).toEqual({ kind: 'settled' });
+    expect(mockSave).not.toHaveBeenCalled();
+    expect(mockEndSurfaces).not.toHaveBeenCalled();
+    expect(mockUpload).not.toHaveBeenCalled();
+  });
+
+  it('answers noSets and uploads nothing when no set was done', async () => {
+    mockSave.mockReturnValue({ kind: 'noSets' });
+
+    const outcome = await finishStrengthSession({ name: 'Strength session', sessionId: LIFT });
 
     expect(outcome).toEqual({ kind: 'noSets' });
-    expect(mockWriteProvisional).not.toHaveBeenCalled();
     expect(mockUpload).not.toHaveBeenCalled();
   });
 
@@ -229,13 +161,9 @@ describe('finishing a strength session', () => {
     async (answer, reason) => {
       mockDestination.mockReturnValue(answer);
 
-      const outcome = await finishStrengthSession({
-        name: 'Strength session',
-        rpe: null,
-        ownerId: 'lib-42',
-      });
+      const outcome = await finishStrengthSession({ name: 'Strength session', sessionId: LIFT });
 
-      expect(mockFinish.mock.calls[0]?.[0].keepOnDevice).toBe(true);
+      expect(mockSave.mock.calls[0]?.[0].keepOnDevice).toBe(true);
       expect(mockUpload).not.toHaveBeenCalled();
       expect(outcome).toMatchObject({ kind: 'saved', kept: reason, upload: null });
     }
@@ -247,13 +175,9 @@ describe('finishing a strength session', () => {
       mockDestination.mockReturnValue(answer);
       mockPermission.recordingWithoutScope = true;
 
-      const outcome = await finishStrengthSession({
-        name: 'Strength session',
-        rpe: null,
-        ownerId: 'lib-42',
-      });
+      const outcome = await finishStrengthSession({ name: 'Strength session', sessionId: LIFT });
 
-      expect(mockFinish.mock.calls[0]?.[0].keepOnDevice).toBe(true);
+      expect(mockSave.mock.calls[0]?.[0].keepOnDevice).toBe(true);
       expect(mockUpload).not.toHaveBeenCalled();
       expect(outcome).toMatchObject({ kind: 'saved', kept: 'noUploadScope', upload: null });
     }
@@ -263,22 +187,18 @@ describe('finishing a strength session', () => {
     mockDestination.mockReturnValue('sourceCannotUpload');
     mockPermission.recordingWithoutScope = true;
 
-    const outcome = await finishStrengthSession({
-      name: 'Strength session',
-      rpe: null,
-      ownerId: 'lib-42',
-    });
+    const outcome = await finishStrengthSession({ name: 'Strength session', sessionId: LIFT });
 
     expect(outcome).toMatchObject({ kind: 'saved', kept: 'sourceCannotUpload' });
   });
 
   it('propagates an engine refusal so the session stays live and the screen can say so', async () => {
-    mockFinish.mockImplementation(() => {
+    mockSave.mockImplementation(() => {
       throw new Error('no strength session is live');
     });
 
     await expect(
-      finishStrengthSession({ name: 'Strength session', rpe: null, ownerId: 'lib-42' })
+      finishStrengthSession({ name: 'Strength session', sessionId: LIFT })
     ).rejects.toThrow('no strength session is live');
     expect(mockUpload).not.toHaveBeenCalled();
   });

@@ -204,7 +204,7 @@ const screen = {
   loadDots: [],
   loadTrend: null,
   months: [],
-  weeklyHours: [],
+  volume: [],
   decouplingSources: [],
 } as unknown as Methods['fitness.screen']['result'];
 

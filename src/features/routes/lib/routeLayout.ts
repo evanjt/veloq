@@ -9,9 +9,9 @@ export const ROUTE_LAYOUT_SCREEN = 'route';
 type RouteHeroBlock = 'stats' | 'directions';
 
 /** The rows that open a route's pages and sheets. */
-type RouteLinkBlock = Extract<LinkBlock, 'calendar' | 'export'>;
+type RouteLinkBlock = Extract<LinkBlock, 'calendar' | 'history' | 'export'>;
 
-const ROUTE_LINKS: readonly RouteLinkBlock[] = ['calendar', 'export'];
+const ROUTE_LINKS: readonly RouteLinkBlock[] = ['calendar', 'history', 'export'];
 
 /** Whether a hero part draws. Without a read there is no layout to apply, so every part draws. */
 export function routeHeroShown(blocks: readonly FfiLayoutBlock[], part: RouteHeroBlock): boolean {

@@ -5,14 +5,19 @@ import type {
   InsightSupportingData,
   Insight,
   PeriodComparison,
-  PeriodStats,
   TFunc,
   SeriesPoint,
   SupportingTrend,
   WeeklyTotal,
 } from '../types';
 import { makeInsight } from '../lib/insightBuilder';
-import { ACTIVE_WINDOW_DAYS, confidenceFrom, isMaterialVolumeChange } from '../lib/config';
+import { ACTIVE_WINDOW_DAYS } from '../lib/config';
+import type {
+  InsightCandidate,
+  LocaleKey,
+  PeriodsContext,
+  WordingContext,
+} from '../lib/insightCandidate';
 import { formatDurationHuman, formatLoad } from '@/shared/format/format';
 import { fitnessTarget, rangeCovering } from '@/shared/app/fitnessEntry';
 import { sparkline } from '../lib/sparkline';
@@ -33,7 +38,7 @@ const WEEK_OVER_WEEK_DAYS = 14;
 const WEEK_AGAINST_CHRONIC_DAYS = ACTIVE_WINDOW_DAYS + 7;
 
 /** Weekly totals at the starts supplied by the engine. */
-function weeklySeries(weeks: WeeklyTotal[] | undefined, useTss: boolean): SeriesPoint[] {
+function weeklySeries(weeks: readonly WeeklyTotal[] | undefined, useTss: boolean): SeriesPoint[] {
   if (!weeks) return [];
   return weeks.map((week) => ({
     value: displayValue(useTss ? week.stats.totalTss : week.stats.totalDuration, useTss),
@@ -42,7 +47,7 @@ function weeklySeries(weeks: WeeklyTotal[] | undefined, useTss: boolean): Series
   }));
 }
 
-function weeksTarget(weeks: WeeklyTotal[] | undefined, fallbackDays: number): RoutePath {
+function weeksTarget(weeks: readonly WeeklyTotal[] | undefined, fallbackDays: number): RoutePath {
   const first = weeks?.[0];
   const last = weeks?.[weeks.length - 1];
   const days = first && last ? Math.ceil((last.start - first.start) / 86_400) + 7 : 0;
@@ -102,32 +107,53 @@ function measureNames(useTss: boolean) {
       } as const);
 }
 
-export function generatePeriodComparisonInsights(
-  currentPeriod: PeriodStats | null,
-  previousPeriod: PeriodStats | null,
-  chronicPeriod: PeriodStats | null | undefined,
-  chronicWeeks: WeeklyTotal[] | undefined,
-  weekOverWeek: PeriodComparison | null | undefined,
-  weekAgainstChronic: PeriodComparison | null | undefined,
-  now: number,
-  t: TFunc
-): Insight[] {
-  const cur = currentPeriod;
-  const prev = previousPeriod;
-  if (!cur || !prev) return [];
+/** The locale keys a volume card reads. */
+export const PERIOD_COMPARISON_WORDS: readonly LocaleKey[] = [
+  { key: 'insights.loadBody' },
+  { key: 'insights.volumeBody' },
+  { key: 'insights.weeklyLoadChange' },
+  { key: 'insights.weeklyVolumeChange' },
+  { key: 'insights.weeklyLoad.title' },
+  { key: 'insights.weeklyTime.title' },
+  { key: 'insights.data.weeklyLoad' },
+  { key: 'insights.data.weeklyTime' },
+  { key: 'insights.methodology.periodComparison' },
+  { key: 'insights.methodology.periodComparisonRestDay' },
+  { key: 'insights.caption.thisWeekAgainstLast' },
+  { key: 'insights.caption.lastWeekAgainstAverage' },
+  { key: 'insights.data.thisWeek' },
+  { key: 'insights.data.lastWeek' },
+  { key: 'insights.data.change' },
+  { key: 'insights.data.samePointLastWeek' },
+  { key: 'insights.data.fourWeekAvgTss' },
+  { key: 'insights.line.weekLoad' },
+  { key: 'insights.line.weekTime' },
+  { key: 'insights.line.lastWeekLoad' },
+  { key: 'insights.line.lastWeekTime' },
+  { key: 'insights.data.activitiesThisWeek' },
+  { key: 'insights.data.activitiesLastWeek' },
+];
 
-  if (cur.count === 0) {
-    return generateLastWeekVsAverageInsight(
-      prev,
-      chronicPeriod ?? null,
-      chronicWeeks,
-      weekAgainstChronic ?? null,
-      now,
-      t
-    );
+/**
+ * The volume card the engine decided: this week against last, or last week
+ * against the four before it. The engine decides whether the change is worth
+ * saying, and this words it over the weeks the bundle carries.
+ */
+export function periodComparisonInsight(
+  candidate: InsightCandidate,
+  context: WordingContext
+): Insight | null {
+  const periods = context.periods;
+  if (!periods) return null;
+  if (candidate.key === 'period_comparison.average') {
+    return lastWeekAgainstAverage(candidate, periods, context.now, context.t);
   }
-
-  if (!weekOverWeek) return [];
+  if (candidate.key !== 'period_comparison.week') return null;
+  const { current: cur, previous: prev, weekOverWeek } = periods;
+  const chronicWeeks = periods.weeks;
+  const now = context.now;
+  const t = context.t;
+  if (!weekOverWeek) return null;
 
   const useTss = weekOverWeek.metric === 'tss';
   const ratio = weekOverWeek.ratio;
@@ -148,10 +174,6 @@ export function generatePeriodComparisonInsights(
         current: formatDurationHuman(cur.totalDuration),
         previous: formatDurationHuman(prev.totalDuration),
       });
-
-  // Both weeks' activities are what the comparison rests on: a week against
-  // one other week is a claim about however many rides made the two.
-  const periodConfidence = confidenceFrom('period_comparison', cur.count + prev.count);
 
   const names = measureNames(useTss);
 
@@ -220,45 +242,41 @@ export function generatePeriodComparisonInsights(
     comparisonKind: 'self' as const,
   };
 
-  if (!isMaterialVolumeChange(ratio)) return [];
-  return [
-    makeInsight({
-      id: 'period_comparison-volume',
-      category: 'period_comparison',
-      priority: 2,
-      icon,
-      iconTone,
-      title: t(names.change, { percent: change }),
-      subtitle: caption,
-      line,
-      body,
-      // A comparison is a picture of a fitness window, so it opens that
-      // window. It used to open the Insights tab, which is where the sheet
-      // was opened from, so the tap read as doing nothing.
-      navigationTarget: weeksTarget(chronicWeeks, WEEK_OVER_WEEK_DAYS),
-      timestamp: now,
-      confidence: periodConfidence,
-      methodology: comparisonMethodology,
-      supportingData: comparisonSupportingData,
-      meta: periodMeta,
-    }),
-  ];
+  return makeInsight({
+    id: 'period_comparison-volume',
+    category: 'period_comparison',
+    priority: candidate.priority as Insight['priority'],
+    icon,
+    iconTone,
+    title: t(names.change, { percent: change }),
+    subtitle: caption,
+    line,
+    body,
+    // A comparison is a picture of a fitness window, so it opens that
+    // window. It used to open the Insights tab, which is where the sheet
+    // was opened from, so the tap read as doing nothing.
+    navigationTarget: weeksTarget(chronicWeeks, WEEK_OVER_WEEK_DAYS),
+    timestamp: now,
+    confidence: candidate.confidence ?? null,
+    methodology: comparisonMethodology,
+    supportingData: comparisonSupportingData,
+    meta: periodMeta,
+  });
 }
 
-function generateLastWeekVsAverageInsight(
-  prev: PeriodStats,
-  chronic: PeriodStats | null,
-  chronicWeeks: WeeklyTotal[] | undefined,
-  comparison: PeriodComparison | null,
+function lastWeekAgainstAverage(
+  candidate: InsightCandidate,
+  periods: PeriodsContext,
   now: number,
   t: TFunc
-): Insight[] {
-  if (prev.count === 0 || !chronic || !comparison) return [];
+): Insight | null {
+  const comparison = periods.weekAgainstChronic;
+  const chronicWeeks = periods.weeks;
+  if (!comparison) return null;
 
   const useTss = comparison.metric === 'tss';
   const names = measureNames(useTss);
   const ratio = comparison.ratio;
-  if (!isMaterialVolumeChange(ratio)) return [];
 
   const { metric, trend } = comparisonTrend(comparison);
   const lastWeek: DataPoint = {
@@ -278,55 +296,51 @@ function generateLastWeekVsAverageInsight(
     unit: useTss ? undefined : 'min',
   };
 
-  return [
-    makeInsight({
-      id: 'period_comparison-volume',
-      category: 'period_comparison',
-      priority: 2,
-      icon: trendIcon(metric, trend.direction),
-      iconTone: verdictRung(trend.verdict),
-      title: t(names.average, { percent: change }),
-      subtitle: t('insights.caption.lastWeekAgainstAverage', {
-        current: captionValue(comparison.current, useTss),
-        previous: captionValue(comparison.previous, useTss),
-      }),
-      line: t(useTss ? 'insights.line.lastWeekLoad' : 'insights.line.lastWeekTime', {
-        change: printedValue(chronicChange),
-        current: printedValue(lastWeek),
-        previous: printedValue(fourWeekAverage),
-      }),
-      navigationTarget: weeksTarget(chronicWeeks, WEEK_AGAINST_CHRONIC_DAYS),
-      timestamp: now,
-      // A week against a chronic average: the week's activities plus the ones
-      // the average was built from.
-      confidence: confidenceFrom('period_comparison', prev.count + chronic.count),
-      meta: {
-        sourceTimestamp: now,
-        comparisonKind: 'self',
-      },
-      supportingData: {
-        ...sparkline(
-          weeklySeries(chronicWeeks, useTss),
-          t(names.series),
-          weeksTarget(chronicWeeks, WEEK_AGAINST_CHRONIC_DAYS),
-          {
-            kind: 'bars',
-            mark: { date: comparison.comparedStart },
-            format: (value) => weeklyCaption(value, useTss),
-          }
-        ),
-        trend,
-        hero: lastWeek,
-        comparisonData: {
-          current: lastWeek,
-          previous: fourWeekAverage,
-          change: chronicChange,
-        },
+  return makeInsight({
+    id: 'period_comparison-volume',
+    category: 'period_comparison',
+    priority: candidate.priority as Insight['priority'],
+    icon: trendIcon(metric, trend.direction),
+    iconTone: verdictRung(trend.verdict),
+    title: t(names.average, { percent: change }),
+    subtitle: t('insights.caption.lastWeekAgainstAverage', {
+      current: captionValue(comparison.current, useTss),
+      previous: captionValue(comparison.previous, useTss),
+    }),
+    line: t(useTss ? 'insights.line.lastWeekLoad' : 'insights.line.lastWeekTime', {
+      change: printedValue(chronicChange),
+      current: printedValue(lastWeek),
+      previous: printedValue(fourWeekAverage),
+    }),
+    navigationTarget: weeksTarget(chronicWeeks, WEEK_AGAINST_CHRONIC_DAYS),
+    timestamp: now,
+    confidence: candidate.confidence ?? null,
+    meta: {
+      sourceTimestamp: now,
+      comparisonKind: 'self',
+    },
+    supportingData: {
+      ...sparkline(
+        weeklySeries(chronicWeeks, useTss),
+        t(names.series),
+        weeksTarget(chronicWeeks, WEEK_AGAINST_CHRONIC_DAYS),
+        {
+          kind: 'bars',
+          mark: { date: comparison.comparedStart },
+          format: (value) => weeklyCaption(value, useTss),
+        }
+      ),
+      trend,
+      hero: lastWeek,
+      comparisonData: {
+        current: lastWeek,
+        previous: fourWeekAverage,
         change: chronicChange,
       },
-      methodology: {
-        description: t('insights.methodology.periodComparisonRestDay'),
-      },
-    }),
-  ];
+      change: chronicChange,
+    },
+    methodology: {
+      description: t('insights.methodology.periodComparisonRestDay'),
+    },
+  });
 }

@@ -78,11 +78,224 @@ impl SectionIdentity {
     }
 }
 
+/// The re-cut computed off the engine: the registry blob it read, as stored,
+/// and that registry with its members re-cut.
+pub(crate) struct RecutPlan {
+    stored: Vec<u8>,
+    identity: SectionIdentity,
+    changed: usize,
+}
+
+/// What one re-cut off the open did.
+pub struct RegistryRecutReport {
+    /// The thread that read the tracks.
+    pub thread: std::thread::ThreadId,
+    /// Members whose passes the re-cut replaced.
+    pub changed: usize,
+    /// Whether the rows and the marker were written.
+    pub stored: bool,
+    /// How long the store held the engine lock.
+    pub lock_hold: Option<std::time::Duration>,
+    /// A plan no engine took, which the engine that waits for the repairs
+    /// stores itself.
+    plan: Option<RecutPlan>,
+}
+
+/// Re-cut the registry of the library at `db_path` on this thread and its own
+/// connection, then store the result through the engine `install` names.
+///
+/// Every track is read here, with no lock held. A registry that moved while
+/// the cut ran is not written over: the marker stays unset and the next open
+/// cuts it again.
+pub(crate) fn run_registry_recut(db_path: &str, install: u64) -> RegistryRecutReport {
+    let mut report = RegistryRecutReport {
+        thread: std::thread::current().id(),
+        changed: 0,
+        stored: false,
+        lock_hold: None,
+        plan: None,
+    };
+    let opened = PersistentEngine::new_for_push(db_path).and_then(|mut engine| {
+        engine.load_for_push()?;
+        Ok(engine)
+    });
+    let mut engine = match opened {
+        Ok(engine) => engine,
+        Err(e) => {
+            log::warn!("veloqrs: [registry recut] could not open the library: {e}");
+            return report;
+        }
+    };
+    let Some(plan) = engine.plan_registry_recut() else {
+        return report;
+    };
+    report.changed = plan.changed;
+    let mut slot = Some(plan);
+    // The lifecycle lock first: the open that started this thread holds it
+    // until its engine is installed, and the store needs that engine.
+    let moved = || crate::persistence::engine_install() != install;
+    let stored = crate::persistence::guarded_write::guarded(&moved, || {
+        crate::persistence::with_persistent_engine_for(install, |open| {
+            // An engine on another file shares the install number only in tests.
+            if open.db_path != db_path {
+                return None;
+            }
+            slot.take().map(|plan| open.store_registry_recut(plan))
+        })
+        .flatten()
+    })
+    .ok()
+    .flatten();
+    match stored {
+        Some(Ok(hold)) => {
+            report.stored = true;
+            report.lock_hold = Some(hold);
+            if report.changed > 0 {
+                let measured =
+                    crate::persistence::sections::pass_rule::guarded_write(install, || {
+                        engine.measure_re_cut_rows();
+                        Ok(())
+                    });
+                if let Err(e) = measured {
+                    log::warn!("veloqrs: [registry recut] coverage not measured: {e}");
+                }
+                crate::observer::notify(crate::observer::Announcement::DetectionApplied);
+            }
+        }
+        Some(Err(e)) => log::warn!("veloqrs: [registry recut] not stored: {e}"),
+        None => report.plan = slot.take(),
+    }
+    report
+}
+
 impl PersistentEngine {
-    /// Re-cut the registry's members over their sections' own lines and write
-    /// the registry's view of the catalogue, so the stored rows follow and the
-    /// changed passes are timed afresh. Returns the members changed.
-    pub(crate) fn recut_registry_portions(&mut self) -> usize {
+    /// Whether the re-cut is owed on this library. A library with no
+    /// registered section holds nothing cut over another line and is stamped
+    /// here, without a read.
+    pub(crate) fn registry_recut_owed(&mut self) -> bool {
+        self.identity_restore_if_owed();
+        if schema_info::get(&self.db, RECUT_KEY)
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            return false;
+        }
+        if !self.identity.rows.is_empty() {
+            return true;
+        }
+        if let Err(e) = schema_info::set(&self.db, RECUT_KEY, "1") {
+            log::warn!("veloqrs: [registry recut] could not stamp: {e}");
+        }
+        false
+    }
+
+    /// Re-cut the stored registry's members over their sections' own lines,
+    /// reading every member's track. `None` when the re-cut is stamped or no
+    /// registry reads.
+    fn plan_registry_recut(&self) -> Option<RecutPlan> {
+        if schema_info::get(&self.db, RECUT_KEY)
+            .ok()
+            .flatten()
+            .is_some()
+        {
+            return None;
+        }
+        let stored = match stored_registry(&self.db) {
+            Ok(Some(stored)) => stored,
+            Ok(None) => return None,
+            Err(e) => {
+                log::warn!("veloqrs: [registry recut] could not read the registry: {e}");
+                return None;
+            }
+        };
+        let Some(mut identity) = codec::untag_blob(SECTION_IDENTITY_BLOB_VERSION, &stored)
+            .and_then(|body| codec::deserialize_gps_composite::<SectionIdentity>(body).ok())
+        else {
+            log::warn!("veloqrs: [registry recut] the registry does not decode");
+            return None;
+        };
+        let changed =
+            identity.recut_portions(&mut |aid| self.get_gps_track(aid), &self.section_config);
+        Some(RecutPlan {
+            stored,
+            identity,
+            changed,
+        })
+    }
+
+    /// Write a re-cut's registry, the catalogue it shows and the marker in one
+    /// transaction, if the stored registry is still the one it was cut from.
+    /// Returns how long it took, which is how long the caller held the lock.
+    fn store_registry_recut(&mut self, plan: RecutPlan) -> Result<std::time::Duration, String> {
+        let began = std::time::Instant::now();
+        self.identity_restore_if_owed();
+        let current = stored_registry(&self.db).map_err(|e| e.to_string())?;
+        if current.as_deref() != Some(plan.stored.as_slice()) {
+            return Err("the registry moved while the re-cut ran".to_string());
+        }
+        if plan.changed == 0 {
+            schema_info::set(&self.db, RECUT_KEY, "1").map_err(|e| e.to_string())?;
+            return Ok(began.elapsed());
+        }
+        let previous = std::mem::replace(&mut self.identity, plan.identity);
+        self.share_loaded_sections();
+        let written = self.in_write_txn(|engine| {
+            engine
+                .apply_section_registry_view()
+                .map_err(|e| e.to_string())?;
+            schema_info::set(&engine.db, RECUT_KEY, "1").map_err(|e| e.to_string())
+        });
+        if let Err(e) = written {
+            self.identity = previous;
+            if let Err(e) = self.load_sections() {
+                log::warn!("veloqrs: [registry recut] reloading sections failed: {e}");
+            }
+            self.clear_memory_caches();
+            return Err(e);
+        }
+        // The save ranked on a connection of its own, which could not see
+        // rows this transaction had not yet committed.
+        self.rank_after_write();
+        let hold = began.elapsed();
+        log::info!(
+            "veloqrs: [registry recut] stored {} members, engine lock held {} ms",
+            plan.changed,
+            hold.as_millis()
+        );
+        Ok(hold)
+    }
+
+    /// Store a re-cut no engine took on its thread, on this one.
+    pub(crate) fn store_handed_back_recut(&mut self, report: &mut RegistryRecutReport) {
+        let Some(plan) = report.plan.take() else {
+            return;
+        };
+        match self.store_registry_recut(plan) {
+            Ok(hold) => {
+                report.stored = true;
+                report.lock_hold = Some(hold);
+                if report.changed > 0 {
+                    self.measure_re_cut_rows();
+                }
+            }
+            Err(e) => log::warn!("veloqrs: [registry recut] not stored: {e}"),
+        }
+    }
+
+    /// Measure the coverage of the rows a re-cut wrote, which reads their
+    /// tracks, then rank their sections on it.
+    fn measure_re_cut_rows(&mut self) {
+        self.backfill_section_coverage();
+        self.refresh_section_rank_inputs();
+    }
+
+    /// Re-cut the registry's members over their sections' own lines on this
+    /// thread and write the registry's view of the catalogue, so the stored
+    /// rows follow and the changed passes are timed afresh. Returns the
+    /// members changed. The open runs the re-cut off its thread instead.
+    #[doc(hidden)]
+    pub fn recut_registry_portions(&mut self) -> usize {
         self.identity_restore_if_owed();
         let config = self.section_config.clone();
         let mut identity = std::mem::take(&mut self.identity);
@@ -101,25 +314,13 @@ impl PersistentEngine {
         self.refresh_section_rank_inputs();
         changed
     }
+}
 
-    /// Run the re-cut once per install. A library with no registered section
-    /// holds nothing cut over another line and is stamped without a read.
-    /// Returns whether it ran.
-    pub(crate) fn recut_registry_portions_once(&mut self) -> bool {
-        self.identity_restore_if_owed();
-        if schema_info::get(&self.db, RECUT_KEY)
-            .ok()
-            .flatten()
-            .is_some()
-        {
-            return false;
-        }
-        if !self.identity.rows.is_empty() {
-            self.recut_registry_portions();
-        }
-        if let Err(e) = schema_info::set(&self.db, RECUT_KEY, "1") {
-            log::warn!("veloqrs: [registry recut] could not stamp: {e}");
-        }
-        true
-    }
+fn stored_registry(conn: &Connection) -> SqlResult<Option<Vec<u8>>> {
+    conn.query_row(
+        "SELECT blob FROM identity_state WHERE key = ?",
+        rusqlite::params![SECTION_IDENTITY_KEY],
+        |row| row.get(0),
+    )
+    .optional()
 }

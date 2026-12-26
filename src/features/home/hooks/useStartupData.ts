@@ -1,5 +1,4 @@
 import { useState, useEffect, useRef, useCallback } from 'react';
-import { runWhenIdle, type Cancel } from '@/shared/async/runWhenIdle';
 import { useForeground } from '@/shared/app/useRetryTriggers';
 import { BODY_STORED_CHANNEL, payloadKind } from '@/shared/native/engineChannels';
 import { timeAppWork } from '@/shared/debug/renderTimer';
@@ -40,8 +39,8 @@ interface StartupResult {
   remoteSearch: boolean;
   /** The stats each activity card draws, in order, hidden ones included for the editor */
   feedCardBlocks: FfiLayoutBlock[];
-  /** Whether a best effort is new, as the Fitness read says it, for the card's trophy */
-  hasNewBestEfforts: boolean;
+  /** The period in days Best efforts opens on while a best is new, as the Fitness read says it */
+  newBestEffortsDays: number | undefined;
 }
 
 /** The metrics row for decoding the feed's preview tracks. */
@@ -82,14 +81,14 @@ function retainUnchangedPreviewTracks(
 }
 
 /**
- * Fetch startup data from the engine using current timestamps.
- * Returns null when the engine is absent or the read fails, which the caller
- * reads as "keep what is already on screen".
+ * Fetch startup data from the engine using current timestamps, on an engine
+ * thread. Returns null when the engine is absent or the read fails, which the
+ * caller reads as "keep what is already on screen".
  */
-function fetchStartupData(previewActivityIds: string[]): StartupResult | null {
+async function fetchStartupData(previewActivityIds: string[]): Promise<StartupResult | null> {
   try {
     const params = buildInsightsParams();
-    const result = fitness.getStartupData(params, previewActivityIds);
+    const result = await fitness.getStartupData(params, previewActivityIds);
     if (!result) return null;
 
     return {
@@ -101,7 +100,7 @@ function fetchStartupData(previewActivityIds: string[]): StartupResult | null {
       sparklines: result.sparklines ?? null,
       remoteSearch: result.remoteSearch,
       feedCardBlocks: result.feedCardBlocks,
-      hasNewBestEfforts: result.hasNewBestEfforts,
+      newBestEffortsDays: result.newBestEffortsDays,
     };
   } catch {
     // empty-on-error: null is "keep what is already on screen", so a failed refresh leaves
@@ -164,8 +163,8 @@ function useEngineSignals(): { settled: number; wellnessStored: number; bestsJud
  * One FFI call for the two things the feed paints: the summary card and the
  * GPS preview tracks for the first visible cards.
  *
- * The read runs after the interactions of the frame that scheduled it, never
- * during render, so the feed paints before the engine answers.
+ * The read runs on an engine thread from an effect, never during render, so the
+ * feed paints while the engine answers and the JS thread stays free.
  *
  * A sync announces `activities` once per page it lands, and each announcement
  * used to cost a whole bundle: 70 to 85 ms on the JS thread under the engine
@@ -219,42 +218,58 @@ export function useStartupData(previewActivityIds: string[]): {
     }));
   }, []);
 
-  // The one pending read of the bundle. Every cause below asks for it, and a cause that finds
-  // it already queued rides on it, since the read takes the latest ids and the latest engine
-  // state when it runs. A sync's one read is spent by whichever ask came from inside the sync.
-  const pendingRead = useRef<Cancel | null>(null);
+  // The one read of the bundle in flight. Every cause below asks for it. The read runs on an
+  // engine thread, so it starts at once rather than waiting for an idle frame. A cause that
+  // arrives while it runs asks for one more after it, since the answer in flight may predate
+  // the cause. A sync's one read is spent by whichever ask came from inside the sync.
+  const queued = useRef(false);
+  const reading = useRef(false);
+  const readAgain = useRef(false);
   const spendsSyncRead = useRef(false);
+  const alive = useRef(true);
   const readSoon = useCallback(
     (inSync = false) => {
       if (inSync) spendsSyncRead.current = true;
-      if (pendingRead.current) return;
-      pendingRead.current = runWhenIdle(() => {
-        pendingRead.current = null;
-        const spends = spendsSyncRead.current;
-        spendsSyncRead.current = false;
-        const next = fetchStartupData(idsRef.current);
-        if (!next) {
-          if (!answered.current) setFailed(true);
-          return;
-        }
-        publish(next);
-        // The sync's one read is spent on a bundle that saw the library. The
-        // profile and wellness land before any activity, so a read ahead of the
-        // first stored rows saw nothing, and holding the rows behind it left the
-        // card's week and the previews on that until the settle.
-        if (spends && bundleHoldsActivities(next)) readThisSync.current = true;
+      if (queued.current) return;
+      if (reading.current) {
+        readAgain.current = true;
+        return;
+      }
+      queued.current = true;
+      // One microtask lets the asks of the same tick ride on this read, which takes the latest
+      // ids and engine state when it starts.
+      void Promise.resolve().then(async () => {
+        queued.current = false;
+        reading.current = true;
+        do {
+          readAgain.current = false;
+          const spends = spendsSyncRead.current;
+          spendsSyncRead.current = false;
+          const next = await fetchStartupData(idsRef.current);
+          if (!alive.current) break;
+          if (!next) {
+            if (!answered.current) setFailed(true);
+            continue;
+          }
+          publish(next);
+          // The sync's one read is spent on a bundle that saw the library. The
+          // profile and wellness land before any activity, so a read ahead of the
+          // first stored rows saw nothing, and holding the rows behind it left the
+          // card's week and the previews on that until the settle.
+          if (spends && bundleHoldsActivities(next)) readThisSync.current = true;
+        } while (readAgain.current);
+        reading.current = false;
       });
     },
     [publish]
   );
 
-  useEffect(
-    () => () => {
-      pendingRead.current?.();
-      pendingRead.current = null;
-    },
-    []
-  );
+  useEffect(() => {
+    alive.current = true;
+    return () => {
+      alive.current = false;
+    };
+  }, []);
 
   useForeground(() => {
     readSoon();

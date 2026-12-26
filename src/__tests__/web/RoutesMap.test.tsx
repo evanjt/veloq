@@ -152,6 +152,8 @@ describe('connectPagePassCompare', () => {
       date,
       speed: 3,
       movingTime,
+      rank: { a1: 2, a2: 1, a3: 3 }[activityId] ?? null,
+      gap: movingTime - 280,
     });
     const routeSession = () =>
       fakePhone(async (method: string) => {

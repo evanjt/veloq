@@ -40,9 +40,7 @@ function counted(count: number | undefined): number {
  * brings those back, then the athlete's own sections and what hangs on them.
  * Null when nothing owned was lost, which is when the warning is not raised.
  */
-function quarantineLossParts(
-  report: FfiQuarantineReport | null
-): QuarantineLossPart[] | null {
+function quarantineLossParts(report: FfiQuarantineReport | null): QuarantineLossPart[] | null {
   if (!report?.anythingLost) return null;
   return [
     { key: 'ridesLost', count: counted(report.ridesLost) },

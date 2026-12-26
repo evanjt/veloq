@@ -25,7 +25,7 @@
 import ts from 'typescript';
 
 import { refuseEmptyListing } from '../indexedSources.mjs';
-import { resolveSpecifier } from './resolve.mjs';
+import { platformTwins, resolveSpecifier } from './resolve.mjs';
 
 export const name = 'lint:unused-exports';
 export const label = 'Unused exports';
@@ -207,6 +207,7 @@ export function check(ctx) {
     const key = `${path}\0${nameOf}`;
     if (demanded.has(key)) return;
     demanded.add(key);
+    for (const twin of platformTwins(path, has)) demandName(twin, nameOf);
     const m = models.get(path);
     if (!m) return;
     const entry = m.exports.get(nameOf);
@@ -228,6 +229,7 @@ export function check(ctx) {
   function demandAll(path) {
     if (wildcard.has(path)) return;
     wildcard.add(path);
+    for (const twin of platformTwins(path, has)) demandAll(twin);
     const m = models.get(path);
     if (!m) return;
     for (const n of m.exports.keys()) demandName(path, n);

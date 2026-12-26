@@ -7,6 +7,8 @@ import { handleOAuthCallback } from '@/features/auth/lib/oauth';
 import { useCanRecord } from '@/features/recording/hooks/useCanRecord';
 import { usePermissionUpgrade } from '@/features/recording/hooks/usePermissionUpgrade';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
+import { getSetting } from '@/shared/storage';
+import { heldLevel, signInScopeRequest } from '@/features/auth/lib/scopes';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { clearPermissionBlocked } from '@/features/recording/lib/storage/recordingLibrary';
 
@@ -61,6 +63,7 @@ jest.mock('@/features/auth', () => ({
   ...jest.requireActual('@/features/auth/lib/oauth'),
   handleOAuthCallback: require('@/features/auth/lib/oauth').handleOAuthCallback,
   recordGrantedScope: jest.requireActual('@/features/auth/lib/grantedScope').recordGrantedScope,
+  scopeRequest: jest.requireActual('@/features/auth/lib/grantedScope').scopeRequest,
   OAUTH: require('@/features/auth/constants').OAUTH,
 }));
 jest.mock('@/features/recording/lib/storage/recordingLibrary', () => ({
@@ -262,6 +265,7 @@ describe('OAuth write scope boundary', () => {
     await act(async () => {
       expect(await result.current.upgradePermissions()).toEqual({
         granted: false,
+        levels: {},
         error: 'login.oauthFailed',
       });
     });
@@ -304,5 +308,118 @@ describe('OAuth write scope boundary', () => {
     });
     expect(mockBrowser).toHaveBeenCalledTimes(1);
     expect(requestedScopes()).toContain('ACTIVITY:WRITE');
+  });
+});
+
+const BOTH_WRITES = 'ACTIVITY:WRITE,CALENDAR:WRITE,WELLNESS:READ,SETTINGS:READ';
+const CALENDAR_WRITE = { category: 'CALENDAR', level: 'WRITE' } as const;
+const ACTIVITY_WRITE = { category: 'ACTIVITY', level: 'WRITE' } as const;
+
+describe('Permissions are read by category', () => {
+  const asBack = (scope: string) =>
+    mockCallback.mockResolvedValue(token(scope) as Awaited<ReturnType<typeof handleOAuthCallback>>);
+
+  it('asks for exactly the four reads when nothing is held', async () => {
+    mockBrowser.mockResolvedValue({ type: WebBrowser.WebBrowserResultType.CANCEL });
+    const { result } = await renderHook(() => useOAuthLogin({ setError }));
+    await act(() => result.current.handleOAuthLogin());
+    expect(requestedScopes()).toEqual([
+      'ACTIVITY:READ',
+      'WELLNESS:READ',
+      'CALENDAR:READ',
+      'SETTINGS:READ',
+    ]);
+  });
+
+  it('asks for activity writing at the first recording, as it always has', async () => {
+    mockBrowser.mockResolvedValue({ type: WebBrowser.WebBrowserResultType.CANCEL });
+    const { result } = await renderHook(() => usePermissionUpgrade());
+    await act(async () => {
+      await result.current.upgradePermissions();
+    });
+    expect(requestedScopes()).toEqual([
+      'ACTIVITY:WRITE',
+      'WELLNESS:READ',
+      'CALENDAR:READ',
+      'SETTINGS:READ',
+    ]);
+  });
+
+  it('asks for both writes at Sign in on the source page when both are held', async () => {
+    mockBrowser.mockResolvedValue({ type: WebBrowser.WebBrowserResultType.CANCEL });
+    useUploadPermissionStore.getState().setFromOAuthScope(BOTH_WRITES);
+    const { result } = await renderHook(() => useOAuthLogin({ setError }));
+    await act(() => result.current.handleOAuthLogin());
+    expect([...(requestedScopes() ?? [])].sort()).toEqual([
+      'ACTIVITY:WRITE',
+      'CALENDAR:WRITE',
+      'SETTINGS:READ',
+      'WELLNESS:READ',
+    ]);
+  });
+
+  it('opens one page for calendar and activity writing together', async () => {
+    mockBrowser.mockResolvedValue({ type: WebBrowser.WebBrowserResultType.CANCEL });
+    const { result } = await renderHook(() =>
+      usePermissionUpgrade([CALENDAR_WRITE, ACTIVITY_WRITE])
+    );
+    await act(async () => {
+      await result.current.upgradePermissions();
+    });
+    expect(mockBrowser).toHaveBeenCalledTimes(1);
+    expect(requestedScopes()).toEqual(
+      expect.arrayContaining(['ACTIVITY:WRITE', 'CALENDAR:WRITE', 'WELLNESS:READ', 'SETTINGS:READ'])
+    );
+    expect(requestedScopes()).not.toContain('CALENDAR:READ');
+  });
+
+  it('never asks for the library or chats', () => {
+    expect(
+      signInScopeRequest('LIBRARY:WRITE,CHATS:READ,ACTIVITY:READ', [
+        { category: 'LIBRARY', level: 'WRITE' },
+      ]).filter((scope) => /^(LIBRARY|CHATS):/.test(scope))
+    ).toEqual([]);
+  });
+
+  it('answers each category by its own level when one is refused', async () => {
+    useAuthStore.setState({ athleteId: '123' });
+    asBack('CALENDAR:WRITE,ACTIVITY:READ,WELLNESS:READ,SETTINGS:READ');
+    const { result } = await renderHook(() =>
+      usePermissionUpgrade([CALENDAR_WRITE, ACTIVITY_WRITE])
+    );
+    await act(async () => {
+      const answer = await result.current.upgradePermissions();
+      expect(answer.granted).toBe(false);
+      expect(answer.levels).toMatchObject({ CALENDAR: 'WRITE', ACTIVITY: 'READ' });
+    });
+    const held = useUploadPermissionStore.getState();
+    expect(heldLevel(held, 'CALENDAR')).toBe('WRITE');
+    expect(heldLevel(held, 'ACTIVITY')).toBe('READ');
+  });
+
+  it('keeps activity writing held when a calendar write is refused', () => {
+    const store = useUploadPermissionStore.getState();
+    store.setFromOAuthScope(BOTH_WRITES);
+    useUploadPermissionStore.getState().refuseWrite('CALENDAR');
+    const after = useUploadPermissionStore.getState();
+    expect(heldLevel(after, 'CALENDAR')).toBe('READ');
+    expect(heldLevel(after, 'ACTIVITY')).toBe('WRITE');
+    expect(after.hasWritePermission).toBe(true);
+  });
+
+  it('lowers only activity when an upload is refused', () => {
+    useUploadPermissionStore.getState().setFromOAuthScope(BOTH_WRITES);
+    useUploadPermissionStore.getState().setHasWritePermission(false);
+    const after = useUploadPermissionStore.getState();
+    expect(heldLevel(after, 'ACTIVITY')).toBe('READ');
+    expect(heldLevel(after, 'CALENDAR')).toBe('WRITE');
+  });
+
+  it('reads a 0.4.1 record with a yes and no list as holding activity writing', async () => {
+    jest.mocked(getSetting).mockResolvedValueOnce(JSON.stringify({ hasWritePermission: true }));
+    await useUploadPermissionStore.getState().initialise();
+    const held = useUploadPermissionStore.getState();
+    expect(heldLevel(held, 'ACTIVITY')).toBe('WRITE');
+    expect(heldLevel(held, 'CALENDAR')).toBe('READ');
   });
 });

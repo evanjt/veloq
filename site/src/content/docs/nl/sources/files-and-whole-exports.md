@@ -3,7 +3,7 @@ title: Bestanden en complete exports
 description: Activiteitenbestanden, mappen, archieven en een export van een heel account in Veloq binnenhalen, en wat wordt overgeslagen.
 sidebar:
   order: 1
-translatedFrom: 03cb74d674722a6bffd0878383700af75b81828f
+translatedFrom: 64f4776454ecc78eab4cc6b3d9b953f9ef847701
 claims:
   - says: Import takes FIT, GPX and TCX files, each also gzipped, and skips files already in the library.
     proof: modules/veloqrs/rust/veloq-import/src/walk.rs
@@ -12,9 +12,9 @@ claims:
   - says: The import screen is reached from Settings, under the group that keeps your data, and says files already in the library are skipped.
     proof: src/features/settings/components/ImportCollection.tsx
   - says: The screen has a guide to getting a whole history, from an account export that holds activities and any wellness days in one file, which arrives as a zip to save on the phone and choose.
-    proof: src/features/settings/components/ImportCollection.tsx#guideZip
+    proof: src/i18n/locales/en-GB.json#guideZip
   - says: Several zips can be chosen at once.
-    proof: src/features/settings/components/ImportCollection.tsx#guideZip
+    proof: src/i18n/locales/en-GB.json#guideZip
   - says: A library of imported files has no account, no credential and no connector.
     proof: src/shared/app/source/index.ts#files
 ---

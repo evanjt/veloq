@@ -145,17 +145,25 @@ mod removal_stops {
             .clone()
     }
 
-    fn event(db: &rusqlite::Connection, id: &str, date: i64) {
-        event_of(db, id, date, "WORKOUT");
-    }
-
-    fn event_of(db: &rusqlite::Connection, id: &str, date: i64, category: &str) {
-        let raw = format!("{{\"category\":\"{category}\"}}");
-        db.execute(
-            "INSERT INTO calendar_event_bodies (event_id, date, raw) VALUES (?1, ?2, ?3)",
-            rusqlite::params![id, date, raw],
-        )
-        .expect("event");
+    /// Store `(id, date, category)` events as one calendar answer.
+    fn events(engine: &mut PersistentEngine, events: &[(&str, i64, &str)]) {
+        let rows: Vec<(String, i64, String)> = events
+            .iter()
+            .map(|(id, date, category)| {
+                let day = chrono::DateTime::from_timestamp(*date, 0)
+                    .expect("day")
+                    .format("%Y-%m-%dT%H:%M:%S");
+                let raw = format!(
+                    "{{\"id\":\"{id}\",\"category\":\"{category}\",\"start_date_local\":\"{day}\"}}"
+                );
+                ((*id).to_string(), *date, raw)
+            })
+            .collect();
+        let first = events.iter().map(|e| e.1).min().expect("an event");
+        let last = events.iter().map(|e| e.1).max().expect("an event");
+        engine
+            .replace_calendar_events(first, last, &rows)
+            .expect("events");
     }
 
     fn upload(db: &rusqlite::Connection, id: &str, state: &str, confirmed: Option<i64>) {
@@ -183,11 +191,16 @@ mod removal_stops {
 
     #[test]
     fn removing_intervals_stops_what_only_it_supplies_and_counts_what_is_owed() {
-        let engine = library();
+        let mut engine = library();
+        events(
+            &mut engine,
+            &[
+                ("past", TODAY - 86_400, "WORKOUT"),
+                ("today", TODAY, "WORKOUT"),
+                ("later", TODAY + 3 * 86_400, "WORKOUT"),
+            ],
+        );
         let db = &engine.db;
-        event(db, "past", TODAY - 86_400);
-        event(db, "today", TODAY);
-        event(db, "later", TODAY + 3 * 86_400);
         upload(db, "a", "pending", None);
         upload(db, "b", "failed", None);
         upload(db, "c", "uploaded", Some(5));
@@ -217,12 +230,17 @@ mod removal_stops {
 
     #[test]
     fn a_note_a_target_and_a_race_are_not_planned_workouts() {
-        let engine = library();
+        let mut engine = library();
+        events(
+            &mut engine,
+            &[
+                ("workout", TODAY + 86_400, "WORKOUT"),
+                ("note", TODAY + 86_400, "NOTE"),
+                ("target", TODAY + 2 * 86_400, "TARGET"),
+                ("race", TODAY + 3 * 86_400, "RACE_A"),
+            ],
+        );
         let db = &engine.db;
-        event_of(db, "workout", TODAY + 86_400, "WORKOUT");
-        event_of(db, "note", TODAY + 86_400, "NOTE");
-        event_of(db, "target", TODAY + 2 * 86_400, "TARGET");
-        event_of(db, "race", TODAY + 3 * 86_400, "RACE_A");
 
         let data = account_screen_at(db, &[], TODAY).expect("screen");
         assert_eq!(

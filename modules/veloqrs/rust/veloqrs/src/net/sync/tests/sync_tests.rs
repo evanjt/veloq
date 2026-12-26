@@ -851,3 +851,110 @@ fn lifting_the_cap_resumes_held_downloads_and_the_originals_waiver_follows_it() 
     assert!(!waived(), "putting the cap back clears the waiver");
     manager.clear_credentials();
 }
+
+fn stored_page(id: &str, day: &str) -> (String, i64, String) {
+    let start = format!("{day}T08:00:00");
+    let date = start_date_to_timestamp(Some(&start)).unwrap();
+    let body = json!({"id": id, "type": "Ride", "name": "Loop", "start_date_local": start});
+    (id.to_string(), date, body.to_string())
+}
+
+/// Scenario: a sync brings one new activity and its census finds another
+/// gone from intervals.icu.
+///
+/// Expected behaviour: the run reads one added and one retired, names the
+/// added activity, and the removal's history row carries the run's key.
+#[test]
+fn a_sync_names_what_it_added_and_the_census_removed() {
+    use crate::persistence::job_runs::{BackgroundJob, RunItemRole};
+    let _serial = crate::test_globals::serial_global_state();
+    let _tmp = crate::test_globals::init_global_engine("sync-names-changes.db");
+    let gone = stored_page("gone", "2025-01-10");
+    let fresh = stored_page("fresh", "2025-01-11");
+    crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .store_synced_activity_bodies(
+                "i1",
+                &[gone],
+                &["gone".to_string()],
+                vec![crate::ActivityMetrics {
+                    activity_id: "gone".into(),
+                    ..Default::default()
+                }],
+            )
+            .unwrap();
+        crate::persistence::library_sources::add(
+            &engine.db,
+            crate::persistence::library_sources::FfiSourceKind::Intervals,
+            None,
+            None,
+            1,
+        )
+        .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT INTO activities
+                 (id, sport_type, min_lat, max_lat, min_lng, max_lng, start_date)
+                 VALUES ('gone', 'Ride', 0, 0, 0, 0, 1736496000)",
+                [],
+            )
+            .unwrap();
+        crate::persistence::ride_sources::link_intervals(&engine.db, "gone", "gone", 0).unwrap();
+    })
+    .unwrap();
+    let server = MockServer::start();
+    server.mock(|when, then| {
+        when.method(GET).path("/athlete/i1/activities");
+        then.status(200).json_body(json!([
+            {"id": "fresh", "start_date_local": "2025-01-11T08:00:00", "icu_sync_date": "v1"}
+        ]));
+    });
+
+    crate::net::sync::test_hold_sync_slot();
+    let outcome = crate::runtime::block_on(sync_activity_history_summary(
+        crate::persistence::engine_install(),
+        &crate::net::intervals::IntervalsSession::new(transport_to(server.base_url()), "i1"),
+    ))
+    .expect("census");
+    assert_eq!(outcome.removed, vec!["gone".to_string()]);
+    let key = SYNC_SERVICE.run_key().expect("the run's key");
+    let stored = crate::persistence::with_persistent_engine(|engine| {
+        engine
+            .store_synced_activity_bodies_counted(
+                "i1",
+                &[fresh],
+                &["fresh".to_string()],
+                vec![crate::ActivityMetrics {
+                    activity_id: "fresh".into(),
+                    ..Default::default()
+                }],
+            )
+            .unwrap()
+    })
+    .unwrap();
+    SYNC_SERVICE.note_bodies_stored(&stored);
+    SYNC_SERVICE.finish(SyncState::Idle, None, true);
+
+    crate::persistence::with_persistent_engine(|engine| {
+        let runs =
+            crate::persistence::job_runs::job_run_history_of(&engine.db, BackgroundJob::Sync, 5)
+                .unwrap();
+        assert_eq!(runs.len(), 1, "{runs:?}");
+        assert_eq!((runs[0].added, runs[0].retired), (1, 1));
+        let items = crate::persistence::job_runs::job_run_items(&engine.db, runs[0].id.0 as i64)
+            .unwrap()
+            .unwrap();
+        let added: Vec<_> = items
+            .items
+            .iter()
+            .filter(|item| item.role == RunItemRole::Added)
+            .map(|item| item.id.as_str())
+            .collect();
+        assert_eq!(added, vec!["fresh"]);
+        let rows = crate::persistence::activities::pooled::changes_of(&engine.db, "gone").unwrap();
+        assert_eq!(rows.len(), 1, "{rows:?}");
+        assert_eq!(rows[0].run_key.as_deref(), Some(key.as_str()));
+    })
+    .unwrap();
+}

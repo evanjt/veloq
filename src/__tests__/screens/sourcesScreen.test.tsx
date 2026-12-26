@@ -50,6 +50,7 @@ jest.mock('veloqrs', () =>
     validateCredentials: (...args: unknown[]) => mockValidate(...args),
   })
 );
+jest.mock('@/shared/native/garminWatch', () => ({ watchModuleBuilt: () => true }));
 const mockRequestAccess = jest.fn(async () => true);
 const mockOffered = { value: false };
 const mockInstalled = { value: true };
@@ -77,7 +78,9 @@ jest.mock('@/features/auth', () => ({
   busyTime: (ms: number) => String(ms),
   INTERVALS_URLS: { developerSettings: 'https://intervals.example/settings' },
   useIntervalsKeySwitch: (onReplaced?: () => void) =>
-    jest.requireActual('@/features/auth/hooks/useIntervalsKeySwitch').useIntervalsKeySwitch(onReplaced),
+    jest
+      .requireActual('@/features/auth/hooks/useIntervalsKeySwitch')
+      .useIntervalsKeySwitch(onReplaced),
 }));
 jest.mock('@tanstack/react-query', () => ({
   ...jest.requireActual('@tanstack/react-query'),
@@ -193,6 +196,13 @@ it('lists each source with its state, last success and last error', () => {
   expect(screen.getByTestId('source-error-garmin')).toHaveTextContent(
     'emptyState.syncError.reason.unauthorized:{"source":"sources.kind.garmin"}'
   );
+});
+
+it('leaves the Garmin watch to Linked devices, though the build can reach a watch', () => {
+  render(<Sources />);
+
+  expect(screen.getByTestId('source-row-garmin')).toBeTruthy();
+  expect(screen.queryByTestId('source-row-garmin-watch')).toBeNull();
 });
 
 it('draws the held state a gallery fixture gives, whatever the engine holds', () => {

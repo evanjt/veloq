@@ -272,8 +272,8 @@ export function SectionLapList({
                       <GoldTrophy
                         testID={`section-lap-record-${id}`}
                         size={iconSize.xs}
-                        shine={false}
-                        label={t('a11y.recordLap')}
+                        shine={lap.isRecentRecord === true}
+                        label={t(lap.isRecentRecord ? 'a11y.newPersonalRecord' : 'a11y.recordLap')}
                       />
                     ) : null}
                     {lap.direction === 'partial' ? (

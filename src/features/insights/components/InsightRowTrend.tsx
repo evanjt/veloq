@@ -79,7 +79,11 @@ function placeSeries(
   const firstDate = points.reduce((lowest, p) => Math.min(lowest, p.date), first.date);
   const lastDate = points.reduce((highest, p) => Math.max(highest, p.date), first.date);
   const dateSpan = lastDate - firstDate;
-  const range = historyRange(kind, points.map((p) => p.value), inverted);
+  const range = historyRange(
+    kind,
+    points.map((p) => p.value),
+    inverted
+  );
   const w = TREND_WIDTH - INSET * 2;
   const h = TREND_HEIGHT - INSET * 2;
   return points.map((point, index) => {

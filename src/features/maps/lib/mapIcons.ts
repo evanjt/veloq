@@ -6,8 +6,17 @@
  * against.
  */
 import type { MapImageSpec, MapUriImageSpec } from '@/features/maps/lib/htmlBuilders';
-import { TROPHY_BOX, TROPHY_PATH } from '@/shared/ui/goldTrophyShape';
-import { trophyMetal } from '@/theme';
+import {
+  BAND_DROP,
+  BAND_WIDTH,
+  SPARKLE_PATH,
+  SPARKLE_SPAN,
+  SPARKLES,
+  TROPHY_BOX,
+  TROPHY_PATH,
+} from '@/shared/ui/goldTrophyShape';
+import { colorWithOpacity, opacity, trophyMetal } from '@/theme/colors';
+import { durationTokens } from '@/theme/tokens.generated';
 
 /** The trophy's drawn side in device pixels, and how many of them make a CSS pixel. */
 const TROPHY_SIZE = 96;
@@ -34,6 +43,51 @@ export function trophyIcon(isDark: boolean): MapImageSpec {
 
 export function trophyIconId(isDark: boolean): string {
   return isDark ? 'trophy-dark' : 'trophy-light';
+}
+
+/** How many times the light crosses before the trophy settles on its still gold. */
+const SHINE_PASSES = 3;
+
+/**
+ * The same trophy with the light playing, a rendered image the page redraws each frame. One image
+ * serves every recent marker, so the cost does not grow with their count.
+ */
+export function shiningTrophyIcon(isDark: boolean): MapImageSpec {
+  const still = trophyIcon(isDark);
+  if (!('drawn' in still)) throw new Error('the trophy is drawn by the page');
+  const { glint } = trophyMetal(isDark);
+  return {
+    id: shiningTrophyIconId(isDark),
+    drawn: {
+      ...still.drawn,
+      shine: {
+        glint,
+        glintClear: colorWithOpacity(glint, 0),
+        bandOpacity: opacity.strong,
+        bandWidth: BAND_WIDTH,
+        bandDrop: BAND_DROP,
+        sparkles: SPARKLES.map((sparkle) => ({ ...sparkle })),
+        sparklePath: SPARKLE_PATH,
+        sparkleSpan: SPARKLE_SPAN,
+        loopMs: durationTokens['duration-loop'],
+        passes: SHINE_PASSES,
+      },
+    },
+  };
+}
+
+export function shiningTrophyIconId(isDark: boolean): string {
+  return isDark ? 'trophy-shine-dark' : 'trophy-shine-light';
+}
+
+/** The trophy a PR marker draws: the shining one for a feature the engine calls recent. */
+export function prMarkerIconImage(isDark: boolean): unknown[] {
+  return [
+    'case',
+    ['==', ['get', 'isRecent'], true],
+    shiningTrophyIconId(isDark),
+    trophyIconId(isDark),
+  ];
 }
 
 export const SECTION_START_ICON_ID = 'section-start';

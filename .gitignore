@@ -159,7 +159,19 @@ widget-captures/
 # Private device databases and exports. Real training data never enters the repo.
 modules/veloqrs/rust/veloqrs/tests/fixtures/private/
 *.veloqdb
+*.veloq
 *.db
+*.sealed
+# SQLite sidecars and quarantined copies of a library, kept as private as it is.
+*.veloqdb-wal
+*.veloqdb-shm
+*.veloqdb-journal
+*.db-wal
+*.db-shm
+*.db-journal
+*.db.corrupt-*
+# The sealed-format test vectors are tracked by path.
+!/modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/**/*.sealed
 .eslintcache
 
 # Jest transform caches and haste maps. Not in the system temp directory,

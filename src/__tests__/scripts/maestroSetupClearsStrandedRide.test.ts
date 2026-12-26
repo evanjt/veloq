@@ -79,7 +79,7 @@ function ids(app: App): string[] {
         'review-activity-name',
         'review-save-button',
         ...((app.tall && !app.mapHero) || app.scrolled ? ['review-discard-button'] : []),
-        ...(app.alert && app.platform === 'Android' ? ['android:id/button1'] : []),
+        ...(app.alert && app.platform === 'Android' ? ['dialog-accept'] : []),
         ...banner,
       ];
     default:
@@ -134,7 +134,7 @@ function tap(app: App, selector: Selector) {
     app.screen = 'home';
   } else if (typeof selector === 'object' && selector.id === 'review-discard-button') {
     app.alert = true;
-  } else if (app.alert && typeof selector === 'object' && selector.id === 'android:id/button1') {
+  } else if (app.alert && typeof selector === 'object' && selector.id === 'dialog-accept') {
     app.alert = false;
     app.strandedRide = false;
     app.discarded += 1;

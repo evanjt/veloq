@@ -4,14 +4,12 @@ import {
   fitnessTarget,
   rangeCovering,
 } from '@/shared/app/fitnessEntry';
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
-import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
+import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
+import { fitnessMilestoneCards } from '@/__tests__/__shared__/fitnessMilestoneCandidate';
 
-const t = ((key: string) => key) as unknown as Parameters<
-  typeof generatePeriodComparisonInsights
->[7];
+const t = ((key: string) => key) as unknown as Parameters<typeof periodComparisonCards>[7];
 
 const week = { count: 5, totalDuration: 18_000, totalDistance: 150_000, totalTss: 400 };
 
@@ -148,7 +146,7 @@ describe('fitnessEntry', () => {
   });
 
   describe('the cards that link to the fitness tab', () => {
-    const t = ((key: string) => key) as unknown as Parameters<typeof generateHrvTrendInsight>[2];
+    const t = ((key: string) => key) as unknown as Parameters<typeof hrvCards>[2];
     const now = Date.UTC(2026, 8, 18);
 
     function entryOf(target: string | undefined) {
@@ -157,7 +155,7 @@ describe('fitnessEntry', () => {
     }
 
     it('sends an HRV verdict to the range its window fits in', () => {
-      const [insight] = generateHrvTrendInsight(
+      const [insight] = hrvCards(
         {
           label: 'trendingDown',
           avg: 52,
@@ -178,7 +176,7 @@ describe('fitnessEntry', () => {
     });
 
     it('sends an FTP step to the day it was dated', () => {
-      const insights = generateFitnessMilestoneInsights(
+      const insights = fitnessMilestoneCards(
         {
           latestFtp: 280,
           latestDate: Date.UTC(2026, 8, 14) / 1000,
@@ -216,7 +214,7 @@ describe('fitnessEntry', () => {
 
 describe('where an insight card goes', () => {
   it('sends a week against the week before to the window that holds both', () => {
-    const [insight] = generatePeriodComparisonInsights(
+    const [insight] = periodComparisonCards(
       week,
       quietWeek,
       null,
@@ -239,7 +237,7 @@ describe('where an insight card goes', () => {
   });
 
   it('sends a week against the four-week average to the window that holds both', () => {
-    const [insight] = generatePeriodComparisonInsights(
+    const [insight] = periodComparisonCards(
       { ...week, count: 0, totalTss: 0, totalDuration: 0 },
       week,
       quietWeek,

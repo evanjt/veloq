@@ -11,7 +11,8 @@
 //!
 //! Retention on every geometry write: version 1 (the birth geometry),
 //! milestones, the pinned version, and the newest [`GEOMETRY_KEEP_RECENT`]
-//! versions always survive; anything else is pruned. The 10-year budget for
+//! versions always survive, as does any version a told ledger row names in
+//! `geometry_version` or `before_version`; anything else is pruned. The 10-year budget for
 //! this policy is measured in the lab (`geometry_codec`, REPORT round 10).
 //!
 //! A catalogue the cutover replaces is kept here too, one [`KIND_ARCHIVED`]
@@ -29,6 +30,8 @@ use crate::persistence::sections::changes::{Actor, ChangeDraft, write_change_on}
 use crate::persistence::sections::geometry;
 use tracematch::GpsPoint;
 
+mod baseline;
+mod records;
 mod salvage;
 pub(crate) use salvage::*;
 
@@ -146,6 +149,40 @@ pub const KIND_NAME_RELEASED: &str = "name_released";
 /// null when the name had no section.
 pub const KIND_NAME_TAKEN: &str = "name_taken";
 
+/// The section's members moved it to another sport: `from_sport` and
+/// `to_sport` name both. A section is born with its sport, so a new one
+/// writes none.
+pub const KIND_SPORT_CHANGED: &str = "sport_changed";
+
+/// The athlete drew a section on ground no detected section held.
+pub const KIND_DRAWN: &str = "drawn";
+
+/// The athlete left a ride, or one lap of it, out of the section's figures.
+/// `details` names the ride and the lap's start when it was one lap.
+pub const KIND_EXCLUDED: &str = "excluded";
+
+/// The athlete counted a ride, or one lap of it, in the section again.
+pub const KIND_INCLUDED: &str = "included";
+
+/// The athlete handed an accepted section back to detection.
+pub const KIND_UNACCEPTED: &str = "unaccepted";
+
+/// The athlete attached a ride to the section by hand. `details` names it.
+pub const KIND_ATTACHED: &str = "attached";
+
+/// The athlete hid the section.
+pub const KIND_HIDDEN: &str = "hidden";
+
+/// The athlete showed a hidden section again.
+pub const KIND_SHOWN: &str = "shown";
+
+/// The athlete let go of the line the section was pinned at.
+pub const KIND_UNPINNED: &str = "unpinned";
+
+/// A ride the section held was removed, by the athlete or because the source
+/// no longer has it. `details` lists the ride under `left`.
+pub const KIND_ACTIVITY_REMOVED: &str = "activity_removed";
+
 /// The `cause` a re-anchor gives when the census found the activity gone.
 pub const REANCHOR_CAUSE_ACTIVITY_REMOVED: &str = "activity_removed";
 
@@ -211,9 +248,12 @@ pub struct RetiredSection {
 /// A change the ledger recorded on a live section, for the insights feed.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct SectionChange {
+    pub event_id: i64,
     pub section_id: String,
     pub kind: String,
     pub at: String,
+    pub details: Option<String>,
+    pub geometry_version: Option<i64>,
 }
 
 /// A ledger row that names one activity, with the section it sits on.
@@ -240,7 +280,8 @@ pub struct ActivityLedgerChange {
     /// The ledger kind of the change, as in `FfiSectionHistoryEvent`.
     pub kind: String,
     /// How the row names the activity: around, fork_around, reanchored_from,
-    /// reanchored_to, record_gained, record_lost or reference.
+    /// reanchored_to, record_gained, record_lost or reference. `run` on a
+    /// run's page, where the row is a change the run made.
     pub relation: String,
     /// Whether the section can still be opened: it is in the catalogue, not
     /// disabled and not superseded. A merged or dissolved section is not.
@@ -369,6 +410,11 @@ pub struct SectionHistoryEvent {
     pub kind: String,
     pub details: Option<String>,
     pub geometry_version: Option<i64>,
+    /// The version of the newest told row before this one, the line it is
+    /// compared with. Absent on a row written before rows named it.
+    pub before_version: Option<i64>,
+    /// The writer judged the change too small to tell.
+    pub quiet: bool,
 }
 
 /// The blob to store for a version: nothing when the version is a slice of a
@@ -479,7 +525,13 @@ pub(super) fn record_geometry_on(
                SELECT version FROM section_geometry WHERE section_id = ?1
                ORDER BY version DESC LIMIT ?2)
            AND version != COALESCE(
-               (SELECT version FROM section_pins WHERE section_id = ?1), -1)",
+               (SELECT version FROM section_pins WHERE section_id = ?1), -1)
+           AND version NOT IN (
+               SELECT geometry_version FROM section_history
+               WHERE section_id = ?1 AND quiet = 0 AND geometry_version IS NOT NULL
+               UNION
+               SELECT before_version FROM section_history
+               WHERE section_id = ?1 AND quiet = 0 AND before_version IS NOT NULL)",
         params![section_id, GEOMETRY_KEEP_RECENT as i64],
     )?;
     Ok(version)
@@ -730,485 +782,12 @@ pub(in crate::persistence) fn settle_orphaned_references_on(
     Ok(settled)
 }
 
-/// A section's records keyed by (sport, direction), each the holding
-/// activity and its lap time.
-pub(super) type SectionRecords = std::collections::BTreeMap<(String, String), (String, f64)>;
+pub(super) use records::{
+    SectionRecords, current_prs_on, prs_json, record_name_moves_on, record_pr_rebase_on,
+};
 
-/// The section's records as the junction rows stand now, one per sport and
-/// direction under the one record rule: the fastest included full traversal,
-/// when it beats every other outing's. A record is held within one sport, a
-/// reverse traversal is a different effort, and a lone outing or a tie between
-/// outings holds nothing.
-pub(super) fn current_prs_on(conn: &rusqlite::Connection, section_id: &str) -> SectionRecords {
-    let complete = crate::persistence::records::complete_traversal_clause("sa", "s");
-    let sport = crate::persistence::records::activity_sport_sql();
-    let mut records = SectionRecords::new();
-    let Ok(mut stmt) = conn.prepare(&format!(
-        "SELECT {sport}, sa.direction, sa.activity_id, sa.lap_time, sa.projected_m
-         FROM section_activities sa
-         JOIN activities a ON a.id = sa.activity_id
-         LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id
-         LEFT JOIN sections s ON s.id = sa.section_id
-         WHERE sa.section_id = ? AND sa.excluded = 0 AND sa.lap_time IS NOT NULL{complete}
-         ORDER BY 1, 2, sa.lap_time ASC, sa.activity_id ASC"
-    )) else {
-        return records;
-    };
-    let rows = stmt.query_map(params![section_id], |row| {
-        Ok((
-            (row.get::<_, String>(0)?, row.get::<_, String>(1)?),
-            row.get::<_, String>(2)?,
-            row.get::<_, f64>(3)?,
-            super::lap_timing::is_estimated(row.get(4)?),
-        ))
-    });
-    type Lap = (String, f64, bool);
-    let mut laps: std::collections::BTreeMap<(String, String), Vec<Lap>> =
-        std::collections::BTreeMap::new();
-    if let Ok(rows) = rows {
-        for (key, activity_id, lap_time, estimated) in rows.flatten() {
-            laps.entry(key)
-                .or_default()
-                .push((activity_id, lap_time, estimated));
-        }
-    }
-    let outings = crate::persistence::ride_identity::outings_among(
-        conn,
-        laps.values()
-            .flatten()
-            .map(|(activity_id, _, _)| activity_id.as_str()),
-    );
-    for (key, laps) in laps {
-        let laps: Vec<(String, f64)> =
-            crate::persistence::records::standing_tier(laps, |(_, _, estimated)| *estimated)
-                .into_iter()
-                .map(|(activity_id, time, _)| (activity_id, time))
-                .collect();
-        let Some((activity_id, time)) = laps.first() else {
-            continue;
-        };
-        let held = crate::persistence::records::holds_section_record(
-            *time,
-            activity_id,
-            laps.iter().map(|(a, t)| (a.as_str(), *t)),
-            &outings,
-        );
-        if held {
-            records.insert(key, (activity_id.clone(), *time));
-        }
-    }
-    records
-}
-
-/// The records as the era snapshot stores them: a list of entries, each
-/// naming its sport and direction, in that order.
-pub(super) fn prs_json(records: &SectionRecords) -> serde_json::Value {
-    serde_json::Value::Array(
-        records
-            .iter()
-            .map(|((sport, direction), (activity_id, time))| {
-                serde_json::json!({
-                    "sport": sport,
-                    "direction": direction,
-                    "activity_id": activity_id,
-                    "time": time,
-                })
-            })
-            .collect(),
-    )
-}
-
-/// The records an era snapshot holds, or `None` when it holds them in a
-/// shape keyed by sport alone. Such a snapshot took the fastest lap in either
-/// direction and let a lone outing hold a record, so nothing compares with it.
-fn era_records(era: &serde_json::Value) -> Option<SectionRecords> {
-    let Some(prs) = era.get("prs") else {
-        return Some(SectionRecords::new());
-    };
-    let entries = prs.as_array()?;
-    Some(
-        entries
-            .iter()
-            .filter_map(|entry| {
-                let text = |key: &str| entry.get(key).and_then(|v| v.as_str()).map(str::to_string);
-                Some((
-                    (text("sport")?, text("direction")?),
-                    (text("activity_id")?, entry.get("time")?.as_f64()?),
-                ))
-            })
-            .collect(),
-    )
-}
-
-/// After a re-cut's junction rows are written, compare each record they hold
-/// with the one the era snapshot the re-cut event carried, and write one
-/// [`KIND_PR_REBASED`] row per sport and direction whose record moved. A
-/// record that merely gained precision is not a move: times compare to the
-/// millisecond.
-pub(super) fn record_pr_rebase_on(
-    conn: &rusqlite::Connection,
-    section_id: &str,
-    recut_details: Option<&str>,
-) -> rusqlite::Result<()> {
-    let era: serde_json::Value = recut_details
-        .and_then(|d| serde_json::from_str(d).ok())
-        .unwrap_or(serde_json::Value::Null);
-    let Some(before) = era_records(&era) else {
-        return Ok(());
-    };
-    let now = current_prs_on(conn, section_id);
-    let keys: std::collections::BTreeSet<&(String, String)> =
-        before.keys().chain(now.keys()).collect();
-    for key in keys {
-        let (from_activity, from_time) = match before.get(key) {
-            Some((a, t)) => (Some(a.clone()), Some(*t)),
-            None => (None, None),
-        };
-        let (to_activity, to_time) = match now.get(key) {
-            Some((a, t)) => (Some(a.clone()), Some(*t)),
-            None => (None, None),
-        };
-        let same_time = match (from_time, to_time) {
-            (Some(a), Some(b)) => (a - b).abs() < 0.001,
-            (None, None) => true,
-            _ => false,
-        };
-        if from_activity == to_activity && same_time {
-            continue;
-        }
-        let (sport, direction) = key;
-        let details = serde_json::json!({
-            "sport": sport,
-            "direction": direction,
-            "from_activity_id": from_activity,
-            "from_time": from_time,
-            "to_activity_id": to_activity,
-            "to_time": to_time,
-            "basis": PR_BASIS_CURRENT_EXTENT,
-        });
-        write_change_on(
-            conn,
-            ChangeDraft::new(section_id, KIND_PR_REBASED, Actor::Detector)
-                .details(Some(details.to_string())),
-        )?;
-    }
-    Ok(())
-}
-
-/// Write the ledger rows for every typed name whose holder differs between two
-/// resolutions of the overlay: [`KIND_NAME_RELEASED`] on the section that showed
-/// it and [`KIND_NAME_TAKEN`] on the one that shows it now. The overlay is
-/// derived at read time, so a catalogue write is the only place a move can be
-/// seen: the caller resolves it before and after the write. A name a restore
-/// placed takes no row where it first lands: the record's ledger carries it.
-pub(super) fn record_name_moves_on(
-    conn: &rusqlite::Connection,
-    before: &super::named::NamedOverlay,
-    after: &super::named::NamedOverlay,
-) -> rusqlite::Result<()> {
-    let held_before: std::collections::BTreeMap<&str, &str> = before
-        .corridors
-        .iter()
-        .filter_map(|c| Some((c.intent_id.as_str(), c.section_id.as_deref()?)))
-        .collect();
-    for corridor in &after.corridors {
-        let from = held_before.get(corridor.intent_id.as_str()).copied();
-        let to = corridor.section_id.as_deref();
-        if from == to {
-            continue;
-        }
-        let details = serde_json::json!({
-            "name": corridor.name,
-            "from": from,
-            "to": to,
-        })
-        .to_string();
-        if let Some(from) = from {
-            write_change_on(
-                conn,
-                ChangeDraft::new(from, KIND_NAME_RELEASED, Actor::Detector)
-                    .details(Some(details.clone()))
-                    .names(Some(&after.by_section)),
-            )?;
-        }
-        // A restored name finding its ground for the first time is the restore
-        // placing it, and the record's own ledger already says how the name came.
-        let placed_by_restore = from.is_none()
-            && corridor
-                .intent_id
-                .starts_with(crate::persistence::record_restore::RESTORED_INTENT_PREFIX);
-        if let Some(to) = to.filter(|_| !placed_by_restore) {
-            write_change_on(
-                conn,
-                ChangeDraft::new(to, KIND_NAME_TAKEN, Actor::Detector)
-                    .details(Some(details))
-                    .names(Some(&after.by_section)),
-            )?;
-        }
-    }
-    Ok(())
-}
-
-/// `schema_info` key marking the one-off baseline seeding as done.
-const BASELINE_MARKER_KEY: &str = "section_geometry_baseline_v1";
-
-/// Detector every catalogue that pre-dates the generation marker was cut under.
-/// The marker's only writer is a detect, and no shipped build ran one, so a
-/// migrating database would otherwise present as having always been current.
-const PRE_LEDGER_METHOD: &str = "corridor";
-
-/// Digest stamped beside [`PRE_LEDGER_METHOD`]. [`super::section_config_digest`]
-/// emits 16 hex digits, so this can never collide with a live config.
-const PRE_LEDGER_DIGEST: &str = "pre-ledger";
-
-/// One section awaiting its birth geometry: the stored line in whichever form
-/// it survives in, its earliest member ride, and how many rides it holds.
-struct PendingBaseline {
-    id: String,
-    blob: Option<Vec<u8>>,
-    json: Option<String>,
-    rep_activity_id: Option<String>,
-    rep_start: Option<u32>,
-    rep_end: Option<u32>,
-    rep_reversed: bool,
-    at: String,
-    activity_count: i64,
-}
-
-/// Write the birth geometry of every section that pre-dates the ledger.
-///
-/// A database upgraded onto the history tables carries sections with no
-/// versions and no events, so the first change to any of them has nothing to
-/// sit beside. This writes each one's current polyline as version 1, a
-/// milestone by construction, and appends one `baseline` event backdated to the
-/// section's earliest member ride rather than to upgrade day.
-///
-/// The row names a triple only when the line was checked against it: a line
-/// that is a contiguous slice of its representative activity's stream is
-/// `exact` with that half-open range. Any other line was cut by a detector that
-/// never recorded which activity it came from, and is `consensus` with a NULL
-/// triple, because claiming a triple that was never checked would put a wrong
-/// line under a prior-versus-current overlay. Runs once, guarded on [`BASELINE_MARKER_KEY`]; a fresh install
-/// marks itself done over an empty catalogue and never seeds.
-///
-/// Seeding a non-empty catalogue also stamps the generation marker at
-/// [`PRE_LEDGER_METHOD`], because the catalogue it just described was cut by
-/// that detector and nothing else will ever say so. Without it the first
-/// detect under a new detector sees no generation change and the flip goes
-/// unexplained for exactly the users the ledger exists for.
-///
-/// Returns the number of sections seeded and the number skipped for an
-/// undecodable or empty polyline.
-fn pending_baselines_on(conn: &rusqlite::Connection) -> rusqlite::Result<Vec<PendingBaseline>> {
-    // Backdating reads the member rides, so a section whose junction rows are
-    // gone falls back to now rather than claiming a date it cannot support.
-    let mut stmt = conn.prepare(
-        "SELECT s.id, s.polyline_blob, s.polyline_json,
-                s.representative_activity_id, s.rep_start_index, s.rep_end_index,
-                s.rep_reversed,
-                COALESCE(
-                    (SELECT datetime(MIN(a.start_date), 'unixepoch')
-                     FROM section_activities sa JOIN activities a ON a.id = sa.activity_id
-                     WHERE sa.section_id = s.id),
-                    datetime('now')),
-                (SELECT COUNT(*) FROM section_activities sa WHERE sa.section_id = s.id)
-         FROM sections s
-         WHERE NOT EXISTS (SELECT 1 FROM section_geometry g WHERE g.section_id = s.id)",
-    )?;
-    let rows = stmt
-        .query_map([], |row| {
-            Ok(PendingBaseline {
-                id: row.get(0)?,
-                blob: row.get(1)?,
-                json: row.get(2)?,
-                rep_activity_id: row.get(3)?,
-                rep_start: row.get(4)?,
-                rep_end: row.get(5)?,
-                rep_reversed: row.get(6)?,
-                at: row.get(7)?,
-                activity_count: row.get(8)?,
-            })
-        })?
-        .filter_map(|r| r.ok())
-        .collect();
-    drop(stmt);
-    Ok(rows)
-}
-
-/// The half-open range of `activity_id`'s stored stream that `line` is a slice
-/// of, whether the line reads it backwards, and the stream's point count, when
-/// it is one. A reference the row already carries wins when it reproduces the
-/// line, so a stream that holds the line twice does not lose a range that was
-/// never ambiguous.
-fn exact_reference(
-    conn: &rusqlite::Connection,
-    activity_id: &str,
-    stored: Option<(&str, u32, u32, bool)>,
-    line: &[GpsPoint],
-) -> Option<(String, u32, u32, bool, i64)> {
-    let stream = geometry::stream(conn, activity_id)?;
-    let (start, end, reversed) = match stored {
-        Some((id, start, end, reversed))
-            if id == activity_id
-                && geometry::slice(&stream, (id, start, end, reversed)).is_some_and(|sliced| {
-                    codec::encode_polyline(&sliced) == codec::encode_polyline(line)
-                }) =>
-        {
-            (start, end, reversed)
-        }
-        _ => geometry::locate_reference(&stream, line)?,
-    };
-    Some((
-        activity_id.to_string(),
-        start,
-        end,
-        reversed,
-        stream.len() as i64,
-    ))
-}
-
-fn seed_one_baseline_on(
-    conn: &rusqlite::Connection,
-    row: PendingBaseline,
-    schema_from: i32,
-    detector: Option<&str>,
-) -> rusqlite::Result<bool> {
-    let PendingBaseline {
-        id,
-        blob,
-        json,
-        rep_activity_id,
-        rep_start,
-        rep_end,
-        rep_reversed,
-        at,
-        activity_count,
-    } = row;
-    let stored_reference =
-        geometry::reference(rep_activity_id.as_deref(), rep_start, rep_end, rep_reversed);
-    let Ok(polyline) = geometry::line(conn, blob.as_deref(), json.as_deref(), stored_reference)
-    else {
-        return Ok(false);
-    };
-    if polyline.is_empty() {
-        return Ok(false);
-    }
-    let exact = rep_activity_id
-        .as_deref()
-        .and_then(|activity_id| exact_reference(conn, activity_id, stored_reference, &polyline));
-    match &exact {
-        Some((activity_id, start, end, reversed, point_count)) => conn.execute(
-            "INSERT INTO section_geometry
-                 (section_id, version, created_at, encoding, blob, milestone,
-                  rep_activity_id, rep_start_index, rep_end_index, rep_reversed, source,
-                  point_count)
-             VALUES (?, 1, ?, ?, X'', 1, ?, ?, ?, ?, ?, ?)",
-            params![
-                id,
-                at,
-                ENCODING_QUANTISED,
-                activity_id,
-                start,
-                end,
-                reversed,
-                SOURCE_EXACT,
-                point_count,
-            ],
-        )?,
-        None => conn.execute(
-            "INSERT INTO section_geometry
-                 (section_id, version, created_at, encoding, blob, milestone, source)
-             VALUES (?, 1, ?, ?, ?, 1, ?)",
-            params![
-                id,
-                at,
-                ENCODING_QUANTISED,
-                codec::encode_polyline(&polyline),
-                SOURCE_CONSENSUS,
-            ],
-        )?,
-    };
-    let details = serde_json::json!({
-        "source": "upgrade",
-        "schema_from": schema_from,
-        "detector": detector,
-        "activity_count": activity_count,
-    })
-    .to_string();
-    write_change_on(
-        conn,
-        ChangeDraft::new(&id, KIND_BASELINE, Actor::Upgrade)
-            .details(Some(details))
-            .version(Some(1))
-            .at(Some(&at)),
-    )?;
-    Ok(true)
-}
-
-pub(in crate::persistence) fn seed_baseline_geometry_on(
-    conn: &rusqlite::Connection,
-    schema_from: i32,
-) -> rusqlite::Result<(usize, usize)> {
-    if schema_info::get(conn, BASELINE_MARKER_KEY)?.is_some() {
-        return Ok((0, 0));
-    }
-
-    // One transaction over the whole seed, marker included, so a kill mid-run
-    // leaves no half-written ledger and the next open starts over.
-    let tx = crate::persistence::WriteTxn::begin(conn)?;
-    let conn = &*tx;
-
-    let stored_detector = schema_info::get(conn, super::CATALOGUE_METHOD_KEY)?;
-
-    let rows = pending_baselines_on(conn)?;
-
-    let detector = stored_detector
-        .clone()
-        .or_else(|| (!rows.is_empty()).then(|| PRE_LEDGER_METHOD.to_string()));
-
-    let mut seeded = 0usize;
-    let mut skipped = 0usize;
-    for row in rows {
-        if seed_one_baseline_on(conn, row, schema_from, detector.as_deref())? {
-            seeded += 1;
-        } else {
-            skipped += 1;
-        }
-    }
-
-    // The catalogue just described was cut by the pre-ledger detector, and a
-    // save under the live one would otherwise be the first thing to name a
-    // generation, hiding the change it is about to make.
-    if seeded > 0 && stored_detector.is_none() {
-        for (key, value) in [
-            (super::CATALOGUE_METHOD_KEY, PRE_LEDGER_METHOD),
-            (super::CATALOGUE_CONFIG_DIGEST_KEY, PRE_LEDGER_DIGEST),
-        ] {
-            schema_info::set(conn, key, value)?;
-        }
-    }
-
-    // A name the athlete typed in 0.3.x marks the line as theirs: pin it at
-    // the baseline so the first detect under the new detector leaves it whole.
-    // The named-intent backfill runs earlier in the same open, so its
-    // `ni_bf_<section id>` intents say which rows carried a typed name.
-    conn.execute(
-        "INSERT OR IGNORE INTO section_pins (section_id, version)
-         SELECT s.id, 1
-         FROM section_intents i
-         JOIN sections s ON s.id = substr(i.id, 7)
-         JOIN section_geometry g ON g.section_id = s.id AND g.version = 1
-         WHERE i.kind = 'named' AND substr(i.id, 1, 6) = 'ni_bf_'",
-        [],
-    )?;
-
-    conn.execute(
-        "INSERT OR REPLACE INTO schema_info (key, value) VALUES (?, datetime('now'))",
-        params![BASELINE_MARKER_KEY],
-    )?;
-    tx.commit()?;
-    Ok((seeded, skipped))
-}
+pub(in crate::persistence) use baseline::seed_baseline_geometry_on;
+use baseline::{PRE_LEDGER_DIGEST, pending_baselines_on, seed_one_baseline_on};
 
 /// The generation stored beside a catalogue, absent until a save records one.
 pub(super) fn stored_generation_on(conn: &rusqlite::Connection) -> Option<DetectorGeneration> {
@@ -1585,6 +1164,7 @@ impl PersistentEngine {
 
     /// [`Self::append_section_history`] at `at`, for a change which happened
     /// before this call.
+    #[doc(hidden)]
     pub fn append_section_history_at(
         &mut self,
         section_id: &str,
@@ -1646,6 +1226,24 @@ impl PersistentEngine {
             params![section_id],
         )?;
         Ok(())
+    }
+
+    /// The athlete's unpin: the pin goes and one row says so. A section with
+    /// no pin changes nothing. Trim, merge and delete drop the pin through
+    /// `drop_section_pin` and write no such row.
+    pub fn unpin_section_by_athlete(&mut self, section_id: &str) -> rusqlite::Result<()> {
+        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
+        let dropped = tx.execute(
+            "DELETE FROM section_pins WHERE section_id = ?",
+            params![section_id],
+        )?;
+        if dropped > 0 {
+            write_change_on(
+                &tx,
+                ChangeDraft::new(section_id, KIND_UNPINNED, Actor::Athlete),
+            )?;
+        }
+        tx.commit()
     }
 
     /// Pin a section at the version that draws its current line, writing that
@@ -1797,25 +1395,6 @@ impl PersistentEngine {
     /// again, class by class, and the rides a derived clear keeps. With a
     /// catalogue copy owed the rides are left to it, sources and all.
     fn salvage_by_class(&self, src: &rusqlite::Connection, copy_owed: bool) -> SalvageCounts {
-        // Guarded on the source's own shape: an older file may lack a column,
-        // and one missing name would fail the whole statement.
-        let geometry_columns = shared_columns(src, &self.db, "section_geometry");
-        let (geometry, geometry_unread) = if geometry_columns.is_empty() {
-            (0, 0)
-        } else {
-            let names = geometry_columns.join(", ");
-            let marks = question_marks(geometry_columns.len());
-            let (written, reading) = salvage_rows(
-                src,
-                &self.db,
-                "section_geometry",
-                &names,
-                "",
-                &format!("INSERT OR IGNORE INTO section_geometry ({names}) VALUES ({marks})"),
-                geometry_columns.len(),
-            );
-            (written, reading.unread)
-        };
         let records = salvage_declared_records(src, &self.db);
         let unread_of = |table: &str| records[table].1.unread;
         // The table declaration decides which unread rows are the athlete's
@@ -1825,14 +1404,14 @@ impl PersistentEngine {
             records
                 .iter()
                 .filter(|(table, _)| {
-                    crate::persistence::tables::declaration_of(table)
-                        .and_then(|t| t.loss())
+                    crate::persistence::tables::declaration_of(table).and_then(|t| t.loss())
                         == Some(wanted)
                 })
                 .map(|(_, (_, reading))| reading.unread)
                 .sum()
         };
         let (settings, settings_unread) = salvage_settings(src, &self.db);
+        salvage_received_events(src, &self.db);
         let needs_name_promotion = schema_info::get(src, "named_backfill_done")
             .ok()
             .flatten()
@@ -1859,7 +1438,7 @@ impl PersistentEngine {
         };
         SalvageCounts {
             history: records["section_history"].0,
-            geometry,
+            geometry: records["section_geometry"].0,
             pins: records["section_pins"].0,
             sections,
             intents: records["section_intents"].0 + promoted_names,
@@ -1872,7 +1451,7 @@ impl PersistentEngine {
             settings_unread,
             unread: UnreadCounts {
                 history: unread_of("section_history"),
-                geometry: geometry_unread,
+                geometry: unread_of("section_geometry"),
                 pins: unread_of("section_pins"),
                 sections: sections_unread,
                 intents: unread_of("section_intents"),
@@ -1893,1124 +1472,12 @@ impl PersistentEngine {
     }
 }
 
-/// The lifecycle reads a screen makes, over a pooled connection rather than
-/// the engine's own. Each one is a plain query on committed rows, so the
-/// engine methods above delegate here rather than carrying a second copy.
 /// The details key a writer sets when it judged a row's `around` list against
 /// every line the change moved. A row without it predates that judgement, and
 /// the read keeps only the rides on the line of the row's own version.
 pub(crate) const AROUND_JUDGED: &str = "around_judged";
 
-pub(crate) mod pooled {
-    /// Visible changes on live sections in the last `days`, newest first.
-    ///
-    /// Read through the pool as well as through the engine, because the
-    /// insights bundle carries them and is served from the pool's connection.
-    pub(crate) fn recent_section_changes(
-        conn: &rusqlite::Connection,
-        days: u32,
-    ) -> Vec<super::SectionChange> {
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT h.section_id, h.kind, h.at FROM section_history h
-             JOIN sections s ON s.id = h.section_id
-             WHERE h.kind IN ('recut', 'split', 'restored', 'reverted')
-               AND h.at >= datetime('now', ?)
-             ORDER BY h.at DESC, h.id DESC",
-        ) else {
-            return Vec::new();
-        };
-        let window = format!("-{days} days");
-        let rows = stmt.query_map(rusqlite::params![window], |row| {
-            Ok(super::SectionChange {
-                section_id: row.get(0)?,
-                kind: row.get(1)?,
-                at: row.get(2)?,
-            })
-        });
-        rows.map(|iter| iter.flatten().collect())
-            .unwrap_or_default()
-    }
-
-    use rusqlite::{Connection, OptionalExtension, params};
-    use tracematch::GpsPoint;
-
-    use super::{
-        ENCODING_QUANTISED, RetiredSection, SectionGeometryVersion, SectionHistoryEvent,
-        SectionLineage, SliceReference, codec, geometry,
-    };
-
-    /// The newest stored geometry version of the section's line, 0 when none
-    /// is stored. Every write of the line stores the next version, so a
-    /// change of this number is a change of the line.
-    pub(crate) fn current_geometry_version(conn: &Connection, section_id: &str) -> i64 {
-        conn.query_row(
-            "SELECT COALESCE(MAX(version), 0) FROM section_geometry WHERE section_id = ?",
-            params![section_id],
-            |row| row.get(0),
-        )
-        .unwrap_or(0)
-    }
-
-    /// One stored geometry version with the reference it was sliced from.
-    pub(crate) fn section_geometry_version(
-        conn: &Connection,
-        section_id: &str,
-        version: i64,
-    ) -> Option<(Vec<GpsPoint>, Option<SliceReference>)> {
-        stored_geometry_version(conn, section_id, version).or_else(|| {
-            crate::persistence::record_restore::pending_archived_line(conn, section_id, version)
-                .map(|points| (points, None))
-        })
-    }
-
-    fn stored_geometry_version(
-        conn: &Connection,
-        section_id: &str,
-        version: i64,
-    ) -> Option<(Vec<GpsPoint>, Option<SliceReference>)> {
-        type GeometryRow = (
-            i64,
-            Vec<u8>,
-            Option<String>,
-            Option<u32>,
-            Option<u32>,
-            Option<i64>,
-            bool,
-        );
-        let row: GeometryRow = conn
-            .query_row(
-                "SELECT encoding, blob, rep_activity_id, rep_start_index, rep_end_index,
-                        point_count, rep_reversed
-                 FROM section_geometry WHERE section_id = ? AND version = ?",
-                params![section_id, version],
-                |row| {
-                    Ok((
-                        row.get(0)?,
-                        row.get(1)?,
-                        row.get(2)?,
-                        row.get(3)?,
-                        row.get(4)?,
-                        row.get(5)?,
-                        row.get(6)?,
-                    ))
-                },
-            )
-            .optional()
-            .ok()
-            .flatten()?;
-        if row.0 != ENCODING_QUANTISED {
-            return None;
-        }
-        let reference = match (row.2, row.3, row.4) {
-            (Some(id), Some(start), Some(end)) => Some((id, start, end, row.6)),
-            _ => None,
-        };
-        // The version blob is a cache of its own triple, exactly as the live
-        // row's is. A version that no longer decodes is still a revert target
-        // while its triple indexes the stream it was cut from, which the
-        // stored point count vouches for.
-        let polyline = codec::decode_polyline(&row.1)
-            .filter(|points| !points.is_empty())
-            .or_else(|| {
-                geometry::rebuild_counted(
-                    conn,
-                    reference
-                        .as_ref()
-                        .map(|(id, s, e, r)| (id.as_str(), *s, *e, *r))?,
-                    row.5,
-                )
-            })?;
-        Some((polyline, reference))
-    }
-
-    /// Every section a fired retirement took out of the catalogue. An
-    /// `archived` row is a kept state and not an event, and an upgrade carries
-    /// one in after the retirement it follows, so it never stands for how the
-    /// section left.
-    pub(crate) fn retired_sections(conn: &Connection) -> Vec<RetiredSection> {
-        let mut retired = ledger_retired_sections(conn);
-        retired.extend(crate::persistence::record_restore::pending_retired_sections(conn));
-        resolve_survivors(&mut retired, |id| {
-            conn.query_row("SELECT 1 FROM sections WHERE id = ?1", [id], |_| Ok(()))
-                .is_ok()
-        });
-        retired
-    }
-
-    /// Points every retired section's `into` at the live end of its chain: a
-    /// survivor that itself retired later hands on to its own. A chain that
-    /// ends in no live section, or loops, names none.
-    pub(crate) fn resolve_survivors(
-        retired: &mut [RetiredSection],
-        is_live: impl Fn(&str) -> bool,
-    ) {
-        let handed_to: std::collections::HashMap<String, Option<String>> = retired
-            .iter()
-            .map(|r| (r.section_id.clone(), r.into.clone()))
-            .collect();
-        for r in retired.iter_mut() {
-            let mut seen = std::collections::HashSet::from([r.section_id.clone()]);
-            let mut next = r.into.take();
-            r.into = loop {
-                let Some(id) = next else { break None };
-                if !seen.insert(id.clone()) {
-                    break None;
-                }
-                match handed_to.get(&id) {
-                    Some(onward) => next = onward.clone(),
-                    None => break is_live(&id).then_some(id),
-                }
-            };
-        }
-    }
-
-    /// The ledger's retired sections, as the rows `ledger_retired_sections`
-    /// lists: the last departure of a section no longer in the catalogue. A
-    /// superseded departure counts only when it names the section that
-    /// covered it, in `into` or else in `superseded_by`. Read from the
-    /// departures' index, a departure with no later row but an archive on its
-    /// section, so the read steps through departures and not the whole ledger.
-    const LEDGER_RETIRED_IDS: &str = "
-        SELECT h.section_id AS section_id
-        FROM section_history h INDEXED BY idx_section_history_departure
-        WHERE h.kind IN ('dissolved', 'merged', 'superseded')
-          AND NOT EXISTS (SELECT 1 FROM section_history later
-                          WHERE later.section_id = h.section_id AND later.id > h.id
-                            AND later.kind <> 'archived')
-          AND h.section_id NOT IN (SELECT id FROM sections)
-          AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN
-                 CASE WHEN json_type(h.details, '$.into') IS NOT NULL
-                      THEN json_type(h.details, '$.into') = 'text'
-                      ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0)
-                 END ELSE 0 END)";
-
-    /// The two figures the retired screen's entry points show, counted in SQL
-    /// so that no retired section is built: how many sections the ledger
-    /// lists as retired, the record restore's pending ones included, and of
-    /// them how many hold an `archived` row. A plain dissolve writes no
-    /// archived row, so a library whose sections a detect dissolved, with no
-    /// cutover behind it, reads zero for the second. That is what the "your
-    /// matching changed" card gates on, and not the wider retired list.
-    pub(crate) fn retired_counts(conn: &Connection) -> (u32, u32) {
-        let (ledger, archived): (i64, i64) = conn
-            .query_row(
-                &format!(
-                    "WITH ledger AS ({LEDGER_RETIRED_IDS})
-                     SELECT COUNT(*),
-                            COALESCE(SUM(EXISTS(SELECT 1 FROM section_history a
-                                     WHERE a.section_id = ledger.section_id
-                                       AND a.kind = ?1)), 0)
-                     FROM ledger"
-                ),
-                [super::KIND_ARCHIVED],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .unwrap_or((0, 0));
-        let pending = crate::persistence::record_restore::pending_retired_ids(conn);
-        if pending.is_empty() {
-            return (ledger as u32, archived as u32);
-        }
-        let placeholders = crate::persistence::sql::question_marks(pending.len());
-        let kind = super::KIND_ARCHIVED.to_string();
-        let mut params: Vec<&dyn rusqlite::ToSql> = Vec::with_capacity(pending.len() + 1);
-        params.push(&kind);
-        for id in &pending {
-            params.push(id);
-        }
-        let pending_archived: i64 = conn
-            .prepare(&format!(
-                "WITH ledger AS ({LEDGER_RETIRED_IDS})
-                 SELECT COUNT(DISTINCT section_id) FROM section_history
-                 WHERE kind = ?1 AND section_id IN ({placeholders})
-                   AND section_id NOT IN (SELECT section_id FROM ledger)"
-            ))
-            .and_then(|mut stmt| stmt.query_row(params.as_slice(), |row| row.get(0)))
-            .unwrap_or(0);
-        (
-            (ledger as u32).saturating_add(pending.len() as u32),
-            (archived as u32).saturating_add(pending_archived as u32),
-        )
-    }
-
-    /// How `section_id` left the catalogue and the live section that took its
-    /// ground, or `None` when the ledger holds no departure for it.
-    ///
-    /// The survivor is the live end of the `into` chain: a survivor that
-    /// itself retired later hands on to its own, and a chain that ends in no
-    /// live section, or loops, names none.
-    pub(crate) fn retirement_of(conn: &Connection, section_id: &str) -> Option<RetiredSection> {
-        retired_sections(conn)
-            .into_iter()
-            .find(|r| r.section_id == section_id)
-    }
-
-    /// What a retirement event records of a section as it left: the name it
-    /// was shown under, its length and its pass count, read before its row is
-    /// deleted. Kept by an open ingest for every section it began on, so its
-    /// runs record a section as it stood before the ingest.
-    #[derive(Clone, Debug, Default, serde::Serialize, serde::Deserialize)]
-    #[serde(default)]
-    pub(crate) struct RetirementSnapshot {
-        #[serde(skip_serializing_if = "Option::is_none")]
-        name: Option<String>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        distance_meters: Option<f64>,
-        #[serde(skip_serializing_if = "Option::is_none")]
-        visit_count: Option<u32>,
-    }
-
-    impl RetirementSnapshot {
-        /// The section as the catalogue shows it now. A section with no row
-        /// reads as nothing.
-        pub(crate) fn read(conn: &Connection, section_id: &str) -> Self {
-            let name = crate::persistence::sections::naming::pooled::section_name(conn, section_id);
-            let (distance_meters, visit_count): (Option<f64>, Option<u32>) = conn
-                .query_row(
-                    "SELECT distance_meters, visit_count FROM sections WHERE id = ?",
-                    [section_id],
-                    |row| Ok((row.get(0)?, row.get(1)?)),
-                )
-                .optional()
-                .ok()
-                .flatten()
-                .unwrap_or((None, None));
-            Self {
-                name,
-                distance_meters: distance_meters.filter(|d| *d > 0.0),
-                visit_count,
-            }
-        }
-
-        /// Write what it holds into a retirement's details.
-        pub(crate) fn write_into(&self, details: &mut serde_json::Map<String, serde_json::Value>) {
-            if let Some(name) = &self.name {
-                details.insert("name".into(), serde_json::json!(name));
-            }
-            if let Some(distance) = self.distance_meters {
-                details.insert("distance_meters".into(), serde_json::json!(distance));
-            }
-            if let Some(visits) = self.visit_count {
-                details.insert("visit_count".into(), serde_json::json!(visits));
-            }
-        }
-    }
-
-    /// Add what a retirement event records of the section as it left, as the
-    /// catalogue shows it now.
-    pub(crate) fn retirement_snapshot_on(
-        conn: &Connection,
-        section_id: &str,
-        details: &mut serde_json::Map<String, serde_json::Value>,
-    ) {
-        RetirementSnapshot::read(conn, section_id).write_into(details);
-    }
-
-    /// The pass count the newest archived state of a section recorded.
-    pub(crate) fn archived_visit_count(conn: &Connection, section_id: &str) -> Option<u32> {
-        let mut stmt = conn
-            .prepare(
-                "SELECT details FROM section_history
-                 WHERE section_id = ? AND kind = ? ORDER BY id DESC",
-            )
-            .ok()?;
-        let rows = stmt
-            .query_map(params![section_id, super::KIND_ARCHIVED], |row| {
-                row.get::<_, Option<String>>(0)
-            })
-            .ok()?;
-        rows.flatten().flatten().find_map(|details| {
-            serde_json::from_str::<serde_json::Value>(&details)
-                .ok()?
-                .get("visit_count")?
-                .as_u64()
-                .and_then(|v| u32::try_from(v).ok())
-        })
-    }
-
-    /// The name of a retired section whose departure recorded none: the
-    /// newest name the athlete gave it, else the label it showed unnamed, its
-    /// number.
-    pub(crate) fn retired_name(conn: &Connection, section_id: &str) -> Option<String> {
-        let renamed: Option<Option<String>> = conn
-            .query_row(
-                "SELECT details FROM section_history
-                 WHERE section_id = ? AND kind = ? ORDER BY id DESC LIMIT 1",
-                params![section_id, super::KIND_RENAMED],
-                |row| row.get::<_, Option<String>>(0),
-            )
-            .optional()
-            .ok()
-            .flatten()
-            .map(|details| {
-                details
-                    .as_deref()
-                    .and_then(|d| serde_json::from_str::<serde_json::Value>(d).ok())
-                    .and_then(|d| d.get("to").and_then(|v| v.as_str()).map(str::to_string))
-            });
-        if let Some(Some(name)) = renamed {
-            return Some(name);
-        }
-        let number: Option<u32> = conn
-            .query_row(
-                "SELECT number FROM section_numbers WHERE section_id = ?",
-                [section_id],
-                |row| row.get(0),
-            )
-            .optional()
-            .ok()
-            .flatten();
-        number.map(|n| {
-            crate::persistence::sections::numbers::numbered_label(
-                &crate::persistence::get_section_word(),
-                n,
-            )
-        })
-    }
-
-    /// The length of a retired section's newest stored line.
-    pub(crate) fn retired_distance(
-        conn: &Connection,
-        section_id: &str,
-        versions: &[crate::WholeNumber],
-    ) -> Option<f64> {
-        let (points, _) = section_geometry_version(conn, section_id, versions.last()?.0)?;
-        Some(tracematch::matching::calculate_route_distance(&points)).filter(|d| *d > 0.0)
-    }
-
-    fn ledger_retired_sections(conn: &Connection) -> Vec<RetiredSection> {
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT h.section_id, h.kind, h.at, h.details FROM section_history h
-             WHERE h.id IN (SELECT MAX(id) FROM section_history
-                            WHERE kind <> 'archived' GROUP BY section_id)
-               AND h.kind IN ('dissolved', 'merged', 'superseded')
-               AND h.section_id NOT IN (SELECT id FROM sections)
-             ORDER BY h.at DESC, h.id DESC",
-        ) else {
-            return Vec::new();
-        };
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, String>(2)?,
-                row.get::<_, Option<String>>(3)?,
-            ))
-        });
-        let Ok(iter) = rows else { return Vec::new() };
-        iter.flatten()
-            .map(|(section_id, kind, at, details)| {
-                let d: serde_json::Value = details
-                    .as_deref()
-                    .and_then(|d| serde_json::from_str(d).ok())
-                    .unwrap_or(serde_json::Value::Null);
-                let into = d
-                    .get("into")
-                    .or_else(|| d.get("superseded_by"))
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string);
-                let versions: Vec<crate::WholeNumber> =
-                    section_geometry_versions(conn, &section_id)
-                        .into_iter()
-                        .map(|v| crate::WholeNumber(v.version))
-                        .collect();
-                let name = d
-                    .get("name")
-                    .and_then(|v| v.as_str())
-                    .map(str::to_string)
-                    .or_else(|| retired_name(conn, &section_id));
-                let distance_meters = d
-                    .get("distance_meters")
-                    .and_then(|v| v.as_f64())
-                    .or_else(|| retired_distance(conn, &section_id, &versions));
-                let visit_count = d
-                    .get("visit_count")
-                    .and_then(|v| v.as_u64())
-                    .and_then(|v| u32::try_from(v).ok())
-                    .or_else(|| archived_visit_count(conn, &section_id));
-                let restorable_version = restorable_version_of(conn, &section_id);
-                RetiredSection {
-                    section_id,
-                    kind,
-                    at,
-                    into,
-                    versions,
-                    name,
-                    distance_meters,
-                    visit_count,
-                    restorable_version,
-                }
-            })
-            // A superseded pair writes its covering side a `supersedes` event
-            // that names no retirement, so a covering section removed later
-            // without a retirement of its own is not on the list.
-            .filter(|entry| entry.kind != super::KIND_SUPERSEDED || entry.into.is_some())
-            .collect()
-    }
-
-    /// The newest archived state of `section_id` that names a sport: the
-    /// same rule `recreate_retired_section` applies before it refuses.
-    pub(crate) fn restorable_version_of(
-        conn: &Connection,
-        section_id: &str,
-    ) -> Option<crate::WholeNumber> {
-        let mut stmt = conn
-            .prepare(
-                "SELECT geometry_version, details FROM section_history
-                 WHERE section_id = ? AND kind = ? AND geometry_version IS NOT NULL
-                 ORDER BY id DESC",
-            )
-            .ok()?;
-        let rows = stmt
-            .query_map(params![section_id, super::KIND_ARCHIVED], |row| {
-                Ok((row.get::<_, i64>(0)?, row.get::<_, Option<String>>(1)?))
-            })
-            .ok()?;
-        rows.flatten()
-            .find(|(_, details)| {
-                details
-                    .as_deref()
-                    .and_then(|d| serde_json::from_str::<serde_json::Value>(d).ok())
-                    .is_some_and(|d| d.get("sport_type").and_then(|v| v.as_str()).is_some())
-            })
-            .map(|(version, _)| crate::WholeNumber(version))
-    }
-
-    /// Every live section born as a split sibling, newest birth row winning
-    /// for its fields. Parts are numbered over every birth in the ledger,
-    /// dissolved children included, so a child's number never moves when a
-    /// sibling leaves.
-    pub(crate) fn section_lineages(conn: &Connection) -> Vec<SectionLineage> {
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT h.section_id, h.details, s.id IS NOT NULL FROM section_history h
-             LEFT JOIN sections s ON s.id = h.section_id
-             WHERE h.kind = 'formed' AND h.details LIKE '%split_from%'
-             ORDER BY h.id",
-        ) else {
-            return Vec::new();
-        };
-        let rows = stmt.query_map([], |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, String>(1)?,
-                row.get::<_, bool>(2)?,
-            ))
-        });
-        let Ok(iter) = rows else { return Vec::new() };
-        let mut births: Vec<SplitBirth> = Vec::new();
-        let mut live: std::collections::BTreeSet<String> = std::collections::BTreeSet::new();
-        for (section_id, details, is_live) in iter.flatten() {
-            let Ok(v) = serde_json::from_str::<serde_json::Value>(&details) else {
-                continue;
-            };
-            let (Some(parent), Some(disc)) = (
-                v.get("split_from").and_then(|x| x.as_str()),
-                v.get("discriminator").and_then(|x| x.as_str()),
-            ) else {
-                continue;
-            };
-            if is_live {
-                live.insert(section_id.clone());
-            }
-            births.push(SplitBirth {
-                section_id,
-                parent_id: parent.to_string(),
-                discriminator: disc.to_string(),
-                line_order: v
-                    .get("line_order")
-                    .and_then(|value| value.as_u64())
-                    .and_then(|number| u32::try_from(number).ok()),
-            });
-        }
-        let parts = assign_parts(&births);
-        let mut by_id: std::collections::BTreeMap<String, SectionLineage> =
-            std::collections::BTreeMap::new();
-        for birth in births {
-            if !live.contains(&birth.section_id) {
-                continue;
-            }
-            let part = parts[&birth.section_id];
-            by_id.insert(
-                birth.section_id.clone(),
-                SectionLineage {
-                    section_id: birth.section_id,
-                    parent_id: birth.parent_id,
-                    discriminator: birth.discriminator,
-                    line_order: birth.line_order,
-                    part,
-                },
-            );
-        }
-        by_id.into_values().collect()
-    }
-
-    /// One split birth row, as the ledger recorded it.
-    pub(crate) struct SplitBirth {
-        pub section_id: String,
-        pub parent_id: String,
-        pub discriminator: String,
-        pub line_order: Option<u32>,
-    }
-
-    /// The part number of every child, from births in ledger order. Per
-    /// parent, a child whose recorded place no earlier child holds keeps it;
-    /// any other takes one more than the highest held. A child's first birth
-    /// row fixes its place.
-    pub(crate) fn assign_parts(births: &[SplitBirth]) -> std::collections::HashMap<String, u32> {
-        use std::collections::{HashMap, HashSet};
-        let mut parts: HashMap<String, u32> = HashMap::new();
-        let mut held: HashMap<&str, HashSet<u32>> = HashMap::new();
-        let mut highest: HashMap<&str, u32> = HashMap::new();
-        for birth in births {
-            if parts.contains_key(&birth.section_id) {
-                continue;
-            }
-            let places = held.entry(&birth.parent_id).or_default();
-            let top = highest.entry(&birth.parent_id).or_insert(0);
-            let part = match birth.line_order {
-                Some(order) if order > 0 && !places.contains(&order) => order,
-                _ => *top + 1,
-            };
-            places.insert(part);
-            *top = (*top).max(part);
-            parts.insert(birth.section_id.clone(), part);
-        }
-        parts
-    }
-
-    pub(crate) fn section_geometry_versions(
-        conn: &Connection,
-        section_id: &str,
-    ) -> Vec<SectionGeometryVersion> {
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT version, created_at, milestone FROM section_geometry
-             WHERE section_id = ? ORDER BY version",
-        ) else {
-            return Vec::new();
-        };
-        let rows = stmt.query_map(params![section_id], |row| {
-            Ok(SectionGeometryVersion {
-                version: row.get(0)?,
-                created_at: row.get(1)?,
-                milestone: row.get::<_, i64>(2)? != 0,
-            })
-        });
-        rows.map(|iter| iter.flatten().collect())
-            .unwrap_or_default()
-    }
-
-    /// The activity the athlete set as the section's reference, when the
-    /// newest of the section's reference set and reference reset rows is a
-    /// set. The section's `representative_activity_id` cannot answer this:
-    /// detection writes it too.
-    pub(crate) fn athlete_reference(conn: &Connection, section_id: &str) -> Option<String> {
-        let (kind, details): (String, Option<String>) = conn
-            .query_row(
-                "SELECT kind, details FROM section_history
-                 WHERE section_id = ? AND kind IN (?, ?)
-                 ORDER BY id DESC LIMIT 1",
-                params![
-                    section_id,
-                    super::KIND_REFERENCE_SET,
-                    super::KIND_REFERENCE_RESET
-                ],
-                |row| Ok((row.get(0)?, row.get(1)?)),
-            )
-            .optional()
-            .ok()
-            .flatten()?;
-        if kind != super::KIND_REFERENCE_SET {
-            return None;
-        }
-        let details: serde_json::Value = serde_json::from_str(details.as_deref()?).ok()?;
-        details
-            .get("activity_id")
-            .and_then(serde_json::Value::as_str)
-            .map(str::to_string)
-    }
-
-    pub(crate) fn section_history(conn: &Connection, section_id: &str) -> Vec<SectionHistoryEvent> {
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT id, at, kind, details, geometry_version FROM section_history
-             WHERE section_id = ? ORDER BY id",
-        ) else {
-            return Vec::new();
-        };
-        let rows = stmt.query_map(params![section_id], |row| {
-            Ok(SectionHistoryEvent {
-                id: row.get(0)?,
-                at: row.get(1)?,
-                kind: row.get(2)?,
-                details: row.get(3)?,
-                geometry_version: row.get(4)?,
-            })
-        });
-        rows.map(|iter| iter.flatten().collect())
-            .unwrap_or_default()
-    }
-
-    /// The line a ledger row narrates. A row that names a version has that
-    /// one line or none: when pruning has taken it there is nothing to
-    /// narrate, and no other version stands in for it. A row that names none,
-    /// as a retirement does, narrates the newest stored line that decodes, or
-    /// the section's current line when it never stored a version.
-    fn row_line(
-        conn: &Connection,
-        section_id: &str,
-        geometry_version: Option<i64>,
-    ) -> Option<Vec<GpsPoint>> {
-        let line = |version: i64| {
-            section_geometry_version(conn, section_id, version)
-                .map(|(points, _)| points)
-                .filter(|points| points.len() >= 2)
-        };
-        if let Some(version) = geometry_version {
-            return line(version);
-        }
-        Some(
-            section_geometry_versions(conn, section_id)
-                .iter()
-                .rev()
-                .find_map(|v| line(v.version))
-                .or_else(|| {
-                    super::geometry::stored_line(conn, section_id)
-                        .ok()
-                        .filter(|points| points.len() >= 2)
-                })
-                .unwrap_or_default(),
-        )
-    }
-
-    /// Whether the writer already judged a row's `around` list against every
-    /// line the change moved, so a reader does not judge it again against the
-    /// one line it can see.
-    fn around_is_judged(details: Option<&str>) -> bool {
-        details
-            .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-            .and_then(|value| value.get(super::AROUND_JUDGED).and_then(|v| v.as_bool()))
-            == Some(true)
-    }
-
-    /// The ids of `activity_ids` whose track has portions on `line`, the
-    /// rides a change to that line can be around. A ride with no stored track
-    /// rides nothing, and a row with no line has no ground to ride.
-    fn rides_on_line(conn: &Connection, line: &[GpsPoint], activity_ids: &[String]) -> Vec<String> {
-        if line.is_empty() || activity_ids.is_empty() {
-            return Vec::new();
-        }
-        let tracks: std::collections::BTreeMap<String, Vec<GpsPoint>> = activity_ids
-            .iter()
-            .filter_map(|id| {
-                crate::persistence::activities::pooled::gps_track(conn, id)
-                    .map(|track| (id.clone(), track))
-            })
-            .collect();
-        let on = crate::persistence::sections::identity::arrivals_on(
-            &[line],
-            &tracks,
-            &tracematch::SectionConfig::default(),
-        );
-        activity_ids
-            .iter()
-            .filter(|id| on.contains(id.as_str()))
-            .cloned()
-            .collect()
-    }
-
-    /// The rows of a section's ledger the history card lists, in order. The
-    /// cutover's snapshot row is bookkeeping for the diff and the backup. The
-    /// shape it keeps is in the version list, and the `algorithm_changed` row
-    /// is what tells the change.
-    fn listed_history(conn: &Connection, section_id: &str) -> Vec<SectionHistoryEvent> {
-        let mut history = section_history(conn, section_id);
-        history.retain(|event| event.kind != super::KIND_ARCHIVED);
-        history
-    }
-
-    /// The link a row's payload resolves a section id through: its name,
-    /// and whether it can still be opened.
-    fn section_linker<'a>(
-        conn: &'a Connection,
-        names: &'a impl crate::persistence::sections::named::pooled::SectionNames,
-    ) -> impl FnMut(&str) -> crate::FfiSectionLink + 'a {
-        let mut target = conn.prepare(
-            "SELECT section_type, name, disabled, superseded_by FROM sections WHERE id = ?",
-        );
-        move |id: &str| {
-            let row = target.as_mut().ok().and_then(|stmt| {
-                stmt.query_row(params![id], |row| {
-                    Ok((
-                        row.get::<_, String>(0)?,
-                        row.get::<_, Option<String>>(1)?,
-                        row.get::<_, bool>(2)?,
-                        row.get::<_, Option<String>>(3)?,
-                    ))
-                })
-                .optional()
-                .ok()
-                .flatten()
-            });
-            match row {
-                Some((section_type, name, disabled, superseded_by)) => crate::FfiSectionLink {
-                    id: id.to_string(),
-                    name: if section_type == "auto" {
-                        names.name_of(id).or(name)
-                    } else {
-                        name.or_else(|| names.name_of(id))
-                    },
-                    available: !disabled && superseded_by.is_none(),
-                },
-                None => crate::FfiSectionLink {
-                    id: id.to_string(),
-                    name: None,
-                    available: false,
-                },
-            }
-        }
-    }
-
-    /// One ledger row as the history card shows it, before a record move of the
-    /// same instant is folded into it. A line is decoded only for what needs
-    /// it: the rides a row without a judged list is around, and the headline of
-    /// a kind the detector writes.
-    fn history_event(
-        conn: &Connection,
-        section_id: &str,
-        event: SectionHistoryEvent,
-        link: &mut dyn FnMut(&str) -> crate::FfiSectionLink,
-    ) -> crate::FfiSectionHistoryEvent {
-        let details = crate::persistence::sections::ledger_details::event_details(
-            event.details.as_deref(),
-            &event.kind,
-            link,
-        )
-        .map(|mut details| {
-            let decoded = std::cell::OnceCell::new();
-            let line =
-                || decoded.get_or_init(|| row_line(conn, section_id, event.geometry_version));
-            if !around_is_judged(event.details.as_deref()) && !details.around.is_empty() {
-                if let Some(line) = line() {
-                    details.around = rides_on_line(conn, line, &details.around);
-                }
-            }
-            if crate::persistence::sections::ledger_details::is_summarised(&event.kind) {
-                let (before, after) = measured_pair(conn, section_id, event.geometry_version);
-                details.summary = crate::persistence::sections::ledger_details::change_summary(
-                    event.details.as_deref(),
-                    &event.kind,
-                    &before,
-                    &after,
-                    link,
-                );
-            }
-            details
-        });
-        crate::FfiSectionHistoryEvent {
-            id: event.id as f64,
-            at: event.at,
-            details,
-            kind: event.kind,
-            geometry_version: event.geometry_version.map(|v| v as f64),
-        }
-    }
-
-    /// How many rows `linked_section_history` lists for a section: every row
-    /// but the kept archived states. A record move folds into the re-cut of its
-    /// instant and keeps its row, so the fold changes no count.
-    pub(crate) fn listed_history_count(conn: &Connection, section_id: &str) -> u32 {
-        conn.query_row(
-            "SELECT COUNT(*) FROM section_history WHERE section_id = ? AND kind <> ?",
-            params![section_id, super::KIND_ARCHIVED],
-            |row| row.get(0),
-        )
-        .unwrap_or(0)
-    }
-
-    pub(crate) fn linked_section_history(
-        conn: &Connection,
-        section_id: &str,
-        names: &impl crate::persistence::sections::named::pooled::SectionNames,
-    ) -> Vec<crate::FfiSectionHistoryEvent> {
-        let mut link = section_linker(conn, names);
-        let mut events: Vec<crate::FfiSectionHistoryEvent> = listed_history(conn, section_id)
-            .into_iter()
-            .map(|event| history_event(conn, section_id, event, &mut link))
-            .collect();
-        crate::persistence::sections::ledger_details::fold_record_moves(&mut events);
-        events
-    }
-
-    /// The two lines a row's figures are measured between: the row's own
-    /// version and the version it replaced, which is the one numbered before
-    /// it. A row that names no version has no pair, and neither has one
-    /// whose own line or replaced line pruning has taken, since the nearest
-    /// survivor is a different line and would state its lengths. The first
-    /// version replaced nothing, so it has its own line alone.
-    fn measured_pair(
-        conn: &Connection,
-        section_id: &str,
-        geometry_version: Option<i64>,
-    ) -> (Vec<GpsPoint>, Vec<GpsPoint>) {
-        let Some(version) = geometry_version else {
-            return (Vec::new(), Vec::new());
-        };
-        let Some(after) = row_line(conn, section_id, Some(version)) else {
-            return (Vec::new(), Vec::new());
-        };
-        if version <= 1 {
-            return (Vec::new(), after);
-        }
-        match row_line(conn, section_id, Some(version - 1)) {
-            Some(before) => (before, after),
-            None => (Vec::new(), Vec::new()),
-        }
-    }
-
-    /// The one row of `history` with `event_id`, built as `linked_section_history`
-    /// builds it and nothing else of the ledger. A record move folds into the
-    /// re-cut of the same instant, so the run of `pr_rebased` rows around the
-    /// row, and the row before the run, are built with it.
-    fn linked_event(
-        conn: &Connection,
-        section_id: &str,
-        history: &[SectionHistoryEvent],
-        event_id: i64,
-        link: &mut dyn FnMut(&str) -> crate::FfiSectionLink,
-    ) -> Option<crate::FfiSectionHistoryEvent> {
-        let index = history.iter().position(|event| event.id == event_id)?;
-        let mut start = index;
-        while start > 0 && history[start].kind == super::KIND_PR_REBASED {
-            start -= 1;
-        }
-        let mut end = index + 1;
-        while end < history.len() && history[end].kind == super::KIND_PR_REBASED {
-            end += 1;
-        }
-        let mut events: Vec<crate::FfiSectionHistoryEvent> = history[start..end]
-            .iter()
-            .cloned()
-            .map(|event| history_event(conn, section_id, event, link))
-            .collect();
-        crate::persistence::sections::ledger_details::fold_record_moves(&mut events);
-        events.into_iter().nth(index - start)
-    }
-
-    /// The newest stored line of a section, which the next version replaces.
-    pub(crate) fn newest_stored_line(conn: &Connection, section_id: &str) -> Vec<GpsPoint> {
-        section_geometry_versions(conn, section_id)
-            .iter()
-            .rev()
-            .find_map(|v| {
-                section_geometry_version(conn, section_id, v.version)
-                    .map(|(points, _)| points)
-                    .filter(|points| points.len() >= 2)
-            })
-            .unwrap_or_default()
-    }
-
-    /// Every ledger row on a section that names `activity_id` or a key that
-    /// joined it, newest first, each row listed once.
-    ///
-    /// A ride is around a change only when its track has portions on the line
-    /// of the row's version, so rows written before rides were attributed by
-    /// track do not list rides elsewhere. The fork list is not read.
-    ///
-    /// A row names the key its ride had when the row was written, so the keys
-    /// are the ones `ride_sources::keys_of_ride` gives: the ride's own and
-    /// every key a copy of it joined under. Each key is looked up in turn, and a
-    /// row that names two of them is one row, with each relation it carries.
-    ///
-    /// The rows are found through `section_history_activity`, which lists the
-    /// ids each row names, so the cost follows the activity and not the
-    /// ledger. `instr` on the quoted id then narrows them and takes no wildcard, so an
-    /// id carrying `%` or `_` matches only itself; the details are then parsed
-    /// and the id must sit in one of the keys a row attributes, so a longer id
-    /// that contains it, or a key that merely mentions it, is not a match. A
-    /// section that no longer has a row is left out.
-    pub(crate) fn ledger_changes_naming_activity(
-        conn: &Connection,
-        activity_id: &str,
-        names: &std::collections::BTreeMap<String, String>,
-    ) -> Vec<super::ActivityLedgerChange> {
-        type LedgerRead = (
-            i64,
-            String,
-            String,
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            Option<i64>,
-        );
-        let keys = crate::persistence::ride_sources::keys_of_ride(conn, activity_id)
-            .unwrap_or_else(|_| vec![activity_id.to_string()]);
-        let mut rows: Vec<LedgerRead> = Vec::new();
-        let mut listed = std::collections::HashSet::new();
-        for key in &keys {
-            let Ok(needle) = serde_json::to_string(key) else {
-                continue;
-            };
-            let Ok(mut stmt) = conn.prepare(
-                "SELECT h.id, h.section_id, h.at, h.kind, h.details, s.section_type, s.name,
-                        h.geometry_version
-                 FROM section_history h LEFT JOIN sections s ON s.id = h.section_id
-                 WHERE h.details IS NOT NULL
-                   AND h.id IN (SELECT history_id FROM section_history_activity WHERE activity_id = ?1)
-                   AND instr(h.details, ?2) > 0",
-            ) else {
-                continue;
-            };
-            let Ok(found) = stmt.query_map(params![key, needle], |row| {
-                Ok((
-                    row.get::<_, i64>(0)?,
-                    row.get::<_, String>(1)?,
-                    row.get::<_, String>(2)?,
-                    row.get::<_, String>(3)?,
-                    row.get::<_, String>(4)?,
-                    row.get::<_, Option<String>>(5)?,
-                    row.get::<_, Option<String>>(6)?,
-                    row.get::<_, Option<i64>>(7)?,
-                ))
-            }) else {
-                continue;
-            };
-            for row in found.flatten() {
-                if listed.insert(row.0) {
-                    rows.push(row);
-                }
-            }
-        }
-        rows.sort_by(|a, b| b.2.cmp(&a.2).then(b.0.cmp(&a.0)));
-        let mut found = Vec::new();
-        // Read once, for the first section that is gone: it lists every
-        // retired section, so reading it per row would repeat the work.
-        let mut retired: Option<std::collections::HashMap<String, RetiredSection>> = None;
-        let mut ledgers: std::collections::BTreeMap<String, Vec<SectionHistoryEvent>> =
-            std::collections::BTreeMap::new();
-        let mut link = section_linker(conn, names);
-        for (event_id, section_id, at, kind, details, section_type, name, geometry_version) in rows
-        {
-            let Ok(value) = serde_json::from_str::<serde_json::Value>(&details) else {
-                continue;
-            };
-            let names_one_of_keys =
-                |id: Option<&str>| id.is_some_and(|id| keys.iter().any(|key| key.as_str() == id));
-            let lists_it = |key: &str| {
-                value
-                    .get(key)
-                    .and_then(|v| v.as_array())
-                    .is_some_and(|ids| ids.iter().any(|v| names_one_of_keys(v.as_str())))
-            };
-            let is_it = |key: &str| names_one_of_keys(value.get(key).and_then(|v| v.as_str()));
-            let mut relations = Vec::new();
-            if lists_it("around")
-                && (value.get(super::AROUND_JUDGED).and_then(|v| v.as_bool()) == Some(true)
-                    || row_line(conn, &section_id, geometry_version)
-                        .is_none_or(|line| !rides_on_line(conn, &line, &keys).is_empty()))
-            {
-                relations.push("around");
-            }
-            if kind == super::KIND_REFERENCE_REANCHORED {
-                if is_it("from") {
-                    relations.push("reanchored_from");
-                }
-                if is_it("to") {
-                    relations.push("reanchored_to");
-                }
-            }
-            if kind == super::KIND_PR_REBASED {
-                if is_it("from_activity_id") {
-                    relations.push("record_lost");
-                }
-                if is_it("to_activity_id") {
-                    relations.push("record_gained");
-                }
-            }
-            let reference_key = match kind.as_str() {
-                super::KIND_REFERENCE_ANCHORED => Some("activity"),
-                super::KIND_REFERENCE_SET | super::KIND_EXPANDED => Some("activity_id"),
-                _ => None,
-            };
-            if reference_key.is_some_and(|key| is_it(key)) {
-                relations.push("reference");
-            }
-            let gone = section_type.is_none();
-            let retirement = if gone {
-                retired
-                    .get_or_insert_with(|| {
-                        retired_sections(conn)
-                            .into_iter()
-                            .map(|r| (r.section_id.clone(), r))
-                            .collect()
-                    })
-                    .get(&section_id)
-            } else {
-                None
-            };
-            let section_type = section_type.unwrap_or_default();
-            let section_name = if gone {
-                retirement
-                    .and_then(|r| r.name.clone())
-                    .or_else(|| retired_name(conn, &section_id))
-            } else if section_type == "auto" {
-                names.get(&section_id).cloned().or(name)
-            } else {
-                name.or_else(|| names.get(&section_id).cloned())
-            };
-            let available = link(&section_id).available;
-            let survivor = retirement
-                .and_then(|r| r.into.as_deref())
-                .map(|id| link(id));
-            let summary = if relations.is_empty() {
-                None
-            } else {
-                let history = ledgers
-                    .entry(section_id.clone())
-                    .or_insert_with(|| listed_history(conn, &section_id));
-                linked_event(conn, &section_id, history, event_id, &mut link)
-                    .and_then(|event| event.details)
-                    .and_then(|details| details.summary)
-            };
-            for relation in relations {
-                found.push(super::ActivityLedgerChange {
-                    summary: summary.clone(),
-                    event_id: crate::WholeNumber(event_id),
-                    section_id: section_id.clone(),
-                    section_name: section_name.clone(),
-                    section_type: section_type.clone(),
-                    at: at.clone(),
-                    kind: kind.clone(),
-                    relation: relation.to_string(),
-                    available,
-                    survivor: survivor.clone(),
-                });
-            }
-        }
-        // A record move is folded into the re-cut of the same instant, so
-        // when that re-cut names the activity too the move is shown once, on
-        // the re-cut.
-        let recut_names: std::collections::HashSet<(String, String)> = found
-            .iter()
-            .filter(|c| c.kind == "recut")
-            .map(|c| (c.section_id.clone(), c.at.clone()))
-            .collect();
-        found.retain(|c| {
-            !(matches!(c.relation.as_str(), "record_gained" | "record_lost")
-                && recut_names.contains(&(c.section_id.clone(), c.at.clone())))
-        });
-        found
-    }
-
-    pub(crate) fn pinned_section_version(conn: &Connection, section_id: &str) -> Option<i64> {
-        conn.query_row(
-            "SELECT version FROM section_pins WHERE section_id = ?",
-            params![section_id],
-            |row| row.get(0),
-        )
-        .optional()
-        .ok()
-        .flatten()
-    }
-}
+pub(crate) mod pooled;
 
 #[cfg(test)]
 mod tests {
@@ -3085,6 +1552,92 @@ mod tests {
                 assert_eq!(count, 1, "{table} must reach the new database");
             }
         }
+    }
+
+    /// Scenario: a damaged library holds three received events: one from an
+    /// account another has since replaced, paired with a ride; one from the
+    /// connected account; and one whose row cannot be read.
+    /// Expected behaviour: the rebuild keeps the first two with their account
+    /// and departure, and fills their typed columns again. The departed one
+    /// cannot be fetched again, so dropping it would lose it.
+    #[test]
+    fn a_rebuild_keeps_every_readable_received_event_with_its_account() {
+        let src = PersistentEngine::in_memory().expect("damaged library");
+        src.db
+            .execute_batch(
+                r#"
+                INSERT INTO calendar_event_bodies
+                    (event_id, date, raw, updated_at, account_ref, departed_at)
+                VALUES
+                    ('9101', 1767312000,
+                     '{"id":9101,"category":"WORKOUT","type":"Ride","name":"Ridge climbs","start_date_local":"2026-01-02T00:00:00","paired_activity_id":"r55"}',
+                     5, 'a1', 300),
+                    ('9102', 1767398400,
+                     '{"id":9102,"category":"WORKOUT","type":"Run","name":"Harbour tempo","start_date_local":"2026-01-03T07:30:00"}',
+                     6, 'a2', NULL),
+                    ('9103', 1767484800, CAST(x'ff' AS TEXT), 7, 'a2', NULL);
+                "#,
+            )
+            .expect("seed the damaged library");
+        let dst = PersistentEngine::in_memory().expect("fresh library");
+
+        dst.salvage_by_class(&src.db, false);
+
+        type Kept = (
+            String,
+            Option<String>,
+            Option<i64>,
+            Option<String>,
+            Option<String>,
+            Option<String>,
+            i64,
+        );
+        let kept: Vec<Kept> = dst
+            .db
+            .prepare(
+                "SELECT event_id, account_ref, departed_at, first_day, starts_at, paired_ref,
+                        reader_version
+                 FROM calendar_event_bodies ORDER BY event_id",
+            )
+            .unwrap()
+            .query_map([], |row| {
+                Ok((
+                    row.get(0)?,
+                    row.get(1)?,
+                    row.get(2)?,
+                    row.get(3)?,
+                    row.get(4)?,
+                    row.get(5)?,
+                    row.get(6)?,
+                ))
+            })
+            .unwrap()
+            .collect::<Result<_, _>>()
+            .unwrap();
+        let version = crate::persistence::calendar_store::READER_VERSION;
+        assert_eq!(
+            kept,
+            [
+                (
+                    "9101".to_string(),
+                    Some("a1".to_string()),
+                    Some(300),
+                    Some("2026-01-02".to_string()),
+                    None,
+                    Some("r55".to_string()),
+                    version,
+                ),
+                (
+                    "9102".to_string(),
+                    Some("a2".to_string()),
+                    None,
+                    Some("2026-01-03".to_string()),
+                    Some("07:30".to_string()),
+                    None,
+                    version,
+                ),
+            ]
+        );
     }
 
     /// A 1,000 m section `s1` and one traversal per `(activity, sport,
@@ -3482,9 +2035,9 @@ mod tests {
                 None,
             )
             .expect("record");
-            if version > 1 {
-                recut_row(&engine.db, version, "");
-            }
+        }
+        for version in 2..=7 {
+            recut_row(&engine.db, version, "");
         }
         assert_eq!(versions(&engine.db, "s1"), vec![1, 5, 6, 7]);
         let read = lengths_by_version(&engine);
@@ -3523,6 +2076,101 @@ mod tests {
         assert_eq!(read, vec![(Some(1200.0), Some(1300.0))]);
     }
 
+    /// Scenario: a section forms on one line and a detect moves it 28 m to
+    /// the side, then the older line is dropped from storage.
+    /// Expected behaviour: the re-cut row names the offset and both stored
+    /// versions; once the older line is gone it names the offset and the one
+    /// version still stored.
+    #[test]
+    fn a_change_names_each_of_its_versions_only_while_its_line_is_stored() {
+        let (engine, _dir, _) = engine_with_ride();
+        record_geometry_on(&engine.db, "s1", &north(1000.0), false, None).expect("record");
+        write_change_on(
+            &engine.db,
+            ChangeDraft::new("s1", "formed", Actor::Detector)
+                .details(Some(r#"{"around_judged":true}"#.to_string()))
+                .version(Some(1)),
+        )
+        .expect("formed");
+        record_geometry_on(&engine.db, "s1", &north(1004.0), false, None).expect("record");
+        recut_row(
+            &engine.db,
+            2,
+            r#","measured":{"length_before":1000.0,"length_after":1004.0,"sideways_m":28.0}"#,
+        );
+        let recut = |engine: &PersistentEngine| {
+            engine
+                .linked_section_history("s1")
+                .into_iter()
+                .find(|event| event.kind == "recut")
+                .and_then(|event| event.details?.summary)
+                .expect("the re-cut's summary")
+        };
+        let both = recut(&engine);
+        assert_eq!(
+            (both.offset_metres, both.version_before, both.version_after),
+            (Some(28.0), Some(1.0), Some(2.0))
+        );
+        engine
+            .db
+            .execute(
+                "DELETE FROM section_geometry WHERE section_id = 's1' AND version = 1",
+                [],
+            )
+            .expect("drop the older line");
+        let one = recut(&engine);
+        assert_eq!(
+            (one.offset_metres, one.version_before, one.version_after),
+            (Some(28.0), None, Some(2.0))
+        );
+    }
+
+    /// Scenario: a section forms, then a detect re-cuts it longer, and a
+    /// third line is stored that no row names.
+    /// Expected behaviour: each version lists its length and the row that
+    /// wrote it; the unnamed one lists the length of its stored line and no
+    /// row.
+    #[test]
+    fn each_stored_version_lists_its_length_and_the_row_that_wrote_it() {
+        let (engine, _dir, _) = engine_with_ride();
+        record_geometry_on(&engine.db, "s1", &north(1000.0), false, None).expect("record");
+        write_change_on(
+            &engine.db,
+            ChangeDraft::new("s1", "formed", Actor::Detector)
+                .details(Some(r#"{"around_judged":true}"#.to_string()))
+                .version(Some(1)),
+        )
+        .expect("formed");
+        record_geometry_on(&engine.db, "s1", &north(1400.0), false, None).expect("record");
+        recut_row(
+            &engine.db,
+            2,
+            r#","measured":{"length_before":1000.0,"length_after":1390.0}"#,
+        );
+        record_geometry_on(&engine.db, "s1", &north(1600.0), false, None).expect("record");
+        let listed = pooled::listed_geometry_versions(&engine.db, "s1", None);
+        let read: Vec<(f64, Option<String>, bool)> = listed
+            .iter()
+            .map(|v| (v.version, v.event_kind.clone(), v.event_id.is_some()))
+            .collect();
+        assert_eq!(
+            read,
+            vec![
+                (1.0, Some("formed".to_string()), true),
+                (2.0, Some("recut".to_string()), true),
+                (3.0, None, false),
+            ]
+        );
+        let near = |value: Option<f64>, want: f64| (value.expect("a length") - want).abs() < 5.0;
+        assert!(near(listed[0].length_metres, 1000.0), "{listed:?}");
+        assert_eq!(
+            listed[1].length_metres,
+            Some(1390.0),
+            "the row's own figure"
+        );
+        assert!(near(listed[2].length_metres, 1600.0), "{listed:?}");
+    }
+
     #[test]
     fn a_row_whose_line_is_pruned_keeps_its_rides_listed_unless_judged() {
         let (engine, _dir, _) = engine_with_ride();
@@ -3546,5 +2194,121 @@ mod tests {
         let events = engine.linked_section_history("s1");
         let around = &events[0].details.as_ref().expect("details").around;
         assert_eq!(around, &vec!["a1".to_string(), "a2".to_string()]);
+    }
+
+    /// Expected behaviour: a version a told row names stays readable however
+    /// many lines are written after it, a quiet row's line goes as before.
+    #[test]
+    fn a_told_change_keeps_both_its_lines_across_later_writes() {
+        let (engine, _dir, _) = engine_with_ride();
+        let write = |n: i32| {
+            record_geometry_on(
+                &engine.db,
+                "s1",
+                &north(1000.0 + 100.0 * f64::from(n)),
+                false,
+                None,
+            )
+            .expect("record")
+        };
+        write(1);
+        write(2);
+        recut_row(&engine.db, 2, "");
+        for n in 3..=9 {
+            write(n);
+        }
+        let kept = versions(&engine.db, "s1");
+        assert!(kept.contains(&1) && kept.contains(&2), "{kept:?}");
+        assert!(
+            kept.contains(&7) && kept.contains(&8) && kept.contains(&9),
+            "{kept:?}"
+        );
+        assert_eq!(kept.len(), 5, "the unnamed middle goes: {kept:?}");
+    }
+
+    /// Expected behaviour: whatever order writes, told rows, pins and quiet
+    /// marks come in, the birth line, the pin, every milestone, the newest
+    /// three and every told line are still stored.
+    #[test]
+    fn retention_keeps_every_named_line_over_random_writes() {
+        for seed in 1..=12u64 {
+            let (engine, _dir, _) = engine_with_ride();
+            let mut state = seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1;
+            let mut next = move |bound: u64| {
+                state ^= state << 13;
+                state ^= state >> 7;
+                state ^= state << 17;
+                state % bound
+            };
+            let mut must: std::collections::BTreeSet<i64> = std::collections::BTreeSet::new();
+            for step in 0..30 {
+                let milestone = next(7) == 0;
+                let v = record_geometry_on(
+                    &engine.db,
+                    "s1",
+                    &north(1000.0 + 10.0 * f64::from(step)),
+                    milestone,
+                    None,
+                )
+                .expect("record");
+                if v == 1 || milestone {
+                    must.insert(v);
+                }
+                match next(4) {
+                    0 => {
+                        recut_row(&engine.db, v, "");
+                        must.insert(v);
+                    }
+                    1 => {
+                        engine
+                            .db
+                            .execute(
+                                "INSERT OR REPLACE INTO section_pins (section_id, version) VALUES ('s1', ?)",
+                                params![v],
+                            )
+                            .expect("pin");
+                        must.retain(|kept| *kept != -1);
+                        must.insert(v);
+                    }
+                    _ => {}
+                }
+                let stored = versions(&engine.db, "s1");
+                let newest: Vec<i64> = stored.iter().rev().take(3).copied().collect();
+                for want in must.iter().chain(newest.iter()) {
+                    // A pin moved later releases the earlier one.
+                    let pinned: Option<i64> = engine
+                        .db
+                        .query_row(
+                            "SELECT version FROM section_pins WHERE section_id = 's1'",
+                            [],
+                            |r| r.get(0),
+                        )
+                        .ok();
+                    let told: bool = engine
+                        .db
+                        .query_row(
+                            "SELECT EXISTS (SELECT 1 FROM section_history WHERE section_id = 's1' AND quiet = 0 AND (geometry_version = ?1 OR before_version = ?1))",
+                            params![want],
+                            |r| r.get(0),
+                        )
+                        .expect("told");
+                    let named = told || pinned == Some(*want) || *want == 1;
+                    let milestoned: bool = engine
+                        .db
+                        .query_row(
+                            "SELECT COALESCE((SELECT milestone FROM section_geometry WHERE section_id = 's1' AND version = ?), 0)",
+                            params![want],
+                            |r| r.get::<_, i64>(0).map(|m| m != 0),
+                        )
+                        .expect("milestone");
+                    if named || milestoned || newest.contains(want) {
+                        assert!(
+                            stored.contains(want),
+                            "seed {seed} step {step}: {want} lost from {stored:?}"
+                        );
+                    }
+                }
+            }
+        }
     }
 }

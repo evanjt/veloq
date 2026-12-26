@@ -31,7 +31,7 @@ Er zijn drie handelingen, en alleen de laatste verwijdert je bibliotheek.
 
 ## {{label sources.remove}}
 
-Haalt één bron van de bibliotheek: intervals.icu, een Garmin-sleutel, geïmporteerde bestanden of de gezondheidsopslag op de telefoon. Elke activiteit en elk cijfer dat hij bracht blijft in de bibliotheek en telt nog mee in je secties, records en heatmap. De bevestiging noemt wat stopt, zoals geplande trainingen, uploads en meldingen terwijl Veloq gesloten is. Intervals.icu verwijderen kan ook de toegang van Veloq bij intervals.icu beëindigen, en de bevestiging zegt dat.
+Haalt één bron van de bibliotheek: intervals.icu, een Garmin-sleutel, geïmporteerde bestanden of de gezondheidsopslag op de telefoon. Elke activiteit en elk cijfer dat hij bracht blijft in de bibliotheek en telt nog mee in je secties, records en heatmap. De bevestiging noemt wat stopt, zoals geplande trainingen, uploads en meldingen terwijl Veloq gesloten is. intervals.icu verwijderen kan ook de toegang van Veloq bij intervals.icu beëindigen, en de bevestiging zegt dat.
 
 ## {{label settings.signOut}}
 

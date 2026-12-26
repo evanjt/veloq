@@ -56,8 +56,10 @@ import {
   type FfiNotificationClaim,
   type FfiActivitySummary,
   type FfiActivityRecord,
+  type FfiActivityGone,
   type FfiActivityInterval,
   type FfiActivityLedgerChange,
+  type FfiActivityRouteChange,
   type FfiHrZoneBand,
   type FfiPowerZoneBand,
   type FfiSectionTrace,
@@ -185,8 +187,8 @@ export type {
 } from './delegates/fitness';
 
 // Delegate-shaped bundles returned by the façade
-export type { ActivityHighlightsBundle } from './delegates/activities';
-export type { RouteDetailData, NearbyPlace } from './delegates/routes';
+export type { ActivityAbsence, ActivityHighlightsBundle } from './delegates/activities';
+export type { RouteDetailData, RouteHistoryPage, NearbyPlace } from './delegates/routes';
 export { isRouteNameTakenError } from './delegates/routes';
 
 // Re-export types with shorter names for convenience
@@ -251,9 +253,13 @@ export type NotificationClaim = FfiNotificationClaim;
 export type ActivitySummary = FfiActivitySummary;
 /** One stored activity typed as the detail screen reads it. */
 export type ActivityRecord = FfiActivityRecord;
+/** What the library still knows of an activity it removed or lost the details of. */
+export type ActivityGone = FfiActivityGone;
 /** One lap of an activity, as the lap table, the chart bands and the chips read it. */
 export type ActivityInterval = FfiActivityInterval;
 export type ActivityLedgerChange = FfiActivityLedgerChange;
+/** A route change whose history row names an activity. */
+export type ActivityRouteChange = FfiActivityRouteChange;
 export type HrZoneBand = FfiHrZoneBand;
 export type PowerZoneBand = FfiPowerZoneBand;
 export type SectionTrace = FfiSectionTrace;

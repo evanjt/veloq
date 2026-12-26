@@ -4,7 +4,9 @@
 
 use crate::observer::Announcement;
 use crate::persistence::attempts::now_ms;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunOutcome, record_job_run_items,
+};
 use crate::poison::Recover;
 use crate::threads::JobSlot;
 use std::collections::HashMap;
@@ -149,7 +151,20 @@ pub(crate) fn waiting_end() -> FfiRunEnd {
     if crate::net::connectivity::is_offline() {
         return FfiRunEnd::Offline;
     }
-    match crate::net::resume::downloads_hold() {
+    wait_cause(crate::net::resume::downloads_hold())
+}
+
+/// Why a pass that was refused stopped. A 429 is the server's own wait, and a
+/// deferral says this install's day share only while that is what holds.
+pub(crate) fn refused_end(rate_limited: bool) -> FfiRunEnd {
+    if rate_limited {
+        return FfiRunEnd::ServerWait;
+    }
+    wait_cause(crate::net::resume::original_files_hold())
+}
+
+fn wait_cause(hold: Option<crate::net::resume::DownloadsHold>) -> FfiRunEnd {
+    match hold {
         Some(hold) if hold.cause == crate::net::resume::HoldCause::Budget => {
             FfiRunEnd::DayShareSpent
         }
@@ -236,9 +251,10 @@ pub(crate) fn record_run<P: PassPhase>(
     ended: &Ended,
     phase: P,
     interrupted: (P, RunOutcome),
+    items: &[RunItem],
 ) {
     if let Some(run) = summary(job, ended, phase, interrupted, now_ms()) {
-        record_job_run(conn, &run, Some(started_at));
+        record_job_run_items(conn, &run, Some(started_at), items);
     }
 }
 

@@ -81,7 +81,12 @@ pub(super) async fn sync_interval_bodies(
             // A refusal speaks for every activity after this one. A 404, a
             // 410, a 422 or a 5xx is about this one, and the walk goes on.
             Err(e) if e.is_refusal() => return Err(e),
-            Err(e) => last_error = Some(e),
+            Err(e) => {
+                let reason =
+                    super::service::sync_end(Some(SyncFailure::from(&e).reason), false, false);
+                SYNC_SERVICE.note_body_failed(&unsettled.activity_id, reason.token());
+                last_error = Some(e);
+            }
         }
         handled += 1;
         report(handled);
@@ -350,7 +355,7 @@ pub(super) async fn fetch_one_interval_body(
 pub(super) async fn sync_activity_history_summary(
     install: u64,
     source: &impl Source,
-) -> Result<(), NetError> {
+) -> Result<crate::persistence::activity::CensusOutcome, NetError> {
     let athlete_id = source.account();
     let today = chrono::Local::now().date_naive().to_string();
     let summary = source.census(&today, SYNC_REQUEST).await?;
@@ -361,30 +366,33 @@ pub(super) async fn sync_activity_history_summary(
     let census = summary.ids();
     let entries = summary.entries.clone();
     let athlete = athlete_id.to_string();
+    let run_key = SYNC_SERVICE.run_key();
+    let mut outcome = crate::persistence::activity::CensusOutcome::default();
     if !census.is_empty() {
-        crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
+        outcome = crate::persistence::with_persistent_engine_blocking_for(install, move |engine| {
             // Recorded before the reconcile, so a census that removes rows has
             // already said what it carries: the two read the same pull and the
             // coverage table is what the next sync diffs against.
             engine.record_activity_census(&athlete, &entries)?;
-            let removed = engine.reconcile_against_census(&census, &today);
-            if !removed.is_empty() {
+            let outcome = engine.reconcile_census_for_run(&census, &today, run_key.as_ref());
+            if !outcome.removed.is_empty() {
                 log::info!(
                     "[Sync] {} activities left intervals.icu and were removed",
-                    removed.len()
+                    outcome.removed.len()
                 );
             }
-            Ok::<(), rusqlite::Error>(())
+            Ok::<_, rusqlite::Error>(outcome)
         })
         .await
         .ok_or(NetError::EngineClosed)?
         .map_err(|e| NetError::storage("activity census write failed", &e))?;
+        SYNC_SERVICE.note_census(&outcome);
     }
 
     let Some(oldest) = summary.oldest else {
         // No activities at all: nothing to record, and writing an empty
         // counts object would read as a real answer of zero everywhere.
-        return Ok(());
+        return Ok(outcome);
     };
     let counts = match serde_json::to_string(&summary.counts_by_year) {
         Ok(json) => json,
@@ -405,7 +413,7 @@ pub(super) async fn sync_activity_history_summary(
     })
     .await
     .ok_or(NetError::EngineClosed)?;
-    Ok(())
+    Ok(outcome)
 }
 
 /// How many days of wellness a targeted refresh pulls. Only the last fortnight

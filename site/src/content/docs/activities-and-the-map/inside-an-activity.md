@@ -18,10 +18,14 @@ claims:
     proof: src/features/activity/components/stats/useActivityStats.ts
   - says: The sections tab marks a section on the map on the first tap and opens it on the second.
     proof: src/features/activity/components/ActivitySectionsSection.tsx
-  - says: A line at the foot names the source when it is not intervals.icu.
-    proof: src/features/activity/components/ActivityProvenance.tsx
+  - says: A Where it is row at the foot of the first tab names the places that hold the activity, or the one that needs a look, and opens a list of every place with its status, what it gave and what can be done there.
+    proof: src/features/activity/components/ActivityPlaces.tsx
+  - says: intervals.icu reads as checked on the day its whole list last named the activity, uploaded on the day it read an upload back, and no longer there from the day the activity left its list.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/places.rs#activity_places
   - says: When the activity produced a notification, the charts tab shows, under the stat cards, the notification as it was sent and the figures it was judged on.
     proof: src/features/activity/components/ActivityNotificationClaim.tsx#ActivityNotificationClaim
+  - says: The Conditions card's temperature is the weather intervals.icu holds for the activity when it has one, and a device sensor reading names the device sensor instead.
+    proof: src/features/activity/components/stats/useActivityStats.ts
 ---
 
 Tap a card in the feed and the activity opens.
@@ -56,8 +60,8 @@ Whatever style, 3D or camera you leave an activity with is kept for that activit
 - **{{label activityDetail.tabs.charts}}** is always there. See [reading the charts](../reading-the-charts/).
 - **Exercises** is the first tab for a strength session.
 - **Lengths** is for a pool swim: a table by stroke and every length.
-- **{{label activityDetail.tabs.route}}** compares this activity with your others on the same route, or says there is no match yet.
-- **{{label activityDetail.tabs.sections}}** has a card for every section the activity crosses, each with a small plot of your times. The top line counts records, faster and slower. Tap a card once to mark it on the map and again to open it. Swipe one away to remove it from this activity, with an undo.
+- **{{label activityDetail.tabs.route}}** compares this activity with your others on the same route, or says there is no match yet. Under it, **{{label routeHistory.changesTitle}}** lists each change to a route that names this activity, such as joining a route or the route it was drawn from moving, with the match when it joined. A route that has since merged away still lists its changes. Tap one to open it in that route's history.
+- **{{label activityDetail.tabs.sections}}** has a card for every section the activity crosses, each with a small plot of your times. The top line counts records, faster and slower, then says how many sections changed, that none did, or that it is still checking. Tap a card once to mark it on the map and again to open it. Swipe one away to remove it from this activity, with an undo. When a section's line was re-cut or its record moved around this activity, its card says so in one line under the plot. Tap the line to open that section's history at the entry. Below the cards, **{{label sectionHistory.changesTitle}}** keeps the changes with no card above them, such as a section that has since gone, with the reason and the record. It says where the activity was around the change, never that it caused it.
 
 The route and sections tabs appear for activities with GPS, and only with route matching on. See [routes and sections](../../routes-and-sections/).
 
@@ -75,9 +79,27 @@ A few of them say where they came from:
 
 - **Needs intervals.icu** stands where heart rate recovery, strain or weather would be, for an activity intervals.icu has not served.
 - **New ground** is the share of the map squares you touched that no earlier activity had. See [new ground](../../maps-and-charts/advanced/new-ground/).
+- **{{label activity.stats.conditions}}** gives the temperature from the weather intervals.icu holds for the activity, and the card names intervals.icu. A sensor reading is your device's, and the card names it **{{label activity.stats.deviceSensor}}**.
 
-## Where it came from
+## Where it is
 
-A line at the foot says where the activity came from when it is not intervals.icu: recorded on this phone, imported from a file, from Health Connect or Apple Health, or filled in from your Garmin file.
+At the foot of the first tab, the charts or the exercises of a lift, sits one row: **{{label activity.places.title}}**. It reads **{{label activity.places.thisPhone}}** and every service that holds the activity, or the one thing worth a look, such as **{{label activity.places.status.notUploaded}}**. Tap it for the whole story.
+
+The list has one line per place, and each place claims only what Veloq saw:
+
+- **{{label activity.places.onThisPhone}}** is your library. It says when the original file is kept, and when Veloq recorded the activity itself.
+- **intervals.icu** is checked on the day its whole list last named the activity, uploaded on the day it read an upload back, or no longer there from the day Veloq noticed it left the list. A copy under another account says nothing about now.
+- **Garmin** is read on the day Veloq read it. An activity intervals.icu got from Garmin says it came from Garmin, which is not the same as being in Garmin today.
+- **Health Connect**, **Apple Health** and **{{label activity.places.files}}** say when they were read.
+
+Under each place is what it gave, such as the map, the charts, the laps or the sets. A place that gave nothing is credited with nothing, so heart rate is named only when a source was recorded for it.
+
+From the list you can open the activity on intervals.icu, upload or retry a recording Veloq made, connect Garmin, or unpair a lift.
 
 If part of an activity could not be read, a notice says which part, the track or the streams.
+
+## An activity you cannot open
+
+An activity that was removed opens a page with its name, sport, day and distance, and the day it went. It says why when it knows: it left intervals.icu, it was deleted in the health store it came from, or you removed it in Veloq. There is no retry, because there is nothing left to download.
+
+If the stored details of an activity are damaged and no copy is left to rebuild them from, the page says so, with the day Veloq found out. Veloq tries its copies first, so you only see this once they have run out.

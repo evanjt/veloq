@@ -60,7 +60,7 @@ import { useTheme, useMetricSystem } from '@/shared/app';
 import { openExportSheet } from '@/shared/app/exportSheet';
 import { openLayoutSheet } from '@/shared/app/layoutSheet';
 import { useMapSheetCardAddress, useMapSheetHostHeader } from '@/shared/app/MapSheetHost';
-import { MapSheetCardCloseSpace, useOpenDetail } from '@/shared/app/MapSheetCards';
+import { MapSheetCardCloseSpace, detailHref, useOpenDetail } from '@/shared/app/MapSheetCards';
 import { heroChrome, overMapHeaderOptions } from '@/shared/app/screenHeaders';
 import {
   Button,
@@ -72,6 +72,7 @@ import {
 } from '@/shared/ui';
 import { Icon } from '@/shared/ui/Icon';
 import { focusOnMap } from '@/shared/app/mapSelection';
+import { replaceTo } from '@/shared/app/navigation';
 import { HeroDateLine, HeroPeek } from '@/shared/ui/DetailHero';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
 
@@ -124,7 +125,7 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
   // calendar. Attempt times are a read of their own.
   const detailRefreshKey = useDetailRefreshKey(id);
   const refreshDetail = useCallback(() => bumpDetailRefresh(id), [id]);
-  const { data: detail, status: detailStatus } = useRouteDetailData(id);
+  const { data: detail, status: detailStatus, retirement } = useRouteDetailData(id);
 
   const debugEnabled = useDebugStore((s) => s.enabled);
   const { getPageMetrics } = useFFITimer();
@@ -285,6 +286,8 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
     card.setSport(effectiveSportType);
   }, [card, effectiveSportType]);
 
+  const openHistory = () => openDetail({ kind: 'route-history', id });
+
   if (!routeGroup) {
     return (
       <DetailFallback
@@ -293,6 +296,22 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
         onRetry={refreshDetail}
         notFoundMessage={t('routeDetail.routeNotFound')}
         peek="route"
+        retired={
+          retirement
+            ? {
+                title: t(`routeHistory.retired_${retirement.kind}` as never),
+                linkLabel: retirement.into
+                  ? t('routeHistory.retiredInto', {
+                      name: retirement.intoName ?? t('routeHistory.otherRoute'),
+                    })
+                  : undefined,
+                onOpenLink: retirement.into
+                  ? () => replaceTo(detailHref({ kind: 'route', id: retirement.into as string }))
+                  : undefined,
+                onOpenHistory: openHistory,
+              }
+            : undefined
+        }
       />
     );
   }
@@ -313,6 +332,8 @@ export function RouteDetailCard({ id, activityId: navActivityId }: RouteDetailCa
             params: { range: routeTimeRange, sport: effectiveSportType ?? '' },
           })
         }
+        onOpenHistory={openHistory}
+        historyCount={detail?.historyCount}
         onOpenExport={
           representativePoints && representativePoints.length > 0
             ? () =>

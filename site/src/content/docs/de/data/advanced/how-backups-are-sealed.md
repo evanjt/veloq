@@ -3,7 +3,7 @@ title: Wie Backups versiegelt werden
 description: Woraus eine versiegelte Backup-Datei besteht, welche Schlüssel sie öffnen, wann eine Kopie geschrieben wird und wie lange jedes Ziel alte Kopien behält.
 sidebar:
   order: 1
-translatedFrom: b6f98fa9ae651874c8522f73c7d7cc3dd19786c0
+translatedFrom: 664b9c8a2db0aa942cbf595be33eac46c2646928
 claims:
   - says: Every encrypted file starts with the eight letters VQSEALED, a format version and a header length, then a JSON header, then the encrypted body.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/seal/mod.rs#MAGIC

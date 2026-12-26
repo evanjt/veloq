@@ -58,8 +58,8 @@ onFlowComplete:
 - takeScreenshot: "screenshots/settings-logout-complete"
 
 # Re-enter demo mode for subsequent tests
-- tapOn:
-    id: "login-demo-button"
+- runFlow:
+    file: helpers/tap-login-demo.yaml
 
 # Dismiss any post-login dialogs
 - runFlow:

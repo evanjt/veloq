@@ -569,6 +569,28 @@ fn an_overlap_pairs_only_when_one_side_is_a_phone_lift() {
 }
 
 #[test]
+fn a_phone_lift_never_pairs_with_a_row_holding_another_phone_lift() {
+    let engine = engine();
+    phone_lift(
+        &engine,
+        "local-recording-r1",
+        at(18, 3),
+        at(18, 50) - at(18, 3),
+    );
+
+    assert_eq!(
+        overlapping_lift_for(
+            &engine.db,
+            &lift(at(18, 10), at(18, 45), "WeightTraining"),
+            true
+        )
+        .unwrap(),
+        Existing::Nothing,
+        "two lifts the phone recorded stay two"
+    );
+}
+
+#[test]
 fn an_endurance_ride_keeps_the_start_rule() {
     let engine = engine();
     timed(&engine, "i1", at(18, 3), "Ride", at(18, 50) - at(18, 3));

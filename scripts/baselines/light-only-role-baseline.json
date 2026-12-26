@@ -1,6 +1,4 @@
 {
   "primary": {},
-  "brand": {
-    "src/shared/ui/GoldShine.tsx": 1
-  }
+  "brand": {}
 }

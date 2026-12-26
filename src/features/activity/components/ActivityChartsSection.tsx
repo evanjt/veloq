@@ -16,7 +16,7 @@ import { ActivityStreams } from './ActivityStreams';
 import { ChartTypeSelector } from './ChartTypeSelector';
 import { ChartXAxisSwitch, type ChartXAxisMode } from './ChartXAxisSwitch';
 import { IntervalsTable } from './IntervalsTable';
-import { ActivityProvenanceLine, type FilledSeries, type SuppliedPart } from './ActivityProvenance';
+import { ActivityPlacesRow } from './ActivityPlaces';
 import { ActivityNotificationClaim } from './ActivityNotificationClaim';
 import { InsightfulStats } from './stats';
 import type { StatStream } from './stats/types';
@@ -45,7 +45,7 @@ import type {
   ActivityFitnessStep,
   ActivityRecord,
   NotificationClaim,
-  FfiSourceKind,
+  FfiPlacesSummary,
   ActivitySummary,
   FfiMaxHrSource,
   FfiLayoutBlock,
@@ -183,10 +183,10 @@ interface ActivityChartsSectionProps {
   hrZones?: HrZoneBand[] | undefined;
   /** The engine-resolved power zone bands in watts and time in each, from the detail screen read */
   powerZones?: PowerZoneBand[] | undefined;
-  provenance?: FfiSourceKind | null | undefined;
-  provenanceWriter?: string | null | undefined;
-  suppliedParts?: readonly SuppliedPart[] | null | undefined;
-  filledSeries?: readonly FilledSeries[] | null | undefined;
+  /** The "Where it is" row's line, from the detail screen read */
+  placesSummary?: FfiPlacesSummary | null | undefined;
+  /** The row sits on this tab: the first tab, which for a strength session is its exercises */
+  showPlaces?: boolean | undefined;
   /** What the activity's notification claimed, from the detail screen read */
   notificationClaim?: NotificationClaim | null | undefined;
   /** The hold on the ride, from the detail screen read: its laps are not shared */
@@ -235,10 +235,8 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
   summary,
   hrZones,
   powerZones,
-  provenance,
-  provenanceWriter,
-  suppliedParts,
-  filledSeries,
+  placesSummary,
+  showPlaces = true,
   notificationClaim,
   heldBack,
   origins,
@@ -711,7 +709,7 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
               </View>
             ) : null}
 
-            {/* With zones, the device line, provenance and the Garmin swap close the zones card. */}
+            {/* With zones, the device line and the Garmin swap close the zones card. */}
             {!hasZones ? (
               <>
                 {activity.deviceName ? (
@@ -719,15 +717,14 @@ export const ActivityChartsSection = React.memo(function ActivityChartsSection({
                     <DeviceAttribution deviceName={activity.deviceName} />
                   </View>
                 ) : null}
-                <ActivityProvenanceLine
-                  provenance={provenance}
-                  provenanceWriter={provenanceWriter}
-                  suppliedParts={suppliedParts}
-                  filledSeries={filledSeries}
-                />
 
                 <ActivityGarminSwap activityId={activityId} />
               </>
+            ) : null}
+
+            {/* Outside the zones branch, so the row never moves into the zones card. */}
+            {showPlaces ? (
+              <ActivityPlacesRow activityId={activityId} summary={placesSummary} />
             ) : null}
 
             <ActivityNotificationClaim claim={notificationClaim} />

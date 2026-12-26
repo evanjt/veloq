@@ -82,6 +82,25 @@ table activity_held_back
   column external_id type=TEXT notnull=0 default=<none> pk=0
   column source type=TEXT notnull=0 default=<none> pk=0
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
+table activity_history
+  column activity_id type=TEXT notnull=1 default=<none> pk=0
+  column actor type=TEXT notnull=0 default=<none> pk=0
+  column after_value type=TEXT notnull=0 default=<none> pk=0
+  column at type=TEXT notnull=1 default=datetime('now') pk=0
+  column batch type=TEXT notnull=0 default=<none> pk=0
+  column before_value type=TEXT notnull=0 default=<none> pk=0
+  column details type=TEXT notnull=0 default=<none> pk=0
+  column event type=TEXT notnull=1 default=<none> pk=0
+  column field type=TEXT notnull=0 default=<none> pk=0
+  column id type=INTEGER notnull=0 default=<none> pk=1
+  column other_activity_id type=TEXT notnull=0 default=<none> pk=0
+  column quiet type=INTEGER notnull=1 default=0 pk=0
+  column run_key type=TEXT notnull=0 default=<none> pk=0
+  column source type=TEXT notnull=0 default=<none> pk=0
+  index idx_activity_history_activity unique=0 origin=c partial=0 cols=[activity_id,at]
+  index idx_activity_history_at unique=0 origin=c partial=0 cols=[at]
+  index idx_activity_history_other unique=0 origin=c partial=0 cols=[other_activity_id]
+  index idx_activity_history_run_key unique=0 origin=c partial=0 cols=[run_key]
 table activity_indicators
   column activity_id type=TEXT notnull=1 default=<none> pk=1
   column computed_at type=INTEGER notnull=1 default=<none> pk=0
@@ -163,6 +182,7 @@ table activity_stream_backfill
   column attempts type=INTEGER notnull=1 default=0 pk=0
   column failure type=TEXT notnull=0 default=<none> pk=0
   column settled_version type=TEXT notnull=0 default=<none> pk=0
+  column unreachable type=INTEGER notnull=1 default=0 pk=0
   column updated_at type=INTEGER notnull=1 default=strftime('%s', 'now') pk=0
   column withheld type=INTEGER notnull=1 default=0 pk=0
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
@@ -203,11 +223,43 @@ table athlete_thresholds
   column value type=REAL notnull=1 default=<none> pk=0
   index athlete_thresholds_dated unique=1 origin=c partial=0 cols=[source,sport_key,field,<expr>]
 table calendar_event_bodies
+  column absent_since type=INTEGER notnull=0 default=<none> pk=0
+  column account_ref type=TEXT notnull=0 default=<none> pk=0
+  column availability type=TEXT notnull=0 default=<none> pk=0
+  column calendar_id type=INTEGER notnull=0 default=<none> pk=0
+  column category type=TEXT notnull=0 default=<none> pk=0
   column date type=INTEGER notnull=1 default=<none> pk=0
+  column departed_at type=INTEGER notnull=0 default=<none> pk=0
   column event_id type=TEXT notnull=0 default=<none> pk=1
+  column external_id type=TEXT notnull=0 default=<none> pk=0
+  column first_day type=TEXT notnull=0 default=<none> pk=0
+  column for_week type=INTEGER notnull=0 default=<none> pk=0
+  column gone_at type=INTEGER notnull=0 default=<none> pk=0
+  column hidden type=INTEGER notnull=0 default=<none> pk=0
+  column hidden_there type=INTEGER notnull=0 default=<none> pk=0
+  column last_day type=TEXT notnull=0 default=<none> pk=0
+  column load type=REAL notnull=0 default=<none> pk=0
+  column max_training_seconds type=INTEGER notnull=0 default=<none> pk=0
+  column name type=TEXT notnull=0 default=<none> pk=0
+  column paired_ref type=TEXT notnull=0 default=<none> pk=0
+  column plan_name type=TEXT notnull=0 default=<none> pk=0
+  column planned_metres type=REAL notnull=0 default=<none> pk=0
+  column planned_seconds type=INTEGER notnull=0 default=<none> pk=0
   column raw type=TEXT notnull=1 default=<none> pk=0
+  column reader_version type=INTEGER notnull=1 default=0 pk=0
+  column remote_updated type=TEXT notnull=0 default=<none> pk=0
+  column sport type=TEXT notnull=0 default=<none> pk=0
+  column starts_at type=TEXT notnull=0 default=<none> pk=0
+  column target_load type=REAL notnull=0 default=<none> pk=0
+  column target_metres type=REAL notnull=0 default=<none> pk=0
+  column target_seconds type=INTEGER notnull=0 default=<none> pk=0
   column updated_at type=INTEGER notnull=0 default=strftime('%s', 'now') pk=0
   index idx_calendar_event_bodies_date unique=0 origin=c partial=0 cols=[date]
+  index idx_calendar_event_bodies_external unique=0 origin=c partial=1 cols=[external_id]
+  index idx_calendar_event_bodies_markers unique=0 origin=c partial=1 cols=[first_day]
+  index idx_calendar_event_bodies_paired unique=0 origin=c partial=1 cols=[paired_ref]
+  index idx_calendar_event_bodies_span unique=0 origin=c partial=1 cols=[last_day]
+  index idx_calendar_event_bodies_week unique=0 origin=c partial=0 cols=[first_day,last_day,account_ref,departed_at,absent_since,hidden_there,gone_at,hidden,category,sport,planned_seconds,planned_metres,load,paired_ref]
   index auto(event_id) unique=1 origin=pk partial=0 cols=[event_id]
 table curve_bodies
   column days type=INTEGER notnull=1 default=<none> pk=3
@@ -328,6 +380,7 @@ table gps_tracks
   column elevation_state type=INTEGER notnull=1 default=0 pk=0
   column point_count type=INTEGER notnull=1 default=<none> pk=0
   column track_data type=BLOB notnull=1 default=<none> pk=0
+  index idx_gps_tracks_elevation_queue unique=0 origin=c partial=0 cols=[elevation_state,elevation_source,elevation_attempts,activity_id]
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
   fk activity_id -> activities.id on_update=NO ACTION on_delete=CASCADE
 table heatmap_hidden_activities
@@ -453,6 +506,7 @@ table job_run_log
   column skipped type=INTEGER notnull=0 default=<none> pk=0
   column started_at type=INTEGER notnull=0 default=<none> pk=0
   index idx_job_run_log_finished_at unique=0 origin=c partial=0 cols=[finished_at]
+  index idx_job_run_log_job_finished unique=0 origin=c partial=0 cols=[job,finished_at,id]
   index idx_job_run_log_run_key unique=1 origin=c partial=0 cols=[run_key]
 table job_runs
   column added type=INTEGER notnull=1 default=0 pk=0
@@ -622,6 +676,13 @@ table merged_rides
 table original_absent
   column activity_id type=TEXT notnull=0 default=<none> pk=1
   column checked_at type=INTEGER notnull=1 default=<none> pk=0
+  index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
+table original_backfill
+  column activity_id type=TEXT notnull=0 default=<none> pk=1
+  column attempts type=INTEGER notnull=1 default=0 pk=0
+  column settled_version type=TEXT notnull=0 default=<none> pk=0
+  column updated_at type=INTEGER notnull=1 default=<none> pk=0
+  column withheld type=INTEGER notnull=1 default=0 pk=0
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
 table overlap_cache
   column activity_a type=TEXT notnull=1 default=<none> pk=1
@@ -797,6 +858,13 @@ table retired_ground_pairs
   column retired_id type=TEXT notnull=1 default=<none> pk=1
   index idx_retired_ground_pairs_current unique=0 origin=c partial=0 cols=[current_id]
   index auto(retired_id,current_id) unique=1 origin=pk partial=0 cols=[retired_id,current_id]
+table retired_section_counts
+  column archived type=INTEGER notnull=0 default=<none> pk=1
+  column n type=INTEGER notnull=1 default=<none> pk=0
+table retired_section_ids
+  column archived type=INTEGER notnull=1 default=<none> pk=0
+  column section_id type=TEXT notnull=1 default=<none> pk=1
+  index auto(section_id) unique=1 origin=pk partial=0 cols=[section_id]
 table ride_identity
   column activity_id type=TEXT notnull=0 default=<none> pk=1
   column created_unix type=INTEGER notnull=0 default=<none> pk=0
@@ -820,6 +888,7 @@ table ride_original_extras
   column raw_len type=INTEGER notnull=1 default=<none> pk=0
   column sha256 type=BLOB notnull=1 default=<none> pk=2
   column source type=TEXT notnull=1 default=<none> pk=0
+  index idx_ride_original_extras_deflate_fit unique=0 origin=c partial=1 cols=[activity_id]
   index auto(activity_id,sha256) unique=1 origin=pk partial=0 cols=[activity_id,sha256]
 table ride_originals
   column activity_id type=TEXT notnull=0 default=<none> pk=1
@@ -831,6 +900,7 @@ table ride_originals
   column raw_len type=INTEGER notnull=1 default=<none> pk=0
   column sha256 type=BLOB notnull=1 default=<none> pk=0
   column source type=TEXT notnull=1 default=<none> pk=0
+  index idx_ride_originals_deflate_fit unique=0 origin=c partial=1 cols=[activity_id]
   index idx_ride_originals_lost unique=0 origin=c partial=1 cols=[activity_id]
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
 table ride_parts
@@ -900,6 +970,24 @@ table route_groups
   index idx_route_groups_list_count unique=0 origin=c partial=0 cols=[activity_count,id]
   index idx_route_groups_representative unique=0 origin=c partial=0 cols=[representative_id]
   index auto(id) unique=1 origin=pk partial=0 cols=[id]
+table route_history
+  column actor type=TEXT notnull=0 default=<none> pk=0
+  column at type=TEXT notnull=1 default=datetime('now') pk=0
+  column batch type=TEXT notnull=0 default=<none> pk=0
+  column details type=TEXT notnull=0 default=<none> pk=0
+  column id type=INTEGER notnull=0 default=<none> pk=1
+  column kind type=TEXT notnull=1 default=<none> pk=0
+  column quiet type=INTEGER notnull=1 default=0 pk=0
+  column route_id type=TEXT notnull=1 default=<none> pk=0
+  column run_key type=TEXT notnull=0 default=<none> pk=0
+  index idx_route_history_route unique=0 origin=c partial=0 cols=[route_id,at]
+  index idx_route_history_run_key unique=0 origin=c partial=0 cols=[run_key]
+table route_history_activity
+  column activity_id type=TEXT notnull=1 default=<none> pk=1
+  column history_id type=INTEGER notnull=1 default=<none> pk=2
+  index idx_route_history_activity_row unique=0 origin=c partial=0 cols=[history_id]
+  index auto(activity_id,history_id) unique=1 origin=pk partial=0 cols=[activity_id,history_id]
+  fk history_id -> route_history.id on_update=NO ACTION on_delete=CASCADE
 table route_line_layer
   column generation type=INTEGER notnull=1 default=<none> pk=0
   column id type=INTEGER notnull=0 default=<none> pk=1
@@ -1267,6 +1355,7 @@ table strength_watch_link
   column addresses type=TEXT notnull=1 default='[]' pk=0
   column heard_at type=INTEGER notnull=0 default=<none> pk=0
   column last_seq type=INTEGER notnull=1 default=0 pk=0
+  column moved_no type=INTEGER notnull=1 default=0 pk=0
   column owed type=INTEGER notnull=1 default=0 pk=0
   column paused_at type=INTEGER notnull=0 default=<none> pk=0
   column place type=TEXT notnull=1 default='{}' pk=0
@@ -1275,6 +1364,18 @@ table strength_watch_link
   column plan_rev type=INTEGER notnull=1 default=0 pk=0
   column session_id type=TEXT notnull=0 default=<none> pk=1
   index auto(session_id) unique=1 origin=pk partial=0 cols=[session_id]
+table strength_watch_press
+  column activity type=INTEGER notnull=0 default=<none> pk=0
+  column at type=INTEGER notnull=1 default=<none> pk=0
+  column meaning type=TEXT notnull=1 default=<none> pk=0
+  column message type=TEXT notnull=1 default=<none> pk=0
+  column no type=INTEGER notnull=0 default=<none> pk=1
+  column outcome type=TEXT notnull=1 default=<none> pk=0
+  column received_at type=INTEGER notnull=1 default=<none> pk=0
+  column seq type=INTEGER notnull=1 default=<none> pk=0
+  column session_id type=TEXT notnull=1 default=<none> pk=0
+  column src type=TEXT notnull=1 default='' pk=0
+  index auto(session_id,src,seq,at,meaning) unique=1 origin=u partial=0 cols=[session_id,src,seq,at,meaning]
 table swim_lengths
   column activity_id type=TEXT notnull=1 default=<none> pk=1
   column avg_speed type=REAL notnull=0 default=<none> pk=0
@@ -1295,20 +1396,42 @@ table time_streams
   column times type=BLOB notnull=1 default=<none> pk=0
   index auto(activity_id) unique=1 origin=pk partial=0 cols=[activity_id]
   fk activity_id -> activities.id on_update=NO ACTION on_delete=CASCADE
+table watch_sections
+  column held_at type=INTEGER notnull=0 default=<none> pk=0
+  column held_revision type=INTEGER notnull=0 default=<none> pk=0
+  column made_revision type=INTEGER notnull=0 default=<none> pk=0
+  column section_id type=TEXT notnull=1 default=<none> pk=2
+  column watch_id type=TEXT notnull=1 default=<none> pk=1
+  index auto(watch_id,section_id) unique=1 origin=pk partial=0 cols=[watch_id,section_id]
 table week_plan_lines
   column copied_from_activity_id type=TEXT notnull=0 default=<none> pk=0
   column created_at type=INTEGER notnull=1 default=0 pk=0
   column day type=TEXT notnull=0 default=<none> pk=0
+  column end_day type=TEXT notnull=0 default=<none> pk=0
   column follow type=INTEGER notnull=1 default=0 pk=0
+  column goal_seconds type=REAL notnull=0 default=<none> pk=0
   column id type=TEXT notnull=0 default=<none> pk=1
+  column kind type=TEXT notnull=1 default='session' pk=0
+  column note type=TEXT notnull=1 default='' pk=0
+  column only_in_veloq type=INTEGER notnull=1 default=0 pk=0
+  column planned_metres type=REAL notnull=0 default=<none> pk=0
+  column planned_seconds type=REAL notnull=0 default=<none> pk=0
   column position type=INTEGER notnull=1 default=<none> pk=0
+  column priority type=TEXT notnull=0 default=<none> pk=0
   column recorded_activity_id type=TEXT notnull=0 default=<none> pk=0
   column saved_workout_id type=TEXT notnull=0 default=<none> pk=0
+  column series_id type=TEXT notnull=0 default=<none> pk=0
   column sport type=TEXT notnull=1 default=<none> pk=0
+  column starts_at type=TEXT notnull=0 default=<none> pk=0
+  column target_load type=REAL notnull=0 default=<none> pk=0
   column text type=TEXT notnull=1 default='' pk=0
   column updated_at type=INTEGER notnull=1 default=0 pk=0
   column week_start type=TEXT notnull=1 default=<none> pk=0
+  column workout_id type=TEXT notnull=0 default=<none> pk=0
+  index idx_week_plan_lines_away_open unique=0 origin=c partial=1 cols=[day]
   index idx_week_plan_lines_day unique=0 origin=c partial=1 cols=[day]
+  index idx_week_plan_lines_series unique=0 origin=c partial=1 cols=[series_id]
+  index idx_week_plan_lines_span unique=0 origin=c partial=1 cols=[end_day]
   index idx_week_plan_lines_week unique=0 origin=c partial=0 cols=[week_start,position]
   index auto(id) unique=1 origin=pk partial=0 cols=[id]
 table wellness
@@ -1405,6 +1528,10 @@ index idx_activity_bodies_unchecked :: CREATE INDEX idx_activity_bodies_unchecke
 index idx_activity_census_date :: CREATE INDEX idx_activity_census_date ON activity_census(athlete_id, start_date_local)
 index idx_activity_census_trackless_series :: CREATE INDEX idx_activity_census_trackless_series ON activity_census(intervals_id) WHERE has_series = 1 AND has_latlng = 0
 index idx_activity_climb_bests_family_window_vam :: CREATE INDEX idx_activity_climb_bests_family_window_vam ON activity_climb_bests (family, window_s, vam DESC, activity_id) WHERE shown = 1
+index idx_activity_history_activity :: CREATE INDEX idx_activity_history_activity ON activity_history (activity_id, at)
+index idx_activity_history_at :: CREATE INDEX idx_activity_history_at ON activity_history (at)
+index idx_activity_history_other :: CREATE INDEX idx_activity_history_other ON activity_history (other_activity_id)
+index idx_activity_history_run_key :: CREATE INDEX idx_activity_history_run_key ON activity_history (run_key)
 index idx_activity_indicators_activity :: CREATE INDEX idx_activity_indicators_activity ON activity_indicators(activity_id)
 index idx_activity_indicators_target :: CREATE INDEX idx_activity_indicators_target ON activity_indicators(target_id)
 index idx_activity_labels_key :: CREATE INDEX idx_activity_labels_key ON activity_labels (label_key)
@@ -1415,15 +1542,22 @@ index idx_activity_metrics_date :: CREATE INDEX idx_activity_metrics_date ON act
 index idx_activity_metrics_sport_date :: CREATE INDEX idx_activity_metrics_sport_date ON activity_metrics(sport_type, date DESC)
 index idx_activity_streams_activity :: CREATE INDEX idx_activity_streams_activity ON activity_streams(activity_id)
 index idx_calendar_event_bodies_date :: CREATE INDEX idx_calendar_event_bodies_date ON calendar_event_bodies(date)
+index idx_calendar_event_bodies_external :: CREATE INDEX idx_calendar_event_bodies_external ON calendar_event_bodies(external_id) WHERE external_id IS NOT NULL
+index idx_calendar_event_bodies_markers :: CREATE INDEX idx_calendar_event_bodies_markers ON calendar_event_bodies(first_day) WHERE category IN ('RACE_A', 'RACE_B', 'RACE_C', 'PLAN', 'SEASON_START')
+index idx_calendar_event_bodies_paired :: CREATE INDEX idx_calendar_event_bodies_paired ON calendar_event_bodies(paired_ref) WHERE paired_ref IS NOT NULL
+index idx_calendar_event_bodies_span :: CREATE INDEX idx_calendar_event_bodies_span ON calendar_event_bodies(last_day) WHERE last_day > first_day
+index idx_calendar_event_bodies_week :: CREATE INDEX idx_calendar_event_bodies_week ON calendar_event_bodies(first_day, last_day, account_ref, departed_at, absent_since, hidden_there, gone_at, hidden, category, sport, planned_seconds, planned_metres, load, paired_ref)
 index idx_eftp_changes_date :: CREATE INDEX idx_eftp_changes_date ON eftp_changes(date)
 index idx_exercise_set_corrections_activity :: CREATE INDEX idx_exercise_set_corrections_activity ON exercise_set_corrections (activity_id)
 index idx_exercise_sets_activity :: CREATE INDEX idx_exercise_sets_activity ON exercise_sets(activity_id)
 index idx_exercise_sets_exercise :: CREATE INDEX idx_exercise_sets_exercise ON exercise_sets(exercise_category, exercise_name)
 index idx_garmin_checks_started :: CREATE INDEX idx_garmin_checks_started ON garmin_checks(started_at DESC, id DESC)
+index idx_gps_tracks_elevation_queue :: CREATE INDEX idx_gps_tracks_elevation_queue ON gps_tracks(elevation_state, elevation_source, elevation_attempts, activity_id)
 index idx_heatmap_date :: CREATE INDEX idx_heatmap_date ON activity_heatmap(date)
 index idx_job_attempts_lease_gen :: CREATE INDEX idx_job_attempts_lease_gen ON job_attempts(lease_gen)
 index idx_job_run_items_item :: CREATE INDEX idx_job_run_items_item ON job_run_items (item_kind, item_id)
 index idx_job_run_log_finished_at :: CREATE INDEX idx_job_run_log_finished_at ON job_run_log (finished_at)
+index idx_job_run_log_job_finished :: CREATE INDEX idx_job_run_log_job_finished ON job_run_log (job, finished_at, id)
 index idx_job_run_log_run_key :: CREATE UNIQUE INDEX idx_job_run_log_run_key ON job_run_log (run_key)
 index idx_linked_connections_device :: CREATE INDEX idx_linked_connections_device ON linked_connections(device_id, id)
 index idx_manual_entries_recording :: CREATE INDEX idx_manual_entries_recording ON manual_entries(recording_id)
@@ -1440,6 +1574,8 @@ index idx_retired_ground_pairs_current :: CREATE INDEX idx_retired_ground_pairs_
 index idx_ride_identity_device :: CREATE INDEX idx_ride_identity_device ON ride_identity(device_serial, created_unix) WHERE device_serial IS NOT NULL
 index idx_ride_identity_start :: CREATE INDEX idx_ride_identity_start ON ride_identity(start_local)
 index idx_ride_identity_start_utc :: CREATE INDEX idx_ride_identity_start_utc ON ride_identity(start_utc) WHERE start_utc IS NOT NULL
+index idx_ride_original_extras_deflate_fit :: CREATE INDEX idx_ride_original_extras_deflate_fit ON ride_original_extras(activity_id) WHERE body_codec = 'deflate' AND format = 'fit'
+index idx_ride_originals_deflate_fit :: CREATE INDEX idx_ride_originals_deflate_fit ON ride_originals(activity_id) WHERE body_codec = 'deflate' AND format = 'fit'
 index idx_ride_originals_lost :: CREATE INDEX idx_ride_originals_lost ON ride_originals(activity_id) WHERE lost_at IS NOT NULL
 index idx_ride_parts_part_origin :: CREATE INDEX idx_ride_parts_part_origin ON ride_parts(part, origin, activity_id)
 index idx_ride_sources_activity :: CREATE INDEX idx_ride_sources_activity ON ride_sources(activity_id)
@@ -1450,6 +1586,9 @@ index idx_route_figures_usual_time :: CREATE INDEX idx_route_figures_usual_time 
 index idx_route_groups_chosen :: CREATE INDEX idx_route_groups_chosen ON route_groups (id, representative_id) WHERE representative_chosen = 1
 index idx_route_groups_list_count :: CREATE INDEX idx_route_groups_list_count ON route_groups(activity_count DESC, id)
 index idx_route_groups_representative :: CREATE INDEX idx_route_groups_representative ON route_groups(representative_id)
+index idx_route_history_activity_row :: CREATE INDEX idx_route_history_activity_row ON route_history_activity (history_id)
+index idx_route_history_route :: CREATE INDEX idx_route_history_route ON route_history (route_id, at)
+index idx_route_history_run_key :: CREATE INDEX idx_route_history_run_key ON route_history (run_key)
 index idx_route_members_activity :: CREATE INDEX idx_route_members_activity ON route_members(activity_id, route_id)
 index idx_section_activities_activity :: CREATE INDEX idx_section_activities_activity ON section_activities(activity_id)
 index idx_section_activities_coverage :: CREATE INDEX idx_section_activities_coverage ON section_activities(section_id, coverage)
@@ -1483,7 +1622,10 @@ index idx_stream_bodies_updated :: CREATE INDEX idx_stream_bodies_updated ON str
 index idx_strength_sessions_activity_key :: CREATE INDEX idx_strength_sessions_activity_key ON strength_sessions(activity_key)
 index idx_strength_sessions_intervals_id :: CREATE INDEX idx_strength_sessions_intervals_id ON strength_sessions(intervals_id)
 index idx_strength_signatures_group :: CREATE INDEX idx_strength_signatures_group ON strength_signatures(signature, done_at)
+index idx_week_plan_lines_away_open :: CREATE INDEX idx_week_plan_lines_away_open ON week_plan_lines(day) WHERE kind = 'away' AND end_day IS NULL
 index idx_week_plan_lines_day :: CREATE INDEX idx_week_plan_lines_day ON week_plan_lines(day) WHERE day IS NOT NULL
+index idx_week_plan_lines_series :: CREATE INDEX idx_week_plan_lines_series ON week_plan_lines(series_id) WHERE series_id IS NOT NULL
+index idx_week_plan_lines_span :: CREATE INDEX idx_week_plan_lines_span ON week_plan_lines(end_day) WHERE end_day > day
 index idx_week_plan_lines_week :: CREATE INDEX idx_week_plan_lines_week ON week_plan_lines(week_start, position)
 index idx_wellness_date_desc :: CREATE INDEX idx_wellness_date_desc ON wellness(date DESC)
 index import_entries_by_class :: CREATE INDEX import_entries_by_class ON import_entries (run_id, class, idx)
@@ -1534,6 +1676,9 @@ trigger link_feed_activity_edits_au :: CREATE TRIGGER link_feed_activity_edits_a
 trigger link_feed_activity_heatmap_ad :: CREATE TRIGGER link_feed_activity_heatmap_ad AFTER DELETE ON activity_heatmap BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_activity_heatmap_ai :: CREATE TRIGGER link_feed_activity_heatmap_ai AFTER INSERT ON activity_heatmap BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_activity_heatmap_au :: CREATE TRIGGER link_feed_activity_heatmap_au AFTER UPDATE ON activity_heatmap BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
+trigger link_feed_activity_history_ad :: CREATE TRIGGER link_feed_activity_history_ad AFTER DELETE ON activity_history BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'activities', CAST(OLD.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
+trigger link_feed_activity_history_ai :: CREATE TRIGGER link_feed_activity_history_ai AFTER INSERT ON activity_history BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'activities', CAST(NEW.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
+trigger link_feed_activity_history_au :: CREATE TRIGGER link_feed_activity_history_au AFTER UPDATE ON activity_history BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'activities', CAST(NEW.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'activities', CAST(OLD.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.activity_id IS NOT NULL AND OLD.activity_id IS NOT NEW.activity_id ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_activity_indicators_ad :: CREATE TRIGGER link_feed_activity_indicators_ad AFTER DELETE ON activity_indicators BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'activities', CAST(OLD.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_activity_indicators_ai :: CREATE TRIGGER link_feed_activity_indicators_ai AFTER INSERT ON activity_indicators BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'activities', CAST(NEW.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_activity_indicators_au :: CREATE TRIGGER link_feed_activity_indicators_au AFTER UPDATE ON activity_indicators BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'activities', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'activities', CAST(NEW.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.activity_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'activities', CAST(OLD.activity_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.activity_id IS NOT NULL AND OLD.activity_id IS NOT NEW.activity_id ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
@@ -1618,6 +1763,9 @@ trigger link_feed_ride_uploads_au :: CREATE TRIGGER link_feed_ride_uploads_au AF
 trigger link_feed_route_groups_ad :: CREATE TRIGGER link_feed_route_groups_ad AFTER DELETE ON route_groups BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'routes', CAST(OLD.id AS TEXT), revision + 1, 1, CAST(strftime('%s', 'now') AS INTEGER) FROM link_clock WHERE OLD.id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision, gone = 1, gone_at = excluded.gone_at; END
 trigger link_feed_route_groups_ai :: CREATE TRIGGER link_feed_route_groups_ai AFTER INSERT ON route_groups BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'routes', CAST(NEW.id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision, gone = 0, gone_at = NULL; END
 trigger link_feed_route_groups_au :: CREATE TRIGGER link_feed_route_groups_au AFTER UPDATE ON route_groups BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'routes', CAST(NEW.id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision, gone = 0, gone_at = NULL; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'routes', CAST(OLD.id AS TEXT), revision + 1, 1, CAST(strftime('%s', 'now') AS INTEGER) FROM link_clock WHERE OLD.id IS NOT NULL AND OLD.id IS NOT NEW.id ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision, gone = 1, gone_at = excluded.gone_at; END
+trigger link_feed_route_history_ad :: CREATE TRIGGER link_feed_route_history_ad AFTER DELETE ON route_history BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'routes', CAST(OLD.route_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.route_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
+trigger link_feed_route_history_ai :: CREATE TRIGGER link_feed_route_history_ai AFTER INSERT ON route_history BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'routes', CAST(NEW.route_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.route_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
+trigger link_feed_route_history_au :: CREATE TRIGGER link_feed_route_history_au AFTER UPDATE ON route_history BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'routes', CAST(NEW.route_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE NEW.route_id IS NOT NULL ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; INSERT INTO link_marks (domain, item, revision, gone, gone_at) SELECT 'routes', CAST(OLD.route_id AS TEXT), revision + 1, 0, NULL FROM link_clock WHERE OLD.route_id IS NOT NULL AND OLD.route_id IS NOT NEW.route_id ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_route_line_layer_ad :: CREATE TRIGGER link_feed_route_line_layer_ad AFTER DELETE ON route_line_layer BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_route_line_layer_ai :: CREATE TRIGGER link_feed_route_line_layer_ai AFTER INSERT ON route_line_layer BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
 trigger link_feed_route_line_layer_au :: CREATE TRIGGER link_feed_route_line_layer_au AFTER UPDATE ON route_line_layer BEGIN INSERT INTO link_marks (domain, item, revision) SELECT 'routes', '', revision + 1 FROM link_clock WHERE true ON CONFLICT (domain, item) DO UPDATE SET revision = excluded.revision; END
@@ -1714,6 +1862,15 @@ trigger link_feed_zone_settings_au :: CREATE TRIGGER link_feed_zone_settings_au 
 trigger recorded_climbs_body_changed :: CREATE TRIGGER recorded_climbs_body_changed AFTER UPDATE OF raw ON activity_bodies WHEN json_valid(NEW.raw) AND EXISTS (SELECT 1 FROM recorded_climbs WHERE activity_id = NEW.activity_id) BEGIN UPDATE activity_bodies SET raw = json_set(raw, '$.intervals_elevation_gain', CASE WHEN json_type(raw, '$.intervals_elevation_gain') IS NULL THEN json_extract(raw, '$.total_elevation_gain') ELSE json_extract(raw, '$.intervals_elevation_gain') END, '$.total_elevation_gain', (SELECT gain FROM recorded_climbs WHERE activity_id = NEW.activity_id)) WHERE activity_id = NEW.activity_id AND json_extract(raw, '$.use_elevation_correction') = 1; UPDATE activity_metrics SET elevation_gain = COALESCE((SELECT gain FROM recorded_climbs WHERE activity_id = NEW.activity_id), 0) WHERE activity_id = NEW.activity_id AND EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = NEW.activity_id AND json_valid(raw) AND json_extract(raw, '$.use_elevation_correction') = 1); END
 trigger recorded_climbs_body_inserted :: CREATE TRIGGER recorded_climbs_body_inserted AFTER INSERT ON activity_bodies WHEN json_valid(NEW.raw) AND EXISTS (SELECT 1 FROM recorded_climbs WHERE activity_id = NEW.activity_id) BEGIN UPDATE activity_bodies SET raw = json_set(raw, '$.intervals_elevation_gain', CASE WHEN json_type(raw, '$.intervals_elevation_gain') IS NULL THEN json_extract(raw, '$.total_elevation_gain') ELSE json_extract(raw, '$.intervals_elevation_gain') END, '$.total_elevation_gain', (SELECT gain FROM recorded_climbs WHERE activity_id = NEW.activity_id)) WHERE activity_id = NEW.activity_id AND json_extract(raw, '$.use_elevation_correction') = 1; UPDATE activity_metrics SET elevation_gain = COALESCE((SELECT gain FROM recorded_climbs WHERE activity_id = NEW.activity_id), 0) WHERE activity_id = NEW.activity_id AND EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = NEW.activity_id AND json_valid(raw) AND json_extract(raw, '$.use_elevation_correction') = 1); END
 trigger recorded_climbs_metrics_inserted :: CREATE TRIGGER recorded_climbs_metrics_inserted AFTER INSERT ON activity_metrics WHEN EXISTS (SELECT 1 FROM recorded_climbs WHERE activity_id = NEW.activity_id) BEGIN UPDATE activity_metrics SET elevation_gain = COALESCE((SELECT gain FROM recorded_climbs WHERE activity_id = NEW.activity_id), 0) WHERE activity_id = NEW.activity_id AND EXISTS (SELECT 1 FROM activity_bodies WHERE activity_id = NEW.activity_id AND json_valid(raw) AND json_extract(raw, '$.use_elevation_correction') = 1); END
+trigger retired_section_counts_ad :: CREATE TRIGGER retired_section_counts_ad AFTER DELETE ON retired_section_ids BEGIN INSERT INTO retired_section_counts (archived, n) VALUES (OLD.archived, -1) ON CONFLICT(archived) DO UPDATE SET n = n - 1; END
+trigger retired_section_counts_ai :: CREATE TRIGGER retired_section_counts_ai AFTER INSERT ON retired_section_ids BEGIN INSERT INTO retired_section_counts (archived, n) VALUES (NEW.archived, 1) ON CONFLICT(archived) DO UPDATE SET n = n + 1; END
+trigger retired_section_counts_au :: CREATE TRIGGER retired_section_counts_au AFTER UPDATE OF archived ON retired_section_ids BEGIN INSERT INTO retired_section_counts (archived, n) VALUES (OLD.archived, -1) ON CONFLICT(archived) DO UPDATE SET n = n - 1; INSERT INTO retired_section_counts (archived, n) VALUES (NEW.archived, 1) ON CONFLICT(archived) DO UPDATE SET n = n + 1; END
+trigger retired_section_history_ad :: CREATE TRIGGER retired_section_history_ad AFTER DELETE ON section_history BEGIN DELETE FROM retired_section_ids WHERE section_id = OLD.section_id; INSERT INTO retired_section_ids (section_id, archived) SELECT h.section_id AS section_id, EXISTS(SELECT 1 FROM section_history a WHERE a.section_id = h.section_id AND a.kind = 'archived') AS archived FROM section_history h INDEXED BY idx_section_history_departure WHERE h.kind IN ('dissolved', 'merged', 'superseded') AND NOT EXISTS (SELECT 1 FROM section_history later WHERE later.section_id = h.section_id AND later.id > h.id AND later.kind <> 'archived') AND h.section_id NOT IN (SELECT id FROM sections) AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN CASE WHEN json_type(h.details, '$.into') IS NOT NULL THEN json_type(h.details, '$.into') = 'text' ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0) END ELSE 0 END) AND (h.section_id = OLD.section_id); END
+trigger retired_section_history_ai :: CREATE TRIGGER retired_section_history_ai AFTER INSERT ON section_history BEGIN DELETE FROM retired_section_ids WHERE section_id = NEW.section_id; INSERT INTO retired_section_ids (section_id, archived) SELECT h.section_id AS section_id, EXISTS(SELECT 1 FROM section_history a WHERE a.section_id = h.section_id AND a.kind = 'archived') AS archived FROM section_history h INDEXED BY idx_section_history_departure WHERE h.kind IN ('dissolved', 'merged', 'superseded') AND NOT EXISTS (SELECT 1 FROM section_history later WHERE later.section_id = h.section_id AND later.id > h.id AND later.kind <> 'archived') AND h.section_id NOT IN (SELECT id FROM sections) AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN CASE WHEN json_type(h.details, '$.into') IS NOT NULL THEN json_type(h.details, '$.into') = 'text' ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0) END ELSE 0 END) AND (h.section_id = NEW.section_id); END
+trigger retired_section_history_au :: CREATE TRIGGER retired_section_history_au AFTER UPDATE OF id, section_id, kind, details ON section_history BEGIN DELETE FROM retired_section_ids WHERE section_id = OLD.section_id; INSERT INTO retired_section_ids (section_id, archived) SELECT h.section_id AS section_id, EXISTS(SELECT 1 FROM section_history a WHERE a.section_id = h.section_id AND a.kind = 'archived') AS archived FROM section_history h INDEXED BY idx_section_history_departure WHERE h.kind IN ('dissolved', 'merged', 'superseded') AND NOT EXISTS (SELECT 1 FROM section_history later WHERE later.section_id = h.section_id AND later.id > h.id AND later.kind <> 'archived') AND h.section_id NOT IN (SELECT id FROM sections) AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN CASE WHEN json_type(h.details, '$.into') IS NOT NULL THEN json_type(h.details, '$.into') = 'text' ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0) END ELSE 0 END) AND (h.section_id = OLD.section_id); DELETE FROM retired_section_ids WHERE section_id = NEW.section_id; INSERT INTO retired_section_ids (section_id, archived) SELECT h.section_id AS section_id, EXISTS(SELECT 1 FROM section_history a WHERE a.section_id = h.section_id AND a.kind = 'archived') AS archived FROM section_history h INDEXED BY idx_section_history_departure WHERE h.kind IN ('dissolved', 'merged', 'superseded') AND NOT EXISTS (SELECT 1 FROM section_history later WHERE later.section_id = h.section_id AND later.id > h.id AND later.kind <> 'archived') AND h.section_id NOT IN (SELECT id FROM sections) AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN CASE WHEN json_type(h.details, '$.into') IS NOT NULL THEN json_type(h.details, '$.into') = 'text' ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0) END ELSE 0 END) AND (h.section_id = NEW.section_id); END
+trigger retired_section_sections_ad :: CREATE TRIGGER retired_section_sections_ad AFTER DELETE ON sections BEGIN DELETE FROM retired_section_ids WHERE section_id = OLD.id; INSERT INTO retired_section_ids (section_id, archived) SELECT h.section_id AS section_id, EXISTS(SELECT 1 FROM section_history a WHERE a.section_id = h.section_id AND a.kind = 'archived') AS archived FROM section_history h INDEXED BY idx_section_history_departure WHERE h.kind IN ('dissolved', 'merged', 'superseded') AND NOT EXISTS (SELECT 1 FROM section_history later WHERE later.section_id = h.section_id AND later.id > h.id AND later.kind <> 'archived') AND h.section_id NOT IN (SELECT id FROM sections) AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN CASE WHEN json_type(h.details, '$.into') IS NOT NULL THEN json_type(h.details, '$.into') = 'text' ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0) END ELSE 0 END) AND (h.section_id = OLD.id); END
+trigger retired_section_sections_ai :: CREATE TRIGGER retired_section_sections_ai AFTER INSERT ON sections BEGIN DELETE FROM retired_section_ids WHERE section_id = NEW.id; INSERT INTO retired_section_ids (section_id, archived) SELECT h.section_id AS section_id, EXISTS(SELECT 1 FROM section_history a WHERE a.section_id = h.section_id AND a.kind = 'archived') AS archived FROM section_history h INDEXED BY idx_section_history_departure WHERE h.kind IN ('dissolved', 'merged', 'superseded') AND NOT EXISTS (SELECT 1 FROM section_history later WHERE later.section_id = h.section_id AND later.id > h.id AND later.kind <> 'archived') AND h.section_id NOT IN (SELECT id FROM sections) AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN CASE WHEN json_type(h.details, '$.into') IS NOT NULL THEN json_type(h.details, '$.into') = 'text' ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0) END ELSE 0 END) AND (h.section_id = NEW.id); END
+trigger retired_section_sections_au :: CREATE TRIGGER retired_section_sections_au AFTER UPDATE OF id ON sections BEGIN DELETE FROM retired_section_ids WHERE section_id = OLD.id; INSERT INTO retired_section_ids (section_id, archived) SELECT h.section_id AS section_id, EXISTS(SELECT 1 FROM section_history a WHERE a.section_id = h.section_id AND a.kind = 'archived') AS archived FROM section_history h INDEXED BY idx_section_history_departure WHERE h.kind IN ('dissolved', 'merged', 'superseded') AND NOT EXISTS (SELECT 1 FROM section_history later WHERE later.section_id = h.section_id AND later.id > h.id AND later.kind <> 'archived') AND h.section_id NOT IN (SELECT id FROM sections) AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN CASE WHEN json_type(h.details, '$.into') IS NOT NULL THEN json_type(h.details, '$.into') = 'text' ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0) END ELSE 0 END) AND (h.section_id = OLD.id); DELETE FROM retired_section_ids WHERE section_id = NEW.id; INSERT INTO retired_section_ids (section_id, archived) SELECT h.section_id AS section_id, EXISTS(SELECT 1 FROM section_history a WHERE a.section_id = h.section_id AND a.kind = 'archived') AS archived FROM section_history h INDEXED BY idx_section_history_departure WHERE h.kind IN ('dissolved', 'merged', 'superseded') AND NOT EXISTS (SELECT 1 FROM section_history later WHERE later.section_id = h.section_id AND later.id > h.id AND later.kind <> 'archived') AND h.section_id NOT IN (SELECT id FROM sections) AND (h.kind <> 'superseded' OR CASE WHEN json_valid(h.details) THEN CASE WHEN json_type(h.details, '$.into') IS NOT NULL THEN json_type(h.details, '$.into') = 'text' ELSE COALESCE(json_type(h.details, '$.superseded_by') = 'text', 0) END ELSE 0 END) AND (h.section_id = NEW.id); END
 trigger ride_identity_body_changed :: CREATE TRIGGER ride_identity_body_changed AFTER UPDATE OF date, raw ON activity_bodies BEGIN INSERT INTO ride_identity (activity_id, start_local, start_utc, sport, elapsed_secs) VALUES (NEW.activity_id, NEW.date, CASE WHEN json_valid(NEW.raw) THEN CAST(strftime('%s', json_extract(NEW.raw, '$.start_date')) AS INTEGER) END, CASE WHEN json_valid(NEW.raw) THEN json_extract(NEW.raw, '$.type') END, CASE WHEN json_valid(NEW.raw) THEN CAST(json_extract(NEW.raw, '$.elapsed_time') AS INTEGER) END) ON CONFLICT(activity_id) DO UPDATE SET start_local = excluded.start_local, start_utc = excluded.start_utc, sport = excluded.sport, elapsed_secs = excluded.elapsed_secs; END
 trigger ride_identity_body_deleted :: CREATE TRIGGER ride_identity_body_deleted AFTER DELETE ON activity_bodies BEGIN DELETE FROM ride_identity WHERE activity_id = OLD.activity_id; END
 trigger ride_identity_body_inserted :: CREATE TRIGGER ride_identity_body_inserted AFTER INSERT ON activity_bodies BEGIN INSERT INTO ride_identity (activity_id, start_local, start_utc, sport, elapsed_secs) VALUES (NEW.activity_id, NEW.date, CASE WHEN json_valid(NEW.raw) THEN CAST(strftime('%s', json_extract(NEW.raw, '$.start_date')) AS INTEGER) END, CASE WHEN json_valid(NEW.raw) THEN json_extract(NEW.raw, '$.type') END, CASE WHEN json_valid(NEW.raw) THEN CAST(json_extract(NEW.raw, '$.elapsed_time') AS INTEGER) END) ON CONFLICT(activity_id) DO UPDATE SET start_local = excluded.start_local, start_utc = excluded.start_utc, sport = excluded.sport, elapsed_secs = excluded.elapsed_secs; END
@@ -1734,6 +1891,9 @@ trigger route_group_sizes_ad :: CREATE TRIGGER route_group_sizes_ad AFTER DELETE
 trigger route_group_sizes_ai :: CREATE TRIGGER route_group_sizes_ai AFTER INSERT ON route_groups WHEN NEW.activity_count IS NOT NULL BEGIN INSERT INTO route_group_sizes (activity_count, n) VALUES (NEW.activity_count, 1) ON CONFLICT(activity_count) DO UPDATE SET n = n + 1; END
 trigger route_group_sizes_au_new :: CREATE TRIGGER route_group_sizes_au_new AFTER UPDATE OF activity_count ON route_groups WHEN NEW.activity_count IS NOT NULL BEGIN INSERT INTO route_group_sizes (activity_count, n) VALUES (NEW.activity_count, 1) ON CONFLICT(activity_count) DO UPDATE SET n = n + 1; END
 trigger route_group_sizes_au_old :: CREATE TRIGGER route_group_sizes_au_old AFTER UPDATE OF activity_count ON route_groups WHEN OLD.activity_count IS NOT NULL BEGIN INSERT INTO route_group_sizes (activity_count, n) VALUES (OLD.activity_count, -1) ON CONFLICT(activity_count) DO UPDATE SET n = n - 1; END
+trigger route_history_activity_ad :: CREATE TRIGGER route_history_activity_ad AFTER DELETE ON route_history BEGIN DELETE FROM route_history_activity WHERE history_id = OLD.id; END
+trigger route_history_activity_ai :: CREATE TRIGGER route_history_activity_ai AFTER INSERT ON route_history WHEN NEW.details IS NOT NULL AND json_valid(NEW.details) AND json_type(NEW.details) = 'object' BEGIN INSERT OR IGNORE INTO route_history_activity (activity_id, history_id) SELECT v.value, NEW.id FROM json_each(NEW.details, '$.activities_in') v WHERE v.type = 'text' UNION SELECT v.value, NEW.id FROM json_each(NEW.details, '$.activities_out') v WHERE v.type = 'text' UNION SELECT json_extract(NEW.details, '$.reference.before'), NEW.id WHERE json_type(NEW.details, '$.reference.before') = 'text' UNION SELECT json_extract(NEW.details, '$.reference.after'), NEW.id WHERE json_type(NEW.details, '$.reference.after') = 'text'; END
+trigger route_history_activity_au :: CREATE TRIGGER route_history_activity_au AFTER UPDATE OF details ON route_history BEGIN DELETE FROM route_history_activity WHERE history_id = OLD.id; INSERT OR IGNORE INTO route_history_activity (activity_id, history_id) SELECT v.value, NEW.id FROM json_each(NEW.details, '$.activities_in') v WHERE NEW.details IS NOT NULL AND json_valid(NEW.details) AND v.type = 'text' UNION SELECT v.value, NEW.id FROM json_each(NEW.details, '$.activities_out') v WHERE NEW.details IS NOT NULL AND json_valid(NEW.details) AND v.type = 'text' UNION SELECT json_extract(NEW.details, '$.reference.before'), NEW.id WHERE NEW.details IS NOT NULL AND json_valid(NEW.details) AND json_type(NEW.details, '$.reference.before') = 'text' UNION SELECT json_extract(NEW.details, '$.reference.after'), NEW.id WHERE NEW.details IS NOT NULL AND json_valid(NEW.details) AND json_type(NEW.details, '$.reference.after') = 'text'; END
 trigger section_activities_coverage_empty_indices_au :: CREATE TRIGGER section_activities_coverage_empty_indices_au AFTER UPDATE OF start_index, end_index ON section_activities WHEN NEW.coverage_empty = 1 BEGIN UPDATE section_activities SET coverage_empty = 0 WHERE rowid = NEW.rowid; END
 trigger section_activities_coverage_empty_track_ai :: CREATE TRIGGER section_activities_coverage_empty_track_ai AFTER INSERT ON gps_tracks BEGIN UPDATE section_activities SET coverage_empty = 0 WHERE activity_id = NEW.activity_id AND coverage_empty = 1; END
 trigger section_activities_coverage_empty_track_au :: CREATE TRIGGER section_activities_coverage_empty_track_au AFTER UPDATE OF track_data ON gps_tracks BEGIN UPDATE section_activities SET coverage_empty = 0 WHERE activity_id = NEW.activity_id AND coverage_empty = 1; END
@@ -1791,4 +1951,4 @@ view ride_holders :: CREATE VIEW ride_holders AS SELECT h.activity_id, h.kind, h
 view route_climb_of :: CREATE VIEW route_climb_of AS SELECT g.id AS route_id, CASE WHEN CAST(json_extract(b.raw, '$.distance') AS REAL) >= 1000.0 THEN (CASE WHEN CAST(json_extract(b.raw, '$.total_elevation_gain') AS REAL) IS NULL THEN NULL WHEN CAST(json_extract(b.raw, '$.total_elevation_gain') AS REAL) = 0 AND NOT EXISTS (SELECT 1 FROM json_each(b.raw, '$.stream_types') WHERE value = 'altitude') THEN NULL ELSE CAST(json_extract(b.raw, '$.total_elevation_gain') AS REAL) END) / (CAST(json_extract(b.raw, '$.distance') AS REAL) / 1000.0) END AS climb_per_km FROM route_groups g JOIN activity_bodies b ON b.activity_id = g.representative_id WHERE json_valid(b.raw)
 view route_figures_of :: CREATE VIEW route_figures_of AS SELECT g.id AS route_id, (SELECT AVG(t) FROM(SELECT m.moving_time AS t, ROW_NUMBER() OVER (ORDER BY m.moving_time) AS p, COUNT(*) OVER () AS n FROM route_members rm JOIN activity_metrics m ON m.activity_id = rm.activity_id AND m.moving_time > 0 WHERE rm.route_id = g.id AND NOT EXISTS (SELECT 1 FROM activity_matches x WHERE x.route_id = g.id AND x.activity_id = rm.activity_id AND x.excluded = 1)) WHERE p IN ((n + 1) / 2, (n + 2) / 2)) AS usual_time_s, (SELECT m.distance FROM activity_metrics m WHERE m.activity_id = g.representative_id AND m.distance > 0) AS length_m FROM route_groups g
 view route_sports_of :: CREATE VIEW route_sports_of AS SELECT DISTINCT rm.route_id AS route_id, m.sport_type AS sport_type FROM route_members rm JOIN activity_metrics m ON m.activity_id = rm.activity_id AND m.moving_time > 0 WHERE NOT EXISTS (SELECT 1 FROM activity_matches x WHERE x.route_id = rm.route_id AND x.activity_id = rm.activity_id AND x.excluded = 1)
-user_version 250
+user_version 263

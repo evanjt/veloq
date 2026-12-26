@@ -7,7 +7,13 @@
  * hold carries none, so the row reads as not cached.
  */
 
-import { bestEffortsOf, climbBestsOf } from '@/features/stats/hooks/useSeasonBests';
+import {
+  bestEffortsOf,
+  climbBestsOf,
+  newBestSectionsOf,
+  wallClockNowMs,
+} from '@/features/stats/hooks/useSeasonBests';
+import { initialiseI18n } from '@/i18n';
 import { FfiBestEffortKind, type BestEffortsData } from 'veloqrs';
 import type { TFunction } from 'i18next';
 import { atUtcOffset } from '@/__tests__/__shared__/fixedOffsetDate';
@@ -21,6 +27,7 @@ const read = {
   sports: [
     {
       sport: 'Run',
+      held: true,
       fetched: true,
       efforts: [
         {
@@ -99,5 +106,76 @@ describe('the activity a best names', () => {
 
     expect(short.activity).toEqual({ name: 'Quarry repeats', date: '2026-03-01' });
     expect(long.activity).toBeUndefined();
+  });
+});
+
+describe('the age of a new best', () => {
+  beforeAll(async () => {
+    await initialiseI18n();
+  });
+
+  it('reads the wall-clock start against the wall clock, whatever the device zone', () => {
+    // 07:00 local on the 21st, stamped as UTC, read at 09:00 local on a UTC+10 device.
+    const start = Date.UTC(2026, 8, 21, 7) / 1000;
+    const newRun = {
+      sports: [
+        {
+          sport: 'Run',
+          held: true,
+          fetched: true,
+          efforts: [
+            {
+              kind: FfiBestEffortKind.Distance,
+              checkpoint: 5000,
+              value: 4.2,
+              time: 1190,
+              isNew: true,
+              activityId: 'dawn',
+              activity: { activityId: 'dawn', name: 'Dawn run', date: start },
+            },
+          ],
+        },
+      ],
+      climbing: [],
+    } as unknown as BestEffortsData;
+    const deviceNow = Date.UTC(2026, 8, 20, 23);
+
+    const [fiveK] = atUtcOffset(
+      10,
+      () => bestEffortsOf(newRun, 'Running', t, wallClockNowMs()),
+      deviceNow
+    );
+
+    expect(fiveK.activity?.date).toMatch(/2 hours/);
+  });
+});
+
+describe('the sections a new best sits in', () => {
+  const sports = (flags: Record<string, boolean>) =>
+    Object.entries(flags).map(([sport, isNew]) => ({
+      sport,
+      fetched: true,
+      efforts: [{ kind: FfiBestEffortKind.Distance, checkpoint: 5000, isNew }],
+    }));
+  const readOf = (flags: Record<string, boolean>, climbNew: boolean) =>
+    ({
+      sports: sports(flags),
+      climbing: [
+        { sport: 'Run', owed: 0, sourceExcluded: 0, bests: [{ windowS: 15, isNew: climbNew }] },
+      ],
+    }) as unknown as BestEffortsData;
+
+  it('names each section with a new best, in the order the page draws them', () => {
+    const data = readOf({ Ride: false, Run: true, Swim: false }, true);
+
+    expect(newBestSectionsOf(data, true)).toEqual(['running', 'climbing']);
+  });
+
+  it('leaves climbing out while the page hides it, and names none when nothing is new', () => {
+    const running = readOf({ Ride: false, Run: true, Swim: false }, true);
+    const none = readOf({ Ride: false, Run: false, Swim: false }, false);
+
+    expect(newBestSectionsOf(running, false)).toEqual(['running']);
+    expect(newBestSectionsOf(none, true)).toEqual([]);
   });
 });

@@ -658,6 +658,9 @@ pub(super) fn hr_zone_bpm(
     }
 }
 
+/// The runs the jobs page lists under Recent.
+const RECENT_RUNS: u32 = 3;
+
 /// The jobs list: every job in the registry as one row, from one SQLite
 /// snapshot on a connection that holds no engine lock.
 pub fn jobs_list_data(
@@ -681,8 +684,13 @@ pub(crate) fn jobs_list_data_under(
     let (share_today, drawn_today) = crate::net::governor::backfill_day_today();
     let left_today = crate::net::governor::share_left(share_today, drawn_today).unwrap_or_default();
     let allowance = crate::net::governor::backfill_allowance_now();
+    let rows = job_rows(live, &owed, &runs);
+    let recent = crate::persistence::job_runs::job_run_history_that_changed(conn, RECENT_RUNS)
+        .map_err(database)?;
     Ok(crate::FfiJobsListData {
-        rows: job_rows(live, &owed, &runs),
+        headline: crate::persistence::job_registry::FfiJobsHeadline::of(&rows),
+        recent,
+        rows,
         daily_limit: live.daily_limit,
         staged_history: staged_history_read(conn, allowance, left_today),
     })
@@ -723,13 +731,37 @@ pub fn job_detail_data(
 }
 
 /// One run of a job's history, opened from its page: start, finish, counts,
-/// why it ended, what it left and the errors it left standing. `None` when the
-/// history no longer holds the run.
+/// why it ended, what it left, what it touched by name and what failed. `None`
+/// when the history no longer holds the run.
 pub fn job_run_data(
     conn: &rusqlite::Connection,
     id: crate::WholeNumber,
 ) -> Result<Option<crate::FfiJobRunDetail>, crate::error::VeloqError> {
     crate::persistence::job_detail::job_run_detail(conn, id.0)
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))
+}
+
+/// A later page of one group of a run, after the `offset` rows already shown:
+/// fifty at most, empty once the group holds no more.
+pub fn job_run_rows(
+    conn: &rusqlite::Connection,
+    id: crate::WholeNumber,
+    role: crate::FfiRunRole,
+    thing: crate::FfiRunThing,
+    offset: u32,
+) -> Result<Vec<crate::FfiRunRow>, crate::error::VeloqError> {
+    crate::persistence::job_detail::job_run_rows(conn, id.0, role, thing, offset)
+        .map_err(|error| crate::error::VeloqError::database(error.to_string()))
+}
+
+/// The job's runs older than the last one its page lists, newest first, a page
+/// of twenty at most.
+pub fn job_runs_before(
+    conn: &rusqlite::Connection,
+    job: crate::persistence::job_runs::BackgroundJob,
+    before: &crate::FfiRunCursor,
+) -> Result<Vec<crate::FfiJobDetailRun>, crate::error::VeloqError> {
+    crate::persistence::job_detail::job_runs_before(conn, job, before)
         .map_err(|error| crate::error::VeloqError::database(error.to_string()))
 }
 

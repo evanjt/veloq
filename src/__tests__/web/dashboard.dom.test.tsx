@@ -203,7 +203,7 @@ describe('connectFitnessLastYear', () => {
     it('draws a mark for each activity of an all-time period, none of them in the screen read', () => {
       mountPane([['range', 'allTime']], {
         wellness: read(wellness(['2026-03-01', '2026-03-02'], 50)),
-        screen: read({ heatmap: [], loadDots: [], loadTrend: null, months: [], weeklyHours: [] }),
+        screen: read({ heatmap: [], loadDots: [], loadTrend: null, months: [], volume: [] }),
         marks,
       });
       const scatter = drawn.find((chart) => chart.kind === 'scatter');

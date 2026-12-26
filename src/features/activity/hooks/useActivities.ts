@@ -2,7 +2,11 @@ import { formatLocalDate } from '@/shared/time/localDay';
 import { useQuery, useInfiniteQuery, useQueryClient } from '@tanstack/react-query';
 import { useIsFocused } from 'expo-router';
 import { useCallback, useEffect, useMemo, useRef } from 'react';
-import { readActivityRecord, readFeedCards } from '@/features/activity/lib/engineActivityRecord';
+import {
+  readActivityAbsence,
+  readActivityRecord,
+  readFeedCards,
+} from '@/features/activity/lib/engineActivityRecord';
 import {
   DETAIL_STREAM_TYPES,
   readStreams,
@@ -12,7 +16,14 @@ import { epochDayKeyUtc } from '@/shared/format/format';
 import { addDaysToDay, dayEndEpochSeconds, dayStartEpochSeconds } from '@/shared/time/startDate';
 import { CACHE } from '@/shared/app/constants';
 import { queryKeys } from '@/shared/query/queryKeys';
-import { activities, fitness, hasStarted, sync, type ActivityRecord } from 'veloqrs';
+import {
+  activities,
+  fitness,
+  hasStarted,
+  sync,
+  type ActivityAbsence,
+  type ActivityRecord,
+} from 'veloqrs';
 import { freshLoginTimeline, type TrackWait } from '@/shared/debug/freshLoginTimeline';
 import { bodyNamed, useEngineBody } from '@/shared/native/engineBodies';
 import { useEngineChannel } from '@/shared/native/useEngineChannel';
@@ -346,6 +357,18 @@ export function useActivity(id: string) {
     enabled: !!id,
   });
 
+  // Asked only once the record is known to be absent, so a held activity pays
+  // for one read. It sits under the detail key, so every announcement that
+  // re-reads the record asks again.
+  const absenceQuery = useQuery<ActivityAbsence | null>({
+    queryKey: [...queryKey, 'absence'],
+    queryFn: () => readActivityAbsence(id),
+    staleTime: Infinity,
+    gcTime: CACHE.SHORT,
+    enabled: !!id && query.data === null,
+  });
+  const absence = query.data === null ? (absenceQuery.data ?? null) : null;
+
   // The list sync stores a lighter body for every activity. Opening one asks
   // for the full detail, which replaces that row in place. Presence comes from
   // the query's own result rather than a second read: the row existing is not
@@ -356,17 +379,18 @@ export function useActivity(id: string) {
   // returned with it, because a screen opened from a notification has to be
   // able to say the download failed rather than spin on an announcement that
   // is never coming.
+  // A removed activity, or one whose details are lost, has nothing to download.
   const wait = useEngineBody(
-    query.data?.isDetail ?? false,
+    (query.data?.isDetail ?? false) || absence !== null,
     () => sync.syncActivityDetail(id),
     queryKey,
     // `undefined` is the query not having run, which is not the same as
     // nothing being stored, and asking then would fire before the read.
-    !!id && query.data !== undefined,
+    !!id && query.data !== undefined && (query.data !== null || absenceQuery.data !== undefined),
     bodyNamed(['activity_detail'], id)
   );
 
-  return { ...query, bodyStatus: wait.status, retryBody: wait.retry };
+  return { ...query, absence, bodyStatus: wait.status, retryBody: wait.retry };
 }
 
 export function useActivityStreams(id: string) {

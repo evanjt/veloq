@@ -46,6 +46,7 @@ fn pass(
         outside_distance_band: false,
         match_percentage: None,
         is_record: false,
+        is_recent_record: false,
         estimated: false,
         vam_m_per_h: None,
         vertical_w_per_kg: None,
@@ -81,10 +82,16 @@ fn a_section_average_is_its_length_over_the_laps_total_time() {
     );
     let stats = result.forward_stats.expect("forward stats");
     let speed = stats.avg_speed.expect("average speed");
-    let best = result.best_forward_record.expect("a forward best").best_pace;
+    let best = result
+        .best_forward_record
+        .expect("a forward best")
+        .best_pace;
 
     assert!((speed - 2.98).abs() < 1e-9, "got {speed}");
-    assert!(speed <= best, "average {speed} is faster than the best {best}");
+    assert!(
+        speed <= best,
+        "average {speed} is faster than the best {best}"
+    );
 }
 
 #[test]
@@ -104,7 +111,10 @@ fn a_section_average_lies_between_the_slowest_and_fastest_lap() {
     let fastest = SECTION_M / 200.0;
     let slowest = SECTION_M / 300.0;
 
-    assert!((speed - 2.0 * SECTION_M / 500.0).abs() < 1e-9, "got {speed}");
+    assert!(
+        (speed - 2.0 * SECTION_M / 500.0).abs() < 1e-9,
+        "got {speed}"
+    );
     assert!(slowest < speed && speed < fastest, "got {speed}");
 }
 

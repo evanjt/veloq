@@ -67,26 +67,84 @@ impl State {
         !self.fresh.is_empty()
     }
 
-    /// Whether the cell is highlighted by the visit under way.
-    pub(crate) fn is_showing(&self, sport: &str, checkpoint: f64, days: i64) -> bool {
-        self.showing.contains(&cell_key(sport, checkpoint, days))
+    /// The period the Best Efforts page should open on: the one holding the
+    /// most new cells, a tie going to the shortest. Absent when nothing is new,
+    /// which stays distinct from zero, all time.
+    pub(crate) fn fresh_period_days(&self) -> Option<i64> {
+        let mut best: Option<(i64, usize)> = None;
+        for days in PERIOD_DAYS {
+            let suffix = format!("|{days}");
+            let count = self.fresh.keys().filter(|k| k.ends_with(&suffix)).count();
+            if count > 0 && best.is_none_or(|(_, most)| count > most) {
+                best = Some((days, count));
+            }
+        }
+        best.map(|(days, _)| days)
+    }
+
+    /// Whether the cell is highlighted by the visit under way: the key was
+    /// marked and `holder` still holds it, which is what the visit marked. A
+    /// holder that has since gone leaves the runner-up unmarked.
+    pub(crate) fn is_showing(
+        &self,
+        sport: &str,
+        checkpoint: f64,
+        days: i64,
+        holder: Option<&str>,
+    ) -> bool {
+        self.showing_held(&cell_key(sport, checkpoint, days), holder)
     }
 
     /// Whether the climbing cell is highlighted by the visit under way.
-    pub(crate) fn is_showing_climb(&self, sport: &str, window_s: u32, days: i64) -> bool {
-        self.showing
-            .contains(&cell_key(&climb_family(sport), f64::from(window_s), days))
+    pub(crate) fn is_showing_climb(
+        &self,
+        sport: &str,
+        window_s: u32,
+        days: i64,
+        holder: Option<&str>,
+    ) -> bool {
+        self.showing_held(
+            &cell_key(&climb_family(sport), f64::from(window_s), days),
+            holder,
+        )
     }
 
-    /// The days of every period holding a highlighted cell, in the page's order.
+    fn showing_held(&self, key: &str, holder: Option<&str>) -> bool {
+        self.showing.contains(key)
+            && self
+                .cells
+                .get(key)
+                .is_some_and(|seen| seen.holder.as_deref() == holder)
+    }
+
+    /// The days of every period holding a highlighted cell, in the page's
+    /// order. A cell counts only while the latest judgement still finds the
+    /// holder the visit marked, unless the row predates `latest`.
     pub(crate) fn showing_periods(&self) -> Vec<i64> {
         PERIOD_DAYS
             .into_iter()
             .filter(|days| {
                 let suffix = format!("|{days}");
-                self.showing.iter().any(|key| key.ends_with(&suffix))
+                self.showing.iter().any(|key| {
+                    key.ends_with(&suffix)
+                        && (self.latest.is_empty()
+                            || self.latest.get(key).map(|now| &now.holder)
+                                == self.cells.get(key).map(|seen| &seen.holder))
+                })
             })
             .collect()
+    }
+
+    /// The row as the screens draw it. Climbing cells are left out unless the
+    /// athlete chose climbing bests, since the page that shows them is
+    /// experimental. Judging and visiting use the raw row from [`read`].
+    fn for_screens(mut self, climbing_chosen: bool) -> Self {
+        if !climbing_chosen {
+            let climbing = |key: &String| key.starts_with("climb:");
+            self.fresh.retain(|key, _| !climbing(key));
+            self.showing.retain(|key| !climbing(key));
+        }
+        self
     }
 }
 
@@ -191,6 +249,19 @@ pub(crate) fn read(conn: &Connection) -> State {
         .unwrap_or_default()
 }
 
+/// The row the three screen reads share: [`read`] less what the athlete cannot
+/// see. Nothing is judged here either.
+pub(crate) fn read_for_screens(conn: &Connection) -> State {
+    let chosen = settings::experimental_chosen(
+        settings::setting_from(conn, settings_keys::EXPERIMENTAL)
+            .ok()
+            .flatten()
+            .as_deref(),
+        "climbingBests",
+    );
+    read(conn).for_screens(chosen)
+}
+
 fn write(conn: &Connection, state: &State) -> SqlResult<()> {
     let raw = serde_json::to_string(state)
         .map_err(|e| rusqlite::Error::ToSqlConversionFailure(Box::new(e)))?;
@@ -283,6 +354,34 @@ pub(crate) fn begin_visit(conn: &Connection, now: i64) -> SqlResult<()> {
     write(conn, &state)
 }
 
+/// How long before the demo library's seeding its prior visit sits.
+const DEMO_PRIOR_VISIT_DAYS: i64 = 14;
+
+/// Give a demo library something new to show: a visit two weeks back that saw
+/// every held cell at a weaker figure under another holder, then one judgement.
+/// A cell whose holder started since is new, which the next visit highlights.
+/// The demo library has no sync to judge against a prior visit, and entering
+/// it clears the row, so this runs after its curves are stored.
+pub(crate) fn seed_demo_prior(conn: &Connection, clock: Clock) -> SqlResult<()> {
+    let state = State {
+        seen_at: Some(clock.now_seconds - DEMO_PRIOR_VISIT_DAYS * 86_400),
+        cells: current_cells(conn, clock)?
+            .into_iter()
+            .map(|cell| {
+                let weaker = if cell.higher_is_better { 0.92 } else { 1.08 };
+                let held = Held {
+                    figure: cell.figure * weaker,
+                    holder: Some("demo-prior".to_string()),
+                };
+                (cell.key, held)
+            })
+            .collect(),
+        ..State::default()
+    };
+    write(conn, &state)?;
+    refresh(conn, clock)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -341,8 +440,52 @@ mod tests {
         assert!(state.has_fresh());
         visit(&mut state, SEEN + 2 * DAY);
         assert_eq!(state.showing_periods(), vec![90, 0]);
-        assert!(state.is_showing("Ride", 300.0, 90));
-        assert!(!state.is_showing("Ride", 300.0, 30));
+        assert!(state.is_showing("Ride", 300.0, 90, Some("b")));
+        assert!(!state.is_showing("Ride", 300.0, 30, Some("b")));
+    }
+
+    fn ride_at(checkpoint: f64, days: i64, watts: f64, holder: &str) -> Cell {
+        Cell {
+            key: cell_key("Ride", checkpoint, days),
+            ..power(days, watts, holder)
+        }
+    }
+
+    fn fresh_after(before: &[Cell], after: &[Cell]) -> State {
+        let mut state = seen(before);
+        judge(&mut state, after, &started(SEEN + DAY), 0);
+        state
+    }
+
+    #[test]
+    fn the_period_to_open_on_is_the_one_with_most_new_cells_and_none_when_nothing_is_new() {
+        let all = [7, 30, 90, 180, 365, 0];
+        let before: Vec<Cell> = all.iter().map(|&d| power(d, 300.0, "a")).collect();
+        let after: Vec<Cell> = all.iter().map(|&d| power(d, 310.0, "b")).collect();
+        assert_eq!(fresh_after(&before, &after).fresh_period_days(), Some(7));
+
+        let mut before = Vec::new();
+        let mut after = Vec::new();
+        for (cp, periods) in [
+            (60.0, vec![7, 30]),
+            (300.0, vec![7, 30]),
+            (600.0, all.to_vec()),
+        ] {
+            for d in periods {
+                before.push(ride_at(cp, d, 300.0, "a"));
+                after.push(ride_at(cp, d, 310.0, "b"));
+            }
+        }
+        assert_eq!(fresh_after(&before, &after).fresh_period_days(), Some(7));
+
+        let before = [power(365, 300.0, "a"), power(0, 300.0, "a")];
+        let after = [power(365, 310.0, "b"), power(0, 310.0, "b")];
+        assert_eq!(fresh_after(&before, &after).fresh_period_days(), Some(365));
+
+        let only_all_time = fresh_after(&[power(0, 300.0, "a")], &[power(0, 310.0, "b")]);
+        assert_eq!(only_all_time.fresh_period_days(), Some(0));
+
+        assert_eq!(seen(&[power(7, 300.0, "a")]).fresh_period_days(), None);
     }
 
     #[test]
@@ -453,11 +596,21 @@ mod tests {
     #[test]
     fn the_same_holder_recomputed_is_not_new_and_moves_its_figure() {
         let mut state = seen(&[power(90, 300.0, "a")]);
-        judge(&mut state, &[power(90, 301.0, "a")], &started(SEEN + DAY), 0);
+        judge(
+            &mut state,
+            &[power(90, 301.0, "a")],
+            &started(SEEN + DAY),
+            0,
+        );
         assert!(!state.has_fresh());
         assert_eq!(cell_of(&state, &cell_key("Ride", 300.0, 90)), 301.0);
         let mut state = seen(&[pace(30, 1500.0, "a")]);
-        judge(&mut state, &[pace(30, 1490.0, "a")], &started(SEEN + DAY), 0);
+        judge(
+            &mut state,
+            &[pace(30, 1490.0, "a")],
+            &started(SEEN + DAY),
+            0,
+        );
         assert!(!state.has_fresh());
     }
 
@@ -473,9 +626,19 @@ mod tests {
     #[test]
     fn a_pace_cell_is_new_for_a_lower_time_and_not_for_a_higher() {
         let mut state = seen(&[pace(30, 1500.0, "a")]);
-        judge(&mut state, &[pace(30, 1490.0, "b")], &started(SEEN + DAY), 0);
+        judge(
+            &mut state,
+            &[pace(30, 1490.0, "b")],
+            &started(SEEN + DAY),
+            0,
+        );
         assert!(state.has_fresh());
-        judge(&mut state, &[pace(30, 1510.0, "b")], &started(SEEN + DAY), 0);
+        judge(
+            &mut state,
+            &[pace(30, 1510.0, "b")],
+            &started(SEEN + DAY),
+            0,
+        );
         assert!(!state.has_fresh());
     }
 
@@ -502,7 +665,12 @@ mod tests {
     #[test]
     fn a_cell_that_lost_its_best_leaves_fresh() {
         let mut state = seen(&[power(90, 300.0, "a")]);
-        judge(&mut state, &[power(90, 310.0, "b")], &started(SEEN + DAY), 0);
+        judge(
+            &mut state,
+            &[power(90, 310.0, "b")],
+            &started(SEEN + DAY),
+            0,
+        );
         assert!(state.has_fresh());
         judge(&mut state, &[], &never, 0);
         assert!(!state.has_fresh());
@@ -519,7 +687,12 @@ mod tests {
     #[test]
     fn a_second_visit_highlights_nothing() {
         let mut state = seen(&[power(90, 300.0, "a")]);
-        judge(&mut state, &[power(90, 310.0, "b")], &started(SEEN + DAY), 0);
+        judge(
+            &mut state,
+            &[power(90, 310.0, "b")],
+            &started(SEEN + DAY),
+            0,
+        );
         visit(&mut state, SEEN + 2 * DAY);
         assert_eq!(state.showing_periods(), vec![90]);
         visit(&mut state, SEEN + 3 * DAY);

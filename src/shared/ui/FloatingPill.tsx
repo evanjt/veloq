@@ -49,7 +49,6 @@ import {
   iconSize,
   layout,
   motionPairs,
-  motionPresets,
   slopToMinTapTarget,
   spacing,
   typography,
@@ -61,7 +60,7 @@ import { Icon } from './Icon';
 import { IconButton } from './IconButton';
 import type { NoticeAction } from './NoticeBanner';
 import { pressable, pressRipple } from './pressFeedback';
-import { useReduceMotion } from './reduceMotion';
+import { useMotion, useReduceMotion } from './reduceMotion';
 import { useAnnounceOnAppear } from './useAnnounceOnAppear';
 
 type IconName = React.ComponentProps<typeof MaterialCommunityIcons>['name'];
@@ -156,6 +155,8 @@ export function FloatingPill({
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   useAnnounceOnAppear(announcement);
+  const pillMotion = useMotion('pill');
+  const messageMotion = useMotion('message');
   if (anchored) {
     return (
       <AnchoredNotice
@@ -185,7 +186,7 @@ export function FloatingPill({
       <View style={styles.words}>
         <Animated.Text
           key={titleKey}
-          {...(titleKey === undefined ? null : motionPresets.message)}
+          {...(titleKey === undefined ? null : messageMotion)}
           style={[
             styles.title,
             numericTitle && styles.numeric,
@@ -217,7 +218,7 @@ export function FloatingPill({
 
   if (onPress) {
     return (
-      <Animated.View {...motionPresets.pill} style={styles.action} pointerEvents="box-none">
+      <Animated.View {...pillMotion} style={styles.action} pointerEvents="box-none">
         <Pressable
           style={pressable(surface)}
           android_ripple={pressRipple}
@@ -241,7 +242,7 @@ export function FloatingPill({
   if (action || onDismiss) {
     return (
       <Animated.View
-        {...motionPresets.pill}
+        {...pillMotion}
         style={surface}
         pointerEvents="box-none"
         accessibilityLiveRegion="polite"
@@ -292,7 +293,7 @@ export function FloatingPill({
 
   return (
     <Animated.View
-      {...motionPresets.pill}
+      {...pillMotion}
       style={surface}
       pointerEvents="none"
       accessibilityLiveRegion="polite"
@@ -334,6 +335,7 @@ function AnchoredNotice({
 }) {
   const palette = isDark ? darkColors : colors;
   const reduceMotion = useReduceMotion();
+  const messageMotion = useMotion('message');
   const { from, to, out } = motion;
   const measured = from !== null && to !== null;
   // How far the surface has travelled from the mark, and how far the words have faded in.
@@ -392,7 +394,7 @@ function AnchoredNotice({
         </View>
         <Animated.Text
           key={titleKey}
-          {...(titleKey === undefined ? null : motionPresets.message)}
+          {...(titleKey === undefined ? null : messageMotion)}
           style={[
             styles.title,
             numericTitle && styles.numeric,

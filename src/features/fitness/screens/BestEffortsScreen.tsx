@@ -9,6 +9,7 @@ import {
   Card,
   EmptyState,
   ErrorState,
+  FitText,
   PeriodPicker,
   ScreenSafeAreaView,
   useScrollEndInset,
@@ -24,6 +25,8 @@ import {
   bestEffortsDays,
   bestEffortsPeriodFromParam,
   bestEffortsOf,
+  newBestSectionsOf,
+  wallClockNowMs,
   climbBestsOf,
   climbStatusOf,
   useBestEfforts,
@@ -33,7 +36,7 @@ import {
   type ClimbStatus,
 } from '@/features/stats';
 import { useBestEffortsVisit } from '@/features/fitness';
-import { ExperimentalOnly } from '@/features/settings';
+import { ExperimentalOnly, useSurfaceShown } from '@/features/settings';
 import { useTheme } from '@/shared/app';
 import {
   BEST_EFFORT_ROW_COUNT,
@@ -53,6 +56,12 @@ import { withScreenBoundary } from '@/shared/ui/withScreenBoundary';
 
 const SPORTS: PrimarySport[] = ['Cycling', 'Running', 'Swimming'];
 const CLIMBING_SPORTS: PrimarySport[] = ['Cycling', 'Running'];
+const NEW_SECTION_KEYS = {
+  power: 'bestEffortsScreen.powerBests',
+  running: 'filters.running',
+  swimming: 'filters.swimming',
+  climbing: 'bestEffortsScreen.climbingBests',
+} as const;
 const SHOWN = ['Ride', 'Run', 'Swim'] as const;
 
 function sportIcon(sport: PrimarySport): keyof typeof MaterialCommunityIcons.glyphMap {
@@ -148,6 +157,7 @@ function SportSection({ sport, efforts, curve, isLoading, isDark }: SportSection
                     secondary={display.secondary}
                     valueColor={valueInk}
                     isLast={isLast}
+                    isNew={effort.isNew}
                     activity={
                       effort.activity && effort.activityId
                         ? {
@@ -251,7 +261,45 @@ function BestEffortsScreenContent() {
   );
   // A new best's date line is the time since its start, read against the clock
   // when the rows are built.
-  const [now] = useState(() => Date.now());
+  const [now] = useState(wallClockNowMs);
+  const climbingShown = useSurfaceShown()({ experimental: 'climbingBests' });
+  const newSections = newBestSectionsOf(data, climbingShown);
+  const newLine =
+    newSections.length === 0
+      ? t('bestEffortsScreen.nothingNew')
+      : t('bestEffortsScreen.newSince', {
+          count: newSections.length,
+          sections: newSections.map((section) => t(NEW_SECTION_KEYS[section])).join(', '),
+        });
+  // The sports the library has held, remembered across a period change so the cards keep their
+  // place while the next read loads. Until the first read answers, every card shows its skeleton.
+  const [lastHeld, setLastHeld] = useState<{
+    sports: readonly string[];
+    climbing: readonly string[];
+  } | null>(null);
+  const readHeld =
+    data === undefined || data === null
+      ? null
+      : {
+          sports: data.sports.filter((s) => s.held).map((s) => s.sport),
+          climbing: data.climbing.map((c) => c.sport),
+        };
+  if (
+    readHeld !== null &&
+    (lastHeld === null ||
+      readHeld.sports.join(',') !== lastHeld.sports.join(',') ||
+      readHeld.climbing.join(',') !== lastHeld.climbing.join(','))
+  ) {
+    setLastHeld(readHeld);
+  }
+  const heldNow = readHeld ?? lastHeld;
+  const heldSports = heldNow
+    ? SPORTS.filter((sport) => heldNow.sports.includes(PRIMARY_SPORT_ENGINE_TYPE[sport]))
+    : SPORTS;
+  const heldClimbing = heldNow
+    ? CLIMBING_SPORTS.filter((sport) => heldNow.climbing.includes(PRIMARY_SPORT_ENGINE_TYPE[sport]))
+    : CLIMBING_SPORTS;
+  const nothingHeld = heldNow !== null && heldSports.length === 0 && heldClimbing.length === 0;
   const effortsBySport = useMemo(
     () => new Map(SPORTS.map((sport) => [sport, bestEffortsOf(data, sport, t, now)])),
     [data, t, now]
@@ -279,6 +327,13 @@ function BestEffortsScreenContent() {
         />
       </View>
 
+      <FitText
+        style={[textStyle('caption', 'secondary', isDark), styles.newLine]}
+        testID="best-efforts-new-line"
+      >
+        {newLine}
+      </FitText>
+
       <ScrollView
         contentContainerStyle={[
           styles.scrollContent,
@@ -301,7 +356,14 @@ function BestEffortsScreenContent() {
           />
         ) : (
           <>
-            {SPORTS.map((sport) => (
+            {nothingHeld ? (
+              <EmptyState
+                variant="inline"
+                title={t('statsScreen.noEffortData')}
+                testID="best-efforts-nothing-held"
+              />
+            ) : null}
+            {heldSports.map((sport) => (
               <SportSection
                 key={sport}
                 sport={sport}
@@ -312,7 +374,7 @@ function BestEffortsScreenContent() {
               />
             ))}
 
-            {CLIMBING_SPORTS.map((sport) => (
+            {heldClimbing.map((sport) => (
               <ExperimentalOnly key={sport} feature="climbingBests">
                 <ClimbingSection
                   sport={sport}
@@ -334,6 +396,10 @@ const styles = StyleSheet.create({
   rangeToggleContainer: {
     marginHorizontal: layout.screenPadding,
     marginBottom: spacing.md,
+  },
+  newLine: {
+    marginHorizontal: layout.screenPadding,
+    marginBottom: spacing.sm,
   },
   scrollContent: {
     paddingHorizontal: layout.screenPadding,

@@ -115,6 +115,37 @@ fn from_hex(text: &str) -> Option<Vec<u8>> {
         .collect()
 }
 
+/// Set aside the sets of a FIT file from elsewhere that joined the row `key`,
+/// when the phone's lift was saved first and holds the row: the order in which
+/// the pair formed does not change what parting gives back. The first file to
+/// bring sets is kept, and a file with none sets nothing aside.
+///
+/// # Errors
+///
+/// A read or write of the library that failed.
+pub(crate) fn set_aside_arrived_sets(conn: &Connection, key: &str, fit: &[u8]) -> SqlResult<()> {
+    let Some(recording) = phone_recording_of(conn, key)? else {
+        return Ok(());
+    };
+    if !crate::persistence::strength_sessions::claims(conn, key)?
+        || partner_sets(conn, &recording)?.is_some()
+    {
+        return Ok(());
+    }
+    let reads = matches!(
+        crate::persistence::strength::ParsedFit::read(crate::persistence::strength::FitIntake::Strength, fit),
+        Ok(crate::persistence::strength::ParsedFit::Sets(sets)) if !sets.is_empty()
+    );
+    if reads {
+        conn.execute(
+            "INSERT INTO lift_pairs (recording_id, partner_sets, parted_at) VALUES (?1, ?2, NULL)
+             ON CONFLICT (recording_id) DO UPDATE SET partner_sets = excluded.partner_sets",
+            params![recording, fit],
+        )?;
+    }
+    Ok(())
+}
+
 /// The sets set aside for the partner of `recording`, as a strength FIT.
 fn partner_sets(conn: &Connection, recording: &str) -> SqlResult<Option<Vec<u8>>> {
     Ok(conn
@@ -755,11 +786,20 @@ impl PersistentEngine {
                 // An alert or an open page that names the phone's key still opens
                 // the lift.
                 super::ride_sources::record_merge(&self.db, phone_key, partner)?;
+                super::activity::history::note_joined(
+                    &self.db,
+                    partner,
+                    phone_key,
+                    Some(SourceKind::Phone.as_str()),
+                )?;
                 Ok(())
             })?;
             self.load_heatmap_hidden()?;
             self.load_groups()?;
-            self.remove_activity(phone_key)?;
+            self.remove_activity_for(
+                phone_key,
+                super::activity::removal::RemovalCause::JoinedAnother,
+            )?;
             Ok(())
         })()
         .and_then(|()| Ok(crate::persistence::commit_write_txn(&self.db)?));
@@ -1048,6 +1088,9 @@ impl PersistentEngine {
             })?;
             self.hand_back_edit(key, &parting.key, &carried.edit)?;
         }
+        let left = parting.source.as_str();
+        super::activity::history::note_separated(&self.db, key, &parting.key, Some(left))?;
+        super::activity::history::note_separated(&self.db, &parting.key, key, Some(left))?;
         Ok(())
         })()
         .and_then(|()| Ok(crate::persistence::commit_write_txn(&self.db)?));

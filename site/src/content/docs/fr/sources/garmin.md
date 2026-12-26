@@ -3,7 +3,7 @@ title: Garmin
 description: Lire tes activités et ton bien-être Garmin avec une clé créée dans Garmin Connect, seule ou à côté d'intervals.icu.
 sidebar:
   order: 3
-translatedFrom: 580c90e7269db9d12285ce620dadd05478870f8d
+translatedFrom: 674db1ad4ac954077be0a7c54d1d42999af51a36
 claims:
   - says: The Garmin source brings every activity back to your first, and your wellness, and needs a key you make in Garmin Connect.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -35,7 +35,7 @@ Elle n'a pas besoin de compte intervals.icu. Si tu te connectes aussi avec inter
 
 ## Quand elle se met à jour
 
-Garmin n'envoie aucune notification push. Veloq va chercher à l'ouverture de l'app et à l'actualisation, et en arrière-plan, donc une activité de ce matin est là quand tu ouvres l'app, mais pas à la seconde où elle se termine. Une première récupération remonte un mois à la fois et peut prendre un moment. Le détail est dans [comment fonctionne la synchronisation](../advanced/how-sync-works/).
+Garmin n'envoie aucune notification push. Veloq va chercher à l'ouverture de l'app et à l'actualisation, et en arrière-plan, donc une activité de ce matin est là quand tu ouvres l'app, mais pas à la seconde où elle se termine. Une première récupération remonte un mois à la fois et peut prendre un moment. Tu peux la mettre en pause depuis sa page sous Tâches en arrière-plan, et Reprendre continue à partir du mois atteint. Une pause tient jusqu'à ce que tu la lèves, et l'actualisation ne la lève pas. Annuler l'exécution termine le passage en cours sans pause. Si Garmin refuse la clé, la page propose Ouvrir la page Garmin, où tu la remplaces. Le détail est dans [comment fonctionne la synchronisation](../advanced/how-sync-works/).
 
 ## La retirer
 

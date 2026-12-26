@@ -152,7 +152,10 @@ function aLiftJoinedUnderWayCountsTheSetsDoneBeforeIt(logger as Logger) as Boole
     Test.assert(lift.takePlan(again));
     Test.assertEqual(lift.doneCount(), 3);
     Test.assertEqual(lift.total(), 5);
+    // The rest the join left running ends on the first press, and the set in hand on the second.
     lift.forward(200, 0);
+    Test.assertEqual(lift.doneCount(), 3);
+    lift.forward(300, 0);
     Test.assertEqual(lift.doneCount(), 4);
     // What the watch kept comes back as it was.
     var kept = new Lift();
@@ -488,7 +491,10 @@ function aChangedPlanKeepsWhatIsDone(logger as Logger) as Boolean {
     lift.forward(300, 0);
     Test.assertEqual(lift.doneCount(), 2);
     var reopened = rowThenBench().slice(1, null);
-    Test.assert(lift.takePlan(planMessage("lift-1", 2, 0, 1, 3, 3, reopened)));
+    // The first set is done outside the plan, so the phone says so.
+    var changed = planMessage("lift-1", 2, 0, 1, 3, 3, reopened);
+    changed["done"] = 1;
+    Test.assert(lift.takePlan(changed));
     Test.assertEqual(lift.doneCount(), 1);
     Test.assertEqual(lift.index, 0);
     return true;
@@ -785,6 +791,22 @@ function anEmptyLiftIsTheOnlyOneTheWatchMayClear(logger as Logger) as Boolean {
     for (var press = 0; press < 5; press++) { held.forward(100 + press, 0); }
     Test.assert(!held.empty());
     Test.assert(!held.dropEmpty());
+    return true;
+}
+
+(:test)
+function anEmptyLiftKeptByAnOlderFieldIsLetGoWhenTheFieldOpens(logger as Logger) as Boolean {
+    var empty = new Lift();
+    empty.id = "lift-empty";
+    empty.began = 1000;
+    var reopened = new Lift();
+    Test.assert(reopened.reopen(empty.keep()));
+    Test.assert(reopened.id == null);
+    Test.assert(!reopened.hello("1.1.0").hasKey("id"));
+    var held = liftWith(rowThenBench());
+    var again = new Lift();
+    Test.assert(!again.reopen(held.keep()));
+    Test.assertEqual(again.hello("1.1.0")["id"], "lift-1");
     return true;
 }
 
@@ -1278,10 +1300,10 @@ class FixedMeasure extends Measure {
 
 (:test)
 function theSharedMarkAndItsCountLieInsideTheGlass(logger as Logger) as Boolean {
-    var top = WatchUi.OBSCURE_TOP | WatchUi.OBSCURE_LEFT | WatchUi.OBSCURE_RIGHT;
+    var top = WatchUi.DataField.OBSCURE_TOP | WatchUi.DataField.OBSCURE_LEFT | WatchUi.DataField.OBSCURE_RIGHT;
     // The top of two fields and of three on a face of 260, and the bottom of three.
     var fields = [[260, 129, top], [260, 82, top],
-        [260, 82, WatchUi.OBSCURE_BOTTOM | WatchUi.OBSCURE_LEFT | WatchUi.OBSCURE_RIGHT]];
+        [260, 82, WatchUi.DataField.OBSCURE_BOTTOM | WatchUi.DataField.OBSCURE_LEFT | WatchUi.DataField.OBSCURE_RIGHT]];
     for (var i = 0; i < fields.size(); i++) {
         var field = fields[i] as Array;
         var w = field[0] as Number;
@@ -1306,5 +1328,154 @@ function theSharedMarkAndItsCountLieInsideTheGlass(logger as Logger) as Boolean 
     // The top of two fields: the mark's right edge was 251 against a glass ending at 242.
     var two = Face.sharedMark(260, 129, 260, top);
     Test.assert((two[2] as Number) <= 242);
+    return true;
+}
+
+function runStateOf(kind as String) as Dictionary {
+    var shown = { "k" => kind, "name" => "Lake path", "time" => 185.0, "gap" => -3.4, "frac" => 0.4 };
+    if (kind.equals("paused")) {
+        shown["k"] = "on";
+    } else if (kind.equals("first")) {
+        shown["k"] = "on";
+        shown["gap"] = null;
+    } else if (kind.equals("off")) {
+        shown["gap"] = null;
+    } else if (kind.equals("finish")) {
+        shown["frac"] = 1.0;
+        shown["best"] = 1.2;
+        shown["last"] = -0.8;
+    }
+    if (kind.equals("ready") || kind.equals("last")) {
+        return RunScreen.state(null, 24, true, kind.equals("last") ? "Lake path" : null, 252.0, 1766000000, 1766600000, false);
+    }
+    if (kind.equals("gps")) { return RunScreen.state(null, 24, false, null, 0.0, 0, 1766600000, false); }
+    if (kind.equals("none")) { return RunScreen.state(null, 0, false, null, 0.0, 0, 1766600000, false); }
+    return RunScreen.state(shown, 24, true, null, 0.0, 0, 1766600000, kind.equals("paused"));
+}
+
+// Every run state has the same five rows, each at the same height, none overlapping another or
+// crossing the ring. The fonts are the product's own, so each product's run checks its heights.
+(:test)
+function everyRunStateKeepsItsRowsAtTheSameHeightsClearOfTheRing(logger as Logger) as Boolean {
+    var settings = System.getDeviceSettings();
+    var size = settings.screenWidth < settings.screenHeight ? settings.screenWidth : settings.screenHeight;
+    var centres = RunScreen.centres(size);
+    Test.assertEqual(centres.size(), RunScreen.SLOTS);
+    var pen = size / 40 < 4 ? 4 : size / 40;
+    var above = 0;
+    for (var i = 0; i < RunScreen.SLOTS; i++) {
+        var band = Graphics.getFontHeight((RunScreen.BANDS[i] as Array)[0]);
+        var top = (centres[i] as Number) - band / 2;
+        Test.assertMessage(top > above, "slot " + i + " starts at " + top + " under " + above);
+        above = top + band;
+        Test.assert(above <= size - pen);
+        Test.assert(RunScreen.room(size, centres[i] as Number, band / 2, pen) > size / 3);
+    }
+    var bitmap = Graphics.createBufferedBitmap({ :width => size, :height => size }).get() as BufferedBitmap;
+    var measure = new DcMeasure(bitmap.getDc());
+    var kinds = ["on", "first", "off", "finish", "paused", "ready", "last", "gps", "none"];
+    var screen = new RunScreen();
+    for (var k = 0; k < kinds.size(); k++) {
+        var rows = screen.rows(runStateOf(kinds[k] as String));
+        Test.assertEqual(rows.size(), RunScreen.SLOTS + 1);
+        for (var i = 0; i < RunScreen.SLOTS; i++) {
+            var row = rows[i + 1] as Array;
+            var fonts = row[RunScreen.ROW_FONTS] as Array;
+            var band = Graphics.getFontHeight((RunScreen.BANDS[i] as Array)[0]);
+            for (var f = 0; f < fonts.size(); f++) {
+                Test.assertMessage(Graphics.getFontHeight(fonts[f]) <= band, kinds[k] + " slot " + i + " font " + f);
+            }
+            var text = row[RunScreen.ROW_TEXT] as String;
+            // A section's name may be cut to fit, its figures and words may not.
+            if (text.length() == 0 || i == 0) { continue; }
+            var room = RunScreen.room(size, centres[i] as Number, band / 2, pen);
+            var shown = RunScreen.fit(measure, row, room);
+            Test.assertMessage((shown[0] as String).equals(text), kinds[k] + " slot " + i + " cut to " + shown[0]);
+        }
+    }
+    return true;
+}
+
+(:test)
+function theRunStatesSayWhatTheAthleteNeedsAndNothingMore(logger as Logger) as Boolean {
+    var screen = new RunScreen();
+    var on = screen.rows(runStateOf("on"));
+    Test.assertEqual((on[1] as Array)[RunScreen.ROW_TEXT], "Lake path");
+    Test.assertEqual((on[2] as Array)[RunScreen.ROW_TEXT], "3:05");
+    Test.assertEqual((on[3] as Array)[RunScreen.ROW_TEXT], "-3.4 s");
+    // No best means no gap figure, and a section off its line has a blank gap.
+    var first = screen.rows(runStateOf("first"));
+    Test.assertEqual((first[3] as Array)[RunScreen.ROW_TEXT], "First time");
+    Test.assertEqual((screen.rows(runStateOf("off"))[3] as Array)[RunScreen.ROW_TEXT], "");
+    // A pause shows in the head and leaves the clock row alone.
+    var paused = screen.rows(runStateOf("paused"));
+    Test.assertEqual((paused[0] as Array)[RunScreen.ROW_TEXT], "Paused");
+    Test.assertEqual((paused[2] as Array)[RunScreen.ROW_TEXT], "3:05");
+    var done = screen.rows(runStateOf("finish"));
+    Test.assertEqual((done[0] as Array)[RunScreen.ROW_TEXT], "Done");
+    Test.assertEqual((done[3] as Array)[RunScreen.ROW_TEXT], "+1.2 s");
+    // No fix is the GPS line, and with no sections the phone is where to look.
+    Test.assertEqual((screen.rows(runStateOf("gps"))[2] as Array)[RunScreen.ROW_TEXT], "Waiting for GPS");
+    var none = screen.rows(runStateOf("none"));
+    Test.assertEqual((none[2] as Array)[RunScreen.ROW_TEXT], "No sections yet");
+    Test.assertEqual((none[3] as Array)[RunScreen.ROW_TEXT], "Open Veloq on phone");
+    // Ready says how many are held, the true count, and how the last run went once there was one.
+    var ready = screen.rows(runStateOf("ready"));
+    Test.assertEqual((ready[2] as Array)[RunScreen.ROW_TEXT], "24 sections ready");
+    Test.assertEqual((ready[3] as Array)[RunScreen.ROW_TEXT], "");
+    var last = screen.rows(runStateOf("last"));
+    Test.assertEqual((last[3] as Array)[RunScreen.ROW_TEXT], "Last 4:12");
+    Test.assertEqual((last[4] as Array)[RunScreen.ROW_TEXT], "Lake path");
+    return true;
+}
+
+(:test)
+function aFinishHoldsTenSecondsThenReadsAsLast(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowThrough);
+    var at = 240;
+    var held = run.screenAt(at);
+    while ((held == null || !"finish".equals(held["k"])) && at < 300) {
+        at += 1;
+        held = run.screenAt(at);
+    }
+    Test.assertEqual((held as Dictionary)["k"], "finish");
+    var follow = run.follow;
+    var screen = new RunScreen();
+    var during = RunScreen.state(held, 1, true, follow.lastName, follow.lastTime, 0, 1766600000, false);
+    Test.assertEqual(during["k"], "finish");
+    // 250 s against a best of 300.
+    Test.assertEqual((screen.rows(during)[3] as Array)[RunScreen.ROW_TEXT], "-50 s");
+    Test.assertEqual((screen.rows(during)[2] as Array)[RunScreen.ROW_TEXT], "4:10");
+    // Five seconds on it is still held, and ten after it, it is gone and the time is the last.
+    Test.assertEqual((run.screenAt(at + 5) as Dictionary)["k"], "finish");
+    var after = RunScreen.state(run.screenAt(at + 11), 1, true, follow.lastName, follow.lastTime, 0, 1766600000, false);
+    Test.assertEqual(after["k"], "ready");
+    var rows = screen.rows(after);
+    Test.assertEqual((rows[3] as Array)[RunScreen.ROW_TEXT], "Last 4:10");
+    Test.assertEqual((rows[4] as Array)[RunScreen.ROW_TEXT], "Lake path");
+    return true;
+}
+
+(:test)
+function aSectionWithNoBestGivesNoGapOnTheLineOrAtTheFinish(logger as Logger) as Boolean {
+    var run = new FollowRun(Rez.JsonData.FollowThrough);
+    // The held section has no best and no last time.
+    var line = run.follow.lines[0];
+    var record = line.record(false);
+    for (var i = 1; i < 7; i++) { line.data[record + i] = 0; }
+    var on = run.screenAt(150) as Dictionary;
+    Test.assertEqual(on["k"], "on");
+    Test.assert(on["gap"] == null);
+    var at = 240;
+    var done = run.screenAt(at);
+    while ((done == null || !"finish".equals(done["k"])) && at < 300) {
+        at += 1;
+        done = run.screenAt(at);
+    }
+    Test.assertEqual((done as Dictionary)["k"], "finish");
+    Test.assert(done["best"] == null);
+    Test.assert(done["last"] == null);
+    Test.assert(about(done["frac"], 1.0, 0.001));
+    Test.assert(about(on["frac"], 0.5, 0.1));
     return true;
 }

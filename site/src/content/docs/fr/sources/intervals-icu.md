@@ -3,7 +3,7 @@ title: intervals.icu
 description: Ce qu'apporte la connexion avec intervals.icu, comment elle reste à jour, et OAuth face à une clé d'API.
 sidebar:
   order: 2
-translatedFrom: 64ed63dc4d631da8838f784bdc9aab2a0f37df52
+translatedFrom: 1b15a343fe66e6317625e76a25c6151508f42bdf
 claims:
   - says: The intervals.icu source brings activities, wellness, fitness and form, the training calendar, and profile and zones.
     proof: src/features/settings/components/SourcesList.tsx#BRINGS_NOUNS
@@ -35,6 +35,10 @@ Les activités, le bien-être, la forme et la fatigue, le calendrier d'entraîne
 Ouvre la source depuis ta liste **{{label sources.title}}** pour passer de l'une à l'autre. Celle que tu as utilisée est indiquée sur la page de la source.
 
 {{gallery source-detail intervals}}
+
+## Quand tu y supprimes une activité
+
+Une activité que tu supprimes sur intervals.icu disparaît du téléphone à la synchronisation suivante, sauf si une autre source la détient aussi. Veloq garde pour elle une entrée d'historique avec son nom, son sport, son départ, sa distance et la raison de son départ. L'entrée reste une fois l'activité partie.
 
 ## La retirer
 

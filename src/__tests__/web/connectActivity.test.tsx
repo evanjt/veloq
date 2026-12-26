@@ -494,9 +494,9 @@ describe('connectPageActivityStats', () => {
         expect(
           speeds('Run', { shownAveragePaceImperialText: '8:03', maxPaceImperialText: '6:10' })
         ).toEqual(['8:03 /mi', '6:10 /mi']);
-        expect(
-          speeds('OpenWaterSwim', { shownAveragePaceImperialText: '1:46' })[0]
-        ).toBe('1:46 /100 yd');
+        expect(speeds('OpenWaterSwim', { shownAveragePaceImperialText: '1:46' })[0]).toBe(
+          '1:46 /100 yd'
+        );
       } finally {
         setUnitSystem('metric');
       }
@@ -969,7 +969,7 @@ describe('where a ride’s parts came from', () => {
    * English from the phone's own bundle.
    *
    * Expected behaviour: more than one source names each part with its source,
-   * in the phone's words, and a single source keeps its one line. A part the
+   * and a single source keeps its one line. A part the
    * page has no words for is left out rather than shown as a key. The Source
    * row of the figures takes the text it is given.
    */
@@ -996,7 +996,7 @@ describe('where a ride’s parts came from', () => {
     expect(text).toBe('Map from this phone. Load from intervals.icu.');
   });
 
-  it('keeps the one line of a single source, in the same words the phone reads', () => {
+  it('keeps the one line of a single source', () => {
     const text = sourceTextOf(
       'garmin',
       [
@@ -1005,7 +1005,7 @@ describe('where a ride’s parts came from', () => {
       ],
       englishT
     );
-    expect(text).toBe(englishOf('activity.provenance.garminOnPhone'));
+    expect(text).toBe(englishOf('connectPage.activity.provenance.garminOnPhone'));
   });
 
   it.each<[FfiSourceKind, string]>([
@@ -1014,9 +1014,9 @@ describe('where a ride’s parts came from', () => {
     ['phone', 'phone'],
     ['healthConnect', 'healthConnect'],
     ['appleHealth', 'appleHealth'],
-  ])('reads a single %s source in the phone’s own words', (source, phoneKey) => {
+  ])('reads a single %s source in its own line', (source, lineKey) => {
     const text = sourceTextOf(source, [{ part: 'track', source }], englishT);
-    expect(text).toBe(englishOf(`activity.provenance.${phoneKey}`));
+    expect(text).toBe(englishOf(`connectPage.activity.provenance.${lineKey}`));
   });
 
   it('leaves out a part it has no words for, and names the other parts', () => {

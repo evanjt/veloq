@@ -37,11 +37,12 @@ function fixture(
   held: WellnessZoneRun[] | null = null
 ) {
   const handed: PlatformWellnessRead[] = [];
+  const answers: PlatformWellnessStored[] = [];
   const engine = {
     storeHealthPlatformReadings: jest.fn(
       async (r: PlatformWellnessRead): Promise<PlatformWellnessStored> => {
         handed.push(r);
-        return {};
+        return answers.shift() ?? {};
       }
     ),
   };
@@ -61,7 +62,7 @@ function fixture(
     wellnessGranted: async () => granted,
     readWellness: jest.fn(async () => result),
   };
-  return { handed, engine, store, platform, since: () => memory, zones: () => zones };
+  return { handed, answers, engine, store, platform, since: () => memory, zones: () => zones };
 }
 
 const resting = { unix: MARCH_10 + 300, value: 52, utcOffsetSecs: 0 };
@@ -87,6 +88,7 @@ describe('syncAppleWellness', () => {
         hrvMethod: 'sdnn',
         zones: [],
         today: '2026-03-12',
+        scopeKinds: [],
       },
     ]);
   });
@@ -109,7 +111,7 @@ describe('syncAppleWellness', () => {
         ],
       })
     );
-    f.engine.storeHealthPlatformReadings.mockResolvedValueOnce({
+    f.answers.push({
       watermark: '2026-01-10',
       zones: [{ from: '2026-01-09', to: '2026-01-09', utcOffsetSecs: 0 }],
     });
@@ -197,7 +199,7 @@ describe('syncAppleWellness', () => {
   it('holds the watermark and the zones the engine answers with', async () => {
     const f = fixture(read({ restingHr: [resting] }));
     const zones = [{ from: '2026-03-10', to: '2026-03-10', utcOffsetSecs: SYDNEY }];
-    f.engine.storeHealthPlatformReadings.mockResolvedValueOnce({ watermark: '2026-03-11', zones });
+    f.answers.push({ watermark: '2026-03-11', zones });
     await syncAppleWellness(f.platform, f.engine, f.store, '2026-03-12');
     expect(f.since()).toBe('2026-03-11');
     expect(f.zones()).toEqual(zones);
@@ -260,7 +262,12 @@ describe('syncAppleWellness', () => {
       f.platform.oldestWellness = async () => found;
       return {
         ...f,
-        store: { ...f.store, saveOldest: jest.fn(async () => undefined) },
+        store: {
+          ...f.store,
+          saveOldest: jest.fn(async () => undefined),
+          // Same readings as the platform holds, so no type counts as newly widened.
+          loadOldest: async () => found,
+        },
       };
     };
 

@@ -6,7 +6,7 @@ import { formatDateTime } from '@/shared/format/format';
 import { colors, darkColors, spacing, stroke } from '@/theme';
 import { Txt } from '@/shared/ui/Txt';
 import { HeroStatsRow } from '@/shared/ui/DetailHero';
-import { activityHeroStats } from '../lib/activityHeroStats';
+import { activityHeroStats, type PaceTexts } from '../lib/activityHeroStats';
 
 interface ActivitySummaryStripProps {
   activity: ActivityRecord;
@@ -14,6 +14,8 @@ interface ActivitySummaryStripProps {
   isDark: boolean;
   /** Set when the climb shown is the one the device recorded. */
   replacedClimb?: ReplacedClimb | null | undefined;
+  /** The engine's average pace, null for none, undefined while the summary is still coming. */
+  pace?: PaceTexts | null | undefined;
 }
 
 const STAT_TEST_IDS: string[] = [
@@ -31,9 +33,10 @@ export function ActivitySummaryStrip({
   isMetric,
   isDark,
   replacedClimb,
+  pace,
 }: ActivitySummaryStripProps) {
   const { t } = useTranslation();
-  const stats = activityHeroStats(activity, isMetric, t, replacedClimb);
+  const stats = activityHeroStats(activity, isMetric, t, replacedClimb, pace);
 
   return (
     <View

@@ -3,7 +3,7 @@ title: Curves en beste inspanningen
 description: De vermogens- en tempocurves op de pagina Prestaties, en het scherm met beste inspanningen dat je records opsomt.
 sidebar:
   order: 6
-translatedFrom: 4110aad25a2117ff97ecbb3e82dfff04f3ad9a97
+translatedFrom: 10910d9d7506f405ea98b69f01b2b2ff72b47c48
 claims:
   - says: The power curve is best power for each duration, and the pace curve is best time for each distance.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -17,6 +17,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/screens/bests.rs#POWER_CHECKPOINTS_S
   - says: A best that is new since you last looked is marked.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/bests_seen.rs
+  - says: A new best shines on its row, and a line under the period chips names the sports with something new.
+    proof: src/features/fitness/screens/BestEffortsScreen.tsx
 ---
 
 De pagina {{label fitnessScreen.places.performance}} beantwoordt "wat is het beste dat ik kan?", voor elke lengte inspanning tegelijk.
@@ -52,9 +54,9 @@ Kies een periode (een week tot alle tijd) en je krijgt een kaart per sport:
 - **Hardlopen:** van 400 m tot de marathon, de mijl en de halve marathon inbegrepen. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 - **Zwemmen:** van 100 m tot 1500 m. <!-- figure: the checkpoints of the best efforts screen, a list not a constant -->
 
-Fietsen leidt met watt, hardlopen en zwemmen met tijd. Een rij opent de activiteit die hem zette.
+Fietsen leidt met watt, hardlopen en zwemmen met tijd. Een rij opent de activiteit die hem zette. Een sport die je bibliotheek nooit heeft gehad krijgt geen kaart: een hardloper ziet alleen hardlopen, en fietsen verschijnt zodra een rit vermogen heeft. Een bibliotheek zonder een van beide toont in plaats daarvan één regel.
 
-Een record dat nieuw is sinds je voor het laatst keek wordt gemarkeerd: de beker glanst, de periodechip springt eruit en de datum krijgt de recordkleur. Een record is alleen nieuw als nu een andere activiteit hem houdt, die activiteit de telefoon na je laatste bezoek bereikte en zijn cijfer dat verslaat dat je zag. Een record dat uit zijn venster valt, een cijfer dat hoger wordt uitgerekend of een venster dat leeg raakt wordt niet gemarkeerd.
+Een beste die nieuw is sinds je laatste blik, is gemarkeerd: de beker glanst, de periodechip springt eruit, de waarde op zijn rij glanst goud en de datum krijgt de recordkleur. Een schermlezer zegt op die rij «{{label common.newBest}}». Een regel onder de chips luidt «{{label bestEffortsScreen.newSince_other}}» met de sporten die er een hebben, of «{{label bestEffortsScreen.nothingNew}}». Een beste is alleen nieuw als nu een andere activiteit hem houdt, die activiteit hooguit een week vóór je laatste bezoek of later begon en haar cijfer dat van wat je zag verslaat. Oudere geschiedenis die later op de telefoon aankomt, wordt niet gemarkeerd, en een beste die uit zijn venster valt, een hoger uitgerekend cijfer of een venster dat leegloopt, verlaagt het cijfer dat je zag niet.
 
 Een experimentele kaart **{{label bestEffortsScreen.climbingBests}}** kan worden aangezet onder experimentele functies. Zie [experimentele functies](../../data/advanced/experimental-features/).
 

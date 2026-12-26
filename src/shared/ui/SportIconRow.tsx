@@ -29,6 +29,8 @@ interface SportIconRowProps {
   cells: readonly SportIconCell[];
   selected: ReadonlySet<string>;
   onToggle: (family: string) => void;
+  /** Draws the chosen cell's name once, on the same line after the cells. */
+  named?: boolean;
 }
 
 /**
@@ -36,11 +38,12 @@ interface SportIconRowProps {
  * cells filled with the selected-chip fill and its ink. The row neither scrolls nor wraps, and
  * each cell is one press area.
  */
-export function SportIconRow({ cells, selected, onToggle }: SportIconRowProps) {
+export function SportIconRow({ cells, selected, onToggle, named }: SportIconRowProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const palette = isDark ? darkColors : colors;
   const paint = selectedChipPaint(isDark);
+  const chosenCell = named ? cells.find((cell) => selected.has(cell.family)) : undefined;
   return (
     <Stack row align="stretch" gap="xs">
       {cells.map(({ family, label, count, testID }) => {
@@ -55,6 +58,7 @@ export function SportIconRow({ cells, selected, onToggle }: SportIconRowProps) {
             accessibilityLabel={count === undefined ? name : `${name}, ${count}`}
             accessibilityState={{ selected: chosen }}
             fade={false}
+            hitSlop={{ left: HALF_GAP, right: HALF_GAP }}
             onPress={() => {
               if (!chosen) haptics.selection();
               onToggle(family);
@@ -83,11 +87,24 @@ export function SportIconRow({ cells, selected, onToggle }: SportIconRowProps) {
           </PressTarget>
         );
       })}
+      {chosenCell ? (
+        <FitText
+          testID="sport-icon-row-name"
+          maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+          style={[textStyle('label', 'primary', isDark), styles.name]}
+        >
+          {t(chosenCell.label, chosenCell.family)}
+        </FitText>
+      ) : null}
     </Stack>
   );
 }
 
+// Half the gap between cells belongs to each neighbour's press area.
+const HALF_GAP = spacing.xs / 2;
+
 const styles = StyleSheet.create({
+  name: { flexShrink: 1, alignSelf: 'center', paddingStart: spacing.xs },
   cell: {
     flexGrow: 1,
     flexShrink: 1,

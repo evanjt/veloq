@@ -21,10 +21,20 @@ import {
   writeSelection,
   type Compared,
 } from '../compare';
-import { attemptGap, attemptTime, dayText, km, longKm, kmh, signedDuration, climb } from '../format';
+import {
+  attemptGap,
+  attemptTime,
+  dayText,
+  km,
+  longKm,
+  kmh,
+  signedDuration,
+  climb,
+} from '../format';
 import {
   ATTEMPT_COLUMNS,
   attemptsOf,
+  hasBothDirections,
   extraAttemptColumns,
   pressedAttempts,
   routePageAsks,
@@ -124,6 +134,7 @@ function attemptsOfModel(model: RouteModel): Attempt[] {
     speed: p.speed,
     movingTime: p.movingTime,
     isBest: p.activityId === best,
+    direction: p.direction,
     rank: p.rank,
     gap: p.gap,
     avgHr: p.avgHr,
@@ -409,6 +420,7 @@ function AttemptsTable({
     time: t('connectPage.facts.time'),
     gap: t('connectPage.routes.gap'),
     rank: t('connectPage.routes.rank'),
+    direction: t('connectPage.sections.direction'),
     speed: t('connectPage.routes.speed'),
   };
   const cells: Record<AttemptColumn, Column<Row>['cell']> = {
@@ -417,9 +429,18 @@ function AttemptsTable({
     time: (row) => attemptTime(row.movingTime),
     gap: (row) => (row.gap === null || row.gap === 0 ? '–' : attemptGap(row.gap)),
     rank: (row) => (row.rank === null ? '–' : String(row.rank)),
+    direction: (row) =>
+      row.direction === 'same'
+        ? t('connectPage.sections.forward')
+        : row.direction === 'reverse'
+          ? t('connectPage.sections.reverse')
+          : '–',
     speed: (row) => kmh(row.speed),
   };
-  const columns: Column<Row>[] = ATTEMPT_COLUMNS.map((column) => ({
+  const bothWays = hasBothDirections(rows);
+  const columns: Column<Row>[] = ATTEMPT_COLUMNS.filter(
+    (column) => column !== 'direction' || bothWays
+  ).map((column) => ({
     key: column,
     header: headers[column],
     sortable: true,

@@ -443,14 +443,14 @@ describe('recordingLibrary', () => {
       expect(rows.size).toBe(0);
     });
 
-    it("keeps the review's notes and effort on the row, owed until sent", async () => {
-      const entry = await saveOne({ notes: 'legs heavy', rpe: 8 });
-      expect(rows.get(entry.id)).toMatchObject({ notes: 'legs heavy', rpe: 8 });
-      expect(await getRecording(entry.id)).toMatchObject({ notes: 'legs heavy', rpe: 8 });
+    it("keeps the review's notes on the row, owed until sent", async () => {
+      const entry = await saveOne({ notes: 'legs heavy' });
+      expect(rows.get(entry.id)).toMatchObject({ notes: 'legs heavy' });
+      expect(await getRecording(entry.id)).toMatchObject({ notes: 'legs heavy' });
     });
 
-    it('stores no effort when the slider was never moved, and no empty notes', async () => {
-      const entry = await saveOne({ notes: '', rpe: undefined });
+    it('stores no effort and no empty notes', async () => {
+      const entry = await saveOne({ notes: '' });
       expect(rows.get(entry.id)?.rpe).toBeUndefined();
       expect(rows.get(entry.id)?.notes).toBeUndefined();
     });

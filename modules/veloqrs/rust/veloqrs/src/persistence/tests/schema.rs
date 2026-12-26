@@ -144,3 +144,45 @@ fn a_library_made_at_an_earlier_schema_opens_at_the_current_one() {
         .unwrap();
     assert_eq!(version, i64::from(PersistentEngine::SCHEMA_VERSION));
 }
+
+#[test]
+fn a_current_file_is_checked_without_parsing_the_migration_scripts() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("current.db");
+    drop(PersistentEngine::new(path.to_str().unwrap()).unwrap());
+
+    let before = PersistentEngine::script_parses_run();
+    drop(PersistentEngine::new(path.to_str().unwrap()).unwrap());
+
+    assert_eq!(PersistentEngine::script_parses_run(), before);
+}
+
+#[test]
+fn a_current_file_missing_a_table_is_still_refused() {
+    let dir = tempfile::tempdir().unwrap();
+    let path = dir.path().join("current.db");
+    drop(PersistentEngine::new(path.to_str().unwrap()).unwrap());
+    rusqlite::Connection::open(&path)
+        .unwrap()
+        .execute_batch("DROP TABLE recordings")
+        .unwrap();
+
+    let err = PersistentEngine::new(path.to_str().unwrap())
+        .map(|_| ())
+        .expect_err("a current file with a table gone must not open")
+        .to_string();
+
+    assert!(err.contains(super::OVERSTATED_SCHEMA_MARKER), "{err}");
+    assert!(err.contains("recordings"), "{err}");
+}
+
+/// The tables a current file holds, kept beside the migrations so a launch need not parse them.
+#[test]
+fn the_current_table_list_is_what_the_migrations_leave() {
+    let from_scripts = PersistentEngine::tables_after_each().pop().unwrap();
+    let held: std::collections::BTreeSet<String> = PersistentEngine::CURRENT_TABLES
+        .iter()
+        .map(|table| (*table).to_string())
+        .collect();
+    assert_eq!(held, from_scripts, "update CURRENT_TABLES in schema.rs");
+}

@@ -55,6 +55,7 @@ export function toChartPoint(
     sectionDistance: ensureFinite(p.sectionDistance, 0),
     lapCount,
     isBest: p.isBest,
+    isRecentBest: p.isRecentBest,
     avgPower: p.avgPower ?? undefined,
     // A route attempt's band and match; false and absent on a section.
     outsideDistanceBand: p.outsideDistanceBand,

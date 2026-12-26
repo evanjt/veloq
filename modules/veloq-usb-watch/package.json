@@ -1,0 +1,17 @@
+{
+  "name": "veloq-usb-watch",
+  "version": "0.1.0",
+  "description": "Reads a watch on a USB cable, read only, for Veloq on Android",
+  "main": "index.ts",
+  "author": "Evan Thomas <evan@evanjt.com>",
+  "homepage": "https://github.com/evanjt/veloq",
+  "license": "MIT",
+  "peerDependencies": {
+    "expo": "*",
+    "react": "*",
+    "react-native": "*"
+  },
+  "devDependencies": {
+    "expo-modules-core": "*"
+  }
+}

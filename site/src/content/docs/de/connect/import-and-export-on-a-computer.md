@@ -3,7 +3,7 @@ title: Import und Export auf einem Computer
 description: "Zieh einen Ordner mit alten Aktivitäten auf die Seite oder hol die ganze Bibliothek heraus: Das Telefon erledigt die Arbeit, du bestätigst."
 sidebar:
   order: 4
-translatedFrom: cbaead6c5eeb617aa9207fb899b452623ea9ca1d
+translatedFrom: 862b802f6f46dc1721a68d8ff9ede853f85f5cda
 claims:
   - says: Importing needs the import right, and a browser linked without it says so and does nothing on a drop.
     proof: src/i18n/locales/en-GB.json#noRightTitle
@@ -37,7 +37,7 @@ Lass Veloq auf dem Telefon die ganze Zeit offen und im Vordergrund. Eine Übertr
 
 {{walk connect-import}}
 
-Die Seite nimmt FIT-, GPX- und TCX-Dateien, Ordner davon sowie dieselben Archive und komprimierten Dateien, die das Telefon öffnet (ZIP, 7z, TAR, gzip, bzip2, xz und Zstandard), auch einen Export von einem anderen Dienst. In einem Ordner wird nach Aktivitätsdateien gesucht, und die CSV- und JSON-Listen, die ein Export neben seinen Aktivitäten ablegt, kommen mit, sodass jede Aktivität den Namen behält, den der Export ihr gegeben hat. Ein Veloq-Bibliotheksexport wird ganz wiederhergestellt.
+Die Seite nimmt FIT-, GPX- und TCX-Dateien, Ordner davon sowie dieselben Archive und komprimierten Dateien, die das Telefon öffnet (ZIP, 7z, TAR, gzip, bzip2, xz und Zstandard), auch einen Export von einem anderen Dienst. In einem Ordner wird nach Aktivitätsdateien gesucht, und die CSV- und JSON-Listen, die ein Export neben seinen Aktivitäten ablegt, kommen mit, sodass jede Aktivität den Namen behält, den der Export ihr gegeben hat. Ein Veloq-Bibliotheksexport wird ganz wiederhergestellt. Das ersetzt Einstellungen und Namen auf dem Telefon, daher braucht die Verbindung neben dem Recht zum Importieren auch das Recht zum Bearbeiten, und die Wiederherstellung steht als eine Änderung unter dem Computer.
 
 1. Zieh die Dateien hinein. Sie kommen in die Warteschlange, und noch wird nichts gesendet.
 2. Drücke **Starten**. Die Seite prüft, welche Dateien das Telefon schon hat, und sendet nur den Rest.

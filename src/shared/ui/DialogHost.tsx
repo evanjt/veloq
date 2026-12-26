@@ -112,6 +112,7 @@ export function DialogHost() {
           {ordered.map((button, index) => (
             <Button
               key={`${index}-${button.text}`}
+              {...buttonId(button, index)}
               label={button.text}
               variant={VARIANT[button.role]}
               opensConfirm={button.role === 'destructive'}
@@ -138,6 +139,12 @@ export function DialogHost() {
       {content}
     </FullWindowModal>
   );
+}
+
+/** Ids a flow can tap whatever the language: the first non-cancel button accepts. */
+function buttonId(button: DialogButton, index: number): { testID?: string } {
+  if (button.role === 'cancel') return { testID: 'dialog-cancel' };
+  return index === 0 ? { testID: 'dialog-accept' } : {};
 }
 
 const styles = StyleSheet.create({

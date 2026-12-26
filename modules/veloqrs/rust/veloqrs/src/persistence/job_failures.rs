@@ -137,6 +137,9 @@ enum Store {
     Attempts(&'static [&'static str]),
     /// Tracks refused for good, kept on the census row.
     CensusRefusals,
+    /// Activities the restore from kept files could not store and no row yet
+    /// stands behind.
+    KeptFiles,
     /// Activities the server holds no original file for.
     OriginalAbsent,
     /// Garmin rides whose original failed on every pass the pull allows.
@@ -173,6 +176,7 @@ fn stores_of(job: BackgroundJob) -> &'static [Store] {
         BackgroundJob::PartRepair => &[Store::LostParts],
         BackgroundJob::RecordingUpload => &[Store::ParkedUploads],
         BackgroundJob::OriginalFiles => &[Store::OriginalAbsent],
+        BackgroundJob::KeptFileRestore => &[Store::KeptFiles],
         BackgroundJob::GarminPull => &[Store::GarminGivenUp],
         BackgroundJob::CollectionImport => &[Store::ImportedFiles],
         BackgroundJob::Detection
@@ -187,7 +191,9 @@ fn stores_of(job: BackgroundJob) -> &'static [Store] {
         | BackgroundJob::NewGround
         | BackgroundJob::OfflineMap
         | BackgroundJob::RouteGrouping
-        | BackgroundJob::GpxExport => &[],
+        | BackgroundJob::GpxExport
+        | BackgroundJob::ActivityFigures
+        | BackgroundJob::LibraryCopy => &[],
     }
 }
 
@@ -377,6 +383,33 @@ fn standing(
                     found.insert((Subject::Activity(id), reason_of(None, error.as_deref())));
                 }
             }
+            Store::KeptFiles => {
+                let mut stmt = conn.prepare(
+                    "SELECT substr(a.key, length(?3) + 2), a.last_refusal, a.last_error
+                     FROM job_attempts a
+                     WHERE a.attempts > 0 AND substr(a.key, 1, length(?3) + 1) = ?3 || ':'
+                       AND NOT EXISTS (SELECT 1 FROM activity_bodies b
+                                       WHERE b.activity_id = substr(a.key, length(?3) + 2))
+                       AND (?1 IS NULL OR a.last_attempt_at BETWEEN ?1 AND ?2)",
+                )?;
+                let rows = stmt.query_map(
+                    params![from_ms, to_ms, crate::net::import::rebuild::ATTEMPT_KIND],
+                    |row| {
+                        Ok((
+                            row.get::<_, String>(0)?,
+                            row.get::<_, Option<String>>(1)?,
+                            row.get::<_, Option<String>>(2)?,
+                        ))
+                    },
+                )?;
+                for row in rows {
+                    let (id, refusal, error) = row?;
+                    found.insert((
+                        Subject::Activity(id),
+                        reason_of(refusal.as_deref(), error.as_deref()),
+                    ));
+                }
+            }
             Store::OriginalAbsent => {
                 let mut stmt = conn.prepare(
                     "SELECT activity_id FROM original_absent
@@ -537,7 +570,10 @@ pub fn job_failure_activities(
         "SELECT id, name, start, sport FROM (
              SELECT t.value AS id,
                     COALESCE((SELECT json_extract(b.raw, '$.name') FROM activity_bodies b
-                              WHERE b.activity_id = t.value AND json_valid(b.raw)), '') AS name,
+                              WHERE b.activity_id = t.value AND json_valid(b.raw)),
+                             (SELECT r.name FROM recordings r
+                              WHERE r.engine_activity_id = t.value OR r.id = t.value LIMIT 1),
+                             '') AS name,
                     COALESCE((SELECT json_extract(b.raw, '$.start_date_local') FROM activity_bodies b
                               WHERE b.activity_id = t.value AND json_valid(b.raw)),
                              (SELECT c.start_date_local FROM activity_census c

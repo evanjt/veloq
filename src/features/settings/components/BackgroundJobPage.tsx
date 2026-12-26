@@ -7,12 +7,14 @@ import type { TFunction } from 'i18next';
 import {
   FfiJobCommandOutcome_Tags,
   FfiJobControl,
+  FfiJobSource,
   FfiJobState,
   FfiJobWait_Tags,
   settings,
   type FfiControlReason,
   type FfiJobDetail,
   type FfiJobDetailRun,
+  type FfiJobUnits,
   type FfiLibraryRebuild,
 } from 'veloqrs';
 
@@ -47,7 +49,10 @@ import { JOB_ERROR_REASONS, jobErrorToken } from '../lib/jobErrorReasons';
 import { quarantineLossText } from '../lib/backup/quarantineNotice';
 import { runEndLine, runLeftLine } from '../lib/runEnd';
 import { runSettingCommand } from '@/shared/storage/settingsStorage';
+import { performBackup } from '../lib/autobackup';
+import { destinationNames } from '../lib/backup/destinationNames';
 import { JobControls } from './JobControls';
+import { openGarminConnector } from '../lib/openGarminConnector';
 import { SettingsCard } from './SettingsCard';
 import {
   STATE_WORD_KEYS,
@@ -239,6 +244,74 @@ export function BackgroundJobErrors({
   );
 }
 
+/**
+ * The backup's destinations as the engine lists them: each sent with its time,
+ * or owed with its date and a Send again that retries what is owed.
+ */
+function BackupDestinations({
+  destinations,
+  onSendAgain,
+}: {
+  destinations: FfiJobDetail['backupDestinations'];
+  onSendAgain: () => void;
+}) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const secondary = { color: (isDark ? darkColors : colors).textSecondary };
+  return (
+    <View testID="background-job-destinations">
+      <SectionTitle level="group">{t('backgroundJobs.page.destinations')}</SectionTitle>
+      <SettingsCard>
+        <RowGroup inset="edge">
+          {destinations.map((destination) => {
+            const id = `background-job-destination-${destination.id}`;
+            const line = destination.owed
+              ? destination.owedSinceMs === undefined
+                ? t('backgroundJobs.page.destinationOwed')
+                : t('backgroundJobs.page.destinationOwedSince', {
+                    time: formatClockOrDate(destination.owedSinceMs),
+                  })
+              : destination.sentAtMs === undefined
+                ? t('backgroundJobs.page.destinationNone')
+                : t('backgroundJobs.page.destinationSent', {
+                    time: formatClockOrDate(destination.sentAtMs),
+                  });
+            return (
+              <Row key={destination.id} testID={id}>
+                <View style={styles.rowText}>
+                  <Text style={styles.value}>{destinationNames(t, [destination.id])}</Text>
+                  <Text style={[styles.detail, secondary]}>{line}</Text>
+                </View>
+                {destination.owed ? (
+                  <Button
+                    testID={`${id}-send-again`}
+                    label={t('backgroundJobs.page.sendAgain')}
+                    variant="ghost"
+                    size="sm"
+                    onPress={onSendAgain}
+                  />
+                ) : null}
+              </Row>
+            );
+          })}
+        </RowGroup>
+      </SettingsCard>
+      <SettingsCard>
+        <RowGroup>
+          <Row
+            testID="background-job-backup-settings"
+            behaviour="navigate"
+            accessibilityLabel={t('backgroundJobs.page.backupSettings')}
+            onPress={() => navigateTo(routeFromData({ pathname: '/backup-settings' }))}
+          >
+            <Text style={styles.value}>{t('backgroundJobs.page.backupSettings')}</Text>
+          </Row>
+        </RowGroup>
+      </SettingsCard>
+    </View>
+  );
+}
+
 /** A kept rebuild of the library, read from its record whatever the notification permission. */
 function RebuildRow({ rebuild }: { rebuild: FfiLibraryRebuild }) {
   const { t } = useTranslation();
@@ -254,9 +327,7 @@ function RebuildRow({ rebuild }: { rebuild: FfiLibraryRebuild }) {
   return (
     <Row testID={`background-job-rebuild-${rebuild.at}`}>
       <View style={styles.rowText}>
-        <Text style={[styles.detail, secondary]}>
-          {line}
-        </Text>
+        <Text style={[styles.detail, secondary]}>{line}</Text>
       </View>
     </Row>
   );
@@ -266,9 +337,15 @@ type RunListEntry =
   | { kind: 'run'; at: number; entry: FfiJobDetailRun }
   | { kind: 'rebuild'; at: number; rebuild: FfiLibraryRebuild };
 
+/** The runs a page of the job's history holds, as the engine pages them. */
+const RUNS_PAGE = 20;
+
 /** The runs and the kept rebuilds as one list, newest first. */
-function runList(detail: FfiJobDetail): RunListEntry[] {
-  const runs: RunListEntry[] = detail.runs.map((entry) => ({
+function runList(detail: FfiJobDetail, older: FfiJobDetailRun[]): RunListEntry[] {
+  // The first page is read again on each tick, so a run it still lists is not repeated.
+  const listed = new Set(detail.runs.map((entry) => entry.run.id));
+  const later = older.filter((entry) => !listed.has(entry.run.id));
+  const runs: RunListEntry[] = [...detail.runs, ...later].map((entry) => ({
     kind: 'run',
     at: entry.run.finishedAt,
     entry,
@@ -281,7 +358,15 @@ function runList(detail: FfiJobDetail): RunListEntry[] {
   return [...runs, ...rebuilds].sort((a, b) => b.at - a.at);
 }
 
-function RunRow({ job, entry }: { job: string; entry: FfiJobDetailRun }) {
+function RunRow({
+  job,
+  entry,
+  units,
+}: {
+  job: string;
+  entry: FfiJobDetailRun;
+  units: FfiJobUnits;
+}) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
   const secondary = { color: (isDark ? darkColors : colors).textSecondary };
@@ -297,7 +382,7 @@ function RunRow({ job, entry }: { job: string; entry: FfiJobDetailRun }) {
       icon={glyph.icon}
       iconTone={glyph.iconTone}
       behaviour="navigate"
-      accessibilityLabel={runLine(t, job, entry.run)}
+      accessibilityLabel={runLine(t, units, entry.run, job)}
       onPress={() =>
         navigateTo(
           routeFromData({
@@ -308,7 +393,7 @@ function RunRow({ job, entry }: { job: string; entry: FfiJobDetailRun }) {
       }
     >
       <View style={styles.rowText}>
-        <Text style={[styles.detail, secondary]}>{runLine(t, job, entry.run)}</Text>
+        <Text style={[styles.detail, secondary]}>{runLine(t, units, entry.run, job)}</Text>
         <Text style={[styles.detail, secondary]} testID={`${id}-end`}>
           {ended}
         </Text>
@@ -387,12 +472,54 @@ function Facts({ job, detail }: { job: string; detail: FfiJobDetail }) {
   );
 }
 
+const SOURCE_KEY = {
+  [FfiJobSource.IntervalsIcu]: 'backgroundJobs.page.source.intervalsIcu',
+  [FfiJobSource.Garmin]: 'backgroundJobs.page.source.garmin',
+  [FfiJobSource.MapTiles]: 'backgroundJobs.page.source.mapTiles',
+  [FfiJobSource.BackupPlaces]: 'backgroundJobs.page.source.backupPlaces',
+  [FfiJobSource.ThisDevice]: 'backgroundJobs.page.source.thisDevice',
+} as const satisfies Record<FfiJobSource, string>;
+
+/** Which service the job gets its data from, as the engine names it, and whether the weather comes with it. */
+function Source({ detail }: { detail: FfiJobDetail }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const secondary = { color: (isDark ? darkColors : colors).textSecondary };
+  return (
+    <View style={styles.section}>
+      <Text style={[styles.detail, secondary]} testID="background-job-source">
+        {t(SOURCE_KEY[detail.source])}
+      </Text>
+      {detail.bringsWeather ? (
+        <Text style={[styles.detail, secondary]} testID="background-job-weather">
+          {t('backgroundJobs.page.source.weather')}
+        </Text>
+      ) : null}
+    </View>
+  );
+}
+
 /** One job's page, named by its token. */
 export function BackgroundJobPage({ job }: { job: string }) {
   const { t } = useTranslation();
   const title = jobTitle(t, job);
   const { detail, reread } = useJobDetail(job);
   const [refused, setRefused] = useState<FfiControlReason | null>(null);
+  const [older, setOlder] = useState<{ runs: FfiJobDetailRun[]; more: boolean }>({
+    runs: [],
+    more: true,
+  });
+  const shown = detail ? [...detail.runs, ...older.runs] : [];
+  const oldest = shown.at(-1);
+  const mayHoldOlder = older.runs.length > 0 ? older.more : (detail?.runs.length ?? 0) >= RUNS_PAGE;
+  const showOlder = () => {
+    if (oldest === undefined) return;
+    const page = settings.getJobRunsBefore(job, {
+      finishedAt: oldest.run.finishedAt,
+      id: oldest.run.id,
+    });
+    setOlder((held) => ({ runs: [...held.runs, ...page], more: page.length >= RUNS_PAGE }));
+  };
 
   const send = (control: FfiJobControl) => {
     let outcome: ReturnType<typeof settings.jobCommand> | undefined;
@@ -401,6 +528,10 @@ export function BackgroundJobPage({ job }: { job: string }) {
     reread();
   };
   const onControl = (control: FfiJobControl) => {
+    if (control === FfiJobControl.OpenSource) {
+      openGarminConnector();
+      return;
+    }
     const question =
       control === FfiJobControl.CancelRun && Object.hasOwn(DISCARDING_CANCEL, job)
         ? DISCARDING_CANCEL[job as keyof typeof DISCARDING_CANCEL]
@@ -468,6 +599,7 @@ export function BackgroundJobPage({ job }: { job: string }) {
             title={t('backgroundJobs.page.unknown')}
           />
         )}
+        {detail ? <Source detail={detail} /> : null}
         {detail ? <Facts job={job} detail={detail} /> : null}
         {detail ? (
           <JobControls
@@ -476,6 +608,14 @@ export function BackgroundJobPage({ job }: { job: string }) {
             refused={refused}
             onControl={onControl}
             onDismissRefusal={() => setRefused(null)}
+          />
+        ) : null}
+        {detail && detail.backupDestinations.length > 0 ? (
+          <BackupDestinations
+            destinations={detail.backupDestinations}
+            onSendAgain={() => {
+              void performBackup(true).finally(reread);
+            }}
           />
         ) : null}
         {showProgress && detail ? <Progress detail={detail} title={title} /> : null}
@@ -488,13 +628,28 @@ export function BackgroundJobPage({ job }: { job: string }) {
             <SectionTitle level="group">{t('backgroundJobs.page.runs')}</SectionTitle>
             <SettingsCard>
               <RowGroup inset="edge">
-                {runList(detail).map((item) =>
+                {runList(detail, older.runs).map((item) =>
                   item.kind === 'run' ? (
-                    <RunRow key={`run-${item.entry.run.id}`} job={job} entry={item.entry} />
+                    <RunRow
+                      key={`run-${item.entry.run.id}`}
+                      job={job}
+                      entry={item.entry}
+                      units={detail.row.units}
+                    />
                   ) : (
                     <RebuildRow key={`rebuild-${item.at}`} rebuild={item.rebuild} />
                   )
                 )}
+                {mayHoldOlder ? (
+                  <Row
+                    testID="background-job-older-runs"
+                    behaviour="act"
+                    accessibilityLabel={t('backgroundJobs.page.olderRuns')}
+                    onPress={showOlder}
+                  >
+                    <Text style={styles.value}>{t('backgroundJobs.page.olderRuns')}</Text>
+                  </Row>
+                ) : null}
               </RowGroup>
             </SettingsCard>
           </View>

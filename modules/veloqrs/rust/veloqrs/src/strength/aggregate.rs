@@ -69,6 +69,7 @@ pub fn summarise_session(sets: Vec<FfiExerciseSet>) -> FfiExerciseSession {
         uploaded: false,
         replacement_owed: false,
         replacement_parked: None,
+        watch_offers: Vec::new(),
     }
 }
 

@@ -17,6 +17,8 @@ export {
   useCalendarPartlyDownloaded,
   usePowerCurve,
   bestEffortsOf,
+  newBestSectionsOf,
+  wallClockNowMs,
   climbBestsOf,
   climbStatusOf,
   type ClimbStatus,
@@ -33,5 +35,6 @@ export {
   BEST_EFFORTS_PERIODS,
   bestEffortsDays,
   bestEffortsHref,
+  bestEffortsPeriodFromDays,
   bestEffortsPeriodFromParam,
 } from './lib/bestEffortsPeriod';

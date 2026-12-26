@@ -12,7 +12,6 @@ export function ManualEntry({
   pairedEventId,
   lineId,
   prefill,
-  rpe,
   above,
   unsaved,
 }: {
@@ -20,7 +19,6 @@ export function ManualEntry({
   pairedEventId?: number | undefined;
   lineId?: string | undefined;
   prefill?: ManualPrefill | undefined;
-  rpe?: number | null | undefined;
   above?: ReactNode;
   unsaved?: boolean | undefined;
 }) {
@@ -36,7 +34,6 @@ export function ManualEntry({
         pairedEventId={pairedEventId}
         lineId={lineId}
         prefill={prefill}
-        rpe={rpe}
         above={above}
         unsaved={unsaved}
         // The form's scroll view clears the system inset itself; Save keeps this margin above it.

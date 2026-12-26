@@ -99,7 +99,7 @@ impl Hue {
             Self::Winter => (0x29d6e3, 0x028a9b, Color::Cyan),
             Self::Run => (0xd5683b, 0xc75835, Color::LightRed),
             Self::Water => (0x0589e9, 0x0386fa, Color::Blue),
-            Self::Foot => (0x69ba0f, 0x34a409, Color::Green),
+            Self::Foot => (0x69ba0f, 0x4b8d36, Color::Green),
             Self::Strength => (0xe554ab, 0xd34cae, Color::LightMagenta),
             Self::Other => (0x8a93a1, 0x646d7a, Color::Gray),
             Self::Series(at) => SERIES[at % SERIES.len()].values(),

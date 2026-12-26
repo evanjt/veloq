@@ -3,7 +3,7 @@ title: Wenn etwas schiefgeht
 description: Was die Meldungen zu Backup und Wiederherstellung bedeuten und was du jeweils tun kannst.
 sidebar:
   order: 8
-translatedFrom: 162f04c2b51ce0c73daea7ec3fa9dbe238b85830
+translatedFrom: 7b6635bd70463dba5a1b765c50c1e8dc372394dc
 claims:
   - says: A failed backup says why on the Backup & restore screen, with the time of the last failed attempt.
     proof: src/features/settings/lib/backup/backupFailure.ts
@@ -36,7 +36,7 @@ claims:
 
 **Der Server hat nicht geantwortet** und **Veloq konnte den Server nicht erreichen** sind nicht deine Schuld und erfordern nichts von dir. Veloq versucht es später erneut. Dasselbe gilt für ein Backup, das es geschrieben, aber zur Prüfung nicht zurücklesen konnte.
 
-Ein kurzer Ausfall wird nicht angezeigt. Hat ein Ziel seit drei Tagen oder länger nicht geantwortet, nennt der Bildschirm „Backup & Wiederherstellung“ es in einer eigenen Zeile mit dem Tag, an dem es zuletzt geantwortet hat, und der Fehler erscheint bei diesem Ziel. Die oberste Zeile nennt nur die Orte, die die neueste Kopie halten. Sobald das Ziel wieder antwortet, verschwinden seine Zeile und der Fehler.
+Ein kurzer Ausfall wird nicht angezeigt. Hat ein Ziel seit drei Tagen oder länger nicht geantwortet, nennt der Bildschirm „Backup & Wiederherstellung“ es in einer eigenen Zeile mit dem Tag, an dem es zuletzt geantwortet hat, und der Fehler erscheint bei diesem Ziel. Die oberste Zeile nennt nur die Orte, die die neueste Kopie halten. Sobald das Ziel wieder antwortet, verschwinden seine Zeile und der Fehler. Die Backup-Zeile auf dem Bildschirm für Hintergrundaufgaben gibt dieselbe Antwort: Sie wartet, solange eine Kopie aussteht, und braucht dich nur bei einem Fehler, den dieser Bildschirm nennt.
 
 ## Eine Wiederherstellung hat nicht geklappt
 

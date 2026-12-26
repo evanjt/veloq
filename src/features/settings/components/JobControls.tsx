@@ -23,6 +23,7 @@ const CONTROL_ORDER = [
   FfiJobControl.CancelRun,
   FfiJobControl.CatchUpFaster,
   FfiJobControl.RetryFailed,
+  FfiJobControl.OpenSource,
 ] as const;
 
 const CONTROL_NAMES: Record<FfiJobControl, string> = {
@@ -32,6 +33,7 @@ const CONTROL_NAMES: Record<FfiJobControl, string> = {
   [FfiJobControl.CancelRun]: 'cancelRun',
   [FfiJobControl.CatchUpFaster]: 'catchUpFaster',
   [FfiJobControl.RetryFailed]: 'retryFailed',
+  [FfiJobControl.OpenSource]: 'openSource',
 };
 
 function controlLabel(t: TFunction, control: FfiJobControl): string {
@@ -46,6 +48,8 @@ function controlLabel(t: TFunction, control: FfiJobControl): string {
       return t('backgroundJobs.controls.cancelRun');
     case FfiJobControl.CatchUpFaster:
       return t('backgroundJobs.controls.catchUpFaster');
+    case FfiJobControl.OpenSource:
+      return t('backgroundJobs.controls.openSource');
     default:
       return t('backgroundJobs.controls.retryFailed');
   }
@@ -77,6 +81,8 @@ function effectLine(
       return perDay === undefined
         ? t('backgroundJobs.controls.effect.catchUp')
         : t('backgroundJobs.controls.effect.catchUpPace', { count: perDay });
+    case FfiJobControl.OpenSource:
+      return t('backgroundJobs.controls.effect.openSource');
     default:
       return t('backgroundJobs.controls.effect.retryFailed');
   }
@@ -110,9 +116,14 @@ function controlReasonLine(t: TFunction, reason: FfiControlReason | undefined): 
 
 /** The sentence saying why a job offers no pause or cancel. */
 function notStoppableLine(t: TFunction, job: string): string {
-  return job === 'passRecount'
-    ? t('backgroundJobs.controls.notStoppable.passRecount')
-    : t('backgroundJobs.controls.notStoppable.default');
+  switch (job) {
+    case 'passRecount':
+      return t('backgroundJobs.controls.notStoppable.passRecount');
+    case 'libraryCopy':
+      return t('backgroundJobs.controls.notStoppable.libraryCopy');
+    default:
+      return t('backgroundJobs.controls.notStoppable.default');
+  }
 }
 
 interface JobControlsProps {

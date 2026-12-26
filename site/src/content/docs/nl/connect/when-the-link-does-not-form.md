@@ -3,7 +3,7 @@ title: Als de koppeling niet tot stand komt
 description: Wat elk bericht op de pagina betekent, en wat je eraan doet.
 sidebar:
   order: 5
-translatedFrom: d9ef51120ce1c926109be7a3c8cd565894f75935
+translatedFrom: f82f5a47e2284351352743020d27e82c38931bba
 claims:
   - says: Writes need Veloq in front on the phone, and a write while it is locked answers that the phone is locked.
     proof: modules/veloqrs/rust/veloqrs/src/remote/service.rs#PHONE_LOCKED
@@ -45,6 +45,8 @@ Het meeste dat misgaat met Connect is een van drie dingen: de telefoon is niet o
 Een koppeling heeft de telefoon open nodig voor de meeste dingen. Lezen uit de kopie werkt zonder, en een push kan de telefoon een paar seconden wekken om te halen wat er veranderde. Schrijfacties, imports en exports hebben altijd Veloq open en vooraan nodig.
 
 Op een iPhone toont een wekroep die niet wordt bezorgd in plaats daarvan een melding om op te tikken.
+
+Nadat je op de telefoon de verbinding hebt verbroken, of als de telefoon een tijd buiten bereik was, biedt de pagina **Telefoon waarschuwen** aan. Die vraagt de helper een melding op de telefoon te tonen, waarop je tikt om Veloq te openen. De pagina zegt wanneer het verzoek is verstuurd. De helper staat één zo'n melding per dag voor elke koppeling toe, dus een tweede druk op dezelfde dag wordt geweigerd, en de pagina zegt dat.
 
 ## De twee apparaten kunnen elkaar niet vinden
 

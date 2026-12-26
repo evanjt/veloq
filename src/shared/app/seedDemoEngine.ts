@@ -33,6 +33,8 @@ const CURVE_WINDOWS = [
 /** How far back the earlier run critical-speed snapshot sits, and how much slower it is. */
 const DEMO_PREVIOUS_PACE_DAYS_BACK = 21;
 const DEMO_PACE_GAIN_MS = 0.15;
+/** How far before the newest activity a holder must start to read as old. */
+const DEMO_OLD_HOLDER_DAYS = 40;
 
 type DemoCurves = typeof import('@/shared/demo/fitness/curves');
 
@@ -134,7 +136,9 @@ export function seedDemoEngine(): void {
     const { fixtures } =
       require('@/shared/demo/activity') as typeof import('@/shared/demo/activity');
     seedActivityBodies(fixtures.activities as unknown as Activity[]);
-    seedCurves(curves);
+    seedCurves(curves, fixtures.activities as unknown as Activity[]);
+    // The judgement reads the curves' holders, so it comes after them.
+    fitness.seedDemoBestEffortsSeen();
     seedCalendarEvents();
 
     engine.triggerRefresh('activities');
@@ -161,17 +165,77 @@ function seedActivityBodies(fixtureActivities: Activity[]): void {
   }
 }
 
+/** A recent and an old activity of each sport, which hold the demo bests. */
+interface DemoHolders {
+  recent?: string;
+  old?: string | undefined;
+}
+
+/** The newest fixture activity of each sport, and the oldest one at least 40
+ *  days before it, so the engine can judge a recent holder new and an old one
+ *  not. */
+function demoHolders(fixtureActivities: Activity[]): Record<string, DemoHolders> {
+  const bySport: Record<string, string[]> = {
+    Ride: ['Ride'],
+    VirtualRide: ['VirtualRide', 'Ride'],
+    Run: ['Run'],
+    Swim: ['Swim'],
+  };
+  const holders: Record<string, DemoHolders> = {};
+  for (const [sport, types] of Object.entries(bySport)) {
+    const own = fixtureActivities
+      .filter((a) => types.includes(a.type))
+      .sort((a, b) => b.start_date_local.localeCompare(a.start_date_local));
+    const newest = own[0];
+    if (!newest) continue;
+    const cutoff = formatLocalDate(
+      addLocalDays(
+        new Date(`${newest.start_date_local.slice(0, 10)}T00:00:00`),
+        -DEMO_OLD_HOLDER_DAYS
+      )
+    );
+    const old = own.find((a) => a.start_date_local.slice(0, 10) <= cutoff);
+    holders[sport] = { recent: newest.id, old: old?.id };
+  }
+  return holders;
+}
+
+/** The holder of each checkpoint. The month and quarter give every third one
+ *  to the recent activity, so a few rows are new, and the longer periods give
+ *  all to the old one. */
+function holdersFor(days: number, count: number, holder?: DemoHolders): string[] | undefined {
+  if (!holder?.old) return undefined;
+  const recentPeriod = days === 30 || days === 90;
+  const recent = holder.recent;
+  return Array.from({ length: count }, (_, i) =>
+    recentPeriod && recent && i % 3 === 0 ? recent : holder.old!
+  );
+}
+
 /** The power and pace curves the Fitness tab requests, under the windows it
  *  asks for. */
-function seedCurves(curves: DemoCurves): void {
-  const power = JSON.stringify({
-    list: [{ secs: curves.demoPowerCurve.secs, values: curves.demoPowerCurve.watts }],
-  });
-  const paceBody = (endDate: string | undefined, criticalSpeed: number | undefined) =>
+function seedCurves(curves: DemoCurves, fixtureActivities: Activity[]): void {
+  const holders = demoHolders(fixtureActivities);
+  const power = (days: number, sport: string) =>
+    JSON.stringify({
+      list: [
+        {
+          secs: curves.demoPowerCurve.secs,
+          values: curves.demoPowerCurve.watts,
+          activity_id: holdersFor(days, curves.demoPowerCurve.secs.length, holders[sport]),
+        },
+      ],
+    });
+  const paceBody = (
+    endDate: string | undefined,
+    criticalSpeed: number | undefined,
+    activityId?: string[]
+  ) =>
     JSON.stringify({
       list: [
         {
           end_date_local: endDate,
+          activity_id: activityId,
           distance: curves.demoPaceCurve.distances,
           values: curves.demoPaceCurve.times,
           paceModels: [
@@ -185,7 +249,12 @@ function seedCurves(curves: DemoCurves): void {
         },
       ],
     });
-  const pace = paceBody(curves.demoPaceCurve.endDate, curves.demoPaceCurve.criticalSpeed);
+  const pace = (days: number, sport: string) =>
+    paceBody(
+      curves.demoPaceCurve.endDate,
+      curves.demoPaceCurve.criticalSpeed,
+      holdersFor(days, curves.demoPaceCurve.distances.length, holders[sport])
+    );
 
   // The engine keeps one critical-speed snapshot per stored 42-day run curve,
   // keyed by its end date, and the pace trend compares the latest with an
@@ -206,13 +275,13 @@ function seedCurves(curves: DemoCurves): void {
 
   for (const days of CURVE_WINDOWS) {
     for (const sport of ['Ride', 'VirtualRide']) {
-      activities.setCurveBody('power', sport, days, false, power);
+      activities.setCurveBody('power', sport, days, false, power(days, sport));
     }
   }
   for (const days of CURVE_WINDOWS) {
     for (const sport of ['Run', 'Swim']) {
-      activities.setCurveBody('pace', sport, days, false, pace);
-      if (sport === 'Run') activities.setCurveBody('pace', sport, days, true, pace);
+      activities.setCurveBody('pace', sport, days, false, pace(days, sport));
+      if (sport === 'Run') activities.setCurveBody('pace', sport, days, true, pace(days, sport));
     }
   }
 }

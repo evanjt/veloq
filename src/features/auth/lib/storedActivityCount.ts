@@ -23,6 +23,7 @@ import {
   readLegacyAthleteIdMirror,
   readLibraryIdMirror,
   readStoredActivityCountMirror,
+  readHoldsAthleteDataMirror,
   rememberStoredActivityCount,
 } from '@/shared/storage';
 import { DEMO_ATHLETE_ID } from '@/shared/app/AuthStore';
@@ -40,6 +41,18 @@ export async function resolveStoredActivityCount(): Promise<number> {
     return engine ? readLibraryCount(engine) : 0;
   }
   return readStoredActivityCountMirror();
+}
+
+/** Whether the library holds any of the athlete's own work, read as the count is. */
+async function resolveHoldsAthleteData(): Promise<boolean> {
+  if (isEngineReady()) {
+    try {
+      return getEngine()?.getStats()?.holdsAthleteData === true;
+    } catch {
+      return false;
+    }
+  }
+  return readHoldsAthleteDataMirror();
 }
 
 /**
@@ -72,7 +85,10 @@ async function learnClosedLibrary(): Promise<boolean> {
   }
   await getLibraryId();
   await isDemoLibrary();
-  await rememberStoredActivityCount(await resolveStoredActivityCount());
+  await rememberStoredActivityCount(
+    await resolveStoredActivityCount(),
+    await resolveHoldsAthleteData()
+  );
   await forgetLegacyAthleteIdMirror();
   return false;
 }
@@ -92,6 +108,7 @@ export async function readLibraryOnDevice(): Promise<LibraryOnDevice> {
       (await isDemoLibrary()) || (unreadable && (legacyDemo || (await readDemoLibraryMirror()))),
     libraryId: libraryId ?? (legacyId && !legacyDemo ? legacyId : null),
     storedActivityCount: await resolveStoredActivityCount(),
+    holdsAthleteData: await resolveHoldsAthleteData(),
     unreadable,
   };
 }

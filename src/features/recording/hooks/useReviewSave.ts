@@ -52,8 +52,6 @@ interface UseReviewSaveArgs {
     elevationGain: number;
   };
   notes: string;
-  /** The effort from 1 to 10, or null when the athlete never moved the slider. */
-  rpe?: number | null;
   startTime: number | null;
   /** Paused seconds inside the window being saved, not the whole session. */
   pausedSecondsInWindow: number;
@@ -126,7 +124,6 @@ export function useReviewSave({
   nameTyped = false,
   summary,
   notes,
-  rpe = null,
   startTime,
   pausedSecondsInWindow,
   laps,
@@ -195,7 +192,6 @@ export function useReviewSave({
           nameTyped,
           summary,
           notes,
-          rpe,
           startTime,
           pausedSecondsInWindow,
           laps,
@@ -298,7 +294,6 @@ export function useReviewSave({
       nameTyped,
       summary,
       notes,
-      rpe,
       startTime,
       pausedSecondsInWindow,
       laps,

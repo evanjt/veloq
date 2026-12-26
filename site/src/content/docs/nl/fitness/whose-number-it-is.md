@@ -26,7 +26,7 @@ Belasting, intensiteit, fitness, vermoeidheid en vorm komen van intervals.icu, o
 | Je bibliotheek | Belasting en intensiteit | Fitness, vermoeidheid en vorm | Tijd in zones | Curves |
 | --- | --- | --- | --- | --- |
 | Alleen intervals.icu | van intervals.icu | van intervals.icu | van intervals.icu | van intervals.icu |
-| Intervals.icu en andere bronnen | van intervals.icu waar het de activiteit heeft, geen voor de rest | van intervals.icu | van intervals.icu waar het de activiteit heeft, van Veloq voor de rest | van intervals.icu, met de besten van de andere activiteiten eroverheen |
+| intervals.icu en andere bronnen | van intervals.icu waar het de activiteit heeft, geen voor de rest | van intervals.icu | van intervals.icu waar het de activiteit heeft, van Veloq voor de rest | van intervals.icu, met de besten van de andere activiteiten eroverheen |
 | Geen intervals.icu | geen | geen | van Veloq, tegen de zones die jij of een bron instelde | van Veloq, op de telefoon |
 
 Heeft intervals.icu een activiteit, dan winnen zijn cijfers voor die activiteit altijd. Veloq overruled het nooit.

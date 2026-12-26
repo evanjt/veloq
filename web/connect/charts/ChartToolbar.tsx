@@ -60,7 +60,7 @@ export function ChartToolbar(props: ChartToolbarProps) {
       label: t('connectPage.chart.downloadImage'),
       disabled: menu.tabled,
       onSelect: () => {
-        const svg = menu.frame.current?.querySelector('svg[role="group"]');
+        const svg = menu.frame.current?.querySelector<SVGSVGElement>('svg[role="group"]');
         if (!svg) return;
         void chartPng(svg).then((bytes) =>
           saveBytes(chartFileName('png', menu.names, menu.zoomedTo), 'image/png', bytes)

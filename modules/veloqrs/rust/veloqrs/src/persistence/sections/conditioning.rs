@@ -390,7 +390,10 @@ mod tests {
         let _tmp = seeded_global_engine();
         clear_detection_handle();
         CONDITIONER.lock_recover().adds_pending = 0;
-        assert!(condition_pending(), "the seeded library is owed a first run");
+        assert!(
+            condition_pending(),
+            "the seeded library is owed a first run"
+        );
         drain_detection();
         assert!(
             !with_persistent_engine(|engine| engine.detection_owed()).expect("engine"),

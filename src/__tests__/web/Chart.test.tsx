@@ -316,6 +316,8 @@ const ATTEMPTS = {
       date: 1_700_000_000,
       speed: 4,
       movingTime: 700,
+      rank: 4,
+      gap: 100,
     },
     {
       activityId: 'p2',
@@ -323,6 +325,8 @@ const ATTEMPTS = {
       date: 1_700_000_000 + DAY,
       speed: 5,
       movingTime: 600,
+      rank: 1,
+      gap: 0,
     },
     {
       activityId: 'p3',
@@ -330,6 +334,8 @@ const ATTEMPTS = {
       date: 1_700_000_000 + 2 * DAY,
       speed: 4.5,
       movingTime: 650,
+      rank: 2,
+      gap: 50,
     },
     {
       activityId: 'p4',
@@ -337,6 +343,8 @@ const ATTEMPTS = {
       date: 1_700_000_000 + 3 * DAY,
       speed: 4.2,
       movingTime: 680,
+      rank: 3,
+      gap: 80,
     },
   ],
   histograms: {

@@ -83,6 +83,25 @@ it('names both drops when a restore made both', () => {
   ]);
 });
 
+it('says how many items the file held that could not be read', () => {
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false, ridesRefused: 2 },
+    t
+  );
+  expect(shownMessage().split('\n')).toEqual([
+    'backup.recordRestored',
+    'backup.itemsNotRead:{"count":2}',
+  ]);
+});
+
+it('says that storing activities stopped when the record is in but its activities are not', () => {
+  showRestoreNotice(
+    { notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false, activitiesStopped: true },
+    t
+  );
+  expect(shownMessage().split('\n')).toEqual(['backup.recordRestored', 'backup.activitiesStopped']);
+});
+
 it('shows the restored line alone when nothing was dropped', () => {
   showRestoreNotice({ notRestored: 0, namesNotRestored: 0, exportHomeLeftOut: false }, t);
   expect(shownMessage()).toBe('backup.recordRestored');

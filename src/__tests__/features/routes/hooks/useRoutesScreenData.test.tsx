@@ -528,12 +528,12 @@ describe('routesPageReads', () => {
      * Scenario: a sync announces while the list is on screen, and the athlete
      * reaches the end before the idle head read lands.
      *
-     * Expected behaviour: the load-more is refused until the head is read again,
-     * so the list keeps its first page and the other list keeps its rows. Once the
-     * head lands, paging works as it did.
+     * Expected behaviour: an announcement keeps the list, so the load-more is read
+     * with the re-read and the other list keeps its rows. A change of query or a
+     * retry resets the list, so a load-more is refused until the head is read again.
      */
 
-    it('refuses a group load-more after an announcement and keeps the first page', async () => {
+    it('reads a group load-more after an announcement and keeps the first page', async () => {
       const read = library(120, 120);
       mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
 
@@ -547,11 +547,11 @@ describe('routesPageReads', () => {
       await flushIdle();
 
       expect(result.current.data?.groups[0]?.groupId).toBe('g0');
-      expect(result.current.data?.groups).toHaveLength(50);
+      expect(result.current.data?.groups).toHaveLength(100);
       expect(result.current.data?.sections).toHaveLength(50);
     });
 
-    it('refuses a section load-more after an announcement and keeps the first page', async () => {
+    it('reads a section load-more after an announcement and keeps the first page', async () => {
       const read = library(120, 120);
       mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
 
@@ -565,7 +565,24 @@ describe('routesPageReads', () => {
       await flushIdle();
 
       expect(result.current.data?.sections[0]?.id).toBe('s0');
-      expect(result.current.data?.sections).toHaveLength(50);
+      expect(result.current.data?.sections).toHaveLength(100);
+      expect(result.current.data?.groups).toHaveLength(50);
+    });
+
+    it('refuses a group load-more after a change of query and keeps the first page', async () => {
+      const read = library(120, 120);
+      mockedGetEngine.mockReturnValue({ getRoutesScreenData: read } as never);
+      let groupSearch = '';
+
+      const { result, rerender } = await renderHook(() => useRoutesScreenData({ groupSearch }));
+      await flushIdle();
+
+      groupSearch = 'x';
+      await rerender({});
+      await act(() => result.current.loadMoreGroups());
+      await flushIdle();
+
+      expect(result.current.data?.groups[0]?.groupId).toBe('g0');
       expect(result.current.data?.groups).toHaveLength(50);
     });
 

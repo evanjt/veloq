@@ -18,7 +18,12 @@ export {
 } from './lib/sensorManager';
 export { needsPairingHere } from './lib/sensorHome';
 export { readSensorLinkReport } from './lib/sensorLinkTrace';
-export { displayedSensorSource, liveSamplesFor, metricsSuppliedBy } from './lib/sensorSource';
+export {
+  displayedSensorSource,
+  liveSamplesFor,
+  metricsSuppliedBy,
+  metricsSuppliedByAll,
+} from './lib/sensorSource';
 export type * from './types';
 export {
   canReconnect,

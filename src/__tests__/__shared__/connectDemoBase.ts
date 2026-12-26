@@ -195,25 +195,60 @@ function buildActivities(): DemoActivity[] {
 
 export const ACTIVITIES = buildActivities();
 
-/** The twelve weeks to the latest activity's, each family's moving hours, gaps kept. */
-function demoWeeklyHours() {
-  const monday = (iso: string) => {
-    const [y = 0, m = 1, d = 1] = iso.slice(0, 10).split('-').map(Number);
-    return Date.UTC(y, m - 1, d - ((new Date(Date.UTC(y, m - 1, d)).getUTCDay() + 6) % 7));
-  };
-  const byWeek = new Map<number, Map<string, number>>();
-  for (const a of ACTIVITIES) {
-    const week = monday(isoLocal(a.start));
-    const families = byWeek.get(week) ?? new Map<string, number>();
-    families.set(a.sport.family, (families.get(a.sport.family) ?? 0) + a.seconds / 3600);
-    byWeek.set(week, families);
-  }
-  const latest = Math.max(...byWeek.keys());
-  return Array.from({ length: 12 }, (_, n) => {
-    const week = latest - (11 - n) * 7 * 86_400_000;
+/** One empty-handed bar per day or week to the latest activity's day, each family's figures. */
+function demoVolume() {
+  const dayMs = 86_400_000;
+  const dayOf = (ms: number) => Math.floor(ms / dayMs) * dayMs;
+  const today = dayOf(Math.max(...ACTIVITIES.map((a) => a.start)));
+  const monday = (ms: number) => ms - ((new Date(ms).getUTCDay() + 6) % 7) * dayMs;
+  const figures = (items: typeof ACTIVITIES) => ({
+    count: items.length,
+    movingSeconds: items.reduce((sum, a) => sum + a.seconds, 0),
+    metres: items.reduce((sum, a) => sum + a.distance, 0),
+    climbMetres: 0,
+    load: items.reduce((sum, a) => sum + a.load, 0),
+    loadlessCount: 0,
+  });
+  const families = (items: typeof ACTIVITIES) =>
+    [...new Set(items.map((a) => a.sport.family))].map((family) => ({
+      family,
+      figures: figures(items.filter((a) => a.sport.family === family)),
+    }));
+  return [7, 30, 90, 180, 365].map((days) => {
+    const bucket = days <= 30 ? ('day' as const) : ('week' as const);
+    const step = bucket === 'day' ? dayMs : 7 * dayMs;
+    const first = bucket === 'day' ? today - days * dayMs : monday(today - days * dayMs);
+    const bars = [];
+    for (let start = first; start <= today; start += step) {
+      const inside = ACTIVITIES.filter((a) => a.start >= start && a.start < start + step);
+      bars.push({
+        startDay: new Date(start).toISOString().slice(0, 10),
+        partial: start + step > today + dayMs - 1,
+        cells: families(inside),
+        total: figures(inside),
+      });
+    }
+    const spanned = ACTIVITIES.filter((a) => a.start >= first && a.start < today + dayMs);
+    const whole = bars.filter((bar) => !bar.partial);
+    const mean = (pick: (t: ReturnType<typeof figures>) => number) =>
+      whole.reduce((sum, bar) => sum + pick(bar.total), 0) / whole.length;
     return {
-      weekStart: new Date(week).toISOString().slice(0, 10),
-      hours: [...(byWeek.get(week) ?? [])].map(([family, hours]) => ({ family, hours })),
+      days,
+      bucket,
+      bars,
+      bySport: families(spanned),
+      total: figures(spanned),
+      average: whole.length
+        ? {
+            bars: whole.length,
+            count: mean((t) => t.count),
+            movingSeconds: mean((t) => t.movingSeconds),
+            metres: mean((t) => t.metres),
+            climbMetres: 0,
+            load: mean((t) => t.load),
+          }
+        : null,
+      coverage: 'loaded' as const,
     };
   });
 }
@@ -361,6 +396,8 @@ export function card(a: DemoActivity): Result<'feed.page'>['cards'][number] {
     labels: labelsOf(a),
     imagerySharp: null,
     averageSpeed: null,
+    averagePaceMetricText: null,
+    averagePaceImperialText: null,
     maxSpeed: null,
     maxHr: null,
     maxPower: null,
@@ -933,7 +970,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
     currentStats: stats(from, to),
   });
   return {
-    hasNewBestEfforts: false,
+    newBestEffortsDays: null,
     blocks: [],
     ftpTrend: {
       ...SUMMARY.ftpTrend,
@@ -986,7 +1023,7 @@ function fitnessScreen(): Result<'fitness.screen'> {
       load: a.load,
     })),
     loadTrend: null,
-    weeklyHours: demoWeeklyHours(),
+    volume: demoVolume(),
     heatmap: LOADS.map((day) => {
       const inside = ACTIVITIES.filter((a) => isoLocal(a.start).startsWith(day.date));
       return {
@@ -1210,6 +1247,30 @@ const ZERO_PERIOD = { count: 0, duration: 0, distance: 0, climb: 0, load: 0, loa
 
 // ── Insights ──
 
+type DemoCandidate = Result<'insights.data'>['candidates'][number];
+
+function demoCandidate(
+  fields: Pick<
+    DemoCandidate,
+    'category' | 'key' | 'args' | 'sourceDate' | 'priority' | 'confidence'
+  > &
+    Partial<DemoCandidate>
+): DemoCandidate {
+  return {
+    sectionId: null,
+    routeId: null,
+    sportType: null,
+    repetitionCount: null,
+    signalDelta: null,
+    direction: null,
+    verdict: null,
+    rows: [],
+    history: [],
+    changes: [],
+    ...fields,
+  };
+}
+
 function insights(): Result<'insights.data'> {
   const efforts = (best: number) =>
     Array.from({ length: 6 }, (_, at) => ({
@@ -1286,12 +1347,7 @@ function insights(): Result<'insights.data'> {
     sportTypes: ['Ride', 'Run'],
     rankedSections: [{ sportType: 'Ride', sections: ranked }],
     trendSections: [{ sportType: 'Ride', sections: ranked }],
-    trendFasterCount: 2,
-    trendSlowerCount: 2,
     routeInsights: [],
-    routeRecordCount: 0,
-    routeFasterCount: 0,
-    routeSlowerCount: 0,
     efficiencyTrends: [],
     hasStrengthData: false,
     strengthSeries: null,
@@ -1310,9 +1366,54 @@ function insights(): Result<'insights.data'> {
     recentSectionChanges: [],
     stalePrOpportunities: [],
     servedRides: 0,
-    // The engine's section trend summary over `ranked`: faster rows first by
-    // gain, then slower by smallest loss, and the bars in relevance order.
+    // The engine's record, volume and eFTP cards over the rows above, then its
+    // section trend summary over `ranked`: faster rows first by gain, then
+    // slower by smallest loss, and the bars in relevance order.
     candidates: [
+      demoCandidate({
+        category: 'section_pr',
+        key: 'section_pr.record',
+        args: [{ name: 'best_time', number: 238, text: null }],
+        sourceDate: seconds(LIBRARY_END - 5 * DAY),
+        sectionId: 'section-0',
+        sportType: 'Ride',
+        priority: 1,
+        confidence: 1,
+        rows: [{ id: 'section-0', sportType: 'Ride' }],
+      }),
+      demoCandidate({
+        category: 'period_comparison',
+        key: 'period_comparison.week',
+        args: [
+          { name: 'ratio', number: 1.8, text: null },
+          { name: 'current', number: week.totalTss, text: null },
+          {
+            name: 'previous',
+            number: stats(LIBRARY_END - 13 * DAY, LIBRARY_END - 6 * DAY).totalTss,
+            text: null,
+          },
+          { name: 'metric', number: null, text: 'tss' },
+        ],
+        sourceDate: seconds(LIBRARY_END),
+        priority: 2,
+        confidence: 1,
+        direction: 'up',
+        verdict: 'moved',
+      }),
+      demoCandidate({
+        category: 'fitness_milestone',
+        key: 'fitness_milestone.eftp_up',
+        args: [
+          { name: 'change', number: 6, text: null },
+          { name: 'latest', number: 252, text: null },
+          { name: 'previous', number: 246, text: null },
+        ],
+        sourceDate: Math.floor(LIBRARY_END / 1000),
+        priority: 2,
+        confidence: 0.1,
+        direction: 'up',
+        verdict: 'improved',
+      }),
       {
         category: 'section_trend',
         key: 'section_trend.summary',
@@ -1521,6 +1622,12 @@ export function baseResults() {
       wellnessUnprotected: [],
       catchUp: null,
     },
-    'status.jobsList': { rows: [], dailyLimit: null, stagedHistory: null },
+    'status.jobsList': {
+      rows: [],
+      dailyLimit: null,
+      stagedHistory: null,
+      headline: { needsYou: 0, running: 0, waiting: 0 },
+      recent: [],
+    },
   } satisfies Partial<DemoResults>;
 }

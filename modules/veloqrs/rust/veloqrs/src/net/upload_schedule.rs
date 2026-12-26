@@ -105,6 +105,8 @@ pub fn start_or_wake() {
             schedule_loop(
                 || chrono::Utc::now().timestamp_millis(),
                 || {
+                    // A lift saved now is queued before the queue is read.
+                    crate::objects::strength_live::settle_due_lift();
                     with_reader(pooled::next_due_at)
                         .ok()
                         .and_then(Result::ok)

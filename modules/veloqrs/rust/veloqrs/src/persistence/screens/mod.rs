@@ -11,6 +11,7 @@ mod engine;
 mod history;
 mod import;
 mod insights;
+pub mod places;
 pub mod pooled;
 mod sections;
 mod status;
@@ -18,6 +19,8 @@ mod strength;
 mod trends;
 mod zones;
 
+#[cfg(test)]
+pub(crate) use account::account_screen_at;
 pub use account::account_screen_data;
 pub(crate) use bests::*;
 pub use history::*;

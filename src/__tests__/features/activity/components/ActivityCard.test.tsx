@@ -330,6 +330,25 @@ describe('ActivityCard', () => {
       expect(press.props.hitSlop).toBeTruthy();
     });
 
+    it('starts a run second row with its pace, ahead of load, heart rate and power', () => {
+      const { unmount } = renderCard(
+        activity({ averagePaceMetricText: '5:22', averagePaceImperialText: '8:38' })
+      );
+
+      expect(screen.getByTestId('activity-card-a1-pace').props.children).toBe('8:38 /mi');
+      const drawn = screen.getAllByTestId(/^activity-card-a1-(pace|load|heart-rate|power)$/);
+      expect(drawn.map((node) => node.props.testID)).toEqual([
+        'activity-card-a1-pace',
+        'activity-card-a1-load',
+        'activity-card-a1-heart-rate',
+        'activity-card-a1-power',
+      ]);
+      unmount();
+
+      renderCard(activity({ sportType: 'Ride' }));
+      expect(screen.queryByTestId('activity-card-a1-pace')).toBeNull();
+    });
+
     it('draws the zone strip one spacing step under the former height', () => {
       expect(ZONE_STRIP_HEIGHT).toBe(spacing.smPlus);
     });
@@ -375,6 +394,49 @@ describe('ActivityCard', () => {
       await render(<ActivityCard activity={{ ...ride, source: FfiSourceKind.Intervals }} />);
       expect(screen.queryByText(/intervals/i, { includeHiddenElements: true })).toBeNull();
       expect(spokenCard(/intervals/i)).toHaveLength(0);
+    });
+  });
+  describe('a recent record shines on the card', () => {
+    hiddenElementsIncluded();
+
+    const route = (isRecentPr: boolean) => ({
+      routeName: 'Lakeside',
+      isPr: true,
+      isRecentPr,
+      trend: 1,
+    });
+    const counts = (hasRecentPr: boolean) => ({
+      sections: 2,
+      prs: 1,
+      faster: 0,
+      slower: 0,
+      hasRecentPr,
+    });
+
+    it('shines the route badge for a recent record and speaks it as new', async () => {
+      await render(<ActivityCard activity={ride} routeHighlight={route(true)} />);
+      expect(screen.getByTestId('activity-card-a1-route-badge-shine-sweep')).toBeTruthy();
+      expect(screen.getByTestId('activity-card-a1-route-badge').props.accessibilityLabel).toBe(
+        'New record'
+      );
+    });
+
+    it('draws the plain badge for an older record', async () => {
+      await render(<ActivityCard activity={ride} routeHighlight={route(false)} />);
+      expect(screen.queryByTestId('activity-card-a1-route-badge-shine-sweep')).toBeNull();
+    });
+
+    it('shines the section pill when a record it counts is recent', async () => {
+      await render(<ActivityCard activity={ride} sectionCounts={counts(true)} />);
+      expect(screen.getByTestId('activity-card-a1-pr-pill-shine-sweep')).toBeTruthy();
+    });
+
+    it('leaves no sweep when the card is rerendered with an older record', async () => {
+      const view = await render(<ActivityCard activity={ride} routeHighlight={route(true)} />);
+      await view.rerender(
+        <ActivityCard activity={{ ...ride, id: 'a2' } as FeedCard} routeHighlight={route(false)} />
+      );
+      expect(screen.queryByTestId(/-route-badge-shine-sweep$/)).toBeNull();
     });
   });
 });

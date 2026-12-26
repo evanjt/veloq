@@ -686,46 +686,18 @@ describe('review screen effort and fields', () => {
     useRecordingStore.getState().reset();
   });
 
-  describe('save request: effort handed to the save by the review screen', () => {
+  describe('save request: no effort handed to the save by the review screen', () => {
     it('saves no effort for a GPS ride', async () => {
       stoppedRide();
       await render(inStack(<ReviewScreen />));
-      expect(savedEffort()).toBeNull();
+      expect(savedEffort()).toBeUndefined();
     });
 
-    it('hands the effort a manual entry carries to the save', async () => {
+    it('saves no effort for a manual entry, even one carrying an effort', async () => {
       manualEntry();
       reviewScreen.params = { manual: 'true', durationSeconds: '1800', rpe: '7' };
       await render(inStack(<ReviewScreen />));
-      expect(savedEffort()).toBe(7);
-    });
-
-    it.each([
-      ['absent', undefined],
-      ['empty', ''],
-      ['not a number', 'hard'],
-      ['below the scale', '0'],
-      ['above the scale', '11'],
-      ['fractional', '6.5'],
-    ])('saves no effort when the carried value is %s', async (_label, rpe) => {
-      manualEntry();
-      reviewScreen.params = {
-        manual: 'true',
-        durationSeconds: '1800',
-        ...(rpe === undefined ? {} : { rpe }),
-      };
-      await render(inStack(<ReviewScreen />));
-      expect(savedEffort()).toBeNull();
-    });
-
-    it('keeps the scale ends', async () => {
-      manualEntry();
-      reviewScreen.params = { manual: 'true', durationSeconds: '1800', rpe: '1' };
-      await render(inStack(<ReviewScreen />));
-      expect(savedEffort()).toBe(1);
-      reviewScreen.params = { ...reviewScreen.params, rpe: '10' };
-      await render(inStack(<ReviewScreen />));
-      expect(savedEffort()).toBe(10);
+      expect(savedEffort()).toBeUndefined();
     });
   });
 

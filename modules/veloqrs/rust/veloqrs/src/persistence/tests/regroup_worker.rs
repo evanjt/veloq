@@ -245,3 +245,117 @@ fn a_regroup_in_flight_on_one_library_does_not_hold_another_back() {
         "one library holds one regroup at a time"
     );
 }
+
+use super::super::route_changes::RouteChange;
+use std::collections::HashMap;
+
+fn route_change(route_id: &str, kind: &'static str, routes: &[&str]) -> RouteChange {
+    RouteChange {
+        route_id: route_id.to_string(),
+        kind,
+        activities_in: vec![format!("{route_id}-in")],
+        activities_out: Vec::new(),
+        routes: routes.iter().map(|id| (*id).to_string()).collect(),
+        count: (3, 4),
+        reference: (Some("a".to_string()), Some("a".to_string())),
+    }
+}
+
+/// Writes `changes` under `key` as a committed pass of that run does.
+fn commit_pass(conn: &Connection, key: &RunKey, changes: &[RouteChange]) {
+    let names = HashMap::new();
+    let actor = crate::persistence::sections::changes::Actor::Detector;
+    super::super::job_runs::hold_run_key(conn, key).unwrap();
+    super::super::route_changes::write_changes_on(conn, changes, &names, actor).unwrap();
+    super::super::job_runs::release_run_key(conn).unwrap();
+}
+
+fn only_run(conn: &Connection) -> super::super::job_runs::JobRunEntry {
+    let mut history =
+        super::super::job_runs::job_run_history_of(conn, BackgroundJob::RouteGrouping, 5).unwrap();
+    assert_eq!(history.len(), 1, "one regroup run, one history row");
+    history.remove(0)
+}
+
+/// Scenario: a regroup merges one route into another and forms a third.
+/// Expected behaviour: the run reads the merge as retired and the new route as
+/// added, not zero for both.
+#[test]
+fn a_regroup_run_counts_the_routes_it_formed_changed_and_retired() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let run = GroupRun {
+        key: RunKey::mint(),
+        started_at: 1,
+    };
+    commit_pass(
+        &engine.db,
+        &run.key,
+        &[
+            route_change("r_1", "merged", &["r_2"]),
+            route_change("r_2", "absorbed", &["r_1"]),
+            route_change("r_3", "formed", &[]),
+        ],
+    );
+    record_regroup_run(&engine.db, &run, GroupSave::Committed, 12);
+
+    let entry = only_run(&engine.db);
+    assert_eq!(
+        (entry.added, entry.changed, entry.retired, entry.handled),
+        (1, 1, 1, 12)
+    );
+}
+
+/// Scenario: pass one commits a join and pass two is superseded.
+/// Expected behaviour: the run still counts the route pass one changed.
+#[test]
+fn a_superseded_second_pass_leaves_the_first_passes_routes_counted() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    let run = GroupRun {
+        key: RunKey::mint(),
+        started_at: 1,
+    };
+    commit_pass(
+        &engine.db,
+        &run.key,
+        &[route_change("r_1", "joined", &["r_2"])],
+    );
+    record_regroup_run(&engine.db, &run, GroupSave::Superseded, 0);
+
+    let entry = only_run(&engine.db);
+    assert_eq!((entry.added, entry.changed, entry.retired), (0, 1, 0));
+}
+
+/// Scenario: three routes are held and one more activity rides one of them.
+/// Expected behaviour: the run reads one arrival and one changed route, and
+/// no route added.
+#[test]
+fn a_regroup_run_with_one_new_activity_on_a_route_reads_arrived_one_changed_one() {
+    let _serial = serial_global_state();
+    let dir = init_global_engine("regroup.db");
+    let path = dir.path().join("regroup.db");
+    with_persistent_engine(|engine| {
+        for (id, base) in [
+            ("a1", 40.0),
+            ("a2", 40.0),
+            ("b1", 44.0),
+            ("b2", 44.0),
+            ("c1", 48.0),
+            ("c2", 48.0),
+        ] {
+            store(engine, id, base);
+        }
+        engine.get_groups();
+    })
+    .expect("engine");
+    with_persistent_engine(|engine| store(engine, "a3", 40.0)).expect("engine");
+    assert!(schedule());
+    assert!(wait_for_every_regroup(WAIT));
+
+    let conn = Connection::open(&path).unwrap();
+    let entry = only_run(&conn);
+    assert_eq!((entry.added, entry.changed, entry.retired), (0, 1, 0));
+    let items = super::super::job_runs::job_run_items(&conn, entry.id.into())
+        .unwrap()
+        .expect("the run names its items");
+    assert_eq!(items.arrived, 1);
+}

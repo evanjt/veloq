@@ -88,6 +88,14 @@ function ensurePanicLog(dbPath: string): void {
  */
 let libraryOpenings = 0;
 
+/** The device secret's hand-over for the latest opening, not awaited by the open itself. */
+let deviceSecret: Promise<boolean> = Promise.resolve(true);
+
+/** Settles once the engine holds this opening's device secret. Await it before a link needs one. */
+export function deviceSecretSettled(): Promise<boolean> {
+  return deviceSecret;
+}
+
 export function libraryOpenCount(): number {
   return libraryOpenings;
 }
@@ -129,7 +137,7 @@ export async function openLibraryAsync(
   if (!opened) return false;
   libraryOpenings += 1;
   markLibraryFiles(dbPath);
-  await provideDeviceSecret();
+  deviceSecret = provideDeviceSecret().catch(() => false);
   return true;
 }
 

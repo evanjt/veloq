@@ -212,7 +212,8 @@ describe('command-line binaries in the release', () => {
 
 describe('a registry publish for a release tag', () => {
   type Job = { needs?: string | string[]; steps?: Step[] };
-  const needsOf = (job: Job) => (Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : []);
+  const needsOf = (job: Job) =>
+    Array.isArray(job.needs) ? job.needs : job.needs ? [job.needs] : [];
   const reach = (jobs: Record<string, Job>, from: string): Set<string> => {
     const seen = new Set<string>();
     const walk = (name: string) => {
@@ -233,7 +234,9 @@ describe('a registry publish for a release tag', () => {
     const upstream = reach(jobs, 'publish');
 
     it('checks the tag against app.json before anything is staged', () => {
-      const checking = [...upstream].filter((job) => runsOf(jobs[job]).includes('check-release-tag'));
+      const checking = [...upstream].filter((job) =>
+        runsOf(jobs[job]).includes('check-release-tag')
+      );
       expect(checking.length).toBeGreaterThan(0);
       // Every job that builds or stages is downstream of the one that checks.
       for (const job of upstream) {
@@ -243,9 +246,9 @@ describe('a registry publish for a release tag', () => {
     });
 
     it("waits for the tag's Release run before it publishes", () => {
-      expect(
-        [...upstream].some((job) => runsOf(jobs[job]).includes('wait-release-run'))
-      ).toBe(true);
+      expect([...upstream].some((job) => runsOf(jobs[job]).includes('wait-release-run'))).toBe(
+        true
+      );
     });
   });
 

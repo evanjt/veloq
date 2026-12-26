@@ -9,6 +9,11 @@ import {
   FfiJobCommandOutcome,
   FfiJobControl,
   FfiJobGroup,
+  FfiJobPlace,
+  FfiJobSource,
+  FfiRunUnit,
+  FfiRunRole,
+  FfiRunThing,
   FfiJobState,
   FfiFailedKind,
   FfiJobWait,
@@ -27,6 +32,8 @@ import { JobRunDetail } from '@/features/settings/components/JobRunDetail';
 import {
   BackgroundJobsActivityBar,
   JOB_PRESENTATION,
+  waitLine,
+  runLine,
   jobIcon,
   jobPurposeKey,
 } from '@/features/settings/components/BackgroundJobsActivityBar';
@@ -43,6 +50,11 @@ import { useAuthStore } from '@/shared/app/AuthStore';
 import { useDebugStore } from '@/features/settings/stores/DebugStore';
 import { useNoticeAnchor } from '@/shared/app/noticeAnchor';
 import { TabHeaderActions } from '@/shared/ui/TabHeaderActions';
+
+const mockPerformBackup = jest.fn(async (_force?: boolean) => ({}));
+jest.mock('@/features/settings/lib/autobackup', () => ({
+  performBackup: (force?: boolean) => mockPerformBackup(force),
+}));
 
 let mockFocused = true;
 const mockStackScreen = jest.fn();
@@ -178,11 +190,20 @@ function testIDsInOrder(node: unknown): string[] {
   return [...(props?.testID ? [props.testID] : []), ...(children ?? []).flatMap(testIDsInOrder)];
 }
 
+function placeOfState(state: FfiJobState): FfiJobPlace {
+  if (state === FfiJobState.Failed) return FfiJobPlace.NeedsYou;
+  if (state === FfiJobState.Running) return FfiJobPlace.Running;
+  if (state === FfiJobState.Waiting) return FfiJobPlace.Waiting;
+  return FfiJobPlace.Resting;
+}
+
 function jobRow(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
     job: token,
+    units: { handled: FfiRunUnit.Activities, changed: FfiRunUnit.Activities },
     group: FfiJobGroup.SyncAndDownloads,
     state: FfiJobState.Idle,
+    place: placeOfState(over.state ?? FfiJobState.Idle),
     done: 0,
     total: 0,
     owed: 0,
@@ -190,6 +211,7 @@ function jobRow(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
     controls: [],
     notStoppable: false,
     failedActivities: 0,
+    failedDestinations: [],
     ...over,
   };
 }
@@ -201,7 +223,24 @@ function mockRows(rows: FfiJobRow[]) {
 }
 
 function listData(rows: FfiJobRow[], dailyLimit?: FfiJobsListData['dailyLimit']): FfiJobsListData {
-  return dailyLimit === undefined ? { rows } : { rows, dailyLimit };
+  const count = (place: FfiJobPlace) => rows.filter((row) => row.place === place).length;
+  const base = {
+    rows,
+    headline: {
+      needsYou: count(FfiJobPlace.NeedsYou),
+      running: count(FfiJobPlace.Running),
+      waiting: count(FfiJobPlace.Waiting),
+    },
+    recent: [],
+  };
+  return dailyLimit === undefined ? base : { ...base, dailyLimit };
+}
+
+const NO_HEADLINE = { needsYou: 0, running: 0, waiting: 0 };
+
+/** Opens All jobs, where the jobs that rest are drawn. */
+async function openAllJobs(tree: Awaited<ReturnType<typeof render>>) {
+  await fireEvent.press(tree.getByTestId('background-jobs-all'));
 }
 
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
@@ -247,7 +286,7 @@ function engine() {
   return {
     getRoutesStatusData: () => routesStatus({}),
     getJobsListData: () => {
-      return { rows: [], history };
+      return { rows: [], headline: NO_HEADLINE, recent: [], history };
     },
     subscribe: (event: string, callback: () => void) => {
       const forEvent = listeners.get(event) ?? new Set<() => void>();
@@ -298,6 +337,50 @@ describe('BackgroundJobsActivityBar', () => {
         useAuthStore.setState({ isAuthenticated: false, isDemoMode: false });
       });
 
+      it('opens with the headline and keeps All jobs folded while every job rests', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('detection', { state: FfiJobState.Done }),
+            jobRow('backup', { state: FfiJobState.Idle }),
+          ])
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-jobs-headline-title')).toHaveTextContent(
+          'Nothing needs you'
+        );
+        expect(tree.getByTestId('background-jobs-all')).toBeTruthy();
+        expect(tree.queryByTestId('background-job-detection')).toBeNull();
+
+        await fireEvent.press(tree.getByTestId('background-jobs-all'));
+        expect(tree.getByTestId('background-job-detection-last')).toHaveTextContent(
+          'Not needed yet'
+        );
+      });
+
+      it('says what needs the athlete, runs and waits, and draws each job once', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('partRepair', { state: FfiJobState.Failed }),
+            jobRow('streamBackfill', { state: FfiJobState.Running, done: 1, total: 4 }),
+            jobRow('elevationBackfill', { state: FfiJobState.Waiting, owed: 3 }),
+            jobRow('backup'),
+          ])
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-jobs-headline-title')).toHaveTextContent(
+          '1 job needs you'
+        );
+        expect(tree.getByTestId('background-jobs-headline-subtitle')).toHaveTextContent(
+          '1 running, 1 waiting'
+        );
+        expect(tree.getAllByTestId('background-job-partRepair')).toHaveLength(1);
+        expect(tree.getByTestId('background-jobs-block-needs-you')).toBeTruthy();
+        expect(tree.getByTestId('background-jobs-block-running')).toBeTruthy();
+        expect(tree.getByTestId('background-jobs-block-waiting')).toBeTruthy();
+      });
+
       it('lists a finished job whose work is done, and opens its page from the row', async () => {
         mockUseJobsList.mockReturnValue(
           listData([
@@ -306,6 +389,7 @@ describe('BackgroundJobsActivityBar', () => {
           ])
         );
         const tree = await render(<BackgroundJobsActivityBar />);
+        await openAllJobs(tree);
 
         const row = tree.getByTestId('background-job-detection');
         expect(row.props.accessibilityRole).toBe('button');
@@ -373,7 +457,11 @@ describe('BackgroundJobsActivityBar', () => {
                 waitsOn: new FfiJobWait.DailyShare(),
                 untilMs: Date.now() + 3_600_000,
               }),
-              jobRow('garminPull', { state: FfiJobState.Held, waitsOn: new FfiJobWait.Athlete() }),
+              jobRow('garminPull', {
+                state: FfiJobState.Held,
+                place: FfiJobPlace.NeedsYou,
+                waitsOn: new FfiJobWait.Athlete(),
+              }),
             ],
             { used: 100, perDay: 100, resetsAtMs: Date.now() + 3_600_000 }
           )
@@ -383,6 +471,82 @@ describe('BackgroundJobsActivityBar', () => {
         expect(tree.getByTestId('background-job-streamBackfill-wait')).toBeTruthy();
         expect(tree.queryByTestId('background-job-streamBackfill-dot')).toBeNull();
         expect(tree.getByTestId('background-job-garminPull-dot')).toBeTruthy();
+      });
+
+      it('says who stopped the last run, only for a run the athlete stopped', async () => {
+        const stoppedAt = Date.now() - 60_000;
+        const stopped = (end: FfiRunEnd) =>
+          jobRow('detection', {
+            state: FfiJobState.Idle,
+            lastRun: {
+              job: 'detection',
+              finishedAt: stoppedAt,
+              outcome: 'stopped',
+              handled: 0,
+              added: 0,
+              changed: 0,
+              retired: 0,
+              failed: 0,
+              endedBecause: end,
+            },
+          });
+        mockUseJobsList.mockReturnValue(listData([stopped(new FfiRunEnd.Stopped())]));
+        const tree = await render(<BackgroundJobsActivityBar />);
+        await openAllJobs(tree);
+        expect(tree.getByTestId('background-job-detection-stopped')).toHaveTextContent(
+          `Stopped by you, ${formatClockOrDate(stoppedAt)}`
+        );
+
+        mockUseJobsList.mockReturnValue(listData([stopped(new FfiRunEnd.AppClosed())]));
+        const closed = await render(<BackgroundJobsActivityBar />);
+        await openAllJobs(closed);
+        expect(closed.queryByTestId('background-job-detection-stopped')).toBeNull();
+      });
+
+      it('says what is left for a job that counts activities, and not for one that counts sections', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('streamBackfill', { state: FfiJobState.Waiting, owed: 12 }),
+            jobRow('recordingUpload', { state: FfiJobState.Waiting, owed: 1 }),
+            jobRow('cutover', { state: FfiJobState.Waiting, owed: 3 }),
+          ])
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-job-streamBackfill-owed')).toHaveTextContent(
+          '12 activities left'
+        );
+        expect(tree.getByTestId('background-job-recordingUpload-owed')).toHaveTextContent(
+          '1 recording left'
+        );
+        expect(tree.queryByTestId('background-job-cutover-owed')).toBeNull();
+      });
+
+      it('draws a standing error count in any state', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([jobRow('streamBackfill', { state: FfiJobState.Done, failedActivities: 2 })])
+        );
+        const tree = await render(<BackgroundJobsActivityBar />);
+        await openAllJobs(tree);
+
+        expect(tree.getByTestId('background-job-streamBackfill-errors')).toHaveTextContent(
+          '2 with errors'
+        );
+      });
+
+      it('says the jobs could not be read, not that everything is up to date', async () => {
+        mockUseJobsList.mockReturnValue({
+          rows: [],
+          headline: NO_HEADLINE,
+          recent: [],
+          unreadable: true,
+        });
+        const tree = await render(<BackgroundJobsActivityBar />);
+
+        expect(tree.getByTestId('background-jobs-unreadable')).toHaveTextContent(
+          "Couldn't read the jobs"
+        );
+        expect(tree.queryByTestId('background-jobs-empty')).toBeNull();
       });
 
       it('names the job a row waits for by its title', async () => {
@@ -435,13 +599,14 @@ describe('BackgroundJobsActivityBar', () => {
           ])
         );
         const tree = await render(<BackgroundJobsActivityBar />);
+        await openAllJobs(tree);
 
         const order = testIDsInOrder(tree.toJSON()).filter((id) =>
           /^(background-jobs-group-\w+|background-job-\w+)$/.test(id)
         );
         expect(order).toEqual([
-          'background-jobs-group-syncAndDownloads',
           'background-job-elevationBackfill',
+          'background-jobs-group-syncAndDownloads',
           'background-job-sync',
           'background-jobs-group-sectionsAndRoutes',
           'background-job-detection',
@@ -458,7 +623,11 @@ describe('BackgroundJobsActivityBar', () => {
         mockUseJobsList.mockReturnValue(
           listData([
             jobRow('partRepair', { state: FfiJobState.Failed }),
-            jobRow('garminPull', { state: FfiJobState.Held, waitsOn: new FfiJobWait.Athlete() }),
+            jobRow('garminPull', {
+              state: FfiJobState.Held,
+              place: FfiJobPlace.NeedsYou,
+              waitsOn: new FfiJobWait.Athlete(),
+            }),
           ])
         );
         const tree = await render(<BackgroundJobsActivityBar />);
@@ -487,10 +656,42 @@ describe('BackgroundJobsActivityBar', () => {
         expect(tree.queryByTestId('background-job-backup-errors')).toBeNull();
       });
 
+      it('names the destination a failed backup could not reach, and the copies a waiting one owes', async () => {
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('backup', {
+              state: FfiJobState.Failed,
+              failedDestinations: ['webdav', 'icloud'],
+            }),
+          ])
+        );
+        const failed = await render(<BackgroundJobsActivityBar />);
+        expect(failed.getByTestId('background-job-backup-destinations')).toHaveTextContent(
+          'Not sent to WebDAV / Nextcloud, iCloud Drive'
+        );
+        await failed.unmount();
+
+        mockUseJobsList.mockReturnValue(
+          listData([
+            jobRow('backup', {
+              state: FfiJobState.Waiting,
+              owed: 1,
+              waitsOn: new FfiJobWait.NextTrigger(),
+            }),
+          ])
+        );
+        const waiting = await render(<BackgroundJobsActivityBar />);
+        expect(waiting.getByTestId('background-job-backup-owed')).toHaveTextContent(
+          '1 copy still to send'
+        );
+        expect(waiting.queryByTestId('background-job-backup-destinations')).toBeNull();
+      });
+
       it('draws the offline row above the jobs', async () => {
         mockUseNetwork.mockReturnValue({ isOnline: false, offlineIndicator: 'badge' });
         mockUseJobsList.mockReturnValue(listData([jobRow('detection')]));
         const tree = await render(<BackgroundJobsActivityBar />);
+        await openAllJobs(tree);
 
         expect(tree.getByTestId('background-jobs-offline')).toHaveTextContent(/^Offline/);
         expect(tree.getByTestId('background-job-detection')).toBeTruthy();
@@ -592,6 +793,43 @@ describe('BackgroundJobsActivityBar', () => {
  * notice branches out of it, and takes the box back as it goes, so a screen with
  * no mark falls back to the header row.
  */
+describe('waitLine', () => {
+  const waits: Record<string, FfiJobWait> = {
+    network: new FfiJobWait.Network(),
+    dailyShare: new FfiJobWait.DailyShare(),
+    upstream: new FfiJobWait.Upstream(),
+    sharedPool: new FfiJobWait.SharedPool(),
+    anotherJob: new FfiJobWait.AnotherJob({ job: 'detection' }),
+    athlete: new FfiJobWait.Athlete(),
+    nextLaunch: new FfiJobWait.NextLaunch(),
+    nextTrigger: new FfiJobWait.NextTrigger(),
+  };
+
+  it.each(Object.keys(waits))('says what a job waits on for %s', (name) => {
+    const t = ((key: string) => key) as never;
+    const line = waitLine(
+      t,
+      jobRow('detection', { state: FfiJobState.Waiting, waitsOn: waits[name] }),
+      undefined
+    );
+    expect(line).not.toBeNull();
+  });
+
+  it('names a run the next launch repeats', () => {
+    const t = ((key: string) => key) as never;
+    expect(
+      waitLine(t, jobRow('cutover', { waitsOn: new FfiJobWait.NextLaunch() }), undefined)
+    ).toBe('backgroundJobs.row.waitNextLaunch');
+  });
+
+  it('names a copy a backup destination is still owed', () => {
+    const t = ((key: string) => key) as never;
+    expect(
+      waitLine(t, jobRow('backup', { waitsOn: new FfiJobWait.NextTrigger() }), undefined)
+    ).toBe('backgroundJobs.row.waitNextTrigger');
+  });
+});
+
 describe('BackgroundJobsHeaderItem as the notice anchor', () => {
   beforeAll(() => {
     useVariant('veloqrs', 2);
@@ -673,7 +911,7 @@ describe('BackgroundJobsHeaderItem for a wait the athlete cannot act on', () => 
 
     expect(tree.getByTestId('background-jobs-header-item')).toHaveProp(
       'accessibilityLabel',
-      'All background jobs done'
+      'Nothing running, 1 waiting'
     );
     expect(tree.queryByTestId('background-jobs-header-waiting')).toBeNull();
   });
@@ -776,8 +1014,10 @@ function detail(over: Partial<FfiJobDetail> = {}): FfiJobDetail {
   return {
     row: {
       job: 'elevationBackfill',
+      units: { handled: FfiRunUnit.Activities },
       group: FfiJobGroup.SyncAndDownloads,
       state: FfiJobState.Idle,
+      place: FfiJobPlace.Resting,
       done: 0,
       total: 0,
       owed: 0,
@@ -785,6 +1025,7 @@ function detail(over: Partial<FfiJobDetail> = {}): FfiJobDetail {
       controls: [],
       notStoppable: false,
       failedActivities: 0,
+      failedDestinations: [],
     },
     progress: { done: 0, total: 0 },
     limits: {},
@@ -792,6 +1033,9 @@ function detail(over: Partial<FfiJobDetail> = {}): FfiJobDetail {
     failures: [],
     rebuilds: [],
     routeMatchingOff: false,
+    backupDestinations: [],
+    source: FfiJobSource.ThisDevice,
+    bringsWeather: false,
     ...over,
   };
 }
@@ -800,8 +1044,10 @@ function runningDownload(): FfiJobDetail {
   return detail({
     row: {
       job: 'elevationBackfill',
+      units: { handled: FfiRunUnit.Activities },
       group: FfiJobGroup.SyncAndDownloads,
       state: FfiJobState.Running,
+      place: FfiJobPlace.Running,
       done: 210,
       total: 500,
       owed: 290,
@@ -809,6 +1055,7 @@ function runningDownload(): FfiJobDetail {
       controls: [],
       notStoppable: false,
       failedActivities: 0,
+      failedDestinations: [],
     },
     progress: {
       done: 210,
@@ -885,6 +1132,40 @@ describe('BackgroundJobPage', () => {
     expect(tree.queryByTestId('background-job-runs')).toBeNull();
   });
 
+  it('names the service a sync gets its data from and says the weather comes with it', async () => {
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'sync' },
+        source: FfiJobSource.IntervalsIcu,
+        bringsWeather: true,
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="sync" />);
+
+    expect(tree.getByTestId('background-job-source')).toHaveTextContent(
+      'Gets its data from intervals.icu'
+    );
+    expect(tree.getByTestId('background-job-weather')).toHaveTextContent(
+      'Includes the weather intervals.icu holds for each activity. Veloq asks no weather service and sends no position to get it.'
+    );
+  });
+
+  it('says a job that asks no service works on this phone, with no weather line', async () => {
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'temperatureBackfill' },
+        source: FfiJobSource.ThisDevice,
+        bringsWeather: false,
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="temperatureBackfill" />);
+
+    expect(tree.getByTestId('background-job-source')).toHaveTextContent(
+      'Works on this phone. It asks nothing of any service.'
+    );
+    expect(tree.queryByTestId('background-job-weather')).toBeNull();
+  });
+
   it('says what the stored data update does, under the token the engine names it by', async () => {
     getJobDetailData.mockReturnValue(detail({ row: { ...detail().row, job: 'rederive' } }));
     const tree = await render(<BackgroundJobPage job="rederive" />);
@@ -892,6 +1173,35 @@ describe('BackgroundJobPage', () => {
     expect(tree.getByTestId('background-job-purpose')).toHaveTextContent(
       "Rebuilds each activity's stored data from its original file after an update. It uses no connection."
     );
+  });
+
+  it('lists each backup destination as sent or owed, and Send again retries the copies owed', async () => {
+    getJobDetailData.mockReturnValue(
+      detail({
+        row: { ...detail().row, job: 'backup', state: FfiJobState.Waiting, owed: 1 },
+        backupDestinations: [
+          { id: 'icloud', sentAtMs: 1_790_000_000_000, owed: false },
+          { id: 'webdav', owed: true, owedSinceMs: 1_789_000_000_000 },
+        ],
+      })
+    );
+    const tree = await render(<BackgroundJobPage job="backup" />);
+
+    expect(tree.getByTestId('background-job-destination-icloud')).toHaveTextContent(/iCloud Drive/);
+    expect(tree.getByTestId('background-job-destination-icloud')).toHaveTextContent(/Sent/);
+    expect(tree.queryByTestId('background-job-destination-icloud-send-again')).toBeNull();
+    expect(tree.getByTestId('background-job-destination-webdav')).toHaveTextContent(/Owed since/);
+    await fireEvent.press(tree.getByTestId('background-job-destination-webdav-send-again'));
+    expect(mockPerformBackup).toHaveBeenCalledWith(true);
+
+    await fireEvent.press(tree.getByTestId('background-job-backup-settings'));
+    expect(mockNavigateTo).toHaveBeenCalled();
+  });
+
+  it('lists no destinations on any other job', async () => {
+    getJobDetailData.mockReturnValue(detail());
+    const tree = await render(<BackgroundJobPage job="elevationBackfill" />);
+    expect(tree.queryByTestId('background-job-destinations')).toBeNull();
   });
 
   it('draws the generic page for a token the app does not know', async () => {
@@ -1133,8 +1443,15 @@ describe('BackgroundJobPage', () => {
           endedBecause: new FfiRunEnd.DayShareSpent(),
           left: 40,
         },
+        units: {
+          handled: FfiRunUnit.Activities,
+          changed: FfiRunUnit.Activities,
+          failed: FfiRunUnit.Activities,
+        },
         durationMs: 90_000,
         failures: [{ reason: FfiJobFailureReason.Offline, activities: 2 }],
+        itemsRecorded: false,
+        groups: [],
       });
       const tree = await render(<JobRunDetail job="streamBackfill" id="7" />);
 
@@ -1148,6 +1465,58 @@ describe('BackgroundJobPage', () => {
       expect(tree.getByTestId('job-run-changed')).toHaveTextContent(/18/);
       expect(tree.getByTestId('job-run-failed')).toHaveTextContent(/2/);
       expect(tree.getByTestId('background-job-error-offline')).toHaveTextContent(/2/);
+    });
+
+    it('opens a section the run changed at that change in its history', async () => {
+      getJobRunData.mockReturnValue({
+        run: {
+          id: 9,
+          job: 'detection',
+          startedAt: 1_700_000_000_000,
+          finishedAt: 1_700_000_041_000,
+          outcome: 'complete' as never,
+          handled: 3,
+          added: 0,
+          changed: 1,
+          retired: 0,
+          failed: 0,
+          endedBecause: new FfiRunEnd.Finished(),
+          left: 0,
+        },
+        units: { handled: FfiRunUnit.Activities, changed: FfiRunUnit.Sections },
+        durationMs: 41_000,
+        failures: [],
+        itemsRecorded: true,
+        groups: [
+          {
+            role: FfiRunRole.Changed,
+            thing: FfiRunThing.Section,
+            total: 1,
+            rows: [
+              {
+                id: 'river-path',
+                opens: 'river-path',
+                name: 'River Path',
+                detail: '',
+                sectionChange: {
+                  eventId: 12,
+                  sectionId: 'river-path',
+                  sectionName: 'River Path',
+                  sectionType: 'auto',
+                  at: '2026-12-01 14:02:00',
+                  kind: 'recut',
+                  relation: 'run',
+                  available: true,
+                },
+              },
+            ],
+          },
+        ],
+      });
+      const tree = await render(<JobRunDetail job="detection" id="9" />);
+
+      await fireEvent.press(tree.getByTestId('job-run-row-changed-section-0'));
+      expect(mockNavigateTo).toHaveBeenCalledWith('/section/history/river-path?event=12');
     });
 
     it('says the run is gone when the history no longer holds it', async () => {
@@ -1467,6 +1836,30 @@ describe('BackgroundJobPage', () => {
       expect(mockNavigateTo).toHaveBeenCalledWith('/activity/i-1');
     });
 
+    it('says a kept-file failure can be imported again and opens Import', async () => {
+      failureActivities.mockReturnValue([
+        {
+          activityId: 'k-1',
+          name: 'Morning run',
+          startDateLocal: '2026-03-12T07:00:00',
+          sport: 'Run',
+          kind: FfiFailedKind.Activity,
+        },
+      ]);
+      getJobDetailData.mockReturnValue(detail());
+      const tree = await render(
+        <JobErrorActivities job="restoreFromFiles" reason="unreadableFile" />
+      );
+
+      expect(tree.getByTestId('job-error-activity-k-1')).toHaveTextContent(/Morning run/);
+      expect(tree.getByTestId('job-error-activity-k-1')).toHaveTextContent(
+        /Import the file again to bring it back\./
+      );
+      await fireEvent.press(tree.getByTestId('job-error-activity-k-1'));
+      expect(mockNavigateTo).toHaveBeenCalledWith('/import-collection');
+      expect(mockNavigateTo).not.toHaveBeenCalledWith('/activity/k-1');
+    });
+
     it('draws a file or a Garmin ride as a row that opens nothing', async () => {
       failureActivities.mockReturnValue([
         {
@@ -1489,13 +1882,11 @@ describe('BackgroundJobPage', () => {
         <JobErrorActivities job="collectionImport" reason="unreadableFile" />
       );
 
-      expect(tree.getByTestId('job-error-activity-rides/b.fit')).toHaveTextContent('b.fit');
+      expect(tree.getByTestId('job-error-activity-rides/b.fit')).toHaveTextContent(/b\.fit/);
       await fireEvent.press(tree.getByTestId('job-error-activity-rides/b.fit'));
+      expect(tree.getByTestId('job-error-activity-4411')).toHaveTextContent(/Garmin activity 4411/);
       expect(tree.getByTestId('job-error-activity-4411')).toHaveTextContent(
-        'Garmin activity 4411'
-      );
-      expect(tree.getByTestId('job-error-activity-4411')).toHaveTextContent(
-        'Never stored on this device'
+        /Never stored on this device/
       );
       await fireEvent.press(tree.getByTestId('job-error-activity-4411'));
       expect(mockNavigateTo).not.toHaveBeenCalled();
@@ -1597,5 +1988,59 @@ describe('engine job presentation', () => {
         purpose: 'string',
       });
     }
+  });
+});
+
+describe('runLine', () => {
+  const run = {
+    finishedAt: Date.now(),
+    outcome: 'complete',
+    handled: 0,
+    added: 0,
+    changed: 0,
+    retired: 0,
+    failed: 0,
+  };
+  const t = ((key: string, opts?: Record<string, unknown>) =>
+    opts === undefined ? key : `${key}(${opts.count ?? opts.amount})`) as never;
+
+  it('reads a heatmap run in tiles and a detection run in activities and sections', () => {
+    const heatmap = runLine(
+      t,
+      { handled: FfiRunUnit.Tiles, changed: FfiRunUnit.Tiles },
+      { ...run, handled: 40, changed: 40 }
+    );
+    expect(heatmap).toContain('backgroundJobs.unit.tiles(40)');
+    expect(heatmap).not.toContain('activities');
+
+    const detection = runLine(
+      t,
+      { handled: FfiRunUnit.Activities, changed: FfiRunUnit.Sections },
+      { ...run, handled: 1, changed: 2 }
+    );
+    expect(detection).toContain('backgroundJobs.unit.activities(1)');
+    expect(detection).toContain('backgroundJobs.unit.sections(2)');
+  });
+
+  it('reads the pool a detection run measured against as what it compared with', () => {
+    const units = { handled: FfiRunUnit.Activities, changed: FfiRunUnit.Sections };
+    expect(runLine(t, units, { ...run, handled: 1240 }, 'detection')).toContain(
+      'backgroundJobs.lastRunCompared(backgroundJobs.unit.activities(1240))'
+    );
+    expect(runLine(t, units, { ...run, handled: 3 }, 'routeGrouping')).not.toContain(
+      'lastRunCompared'
+    );
+  });
+
+  it('does not draw a count the job does not measure, nor say no change for it', () => {
+    const check = runLine(t, {}, { ...run, handled: 1 });
+    expect(check).not.toContain('backgroundJobs.unit');
+    expect(check).not.toContain('lastRunNoChange');
+  });
+
+  it('says no change only when a measured change is zero', () => {
+    expect(runLine(t, { changed: FfiRunUnit.Parts }, run)).toContain(
+      'backgroundJobs.lastRunNoChange'
+    );
   });
 });

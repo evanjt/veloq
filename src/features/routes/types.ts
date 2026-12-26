@@ -195,6 +195,11 @@ export interface Section {
    */
   latestIsRecord?: boolean | undefined;
   /**
+   * `latestIsRecord`, and that latest outing started no more than the recent
+   * record window before now, as the routes screen read says.
+   */
+  latestIsRecentRecord?: boolean | undefined;
+  /**
    * What the section's wellness card can say, when the list asked for it:
    * `found` for a link that clears the correction, `enough` for attempts
    * enough to tell there is none.
@@ -250,6 +255,8 @@ export interface PerformanceDataPoint {
   bestTime?: number | undefined;
   bestSpeed?: number | undefined;
   isBest?: boolean | undefined;
+  /** `isBest`, and the best's outing started no more than the recent record window before now. */
+  isRecentBest?: boolean | undefined;
   /** The lap's stored mean watts; absent when the lap has no power stream. */
   avgPower?: number | undefined;
   /** The side of its direction's focus range the engine found the point past, absent when inside. */

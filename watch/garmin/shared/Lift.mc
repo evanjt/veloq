@@ -458,6 +458,13 @@ class Lift {
             "d" => done, "w" => weights, "b" => began, "n" => before };
     }
 
+    // Takes up the lift a closed field kept, letting go of one with nothing in it. True when it did,
+    // so the caller stores the release.
+    function reopen(kept as Dictionary) as Boolean {
+        restore(kept);
+        return dropEmpty();
+    }
+
     function restore(kept as Dictionary) as Void {
         if (!(kept["id"] instanceof String) || !(kept["sets"] instanceof Array)) { return; }
         id = kept["id"] as String;

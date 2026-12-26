@@ -10,7 +10,7 @@
 
 const RIDE_NOTIFICATION_KIND = 'ride_notification';
 
-interface PulledRideEntry {
+export interface PulledRideEntry {
   title: string;
   body: string;
   /** The registry kind that names the entry's channel, absent for an entry from before the engine said. */
@@ -56,8 +56,7 @@ export function createPulledRidePoster(deps: PulledRideDeps) {
       // An update of an entry the platform confirmed changes that entry in the
       // tray and nothing else: one the athlete dismissed is not brought back,
       // and the update is settled as not shown.
-      const shown =
-        entry.replace && deps.inTray ? await deps.inTray(activityId) : true;
+      const shown = entry.replace && deps.inTray ? await deps.inTray(activityId) : true;
       if (shown) await deps.present(activityId, entry.title, entry.body, entry.kind);
       posted.set(activityId, wording);
       try {

@@ -220,10 +220,20 @@ pub(crate) trait PullStore: Send + Sync {
     fn record_check(&self, _record: &CheckRecord) {}
     /// Keep the run record of a pull that has ended.
     fn record_run(&self, _run: &PullRun) {}
+    /// Remember keys a pass stored, for the run record of the pull it is in.
+    fn note_stored(&self, _keys: &[String]) {}
+    /// The keys noted since the last call, which clears them.
+    fn take_stored(&self) -> Vec<String> {
+        Vec::new()
+    }
     /// Store the vitals Garmin answered for these days. False when the
     /// library is gone.
     fn store_vitals(&self, days: &[GarminDay]) -> bool;
 }
+
+/// The keys each install's running pull has stored, until its run is recorded.
+static STORED_IN_PULL: std::sync::LazyLock<std::sync::Mutex<HashMap<u64, Vec<String>>>> =
+    std::sync::LazyLock::new(Default::default);
 
 /// The library open at one install.
 pub(crate) struct InstallStore(pub(crate) u64);
@@ -262,6 +272,23 @@ impl PullStore for InstallStore {
 
     fn delete_setting(&self, key: &str) {
         self.write_setting(key, None);
+    }
+
+    fn note_stored(&self, keys: &[String]) {
+        STORED_IN_PULL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .entry(self.0)
+            .or_default()
+            .extend_from_slice(keys);
+    }
+
+    fn take_stored(&self) -> Vec<String> {
+        STORED_IN_PULL
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner)
+            .remove(&self.0)
+            .unwrap_or_default()
     }
 
     fn record_run(&self, run: &PullRun) {
@@ -377,26 +404,30 @@ impl PullStore for InstallStore {
     }
 }
 
-/// Every Garmin activity id the library holds complete: the originals a Garmin
-/// holder names, the activities intervals.icu serves in full that it imported
-/// from Garmin, and the races held on their first leg under the key they would
-/// have been stored under. An activity it holds back as an empty stub is not
-/// complete, which is what the original is downloaded to fill.
-pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<HashSet<i64>> {
-    let mut held = HashSet::new();
-    let mut served = conn.prepare_cached(
+/// The Garmin activity ids intervals.icu serves in full that it imported from
+/// Garmin, whose originals the library may not hold.
+fn served_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<HashSet<i64>> {
+    let mut served = HashSet::new();
+    let mut stmt = conn.prepare_cached(
         "SELECT CAST(json_extract(b.raw, '$.external_id') AS TEXT)
          FROM activity_bodies b
          WHERE json_valid(b.raw)
            AND json_extract(b.raw, '$.source') = 'GARMIN_CONNECT'
            AND NOT EXISTS (SELECT 1 FROM activity_held_back h WHERE h.activity_id = b.activity_id)",
     )?;
-    let rows = served.query_map([], |row| row.get::<_, Option<String>>(0))?;
+    let rows = stmt.query_map([], |row| row.get::<_, Option<String>>(0))?;
     for external in rows {
         if let Some(id) = external?.and_then(|id| id.parse().ok()) {
-            held.insert(id);
+            served.insert(id);
         }
     }
+    Ok(served)
+}
+
+/// The Garmin activity ids whose original the library holds: a Garmin holder
+/// names it, or a race held on its first leg carries it.
+fn original_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<HashSet<i64>> {
+    let mut held = HashSet::new();
     for id in
         crate::persistence::ride_sources::refs_of(conn, crate::persistence::SourceKind::Garmin)?
     {
@@ -408,19 +439,67 @@ pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<H
     Ok(held)
 }
 
+/// Every Garmin activity id the library holds complete: the originals a Garmin
+/// holder names, the activities intervals.icu serves in full that it imported
+/// from Garmin, and the races held on their first leg under the key they would
+/// have been stored under. An activity it holds back as an empty stub is not
+/// complete, which is what the original is downloaded to fill.
+#[cfg(test)]
+pub(crate) fn held_garmin_ids(conn: &rusqlite::Connection) -> rusqlite::Result<HashSet<i64>> {
+    let mut held = served_garmin_ids(conn)?;
+    held.extend(original_garmin_ids(conn)?);
+    Ok(held)
+}
+
+/// Whether a lift the phone finished while a watch followed it, and from which
+/// the watch let presses go, ran while `ride` did. Intervals.icu's copy of that
+/// activity does not hold the sets the phone never heard, so only the original
+/// does.
+fn overlaps_followed_lift_with_gap(
+    conn: &rusqlite::Connection,
+    ride: &ListedActivity,
+) -> rusqlite::Result<bool> {
+    let Some(start) = ride
+        .start_time_gmt
+        .as_deref()
+        .and_then(|t| chrono::NaiveDateTime::parse_from_str(t, "%Y-%m-%d %H:%M:%S").ok())
+        .map(|t| t.and_utc().timestamp())
+    else {
+        return Ok(false);
+    };
+    let end = start + ride.elapsed_duration.unwrap_or(0.0).round() as i64;
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM strength_sessions s
+                        WHERE s.kind = 'finished'
+                          AND EXISTS (SELECT 1 FROM strength_watch_press p
+                                      WHERE p.session_id = s.id AND p.meaning = 'gap')
+                          AND COALESCE(s.started_at, s.created_at) <= ?2
+                          AND COALESCE(s.ended_at, s.started_at, s.created_at) >= ?1)",
+        rusqlite::params![start, end],
+        |row| row.get(0),
+    )
+}
+
 /// The `listed` rides the library holds complete: those [`held_garmin_ids`]
 /// names, and those matching an activity intervals.icu serves in full from
-/// Garmin under a file name instead of the Garmin id, by start and sport.
+/// Garmin under a file name instead of the Garmin id, by start and sport. A ride
+/// held only as intervals.icu serves it is not complete while it overlaps a
+/// followed lift with a gap.
 pub(crate) fn completed_among(
     conn: &rusqlite::Connection,
     listed: &[ListedActivity],
 ) -> rusqlite::Result<HashSet<i64>> {
-    let held = held_garmin_ids(conn)?;
+    let originals = original_garmin_ids(conn)?;
+    let served = served_garmin_ids(conn)?;
     let mut complete = HashSet::new();
     for ride in listed {
-        if held.contains(&ride.activity_id)
-            || crate::persistence::garmin_link::served_import_of_listed(conn, ride)?
-        {
+        if originals.contains(&ride.activity_id) {
+            complete.insert(ride.activity_id);
+            continue;
+        }
+        let served = served.contains(&ride.activity_id)
+            || crate::persistence::garmin_link::served_import_of_listed(conn, ride)?;
+        if served && !overlaps_followed_lift_with_gap(conn, ride)? {
             complete.insert(ride.activity_id);
         }
     }
@@ -563,6 +642,15 @@ pub(crate) fn parse_skipped(text: &str) -> HashMap<i64, u32> {
             let (id, passes) = pair.split_once('=')?;
             Some((id.parse().ok()?, passes.parse().ok()?))
         })
+        .collect()
+}
+
+/// The rides no later pass tries until the athlete retries them.
+fn given_up_ids(store: &dyn PullStore) -> HashSet<i64> {
+    read_skipped(store)
+        .into_iter()
+        .filter(|(_, passes)| *passes >= SKIPS_TO_GIVE_UP)
+        .map(|(id, _)| id)
         .collect()
 }
 
@@ -814,6 +902,7 @@ async fn pull_window(
             store.changed();
         }
     } else {
+        store.note_stored(&stored_keys);
         store.finish(&stored_keys);
         for ride in &stored_rides {
             if store.announce(ride) {
@@ -1261,6 +1350,10 @@ pub(crate) struct PullRun {
     pub(crate) before: Progress,
     pub(crate) after: Progress,
     pub(crate) end: Result<(), Halt>,
+    /// The keys of the originals the pull stored.
+    pub(crate) stored_keys: Vec<String>,
+    /// Garmin's ids of the rides the pull gave up on.
+    pub(crate) given_up: Vec<i64>,
 }
 
 /// Record a pull's run: the originals it stored, the activities it gave up on and
@@ -1268,7 +1361,7 @@ pub(crate) struct PullRun {
 pub(crate) fn record_pull_run(conn: &rusqlite::Connection, run: &PullRun) {
     use crate::persistence::job_failures::FfiJobFailureReason as Reason;
     use crate::persistence::job_runs::{
-        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+        BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
     };
     let (outcome, ended_because) = match &run.end {
         Ok(()) => (RunOutcome::Complete, FfiRunEnd::Finished),
@@ -1280,7 +1373,19 @@ pub(crate) fn record_pull_run(conn: &rusqlite::Connection, run: &PullRun) {
     };
     let added = run.after.stored.saturating_sub(run.before.stored);
     let given_up = run.after.given_up.saturating_sub(run.before.given_up);
-    record_job_run(
+    let items: Vec<RunItem> = run
+        .stored_keys
+        .iter()
+        .map(|key| RunItem::activity(RunItemRole::Added, key.as_str()))
+        .chain(run.given_up.iter().map(|id| {
+            RunItem::activity(
+                RunItemRole::Failed,
+                crate::persistence::origin::garmin_source_key(*id),
+            )
+            .with_reason(FfiRunEnd::error(Reason::Other).token())
+        }))
+        .collect();
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::GarminPull,
@@ -1295,6 +1400,7 @@ pub(crate) fn record_pull_run(conn: &rusqlite::Connection, run: &PullRun) {
             left: None,
         },
         Some(run.started_at),
+        &items,
     );
 }
 
@@ -1311,6 +1417,8 @@ async fn run_settled(
 ) -> Result<(), Halt> {
     let started_at = crate::persistence::attempts::now_ms();
     let before = progress(store);
+    let given_before = given_up_ids(store);
+    store.take_stored();
     let end = loop {
         match run_pass(client, store, today(), cancel).await {
             Err(Halt::Paused { until }) => {
@@ -1332,6 +1440,15 @@ async fn run_settled(
         before,
         after: progress(store),
         end: end.clone(),
+        stored_keys: store.take_stored(),
+        given_up: {
+            let mut ids: Vec<i64> = given_up_ids(store)
+                .into_iter()
+                .filter(|id| !given_before.contains(id))
+                .collect();
+            ids.sort_unstable();
+            ids
+        },
     });
     end
 }
@@ -1465,11 +1582,47 @@ pub(crate) enum Refused {
     NoKey,
     /// This holder is writing the library, a running pass included.
     Held(FfiWriterHolder),
+    /// The athlete paused the pull, and only they lift it.
+    Paused,
+}
+
+/// The setting holding the athlete's pause of the pull.
+pub(crate) const PULL_HOLD_KEY: &str = "garmin_pull_hold";
+
+/// Whether the athlete has paused the pull, read on `conn`.
+pub(crate) fn paused_on(conn: &rusqlite::Connection) -> bool {
+    crate::net::backfill_pass::hold_stored(conn, PULL_HOLD_KEY).unwrap_or(false)
+}
+
+/// Whether the athlete has paused the pull. Every start asks, so no trigger
+/// (a sync, the webhook, a key change) walks past their pause.
+fn athlete_paused() -> bool {
+    crate::error::with_reader(paused_on).unwrap_or(false)
+}
+
+/// Pause the pull: store the hold and stop the pass at its next ride. The
+/// checkpoints stay, so a resume goes on from the month it reached.
+pub(crate) fn pause(conn: &rusqlite::Connection) {
+    if crate::net::backfill_pass::store_hold(conn, PULL_HOLD_KEY).is_err() {
+        log::warn!(
+            "veloqrs: [garmin] the pause could not be recorded, so the next launch may start again"
+        );
+    }
+    stop();
+}
+
+/// Lift the athlete's pause and start a pass from the checkpoints.
+pub(crate) fn resume(conn: &rusqlite::Connection, install: u64) -> Result<(), Refused> {
+    let _ = crate::net::backfill_pass::lift_hold(conn, PULL_HOLD_KEY);
+    start(install)
 }
 
 /// Start a pass for the library open at `install` on a thread of its own, or
 /// say why not.
 pub(crate) fn start(install: u64) -> Result<(), Refused> {
+    if athlete_paused() {
+        return Err(Refused::Paused);
+    }
     if wake_lapsed_hold(Utc::now()) {
         return Ok(());
     }
@@ -1544,6 +1697,9 @@ pub(crate) fn light_check_now(
 
 /// The held key's client and the writer claim, or why a check cannot start.
 fn take_light() -> Result<(std::sync::Arc<GarminClient>, Active), Refused> {
+    if athlete_paused() {
+        return Err(Refused::Paused);
+    }
     let client = crate::net::garmin_key::GARMIN_KEY
         .client()
         .ok_or(Refused::NoKey)?;
@@ -1594,6 +1750,9 @@ fn wake_lapsed_hold(now: DateTime<Utc>) -> bool {
 /// The athlete's pull now: a paused pass goes on at once, and a stopped or
 /// idle one starts, or says why not.
 pub(crate) fn pull_now(install: u64) -> Result<(), Refused> {
+    if athlete_paused() {
+        return Err(Refused::Paused);
+    }
     if matches!(state(), PullState::Paused { .. }) {
         request_resume();
         return Ok(());

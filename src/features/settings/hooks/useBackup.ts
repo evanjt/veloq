@@ -110,6 +110,16 @@ export function useExportRecordBackup(anchor?: ShareAnchor) {
       setUnreadableOriginals([]);
       try {
         const outcome = await exportRecordBackup(form, anchor);
+        // Busy names the owed export, the only one that can be going, so the athlete knows which.
+        if (outcome === 'busy') {
+          const owed = form === 'encrypted' ? 'decrypted' : 'encrypted';
+          inform({
+            title: t('backup.exportBusyTitle'),
+            message: t('backup.exportBusy', {
+              form: t(owed === 'encrypted' ? 'backup.exportEncrypted' : 'backup.exportDecrypted'),
+            }),
+          });
+        }
         await settle(outcome);
         return outcome;
       } catch (err) {
@@ -120,7 +130,7 @@ export function useExportRecordBackup(anchor?: ShareAnchor) {
         if (live.current) setExporting(false);
       }
     },
-    [anchor, settle, reportFailure]
+    [anchor, settle, reportFailure, t]
   );
 
   // The outcome arrives as the run's own rejection, on whichever wait holds it.

@@ -79,6 +79,7 @@ export type WipeLine = keyof typeof WIPE_INVENTORY;
  */
 export const WIPE_TABLE_OWNERS = {
   activity_edits: 'activityEdits',
+  activity_history: 'activityEdits',
   activity_labels: 'activityEdits',
   manual_entries: 'activityEdits',
   exercise_set_corrections: 'activityEdits',
@@ -93,17 +94,21 @@ export const WIPE_TABLE_OWNERS = {
   strength_equipment_fixed: 'strengthEquipment',
   route_names: 'names',
   route_numbers: 'names',
+  route_history: 'sectionEdits',
   section_numbers: 'names',
   section_forced_matches: 'sectionEdits',
   section_history: 'sectionEdits',
+  section_geometry: 'sectionEdits',
   section_intents: 'sectionEdits',
   section_pins: 'sectionEdits',
+  watch_section_choices: 'sectionEdits',
   strength_sessions: 'strengthSessions',
   strength_session_exercises: 'strengthSessions',
   strength_session_groups: 'strengthSessions',
   strength_session_heart_rate: 'strengthSessions',
   strength_session_rests: 'strengthSessions',
   strength_session_sets: 'strengthSessions',
+  strength_watch_press: 'strengthSessions',
   library_sources: { none: 'the confirm names each source it disconnects' },
 } as const satisfies Record<string, WipeLine | { none: string }>;
 

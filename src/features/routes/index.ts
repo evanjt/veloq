@@ -72,6 +72,7 @@ export { usePreviewCurrentSections } from './hooks/usePreviewCurrentSections';
 export { usePreviewDetect } from './hooks/usePreviewDetect';
 export { DetailCardStack } from './screens/DetailCardStack';
 export { SectionHistoryCard } from './screens/SectionHistoryCard';
+export { RouteHistoryCard } from './screens/RouteHistoryCard';
 export { SectionLapsCard } from './screens/SectionLapsCard';
 export { SheetCardScroll, type CardScrollProps } from './screens/SheetCardScroll';
 export { SCREEN_CARD_CONTENT } from './screens/cardPlacement';
@@ -138,6 +139,7 @@ export {
 } from './lib/routesScreenQuery';
 export { ledgerDate } from './lib/sectionLedger';
 export { changeCopy } from './lib/sectionChangeCopy';
+export { routeChangeCopy } from './lib/routeChangeCopy';
 export { TrackFetchPill } from './components/TrackFetchPill';
 export { loadTrackFetchNotice } from './lib/trackFetchNotice';
 export {

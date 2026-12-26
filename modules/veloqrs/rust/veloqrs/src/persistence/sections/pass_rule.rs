@@ -8,7 +8,10 @@
 //! on the next open.
 
 use crate::persistence::PersistentEngine;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemKind, RunItemRole, RunOutcome,
+    record_job_run_items,
+};
 use crate::persistence::schema_info;
 use crate::poison::Recover;
 use rusqlite::params;
@@ -66,11 +69,33 @@ pub struct PassRecountReport {
     pub complete: bool,
     /// Members whose stored track did not read, so their rows were kept.
     pub unreadable: usize,
+    /// The sections whose rows moved, with their pass counts before and
+    /// after.
+    pub changed: Vec<RecountedSection>,
+    /// The sections whose recount failed.
+    pub failed: Vec<String>,
+}
+
+/// What the repairs an open started did, each `None` when it was not owed.
+pub struct SectionRepairs {
+    pub recount: Option<PassRecountReport>,
+    pub recut: Option<crate::persistence::sections::identity::RegistryRecutReport>,
+}
+
+/// A section the recount rewrote to different rows.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct RecountedSection {
+    pub id: String,
+    /// Passes the section held before.
+    pub before: usize,
+    /// Passes it holds now.
+    pub after: usize,
 }
 
 impl PersistentEngine {
     /// Start the recount of every section's rows under the current pass rule,
-    /// if the stamp is behind.
+    /// if the stamp is behind, and the re-cut of the registry's members, if it
+    /// is owed.
     ///
     /// A large upgraded library rewrites its whole junction table, which is far
     /// over the launch budget, so the recount runs on its own thread and
@@ -83,11 +108,17 @@ impl PersistentEngine {
     /// and a track arriving later rematches its own sections. Failure is logged, not propagated: a stale count is a
     /// wrong number, and refusing to open over it would cost the athlete
     /// everything else.
-    pub(crate) fn recount_passes_if_stale(&mut self) {
-        if self.stored_pass_rule() >= PASS_RULE_VERSION
-            || self.pass_recount.is_some()
-            || self.db_path == ":memory:"
-        {
+    ///
+    /// The re-cut reads every member's track, seconds on a large library, so
+    /// it follows the recount on the same thread and writes only its result
+    /// under the engine lock.
+    pub(crate) fn start_section_repairs(&mut self) {
+        if self.section_repairs.is_some() || self.db_path == ":memory:" {
+            return;
+        }
+        let recount = self.stored_pass_rule() < PASS_RULE_VERSION;
+        let recut = self.registry_recut_owed();
+        if !recount && !recut {
             return;
         }
         let db_path = self.db_path.clone();
@@ -96,22 +127,37 @@ impl PersistentEngine {
             .unwrap_or_else(crate::persistence::engine_install);
         // Taken before the thread starts, so a read right after the open
         // already sees it running.
-        let running = RecountRunning::begin(&db_path);
-        self.pass_recount = Some(crate::threads::spawn_background(
+        let running = recount.then(|| RecountRunning::begin(&db_path));
+        self.section_repairs = Some(crate::threads::spawn_background(
             "veloq-recount",
-            move || run_pass_recount(&db_path, install, running),
+            move || SectionRepairs {
+                recount: running.map(|running| run_pass_recount(&db_path, install, running)),
+                recut: recut.then(|| {
+                    crate::persistence::sections::identity::run_registry_recut(&db_path, install)
+                }),
+            },
         ));
     }
 
-    /// Wait for the recount an open started, and take its result onto this
-    /// engine. `None` when no recount was running.
+    /// Wait for the repairs an open started, and take their result onto this
+    /// engine. `None` when none was running.
     #[doc(hidden)]
-    pub fn wait_for_pass_recount(&mut self) -> Option<PassRecountReport> {
-        let report = self.pass_recount.take()?.join().ok()?;
-        if report.sections > 0 {
+    pub fn wait_for_section_repairs(&mut self) -> Option<SectionRepairs> {
+        let mut repairs = self.section_repairs.take()?.join().ok()?;
+        if repairs.recount.as_ref().is_some_and(|r| r.sections > 0) {
             self.adopt_recounted_sections();
         }
-        Some(report)
+        if let Some(recut) = repairs.recut.as_mut() {
+            self.store_handed_back_recut(recut);
+        }
+        Some(repairs)
+    }
+
+    /// Wait for the repairs an open started, and answer the recount's report.
+    /// `None` when no recount was running.
+    #[doc(hidden)]
+    pub fn wait_for_pass_recount(&mut self) -> Option<PassRecountReport> {
+        self.wait_for_section_repairs()?.recount
     }
 
     pub(crate) fn stored_pass_rule(&self) -> i32 {
@@ -137,16 +183,34 @@ impl PersistentEngine {
                     sections: 0,
                     complete: false,
                     unreadable: 0,
+                    changed: Vec::new(),
+                    failed: Vec::new(),
                 };
             }
         };
         let mut complete = true;
         let mut unreadable_members = 0;
+        let mut changed = Vec::new();
+        let mut failed = Vec::new();
         for id in &ids {
             let recounted = guarded_write(install, || {
                 self.stored_section_polyline(id).and_then(|line| {
-                    self.in_write_txn(|engine| engine.rematch_section_rows(id, &line))
+                    self.in_write_txn(|engine| {
+                        let before = engine.section_rows(id).map_err(|e| e.to_string())?;
+                        let rematched = engine.rematch_section_rows(id, &line)?;
+                        let after = engine.section_rows(id).map_err(|e| e.to_string())?;
+                        let moved = (before != after).then_some(RecountedSection {
+                            id: id.clone(),
+                            before: before.len(),
+                            after: after.len(),
+                        });
+                        Ok((rematched, moved))
+                    })
                 })
+            });
+            let recounted = recounted.map(|((departed, unreadable), moved)| {
+                changed.extend(moved);
+                (departed, unreadable)
             });
             match recounted {
                 Ok((_, unreadable)) if unreadable.is_empty() => {}
@@ -160,6 +224,7 @@ impl PersistentEngine {
                 Err(e) => {
                     log::warn!("veloqrs: [pass rule] recount of {id} failed: {e}");
                     complete = false;
+                    failed.push(id.clone());
                     if !install_is_current(install) {
                         break;
                     }
@@ -203,7 +268,20 @@ impl PersistentEngine {
             sections: ids.len(),
             complete,
             unreadable: unreadable_members,
+            changed,
+            failed,
         }
+    }
+
+    /// The rows a section holds, by activity and portion range.
+    fn section_rows(&self, id: &str) -> rusqlite::Result<Vec<(String, i64, i64)>> {
+        self.db
+            .prepare_cached(
+                "SELECT activity_id, start_index, end_index FROM section_activities
+                 WHERE section_id = ?1 ORDER BY activity_id, start_index, end_index",
+            )?
+            .query_map([id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)))?
+            .collect()
     }
 
     /// Put this engine's memory on the rows a recount wrote on another
@@ -245,7 +323,10 @@ fn install_is_current(install: u64) -> bool {
 /// gate it. Without the hold a suspension would not wait for its transaction,
 /// and without the install check a restore would receive a stamp and rematched
 /// rows for a library the recount never read. Refused, the write runs nothing.
-fn guarded_write<T>(install: u64, write: impl FnOnce() -> Result<T, String>) -> Result<T, String> {
+pub(crate) fn guarded_write<T>(
+    install: u64,
+    write: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
     use crate::persistence::guarded_write::{Refused, guarded};
     match guarded(&|| !install_is_current(install), write) {
         Ok(result) => result,
@@ -275,6 +356,8 @@ fn run_pass_recount(db_path: &str, install: u64, running: RecountRunning) -> Pas
                     sections: 0,
                     complete: false,
                     unreadable: 0,
+                    changed: Vec::new(),
+                    failed: Vec::new(),
                 },
                 None,
             )
@@ -314,7 +397,27 @@ pub(crate) fn record_pass_recount(
     } else {
         FfiRunEnd::Finished
     };
-    record_job_run(
+    let items: Vec<RunItem> = report
+        .changed
+        .iter()
+        .map(|section| {
+            RunItem::new(
+                RunItemRole::Changed,
+                RunItemKind::Section,
+                section.id.as_str(),
+            )
+            .with_detail(format!("{} -> {}", section.before, section.after))
+        })
+        .chain(report.failed.iter().map(|id| {
+            RunItem::new(RunItemRole::Failed, RunItemKind::Section, id.as_str()).with_reason(
+                FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
+                    .token(),
+            )
+        }))
+        .collect();
+    let changed = u32::try_from(report.changed.len()).unwrap_or(u32::MAX);
+    let failed = u32::try_from(report.failed.len()).unwrap_or(u32::MAX);
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::PassRecount,
@@ -326,12 +429,13 @@ pub(crate) fn record_pass_recount(
             },
             handled,
             added: 0,
-            changed: handled,
+            changed,
             retired: 0,
-            failed: u32::try_from(report.unreadable).unwrap_or(u32::MAX),
+            failed,
             ended_because: Some(ended_because),
             left: Some(if report.complete { 0 } else { handled }),
         },
         Some(started_at),
+        &items,
     );
 }

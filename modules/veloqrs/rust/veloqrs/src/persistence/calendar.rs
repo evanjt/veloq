@@ -519,7 +519,7 @@ fn planned_event(
 
 /// The paired activity's id as text: a string as stored, a number as its
 /// decimal form. Empty and zero mean no pairing.
-fn paired_activity_id(value: Option<&Value>) -> Option<String> {
+pub(crate) fn paired_activity_id(value: Option<&Value>) -> Option<String> {
     match value? {
         Value::String(s) => Some(s.trim().to_string()).filter(|s| !s.is_empty() && s != "0"),
         Value::Number(n) => n.as_u64().filter(|n| *n > 0).map(|n| n.to_string()),
@@ -528,13 +528,22 @@ fn paired_activity_id(value: Option<&Value>) -> Option<String> {
 }
 
 /// A dated line of the athlete's week plan as a planned entry: its text, or
-/// its saved workout's name, as the name, and the activity recorded from it as
-/// the one that answered it.
+/// its saved workout's name, as the name, its kind as the category, its own
+/// time, distance and note, and the activity recorded from it as the one that
+/// answered it. Time away has no category of its own and reads as Other.
 fn line_event(line: crate::persistence::week_plan::WeekPlanLine) -> Option<FfiPlannedEvent> {
+    use crate::persistence::week_plan::{WeekPlanKind, planned_seconds_of};
     let name = if line.text.is_empty() {
         line.saved_workout_name.clone().unwrap_or_default()
     } else {
         line.text.clone()
+    };
+    let category = match line.kind {
+        WeekPlanKind::Session => FfiPlannedCategory::Workout,
+        WeekPlanKind::Race => FfiPlannedCategory::Race,
+        WeekPlanKind::Note => FfiPlannedCategory::Note,
+        WeekPlanKind::Target => FfiPlannedCategory::Target,
+        WeekPlanKind::Away => FfiPlannedCategory::Other,
     };
     Some(FfiPlannedEvent {
         id: None,
@@ -543,15 +552,15 @@ fn line_event(line: crate::persistence::week_plan::WeekPlanLine) -> Option<FfiPl
         name,
         day: line.day.clone()?,
         sport: line.sport.clone(),
-        category: FfiPlannedCategory::Workout,
+        category,
         target: None,
-        moving_time: None,
+        moving_time: planned_seconds_of(&line),
         training_load: None,
         lines: Vec::new(),
         bar: Vec::new(),
         paired_activity_id: line.recorded_activity_id.clone(),
-        distance: None,
-        description: None,
+        distance: line.planned_metres,
+        description: Some(line.note.clone()).filter(|note| !note.is_empty()),
         fitness: None,
         fatigue: None,
         line: Some(line),
@@ -562,55 +571,33 @@ pub(crate) mod pooled {
     use rusqlite::{Connection, Result};
 
     use super::{FfiPlannedEvent, SportSettings, line_event, planned_event};
-    use crate::persistence::library::capabilities::FfiDataKind;
+    use crate::persistence::calendar_store::Offer;
 
-    /// Whether the stored plan is offered. A library whose calendar source was
-    /// removed keeps its events so connecting the source again shows them
-    /// without a fetch, but no source updates them while it is removed, so
-    /// they are not offered.
-    fn offers_stored_plan(conn: &Connection) -> Result<bool> {
-        Ok(!crate::persistence::library_sources::supplier_removed(
-            conn,
-            FfiDataKind::Calendar,
-        )?)
+    /// The day a stored `date` falls on: local wall time kept as UTC seconds.
+    fn iso_day(seconds: i64) -> Option<String> {
+        chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.format("%Y-%m-%d").to_string())
     }
 
-    /// The first and last local day a stored event of the source falls on,
-    /// `None` when no event is stored or the stored plan is not offered. The
-    /// athlete's own lines are not in it: it says which days the source's
-    /// calendar was fetched for.
+    /// The first and last local day an offered event of the source falls on,
+    /// `None` when none is. The athlete's own lines are not in it: it says
+    /// which days the source's calendar was fetched for.
     pub(crate) fn stored_span(conn: &Connection) -> Result<Option<(String, String)>> {
-        if !offers_stored_plan(conn)? {
-            return Ok(None);
-        }
-        let (oldest, newest): (Option<i64>, Option<i64>) = conn.query_row(
-            "SELECT MIN(date), MAX(date) FROM calendar_event_bodies",
-            [],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )?;
-        let iso = |seconds: i64| {
-            chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.format("%Y-%m-%d").to_string())
-        };
-        Ok(oldest
-            .zip(newest)
-            .and_then(|(first, last)| iso(first).zip(iso(last))))
+        Offer::now(conn)?.span(conn)
     }
 
     /// Both plans over an inclusive window: the source's stored calendar
     /// events and the athlete's dated lines, by day, each day's source events
-    /// first. A body that does not parse, or has no id or day, is skipped. The
-    /// source's events are left out while its stored plan is not offered; the
-    /// athlete's lines are answered in any library.
+    /// first. A body that does not parse, or has no id or day, is skipped. Of
+    /// the source's events only the offered ones are answered: a removed
+    /// source keeps the days before its removal. The athlete's lines are
+    /// answered in any library.
     pub(crate) fn planned_events(
         conn: &Connection,
         oldest_ts: i64,
         newest_ts: i64,
     ) -> Result<Vec<FfiPlannedEvent>> {
         let mut events = source_events(conn, oldest_ts, newest_ts)?;
-        let day = |seconds: i64| {
-            chrono::DateTime::from_timestamp(seconds, 0).map(|at| at.format("%Y-%m-%d").to_string())
-        };
-        if let (Some(first), Some(last)) = (day(oldest_ts), day(newest_ts)) {
+        if let (Some(first), Some(last)) = (iso_day(oldest_ts), iso_day(newest_ts)) {
             events.extend(
                 crate::persistence::week_plan::dated_between(conn, &first, &last)?
                     .into_iter()
@@ -627,11 +614,10 @@ pub(crate) mod pooled {
         oldest_ts: i64,
         newest_ts: i64,
     ) -> Result<Vec<FfiPlannedEvent>> {
-        if !offers_stored_plan(conn)? {
+        let (Some(first), Some(last)) = (iso_day(oldest_ts), iso_day(newest_ts)) else {
             return Ok(Vec::new());
-        }
-        let bodies =
-            crate::persistence::bodies::pooled::calendar_event_bodies(conn, oldest_ts, newest_ts)?;
+        };
+        let bodies = Offer::now(conn)?.bodies(conn, &first, &last)?;
         let settings = SportSettings::read(conn);
         let mut events: Vec<FfiPlannedEvent> = bodies
             .iter()

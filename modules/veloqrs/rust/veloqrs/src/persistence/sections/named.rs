@@ -146,6 +146,16 @@ pub struct NamedOverlay {
     pub corridors: Vec<NamedCorridor>,
 }
 
+/// Which section each typed name resolves onto in `overlay`, by intent id,
+/// `None` for a name no visible section shows.
+pub(crate) fn holders(overlay: &NamedOverlay) -> BTreeMap<String, Option<String>> {
+    overlay
+        .corridors
+        .iter()
+        .map(|c| (c.intent_id.clone(), c.section_id.clone()))
+        .collect()
+}
+
 /// Whether a name is one of the engine's own handles: the section word in
 /// any shipped language and a number, bare or behind a sport. Every other
 /// stored name is the athlete's, whatever it ends in: "Col 2" and "Route 66"

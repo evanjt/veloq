@@ -1,6 +1,6 @@
 import { act, fireEvent, render, within } from '@testing-library/react-native';
 import { useCameraPermissions } from 'expo-camera';
-import { goBack } from '@/shared/app/navigation';
+import { goBack, navigateTo } from '@/shared/app/navigation';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { LinkedDevices } from '@/features/settings/components/LinkedDevices';
 import { LinkedDeviceScreen } from '@/features/settings/components/LinkedDeviceScreen';
@@ -31,6 +31,10 @@ jest.mock('@/features/settings/lib/deviceApproval', () => ({
 }));
 
 jest.mock('@/shared/app/navigation', () => ({ navigateTo: jest.fn(), goBack: jest.fn() }));
+
+const mockWatch = { built: true };
+
+jest.mock('@/shared/native/garminWatch', () => ({ watchModuleBuilt: () => mockWatch.built }));
 
 jest.mock('expo-router', () => {
   function Stack() {
@@ -490,6 +494,28 @@ describe('LinkedDevices', () => {
   afterEach(() => jest.useRealTimers());
 
   /** The pairing ask sheet the screen opened, rendered as its route renders it. */
+
+  describe('the two groups', () => {
+    it('holds the Garmin watch under Watches, apart from the Web page and API group', async () => {
+      mockWatch.built = true;
+      const tree = await render(<LinkedDevices />);
+      expect(tree.getByTestId('linked-devices-group-web')).toHaveTextContent('remoteLink.groupWeb');
+      expect(tree.getByTestId('linked-devices-group-watches')).toHaveTextContent(
+        'remoteLink.groupWatches'
+      );
+      await act(async () => fireEvent.press(tree.getByTestId('linked-devices-garmin-watch')));
+      expect(navigateTo).toHaveBeenCalledWith('/garmin-watch');
+    });
+
+    it('offers no Watches group in a build that cannot reach a watch', async () => {
+      mockWatch.built = false;
+      const tree = await render(<LinkedDevices />);
+      expect(tree.queryByTestId('linked-devices-group-watches')).toBeNull();
+      expect(tree.queryByTestId('linked-devices-garmin-watch')).toBeNull();
+      expect(tree.getByTestId('linked-devices-group-web')).toBeTruthy();
+      mockWatch.built = true;
+    });
+  });
 
   describe('linked devices', () => {
     it("shows the phone's relay and STUN as the engine holds them", async () => {

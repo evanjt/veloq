@@ -586,12 +586,20 @@ pub fn merged_into(conn: &Connection, key: &str) -> SqlResult<Option<String>> {
 /// the ride had then, which is why the reads that list a ride's history take
 /// this set and not `key` alone.
 pub fn keys_of_ride(conn: &Connection, key: &str) -> SqlResult<Vec<String>> {
+    // A key that joined a ride reads the whole join through the key it joined.
+    let kept = merged_into(conn, key)?.unwrap_or_else(|| key.to_string());
     let mut keys = vec![key.to_string()];
+    if kept != key {
+        keys.push(kept.clone());
+    }
     let mut joined = conn.prepare_cached(
         "SELECT gone_key FROM merged_rides WHERE kept_key = ?1 ORDER BY gone_key",
     )?;
-    for gone in joined.query_map([key], |row| row.get::<_, String>(0))? {
-        keys.push(gone?);
+    for gone in joined.query_map([&kept], |row| row.get::<_, String>(0))? {
+        let gone = gone?;
+        if gone != key {
+            keys.push(gone);
+        }
     }
     Ok(keys)
 }
@@ -791,13 +799,13 @@ pub(crate) const DEPARTED_INTERVALS_ONLY_SQL: &str = "
 /// Stamp the intervals.icu holder of `activity_id` gone: the census no longer
 /// names it. The row stays, so the ride is no longer a candidate, refillable
 /// or named upstream, and the `intervals_id` columns it cached are cleared.
-pub fn depart_intervals_claim(conn: &Connection, activity_id: &str, now: i64) -> SqlResult<()> {
-    conn.execute(
+pub fn depart_intervals_claim(conn: &Connection, activity_id: &str, now: i64) -> SqlResult<bool> {
+    let changed = conn.execute(
         "UPDATE ride_sources SET gone_at = ?3
          WHERE activity_id = ?1 AND kind = ?2 AND gone_at IS NULL",
         params![activity_id, SourceKind::Intervals, now],
     )?;
-    Ok(())
+    Ok(changed > 0)
 }
 
 /// Whether the library holds a ride from the source `kind` calls

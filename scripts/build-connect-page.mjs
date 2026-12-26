@@ -357,20 +357,14 @@ function themeSubset(root) {
 }
 
 /**
- * The app's formatting module reads react-native, expo-localization and the
- * i18n singleton, none of which a browser has. For that module and the locale
+ * The app's formatting module reads the i18n singleton, which a browser
+ * does not have. For that module and the locale
  * helper beside it, and no other importer, those specifiers resolve to the
  * page's own small versions, so an import of the real package from anywhere
  * else still fails the build.
  */
 const SHIMMED = [
   { filter: /^veloqrs$/, importers: ['src/shared/format/weight.ts'], shim: 'veloqrs.ts' },
-  { filter: /^react-native$/, importers: ['src/shared/format/format.ts'], shim: 'reactNative.ts' },
-  {
-    filter: /^expo-localization$/,
-    importers: ['src/shared/format/format.ts'],
-    shim: 'expoLocalization.ts',
-  },
   {
     filter: /^@\/i18n$/,
     importers: ['src/shared/format/format.ts', 'src/shared/format/locale.ts'],

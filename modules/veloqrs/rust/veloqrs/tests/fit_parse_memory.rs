@@ -66,12 +66,28 @@ fn every_fit_reader_keeps_memory_near_the_file_size() {
     // Message 27 is the workout step message.
     let steps = veloq_import::testkit::wide_fit(27, 255, 20_000);
     let readers: [(&str, &[u8], Box<dyn Fn(&[u8])>); 7] = [
-        ("watch lift", &file, Box::new(|f| drop(parse_fit_watch_lift(f)))),
-        ("sets", &file, Box::new(|f| drop(parse_fit_strength_sets(f)))),
+        (
+            "watch lift",
+            &file,
+            Box::new(|f| drop(parse_fit_watch_lift(f))),
+        ),
+        (
+            "sets",
+            &file,
+            Box::new(|f| drop(parse_fit_strength_sets(f))),
+        ),
         ("sides", &file, Box::new(|f| drop(parse_fit_set_sides(f)))),
         ("unit", &file, Box::new(|f| drop(strength_weight_unit(f)))),
-        ("recording", &file, Box::new(|f| drop(parse_fit_recording(f)))),
-        ("pool swim", &file, Box::new(|f| drop(parse_fit_pool_swim(f)))),
+        (
+            "recording",
+            &file,
+            Box::new(|f| drop(parse_fit_recording(f))),
+        ),
+        (
+            "pool swim",
+            &file,
+            Box::new(|f| drop(parse_fit_pool_swim(f))),
+        ),
         ("workout", &steps, Box::new(|f| drop(read_workout_steps(f)))),
     ];
     for (name, data, read) in readers {

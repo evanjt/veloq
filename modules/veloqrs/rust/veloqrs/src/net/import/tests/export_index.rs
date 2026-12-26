@@ -300,9 +300,8 @@ fn a_named_export_offers_its_held_rides_once() {
     let install = crate::persistence::engine_install();
     let first = TempDir::new().unwrap();
     let second = TempDir::new().unwrap();
-    let bare = format!(
-        "{HEADER}\n1,x,,Ride,,activities/1.fit.gz\n2,x,,Ride,,activities/2.fit.gz\n"
-    );
+    let bare =
+        format!("{HEADER}\n1,x,,Ride,,activities/1.fit.gz\n2,x,,Ride,,activities/2.fit.gz\n");
     let files = |csv: String| {
         vec![
             ("activities.csv", csv.into_bytes()),
@@ -317,7 +316,11 @@ fn a_named_export_offers_its_held_rides_once() {
     let archive = archive_at(second.path(), &files(named));
 
     let scanned = scan_of(install, &archive, Origin::Picker);
-    assert_eq!(scanned.scan.counts.enhances, 2, "{:#?}", scanned.scan.counts);
+    assert_eq!(
+        scanned.scan.counts.enhances, 2,
+        "{:#?}",
+        scanned.scan.counts
+    );
     assert_eq!(scanned.scan.counts.held, 0, "{:#?}", scanned.scan.counts);
     confirmed(install, scanned.scan.run_id);
 

@@ -38,8 +38,10 @@ pub(crate) mod lap_climb;
 pub(crate) mod lap_curves;
 pub(crate) mod lap_timing;
 pub(crate) mod ledger_details;
+pub(crate) mod ledger_fill;
 pub(crate) mod line_elevation;
 pub(crate) mod measures;
+mod memory;
 pub(crate) mod merging;
 mod mutations;
 pub(crate) mod named;
@@ -54,7 +56,9 @@ pub(crate) mod pass_rule;
 #[cfg(all(test, feature = "real-corpus"))]
 #[path = "tests/pass_timing_measure.rs"]
 pub(crate) mod pass_timing_measure;
+pub(crate) mod pooled;
 pub(crate) mod preview;
+mod processed;
 pub(crate) mod progress;
 pub(crate) mod queries;
 pub(crate) mod ranking;
@@ -78,6 +82,11 @@ pub(crate) use identity::SECTION_IDENTITY_KEY;
 pub(crate) use identity::SECTION_INTENT_KINDS;
 pub(crate) use identity::SectionIdentity;
 pub use identity::content_id_for;
+/// Member tracks read to count the passes on each line of a moved section,
+/// on this thread, for the tests that pin that a quiet change reads none.
+#[cfg(feature = "counters")]
+#[doc(hidden)]
+pub use identity::line_support_tracks_read;
 pub(crate) use identity::{
     identity_blob_for, purge_activity_from_tiers, shown_sections_for_backup,
 };
@@ -163,7 +172,7 @@ pub const CATALOGUE_CONFIG_DIGEST_KEY: &str = "catalogue_config_digest";
 /// evidence cache and records an algorithm change for the stored catalogue.
 /// Revision 0 hashes the config alone, which keeps every digest written before
 /// this constant existed valid.
-pub const DETECTOR_REVISION: u32 = 10;
+pub const DETECTOR_REVISION: u32 = 11;
 
 /// Stable fingerprint of a detection config under the live detector revision,
 /// as 16 lowercase hex digits.
@@ -405,14 +414,63 @@ fn adoption_moved_extent(section: &FrequentSection, outgoing: &OutgoingShape) ->
     (section.distance_meters - outgoing.distance_meters).abs() / base >= ADOPTED_EXTENT_FRACTION
 }
 
+/// What a section held before a detect's write takes its rows: its passes,
+/// and its records for a line the detect adopts. Read before the wipe, so its
+/// ledger row counts what joined and left and a moved record gets its row.
+#[derive(Default)]
+pub(super) struct SectionPrior {
+    pub(super) members: changes::Members,
+    pub(super) records: Option<history::SectionRecords>,
+}
+
+impl SectionPrior {
+    /// The section as its rows stand on `conn`, records included.
+    pub(super) fn read_on(conn: &rusqlite::Connection, section_id: &str) -> SqlResult<Self> {
+        Ok(Self {
+            members: changes::members_on(conn, section_id)?,
+            records: Some(history::current_prs_on(conn, section_id)),
+        })
+    }
+}
+
+/// The passes of a section a registry holds, by activity.
+fn members_of(section: &FrequentSection) -> changes::Members {
+    let mut members = changes::Members::new();
+    for portion in &section.activity_portions {
+        *members.entry(portion.activity_id.clone()).or_default() += 1;
+    }
+    members
+}
+
+/// The activities on `section`'s line and no other, as its saved passes have
+/// them. A section not saved yet falls back to its detected members. The
+/// ledger's writer caps the list and counts it.
+fn activities_on_line(
+    conn: &rusqlite::Connection,
+    section: &FrequentSection,
+) -> SqlResult<Vec<String>> {
+    let saved: Vec<String> = changes::members_on(conn, &section.id)?
+        .into_keys()
+        .collect();
+    if !saved.is_empty() {
+        return Ok(saved);
+    }
+    Ok(section.activity_ids.clone())
+}
+
 /// Version the line a detect adopted outright and store its `recut` row
 /// through the ledger's writer. A section whose outgoing extent has no version
 /// yet gets one first, so the ledger holds both sides of the change.
+///
+/// `support` is what the replay counted on each line when the adoption is
+/// told, and is stored with the row.
 fn write_adoption_on(
     conn: &rusqlite::Connection,
     section: &FrequentSection,
     outgoing: &OutgoingShape,
     names: Option<&std::collections::BTreeMap<String, String>>,
+    prior: Option<&SectionPrior>,
+    support: Option<&identity::LineSupport>,
 ) -> SqlResult<()> {
     if !adoption_moved_extent(section, outgoing) {
         return Ok(());
@@ -442,22 +500,39 @@ fn write_adoption_on(
         false,
         section_reference(section),
     )?;
-    let details = serde_json::json!({
+    let mut details = serde_json::json!({
         "reason": "adopted",
         "from_distance_m": outgoing.distance_meters,
         "to_distance_m": section.distance_meters,
         "from_reference": outgoing.reference.as_ref().map(|r| r.0.as_str()),
         "to_reference": section_reference(section).map(|r| r.0),
-    })
-    .to_string();
+    });
+    if let Some(records) = prior.and_then(|prior| prior.records.as_ref()) {
+        details["prs"] = history::prs_json(records);
+    }
+    let on_line = activities_on_line(conn, section)?;
+    if !on_line.is_empty() {
+        details["around"] = serde_json::json!(on_line);
+        details[history::AROUND_JUDGED] = true.into();
+    }
+    if let (Some(support), Some(stored)) = (support, details.as_object_mut()) {
+        support.write_into(stored);
+    }
+    let details = details.to_string();
     changes::write_change_on(
         conn,
         changes::ChangeDraft::new(&section.id, "recut", changes::Actor::Detector)
-            .details(Some(details))
+            .details(Some(details.clone()))
             .version(Some(version))
             .lines(&before, &section.polyline)
-            .names(names),
+            .names(names)
+            .members_before(prior.map(|prior| &prior.members)),
     )?;
+    // The snapshot was taken before the write rewrote the passes, so a record
+    // the new line moved is told beside the re-cut.
+    if prior.is_some_and(|prior| prior.records.is_some()) {
+        history::record_pr_rebase_on(conn, &section.id, Some(&details))?;
+    }
     Ok(())
 }
 
@@ -745,23 +820,6 @@ impl PersistentEngine {
         Ok(())
     }
 
-    /// Load processed activity IDs from database (for incremental section detection).
-    pub(super) fn load_processed_activity_ids(&mut self) -> SqlResult<()> {
-        self.processed_activity_ids.clear();
-        let mut stmt = self
-            .db
-            .prepare("SELECT activity_id FROM processed_activities")?;
-        let rows = stmt.query_map([], |row| row.get::<_, String>(0))?;
-        for row in rows.flatten() {
-            self.processed_activity_ids.insert(row);
-        }
-        log::info!(
-            "veloqrs: [PersistentEngine] Loaded {} processed activity IDs",
-            self.processed_activity_ids.len()
-        );
-        Ok(())
-    }
-
     /// The section's line as a slice of one member's stored track, found by
     /// matching the current line against each member (the representative
     /// first), read the way the line runs. `None` when no member's track
@@ -803,490 +861,11 @@ impl PersistentEngine {
         None
     }
 
-    /// How many stored activities have never been through a detect.
-    ///
-    /// The jobs screen lists every job always, with a resting state, and a
-    /// resting row is only honest if it says what is waiting. Detection's phase
-    /// cannot say: it is a process-global value starting at idle, so after a
-    /// relaunch it reads idle whatever is outstanding.
-    ///
-    /// `processed_activities` is the durable half and is read back by
-    /// `load_processed_activity_ids`, so this counts against the table rather
-    /// than the in-memory set: the two agree once loaded, and only the table
-    /// survives the launch the row has to be honest across.
-    pub fn activities_awaiting_detection(&self) -> SqlResult<u64> {
-        pooled::activities_awaiting_detection(&self.db)
-    }
-
-    /// Mark `activity_ids` processed. A detect hands back its whole pool, and
-    /// the set in memory holds only ids the table holds (it is filled after
-    /// the insert commits and cleared with the table), so only the ids it does
-    /// not hold yet are written.
-    pub fn save_processed_activity_ids(&mut self, activity_ids: &[String]) -> SqlResult<()> {
-        let tx = crate::persistence::WriteTxn::begin(&self.db)?;
-        let mut stmt =
-            tx.prepare("INSERT OR IGNORE INTO processed_activities (activity_id) VALUES (?)")?;
-        for id in activity_ids
-            .iter()
-            .filter(|id| !self.processed_activity_ids.contains(*id))
-        {
-            stmt.execute(params![id])?;
-        }
-        drop(stmt);
-        tx.commit()?;
-        // Update in-memory set
-        for id in activity_ids {
-            self.processed_activity_ids.insert(id.clone());
-        }
-        self.settle_open_ingest();
-        Ok(())
-    }
-
-    /// Clear all processed activity IDs to force full re-detection.
-    pub(crate) fn clear_processed_activity_ids(&mut self) {
-        // The evidence cache goes first and unconditionally. Its caller has
-        // already persisted the config that provoked the clear, so a cache
-        // folded under the old one is wrong from here on however the DELETE
-        // goes; dropping it only costs a cold rebatch.
-        self.invalidate_evidence_cache();
-        // Only clear the in-memory set when the DB delete succeeds; otherwise
-        // the rows reload on next start and memory would disagree with disk.
-        match self.db.execute("DELETE FROM processed_activities", []) {
-            Ok(_) => {
-                self.processed_activity_ids.clear();
-                self.pending_processed_clear = false;
-                log::info!(
-                    "veloqrs: [PersistentEngine] Cleared all processed activity IDs for forced re-detection"
-                );
-            }
-            Err(e) => {
-                // Leaving the set intact would short-circuit the next detect on
-                // every activity it holds, under a config that no longer matches
-                // them. Flag it so the next detect retries before it reads.
-                self.pending_processed_clear = true;
-                log::warn!("veloqrs: failed to clear processed activity IDs: {e:?}");
-            }
-        }
-    }
-
-    /// Whether a processed-set clear is still owed. Exposed so a test can see
-    /// the flag without reaching into the engine's private state.
-    #[doc(hidden)]
-    pub fn processed_clear_pending(&self) -> bool {
-        self.pending_processed_clear
-    }
-
-    /// Re-run a clear whose DELETE failed. Called at the head of every detect,
-    /// which is the first moment the stale processed set would be read.
-    pub(crate) fn retry_pending_processed_clear(&mut self) {
-        if !self.pending_processed_clear {
-            return;
-        }
-        log::info!("veloqrs: retrying the processed-activity clear owed from a failed DELETE");
-        self.clear_processed_activity_ids();
-    }
-
-    /// Evict specific activity IDs from the processed set (DB + in memory) so a
-    /// GPS mutation forces the next detect to re-analyse just those activities,
-    /// leaving the rest processed. A no-op for IDs not currently processed (e.g.
-    /// brand-new adds), and it leaves the evidence cache alone when no id was
-    /// processed or folded into it, since a cut made without that activity
-    /// cannot be stale for it. Mirrors `clear_processed_activity_ids`: the in-memory set
-    /// is only mutated when the DB delete commits, so memory can't disagree with
-    /// disk after a failed write.
-    pub(crate) fn evict_processed_activity_ids(&mut self, activity_ids: &[String]) {
-        if activity_ids.is_empty() {
-            return;
-        }
-        let touches_cache = activity_ids.iter().any(|id| {
-            self.processed_activity_ids.contains(id) || self.cache_folded_ids.contains(id)
-        });
-        let tx = match crate::persistence::WriteTxn::begin(&self.db) {
-            Ok(tx) => tx,
-            Err(e) => {
-                log::warn!("veloqrs: processed-id eviction begin failed: {e:?}");
-                return;
-            }
-        };
-        let mut ok = true;
-        match tx.prepare("DELETE FROM processed_activities WHERE activity_id = ?") {
-            Ok(mut stmt) => {
-                for id in activity_ids {
-                    if stmt.execute(params![id]).is_err() {
-                        ok = false;
-                        break;
-                    }
-                }
-            }
-            Err(_) => ok = false,
-        }
-        if ok && tx.commit().is_ok() {
-            for id in activity_ids {
-                self.processed_activity_ids.remove(id);
-            }
-            // A mutated activity's cluster in the evidence cache is now stale and
-            // the cache cannot drop one member surgically, so clear the whole
-            // cache; the next detect cold-rebatches the correct pool. An id the
-            // cache never folded has no cluster in it, so the cache stays.
-            if touches_cache {
-                self.invalidate_evidence_cache();
-            }
-        } else {
-            log::warn!("veloqrs: processed-id eviction failed; in-memory set left intact");
-        }
-    }
-
     // Section name migration and management methods live in `naming.rs`.
 
     // ========================================================================
     // Sections (Background Detection)
     // ========================================================================
-
-    /// Get sections (must call detect_sections first or load from DB). The whole
-    /// catalogue, superseded entries included: they are still detection priors,
-    /// so dropping them here would re-mint their ground under a new id. Reads
-    /// that answer a user use [`get_visible_sections`](Self::get_visible_sections).
-    pub fn get_sections(&self) -> &[Arc<FrequentSection>] {
-        &self.sections
-    }
-
-    /// Re-read which sections a custom section has replaced. Queries `self.db`,
-    /// so it needs the engine; every path that writes `superseded_by` calls it
-    /// so the memory-only views stay pure memory.
-    pub(crate) fn refresh_superseded_ids(&mut self) {
-        let Ok(mut stmt) = self
-            .db
-            .prepare("SELECT id FROM sections WHERE superseded_by IS NOT NULL")
-        else {
-            return;
-        };
-        self.superseded_ids = stmt
-            .query_map([], |row| row.get::<_, String>(0))
-            .map(|rows| rows.filter_map(|r| r.ok()).collect())
-            .unwrap_or_default();
-    }
-
-    /// The catalogue as a user should see it: superseded sections hidden, matching
-    /// the DB visible view. Disabled sections are already absent (the loader
-    /// filters them). Pure memory, so it never touches `self.db`.
-    pub fn get_visible_sections(&self) -> Vec<&FrequentSection> {
-        self.sections
-            .iter()
-            .filter(|s| !self.superseded_ids.contains(&s.id))
-            .map(|s| &**s)
-            .collect()
-    }
-
-    /// The outing floor a section list applies: enough distinct outings, or
-    /// a pin, which freezes the section's existence whatever its support.
-    pub(crate) fn meets_section_floor(outings: u32, pinned: bool, min: u32) -> bool {
-        outings >= min || pinned
-    }
-
-    /// The activity's sport, read through the one owner: the synced metrics
-    /// sport, else the track's, else the stored body's type.
-    pub(crate) fn sport_of_activity(&self, activity_id: &str) -> Option<String> {
-        crate::persistence::activities::pooled::activity_sport(&self.db, activity_id)
-    }
-
-    /// The stored catalogue narrowed by sport and distinct outings, through
-    /// the one filter the sections export reads. A pin exempts only the
-    /// outing floor, never the sport filter.
-    pub fn get_sections_filtered(
-        &self,
-        sport_type: Option<&str>,
-        min_visits: Option<u32>,
-    ) -> Vec<FrequentSection> {
-        pooled::catalogue_sections(&self.db, sport_type, min_visits)
-    }
-
-    /// An accepted section leaves the registry's care, so the flag is set on
-    /// the visible copy alone and the registry row keeps the auto payload it
-    /// relinquishes.
-    pub fn mark_sections_accepted_in_memory(&mut self, section_ids: &[String]) {
-        let accepted: HashSet<&str> = section_ids.iter().map(String::as_str).collect();
-        for section in &mut self.sections {
-            if accepted.contains(section.id.as_str()) {
-                Arc::make_mut(section).is_user_defined = true;
-            }
-        }
-    }
-
-    /// Refresh a section in memory from the database. Auto and custom
-    /// sections are both cached in `self.sections`, so this applies to any
-    /// row. A disabled row is dropped from memory instead, as `load_sections`
-    /// leaves it out. Call it after modifying a section's polyline or activity
-    /// list.
-    pub fn refresh_section_in_memory(&mut self, section_id: &str) {
-        self.refresh_sections_in_memory(&[section_id.to_owned()]);
-    }
-
-    /// Refresh each of the sections from the database in one pass over the
-    /// catalogue: one index of where each section sits, instead of a walk to
-    /// find each.
-    pub fn refresh_sections_in_memory(&mut self, section_ids: &[String]) {
-        let mut at: HashMap<String, usize> = self
-            .sections
-            .iter()
-            .enumerate()
-            .map(|(i, s)| (s.id.clone(), i))
-            .collect();
-        let mut disabled: HashSet<&str> = HashSet::new();
-        for id in section_ids {
-            match self.load_section_for_memory(id) {
-                SectionLoad::Skip => {}
-                SectionLoad::Disabled => {
-                    disabled.insert(id.as_str());
-                }
-                SectionLoad::Fresh(section) => match at.get(id) {
-                    Some(&i) => self.sections[i] = section,
-                    None => {
-                        at.insert(id.clone(), self.sections.len());
-                        self.sections.push(section);
-                    }
-                },
-            }
-        }
-        if !disabled.is_empty() {
-            self.sections.retain(|s| !disabled.contains(s.id.as_str()));
-            self.invalidate_perf_cache();
-        }
-    }
-
-    /// Read a section as memory holds it. Auto and custom
-    /// sections are both cached in `self.sections`, so this applies to any
-    /// row. A disabled row is dropped from memory instead, as `load_sections`
-    /// leaves it out. Call it after modifying a section's polyline or activity
-    /// list.
-    fn load_section_for_memory(&self, section_id: &str) -> SectionLoad {
-        type SectionRow = (
-            String,
-            String,
-            Option<String>,
-            Option<String>,
-            f64,
-            Option<String>,
-            Option<f64>,
-            Option<u32>,
-            Option<f64>,
-            Option<String>,
-            Option<String>,
-            Option<u32>,
-            Option<i32>,
-            Option<f64>,
-            Option<String>,
-            Option<String>,
-            Option<Vec<u8>>,
-            Option<Vec<u8>>,
-            Option<f64>,
-            Option<f64>,
-            Option<u32>,
-            Option<u32>,
-            bool,
-            bool,
-        );
-        let section_data: Option<SectionRow> = {
-            // Cached: the attach loop refreshes one section per match and the
-            // parse of these twenty-three columns is the cost, not the row.
-            let mut stmt = match self.db.prepare_cached(
-                "SELECT section_type, sport_type, name, polyline_json, distance_meters,
-                        representative_activity_id, confidence, observation_count, average_spread,
-                        point_density_json, scale, version, is_user_defined, stability,
-                        created_at, updated_at, polyline_blob, point_density_blob,
-                        elevation_gain_m, avg_grade_percent,
-                        rep_start_index, rep_end_index, rep_reversed, disabled
-                 FROM sections WHERE id = ?",
-            ) {
-                Ok(s) => s,
-                Err(_) => return SectionLoad::Skip,
-            };
-
-            stmt.query_row(params![section_id], |row| {
-                Ok((
-                    row.get::<_, String>(0)?,           // section_type
-                    row.get::<_, String>(1)?,           // sport_type
-                    row.get::<_, Option<String>>(2)?,   // name
-                    row.get::<_, Option<String>>(3)?,   // polyline_json
-                    row.get::<_, f64>(4)?,              // distance_meters
-                    row.get::<_, Option<String>>(5)?,   // representative_activity_id
-                    row.get::<_, Option<f64>>(6)?,      // confidence
-                    row.get::<_, Option<u32>>(7)?,      // observation_count
-                    row.get::<_, Option<f64>>(8)?,      // average_spread
-                    row.get::<_, Option<String>>(9)?,   // point_density_json
-                    row.get::<_, Option<String>>(10)?,  // scale
-                    row.get::<_, Option<u32>>(11)?,     // version
-                    row.get::<_, Option<i32>>(12)?,     // is_user_defined
-                    row.get::<_, Option<f64>>(13)?,     // stability
-                    row.get::<_, Option<String>>(14)?,  // created_at
-                    row.get::<_, Option<String>>(15)?,  // updated_at
-                    row.get::<_, Option<Vec<u8>>>(16)?, // polyline_blob
-                    row.get::<_, Option<Vec<u8>>>(17)?, // point_density_blob
-                    row.get::<_, Option<f64>>(18)?,     // elevation_gain_m
-                    row.get::<_, Option<f64>>(19)?,     // avg_grade_percent
-                    row.get::<_, Option<u32>>(20)?,     // rep_start_index
-                    row.get::<_, Option<u32>>(21)?,     // rep_end_index
-                    row.get::<_, bool>(22)?,            // rep_reversed
-                    row.get::<_, bool>(23)?,            // disabled
-                ))
-            })
-            .ok()
-        };
-
-        let (
-            _section_type,
-            sport_type,
-            name,
-            polyline_json,
-            distance_meters,
-            representative_activity_id,
-            confidence,
-            observation_count,
-            average_spread,
-            point_density_json,
-            scale,
-            version,
-            is_user_defined,
-            stability,
-            created_at,
-            updated_at,
-            polyline_blob,
-            point_density_blob,
-            elevation_gain_m,
-            avg_grade_percent,
-            rep_start_index,
-            rep_end_index,
-            rep_reversed,
-            disabled,
-        ) = match section_data {
-            Some(data) => data,
-            None => return SectionLoad::Skip, // Section not found
-        };
-
-        // load_sections holds only the rows with disabled = 0, so a removed
-        // section leaves memory here and comes back only through enable_section.
-        if disabled {
-            return SectionLoad::Disabled;
-        }
-
-        // Both auto and custom sections are cached in memory now: the in-memory
-        // matcher (index_new_activity) scans get_sections(), so a custom section
-        // must be there for a new activity to join it. save_sections_over skips
-        // user-defined rows, so caching custom here cannot round-trip into an
-        // 'auto' re-insert.
-
-        // Get activity IDs from junction table (deduplicated)
-        let activity_ids: Vec<String> = {
-            let mut stmt = match self.db.prepare(
-                "SELECT DISTINCT sa.activity_id FROM section_activities sa
-                 WHERE sa.section_id = ? AND sa.excluded = 0
-                 ORDER BY sa.activity_id",
-            ) {
-                Ok(s) => s,
-                Err(_) => return SectionLoad::Skip,
-            };
-            stmt.query_map(params![section_id], |row| row.get(0))
-                .map(|rows| rows.filter_map(|r| r.ok()).collect())
-                .unwrap_or_default()
-        };
-
-        // The cached blob first, then the reference triple, so a refresh after a
-        // cleared cache reads the same line the load does.
-        let polyline: Vec<GpsPoint> = match geometry::line(
-            &self.db,
-            polyline_blob.as_deref(),
-            polyline_json.as_deref(),
-            geometry::reference(
-                representative_activity_id.as_deref(),
-                rep_start_index,
-                rep_end_index,
-                rep_reversed,
-            ),
-        ) {
-            Ok(p) => p,
-            Err(e) => {
-                log::error!(
-                    "veloqrs: [refresh_section_in_memory] Failed to decode polyline for {}: {}",
-                    section_id,
-                    e
-                );
-                return SectionLoad::Skip;
-            }
-        };
-        let Ok(point_density) = decode_point_density(
-            point_density_blob.as_deref(),
-            point_density_json.as_deref(),
-            section_id,
-            9,
-            17,
-        ) else {
-            return SectionLoad::Skip;
-        };
-        let point_density = point_density.unwrap_or_default();
-
-        // The trigger-maintained column: one row per pass, no lap_time gate.
-        let visit_count: u32 = self
-            .db
-            .query_row(
-                "SELECT visit_count FROM sections WHERE id = ?",
-                params![section_id],
-                |row| row.get(0),
-            )
-            .unwrap_or(activity_ids.len() as u32);
-
-        let (enrichment, rank) = self.read_enrichment(section_id);
-        let updated_section = FrequentSection {
-            id: section_id.to_string(),
-            name,
-            sport_type,
-            polyline,
-            representative_activity_id: representative_activity_id.unwrap_or_default(),
-            // Dropping this here would demote an exact section to consensus on
-            // the next save, permanently.
-            representative_range: rep_start_index.zip(rep_end_index),
-            representative_reversed: rep_reversed,
-            activity_ids,
-            // From the junction table: `save_sections_over` writes junction rows
-            // FROM this field, so a blank here turns the next save into a
-            // wipe of the section's traversals.
-            activity_portions: self.get_section_portions(section_id),
-            visit_count,
-            distance_meters,
-            activity_traces: std::collections::HashMap::new(), // Not stored in DB
-            confidence: confidence.unwrap_or(0.0),
-            observation_count: observation_count.unwrap_or(0),
-            average_spread: average_spread.unwrap_or(0.0),
-            point_density,
-            scale,
-            is_user_defined: is_user_defined.unwrap_or(0) != 0,
-            stability: stability.unwrap_or(0.0),
-            elevation_gain_m,
-            avg_grade_percent,
-            version: version.unwrap_or(1),
-            updated_at,
-            created_at,
-            enrichment,
-            rank,
-        };
-
-        SectionLoad::Fresh(Arc::new(updated_section))
-    }
-
-    /// Remove a section from in-memory cache.
-    /// Call this after deleting a section.
-    pub fn remove_section_from_memory(&mut self, section_id: &str) {
-        self.remove_sections_from_memory(&[section_id.to_owned()]);
-    }
-
-    /// Remove each of the sections from the in-memory cache in one pass.
-    pub fn remove_sections_from_memory(&mut self, section_ids: &[String]) {
-        let gone: HashSet<&str> = section_ids.iter().map(String::as_str).collect();
-        self.sections.retain(|s| !gone.contains(s.id.as_str()));
-        self.invalidate_perf_cache();
-        log::debug!(
-            "veloqrs: [remove_sections_from_memory] Removed {} sections from memory",
-            section_ids.len()
-        );
-    }
 
     /// Get section count directly from SQLite (no data loading).
     /// This is O(1) and doesn't require loading sections into memory.
@@ -1527,7 +1106,7 @@ impl PersistentEngine {
         &mut self,
         events: &[identity::SectionLifecycleEvent],
     ) -> SqlResult<()> {
-        self.save_sections_over(events, &[], None)
+        self.save_sections_over(events, &std::collections::BTreeMap::new(), &[], None)
     }
 
     /// Save the catalogue plus the lifecycle events the identity apply fired
@@ -1542,10 +1121,12 @@ impl PersistentEngine {
     /// matches `prior`, so the set is taken once, before the restate.
     ///
     /// `run` is the run the save belongs to, whose history row the save writes
-    /// beside its changes.
+    /// beside its changes. `adoptions` is what the replay counted for each
+    /// told adoption, by real id.
     pub(super) fn save_sections_over(
         &mut self,
         events: &[identity::SectionLifecycleEvent],
+        adoptions: &std::collections::BTreeMap<String, identity::LineSupport>,
         prior: &[Arc<FrequentSection>],
         run: Option<&catalogue::CatalogueRun<'_>>,
     ) -> SqlResult<()> {
@@ -1553,7 +1134,7 @@ impl PersistentEngine {
         self.anchor_unranged_sections();
         let unchanged = self.held_since(prior);
         self.restate_unsaved_lines(&unchanged)?;
-        let skipped = self.write_catalogue(events, true, &unchanged, run)?;
+        let skipped = self.write_catalogue(events, adoptions, true, &unchanged, run)?;
         self.drop_unwritten(&skipped);
         self.refresh_superseded_ids();
         Ok(())
@@ -2148,509 +1729,4 @@ pub fn summaries_by_sport(
         .collect();
     paired.sort_by_key(|(_, s)| std::cmp::Reverse(s.visit_count));
     paired
-}
-
-pub(crate) mod pooled {
-    use rusqlite::types::Type;
-    use rusqlite::{Connection, params};
-
-    use super::{FrequentSection, SectionPortion};
-    use crate::sections::Section;
-
-    use crate::persistence::PersistentEngine;
-    use crate::persistence::schema_info;
-
-    /// The detection method that cut the stored catalogue.
-    pub(crate) fn catalogue_detection_method(conn: &Connection) -> Option<String> {
-        schema_info::get(conn, super::CATALOGUE_METHOD_KEY)
-            .ok()
-            .flatten()
-    }
-
-    /// The sports a sport chip covers, as the JSON array the figure queries
-    /// match against: the chip's family, so a trail run counts under Run, as
-    /// it does in the routes list. `None` is no chip.
-    pub(crate) fn sport_family_json(sport: Option<&str>) -> Option<String> {
-        sport.map(|sport| {
-            serde_json::to_string(&crate::sport::family_of(sport)).unwrap_or_else(|_| "[]".into())
-        })
-    }
-
-    /// Sections whose latest outing that could hold a record does hold one.
-    /// The candidates are the ones the record pass judges: complete, timed
-    /// traversals, in `sport` when one is selected, so a later fragment, an
-    /// untimed pass or another sport's outing neither takes the mark away nor
-    /// lends it.
-    pub(crate) fn sections_where_latest_is_record(
-        conn: &Connection,
-        section_ids: &[&str],
-        sport: Option<&str>,
-    ) -> std::collections::HashSet<String> {
-        if section_ids.is_empty() {
-            return std::collections::HashSet::new();
-        }
-        let placeholders = crate::persistence::sql::question_marks(section_ids.len());
-        let sport_param = section_ids.len() + 1;
-        let sport = sport_family_json(sport);
-        let query = format!(
-            "SELECT DISTINCT ai.target_id
-             FROM activity_indicators ai
-             WHERE ai.indicator_type = 'section_pr'
-               AND ai.target_id IN ({placeholders})
-               AND ai.activity_id = (
-                 SELECT sa.activity_id
-                 FROM section_activities sa
-                 JOIN activities a ON a.id = sa.activity_id
-                 LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id
-                 JOIN sections s ON s.id = sa.section_id
-                 WHERE sa.section_id = ai.target_id
-                   AND sa.excluded = 0
-                   AND sa.lap_time IS NOT NULL
-                   AND (?{sport_param} IS NULL OR {activity_sport} IN (SELECT value FROM json_each(?{sport_param})))
-                   {complete}
-                 ORDER BY a.start_date DESC, sa.activity_id DESC
-                 LIMIT 1
-               )",
-            activity_sport = crate::persistence::records::activity_sport_sql(),
-            complete = crate::persistence::records::complete_traversal_clause("sa", "s"),
-        );
-        let Ok(mut stmt) = conn.prepare(&query) else {
-            return std::collections::HashSet::new();
-        };
-        let mut params: Vec<&dyn rusqlite::types::ToSql> = section_ids
-            .iter()
-            .map(|id| id as &dyn rusqlite::types::ToSql)
-            .collect();
-        params.push(&sport);
-        stmt.query_map(params.as_slice(), |row| row.get::<_, String>(0))
-            .map(|rows| rows.filter_map(Result::ok).collect())
-            .unwrap_or_default()
-    }
-
-    /// Each section's fastest timed pass and the start of its newest, over the
-    /// complete, timed, included traversals, in `sport` when one is selected.
-    /// `section_ids` of `None` reads every section. A section with no such
-    /// pass is absent.
-    pub(crate) fn section_best_and_last(
-        conn: &Connection,
-        section_ids: Option<&[&str]>,
-        sport: Option<&str>,
-    ) -> std::collections::HashMap<String, (f64, i64)> {
-        let mut out = std::collections::HashMap::new();
-        let scope = match section_ids {
-            Some([]) => return out,
-            Some(ids) => format!(
-                "AND sa.section_id IN ({})",
-                crate::persistence::sql::question_marks(ids.len())
-            ),
-            None => String::new(),
-        };
-        let sport_param = section_ids.map_or(0, <[&str]>::len) + 1;
-        let sport = sport_family_json(sport);
-        let query = format!(
-            "SELECT sa.section_id, MIN(sa.lap_time), MAX(a.start_date)
-             FROM section_activities sa
-             JOIN activities a ON a.id = sa.activity_id
-             LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id
-             JOIN sections s ON s.id = sa.section_id
-             WHERE sa.excluded = 0
-               AND sa.lap_time IS NOT NULL
-               {scope}
-               AND (?{sport_param} IS NULL OR {activity_sport} IN (SELECT value FROM json_each(?{sport_param})))
-               {complete}
-             GROUP BY sa.section_id",
-            activity_sport = crate::persistence::records::activity_sport_sql(),
-            complete = crate::persistence::records::complete_traversal_clause("sa", "s"),
-        );
-        let Ok(mut stmt) = conn.prepare(&query) else {
-            return out;
-        };
-        let mut params: Vec<&dyn rusqlite::types::ToSql> = section_ids
-            .unwrap_or(&[])
-            .iter()
-            .map(|id| id as &dyn rusqlite::types::ToSql)
-            .collect();
-        params.push(&sport);
-        if let Ok(rows) = stmt.query_map(params.as_slice(), |row| {
-            Ok((
-                row.get::<_, String>(0)?,
-                row.get::<_, f64>(1)?,
-                row.get::<_, i64>(2)?,
-            ))
-        }) {
-            for (id, best, last) in rows.flatten() {
-                out.insert(id, (best, last));
-            }
-        }
-        out
-    }
-
-    /// Stored catalogue rows and their portions, narrowed by sport and distinct
-    /// outings. A pin exempts only the outing floor, never the sport filter.
-    pub(crate) fn catalogue_section_rows(
-        conn: &Connection,
-        sport_type: Option<&str>,
-        min_visits: Option<u32>,
-    ) -> Vec<(Section, Vec<SectionPortion>)> {
-        let sport = crate::persistence::records::activity_sport_sql();
-        let Ok(mut stmt) = conn.prepare(&format!(
-            "SELECT s.id FROM sections s
-             WHERE s.section_type IN ('auto', 'custom')
-               AND s.disabled = 0 AND s.superseded_by IS NULL
-               AND (?1 IS NULL OR EXISTS (
-                    SELECT 1 FROM section_activities sa
-                    JOIN activities a ON a.id = sa.activity_id
-                    LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id
-                    WHERE sa.section_id = s.id AND sa.excluded = 0
-                      AND {sport} = ?1
-               ))
-               AND (?2 = 0 OR EXISTS (SELECT 1 FROM section_pins p WHERE p.section_id = s.id)
-                    OR (SELECT COUNT(DISTINCT sa.activity_id)
-                        FROM section_activities sa
-                        JOIN activities a ON a.id = sa.activity_id
-                        LEFT JOIN activity_metrics am ON am.activity_id = sa.activity_id
-                        WHERE sa.section_id = s.id AND sa.excluded = 0
-                          AND (?1 IS NULL OR {sport} = ?1)) >= ?2)
-             ORDER BY s.id"
-        )) else {
-            return Vec::new();
-        };
-        let ids: Vec<String> = stmt
-            .query_map(params![sport_type, min_visits.unwrap_or(0)], |row| {
-                row.get(0)
-            })
-            .map(|rows| rows.filter_map(Result::ok).collect())
-            .unwrap_or_default();
-        ids.into_iter()
-            .filter_map(|id| {
-                let section = super::queries::pooled::section_raw(conn, &id)?;
-                Some((section, section_portions(conn, &id)))
-            })
-            .collect()
-    }
-
-    /// The frequent-section view of the same stored catalogue rows.
-    pub(crate) fn catalogue_sections(
-        conn: &Connection,
-        sport_type: Option<&str>,
-        min_visits: Option<u32>,
-    ) -> Vec<FrequentSection> {
-        catalogue_section_rows(conn, sport_type, min_visits)
-            .into_iter()
-            .map(|(section, portions)| to_frequent(section, portions))
-            .collect()
-    }
-
-    /// How many stored activities have never been through a detect, counted
-    /// against the persisted processed set.
-    pub(crate) fn activities_awaiting_detection(conn: &Connection) -> rusqlite::Result<u64> {
-        conn.query_row(
-            "SELECT COUNT(*) FROM activities
-             WHERE id NOT IN (SELECT activity_id FROM processed_activities)",
-            [],
-            |row| row.get::<_, i64>(0).map(|n| n.max(0) as u64),
-        )
-    }
-
-    /// Whether one activity stores a track, and whether that track has been
-    /// through a detect, in that order.
-    pub(crate) fn activity_detection_state(
-        conn: &Connection,
-        activity_id: &str,
-    ) -> rusqlite::Result<(bool, bool)> {
-        conn.query_row(
-            "SELECT EXISTS(SELECT 1 FROM activities WHERE id = ?1),
-                    EXISTS(SELECT 1 FROM processed_activities WHERE activity_id = ?1)",
-            [activity_id],
-            |row| Ok((row.get(0)?, row.get(1)?)),
-        )
-    }
-
-    /// Ids of the shown sections the user has pinned, sorted. A hidden section
-    /// keeps its pin, so showing it again returns the line the athlete chose,
-    /// but detection and the preview must not freeze a line that is hidden.
-    pub(crate) fn pinned_section_ids(conn: &Connection) -> Vec<String> {
-        let Ok(mut stmt) = conn.prepare(
-            "SELECT p.section_id FROM section_pins p
-             WHERE NOT EXISTS (SELECT 1 FROM sections s
-                               WHERE s.id = p.section_id AND s.disabled = 1)
-             ORDER BY p.section_id",
-        ) else {
-            return Vec::new();
-        };
-        stmt.query_map([], |row| row.get::<_, String>(0))
-            .map(|rows| rows.flatten().collect())
-            .unwrap_or_default()
-    }
-
-    /// One section's line as flat `[lat, lng, lat, lng, ...]`, or empty when
-    /// the section is absent or its line will not decode.
-    pub(crate) fn section_polyline(conn: &Connection, section_id: &str) -> Vec<f64> {
-        match super::geometry::stored_line(conn, section_id) {
-            Ok(points) => points
-                .iter()
-                .flat_map(|p| [p.latitude, p.longitude])
-                .collect(),
-            Err(e) => {
-                log::error!("veloqrs: get_section_polyline decode error for {section_id}: {e}");
-                Vec::new()
-            }
-        }
-    }
-
-    #[cfg(test)]
-    thread_local! {
-        /// How many overlays this thread has built, each a decode and re-encode
-        /// of every line in it.
-        pub(crate) static MAP_SECTION_BUILDS: std::cell::Cell<usize> =
-            const { std::cell::Cell::new(0) };
-    }
-
-    /// [`PersistentEngine::get_map_sections`] on a connection. `names` is the
-    /// corridor-name overlay: the engine passes its cached map, a pooled reader
-    /// `named::pooled::overlay_names`.
-    pub(crate) fn map_sections(
-        conn: &Connection,
-        sport_type: Option<&str>,
-        min_visits: Option<u32>,
-        names: &std::collections::BTreeMap<String, String>,
-    ) -> Vec<crate::FfiMapSection> {
-        #[cfg(test)]
-        MAP_SECTION_BUILDS.with(|builds| builds.set(builds.get() + 1));
-        let mut summaries =
-            super::queries::pooled::section_summaries_filtered(conn, None, true, names);
-        if let Some(sport) = sport_type {
-            summaries.retain(|s| PersistentEngine::summary_covers_sport(s, sport));
-        }
-        // Outings, not passes, counted in the filtered sport, and a pin exempts
-        // the floor: the same rule `get_sections_filtered` applies, so the
-        // map's overlay does not change which sections it shows. With no floor
-        // there is nothing to count.
-        if let Some(min_visits) = min_visits.filter(|&min| min > 0) {
-            let supported =
-                super::queries::pooled::supported_section_ids(conn, sport_type, min_visits);
-            summaries.retain(|s| supported.contains(&s.id));
-        }
-        if summaries.is_empty() {
-            return Vec::new();
-        }
-
-        let ids: Vec<&str> = summaries.iter().map(|s| s.id.as_str()).collect();
-        let mut polylines = section_polylines(conn, &ids);
-        let mut last_dates = section_last_dates(conn);
-
-        summaries
-            .into_iter()
-            .filter_map(|summary| {
-                // A section whose line will not decode has nothing to draw, and
-                // the map skipped it anyway once it counted the points.
-                let encoded_polyline = polylines.remove(&summary.id)?;
-                if encoded_polyline.is_empty() {
-                    return None;
-                }
-                let name = summary
-                    .name
-                    .clone()
-                    .or_else(|| names.get(&summary.id).cloned());
-                let last_date = last_dates.remove(&summary.id);
-                Some(crate::FfiMapSection {
-                    id: summary.id,
-                    name,
-                    sport_types: summary.sport_types,
-                    visit_count: summary.visit_count,
-                    distance_meters: summary.distance_meters,
-                    klass: summary.klass,
-                    max_grade_percent: summary.max_grade_percent,
-                    last_date,
-                    encoded_polyline,
-                })
-            })
-            .collect()
-    }
-
-    /// The start of each section's newest traversal, in one statement: the
-    /// included, complete passes `visit_count` counts, dated by their
-    /// activity. A section with none has no entry.
-    pub(crate) fn section_last_dates(conn: &Connection) -> std::collections::HashMap<String, f64> {
-        read_last_dates(conn, "", &[])
-    }
-
-    /// One section's newest traversal, by the same rule as `section_last_dates`.
-    pub(crate) fn section_last_date(conn: &Connection, section_id: &str) -> Option<f64> {
-        read_last_dates(conn, " AND sa.section_id = ?", &[&section_id]).remove(section_id)
-    }
-
-    fn read_last_dates(
-        conn: &Connection,
-        extra_filter: &str,
-        params: &[&dyn rusqlite::ToSql],
-    ) -> std::collections::HashMap<String, f64> {
-        let query = format!(
-            "SELECT sa.section_id, MAX(am.date)
-             FROM section_activities sa
-             JOIN sections s ON s.id = sa.section_id
-             JOIN activity_metrics am ON am.activity_id = sa.activity_id
-             WHERE sa.excluded = 0{}{extra_filter}
-             GROUP BY sa.section_id",
-            crate::persistence::records::complete_traversal_clause("sa", "s")
-        );
-        let read = || -> rusqlite::Result<std::collections::HashMap<String, f64>> {
-            conn.prepare(&query)?
-                .query_map(params, |row| {
-                    Ok((row.get(0)?, row.get::<_, i64>(1)? as f64))
-                })?
-                .collect()
-        };
-        read().unwrap_or_else(|error| {
-            log::warn!("veloqrs: [sections] last dates unreadable: {error}");
-            std::collections::HashMap::new()
-        })
-    }
-
-    /// Every named section's line in one query, encoded as it leaves the
-    /// engine. The map asks for a whole catalogue of them, so this is one
-    /// statement rather than a read per section.
-    pub(crate) fn section_polylines(
-        conn: &Connection,
-        section_ids: &[&str],
-    ) -> std::collections::HashMap<String, Vec<u8>> {
-        use std::collections::HashMap;
-        if section_ids.is_empty() {
-            return HashMap::new();
-        }
-
-        let placeholders = crate::persistence::sql::question_marks(section_ids.len());
-        let query = format!(
-            "SELECT id, polyline_blob, polyline_json, representative_activity_id,
-                    rep_start_index, rep_end_index, rep_reversed
-             FROM sections WHERE id IN ({})",
-            placeholders
-        );
-
-        let mut stmt = match conn.prepare(&query) {
-            Ok(s) => s,
-            Err(e) => {
-                log::error!("veloqrs: [sections] batch section polyline query failed: {e}");
-                return HashMap::new();
-            }
-        };
-
-        let params: Vec<&dyn rusqlite::types::ToSql> = section_ids
-            .iter()
-            .map(|id| id as &dyn rusqlite::types::ToSql)
-            .collect();
-
-        stmt.query_map(params.as_slice(), |row| {
-            let section_id: String = row.get(0)?;
-            let polyline_blob: Option<Vec<u8>> = row.get(1)?;
-            let polyline_json: Option<String> = row.get(2)?;
-            let rep: Option<String> = row.get(3)?;
-            let rep_start: Option<u32> = row.get(4)?;
-            let rep_end: Option<u32> = row.get(5)?;
-            let rep_reversed: bool = row.get(6)?;
-            let points = super::geometry::line(
-                conn,
-                polyline_blob.as_deref(),
-                polyline_json.as_deref(),
-                super::geometry::reference(rep.as_deref(), rep_start, rep_end, rep_reversed),
-            )
-            .unwrap_or_default();
-            Ok((
-                section_id,
-                crate::persistence::codec::encode_polyline(&points),
-            ))
-        })
-        .ok()
-        .map(|iter| iter.filter_map(|r| r.ok()).collect())
-        .unwrap_or_default()
-    }
-
-    pub(crate) fn section_portions(conn: &Connection, section_id: &str) -> Vec<SectionPortion> {
-        let mut stmt = match conn.prepare(
-            "SELECT sa.activity_id, sa.direction, sa.start_index, sa.end_index, sa.distance_meters
-             FROM section_activities sa
-             WHERE sa.section_id = ? AND sa.excluded = 0
-             ORDER BY sa.start_index",
-        ) {
-            Ok(s) => s,
-            Err(e) => {
-                log::error!(
-                    "veloqrs: [PersistentEngine] section_portions query failed for {}: {}",
-                    section_id,
-                    e
-                );
-                return Vec::new();
-            }
-        };
-        stmt.query_map(params![section_id], |row| {
-            Ok(SectionPortion {
-                activity_id: row.get(0)?,
-                direction: {
-                    let s: String = row.get(1)?;
-                    s.parse().map_err(|_| {
-                        rusqlite::Error::FromSqlConversionFailure(
-                            1,
-                            Type::Text,
-                            Box::new(std::fmt::Error),
-                        )
-                    })?
-                },
-                start_index: row.get(2)?,
-                end_index: row.get(3)?,
-                distance_meters: row.get(4)?,
-            })
-        })
-        .map(|iter| iter.filter_map(|r| r.ok()).collect())
-        .unwrap_or_default()
-    }
-
-    /// One stored section as the detail screens want it: the row, its
-    /// junction portions, and nothing the engine holds in memory. Lifted out
-    /// of `get_section_by_id` so the pooled read and the lock-holding one
-    /// cannot build a different record from the same row.
-    pub(crate) fn to_frequent(section: Section, portions: Vec<SectionPortion>) -> FrequentSection {
-        FrequentSection {
-            id: section.id,
-            name: section.name,
-            sport_type: section.sport_type,
-            polyline: section.polyline,
-            representative_activity_id: section.representative_activity_id.unwrap_or_default(),
-            representative_range: section.representative_range,
-            representative_reversed: section.representative_reversed,
-            activity_ids: section.activity_ids,
-            activity_portions: portions,
-            visit_count: section.visit_count,
-            distance_meters: section.distance_meters,
-            activity_traces: std::collections::HashMap::new(),
-            confidence: section.confidence.unwrap_or(0.0),
-            observation_count: section.observation_count.unwrap_or(0),
-            average_spread: section.average_spread.unwrap_or(0.0),
-            point_density: section.point_density.unwrap_or_default(),
-            scale: section.scale,
-            is_user_defined: section.is_user_defined,
-            stability: section.stability.unwrap_or(0.0),
-            elevation_gain_m: section.elevation_gain_m,
-            avg_grade_percent: section.avg_grade_percent,
-            version: section.version.unwrap_or(1),
-            updated_at: section.updated_at,
-            created_at: Some(section.created_at),
-            enrichment: tracematch::Enrichment {
-                elevation_gain_m: section.elevation_gain_m,
-                avg_grade_percent: section.avg_grade_percent,
-                elevation_loss_m: section.elevation_loss_m,
-                max_grade_percent: section.max_grade_percent,
-                straightness: section.straightness,
-                klass: section
-                    .klass
-                    .as_deref()
-                    .and_then(tracematch::SectionClass::parse),
-                is_lift: section.is_lift,
-            },
-            rank: section.rank_score.map(|score| tracematch::RankFeatures {
-                score,
-                sport_score: section.sport_rank_score.unwrap_or(score),
-                ..Default::default()
-            }),
-        }
-    }
 }

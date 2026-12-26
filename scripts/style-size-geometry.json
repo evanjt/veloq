@@ -55,9 +55,9 @@
     "sites": 1,
     "reason": "the width a swiped row reveals for its action"
   },
-  "src/features/routes/components/section/SectionHistoryPanel.tsx": {
+  "src/features/routes/components/section/ChangeEventRow.tsx": {
     "sites": 1,
-    "reason": "the most width an activity chip takes in the history panel"
+    "reason": "the most width an activity chip takes in a history row"
   },
   "src/features/routes/components/section/SectionStatsCards.tsx": {
     "sites": 1,

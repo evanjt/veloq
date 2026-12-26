@@ -110,6 +110,22 @@ export function metricsSuppliedBy(
   return ALL_KINDS.filter((kind) => kinds.has(kind) || advertises(sensor, kind));
 }
 
+/**
+ * Every metric the paired sensors supply between them, and whether one is a
+ * foot pod, which is where an indoor run's pace comes from.
+ */
+export function metricsSuppliedByAll(
+  knownSensors: readonly KnownSensor[],
+  suppliedKinds: Readonly<Record<string, SensorMetric[]>>
+): (SensorMetric | 'footPod')[] {
+  const metrics = new Set<SensorMetric | 'footPod'>();
+  for (const sensor of knownSensors) {
+    for (const metric of metricsSuppliedBy(sensor, suppliedKinds[sensor.id])) metrics.add(metric);
+    if (sensor.kinds.includes('runningCadence')) metrics.add('footPod');
+  }
+  return [...metrics];
+}
+
 /** The recording store's sample-and-hold stream a metric's values are written to. */
 export type RecordingStream = 'heartrate' | 'power' | 'cadence';
 

@@ -196,7 +196,11 @@ fn a_stored_garmin_ride_with_no_original_is_asked_for_and_kept() {
         Backfilled {
             kept: 1,
             refused: 0,
-            stopped: false
+            stopped: false,
+            items: vec![crate::persistence::job_runs::RunItem::activity(
+                crate::persistence::job_runs::RunItemRole::Changed,
+                key.as_str(),
+            )],
         }
     );
     assert_eq!(original_of(&engine.db, &key).unwrap(), Some(fit));
@@ -339,6 +343,7 @@ fn a_pass_that_keeps_two_files_and_loses_the_connection_records_a_run_with_one_l
         kept: 2,
         refused: 0,
         stopped: true,
+        ..Default::default()
     };
 
     super::record_pass(&engine.db, 3, &done, Some(&Stopped::Offline), 1_000);
@@ -361,12 +366,16 @@ fn a_pass_that_walks_its_whole_queue_records_a_complete_run() {
         kept: 1,
         refused: 1,
         stopped: false,
+        ..Default::default()
     };
 
     super::record_pass(&engine.db, 2, &done, None, 1_000);
 
     let run = job_runs(&engine.db).unwrap().remove(0);
-    assert_eq!((run.outcome, run.left, run.retired), (RunOutcome::Complete, Some(0), 1));
+    assert_eq!(
+        (run.outcome, run.left, run.retired),
+        (RunOutcome::Complete, Some(0), 0)
+    );
 }
 
 #[test]

@@ -159,7 +159,9 @@ pub fn match_name(name: &str, equipment: Option<Equipment>) -> NameMatch {
         .map(|(_, e)| *e)
         .collect();
     narrow(&mut same, |e| Some(e.equipment) == equipment);
-    narrow(&mut same, |e| e.category <= catalogue::LAST_MOVEMENT_CATEGORY);
+    narrow(&mut same, |e| {
+        e.category <= catalogue::LAST_MOVEMENT_CATEGORY
+    });
     if let [one] = same[..] {
         return NameMatch::One(one);
     }

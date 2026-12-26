@@ -3,7 +3,7 @@ title: Leistungs- und Tempokurven
 description: Wie die Leistungskurve und die Tempokurven auf dem Telefon berechnet werden und was nur intervals.icu liefert.
 sidebar:
   order: 3
-translatedFrom: 525cc4e056ed0e372319b4507d4722ad0d27aba9
+translatedFrom: bf963e7165bb89cd6fe444861945e5130ed1754d
 claims:
   - says: Veloq's own curves hold the best power at 61 durations and the best time at 20 distances.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/curves_local.rs#POWER_DURATIONS
@@ -33,7 +33,7 @@ Wo intervals.icu die Kurven liefert, zeichnet Veloq die von intervals.icu, mit s
 
 Für jede Aktivität behält Veloq ihre Bestleistung bei {{fact curves.durations.length}} Zeitdauern, vom kürzesten Antritt bis zu zwei Stunden, und bei {{fact curves.distances.length}} Distanzen. Eine Bibliothekskurve nimmt die Bestleistung jeder Aktivität im Zeitfenster. Die Zeitfenster sind die letzten 7, 30, 42, 90, 180 und 365 Tage sowie die gesamte Zeit.
 
-Veloq liest höchstens {{fact curves.maxRideHours}} Stunden einer Aktivität, denn mehr als das ist eine Aufzeichnung, die weitergelaufen ist. Ein fehlender Leistungswert oder eine Lücke in der Uhr der Aktivität zählt als null Watt.
+Veloq liest höchstens {{fact curves.maxRideHours}} Stunden einer Aktivität, denn mehr als das ist eine Aufzeichnung, die weitergelaufen ist. Ein fehlender Leistungswert zählt als null Watt. Ein Messwert gilt für die Sekunden bis zum nächsten, über die Lücke hinweg, die die Uhr der Aktivität meist lässt: den mittleren Schritt oder den längsten Schritt bis zu zehn Sekunden, der immer wiederkehrt. So wird eine Uhr, die nur bei einer Änderung schreibt, ein bis acht Sekunden auseinander, als lückenlos gelesen. Eine längere Lücke oder ein einzelner Halt des Rekorders ist ein Aussetzer: Er zählt bei der Leistung als null Watt und beendet bei der Herzfrequenz den Lauf. Bei der Pace ist ein Schritt, der schneller ist, als ein Mensch sich bewegen kann (12,5 m/s beim Laufen, 8 m/s beim Gehen, 4 m/s beim Schwimmen), ein schlechter GPS-Punkt, und die Leistung wird dort unterbrochen, statt den Sprung gutzuschreiben. <!-- figure: the gap and speed limits in persistence/fitness/curves_local.rs -->
 
 {{walk fitness-power-curve}}
 

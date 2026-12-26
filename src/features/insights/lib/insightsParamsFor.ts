@@ -3,16 +3,15 @@
  * configuration alone.
  *
  * Nothing here reaches React Native, the native module or a settings store, so
- * the app and the linked browser ask for the same windows. The limits are read
- * from `INSIGHTS_CONFIG`, whose values come from `insightsAsk.json`, which the
- * `veloq` command reads too.
+ * the app and the linked browser ask for the same windows. Only what the screen
+ * chooses is asked: the engine owns every bound that decides a card.
  */
 
 import type { InsightsParams } from 'veloqrs';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { trailingDays, trailingWeekRanges } from '@/shared/time/trailingWeeks';
 
-import { INSIGHTS_CONFIG, maxAgeDaysFor, maxPerCategoryFor } from './config';
+import { INSIGHTS_CONFIG } from './config';
 import insightsAsk from './insightsAsk.json';
 import { wellnessWindow } from './wellnessWindow';
 
@@ -45,33 +44,21 @@ export function insightsParamsFor(includeSections: boolean): InsightsParams {
     includeSections,
     rankedLimit: INSIGHTS_CONFIG.limits.rankedPerSport,
     activeWindowDays: INSIGHTS_CONFIG.activeWindowDays,
-    efficiencyPerSport: INSIGHTS_CONFIG.limits.efficiencyPerSport,
-    efficiencyMinHrChangeBpm: INSIGHTS_CONFIG.thresholds.efficiencyMinHrChangeBpm,
-    efficiencyLimit: maxPerCategoryFor('efficiency_trend'),
-    efficiencyMinEfforts: INSIGHTS_CONFIG.repetition.efficiency_trend_min,
     strengthMonth: { startTs, endTs },
     strengthWeeks: trailingWeekRanges(insightsAsk.strengthWeeks),
     wellnessOldest: wellness.oldest,
     wellnessNewest: wellness.newest,
-    hrvWindowDays: INSIGHTS_CONFIG.windows.hrvDays,
-    sectionChangeWindowDays: maxAgeDaysFor('section_changed'),
-    staleThresholdDays: insightsAsk.limits.staleThresholdDays,
-    staleMinGainPercent: INSIGHTS_CONFIG.thresholds.staleMinGainPercent,
-    staleMaxOpportunities: INSIGHTS_CONFIG.thresholds.staleMaxOpportunities,
-    staleMinTraversals: INSIGHTS_CONFIG.repetition.stale_pr_min_lifetime,
-    recentPrWindowDays: maxAgeDaysFor('section_pr'),
-    recentPrMinOutings: INSIGHTS_CONFIG.repetition.section_pr_min_outings,
   };
 }
 
 /**
- * The window a recent section record is counted over, as the insights read
- * takes it. The Sections list filters by the same pair, so its rows are the
- * ones the Insights count counts.
+ * The window the Sections list narrows to for recent records. It equals the
+ * engine's own (`section_pr.rs`), which a native contract test holds, so the
+ * list's rows are the ones the Insights count counts.
  */
 export function recentRecordWindow(): { days: number; minOutings: number } {
   return {
-    days: maxAgeDaysFor('section_pr'),
-    minOutings: INSIGHTS_CONFIG.repetition.section_pr_min_outings,
+    days: insightsAsk.limits.recentPrWindowDays,
+    minOutings: insightsAsk.limits.recentPrMinOutings,
   };
 }

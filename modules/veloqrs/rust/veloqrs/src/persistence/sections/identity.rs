@@ -55,8 +55,16 @@ use tracematch::{
 };
 
 mod intents;
+mod line_support;
 mod recut;
+mod replay;
+mod sharing;
+mod store;
 pub use intents::*;
+pub(crate) use line_support::LineSupport;
+#[cfg(feature = "counters")]
+pub use line_support::line_support_tracks_read;
+pub(crate) use recut::{RegistryRecutReport, run_registry_recut};
 
 #[cfg(all(test, feature = "synthetic"))]
 #[path = "tests/replay_off_lock.rs"]
@@ -105,6 +113,43 @@ pub(crate) const SECTION_IDENTITY_CUTOVER_KEY: &str = "section_identity_cutover"
 struct CutRecords {
     fork_around: Vec<String>,
     reasons: Vec<serde_json::Value>,
+}
+
+/// One boundary record as the ledger reads it, in a form the registry blob
+/// can keep: the detector's reason reads back from no format, so it is held as
+/// the JSON it writes.
+#[derive(Clone, Debug, Default, PartialEq, Serialize, Deserialize)]
+#[serde(default)]
+struct CutRecord {
+    latitude: f64,
+    longitude: f64,
+    section_ids: Vec<String>,
+    reason: String,
+}
+
+/// The boundary records of each cut, by the detector's id for its section.
+type CutRecordsByCut = BTreeMap<String, Vec<CutRecord>>;
+
+/// Every record a run passed, under each cut it names, in the detector's
+/// order. A record whose reason does not serialise is left out, as the ledger
+/// leaves it out.
+fn cut_records_by_cut(records: &[tracematch::BoundaryRecord]) -> CutRecordsByCut {
+    let mut by_cut = CutRecordsByCut::new();
+    for r in records {
+        let Ok(reason) = serde_json::to_string(&r.reason) else {
+            continue;
+        };
+        let record = CutRecord {
+            latitude: r.latitude,
+            longitude: r.longitude,
+            section_ids: r.section_ids.clone(),
+            reason,
+        };
+        for id in &r.section_ids {
+            by_cut.entry(id.clone()).or_default().push(record.clone());
+        }
+    }
+    by_cut
 }
 
 /// Read the stored tracks of `ids` one chunk at a time, in order, handing
@@ -194,28 +239,28 @@ fn explain(details: &mut serde_json::Map<String, serde_json::Value>, cut: &CutRe
 /// detector took the decision, so a reader can tell which end of a re-cut it
 /// explains, and the persisted ids of the other sections the record names.
 fn cut_records(
-    records: &[tracematch::BoundaryRecord],
+    records: &CutRecordsByCut,
     cut_id: &str,
     real_id_of: &dyn Fn(&str) -> Option<String>,
 ) -> CutRecords {
     let mut fork_around = BTreeSet::new();
     let mut reasons = Vec::new();
-    for r in records
-        .iter()
-        .filter(|r| r.section_ids.iter().any(|id| id == cut_id))
-    {
-        if let tracematch::BoundaryReason::Fork {
-            branch_activity_ids,
-            ..
-        } = &r.reason
-        {
-            fork_around.extend(branch_activity_ids.iter().cloned());
-        }
-        let Ok(mut reason) = serde_json::to_value(&r.reason) else {
+    for r in records.get(cut_id).into_iter().flatten() {
+        let Ok(mut reason) = serde_json::from_str::<serde_json::Value>(&r.reason) else {
             continue;
         };
         if let Some(fields) = reason.as_object_mut() {
-            fields.remove("branch_activity_ids");
+            let branch = fields.remove("branch_activity_ids");
+            if fields.get("kind").and_then(|k| k.as_str()) == Some("fork") {
+                fork_around.extend(
+                    branch
+                        .as_ref()
+                        .and_then(|ids| ids.as_array())
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|id| id.as_str().map(str::to_string)),
+                );
+            }
             fields.insert("latitude".into(), serde_json::json!(r.latitude));
             fields.insert("longitude".into(), serde_json::json!(r.longitude));
             let neighbours: Vec<String> = r
@@ -250,8 +295,9 @@ fn reference_of(section: &FrequentSection) -> Option<(String, u32, u32, bool)> {
     ))
 }
 
-/// What one apply did to the catalogue, in the three words the last-run line
-/// uses. A split's children arrive as `formed` events, so they count as added.
+/// What one run did to the catalogue, in the three words the last-run line
+/// uses. A split's children are written as `formed` rows, so they count as
+/// added.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub(crate) struct SectionChangeCounts {
     pub added: u32,
@@ -260,17 +306,35 @@ pub(crate) struct SectionChangeCounts {
 }
 
 impl SectionChangeCounts {
-    pub(crate) fn from_events(events: &[SectionLifecycleEvent]) -> Self {
+    /// The told ledger rows that carry `key`, by kind. The ledger is the one
+    /// record of what a run changed, so the counts cannot disagree with it: an
+    /// adoption the identity apply fires no event for is counted, a restore
+    /// that writes no row counts nothing, and a download's later runs, which
+    /// take back the rows of the run before, leave only their own. A name
+    /// move, a record re-base and an archived line are not counted.
+    pub(crate) fn from_ledger(
+        conn: &Connection,
+        key: &crate::persistence::job_runs::RunKey,
+    ) -> rusqlite::Result<Self> {
         let mut counts = Self::default();
-        for event in events {
-            match event.kind {
-                "formed" | "restored" => counts.added += 1,
-                "recut" | "split" => counts.changed += 1,
-                "merged" | "dissolved" => counts.retired += 1,
-                _ => {}
-            }
+        let mut stmt = conn.prepare_cached(
+            "SELECT kind, COUNT(*) FROM section_history
+             WHERE run_key = ?1 AND quiet = 0 GROUP BY kind",
+        )?;
+        let rows = stmt.query_map([key.as_str()], |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, u32>(1)?))
+        })?;
+        for row in rows {
+            let (kind, n) = row?;
+            let count = match kind.as_str() {
+                "formed" | "restored" => &mut counts.added,
+                "recut" | "split" => &mut counts.changed,
+                "merged" | "dissolved" => &mut counts.retired,
+                _ => continue,
+            };
+            *count = count.saturating_add(n);
         }
-        counts
+        Ok(counts)
     }
 }
 
@@ -289,6 +353,9 @@ pub(crate) struct SectionLifecycleEvent {
     /// Where `geometry` was sliced from, when it is a slice of one activity,
     /// and whether it reads that range backwards.
     pub reference: Option<(String, u32, u32, bool)>,
+    /// For a `restored` event, the arrivals since the section was retired.
+    /// `None` when the registry does not know.
+    pub away_steps: Option<u64>,
 }
 
 /// What arrives with one replay step.
@@ -342,12 +409,17 @@ impl SectionReplay<()> {
 }
 
 /// What a replay applied: the visible catalogue after its last step, every
-/// lifecycle event its steps fired in step order, and the raw catalogue of the
-/// last step, which is `None` for a replay with no step.
+/// lifecycle event its steps fired in step order, the raw catalogue of the
+/// last step, which is `None` for a replay with no step, and the activities
+/// its steps took in as arrived. `adoptions` holds, by real id, the passes on
+/// each line of every told line a carried section adopted with no event, for
+/// the save that writes the adoption's row.
 pub(crate) struct ReplayApplied {
     pub visible: Vec<Arc<FrequentSection>>,
     pub events: Vec<SectionLifecycleEvent>,
     pub raw: Option<Vec<FrequentSection>>,
+    pub arrived: BTreeSet<String>,
+    pub adoptions: BTreeMap<String, LineSupport>,
 }
 
 /// What every step of one replay reads and none of them moves.
@@ -737,6 +809,22 @@ pub(crate) struct OpenIngest {
     /// catalogue as it stands.
     #[serde(skip_serializing_if = "Option::is_none")]
     shown: Option<BTreeMap<String, ShownBefore>>,
+    /// The boundary records of every cut a run of the ingest recomputed, by
+    /// the detector's id for its section, the newest run's for a cut recomputed
+    /// again. A run passes records only for the clusters it recomputed, and
+    /// each run replays from `base`, so the closing run explains a section an
+    /// earlier run cut from here. Kept to the cuts the last run held, and
+    /// dropped with the ingest.
+    #[serde(skip_serializing_if = "BTreeMap::is_empty")]
+    cuts: CutRecordsByCut,
+    /// Which section showed each typed name when the ingest's first save
+    /// began, by intent id, `None` for a name no section showed. Every run
+    /// replays from `base`, so a run tells a name's move from here, not from
+    /// the last provisional run's rows. Taken by the first save, and absent
+    /// for an ingest a build that kept none left open, whose runs compare with
+    /// the catalogue as it stands.
+    #[serde(skip_serializing_if = "Option::is_none")]
+    names: Option<BTreeMap<String, Option<String>>>,
 }
 
 /// What the catalogue showed of one section before an ingest began: what a
@@ -869,6 +957,8 @@ impl SectionIdentity {
             superseded: ingest.superseded,
             run_key: ingest.run_key.clone(),
             shown: ingest.shown.clone(),
+            cuts: ingest.cuts.clone(),
+            names: ingest.names.clone(),
         }));
         origin
     }
@@ -907,16 +997,16 @@ impl SectionIdentity {
     /// Read how the catalogue shows each section of the open ingest's base,
     /// when this is the ingest's first save and so the catalogue is still the
     /// one the ingest began on. A later save, or one with no ingest open,
-    /// records nothing.
-    pub(super) fn record_ingest_shown(&mut self, conn: &Connection) {
+    /// records nothing. True when it recorded.
+    pub(super) fn record_ingest_shown(&mut self, conn: &Connection) -> bool {
         let Some(ingest) = self.ingest.as_deref_mut() else {
-            return;
+            return false;
         };
         if ingest.shown.is_some() || ingest.run_key.is_some() {
-            return;
+            return false;
         }
         let Some(base) = ingest.base.as_ref() else {
-            return;
+            return false;
         };
         let shown: BTreeMap<String, ShownBefore> = base
             .rows
@@ -924,6 +1014,30 @@ impl SectionIdentity {
             .map(|row| (row.real_id.clone(), ShownBefore::read(conn, &row.real_id)))
             .collect();
         ingest.shown = Some(shown);
+        true
+    }
+
+    /// Keep which section showed each typed name as the open ingest began,
+    /// read by its first save.
+    pub(super) fn record_ingest_names(&mut self, overlay: &super::named::NamedOverlay) {
+        if let Some(ingest) = self.ingest.as_deref_mut() {
+            ingest.names = Some(super::named::holders(overlay));
+        }
+    }
+
+    /// Which section each typed name stood on before this save, for the moves
+    /// the save tells: where the open ingest found it when its first save
+    /// began, and as the catalogue stands for a name typed since or with no
+    /// ingest open.
+    pub(super) fn names_before(
+        &self,
+        standing: &super::named::NamedOverlay,
+    ) -> BTreeMap<String, Option<String>> {
+        let mut held = super::named::holders(standing);
+        if let Some(names) = self.ingest.as_deref().and_then(|i| i.names.as_ref()) {
+            held.extend(names.clone());
+        }
+        held
     }
 
     /// Delete the ledger rows the open ingest's earlier provisional saves
@@ -933,7 +1047,9 @@ impl SectionIdentity {
     ///
     /// A detector change is told once, by the save that met it, and no later
     /// save of the ingest tells it again, so its rows stay. A line version
-    /// stays while a ledger row that stays names it.
+    /// stays while a ledger row that stays names it. A name's move goes from
+    /// every section once the ingest holds where its names stood: each save
+    /// tells the moves from there again, so a kept row would tell one twice.
     ///
     /// An ingest a build that kept no key left open is taken back by the
     /// history rows' id range. Its line versions stay, since a line version's
@@ -948,10 +1064,20 @@ impl SectionIdentity {
              AND section_id NOT IN (SELECT id FROM sections
                                     WHERE NOT ({DERIVED_SECTION_PREDICATE}))"
         );
+        let retold = if ingest.names.is_some() {
+            format!(
+                "kind IN ('{}', '{}')",
+                super::history::KIND_NAME_RELEASED,
+                super::history::KIND_NAME_TAKEN
+            )
+        } else {
+            "0".to_string()
+        };
         if let Some(key) = ingest.run_key.as_deref() {
             conn.execute(
                 &format!(
-                    "DELETE FROM section_history WHERE run_key = ?1 AND kind <> ?2 AND {kept}"
+                    "DELETE FROM section_history
+                     WHERE run_key = ?1 AND kind <> ?2 AND ({retold} OR {kept})"
                 ),
                 rusqlite::params![key, super::history::KIND_ALGORITHM_CHANGED],
             )?;
@@ -968,7 +1094,9 @@ impl SectionIdentity {
         }
         if let Some((lo, hi)) = ingest.superseded.history {
             conn.execute(
-                &format!("DELETE FROM section_history WHERE id BETWEEN ?1 AND ?2 AND {kept}"),
+                &format!(
+                    "DELETE FROM section_history WHERE id BETWEEN ?1 AND ?2 AND ({retold} OR {kept})"
+                ),
                 rusqlite::params![lo, hi],
             )?;
         }
@@ -1033,811 +1161,11 @@ impl SectionIdentity {
         {
             shown.insert(to.to_string(), before);
         }
-    }
-}
-
-impl PersistentEngine {
-    #[cfg(test)]
-    pub(super) fn section_era_snapshot(
-        &self,
-        real_id: &str,
-    ) -> serde_json::Map<String, serde_json::Value> {
-        section_era_snapshot_on(&self.db, real_id)
-    }
-
-    /// Every id the database holds or has held: the live rows, the rows the
-    /// view hides, and every id the ledger, the geometry versions or the pins
-    /// name, the cutover's archived states among them. A content id retired by
-    /// a merge or a delete never comes back for the same ground, or its history
-    /// would read as one section. The ledger and the pins outlive the
-    /// `sections` wipe, so a mint that skipped them could re-issue an id a dead
-    /// pin still claims.
-    fn stored_section_ids(&self) -> SqlResult<BTreeSet<String>> {
-        let mut stmt = self.db.prepare(
-            "SELECT id FROM sections
-             UNION SELECT section_id FROM section_history
-             UNION SELECT section_id FROM section_geometry
-             UNION SELECT section_id FROM section_pins",
-        )?;
-        stmt.query_map([], |row| row.get::<_, String>(0))?.collect()
-    }
-
-    /// Read accessor for tests: every id a mint has to avoid, as a scan.
-    #[doc(hidden)]
-    pub fn section_ids_a_mint_must_avoid(&self) -> SqlResult<BTreeSet<String>> {
-        self.stored_section_ids()
-    }
-
-    /// Read accessor for tests/measurement: the number of visible registry rows.
-    #[doc(hidden)]
-    pub fn section_identity_visible_len(&self) -> usize {
-        self.identity.rows.len()
-    }
-
-    /// The payload the registry holds for a real id, whichever pure id it sits under.
-    #[cfg(test)]
-    pub(crate) fn section_identity_payload(&self, real_id: &str) -> Option<&FrequentSection> {
-        self.identity
-            .rows
-            .values()
-            .find(|r| r.real_id == real_id)
-            .map(|r| &*r.section)
-    }
-
-    /// The last RAW detection catalogue applied, before the identity/hysteresis
-    /// remap. This is the convergence truth, order-free and tracking the
-    /// batch every step, as opposed to the DAMPED `get_sections()` view, which
-    /// can lag it by up to `k` steps while a dissolve debounces. The parity
-    /// gates compare this so a legitimate hysteresis lag is not read as a
-    /// detection desync.
-    #[doc(hidden)]
-    pub fn raw_detection_catalogue(&self) -> &[FrequentSection] {
-        self.raw_sections.as_deref().unwrap_or(&[])
-    }
-
-    /// Test-only fingerprint of the full section registry state (visible ids,
-    /// tombstones, debounce, seen, ordinal), for asserting a restart restores it
-    /// exactly. Behind `synthetic` so it never reaches the shipped API.
-    #[cfg(feature = "synthetic")]
-    pub fn section_identity_fingerprint(&self) -> Vec<u8> {
-        codec::serialize_gps_composite(&self.identity).unwrap_or_default()
-    }
-
-    /// Test-only view of the graves as (pure join id, real id) pairs. The seam
-    /// tests assert these track the pure layer's tombstones exactly, which no
-    /// public read exposes.
-    #[cfg(feature = "synthetic")]
-    #[doc(hidden)]
-    pub fn section_identity_grave_rows(&self) -> Vec<(String, String)> {
-        self.identity
-            .graves
-            .iter()
-            .map(|(pid, r)| (pid.clone(), r.real_id.clone()))
-            .collect()
-    }
-
-    /// Test-only view of the pure layer's tombstoned join ids, sorted.
-    #[cfg(feature = "synthetic")]
-    #[doc(hidden)]
-    pub fn section_identity_tombstone_ids(&self) -> Vec<String> {
-        self.identity.hysteresis.tombstone_ids()
-    }
-
-    /// Test-only override of the registry's tombstone horizon, for a replay
-    /// that sweeps it.
-    #[cfg(feature = "synthetic")]
-    #[doc(hidden)]
-    pub fn section_identity_set_tombstone_horizon(&mut self, steps: u64) {
-        self.identity_restore_if_owed();
-        self.identity.hysteresis.set_tombstone_horizon_steps(steps);
-    }
-
-    /// Test-only view of each tombstoned join id with the step that retired
-    /// it, sorted by id, and the pure layer's step clock.
-    #[cfg(feature = "synthetic")]
-    #[doc(hidden)]
-    pub fn section_identity_tombstone_clock(&self) -> (Vec<(String, Option<u64>)>, u64) {
-        let hysteresis = &self.identity.hysteresis;
-        let stamps = hysteresis
-            .tombstone_ids()
-            .into_iter()
-            .map(|pid| {
-                let retired_at = hysteresis.tombstone_retired_at(&pid);
-                (pid, retired_at)
-            })
-            .collect();
-        (stamps, hysteresis.steps())
-    }
-
-    /// Test-only view of the pure layer's visible join ids, sorted.
-    #[cfg(feature = "synthetic")]
-    #[doc(hidden)]
-    pub fn section_identity_pure_visible_ids(&self) -> Vec<String> {
-        self.identity.hysteresis.visible_ids()
-    }
-
-    /// Test-only count of pure-layer ids with an active debounce.
-    #[cfg(feature = "synthetic")]
-    #[doc(hidden)]
-    pub fn section_identity_pending_len(&self) -> usize {
-        self.identity.hysteresis.pending_len()
-    }
-
-    /// Test-only mirror view, one tuple per visible registry row: the pure join
-    /// id, the real DB id, the ground the pure layer holds under that join id
-    /// (empty when it holds none, itself a seam breach), and the payload
-    /// polyline persisted under the real id. The seam tests assert the two
-    /// geometries are equal after every apply.
-    #[cfg(feature = "synthetic")]
-    #[doc(hidden)]
-    pub fn section_identity_mirror_rows(
-        &self,
-    ) -> Vec<(String, String, Vec<GpsPoint>, Vec<GpsPoint>)> {
-        self.identity
-            .rows
-            .iter()
-            .map(|(pid, r)| {
-                let pure_ground = self
-                    .identity
-                    .hysteresis
-                    .ground_of(pid)
-                    .map(<[GpsPoint]>::to_vec)
-                    .unwrap_or_default();
-                (
-                    pid.clone(),
-                    r.real_id.clone(),
-                    pure_ground,
-                    r.section.polyline.clone(),
-                )
-            })
-            .collect()
-    }
-
-    /// The whole section registry as a version-tagged serde blob, or None if
-    /// serialisation fails. Written INSIDE the `save_sections_over` transaction (via
-    /// `write_identity_state`) so the registry and the catalogue it describes
-    /// commit atomically, a crash cannot leave the blob ahead of the DB. The
-    /// leading byte is [`SECTION_IDENTITY_BLOB_VERSION`]; a mismatch on restore
-    /// reseeds rather than misparsing. rmp-encoded, not postcard: the payload
-    /// carries GpsPoint composites (see the version-constant note).
-    pub(crate) fn section_identity_blob(&self) -> Option<Vec<u8>> {
-        identity_blob_for(&self.identity)
-    }
-
-    /// The one owner of a push open's deferred restore: restore the registry,
-    /// or reseed it from the loaded sections when no blob stands, the first
-    /// time anything reads or writes it. A push's reseed stays in memory, as
-    /// it did when it ran at open.
-    pub(crate) fn identity_restore_if_owed(&mut self) {
-        if !self.identity_unrestored {
-            return;
-        }
-        self.identity_unrestored = false;
-        if !self.section_identity_restore() {
-            self.section_identity_reseed();
-        }
-    }
-
-    /// Restore the section registry from its persisted blob. Returns false, so
-    /// the caller reseeds from the DB rows, when there is no blob (a fresh
-    /// install), the version byte does not match, or it fails to decode.
-    /// Treating an UNREADABLE blob exactly like a missing one is crash-consistency
-    /// healing, not just the migration path: a torn or stale blob self-heals to a
-    /// reseed, never a failed load. On a clean restore the exact debounce +
-    /// tombstone state is back, so a pending dissolve resumes its streak and a
-    /// tombstoned ground still re-emerges under its old id.
-    pub(crate) fn section_identity_restore(&mut self) -> bool {
-        self.identity_unrestored = false;
-        self.section_identity_restore_key(SECTION_IDENTITY_KEY)
-    }
-
-    fn section_identity_restore_key(&mut self, key: &str) -> bool {
-        #[cfg(test)]
-        REGISTRY_READS.with(|n| n.set(n.get() + 1));
-        let bytes: Option<Vec<u8>> = self
-            .db
-            .query_row(
-                "SELECT blob FROM identity_state WHERE key = ?",
-                rusqlite::params![key],
-                |row| row.get(0),
-            )
-            .ok();
-        let Some(bytes) = bytes else {
-            return false;
-        };
-        let Some(body) = codec::untag_blob(SECTION_IDENTITY_BLOB_VERSION, &bytes) else {
-            log::warn!("veloqrs: [section_identity_restore] blob version mismatch, reseeding");
-            return false;
-        };
-        match codec::deserialize_gps_composite::<SectionIdentity>(body) {
-            Ok(state) => {
-                self.identity = state;
-                self.share_loaded_sections();
-                // Stored ids seed `taken` before minting, so a stale blob cannot
-                // mint a duplicate content id for a section saved after the blob.
-                true
-            }
-            Err(e) => {
-                log::error!("identity_state {key}: blob decode failed, reseeding: {e}");
-                false
+        if let Some(names) = self.ingest.as_deref_mut().and_then(|i| i.names.as_mut()) {
+            for section in names.values_mut().flatten().filter(|id| *id == from) {
+                *section = to.to_string();
             }
         }
-    }
-
-    /// Write the registry blob on its own, outside the catalogue save.
-    ///
-    /// The registry also moves on events that write no catalogue: a relinquish,
-    /// an activity purge, a reseed. Each of those follows a DB change that is
-    /// already committed, so the blob has to follow it at once. Otherwise a kill
-    /// before the next detect restores a registry describing rows the DB no
-    /// longer holds, and the outcome of the next detect depends on when the
-    /// process died. Best-effort: a failed write leaves the older blob, which the
-    /// next apply's ground remap heals.
-    pub(crate) fn section_identity_persist(&self) {
-        // Nothing has changed a registry that was never restored, and writing
-        // the empty one would replace the stored registry.
-        if self.identity_unrestored {
-            return;
-        }
-        #[cfg(test)]
-        REGISTRY_WRITES.with(|n| n.set(n.get() + 1));
-        let Some(blob) = self.section_identity_blob() else {
-            log::warn!("veloqrs: [section_identity_persist] serialisation failed");
-            return;
-        };
-        if let Err(e) = self.db.execute(
-            "INSERT INTO identity_state (key, blob, updated_at)
-             VALUES (?, ?, datetime('now'))
-             ON CONFLICT(key) DO UPDATE SET blob = excluded.blob, updated_at = excluded.updated_at",
-            rusqlite::params![SECTION_IDENTITY_KEY, blob],
-        ) {
-            log::warn!("veloqrs: [section_identity_persist] {e}");
-        }
-    }
-
-    /// Whether the registry holds `id`, visible or retired.
-    pub(crate) fn section_identity_holds(&mut self, id: &str) -> bool {
-        self.identity_restore_if_owed();
-        self.identity.real_ids().any(|held| held == id)
-    }
-
-    /// Every id the registry holds, visible or retired.
-    pub(crate) fn section_identity_real_ids(&mut self) -> Vec<String> {
-        self.identity_restore_if_owed();
-        self.identity.real_ids().map(str::to_string).collect()
-    }
-
-    /// Carry the section under `from` on as `to` in the registry, and in the
-    /// one kept for the drain's final re-cut, and write both. The caller
-    /// moves the rows in the same transaction.
-    pub(crate) fn section_identity_rekey(&mut self, from: &str, to: &str) -> Result<(), String> {
-        self.identity_restore_if_owed();
-        self.identity.rekey(from, to);
-        let blob = self
-            .section_identity_blob()
-            .ok_or("the section registry did not serialise")?;
-        self.db
-            .execute(
-                "INSERT INTO identity_state (key, blob, updated_at)
-                 VALUES (?, ?, datetime('now'))
-                 ON CONFLICT(key) DO UPDATE SET blob = excluded.blob,
-                     updated_at = excluded.updated_at",
-                rusqlite::params![SECTION_IDENTITY_KEY, blob],
-            )
-            .map_err(|e| e.to_string())?;
-        let kept: Option<Vec<u8>> = self
-            .db
-            .query_row(
-                "SELECT blob FROM identity_state WHERE key = ?",
-                rusqlite::params![SECTION_IDENTITY_CUTOVER_KEY],
-                |row| row.get(0),
-            )
-            .optional()
-            .map_err(|e| e.to_string())?;
-        let Some(kept) = kept else {
-            return Ok(());
-        };
-        let Some(mut state) = codec::untag_blob(SECTION_IDENTITY_BLOB_VERSION, &kept)
-            .and_then(|body| codec::deserialize_gps_composite::<SectionIdentity>(body).ok())
-        else {
-            return Ok(());
-        };
-        state.rekey(from, to);
-        let blob =
-            identity_blob_for(&state).ok_or("the kept section registry did not serialise")?;
-        self.db
-            .execute(
-                "UPDATE identity_state SET blob = ?2, updated_at = datetime('now') WHERE key = ?1",
-                rusqlite::params![SECTION_IDENTITY_CUTOVER_KEY, blob],
-            )
-            .map_err(|e| e.to_string())?;
-        Ok(())
-    }
-
-    /// Keep the registry as it stands for the drain's final re-cut.
-    pub(crate) fn section_identity_keep_for_final_cut(&self) {
-        if let Err(e) = self.db.execute(
-            "INSERT OR REPLACE INTO identity_state (key, blob, updated_at)
-             SELECT ?1, blob, datetime('now') FROM identity_state WHERE key = ?2",
-            rusqlite::params![SECTION_IDENTITY_CUTOVER_KEY, SECTION_IDENTITY_KEY],
-        ) {
-            log::warn!("veloqrs: [section_identity_keep_for_final_cut] {e}");
-        }
-    }
-
-    /// Forget the kept registry once the final catalogue is settled.
-    pub(crate) fn section_identity_release_final_cut(&self) {
-        if let Err(e) = self.db.execute(
-            "DELETE FROM identity_state WHERE key = ?",
-            rusqlite::params![SECTION_IDENTITY_CUTOVER_KEY],
-        ) {
-            log::warn!("veloqrs: [section_identity_release_final_cut] {e}");
-        }
-    }
-
-    /// Put the kept registry back in force, so the final re-cut carries ids
-    /// from the cutover's catalogue and not from whatever ordinary detects
-    /// minted since. False when none is kept, and the live registry stands.
-    ///
-    /// What the live registry held beyond the kept one is not discarded: it
-    /// becomes graves, so ground that re-emerges in the cut returns under the
-    /// id it already had.
-    pub(crate) fn section_identity_restore_for_final_cut(&mut self) -> bool {
-        self.identity_restore_if_owed();
-        let live = self.identity.clone();
-        if !self.section_identity_restore_key(SECTION_IDENTITY_CUTOVER_KEY) {
-            self.identity = live;
-            return false;
-        }
-        let kept = self
-            .identity
-            .hysteresis
-            .retain_unheld_from(&live.hysteresis);
-        for pid in kept {
-            let grave = live
-                .rows
-                .get(&pid)
-                .cloned()
-                .map(GraveRow::from)
-                .or_else(|| live.graves.get(&pid).cloned());
-            if let Some(grave) = grave {
-                self.identity.graves.insert(pid, grave);
-            }
-        }
-        self.identity.mint_seq = self.identity.mint_seq.max(live.mint_seq);
-        self.section_identity_persist();
-        true
-    }
-
-    /// Ids of the sections the user has pinned. A pin is durable intent that the
-    /// drawn line does not move, so the detector receives them as
-    /// [`tracematch::SectionUpdatePolicy::pinned_ids`] and freezes them through
-    /// the fold. Sorted, so the policy carries no read order.
-    pub(crate) fn pinned_section_ids(&self) -> Vec<String> {
-        super::pooled::pinned_section_ids(&self.db)
-    }
-
-    /// A loaded section with the traversals the athlete excluded put back. The
-    /// loaded catalogue leaves them out, but the registry is what a detect
-    /// writes the section from when it carries it unchanged, and a member the
-    /// registry lacks is written with no row for the exclusion to sit on.
-    ///
-    /// A section with no exclusion is returned as the loaded allocation, so the
-    /// registry and the visible catalogue share it.
-    fn with_excluded_members(&self, section: &Arc<FrequentSection>) -> Arc<FrequentSection> {
-        let Ok(mut stmt) = self.db.prepare_cached(
-            "SELECT activity_id, direction, start_index, end_index, distance_meters
-             FROM section_activities
-             WHERE section_id = ? AND excluded = 1
-             ORDER BY activity_id, start_index",
-        ) else {
-            return Arc::clone(section);
-        };
-        let rows = stmt.query_map(rusqlite::params![section.id], |row| {
-            let direction: String = row.get(1)?;
-            Ok(tracematch::SectionPortion {
-                activity_id: row.get(0)?,
-                start_index: row.get(2)?,
-                end_index: row.get(3)?,
-                distance_meters: row.get(4)?,
-                direction: direction.parse().unwrap_or(tracematch::Direction::Same),
-            })
-        });
-        let excluded: Vec<tracematch::SectionPortion> =
-            rows.into_iter().flatten().flatten().collect();
-        if excluded.is_empty() {
-            return Arc::clone(section);
-        }
-        let mut whole = FrequentSection::clone(section);
-        for portion in excluded {
-            if !whole.activity_ids.contains(&portion.activity_id) {
-                whole.activity_ids.push(portion.activity_id.clone());
-            }
-            whole.visit_count += 1;
-            whole.activity_portions.push(portion);
-        }
-        Arc::new(whole)
-    }
-
-    /// The one write path for a visible section held in memory.
-    ///
-    /// `edit` runs on each listed visible section. An auto section that shares
-    /// its identity row's payload is edited once and both keep holding the
-    /// result. One whose row holds its own copy, the members the athlete
-    /// excluded put back, has the edit applied to both. Any other section,
-    /// custom or accepted, is edited where it is shown. So a rank, a name or a
-    /// lift flag lands in the registry too and leaves the payload shared.
-    pub(crate) fn edit_sections(
-        &mut self,
-        indices: impl IntoIterator<Item = usize>,
-        mut edit: impl FnMut(usize, &mut FrequentSection),
-    ) {
-        self.identity_restore_if_owed();
-        let indices: Vec<usize> = indices.into_iter().collect();
-        // The registry an open ingest began on takes the edit too, so the
-        // ingest's next run replays onto the section as it now is.
-        if let Some(base) = self.identity.ingest_base_mut() {
-            let mut rows: HashMap<&str, &mut Arc<FrequentSection>> = base
-                .rows
-                .values_mut()
-                .map(|row| (row.real_id.as_str(), &mut row.section))
-                .collect();
-            for &idx in &indices {
-                if let Some(row) = rows.get_mut(self.sections[idx].id.as_str()) {
-                    edit(idx, Arc::make_mut(row));
-                }
-            }
-        }
-        let mut rows: HashMap<&str, &mut Arc<FrequentSection>> = self
-            .identity
-            .rows
-            .values_mut()
-            .map(|row| {
-                let IdentityRow { real_id, section } = row;
-                let real_id: &String = real_id;
-                (real_id.as_str(), section)
-            })
-            .collect();
-        for idx in indices {
-            let Some(row) = rows.get_mut(self.sections[idx].id.as_str()) else {
-                edit(idx, Arc::make_mut(&mut self.sections[idx]));
-                continue;
-            };
-            if Arc::ptr_eq(row, &self.sections[idx]) {
-                edit_shared(&mut self.sections, idx, row, |section| edit(idx, section));
-            } else {
-                edit(idx, Arc::make_mut(row));
-                edit(idx, Arc::make_mut(&mut self.sections[idx]));
-            }
-        }
-    }
-
-    /// [`edit_sections`](Self::edit_sections) for the visible section with
-    /// `section_id`. False when no such section is held.
-    pub(crate) fn edit_section(
-        &mut self,
-        section_id: &str,
-        mut edit: impl FnMut(&mut FrequentSection),
-    ) -> bool {
-        let Some(idx) = self.sections.iter().position(|s| s.id == section_id) else {
-            return false;
-        };
-        self.edit_sections([idx], |_, section| edit(section));
-        true
-    }
-
-    /// Point each identity row at the visible section loaded for its real id,
-    /// so the two hold one payload.
-    ///
-    /// The tables own the section's fields, so the loaded section is what both
-    /// keep, with one exception: the members stay in the order the registry
-    /// holds them. The load reads them sorted, the detect that wrote them did
-    /// not, and the order is what a later fold appends to, so the registry
-    /// restored from its blob stays exactly the registry that wrote it. A row
-    /// whose members differ from the loaded ones keeps its own payload: that
-    /// is a row holding the members the athlete excluded, which the view
-    /// leaves out and the registry must not lose.
-    pub(crate) fn share_loaded_sections(&mut self) {
-        self.identity_restore_if_owed();
-        let loaded: HashMap<&str, usize> = self
-            .sections
-            .iter()
-            .enumerate()
-            .filter(|(_, s)| !s.is_user_defined)
-            .map(|(idx, s)| (s.id.as_str(), idx))
-            .collect();
-        let mut adopt: Vec<(String, usize)> = Vec::new();
-        for (pid, row) in &self.identity.rows {
-            let Some(&idx) = loaded.get(row.real_id.as_str()) else {
-                continue;
-            };
-            let visible = &self.sections[idx];
-            if !Arc::ptr_eq(&row.section, visible) && same_members(&row.section, visible) {
-                adopt.push((pid.clone(), idx));
-            }
-        }
-        for (pid, idx) in adopt {
-            let Some(row) = self.identity.rows.get_mut(&pid) else {
-                continue;
-            };
-            let visible = &mut self.sections[idx];
-            let shared = Arc::make_mut(visible);
-            shared.activity_ids.clone_from(&row.section.activity_ids);
-            shared
-                .activity_portions
-                .clone_from(&row.section.activity_portions);
-            row.section = Arc::clone(visible);
-        }
-    }
-
-    /// Seed the registry from the sections already loaded from the DB, adopting
-    /// each existing id as a stable seed. Called once after `load_sections` so an
-    /// existing install keeps its ids (positional, custom, or previously minted)
-    /// and simply stops re-deriving them from that point, no migration, no id
-    /// rewrite, user data intact.
-    ///
-    /// Only the wipe-managed auto sections (not user-defined) enter the registry;
-    /// the durable-intent rows are owned by the DB directly and reach detection
-    /// through suppression, never the registry. `seen` is primed with the whole
-    /// current activity set so the first post-open detect folds nothing spuriously
-    /// (the seeded sections already hold their DB members).
-    ///
-    /// In-memory only. The blob is derivable from the catalogue that seeded it,
-    /// so the caller decides whether to persist it (see
-    /// [`section_identity_reseed_decisive`](Self::section_identity_reseed_decisive)).
-    pub(crate) fn section_identity_reseed(&mut self) {
-        self.identity_restore_if_owed();
-        let managed: Vec<Arc<FrequentSection>> = self
-            .sections
-            .iter()
-            .filter(|s| !s.is_user_defined)
-            .map(|s| self.with_excluded_members(s))
-            .collect();
-
-        let mut identity = SectionIdentity::default();
-        let candidates: Vec<CandidateSection> = managed
-            .iter()
-            .map(|s| CandidateSection::from_section(s))
-            .collect();
-        // A fresh state mints one pure id per seed; join the real DB id onto each.
-        let (_out, resolutions) = identity.hysteresis.step_assign(&candidates);
-        for (j, section) in managed.into_iter().enumerate() {
-            let real_id = section.id.clone();
-            identity
-                .rows
-                .insert(resolutions[j].id.clone(), IdentityRow { real_id, section });
-        }
-        identity.seen = self.activity_metadata.keys().cloned().collect();
-        // A download still storing keeps its ingest, begun afresh on the
-        // reseeded registry by its next run.
-        if self.identity.ingest.as_ref().is_some_and(|i| i.downloading) {
-            identity.ingest = Some(Box::new(OpenIngest {
-                downloading: true,
-                ..OpenIngest::default()
-            }));
-        }
-        self.identity = identity;
-    }
-
-    /// Reseed for a config change: the ids carry, and the next fold applies its
-    /// dissolves and re-cuts without a streak.
-    ///
-    /// The debounce absorbs detector noise, and a config change is not noise:
-    /// the user asked for different ground and the first batch under the new
-    /// params is the answer. Without the arm, ground the new config no longer
-    /// finds stays visible for `k` detects, which on a weekly-syncing library is
-    /// weeks. The arm rides the registry blob, so it survives a kill and is
-    /// still spent by the first fold rather than the first fold after a restart.
-    pub(crate) fn section_identity_reseed_decisive(&mut self) {
-        self.section_identity_reseed();
-        self.identity.hysteresis.arm_decisive();
-        self.section_identity_persist();
-    }
-
-    /// A download has begun storing rides: the runs from here on are one
-    /// ingest. An ingest a killed download left open carries on, so the rides
-    /// it stored and the rides the resumed download stores are counted
-    /// together, as one download of them all would have counted them.
-    ///
-    /// Held in memory until a run records where the ingest began, which the
-    /// save makes durable.
-    pub fn ingest_download_started(&mut self) {
-        self.identity_restore_if_owed();
-        self.identity
-            .ingest
-            .get_or_insert_with(Default::default)
-            .downloading = true;
-    }
-
-    /// The download has stored its last ride. The ingest closes once every
-    /// stored ride has been detected, here if the runs already cover them, or
-    /// after the run that does.
-    ///
-    /// A registry resumed from a backup held every ride the backup did not
-    /// count while the download was open. When the runs already cover every
-    /// stored ride, nothing else would ask for the run that counts those, so
-    /// it is owed here.
-    pub fn ingest_download_ended(&mut self) {
-        self.identity_restore_if_owed();
-        let Some(ingest) = self.identity.ingest.as_deref_mut() else {
-            return;
-        };
-        ingest.downloading = false;
-        let owes = self.identity.resumed
-            && self
-                .activity_metadata
-                .keys()
-                .any(|id| !self.identity.seen.contains(id));
-        if owes {
-            self.identity.owes_apply = true;
-        }
-        if self.identity.ingest_base().is_none() {
-            self.identity.ingest = None;
-            if owes {
-                self.section_identity_persist();
-            }
-            return;
-        }
-        if !self.settle_open_ingest() {
-            // Durable, so a kill before the closing run does not leave the
-            // ingest waiting on a download that already ended.
-            self.section_identity_persist();
-        }
-    }
-
-    /// Close the open ingest when its download has ended and every pooled
-    /// ride has been detected: the last run replayed all of them, so its view
-    /// is the ingest's and nothing supersedes it. True when it closed.
-    pub(crate) fn settle_open_ingest(&mut self) -> bool {
-        self.identity_restore_if_owed();
-        let Some(ingest) = self.identity.ingest.as_deref() else {
-            return false;
-        };
-        if ingest.downloading
-            || self
-                .activity_metadata
-                .keys()
-                .any(|id| !self.processed_activity_ids.contains(id))
-        {
-            return false;
-        }
-        let recorded = ingest.base.is_some();
-        self.identity.ingest = None;
-        if recorded || self.identity.owes_apply {
-            self.section_identity_persist();
-        }
-        true
-    }
-
-    /// Whether the saved catalogue does not yet show what the registry would,
-    /// which owes a detect even with every ride detected.
-    pub(crate) fn section_identity_owes_apply(&mut self) -> bool {
-        self.identity_restore_if_owed();
-        self.identity.owes_apply
-    }
-
-    /// Whether the registry holds where an open ingest began.
-    #[cfg(any(test, feature = "synthetic"))]
-    #[doc(hidden)]
-    pub fn section_identity_ingest_base_held(&self) -> bool {
-        self.identity.ingest_base().is_some()
-    }
-
-    /// The ids the open ingest's earlier runs minted that nothing durable
-    /// holds, which a mint of this run may take again.
-    ///
-    /// A run replays the ingest from where it began, so a section an earlier
-    /// run minted is minted again from the same ground, and has to come out
-    /// under the same id or one download would number its sections by how
-    /// many runs it took. An id stays held when the registry held it before
-    /// the ingest, when a ledger row the earlier runs did not write names it,
-    /// or when the athlete has pinned, kept or hidden its section.
-    fn superseded_section_ids(&self) -> BTreeSet<String> {
-        let Some(ingest) = self.identity.ingest.as_deref() else {
-            return BTreeSet::new();
-        };
-        let Some(base) = ingest.base.as_ref() else {
-            return BTreeSet::new();
-        };
-        let held_before: BTreeSet<&str> = base.real_ids().collect();
-        // The rows the earlier runs wrote: those under the ingest's key, or
-        // with none the ranges the last of them recorded. Each statement binds
-        // the key and both ranges, and reads the ranges only with no key.
-        let key = ingest.run_key.as_deref();
-        let LedgerRows { history, geometry } = ingest.superseded;
-        let (history, geometry) = (history.unwrap_or((1, 0)), geometry.unwrap_or((1, 0)));
-        let wrote_history = "(CASE WHEN ?1 IS NOT NULL THEN run_key IS ?1
-                                   ELSE id BETWEEN ?2 AND ?3 END)";
-        let wrote_geometry = "(CASE WHEN ?1 IS NOT NULL THEN run_key IS ?1
-                                    ELSE rowid BETWEEN ?4 AND ?5 END)";
-        let mut candidates: BTreeSet<String> = self
-            .identity
-            .real_ids()
-            .chain(
-                self.sections
-                    .iter()
-                    .filter(|s| !s.is_user_defined)
-                    .map(|s| s.id.as_str()),
-            )
-            .filter(|id| !held_before.contains(id))
-            .map(str::to_string)
-            .collect();
-        let named = |sql: &str| -> Vec<String> {
-            self.db
-                .prepare(sql)
-                .and_then(|mut stmt| {
-                    stmt.query_map(
-                        rusqlite::params![key, history.0, history.1, geometry.0, geometry.1],
-                        |row| row.get::<_, String>(0),
-                    )
-                    .map(|rows| rows.filter_map(|r| r.ok()).collect())
-                })
-                .unwrap_or_default()
-        };
-        candidates.extend(
-            named(&format!(
-                "SELECT DISTINCT section_id FROM section_history WHERE {wrote_history}"
-            ))
-            .into_iter()
-            .chain(named(&format!(
-                "SELECT DISTINCT section_id FROM section_geometry WHERE {wrote_geometry}"
-            )))
-            .filter(|id| !held_before.contains(id.as_str())),
-        );
-        // The section's id goes in as ?6, after the marks.
-        let Ok(mut held) = self.db.prepare(&format!(
-            "SELECT EXISTS (SELECT 1 FROM section_history
-                            WHERE section_id = ?6 AND NOT {wrote_history})
-                 OR EXISTS (SELECT 1 FROM section_geometry
-                            WHERE section_id = ?6 AND NOT {wrote_geometry})
-                 OR EXISTS (SELECT 1 FROM section_pins WHERE section_id = ?6)
-                 OR EXISTS (SELECT 1 FROM section_intents WHERE id = ?6)
-                 OR EXISTS (SELECT 1 FROM sections
-                            WHERE id = ?6 AND NOT ({DERIVED_SECTION_PREDICATE}))"
-        )) else {
-            return BTreeSet::new();
-        };
-        candidates.retain(|id| {
-            !held
-                .query_row(
-                    rusqlite::params![key, history.0, history.1, geometry.0, geometry.1, id],
-                    |row| row.get::<_, bool>(0),
-                )
-                .unwrap_or(true)
-        });
-        candidates
-    }
-
-    /// Run a replay of detection catalogues through the identity + hysteresis
-    /// layer, one hysteresis step per arrival, returning the VISIBLE catalogue
-    /// to persist plus the lifecycle events the steps fired: stable ids carried
-    /// onto surviving ground, fresh ids minted for new ground, dissolves and
-    /// re-cuts debounced. The debounce counts arrivals, so a replay of `n`
-    /// steps lands where `n` applies of one step each land, and a step of many
-    /// arrivals credits each change with the arrivals dated from the first one
-    /// that rode its ground. Operates on
-    /// `identity` (a clone the caller commits only on a durable save) so a
-    /// failed save never advances the registry past the DB; the events become
-    /// durable in the same save transaction, so a rolled-back save also drops
-    /// them. A replay with no step moves nothing and fires nothing.
-    pub(crate) fn section_identity_apply_into<K: Ord>(
-        &self,
-        identity: &mut SectionIdentity,
-        replay: SectionReplay<K>,
-    ) -> SqlResult<ReplayApplied> {
-        let context = ReplayContext::capture(self, self.apply_pool.as_ref())?;
-        let section_ids = self.sections.iter().map(|s| s.id.clone()).collect();
-        Ok(ReplaySource::replay(
-            identity,
-            replay,
-            ReplaySource {
-                context: &context,
-                metadata: &self.activity_metadata,
-                boundary_records: &self.boundary_records,
-                section_ids: &section_ids,
-                conn: &self.db,
-            },
-        ))
     }
 }
 
@@ -1855,903 +1183,6 @@ fn section_id_stored(conn: &Connection, id: &str) -> bool {
     .unwrap_or(true)
 }
 
-impl ReplayContext {
-    fn capture(engine: &PersistentEngine, run_pool: Option<&HashSet<String>>) -> SqlResult<Self> {
-        let config = engine.section_config.clone();
-        let (intent_grounds, intent_ids) = engine.durable_intent_rows();
-        let sports = config.pool_sports.then(|| {
-            engine
-                .activity_metadata
-                .iter()
-                .map(|(id, metadata)| (id.clone(), metadata.sport_type.clone()))
-                .collect()
-        });
-        let superseded_ids = engine.superseded_section_ids();
-        // Every id a restore recorded stays out of an ordinary mint, even once
-        // its ground has gone: a saved view or a link still names it.
-        let kept_ids = crate::persistence::kept_ids::kept_ids(&engine.db)?.sections;
-        let kept_lines = engine
-            .sections
-            .iter()
-            .filter(|s| !s.is_user_defined && kept_ids.contains(&s.id))
-            .map(|s| (s.id.clone(), s.polyline.clone()))
-            .collect();
-        let pool: BTreeSet<String> = engine.activity_metadata.keys().cloned().collect();
-        let arrivable = match run_pool {
-            Some(run_pool) => pool
-                .iter()
-                .filter(|id| run_pool.contains(*id))
-                .cloned()
-                .collect(),
-            None => pool.clone(),
-        };
-        Ok(Self {
-            config,
-            intent_grounds,
-            intent_ids,
-            accepted_bounds: engine.accepted_section_bounds(),
-            kept_ids,
-            superseded_ids,
-            kept_lines,
-            pool,
-            arrivable,
-            sports,
-        })
-    }
-}
-
-impl ReplaySource<'_> {
-    fn replay<K: Ord>(
-        identity: &mut SectionIdentity,
-        replay: SectionReplay<K>,
-        source: ReplaySource<'_>,
-    ) -> ReplayApplied {
-        let mut events: Vec<SectionLifecycleEvent> = Vec::new();
-        // The apply this replay feeds writes the registry's view, so nothing
-        // is owed once it commits.
-        identity.owes_apply = false;
-        if replay.steps.is_empty() {
-            return ReplayApplied {
-                visible: shown_sections(identity, &source.context.pool),
-                events,
-                raw: None,
-            };
-        }
-        let mut blocks: BTreeMap<K, Vec<FrequentSection>> = BTreeMap::new();
-        let mut stepped = false;
-        for step in replay.steps {
-            for (key, block) in step.changed {
-                match block {
-                    Some(sections) => {
-                        blocks.insert(key, sections);
-                    }
-                    None => {
-                        blocks.remove(&key);
-                    }
-                }
-            }
-            let raw: Vec<&FrequentSection> = blocks.values().flatten().collect();
-            stepped |= Self::step(identity, &source, &raw, &step.arrival, &mut events);
-        }
-        // A registry seeded from a backup stays held through the whole replay,
-        // so a ride it had counted that replays after a new one is not counted
-        // again. Once a step has brought a ride of its own outside a download,
-        // it is this library's registry.
-        if stepped {
-            identity.resumed = false;
-        }
-
-        ReplayApplied {
-            visible: shown_sections(identity, &source.context.pool),
-            events,
-            raw: Some(blocks.into_values().flatten().collect()),
-        }
-    }
-
-    /// One hysteresis step of a replay: the raw catalogue cut after `arrival`,
-    /// its fired lifecycle events appended to `events`. False when the
-    /// registry held instead of stepping.
-    fn step(
-        identity: &mut SectionIdentity,
-        source: &ReplaySource<'_>,
-        raw: &[&FrequentSection],
-        arrival: &Arrival,
-        events: &mut Vec<SectionLifecycleEvent>,
-    ) -> bool {
-        let ctx = source.context;
-        if identity.resumed {
-            // A registry seeded from a backup already counted every ride it
-            // has seen, so a step that brings none of another is held: the
-            // registry stays as the backup left it. So is one while a download
-            // is still storing, which may yet bring back rides the backup
-            // counted: letting go of those now would count each again when it
-            // arrives. Once the download has ended, a step that brings a ride
-            // of another lets go of what the restore never brought back, then
-            // steps as any, with every ride held meanwhile arriving together.
-            if arrivals_of(arrival, &ctx.arrivable, &identity.seen).is_empty()
-                || identity.ingest.as_ref().is_some_and(|i| i.downloading)
-            {
-                return false;
-            }
-            purge_absent(identity, &ctx.pool);
-        }
-        let config = &ctx.config;
-        let (intent_grounds, intent_ids) = (&ctx.intent_grounds, &ctx.intent_ids);
-
-        // RELINQUISH: a row whose real id now belongs to a durable-intent DB row
-        // has handed identity ownership to that row. Stop carrying it (and stop
-        // debounce-dissolving it) so the registry and the spared DB row do not
-        // both represent one ground.
-        let relinquish: Vec<String> = identity
-            .rows
-            .iter()
-            .filter(|(_, r)| intent_ids.contains(&r.real_id))
-            .map(|(pid, _)| pid.clone())
-            .collect();
-        for pid in relinquish {
-            identity.rows.remove(&pid);
-            identity.graves.remove(&pid);
-            identity.hysteresis.forget(&pid);
-        }
-
-        // A durable claim can also land on DEAD ground: the corridor
-        // tombstoned, its payload moved to the graves, and the user then
-        // claimed the ground with a custom or accepted row. Relinquish by
-        // real id cannot reach it (the claim minted its own DB id), so sweep
-        // by ground: any tombstone whose retained ground a durable-intent row
-        // now owns is forgotten, grave included. Without this the grave pins
-        // the dead id forever, and a later re-emergence would restore a
-        // ground the DB row already represents, the same double-ownership
-        // the live-row relinquish prevents.
-        let claimed: Vec<String> = identity
-            .hysteresis
-            .tombstone_ids()
-            .into_iter()
-            .filter(|pid| {
-                identity
-                    .hysteresis
-                    .tombstone_ground_of(pid)
-                    .is_some_and(|g| ground_owned_by_intent(g, intent_grounds))
-            })
-            .collect();
-        for pid in claimed {
-            identity.graves.remove(&pid);
-            identity.hysteresis.forget(&pid);
-        }
-
-        // SUPPRESS: drop any candidate whose ground a durable-intent row already
-        // owns. The durable row represents that ground; a fresh auto section for
-        // it is the collision. This is the custom-section rule generalised.
-        let raw: Vec<&FrequentSection> = raw
-            .iter()
-            .copied()
-            .filter(|s| {
-                !s.is_user_defined
-                    && !ground_owned_by_intent(&s.polyline, intent_grounds)
-                    && !bbox_dominated(&s.polyline, &ctx.accepted_bounds)
-            })
-            .collect();
-
-        // Step the pure hysteresis and learn which visible id each candidate
-        // resolved to (carry/split/merge -> inherited id, new/restore -> fresh)
-        // and whether the pure layer adopted the candidate's geometry.
-        //
-        // COMPETITION NOTE. A prior mid re-cut debounce competes in
-        // `plan_identity` on the batch geometry it is re-cutting TO (its
-        // pending target), not its frozen footprint: the FOLD-level fix the
-        // [`MERGE_MUTUAL_FLOOR`] note points at. Two residual exposures, each
-        // re-checked against the pure layer on 2026-08-31. CLOSED 2026-09-06:
-        // the FIRST divergent step used to compete on the held footprint,
-        // because a target is only written after the plan it would have fed.
-        // The step now plans twice and competes a materially re-cutting prior
-        // on the candidate the first pass matched it to. STILL OPEN: a
-        // dissolve-pending prior with no re-cut behind it carries no target at
-        // all, and seeding cannot reach it either, since it has no matched
-        // candidate to seed from and its held footprint is the only geometry
-        // it has, so it competes on its stale ground. ACCEPTED: a marginal
-        // one-sided senior capture needs no debounce. [`MERGE_SIZE_RATIO`] at
-        // 0.3 demotes a contained senior carrying under that share of the
-        // candidate's metres out of the containment tier, so only a capture
-        // above that share is still accepted; [`MERGE_MUTUAL_FLOOR`] stays at
-        // 0.0 as the untargeted knob. The streaks are NOT an exposure. Since the two-streak ledger, a re-cut
-        // debounce carries the dissolve streak through and a dissolve debounce
-        // carries the re-cut streak through, so no capture erases the absence
-        // evidence a rotation accumulated.
-        let candidates: Vec<CandidateSection> = raw
-            .iter()
-            .map(|s| CandidateSection::from_section(s))
-            .collect();
-        // Whether a cut counted a ride: membership is the cut's verdict
-        // wherever the cut looked, and the held line judges only what it never
-        // saw.
-        let judged = |cut: &FrequentSection, aid: &str| {
-            cut_judged(source.metadata, config.pool_sports, cut, aid)
-        };
-        // The registry's half of the agreement floor. The pure layer adopts an
-        // agreeing extent only while the passes hold; members are this side's
-        // evidence, and a prior member the cut left out would leave the section
-        // silently on adoption. Reporting the loss makes it a debounced re-cut
-        // the ledger narrates instead.
-        let rows = &identity.rows;
-        let members_shed = |pid: &str, j: usize| -> (usize, usize) {
-            let Some(row) = rows.get(pid) else {
-                return (0, 0);
-            };
-            let cand = raw[j];
-            let shed = row
-                .section
-                .activity_ids
-                .iter()
-                .filter(|aid| !cand.activity_ids.contains(aid) && judged(cand, aid))
-                .count();
-            (shed, row.section.activity_ids.len())
-        };
-        let loses_a_member = |pid: &str, j: usize| -> bool { members_shed(pid, j).0 > 0 };
-        // The share of the held section's rides a longer cut leaves off, which
-        // decides whether that cut is the section re-drawn or ground of its own.
-        let shed_share = |pid: &str, j: usize| -> f64 {
-            let (shed, held) = members_shed(pid, j);
-            if held == 0 {
-                0.0
-            } else {
-                shed as f64 / held as f64
-            }
-        };
-        // What arrived this step. A change that fires now was around these
-        // and around whatever arrived while it was pending.
-        let arrivals = arrivals_of(arrival, &ctx.arrivable, &identity.seen);
-        // The arrivals' tracks are never held together: each reader walks
-        // them a chunk at a time and keeps only what it asks of them, so a
-        // step over a whole library holds one chunk and not the library.
-        let arrival_ids: Vec<&str> = arrivals.iter().map(String::as_str).collect();
-        // The step stands for its arrivals one after another in date order,
-        // so a change counts every arrival from the first one that rode the
-        // ground it moves: one sync per ride would have shown it after each
-        // of them. A re-cut is ridden by the members its new cut counted. A
-        // retirement is ridden by the members of the cut that took its
-        // ground and by any arrival whose track passes the held line, since
-        // ground the batch no longer cuts has no cut to count it. A change
-        // no arrival rode counts the step alone.
-        let ordered = arrival_order(source.conn, &arrivals);
-        let rank: HashMap<&str, usize> =
-            ordered.iter().enumerate().map(|(i, id)| (*id, i)).collect();
-        let first_member = |cut: &FrequentSection| {
-            cut.activity_ids
-                .iter()
-                .filter_map(|aid| rank.get(aid.as_str()).copied())
-                .min()
-        };
-        let first_on_line = |line: &[GpsPoint]| {
-            let line = tracematch::PreparedLine::new(line, config)?;
-            let mut before = 0;
-            let mut first = None;
-            read_arrival_chunks(source.conn, &ordered, |ids, tracks| {
-                first = ids
-                    .iter()
-                    .position(|aid| {
-                        tracks
-                            .get(*aid)
-                            .is_some_and(|track| !line.portions(aid, track).is_empty())
-                    })
-                    .map(|at| before + at);
-                before += ids.len();
-                if first.is_some() {
-                    ControlFlow::Break(())
-                } else {
-                    ControlFlow::Continue(())
-                }
-            });
-            first
-        };
-        let credit = |pid: &str, change: PendingChange<'_>| -> u32 {
-            let first = match change {
-                PendingChange::Recut(j) => first_member(raw[j]),
-                PendingChange::Retire { survivor, .. } => {
-                    let held = rows.get(pid).map(|r| r.section.polyline.as_slice());
-                    let by_cut = raw
-                        .iter()
-                        .enumerate()
-                        .filter(|(j, cut)| {
-                            survivor == Some(*j)
-                                || held.is_some_and(|g| shares_ground(g, &cut.polyline))
-                        })
-                        .filter_map(|(_, cut)| first_member(cut))
-                        .min();
-                    // No arrival comes before the first, so the tracks are
-                    // matched only when the cut did not count it.
-                    match by_cut {
-                        Some(0) => Some(0),
-                        _ => by_cut.into_iter().chain(held.and_then(first_on_line)).min(),
-                    }
-                }
-            };
-            first.map_or(1, |i| u32::try_from(ordered.len() - i).unwrap_or(u32::MAX))
-        };
-        // Tombstones age on arrivals, so a re-detect with none behind it
-        // debounces without ageing them.
-        let (out, resolutions) = if arrivals.is_empty() {
-            identity
-                .hysteresis
-                .rerun_assign_shedding(&candidates, &loses_a_member, &shed_share)
-        } else {
-            identity.hysteresis.step_assign_shedding(
-                &candidates,
-                &loses_a_member,
-                &shed_share,
-                &credit,
-            )
-        };
-        // The seen set after this step: what the pool still holds of the
-        // seen set before it, and this step's arrivals.
-        let now_seen: BTreeSet<String> = identity
-            .seen
-            .intersection(&ctx.pool)
-            .chain(&arrivals)
-            .cloned()
-            .collect();
-        // The arrivals that rode each set of lines, every set answered in
-        // one walk of the tracks.
-        let riders_each = |sets: &[Vec<&[GpsPoint]>]| -> Vec<BTreeSet<String>> {
-            let prepared: Vec<Vec<tracematch::PreparedLine>> = sets
-                .iter()
-                .map(|lines| {
-                    lines
-                        .iter()
-                        .filter_map(|line| tracematch::PreparedLine::new(line, config))
-                        .collect()
-                })
-                .collect();
-            let mut rode = vec![BTreeSet::new(); sets.len()];
-            read_arrival_chunks(source.conn, &arrival_ids, |_, tracks| {
-                for (aid, track) in tracks {
-                    for (set, rode) in prepared.iter().zip(&mut rode) {
-                        if set
-                            .iter()
-                            .any(|line| !line.portions(aid, track).is_empty())
-                        {
-                            rode.insert(aid.clone());
-                        }
-                    }
-                }
-                ControlFlow::Continue(())
-            });
-            rode
-        };
-        let riders = |lines: &[&[GpsPoint]]| -> BTreeSet<String> {
-            riders_each(&[lines.to_vec()]).pop().unwrap_or_default()
-        };
-        // Each candidate's pure id with the detector's id for its cut, which
-        // is what the boundary records name.
-        let cut_ids: BTreeMap<String, String> = resolutions
-            .iter()
-            .zip(&raw)
-            .map(|(res, cut)| (res.id.clone(), cut.id.clone()))
-            .collect();
-        let pid_of_cut: BTreeMap<&str, &str> = cut_ids
-            .iter()
-            .map(|(pid, cut_id)| (cut_id.as_str(), pid.as_str()))
-            .collect();
-        let cut_records_of = |pid: &str, rows: &BTreeMap<String, IdentityRow>| {
-            let real_id_of = |cut_id: &str| {
-                let row = rows.get(*pid_of_cut.get(cut_id)?)?;
-                Some(row.real_id.clone())
-            };
-            cut_ids
-                .get(pid)
-                .map(|cut_id| cut_records(source.boundary_records, cut_id, &real_id_of))
-                .unwrap_or_default()
-        };
-
-        // Reconcile the payload map to the pure layer's post-step visible set.
-        let old_rows = std::mem::take(&mut identity.rows);
-        let old_graves = std::mem::take(&mut identity.graves);
-        // Pure id -> real id of every pre-step visible row, captured before
-        // the reconcile consumes the map: the emitter translates fired
-        // retirements and re-cuts (which name pre-step pure ids) through it.
-        let old_sections: BTreeMap<String, Arc<FrequentSection>> = old_rows
-            .iter()
-            .map(|(pid, r)| (pid.clone(), r.section.clone()))
-            .collect();
-        let old_real: BTreeMap<String, String> = old_rows
-            .iter()
-            .map(|(pid, r)| (pid.clone(), r.real_id.clone()))
-            .collect();
-        // How the catalogue showed each section before the open ingest, which
-        // its provisional runs have since rewritten.
-        let shown_before: Option<BTreeMap<String, ShownBefore>> =
-            identity.ingest.as_deref().and_then(|i| i.shown.clone());
-        let shown_before = shown_before.as_ref();
-        // What each pre-step row was shown as, for a retirement whose catalogue
-        // row is no longer there to read.
-        let old_shown: BTreeMap<String, (Option<String>, f64)> = old_rows
-            .iter()
-            .map(|(pid, r)| {
-                (
-                    pid.clone(),
-                    (r.section.name.clone(), r.section.distance_meters),
-                )
-            })
-            .collect();
-        let mut new_rows: BTreeMap<String, IdentityRow> = BTreeMap::new();
-        // The rows that fold the arrivals in, and the cut that judged each,
-        // folded in one walk of the tracks once the rows stand.
-        let mut folds: Vec<(String, Option<&FrequentSection>)> = Vec::new();
-
-        // Candidates: the pure layer's per-candidate fate drives the branch, so
-        // the registry mirrors what the pure layer decided rather than
-        // re-deriving carry/restore/mint from its own map membership. A frozen
-        // carry keeps the prior payload and folds new activities; an adopted
-        // carry mirrors the pure layer's held ground by taking the batch payload
-        // wholesale under the carried identity; a restore re-uses the grave's
-        // real id; a mint takes a fresh one.
-        //
-        // The fate and the registry mirror must agree: a carry names a live row,
-        // a restore names a grave (or, on a same-step dissolve-and-re-form
-        // bounce, the still-live row), a mint names neither. The pure-side
-        // `fate_membership_property` proves the fates are membership-honest, so a
-        // disagreement here is a mirror desync (a dropped grave from a corrupt
-        // identity blob is the known one). Loud in tests via
-        // `debug_assert`, degraded to a safe mint in release so a corrupt blob
-        // re-mints a fresh id rather than bricking the engine.
-        for (j, section) in raw.into_iter().enumerate() {
-            let pid = resolutions[j].id.clone();
-            let membership_ok = match resolutions[j].fate {
-                CandidateFate::CarriedFrozen | CandidateFate::CarriedAdopted => {
-                    old_rows.contains_key(&pid)
-                }
-                // A restore normally names a grave. It names a still-live row
-                // when the sustained dissolve fired and the ground re-formed
-                // within the SAME step (the pure layer tombstones mid-step and
-                // the mint pass matches that fresh tombstone) - the row
-                // bounces without ever leaving the registry.
-                CandidateFate::Restored => {
-                    old_graves.contains_key(&pid) || old_rows.contains_key(&pid)
-                }
-                CandidateFate::Minted => {
-                    !old_rows.contains_key(&pid) && !old_graves.contains_key(&pid)
-                }
-            };
-            debug_assert!(
-                membership_ok,
-                "identity fate {:?} for {pid} disagrees with the registry mirror",
-                resolutions[j].fate
-            );
-
-            let cut = section;
-            // Moved into whichever branch consumes it (adopt, restore, or the
-            // mint fallback); a divergence leaves it for the fallback.
-            let mut payload = Some(section);
-            let carried = match resolutions[j].fate {
-                CandidateFate::CarriedFrozen => old_rows.get(&pid).cloned().inspect(|_| {
-                    folds.push((pid.clone(), Some(cut)));
-                }),
-                CandidateFate::CarriedAdopted => old_rows.get(&pid).cloned().map(|mut row| {
-                    // The batch's polyline, portions, and consensus family are
-                    // one coherent unit, so adoption is wholesale; identity
-                    // fields carry, and prior members the non-monotone batch
-                    // re-clustering dropped are grafted back against the NEW
-                    // geometry so membership stays monotone across the adopt.
-                    let prior = std::mem::replace(
-                        &mut row.section,
-                        Arc::new(payload.take().unwrap().clone()),
-                    );
-                    let adopted = Arc::make_mut(&mut row.section);
-                    adopted.id = row.real_id.clone();
-                    adopted.name = prior.name.clone();
-                    adopted.created_at = prior.created_at.clone();
-                    adopted.version = prior.version;
-                    adopted.updated_at = prior.updated_at.clone();
-                    // The sport is derived from the ground: pooled detection
-                    // labels a cut by the traffic that runs it, so an adopted
-                    // carry takes the cut's label and two libraries with the
-                    // same ground agree whichever sport arrived first. A
-                    // frozen carry keeps the prior payload, label included.
-                    graft_prior_members(
-                        source.conn,
-                        Arc::make_mut(&mut row.section),
-                        cut,
-                        &prior,
-                        &judged,
-                        config,
-                    );
-                    // An adopted carry keeps learning new traffic exactly as a
-                    // frozen one does: the batch candidate only carries its own
-                    // sport's members, but a new activity of another sport on
-                    // the same ground must still join the row this step, or the
-                    // cross-sport merge's majority pick hands the corridor to a
-                    // freshly minted id and identity breaks on a sport addition.
-                    folds.push((pid.clone(), Some(cut)));
-                    row
-                }),
-                // The ground re-emerged; adopt the batch geometry and members
-                // but keep the OLD real id and birth date (comes back as
-                // itself). The prior is the grave, or the live row on a
-                // same-step bounce.
-                CandidateFate::Restored => old_graves
-                    .get(&pid)
-                    .cloned()
-                    .or_else(|| old_rows.get(&pid).cloned().map(GraveRow::from))
-                    .map(|grave| grave.restore(payload.take().unwrap().clone())),
-                CandidateFate::Minted => None,
-            };
-
-            let row = carried.unwrap_or_else(|| {
-                let mut section = payload.take().expect("payload consumed once").clone();
-                // Every id the database holds or has held, the rows the
-                // view hides (disabled, superseded, accepted) and the
-                // retired included: a mint must never land on one of them.
-                // The stored ones are looked up by the id tried, since a scan
-                // of them all costs a step for every section ever held.
-                let mut taken: BTreeSet<String> = ctx.kept_ids.clone();
-                taken.extend(
-                    source
-                        .section_ids
-                        .iter()
-                        .filter(|id| !ctx.superseded_ids.contains(*id))
-                        .cloned(),
-                );
-                taken.extend(new_rows.values().map(|r| r.real_id.clone()));
-                taken.extend(old_rows.values().map(|r| r.real_id.clone()));
-                taken.extend(old_graves.values().map(|r| r.real_id.clone()));
-                taken.extend(identity.graves.values().map(|r| r.real_id.clone()));
-                let held: BTreeSet<&str> = new_rows
-                    .values()
-                    .chain(old_rows.values())
-                    .map(|r| r.real_id.as_str())
-                    .chain(old_graves.values().map(|g| g.real_id.as_str()))
-                    .chain(identity.graves.values().map(|g| g.real_id.as_str()))
-                    .chain(identity.rows.values().map(|r| r.real_id.as_str()))
-                    .collect();
-                let real_id =
-                    kept_id_on(&section.polyline, &ctx.kept_lines, &held).unwrap_or_else(|| {
-                        mint_content_id(
-                            &section.polyline,
-                            |id| {
-                                taken.contains(id)
-                                    || (!ctx.superseded_ids.contains(id)
-                                        && section_id_stored(source.conn, id))
-                            },
-                            &mut identity.mint_seq,
-                        )
-                    });
-                section.id = real_id.clone();
-                // Birth is stamped on the payload at mint so it rides the
-                // registry blob and the graves: created_at then survives
-                // carries, dissolves, and restores instead of re-stamping at
-                // every save.
-                section.created_at = Some(super::stamp_now());
-                IdentityRow {
-                    real_id,
-                    section: Arc::new(section),
-                }
-            });
-            new_rows.insert(pid, row);
-        }
-
-        // Pending-frozen visible ids (a debounced dissolve or re-cut with no
-        // candidate this step): keep the prior payload, still folding new
-        // activities into it so a held section stays live. No cut drew this
-        // ground, so its held line is the only judge there is.
-        for pid in identity.hysteresis.visible_ids() {
-            if new_rows.contains_key(&pid) {
-                continue;
-            }
-            if let Some(row) = old_rows.get(&pid).cloned() {
-                folds.push((pid.clone(), None));
-                new_rows.insert(pid, row);
-            }
-        }
-        // Each chunk of tracks folds into every row that takes arrivals
-        // before the next is read, in arrival id order, so a row gains its
-        // members in the order a whole-library fold pushed them.
-        if !folds.is_empty() {
-            read_arrival_chunks(source.conn, &arrival_ids, |_, tracks| {
-                for (pid, cut) in &folds {
-                    if let Some(row) = new_rows.get_mut(pid) {
-                        fold_new_activities(&mut row.section, *cut, &judged, tracks, config);
-                    }
-                }
-                ControlFlow::Continue(())
-            });
-        }
-
-        let split_parent_ids: BTreeSet<&str> = resolutions
-            .iter()
-            .filter_map(|resolution| resolution.split_from.as_deref())
-            .collect();
-        let old_parent_lines: BTreeMap<String, Vec<GpsPoint>> = old_rows
-            .iter()
-            .filter(|(pid, _)| split_parent_ids.contains(pid.as_str()))
-            .map(|(pid, row)| (pid.clone(), row.section.polyline.clone()))
-            .collect();
-
-        // The line a row held before the step and the cut it holds after,
-        // which is the ground a change to it moved.
-        let row_lines = |pid: Option<&str>| -> Vec<&[GpsPoint]> {
-            let Some(pid) = pid else {
-                return Vec::new();
-            };
-            old_sections
-                .get(pid)
-                .map(|s| s.polyline.as_slice())
-                .into_iter()
-                .chain(new_rows.get(pid).map(|r| r.section.polyline.as_slice()))
-                .collect()
-        };
-
-        // Newly tombstoned ids (a sustained dissolve fired this step): move their
-        // identity into the graves so a later re-emergence restores the real id.
-        let retired = old_rows
-            .into_iter()
-            .map(|(pid, row)| (pid, GraveRow::from(row)));
-        for (pid, grave) in retired.chain(old_graves) {
-            if new_rows.contains_key(&pid) {
-                continue;
-            }
-            if identity.hysteresis.is_tombstoned(&pid) {
-                identity.graves.insert(pid, grave);
-            }
-        }
-
-        // THE EMITTER: one place turns the step's fired changes into durable
-        // lifecycle events, keyed by real id. Debounced-but-unfired changes
-        // emit nothing (the view has not moved); agreement refinements emit
-        // nothing (no visible change to narrate). Reasons and era snapshots
-        // are taken at fire time: what was true when the change became
-        // visible, not when its streak began.
-        // Same-step bounces: restored pids that were still live rows (only a
-        // pre-step row appears in old_real; a grave never does). The section
-        // visibly never left, so neither the fired dissolve nor the restore
-        // is narrated - like an adopted carry, there is no event.
-        let bounced: BTreeSet<&String> = resolutions
-            .iter()
-            .filter(|r| r.fate == CandidateFate::Restored && old_real.contains_key(&r.id))
-            .map(|r| &r.id)
-            .collect();
-        // Split lineage, aggregated parent-side so history reads "split into
-        // X and Y": parent real id -> freshly minted sibling real ids.
-        let mut split_children: BTreeMap<String, Vec<String>> = BTreeMap::new();
-        for res in &resolutions {
-            let Some(row) = new_rows.get(&res.id) else {
-                continue;
-            };
-            match res.fate {
-                CandidateFate::Minted => {
-                    // A split loser records its parent and a discriminator the
-                    // read path renders in-locale: a cardinal when the two
-                    // pieces separate cleanly, else its ordinal among the
-                    // parent's siblings (the parent piece itself is 1).
-                    let cut = cut_records_of(&res.id, &new_rows);
-                    let split = res.split_from.as_ref().and_then(|ppid| {
-                        let parent_real = old_real.get(ppid)?;
-                        let siblings = split_children.entry(parent_real.clone()).or_default();
-                        siblings.push(row.real_id.clone());
-                        let discriminator = new_rows
-                            .get(ppid)
-                            .and_then(|p| {
-                                tracematch::sections::split_direction(
-                                    &p.section.polyline,
-                                    &row.section.polyline,
-                                )
-                            })
-                            .map(str::to_string)
-                            .unwrap_or_else(|| (siblings.len() + 1).to_string());
-                        let mut details = serde_json::Map::new();
-                        details.insert("split_from".into(), serde_json::json!(parent_real));
-                        details.insert("discriminator".into(), serde_json::json!(discriminator));
-                        let mut lines: Vec<&[GpsPoint]> = vec![row.section.polyline.as_slice()];
-                        lines.extend(old_sections.get(ppid).map(|s| s.polyline.as_slice()));
-                        let around: Vec<String> = riders(&lines).into_iter().collect();
-                        attribute(&mut details, &around, &cut);
-                        Some(details)
-                    });
-                    let details = split
-                        .or_else(|| {
-                            let mut details = serde_json::Map::new();
-                            explain(&mut details, &cut);
-                            (!details.is_empty()).then_some(details)
-                        })
-                        .map(|details| serde_json::Value::Object(details).to_string());
-                    events.push(SectionLifecycleEvent {
-                        real_id: row.real_id.clone(),
-                        kind: "formed",
-                        details,
-                        geometry: Some(row.section.polyline.clone()),
-                        reference: reference_of(&row.section),
-                    });
-                }
-                CandidateFate::Restored => {
-                    if !bounced.contains(&res.id) {
-                        events.push(SectionLifecycleEvent {
-                            real_id: row.real_id.clone(),
-                            kind: "restored",
-                            details: None,
-                            geometry: Some(row.section.polyline.clone()),
-                            reference: reference_of(&row.section),
-                        });
-                    }
-                }
-                CandidateFate::CarriedAdopted | CandidateFate::CarriedFrozen => {}
-            }
-        }
-        let mut split_recut: BTreeSet<String> = BTreeSet::new();
-        for (parent_real, siblings) in split_children {
-            let parent_pid = old_real
-                .iter()
-                .find(|(_, real)| *real == &parent_real)
-                .map(|(pid, _)| pid);
-            let parent_line = parent_pid
-                .and_then(|pid| old_parent_lines.get(pid))
-                .map(Vec::as_slice);
-            let mut pieces = siblings.clone();
-            if parent_pid
-                .and_then(|pid| new_rows.get(pid))
-                .is_some_and(|row| row.real_id == parent_real)
-            {
-                pieces.push(parent_real.clone());
-            }
-            let progress = |id: &String| {
-                parent_line.and_then(|line| {
-                    new_rows
-                        .values()
-                        .find(|row| &row.real_id == id)
-                        .and_then(|row| split_piece_progress(line, &row.section.polyline))
-                })
-            };
-            pieces.sort_by(|a, b| match (progress(a), progress(b)) {
-                (Some(x), Some(y)) => x.total_cmp(&y).then_with(|| a.cmp(b)),
-                (Some(_), None) => std::cmp::Ordering::Less,
-                (None, Some(_)) => std::cmp::Ordering::Greater,
-                (None, None) => a.cmp(b),
-            });
-            for (index, child) in pieces.iter().enumerate() {
-                if child == &parent_real {
-                    continue;
-                }
-                if let Some(event) = events
-                    .iter_mut()
-                    .find(|event| event.kind == "formed" && &event.real_id == child)
-                    && let Some(details) = event
-                        .details
-                        .as_deref()
-                        .and_then(|raw| serde_json::from_str::<serde_json::Value>(raw).ok())
-                {
-                    let mut details = details.as_object().cloned().unwrap_or_default();
-                    details.insert("line_order".into(), serde_json::json!(index + 1));
-                    event.details = Some(serde_json::Value::Object(details).to_string());
-                }
-            }
-            let ordered_siblings: Vec<String> =
-                pieces.into_iter().filter(|id| id != &parent_real).collect();
-            let mut details = era_snapshot(source.conn, shown_before, &parent_real);
-            details.insert("siblings".into(), serde_json::json!(ordered_siblings));
-            let parent = new_rows.iter().find(|(_, r)| r.real_id == parent_real);
-            let cut = parent
-                .map(|(pid, _)| cut_records_of(pid, &new_rows))
-                .unwrap_or_default();
-            let lines = row_lines(parent.map(|(pid, _)| pid.as_str()));
-            let around: Vec<String> = riders(&lines).into_iter().collect();
-            attribute(&mut details, &around, &cut);
-            // A parent shortened by the same step carries its new line on the
-            // split row, so the step writes one parent row, not a split and a
-            // re-cut.
-            let shortened = parent
-                .filter(|(pid, _)| out.recut_ids.contains(*pid))
-                .map(|(pid, row)| {
-                    split_recut.insert(pid.clone());
-                    (row.section.polyline.clone(), reference_of(&row.section))
-                });
-            let (geometry, reference) = match shortened {
-                Some((line, reference)) => (Some(line), reference),
-                None => (None, None),
-            };
-            events.push(SectionLifecycleEvent {
-                real_id: parent_real,
-                kind: "split",
-                details: Some(serde_json::Value::Object(details).to_string()),
-                geometry,
-                reference,
-            });
-        }
-        for pid in &out.recut_ids {
-            if split_recut.contains(pid) {
-                continue;
-            }
-            let (Some(real_id), Some(row)) = (old_real.get(pid), new_rows.get(pid)) else {
-                continue;
-            };
-            let mut details = era_snapshot(source.conn, shown_before, real_id);
-            let mut around = identity.around.get(pid).cloned().unwrap_or_default();
-            around.extend(riders(&row_lines(Some(pid))));
-            let around: Vec<String> = around.into_iter().collect();
-            attribute(&mut details, &around, &cut_records_of(pid, &new_rows));
-            events.push(SectionLifecycleEvent {
-                real_id: real_id.clone(),
-                kind: "recut",
-                details: Some(serde_json::Value::Object(details).to_string()),
-                geometry: Some(row.section.polyline.clone()),
-                reference: reference_of(&row.section),
-            });
-        }
-        for retirement in &out.retired {
-            if bounced.contains(&retirement.id) {
-                continue;
-            }
-            let Some(real_id) = old_real.get(&retirement.id) else {
-                continue;
-            };
-            let mut details = era_snapshot(source.conn, shown_before, real_id);
-            retirement_snapshot(source.conn, shown_before, real_id, &mut details);
-            if let Some((name, distance)) = old_shown.get(&retirement.id) {
-                if let Some(name) = name {
-                    details
-                        .entry("name")
-                        .or_insert_with(|| serde_json::json!(name));
-                }
-                if *distance > 0.0 {
-                    details
-                        .entry("distance_meters")
-                        .or_insert_with(|| serde_json::json!(distance));
-                }
-            }
-            let mut lines = row_lines(Some(&retirement.id));
-            if let tracematch::RetireReason::MergedInto { id } = &retirement.reason {
-                lines.extend(row_lines(Some(id)));
-            }
-            let mut around = identity
-                .around
-                .get(&retirement.id)
-                .cloned()
-                .unwrap_or_default();
-            around.extend(riders(&lines));
-            let around: Vec<String> = around.into_iter().collect();
-            attribute(&mut details, &around, &CutRecords::default());
-            let kind = match &retirement.reason {
-                tracematch::RetireReason::Dissolved => "dissolved",
-                tracematch::RetireReason::MergedInto { id } => {
-                    if let Some(winner) = old_real.get(id) {
-                        details.insert("into".into(), serde_json::json!(winner));
-                    }
-                    "merged"
-                }
-            };
-            events.push(SectionLifecycleEvent {
-                real_id: real_id.clone(),
-                kind,
-                details: Some(serde_json::Value::Object(details).to_string()),
-                geometry: None,
-                reference: None,
-            });
-        }
-
-        // The ledger follows the debounce: every id still pending gains this
-        // step's arrivals, every other id's accumulation is over.
-        let pending = identity.hysteresis.pending_ids();
-        identity.around.retain(|pid, _| pending.contains(pid));
-        let pending: Vec<String> = pending.into_iter().collect();
-        let rode = riders_each(
-            &pending
-                .iter()
-                .map(|pid| row_lines(Some(pid.as_str())))
-                .collect::<Vec<_>>(),
-        );
-        for (pid, rode) in pending.into_iter().zip(rode) {
-            identity.around.entry(pid).or_default().extend(rode);
-        }
-
-        // Pooled detection labels a cut by the sport its members do. The
-        // same rule runs over every carried row here, so the heading is a
-        // function of the members and not of which sport arrived first.
-        if let Some(sports) = &ctx.sports {
-            relabel_by_member_sport(&mut new_rows, sports);
-        }
-
-        identity.rows = new_rows;
-        identity.seen = now_seen;
-        true
-    }
-}
-
 /// The highest row ids of `section_history` and `section_geometry`, so the
 /// rows a save writes are the ones above what it read first.
 pub(super) fn ledger_marks(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
@@ -2763,31 +1194,6 @@ pub(super) fn ledger_marks(conn: &Connection) -> rusqlite::Result<(i64, i64)> {
     )
 }
 
-/// A step's arrivals in the order the debounce counts them: by start date,
-/// then by id, with an activity the store holds no date for after every
-/// dated one.
-fn arrival_order<'a>(conn: &Connection, arrivals: &'a BTreeSet<String>) -> Vec<&'a str> {
-    if arrivals.len() < 2 {
-        return arrivals.iter().map(String::as_str).collect();
-    }
-    let mut stmt = conn
-        .prepare_cached("SELECT start_date FROM activities WHERE id = ?1")
-        .ok();
-    let mut dated: Vec<(Option<i64>, &str)> = arrivals
-        .iter()
-        .map(|id| {
-            let date = stmt.as_mut().and_then(|stmt| {
-                stmt.query_row([id], |row| row.get::<_, Option<i64>>(0))
-                    .ok()
-                    .flatten()
-            });
-            (date, id.as_str())
-        })
-        .collect();
-    dated.sort_by_key(|&(date, id)| (date.is_none(), date, id));
-    dated.into_iter().map(|(_, id)| id).collect()
-}
-
 /// The era snapshot before the replay's change rewrites the junction rows.
 fn section_era_snapshot_on(
     conn: &Connection,
@@ -2797,167 +1203,6 @@ fn section_era_snapshot_on(
     let prs = super::history::current_prs_on(conn, real_id);
     snap.insert("prs".into(), super::history::prs_json(&prs));
     snap
-}
-
-impl PersistentEngine {
-    /// The registry a backup carried, read from the part
-    /// [`shown_sections_for_backup`] wrote, under ids minted here, ready for
-    /// [`section_identity_install_seeded`](Self::section_identity_install_seeded).
-    ///
-    /// Each carried section takes a content id from its line, clear of every
-    /// id this library holds or held and of every id in `recorded`, which the
-    /// record names and keeps for the sections it carries, those that left the
-    /// list among them, and each grave one
-    /// from its retained ground. `None` when the part cannot be read: the
-    /// restore then leaves the library's own registry, and its next detect cuts
-    /// as before.
-    pub(crate) fn section_registry_from_backup(
-        &mut self,
-        carried: &str,
-        recorded: &BTreeSet<String>,
-    ) -> Option<SeededRegistry> {
-        self.identity_restore_if_owed();
-        use base64::Engine as _;
-        let bytes = base64::engine::general_purpose::STANDARD
-            .decode(carried)
-            .ok()?;
-        let body = codec::untag_blob(SECTION_IDENTITY_BLOB_VERSION, &bytes)?;
-        let mut identity = codec::deserialize_gps_composite::<SectionIdentity>(body).ok()?;
-        let mut taken = self.stored_section_ids().ok()?;
-        taken.extend(recorded.iter().cloned());
-        taken.extend(self.sections.iter().map(|s| s.id.clone()));
-        taken.extend(self.identity.real_ids().map(str::to_string));
-        let mut seq = 0;
-        for row in identity.rows.values_mut() {
-            let real_id = mint_content_id(&row.section.polyline, |id| taken.contains(id), &mut seq);
-            taken.insert(real_id.clone());
-            Arc::make_mut(&mut row.section).id.clone_from(&real_id);
-            row.real_id = real_id;
-        }
-        for (pid, grave) in &mut identity.graves {
-            let ground = identity.hysteresis.tombstone_ground_of(pid).unwrap_or(&[]);
-            let real_id = mint_content_id(ground, |id| taken.contains(id), &mut seq);
-            taken.insert(real_id.clone());
-            grave.real_id = real_id;
-        }
-        identity.mint_seq = seq;
-        identity.ingest = None;
-        identity.resumed = true;
-        identity.owes_apply = true;
-        Some(SeededRegistry(identity))
-    }
-
-    /// Put a registry read from a backup in place of this library's, and hold
-    /// it until a ride it has not seen arrives outside a download.
-    ///
-    /// A registry this library already holds is replaced: it is derived from
-    /// the rides the re-sync has stored so far, and the restore is the athlete
-    /// asking for the library they backed up. The next detect is owed, so it
-    /// applies the seeded registry even with every ride already detected. A
-    /// download already open carries on, begun afresh on the seeded registry.
-    pub(crate) fn section_identity_install_seeded(&mut self, seeded: SeededRegistry) {
-        self.identity_restore_if_owed();
-        let SeededRegistry(mut identity) = seeded;
-        identity.ingest = self
-            .identity
-            .ingest
-            .as_ref()
-            .filter(|i| i.downloading)
-            .map(|_| {
-                Box::new(OpenIngest {
-                    downloading: true,
-                    ..OpenIngest::default()
-                })
-            });
-        self.identity = identity;
-        self.section_identity_persist();
-    }
-
-    /// Relinquish a registry row whose ground has just passed to a durable intent
-    /// row, so the next detect does not carry (or debounce-dissolve) a ground the
-    /// DB row now owns. Called by the mutations (accept/trim/rename/set-ref/merge)
-    /// after they promote a section to user-defined. Idempotent: a real id the
-    /// registry does not manage is a no-op.
-    pub(crate) fn section_identity_relinquish(&mut self, real_id: &str) {
-        self.section_identity_relinquish_many(&[real_id.to_owned()]);
-    }
-
-    /// Relinquish each of the real ids in one pass, and write the registry once.
-    pub(crate) fn section_identity_relinquish_many(&mut self, real_ids: &[String]) {
-        self.identity_restore_if_owed();
-        let mut changed = false;
-        for real_id in real_ids {
-            if let Some(base) = self.identity.ingest_base_mut() {
-                relinquish_in(base, real_id);
-            }
-            changed |= relinquish_in(&mut self.identity, real_id);
-        }
-        if changed {
-            self.section_identity_persist();
-        }
-    }
-
-    /// Re-admit an auto section to the registry under its real id, the one-row
-    /// form of [`section_identity_reseed`](Self::section_identity_reseed).
-    ///
-    /// A reset or an enable hands a row back to the detection wipe after the
-    /// registry let it go, so with no prior for its ground the next detect
-    /// would mint it a new id and strand its exclusions on the old one. The
-    /// section is seeded as one prior under a fresh pure id that the real id is
-    /// joined to, without planning it against the rows already held: those
-    /// keep their state exactly, and the cost is the one section rather than
-    /// the registry, on a tap that blocks the JS thread. The next detect plans
-    /// it with the rest. Only if the hysteresis refuses the seed, or the
-    /// registry already holds the id it minted, does the whole registry
-    /// reseed. Idempotent: a section already held, user-defined, disabled or
-    /// absent from the catalogue is left alone.
-    pub(crate) fn section_identity_admit(&mut self, real_id: &str) {
-        self.section_identity_admit_many(&[real_id.to_owned()]);
-    }
-
-    /// Admit each of the real ids as [`section_identity_admit`](Self::section_identity_admit)
-    /// does, and write the registry once for the set.
-    pub(crate) fn section_identity_admit_many(&mut self, real_ids: &[String]) {
-        let mut changed = false;
-        for real_id in real_ids {
-            changed |= self.admit_without_write(real_id);
-        }
-        if changed {
-            self.section_identity_persist();
-        }
-    }
-
-    /// Whether the registry took the section in or was rebuilt for it, so the
-    /// caller owes a write.
-    fn admit_without_write(&mut self, real_id: &str) -> bool {
-        self.identity_restore_if_owed();
-        if self.identity.rows.values().any(|r| r.real_id == real_id) {
-            return false;
-        }
-        let Some(section) = self
-            .sections
-            .iter()
-            .find(|s| s.id == real_id && !s.is_user_defined)
-            .map(|s| self.with_excluded_members(s))
-        else {
-            return false;
-        };
-
-        // The registry an open ingest began on is handed the row too, or the
-        // ingest's next run would mint the ground a new id. A refused seed
-        // there leaves it to that run.
-        if let Some(base) = self.identity.ingest_base_mut()
-            && !base.rows.values().any(|r| r.real_id == real_id)
-        {
-            admit_in(base, real_id, Arc::clone(&section));
-        }
-        // A reseed rebuilds the hysteresis too, so a seed the registry cannot
-        // join needs no undoing.
-        if !admit_in(&mut self.identity, real_id, section) {
-            self.section_identity_reseed();
-        }
-        true
-    }
 }
 
 #[cfg(test)]
@@ -3405,6 +1650,7 @@ mod tests {
         let dir = TempDir::new().expect("tempdir");
         let path = stored_registry_library(&dir, "replaced.db");
         let mut engine = PersistentEngine::new(&path).expect("engine");
+        engine.load().expect("load");
         engine.identity.seen.insert("a1".to_string());
         engine.section_identity_persist();
 
@@ -3433,9 +1679,10 @@ mod tests {
         engine.identity.seen.clone()
     }
 
-    /// What the stored registry holds: its row ids, its grave ids and its mint
-    /// counter. The blob's bytes differ between writes of the same state.
-    fn stored_registry(path: &str) -> (Vec<String>, Vec<String>, u64) {
+    /// What the stored registry holds: its row ids, its grave ids, its mint
+    /// counter and the activities its rows still rest on. The blob's bytes
+    /// differ between writes of the same state.
+    fn stored_registry(path: &str) -> (Vec<String>, Vec<String>, u64, BTreeSet<String>) {
         let bytes: Vec<u8> = Connection::open(path)
             .expect("open")
             .query_row(
@@ -3447,10 +1694,23 @@ mod tests {
         let body = codec::untag_blob(SECTION_IDENTITY_BLOB_VERSION, &bytes).expect("version");
         let state =
             codec::deserialize_gps_composite::<SectionIdentity>(body).expect("decode registry");
+        let members = state
+            .rows
+            .values()
+            .flat_map(|r| {
+                r.section.activity_ids.iter().cloned().chain(
+                    r.section
+                        .activity_portions
+                        .iter()
+                        .map(|p| p.activity_id.clone()),
+                )
+            })
+            .collect();
         (
             state.rows.values().map(|r| r.real_id.clone()).collect(),
             state.graves.keys().cloned().collect(),
             state.mint_seq,
+            members,
         )
     }
 
@@ -3496,6 +1756,55 @@ mod tests {
         foreground.remove_activity("a1").expect("remove");
         drop(foreground);
 
+        assert_eq!(
+            stored_registry(&push_path),
+            stored_registry(&foreground_path)
+        );
+    }
+
+    /// Scenario: a push-opened engine stores a replacement track for an
+    /// activity a section rests on.
+    /// Expected behaviour: the stored registry is what a foreground-opened
+    /// engine leaves after the same replacement, so the activity is forgotten
+    /// from the rows the registry stores, not only from a copy of them.
+    #[test]
+    fn a_replaced_track_on_a_push_opened_engine_leaves_the_registry_a_foreground_open_leaves() {
+        let dir = TempDir::new().expect("tempdir");
+        let push_path = stored_registry_library(&dir, "push.db");
+        let foreground_path = dir
+            .path()
+            .join("foreground.db")
+            .to_str()
+            .unwrap()
+            .to_string();
+        std::fs::copy(&push_path, &foreground_path).expect("copy");
+        let replacement = vec![
+            GpsPoint::new(46.0, 7.0),
+            GpsPoint::new(46.0005, 7.0),
+            GpsPoint::new(46.001, 7.0),
+        ];
+
+        let mut push = PersistentEngine::new_for_push(&push_path).expect("engine");
+        push.load_for_push().expect("load");
+        push.add_activities_batch(vec![(
+            "a1".to_string(),
+            replacement.clone(),
+            "Ride".to_string(),
+        )])
+        .expect("the replacement arrives");
+        drop(push);
+        let mut foreground = PersistentEngine::new(&foreground_path).expect("engine");
+        foreground.load().expect("load");
+        foreground
+            .add_activities_batch(vec![("a1".to_string(), replacement, "Ride".to_string())])
+            .expect("the replacement arrives");
+        drop(foreground);
+
+        let (_, _, _, push_members) = stored_registry(&push_path);
+        assert!(
+            !push_members.contains("a1"),
+            "the push open kept a1 in the registry"
+        );
         assert_eq!(
             stored_registry(&push_path),
             stored_registry(&foreground_path)

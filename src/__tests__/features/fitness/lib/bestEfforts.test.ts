@@ -8,6 +8,7 @@ import {
   BEST_EFFORTS_PERIODS,
   bestEffortsDays,
   bestEffortsHref,
+  bestEffortsPeriodFromDays,
   bestEffortsPeriodFromParam,
 } from '@/features/stats/lib/bestEffortsPeriod';
 
@@ -123,6 +124,13 @@ describe('best efforts period', () => {
     expect(bestEffortsPeriodFromParam('2y')).toBe(BEST_EFFORTS_DEFAULT_PERIOD);
     expect(bestEffortsPeriodFromParam('toString')).toBe(BEST_EFFORTS_DEFAULT_PERIOD);
     expect(bestEffortsPeriodFromParam([])).toBe(BEST_EFFORTS_DEFAULT_PERIOD);
+  });
+
+  it('names the period an engine day count opens, zero being all time', () => {
+    expect(bestEffortsPeriodFromDays(7)).toBe('7d');
+    expect(bestEffortsPeriodFromDays(365)).toBe('1y');
+    expect(bestEffortsPeriodFromDays(0)).toBe('all');
+    expect(bestEffortsPeriodFromDays(12)).toBeUndefined();
   });
 
   it('writes a link the screen reads back to the same period', () => {

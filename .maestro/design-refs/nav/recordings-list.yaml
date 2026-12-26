@@ -29,7 +29,7 @@ appId: ${APP_ID}
 
 - tapOn: { id: "recording-overflow-menu" }
 - tapOn: { text: "Delete" }
-- tapOn: { id: "android:id/button1" }
+- tapOn: { id: "dialog-accept" }
 - extendedWaitUntil:
     visible: { id: "recordings-list" }
     timeout: 10000

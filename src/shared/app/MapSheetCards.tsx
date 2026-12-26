@@ -66,6 +66,7 @@ const DETAIL_PATHS = {
   'section-laps': '/section/laps/',
   'section-calendar': '/section/',
   'route-calendar': '/route/',
+  'route-history': '/route/history/',
 } as const satisfies Record<MapSheetCardKind, string>;
 
 /** What a screen reader calls a card's close control, by the card's kind. */
@@ -78,6 +79,7 @@ const CLOSE_LABELS = {
   'section-laps': 'maps.closeSectionLapsCard',
   'section-calendar': 'maps.closeCalendarCard',
   'route-calendar': 'maps.closeCalendarCard',
+  'route-history': 'maps.closeRouteHistoryCard',
 } as const satisfies Record<MapSheetCardKind, string>;
 
 type DetailPath = `${(typeof DETAIL_PATHS)[MapSheetCardKind]}${string}`;

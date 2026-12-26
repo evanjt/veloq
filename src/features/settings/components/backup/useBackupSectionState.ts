@@ -1,5 +1,6 @@
 import { useMemo, useState, useCallback, useEffect, useRef } from 'react';
 import { Platform } from 'react-native';
+import { useFocusEffect } from 'expo-router';
 import { useTranslation } from 'react-i18next';
 import { SyncState, FfiSyncStep, FfiBackupScope, settings } from 'veloqrs';
 import type { FfiUnplacedRecord } from 'veloqrs';
@@ -19,7 +20,9 @@ import {
   getBackupFolderName,
   forgetBackupFolder,
   isBackupFolderOnPhone,
+  startBackupFolder,
   stopBackupFolder,
+  isDeviceCopyStopped,
   isIcloudSupported,
   isIcloudSwitchOn,
   setIcloudSwitch,
@@ -230,6 +233,8 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   const webdavSet = webdav.config !== null;
   const [folderName, setFolderName] = useState(() => getBackupFolderName());
   const [sharedFolder, setSharedFolder] = useState(() => isBackupFolderOnPhone());
+  const [deviceCopyStopped, setDeviceCopyStopped] = useState(() => isDeviceCopyStopped());
+  const [autoBackupOn] = useState(() => isAutoBackupEnabled());
   const driveSupported = isGoogleDriveSupported();
   const [driveAccount, setDriveAccount] = useState(() =>
     driveSupported ? getGoogleDriveAccount() : null
@@ -242,6 +247,23 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
   // Moves when a sign-in clears a carrier's failure or pays a copy it was owed,
   // which no backup on this screen did.
   const [carrierGeneration, setCarrierGeneration] = useState(0);
+  // The Destinations page sits above this one while it is open, so each focus after the first
+  // reads the destinations again: the copy taken at mount is stale after a change there.
+  const [focusGeneration, setFocusGeneration] = useState(0);
+  const focusedBefore = useRef(false);
+  useFocusEffect(
+    useCallback(() => {
+      if (!focusedBefore.current) {
+        focusedBefore.current = true;
+        return;
+      }
+      setFolderName(getBackupFolderName());
+      setSharedFolder(isBackupFolderOnPhone());
+      setDriveAccount(driveSupported ? getGoogleDriveAccount() : null);
+      setIcloudOn(isIcloudSwitchOn());
+      setFocusGeneration((generation) => generation + 1);
+    }, [driveSupported])
+  );
   // Whether a set-up destination holds the activities and wellness. Until the read lands, any set-up
   // folder, server or account is taken to hold them; the read then clears an iCloud Drive folder,
   // which takes the record alone. It is read again when a destination is set up or removed.
@@ -261,9 +283,9 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
     };
   }, [webdavSet, webdavUrl, folderName, driveAccount, carrierGeneration]);
   // A backup on this screen, a sign-in that clears a failure or pays an owed
-  // copy, or a carrier set up or removed (which changes which stamps apply) is
-  // the only thing that moves either value, so those are the keys both reads
-  // are taken on.
+  // copy, a carrier set up or removed (which changes which stamps apply), or a
+  // focus that re-reads the destinations is what moves either value, so those
+  // are the keys both reads are taken on.
   const readBackupState = useEngineRead(
     [],
     [
@@ -272,6 +294,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
       carrierGeneration,
       scopeGeneration,
       catchUpGeneration,
+      focusGeneration,
       webdavSet,
       folderName,
       driveAccount,
@@ -301,6 +324,7 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
       const picked = await pickBackupFolder();
       if (picked !== null) {
         setFolderName(picked);
+        setDeviceCopyStopped(false);
         setSharedFolder(isBackupFolderOnPhone());
         void askHealthBackupNotice(t);
       }
@@ -350,7 +374,25 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
     clearOwedRestoreFor('folder');
     setFolderName(null);
     setSharedFolder(false);
+    setDeviceCopyStopped(true);
   }, []);
+
+  // On is the shared Documents/Veloq, and a phone that cannot write there asks for a folder.
+  const handleFolderSwitch = useCallback(
+    (on: boolean) => {
+      if (!on) {
+        handleRemoveFolder();
+        return;
+      }
+      startBackupFolder();
+      setDeviceCopyStopped(false);
+      const name = getBackupFolderName();
+      setFolderName(name);
+      setSharedFolder(isBackupFolderOnPhone());
+      if (name === null) void handleChooseFolder();
+    },
+    [handleRemoveFolder, handleChooseFolder]
+  );
 
   // The stored server is the owner's state, so removing it re-renders the row by itself.
   const handleRemoveWebdav = useCallback(async () => {
@@ -449,6 +491,9 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
     webdavUrl: webdav.config?.url ?? null,
     folderName,
     sharedFolder,
+    deviceCopyStopped,
+    autoBackupOn,
+    onFolderSwitch: handleFolderSwitch,
     scopes,
     objectsHeld,
     origin,
@@ -469,7 +514,6 @@ export function useBackupDestinations(backingUp: boolean, carriedMonths = 0) {
     handlers: {
       folderChoose: () => void handleChooseFolder(),
       folderChange: () => void handleChooseFolder(),
-      folderStop: handleRemoveFolder,
       folderRemove: handleRemoveFolder,
       driveSignIn: () => void handleGoogleDriveSignIn(),
       driveSignOut: handleGoogleDriveSignOut,

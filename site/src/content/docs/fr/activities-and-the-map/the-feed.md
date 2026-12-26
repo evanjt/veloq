@@ -3,16 +3,18 @@ title: Le fil
 description: La liste des activités sur le premier onglet, la carte qui la coiffe, et ce que porte chaque carte.
 sidebar:
   order: 2
-translatedFrom: 1ae4cff18f4ab5ba691def18f533e8fe48ebae2f
+translatedFrom: 1cd69f223b018efff1cce8e9621aa9fd0f9151ff
 claims:
   - says: The feed lists activities newest first, loads more as you scroll, and syncs when you pull down.
     proof: src/features/home/components/FeedScreen.tsx
-  - says: A card shows a map picture, the sport, name and date, then distance, moving time and elevation, a bar of time in zones, and load, average heart rate and average power.
+  - says: A card shows a map picture, the sport, name and date, then distance, moving time and elevation, a bar of time in zones, then average pace for a run, walk, hike or swim, and load, average heart rate and average power.
     proof: src/features/activity/components/ActivityCard.tsx
   - says: Holding a card opens a menu with details, share, edit card stats, map style, 3D terrain and reset.
     proof: src/features/activity/components/ActivityCardContextMenu.tsx
   - says: The summary card shows one main figure with a sparkline and up to four smaller ones, chosen in Settings.
     proof: src/features/settings/stores/summaryCardPreferences.ts
+  - says: A library with no fitness source leads with the week's time, the week's activity count and weight, with no line, and the card is hidden when the library is empty too.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/summary_card_choice.rs
   - says: An activity with no GPS gets a compact card with no map, and a strength session gets a muscle card.
     proof: src/features/activity/components/ActivityCard.tsx
 ---
@@ -27,11 +29,13 @@ Fais défiler et les activités plus anciennes se chargent. Tire vers le bas et 
 
 ## La carte récapitulative
 
-Tout en haut se trouve une carte avec un chiffre principal et une ligne que tu peux suivre du doigt. Le petit bouton en haut à droite indique la période, 1W, 1M, 3M, 6M ou 1Y. Touche-le pour passer à la suivante, et 1Y revient à 1W. Elle s'ouvre sur 1M. Sous la ligne de la carte, il y a jusqu'à quatre chiffres plus petits. Touches-en un et son graphique s'ouvre. Les chiffres affichés, c'est toi qui les choisis dans **{{label settings.summaryCard}}**, sous Réglages.
+Tout en haut se trouve une carte avec un chiffre principal et une ligne que tu peux suivre du doigt. Le petit bouton en haut à droite indique la période, 1W, 1M, 3M, 6M ou 1Y. Touche-le pour passer à la suivante, et 1Y revient à 1W. Elle s'ouvre sur 1M. Sous la ligne de la carte, il y a jusqu'à quatre chiffres plus petits. Touches-en un et son graphique s'ouvre. Les chiffres affichés, c'est toi qui les choisis dans **{{label settings.summaryCard}}**, sous Réglages. <!-- figure: the period list in TIME_RANGES, shared/app/constants.ts -->
 
 {{walk settings-summary-card}}
 
 Si aucune de tes sources ne fournit la variabilité de la fréquence cardiaque, la fréquence cardiaque au repos ou le poids, ces chiffres sont omis plutôt qu'affichés vides.
+
+Une bibliothèque sans source de forme n'a rien à tracer. La carte met alors en tête le temps de la semaine, en heures et minutes, avec le nombre d'activités de la semaine et ton poids à côté, sans courbe. Une semaine sans activité affiche 0 min. Sans forme et avec une bibliothèque vide, la carte est masquée. Si tu choisis ton propre chiffre principal dans **{{label settings.summaryCard}}**, ton choix prévaut.
 
 ## Une carte
 
@@ -41,7 +45,7 @@ Chaque activité est une carte :
 - le sport, le nom et la date, et le nom de la source quand elle ne vient pas d'intervals.icu ;
 - la distance, le temps en mouvement et le dénivelé. Un chiffre à zéro est omis ;
 - une barre du temps passé dans chaque zone, sept au plus, selon la puissance quand le sport en a et la fréquence cardiaque sinon ;
-- la charge, la fréquence cardiaque moyenne et la puissance moyenne.
+- l’allure moyenne en premier pour une course, une marche, une randonnée ou une nage, puis la charge, la fréquence cardiaque moyenne et la puissance moyenne.
 
 Deux pastilles peuvent figurer sur une carte. L'une dit que tu as établi un record sur un itinéraire, ou de combien tu étais derrière ton meilleur. L'autre dit qu'une section de l'activité est un record ou une amélioration. Touche l'une ou l'autre pour ouvrir cette partie de l'activité.
 

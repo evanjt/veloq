@@ -11,9 +11,9 @@ claims:
   - says: The total and the number per kind of card are capped.
     proof: src/features/insights/lib/rules.ts#applyMixAndCap
   - says: A card for a fitness milestone compares the latest estimated FTP with a reading 30 to 112 days earlier, is dated by the day the reading cleared its threshold, and leaves after 28 days.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations.rs#INSIGHT_STEP_LIFE_DAYS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/pooled/trends.rs#INSIGHT_STEP_LIFE_DAYS
   - says: A route record needs three attempts.
-    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/derivations/highlights.rs#MIN_RECORD_ATTEMPTS
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/records.rs#MIN_ROUTE_RECORD_ATTEMPTS
   - says: Given enough readings, a heart rate variability card is always shown, including when the week shows no clear change.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness.rs#HRV_WORTHWHILE_SPREADS
   - says: Heart rate at a matched pace compares your most recent activities on a section with the ones before them, and needs a number of activities before it gives a direction.
@@ -43,7 +43,7 @@ You will see some of these, depending on what you have done:
 - **HRV:** how this week sits against last. Once there are enough readings in the week, this card always gives an answer, and "no clear change" is a fair one.
 - **This week against last:** when the difference is big enough to matter.
 - **A section trend or a route card:** you are getting faster or slower on a stretch you keep returning to.
-- **A section changed:** you re-cut, split or merged one recently.
+- **A section changed:** the detector re-cut, split, merged, dissolved or replaced one of your sections in the last two weeks, or a route merged away or dissolved. The card says what moved and, when it knows, why, and opens that entry in the history. Tiny re-cuts and first detections stay out.
 - **Strength balance and strength progression:** see [Strength and the muscle map](../strength-and-the-muscle-map/).
 
 ## Why these ones

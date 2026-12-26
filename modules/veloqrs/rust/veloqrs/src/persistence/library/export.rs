@@ -5,7 +5,7 @@
 //! other software opens.
 //!
 //! ```text
-//! library.json              format, schema version, options, rides: [{key, source, start, kinds, originalLost?}]
+//! library.json              format, schema version, options, rides: [{key, source, start, kinds, extraSources?, originalLost?}]
 //! record.json               the record payload, as a record backup writes it
 //! tables/<name>.jsonl       a library-wide mirror table, one JSON row a line
 //! tables/<name>.bin         the blob columns of that table, each row naming its offset and length
@@ -48,7 +48,7 @@ use serde_json::{Map, Value, json};
 use crate::persistence::SourceKind;
 use crate::persistence::export::{BulkExportProgress, held_read};
 use crate::persistence::originals::{
-    StoredOriginal, extra_files_of, extra_stored_originals_of, original_format_of,
+    StoredOriginal, extra_files_by_source_of, extra_stored_originals_of, original_format_of,
     stored_original_of,
 };
 use crate::persistence::record_backup::{
@@ -242,8 +242,8 @@ struct RideListing {
     original: Option<String>,
     /// When that original was kept.
     kept_at: Option<i64>,
-    /// The formats of the files held beside the original, in entry order.
-    extras: Vec<String>,
+    /// The format and source of each file held beside the original, in entry order.
+    extras: Vec<(String, String)>,
     /// Whether a kept original fails its digest, so the archive lacks it.
     unreadable: bool,
     /// Whether the rows held samples to build a FIT file from. Known once the
@@ -265,7 +265,7 @@ impl RideListing {
                 self.extras
                     .iter()
                     .enumerate()
-                    .filter_map(|(at, format)| extra_original_entry(at + 1, format)),
+                    .filter_map(|(at, (format, _))| extra_original_entry(at + 1, format)),
             );
         }
         kinds.push(ROWS_ENTRY.to_string());
@@ -274,6 +274,24 @@ impl RideListing {
         }
         kinds.extend(self.tables.iter().map(|t| format!("tables/{t}.jsonl")));
         kinds
+    }
+
+    /// The source each file beside the original was kept from, by its entry name, so an
+    /// import keeps it under that source and not the original's.
+    fn extra_sources(&self) -> Map<String, Value> {
+        if self.original.is_none() {
+            return Map::new();
+        }
+        self.extras
+            .iter()
+            .enumerate()
+            .filter_map(|(at, (format, source))| {
+                Some((
+                    extra_original_entry(at + 1, format)?,
+                    Value::String(source.clone()),
+                ))
+            })
+            .collect()
     }
 }
 
@@ -344,10 +362,10 @@ fn list_rides(
             None => None,
         };
         let extras = if original.is_some() {
-            extra_files_of(conn, &key)
+            extra_files_by_source_of(conn, &key)
                 .map_err(sql)?
                 .into_iter()
-                .map(|(format, _)| format)
+                .map(|(source, format, _)| (format, source))
                 .collect()
         } else {
             Vec::new()
@@ -731,6 +749,10 @@ fn index_of(rides: &[RideListing], options: LibraryExportOptions, trim_on: bool)
                 json!({ "key": r.key, "source": r.source, "start": r.start, "kinds": r.kinds() });
             if let Some(kept_at) = r.kept_at {
                 listed["keptAt"] = Value::from(kept_at);
+            }
+            let extra_sources = r.extra_sources();
+            if !extra_sources.is_empty() {
+                listed["extraSources"] = Value::Object(extra_sources);
             }
             if r.unreadable {
                 listed["originalLost"] = Value::Bool(true);

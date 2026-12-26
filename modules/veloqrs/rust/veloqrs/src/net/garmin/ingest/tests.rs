@@ -1068,7 +1068,11 @@ fn a_second_recording_fills_the_readings_the_first_lacks_in_either_order() {
         2,
         false,
     );
-    let named: Vec<(&str, crate::persistence::library_sources::FfiSourceKind, i64)> = detail
+    let named: Vec<(
+        &str,
+        crate::persistence::library_sources::FfiSourceKind,
+        f64,
+    )> = detail
         .filled_series
         .iter()
         .map(|s| (s.kind.as_str(), s.source, s.lag_secs))
@@ -1076,7 +1080,7 @@ fn a_second_recording_fills_the_readings_the_first_lacks_in_either_order() {
     let garmin = crate::persistence::library_sources::FfiSourceKind::Garmin;
     assert_eq!(
         named,
-        vec![("heartrate", garmin, 7), ("watts", garmin, 7)],
+        vec![("heartrate", garmin, 7.0), ("watts", garmin, 7.0)],
         "the activity names the watch as the source of the filled charts"
     );
     let own = crate::persistence::screens::pooled::activity_detail_data_with_key(
@@ -1974,16 +1978,37 @@ mod watch_lift {
         assert_eq!(library_sets(&engine, ROW), 1);
     }
 
-    /// Scenario: the athlete saved the watch's activity, then started it again
-    /// after the phone's lift began, so the file starts before the lift.
+    /// Scenario: a watch file names the lift but ran three hours after it.
     ///
-    /// Expected behaviour: it still joins the lift's row.
+    /// Expected behaviour: it is its own activity and joins nothing.
     #[test]
-    fn a_watch_file_starting_ten_minutes_before_the_lift_still_joins_it() {
+    fn a_watch_file_naming_the_lift_that_ran_apart_from_it_is_its_own_activity() {
         let (dir, mut engine) = engine();
         let session_id = lift_with_first_set_heard(&engine, START + 41);
         finish_on_phone(&mut engine, &dir, START + 400);
-        let earlier = START - 600;
+        let later = START + 3 * 3600;
+
+        let ingested = ingest_into(
+            &mut engine,
+            &strength_listed_at(later),
+            &watch_file_at(3, &session_id, later),
+        )
+        .expect("stored");
+
+        assert!(!matches!(ingested, Ingested::Linked { .. }), "{ingested:?}");
+    }
+
+    /// Scenario: the athlete saved the watch's activity, then started it again
+    /// after the phone's lift began, so the file starts before the lift and
+    /// runs into it.
+    ///
+    /// Expected behaviour: it still joins the lift's row.
+    #[test]
+    fn a_watch_file_starting_before_the_lift_and_running_into_it_still_joins_it() {
+        let (dir, mut engine) = engine();
+        let session_id = lift_with_first_set_heard(&engine, START + 41);
+        finish_on_phone(&mut engine, &dir, START + 400);
+        let earlier = START - 100;
 
         let ingested = ingest_into(
             &mut engine,
@@ -2171,6 +2196,7 @@ fn a_listing_leaves_alone_a_body_intervals_serves() {
             rusqlite::params![key, raw.to_string()],
         )
         .unwrap();
+    crate::persistence::body_check::stamp(&engine.db, &key).unwrap();
     crate::persistence::ride_parts::stamp(
         &engine.db,
         &key,

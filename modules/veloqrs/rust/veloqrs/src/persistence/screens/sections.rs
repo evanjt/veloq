@@ -34,10 +34,8 @@ where
     use crate::persistence::fitness::performances::laps;
     use crate::persistence::sections::{chart_from_window, range_cutoff};
 
-    let cutoff = range_cutoff(
-        time_range_days,
-        crate::persistence::sections::ranking::wall_now(),
-    );
+    let now = crate::persistence::sections::ranking::wall_now();
+    let cutoff = range_cutoff(time_range_days, now);
     let until = range_end.unwrap_or(i64::MAX);
     let in_window =
         |r: &crate::SectionPerformanceRecord| (cutoff..=until).contains(&r.activity_date.0);
@@ -160,10 +158,30 @@ where
         .map(|(sport_type, count)| crate::FfiSectionSportCount { sport_type, count })
         .collect();
 
-    let best_forward_is_record =
-        shown_best_is_record(&all, performances.best_forward_record.as_ref(), false);
-    let best_reverse_is_record =
-        shown_best_is_record(&all, performances.best_reverse_record.as_ref(), true);
+    let best_forward_is_record = shown_best_is_record(
+        subject,
+        &all,
+        performances.best_forward_record.as_ref(),
+        false,
+    );
+    let best_reverse_is_record = shown_best_is_record(
+        subject,
+        &all,
+        performances.best_reverse_record.as_ref(),
+        true,
+    );
+    let recent_of = |is_record: bool, shown: Option<&crate::SectionPerformanceRecord>| {
+        crate::persistence::records::is_recent_when_record(
+            is_record,
+            shown.map_or(f64::NAN, |r| r.activity_date.0 as f64),
+            crate::clock::Clock::now().now_wall_seconds as i64,
+            crate::persistence::records::RECENT_RECORD_WINDOW_DAYS,
+        )
+    };
+    let best_forward_is_recent_record =
+        recent_of(best_forward_is_record, performances.best_forward_record.as_ref());
+    let best_reverse_is_recent_record =
+        recent_of(best_reverse_is_record, performances.best_reverse_record.as_ref());
     let trend_curves = crate::stats::trend_curve::trend_curves(&chart_data.points);
     let histograms = crate::persistence::sections::attempt_histogram::section_histograms(
         &chart_data.points,
@@ -214,8 +232,8 @@ where
         .and_then(|sport| efficiency_of(sport, cutoff, until));
     // Over the whole record, like the ring: a range only filters what is drawn.
     let mut record_progression = crate::FfiRecordProgressions {
-        forward: crate::persistence::records::section_record_progression(&all, false),
-        reverse: crate::persistence::records::section_record_progression(&all, true),
+        forward: record_progression_of(subject, &all, false),
+        reverse: record_progression_of(subject, &all, true),
     };
     // Over the range's counted efforts, before the scatter leaves any undrawn,
     // with the record falls read off the whole progression before it is cut
@@ -252,15 +270,19 @@ where
     let mut data = crate::FfiSectionPerformanceData {
         best_forward_is_record,
         best_reverse_is_record,
+        best_forward_is_recent_record,
+        best_reverse_is_recent_record,
         sport_type,
         sport_counts,
-        calendar_summary: crate::persistence::fitness::derivations::calendar_from(&all),
+        calendar_summary: crate::persistence::fitness::derivations::calendar_from(&all, now),
         lap_records: lap_records(
+            subject,
             &all,
             &excluded.records,
             &untimed_of(filter.as_deref()),
             cutoff,
             until,
+            now,
         ),
         performances,
         chart_data,
@@ -347,6 +369,7 @@ pub(crate) fn activity_preview(
 /// ranged view's best that is not the whole record's is only the best of its
 /// range.
 pub(super) fn shown_best_is_record(
+    subject: crate::FfiPerformanceSubject,
     all: &crate::SectionPerformanceResult,
     shown: Option<&crate::SectionPerformanceRecord>,
     reverse: bool,
@@ -364,18 +387,44 @@ pub(super) fn shown_best_is_record(
     };
     whole.activity_id == shown.activity_id
         && whole.best_time == shown.best_time
-        && crate::persistence::records::is_section_record_pr(all, whole)
+        && match subject {
+            crate::FfiPerformanceSubject::Section => {
+                crate::persistence::records::is_section_record_pr(all, whole)
+            }
+            crate::FfiPerformanceSubject::Route => {
+                crate::persistence::records::is_route_record_pr(all, whole)
+            }
+        }
+}
+
+/// The record progression of one direction under the rule of what is shown: a
+/// route's waits for its floor of outings, a section's has none.
+fn record_progression_of(
+    subject: crate::FfiPerformanceSubject,
+    all: &crate::SectionPerformanceResult,
+    reverse: bool,
+) -> Vec<crate::FfiRecordStep> {
+    match subject {
+        crate::FfiPerformanceSubject::Section => {
+            crate::persistence::records::section_record_progression(all, reverse)
+        }
+        crate::FfiPerformanceSubject::Route => {
+            crate::persistence::records::route_record_progression(all, reverse)
+        }
+    }
 }
 
 /// The lap list's rows: every lap of each activity dated at or after the
 /// cutoff, the record lap of each direction over the whole included history
 /// flagged, so a range filters the rows and never moves the record.
 pub(super) fn lap_records(
+    subject: crate::FfiPerformanceSubject,
     all: &crate::SectionPerformanceResult,
     excluded: &[crate::SectionPerformanceRecord],
     untimed: &[crate::SectionPerformanceRecord],
     cutoff: i64,
     until: i64,
+    now: i64,
 ) -> Vec<crate::SectionPerformanceRecord> {
     let in_range = |records: &[crate::SectionPerformanceRecord]| -> Vec<_> {
         records
@@ -391,7 +440,14 @@ pub(super) fn lap_records(
     );
     let record_laps: Vec<(&str, &str)> = [false, true]
         .into_iter()
-        .filter_map(|reverse| crate::persistence::records::section_record_lap(all, reverse))
+        .filter_map(|reverse| match subject {
+            crate::FfiPerformanceSubject::Section => {
+                crate::persistence::records::section_record_lap(all, reverse)
+            }
+            crate::FfiPerformanceSubject::Route => {
+                crate::persistence::records::route_record_lap(all, reverse)
+            }
+        })
         .map(|(record, lap)| (record.activity_id.as_str(), lap.id.as_str()))
         .collect();
     with_unlisted_laps(&included, &[&excluded, &untimed])
@@ -402,6 +458,12 @@ pub(super) fn lap_records(
                     && record_laps
                         .iter()
                         .any(|(activity, id)| *activity == record.activity_id && *id == lap.id);
+                lap.is_recent_record = crate::persistence::records::is_recent_when_record(
+                    lap.is_record,
+                    record.activity_date.0 as f64,
+                    now,
+                    crate::persistence::records::RECENT_RECORD_WINDOW_DAYS,
+                );
             }
             record
         })

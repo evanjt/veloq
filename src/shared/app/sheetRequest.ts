@@ -18,6 +18,14 @@ export interface StrengthWatchSheetInput {
   lift: boolean;
 }
 
+/** The day shown as chosen and the first and last day that may be picked, all `YYYY-MM-DD`. */
+export interface PickDateSheetInput {
+  title: string;
+  chosen: string;
+  first: string;
+  last: string;
+}
+
 export type SheetResult<R> = { kind: 'selected'; value: R } | { kind: 'cancelled' };
 
 /**
@@ -36,6 +44,7 @@ export interface SheetContracts {
   'sheets/home-privacy': { input: null; result: never };
   'sheets/insight-debug': { input: undefined; result: never };
   'sheets/intervals-adds': { input: null; result: never };
+  'sheets/pick-date': { input: PickDateSheetInput; result: string };
   'sheets/remote-link': { input: Record<string, never>; result: never };
   'sheets/strength-import': { input: StrengthImportSheetInput; result: true };
   'sheets/strength-watch': { input: StrengthWatchSheetInput; result: never };

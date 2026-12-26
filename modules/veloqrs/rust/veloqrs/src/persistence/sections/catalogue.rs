@@ -336,13 +336,13 @@ pub(super) fn reapply_auto_exclusions(
     Ok(())
 }
 
-/// The run a catalogue save belongs to: its key, and its history row as the
-/// caller counted it. The save writes the row in its own transaction, so the
-/// run and the changes it made land or fail together.
+/// The run a catalogue save belongs to, and the activities its replay took in
+/// as arrived. The save writes the run's history row in its own transaction,
+/// counted from the ledger rows it wrote, so the run and the changes it made
+/// land or fail together and cannot disagree.
 pub(super) struct CatalogueRun<'a> {
-    pub(super) key: &'a crate::persistence::job_runs::RunKey,
-    pub(super) run: crate::persistence::job_runs::JobRun,
-    pub(super) started_at: Option<i64>,
+    pub(super) run: &'a super::detection::DetectionRun,
+    pub(super) arrived: &'a std::collections::BTreeSet<String>,
 }
 
 impl PersistentEngine {
@@ -363,6 +363,7 @@ impl PersistentEngine {
     pub(super) fn write_catalogue(
         &mut self,
         events: &[identity::SectionLifecycleEvent],
+        adoptions: &std::collections::BTreeMap<String, identity::LineSupport>,
         from_detect: bool,
         unchanged: &HashSet<String>,
         run: Option<&CatalogueRun<'_>>,
@@ -382,9 +383,7 @@ impl PersistentEngine {
         let ingest_open = from_detect && self.identity.ingest_base().is_some();
         // The ingest's first save finds the catalogue the ingest began on, and
         // keeps how it showed each section for the runs after it.
-        if ingest_open {
-            self.identity.record_ingest_shown(&tx);
-        }
+        let ingest_first_save = ingest_open && self.identity.record_ingest_shown(&tx);
         let ledger_from = if ingest_open {
             self.identity.take_back_superseded(&tx)?;
             Some(identity::ledger_marks(&tx)?)
@@ -392,12 +391,24 @@ impl PersistentEngine {
             None
         };
         let run_key = if ingest_open {
-            self.identity.ingest_run_key(run.map(|run| run.key))
+            self.identity.ingest_run_key(run.map(|run| &run.run.key))
         } else {
-            run.map(|run| run.key.clone())
+            run.map(|run| run.run.key.clone())
         };
         if let Some(key) = &run_key {
             crate::persistence::job_runs::hold_run_key(&tx, key)?;
+        }
+        // What the detect came with, which every ledger row it writes names.
+        // An open ingest is a download of older activities.
+        let batch = if !from_detect {
+            None
+        } else if ingest_open {
+            Some(changes::ChangeBatch::History)
+        } else {
+            Some(self.owed_batch.unwrap_or(changes::ChangeBatch::Arrival))
+        };
+        if let Some(batch) = batch {
+            changes::hold_batch(&tx, batch)?;
         }
 
         // The detector that cut what is on disk no longer matches the live
@@ -484,9 +495,63 @@ impl PersistentEngine {
             outgoing_shapes(&tx)?
         };
 
+        // What each section a change names held before the wipe takes its
+        // rows, so its ledger row counts the passes that joined and left. An
+        // open ingest replays from the registry it began on, so its passes
+        // are that registry's.
+        let base_members: HashMap<String, changes::Members> =
+            match self.identity.ingest_base_sections().filter(|_| ingest_open) {
+                Some(base) => base.map(|s| (s.id.clone(), members_of(s))).collect(),
+                None => HashMap::new(),
+            };
+        let prior_members = |id: &str| -> SqlResult<changes::Members> {
+            if ingest_open {
+                return Ok(base_members.get(id).cloned().unwrap_or_default());
+            }
+            changes::members_on(&tx, id)
+        };
+        let adopting: Vec<String> = if from_detect {
+            self.sections
+                .iter()
+                .filter(|s| !s.is_user_defined)
+                .filter(|s| {
+                    outgoing
+                        .get(&s.id)
+                        .is_some_and(|o| adoption_moved_extent(s, o))
+                })
+                .map(|s| s.id.clone())
+                .collect()
+        } else {
+            Vec::new()
+        };
+        let mut priors: HashMap<String, SectionPrior> = HashMap::new();
+        for event in events {
+            if !priors.contains_key(&event.real_id) {
+                let members = prior_members(&event.real_id)?;
+                priors.insert(
+                    event.real_id.clone(),
+                    SectionPrior {
+                        members,
+                        records: None,
+                    },
+                );
+            }
+        }
+        for id in adopting {
+            let members = prior_members(&id)?;
+            let records = Some(history::current_prs_on(&tx, &id));
+            priors.insert(id, SectionPrior { members, records });
+        }
+        drop(prior_members);
+        drop(base_members);
+
         // Which section shows each typed name before the wipe, to say so when a
-        // detect leaves one on another.
+        // detect leaves one on another. The ingest's first save keeps it, since
+        // every run after replays from there and tells a move from it.
         let names_before = from_detect.then(|| named::compute::compute_overlay(&tx));
+        if let Some(before) = names_before.as_ref().filter(|_| ingest_first_save) {
+            self.identity.record_ingest_names(before);
+        }
 
         // Birth dates of every row the wipe takes, read BEFORE it. New payloads
         // stamp created_at at mint, but payloads persisted before that change
@@ -931,10 +996,11 @@ impl PersistentEngine {
             .as_ref()
             .map(|_| named::compute::compute_overlay(&tx));
         if let (Some(before), Some(after)) = (&names_before, &names_after) {
+            // The badges showed the names as the rows stood just before.
             if before.by_section != after.by_section {
                 crate::persistence::indicators::move_shown_names_stamp(&tx)?;
             }
-            history::record_name_moves_on(&tx, before, after)?;
+            history::record_name_moves_on(&tx, &self.identity.names_before(before), after)?;
         }
         let shown_names = names_after.as_ref().map(|after| &after.by_section);
 
@@ -952,6 +1018,16 @@ impl PersistentEngine {
             // both lines are in hand, so a later prune of the older one
             // cannot change what the row says.
             let measured = matches!(event.kind, "recut" | "split");
+            let undone = if event.kind == "restored" {
+                changes::undoable_return_on(
+                    &tx,
+                    &event.real_id,
+                    event.away_steps,
+                    event.geometry.as_deref(),
+                )?
+            } else {
+                None
+            };
             let before = if measured {
                 history::pooled::newest_stored_line(&tx, &event.real_id)
             } else {
@@ -977,15 +1053,27 @@ impl PersistentEngine {
                 )?),
                 None => None,
             };
+            let empty = changes::Members::new();
+            let members_before = priors
+                .get(&event.real_id)
+                .map_or(&empty, |prior| &prior.members);
             let mut draft =
                 changes::ChangeDraft::new(&event.real_id, event.kind, changes::Actor::Detector)
                     .details(event.details.clone())
                     .version(version)
-                    .names(shown_names);
+                    .names(shown_names)
+                    .members_before(Some(members_before));
             if measured {
                 draft = draft.lines(&before, after);
             }
+            if let Some(retired) = undone {
+                draft = draft.details(Some(changes::undoes_details(retired)));
+                draft.quiet = true;
+            }
             changes::write_change_on(&tx, draft)?;
+            if let Some(retired) = undone {
+                changes::settle_undone_on(&tx, retired)?;
+            }
             // A re-cut re-bases the PR on the new extent. When that moves
             // the record, the ledger says so beside the re-cut, labelled
             // against the current extent: the old time was over other ground.
@@ -1007,7 +1095,14 @@ impl PersistentEngine {
                 if narrated.contains(section.id.as_str()) {
                     continue;
                 }
-                write_adoption_on(&tx, section, outgoing, shown_names)?;
+                write_adoption_on(
+                    &tx,
+                    section,
+                    outgoing,
+                    shown_names,
+                    priors.get(&section.id),
+                    adoptions.get(&section.id),
+                )?;
             }
         }
 
@@ -1051,13 +1146,26 @@ impl PersistentEngine {
         // takes it.
         if let Some(key) = &run_key {
             if let Some(run) = run {
-                crate::persistence::job_runs::write_keyed_run(&tx, &run.run, run.started_at, key)?;
+                let counts = identity::SectionChangeCounts::from_ledger(&tx, key)?;
+                crate::persistence::job_runs::write_keyed_run(
+                    &tx,
+                    &run.run.job_run(&counts),
+                    run.run.started_at,
+                    key,
+                    Some(&run.run.items(run.arrived)),
+                )?;
             }
             crate::persistence::job_runs::release_run_key(&tx)?;
         }
 
+        if batch.is_some() {
+            changes::release_batch(&tx)?;
+        }
         tx.execute(&format!("DELETE FROM {REWRITE_TABLE}"), [])?;
         tx.commit()?;
+        if from_detect {
+            self.owed_batch = None;
+        }
 
         Ok(skipped)
     }

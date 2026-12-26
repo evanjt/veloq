@@ -15,3 +15,4 @@ export { DetailCardLinks } from './DetailCardLinks';
 export { SectionStatsCards } from './SectionStatsCards';
 export { SectionEfficiencyCard } from './SectionEfficiencyCard';
 export { SectionCorrelationCard } from './SectionCorrelationCard';
+export { ActivityChips, ChangeEventRow } from './ChangeEventRow';

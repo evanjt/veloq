@@ -181,8 +181,7 @@ fn near(actual: Option<f64>, expected: f64) {
 #[test]
 fn an_imported_ride_intervals_does_not_hold_leaves_the_served_figures_exactly() {
     use crate::persistence::wellness::pooled::{
-        days_with_coverage, latest_ramp_rate_to, sparklines_to, wellness_days,
-        widget_summary,
+        days_with_coverage, latest_ramp_rate_to, sparklines_to, wellness_days, widget_summary,
     };
 
     let engine = engine();

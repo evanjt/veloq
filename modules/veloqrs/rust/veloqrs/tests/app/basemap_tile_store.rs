@@ -52,7 +52,12 @@ fn a_tile_whose_file_was_left_empty_is_a_miss_everywhere() {
     store
         .put(GROUND, 12, 5, 7, "jpg", &bytes(64, 7), false)
         .expect("put");
-    let tree = tmp.path().join("basemap-tiles").join(GROUND).join("12").join("5");
+    let tree = tmp
+        .path()
+        .join("basemap-tiles")
+        .join(GROUND)
+        .join("12")
+        .join("5");
     std::fs::write(tree.join("6.jpg"), []).expect("emptied");
     std::fs::write(tree.join("7.jpg"), []).expect("emptied");
 
@@ -64,7 +69,13 @@ fn a_tile_whose_file_was_left_empty_is_a_miss_everywhere() {
     assert_eq!(store.get(GROUND, 12, 5, 7), Some(bytes(8, 1)));
 
     std::fs::write(tree.join("6.jpg"), []).expect("emptied");
-    std::fs::remove_file(tmp.path().join("basemap-tiles").join(GROUND).join("index.json")).ok();
+    std::fs::remove_file(
+        tmp.path()
+            .join("basemap-tiles")
+            .join(GROUND)
+            .join("index.json"),
+    )
+    .ok();
     let reopened = TileStore::new(tmp.path().join("basemap-tiles"));
     assert_eq!(reopened.get(GROUND, 12, 5, 6), None);
     assert_eq!(reopened.get(GROUND, 12, 5, 7), Some(bytes(8, 1)));

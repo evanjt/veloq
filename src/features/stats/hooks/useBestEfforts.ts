@@ -34,7 +34,11 @@ export function useBestEfforts(days: number, shown: readonly BestEffortsSport[])
 
   const fetched = (sport: BestEffortsSport) =>
     query.data?.sports.find((s) => s.sport === sport)?.fetched ?? false;
-  const asks = (sport: BestEffortsSport) => shown.includes(sport) && query.data !== undefined;
+  // A sport the library never held has no curve worth a download.
+  const held = (sport: BestEffortsSport) =>
+    query.data?.sports.find((s) => s.sport === sport)?.held ?? false;
+  const asks = (sport: BestEffortsSport) =>
+    shown.includes(sport) && query.data !== undefined && held(sport);
 
   // One wait per curve, so each is asked for and announced on its own.
   const ride = useEngineBody(

@@ -10,6 +10,8 @@ import { linesMatching, named, objectLiteral, propertyName, ts } from './shared.
 const NOT_BACK_GLYPHS = {
   // Steps a trim handle one point earlier.
   'src/features/routes/components/SectionTrimOverlay.tsx': 'chevron-left',
+  // Steps the date picker's shown month one earlier.
+  'src/shared/ui/DatePicker.tsx': 'chevron-left',
   // A labelled pill that returns to the feature tour, not down the stack.
   'src/features/settings/components/whatsNew/TourReturnPill.tsx': 'arrow-left',
   // The `headerLeft` of a map-hero header: the native stack draws the header,

@@ -10,10 +10,6 @@ type LoginEntrySection = 'garmin' | 'apiKey';
 
 let pending: LoginEntrySection | null = null;
 
-export function setLoginEntrySection(section: LoginEntrySection | null): void {
-  pending = section;
-}
-
 /** The section, once. A second call finds none. */
 export function takeLoginEntrySection(): LoginEntrySection | null {
   const section = pending;

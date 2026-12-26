@@ -223,22 +223,10 @@ fn insights_params(now: i64) -> crate::FfiInsightsParams {
         include_sections: true,
         ranked_limit: 50,
         active_window_days: 90,
-        efficiency_per_sport: 5,
-        efficiency_min_hr_change_bpm: 1,
-        efficiency_limit: 2,
-        efficiency_min_efforts: 3,
         strength_month: range(now, 28),
         strength_weeks: vec![range(now, 7)],
         wellness_oldest: "2020-01-01".into(),
         wellness_newest: "2099-12-31".into(),
-        hrv_window_days: 7,
-        section_change_window_days: 14,
-        stale_threshold_days: 30,
-        stale_min_gain_percent: 3.0,
-        stale_max_opportunities: 3,
-        stale_min_traversals: 1,
-        recent_pr_window_days: 7,
-        recent_pr_min_outings: 3,
     }
 }
 

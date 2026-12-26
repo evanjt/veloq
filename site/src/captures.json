@@ -460,6 +460,44 @@
       }
     }
   },
+  "background-jobs": {
+    "sha": "e29064c66a",
+    "build": "e29064c66a",
+    "theme": "light",
+    "walk": {
+      "steps": [
+        {
+          "tab": "settings",
+          "label": "navigation.settings"
+        },
+        {
+          "tap": "background-jobs-header-item"
+        },
+        {
+          "tap": "background-jobs-header-bar-line"
+        }
+      ],
+      "route": "background-jobs",
+      "crop": "background-jobs-activity",
+      "title": "backgroundJobs.title"
+    },
+    "sources": {
+      "src/app/background-jobs.tsx": "6e5f2677a6e46536ead416e5264da034604504dd",
+      "src/features/settings/components/BackgroundJobsActivityBar.tsx": "309c2f19914575ed1ed02cd0beb18bd619c1ace7",
+      "src/features/settings/components/BackgroundJobsBar.tsx": "bed8bb6fa46e58dd45a51ef612be15095e12ab77",
+      "src/features/settings/components/BackgroundJobsHeaderItem.tsx": "0f4708e902724a4ca2a1164a87241067ed566226",
+      "src/i18n/locales/en-GB.json": "79c5f53f50eaffe723fc337ab498092c5ef484da",
+      "src/shared/app/screenHeaders.ts": "856a1f3ce3316e8e98f2d580cdf6c41651ee3971",
+      "src/shared/ui/BottomTabBar.tsx": "6ca54daef0fb9b6f3b2abd9958d4268197dd5609"
+    },
+    "bounds": {
+      "left": 44,
+      "top": 396,
+      "right": 1036,
+      "bottom": 1085
+    },
+    "picture": "site/src/assets/walks/background-jobs.png"
+  },
   "backup-destinations": {
     "sha": "4529138948",
     "build": "4529138948",

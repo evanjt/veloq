@@ -29,7 +29,13 @@ import { BackupHistoryScreen } from '@/features/settings/components/BackupHistor
 import * as restorePackOffer from '@/features/settings/lib/backup/restorePackOffer';
 import { layout } from '@/theme';
 import { formatDateTime } from '@/shared/format/format';
-import { performBackup, turnOnAutoBackup } from '@/features/settings/lib/autobackup';
+import type { TFunction } from 'i18next';
+import {
+  performBackup,
+  turnOnAutoBackup,
+  type BackupRowDate,
+} from '@/features/settings/lib/autobackup';
+import { destinationNames } from '@/features/settings/lib/backup/destinationNames';
 import {
   discardRecordImport,
   discardUnplacedRecords,
@@ -184,8 +190,13 @@ jest.mock('expo-router', () =>
         back: jest.fn(),
         canGoBack: () => true,
       },
+      useFocusEffect: (effect: () => void | (() => void)) => mockUseFocusEffect(effect),
     }),
-    () => jest.requireActual('expo-router'),
+    () => ({
+      ...jest.requireActual('expo-router'),
+      useFocusEffect: (effect: () => void | (() => void)) =>
+        require('react').useEffect(effect, [effect]),
+    }),
     () => {
       const router = {
         push: jest.fn(),
@@ -387,6 +398,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/features/settings/lib/autobackup', [
     () => ({
       readRetirementHolds: () => [],
+      backupRowDate: () => mockRowDate,
       destinationHoldsObjects: () => mockDestinationHoldsObjects(),
       isAutoBackupEnabled: () => mockAutoEnabled,
       isBackupPausedForRecoveryKey: () => false,
@@ -415,7 +427,15 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         mockStopFolder();
         mockFolderName = null;
         mockSharedFolder = false;
+        mockFolderStopped = true;
       },
+      startBackupFolder: () => {
+        mockStartFolder();
+        mockFolderStopped = false;
+        mockFolderName = 'Documents/Veloq';
+        mockSharedFolder = true;
+      },
+      isDeviceCopyStopped: () => mockFolderStopped,
       folderBackend: {
         id: 'folder',
         name: 'Folder',
@@ -423,7 +443,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
         listBackups: async () => mockFolderBackups,
         download: (id: string, path: string) => mockDownload(id, path),
       },
-      failureMessageKey: (kind: string) =>
+      failureMessageKeyFor: (_slot: string, kind: string) =>
         kind === 'auth'
           ? 'backup.backupFailedAuth'
           : kind === 'icloud_unavailable'
@@ -474,6 +494,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       readRetirementHolds: () => [],
+      backupRowDate: () => mockRowDate,
       destinationHoldsObjects: () => mockDestinationHoldsObjects(),
       isAutoBackupEnabled: () => false,
       isBackupPausedForRecoveryKey: () => false,
@@ -491,8 +512,10 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       isSharedBackupFolder: () => false,
       isBackupFolderOnPhone: () => false,
       stopBackupFolder: jest.fn(),
+      startBackupFolder: jest.fn(),
+      isDeviceCopyStopped: () => false,
       folderBackend: { id: 'folder', name: 'Folder' },
-      failureMessageKey: () => 'backup.backupFailedMessage',
+      failureMessageKeyFor: () => 'backup.backupFailedMessage',
       performBackup: () => mockPerformBackup(),
       localBackend: { id: 'local', name: 'Local' },
       webdavBackend: { id: 'webdav', name: 'WebDAV' },
@@ -509,6 +532,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       readRetirementHolds: () => [],
+      backupRowDate: () => mockRowDate,
       destinationHoldsObjects: () => mockDestinationHoldsObjects(),
       isAutoBackupEnabled: () => mockAutoBackupOn(),
       isBackupPausedForRecoveryKey: () => mockPausedForKey(),
@@ -526,8 +550,10 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       isSharedBackupFolder: () => false,
       isBackupFolderOnPhone: () => false,
       stopBackupFolder: jest.fn(),
+      startBackupFolder: jest.fn(),
+      isDeviceCopyStopped: () => false,
       folderBackend: { id: 'folder', name: 'Folder' },
-      failureMessageKey: () => 'backup.backupFailedMessage',
+      failureMessageKeyFor: () => 'backup.backupFailedMessage',
       performBackup: jest.fn(),
       localBackend: { id: 'local', name: 'Local' },
       webdavBackend: { id: 'webdav', name: 'WebDAV' },
@@ -544,6 +570,7 @@ jest.mock('@/features/settings/lib/autobackup', () =>
     }),
     () => ({
       readRetirementHolds: () => [],
+      backupRowDate: () => mockRowDate,
       destinationHoldsObjects: () => mockDestinationHoldsObjects(),
       isAutoBackupEnabled: () => false,
       isBackupPausedForRecoveryKey: () => false,
@@ -560,7 +587,9 @@ jest.mock('@/features/settings/lib/autobackup', () =>
       forgetBackupFolder: jest.fn(),
       isSharedBackupFolder: () => false,
       stopBackupFolder: jest.fn(),
-      failureMessageKey: () => 'backup.backupFailedMessage',
+      startBackupFolder: jest.fn(),
+      isDeviceCopyStopped: () => false,
+      failureMessageKeyFor: () => 'backup.backupFailedMessage',
       performBackup: jest.fn(),
       getWebdavConfig: () => null,
       useWebdavConfigState:
@@ -667,7 +696,11 @@ const mockUnplaced = jest.fn((): { kind: string; name: string | null; reason: st
 const mockScreen = jest.fn((): Record<string, unknown> => ({
   notRestored: 0,
   namesNotRestored: 0,
-  destinations: Object.entries(mockDestinationStamps).map(([id, lastAt]) => ({ id, lastAt })),
+  destinations: Object.entries(mockDestinationStamps).map(([id, lastAt]) => ({
+    id,
+    lastAt,
+    behind: false,
+  })),
 }));
 
 const mockPruneStamps = jest.fn();
@@ -706,7 +739,14 @@ let mockFolderName: string | null = null;
 
 let mockSharedFolder = false;
 
+/** What the settings row reads for the last backup: `phoneOnly` when no place off the phone is set up. */
+let mockRowDate: BackupRowDate = { kind: 'never' };
+
 const mockStopFolder = jest.fn();
+
+const mockStartFolder = jest.fn();
+
+let mockFolderStopped = false;
 
 let mockFailures: Record<string, { kind: string; status: number | null; at: number }> = {};
 
@@ -764,6 +804,25 @@ const ICLOUD_BACKUPS = [
     appVersion: '',
   },
 ];
+
+// A focus effect runs on mount, and again each time a test fires focus, as a screen does when the
+// screen above it is popped.
+const mockFocusEffects = new Set<() => void | (() => void)>();
+function mockUseFocusEffect(effect: () => void | (() => void)) {
+  React.useEffect(() => {
+    mockFocusEffects.add(effect);
+    const cleanup = effect();
+    return () => {
+      mockFocusEffects.delete(effect);
+      if (typeof cleanup === 'function') cleanup();
+    };
+  }, [effect]);
+}
+function fireFocus() {
+  act(() => {
+    for (const effect of [...mockFocusEffects]) effect();
+  });
+}
 
 let mockIsDark = false;
 
@@ -856,7 +915,9 @@ const mockStatus = {
   notRestored: 0,
   namesNotRestored: 0,
   lastBackupAt: Date.UTC(2026, 11, 1, 12),
-  destinations: [{ id: 'device', lastAt: Date.UTC(2026, 11, 1, 12), ridesBackedUp: 0 }],
+  destinations: [
+    { id: 'device', lastAt: Date.UTC(2026, 11, 1, 12), ridesBackedUp: 0, behind: false },
+  ],
   sealed: true,
   ridesTotal: 12,
   ridesBackedUp: 12,
@@ -943,7 +1004,10 @@ describe('BackupSection', () => {
       mockWebdavUnread = false;
       mockFolderName = null;
       mockSharedFolder = false;
+      mockRowDate = { kind: 'never' };
       mockStopFolder.mockClear();
+      mockStartFolder.mockClear();
+      mockFolderStopped = false;
       mockFailures = {};
       mockIsDark = false;
       mockAutoEnabled = true;
@@ -963,7 +1027,11 @@ describe('BackupSection', () => {
       mockScreen.mockImplementation(() => ({
         notRestored: 0,
         namesNotRestored: 0,
-        destinations: Object.entries(mockDestinationStamps).map(([id, lastAt]) => ({ id, lastAt })),
+        destinations: Object.entries(mockDestinationStamps).map(([id, lastAt]) => ({
+          id,
+          lastAt,
+          behind: false,
+        })),
       }));
       mockUnplaced.mockReturnValue([
         { kind: 'section_pins', name: 'Alpine climb', reason: 'activity_unavailable' },
@@ -974,7 +1042,8 @@ describe('BackupSection', () => {
       mockDeleteBackup.mockClear();
       mockImportBackup.mockClear();
       mockListBackups.mockClear();
-      (performBackup as jest.Mock).mockClear();
+      (performBackup as jest.Mock).mockReset();
+      (performBackup as jest.Mock).mockResolvedValue({ wroteZip: true, carriers: {} });
       (restoreRecordBackup as jest.Mock).mockClear();
       mockCheckRecordBackup.mockClear();
       (resumeRecordImport as jest.Mock).mockClear();
@@ -2227,8 +2296,8 @@ describe('BackupSection', () => {
           ...mockStatus,
           lastBackupAt: now,
           destinations: [
-            { id: 'folder', lastAt: now, ridesBackedUp: 0 },
-            { id: 'webdav', lastAt: behindSince, ridesBackedUp: 0 },
+            { id: 'folder', lastAt: now, ridesBackedUp: 0, behind: false },
+            { id: 'webdav', lastAt: behindSince, ridesBackedUp: 0, behind: true },
           ],
         }));
         await render(<BackupSection part="summary" />);
@@ -2252,13 +2321,41 @@ describe('BackupSection', () => {
           ...mockStatus,
           lastBackupAt: now,
           destinations: [
-            { id: 'folder', lastAt: now, ridesBackedUp: 0 },
-            { id: 'webdav', lastAt: now - DAY, ridesBackedUp: 0 },
+            { id: 'folder', lastAt: now, ridesBackedUp: 0, behind: false },
+            { id: 'webdav', lastAt: now - DAY, ridesBackedUp: 0, behind: false },
           ],
         }));
         await render(<BackupSection part="summary" />);
 
         expect(screen.queryByTestId('backup-last-run-text-behind-webdav')).toBeNull();
+      });
+
+      it('follows the engine flag, not its own reading of the dates', async () => {
+        const now = Date.now();
+        mockFolderName = 'Records';
+        mockWebdavUrl = 'https://dav.example.org/remote.php/dav/files/athlete';
+        mockScreen.mockImplementation(() => ({
+          ...mockStatus,
+          lastBackupAt: now,
+          destinations: [
+            { id: 'folder', lastAt: now, ridesBackedUp: 0, behind: false },
+            { id: 'webdav', lastAt: now - 4 * DAY, ridesBackedUp: 0, behind: false },
+          ],
+        }));
+        await render(<BackupSection part="summary" />);
+        expect(screen.queryByTestId('backup-last-run-text-behind-webdav')).toBeNull();
+        screen.unmount();
+
+        mockScreen.mockImplementation(() => ({
+          ...mockStatus,
+          lastBackupAt: now,
+          destinations: [
+            { id: 'folder', lastAt: now, ridesBackedUp: 0, behind: false },
+            { id: 'webdav', lastAt: now - DAY, ridesBackedUp: 0, behind: true },
+          ],
+        }));
+        await render(<BackupSection part="summary" />);
+        expect(screen.getByTestId('backup-last-run-text-behind-webdav')).toBeTruthy();
       });
     });
 
@@ -2429,13 +2526,13 @@ describe('BackupSection', () => {
         const stamp = Date.UTC(2026, 11, 20, 8);
         mockFailures = { icloud: { kind: 'quota', status: null, at: Date.now() } };
         withScopes([FfiBackupScope.Metadata], {
-          destinations: [{ id: 'icloud', lastAt: stamp, ridesBackedUp: 0 }],
+          destinations: [{ id: 'icloud', lastAt: stamp, ridesBackedUp: 0, behind: false }],
         });
         await render(<BackupSection part="destinations" />);
 
         expect(screen.getByTestId('backup-carrier-failure-icloud')).toBeTruthy();
         expect(screen.getByTestId('backup-carrier-last-icloud')).not.toHaveTextContent(
-          'backup.lastBackupNever'
+          /backup\.lastBackupNever/
         );
       });
 
@@ -2448,7 +2545,7 @@ describe('BackupSection', () => {
         });
         await render(<BackupSection part="all" />);
         expect(screen.getByTestId('backup-destinations-row')).toHaveTextContent(
-          'backupDestinations.icloud'
+          /backupDestinations\.icloud/
         );
 
         await act(async () => {
@@ -2466,7 +2563,7 @@ describe('BackupSection', () => {
         await render(<BackupSection part="all" />);
 
         expect(screen.getByTestId('backup-destinations-row')).not.toHaveTextContent(
-          'backupDestinations.icloud'
+          /backupDestinations\.icloud/
         );
         expect(screen.queryByTestId('backup-carrier-failure-icloud')).toBeNull();
       });
@@ -2866,7 +2963,7 @@ describe('BackupSection', () => {
         Platform.OS = originalOS;
       });
 
-      it('names Documents/Veloq on the Folder row, with Change and Stop in its overflow, before anything is picked', async () => {
+      it('names Documents/Veloq on the Folder row, with a switch on and Change beside it, before anything is picked', async () => {
         await render(<BackupSection part="all" />);
 
         const row = screen.getByTestId('backup-carrier-folder');
@@ -2875,24 +2972,56 @@ describe('BackupSection', () => {
         expect(
           within(row).getByRole('button', { name: 'backup.carrierFolderChange' })
         ).toBeTruthy();
-        expect(screen.getByTestId('backup-destination-more-folder')).toBeTruthy();
-        expect(within(row).queryByRole('button', { name: 'backup.carrierFolderStop' })).toBeNull();
+        expect(screen.getByTestId('backup-carrier-folder-switch')).toBeChecked();
+        expect(screen.queryByTestId('backup-destination-more-folder')).toBeNull();
         expect(screen.queryByTestId('backup-folder-remove')).toBeNull();
       });
 
-      it('turns the device copy off with Stop and offers Choose in its place', async () => {
+      it('turns the device copy off with the switch, and the Backup page no longer names this phone', async () => {
         await render(<BackupSection part="all" />);
 
-        await pressOverflowAction('folder', 'backup-folder-stop');
+        await act(async () => {
+          await fireEvent.press(screen.getByTestId('backup-carrier-folder-switch'));
+        });
 
         expect(mockStopFolder).toHaveBeenCalledTimes(1);
         expect(mockForgetFolder).not.toHaveBeenCalled();
         const row = screen.getByTestId('backup-carrier-folder');
         expect(row).toHaveTextContent(/backup\.carrierFolderNone/);
-        expect(
-          within(row).getByRole('button', { name: 'backup.carrierFolderChoose' })
-        ).toBeTruthy();
-        expect(screen.queryByTestId('backup-folder-stop')).toBeNull();
+        expect(screen.getByTestId('backup-carrier-folder-switch')).not.toBeChecked();
+        expect(screen.getByTestId('backup-destinations-row')).toHaveTextContent(
+          /backup\.noPlaceSet/
+        );
+        expect(screen.getByTestId('backup-destinations-row')).not.toHaveTextContent(
+          /backupDestinations\.device/
+        );
+      });
+
+      it('turns the device copy back on with the switch', async () => {
+        mockFolderName = null;
+        mockSharedFolder = false;
+        mockFolderStopped = true;
+        await render(<BackupSection part="all" />);
+
+        await act(async () => {
+          await fireEvent.press(screen.getByTestId('backup-carrier-folder-switch'));
+        });
+
+        expect(mockStartFolder).toHaveBeenCalledTimes(1);
+        expect(screen.getByTestId('backup-carrier-folder')).toHaveTextContent(/Documents\/Veloq/);
+      });
+
+      it('does not name this phone when the device copy is off and a server is set up', async () => {
+        mockFolderName = null;
+        mockSharedFolder = false;
+        mockFolderStopped = true;
+        mockWebdavUrl = 'https://dav.example.org/files/rower';
+        await render(<BackupSection part="all" />);
+
+        const row = screen.getByTestId('backup-destinations-row');
+        expect(row).toHaveTextContent(/backupDestinations\.webdav/);
+        expect(row).not.toHaveTextContent(/backupDestinations\.device/);
+        expect(row).not.toHaveTextContent(/backup\.noPlaceSet/);
       });
 
       it('stops a picked folder too, rather than removing it back to the default', async () => {
@@ -2900,7 +3029,9 @@ describe('BackupSection', () => {
         mockSharedFolder = false;
         await render(<BackupSection part="all" />);
 
-        await pressOverflowAction('folder', 'backup-folder-stop');
+        await act(async () => {
+          await fireEvent.press(screen.getByTestId('backup-carrier-folder-switch'));
+        });
 
         expect(mockStopFolder).toHaveBeenCalledTimes(1);
         expect(screen.getByTestId('backup-carrier-folder')).toHaveTextContent(
@@ -3004,6 +3135,112 @@ describe('BackupSection', () => {
         await openHistory();
 
         expect(screen.queryByTestId('backup-shared-folder-hint')).toBeNull();
+      });
+
+      it('says the copy is only on this phone, with no folder named beside the device', async () => {
+        mockRowDate = { kind: 'phoneOnly' };
+        await render(<BackupSection part="all" />);
+
+        const row = screen.getByTestId('backup-destinations-row');
+        expect(row).toHaveTextContent(/backup\.onPhoneOnly/);
+        expect(row).not.toHaveTextContent(/backupDestinations\.folder/);
+      });
+
+      it('names this device once in the status line, not the folder beside it', async () => {
+        const now = Date.now();
+        mockRowDate = { kind: 'phoneOnly' };
+        mockScreen.mockImplementation(() => ({
+          ...mockStatus,
+          lastBackupAt: now,
+          destinations: [
+            { id: 'device', lastAt: now, ridesBackedUp: 0 },
+            { id: 'folder', lastAt: now, ridesBackedUp: 0 },
+          ],
+        }));
+        await render(<BackupSection part="summary" />);
+
+        const line = screen.getByTestId('backup-last-run-text');
+        expect(line).toHaveTextContent(/"destinations":"backupDestinations\.device"/);
+        expect(line).not.toHaveTextContent(/backupDestinations\.folder/);
+      });
+
+      it('names Google Drive on the row once a Drive account is set up', async () => {
+        mockDriveSupported = true;
+        mockDriveAccount = 'athlete@example.org';
+        await render(<BackupSection part="all" />);
+
+        const row = screen.getByTestId('backup-destinations-row');
+        expect(row).toHaveTextContent(/backupDestinations\.googleDrive/);
+        expect(row).not.toHaveTextContent(/backup\.onPhoneOnly/);
+      });
+    });
+
+    describe('the summary after a change on Destinations', () => {
+      it('drops a stopped folder and the activity hold it left when the summary is focused again', async () => {
+        let scopes = [FfiBackupScope.Metadata, FfiBackupScope.Activity];
+        mockScreen.mockImplementation(() => ({
+          notRestored: 0,
+          namesNotRestored: 0,
+          destinations: [],
+          scopes,
+        }));
+        mockFolderName = 'Records';
+        await render(<BackupSection part="summary" />);
+        await act(async () => {});
+
+        expect(screen.getByTestId('backup-destinations-row')).toHaveTextContent(
+          /backupDestinations\.folder/
+        );
+        expect(screen.getByTestId('backup-holds')).toHaveTextContent(
+          /^backup\.autoBackupScopeRides$/
+        );
+
+        // Destinations stops the folder and the athlete turns activity data off, on the screen above.
+        mockFolderName = null;
+        scopes = [FfiBackupScope.Metadata];
+        fireFocus();
+        await act(async () => {});
+
+        expect(screen.getByTestId('backup-destinations-row')).not.toHaveTextContent(
+          /backupDestinations\.folder/
+        );
+        expect(screen.getByTestId('backup-holds')).toHaveTextContent(/^backup\.autoBackupScope$/);
+      });
+    });
+
+    describe('the names of the places a backup is on', () => {
+      const TRANSLATE = ((key: string) => key) as unknown as TFunction;
+
+      it.each([
+        ['the device alone', ['device'], false, 'backupDestinations.device'],
+        [
+          'a folder on this phone beside the device',
+          ['device', 'folder'],
+          true,
+          'backupDestinations.device',
+        ],
+        ['a folder on this phone with no device', ['folder'], true, 'backupDestinations.device'],
+        [
+          'a folder off this phone beside the device',
+          ['device', 'folder'],
+          false,
+          'backupDestinations.device, backupDestinations.folder',
+        ],
+        [
+          'a folder on this phone beside Drive and a server',
+          ['device', 'folder', 'googleDrive', 'webdav'],
+          true,
+          'backupDestinations.device, backupDestinations.googleDrive, backupDestinations.webdav',
+        ],
+        [
+          'iCloud Drive beside the device',
+          ['device', 'icloud'],
+          false,
+          'backupDestinations.device, backupDestinations.icloud',
+        ],
+      ])('names %s', (_label, ids, folderOnPhone, expected) => {
+        mockSharedFolder = folderOnPhone;
+        expect(destinationNames(TRANSLATE, ids)).toBe(expected);
       });
     });
   });

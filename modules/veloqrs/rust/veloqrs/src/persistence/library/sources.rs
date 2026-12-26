@@ -572,6 +572,15 @@ fn add_in_savepoint(
             |row| Ok((row.get::<_, bool>(0)?, row.get::<_, Option<String>>(1)?)),
         )
         .optional()?;
+    if let Some(incoming) = account_ref
+        && suppliers_of(FfiDataKind::Calendar).any(|source| source == kind)
+    {
+        let previous = existing
+            .as_ref()
+            .and_then(|(_, previous)| previous.as_deref())
+            .filter(|a| !a.trim().is_empty());
+        crate::persistence::calendar_store::follow_account(conn, previous, incoming, now)?;
+    }
     let Some((was_enabled, previous)) = existing else {
         insert_or_update(conn, kind, scheme, account_ref, now)?;
         return Ok(FfiSourceAdd::Added);
@@ -875,6 +884,10 @@ pub fn remove_source_days(
         .find(|held| held.kind == kind && held.also.is_none())
         .map_or(0, |held| held.rides);
     let removed = remove(conn, kind, now)?;
+    if kind == FfiSourceKind::Garmin {
+        // A pause belongs to the connection, so a key added later starts free.
+        crate::net::backfill_pass::lift_hold(conn, crate::net::garmin::pull::PULL_HOLD_KEY)?;
+    }
     crate::persistence::profile::forget_source(conn, kind)?;
     crate::persistence::fitness::sport_settings::forget_source(conn, kind)?;
     let changed_days = crate::persistence::wellness_order::forget_source(conn, kind)?;
@@ -1127,7 +1140,7 @@ fn newest_held_day(conn: &Connection, kind: FfiSourceKind) -> rusqlite::Result<O
 }
 
 /// Whether any stored day holds a served ctl or atl.
-fn fitness_held(conn: &Connection) -> rusqlite::Result<bool> {
+pub(crate) fn fitness_held(conn: &Connection) -> rusqlite::Result<bool> {
     conn.query_row(
         "SELECT EXISTS(SELECT 1 FROM wellness_intervals WHERE ctl IS NOT NULL OR atl IS NOT NULL)",
         [],

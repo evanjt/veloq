@@ -17,7 +17,6 @@ import {
   MAX_PAGE,
   joined,
   moreAfter,
-  passes,
   queryFor,
   sortedBy,
   withFamily,
@@ -842,28 +841,6 @@ describe('connectPageRoutesList', () => {
         sort: 'distance',
         descending: false,
       });
-    });
-  });
-
-  describe('the pass table', () => {
-    const row = (activityId: string, startTime: number, movingTime: number): SectionRow => ({
-      activityId,
-      name: activityId,
-      sportType: 'Ride',
-      startTime,
-      distance: 400,
-      movingTime,
-      averageSpeed: 400 / movingTime,
-    });
-    const rows = [row('a', 300, 70), row('b', 100, 60), row('c', 200, 65)];
-
-    it('marks the fastest pass and measures the others against it', () => {
-      const table = passes(rows, { column: 'time', descending: false });
-      expect(table.map((p) => [p.activityId, p.delta, p.pr])).toEqual([
-        ['b', 0, true],
-        ['c', 5, false],
-        ['a', 10, false],
-      ]);
     });
   });
 

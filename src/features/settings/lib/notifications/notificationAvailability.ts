@@ -97,7 +97,13 @@ export function notificationAvailability({
  */
 
 export type NotificationLine =
-  'needsSignIn' | 'needsOAuth' | 'needsSource' | 'garminKeyLost' | 'push' | 'onOpen' | 'garminOnOpen';
+  | 'needsSignIn'
+  | 'needsOAuth'
+  | 'needsSource'
+  | 'garminKeyLost'
+  | 'push'
+  | 'onOpen'
+  | 'garminOnOpen';
 
 /** The copy each line is drawn with, reused from the strings the login comparison and the settings row already draw. */
 export const NOTIFICATION_LINE_KEY = {

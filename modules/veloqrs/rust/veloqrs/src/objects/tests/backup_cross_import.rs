@@ -329,3 +329,40 @@ fn an_unreadable_object_is_a_parse_error_and_a_missing_file_a_storage_failure() 
         "{activity:?}"
     );
 }
+
+/// Scenario: the record of a library export has committed and storing its rides
+/// then fails, as on a phone whose storage fills.
+///
+/// Expected behaviour: the import answers with the restored record and the
+/// reason, not a rejection that reads as nothing restored. With no record the
+/// failure still rejects.
+#[test]
+fn a_failure_storing_rides_after_the_record_committed_keeps_the_record() {
+    let record = || FfiRecordRestoreResult {
+        placed: 3,
+        unplaced: 0,
+        missing_activity_ids: vec![],
+        not_restored: 0,
+        names_not_restored: 0,
+        export_home_left_out: false,
+        wider_scopes: vec![],
+    };
+    let kept = crate::net::import::Progress {
+        stored: 4,
+        already_stored: 1,
+        ..Default::default()
+    };
+    let full = || Err(("The phone's storage is full".to_string(), kept.clone()));
+
+    let answered = archive_answer(ArchiveForm::Decrypted, Some(record()), full())
+        .map_err(|(e, _)| e)
+        .expect("a committed record is answered");
+    assert_eq!(answered.record.map(|r| r.placed), Some(3));
+    assert_eq!((answered.rides_stored, answered.rides_skipped), (4, 1));
+    assert_eq!(
+        answered.rides_error.as_deref(),
+        Some("The phone's storage is full")
+    );
+
+    assert!(archive_answer(ArchiveForm::Decrypted, None, full()).is_err());
+}

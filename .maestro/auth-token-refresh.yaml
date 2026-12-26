@@ -94,8 +94,8 @@ onFlowComplete:
 - takeScreenshot: "screenshots/auth-token-refresh-login-reached"
 
 # Re-login via demo mode, verifies that post-refresh re-auth works cleanly
-- tapOn:
-    id: "login-demo-button"
+- runFlow:
+    file: helpers/tap-login-demo.yaml
 
 # Dismiss any post-login dialogs that may re-appear after state clear
 - runFlow:

@@ -22,6 +22,10 @@ pub struct FfiBestEffortsData {
 #[serde(rename_all = "camelCase")]
 pub struct FfiBestEffortsSport {
     pub sport: String,
+    /// Whether the library has ever held this sport, over all time and not the
+    /// period read: any activity of its family, a ride that carried power for
+    /// Ride, or any stored effort. The screen draws only the held sports.
+    pub held: bool,
     /// False when the curve for this period was never fetched, which is the
     /// cue to ask for it. Every value is then empty.
     pub fetched: bool,

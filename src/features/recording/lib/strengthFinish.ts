@@ -1,21 +1,11 @@
-import {
-  FfiUploadOutcome,
-  FfiWeekPlanCommand,
-  fitness,
-  recordings,
-  type FfiUploadResult,
-} from 'veloqrs';
+import { FfiUploadOutcome, recordings, strength, type FfiUploadResult } from 'veloqrs';
 
 import { libraryOriginNow } from '@/shared/app/source/useLibraryOrigin';
-import { writeProvisionalActivity } from '@/features/recording/lib/storage/provisionalActivity';
-import { finishStrengthRecording } from '@/features/recording/lib/storage/recordingLibrary';
+import { saveReviewedLift } from '@/features/recording/lib/storage/recordingLibrary';
 import { endStrengthSurfaces } from '@/features/recording/lib/strengthSurfaces';
 import { uploadRecordingNow } from '@/features/recording/lib/upload/intervalsUploads';
 import { useUploadPermissionStore } from '@/features/recording/stores/UploadPermissionStore';
-import { debug } from '@/shared/debug/debug';
 import type { RecordingLibraryEntry } from '../types';
-
-const log = debug.create('Upload');
 
 /** Why a finished session stays on the device instead of going to intervals.icu. */
 export type KeptReason = NonNullable<ReturnType<typeof recordings.recordingDestination>>;
@@ -23,6 +13,8 @@ export type KeptReason = NonNullable<ReturnType<typeof recordings.recordingDesti
 type StrengthFinishOutcome =
   /** No set was done: nothing was written and the live session is as it was. */
   | { kind: 'noSets' }
+  /** A start already saved the lift under review, and another lift is live. Nothing was done. */
+  | { kind: 'settled' }
   | {
       kind: 'saved';
       entry: RecordingLibraryEntry;
@@ -46,45 +38,31 @@ export function keptReason(): KeptReason | null {
 }
 
 /**
- * Finish the live strength session through the engine and send what it wrote.
- * The file uploaded is the FIT the engine wrote from the done sets, in the
- * athlete's own weight unit, and the engine relinks the session to the
- * activity once the upload lands. A session with no done set is not finished,
- * so the caller can fall back to the manual form. `saveAsWorkout` keeps a copy
- * of the session as a saved workout called `name`, and is off unless asked for. `lineId` is the
- * week plan line the session was started from: the written activity is joined to it, and a line
- * removed meanwhile leaves the activity unjoined and the save standing.
+ * Save the lift under review through the engine, in the same save a lift that saves itself
+ * takes, and send what it wrote. The engine writes the FIT of the done sets in the athlete's own
+ * weight unit, the recording row to the account the lift was started under, the activity row and
+ * the plan line the lift came from, and relinks the session once the upload lands. A lift with no
+ * done set is not saved, so the caller can fall back to the manual form.
  */
 export async function finishStrengthSession(input: {
   name: string;
   /** The athlete changed the name field, rather than leaving the suggestion. */
   nameTyped?: boolean;
-  rpe: number | null;
-  ownerId: string;
-  saveAsWorkout?: boolean;
-  lineId?: string | null | undefined;
+  /** The lift under review, which a start or its own time may have saved already. */
+  sessionId: string;
 }): Promise<StrengthFinishOutcome> {
+  if (strength.getLiveStrengthSession()?.id !== input.sessionId) {
+    return { kind: 'settled' };
+  }
   const kept = keptReason();
-  const entry = finishStrengthRecording({
+  const entry = saveReviewedLift({
+    sessionId: input.sessionId,
     name: input.name,
-    rpe: input.rpe ?? undefined,
-    ownerId: input.ownerId,
+    nameTyped: input.nameTyped ?? false,
     keepOnDevice: kept !== null,
-    saveAsWorkout: input.saveAsWorkout ?? false,
   });
   if (!entry) return { kind: 'noSets' };
   endStrengthSurfaces();
-  // The feed, the week and the heatmap read the engine's row, which the finish does not write.
-  const engineActivityId = await writeProvisionalActivity({ ...entry, nameTyped: input.nameTyped ?? false });
-  if (input.lineId && engineActivityId) {
-    try {
-      fitness.changeWeekPlan(
-        FfiWeekPlanCommand.Record.new({ id: input.lineId, activityId: engineActivityId })
-      );
-    } catch (error) {
-      log.warn('Week plan line not joined', error);
-    }
-  }
   if (kept) return { kind: 'saved', entry, kept, upload: null };
   return { kind: 'saved', entry, kept: null, upload: await uploadRecordingNow(entry.id) };
 }

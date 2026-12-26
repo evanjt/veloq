@@ -152,8 +152,13 @@ export interface BackupBackend {
    * Delete the record zips the retention rule no longer keeps, once `writtenId`
    * is confirmed written. Only a carrier the athlete cannot browse implements it.
    * `keyIdOf` reads the key id of a sealed record, or null when it cannot be read.
+   * `protectedId` is a record an unfinished restore waits on, which is never deleted.
    */
-  prune?(writtenId: string, keyIdOf?: (backupId: string) => Promise<string | null>): Promise<void>;
+  prune?(
+    writtenId: string,
+    keyIdOf?: (backupId: string) => Promise<string | null>,
+    protectedId?: string
+  ): Promise<void>;
 
   /**
    * Delete the record file `backupId` and anything kept only for it. A carrier

@@ -5,7 +5,7 @@ import { useQueryClient } from '@tanstack/react-query';
 import { clearAuthOnly } from '@/shared/storage';
 import { clearLibraryForSignIn, signInFailureKey } from '@/features/auth/lib/libraryWipe';
 import { resolveLoginLibrary } from '@/features/auth/lib/loginLibrary';
-import { recordGrantedScope } from '@/features/auth/lib/grantedScope';
+import { recordGrantedScope, scopeRequest } from '@/features/auth/lib/grantedScope';
 import { useSyncDateRange } from '@/shared/app/SyncDateRangeStore';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { useNetwork } from '@/shared/app/NetworkContext';
@@ -93,7 +93,7 @@ export function useOAuthLogin({
     setError(null);
 
     try {
-      const result = await startOAuthFlow();
+      const result = await startOAuthFlow(scopeRequest());
 
       if (result.outcome === 'success') {
         const expectedPrefix = getAppRedirectUri();

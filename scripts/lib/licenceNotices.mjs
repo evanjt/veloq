@@ -31,7 +31,17 @@ export function licenceNotices(metafile, root) {
     const manifest = JSON.parse(readFileSync(join(dir, 'package.json'), 'utf8'));
     const file = readdirSync(dir).find((name) => LICENCE_FILE.test(name));
     if (!file) {
-      missing.push(manifest.name ?? folder);
+      // A package that ships no licence file still states its licence and author in its manifest.
+      const author = typeof manifest.author === 'string' ? manifest.author : manifest.author?.name;
+      const licence =
+        typeof manifest.license === 'string' ? manifest.license : manifest.license?.type;
+      if (!licence || !author) {
+        missing.push(manifest.name ?? folder);
+        continue;
+      }
+      sections.push(
+        `${manifest.name} ${manifest.version}\n${'-'.repeat(40)}\nLicence: ${licence}\nAuthor: ${author}\n`
+      );
       continue;
     }
     sections.push(

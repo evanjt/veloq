@@ -6,6 +6,7 @@ import type { TFunction } from 'i18next';
 import type { State } from './link';
 import type { SyncView } from './sync';
 import type { Woken } from './wake';
+import { Button } from './ui';
 
 /**
  * What the copy is doing, which the chip, the banner and the panels all read.
@@ -149,9 +150,9 @@ export function HeldCopyDetails({
         </dd>
       </dl>
       {onNotify ? (
-        <button id="held-copy-notify" type="button" onClick={onNotify}>
+        <Button id="held-copy-notify" size="sm" onClick={onNotify}>
           {t('connectPage.sync.notifyPhone')}
-        </button>
+        </Button>
       ) : null}
     </div>
   );

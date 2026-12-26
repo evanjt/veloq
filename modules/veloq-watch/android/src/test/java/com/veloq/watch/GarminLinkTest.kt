@@ -752,21 +752,29 @@ class GarminLinkTest {
 
     watchSays(SECTION_ACKNOWLEDGEMENT)
 
-    assertEquals(listOf(mapOf<String, Any?>("k" to SECTION_ACKNOWLEDGEMENT)), toEngine)
+    assertEquals(listOf(mapOf<String, Any?>("k" to SECTION_ACKNOWLEDGEMENT, "w" to "7")), toEngine)
   }
 
   @Test
-  fun sectionMessagesGoToTheEngineAloneAndEveryOtherToJavaScript() {
+  fun sectionMessagesGoToTheEngineAndJavaScriptNamingTheWatchAndALiftsGoAsTheyCame() {
     val toEngine = mutableListOf<Map<String, Any?>>()
     link.sections = { toEngine += it }
     start()
     ready()
 
     watchSays(SECTION_ACKNOWLEDGEMENT)
+    watchSays(HELLO)
     watchSays("press")
 
-    assertEquals(listOf(mapOf<String, Any?>("k" to SECTION_ACKNOWLEDGEMENT)), toEngine)
-    assertEquals(listOf(mapOf<String, Any?>("k" to "press")), heard)
+    assertEquals(listOf(mapOf<String, Any?>("k" to SECTION_ACKNOWLEDGEMENT, "w" to "7")), toEngine)
+    assertEquals(
+      listOf(
+        mapOf<String, Any?>("k" to SECTION_ACKNOWLEDGEMENT, "w" to "7"),
+        mapOf<String, Any?>("k" to HELLO, "w" to "7"),
+        mapOf<String, Any?>("k" to "press"),
+      ),
+      heard,
+    )
   }
 
   @Test
@@ -776,7 +784,7 @@ class GarminLinkTest {
 
     watchSays(SECTION_ACKNOWLEDGEMENT)
 
-    assertEquals(listOf(mapOf<String, Any?>("k" to SECTION_ACKNOWLEDGEMENT)), heard)
+    assertEquals(listOf(mapOf<String, Any?>("k" to SECTION_ACKNOWLEDGEMENT, "w" to "7")), heard)
   }
 
   private fun infoCall(): MutableList<Triple<Map<String, Boolean>, Map<String, Int?>, Set<String>>> {

@@ -23,7 +23,7 @@ import {
 import { spokenDistance, spokenDuration, spokenElevation } from '@/shared/format/spoken';
 import { composeAccessibilityLabel } from '@/shared/ui/accessibilityLabel';
 import type { FeedCard } from '@/types';
-import { CARD_STATS, cardPrimaryStats, type CardStat } from './cardPrimaryStats';
+import { CARD_STATS, cardAveragePace, cardPrimaryStats, type CardStat } from './cardPrimaryStats';
 
 /** The standings the engine counts over an activity's sections, one per card. */
 export interface SectionStandingCounts {
@@ -31,6 +31,8 @@ export interface SectionStandingCounts {
   prs: number;
   faster: number;
   slower: number;
+  /** A record the `prs` count holds is recent, so the section pill shines. */
+  hasRecentPr?: boolean | undefined;
 }
 
 export interface ActivityCardSpeech {
@@ -52,11 +54,18 @@ export interface ActivityCardSpeech {
 }
 
 /**
- * The secondary stats the feed card draws, each with its name: load, heart rate
- * and power. The formatters carry the unit, so it is not added again.
+ * The secondary stats the feed card draws, each with its name: average pace for
+ * a sport read as a pace, then load, heart rate and power. The formatters carry
+ * the unit, so it is not added again.
  */
-export function activitySecondaryStatLabels(activity: FeedCard, t: TFunction): string[] {
+export function activitySecondaryStatLabels(
+  activity: FeedCard,
+  isMetric: boolean,
+  t: TFunction
+): string[] {
   const labels: string[] = [];
+  const pace = cardAveragePace(activity, isMetric);
+  if (pace) labels.push(`${t('activity.averagePace')}: ${pace}`);
   if (activity.trainingLoad) {
     labels.push(`${t('metrics.trainingLoad')}: ${formatLoad(activity.trainingLoad)}`);
   }
@@ -111,7 +120,7 @@ export function activityCardA11yLabel(speech: ActivityCardSpeech, t: TFunction):
     formatRelativeDateTime(activity.startDateLocal),
     speech.sourceName,
     ...stats,
-    ...activitySecondaryStatLabels(activity, t),
+    ...activitySecondaryStatLabels(activity, isMetric, t),
     prCount > 0 && t('a11y.prs', { n: prCount }),
     faster > 0 && t('a11y.faster', { n: faster }),
     slower > 0 && t('a11y.slower', { n: slower }),

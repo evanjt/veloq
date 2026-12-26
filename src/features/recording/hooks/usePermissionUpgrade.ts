@@ -10,9 +10,11 @@ import {
   isOAuthConfigured,
   getAppRedirectUri,
   recordGrantedScope,
+  scopeRequest,
   oauthFailureKey,
-  OAUTH,
+  type ScopeNeed,
 } from '@/features/auth';
+import { parseScopes } from '@/features/auth/light';
 import { useIsOnline } from '@/shared/app/NetworkContext';
 import { clearPermissionBlocked } from '@/features/recording/lib/storage/recordingLibrary';
 import { debug } from '@/shared/debug/debug';
@@ -21,7 +23,10 @@ const log = debug.create('PermissionUpgrade');
 
 /** How one upgrade ended: `error` is null when it was granted or cancelled. */
 interface PermissionUpgradeResult {
+  /** Every category asked for came back at the level asked. */
   granted: boolean;
+  /** The level each asked category came back at, so one refused leaves the others as granted. */
+  levels: Record<string, 'READ' | 'WRITE' | null>;
   error: string | null;
 }
 
@@ -39,7 +44,12 @@ interface UsePermissionUpgrade {
   offersApiKey: boolean;
 }
 
-export function usePermissionUpgrade(): UsePermissionUpgrade {
+const ACTIVITY_WRITE: readonly ScopeNeed[] = [{ category: 'ACTIVITY', level: 'WRITE' }];
+
+/** The one page that asks for the categories given, activity writing when none are. */
+export function usePermissionUpgrade(
+  needs: readonly ScopeNeed[] = ACTIVITY_WRITE
+): UsePermissionUpgrade {
   const { t } = useTranslation();
   const [isUpgrading, setIsUpgrading] = useState(false);
   const [error, setError] = useState<string | null>(null);
@@ -47,12 +57,16 @@ export function usePermissionUpgrade(): UsePermissionUpgrade {
   const isOnline = useIsOnline();
 
   const upgradePermissions = useCallback(async (): Promise<PermissionUpgradeResult> => {
-    const fail = (message: string, unreachable = false): PermissionUpgradeResult => {
+    const fail = (
+      message: string,
+      unreachable = false,
+      levels: PermissionUpgradeResult['levels'] = {}
+    ): PermissionUpgradeResult => {
       const intervalsAccount =
         sourceFor({ authMethod: useAuthStore.getState().authMethod })?.id === 'intervals';
       setError(message);
       setOffersApiKey(unreachable && intervalsAccount);
-      return { granted: false, error: message };
+      return { granted: false, levels, error: message };
     };
 
     if (!isOAuthConfigured()) {
@@ -70,7 +84,7 @@ export function usePermissionUpgrade(): UsePermissionUpgrade {
     setOffersApiKey(false);
 
     try {
-      const result = await startOAuthFlow(OAUTH.UPGRADE_SCOPES);
+      const result = await startOAuthFlow(scopeRequest(needs));
 
       if (result.outcome === 'success') {
         const expectedPrefix = getAppRedirectUri();
@@ -90,27 +104,36 @@ export function usePermissionUpgrade(): UsePermissionUpgrade {
 
         // Trust only the scope the server actually returned - a missing scope
         // string means write was NOT confirmed, regardless of what we asked for.
-        const granted = recordGrantedScope(tokenResponse.scope);
+        recordGrantedScope(tokenResponse.scope);
+        const held = parseScopes(tokenResponse.scope ?? '');
+        const levels: PermissionUpgradeResult['levels'] = {};
+        for (const need of needs) {
+          levels[need.category] = held.get(need.category.toUpperCase()) ?? null;
+        }
+        const granted = needs.every(
+          (need) => need.level === 'READ' || levels[need.category] === 'WRITE'
+        );
 
+        // Activity writing alone frees the held rides, whatever else was refused.
+        if (levels.ACTIVITY === 'WRITE') await clearPermissionBlocked(consentedAthleteId);
         if (!granted) {
           return fail(
             t('recording.writeScopeNotGranted', {
               defaultValue: 'Write permission was not granted',
-            })
+            }),
+            false,
+            levels
           );
         }
-        // Requeue this athlete's permission-blocked entries, and nobody
-        // else's; the queue processor re-drains when needsUpgrade flips false.
-        await clearPermissionBlocked(consentedAthleteId);
         log.log('Successfully upgraded to write scope');
-        return { granted: true, error: null };
+        return { granted: true, levels, error: null };
       }
 
       if (result.outcome === 'failed') {
         return fail(t('login.oauthFailed'));
       }
       // The athlete cancelled, so the API key session stays as it was.
-      return { granted: false, error: null };
+      return { granted: false, levels: {}, error: null };
     } catch (err) {
       log.warn(`Permission upgrade failed: ${errorMessage(err)}`);
       const key = oauthFailureKey(err);
@@ -118,7 +141,7 @@ export function usePermissionUpgrade(): UsePermissionUpgrade {
     } finally {
       setIsUpgrading(false);
     }
-  }, [t, isOnline]);
+  }, [t, isOnline, needs]);
 
   return { upgradePermissions, isUpgrading, error, offersApiKey };
 }

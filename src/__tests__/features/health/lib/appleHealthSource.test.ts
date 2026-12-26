@@ -164,6 +164,12 @@ beforeEach(() => {
   mockWellnessStore.isEnabled.mockResolvedValue(true);
 });
 
+async function waitForReadPage(): Promise<void> {
+  for (let i = 0; i < 50 && platform.readPage.mock.calls.length === 0; i++) {
+    await Promise.resolve();
+  }
+}
+
 describe('Apple Health as a library source', () => {
   it('adds the row once when the athlete authorises', () => {
     expect(authoriseAppleHealth()).toBe(true);
@@ -297,8 +303,7 @@ describe('Apple Health as a library source', () => {
         })
     );
     const read = readAppleHealthIfEnabled();
-    await Promise.resolve();
-    await Promise.resolve();
+    await waitForReadPage();
     expect(platform.readPage).toHaveBeenCalledTimes(1);
 
     const stopped = cancelHealthReads();
@@ -313,6 +318,27 @@ describe('Apple Health as a library source', () => {
     expect(settings.stampSource).not.toHaveBeenCalled();
   });
 
+  it('a cancel while the access check is pending stops the read before any page', async () => {
+    authoriseAppleHealth();
+    let answer!: (needed: boolean) => void;
+    const asked = jest.fn(() => new Promise<boolean>((resolve) => (answer = resolve)));
+    registerAppleHealthReader({ platform: { ...platform, accessNeeded: asked }, engine });
+    const read = readAppleHealthIfEnabled();
+    await Promise.resolve();
+    await Promise.resolve();
+    expect(asked).toHaveBeenCalled();
+
+    const stopped = cancelHealthReads();
+    answer(false);
+    await stopped;
+
+    expect(await read).toBe(false);
+    expect(platform.readPage).not.toHaveBeenCalled();
+    expect(engine.storeHealthSessions).not.toHaveBeenCalled();
+    expect(mockStore.save).not.toHaveBeenCalled();
+    expect(settings.stampSource).not.toHaveBeenCalled();
+  });
+
   it('removing the source waits for the read and leaves its anchor cleared', async () => {
     authoriseAppleHealth();
     let release!: () => void;
@@ -324,8 +350,7 @@ describe('Apple Health as a library source', () => {
         })
     );
     const read = readAppleHealthIfEnabled();
-    await Promise.resolve();
-    await Promise.resolve();
+    await waitForReadPage();
     const removal = removeAppleHealth();
     release();
     await removal;

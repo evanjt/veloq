@@ -214,7 +214,10 @@ fn load_public(people: usize) -> Vec<Corpus> {
                     c.starts.insert(t.id.clone(), e);
                 }
                 if t.seconds.len() == t.points.len() {
-                    c.seconds.insert(t.id.clone(), t.seconds.clone());
+                    c.seconds.insert(
+                        t.id.clone(),
+                        t.seconds.iter().map(|s| f64::from(*s)).collect(),
+                    );
                 }
                 c.tracks.push((t.id, t.points));
             }
@@ -234,11 +237,16 @@ fn fold(c: &Corpus) -> Vec<FrequentSection> {
         return sections;
     }
     let ids: Vec<&str> = c.tracks.iter().map(|(id, _)| id.as_str()).collect();
-    let seconds: Vec<&[f64]> = c
+    let whole: Vec<Vec<u32>> = c
         .tracks
         .iter()
-        .map(|(id, _)| c.seconds.get(id).map_or(&[][..], |s| s.as_slice()))
+        .map(|(id, _)| {
+            c.seconds
+                .get(id)
+                .map_or_else(Vec::new, |s| s.iter().map(|x| x.round() as u32).collect())
+        })
         .collect();
+    let seconds: Vec<&[u32]> = whole.iter().map(Vec::as_slice).collect();
     let catalogue = detect_fold(
         &mut SectionEvidenceCache::new(),
         &[],
@@ -603,6 +611,8 @@ struct On {
     shown: bool,
     /// When the following went off the line and is being kept.
     hidden_since: Option<f64>,
+    /// The ground returns have skipped, which may not pass a tenth of the line.
+    skipped: f64,
 }
 
 #[derive(Clone, Copy, Debug)]
@@ -690,6 +700,7 @@ impl Follower {
                     mid_gap: None,
                     shown: along >= cfg.confirm_m.min(line.len / 2.0),
                     hidden_since: None,
+                    skipped: 0.0,
                 });
                 None
             }
@@ -714,13 +725,18 @@ impl Follower {
                     let (away, along, seg) =
                         line.locate_within(p, on.seg, on.progress, cfg.return_back_m, forward);
                     if away <= cfg.corridor_m && along >= on.progress - cfg.return_back_m {
-                        on.hidden_since = None;
-                        on.off = 0;
-                        if along > on.progress {
-                            on.progress = along;
-                            on.seg = seg;
-                            on.since_progress_m = 0.0;
-                            on.last_progress_t = t;
+                        let skip = (along - on.progress).max(0.0);
+                        // Past a tenth of the line in all, the return is not the line.
+                        if on.skipped + skip <= (1.0 - cfg.min_progress) * line.len {
+                            on.skipped += skip;
+                            on.hidden_since = None;
+                            on.off = 0;
+                            if along > on.progress {
+                                on.progress = along;
+                                on.seg = seg;
+                                on.since_progress_m = 0.0;
+                                on.last_progress_t = t;
+                            }
                         }
                     }
                 } else {
@@ -1669,6 +1685,1322 @@ fn live_follow_measure() {
     }
 }
 
+// ---------------------------------------------------------------------------
+// The shipped replay: what the watch stores and loads, followed by its rules
+// ---------------------------------------------------------------------------
+//
+// `live_follow_shipped` holds what the watch holds. For each activity of a
+// sport family, the candidates are the sections with a timed pass in the
+// family before it. They are ranked by the engine's own `rank`, the stored set
+// is picked from them, and a load rule chooses which of the stored the
+// follower holds, at the first fix and again when the rule says so. The
+// follower is a port of the watch's, one fix a second, in double precision.
+// Truth is the engine's own timed passes of that activity.
+
+use std::rc::Rc;
+
+use crate::persistence::haversine_distance_meters;
+use crate::persistence::line_simplify::{distance as metres_between, nearest_on_segment as nearest_metres};
+use crate::persistence::nearby_routes::{
+    GUIDE_MAX_POINTS, GUIDE_MIN_POINTS, GUIDE_SHAPE_TOLERANCE_M, GUIDE_TIME_TOLERANCE_S,
+};
+use crate::persistence::sections::lap_curves::pass_clock_at;
+use crate::persistence::sections::preview::linked_regions;
+use crate::persistence::watch_sections::{
+    AREA_SHARE, AREA_SHARES_MOST, Candidate, Placed, WATCH_SECTION_CAP, pick_by_area, rank,
+};
+
+/// The composer's weight of a second against a metre, which it keeps private.
+const GUIDE_SECONDS_WEIGHT: f64 = 3.0;
+
+/// The watch follower's constants, as its source names them.
+mod watch {
+    pub const CORRIDOR_M: f64 = 50.0;
+    pub const START_WINDOW_M: f64 = 50.0;
+    pub const MOVING_M: f64 = 0.5;
+    pub const START_COSINE: f64 = 0.5;
+    pub const BEHIND_M: f64 = 50.0;
+    pub const AHEAD_M: f64 = 250.0;
+    pub const OFF_FIXES: u32 = 10;
+    pub const STALL_M: f64 = 150.0;
+    pub const REJOIN_S: f64 = 300.0;
+    pub const FINISH_SHARE: f64 = 0.9;
+    pub const END_M: f64 = 50.0;
+    pub const SHOW_M: f64 = 100.0;
+    pub const SLOWEST_MPS: f64 = 0.5;
+}
+
+/// One section as the watch holds it: the thinned line in metres from its first point, its gate
+/// headings, and the directions with a time.
+struct Guide {
+    section: usize,
+    lat0: f64,
+    lon0: f64,
+    east_per_degree: f64,
+    xs: Vec<f64>,
+    ys: Vec<f64>,
+    along: Vec<f64>,
+    length: f64,
+    heads: [f64; 4],
+    /// Whether a forward and a reverse pass may be followed.
+    runs: [bool; 2],
+}
+
+impl Guide {
+    fn local(&self, lat: f64, lon: f64) -> (f64, f64) {
+        (
+            (lon - self.lon0) * self.east_per_degree,
+            (lat - self.lat0) * METRES_PER_DEGREE,
+        )
+    }
+    fn count(&self) -> usize {
+        self.xs.len()
+    }
+    fn at(&self, reverse: bool, k: usize) -> usize {
+        if reverse { self.xs.len() - 1 - k } else { k }
+    }
+    fn x(&self, reverse: bool, k: usize) -> f64 {
+        self.xs[self.at(reverse, k)]
+    }
+    fn y(&self, reverse: bool, k: usize) -> f64 {
+        self.ys[self.at(reverse, k)]
+    }
+    fn along_at(&self, reverse: bool, k: usize) -> f64 {
+        if reverse {
+            self.length - self.along[self.at(reverse, k)]
+        } else {
+            self.along[k]
+        }
+    }
+    fn start_gate(&self, reverse: bool) -> [f64; 4] {
+        let h = self.heads;
+        if reverse {
+            [self.x(true, 0), self.y(true, 0), -h[2], -h[3]]
+        } else {
+            [self.x(false, 0), self.y(false, 0), h[0], h[1]]
+        }
+    }
+    fn end_gate(&self, reverse: bool) -> [f64; 4] {
+        let h = self.heads;
+        let n = self.count() - 1;
+        if reverse {
+            [self.x(true, n), self.y(true, n), -h[0], -h[1]]
+        } else {
+            [self.x(false, n), self.y(false, n), h[2], h[3]]
+        }
+    }
+    /// The nearest place between `low` and `high` metres along: metres along, metres away, segment.
+    fn nearest(&self, reverse: bool, px: f64, py: f64, low_m: f64, high_m: f64) -> (f64, f64, usize) {
+        let (mut best_distance, mut best_along, mut best_segment) = (-1.0, low_m, 0usize);
+        let n = self.count();
+        for k in 0..n.saturating_sub(1) {
+            let (a0, a1) = (self.along_at(reverse, k), self.along_at(reverse, k + 1));
+            if a1 < low_m {
+                continue;
+            }
+            if a0 > high_m {
+                break;
+            }
+            let (ax, ay) = (self.x(reverse, k), self.y(reverse, k));
+            let (vx, vy) = (self.x(reverse, k + 1) - ax, self.y(reverse, k + 1) - ay);
+            let span = a1 - a0;
+            let length2 = vx * vx + vy * vy;
+            let mut u = if length2 > 0.0 {
+                ((px - ax) * vx + (py - ay) * vy) / length2
+            } else {
+                0.0
+            };
+            let low = if span > 0.0 && a0 < low_m { (low_m - a0) / span } else { 0.0 };
+            let high = if span > 0.0 && a1 > high_m { (high_m - a0) / span } else { 1.0 };
+            if u < low {
+                u = low;
+            }
+            if u > high {
+                u = high;
+            }
+            let d = (px - (ax + u * vx)).hypot(py - (ay + u * vy));
+            if best_distance < 0.0 || d < best_distance {
+                best_distance = d;
+                best_along = a0 + u * span;
+                best_segment = k;
+            }
+        }
+        (
+            best_along,
+            if best_distance < 0.0 { 1.0e9 } else { best_distance },
+            best_segment,
+        )
+    }
+}
+
+/// A guide over `line`, thinned as the engine's composer thins it: the point worst for shape in
+/// metres, or for time in seconds times three, is added until the line is within tolerance and
+/// has the points it owes. `clocks` holds a clock at every vertex for each direction followed.
+fn thin_guide(
+    section: usize,
+    line: &[GpsPoint],
+    heads: [f64; 4],
+    clocks: &[Vec<f64>],
+    runs: [bool; 2],
+) -> Option<Guide> {
+    let first = line.first()?;
+    if line.len() < 2 {
+        return None;
+    }
+    let east = METRES_PER_DEGREE * first.latitude.to_radians().cos();
+    let metres: Vec<[f64; 2]> = line
+        .iter()
+        .map(|p| {
+            [
+                (p.longitude - first.longitude) * east,
+                (p.latitude - first.latitude) * METRES_PER_DEGREE,
+            ]
+        })
+        .collect();
+    let mut along = vec![0.0; metres.len()];
+    for i in 1..metres.len() {
+        along[i] = along[i - 1] + metres_between(metres[i - 1], metres[i]);
+    }
+    let errors = |kept: &std::collections::BTreeSet<usize>| -> (Option<usize>, f64, f64) {
+        let (mut worst, mut worst_score) = (None, -1.0_f64);
+        let (mut max_shape, mut max_time) = (0.0_f64, 0.0_f64);
+        let ordered: Vec<usize> = kept.iter().copied().collect();
+        for pair in ordered.windows(2) {
+            let (a, b) = (pair[0], pair[1]);
+            let span = along[b] - along[a];
+            for i in a + 1..b {
+                let (nearest, _) = nearest_metres(metres[i], metres[a], metres[b]);
+                let shape = metres_between(metres[i], nearest);
+                let fraction = if span > 0.0 { (along[i] - along[a]) / span } else { 0.0 };
+                let time = clocks
+                    .iter()
+                    .map(|c| (c[i] - (c[a] + fraction * (c[b] - c[a]))).abs())
+                    .fold(0.0_f64, f64::max);
+                max_shape = max_shape.max(shape);
+                max_time = max_time.max(time);
+                let score = shape.max(time * GUIDE_SECONDS_WEIGHT);
+                if score > worst_score {
+                    worst_score = score;
+                    worst = Some(i);
+                }
+            }
+        }
+        (worst, max_shape, max_time)
+    };
+    let mut kept: std::collections::BTreeSet<usize> = [0, line.len() - 1].into();
+    loop {
+        let (worst, shape, time) = errors(&kept);
+        let satisfied = shape <= GUIDE_SHAPE_TOLERANCE_M && time <= GUIDE_TIME_TOLERANCE_S;
+        let owed = kept.len() < GUIDE_MIN_POINTS || !satisfied;
+        match worst {
+            Some(i) if owed && kept.len() < GUIDE_MAX_POINTS => {
+                kept.insert(i);
+            }
+            _ => break,
+        }
+    }
+    let xs: Vec<f64> = kept.iter().map(|&i| metres[i][0]).collect();
+    let ys: Vec<f64> = kept.iter().map(|&i| metres[i][1]).collect();
+    let mut thinned = vec![0.0; xs.len()];
+    for i in 1..xs.len() {
+        thinned[i] = thinned[i - 1] + (xs[i] - xs[i - 1]).hypot(ys[i] - ys[i - 1]);
+    }
+    let length = *thinned.last()?;
+    if length <= 0.0 {
+        return None;
+    }
+    Some(Guide {
+        section,
+        lat0: first.latitude,
+        lon0: first.longitude,
+        east_per_degree: east,
+        xs,
+        ys,
+        along: thinned,
+        length,
+        heads,
+        runs,
+    })
+}
+
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum State {
+    Idle,
+    On,
+    Off,
+}
+
+/// How one following ended.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Outcome {
+    /// Finished, with the gate crossing's time on the activity clock.
+    Finish(f64),
+    /// Let go after waiting off the line.
+    Drop,
+    /// Still followed when the activity ended, out of reach of the end.
+    Open,
+}
+
+/// One following from its start to its end.
+#[derive(Clone, Copy, Debug)]
+struct Episode {
+    /// The place of the guide among the stored.
+    guide: usize,
+    reverse: bool,
+    /// The section clock's start.
+    start_at: f64,
+    /// The fix that ended it.
+    end_t: f64,
+    outcome: Outcome,
+    shown: bool,
+}
+
+struct Following {
+    guide: usize,
+    reverse: bool,
+    state: State,
+    start_at: f64,
+    progress: f64,
+    progress_at: f64,
+    off_fixes: u32,
+    stalled: f64,
+    off_at: f64,
+    left_at: f64,
+    skipped: f64,
+    shown: bool,
+}
+
+/// The watch's follower over the stored guides, of which only the loaded are followed.
+struct WatchFollower<'a> {
+    guides: &'a [Rc<Guide>],
+    loaded: Vec<bool>,
+    followings: Vec<Following>,
+    prev: Option<(f64, f64, f64)>,
+    episodes: Vec<Episode>,
+}
+
+fn slowest(speed: f64) -> f64 {
+    speed.max(watch::SLOWEST_MPS)
+}
+
+impl<'a> WatchFollower<'a> {
+    fn new(guides: &'a [Rc<Guide>]) -> Self {
+        let mut followings = Vec::new();
+        for (g, guide) in guides.iter().enumerate() {
+            for reverse in [false, true] {
+                if guide.runs[usize::from(reverse)] {
+                    followings.push(Following {
+                        guide: g,
+                        reverse,
+                        state: State::Idle,
+                        start_at: 0.0,
+                        progress: 0.0,
+                        progress_at: 0.0,
+                        off_fixes: 0,
+                        stalled: 0.0,
+                        off_at: 0.0,
+                        left_at: 0.0,
+                        skipped: 0.0,
+                        shown: false,
+                    });
+                }
+            }
+        }
+        Self {
+            guides,
+            loaded: vec![false; guides.len()],
+            followings,
+            prev: None,
+            episodes: Vec::new(),
+        }
+    }
+
+    /// A section is being followed, so the loaded sections are not swapped.
+    fn busy(&self) -> bool {
+        self.followings.iter().any(|f| f.state != State::Idle)
+    }
+
+    fn fix(&mut self, t: f64, lat: f64, lon: f64) {
+        let (mut moved, mut dt) = (0.0, 0.0);
+        if let Some((at, plat, plon)) = self.prev {
+            dt = t - at;
+            let east = METRES_PER_DEGREE * lat.to_radians().cos();
+            moved = ((lon - plon) * east).hypot((lat - plat) * METRES_PER_DEGREE);
+        }
+        for i in 0..self.followings.len() {
+            match self.followings[i].state {
+                State::Idle => {
+                    if self.loaded[self.followings[i].guide] {
+                        self.try_start(i, t, lat, lon, moved, dt);
+                    }
+                }
+                State::Off => self.rejoin(i, t, lat, lon, dt),
+                State::On => self.advance(i, t, lat, lon, moved, dt),
+            }
+        }
+        self.prev = Some((t, lat, lon));
+    }
+
+    /// The activity ended: a section within reach of its end finishes there, the rest are open.
+    fn end(&mut self, t: f64) {
+        for i in 0..self.followings.len() {
+            if self.followings[i].state == State::Idle {
+                continue;
+            }
+            if self.near_end(i) {
+                let at = self.projected_end(i);
+                self.close(i, Outcome::Finish(at), t);
+            } else {
+                self.close(i, Outcome::Open, t);
+            }
+        }
+        self.prev = None;
+    }
+
+    fn try_start(&mut self, i: usize, t: f64, lat: f64, lon: f64, moved: f64, dt: f64) {
+        let Some((prev_at, plat, plon)) = self.prev else {
+            return;
+        };
+        if moved < watch::MOVING_M || dt <= 0.0 {
+            return;
+        }
+        let guide = &self.guides[self.followings[i].guide];
+        let reverse = self.followings[i].reverse;
+        let gate = guide.start_gate(reverse);
+        let here = guide.local(lat, lon);
+        let (dx, dy) = (here.0 - gate[0], here.1 - gate[1]);
+        let reach = watch::START_WINDOW_M + watch::CORRIDOR_M;
+        if dx * dx + dy * dy > reach * reach {
+            return;
+        }
+        let side = dx * gate[2] + dy * gate[3];
+        if side <= 0.0 {
+            return;
+        }
+        let near = guide.nearest(reverse, here.0, here.1, 0.0, watch::START_WINDOW_M);
+        if near.1 > watch::CORRIDOR_M {
+            return;
+        }
+        let before = guide.local(plat, plon);
+        let (mx, my) = (here.0 - before.0, here.1 - before.1);
+        let k = near.2;
+        let (vx, vy) = (
+            guide.x(reverse, k + 1) - guide.x(reverse, k),
+            guide.y(reverse, k + 1) - guide.y(reverse, k),
+        );
+        let norms = mx.hypot(my) * vx.hypot(vy);
+        if norms <= 0.0 || (mx * vx + my * vy) / norms < watch::START_COSINE {
+            return;
+        }
+        let side_before = (before.0 - gate[0]) * gate[2] + (before.1 - gate[1]) * gate[3];
+        let start_at = if side_before <= 0.0 {
+            prev_at + dt * (-side_before / (side - side_before))
+        } else {
+            t - near.0 / slowest(moved / dt)
+        };
+        let f = &mut self.followings[i];
+        f.state = State::On;
+        f.start_at = start_at;
+        f.progress = near.0;
+        f.progress_at = t;
+        f.off_fixes = 0;
+        f.stalled = 0.0;
+        f.skipped = 0.0;
+        f.shown = false;
+        self.seen(i);
+    }
+
+    fn advance(&mut self, i: usize, t: f64, lat: f64, lon: f64, moved: f64, dt: f64) {
+        let guide = Rc::clone(&self.guides[self.followings[i].guide]);
+        let reverse = self.followings[i].reverse;
+        let here = guide.local(lat, lon);
+        {
+            let f = &mut self.followings[i];
+            let behind = (f.progress - watch::BEHIND_M).max(0.0);
+            let near = guide.nearest(reverse, here.0, here.1, behind, f.progress + watch::AHEAD_M);
+            if near.1 > watch::CORRIDOR_M {
+                f.off_fixes += 1;
+            } else {
+                f.off_fixes = 0;
+            }
+            if near.1 <= watch::CORRIDOR_M && near.0 > f.progress {
+                f.progress = near.0;
+                f.progress_at = t;
+                f.stalled = 0.0;
+            } else {
+                f.stalled += moved;
+            }
+        }
+        self.seen(i);
+        if self.followings[i].progress >= watch::FINISH_SHARE * guide.length {
+            let gate = guide.end_gate(reverse);
+            let (dx, dy) = (here.0 - gate[0], here.1 - gate[1]);
+            let side = dx * gate[2] + dy * gate[3];
+            if side > 0.0 && dx.hypot(dy) <= watch::END_M {
+                let mut finish_at = t;
+                if let Some((prev_at, plat, plon)) = self.prev
+                    && dt > 0.0
+                {
+                    let before = guide.local(plat, plon);
+                    let side_before =
+                        (before.0 - gate[0]) * gate[2] + (before.1 - gate[1]) * gate[3];
+                    finish_at = if side_before <= 0.0 {
+                        prev_at + dt * (-side_before / (side - side_before))
+                    } else {
+                        t - side / slowest(moved / dt)
+                    };
+                }
+                self.close(i, Outcome::Finish(finish_at), t);
+                return;
+            }
+        }
+        if self.followings[i].off_fixes >= watch::OFF_FIXES
+            || self.followings[i].stalled >= watch::STALL_M
+        {
+            if self.near_end(i) {
+                let at = self.projected_end(i);
+                self.close(i, Outcome::Finish(at), t);
+                return;
+            }
+            let f = &mut self.followings[i];
+            f.state = State::Off;
+            f.off_at = t;
+            f.left_at = f.progress;
+        }
+    }
+
+    fn rejoin(&mut self, i: usize, t: f64, lat: f64, lon: f64, dt: f64) {
+        if t - self.followings[i].off_at > watch::REJOIN_S {
+            self.close(i, Outcome::Drop, t);
+            return;
+        }
+        let guide = Rc::clone(&self.guides[self.followings[i].guide]);
+        let f = &mut self.followings[i];
+        let here = guide.local(lat, lon);
+        let near = guide.nearest(f.reverse, here.0, here.1, f.left_at, guide.length);
+        if near.1 > watch::CORRIDOR_M {
+            return;
+        }
+        let skip = near.0 - f.progress;
+        if skip > 0.0 {
+            if f.skipped + skip > (1.0 - watch::FINISH_SHARE) * guide.length {
+                return;
+            }
+            f.skipped += skip;
+        }
+        f.state = State::On;
+        f.off_fixes = 0;
+        f.stalled = 0.0;
+        if near.0 > f.progress {
+            f.progress = near.0;
+        }
+        f.progress_at = t;
+        self.advance(i, t, lat, lon, 0.0, dt);
+    }
+
+    fn near_end(&self, i: usize) -> bool {
+        let f = &self.followings[i];
+        let length = self.guides[f.guide].length;
+        f.progress >= watch::FINISH_SHARE * length && length - f.progress <= watch::END_M
+    }
+
+    fn projected_end(&self, i: usize) -> f64 {
+        let f = &self.followings[i];
+        let span = f.progress_at - f.start_at;
+        let speed = if span > 0.0 { f.progress / span } else { watch::SLOWEST_MPS };
+        f.progress_at + (self.guides[f.guide].length - f.progress) / slowest(speed)
+    }
+
+    fn close(&mut self, i: usize, outcome: Outcome, t: f64) {
+        let f = &mut self.followings[i];
+        self.episodes.push(Episode {
+            guide: f.guide,
+            reverse: f.reverse,
+            start_at: f.start_at,
+            end_t: t,
+            outcome,
+            shown: f.shown,
+        });
+        f.state = State::Idle;
+        f.shown = false;
+    }
+
+    fn seen(&mut self, i: usize) {
+        let f = &mut self.followings[i];
+        let length = self.guides[f.guide].length;
+        let owed = if length < 2.0 * watch::SHOW_M { length / 2.0 } else { watch::SHOW_M };
+        if !f.shown && f.progress >= owed {
+            f.shown = true;
+        }
+    }
+}
+
+/// How the watch chooses which of the stored sections it follows.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Load {
+    /// The first of the stored in rank order: no place in it.
+    Rank,
+    /// The stored whose starts lie nearest.
+    Nearest,
+    /// The stored starting within this many metres, by rank, then the nearest of the rest.
+    RankWithin(f64),
+}
+
+/// Which of the stored the watch loads at `here`. `stored` is in rank order.
+fn choose_loaded(stored: &[Rc<Guide>], load: Load, most: usize, here: (f64, f64)) -> Vec<bool> {
+    let away: Vec<f64> = stored
+        .iter()
+        .map(|g| haversine_distance_meters(here.0, here.1, g.lat0, g.lon0))
+        .collect();
+    let mut order: Vec<usize> = (0..stored.len()).collect();
+    match load {
+        Load::Rank => {}
+        Load::Nearest => order.sort_by(|&a, &b| away[a].total_cmp(&away[b]).then(a.cmp(&b))),
+        Load::RankWithin(reach) => order.sort_by(|&a, &b| {
+            let (far_a, far_b) = (away[a] > reach, away[b] > reach);
+            far_a.cmp(&far_b).then_with(|| {
+                if far_a {
+                    away[a].total_cmp(&away[b]).then(a.cmp(&b))
+                } else {
+                    a.cmp(&b)
+                }
+            })
+        }),
+    }
+    let mut loaded = vec![false; stored.len()];
+    for &g in order.iter().take(most) {
+        loaded[g] = true;
+    }
+    loaded
+}
+
+/// What one replay gives: every following, and when each stored guide was loaded.
+struct Replayed {
+    episodes: Vec<Episode>,
+    /// For each stored guide, the spans of the activity clock it was loaded for.
+    loaded: Vec<Vec<(f64, f64)>>,
+    reloads: usize,
+}
+
+/// Replays the fixes against the stored guides. The watch loads at its first fix, and with
+/// `reload_m` again whenever it follows nothing and lies further than that from every loaded
+/// start.
+fn replay_watch(
+    stored: &[Rc<Guide>],
+    load: Load,
+    most: usize,
+    reload_m: Option<f64>,
+    fixes: &[(GpsPoint, f64)],
+) -> Replayed {
+    let mut follower = WatchFollower::new(stored);
+    let mut spans: Vec<Vec<(f64, f64)>> = vec![Vec::new(); stored.len()];
+    let mut since = 0.0;
+    let mut reloads = 0;
+    let end = fixes.last().map_or(0.0, |(_, t)| *t);
+    for (n, (p, t)) in fixes.iter().enumerate() {
+        let here = (p.latitude, p.longitude);
+        let swap = if n == 0 {
+            true
+        } else if let Some(reach) = reload_m {
+            !follower.busy()
+                && stored.iter().zip(&follower.loaded).all(|(g, held)| {
+                    !held || haversine_distance_meters(here.0, here.1, g.lat0, g.lon0) > reach
+                })
+        } else {
+            false
+        };
+        if swap {
+            let next = choose_loaded(stored, load, most, here);
+            if next != follower.loaded {
+                for (g, held) in follower.loaded.iter().enumerate() {
+                    if *held {
+                        spans[g].push((since, *t));
+                    }
+                }
+                reloads += usize::from(n > 0);
+                follower.loaded = next;
+                since = *t;
+            }
+        }
+        follower.fix(*t, p.latitude, p.longitude);
+    }
+    follower.end(end);
+    for (g, held) in follower.loaded.iter().enumerate() {
+        if *held {
+            spans[g].push((since, end + 1.0));
+        }
+    }
+    Replayed {
+        episodes: follower.episodes,
+        loaded: spans,
+        reloads,
+    }
+}
+
+/// The sections of `ranked` the watch stores, as their places in it, in rank order: the tree's
+/// area pick with its shares scaled to `cap`. At the shipped cap it is the tree's own pick.
+fn pick_stored(ranked: &[Placed], areas: &[usize], cap: usize, made: &[bool]) -> Vec<usize> {
+    let share = AREA_SHARE * cap / WATCH_SECTION_CAP;
+    let shares_most = AREA_SHARES_MOST * cap / WATCH_SECTION_CAP;
+    let mut taken = vec![false; ranked.len()];
+    let mut held = 0;
+    let take = |i: usize, taken: &mut Vec<bool>, held: &mut usize| -> bool {
+        if taken[i] || !made[i] || *held >= cap {
+            return false;
+        }
+        taken[i] = true;
+        *held += 1;
+        true
+    };
+    for (i, placed) in ranked.iter().enumerate() {
+        if placed.always {
+            take(i, &mut taken, &mut held);
+        }
+    }
+    let mut shares = 0;
+    for &area in areas.iter().skip(1) {
+        let mut got = 0;
+        for (i, placed) in ranked.iter().enumerate() {
+            if got == share.min(shares_most - shares) {
+                break;
+            }
+            if placed.area == Some(area) && take(i, &mut taken, &mut held) {
+                got += 1;
+            }
+        }
+        shares += got;
+    }
+    let first = areas.first().copied();
+    for (i, placed) in ranked.iter().enumerate() {
+        if first.is_some() && placed.area == first {
+            take(i, &mut taken, &mut held);
+        }
+    }
+    for i in 0..ranked.len() {
+        take(i, &mut taken, &mut held);
+    }
+    (0..ranked.len()).filter(|&i| taken[i]).collect()
+}
+
+/// What the watch stores, before any load rule.
+#[derive(Clone, Copy, PartialEq, Debug)]
+enum Stored {
+    /// The first so many by rank, with no place in it: the rule before the area pick.
+    Top(usize),
+    /// The tree's area pick at this cap.
+    Areas(usize),
+    /// Every candidate.
+    Every,
+}
+
+#[derive(Clone, Copy)]
+struct Rule {
+    label: &'static str,
+    stored: Stored,
+    load: Load,
+    reload_m: Option<f64>,
+}
+
+const RULES: [Rule; 13] = [
+    Rule { label: "rank only, no place (base line)", stored: Stored::Top(0), load: Load::Rank, reload_m: None },
+    Rule { label: "the tree's area pick, all loaded", stored: Stored::Areas(0), load: Load::Rank, reload_m: None },
+    Rule { label: "120 stored, nearest at first fix", stored: Stored::Areas(120), load: Load::Nearest, reload_m: None },
+    Rule { label: "120 stored, nearest, again past 2 km", stored: Stored::Areas(120), load: Load::Nearest, reload_m: Some(2_000.0) },
+    Rule { label: "120 stored, nearest, again past 5 km", stored: Stored::Areas(120), load: Load::Nearest, reload_m: Some(5_000.0) },
+    Rule { label: "120 stored, rank within 10 km", stored: Stored::Areas(120), load: Load::RankWithin(10_000.0), reload_m: None },
+    Rule { label: "120 stored, rank within 10 km, again past 5 km", stored: Stored::Areas(120), load: Load::RankWithin(10_000.0), reload_m: Some(5_000.0) },
+    Rule { label: "120 stored, rank within 10 km, again past 2 km", stored: Stored::Areas(120), load: Load::RankWithin(10_000.0), reload_m: Some(2_000.0) },
+    Rule { label: "120 stored, rank within 5 km", stored: Stored::Areas(120), load: Load::RankWithin(5_000.0), reload_m: None },
+    Rule { label: "120 stored, rank within 5 km, again past 2 km", stored: Stored::Areas(120), load: Load::RankWithin(5_000.0), reload_m: Some(2_000.0) },
+    Rule { label: "120 stored, rank only", stored: Stored::Areas(120), load: Load::Rank, reload_m: None },
+    Rule { label: "every candidate stored, nearest at first fix", stored: Stored::Every, load: Load::Nearest, reload_m: None },
+    Rule { label: "every candidate stored, rank within 10 km", stored: Stored::Every, load: Load::RankWithin(10_000.0), reload_m: None },
+];
+
+/// The numbers of sections loaded that every rule is run at.
+const LOADS: [usize; 4] = [24, 40, 48, 64];
+
+#[derive(Default, Clone)]
+struct Held {
+    trials: usize,
+    candidates: usize,
+    stored: usize,
+    reloads: usize,
+    known: usize,
+    held: usize,
+    found: usize,
+    entries: usize,
+    left_on_pass: usize,
+    finish_uncovered: usize,
+    finish_covered: usize,
+    finish_untimed: usize,
+    turned_off: usize,
+    open: usize,
+    open_on_pass: usize,
+    time_err: Vec<f64>,
+}
+
+impl Held {
+    fn add(&mut self, o: &Held) {
+        self.trials += o.trials;
+        self.candidates += o.candidates;
+        self.stored += o.stored;
+        self.reloads += o.reloads;
+        self.known += o.known;
+        self.held += o.held;
+        self.found += o.found;
+        self.entries += o.entries;
+        self.left_on_pass += o.left_on_pass;
+        self.finish_uncovered += o.finish_uncovered;
+        self.finish_covered += o.finish_covered;
+        self.finish_untimed += o.finish_untimed;
+        self.turned_off += o.turned_off;
+        self.open += o.open;
+        self.open_on_pass += o.open_on_pass;
+        self.time_err.extend(&o.time_err);
+    }
+    fn bar(&self) -> usize {
+        self.left_on_pass + self.finish_uncovered
+    }
+}
+
+/// One truth pass of the activity replayed: its section, direction, span on the clock and time.
+struct Truth {
+    section: usize,
+    reverse: bool,
+    window: (f64, f64),
+    time: Option<f64>,
+    /// An earlier pass in the family ran this direction, so a watch could hold it.
+    known: bool,
+}
+
+/// Scores one replay against the engine's passes of the activity.
+fn score(
+    replayed: &Replayed,
+    stored: &[Rc<Guide>],
+    truth: &[Truth],
+    covered: &mut dyn FnMut(usize, (f64, f64)) -> f64,
+) -> Held {
+    let mut out = Held::default();
+    let mut used = vec![false; replayed.episodes.len()];
+    let place: HashMap<usize, usize> = stored.iter().enumerate().map(|(g, s)| (s.section, g)).collect();
+    for pass in truth.iter().filter(|p| p.known && p.time.is_some()) {
+        out.known += 1;
+        let Some(&g) = place.get(&pass.section) else {
+            continue;
+        };
+        let held = stored[g].runs[usize::from(pass.reverse)]
+            && replayed.loaded[g]
+                .iter()
+                .any(|span| span.0 <= pass.window.0 && pass.window.0 < span.1);
+        if !held {
+            continue;
+        }
+        out.held += 1;
+        let span = (pass.window.1 - pass.window.0).max(1.0);
+        for (e, episode) in replayed.episodes.iter().enumerate() {
+            let Outcome::Finish(at) = episode.outcome else {
+                continue;
+            };
+            if used[e] || episode.guide != g || episode.reverse != pass.reverse {
+                continue;
+            }
+            let live = (episode.start_at, at);
+            let shared = overlap(pass.window, live);
+            if shared >= 0.5 * span && shared >= 0.5 * (live.1 - live.0).max(1.0) {
+                used[e] = true;
+                out.found += 1;
+                if let Some(time) = pass.time {
+                    out.time_err.push(at - episode.start_at - time);
+                }
+                break;
+            }
+        }
+    }
+    for (e, episode) in replayed.episodes.iter().enumerate() {
+        if !episode.shown {
+            continue;
+        }
+        out.entries += 1;
+        if used[e] {
+            continue;
+        }
+        let section = stored[episode.guide].section;
+        let live = (
+            episode.start_at,
+            match episode.outcome {
+                Outcome::Finish(at) => at,
+                Outcome::Drop | Outcome::Open => episode.end_t,
+            },
+        );
+        let on = |timed: bool| {
+            truth.iter().any(|p| {
+                p.section == section
+                    && p.reverse == episode.reverse
+                    && p.time.is_some() == timed
+                    && overlap(p.window, live) > 0.0
+            })
+        };
+        match episode.outcome {
+            Outcome::Finish(_) => {
+                if on(false) {
+                    out.finish_untimed += 1;
+                } else if covered(episode.guide, live) >= watch::FINISH_SHARE {
+                    out.finish_covered += 1;
+                } else {
+                    out.finish_uncovered += 1;
+                }
+            }
+            Outcome::Drop => {
+                if on(true) {
+                    out.left_on_pass += 1;
+                } else {
+                    out.turned_off += 1;
+                }
+            }
+            Outcome::Open => {
+                out.open += 1;
+                out.open_on_pass += usize::from(on(true));
+            }
+        }
+    }
+    out
+}
+
+/// The catalogue as the replay reads it: each section's passes, and its gate headings.
+struct Known {
+    sections: Vec<Section>,
+    heads: Vec<Option<[f64; 4]>>,
+    times: Vec<Option<Vec<u32>>>,
+}
+
+fn load_known(c: &Corpus) -> Known {
+    let catalogue = fold(c);
+    let index: HashMap<&str, usize> =
+        c.tracks.iter().enumerate().map(|(i, (id, _))| (id.as_str(), i)).collect();
+    let times: Vec<Option<Vec<u32>>> = c
+        .tracks
+        .iter()
+        .map(|(id, _)| c.seconds.get(id).map(|s| s.iter().map(|x| x.round() as u32).collect()))
+        .collect();
+    let mut sections = Vec::new();
+    let mut heads = Vec::new();
+    let (mut all, mut timed_count) = (0usize, 0usize);
+    for s in &catalogue {
+        let timing = SectionTiming::from_line(&s.polyline, s.distance_meters);
+        let mut section = Section {
+            polyline: s.polyline.clone(),
+            passes: Vec::new(),
+            touched: HashSet::new(),
+            partials: Vec::new(),
+            cells: HashSet::new(),
+        };
+        for p in &s.activity_portions {
+            let Some(&a) = index.get(p.activity_id.as_str()) else {
+                continue;
+            };
+            let direction = p.direction.as_str();
+            let track = &c.tracks[a].1;
+            let (first, end) = (p.start_index as usize, p.end_index as usize);
+            if end == 0 || end > track.len() || first + 1 >= end || direction == "partial" {
+                continue;
+            }
+            let timed = time_pass(
+                times[a].as_deref(),
+                Some(track),
+                timing.as_ref(),
+                &PassSpan {
+                    direction,
+                    start_index: p.start_index,
+                    end_index: p.end_index,
+                    distance_meters: p.distance_meters,
+                },
+            );
+            all += 1;
+            timed_count += usize::from(timed.time.is_some());
+            section.passes.push(Pass {
+                activity: a,
+                reverse: direction == "reverse",
+                start_index: first,
+                end_index: end,
+                time: timed.time,
+                estimated: is_estimated(timed.projected_m),
+            });
+        }
+        heads.push(timing.map(|t| t.headings()));
+        sections.push(section);
+    }
+    println!(
+        "\n== {}: {} activities, {} with a clock, {} sections, {} passes, {} timed by the engine",
+        c.label,
+        c.tracks.len(),
+        c.seconds.len(),
+        sections.len(),
+        all,
+        timed_count
+    );
+    Known { sections, heads, times }
+}
+
+/// The rows of one sport family: all its trials, those with over 50 candidates, and those
+/// starting over 10 km from the family's activity before.
+const GROUPS: [&str; 3] = ["all", "over 50 candidates", "start over 10 km from the one before"];
+
+type ShippedTable = BTreeMap<(usize, usize, usize), Held>;
+
+/// Replays every activity of the family against each rule at each load.
+fn measure_shipped(c: &Corpus, known: &Known, sport: &str) -> ShippedTable {
+    let family = crate::sport::family_of(sport);
+    let in_family: Vec<bool> = c
+        .tracks
+        .iter()
+        .map(|(id, _)| c.sports.get(id).is_some_and(|s| family.contains(&s.as_str())))
+        .collect();
+    let order: Vec<Option<i64>> = c.tracks.iter().map(|(id, _)| c.starts.get(id).copied()).collect();
+    let mut dated: Vec<(i64, usize)> =
+        order.iter().enumerate().filter_map(|(a, d)| d.map(|d| (d, a))).collect();
+    dated.sort();
+    let gap = tracematch::sections::Tunables::DEFAULT.cluster_gap_m;
+    let mut clocks: HashMap<(usize, usize), Option<Rc<Vec<f64>>>> = HashMap::new();
+    let mut guides: HashMap<(usize, Option<usize>, Option<usize>), Option<Rc<Guide>>> = HashMap::new();
+    let mut out = ShippedTable::new();
+    let mut disagreed = 0usize;
+
+    for (a, (id, track)) in c.tracks.iter().enumerate() {
+        let (Some(seconds), Some(now)) = (c.seconds.get(id), order[a]) else {
+            continue;
+        };
+        if !in_family[a] || seconds.len() < 2 || seconds.len() != track.len() {
+            continue;
+        }
+        // The candidates: sections with a timed pass in the family before this activity.
+        let mut candidates = Vec::new();
+        let mut best_of: HashMap<usize, [Option<usize>; 2]> = HashMap::new();
+        for (si, s) in known.sections.iter().enumerate() {
+            let earlier: Vec<(usize, &Pass)> = s
+                .passes
+                .iter()
+                .enumerate()
+                .filter(|(_, p)| {
+                    p.activity != a
+                        && in_family[p.activity]
+                        && p.time.is_some()
+                        && order[p.activity].is_some_and(|d| d < now)
+                })
+                .collect();
+            let Some(last) = earlier.iter().filter_map(|(_, p)| order[p.activity]).max() else {
+                continue;
+            };
+            let mut best = [None, None];
+            for reverse in [false, true] {
+                best[usize::from(reverse)] = earlier
+                    .iter()
+                    .filter(|(_, p)| p.reverse == reverse)
+                    .min_by(|x, y| x.1.time.unwrap_or(f64::MAX).total_cmp(&y.1.time.unwrap_or(f64::MAX)))
+                    .map(|(k, _)| *k);
+            }
+            best_of.insert(si, best);
+            candidates.push(Candidate {
+                id: format!("{si:06}"),
+                runs: earlier.len() as u32,
+                last_date: last,
+            });
+        }
+        if candidates.is_empty() {
+            continue;
+        }
+        let fixes = fixes_1hz(track, seconds);
+        if fixes.is_empty() {
+            continue;
+        }
+        let count = candidates.len();
+        let ranked: Vec<usize> = rank(candidates, &HashMap::new(), now)
+            .iter()
+            .filter_map(|id| id.parse().ok())
+            .collect();
+
+        // Each candidate's guide, with the best earlier pass's clock in each direction run.
+        let composed: Vec<Option<Rc<Guide>>> = ranked
+            .iter()
+            .map(|&si| {
+                let best = best_of[&si];
+                guides
+                    .entry((si, best[0], best[1]))
+                    .or_insert_with(|| {
+                        let s = &known.sections[si];
+                        let heads = known.heads[si]?;
+                        let every: Vec<usize> = (0..s.polyline.len()).collect();
+                        let mut runs = [false, false];
+                        let mut held = Vec::new();
+                        for reverse in [false, true] {
+                            let Some(k) = best[usize::from(reverse)] else {
+                                continue;
+                            };
+                            let clock = clocks
+                                .entry((si, k))
+                                .or_insert_with(|| {
+                                    let p = &s.passes[k];
+                                    let times = known.times[p.activity].as_deref()?;
+                                    let track = &c.tracks[p.activity].1;
+                                    let end = p.end_index.min(track.len()).min(times.len());
+                                    if track.len() != times.len() || p.start_index >= end {
+                                        return None;
+                                    }
+                                    pass_clock_at(
+                                        &s.polyline,
+                                        reverse,
+                                        &track[p.start_index..end],
+                                        &times[p.start_index..end],
+                                        p.time?,
+                                        &every,
+                                    )
+                                    .map(Rc::new)
+                                })
+                                .clone();
+                            if let Some(clock) = clock {
+                                runs[usize::from(reverse)] = true;
+                                held.push((*clock).clone());
+                            }
+                        }
+                        if held.is_empty() {
+                            return None;
+                        }
+                        thin_guide(si, &s.polyline, heads, &held, runs).map(Rc::new)
+                    })
+                    .clone()
+            })
+            .collect();
+        let made: Vec<bool> = composed.iter().map(Option::is_some).collect();
+
+        // The areas, ordered as the engine orders them with no phone position: the one the
+        // latest activity began in, then by the most recent run.
+        let starts: Vec<(f64, f64)> = ranked
+            .iter()
+            .map(|&si| {
+                let p = &known.sections[si].polyline[0];
+                (p.latitude, p.longitude)
+            })
+            .collect();
+        let area_of = linked_regions(&starts, gap);
+        let mut latest: HashMap<usize, i64> = HashMap::new();
+        for (k, &si) in ranked.iter().enumerate() {
+            let last = known.sections[si]
+                .passes
+                .iter()
+                .filter(|p| p.activity != a && in_family[p.activity] && p.time.is_some())
+                .filter_map(|p| order[p.activity])
+                .filter(|d| *d < now)
+                .max()
+                .unwrap_or(i64::MIN);
+            let entry = latest.entry(area_of[k]).or_insert(i64::MIN);
+            *entry = (*entry).max(last);
+        }
+        let mut areas: Vec<usize> = latest.keys().copied().collect();
+        areas.sort_by(|x, y| latest[y].cmp(&latest[x]).then_with(|| x.cmp(y)));
+        let before = dated.partition_point(|(d, _)| *d < now);
+        let latest_start = dated[..before]
+            .iter()
+            .rev()
+            .map(|(_, b)| *b)
+            .find(|&b| {
+                b != a && c.sports.get(&c.tracks[b].0).is_none_or(|s| !crate::sport::is_virtual(s))
+            })
+            .map(|b| (c.tracks[b].1[0].latitude, c.tracks[b].1[0].longitude));
+        let first = latest_start.and_then(|point| {
+            starts
+                .iter()
+                .zip(&area_of)
+                .filter_map(|(s, area)| {
+                    let metres = haversine_distance_meters(point.0, point.1, s.0, s.1);
+                    (metres <= gap).then_some((metres, *area))
+                })
+                .min_by(|x, y| x.0.total_cmp(&y.0).then_with(|| x.1.cmp(&y.1)))
+                .map(|(_, area)| area)
+        });
+        if let Some(first) = first {
+            areas.retain(|&area| area != first);
+            areas.insert(0, first);
+        }
+        let placed: Vec<Placed> = ranked
+            .iter()
+            .zip(&area_of)
+            .map(|(si, area)| Placed {
+                id: format!("{si:06}"),
+                area: Some(*area),
+                always: false,
+            })
+            .collect();
+        // The harness's pick must be the tree's at the shipped cap.
+        let ours = pick_stored(&placed, &areas, WATCH_SECTION_CAP, &made);
+        let mut theirs: Vec<String> = pick_by_area(&placed, &areas, WATCH_SECTION_CAP, |id| {
+            let k = placed.iter().position(|p| p.id == id)?;
+            made[k].then(|| id.to_string())
+        });
+        theirs.sort();
+        let mut ours_ids: Vec<String> = ours.iter().map(|&k| placed[k].id.clone()).collect();
+        ours_ids.sort();
+        disagreed += usize::from(ours_ids != theirs);
+
+        // The engine's passes of this activity.
+        let directions_known: HashSet<(usize, bool)> = best_of
+            .iter()
+            .flat_map(|(si, best)| {
+                [false, true]
+                    .into_iter()
+                    .filter(|r| best[usize::from(*r)].is_some())
+                    .map(|r| (*si, r))
+                    .collect::<Vec<_>>()
+            })
+            .collect();
+        let mut truth = Vec::new();
+        for (si, s) in known.sections.iter().enumerate() {
+            for p in s.passes.iter().filter(|p| p.activity == a) {
+                truth.push(Truth {
+                    section: si,
+                    reverse: p.reverse,
+                    window: (seconds[p.start_index], seconds[p.end_index - 1]),
+                    time: p.time,
+                    known: directions_known.contains(&(si, p.reverse)),
+                });
+            }
+        }
+
+        // Which rows this trial counts in.
+        let previous = dated[..before].iter().rev().map(|(_, b)| *b).find(|&b| b != a && in_family[b]);
+        let far = previous.is_some_and(|b| {
+            let (p, q) = (&c.tracks[b].1[0], &track[0]);
+            haversine_distance_meters(p.latitude, p.longitude, q.latitude, q.longitude) > 10_000.0
+        });
+        let groups = [true, count > 50, far];
+
+        for (r, rule) in RULES.iter().enumerate() {
+            for (l, &most) in LOADS.iter().enumerate() {
+                let places: Vec<usize> = match rule.stored {
+                    Stored::Top(_) => (0..ranked.len()).filter(|&k| made[k]).take(most).collect(),
+                    // The tree's pick holds what it loads, so its cap moves with the load.
+                    Stored::Areas(0) => pick_stored(&placed, &areas, most, &made),
+                    Stored::Areas(cap) => pick_stored(&placed, &areas, cap, &made),
+                    Stored::Every => (0..ranked.len()).filter(|&k| made[k]).collect(),
+                };
+                let stored: Vec<Rc<Guide>> =
+                    places.iter().filter_map(|&k| composed[k].clone()).collect();
+                let replayed = replay_watch(&stored, rule.load, most, rule.reload_m, &fixes);
+                let mut covered = |g: usize, live: (f64, f64)| -> f64 {
+                    let line = &known.sections[stored[g].section].polyline;
+                    let frame = Frame::at(&line[0]);
+                    let near: Vec<P> = fixes
+                        .iter()
+                        .filter(|(_, t)| *t >= live.0 - 1.0 && *t <= live.1 + 1.0)
+                        .map(|(p, _)| frame.to(p))
+                        .collect();
+                    let within = line
+                        .iter()
+                        .filter(|v| {
+                            let v = frame.to(v);
+                            near.iter().any(|p| p.sub(v).len() <= watch::CORRIDOR_M)
+                        })
+                        .count();
+                    within as f64 / line.len().max(1) as f64
+                };
+                let mut tally = score(&replayed, &stored, &truth, &mut covered);
+                tally.trials = 1;
+                tally.candidates = count;
+                tally.stored = stored.len();
+                tally.reloads = replayed.reloads;
+                for (g, counted) in groups.iter().enumerate() {
+                    if *counted {
+                        out.entry((g, r, l)).or_default().add(&tally);
+                    }
+                }
+            }
+        }
+    }
+    if disagreed > 0 {
+        println!("!! the harness's area pick differed from the tree's on {disagreed} trials");
+    }
+    out
+}
+
+fn print_shipped(label: &str, table: &ShippedTable) {
+    for (g, group) in GROUPS.iter().enumerate() {
+        let Some(any) = table.get(&(g, 0, 0)) else {
+            continue;
+        };
+        println!(
+            "\n{label}, {group}: {} trials, {:.1} candidates a trial",
+            any.trials,
+            any.candidates as f64 / any.trials.max(1) as f64
+        );
+        println!(
+            "| Rule | Loaded | Stored a trial | Reloads | Passes known | Passes held | Found | Of held | Of known | Entries | Left on a whole pass | Finished, line not covered, no engine pass | Bar | Turned off | Open at stop | of those on a pass | Finished, covered, no pass | Finished on an untimed pass | Median time error |"
+        );
+        println!("|---|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|--:|");
+        for (r, rule) in RULES.iter().enumerate() {
+            for (l, most) in LOADS.iter().enumerate() {
+                let Some(t) = table.get(&(g, r, l)) else {
+                    continue;
+                };
+                println!(
+                    "| {} | {} | {:.1} | {} | {} | {} | {} | {:.1} % | {:.1} % | {} | {} | {} | {}, {:.1} % | {} | {} | {} | {} | {} | {:.1} s |",
+                    rule.label,
+                    most,
+                    t.stored as f64 / t.trials.max(1) as f64,
+                    t.reloads,
+                    t.known,
+                    t.held,
+                    t.found,
+                    pct(t.found, t.held),
+                    pct(t.found, t.known),
+                    t.entries,
+                    t.left_on_pass,
+                    t.finish_uncovered,
+                    t.bar(),
+                    pct(t.bar(), t.entries),
+                    t.turned_off,
+                    t.open,
+                    t.open_on_pass,
+                    t.finish_covered,
+                    t.finish_untimed,
+                    quantile_abs(&t.time_err, 0.5),
+                );
+            }
+        }
+    }
+}
+
+/// The watch's stored and loaded sections replayed over the library: `LF_SPORTS` takes "Run",
+/// "Ride" or both, and `LF_CORPORA` "library", "public" or both.
+#[test]
+#[ignore = "needs the private corpus; run through measure/live-follow/run.sh"]
+fn live_follow_shipped() {
+    let which = std::env::var("LF_CORPORA").unwrap_or_else(|_| "library".to_string());
+    let sports = std::env::var("LF_SPORTS").unwrap_or_else(|_| "Run,Ride".to_string());
+    for sport in ["Run", "Ride"] {
+        if !sports.contains(sport) {
+            continue;
+        }
+        if which.contains("library") {
+            match load_private("fullcorpus") {
+                Some(c) => {
+                    let known = load_known(&c);
+                    print_shipped(&format!("Library, {sport} family"), &measure_shipped(&c, &known, sport));
+                }
+                None => println!("no private library on this machine"),
+            }
+        }
+        if which.contains("public") {
+            let mut total = ShippedTable::new();
+            for c in load_public(env_f64("LF_PUBLIC_PEOPLE", 8.0) as usize) {
+                let known = load_known(&c);
+                for (key, tally) in measure_shipped(&c, &known, sport) {
+                    total.entry(key).or_default().add(&tally);
+                }
+            }
+            print_shipped(&format!("Public corpus pooled, {sport} family"), &total);
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
@@ -1683,13 +3015,13 @@ mod tests {
         FieldLine::new(&pts, Thin::Whole, GateFrom::Line).unwrap()
     }
 
-    /// A run at 5 m/s along the line that is 200 m north of it from 60 s to 180 s.
-    fn run_with_detour(line: &FieldLine, cfg: &Rules) -> Vec<Event> {
+    /// A run at 5 m/s along the line, 200 m north of it for the seconds in `away`.
+    fn run_with_detour(line: &FieldLine, cfg: &Rules, away: std::ops::Range<i32>) -> Vec<Event> {
         let mut follower = Follower::default();
         let mut events = Vec::new();
-        for t in 0..=210 {
+        for t in 0..=400 {
             let x = (f64::from(t) * 5.0).min(1000.0);
-            let y = if (60..180).contains(&t) { 200.0 } else { 0.0 };
+            let y = if away.contains(&t) { 200.0 } else { 0.0 };
             let p = line.frame.to(&gp(x, y));
             events.extend(follower.push(line, cfg, p, f64::from(t), None));
         }
@@ -1701,9 +3033,9 @@ mod tests {
     }
 
     #[test]
-    fn a_run_that_leaves_for_two_minutes_and_returns_ahead_finishes() {
+    fn a_run_that_leaves_for_ten_seconds_and_meets_the_line_50m_on_finishes() {
         let line = east_line();
-        let events = run_with_detour(&line, &Rules::DEVICE);
+        let events = run_with_detour(&line, &Rules::DEVICE, 60..70);
         assert_eq!(events.len(), 1, "{events:?}");
         match events[0] {
             Event::Finish {
@@ -1717,9 +3049,21 @@ mod tests {
     }
 
     #[test]
+    fn a_return_that_skips_a_tenth_of_the_line_is_not_taken_back() {
+        // Leaves at 300 m for two minutes and meets the line at 900 m: 600 m skipped.
+        let line = east_line();
+        let events = run_with_detour(&line, &Rules::DEVICE, 60..180);
+        assert!(
+            !events.iter().any(|e| matches!(e, Event::Finish { .. })),
+            "{events:?}"
+        );
+        assert!(abandoned(&events), "{events:?}");
+    }
+
+    #[test]
     fn without_keeping_the_same_run_is_abandoned() {
         let line = east_line();
-        let events = run_with_detour(&line, &Rules::DEFAULT);
+        let events = run_with_detour(&line, &Rules::DEFAULT, 60..180);
         assert!(abandoned(&events));
         assert!(!events.iter().any(|e| matches!(e, Event::Finish { .. })));
     }
@@ -1731,7 +3075,7 @@ mod tests {
             keep_s: 60.0,
             ..Rules::DEVICE
         };
-        let events = run_with_detour(&line, &cfg);
+        let events = run_with_detour(&line, &cfg, 60..180);
         assert!(abandoned(&events));
         assert!(!events.iter().any(|e| matches!(e, Event::Finish { .. })));
     }
@@ -1780,5 +3124,106 @@ mod tests {
         let undated = [Some(100), None, Some(300)];
         assert!(lines_known_before(&sections, &undated, 1).is_empty());
         assert_eq!(lines_known_before(&sections, &undated, 2), vec![(0, false)]);
+    }
+
+    /// A guide along a line east of `x0_m`, `length_m` long, at `north_m`, run forwards only.
+    fn east_guide(section: usize, x0_m: f64, north_m: f64, length_m: f64) -> Rc<Guide> {
+        let line: Vec<GpsPoint> = (0..=(length_m / 10.0) as i32)
+            .map(|i| gp(x0_m + f64::from(i) * 10.0, north_m))
+            .collect();
+        let clock: Vec<f64> = (0..line.len()).map(|i| i as f64 * 4.0).collect();
+        Rc::new(
+            thin_guide(section, &line, [1.0, 0.0, 1.0, 0.0], &[clock], [true, false]).unwrap(),
+        )
+    }
+
+    /// A run east along `north_m` at 2.5 m/s from `from_m` to `to_m`, one fix a second.
+    fn east_run(from_m: f64, to_m: f64, north_m: f64) -> Vec<(GpsPoint, f64)> {
+        (0..=((to_m - from_m) / 2.5) as i32)
+            .map(|i| (gp(from_m + f64::from(i) * 2.5, north_m), f64::from(i)))
+            .collect()
+    }
+
+    #[test]
+    fn the_watch_follower_times_a_line_run_end_to_end_from_gate_to_gate() {
+        let stored = [east_guide(0, 0.0, 0.0, 1000.0)];
+        assert!(stored[0].count() >= GUIDE_MIN_POINTS && stored[0].count() <= GUIDE_MAX_POINTS);
+        let replayed = replay_watch(&stored, Load::Rank, 40, None, &east_run(-100.0, 1100.0, 5.0));
+        assert_eq!(replayed.episodes.len(), 1);
+        let episode = replayed.episodes[0];
+        let Outcome::Finish(at) = episode.outcome else {
+            panic!("the line was not finished: {episode:?}");
+        };
+        assert!(episode.shown);
+        assert!((at - episode.start_at - 400.0).abs() < 1.0, "{episode:?}");
+    }
+
+    #[test]
+    fn a_run_that_turns_off_the_line_for_good_is_let_go_and_a_line_not_loaded_is_never_started() {
+        let stored = [east_guide(0, 0.0, 0.0, 1000.0), east_guide(1, 0.0, 400.0, 1000.0)];
+        // Half the first line, then north across the second and on for ten minutes.
+        let mut fixes = east_run(-100.0, 500.0, 0.0);
+        let turned = fixes.len();
+        for i in 1..=600 {
+            fixes.push((gp(500.0, f64::from(i) * 2.5), (turned - 1 + i as usize) as f64));
+        }
+        let replayed = replay_watch(&stored, Load::Rank, 1, None, &fixes);
+        assert_eq!(replayed.episodes.len(), 1);
+        assert_eq!(replayed.episodes[0].guide, 0);
+        assert_eq!(replayed.episodes[0].outcome, Outcome::Drop);
+        assert!(replayed.loaded[1].is_empty());
+    }
+
+    #[test]
+    fn nearest_loads_the_closest_starts_and_rank_within_reach_keeps_rank_before_distance() {
+        // In rank order: 30 km east, 8 km east, 1 km east.
+        let stored = [
+            east_guide(0, 30_000.0, 0.0, 500.0),
+            east_guide(1, 8_000.0, 0.0, 500.0),
+            east_guide(2, 1_000.0, 0.0, 500.0),
+        ];
+        let here = (0.0, 0.0);
+        assert_eq!(choose_loaded(&stored, Load::Rank, 1, here), [true, false, false]);
+        assert_eq!(choose_loaded(&stored, Load::Nearest, 1, here), [false, false, true]);
+        assert_eq!(
+            choose_loaded(&stored, Load::RankWithin(10_000.0), 1, here),
+            [false, true, false]
+        );
+        assert_eq!(
+            choose_loaded(&stored, Load::RankWithin(500.0), 2, here),
+            [false, true, true]
+        );
+    }
+
+    #[test]
+    fn a_run_that_moves_far_from_every_loaded_start_loads_again_and_follows_the_far_line() {
+        let stored = [east_guide(0, 100.0, 0.0, 500.0), east_guide(1, 8_000.0, 0.0, 500.0)];
+        let fixes = east_run(0.0, 9_000.0, 0.0);
+        let once = replay_watch(&stored, Load::Nearest, 1, None, &fixes);
+        assert_eq!(once.episodes.iter().map(|e| e.guide).collect::<Vec<_>>(), [0]);
+        let again = replay_watch(&stored, Load::Nearest, 1, Some(2_000.0), &fixes);
+        assert_eq!(again.episodes.iter().map(|e| e.guide).collect::<Vec<_>>(), [0, 1]);
+        assert_eq!(again.reloads, 1);
+        assert!(matches!(again.episodes[1].outcome, Outcome::Finish(_)));
+    }
+
+    #[test]
+    fn the_scaled_pick_is_the_engines_own_at_the_shipped_cap() {
+        // 60 sections ranked, every third in a second area, every seventh not composable.
+        let placed: Vec<Placed> = (0..60)
+            .map(|i| Placed { id: format!("{i:03}"), area: Some(usize::from(i % 3 == 0)), always: false })
+            .collect();
+        let made: Vec<bool> = (0..60).map(|i| i % 7 != 0).collect();
+        for areas in [vec![0, 1], vec![1, 0]] {
+            let ours: Vec<String> = pick_stored(&placed, &areas, WATCH_SECTION_CAP, &made)
+                .into_iter()
+                .map(|k| placed[k].id.clone())
+                .collect();
+            let mut theirs: Vec<String> = pick_by_area(&placed, &areas, WATCH_SECTION_CAP, |id| {
+                made[id.parse::<usize>().unwrap()].then(|| id.to_string())
+            });
+            theirs.sort();
+            assert_eq!(ours, theirs);
+        }
     }
 }

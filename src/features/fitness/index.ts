@@ -6,7 +6,7 @@ import type { FfiWeekPlanCommand } from 'veloqrs';
 export {
   ClimbingBestRows,
   ClimbingStatusNote,
-  SportToggleSelector,
+  FitnessSportRow,
   BestEffortsHeaderButton,
 } from './components';
 

@@ -1364,7 +1364,7 @@ fn a_pack_restore_is_held_by_the_suspension_inside_each_rides_write() {
 
     entered_background();
     let (quiet_tx, quiet_rx) = mpsc::channel();
-    let suspender = std::thread::spawn(move || {
+    let suspender = crate::threads::spawn_named("veloq-test-susp", move || {
         quiet_tx
             .send(prepare_for_suspension(Duration::from_secs(10)))
             .unwrap();

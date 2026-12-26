@@ -21,6 +21,7 @@ jest.mock('@/features/stats/hooks/useBestEfforts', () =>
             sports: [
               {
                 sport: 'Swim',
+                held: true,
                 fetched: true,
                 // Kind 1 is `BestEffortKind.Distance`.
                 efforts: [
@@ -74,6 +75,7 @@ jest.mock('@/features/stats/hooks/useBestEfforts', () =>
               sports: [
                 {
                   sport: 'Ride',
+                  held: true,
                   fetched: true,
                   efforts: [
                     {
@@ -87,6 +89,7 @@ jest.mock('@/features/stats/hooks/useBestEfforts', () =>
                 },
                 {
                   sport: 'Run',
+                  held: true,
                   fetched: true,
                   efforts: [
                     {
@@ -101,7 +104,7 @@ jest.mock('@/features/stats/hooks/useBestEfforts', () =>
                     },
                   ],
                 },
-                { sport: 'Swim', fetched: true, efforts: [] },
+                { sport: 'Swim', held: true, fetched: true, efforts: [] },
               ],
               climbing: [],
             },
@@ -125,6 +128,7 @@ jest.mock('@/features/stats/hooks/useBestEfforts', () =>
               sports: [
                 {
                   sport: 'Ride',
+                  held: true,
                   fetched: true,
                   efforts: [
                     {
@@ -143,6 +147,7 @@ jest.mock('@/features/stats/hooks/useBestEfforts', () =>
                 },
                 {
                   sport: 'Run',
+                  held: true,
                   fetched: true,
                   efforts: [
                     {
@@ -158,7 +163,7 @@ jest.mock('@/features/stats/hooks/useBestEfforts', () =>
                     },
                   ],
                 },
-                { sport: 'Swim', fetched: true, efforts: [] },
+                { sport: 'Swim', held: true, fetched: true, efforts: [] },
               ],
               climbing: [],
             },
@@ -209,7 +214,7 @@ jest.mock('@/shared/storage', () =>
 
 let mockParams: { period?: string } = {};
 
-const mockUseBestEfforts = jest.fn((_days: number, _shown: unknown) => ({
+const mockUseBestEfforts = jest.fn((_days: number, _shown: unknown): Record<string, unknown> => ({
   data: { sports: [], climbing: [] },
   isLoading: false,
   error: null,
@@ -238,10 +243,11 @@ function mockRead() {
   return {
     data: {
       sports: [
-        { sport: 'Ride', fetched: false, efforts: [{ label: '5m', checkpoint: 300 }] },
-        { sport: 'Run', fetched: true, efforts: [{ label: '5K', checkpoint: 5000 }] },
+        { sport: 'Ride', held: true, fetched: false, efforts: [{ label: '5m', checkpoint: 300 }] },
+        { sport: 'Run', held: true, fetched: true, efforts: [{ label: '5K', checkpoint: 5000 }] },
         {
           sport: 'Swim',
+          held: true,
           fetched: true,
           efforts: [{ label: '400m', checkpoint: 400, value: 1.2, time: 333 }],
         },
@@ -279,11 +285,12 @@ function mockReadBestEffortsReadFailure() {
       sports: [
         {
           sport: 'Ride',
+          held: true,
           fetched: true,
           efforts: [{ label: '5m', checkpoint: 300, value: 310, activityId: 'ride-a' }],
         },
-        { sport: 'Run', fetched: true, efforts: [] },
-        { sport: 'Swim', fetched: true, efforts: [] },
+        { sport: 'Run', held: true, fetched: true, efforts: [] },
+        { sport: 'Swim', held: true, fetched: true, efforts: [] },
       ],
       climbing: [],
     },
@@ -354,6 +361,49 @@ describe('best-efforts', () => {
     });
   });
 
+  describe('a new best on a row', () => {
+    beforeAll(() => {
+      useVariant('react-i18next', 0);
+      useVariant('expo-router', 0);
+    });
+
+    /**
+     * Scenario: a new best changed only its date colour and was not spoken as new.
+     *
+     * Expected behaviour: a new row carries the shine and says it is a new best in its label,
+     * and a row that is not new carries neither.
+     */
+    it('carries the shine and the spoken label, and an unchanged row neither', async () => {
+      const activity = { id: 'reef-run', name: 'Reef loop', date: '2 hours ago' };
+      await render(
+        <>
+          <ValueRow
+            testID="fresh"
+            label="5K"
+            value="19:40"
+            valueColor="#000"
+            isLast={false}
+            isNew
+            activity={activity}
+          />
+          <ValueRow
+            testID="old"
+            label="10K"
+            value="41:10"
+            valueColor="#000"
+            isLast
+            activity={{ ...activity, date: '9 Jan' }}
+          />
+        </>
+      );
+
+      expect(screen.getByTestId('fresh-shine')).toBeTruthy();
+      expect(screen.getByTestId('fresh').props.accessibilityLabel).toContain('common.newBest');
+      expect(screen.queryByTestId('old-shine')).toBeNull();
+      expect(screen.getByTestId('old').props.accessibilityLabel).not.toContain('common.newBest');
+    });
+  });
+
   describe('bestEffortsEntryPeriod', () => {
     beforeAll(() => {
       useVariant('@/features/stats/hooks/useBestEfforts', 1);
@@ -395,6 +445,52 @@ describe('best-efforts', () => {
           mockUseBestEfforts.mock.invocationCallOrder[0] as number
         );
         expect(mockUseBestEfforts).toHaveBeenLastCalledWith(365, expect.anything());
+      });
+    });
+
+    /**
+     * Scenario: a runner who has never cycled or swum opened the page and read a
+     * Power card and a Swimming card, each saying there was nothing to show.
+     *
+     * Expected behaviour: only the held sports draw a card, in the usual order, and a
+     * library holding nothing draws the one line.
+     */
+    describe('the cards a library holds', () => {
+      const sportRead = (held: Record<string, boolean>) => ({
+        data: {
+          sports: ['Ride', 'Run', 'Swim'].map((sport) => ({
+            sport,
+            held: held[sport] === true,
+            fetched: true,
+            efforts: [],
+          })),
+          climbing: [],
+        },
+        isLoading: false,
+        error: null,
+        curves: {},
+      });
+
+      afterEach(() => {
+        mockUseBestEfforts.mockImplementation(() => sportRead({}));
+      });
+
+      it('draws Running alone for a library of runs', async () => {
+        mockUseBestEfforts.mockImplementation(() => sportRead({ Run: true }));
+        await renderPage();
+
+        expect(screen.getByTestId('best-efforts-section-Running')).toBeTruthy();
+        expect(screen.queryByTestId('best-efforts-section-Cycling')).toBeNull();
+        expect(screen.queryByTestId('best-efforts-section-Swimming')).toBeNull();
+        expect(screen.queryByTestId('best-efforts-nothing-held')).toBeNull();
+      });
+
+      it('draws one line for a library holding none of the three', async () => {
+        mockUseBestEfforts.mockImplementation(() => sportRead({}));
+        await renderPage();
+
+        expect(screen.getByTestId('best-efforts-nothing-held')).toBeTruthy();
+        expect(screen.queryByTestId('best-efforts-section-Running')).toBeNull();
       });
     });
 
@@ -441,6 +537,72 @@ describe('best-efforts', () => {
         await renderPage();
 
         expect(shining()).toEqual([]);
+      });
+    });
+
+    /**
+     * Scenario: nothing on the page said which card a new best sat in.
+     *
+     * Expected behaviour: one line under the chips is always present. It names the sections
+     * with a new best, and says nothing is new when none is.
+     */
+    describe('the line that says what is new', () => {
+      const readWithRide = (isNew: boolean) => ({
+        data: {
+          sports: [
+            {
+              sport: 'Ride',
+              held: true,
+              fetched: true,
+              efforts: [
+                {
+                  kind: 0,
+                  checkpoint: 300,
+                  value: 310,
+                  isNew,
+                  activityId: 'ride-a',
+                  activity: { activityId: 'ride-a', name: 'Lantern Loop', date: 1_772_524_800 },
+                },
+              ],
+            },
+          ],
+          climbing: [],
+        },
+        isLoading: false,
+        error: null,
+        curves: { Ride: { fetched: true, status: 'idle', retry: jest.fn() } },
+      });
+
+      afterEach(() => {
+        mockUseBestEfforts.mockImplementation(() => readWith([]));
+      });
+      const readWith = (newPeriods: number[]) => ({
+        data: { sports: [], climbing: [], newPeriods },
+        isLoading: false,
+        error: null,
+        curves: {},
+      });
+
+      it('names the section holding a new best, and marks its row', async () => {
+        mockUseBestEfforts.mockImplementation(() => readWithRide(true) as never);
+        mockParams = {};
+        await renderPage();
+
+        expect(screen.getByTestId('best-efforts-new-line')).toHaveTextContent(
+          'bestEffortsScreen.newSince'
+        );
+        expect(screen.getByTestId('best-efforts-row-Cycling-300-shine')).toBeTruthy();
+      });
+
+      it('says nothing is new when no best is', async () => {
+        mockUseBestEfforts.mockImplementation(() => readWithRide(false) as never);
+        mockParams = {};
+        await renderPage();
+
+        expect(screen.getByTestId('best-efforts-new-line')).toHaveTextContent(
+          'bestEffortsScreen.nothingNew'
+        );
+        expect(screen.queryByTestId('best-efforts-row-Cycling-300-shine')).toBeNull();
       });
     });
 

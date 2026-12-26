@@ -5,10 +5,17 @@
 #   field.sh release [device]   compile one release build (default fenix7pro), which a test build cannot stand in for
 #   field.sh test [device...]   run the unit tests in the simulator (default fenix7pro)
 #   field.sh shots DIR [device...]  screenshot each state into DIR (default fr255s fenix7pro fenix847mm)
-#   field.sh memory [device...] peak memory of a 30-set lift (default the 128 KB products)
+#                               FIELD_LANG=deu shows one language (a resources-* suffix)
+#   field.sh memory [device...] peak memory of a 30-set lift beside 40 sections, and what the sections
+#                               add against the background limit (default the 128 KB products)
+#   field.sh run [device]       play a recorded run to the field in real time (about 5 minutes) with three
+#                               sections loaded, and compare its start, finish and time logs with the
+#                               run's own (default fenix7pro)
 #
 # The SDK comes from ~/.Garmin/ConnectIQ/current-sdk.cfg and the signing key from
-# GARMIN_DEVELOPER_KEY, else ~/.Garmin/developer_key.der. Simulator runs need xvfb.
+# GARMIN_DEVELOPER_KEY, else ~/.Garmin/developer_key.der. Simulator runs need xvfb, and run needs
+# xdotool and the GeoLife Data directory, from LAB_GEOLIFE_DIR or the tracematch corpus beside the repository.
+# FIELD_RUN_PLT names another .plt file of that corpus for run.
 
 set -u
 
@@ -16,6 +23,8 @@ HERE="$(cd "$(dirname "$0")" && pwd)"
 APP="$HERE"
 REAL_HOME="${FIELD_REAL_HOME:-$HOME}"
 SDK="$(cat "$REAL_HOME/.Garmin/ConnectIQ/current-sdk.cfg" 2> /dev/null)"
+# The public corpus the played run is read from: the same GeoLife Data directory the tracematch tests use.
+GEOLIFE="${LAB_GEOLIFE_DIR:-$HERE/../../../tracematch/geolife/Geolife Trajectories 1.3/Data}"
 KEY="${GARMIN_DEVELOPER_KEY:-$REAL_HOME/.Garmin/developer_key.der}"
 export PATH="${SDK%/}/bin:$PATH"
 cmd="${1:-}"
@@ -57,12 +66,14 @@ products() {
     sed -n 's/.*<iq:product id="\([^"]*\)".*/\1/p' "$APP/manifest.xml"
 }
 
-memory_limit() {
+memory_limit_of() {
     python3 -c 'import json, sys
 c = json.load(open(sys.argv[1]))
-print(next(a["memoryLimit"] for a in c["appTypes"] if a["type"] == "datafield"))' \
-        "$REAL_HOME/.Garmin/ConnectIQ/Devices/$1/compiler.json"
+print(next(a["memoryLimit"] for a in c["appTypes"] if a["type"] == sys.argv[2]))' \
+        "$REAL_HOME/.Garmin/ConnectIQ/Devices/$1/compiler.json" "$2"
 }
+
+memory_limit() { memory_limit_of "$1" datafield; }
 
 compile() {
     (cd "$APP" && monkeyc -f "$1" -d "$2" -o "$3" -y "$KEY" -w "${@:4}")
@@ -105,14 +116,16 @@ if [ "$cmd" = release ]; then
 fi
 
 case "$cmd" in
-    test | shots | memory) ;;
+    test | shots | memory | run) ;;
     *)
-        sed -n '2,11p' "$0"
+        sed -n '2,13p' "$0"
         exit 2
         ;;
 esac
 
-for tool in simulator monkeydo Xvfb; do
+tools="simulator monkeydo Xvfb"
+[ "$cmd" = run ] && tools="$tools xdotool"
+for tool in $tools; do
     if ! command -v "$tool" > /dev/null; then
         echo "Error: $tool not found."
         exit 1
@@ -187,13 +200,15 @@ done
 
 start_simulator() {
     HOME="$SCRATCH/home" TMPDIR="$SCRATCH/tmp" \
-        setsid xvfb-run -a -s "-screen 0 1280x1024x24" simulator > "$SCRATCH/sim.log" 2>&1 &
+        setsid xvfb-run -a -s "-screen 0 1280x1024x24" bash -c 'echo "$XAUTHORITY" > "$1"; exec simulator' _ "$SCRATCH/xauthority" > "$SCRATCH/sim.log" 2>&1 &
     SIM_PID=$!
     for _ in $(seq 1 60); do
         if grep -q 'SetLayout' "$SCRATCH/sim.log" &&
             awk '$2 ~ /:04D2$/ && $4 == "0A" { f = 1 } END { exit !f }' /proc/net/tcp /proc/net/tcp6; then
             display="$(ls /tmp/.X11-unix 2> /dev/null | sed -n 's/^X//p' | head -1)"
             export DISPLAY=":$display"
+            # The screen only takes clients that hold its cookie, which xvfb-run gives the simulator alone.
+            export XAUTHORITY="$(cat "$SCRATCH/xauthority")"
             return 0
         fi
         sleep 1
@@ -209,6 +224,10 @@ preview_build() {
     mkdir -p "$SCRATCH/state"
     printf 'const PREVIEW_STATE = %s;\n' "$state" > "$SCRATCH/state/State.mc"
     printf 'base.sourcePath = %s;%s;%s;%s\n' "$HERE/source" "$HERE/shared" "$HERE/preview" "$SCRATCH/state" > "$SCRATCH/preview.jungle"
+    # The simulator's language is a menu index, so FIELD_LANG overlays one language's strings instead.
+    if [ -n "${FIELD_LANG:-}" ]; then
+        printf 'base.resourcePath = $(base.resourcePath);%s\n' "$HERE/resources-$FIELD_LANG" >> "$SCRATCH/preview.jungle"
+    fi
     compile "monkey.jungle;$SCRATCH/preview.jungle" "$device" "$out" > "$SCRATCH/build.log" 2>&1 || {
         cat "$SCRATCH/build.log"
         exit 1
@@ -226,6 +245,115 @@ stop_simulator() {
 }
 
 start_simulator
+
+if [ "$cmd" = run ]; then
+    [ $# -gt 0 ] || set -- fenix7pro
+    device="$1"
+    plt="${FIELD_RUN_PLT:-$GEOLIFE/012/Trajectory/20081206074405.plt}"
+    if [ ! -f "$plt" ]; then
+        echo "Error: no recorded run at $plt. Set LAB_GEOLIFE_DIR to the GeoLife Data directory."
+        exit 1
+    fi
+    python3 -I "$HERE/replay/make.py" gen "$plt" "$SCRATCH/run" || exit 1
+    printf 'base.sourcePath = %s;%s;%s;%s\n' "$HERE/source" "$HERE/shared" "$HERE/replay" "$SCRATCH/run" > "$SCRATCH/replay.jungle"
+    compile "monkey.jungle;$SCRATCH/replay.jungle" "$device" "$SCRATCH/replay.prg" > "$SCRATCH/build.log" 2>&1 || {
+        cat "$SCRATCH/build.log"
+        exit 1
+    }
+    seconds="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["seconds"])' "$SCRATCH/run/expected.json")"
+    pause_at="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["pause_at"])' "$SCRATCH/run/expected.json")"
+    pause_s="$(python3 -I -c 'import json, sys; print(json.load(open(sys.argv[1]))["pause"])' "$SCRATCH/run/expected.json")"
+    log="$SCRATCH/replay.txt"
+    monkeydo "$SCRATCH/replay.prg" "$device" > "$log" 2>&1 &
+    for _ in $(seq 1 30); do
+        grep -q '^replay sections=' "$log" && break
+        sleep 1
+    done
+    if ! grep -q '^replay sections=3 role=1' "$log"; then
+        echo "Error: the field did not start holding three sections in the sections role"
+        cat "$log"
+        exit 1
+    fi
+
+    # The simulator draws a modal error for each message the field sends with no phone, and the
+    # menus answer nothing until it is closed.
+    sleep 2
+    for _ in 1 2 3; do
+        xdotool search --name '^Error$' > /dev/null 2>&1 || break
+        xdotool key Return
+        sleep 1
+    done
+    for _ in $(seq 1 20); do
+        xdotool search --name 'CIQ Simulator' > /dev/null 2>&1 && break
+        sleep 1
+    done
+    click() {
+        xdotool mousemove "$1" "$2" click 1 || {
+            echo "Error: the simulator window is out of reach"
+            exit 1
+        }
+        sleep "${3:-1}"
+    }
+    # The Activity Data window, 640 by 359, opens centred on the device's window and no further left
+    # than the screen, and the X server lists no window for it, so each button is placed from the
+    # corner that gives.
+    click 160 14 0.5
+    click 190 41 2
+    eval "$(xdotool getwindowgeometry --shell "$(xdotool search --name 'CIQ Simulator' | head -1)")"
+    corner_x=$(((WIDTH - 640) / 2))
+    [ "$corner_x" -ge 0 ] || corner_x=0
+    corner_y=$(((HEIGHT - 359) / 2))
+    button() { click $((corner_x + $1)) $((corner_y + $2)) "${3:-1}"; }
+    button 532 29
+    button 520 -30
+    button 459 81 2
+    xdotool key ctrl+l
+    sleep 0.5
+    xdotool type --delay 20 "$SCRATCH/run/run.gpx"
+    sleep 0.5
+    xdotool key Return
+    sleep 3
+    button 89 189
+    started="$(date +%s)"
+    button 31 299 0
+    echo "Playing a run of $seconds s in real time on $device..."
+    for _ in $(seq 1 60); do
+        grep -q '^replay first fix' "$log" && break
+        sleep 1
+    done
+    if ! grep -q '^replay first fix' "$log"; then
+        mkdir -p "$HERE/bin"
+        import -window root "$HERE/bin/run-failed.png" 2> /dev/null
+        echo "Error: no position reached the field a minute after play. The screen is in bin/run-failed.png."
+        tail -5 "$log"
+        exit 1
+    fi
+
+    # The athlete stands still for the pause and stops the timer for it, then starts it again.
+    wait_until() {
+        local at=$(($1 - ($(date +%s) - started)))
+        [ "$at" -gt 0 ] && sleep "$at"
+    }
+    wait_until $((pause_at + 1))
+    button 242 189 0
+    wait_until $((pause_at + pause_s - 1))
+    button 242 189 0
+
+    wait_until $((seconds + 2))
+    # The activity ends as an athlete ends it, which finishes a section still in reach of its end.
+    button 89 189 0.5
+    button 397 189 2
+    sleep 3
+    grep -E '^(follow|replay first)' "$log"
+    if ! grep -q '^replay first fix' "$log"; then
+        echo "Error: no position ever reached the field"
+        tail -5 "$log"
+        exit 1
+    fi
+    python3 -I "$HERE/replay/make.py" check "$SCRATCH/run" "$log" || exit 1
+    echo "Run played"
+    exit 0
+fi
 
 if [ "$cmd" = test ]; then
     [ $# -gt 0 ] || set -- fenix7pro
@@ -278,9 +406,26 @@ if [ "$cmd" = memory ]; then
             exit 1
         fi
         stop_simulator
+        # A field that runs out of memory ends with an error, however low its last reading was.
+        if grep -Eq 'Error|Exception' "$SCRATCH/memory.txt"; then
+            echo "Error: the field failed during the memory reading on $device"
+            grep -E 'Error|Details' "$SCRATCH/memory.txt"
+            exit 1
+        fi
         limit="$(memory_limit "$device")"
-        echo "$device peak $peak of $limit bytes"
-        [ "$peak" -lt "$limit" ] || exit 1
+        background="$(memory_limit_of "$device" background)"
+        last="$(grep '^memory peak=' "$SCRATCH/memory.txt" | tail -1)"
+        total="$(sed -n 's/.* total=\([0-9]*\).*/\1/p' <<< "$last")"
+        sections="$(sed -n 's/.* sections=\([0-9]*\).*/\1/p' <<< "$last")"
+        followed="$(sed -n 's/.* followed=\([0-9]*\).*/\1/p' <<< "$last")"
+        added="$(sed -n 's/.* added=\([0-9]*\).*/\1/p' <<< "$last")"
+        echo "$device peak $peak of $limit bytes ($total usable), $sections sections held and $followed followed, which add $added bytes, beside the $background of a background process"
+        if [ "${sections:-0}" -ne 40 ]; then
+            echo "Error: the memory reading holds ${sections:-0} sections, not 40."
+            exit 1
+        fi
+        if grep -qi 'out of memory' "$SCRATCH/memory.txt"; then exit 1; fi
+        [ "$peak" -lt "$total" ] && [ "$peak" -lt "$limit" ] || exit 1
     done
     exit 0
 fi
@@ -289,7 +434,7 @@ out="${1:?shots needs a directory}"
 shift
 [ $# -gt 0 ] || set -- fr255s fenix7pro fenix847mm
 mkdir -p "$out"
-names=(waiting working resting resting-open done shared-working shared-resting sending silent long-name away empty press-start paused paused-resting shared-three-working shared-three-resting)
+names=(waiting working resting resting-open done shared-working shared-resting sending silent long-name away empty press-start paused paused-resting shared-three-working shared-three-resting run-on run-first run-off run-finish run-paused run-ready run-last run-gps run-none run-shared run-shared-three not-heard)
 for device in "$@"; do
     for state in "${!names[@]}"; do
         if [ -n "${FIELD_ONLY:-}" ] && [[ " $FIELD_ONLY " != *" ${names[$state]} "* ]]; then continue; fi

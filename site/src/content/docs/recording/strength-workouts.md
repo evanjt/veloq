@@ -24,10 +24,16 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/strength/loading.rs
   - says: On Android a Garmin watch running Veloq's data field follows the live workout, its presses move the workout on the phone, and the last one can be undone.
     proof: src/features/recording/lib/strengthWatch.ts
-  - says: A workout is finished with a name, a rating and an option to save it as a workout, and one line per exercise can be written into the activity's description.
+  - says: A stopped workout left on its review is saved when the watch starts the next one, and one with no set ticked is put aside instead.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/strength/live.rs#start_live_strength_session_with
+  - says: A stopped workout saves itself a while after its stop, or once the watch's copy is stored, and one left running is stopped at the last thing done and saved later, never while its review is on screen.
+    proof: modules/veloqrs/rust/veloqrs/src/strength/recording.rs#settle_due_lift
+  - says: A workout is finished with a name, and one line per exercise can be written into the activity's description.
     proof: modules/veloqrs/rust/veloqrs/src/strength/summary.rs
-  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with, and offers to unpair a pair.
+  - says: On a lift this phone recorded, the page lists the recordings of that day from elsewhere to pair with.
     proof: src/features/activity/components/LiftPairingControl.tsx#LiftPairingControl
+  - says: A paired lift's Where it is list says its sources are linked as one activity and unpairs it, or says why it cannot be unpaired.
+    proof: src/features/activity/components/ActivityPlaces.tsx#ActivityPlacesList
   - says: Pairing puts the phone's session, sets and sources onto the watch's recording, keeps the phone's file beside the watch's, and the phone's own row goes.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/lift_pairing.rs#pair_lift
   - says: The watch's sets are set aside when the phone's sets replace them, so parting gives them back.
@@ -77,13 +83,15 @@ When you end a set, its sheet shows the count you did and counts down in its con
 
 {{gallery strength-focus rest}}
 
-On Android, a Garmin watch running Veloq's data field follows the workout with you. It gets the plan when the workout starts and after every change you make on the phone, and a lap press on the watch ticks the set here too. A small watch mark in the header says whether the watch is connected, still waiting for the plan, or no longer answering. **{{label strength.watch.undo}}** takes back the last press from the watch and moves the watch back with it. With no watch, nothing changes.
+On Android, a Garmin watch running Veloq's data field follows the workout with you. It gets the plan when the workout starts and after every change you make on the phone, and a lap press on the watch ticks the set here too. A small watch mark in the header says whether the watch is connected, still waiting for the plan, or no longer answering. **{{label strength.watch.undo}}** takes back the last press from the watch and moves the watch back with it. With no watch, nothing changes. A set the watch sends late still counts: it lands in the workout even after you stopped or finished it on the phone, and a workout you discard here is kept out of sight for {{fact recording.watchKeepDays}} days in case the watch has more to say.
+
+Started the next workout on the watch while the last one sat on its review? No harm done. Veloq saves the stopped workout under its usual name, with every set you ticked, and the new one carries on. A stopped workout with no set ticked is put aside rather than saved.
 
 To keep hearing the watch with the phone locked, Android needs Veloq to have nearby devices. Say no and the watch still follows while Veloq is on screen.
 
 Rest is off until you turn it on. Choose a default under **{{label recording.settings}}**, or set it for one exercise. When a rest ends you get a notification with the next set, on Android and iPhone, so you can leave the screen. On Android a notification can arrive late, because Veloq does not ask for exact alarms.
 
-If you forget to finish, Veloq asks after {{fact recording.forgottenHours}} hours with nothing ticked whether to finish the workout from the time you last did something. Every change is kept as you make it, so closing the app loses nothing.
+Forgot to save? Veloq has you covered. A workout you stopped saves itself {{fact recording.forgottenHours}} hours later, or as soon as your watch's own copy of it arrives. One left running with nothing ticked for {{fact recording.forgottenHours}} hours is stopped at the last thing you did, and saves itself {{fact recording.assumedSaveHours}} hours after that. Nothing saves itself while its review is on screen, a name you typed there is the one it gets, and with the app closed it all happens the next time you open it. Every change is kept as you make it, so closing the app loses nothing.
 
 ## Bars and plates
 
@@ -99,7 +107,7 @@ A lift can be recorded on this phone and on a watch at the same time. The phone'
 
 When the two run at once for at least half of the shorter one, Veloq makes them one workout, as [which figure wins](../../sources/advanced/which-figure-wins/) describes. When it does not, pair them yourself. Open the lift on this phone, choose **{{label strength.pairWithWatch}}**, and pick the recording of that day. The phone's sets then replace the watch's sets on the one workout, and the phone's file is kept beside the watch's.
 
-**{{label strength.unpair}}** on the same page gives both back as they were: the phone's lift is stored again from its own file, and the watch's sets come back.
+**{{label strength.unpair}}**, in the lift's **{{label activity.places.title}}** list, gives both back as they were: the phone's lift is stored again from its own file, and the watch's sets come back.
 
 A pair made by hand stays paired through later syncs, and a parting stays parted. Veloq does not pair a parted recording again by itself.
 
@@ -107,7 +115,7 @@ The phone's lift is sent to intervals.icu as any recording is. If intervals.icu 
 
 ## Finishing
 
-Finish shows the duration, the sets, the total volume and the average heart rate if there is one. Give the session a name and a rating, and choose **{{label strength.recorder.saveAsWorkout}}** if you want to start from it again.
+Finish shows the duration, the sets, the total volume and the average heart rate if there is one. Give the session a name.
 
 Warm-up sets stay out of the saved file and the summary. If you leave **Strength summary** on in the recording settings, one line per exercise is written into the activity's description on intervals.icu, then your own notes.
 

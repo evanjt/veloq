@@ -4,6 +4,7 @@ import { Tiles } from '../../../web/connect/pages/FitnessPane';
 import { createWithKit as create } from '../__shared__/connectKit';
 import { Curve } from '../../../web/connect/charts/Curve';
 import { Histogram } from '../../../web/connect/charts/Histogram';
+import { FillWeek } from '../../../web/connect/pages/CalendarLines';
 import { FitnessPage } from '../../../web/connect/pages/Dashboard';
 import { parse } from '../../../web/connect/router';
 import { ReadError } from '../../../web/connect/query';
@@ -142,6 +143,53 @@ describe('connectFitnessTimeline', () => {
       });
       expect(picked).toEqual([0]);
     });
+  });
+});
+
+describe('the week fill', () => {
+  beforeAll(() => {
+    useVariant('react-i18next', 0);
+  });
+
+  const week = '2026-06-08';
+  const older = '2026-05-18';
+  const preview = (fromWeek: string) => ({
+    fromWeek,
+    fromEnd: day(fromWeek, 6),
+    fromActivities: false,
+    lines: [],
+    weeks: [
+      { week: '2026-06-01', planned: 2, done: 0 },
+      { week: older, planned: 1, done: 3 },
+    ],
+  });
+
+  const settle = async (root: ReactTestRenderer) => {
+    for (let at = 0; at < 6; at += 1) {
+      await act(async () => {
+        await Promise.resolve();
+      });
+    }
+    return root;
+  };
+
+  it('previews the week chosen from the list, not only last week', async () => {
+    const phone = fakePhone((method, params) =>
+      method === 'calendar.weekFillPreview'
+        ? preview((params as { fromWeek: string }).fromWeek)
+        : {}
+    );
+    const root = await mount(phone.wrap(<FillWeek week={week} />));
+    await act(async () => {
+      hosts(root, 'button')[0]!.props.onClick();
+    });
+    await settle(root);
+    await act(async () => {
+      hosts(root, 'select')[0]!.props.onChange({ currentTarget: { value: older } });
+    });
+    await settle(root);
+    const asked = phone.callsOf('calendar.weekFillPreview').map((c) => c.params);
+    expect(asked.at(-1)).toEqual(expect.objectContaining({ week, fromWeek: older }));
   });
 });
 

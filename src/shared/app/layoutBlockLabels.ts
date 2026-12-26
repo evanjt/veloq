@@ -17,6 +17,7 @@ export const LAYOUT_BLOCK_LABEL_KEYS = {
     directions: 'routeDetail.directionAverages',
     performance: 'sections.performanceOverTime',
     calendar: 'sections.calendarLink',
+    history: 'sectionHistory.title',
     export: 'export.title',
   },
   fitness: {

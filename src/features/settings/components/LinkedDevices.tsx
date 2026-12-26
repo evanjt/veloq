@@ -8,15 +8,18 @@ import { remote, type FfiLinkedDevice, type FfiLinkedDevicesScreen } from 'veloq
 import { useTheme } from '@/shared/app';
 import { useRemoteLinkStatus } from '@/shared/app/remoteLinkStatus';
 import { navigateTo } from '@/shared/app/navigation';
+import { watchModuleBuilt } from '@/shared/native/garminWatch';
 import { engineErrorMessage } from '@/shared/native/engineError';
 import {
   Button,
   CollapsibleSection,
   EmptyState,
   Icon,
+  NavRow,
   PermissionNotice,
   Row,
   RowGroup,
+  SectionTitle,
   Spinner,
   SwitchRow,
   TextField,
@@ -41,6 +44,7 @@ import { linkedDeviceState } from '../lib/deviceLink/linkedDeviceState';
 import { scopeSummary } from '../lib/deviceLink/linkedDeviceScope';
 import { formatDateTime } from '@/shared/format/format';
 import { askForWakeNotifications } from '../lib/deviceLink/linkWake';
+import { deviceSecretSettled } from '@/shared/storage/routeDbLocation';
 import { remoteLink } from '../lib/deviceLink/remoteLinkSession';
 import { keepLinkNotices, scheduleLinkNotice } from '../lib/notifications/notificationService';
 import { LiveConnections } from './LiveConnections';
@@ -167,6 +171,16 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
     setScreen(next);
     remoteLink.refresh();
     return next;
+  }, []);
+  // The launch no longer waits for the device secret, so a read made before it lands is made again.
+  useEffect(() => {
+    let live = true;
+    void deviceSecretSettled().then(() => {
+      if (live) setScreen(readScreen());
+    });
+    return () => {
+      live = false;
+    };
   }, []);
   const { outcome, request } = useNotificationPermission();
   const linked = useCallback(
@@ -295,6 +309,9 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
 
   return (
     <View style={styles.page}>
+      <SectionTitle level="group" style={styles.groupTitle} testID="linked-devices-group-web">
+        {t('remoteLink.groupWeb')}
+      </SectionTitle>
       <Text style={[styles.intro, { color: palette.textSecondary }]}>{t('remoteLink.intro')}</Text>
       {direct && addresses.length > 0 ? (
         <View style={styles.actions} testID="remote-link-direct-address">
@@ -584,6 +601,28 @@ export function LinkedDevices({ inviteCode }: { inviteCode?: string | undefined 
         </View>
       </CollapsibleSection>
 
+      {watchModuleBuilt() ? (
+        <>
+          <SectionTitle
+            level="group"
+            style={styles.groupTitle}
+            testID="linked-devices-group-watches"
+          >
+            {t('remoteLink.groupWatches')}
+          </SectionTitle>
+          <SettingsCard>
+            <RowGroup>
+              <NavRow
+                icon="watch-variant"
+                title={t('garminWatch.title')}
+                onPress={() => navigateTo('/garmin-watch')}
+                testID="linked-devices-garmin-watch"
+              />
+            </RowGroup>
+          </SettingsCard>
+        </>
+      ) : null}
+
       <FullWindowModal
         visible={pairing.phase === 'scanning'}
         animationType="slide"
@@ -606,6 +645,11 @@ const styles = StyleSheet.create({
   page: {
     paddingTop: spacing.md,
     gap: spacing.md,
+  },
+  // The page's own gap spaces a group's label from what it heads.
+  groupTitle: {
+    marginTop: 0,
+    marginBottom: 0,
   },
   intro: {
     ...typography.bodySmall,

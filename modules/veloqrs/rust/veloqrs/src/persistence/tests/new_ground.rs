@@ -477,7 +477,11 @@ fn a_fuller_refill_owes_the_values_its_longer_track_changes() {
             .refill_row(
                 "first",
                 &row_of_tiles(0, 8),
-                &saved_body("first"),
+                // The refill writes the body's date, so it must keep the ride's start.
+                &crate::FfiActivityBody {
+                    date: 1_000.0,
+                    ..saved_body("first")
+                },
                 &no_series()
             )
             .unwrap()

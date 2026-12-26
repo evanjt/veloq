@@ -220,9 +220,9 @@ describe('the Volume page over a range part of which is not on the phone', () =>
       })),
     };
     const { root } = await mount();
-    expect(
-      root.root.findAll((node) => node.props.id === 'volume-not-fetched-part')
-    ).toHaveLength(0);
+    expect(root.root.findAll((node) => node.props.id === 'volume-not-fetched-part')).toHaveLength(
+      0
+    );
     expect(
       root.root.findAll((node) => node.props.title === 'connectPage.volume.notFetched').length
     ).toBeGreaterThan(0);
@@ -230,8 +230,8 @@ describe('the Volume page over a range part of which is not on the phone', () =>
 
   it('notes nothing for a range the phone has in full', async () => {
     const { root } = await mount();
-    expect(
-      root.root.findAll((node) => node.props.id === 'volume-not-fetched-part')
-    ).toHaveLength(0);
+    expect(root.root.findAll((node) => node.props.id === 'volume-not-fetched-part')).toHaveLength(
+      0
+    );
   });
 });

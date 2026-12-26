@@ -1,4 +1,4 @@
-import { computeInsightsFromData } from '@/features/insights/lib/computeInsightsData';
+import { computeInsightsFromData as wordBundle } from '@/features/insights/lib/computeInsightsData';
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import * as sectionDisplayNames from '@/features/routes/lib/sectionDisplayNames';
 import {
@@ -26,6 +26,7 @@ import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariant
 import { sectionTrendCandidate } from '@/__tests__/__shared__/sectionTrendCandidate';
 import { routeCandidate } from '@/__tests__/__shared__/routeCandidate';
 import { sectionChangedCandidate } from '@/__tests__/__shared__/sectionChangedCandidate';
+import { withDecidedCandidates } from '@/__tests__/__shared__/decidedCandidates';
 
 jest.mock('@/shared/native/engine', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/shared/native/engine', [
@@ -172,6 +173,14 @@ function makeRankedSections(sportType: string) {
   ];
 }
 
+/** The pipeline over a bundle carrying a candidate for each of its rows, as the engine sends them. */
+function computeInsightsFromData(
+  bundle: InsightsData | null,
+  ...rest: Parameters<typeof wordBundle> extends [unknown, ...infer R] ? R : never
+) {
+  return wordBundle(bundle ? withDecidedCandidates(bundle) : null, ...rest);
+}
+
 function buildFfiData(): InsightsData {
   return {
     blocks: [],
@@ -242,8 +251,6 @@ function buildFfiData(): InsightsData {
         sections: makeRankedSections('Run').filter((section) => section.trend !== 0),
       },
     ],
-    trendFasterCount: 1,
-    trendSlowerCount: 2,
     // The engine's summary over the same rows, faster first.
     candidates: [
       {
@@ -262,9 +269,6 @@ function buildFfiData(): InsightsData {
       },
     ],
     routeInsights: [],
-    routeRecordCount: 0,
-    routeFasterCount: 0,
-    routeSlowerCount: 0,
     efficiencyTrends: [],
     hasStrengthData: false,
     weekOverWeek: {
@@ -568,9 +572,6 @@ describe('computeInsightsData', () => {
         const ffiData = {
           ...base,
           routeInsights,
-          routeRecordCount: 1,
-          routeFasterCount: 2,
-          routeSlowerCount: 0,
           // The engine's route card follows its section trend card.
           candidates: [...base.candidates, routeCandidate(routeInsights)],
         } as InsightsData;
@@ -842,13 +843,8 @@ describe('computeInsightsData', () => {
         const ffiData = {
           ...buildFfiData(),
           trendSections: [],
-          trendFasterCount: 0,
-          trendSlowerCount: 0,
           candidates: [],
           routeInsights: [],
-          routeRecordCount: 0,
-          routeFasterCount: 0,
-          routeSlowerCount: 0,
         } as InsightsData;
 
         const { insights } = computeInsightsFromData(ffiData, t);

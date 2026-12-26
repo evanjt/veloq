@@ -270,7 +270,11 @@ describe('connectFormat', () => {
       });
 
       it('draws no change for any figure while a period is not fully held', () => {
-        expect(drawn({ previousCoverage: 'notFetched' })).toEqual([undefined, undefined, undefined]);
+        expect(drawn({ previousCoverage: 'notFetched' })).toEqual([
+          undefined,
+          undefined,
+          undefined,
+        ]);
         expect(drawn({ currentCoverage: 'notFetched' })).toEqual([undefined, undefined, undefined]);
       });
 

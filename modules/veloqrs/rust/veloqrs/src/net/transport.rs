@@ -199,15 +199,19 @@ impl NetError {
         matches!(self, NetError::Http { status, .. } if matches!(status, 404 | 410 | 422))
     }
 
-    /// Whether this failure is upstream answering for the one item asked
-    /// about, so the ask counts against it. A refusal or a rejected credential
-    /// speaks for the whole walk, and a connectivity failure says nothing
-    /// about the item, so none of those count. A 404 or a body that will not
-    /// parse is upstream replying about one item, and counting those keeps
-    /// the queue from wedging, since it is derived in the same order every
-    /// pass.
-    pub fn counts_against_item(&self) -> bool {
-        !self.is_connectivity() && !self.is_refusal() && !matches!(self, NetError::Unauthorized)
+    /// What this failure says about the one item a download pass asked for.
+    /// Every pass over a queue of items reads its failures through this, so
+    /// they count, withhold and release them alike.
+    pub fn failed_ask(&self) -> FailedAsk {
+        if self.is_refusal() || matches!(self, NetError::Unauthorized) {
+            FailedAsk::Walk
+        } else if matches!(self, NetError::Http { status: 403, .. }) {
+            FailedAsk::Withheld
+        } else if self.is_connectivity() {
+            FailedAsk::Unreachable
+        } else {
+            FailedAsk::Answered
+        }
     }
 
     /// The connection is gone or the server failed, so the next request will
@@ -222,6 +226,26 @@ impl NetError {
             _ => false,
         }
     }
+}
+
+/// What a failed ask says about the one item it asked for, from
+/// [`NetError::failed_ask`].
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum FailedAsk {
+    /// A refusal or a rejected credential. It speaks for every request behind
+    /// it, so the item stays owed and nothing is counted against it.
+    Walk,
+    /// A 403, which is what a block on the item's data looks like. It waits
+    /// for a new version or the athlete's Try again, and never retires.
+    Withheld,
+    /// The connection or the server failed. It counts against the item only
+    /// while the link is known to work, and it is never an answer: Try again
+    /// asks for an item it retired.
+    Unreachable,
+    /// Upstream replied about this item, with a 404 or a body that will not
+    /// parse. It counts, and not counting it would wedge a queue derived in
+    /// the same order every pass.
+    Answered,
 }
 
 /// Pooled HTTP transport bound to one base URL and one credential.
@@ -667,7 +691,10 @@ impl Transport {
                 // budget left no time for at all does above.
                 return Err(NetError::RateLimited);
             }
-            match self.settle_write(lane, send, attempt, probe, generation).await {
+            match self
+                .settle_write(lane, send, attempt, probe, generation)
+                .await
+            {
                 WriteStep::Done(result) => return result,
                 WriteStep::Backoff(wait) => {
                     if !self.retry_fits(lane, started, wait) {

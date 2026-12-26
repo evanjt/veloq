@@ -13,7 +13,7 @@ use crate::fit::synthetic::outdoor_ride;
 use crate::net::garmin::ingest::{Kept, prepare_file, settle};
 use crate::net::types::StreamDto;
 use crate::persistence::codec;
-use crate::persistence::job_runs::job_runs;
+use crate::persistence::job_runs::{RunItemRole, job_runs};
 use crate::persistence::origin::file_source_key;
 use crate::persistence::originals::{original_of, stored_original_of};
 use crate::persistence::seal::Sealing;
@@ -124,6 +124,43 @@ fn a_damaged_track_comes_back_from_the_kept_original() {
     assert_eq!(run.outcome, RunOutcome::Complete);
 }
 
+/// The items the newest repair run kept.
+fn run_items(engine: &PersistentEngine) -> Vec<(RunItemRole, String, String, Option<String>)> {
+    let newest =
+        crate::persistence::job_runs::job_run_history_of(&engine.db, BackgroundJob::PartRepair, 1)
+            .unwrap()
+            .into_iter()
+            .next()
+            .expect("a history row");
+    crate::persistence::job_runs::job_run_items(&engine.db, newest.id.0)
+        .unwrap()
+        .expect("the run kept its items")
+        .items
+        .into_iter()
+        .map(|item| (item.role, item.id, item.detail, item.reason))
+        .collect()
+}
+
+#[test]
+fn a_repair_run_names_each_part_and_where_its_good_copy_came_from() {
+    let (_dir, mut engine) = engine();
+    let key = file_ride(&mut engine, 0);
+    break_track(&engine, &key);
+    assert_eq!(engine.get_gps_track(&key), None);
+
+    repair_all(&mut engine, 10);
+
+    assert_eq!(
+        run_items(&engine),
+        vec![(
+            RunItemRole::Changed,
+            key,
+            "track".to_string(),
+            Some("fromOriginal".to_string())
+        )]
+    );
+}
+
 #[test]
 fn a_damaged_series_comes_back_from_the_kept_original() {
     let (_dir, mut engine) = engine();
@@ -216,7 +253,14 @@ fn a_damaged_series_with_no_original_goes_back_to_its_source() {
     assert!(engine.get_gps_track("i501").is_some(), "the track stays");
     assert_eq!(owed_rows(&engine), 0);
     assert_eq!(pass.from_source, 1, "{pass:?}");
-    assert_eq!(run_row(&engine).retired, 1);
+    assert_eq!(run_row(&engine).retired, 0);
+    assert_eq!(
+        run_items(&engine)
+            .into_iter()
+            .map(|item| item.0)
+            .collect::<Vec<_>>(),
+        vec![RunItemRole::Skipped]
+    );
 }
 
 #[test]
@@ -666,6 +710,46 @@ fn a_changed_digit_in_a_stored_body_is_refused_and_repaired_from_the_original() 
     assert_eq!(engine.get_activity_body(&key), Some(whole));
     assert_eq!((pass.handled, pass.from_original), (1, 1), "{pass:?}");
     assert_eq!(owed_rows(&engine), 0);
+}
+
+/// Scenario: a stored body is damaged and nothing holds a good copy.
+/// Expected behaviour: the detail read says the details are lost, with the
+/// day the ride started and when the loss was found, and no download is
+/// owed. Before the repair has run it still reads as not held.
+#[test]
+fn a_body_nothing_can_rebuild_reads_as_details_lost_with_its_day() {
+    let (_dir, mut engine) = engine();
+    let key = file_ride(&mut engine, 0);
+    engine
+        .db
+        .execute("DELETE FROM ride_originals WHERE activity_id = ?1", [&key])
+        .unwrap();
+    change_a_digit(&engine, &key);
+    let read = |engine: &PersistentEngine| {
+        crate::persistence::activities::pooled::activity_read(&engine.db, &key).unwrap()
+    };
+
+    assert_eq!(engine.get_activity_body(&key), None);
+    assert_eq!(read(&engine), crate::FfiActivityRead::NotHeld);
+
+    repair_all(&mut engine, 10);
+
+    let crate::FfiActivityRead::DetailsLost { gone } = read(&engine) else {
+        panic!("expected details lost, got {:?}", read(&engine));
+    };
+    assert!(gone.at.is_some());
+    assert_eq!(gone.cause, None);
+    let metrics_day: Option<String> = engine
+        .db
+        .query_row(
+            "SELECT date(date, 'unixepoch') FROM activity_metrics WHERE activity_id = ?1",
+            [&key],
+            |r| r.get(0),
+        )
+        .unwrap();
+    assert!(metrics_day.is_some(), "the ride keeps its metrics row");
+    assert_eq!(gone.start_day, metrics_day);
+    assert!(gone.sport_type.is_some());
 }
 
 /// Scenario: a body is stored again by an edit that rewrites it.

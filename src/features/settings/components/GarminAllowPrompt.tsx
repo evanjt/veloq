@@ -30,7 +30,11 @@ export function GarminAllowPrompt() {
             label={t('remoteLink.garminRefuse')}
             onPress={() => settle(false)}
           />
-          <Button variant="ghost" label={t('remoteLink.garminAllow')} onPress={() => settle(true)} />
+          <Button
+            variant="ghost"
+            label={t('remoteLink.garminAllow')}
+            onPress={() => settle(true)}
+          />
         </Dialog.Actions>
       </Dialog>
     </Portal>

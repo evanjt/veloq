@@ -1,5 +1,7 @@
 import {
   FfiJobGroup,
+  FfiJobPlace,
+  FfiJobNeeds,
   FfiJobState,
   FfiJobWait,
   FfiSourceKind,
@@ -12,11 +14,20 @@ import {
   type BackgroundJobsContext,
 } from '@/features/settings/lib/backgroundJobsSummary';
 
+function placeOfState(state: FfiJobState): FfiJobPlace {
+  if (state === FfiJobState.Failed) return FfiJobPlace.NeedsYou;
+  if (state === FfiJobState.Running) return FfiJobPlace.Running;
+  if (state === FfiJobState.Waiting) return FfiJobPlace.Waiting;
+  return FfiJobPlace.Resting;
+}
+
 function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
   return {
     job: token,
+    units: {},
     group: FfiJobGroup.SyncAndDownloads,
     state: FfiJobState.Idle,
+    place: placeOfState(over.state ?? FfiJobState.Idle),
     done: 0,
     total: 0,
     owed: 0,
@@ -24,6 +35,7 @@ function job(token: string, over: Partial<FfiJobRow> = {}): FfiJobRow {
     controls: [],
     notStoppable: false,
     failedActivities: 0,
+    failedDestinations: [],
     ...over,
   };
 }
@@ -42,16 +54,34 @@ const failedRun: FfiJobRun = {
 };
 
 describe('summariseBackgroundJobs', () => {
-  it('reports a job whose last run stopped early, or that failed now', () => {
+  it('reports a job that needs the athlete, and not a run they stopped', () => {
     expect(
-      summariseBackgroundJobs([job('detection', { lastRun: failedRun }), job('cutover')])
+      summariseBackgroundJobs([
+        job('detection', { state: FfiJobState.Failed, needs: FfiJobNeeds.Failed }),
+        job('cutover'),
+      ])
     ).toEqual({ kind: 'failed', count: 1 });
     expect(
-      summariseBackgroundJobs([job('detection', { lastRun: { ...failedRun, outcome: 'stopped' } })])
+      summariseBackgroundJobs([
+        job('garminPull', { state: FfiJobState.Held, needs: FfiJobNeeds.NewGarminKey }),
+      ])
     ).toEqual({ kind: 'failed', count: 1 });
-    expect(summariseBackgroundJobs([job('detection', { state: FfiJobState.Failed })])).toEqual({
-      kind: 'failed',
-      count: 1,
+    expect(
+      summariseBackgroundJobs([job('gpxExport', { lastRun: { ...failedRun, outcome: 'stopped' } })])
+    ).toEqual({ kind: 'idle', waiting: 0 });
+  });
+
+  it('counts the jobs that wait or owe work on an idle mark', () => {
+    expect(
+      summariseBackgroundJobs([
+        job('trackDownload', { state: FfiJobState.Waiting }),
+        job('elevationBackfill', { state: FfiJobState.Paused, owed: 4 }),
+        job('cutover'),
+      ])
+    ).toEqual({ kind: 'idle', waiting: 2 });
+    expect(summariseBackgroundJobs([job('detection', { owed: 3 })])).toEqual({
+      kind: 'idle',
+      waiting: 1,
     });
   });
 
@@ -60,7 +90,7 @@ describe('summariseBackgroundJobs', () => {
       summariseBackgroundJobs([
         job('elevationBackfill', { lastRun: { ...failedRun, outcome: 'partial' } }),
       ])
-    ).toEqual({ kind: 'idle', count: 0 });
+    ).toEqual({ kind: 'idle', waiting: 0 });
   });
 
   it('shows offline ahead of a running job, since the network is down whatever runs', () => {
@@ -88,8 +118,11 @@ describe('summariseBackgroundJobs', () => {
   });
 
   it('is idle only when nothing holds the mark', () => {
-    expect(summariseBackgroundJobs([], QUIET)).toEqual({ kind: 'idle', count: 0 });
-    expect(summariseBackgroundJobs([job('detection')], QUIET)).toEqual({ kind: 'idle', count: 0 });
+    expect(summariseBackgroundJobs([], QUIET)).toEqual({ kind: 'idle', waiting: 0 });
+    expect(summariseBackgroundJobs([job('detection')], QUIET)).toEqual({
+      kind: 'idle',
+      waiting: 0,
+    });
     expect(summariseBackgroundJobs([], { ...QUIET, refreshing: true }).kind).not.toBe('idle');
   });
 
@@ -102,13 +135,14 @@ describe('summariseBackgroundJobs', () => {
       new FfiJobWait.Network(),
       new FfiJobWait.AnotherJob({ job: 'detection' }),
       new FfiJobWait.NextLaunch(),
+      new FfiJobWait.NextTrigger(),
     ];
     for (const waitsOn of waits) {
       expect(
         summariseBackgroundJobs([
           job('streamBackfill', { state: FfiJobState.Waiting, waitsOn, untilMs: tomorrow }),
         ])
-      ).toEqual({ kind: 'idle', count: 0 });
+      ).toEqual({ kind: 'idle', waiting: 1 });
     }
   });
 
@@ -120,7 +154,7 @@ describe('summariseBackgroundJobs', () => {
           waitsOn: new FfiJobWait.DailyShare(),
           untilMs: 86_400_000,
         }),
-        job('detection', { lastRun: failedRun }),
+        job('detection', { state: FfiJobState.Failed, needs: FfiJobNeeds.Failed }),
       ])
     ).toEqual({ kind: 'failed', count: 1 });
   });
@@ -170,4 +204,3 @@ describe('jobsMarkRing', () => {
     expect(jobsMarkRing({ ...AT_REST, kind: 'running', signInRefused: true })).toEqual(error);
   });
 });
-

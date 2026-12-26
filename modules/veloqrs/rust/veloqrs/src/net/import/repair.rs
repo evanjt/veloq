@@ -29,7 +29,10 @@
 use crate::net::garmin::redownload::{Live, OriginalSource, Redownloaded, redownload_original};
 use crate::persistence::PersistentEngine;
 use crate::persistence::codec::{self, TrackRead};
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemKind, RunItemRole, RunOutcome,
+    record_job_run_items,
+};
 use crate::persistence::part_repairs::{self, Part};
 use crate::persistence::seal::Dek;
 use crate::persistence::seal::pack_restore::PackedCopy;
@@ -52,6 +55,32 @@ pub enum Repaired {
     Lost,
     /// The source could not be reached; the part stays owed for the next pass.
     Owed,
+}
+
+impl Repaired {
+    /// Where the good copy came from, as a run item's reason. `None` for a
+    /// part that needed nothing.
+    fn origin(self) -> Option<&'static str> {
+        match self {
+            Self::Whole => None,
+            Self::FromOriginal => Some("fromOriginal"),
+            Self::FromPack => Some("fromPack"),
+            Self::FromSource => Some("fromSource"),
+            Self::Redownloaded => Some("redownloaded"),
+            Self::Lost => Some("lost"),
+            Self::Owed => Some("owed"),
+        }
+    }
+
+    fn role(self) -> RunItemRole {
+        match self {
+            Self::Whole | Self::FromOriginal | Self::FromPack | Self::Redownloaded => {
+                RunItemRole::Changed
+            }
+            Self::FromSource => RunItemRole::Skipped,
+            Self::Lost | Self::Owed => RunItemRole::Failed,
+        }
+    }
 }
 
 /// What a pass did, the counts its run row carries.
@@ -104,7 +133,7 @@ impl Pass {
     }
 
     /// The run row: what was rebuilt or restored is changed, what was let go to its source
-    /// is retired, and a lost part or one left owed by an error is failed.
+    /// is skipped, and a lost part or one left owed by an error is failed.
     fn run(&self, finished_at: i64) -> JobRun {
         JobRun {
             job: BackgroundJob::PartRepair,
@@ -117,7 +146,7 @@ impl Pass {
             handled: self.handled,
             added: 0,
             changed: self.from_original + self.from_pack + self.redownloaded,
-            retired: self.from_source,
+            retired: 0,
             failed: self.lost + self.failed,
             ended_because: Some(if self.failed > 0 {
                 FfiRunEnd::error(crate::persistence::job_failures::FfiJobFailureReason::Other)
@@ -402,10 +431,27 @@ fn repair_one(
 }
 
 /// Fold one part's outcome into `pass`, logging a storage error.
-fn tally(pass: &mut Pass, id: &str, part: &Part, outcome: rusqlite::Result<Repaired>) {
+fn tally(
+    pass: &mut Pass,
+    items: &mut Vec<RunItem>,
+    id: &str,
+    part: &Part,
+    outcome: rusqlite::Result<Repaired>,
+) {
     match outcome {
-        Ok(outcome) => pass.count(outcome),
+        Ok(outcome) => {
+            pass.count(outcome);
+            if let Some(origin) = outcome.origin() {
+                items.push(part_item(outcome.role(), id, part, origin));
+            }
+        }
         Err(e) => {
+            items.push(part_item(
+                RunItemRole::Failed,
+                id,
+                part,
+                Repaired::Owed.origin().unwrap_or_default(),
+            ));
             log::warn!(
                 "veloqrs: [repair] {} of {id} not repaired: {e}",
                 part.token()
@@ -414,6 +460,12 @@ fn tally(pass: &mut Pass, id: &str, part: &Part, outcome: rusqlite::Result<Repai
             pass.failed += 1;
         }
     }
+}
+
+fn part_item(role: RunItemRole, id: &str, part: &Part, origin: &str) -> RunItem {
+    RunItem::new(role, RunItemKind::Activity, id)
+        .with_detail(part.token())
+        .with_reason(origin)
 }
 
 /// The sealed packs to fetch for the rides with a part owed a repair, marked
@@ -458,14 +510,15 @@ pub(crate) fn repair_from_pack_with(
         log::warn!("veloqrs: [repair] the noted parts were not written: {e}");
     }
     let mut pass = Pass::default();
+    let mut items = Vec::new();
     for (id, rows) in &rides {
         let parts = part_repairs::parts_of(&engine.db, id).map_err(|e| e.to_string())?;
         for part in &parts {
             let outcome = repair_one(engine, id, part, now, Some(rows), source);
-            tally(&mut pass, id, part, outcome);
+            tally(&mut pass, &mut items, id, part, outcome);
         }
     }
-    finish(&engine.db, &pass, started_at);
+    finish(&engine.db, &pass, &items, started_at);
     Ok(pass)
 }
 
@@ -479,6 +532,7 @@ const FILL_BATCH: usize = 200;
 /// One batch's work and where the next starts.
 struct Batch {
     pass: Pass,
+    items: Vec<RunItem>,
     /// The last part looked at, the cursor of the next batch. `None` when
     /// nothing was after the cursor.
     last: Option<(String, Part)>,
@@ -507,12 +561,14 @@ fn repair_batch(
         Vec::new()
     });
     let mut pass = Pass::default();
+    let mut items = Vec::new();
     for (id, part) in &owed {
         let outcome = repair_one(engine, id, part, now, None, source);
-        tally(&mut pass, id, part, outcome);
+        tally(&mut pass, &mut items, id, part, outcome);
     }
     Batch {
         pass,
+        items,
         last: owed.last().cloned(),
         noted,
     }
@@ -524,6 +580,7 @@ fn repair_batch(
 #[derive(Default)]
 struct Walk {
     total: Pass,
+    items: Vec<RunItem>,
     after: Option<(String, Part)>,
     noted_behind: bool,
 }
@@ -532,6 +589,7 @@ impl Walk {
     /// Fold in a batch; false once the walk is done.
     fn next(&mut self, batch: Batch) -> bool {
         self.total.add(batch.pass);
+        self.items.extend(batch.items);
         if self.after.is_some() && batch.noted > 0 {
             self.noted_behind = true;
         }
@@ -551,12 +609,13 @@ impl Walk {
 }
 
 /// Record the run, when it looked at anything.
-pub(crate) fn finish(conn: &Connection, pass: &Pass, started_at: i64) {
+pub(crate) fn finish(conn: &Connection, pass: &Pass, items: &[RunItem], started_at: i64) {
     if pass.handled > 0 {
-        record_job_run(
+        record_job_run_items(
             conn,
             &pass.run(crate::persistence::attempts::now_ms()),
             Some(started_at),
+            items,
         );
     }
 }
@@ -577,7 +636,7 @@ pub(crate) fn repair_all_from(
     let started_at = crate::persistence::attempts::now_ms();
     let mut walk = Walk::default();
     while walk.next(repair_batch(engine, walk.after.as_ref(), limit, source)) {}
-    finish(&engine.db, &walk.total, started_at);
+    finish(&engine.db, &walk.total, &walk.items, started_at);
     walk.total
 }
 
@@ -648,7 +707,7 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
             if filled < FILL_BATCH {
                 break;
             }
-            std::thread::yield_now();
+            crate::persistence::yield_to_waiters();
         }
         while let Some(batch) = crate::persistence::with_persistent_engine_for(install, |engine| {
             repair_batch(engine, walk.after.as_ref(), BATCH, &Live)
@@ -656,10 +715,10 @@ fn spawn_pass() -> crate::persistence::start::FfiStartOutcome {
             if !walk.next(batch) {
                 break;
             }
-            std::thread::yield_now();
+            crate::persistence::yield_to_waiters();
         }
         crate::persistence::with_persistent_engine_for(install, |engine| {
-            finish(&engine.db, &walk.total, started_at);
+            finish(&engine.db, &walk.total, &walk.items, started_at);
         });
         if walk.total.repaired() {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);

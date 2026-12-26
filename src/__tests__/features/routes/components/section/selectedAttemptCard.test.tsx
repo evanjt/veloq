@@ -150,15 +150,33 @@ describe('the selected-attempt card facts', () => {
     expect(screen.queryByTestId('selected-attempt-standing')).toBeNull();
   });
 
+  vaultIt('shines the record mark when the engine says the record is recent', async () => {
+    await card({ attempt: { ...ATTEMPT, isBest: true, isRecentBest: true, recordGapSpeed: 0 } });
+    expect(
+      screen.getByTestId('selected-attempt-record-canvas', { includeHiddenElements: true })
+    ).toBeTruthy();
+  });
+
+  vaultIt(
+    'keeps the record mark still when the engine does not call the record recent',
+    async () => {
+      await card({ attempt: { ...ATTEMPT, isBest: true, isRecentBest: false, recordGapSpeed: 0 } });
+      expect(screen.queryByTestId('selected-attempt-record-canvas')).toBeNull();
+    }
+  );
+
   it('hides the record mark when the summary already says record', async () => {
     await card({ attempt: { ...ATTEMPT, isBest: true, recordGapSpeed: 0 } });
     expect(summary()).toContain('sections.legendRecord');
-    expect(screen.getByTestId('selected-attempt-record-glyph')).toHaveStyle({
+    expect(
+      screen.getByTestId('selected-attempt-record-glyph', { includeHiddenElements: true })
+    ).toHaveStyle({
       color: trophyMetal(false).top,
     });
-    expect(screen.getByTestId('selected-attempt-record').props.accessibilityElementsHidden).toBe(
-      true
-    );
+    expect(
+      screen.getByTestId('selected-attempt-record', { includeHiddenElements: true }).props
+        .accessibilityElementsHidden
+    ).toBe(true);
   });
 
   it('shows the rank the engine gave the attempt among its direction, and none when it gave none', async () => {

@@ -36,14 +36,18 @@ try {
       { cwd: work, encoding: 'utf8' }
     );
     if (result.status !== 0) {
-      console.error(`check-vendor-patches: ${name} does not reverse over vendor/\n${result.stdout}`);
+      console.error(
+        `check-vendor-patches: ${name} does not reverse over vendor/\n${result.stdout}`
+      );
       failed = true;
     }
   }
   for (const [hash, path] of recorded) {
     let actual;
     try {
-      actual = createHash('sha256').update(readFileSync(join(work, path))).digest('hex');
+      actual = createHash('sha256')
+        .update(readFileSync(join(work, path)))
+        .digest('hex');
     } catch {
       actual = 'missing';
     }

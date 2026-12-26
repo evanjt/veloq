@@ -1150,6 +1150,64 @@ writeFileSync('regenerated', '');
     expect(existsSync(join(root, 'order.txt'))).toBe(false);
   });
 
+  /**
+   * Scenario: a batch adds a migration, so the regeneration rewrites the fresh schema golden while
+   * the engine lanes build, and the migration tests read that golden when they run.
+   * Expected behaviour: no engine test run starts before the regeneration has exited 0, while the
+   * doctests and the build still start at once.
+   */
+  it.each([
+    ['the core engine lane', {}],
+    ['the fast gate migration lane', { VELOQ_GATE_LANES: 'fast' }],
+  ] as [string, Record<string, string>][])(
+    'starts no engine test run of %s before the regeneration has exited',
+    (_name, extraEnv) => {
+      const { root } = fixture();
+      write(root, 'scripts/ci-required.mjs', "export const ZONES = ['UTC'];\n");
+      write(root, 'scripts/run-guards.mjs', '');
+      write(root, 'scripts/gate-lane-summary.mjs', '');
+      cpSync(join(ROOT, 'scripts/gate-lane-time.sh'), join(root, 'scripts/gate-lane-time.sh'));
+      write(root, 'scripts/typecheck.sh', '#!/bin/sh\nexit 0\n');
+      chmodSync(join(root, 'scripts/typecheck.sh'), 0o755);
+      write(root, 'scripts/land-jest.sh', '#!/bin/sh\nexit 0\n');
+      chmodSync(join(root, 'scripts/land-jest.sh'), 0o755);
+      write(
+        root,
+        'scripts/regenerate-link-files.mjs',
+        `import { writeFileSync } from 'node:fs';
+Atomics.wait(new Int32Array(new SharedArrayBuffer(4)), 0, 0, 2000);
+writeFileSync('regenerated', '');
+`
+      );
+      write(root, 'node_modules/.bin/tsc', '#!/bin/sh\nexit 0\n');
+      chmodSync(join(root, 'node_modules/.bin/tsc'), 0o755);
+      mkdirSync(join(root, 'modules/veloqrs/rust'), { recursive: true });
+      // A run is a nextest call that is not a build only. `regenerated` is looked for in the gate's
+      // directory, which is where the regeneration writes it.
+      write(
+        root,
+        'bin/cargo',
+        `#!/bin/sh\ncase " $* " in *" nextest "*" -p veloqrs "*) case " $* " in *" --no-run "*) echo build >> ${root}/runs.txt ;; *) if [ -f ${root}/regenerated ]; then echo after >> ${root}/runs.txt; else echo before >> ${root}/runs.txt; fi ;; esac ;; esac\nexit 0\n`
+      );
+      chmodSync(join(root, 'bin/cargo'), 0o755);
+      const result = spawnSync('sh', ['scripts/land-gate.sh'], {
+        cwd: root,
+        env: {
+          ...gitFreeEnv(),
+          PATH: `${join(root, 'bin')}:${process.env.PATH ?? ''}`,
+          VELOQ_LAND_PATHS: 'modules/veloqrs/rust/veloqrs/src/lib.rs web/connect/methods.json',
+          ...extraEnv,
+        },
+        encoding: 'utf8',
+        timeout: 60_000,
+      });
+      expect(`${result.stdout}${result.stderr}`).not.toContain('--- gate: regenerate-link-files');
+      const runs = readFileSync(join(root, 'runs.txt'), 'utf8').trim().split('\n');
+      expect(runs).toContain('after');
+      expect(runs).not.toContain('before');
+    }
+  );
+
   it('runs no Jest suite for a Rust-only landing', () => {
     const { root } = jestFixture(
       'echo ran >> jest-calls.txt',
@@ -1287,6 +1345,12 @@ describe('canary engine test lane', () => {
   it('runs the relay tests of veloq-link and the tests of veloq-python in the crates lane', () => {
     const { root, calls } = fixtureWithCargo();
     write(root, 'bin/cargo', `#!/bin/sh\necho "$*" >> ${calls}\nexit 0\n`);
+    // The other lanes of a green canary run these scripts, which the fixture does not carry.
+    for (const script of ['land-jest.sh', 'gate-cargo-audit.sh', 'canary-goldens.sh']) {
+      write(root, `scripts/${script}`, '#!/bin/sh\nexit 0\n');
+      chmodSync(join(root, `scripts/${script}`), 0o755);
+    }
+    write(root, 'scripts/lint-empty-test-binaries.js', '');
     const result = spawnSync('sh', ['scripts/land-gate.sh', '--canary'], {
       cwd: root,
       env: {
@@ -1696,7 +1760,7 @@ appendFileSync(${JSON.stringify(times)}, 'regen-end ' + Date.now() + '\\n');
     write(root, 'bin/cargo', `#!/bin/sh\necho "$*" >> ${calls}\nexit 0\n`);
     gate(root);
     const runs = readFileSync(calls, 'utf8').trim().split('\n');
-    const nextest = runs.filter((l) => /^nextest run\b/.test(l));
+    const nextest = runs.filter((l) => /^nextest run\b/.test(l) && !l.includes('--no-run'));
     expect(nextest).toHaveLength(1);
     expect(nextest[0]).toContain('--features synthetic');
     expect(nextest[0]).not.toContain('vault');
@@ -1996,7 +2060,7 @@ describe('land gate runs in a systemd scope with a CPU weight', () => {
     const weighted = calls(stand.log).filter((line) => line.includes('CPUWeight='));
     expect(weighted).toHaveLength(1);
     expect(weighted[0]).toContain('--scope');
-    expect(weighted[0]).toContain('CPUWeight=1000');
+    expect(weighted[0]).toContain('CPUWeight=10000');
   });
 
   it('takes its weight from VELOQ_GATE_CPU_WEIGHT when it is set', () => {

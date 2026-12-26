@@ -28,7 +28,11 @@ jest.mock('@/shared/native/engine', () =>
       isEngineReady: () => mockEngineStateDemoEntryAction.ready,
       getEngine: () => ({
         getActivityCount: () => 0,
-        getStats: () => ({ activityCount: 0, libraryCount: mockEngineStateDemoEntryAction.count }),
+        getStats: () => ({
+          activityCount: 0,
+          libraryCount: mockEngineStateDemoEntryAction.count,
+          holdsAthleteData: mockEngineStateDemoEntryAction.holds,
+        }),
         getAthleteProfile: () => null,
         getSetting: () => mockEngineStateDemoEntryAction.setting,
       }),
@@ -73,7 +77,7 @@ jest.mock('@/shared/storage/routeDbLocation', () => ({
   }),
 }));
 
-const mockEngineStateDemoEntryAction = { ready: false, count: 0, setting: '' };
+const mockEngineStateDemoEntryAction = { ready: false, count: 0, setting: '', holds: false };
 
 afterAll(settleVariants);
 
@@ -157,10 +161,24 @@ describe('demoEntryAction', () => {
       mockEngineStateDemoEntryAction.ready = false;
       mockEngineStateDemoEntryAction.count = 0;
       mockEngineStateDemoEntryAction.setting = '';
+      mockEngineStateDemoEntryAction.holds = false;
     });
 
     it('asks before seeding over a library restored while the engine was closed', async () => {
       await rememberStoredActivityCount(240);
+
+      expect(await demoEntryAction()).toBe('confirm-then-wipe');
+    });
+
+    it('asks over a library with a plan or saved workout and no activity, engine closed', async () => {
+      await rememberStoredActivityCount(0, true);
+
+      expect(await demoEntryAction()).toBe('confirm-then-wipe');
+    });
+
+    it('asks over a library with a plan or saved workout and no activity, engine open', async () => {
+      mockEngineStateDemoEntryAction.ready = true;
+      mockEngineStateDemoEntryAction.holds = true;
 
       expect(await demoEntryAction()).toBe('confirm-then-wipe');
     });

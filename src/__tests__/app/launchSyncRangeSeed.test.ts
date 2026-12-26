@@ -33,7 +33,10 @@ describe('seedSyncRange', () => {
 
   it('never takes the newest end from a stored day', () => {
     const initialiseRange = jest.fn();
-    seedSyncRange(stats({ newestDate: Date.UTC(2026, 10, 5, 2, 0, 0) / 1000 }) as never, initialiseRange);
+    seedSyncRange(
+      stats({ newestDate: Date.UTC(2026, 10, 5, 2, 0, 0) / 1000 }) as never,
+      initialiseRange
+    );
     expect(initialiseRange).toHaveBeenCalledWith('2026-07-08');
   });
 

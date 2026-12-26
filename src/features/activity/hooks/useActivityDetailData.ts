@@ -6,11 +6,13 @@ import { useEngineRead } from '@/shared/native/useEngineSubscription';
 import {
   activities,
   decodeCoords,
+  FfiActivityChangeState,
   FfiPoolSwimState,
   type FitSource,
   type ReplacedClimb,
   type ActivityHighlightsBundle,
   type ActivityLedgerChange,
+  type ActivityRouteChange,
   type ActivityFitnessImpact,
   type ActivityFitnessStep,
   type NotificationClaim,
@@ -26,6 +28,7 @@ import {
   type FfiActivityPreview as ActivityPagePreview,
   type FfiActivityHeldBack,
   type FfiSourceKind,
+  type FfiPlacesSummary,
   type FfiStubVerdict,
   type FfiActivityEdits,
   type FfiLiftPairing,
@@ -36,6 +39,12 @@ import {
 } from 'veloqrs';
 import { requestFitFile } from '@/shared/native/requestFitFile';
 import type { LatLng } from '@/shared/geo/polyline';
+
+/** The engine's answer on whether detection has changed a section of the activity. */
+function changeStateOf(state: FfiActivityChangeState): 'pending' | 'unchanged' | 'changed' {
+  if (state === FfiActivityChangeState.Changed) return 'changed';
+  return state === FfiActivityChangeState.Unchanged ? 'unchanged' : 'pending';
+}
 
 /**
  * Everything the activity detail screen paints with, from one engine call.
@@ -109,6 +118,12 @@ export interface ActivityDetailBundle {
   summary: ActivitySummary;
   /** Section changes whose ledger rows name this activity, newest first */
   ledgerChanges: ActivityLedgerChange[];
+  /** Route changes whose history rows name this activity, newest first */
+  routeChanges: ActivityRouteChange[];
+  /** Whether detection has changed a section of this activity; pending until it has looked */
+  changeState: 'pending' | 'unchanged' | 'changed';
+  /** The sections a change names, each once */
+  changedSectionCount: number;
   /** The intervals.icu id a web link may name; null when intervals.icu holds no page for it */
   intervalsId: string | null;
   /** A pool swim's lengths, rests, SWOLF and per-stroke totals; null for every sport but a pool swim */
@@ -127,12 +142,8 @@ export interface ActivityDetailBundle {
   originalUnreadable: boolean;
   /** Where the ride's data was filled from; null only before the read answers */
   provenance: FfiSourceKind | null;
-  /** The app that wrote a health ride, as the store named it; null when none */
-  provenanceWriter: string | null;
-  /** Each part of the ride a source gave, with that source */
-  suppliedParts: { part: string; source: FfiSourceKind }[];
-  /** Each series a second recording filled, with the source it was read from */
-  filledSeries: { kind: string; source: FfiSourceKind; lagSecs: number }[];
+  /** The "Where it is" row's line: the places that hold the ride, or the one needing attention */
+  placesSummary: FfiPlacesSummary;
   /** Whether intervals.icu has served a body for the ride */
   serverFigures: boolean;
   /** Whether the athlete hid this activity from the heatmap; it stays everywhere else */
@@ -228,6 +239,9 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       notificationClaim: result.notificationClaim,
       summary: result.summary,
       ledgerChanges: result.ledgerChanges,
+      routeChanges: result.routeChanges,
+      changeState: changeStateOf(result.changeState),
+      changedSectionCount: result.changedSectionCount,
       intervalsId: result.intervalsId ?? null,
       poolSwim: result.poolSwim ?? null,
       syncFailure: result.syncFailure ?? null,
@@ -237,9 +251,7 @@ function fetchActivityDetailData(activityId: string): DetailRead {
       lostSeries: result.lostSeries,
       originalUnreadable: result.originalUnreadable,
       provenance: result.provenance ?? null,
-      provenanceWriter: result.provenanceWriter ?? null,
-      suppliedParts: result.suppliedParts,
-      filledSeries: result.filledSeries,
+      placesSummary: result.placesSummary,
       serverFigures: result.serverFigures,
       heatmapHidden: result.heatmapHidden,
       replacedClimb: result.replacedClimb ?? null,

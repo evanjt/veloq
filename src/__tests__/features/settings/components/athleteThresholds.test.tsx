@@ -161,7 +161,7 @@ describe('AthleteThresholds', () => {
   it('opens the list of changes from a row under the note', async () => {
     const { findByTestId } = renderScreen();
     const row = await findByTestId('athlete-thresholds-changes');
-    expect(row).toHaveTextContent('thresholds.changes.title');
+    expect(row).toHaveTextContent(/thresholds\.changes\.title/);
     fireEvent.press(row);
     expect(mockNavigateTo).toHaveBeenCalledWith('/threshold-changes');
   });

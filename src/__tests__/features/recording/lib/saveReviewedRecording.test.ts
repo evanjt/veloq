@@ -24,7 +24,6 @@ const review: ReviewedRecording = {
   name: 'Morning ride',
   summary: { duration: 2, distance: 10, avgHeartrate: null, elevationGain: 0 },
   notes: '',
-  rpe: null,
   startTime: 1_000_000,
   pausedSecondsInWindow: 0,
   laps: [],

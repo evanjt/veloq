@@ -1,7 +1,4 @@
-import {
-  stalePROpportunityToInsight,
-  generateStalePRInsights,
-} from '@/features/insights/generators/stalePr';
+import { stalePROpportunityToInsight } from '@/features/insights/generators/stalePr';
 import type { StalePROpportunity } from '@/features/insights/generators/stalePr';
 import type { StalePrOpportunity } from 'veloqrs';
 import { initialiseI18n, i18n } from '@/i18n';
@@ -12,6 +9,7 @@ import { StalePRContent } from '@/features/insights/components/content/StalePRCo
 import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import { passesRecency } from '@/features/insights/lib/rules';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { stalePrCandidate, stalePrCards } from '@/__tests__/__shared__/stalePrCandidate';
 
 jest.mock('@/shared/app', () => ({ useTheme: () => ({ isDark: false }) }));
 
@@ -144,7 +142,7 @@ describe('stalePr', () => {
 
   describe('stalePrMethodologyNamesNoVeloqEftp', () => {
     it('names the one method text, with no Veloq variant of it', () => {
-      const [insight] = generateStalePRInsights([opportunity({})], mockT as unknown as TFunc, 0);
+      const [insight] = stalePrCards([opportunity({})], mockT as unknown as TFunc, 0);
       expect(insight.methodology?.description).toContain('insights.stalePr.methodology');
       expect(insight.methodology?.description).not.toContain('Veloq');
     });
@@ -166,13 +164,21 @@ describe('stalePr', () => {
       };
 
       it('includes fitness values in subtitle', () => {
-        const insight = stalePROpportunityToInsight(opportunity, mockT);
+        const insight = stalePROpportunityToInsight(
+          opportunity,
+          stalePrCandidate([opportunity]),
+          mockT
+        );
         expect(insight.subtitle).toContain('200');
         expect(insight.subtitle).toContain('220');
       });
 
       it('includes supporting data with FTP comparison', () => {
-        const insight = stalePROpportunityToInsight(opportunity, mockT);
+        const insight = stalePROpportunityToInsight(
+          opportunity,
+          stalePrCandidate([opportunity]),
+          mockT
+        );
         expect(insight.supportingData!.dataPoints).toHaveLength(4);
         expect(insight.supportingData!.formula).toContain('220');
         expect(insight.supportingData!.formula).toContain('200');
@@ -180,7 +186,11 @@ describe('stalePr', () => {
       });
 
       it('keeps the record in the sheet summary, and leaves the current value out of it', () => {
-        const insight = stalePROpportunityToInsight(opportunity, mockT);
+        const insight = stalePROpportunityToInsight(
+          opportunity,
+          stalePrCandidate([opportunity]),
+          mockT
+        );
         const summary = insight.supportingData!.stalePrSections![0]!.summary;
         expect(summary).toContain('200 W');
         expect(summary).not.toContain('220');
@@ -194,7 +204,12 @@ describe('stalePr', () => {
           prDate: localWallClockToEpochSeconds(new Date(now - 370 * 86_400_000)),
           daysSinceLast: 60,
         };
-        const insight = stalePROpportunityToInsight(lastDecember, mockT, now);
+        const insight = stalePROpportunityToInsight(
+          lastDecember,
+          stalePrCandidate([lastDecember]),
+          mockT,
+          now
+        );
 
         expect(passesRecency(insight, now).passed).toBe(true);
         expect(insight.meta!.repetitionCount).toBe(opportunity.traversalCount);
@@ -215,21 +230,17 @@ describe('stalePr', () => {
         });
 
         it('labels each pace speed in metres a second', () => {
-          const [insight] = generateStalePRInsights([opportunity({})], t, 0);
+          const [insight] = stalePrCards([opportunity({})], t, 0);
           expect(insight.supportingData?.formula).toContain('(3.57 m/s - 3.40 m/s) / 3.40 m/s');
         });
 
         it('labels each swim speed in metres a second', () => {
-          const [insight] = generateStalePRInsights(
-            [opportunity({ unit: '/100m', sportType: 'Swim' })],
-            t,
-            0
-          );
+          const [insight] = stalePrCards([opportunity({ unit: '/100m', sportType: 'Swim' })], t, 0);
           expect(insight.supportingData?.formula).toContain('(3.57 m/s - 3.40 m/s) / 3.40 m/s');
         });
 
         it('labels each power in watts', () => {
-          const [insight] = generateStalePRInsights(
+          const [insight] = stalePrCards(
             [
               opportunity({
                 fitnessMetric: 'power',
@@ -246,7 +257,7 @@ describe('stalePr', () => {
         });
 
         it('labels every section line of a group formula', () => {
-          const [group] = generateStalePRInsights(
+          const [group] = stalePrCards(
             [opportunity({}), opportunity({ sectionId: 'b', sectionName: 'Section b' })],
             t,
             0
@@ -275,7 +286,7 @@ describe('stalePr', () => {
 
       describe('a stale-PR group of two power sections', () => {
         it("names the value now and never one section's value on its record day", () => {
-          const [group] = generateStalePRInsights([MARCH_CLIMB, JUNE_CLIMB], t, NOW_MS);
+          const [group] = stalePrCards([MARCH_CLIMB, JUNE_CLIMB], t, NOW_MS);
 
           expect(group.subtitle).toBe('Cycling eFTP now 262 W');
           expect(group.subtitle).not.toContain('230');
@@ -283,7 +294,7 @@ describe('stalePr', () => {
         });
 
         it("carries each section's own record day, fitness then and record power to its sheet", () => {
-          const [group] = generateStalePRInsights([MARCH_CLIMB, JUNE_CLIMB], t, NOW_MS);
+          const [group] = stalePrCards([MARCH_CLIMB, JUNE_CLIMB], t, NOW_MS);
           const [march, june] = group.supportingData?.stalePrSections ?? [];
 
           expect(march.summary).toContain('230 W');
@@ -295,7 +306,7 @@ describe('stalePr', () => {
         });
 
         it("shows the second section's numbers and efforts once its chip is picked", async () => {
-          const [group] = generateStalePRInsights([MARCH_CLIMB, JUNE_CLIMB], t, NOW_MS);
+          const [group] = stalePrCards([MARCH_CLIMB, JUNE_CLIMB], t, NOW_MS);
           await render(<StalePRContent insight={group} />);
 
           expect(
@@ -320,7 +331,7 @@ describe('stalePr', () => {
         });
 
         it('opens the selected section on its record, and the record activity', async () => {
-          const [group] = generateStalePRInsights([MARCH_CLIMB, JUNE_CLIMB], t, NOW_MS);
+          const [group] = stalePrCards([MARCH_CLIMB, JUNE_CLIMB], t, NOW_MS);
           await render(<StalePRContent insight={group} />);
           fireEvent.press(screen.getByTestId('stale-pr-chip-b'));
 
@@ -369,7 +380,7 @@ describe('stalePr', () => {
       fitnessHistory: [],
     };
 
-    describe('generateStalePRInsights', () => {
+    describe('stalePrCards', () => {
       /**
        * The engine fills each row's recent efforts so the card has a line to draw
        * at list render, and the generator copies the row before building the card.
@@ -387,7 +398,7 @@ describe('stalePr', () => {
           ],
         };
 
-        const [card] = generateStalePRInsights([row], t, NOW);
+        const [card] = stalePrCards([row], t, NOW);
 
         expect(card.supportingData?.history).toMatchObject({
           kind: 'timeline',
@@ -407,14 +418,14 @@ describe('stalePr', () => {
           ],
         };
 
-        const [card] = generateStalePRInsights([row], t, NOW);
+        const [card] = stalePrCards([row], t, NOW);
 
         expect(card.supportingData?.history).toBeUndefined();
       });
 
       /** An engine that could not answer leaves the field off the record. */
       it('renders nothing when the bundle has no opportunities at all', () => {
-        expect(generateStalePRInsights(undefined, t, NOW)).toEqual([]);
+        expect(stalePrCards(undefined, t, NOW)).toEqual([]);
       });
 
       /**
@@ -434,7 +445,7 @@ describe('stalePr', () => {
           sportType: 'Run',
         };
 
-        const [group] = generateStalePRInsights([ROW, second], t, NOW);
+        const [group] = stalePrCards([ROW, second], t, NOW);
 
         expect(group.supportingData?.sections?.map((s) => s.sportType)).toEqual(['Ride', 'Run']);
       });
@@ -474,7 +485,13 @@ describe('stalePr', () => {
         fitnessHistory: [{ value: 240, date: lastEffort - 7 * 86400 }],
       };
 
-      const insight = stalePROpportunityToInsight(opportunity, t, nowMs, true);
+      const insight = stalePROpportunityToInsight(
+        opportunity,
+        stalePrCandidate([opportunity]),
+        t,
+        nowMs,
+        true
+      );
       const section = insight.supportingData?.stalePrSections?.[0];
 
       expect(section?.gap).toEqual({ from: lastEffort, to: wallNow });

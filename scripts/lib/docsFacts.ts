@@ -452,6 +452,7 @@ const LINK = `${RUST}/veloq-link/src`;
 const MATCHING = `${RUST}/tracematch/src/lib.rs`;
 const SECTIONS = `${RUST}/tracematch/src/sections/mod.rs`;
 const UNIFIED = `${RUST}/tracematch/src/sections/unified.rs`;
+const IDENTITY = `${RUST}/tracematch/src/sections/identity.rs`;
 const MATCHING_RS = `${RUST}/tracematch/src/matching.rs`;
 const EDITING = `${ENGINE}/persistence/sections/editing.rs`;
 const GPS_CONFIG = 'src/features/recording/lib/gpsConfig.ts';
@@ -721,6 +722,9 @@ export const FACTS: FactSpec[] = [
     times: 100,
   }),
   textFact('sections.cellMetres', UNIFIED, sectionCell),
+  textFact('sections.sidewaysWaitMetres', IDENTITY, rustConst('RECUT_SIDEWAYS_M')),
+  textFact('sections.endWaitMetres', IDENTITY, rustConst('RECUT_END_M')),
+  textFact('sections.changeConfirmations', IDENTITY, rustConst('DEFAULT_K')),
   textFact('sections.visitTiers', UNIFIED, rustTiers('required_visits_for_length')),
   textFact(
     'sections.minTrimPoints',
@@ -799,6 +803,56 @@ export const FACTS: FactSpec[] = [
     jsonValue('limits', (json) => (isRecord(json) ? json.limits : undefined))
   ),
   textFact(
+    'insights.efficiencyMinHrChangeBpm',
+    `${ENGINE}/persistence/insights/efficiency.rs`,
+    rustConst('MIN_HR_CHANGE_BPM')
+  ),
+  textFact(
+    'insights.hrvWindowDays',
+    `${ENGINE}/persistence/insights/hrv.rs`,
+    rustConst('WINDOW_DAYS')
+  ),
+  textFact(
+    'insights.recentPrMinOutings',
+    `${ENGINE}/persistence/insights/section_pr.rs`,
+    rustConst('MIN_OUTINGS')
+  ),
+  textFact(
+    'insights.recentPrWindowDays',
+    `${ENGINE}/persistence/insights/section_pr.rs`,
+    rustConst('RECENT_WINDOW_DAYS')
+  ),
+  textFact(
+    'insights.sectionChangeWindowDays',
+    `${ENGINE}/persistence/insights/section_changed.rs`,
+    rustConst('WINDOW_DAYS')
+  ),
+  textFact(
+    'insights.staleCrossingWindowDays',
+    `${ENGINE}/persistence/fitness/stale_pr.rs`,
+    rustConst('CROSSING_WINDOW_DAYS')
+  ),
+  textFact(
+    'insights.staleMinGainPercent',
+    `${ENGINE}/persistence/insights/stale_pr.rs`,
+    rustConst('MIN_GAIN_PERCENT')
+  ),
+  textFact(
+    'insights.staleMinTraversals',
+    `${ENGINE}/persistence/insights/stale_pr.rs`,
+    rustConst('MIN_TRAVERSALS')
+  ),
+  textFact(
+    'insights.staleRecordMaxAgeDays',
+    `${ENGINE}/persistence/fitness/stale_pr.rs`,
+    rustConst('MAX_RECORD_AGE_DAYS')
+  ),
+  textFact(
+    'insights.staleThresholdDays',
+    `${ENGINE}/persistence/insights/stale_pr.rs`,
+    rustConst('THRESHOLD_DAYS')
+  ),
+  textFact(
     'insights.priorityStep',
     'src/features/insights/lib/config.ts',
     tsNumberProperty('priorityStep')
@@ -835,23 +889,23 @@ export const FACTS: FactSpec[] = [
   ),
   textFact(
     'insights.volumeChangePercent',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('volumeChangePct', 100)
+    `${ENGINE}/persistence/insights/period_comparison.rs`,
+    rustConst('VOLUME_CHANGE_PERCENT')
   ),
   textFact(
     'insights.ftpRiseWatts',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('minFtpChangeWatts')
+    `${ENGINE}/persistence/insights/fitness_milestone.rs`,
+    rustConst('MIN_FTP_RISE_WATTS')
   ),
   textFact(
     'insights.ftpFallWatts',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('minFtpDeclineWatts')
+    `${ENGINE}/persistence/insights/fitness_milestone.rs`,
+    rustConst('MIN_FTP_FALL_WATTS')
   ),
   textFact(
     'insights.paceFallPercent',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('minPaceDeclinePercent')
+    `${ENGINE}/persistence/insights/fitness_milestone.rs`,
+    rustConst('MIN_PACE_FALL_PERCENT')
   ),
   textFact(
     'insights.signalFloor',
@@ -865,8 +919,8 @@ export const FACTS: FactSpec[] = [
   ),
   textFact(
     'insights.strengthMinSets',
-    'src/features/insights/lib/config.ts',
-    tsNumberProperty('strength_min_sets')
+    `${ENGINE}/persistence/insights/strength.rs`,
+    rustConst('MIN_SETS')
   ),
   textFact(
     'curves.durations',
@@ -1068,6 +1122,22 @@ export const FACTS: FactSpec[] = [
     }
   ),
   textFact(
+    'recording.assumedSaveHours',
+    `${ENGINE}/strength/recording.rs`,
+    rustConst('ASSUMED_SAVE_AFTER_SECS'),
+    {
+      times: 1 / 3600,
+    }
+  ),
+  textFact(
+    'recording.watchKeepDays',
+    `${ENGINE}/persistence/strength/watch_press.rs`,
+    rustConst('KEEP_FOR_WATCH_SECS'),
+    {
+      times: 1 / 86_400,
+    }
+  ),
+  textFact(
     'recording.inferredRestSeconds',
     `${ENGINE}/strength/live_edit.rs`,
     rustRange('INFERRED_REST_RANGE')
@@ -1102,7 +1172,7 @@ export const FACTS: FactSpec[] = [
   ),
   textFact(
     'recording.newSectionMinutes',
-    `${ENGINE}/notifications.rs`,
+    `${ENGINE}/notifications/pooled.rs`,
     rustConst('NEW_SECTION_WINDOW_SECS'),
     { times: 1 / 60 }
   ),
@@ -1114,7 +1184,7 @@ export const FACTS: FactSpec[] = [
   ),
   textFact(
     'recording.notificationFtpWatts',
-    `${ENGINE}/notifications.rs`,
+    `${ENGINE}/notifications/pooled.rs`,
     rustConst('MIN_FTP_STEP_WATTS')
   ),
   textFact('recording.pulledRideHours', `${ENGINE}/push/pulled.rs`, {

@@ -22,6 +22,11 @@ import { SOURCE_NAME_KEY } from '@/shared/format/syncErrorReason';
 import { queryKeys } from '@/shared/query/queryKeys';
 import { layout } from '@/theme';
 
+// The popup's real open waits on a timer and a measured layout, which a loaded worker misses.
+jest.mock('@/shared/ui/ContextMenu', () =>
+  require('../__shared__/inlineMenu').contextMenuOpenAtOnce()
+);
+jest.mock('react-native-paper', () => require('../__shared__/inlineMenu').paperWithInlineMenu());
 jest.mock('veloqrs', () => require('../__shared__/veloqrsStub'));
 jest.mock('react-i18next', () => require('../__shared__/i18nMock').keysOnly());
 

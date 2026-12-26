@@ -1,13 +1,7 @@
 import type { EfficiencyTrend, FfiRouteInsight, HrvTrend, StalePrOpportunity } from 'veloqrs';
-import type { StrengthProgressionRecord, StrengthSummary } from '@/features/strength';
+import type { StrengthProgressionRecord, StrengthSummary } from '@/features/strength/light';
 
-import { generateStalePRInsights } from '../generators/stalePr';
-import { generateEfficiencyTrendInsights } from '../generators/efficiencyTrend';
-import { generateSectionPRInsights } from '../generators/sectionPR';
-import { generateHrvTrendInsight } from '../generators/hrvTrend';
 import type { WellnessSourceKind } from '@/features/wellness';
-import { generatePeriodComparisonInsights } from '../generators/periodComparison';
-import { generateFitnessMilestoneInsights } from '../generators/fitnessMilestone';
 import { sectionPairKey } from './sectionIdentity';
 import { wordCandidates } from './candidateWords';
 import type { InsightCandidate } from './insightCandidate';
@@ -28,7 +22,6 @@ import { INSIGHTS_CONFIG } from './config';
 import {
   applyMixAndCap,
   passesRecency,
-  passesRepetition,
   scoreInsight,
   type DropRecord,
   type GateReason,
@@ -38,9 +31,9 @@ import {
 // Re-export for tests and consumers
 
 /**
- * Insight pipeline: generate → hard gates (G1, G3) → score (R5–R8) → diversity
- * cap (D9–D10). Every rule is a pure function in `rules.ts`; every threshold
- * is in `config.ts`.
+ * Insight pipeline: word the engine's candidates → hard gate (G1) → score
+ * (R5–R8) → diversity cap (D9–D10). Every rule is a pure function in
+ * `rules.ts`, and every threshold of the ranking is in `config.ts`.
  */
 
 export interface InsightInputData {
@@ -174,122 +167,49 @@ function logInsightGeneration(outcome: PipelineOutcome): void {
 // Main function
 // ---------------------------------------------------------------------------
 
-function safeRun<T>(label: string, fn: () => T[], fallback: T[] = []): T[] {
-  try {
-    return fn();
-  } catch (err) {
-    console.error(`[insights/${label}] generator failed; its cards are omitted:`, err);
-    return fallback;
-  }
-}
-
-/**
- * The strength feature's card generator. It is passed in so this module
- * reaches no other feature and the linked browser bundles it without the
- * strength barrel's native modules.
- */
-type StrengthCards = (
-  monthly: StrengthSummary | null,
-  weekly: StrengthSummary[],
-  progressions: StrengthProgressionRecord[],
-  now: number,
-  t: TFunc
-) => Insight[];
-
-export function generateInsights(
-  data: InsightInputData,
-  t: TFunc,
-  strengthCards?: StrengthCards
-): Insight[] {
-  const candidates: Insight[] = [];
+export function generateInsights(data: InsightInputData, t: TFunc): Insight[] {
   const now = Date.now();
 
-  // 1. Generate candidates - each generator is isolated so a thrown error
-  //    from one yields zero insights for that category but does not kill
-  //    the rest.
-  candidates.push(...safeRun('sectionPR', () => generateSectionPRInsights(data.recentPRs, now, t)));
-  candidates.push(
-    ...safeRun('hrvTrend', () =>
-      generateHrvTrendInsight(data.hrvTrend, now, t, data.hrvSource ?? null)
-    )
-  );
-  candidates.push(
-    ...safeRun('periodComparison', () =>
-      generatePeriodComparisonInsights(
-        data.currentPeriod,
-        data.previousPeriod,
-        data.chronicPeriod,
-        data.chronicWeeks,
-        data.weekOverWeek,
-        data.weekAgainstChronic,
-        now,
-        t
-      )
-    )
-  );
-  candidates.push(
-    ...safeRun('fitnessMilestone', () =>
-      generateFitnessMilestoneInsights(
-        data.ftpTrend,
-        data.paceTrend,
-        data.swimPaceTrend,
-        now,
-        t,
-        data.isMetric
-      )
-    )
-  );
+  // 1. Every card the engine decided, worded in the order it sent them, which
+  //    is the order the ranking breaks a tie of scores in. A card whose words
+  //    fail is left out and the rest are still made.
+  const candidates: Insight[] = wordCandidates(data.engineCandidates ?? [], {
+    t,
+    now,
+    isMetric: data.isMetric,
+    recentPRs: data.recentPRs,
+    hrvTrend: data.hrvTrend,
+    hrvSource: data.hrvSource,
+    periods:
+      data.currentPeriod && data.previousPeriod
+        ? {
+            current: data.currentPeriod,
+            previous: data.previousPeriod,
+            weeks: data.chronicWeeks ?? [],
+            weekOverWeek: data.weekOverWeek ?? null,
+            weekAgainstChronic: data.weekAgainstChronic ?? null,
+          }
+        : undefined,
+    fitness: {
+      ftp: data.ftpTrend,
+      runPace: data.paceTrend,
+      swimPace: data.swimPaceTrend ?? null,
+    },
+    stalePrOpportunities: data.stalePrOpportunities,
+    sectionTrends: data.sectionTrends,
+    routeInsights: data.routeInsights,
+    sectionChanges: data.sectionChanges,
+    efficiencyTrends: data.efficiencyTrends,
+    strength: data.strengthMonthly
+      ? {
+          monthly: data.strengthMonthly,
+          weekly: data.strengthWeekly ?? [],
+          progressions: data.strengthProgressions ?? [],
+        }
+      : undefined,
+  });
 
-  // Unguarded, where it used to run only with a TypeScript trend and a
-  // non-empty section list to hand. The engine decides from its own trends and
-  // its own ranking and answers an empty list when nothing qualifies, so a
-  // second gate here could only hide a card it had already decided to show.
-  candidates.push(
-    ...safeRun('stalePR', () =>
-      generateStalePRInsights(data.stalePrOpportunities, t, now, data.isMetric)
-    )
-  );
-
-  // The categories the engine decides arrive as candidates and are only worded
-  // here: the section trend, the routes and the changed sections, in that
-  // order. Their place in this list is the one their generators held, since
-  // the ranking breaks ties in candidate order.
-  candidates.push(
-    ...safeRun('engineCandidates', () =>
-      wordCandidates(data.engineCandidates ?? [], {
-        t,
-        now,
-        sectionTrends: data.sectionTrends,
-        routeInsights: data.routeInsights,
-        sectionChanges: data.sectionChanges,
-      })
-    )
-  );
-
-  const efficiencyTrends = data.efficiencyTrends;
-  if (efficiencyTrends && efficiencyTrends.length > 0) {
-    candidates.push(
-      ...safeRun('efficiencyTrend', () =>
-        generateEfficiencyTrendInsights(efficiencyTrends, now, t, data.isMetric ?? true)
-      )
-    );
-  }
-
-  if (strengthCards && data.strengthMonthly && (data.strengthWeekly?.length ?? 0) > 0) {
-    candidates.push(
-      ...safeRun('strength', () =>
-        strengthCards(
-          data.strengthMonthly ?? null,
-          data.strengthWeekly ?? [],
-          data.strengthProgressions ?? [],
-          now,
-          t
-        )
-      )
-    );
-  }
-
-  // 2. Hard gates (G1, G3) - reject before scoring
+  // 2. Hard gate (G1) - reject before scoring
   const rejected: { insight: Insight; reason: GateReason }[] = [];
   const passed: Insight[] = [];
 
@@ -299,7 +219,7 @@ export function generateInsights(
       rejected.push({ insight, reason: 'hidden_category' });
       continue;
     }
-    const gates = [passesRecency(insight, now), passesRepetition(insight)];
+    const gates = [passesRecency(insight, now)];
     const failed = gates.find((g) => !g.passed);
     if (failed && failed.reason) {
       rejected.push({ insight, reason: failed.reason });

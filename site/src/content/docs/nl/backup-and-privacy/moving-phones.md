@@ -7,6 +7,8 @@ translatedFrom: 83d61349ec3a0d91b8f1a6056f387ad43d17904f
 claims:
   - says: On a signed-in library with no activities, a found backup is offered once, and is never applied before it shows which one it is and when it was written.
     proof: src/features/settings/lib/backup/restorePrompt.ts#restorePromptDue
+  - says: A sealed record from another library on the phone holds backups until you restore it or replace it, and is never offered on the feed.
+    proof: src/features/settings/lib/backup/foreignRecord.ts
   - says: Restoring replaces settings and section names with the backup's.
     proof: src/i18n/locales/en-GB.json#restoreInfo
   - says: A backup can be opened from a file with Import backup.
@@ -51,6 +53,10 @@ Google Drive wordt alleen op Android aangeboden, en zijn back-ups staan in een m
 Herstellen vervangt je instellingen en sectienamen door die van de back-up. Je activiteiten komen terug van waar ze vandaan kwamen, intervals.icu of Garmin, terwijl ze opnieuw synchroniseren, en je sectienamen vinden ze zodra ze aankomen. Activiteiten die geen verbonden bron heeft zitten alleen in de back-up als je activiteitsgegevens aanzette onder **{{label backup.sectionDestinations}}**.
 
 Elke telefoon houdt zijn eigen bibliotheek. Namen, secties, labels en gekoppelde lifts die je op de ene telefoon wijzigt bereiken de andere niet. Activiteiten wel, via de diensten die je verbindt.
+
+## Een back-up van een andere bibliotheek op de telefoon
+
+Bewaart de telefoon al een back-up van een andere bibliotheek, dan zet Veloq zijn eigen back-ups stil om die niet te overschrijven. Op de feed van een bibliotheek in gebruik wordt hij nooit aangeboden. Open **{{label backup.title}}**: hij staat er als **{{label backup.foreignRecordTitle}}**. **{{label backup.foreignRecordRestore}}** opent hem en vraagt voordat er iets vervangen wordt. **{{label backup.foreignRecordReplace}}** vraagt nog eens en laat dan de volgende back-up hem overschrijven.
 
 ## Eén ding dat het niet meeneemt
 

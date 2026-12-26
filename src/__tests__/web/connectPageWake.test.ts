@@ -438,7 +438,19 @@ describe('the page asks the helper server to wake the phone when it finds none i
     expect(page.posts).toHaveLength(0);
     await page.open();
     expect(page.posts.map((post) => post.body.kind)).toEqual(['visible']);
-    expect(page.posts[0]!.body.proof).toBe(outputs.wake.visibleProofHex);
+    // The proof covers the time of the wake, which is not the shared vector's, so it is derived at that time.
+    const key = await wakeModule.wakeKey(
+      SECRET,
+      inputs.browserFingerprint,
+      inputs.phoneFingerprint
+    );
+    const proof = await wakeModule.wakeProof(
+      key,
+      outputs.wake.id,
+      Number(page.posts[0]!.body.at),
+      'visible'
+    );
+    expect(page.posts[0]!.body.proof).toBe(Buffer.from(proof).toString('hex'));
   });
 
   it('says so when the helper server refuses a visible wake', async () => {

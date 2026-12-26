@@ -119,10 +119,17 @@ esac
 blocked="$(echo "$staged" |
   grep -iE '\.(gpx|fit|tcx|kml|plt)(\.(gz|bz2|xz|zip))?$' || true)"
 
-# Databases, except the reviewable SQL fixtures, which are demo data by
+# Databases and what sits beside them: a SQLite library in any name, its -wal,
+# -shm and -journal sidecars, the copy the engine quarantines as <db>.corrupt-*,
+# a whole-library export and an encrypted sealed archive. A library or an
+# archive is whole in its own file, and a sidecar holds recent pages, so each is
+# as private as the database it came from. The sealed-format test vectors are
+# tracked by path and stay allowed; the reviewable SQL fixtures are demo data by
 # construction and are guarded by their own test.
 blocked="$blocked
-$(echo "$staged" | grep -iE '\.(db|sqlite3?)(\.(gz|bz2|xz|zip))?$' || true)"
+$(echo "$staged" |
+  grep -iE '\.(db|sqlite3?|veloqdb|veloq|sealed)(\.(gz|bz2|xz|zip))?$|\.(db|veloqdb)-(wal|shm|journal)$|\.(db|sqlite3?|veloqdb)\.corrupt-[^/]*$' |
+  grep -vE '^modules/veloqrs/rust/veloqrs/tests/fixtures/sealed/.+\.sealed$' || true)"
 
 # Anything under a private/ directory, whatever it is called.
 blocked="$blocked

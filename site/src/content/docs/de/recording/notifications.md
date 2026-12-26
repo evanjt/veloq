@@ -3,7 +3,7 @@ title: Benachrichtigungen
 description: Die Nachrichten, die Veloq senden kann, wie du sie einschaltest und welche keinen Server brauchen.
 sidebar:
   order: 7
-translatedFrom: 2582495fe362b44636460f8448de676901932a86
+translatedFrom: 6587648572dbe7779773f9c7ca9e0d5390e719bf
 claims:
   - says: Finish on the Android notification of a strength workout stops it and opens its review, as Finish on the workout screen does.
     proof: src/features/recording/lib/endStrengthSession.ts
@@ -37,7 +37,7 @@ Benachrichtigungen brauchen eine intervals.icu-Anmeldung über OAuth oder eine G
 
 Sie brauchen nur die eigene Erlaubnis des Telefons, und es ist kein Server beteiligt:
 
-- **Aufzeichnung läuft.** Die Android-Benachrichtigung oder die Live Activity auf dem iPhone, während du aufzeichnest. Drücke darauf, um zurück zur Aufzeichnung zu gelangen. Unter Android hat eine Ausfahrt Pause, Runde und Beenden, und eine Krafteinheit hat Beenden, das sie stoppt und die Auswertung öffnet.
+- **Aufzeichnung läuft.** Die Android-Benachrichtigung oder die Live Activity auf dem iPhone, während du aufzeichnest. Drücke darauf, um zurück zur Aufzeichnung zu gelangen. Unter Android hat eine Aktivität Pause, Runde und Beenden, und eine Krafteinheit hat Beenden, das sie stoppt und die Auswertung öffnet.
 - **Aufzeichnung unterbrochen.** Wenn Android Veloq während einer Aktivität schließt, bietet eine Benachrichtigung an, sie fortzusetzen.
 - **Pause vorbei.** In einer Krafteinheit, wenn eine Pause endet, mit dem nächsten Satz.
 

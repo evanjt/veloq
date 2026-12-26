@@ -69,6 +69,106 @@ fn test_store_synced_activity_bodies_replaces_detail_for_changed_census() {
     assert!(owed[0].detail);
 }
 
+fn figure_rows(engine: &PersistentEngine) -> Vec<super::history::HistoryRow> {
+    super::pooled::changes_of(&engine.db, "a1").expect("changes")
+}
+
+/// Scenario: a sync serves a ride's moving time, then a different one under a
+/// moved census version, then the same again, then a key that is no figure.
+///
+/// Expected behaviour: the first value writes no row, the change writes one
+/// with both values and the source as cause, a repeat and a key outside the
+/// figures write none.
+#[test]
+fn test_a_synced_figure_that_moves_keeps_its_old_value_and_cause() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    engine
+        .record_activity_census("athlete", &[census("v1")])
+        .expect("census");
+    store(
+        &mut engine,
+        r#"{"id":"a1","moving_time":2520,"name":"Lap"}"#,
+    );
+    assert!(figure_rows(&engine).is_empty());
+    engine
+        .record_activity_census("athlete", &[census("v2")])
+        .expect("changed census");
+
+    store(
+        &mut engine,
+        r#"{"id":"a1","moving_time":2280,"name":"Lap"}"#,
+    );
+
+    let rows = figure_rows(&engine);
+    assert_eq!(rows.len(), 1);
+    let change = &rows[0].change;
+    assert_eq!(change.event, "figure_changed");
+    assert_eq!(change.field.as_deref(), Some("moving_time"));
+    assert_eq!(change.before_value.as_deref(), Some("2520"));
+    assert_eq!(change.after_value.as_deref(), Some("2280"));
+    assert_eq!(change.details.as_ref().unwrap()["cause"], "source_sent");
+
+    store(
+        &mut engine,
+        r#"{"id":"a1","moving_time":2280,"name":"Lap"}"#,
+    );
+    store(
+        &mut engine,
+        r#"{"id":"a1","moving_time":2280,"name":"Renamed"}"#,
+    );
+    assert_eq!(figure_rows(&engine).len(), 1);
+
+    store(&mut engine, r#"{"id":"a1","name":"Renamed"}"#);
+    let rows = figure_rows(&engine);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[0].change.before_value.as_deref(), Some("2280"));
+    assert_eq!(rows[0].change.after_value, None);
+    assert_eq!(
+        rows[0].change.details.as_ref().unwrap()["cause"],
+        "source_withdrew"
+    );
+}
+
+/// Scenario: a measured figure of a stored body is measured again.
+///
+/// Expected behaviour: one row with the measured again cause, and none when
+/// the figure lands unchanged.
+#[test]
+fn test_a_remeasured_figure_is_noted_with_its_cause() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(
+        &mut engine,
+        r#"{"id":"a1","moving_time":2520,"distance":10040.0}"#,
+    );
+    let measured = serde_json::json!({"moving_time": 2400, "distance": 10040.0});
+
+    let stored = engine
+        .rewrite_measured_figures("a1", measured.as_object().unwrap(), &["moving_time"])
+        .expect("rewrite");
+
+    assert!(stored);
+    let rows = figure_rows(&engine);
+    assert_eq!(rows.len(), 1);
+    assert_eq!(rows[0].change.field.as_deref(), Some("moving_time"));
+    assert_eq!(rows[0].change.before_value.as_deref(), Some("2520"));
+    assert_eq!(rows[0].change.after_value.as_deref(), Some("2400"));
+    assert_eq!(
+        rows[0].change.details.as_ref().unwrap()["cause"],
+        "measured_again"
+    );
+}
+
+/// Scenario: a distance moves by less than the app shows.
+///
+/// Expected behaviour: no row, whichever units the athlete reads.
+#[test]
+fn test_a_figure_that_moves_below_what_the_app_shows_writes_no_row() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    store(&mut engine, r#"{"id":"a1","distance":10040.0}"#);
+    store(&mut engine, r#"{"id":"a1","distance":10049.0}"#);
+    assert!(figure_rows(&engine).is_empty());
+}
+
 /// Scenario: a ride recorded here is uploaded, and the next sync stores the
 /// server's body for it, which names the server's id, under the device key.
 ///
@@ -377,4 +477,50 @@ fn test_feed_label_totals_group_a_match_by_label() {
     let gravel =
         super::pooled::feed_totals(&engine.db, super::pooled::TotalsOf::Ids(&ids)).expect("by ids");
     assert_eq!(answer.labels[0].totals, gravel);
+}
+
+/// Scenario: a sync run's page serves a changed moving time, and the same
+/// change arrives in a page no run holds.
+///
+/// Expected behaviour: the row of the run's page carries the run's key, the
+/// other carries none, and the key is not left held.
+#[test]
+fn test_a_synced_figure_change_carries_the_run_that_stored_it() {
+    use crate::persistence::job_runs::{RunKey, held_run_key};
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    engine
+        .record_activity_census("athlete", &[census("v1")])
+        .expect("census");
+    store(&mut engine, r#"{"id":"a1","moving_time":2520}"#);
+    engine
+        .record_activity_census("athlete", &[census("v2")])
+        .expect("changed census");
+    let key = RunKey::mint();
+    engine
+        .store_synced_activity_bodies_in_run(
+            "athlete",
+            &[(
+                "a1".into(),
+                1_736_940_000,
+                r#"{"id":"a1","moving_time":2280}"#.into(),
+            )],
+            &["a1".into()],
+            vec![ActivityMetrics {
+                activity_id: "a1".into(),
+                date: 1_736_940_000,
+                ..Default::default()
+            }],
+            Some(&key),
+        )
+        .expect("run page");
+    engine
+        .record_activity_census("athlete", &[census("v3")])
+        .expect("changed census");
+    store(&mut engine, r#"{"id":"a1","moving_time":2000}"#);
+
+    let rows = figure_rows(&engine);
+    assert_eq!(rows.len(), 2);
+    assert_eq!(rows[1].run_key.as_deref(), Some(key.as_str()));
+    assert_eq!(rows[0].run_key, None);
+    assert_eq!(held_run_key(&engine.db).unwrap(), None);
 }

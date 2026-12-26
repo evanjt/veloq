@@ -1,10 +1,17 @@
 /**
  * The backup ledger: what each run leaves on the device for the next one to
- * read. The settings keys, the stamp each destination took, the last failure per
- * carrier, the carriers still owed a copy and the pause for the recovery key.
+ * read. The settings keys, the stamp each destination took, the carriers still
+ * owed a copy and the pause for the recovery key. Each destination's failure is
+ * the engine's: the upload loop opens and closes every destination through it,
+ * and it decides which failures the athlete is told of.
  */
 
-import { settings } from 'veloqrs';
+import {
+  type FfiBackupFailureKind,
+  FfiDestinationStep,
+  settings,
+  type FfiDestinationFailure,
+} from 'veloqrs';
 import {
   backupFolderTarget,
   heldBackupFolder,
@@ -12,11 +19,13 @@ import {
 } from '@/shared/native/backupFolder';
 import { backupCarriers } from './backends/carriers';
 import {
+  ENGINE_KINDS,
   isBackupTransferError,
-  isPermanentFailureKind,
-  OWED_NOTICE_AFTER_MS,
+  KEY_FAILURE_ID,
+  untypedFailureKind,
   type BackupFailureKind,
 } from './backends/errors';
+import { readBackupScopes } from './backupScopes';
 import {
   ICLOUD_CONTAINER,
   isIcloudSwitchOn,
@@ -40,8 +49,18 @@ export const SETTING_LAST_RECORD_SEALED = '__last_auto_backup_sealed';
 /** Retired: the carrier set replaced the single chosen backend. */
 export const SETTING_RETIRED_BACKEND_ID = '__backup_backend';
 export const SETTING_AUTO_BACKUP_ENABLED = '__auto_backup_enabled';
-// Diagnostic state rather than a preference, so deliberately not in PREFERENCE_KEYS
+/**
+ * Each destination's last failure, as JSON. The engine writes and reads it; it is named here
+ * for the wipe and the tests. Diagnostic state rather than a preference, so not in
+ * PREFERENCE_KEYS.
+ */
 export const SETTING_LAST_FAILURE = '__last_backup_failure';
+/**
+ * The server, folder or account each failure was recorded against, by slot, as JSON. The engine
+ * cannot compare targets, which live in the keychain and settings, so a failure is told only
+ * while its slot's target is still the one it was recorded against.
+ */
+export const SETTING_FAILURE_TARGETS = '__last_backup_failure_target';
 /**
  * When each destination last took a backup, and which server or folder that
  * was. A carrier's stamp is the time its copy read back the same as the zip.
@@ -49,6 +68,8 @@ export const SETTING_LAST_FAILURE = '__last_backup_failure';
 export const SETTING_DESTINATION_STAMPS = '__last_backup_by_destination';
 /** Set once the platform zip is this library's own, or its offer was answered. */
 export const SETTING_PLATFORM_RECORD_ANSWERED = '__platform_record_answered';
+/** Set once the athlete answered for the sealed record another library left on the phone. */
+export const SETTING_FOREIGN_RECORD_ANSWERED = '__foreign_record_answered';
 export { SETTING_ICLOUD_ENABLED };
 /**
  * Written by an earlier build once the athlete answered the iCloud Drive notice.
@@ -65,6 +86,8 @@ export const SETTING_OBJECT_CARRIERS = '__backup_object_carriers';
 
 /** The carrier ids still owed the last zip, as a JSON array. */
 export const SETTING_OWED_CARRIERS = '__backup_owed_carriers';
+/** The owed carriers whose copy an athlete's Back up now asked for, which turning the schedule off keeps. */
+export const SETTING_OWED_ASKED = '__backup_owed_asked';
 /**
  * Set while a run has waited on the recovery key and no sealed run has since
  * completed. A scheduled run has no caller to show it to, so the backup screen
@@ -100,7 +123,10 @@ function setupSignature(): string {
 
 /** Note that a run just failed on every destination for a reason that does not pass. */
 export function writeBackupAttempt(): void {
-  writeSettingNow(SETTING_LAST_ATTEMPT, JSON.stringify({ at: Date.now(), setup: setupSignature() }));
+  writeSettingNow(
+    SETTING_LAST_ATTEMPT,
+    JSON.stringify({ at: Date.now(), setup: setupSignature() })
+  );
 }
 
 /** Forget the attempt, as a new sign-in or Back Up Now does, so the schedule reads the stamp alone. */
@@ -186,12 +212,6 @@ function writeDestinationStamps(stamps: Record<string, DestinationStamp>): void 
   writeSettingNow(SETTING_DESTINATION_STAMPS, JSON.stringify(stamps));
 }
 
-export function stampDestination(id: string, at: number): void {
-  const to = destinationTarget(id);
-  if (to === null) return;
-  writeDestinationStamps({ ...readDestinationStamps(), [id]: { at, to } });
-}
-
 /**
  * Moves the WebDAV stamp when a stored server switches to its own https form, so
  * the page keeps the date of the backups already on it. Any other address is a
@@ -225,6 +245,7 @@ function stampMatchesTarget(
  * keychain and settings, which the engine cannot compare.
  */
 export function pruneStaleDestinationStamps(): void {
+  pruneEndedFailures();
   const stamps = readDestinationStamps();
   const kept = Object.fromEntries(
     Object.entries(stamps).filter(
@@ -357,26 +378,82 @@ export interface BackupFailure {
   since: number;
 }
 
-function readRecordedFailures(): Record<string, BackupFailure> {
-  const raw = settings.getSetting(SETTING_LAST_FAILURE);
-  if (!raw) return {};
+const KINDS_BY_ENGINE = new Map(
+  (Object.entries(ENGINE_KINDS) as [BackupFailureKind, FfiBackupFailureKind][]).map(
+    ([kind, engine]) => [engine, kind]
+  )
+);
+
+function asBackupFailure(failure: FfiDestinationFailure): BackupFailure | null {
+  const kind = KINDS_BY_ENGINE.get(failure.kind);
+  if (kind === undefined) return null;
+  return { kind, status: failure.status ?? null, at: failure.atMs, since: failure.sinceMs };
+}
+
+function readFailureTargets(): Record<string, string> {
   try {
-    const parsed = JSON.parse(raw) as Record<string, Partial<BackupFailure>>;
-    const failures: Record<string, BackupFailure> = {};
-    for (const [id, failure] of Object.entries(parsed ?? {})) {
-      if (typeof failure?.kind !== 'string') continue;
-      const at = typeof failure.at === 'number' ? failure.at : 0;
-      failures[id] = {
-        kind: failure.kind,
-        status: failure.status ?? null,
-        at,
-        since: typeof failure.since === 'number' ? failure.since : at,
-      };
-    }
-    return failures;
+    const parsed: unknown = JSON.parse(settings.getSetting(SETTING_FAILURE_TARGETS) || '{}');
+    return parsed && typeof parsed === 'object' && !Array.isArray(parsed)
+      ? (parsed as Record<string, string>)
+      : {};
   } catch {
     return {};
   }
+}
+
+/** The destinations whose target the app can read, and so judge a failure against. */
+const JUDGED_DESTINATIONS = ['webdav', 'folder', 'googleDrive', 'icloud'];
+
+/** The destination a failure slot belongs to, or null for the phone's own slots. */
+function slotDestination(slot: string): string | null {
+  if (slot === DEVICE_FAILURE_ID || slot === KEY_FAILURE_ID) return null;
+  const destination = slot.replace(/:objects$/, '');
+  return JUDGED_DESTINATIONS.includes(destination) ? destination : null;
+}
+
+/**
+ * Whether a failure no longer stands: its destination is not set up, is set up to another
+ * target than the one it failed against, or it is an objects failure with no object scope on.
+ * A target that could not be read yet keeps it, and so does a failure recorded before targets
+ * were kept.
+ */
+function failureEnded(
+  slot: string,
+  targets: Record<string, string>,
+  scopes: { activity: boolean; wellness: boolean }
+): boolean {
+  const destination = slotDestination(slot);
+  if (destination === null || targetUnsettled(destination)) return false;
+  const target = destinationTarget(destination);
+  if (target === null) return true;
+  if (slot.endsWith(':objects') && !scopes.activity && !scopes.wellness) return true;
+  return slot in targets && targets[slot] !== target;
+}
+
+/**
+ * Forget the failures that no longer stand, so a replacement starts a run of its own rather than
+ * inheriting the first day of the old one. Not told is already decided by the read.
+ */
+function pruneEndedFailures(): void {
+  const targets = readFailureTargets();
+  const scopes = readBackupScopes();
+  for (const failure of settings.getBackupDestinationFailures()) {
+    if (failureEnded(failure.id, targets, scopes)) clearBackupFailure(failure.id);
+  }
+}
+
+/** The failures on record, by slot, or only the ones the athlete is told of. */
+function readFailures(toldOnly: boolean): Record<string, BackupFailure> {
+  const failures: Record<string, BackupFailure> = {};
+  const targets = readFailureTargets();
+  const scopes = readBackupScopes();
+  for (const failure of settings.getBackupDestinationFailures()) {
+    if (toldOnly && !failure.told) continue;
+    if (failureEnded(failure.id, targets, scopes)) continue;
+    const read = asBackupFailure(failure);
+    if (read) failures[failure.id] = read;
+  }
+  return failures;
 }
 
 /**
@@ -385,25 +462,17 @@ function readRecordedFailures(): Record<string, BackupFailure> {
  * failures it ends, so a destination that has been failing for a week says so.
  */
 export function getRecordedFailures(): Record<string, BackupFailure> {
-  return readRecordedFailures();
+  return readFailures(false);
 }
 
 /**
- * The failures the athlete is told about, by carrier id. A permanent failure
- * is told at once, since the athlete has to act on it. A failure that passes
- * on its own is told only once it has lasted `OWED_NOTICE_AFTER_MS`, so a night
- * without a connection says nothing. The device's own failure is always told.
+ * The failures the athlete is told about, by carrier id, as the engine decides
+ * for the backup page and the jobs row alike: a permanent failure at once, one
+ * that passes on its own only once it has lasted three days, and the device's
+ * own always.
  */
 export function getBackupFailures(): Record<string, BackupFailure> {
-  const now = Date.now();
-  return Object.fromEntries(
-    Object.entries(readRecordedFailures()).filter(
-      ([, failure]) =>
-        failure.kind === DEVICE_FAILURE_ID ||
-        isPermanentFailureKind(failure.kind) ||
-        now - failure.since >= OWED_NOTICE_AFTER_MS
-    )
-  );
+  return readFailures(true);
 }
 
 /** The most recent failure told to the athlete across carriers, or null. */
@@ -413,18 +482,46 @@ export function getLastBackupFailure(): BackupFailure | null {
   return all.reduce((latest, next) => (next.at > latest.at ? next : latest));
 }
 
-function writeBackupFailures(failures: Record<string, BackupFailure>): void {
-  writeSettingNow(
-    SETTING_LAST_FAILURE,
-    Object.keys(failures).length === 0 ? '' : JSON.stringify(failures)
+/**
+ * Tell the engine an upload to a destination begins. Answers whether to go on: false once the
+ * athlete stopped the backup while an earlier upload was in flight.
+ */
+export function startDestination(carrierId: string): boolean {
+  return settings.backupDestinationStep(carrierId, new FfiDestinationStep.Started());
+}
+
+/**
+ * Tell the engine the destination took its copy, which forgets its failure, takes it out of the
+ * owed list and stamps it with the server, folder or account it was sent to. Answers whether the
+ * upload goes on: false once, after the athlete stopped the backup while this one was in flight.
+ */
+export function destinationSent(carrierId: string): boolean {
+  const target = destinationTarget(carrierId);
+  return settings.backupDestinationStep(
+    carrierId,
+    new FfiDestinationStep.Sent(target === null ? {} : { target })
   );
 }
 
+/**
+ * End an upload that settled nothing, a run that returned for a moved library or a throw, so the
+ * engine no longer reads it in flight. The failure on record and the owed list are left as they
+ * were. It runs from a
+ * `finally`, so it never throws over the run's own answer.
+ */
+export function endDestination(carrierId: string): void {
+  try {
+    settings.backupDestinationStep(carrierId, new FfiDestinationStep.Skipped({ asked: false }));
+  } catch {
+    // An engine closed under the run, as a wipe closes it, reads no jobs row to end the upload on.
+  }
+}
+
+/**
+ * Forget a destination's failure with nothing sent, as a new sign-in does.
+ */
 export function clearBackupFailure(carrierId: string): void {
-  const failures = readRecordedFailures();
-  if (!(carrierId in failures)) return;
-  delete failures[carrierId];
-  writeBackupFailures(failures);
+  settings.backupDestinationStep(carrierId, new FfiDestinationStep.Cleared());
 }
 
 /** The id the run's own failure is kept under, beside the carriers' ids. */
@@ -435,32 +532,74 @@ export function objectFailureId(carrierId: string): string {
   return `${carrierId}:objects`;
 }
 
+/**
+ * Bind the slot's failure to the target it fails against now. A failure left by another target
+ * is forgotten first, so the new run of failures starts today.
+ */
+function noteFailureTarget(id: string): void {
+  const destination = slotDestination(id);
+  if (destination === null) return;
+  const target = destinationTarget(destination);
+  if (target === null) return;
+  const targets = readFailureTargets();
+  if (targets[id] === target) return;
+  if (id in targets) clearBackupFailure(id);
+  writeSettingNow(SETTING_FAILURE_TARGETS, JSON.stringify({ ...targets, [id]: target }));
+}
+
+function destinationFailed(
+  id: string,
+  kind: BackupFailureKind,
+  status: number | null,
+  asked: boolean
+): boolean {
+  noteFailureTarget(id);
+  return settings.backupDestinationStep(
+    id,
+    new FfiDestinationStep.Failed(
+      status === null
+        ? { kind: ENGINE_KINDS[kind], asked }
+        : { kind: ENGINE_KINDS[kind], status, asked }
+    )
+  );
+}
+
+/** A recovery key that could not be read, kept apart from the archive's failure. */
+export function recordKeyReadFailure(): void {
+  destinationFailed(KEY_FAILURE_ID, 'device', null, false);
+}
+
+/** A key that read well, which ends the failure of one that did not. */
+export function clearKeyReadFailure(): void {
+  clearBackupFailure(KEY_FAILURE_ID);
+}
+
 /** A run that could not write the record archive on this phone, whatever the cause. */
 export function recordDeviceFailure(): void {
-  const now = Date.now();
-  writeBackupFailures({
-    ...readRecordedFailures(),
-    [DEVICE_FAILURE_ID]: { kind: 'device', status: null, at: now, since: now },
-  });
+  destinationFailed(DEVICE_FAILURE_ID, 'device', null, false);
 }
 
 /**
- * Records a transfer failure for a carrier. A run of failures keeps the first
- * attempt's date, so the record shows how long the carrier has been failing.
+ * Tell the engine a destination did not take its copy, with the failure's kind. A run of failures
+ * keeps the first attempt's date, so the record shows how long the carrier has been failing. An
+ * error that is not a transfer failure is recorded as one that passes, so a destination that fails
+ * every day is told after a few. The engine keeps the copy owed for a failure that passes or a
+ * lapsed sign-in. `asked` is whether the athlete's own Back up now sent it. Answers whether the
+ * upload goes on, as `destinationSent` does.
  */
-export function recordBackupFailure(carrierId: string, error: unknown): void {
-  if (!isBackupTransferError(error)) return;
-  const failures = readRecordedFailures();
-  const now = Date.now();
-  writeBackupFailures({
-    ...failures,
-    [carrierId]: {
-      kind: error.kind,
-      status: error.status,
-      at: now,
-      since: failures[carrierId]?.since ?? now,
-    },
-  });
+export function recordBackupFailure(carrierId: string, error: unknown, asked = false): boolean {
+  if (!isBackupTransferError(error)) {
+    return destinationFailed(carrierId, untypedFailureKind(carrierId, error), null, asked);
+  }
+  return destinationFailed(carrierId, error.kind, error.status, asked);
+}
+
+/**
+ * Tell the engine a destination was not tried, and whether it still owes the copy: an unread
+ * setup or a radio that is down owes it, a destination not set up does not.
+ */
+export function skipDestination(carrierId: string, owed: boolean, asked: boolean): void {
+  settings.backupDestinationStep(carrierId, new FfiDestinationStep.Skipped({ owed, asked }));
 }
 
 /**
@@ -468,18 +607,26 @@ export function recordBackupFailure(carrierId: string, error: unknown): void {
  * for a sign-in that lapsed.
  */
 export function getOwedCarriers(): string[] {
+  // An older build may have owed a carrier this one no longer has, such as iCloud Drive.
+  const known = new Set(backupCarriers.map((carrier) => carrier.id));
+  return readOwedIds().filter((id) => known.has(id));
+}
+
+function readOwedIds(): string[] {
   const raw = settings.getSetting(SETTING_OWED_CARRIERS);
   if (!raw) return [];
   try {
     const parsed: unknown = JSON.parse(raw);
-    // An older build may have owed a carrier this one no longer has, such as iCloud Drive.
-    const known = new Set(backupCarriers.map((carrier) => carrier.id));
-    return Array.isArray(parsed)
-      ? parsed.filter((id): id is string => typeof id === 'string' && known.has(id))
-      : [];
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
   } catch {
     return [];
   }
+}
+
+/** Take a carrier this build no longer has out of the owed list, which nothing else could. */
+export function dropUnknownOwedCarriers(): void {
+  const known = new Set(backupCarriers.map((carrier) => carrier.id));
+  for (const id of readOwedIds()) if (!known.has(id)) skipDestination(id, false, false);
 }
 
 /**
@@ -487,7 +634,7 @@ export function getOwedCarriers(): string[] {
  * the athlete and goes when they sign in again, rather than on every trigger.
  */
 export function owedCarriersDue(): string[] {
-  const failures = readRecordedFailures();
+  const failures = getRecordedFailures();
   return getOwedCarriers().filter((id) => failures[id]?.kind !== 'signin');
 }
 
@@ -529,10 +676,21 @@ export function subscribeBackupPausedForKey(listener: () => void): () => void {
   };
 }
 
-export function writeOwedCarriers(ids: string[]): void {
-  const value = ids.length === 0 ? '' : JSON.stringify(ids);
-  if ((settings.getSetting(SETTING_OWED_CARRIERS) ?? '') === value) return;
-  writeSettingNow(SETTING_OWED_CARRIERS, value);
+function readAskedCarriers(): string[] {
+  try {
+    const parsed: unknown = JSON.parse(settings.getSetting(SETTING_OWED_ASKED) || '[]');
+    return Array.isArray(parsed) ? parsed.filter((id): id is string => typeof id === 'string') : [];
+  } catch {
+    return [];
+  }
+}
+
+/** Forget the copies only the schedule owed, once the athlete turns the schedule off. */
+export function dropScheduledOwedCarriers(): void {
+  const asked = readAskedCarriers();
+  for (const id of readOwedIds()) {
+    if (!asked.includes(id)) skipDestination(id, false, false);
+  }
 }
 
 export function writeObjectCarriers(ids: string[]): void {

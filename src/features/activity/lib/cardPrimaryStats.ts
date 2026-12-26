@@ -1,4 +1,10 @@
-import { formatDistance, formatDuration, formatElevation } from '@/shared/format/format';
+import {
+  formatAveragePace,
+  formatDistance,
+  formatDuration,
+  formatElevation,
+} from '@/shared/format/format';
+import { toActivityType } from '@/features/routes/types';
 import type { FfiLayoutBlock } from 'veloqrs';
 import type { FeedCard } from '@/types';
 
@@ -56,4 +62,18 @@ export function cardStatOrder(layout: readonly FfiLayoutBlock[] | undefined): Ca
     .filter((block) => block.shown)
     .map((block) => block.id)
     .filter(isCardStat);
+}
+
+/**
+ * The average pace a feed card draws first on its second row, with its unit, for a sport read as a
+ * pace. Null for any other sport and for a card the engine wrote no pace on.
+ */
+export function cardAveragePace(
+  card: Pick<FeedCard, 'sportType' | 'averagePaceMetricText' | 'averagePaceImperialText'>,
+  isMetric: boolean
+): string | null {
+  return formatAveragePace(toActivityType(card.sportType), isMetric, {
+    metricText: card.averagePaceMetricText,
+    imperialText: card.averagePaceImperialText,
+  });
 }

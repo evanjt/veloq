@@ -648,6 +648,7 @@ fn a_rebuild_that_waited_on_elevation_is_one_row_with_its_first_finish() {
     engine
         .add_activity("a2".into(), ride(7.1), "Ride".into())
         .expect("add_activity");
+    crate::persistence::ride_sources::hold_for_test(&engine.db, "a2", "i2");
     assert!(
         super::elevation_owed(&engine.db).unwrap(),
         "elevation is owed"

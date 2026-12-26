@@ -1,7 +1,3 @@
-import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
-import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
-import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
 import { historyRange, markedActivity } from '@/features/insights/lib/sparkline';
 import { markedIndex } from '@/features/insights/components/InsightHistoryChart';
 import type { InsightHistory, SectionPR, SectionTrendData } from '@/features/insights/types';
@@ -13,6 +9,10 @@ import enGB from '@/i18n/locales/en-GB.json';
 import { sectionRowKey } from '@/features/insights/lib/cardSport';
 import { sectionTrendCard } from '@/__tests__/__shared__/sectionTrendCandidate';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { sectionPrCards } from '@/__tests__/__shared__/sectionPrCandidate';
+import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
+import { fitnessMilestoneCards } from '@/__tests__/__shared__/fitnessMilestoneCandidate';
+import { efficiencyCards } from '@/__tests__/__shared__/efficiencyCandidate';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -125,7 +125,7 @@ describe('insightHistory', () => {
 
   describe('insight card histories', () => {
     it('marks the best effort and opens its activity', () => {
-      const [card] = generateSectionPRInsights(
+      const [card] = sectionPrCards(
         [
           {
             sectionId: 'ridge',
@@ -177,7 +177,7 @@ describe('insightHistory', () => {
         totalDistance: 1,
         totalTss,
       });
-      const [card] = generatePeriodComparisonInsights(
+      const [card] = periodComparisonCards(
         week(400),
         week(300),
         week(200),
@@ -236,7 +236,7 @@ describe('insightHistory', () => {
         metricText: paceTexts[value] ?? '5:00',
         imperialText: '8:00',
       }));
-      const [ftp, pace] = generateFitnessMilestoneInsights(
+      const [ftp, pace] = fitnessMilestoneCards(
         {
           previousFtp: 230,
           latestFtp: 250,
@@ -287,7 +287,7 @@ describe('insightHistory', () => {
         { start: DAY * 29, stats: week(200, 5400), partial: false },
         { start: DAY * 36, stats: week(150, 3600), partial: false },
       ];
-      const [byLoad] = generatePeriodComparisonInsights(
+      const [byLoad] = periodComparisonCards(
         week(400),
         week(300),
         week(200),
@@ -307,7 +307,7 @@ describe('insightHistory', () => {
       );
       expect(printedEdges(byLoad.supportingData?.history)).toEqual({ top: '320', bottom: '0' });
 
-      const [byTime] = generatePeriodComparisonInsights(
+      const [byTime] = periodComparisonCards(
         week(0, 9000),
         week(0, 5400),
         week(0, 3600),
@@ -370,12 +370,12 @@ describe('sectionPrInsightLines', () => {
     };
 
     it('says how many efforts the record is the fastest of', () => {
-      const [insight] = generateSectionPRInsights([record], NOW, tSectionPrInsightLines);
+      const [insight] = sectionPrCards([record], NOW, tSectionPrInsightLines);
       expect(insight.line).toContain('fastest of 7');
     });
 
     it('names the month and year of a previous best over 365 days old', () => {
-      const [insight] = generateSectionPRInsights(
+      const [insight] = sectionPrCards(
         [{ ...record, previousBestTime: 312, previousBestDate: NOW_SECS - 500 * DAY }],
         NOW,
         tSectionPrInsightLines
@@ -384,7 +384,7 @@ describe('sectionPrInsightLines', () => {
     });
 
     it('leaves the previous best unnamed when it is within a year', () => {
-      const [insight] = generateSectionPRInsights(
+      const [insight] = sectionPrCards(
         [{ ...record, previousBestTime: 312, previousBestDate: NOW_SECS - 365 * DAY }],
         NOW,
         tSectionPrInsightLines
@@ -393,7 +393,7 @@ describe('sectionPrInsightLines', () => {
     });
 
     it('marks a best the engine timed only on estimated laps, as the section page does', () => {
-      const [estimated] = generateSectionPRInsights(
+      const [estimated] = sectionPrCards(
         [{ ...record, bestEstimated: true }],
         NOW,
         tSectionPrInsightLines
@@ -401,13 +401,13 @@ describe('sectionPrInsightLines', () => {
       expect(estimated.line).toContain('5:00, estimated, 0:12 faster');
       expect(estimated.supportingData?.hero?.value).toBe('5:00, estimated');
       expect(estimated.supportingData?.sections?.[0]?.bestEstimated).toBe(true);
-      const [measured] = generateSectionPRInsights([record], NOW, tSectionPrInsightLines);
+      const [measured] = sectionPrCards([record], NOW, tSectionPrInsightLines);
       expect(measured.line).not.toContain('estimated');
       expect(measured.supportingData?.hero?.value).toBe('5:00');
     });
 
     it('says nothing of efforts when the engine counted one', () => {
-      const [insight] = generateSectionPRInsights(
+      const [insight] = sectionPrCards(
         [{ ...record, standingCount: 1 }],
         NOW,
         tSectionPrInsightLines
@@ -442,18 +442,14 @@ describe('sectionPrInsightLines', () => {
     }
 
     it('signs a fall when efficiency improves', () => {
-      const [insight] = generateEfficiencyTrendInsights(
-        [trend({})],
-        Date.now(),
-        tSectionPrInsightLines
-      );
+      const [insight] = efficiencyCards([trend({})], Date.now(), tSectionPrInsightLines);
 
       expect(insight.supportingData?.hero?.value).toMatch(/^[-−]6$/);
       expect(insight.line).toMatch(/[-−]6 bpm/);
     });
 
     it('signs a rise once when heart rate at the matched pace rose', () => {
-      const [insight] = generateEfficiencyTrendInsights(
+      const [insight] = efficiencyCards(
         [trend({ direction: 2, hrChangeBpm: 6.2 })],
         Date.now(),
         tSectionPrInsightLines
@@ -503,18 +499,18 @@ describe('sectionPrSport', () => {
 
   describe('a section PR card', () => {
     it('carries the sport the record was set in', () => {
-      const [insight] = generateSectionPRInsights([RUN_PR], NOW, t);
+      const [insight] = sectionPrCards([RUN_PR], NOW, t);
       expect(insight.supportingData?.sections?.[0].sportType).toBe('Run');
     });
 
     it("carries that sport's traversals, not the section's", () => {
-      const [insight] = generateSectionPRInsights([RUN_PR], NOW, t);
+      const [insight] = sectionPrCards([RUN_PR], NOW, t);
       expect(insight.supportingData?.sections?.[0].traversalCount).toBe(3);
     });
 
     it('stands its confidence on the three runs', () => {
-      const [runInsight] = generateSectionPRInsights([RUN_PR], NOW, t);
-      const [rideInsight] = generateSectionPRInsights(
+      const [runInsight] = sectionPrCards([RUN_PR], NOW, t);
+      const [rideInsight] = sectionPrCards(
         [{ ...RUN_PR, sportType: 'Ride', traversalCount: 43 }],
         NOW,
         t

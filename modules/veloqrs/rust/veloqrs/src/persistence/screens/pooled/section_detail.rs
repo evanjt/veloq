@@ -84,6 +84,7 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
                 at: r.at,
                 into: r.into,
                 into_name,
+                restorable_version: r.restorable_version,
             }
         })
     };
@@ -103,18 +104,11 @@ pub fn section_detail_data(conn: &Connection, section_id: &str) -> crate::FfiSec
         history_count: crate::persistence::sections::history::pooled::listed_history_count(
             conn, section_id,
         ),
-        geometry_versions:
-            crate::persistence::sections::history::pooled::section_geometry_versions(
-                conn, section_id,
-            )
-            .into_iter()
-            .map(|v| crate::FfiSectionGeometryVersion {
-                pinned: pinned_version == Some(v.version),
-                version: v.version as f64,
-                created_at: v.created_at,
-                milestone: v.milestone,
-            })
-            .collect(),
+        geometry_versions: crate::persistence::sections::history::pooled::listed_geometry_versions(
+            conn,
+            section_id,
+            pinned_version,
+        ),
         pinned_version: pinned_version.map(|v| v as f64),
         blocks: crate::persistence::screen_layout::read(
             conn,

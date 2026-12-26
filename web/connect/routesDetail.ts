@@ -66,6 +66,8 @@ export type Attempt = {
   /** Seconds. */
   movingTime: number;
   isBest: boolean;
+  /** The engine's direction of the attempt: `same`, `reverse` or `partial`. */
+  direction: string;
   /** The engine's place among the counted attempts of its direction; null where it has none. */
   rank: number | null;
   /** Seconds behind the engine's fastest counted attempt of its direction; null where it has none. */
@@ -78,9 +80,26 @@ export type Attempt = {
   elevationGain: number;
 };
 
-export const ATTEMPT_COLUMNS = ['name', 'date', 'time', 'gap', 'rank', 'speed'] as const;
+export const ATTEMPT_COLUMNS = [
+  'name',
+  'date',
+  'time',
+  'gap',
+  'rank',
+  'direction',
+  'speed',
+] as const;
 export type AttemptColumn = (typeof ATTEMPT_COLUMNS)[number];
 export type AttemptOrder = { column: AttemptColumn; descending: boolean };
+
+const DIRECTION_ORDER = ['same', 'reverse', 'partial'];
+
+/** Whether the attempts run both ways, which is when the table shows a Direction column. */
+export function hasBothDirections(rows: readonly Attempt[]): boolean {
+  return (
+    rows.some((row) => row.direction === 'same') && rows.some((row) => row.direction === 'reverse')
+  );
+}
 
 /**
  * The table's rows ordered as asked, ties by date; the input is left as it was. An attempt the
@@ -101,7 +120,9 @@ export function attemptsOf<Row extends Attempt>(rows: readonly Row[], order: Att
           ? row.rank
           : order.column === 'gap'
             ? row.gap
-            : row.movingTime;
+            : order.column === 'direction'
+              ? DIRECTION_ORDER.indexOf(row.direction)
+              : row.movingTime;
   return [...rows].sort((a, b) => {
     const x = key(a);
     const y = key(b);
@@ -124,17 +145,12 @@ export function sideOf(movingTime: number, referenceTime: number): Side {
   return movingTime < referenceTime ? 'ahead' : movingTime > referenceTime ? 'behind' : 'level';
 }
 
-/**
- * The time attempts are measured against: the named reference's when it is among the rows, else
- * the fastest's. Null with no rows.
- */
+/** The time of the named reference when it is among the rows; null otherwise, with no stand-in. */
 export function referenceTimeOf(
   rows: readonly Attempt[],
   referenceId: string | null
 ): number | null {
-  const named = rows.find((row) => row.activityId === referenceId);
-  if (named) return named.movingTime;
-  return rows.length === 0 ? null : Math.min(...rows.map((row) => row.movingTime));
+  return rows.find((row) => row.activityId === referenceId)?.movingTime ?? null;
 }
 
 /**

@@ -1,19 +1,12 @@
 import React from 'react';
 import { StyleSheet, View } from 'react-native';
-import type {
-  ActivityRecord,
-  FfiSourceKind,
-  FfiMaxHrSource,
-  HrZoneBand,
-  PowerZoneBand,
-} from 'veloqrs';
+import type { ActivityRecord, FfiMaxHrSource, HrZoneBand, PowerZoneBand } from 'veloqrs';
 import { SheetCardScroll, type CardScrollProps } from '@/features/routes';
 import { ComponentErrorBoundary, Divider, DeviceAttribution } from '@/shared/ui';
 import { spacing } from '@/theme';
 import { useActivity } from '../hooks';
 import { useActivityDetailData } from '../hooks/useActivityDetailData';
 import { ActivityGarminSwap } from './ActivityGarminSwap';
-import { ActivityProvenanceLine, type FilledSeries, type SuppliedPart } from './ActivityProvenance';
 import { HRZonesChart } from './HRZonesChart';
 import { PowerZonesChart } from './PowerZonesChart';
 
@@ -30,16 +23,12 @@ interface ActivityZonesContentProps {
   /** The max heart rate the bands divide, and where it came from. */
   maxHR?: number | undefined;
   maxHrSource?: FfiMaxHrSource | undefined;
-  provenance?: FfiSourceKind | null | undefined;
-  provenanceWriter?: string | null | undefined;
-  suppliedParts?: readonly SuppliedPart[] | null | undefined;
-  filledSeries?: readonly FilledSeries[] | null | undefined;
 }
 
 /**
- * Both zone charts of an activity, then the device it was recorded on, where its data was filled
- * from, and the Garmin file swap. The device, provenance and swap close this card, and the charts
- * tab shows them only for an activity with no zones.
+ * Both zone charts of an activity, then the device it was recorded on and the Garmin file swap.
+ * The device and swap close this card, and the charts tab shows them only for an activity with no
+ * zones.
  */
 export function ActivityZonesContent({
   activity,
@@ -50,10 +39,6 @@ export function ActivityZonesContent({
   powerZoneSeconds,
   maxHR,
   maxHrSource,
-  provenance,
-  provenanceWriter,
-  suppliedParts,
-  filledSeries,
 }: ActivityZonesContentProps) {
   return (
     <>
@@ -90,12 +75,6 @@ export function ActivityZonesContent({
           <DeviceAttribution deviceName={activity.deviceName} />
         </View>
       ) : null}
-      <ActivityProvenanceLine
-        provenance={provenance}
-        provenanceWriter={provenanceWriter}
-        suppliedParts={suppliedParts}
-        filledSeries={filledSeries}
-      />
       <ActivityGarminSwap activityId={activityId} />
     </>
   );
@@ -124,10 +103,6 @@ export function ActivityZonesCard({ id, Scroll = SheetCardScroll }: ActivityZone
         powerZoneSeconds={detail?.powerZoneSeconds}
         maxHR={detail?.maxHR}
         maxHrSource={detail?.maxHrSource}
-        provenance={detail?.provenance}
-        provenanceWriter={detail?.provenanceWriter}
-        suppliedParts={detail?.suppliedParts}
-        filledSeries={detail?.filledSeries}
       />
     </Scroll>
   );

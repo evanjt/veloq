@@ -71,13 +71,14 @@ const fn anchor(id: &'static str) -> BlockSpec {
 }
 
 /// A route's detail. `stats` is the hero's headline figures and `directions` its
-/// per-direction averages; `performance` is the chart, and `calendar` and `export`
-/// the rows that open those pages.
+/// per-direction averages; `performance` is the chart, and `calendar`, `history` and
+/// `export` the rows that open those pages.
 const ROUTE_BLOCKS: &[BlockSpec] = &[
     block("stats"),
     block("directions"),
     anchor("performance"),
     block("calendar"),
+    block("history"),
     block("export"),
 ];
 
@@ -662,7 +663,14 @@ mod tests {
 
         assert_eq!(
             ids(&layout),
-            ["stats", "directions", "performance", "calendar", "export"]
+            [
+                "stats",
+                "directions",
+                "performance",
+                "calendar",
+                "history",
+                "export"
+            ]
         );
         assert!(layout.iter().all(|b| b.shown));
         assert_eq!(layout.iter().filter(|b| b.anchor).count(), 1);

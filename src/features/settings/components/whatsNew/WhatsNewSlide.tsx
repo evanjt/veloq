@@ -47,10 +47,31 @@ export function WhatsNewSlide({
     pictureScale: scale,
     scrolls,
     textHeight,
+    pictureScrolls,
+    pictureFrameHeight,
   } = availableHeight === undefined
-    ? { pictureScale: 1, scrolls: false, textHeight: undefined }
+    ? {
+        pictureScale: 1,
+        scrolls: false,
+        textHeight: undefined,
+        pictureScrolls: false,
+        pictureFrameHeight: undefined,
+      }
     : tourSlideLayout(availableHeight, headerHeight, pictureHeight);
-  const frameStyle = pictureHeight > 0 ? { height: pictureHeight * scale } : undefined;
+  const frameStyle = pictureScrolls
+    ? { height: pictureFrameHeight }
+    : pictureHeight > 0
+      ? { height: pictureHeight * scale }
+      : undefined;
+  const picture = (
+    <View
+      style={[styles.content, { transform: [{ scale }] }]}
+      onLayout={onPictureLayout}
+      testID="tour-slide-picture-content"
+    >
+      {children}
+    </View>
+  );
 
   return (
     <View style={[styles.container, { width: tourCardWidth(windowWidth) }]}>
@@ -83,13 +104,13 @@ export function WhatsNewSlide({
       </ScrollView>
       {children ? (
         <View style={[styles.frame, frameStyle]} testID="tour-slide-picture">
-          <View
-            style={[styles.content, { transform: [{ scale }] }]}
-            onLayout={onPictureLayout}
-            testID="tour-slide-picture-content"
-          >
-            {children}
-          </View>
+          {pictureScrolls ? (
+            <ScrollView persistentScrollbar testID="tour-slide-picture-scroll">
+              {picture}
+            </ScrollView>
+          ) : (
+            picture
+          )}
         </View>
       ) : null}
     </View>

@@ -6,6 +6,43 @@ use super::zones::positive;
 /// curve each reads: power for a ride, pace otherwise.
 pub(super) const BEST_EFFORT_SPORTS: [&str; 3] = ["Ride", "Run", "Swim"];
 
+/// Whether the library holds an activity of `sport`'s family, with a power
+/// reading too when `metered`. `sport` is Ride or Run, or Swim by default.
+pub(super) fn library_holds(
+    conn: &rusqlite::Connection,
+    sport: &str,
+    metered: bool,
+) -> rusqlite::Result<bool> {
+    let family = match sport {
+        "Run" => crate::sport::RUNNING,
+        "Swim" => crate::sport::SWIMMING,
+        _ => crate::sport::CYCLING,
+    };
+    let list = family
+        .iter()
+        .map(|s| format!("'{s}'"))
+        .collect::<Vec<_>>()
+        .join(", ");
+    if metered {
+        return conn.query_row(
+            &format!(
+                "SELECT EXISTS(SELECT 1 FROM activity_metrics
+                               WHERE sport_type IN ({list}) AND avg_power > 0)"
+            ),
+            [],
+            |row| row.get(0),
+        );
+    }
+    conn.query_row(
+        &format!(
+            "SELECT EXISTS(SELECT 1 FROM activity_metrics WHERE sport_type IN ({list}))
+                 OR EXISTS(SELECT 1 FROM activities WHERE sport_type IN ({list}))"
+        ),
+        [],
+        |row| row.get(0),
+    )
+}
+
 /// The power checkpoints, in seconds.
 pub(crate) const POWER_CHECKPOINTS_S: [f64; 11] = [
     5.0, 15.0, 30.0, 60.0, 120.0, 300.0, 600.0, 1200.0, 1800.0, 3600.0, 7200.0,

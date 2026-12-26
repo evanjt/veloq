@@ -1,7 +1,7 @@
 /**
  * Two example insights, a section record and an eFTP step, drawn by the list card the Insights tab
- * uses. The generators that build the real cards build these from fixed inputs, so the sentences
- * and numbers read as they would on the tab, in the athlete's language.
+ * uses. The words that build the real cards word these from fixed candidates and rows, so the
+ * sentences and numbers read as they would on the tab, in the athlete's language.
  */
 
 import React, { useMemo } from 'react';
@@ -10,10 +10,10 @@ import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { demoRoutes } from '@/shared/demo/routes/routes';
+import type { FfiInsightCandidate } from 'veloqrs';
 import {
   InsightListCard,
-  generateFitnessMilestoneInsights,
-  generateSectionPRInsights,
+  wordCandidates,
   type Insight,
   type SectionPR,
   type SeriesPoint,
@@ -46,28 +46,62 @@ function exampleRecord(nowSeconds: number): SectionPR | null {
   };
 }
 
+/** An example candidate, as the engine would send one for these rows. */
+function example(
+  fields: Pick<FfiInsightCandidate, 'category' | 'key'> & Partial<FfiInsightCandidate>
+) {
+  return { args: [], sourceDate: 0, priority: 2, rows: [], history: [], changes: [], ...fields };
+}
+
 /** Dated from now, so the record reads as yesterday's and the eFTP step as this month's. */
 function exampleInsights(t: TFunc): Insight[] {
   const now = Date.now();
   const nowSeconds = Math.floor(now / 1000);
   const record = exampleRecord(nowSeconds);
-  const [sectionPr] = record ? generateSectionPRInsights([record], now, t) : [];
-  const [ftp] = generateFitnessMilestoneInsights(
-    {
-      latestFtp: 262,
-      latestDate: nowSeconds,
-      previousFtp: 251,
-      previousDate: nowSeconds - 30 * DAY_SECONDS,
-      deltaWatts: 11,
-      sampleCount: 30,
-      history: series([248, 251, 250, 255, 258, 262], nowSeconds, 6),
-    },
-    null,
-    null,
+  const candidates: FfiInsightCandidate[] = [
+    ...(record
+      ? [
+          example({
+            category: 'section_pr',
+            key: 'section_pr.record',
+            args: [{ name: 'best_time', number: record.bestTime }],
+            sourceDate: nowSeconds - DAY_SECONDS,
+            sectionId: record.sectionId,
+            ...(record.sportType != null ? { sportType: record.sportType } : {}),
+            priority: 1,
+            confidence: 1,
+          }),
+        ]
+      : []),
+    example({
+      category: 'fitness_milestone',
+      key: 'fitness_milestone.eftp_up',
+      args: [{ name: 'change', number: 11 }],
+      sourceDate: nowSeconds,
+      confidence: 1,
+      direction: 'up',
+      verdict: 'improved',
+    }),
+  ];
+  return wordCandidates(candidates, {
+    t,
     now,
-    t
-  );
-  return [sectionPr, ftp].filter((insight): insight is Insight => insight !== undefined);
+    sectionTrends: [],
+    recentPRs: record ? [record] : [],
+    fitness: {
+      ftp: {
+        latestFtp: 262,
+        latestDate: nowSeconds,
+        previousFtp: 251,
+        previousDate: nowSeconds - 30 * DAY_SECONDS,
+        deltaWatts: 11,
+        sampleCount: 30,
+        history: series([248, 251, 250, 255, 258, 262], nowSeconds, 6),
+      },
+      runPace: null,
+      swimPace: null,
+    },
+  });
 }
 
 const noop = () => {};

@@ -1,11 +1,12 @@
-import { useState } from 'react';
-import { Animated, StyleSheet, useWindowDimensions, View } from 'react-native';
+import { useMemo, useState } from 'react';
+import { Animated, StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 
 import { useSensorStore } from '@/features/sensors';
 import { useTheme } from '@/shared/app';
 import { formatDuration } from '@/shared/format/format';
+import { Sparkline } from '@/shared/charts';
 import { Button } from '@/shared/ui/Button';
 import { MenuPopup, type MenuPopupAction } from '@/shared/ui/ContextMenu';
 import { DENSE_TEXT_SCALE } from '@/shared/ui/DenseText';
@@ -32,6 +33,8 @@ import { freshReading } from '../lib/sensorSamples';
 import { useRecordingStore } from '../stores/RecordingStore';
 
 const DOT = spacing.sm;
+const TRACE_WIDTH = spacing.xxl * 2;
+const TRACE_HEIGHT = typography.caption.lineHeight;
 
 /** As wide as a digit in tabular figures, so the cell keeps its width at a reading. */
 const FIGURE_SPACE = '\u2007';
@@ -49,16 +52,19 @@ interface TitleProps {
   setCount: number;
   /** The engine's newest heart rate reading and when it stops being the live one, absent with none. */
   heartRate?: { bpm: number; freshUntil: number } | null | undefined;
+  /** The last few minutes of readings, oldest first, empty with none. */
+  heartRateTrace?: readonly number[] | undefined;
   /** The watch following the lift, absent with none. */
   watch?: WatchMark | null | undefined;
   /** Opens the sheet that says where the link stands. */
   onWatchPress?: (() => void) | undefined;
 }
 
-// One glyph per group, told apart by shape as well as colour.
+// A watch in every group. The groups are told apart by the glyph's shape, its colour and, for
+// the one that needs the athlete, a small dot beside it, never a bare exclamation mark.
 const WATCH_GLYPH: Record<WatchGroup, IconName> = {
   linked: 'watch-variant',
-  setup: 'alert-circle-outline',
+  setup: 'watch-variant',
   working: 'watch-import-variant',
   gone: 'watch-vibrate-off',
 };
@@ -84,14 +90,20 @@ export function WatchBadge({
   const { isDark } = useTheme();
   // The label is the stage's own line, so two stages in one group still read differently.
   const label = t(`strength.watch.sheet.stage.${WATCH_STAGE_KEY[mark.stage]}`);
+  const tone = verdictColor(WATCH_TONE[mark.group], isDark);
   const glyph = (
-    <Icon
-      testID={`strength-header-watch-${mark.group}`}
-      name={WATCH_GLYPH[mark.group]}
-      size={iconSize.sm}
-      color={verdictColor(WATCH_TONE[mark.group], isDark)}
-      accessibilityLabel={onPress ? undefined : label}
-    />
+    <View>
+      <Icon
+        testID={`strength-header-watch-${mark.group}`}
+        name={WATCH_GLYPH[mark.group]}
+        size={iconSize.sm}
+        color={tone}
+        accessibilityLabel={onPress ? undefined : label}
+      />
+      {mark.group === 'setup' ? (
+        <View style={[styles.watchDot, { backgroundColor: tone }]} />
+      ) : null}
+    </View>
   );
   if (!onPress) return glyph;
   return (
@@ -108,6 +120,32 @@ export function WatchBadge({
   );
 }
 
+/** The cell is held at one size so the first reading moves nothing. */
+function HeartRateTrace({ values }: { values: readonly number[] }) {
+  const { t } = useTranslation();
+  const { isDark } = useTheme();
+  const palette = isDark ? darkColors : colors;
+  const points = useMemo(
+    () => values.map((value, i) => ({ value, label: String(i + 1) })),
+    [values]
+  );
+  return (
+    <View testID="strength-header-hr-trace-cell" style={styles.trace}>
+      {points.length >= 2 ? (
+        <Sparkline
+          testID="strength-header-hr-trace"
+          name={t('strength.recorder.heartRateTrace')}
+          points={points}
+          format={formatBpm}
+          width={TRACE_WIDTH}
+          height={TRACE_HEIGHT}
+          color={palette.textSecondary}
+        />
+      ) : null}
+    </View>
+  );
+}
+
 /**
  * The live workout's header title: the record dot, the running clock and the sets done, with the
  * heart rate while a strap or the watch sends one. It subscribes to the one-second clock itself, so only this
@@ -118,6 +156,7 @@ export function StrengthHeaderTitle({
   setsDone,
   setCount,
   heartRate,
+  heartRateTrace,
   watch,
   onWatchPress,
 }: TitleProps) {
@@ -149,14 +188,17 @@ export function StrengthHeaderTitle({
         <Text
           testID="strength-header-clock"
           maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+          numberOfLines={1}
           style={[styles.clock, { color: palette.textPrimary }]}
         >
           {elapsed}
         </Text>
         {watch ? <WatchBadge mark={watch} onPress={onWatchPress} /> : null}
+        {holdsBpm ? <HeartRateTrace values={heartRateTrace ?? []} /> : null}
       </Stack>
       <Text
         maxFontSizeMultiplier={DENSE_TEXT_SCALE}
+        numberOfLines={1}
         style={[styles.caption, { color: palette.textSecondary }]}
       >
         <Text testID="strength-header-sets">{sets}</Text>
@@ -189,13 +231,7 @@ interface ActionsProps {
   onUndoWatch?: (() => void) | undefined;
 }
 
-/**
- * The narrowest window, in dp per unit of text scale, at which Discard keeps its label beside
- * Finish. Narrower, the label becomes the icon button's accessibility label.
- */
-const DISCARD_LABEL_MIN_WIDTH = 360;
-
-/** The ⋯ menu, Discard and Finish, on the right of the live workout's header. */
+/** The ⋯ menu and Finish, on the right of the live workout's header. */
 export function StrengthHeaderActions({
   setsDone,
   onFocus,
@@ -207,7 +243,6 @@ export function StrengthHeaderActions({
 }: ActionsProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  const { width, fontScale } = useWindowDimensions();
   const palette = isDark ? darkColors : colors;
   const [open, setOpen] = useState(false);
   const entries: MenuPopupAction[] = [
@@ -227,8 +262,17 @@ export function StrengthHeaderActions({
           },
         ]
       : []),
-    ...(setsDone === 0
+    ...(setsDone > 0
       ? [
+          {
+            key: 'discard',
+            testID: 'strength-menu-discard',
+            label: t('strength.recorder.discard'),
+            destructive: true,
+            onPress: onDiscard,
+          },
+        ]
+      : [
           {
             key: 'change-workout',
             testID: 'strength-menu-change-workout',
@@ -236,10 +280,8 @@ export function StrengthHeaderActions({
             destructive: true,
             onPress: onChangeWorkout,
           },
-        ]
-      : []),
+        ]),
   ];
-  const labelled = width / fontScale >= DISCARD_LABEL_MIN_WIDTH;
   return (
     <Stack row style={styles.actions}>
       {onUndoWatch ? (
@@ -270,27 +312,6 @@ export function StrengthHeaderActions({
           <Icon name="dots-vertical" size={iconSize.md} color={palette.textSecondary} />
         </IconButton>
       </MenuPopup>
-      {setsDone > 0 ? (
-        labelled ? (
-          <Button
-            testID="strength-discard"
-            size="sm"
-            variant="destructive"
-            label={t('strength.recorder.discard')}
-            onPress={onDiscard}
-          />
-        ) : (
-          <IconButton
-            testID="strength-discard"
-            compact
-            variant="destructive"
-            accessibilityLabel={t('strength.recorder.discard')}
-            onPress={onDiscard}
-          >
-            <IconButton.Glyph name="delete" />
-          </IconButton>
-        )
-      ) : null}
       <Button
         testID="strength-finish"
         size="sm"
@@ -303,10 +324,19 @@ export function StrengthHeaderActions({
 }
 
 const styles = StyleSheet.create({
-  title: { alignItems: 'flex-start' },
+  title: { alignItems: 'flex-start', flexShrink: 1 },
   dot: { width: DOT, height: DOT, borderRadius: layout.borderRadiusFull },
+  watchDot: {
+    position: 'absolute',
+    top: 0,
+    right: 0,
+    width: spacing.xs,
+    height: spacing.xs,
+    borderRadius: layout.borderRadiusFull,
+  },
   clock: { ...typography.statsValue, fontVariant: ['tabular-nums'] },
   caption: { ...typography.caption },
-  bpm: { fontVariant: ['tabular-nums'] },
+  bpm: { ...typography.bodyCompactBold, fontVariant: ['tabular-nums'] },
+  trace: { width: TRACE_WIDTH, height: TRACE_HEIGHT },
   actions: { gap: COMPACT_ICON_BUTTON_GAP },
 });

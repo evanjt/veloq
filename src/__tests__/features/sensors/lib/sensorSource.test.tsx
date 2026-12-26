@@ -47,6 +47,7 @@ jest.mock('@/features/sensors', () => ({
   isBleAvailable: () => true,
   refreshBleAccess: jest.fn(),
   turnOnBluetooth: jest.fn(),
+  needsPairingHere: require('@/features/sensors/lib/sensorHome').needsPairingHere,
   displayedSensorSource: require('@/features/sensors/lib/sensorSource').displayedSensorSource,
   metricsSuppliedBy: require('@/features/sensors/lib/sensorSource').metricsSuppliedBy,
   liveSamplesFor: require('@/features/sensors/lib/sensorSource').liveSamplesFor,

@@ -9,5 +9,5 @@ export {
   readPlannedWorkouts,
   refreshPlannedWorkouts,
 } from './lib/calendarEvents';
-export { isAnsweredLine } from './lib/todayPlanLines';
+export { isAnsweredLine, isDoableLine } from './lib/todayPlanLines';
 export { scheduleWidgetSnapshot } from './lib/widgetBridge';

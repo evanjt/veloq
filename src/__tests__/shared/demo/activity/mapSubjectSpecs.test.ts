@@ -56,6 +56,7 @@ describe('sectionMapSpecs', () => {
     sectionGeoJSON: sectionLine,
     trimmedGeoJSON: EMPTY_FEATURE_COLLECTION,
     shadowGeoJSON: EMPTY_FEATURE_COLLECTION,
+    afterGeoJSON: EMPTY_FEATURE_COLLECTION,
     extensionGeoJSON: EMPTY_FEATURE_COLLECTION,
     allTracesFeatureCollection: EMPTY_FEATURE_COLLECTION,
     hasAllTraces: false,

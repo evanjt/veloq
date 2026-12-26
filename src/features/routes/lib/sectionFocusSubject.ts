@@ -15,13 +15,40 @@ function wholeNumber(text: string | undefined): number | null {
   return Number.isInteger(value) ? value : null;
 }
 
-/** The version the map draws: the one the selection holds, else a previewed one, else none. */
-export function focusedVersion(
+/** The selection that shows a change's line before it and the line it drew, those two alone. */
+export function versionPairSelection(before: number, after: number): MapSelection {
+  return { kind: 'version', id: versionPairId(before, after) };
+}
+
+/** How a pair travels as one id: a selection's, or a card's `previewVersion` parameter. */
+export function versionPairId(before: number, after: number): string {
+  return `${before}:${after}`;
+}
+
+/**
+ * The versions the map draws: one stored line drawn behind the section, or a change's pair drawn
+ * alone, `before` behind `after`.
+ */
+export type FocusedVersions =
+  { kind: 'one'; version: number } | { kind: 'pair'; before: number; after: number };
+
+function versionsOf(id: string | undefined): FocusedVersions | null {
+  const [first, second, ...rest] = (id ?? '').split(':');
+  if (rest.length > 0) return null;
+  const before = wholeNumber(first);
+  if (before === null) return null;
+  if (second === undefined) return { kind: 'one', version: before };
+  const after = wholeNumber(second);
+  return after === null ? null : { kind: 'pair', before, after };
+}
+
+/** What the map draws: what the selection holds, else what was previewed, else nothing. */
+export function focusedVersions(
   selection: MapSelection | null,
   previewVersion: string | undefined
-): number | null {
-  if (selection?.kind === 'version') return wholeNumber(selection.id);
-  return wholeNumber(previewVersion);
+): FocusedVersions | null {
+  if (selection?.kind === 'version') return versionsOf(selection.id);
+  return versionsOf(previewVersion);
 }
 
 interface ChartPoint {

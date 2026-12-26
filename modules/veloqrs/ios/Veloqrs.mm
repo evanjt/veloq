@@ -2,6 +2,7 @@
 // This file is preserved by the build system - do not let uniffi-bindgen overwrite it
 #import "Veloqrs.h"
 #import <React/RCTInvalidating.h>
+#import <React/RCTBridgeModule.h>
 
 extern "C" void veloq_runtime_torn_down(void);
 
@@ -61,14 +62,41 @@ private:
 @interface Veloqrs () <RCTInvalidating>
 @end
 
-@implementation Veloqrs
+@implementation Veloqrs {
+    id _zoneObserver;
+}
 RCT_EXPORT_MODULE()
+
+@synthesize callableJSModules = _callableJSModules;
+
+// Tells JavaScript the system zone moved, so it resets its cached offset.
+- (void)setCallableJSModules:(RCTCallableJSModules *)callableJSModules
+{
+    _callableJSModules = callableJSModules;
+    if (_zoneObserver != nil) return;
+    __weak Veloqrs *weakSelf = self;
+    _zoneObserver = [[NSNotificationCenter defaultCenter]
+        addObserverForName:NSSystemTimeZoneDidChangeNotification
+                    object:nil
+                     queue:nil
+                usingBlock:^(NSNotification *note) {
+                    // Foundation caches the zone too, so it is dropped before JavaScript reads.
+                    [NSTimeZone resetSystemTimeZone];
+                    [weakSelf.callableJSModules invokeModule:@"RCTDeviceEventEmitter"
+                                                      method:@"emit"
+                                                    withArgs:@[ @"veloqTimezoneChanged" ]];
+                }];
+}
 
 // The engine outlives the JavaScript runtime, and a reload frees the runtime
 // without running clearObserver, so the observer it registered is let go
 // here, before the next runtime installs its own.
 - (void)invalidate
 {
+    if (_zoneObserver != nil) {
+        [[NSNotificationCenter defaultCenter] removeObserver:_zoneObserver];
+        _zoneObserver = nil;
+    }
     veloq_runtime_torn_down();
 }
 

@@ -19,7 +19,7 @@ use crate::persistence::settings::settings_keys::{LEGACY_SUMMARY_CARD, SUMMARY_C
 
 /// The metrics the card can draw as its hero, each with its own sparkline, in
 /// the picker's order.
-pub const HERO_METRICS: &[&str] = &["fitness", "form", "hrv"];
+pub const HERO_METRICS: &[&str] = &["fitness", "form", "hrv", "weekHours"];
 
 /// Every metric the card can draw.
 pub const METRICS: &[&str] = &[
@@ -87,6 +87,42 @@ pub fn default_choice() -> SummaryPrefs {
     }
 }
 
+/// The card a library with no fitness to draw sees: the week's time leads,
+/// with its count and weight beside it, and no eFTP slot.
+fn week_choice() -> SummaryPrefs {
+    SummaryPrefs {
+        hero_metric: "weekHours".to_string(),
+        show_sparkline: false,
+        supporting_metrics: vec!["weekCount".to_string(), "weight".to_string()],
+        ..default_choice()
+    }
+}
+
+/// The card an athlete who has chosen nothing sees in this library.
+///
+/// Fitness leads when a source brings it (intervals.icu is connected), when
+/// the library already holds a served day of it, and in the demo library.
+/// Otherwise the week's time leads. It follows what the library's sources can
+/// bring and never one day's reading, so the card keeps its shape. A library
+/// that cannot be read as such keeps the fitness card.
+pub fn default_for(conn: &Connection) -> SummaryPrefs {
+    use crate::persistence::library::sources::{fitness_held, is_enabled};
+    use crate::persistence::settings::settings_keys::DEMO_LIBRARY;
+
+    let demo = stored(conn, DEMO_LIBRARY).is_some();
+    let brings_fitness = || -> rusqlite::Result<bool> {
+        Ok(is_enabled(
+            conn,
+            crate::persistence::library::sources::FfiSourceKind::Intervals,
+        )? || fitness_held(conn)?)
+    };
+    if demo || brings_fitness().unwrap_or(true) {
+        default_choice()
+    } else {
+        week_choice()
+    }
+}
+
 /// A stored value read as a choice, or `None` when it is not one.
 ///
 /// A field the value lacks takes the default. A field of the wrong type, a
@@ -96,9 +132,13 @@ pub fn default_choice() -> SummaryPrefs {
 /// has offered. The period is the exception: builds up to 0.4.1 stored none,
 /// so a period missing or unknown reads as the default and the rest stands.
 pub fn decode(json: &str) -> Option<SummaryPrefs> {
+    decode_over(json, &default_choice())
+}
+
+/// [`decode`] with a field the value lacks taking `fallback`'s.
+fn decode_over(json: &str, fallback: &SummaryPrefs) -> Option<SummaryPrefs> {
     let value: serde_json::Value = serde_json::from_str(json).ok()?;
     let object = value.as_object()?;
-    let fallback = default_choice();
 
     let flag = |name: &str, default: bool| match object.get(name) {
         None => Some(default),
@@ -183,14 +223,31 @@ fn stored(conn: &Connection, key: &str) -> Option<String> {
 /// blob not yet adopted is read as the choice, so a read before the adoption
 /// shows what the adoption will write.
 pub fn stored_choice(conn: &Connection) -> Option<SummaryPrefs> {
+    let fallback = default_for(conn);
     stored(conn, LEGACY_SUMMARY_CARD)
-        .and_then(|blob| decode(&blob))
-        .or_else(|| stored(conn, SUMMARY_CARD).and_then(|value| decode(&value)))
+        .and_then(|blob| decode_over(&blob, &fallback))
+        .or_else(|| stored(conn, SUMMARY_CARD).and_then(|value| decode_over(&value, &fallback)))
 }
 
 /// The choice the card draws: the stored one, else the default.
 pub fn read(conn: &Connection) -> SummaryPrefs {
-    stored_choice(conn).unwrap_or_else(default_choice)
+    stored_choice(conn).unwrap_or_else(|| default_for(conn))
+}
+
+/// The choice as stored: the hero and the supporting row only when they
+/// differ from `default`, so a period or a switch never freezes a headline
+/// nobody chose and the default can move with the library.
+fn encode_over(choice: &SummaryPrefs, default: &SummaryPrefs) -> String {
+    let mut value = serde_json::to_value(choice).unwrap_or_default();
+    if let Some(object) = value.as_object_mut() {
+        if choice.hero_metric == default.hero_metric {
+            object.remove("heroMetric");
+        }
+        if choice.supporting_metrics == default.supporting_metrics {
+            object.remove("supportingMetrics");
+        }
+    }
+    value.to_string()
 }
 
 /// Store `choice`, settled, and answer what was stored.
@@ -198,7 +255,10 @@ pub fn write(conn: &Connection, choice: SummaryPrefs) -> rusqlite::Result<Summar
     let settled = settle(choice);
     crate::persistence::settings::set_settings_on(
         conn,
-        &[(SUMMARY_CARD.to_string(), encode(&settled))],
+        &[(
+            SUMMARY_CARD.to_string(),
+            encode_over(&settled, &default_for(conn)),
+        )],
     )?;
     Ok(settled)
 }

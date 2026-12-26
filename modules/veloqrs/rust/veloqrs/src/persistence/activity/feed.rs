@@ -54,6 +54,14 @@ pub(crate) fn feed_card(
         .average_cadence
         .map(|_| cadence_unit(sport).to_string());
     let max_power = body.peak_power();
+    let average_speed = crate::persistence::feed_match::shown_average_speed(
+        body.distance,
+        body.moving_time.map(|t| t as f64),
+        body.average_speed,
+    );
+    let (average_pace_metric_text, average_pace_imperial_text) = average_speed
+        .and_then(|speed| crate::units::sport_pace_text(speed, sport))
+        .unzip();
     Some(crate::FfiFeedCard {
         has_gps: has_stream("latlng"),
         has_altitude: has_stream("altitude"),
@@ -77,11 +85,9 @@ pub(crate) fn feed_card(
         heatmap_hidden: false,
         labels: Vec::new(),
         imagery_sharp: None,
-        average_speed: crate::persistence::feed_match::shown_average_speed(
-            body.distance,
-            body.moving_time.map(|t| t as f64),
-            body.average_speed,
-        ),
+        average_speed,
+        average_pace_metric_text,
+        average_pace_imperial_text,
         max_speed: body.max_speed,
         max_hr: body.max_heartrate,
         max_power,

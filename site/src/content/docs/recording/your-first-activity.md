@@ -10,14 +10,14 @@ claims:
     proof: src/features/recording/lib/recordingModes.ts
   - says: A library signed in to intervals.icu, with a Garmin connection, with files only or in the demo can record, and only an intervals.icu library with write access uploads.
     proof: src/features/recording/hooks/useCanRecord.ts#useCanRecord
-  - says: The review fills in a name from the time of day and the sport, and asks for a type, notes and an effort rating.
+  - says: The review fills in a name from the time of day and the sport, and asks for a type and notes.
     proof: src/features/recording/hooks/useActivityNameGeneration.ts
   - says: The first save that could upload asks whether to upload recordings to intervals.icu, and the answer sets Auto-upload.
     proof: src/features/recording/lib/saveReviewedRecording.ts
   - says: A recording is saved on the phone first and uploaded after, and intervals.icu is the only place it is uploaded to.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/recording_destination.rs
   - says: The phone's copy of an uploaded recording is removed once the upload is confirmed, and the activity stays in the library as the synced one.
-    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording.rs
+    proof: modules/veloqrs/rust/veloqrs/src/net/upload_recording/owed.rs
   - says: A recording is backed up on the phone while it runs, and an interrupted one is offered back on the record screen.
     proof: src/features/recording/lib/interruptedRecording.ts
 ---
@@ -42,13 +42,13 @@ If you are not signed in to anything, the record screen asks you to sign in firs
 
 ## While you move
 
-The screen shows the clock and figures for the sport, and a map for a GPS activity. Press and hold a figure to change which ones show. Pause, lap and finish are on the same screen, and a lock keeps a pocket from ending the session. Lock the phone or switch to another app and the recording carries on. Tap **{{label recording.returnToRecording}}** on any screen to get back to it.
+The screen shows the clock and figures for the sport, and a map for a GPS activity. Until you choose otherwise, the figures are the ones your paired sensors and the recording itself can fill: speed or pace, distance, moving time and climb, with heart rate, power and cadence added when a sensor supplies them. Press and hold a figure to change which ones show. A change you make on a ride stays with rides, and runs keep their own. Pause, lap and finish are on the same screen, and a lock keeps a pocket from ending the session. Lock the phone or switch to another app and the recording carries on. Tap **{{label recording.returnToRecording}}** on any screen to get back to it.
 
 [GPS and auto-pause](../advanced/gps-and-auto-pause/) says how the position is filtered and when a stop becomes a pause.
 
 ## When you stop
 
-**{{label recording.reviewActivity}}** fills in a name from the time of day and the sport. Give it a type, notes and an effort rating, trim the ends of a GPS track if you stopped late, then save, resume or discard.
+**{{label recording.reviewActivity}}** fills in a name from the time of day and the sport. Give it a type and notes, trim the ends of a GPS track if you stopped late, then save, resume or discard.
 
 Veloq saves to the phone first. The first time a save could be uploaded, it asks **{{label recording.autoUploadQuestionTitle}}**. **{{label recording.autoUploadQuestionUpload}}** turns Auto-upload on, and **{{label recording.autoUploadQuestionKeep}}** leaves your recordings on the phone until you send one yourself.
 

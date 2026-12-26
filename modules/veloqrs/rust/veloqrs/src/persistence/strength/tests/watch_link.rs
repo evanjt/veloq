@@ -15,6 +15,11 @@ fn open(dir: &TempDir) -> PersistentEngine {
 }
 
 fn with_live_lift() -> (TempDir, PersistentEngine) {
+    with_live_lift_of(3)
+}
+
+/// A live lift of one exercise with `sets` sets, none done.
+fn with_live_lift_of(sets: usize) -> (TempDir, PersistentEngine) {
     let dir = TempDir::new().unwrap();
     let engine = open(&dir);
     let set = SessionSet {
@@ -38,7 +43,7 @@ fn with_live_lift() -> (TempDir, PersistentEngine) {
             exercise_category: ROW.0,
             exercise_name: Some(ROW.1),
             rest_secs: Some(90),
-            sets: vec![set; 3],
+            sets: vec![set; sets],
             ..SessionExercise::default()
         }],
         groups: Vec::new(),
@@ -253,29 +258,39 @@ fn presses_made_before_a_join_and_applied_after_it_owe_one_place() {
     assert!(engine.watch_owed(T0 + 151).unwrap().is_empty());
 }
 
-/// Scenario: the live lift is discarded while a watch follows it.
+/// Scenario: the live lift is discarded on the phone while a watch follows it,
+/// and a set the watch ended before it heard of the discard arrives after it.
 ///
-/// Expected behaviour: the link goes with it, and an event of that lift is
-/// acknowledged so the watch stops sending it.
+/// Expected behaviour: the lift is kept out of sight, so no lift is live and a
+/// new one starts, and the late press is acknowledged only once it is stored,
+/// held against the discarded lift. Thirty days on, the discarded lift and its
+/// presses are gone.
 #[test]
-fn a_discarded_lift_takes_its_watch_link_with_it() {
+fn a_discarded_followed_lift_is_kept_out_of_sight_and_holds_a_late_press() {
     let (_dir, engine) = with_live_lift();
     engine.watch_join(T0).unwrap();
     engine.discard_live_strength_session().unwrap();
 
-    let rows: i64 = engine
-        .db
-        .query_row("SELECT COUNT(*) FROM strength_watch_link", [], |row| {
-            row.get(0)
-        })
-        .unwrap();
     let late = engine
         .watch_message(&event(1, 1, T0 + 40, 0, "end"))
         .unwrap();
 
-    assert_eq!(rows, 0);
     assert_eq!(late.reply.unwrap()["q"], 1);
     assert!(late.session.is_none());
+    assert!(engine.live_strength_session().unwrap().is_none());
+    assert_eq!(
+        press_outcomes(&engine, "lift-1"),
+        vec![(1, "held".to_string())]
+    );
+    let next = engine
+        .start_live_strength_session(&crate::strength::live_edit::StartFrom::Blank, T0 + 60)
+        .unwrap();
+    engine.discard_live_strength_session().unwrap();
+    assert_ne!(next.id, "lift-1");
+
+    engine.watch_join(T0 + 31 * 86_400).unwrap();
+    assert!(engine.get_strength_session("lift-1").unwrap().is_none());
+    assert!(press_outcomes(&engine, "lift-1").is_empty());
 }
 
 /// Scenario: the watch ends a set by a press the athlete did not mean, and the
@@ -610,7 +625,12 @@ fn a_hello_naming_an_old_plan_owes_the_watch_the_live_one() {
 fn a_bare_hello_during_a_lift_owes_the_plan() {
     let (_dir, engine) = with_live_lift();
     engine.watch_join(T0).unwrap();
-    engine.watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#, T0 + 2).unwrap();
+    engine
+        .watch_message_at(
+            r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#,
+            T0 + 2,
+        )
+        .unwrap();
     assert!(engine.watch_owed(T0 + 3).unwrap().is_empty());
 
     let bare = engine
@@ -620,27 +640,6 @@ fn a_bare_hello_during_a_lift_owes_the_plan() {
     assert!(bare.owed);
     let owed = engine.watch_owed(T0 + 6).unwrap();
     assert_eq!(owed[0]["k"], "plan");
-}
-
-/// Scenario: a lift the phone has ended is in review, and the field says a bare hello.
-///
-/// Expected behaviour: nothing is owed and nothing is answered.
-#[test]
-fn a_bare_hello_during_a_review_owes_nothing() {
-    let (_dir, engine) = with_live_lift();
-    engine.watch_join(T0).unwrap();
-    let mut lifted = engine.live_strength_session().unwrap().unwrap();
-    lifted.ended_at = Some(T0 + 3);
-    engine.save_strength_session(&lifted).unwrap();
-    engine.watch_owed(T0 + 4).unwrap();
-
-    let bare = engine
-        .watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0"}"#, T0 + 5)
-        .unwrap();
-
-    assert!(!bare.owed);
-    assert_eq!(bare.reply, None);
-    assert!(engine.watch_owed(T0 + 6).unwrap().is_empty());
 }
 
 /// Scenario: no lift is live and the field says hello with no plan.
@@ -786,8 +785,9 @@ fn discarding_a_followed_lift_owes_the_watch_one_over() {
 /// Scenario: the phone finished a followed lift and handed the watch its `over`, but the watch was
 /// out of reach and never took it. Its field says hello again, still naming the lift.
 ///
-/// Expected behaviour: the hello owes the `over` once more, handed over with what is owed. A hello
-/// naming no lift, or another, means the watch took it, and nothing is owed again.
+/// Expected behaviour: the hello owes the `over` once more, handed over with what is owed, and so
+/// does one after the app restarts, since the library says the lift is over. A hello naming no
+/// lift owes nothing.
 #[test]
 fn a_hello_naming_a_lift_that_is_over_owes_the_over_again() {
     let (dir, engine) = with_live_lift();
@@ -817,17 +817,25 @@ fn a_hello_naming_a_lift_that_is_over_owes_the_over_again() {
         .unwrap();
     assert!(again.owed);
 
-    let taken = engine
-        .watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0"}"#, T0 + 330)
-        .unwrap();
-    assert!(!taken.owed);
-    let after = engine
+    drop(engine);
+    let engine = open(&dir);
+    let restarted = engine
         .watch_message_at(
             r#"{"k":"hello","v":1,"app":"0.5.0","id":"lift-1","rev":1}"#,
-            T0 + 340,
+            T0 + 330,
         )
         .unwrap();
-    assert!(!after.owed);
+    assert!(restarted.owed);
+    let owed = engine.watch_owed(T0 + 331).unwrap();
+    assert_eq!(
+        (&owed[0]["k"], &owed[0]["id"]),
+        (&serde_json::json!("over"), &serde_json::json!("lift-1"))
+    );
+
+    let taken = engine
+        .watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0"}"#, T0 + 340)
+        .unwrap();
+    assert!(!taken.owed);
     assert!(engine.watch_owed(T0 + 341).unwrap().is_empty());
 }
 
@@ -851,4 +859,848 @@ fn a_lift_nobody_follows_and_a_stop_owe_no_over() {
         .watch_message(&event(1, 1, T0 + 40, 0, "stop"))
         .unwrap();
     assert!(engine.watch_over(T0 + 301).unwrap().is_empty());
+}
+
+/// Every press the phone stored for `session`, in the order it took them, with what became of
+/// each.
+fn press_outcomes(engine: &PersistentEngine, session: &str) -> Vec<(u32, String)> {
+    engine
+        .db
+        .prepare(
+            "SELECT seq, outcome FROM strength_watch_press
+             WHERE session_id = ?1 AND meaning != 'gap' ORDER BY no",
+        )
+        .unwrap()
+        .query_map([session], |row| Ok((row.get(0)?, row.get(1)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap()
+}
+
+/// A press from the watch install tagged `src`, which still holds every press
+/// from `oldest` on.
+fn tagged(src: &str, seq: u32, oldest: u32, at: i64, set: u32, meaning: &str) -> String {
+    format!(
+        r#"{{"k":"ev","v":1,"id":"lift-1","src":"{src}","o":{oldest},"q":{seq},"p":1,"t":{at},"e":0,"s":{set},"m":"{meaning}"}}"#
+    )
+}
+
+/// Scenario: the phone finishes the lift after the watch's first set reached
+/// it. The watch then sends the second set's start and end and corrects its
+/// count to 7.
+///
+/// Expected behaviour: each press is acknowledged and corrects the finished
+/// lift: its second set is done with 7 reps, in the session and in the
+/// library, and the third stays undone.
+#[test]
+fn presses_after_the_phone_finished_the_lift_correct_the_finished_lift() {
+    let (dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+    engine
+        .watch_message(&event(1, 1, T0 + 40, 0, "end"))
+        .unwrap();
+    finish_lift(&dir, &engine, T0 + 60);
+
+    for (seq, text) in [
+        (2, event(2, 1, T0 + 70, 1, "start")),
+        (3, event(3, 1, T0 + 100, 1, "end")),
+        (
+            4,
+            format!(
+                r#"{{"k":"ev","v":1,"id":"lift-1","q":4,"p":1,"t":{},"e":0,"s":1,"m":"reps","n":7}}"#,
+                T0 + 105
+            ),
+        ),
+    ] {
+        let heard = engine.watch_message(&text).unwrap();
+        assert_eq!(heard.reply.unwrap()["q"], seq);
+    }
+
+    let finished = engine.get_strength_session("lift-1").unwrap().unwrap();
+    assert_eq!(finished.kind, SessionKind::Finished);
+    let sets: Vec<_> = finished.exercises[0]
+        .sets
+        .iter()
+        .map(|s| (s.done, s.reps))
+        .collect();
+    assert_eq!(
+        sets,
+        vec![(true, Some(8)), (true, Some(7)), (false, Some(8))]
+    );
+    let key = finished.activity_key.clone().unwrap();
+    let library: Vec<Option<i64>> = engine
+        .db
+        .prepare("SELECT repetitions FROM exercise_sets WHERE activity_id = ?1 ORDER BY set_order")
+        .unwrap()
+        .query_map([&key], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(library, vec![Some(8), Some(7)]);
+}
+
+/// Copy the library's files aside, so a power cut can put it back as it was.
+fn snapshot(dir: &TempDir) -> Vec<(std::path::PathBuf, Vec<u8>)> {
+    std::fs::read_dir(dir.path())
+        .unwrap()
+        .map(|entry| entry.unwrap().path())
+        .filter(|path| {
+            path.file_name()
+                .and_then(|name| name.to_str())
+                .is_some_and(|name| name.starts_with("routes.db"))
+        })
+        .map(|path| {
+            let bytes = std::fs::read(&path).unwrap();
+            (path, bytes)
+        })
+        .collect()
+}
+
+fn restore(dir: &TempDir, held: &[(std::path::PathBuf, Vec<u8>)]) {
+    for path in snapshot(dir).into_iter().map(|(path, _)| path) {
+        std::fs::remove_file(path).unwrap();
+    }
+    for (path, bytes) in held {
+        std::fs::write(path, bytes).unwrap();
+    }
+}
+
+/// Scenario: the phone takes three presses, then loses the last two to a power
+/// cut after it acknowledged them, so the watch let them go. The watch's next
+/// press says the oldest it still holds is number 4.
+///
+/// Expected behaviour: the press is taken and acknowledged, and so is the one
+/// after it, rather than every later press waiting for ever on numbers the
+/// watch no longer has.
+#[test]
+fn a_press_past_numbers_the_watch_no_longer_holds_is_taken() {
+    let (dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+    engine
+        .watch_message(&tagged("w1", 1, 1, T0 + 40, 0, "end"))
+        .unwrap();
+    drop(engine);
+    let before_cut = snapshot(&dir);
+    let engine = open(&dir);
+    for (seq, at, set, meaning) in [(2, T0 + 70, 1, "start"), (3, T0 + 100, 1, "end")] {
+        let heard = engine
+            .watch_message(&tagged("w1", seq, seq, at, set, meaning))
+            .unwrap();
+        assert_eq!(heard.reply.unwrap()["q"], seq);
+    }
+    drop(engine);
+    restore(&dir, &before_cut);
+    let engine = open(&dir);
+
+    let after_gap = engine
+        .watch_message(&tagged("w1", 4, 4, T0 + 130, 2, "start"))
+        .unwrap();
+    let next = engine
+        .watch_message(&tagged("w1", 5, 5, T0 + 160, 2, "end"))
+        .unwrap();
+
+    assert_eq!(after_gap.reply.unwrap()["q"], 4);
+    assert_eq!(next.reply.unwrap()["q"], 5);
+    let session = engine.live_strength_session().unwrap().unwrap();
+    let done: Vec<bool> = session.exercises[0].sets.iter().map(|s| s.done).collect();
+    assert_eq!(done, vec![true, false, true]);
+}
+
+/// Scenario: two watches follow the lift, and each sends its first press as
+/// number 1, about different sets.
+///
+/// Expected behaviour: both presses are taken, and both sets are done.
+#[test]
+fn the_same_number_from_two_watches_is_two_presses() {
+    let (_dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+
+    let first = engine
+        .watch_message(&tagged("w1", 1, 1, T0 + 40, 0, "end"))
+        .unwrap();
+    let second = engine
+        .watch_message(&tagged("w2", 1, 1, T0 + 45, 1, "end"))
+        .unwrap();
+
+    assert_eq!(first.reply.unwrap()["q"], 1);
+    assert_eq!(second.reply.unwrap()["q"], 1);
+    assert_eq!(done_count(&engine), 2);
+}
+
+/// Scenario: a press arrives naming a lift this phone never held.
+///
+/// Expected behaviour: it is not acknowledged, so the watch keeps it, and the
+/// answer says the lift is unknown here. One from a field that tags no install
+/// is acknowledged as before.
+#[test]
+fn a_press_for_a_lift_the_phone_never_had_is_kept_on_the_watch() {
+    let (_dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+
+    let heard = engine
+        .watch_message(
+            r#"{"k":"ev","v":1,"id":"lift-elsewhere","src":"w1","o":1,"q":1,"p":1,"t":1800000040,"e":0,"s":0,"m":"end"}"#,
+        )
+        .unwrap();
+
+    let reply = heard.reply.unwrap();
+    assert_eq!(
+        (&reply["k"], &reply["id"]),
+        (
+            &serde_json::json!("unknown"),
+            &serde_json::json!("lift-elsewhere")
+        )
+    );
+    assert_eq!(done_count(&engine), 0);
+
+    // An untagged field sends nothing past its oldest press, so it must not wait on this one.
+    let untagged = engine
+        .watch_message(
+            r#"{"k":"ev","v":1,"id":"lift-elsewhere","q":1,"p":1,"t":1800000040,"e":0,"s":0,"m":"end"}"#,
+        )
+        .unwrap();
+    assert_eq!(untagged.reply.unwrap()["k"], "ack");
+    assert_eq!(done_count(&engine), 0);
+}
+
+/// A small seeded generator, so a failing case runs again the same way.
+struct Seeded(u64);
+
+impl Seeded {
+    fn next(&mut self) -> u64 {
+        self.0 ^= self.0 << 13;
+        self.0 ^= self.0 >> 7;
+        self.0 ^= self.0 << 17;
+        self.0
+    }
+
+    fn below(&mut self, n: u64) -> u64 {
+        self.next() % n
+    }
+}
+
+/// Scenario, for many seeds: a watch follows a lift of six sets and ends sets
+/// in any order, sometimes correcting a count. Its messages are lost on the
+/// way or their acknowledgements are, so it sends them again; the phone app
+/// restarts; the phone ticks sets, changes figures, stops and carries on, and
+/// finishes the lift part way through. The watch keeps sending until every
+/// press is acknowledged.
+///
+/// Expected behaviour: every set the watch ended is done in the lift the phone
+/// holds, live or finished, and every end the phone stored was applied.
+#[test]
+fn every_set_the_watch_ended_is_kept_whatever_happens_on_the_way() {
+    const SETS: u32 = 6;
+    for seed in 1..=24u64 {
+        let mut rng = Seeded(seed.wrapping_mul(0x9E37_79B9_7F4A_7C15) | 1);
+        let (dir, mut engine) = with_live_lift_of(SETS as usize);
+        engine.watch_join(T0).unwrap();
+        let mut clock = T0;
+        let mut seq = 0u32;
+        let mut outbox: Vec<(u32, String)> = Vec::new();
+        let mut ended: Vec<u32> = Vec::new();
+        let mut finished = false;
+        let mut steps = 0;
+        while steps < 60 || !outbox.is_empty() {
+            steps += 1;
+            assert!(steps < 400, "seed {seed}: the watch never drained");
+            clock += 5;
+            let draining = steps >= 60;
+            let roll = if draining { 0 } else { rng.below(10) };
+            match roll {
+                0..=3 => {
+                    let Some((_, text)) = outbox.first().cloned() else {
+                        continue;
+                    };
+                    if !draining && rng.below(5) == 0 {
+                        continue;
+                    }
+                    let heard = engine.watch_message_at(&text, clock).unwrap();
+                    if !draining && rng.below(5) == 0 {
+                        continue;
+                    }
+                    let acked = heard.reply.unwrap()["q"].as_u64().unwrap() as u32;
+                    outbox.retain(|(n, _)| *n > acked);
+                }
+                4 | 5 => {
+                    let open: Vec<u32> = (0..SETS).filter(|set| !ended.contains(set)).collect();
+                    if open.is_empty() {
+                        continue;
+                    }
+                    let set = open[rng.below(open.len() as u64) as usize];
+                    seq += 1;
+                    outbox.push((
+                        seq,
+                        tagged(
+                            "w1",
+                            seq,
+                            outbox.first().map_or(seq, |(n, _)| *n),
+                            clock,
+                            set,
+                            "end",
+                        ),
+                    ));
+                    ended.push(set);
+                }
+                6 => {
+                    let Some(&set) = ended.last() else { continue };
+                    seq += 1;
+                    let oldest = outbox.first().map_or(seq, |(n, _)| *n);
+                    outbox.push((
+                        seq,
+                        format!(
+                            r#"{{"k":"ev","v":1,"id":"lift-1","src":"w1","o":{oldest},"q":{seq},"p":1,"t":{clock},"e":0,"s":{set},"m":"reps","n":{}}}"#,
+                            5 + rng.below(5)
+                        ),
+                    ));
+                }
+                7 => {
+                    drop(engine);
+                    engine = open(&dir);
+                }
+                8 if !finished => {
+                    let set = rng.below(u64::from(SETS)) as u32;
+                    let edit = match rng.below(6) {
+                        0 => LiveEdit::CompleteSet {
+                            exercise: 0,
+                            set,
+                            done: None,
+                        },
+                        1 => LiveEdit::SetWeight {
+                            exercise: 0,
+                            set,
+                            value: Some(42.5),
+                        },
+                        2 => LiveEdit::SetReps {
+                            exercise: 0,
+                            set,
+                            value: Some(6),
+                        },
+                        3 => LiveEdit::NextSet,
+                        4 => LiveEdit::Stop { at_last_set: false },
+                        _ => LiveEdit::Resume,
+                    };
+                    let _ = engine.edit_live_strength_session(&edit, clock);
+                }
+                9 if !finished && steps > 20 => {
+                    let mut lifted = engine.live_strength_session().unwrap().unwrap();
+                    if !lifted.exercises[0].sets.iter().any(|s| s.done) {
+                        lifted.exercises[0].sets[0].done = true;
+                        lifted.exercises[0].sets[0].done_at = Some(clock);
+                        engine.save_strength_session(&lifted).unwrap();
+                    }
+                    finish_lift(&dir, &engine, clock);
+                    finished = true;
+                }
+                _ => {}
+            }
+        }
+        let held = engine.get_strength_session("lift-1").unwrap().unwrap();
+        for set in &ended {
+            assert!(
+                held.exercises[0].sets[*set as usize].done,
+                "seed {seed}: set {set}, ended on the watch, is done ({:?})",
+                held.kind
+            );
+        }
+        let ends: i64 = engine
+            .db
+            .query_row(
+                "SELECT COUNT(*) FROM strength_watch_press
+                 WHERE session_id = 'lift-1' AND meaning = 'end' AND outcome = 'applied'",
+                [],
+                |row| row.get(0),
+            )
+            .unwrap();
+        assert_eq!(
+            ends,
+            ended.len() as i64,
+            "seed {seed}: every end stored was applied"
+        );
+    }
+}
+
+/// The followed lift with `done` of its three sets ended on the watch, then stopped on the watch.
+fn with_ended_lift(done: u32) -> (TempDir, PersistentEngine) {
+    let (dir, engine) = with_live_lift();
+    engine.watch_join(T0).unwrap();
+    for set in 0..done {
+        engine
+            .watch_message_at(
+                &event(set + 1, 1, T0 + 60 * i64::from(set + 1), set, "end"),
+                T0,
+            )
+            .unwrap();
+    }
+    engine
+        .watch_message_at(&event(done + 1, 1, T0 + 300, 0, "stop"), T0 + 300)
+        .unwrap();
+    let ended = engine.live_strength_session().unwrap().unwrap();
+    assert!(ended.ended_at.is_some());
+    (dir, engine)
+}
+
+fn recording_of(engine: &PersistentEngine, session: &StrengthSession) -> Option<(String, String)> {
+    let key = session.activity_key.as_deref()?;
+    engine
+        .list_recordings()
+        .unwrap()
+        .into_iter()
+        .find(|entry| entry.engine_activity_id.as_deref() == Some(key))
+        .map(|entry| (entry.fit_path, entry.upload_status))
+}
+
+/// Scenario: the watch ended two sets and the lift, the phone shows the review, and the athlete
+/// starts another lift from the watch.
+///
+/// Expected behaviour: the new lift runs, and the ended one is saved with its two sets and its
+/// file, so the review never blocks the next lift.
+#[test]
+fn a_watch_start_over_an_ended_lift_saves_it_and_starts_the_next() {
+    let (dir, engine) = with_ended_lift(2);
+
+    let answer = engine
+        .watch_message_at(r#"{"k":"begin","v":1,"c":"blank","i":""}"#, T0 + 900)
+        .unwrap();
+
+    assert!(answer.changed);
+    let next = engine.live_strength_session().unwrap().unwrap();
+    assert_ne!(next.id, "lift-1");
+    assert_eq!(next.ended_at, None);
+    let saved = engine.get_strength_session("lift-1").unwrap().unwrap();
+    assert_eq!(saved.kind, SessionKind::Finished);
+    assert_eq!(saved.exercises[0].sets.iter().filter(|s| s.done).count(), 2);
+    let (fit_path, _) = recording_of(&engine, &saved).expect("a recording row");
+    assert!(dir.path().join(fit_path).is_file());
+}
+
+/// Scenario: a lift that ended on the phone is in review, and the field says a bare hello: the
+/// watch holds no lift and shows its start list.
+///
+/// Expected behaviour: the start list is the answer, since a start from it saves the lift in
+/// review.
+#[test]
+fn a_bare_hello_during_a_review_is_answered_with_the_start_list() {
+    let (_dir, engine) = with_ended_lift(1);
+    engine.watch_owed(T0 + 301).unwrap();
+
+    let bare = engine
+        .watch_message_at(r#"{"k":"hello","v":1,"app":"0.5.0"}"#, T0 + 305)
+        .unwrap();
+
+    assert!(!bare.owed);
+    assert_eq!(bare.reply.unwrap()["k"], "starts");
+    assert!(engine.watch_owed(T0 + 306).unwrap().is_empty());
+}
+
+/// What a start over the lift in hand found it as.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum Before {
+    /// Two sets done and the review open.
+    Review,
+    /// Paused on the watch, which ends it on the phone until it resumes.
+    Paused,
+    Running,
+    /// Ended with no set done.
+    NoSets,
+}
+
+/// What became of the lift in hand.
+#[derive(Debug, PartialEq)]
+enum After {
+    /// Refused: the old lift is still the live one.
+    Refused,
+    /// Saved, with its recording's upload state and whether its file is there.
+    Saved(&'static str, bool),
+    /// Kept as dropped, with no recording.
+    Dropped,
+}
+
+/// Scenario: the athlete starts a lift on the phone while another is in hand, in each state it
+/// can be in, with the library's account or another one signed in, and with the documents
+/// directory writable or not.
+///
+/// Expected behaviour: a running or paused lift refuses the start. An ended one never does: with
+/// sets it is saved, kept on the phone when another account is signed in or nothing can upload,
+/// and saved even when its file cannot be written. With no set it is dropped, never saved.
+#[test]
+fn a_start_over_a_lift_in_hand_settles_it_by_its_state() {
+    use crate::strength::recording::SettleContext;
+    let cases = [
+        (
+            Before::Review,
+            false,
+            true,
+            true,
+            After::Saved("pending", true),
+        ),
+        (
+            Before::Review,
+            true,
+            true,
+            true,
+            After::Saved("localOnly", true),
+        ),
+        (
+            Before::Review,
+            false,
+            false,
+            true,
+            After::Saved("localOnly", true),
+        ),
+        (
+            Before::Review,
+            false,
+            true,
+            false,
+            After::Saved("localOnly", false),
+        ),
+        (Before::Paused, false, true, true, After::Refused),
+        (Before::Running, false, true, true, After::Refused),
+        (Before::NoSets, false, true, true, After::Dropped),
+    ];
+    for (before, other_account, can_upload, writable, want) in cases {
+        let label =
+            format!("{before:?} other={other_account} upload={can_upload} write={writable}");
+        let (dir, engine) = match before {
+            Before::Review => with_ended_lift(2),
+            Before::NoSets => with_ended_lift(0),
+            Before::Paused => {
+                let (dir, engine) = with_live_lift();
+                engine.watch_join(T0).unwrap();
+                engine
+                    .watch_message_at(&event(1, 1, T0 + 60, 0, "end"), T0 + 60)
+                    .unwrap();
+                engine
+                    .watch_message_at(&event(2, 1, T0 + 90, 0, "pause"), T0 + 90)
+                    .unwrap();
+                (dir, engine)
+            }
+            Before::Running => {
+                let (dir, engine) = with_live_lift();
+                engine
+                    .edit_live_strength_session(
+                        &LiveEdit::CompleteSet {
+                            exercise: 0,
+                            set: 0,
+                            done: None,
+                        },
+                        T0 + 60,
+                    )
+                    .unwrap();
+                (dir, engine)
+            }
+        };
+        let files_root = if writable {
+            dir.path().to_path_buf()
+        } else {
+            // A file where the directory should be, so nothing can be written under it.
+            let blocked = dir.path().join("blocked");
+            std::fs::write(&blocked, b"").unwrap();
+            blocked
+        };
+        let context = SettleContext {
+            files_root,
+            library_account: Some("i100".to_string()),
+            signed_in: Some(if other_account { "i200" } else { "i100" }.to_string()),
+            can_upload,
+            default_name: "Strength".to_string(),
+        };
+
+        let started = engine.start_live_strength_session_with(
+            &crate::strength::live_edit::StartFrom::Blank,
+            T0 + 900,
+            &context,
+        );
+
+        let old = engine.get_strength_session("lift-1").unwrap().unwrap();
+        let got = match old.kind {
+            SessionKind::Live => {
+                assert!(
+                    matches!(started, Err(LiveError::LiveSessionExists)),
+                    "{label}: {started:?}"
+                );
+                After::Refused
+            }
+            SessionKind::Finished => {
+                let (fit_path, status) = recording_of(&engine, &old).expect("a recording row");
+                let status = match status.as_str() {
+                    "pending" => "pending",
+                    "localOnly" => "localOnly",
+                    other => panic!("{label}: upload state {other}"),
+                };
+                let file = dir.path().join(&fit_path).is_file();
+                After::Saved(status, file)
+            }
+            SessionKind::Dropped => {
+                assert_eq!(recording_of(&engine, &old), None, "{label}");
+                After::Dropped
+            }
+            other => panic!("{label}: kind {other:?}"),
+        };
+        assert_eq!(got, want, "{label}");
+        if want != After::Refused {
+            let next = started.unwrap_or_else(|e| panic!("{label}: {e:?}"));
+            assert_eq!(next.ended_at, None, "{label}");
+            assert_eq!(engine.live_strength_session().unwrap().unwrap().id, next.id);
+            if let After::Saved(..) = want {
+                assert_eq!(
+                    old.exercises[0].sets.iter().filter(|s| s.done).count(),
+                    2,
+                    "{label}"
+                );
+            }
+        }
+    }
+}
+
+/// A lift in hand and what the clock reads when the engine next looks at it.
+#[derive(Debug, Clone, Copy, PartialEq)]
+enum InHand {
+    /// Two sets, then stopped on the watch at `T0 + 300`.
+    Stopped,
+    /// One set ticked on the phone at `T0 + 60`, then nothing.
+    Forgotten,
+    /// One set, then paused on the watch at `T0 + 90`, then nothing.
+    Paused,
+    /// Stopped on the watch with no set done.
+    NoSets,
+}
+
+/// What the look found the lift as.
+#[derive(Debug, PartialEq)]
+enum Found {
+    /// Still the live lift, running or ended.
+    Waits { ended: bool },
+    /// Saved, with its recording's upload state.
+    Saved(String),
+    /// Kept as dropped, with no recording.
+    Dropped,
+}
+
+/// Scenario: a lift is left in hand, stopped, forgotten, paused on the watch or with no set,
+/// with its review open or closed, and the engine looks at it as the clock moves on.
+///
+/// Expected behaviour: a stopped lift saves itself 3 h after its stop and not at 2 h 59. A lift
+/// left running is ended at its last tick after 3 h, an assumed ending, and saves itself 6 h
+/// after that tick. A pause the watch holds keeps the lift until 3 h of silence end it at the
+/// pause, and it saves itself 6 h after the pause. An open review keeps every lift. A lift with no
+/// set is dropped, never saved.
+#[test]
+fn a_lift_left_in_hand_saves_itself_on_time() {
+    use crate::strength::recording::SettleContext;
+    const H: i64 = 3_600;
+    let cases = [
+        (
+            InHand::Stopped,
+            T0 + 300 + 3 * H - 60,
+            false,
+            Found::Waits { ended: true },
+        ),
+        (
+            InHand::Stopped,
+            T0 + 300 + 3 * H,
+            false,
+            Found::Saved("pending".into()),
+        ),
+        (
+            InHand::Stopped,
+            T0 + 300 + 7 * H,
+            true,
+            Found::Waits { ended: true },
+        ),
+        (
+            InHand::Forgotten,
+            T0 + 60 + 3 * H - 1,
+            false,
+            Found::Waits { ended: false },
+        ),
+        (
+            InHand::Forgotten,
+            T0 + 60 + 3 * H,
+            false,
+            Found::Waits { ended: true },
+        ),
+        (
+            InHand::Forgotten,
+            T0 + 60 + 6 * H - 1,
+            false,
+            Found::Waits { ended: true },
+        ),
+        (
+            InHand::Forgotten,
+            T0 + 60 + 6 * H,
+            false,
+            Found::Saved("pending".into()),
+        ),
+        (
+            InHand::Paused,
+            T0 + 90 + 2 * H,
+            false,
+            Found::Waits { ended: true },
+        ),
+        (
+            InHand::Paused,
+            T0 + 90 + 6 * H - 1,
+            false,
+            Found::Waits { ended: true },
+        ),
+        (
+            InHand::Paused,
+            T0 + 90 + 6 * H,
+            false,
+            Found::Saved("pending".into()),
+        ),
+        (InHand::NoSets, T0 + 300 + 3 * H, false, Found::Dropped),
+    ];
+    for (in_hand, now, review_open, want) in cases {
+        let label = format!("{in_hand:?} at +{} review={review_open}", now - T0);
+        let (dir, engine) = match in_hand {
+            InHand::Stopped => with_ended_lift(2),
+            InHand::NoSets => with_ended_lift(0),
+            InHand::Forgotten => {
+                let (dir, engine) = with_live_lift();
+                engine
+                    .edit_live_strength_session(
+                        &LiveEdit::CompleteSet {
+                            exercise: 0,
+                            set: 0,
+                            done: None,
+                        },
+                        T0 + 60,
+                    )
+                    .unwrap();
+                (dir, engine)
+            }
+            InHand::Paused => {
+                let (dir, engine) = with_live_lift();
+                engine.watch_join(T0).unwrap();
+                engine
+                    .watch_message_at(&event(1, 1, T0 + 60, 0, "end"), T0 + 60)
+                    .unwrap();
+                engine
+                    .watch_message_at(&event(2, 1, T0 + 90, 0, "pause"), T0 + 90)
+                    .unwrap();
+                (dir, engine)
+            }
+        };
+        if review_open {
+            engine.set_lift_review_open(Some("lift-1".to_string()));
+        }
+        let context = SettleContext {
+            files_root: dir.path().to_path_buf(),
+            library_account: Some("i100".to_string()),
+            signed_in: Some("i100".to_string()),
+            can_upload: true,
+            default_name: "Strength".to_string(),
+        };
+
+        engine.settle_due_lift(now, &context).unwrap();
+
+        let lift = engine.get_strength_session("lift-1").unwrap().unwrap();
+        let got = match lift.kind {
+            SessionKind::Live => Found::Waits {
+                ended: lift.ended_at.is_some(),
+            },
+            SessionKind::Finished => {
+                let (fit_path, status) = recording_of(&engine, &lift).expect("a recording row");
+                assert!(dir.path().join(fit_path).is_file(), "{label}");
+                Found::Saved(status)
+            }
+            SessionKind::Dropped => {
+                assert_eq!(recording_of(&engine, &lift), None, "{label}");
+                Found::Dropped
+            }
+            other => panic!("{label}: kind {other:?}"),
+        };
+        assert_eq!(got, want, "{label}");
+        if in_hand == InHand::Forgotten && got == (Found::Waits { ended: true }) {
+            assert_eq!(
+                lift.ended_at,
+                Some(T0 + 60),
+                "{label}: ended at its last tick"
+            );
+        }
+    }
+}
+
+/// Scenario: a start saves the lift in review while its file cannot be written, and the app is
+/// opened again with the documents directory writable.
+///
+/// Expected behaviour: the save keeps the row on the phone with no file. The next open writes the
+/// file from the session and queues the row, once.
+#[test]
+fn a_lift_file_a_save_could_not_write_is_written_and_queued_at_the_next_open() {
+    use crate::strength::recording::SettleContext;
+    let (dir, engine) = with_ended_lift(2);
+    let blocked = dir.path().join("blocked");
+    std::fs::write(&blocked, b"").unwrap();
+    let context = |files_root: std::path::PathBuf| SettleContext {
+        files_root,
+        library_account: Some("i100".to_string()),
+        signed_in: Some("i100".to_string()),
+        can_upload: true,
+        default_name: "Strength".to_string(),
+    };
+    engine
+        .start_live_strength_session_with(
+            &crate::strength::live_edit::StartFrom::Blank,
+            T0 + 900,
+            &context(blocked),
+        )
+        .unwrap();
+    let saved = engine.get_strength_session("lift-1").unwrap().unwrap();
+    let (fit_path, status) = recording_of(&engine, &saved).expect("a recording row");
+    assert_eq!(status, "localOnly");
+    assert!(!dir.path().join(&fit_path).exists());
+
+    let writable = context(dir.path().to_path_buf());
+    assert_eq!(
+        engine.write_owed_lift_files(&writable, T0 + 1_000).unwrap(),
+        1
+    );
+
+    assert!(dir.path().join(&fit_path).is_file());
+    assert_eq!(recording_of(&engine, &saved).unwrap().1, "pending");
+    assert_eq!(
+        engine.write_owed_lift_files(&writable, T0 + 1_100).unwrap(),
+        0
+    );
+}
+
+/// Scenario: a restore brings an ended lift with two sets while another lift is in hand, so the
+/// library holds two live lifts and the phone shows only the newer.
+///
+/// Expected behaviour: the engine's next look saves the restored lift with its sets and leaves
+/// the one in hand running.
+#[test]
+fn a_restore_that_brings_a_second_ended_lift_saves_it() {
+    use crate::strength::recording::SettleContext;
+    let (dir, engine) = with_ended_lift(2);
+    let mut restored = engine.get_strength_session("lift-1").unwrap().unwrap();
+    restored.id = "lift-restored".to_string();
+    restored.created_at = T0 - 86_400;
+    engine.save_strength_session(&restored).unwrap();
+    let mut in_hand = engine.get_strength_session("lift-1").unwrap().unwrap();
+    in_hand.ended_at = None;
+    engine.save_strength_session(&in_hand).unwrap();
+    let context = SettleContext {
+        files_root: dir.path().to_path_buf(),
+        library_account: Some("i100".to_string()),
+        signed_in: Some("i100".to_string()),
+        can_upload: true,
+        default_name: "Strength".to_string(),
+    };
+
+    engine.settle_due_lift(T0 + 400, &context).unwrap();
+
+    let saved = engine
+        .get_strength_session("lift-restored")
+        .unwrap()
+        .unwrap();
+    assert_eq!(saved.kind, SessionKind::Finished);
+    assert_eq!(saved.exercises[0].sets.iter().filter(|s| s.done).count(), 2);
+    assert_eq!(recording_of(&engine, &saved).unwrap().1, "pending");
+    let live = engine.live_strength_session().unwrap().unwrap();
+    assert_eq!((live.id.as_str(), live.ended_at), ("lift-1", None));
 }

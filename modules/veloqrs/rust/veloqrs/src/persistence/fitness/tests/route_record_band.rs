@@ -312,8 +312,10 @@ fn each_direction_judges_its_own_attempts() {
     let attempts = vec![
         attempt("f1", "Run", 4300.0, 1200),
         attempt("f2", "Run", 4300.0, 1250),
+        attempt("f3", "Run", 4300.0, 1300),
         attempt("r1", "Run", 4300.0, 1500),
         attempt("r2", "Run", 4300.0, 1400),
+        attempt("r3", "Run", 4300.0, 1450),
     ];
     let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
     let matches: Vec<crate::ActivityMatchInfo> = attempts
@@ -429,6 +431,11 @@ fn two_attempts_hold_no_route_record() {
         attempt("second", "Ride", 10_000.0, 800),
     ];
     assert_eq!(feed(&pair, &["x"]).get("second"), Some(&false));
+    let page_of_pair = page(&pair, &[], "second");
+    assert!(
+        page_of_pair.performances.iter().all(|p| !p.is_record),
+        "the route page holds no record for a pair, as the feed does"
+    );
 
     let three = vec![
         attempt("first", "Ride", 10_000.0, 900),
@@ -436,6 +443,115 @@ fn two_attempts_hold_no_route_record() {
         attempt("third", "Ride", 10_000.0, 800),
     ];
     assert_eq!(feed(&three, &[]).get("third"), Some(&true));
+    assert!(is_record(&page(&three, &[], "third"), "third"));
+}
+
+/// Scenario: three attempts one way and a pair the other.
+/// Expected behaviour: the direction with three has a record and the pair
+/// has none, each direction counting its own outings.
+#[test]
+fn each_direction_needs_its_own_third_outing_for_a_record() {
+    let attempts = vec![
+        attempt("f1", "Run", 4300.0, 1200),
+        attempt("f2", "Run", 4300.0, 1250),
+        attempt("f3", "Run", 4300.0, 1300),
+        attempt("r1", "Run", 4300.0, 1500),
+        attempt("r2", "Run", 4300.0, 1400),
+    ];
+    let ids: Vec<String> = attempts.iter().map(|a| a.id.clone()).collect();
+    let matches: Vec<crate::ActivityMatchInfo> = attempts
+        .iter()
+        .map(|a| crate::ActivityMatchInfo {
+            activity_id: a.id.clone(),
+            match_percentage: 95.0,
+            direction: if a.id.starts_with('r') {
+                crate::Direction::Reverse
+            } else {
+                crate::Direction::Same
+            },
+        })
+        .collect();
+
+    let result = route_performances(
+        &ids,
+        Some(&matches),
+        &[],
+        metrics_of(&attempts, 0),
+        Some("f1"),
+        None,
+        &Outings::none(),
+    );
+
+    assert!(is_record(&result, "f1"));
+    assert!(!is_record(&result, "r2"), "two outings the other way");
+}
+
+/// Scenario: the same tie as above, read through the route's lap shape the
+/// route chart draws its record from.
+/// Expected behaviour: with the copies carried, one of them holds the record;
+/// with no overlap the tie holds none.
+#[test]
+fn the_route_chart_names_a_record_holder_among_tied_copies() {
+    use crate::persistence::fitness::performances::{laps, route_attempts};
+    use crate::persistence::records::{
+        route_record_lap, route_record_progression, section_record_lap,
+    };
+
+    let attempts = vec![
+        attempt("oldest", "Ride", 10_000.0, 1_100),
+        attempt("older", "Ride", 10_000.0, 1_000),
+        attempt("copy_a", "Ride", 10_000.0, 900),
+        attempt("copy_b", "Ride", 10_000.0, 900),
+    ];
+    let copies = one_outing(&["copy_a", "copy_b"]);
+    let chart = |outings: &Outings| {
+        route_attempts(
+            &page_among(&attempts, &[], "copy_a", outings),
+            10_000.0,
+            laps::Rows::Included,
+            outings,
+        )
+    };
+
+    let merged = chart(&copies);
+    let (holder, _) = section_record_lap(&merged, false).expect("one copy holds the record");
+    assert!(holder.activity_id == "copy_a" || holder.activity_id == "copy_b");
+    assert!(route_record_lap(&merged, false).is_some());
+    assert!(!route_record_progression(&merged, false).is_empty());
+
+    let apart = chart(&Outings::none());
+    assert!(section_record_lap(&apart, false).is_none());
+    assert!(route_record_lap(&apart, false).is_none());
+}
+
+/// Expected behaviour: the route chart's record waits for a third outing, as
+/// the page and the feed do, and counts the copies of one outing as one.
+#[test]
+fn the_route_chart_holds_no_record_for_fewer_than_three_outings() {
+    use crate::persistence::fitness::performances::{laps, route_attempts};
+    use crate::persistence::records::{
+        route_record_lap, route_record_progression, section_record_lap,
+    };
+
+    let attempts = vec![
+        attempt("older", "Ride", 10_000.0, 1_000),
+        attempt("copy_a", "Ride", 10_000.0, 900),
+        attempt("copy_b", "Ride", 10_000.0, 900),
+    ];
+    let copies = one_outing(&["copy_a", "copy_b"]);
+    let chart = route_attempts(
+        &page_among(&attempts, &[], "copy_a", &copies),
+        10_000.0,
+        laps::Rows::Included,
+        &copies,
+    );
+
+    assert!(
+        section_record_lap(&chart, false).is_some(),
+        "a section's own rule has no floor"
+    );
+    assert!(route_record_lap(&chart, false).is_none());
+    assert!(route_record_progression(&chart, false).is_empty());
 }
 
 /// The ids given, run at once on one afternoon in one sport family, are copies

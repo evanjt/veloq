@@ -356,7 +356,9 @@ fn a_preview_pools_every_sport_so_unchanged_settings_remove_nothing() {
         assert!(Instant::now() < deadline, "preview never completed");
         std::thread::sleep(Duration::from_millis(50));
     }
-    let payload = preview.take().expect("a completed preview yields a payload");
+    let payload = preview
+        .take()
+        .expect("a completed preview yields a payload");
 
     assert_eq!(
         payload.pool.activities as usize,

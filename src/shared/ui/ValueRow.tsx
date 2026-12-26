@@ -1,10 +1,12 @@
 import React, { useId, type ReactNode } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
+import { useTranslation } from 'react-i18next';
 import { useTheme } from '@/shared/app';
 import { navigateTo } from '@/shared/app/navigation';
 import { composeAccessibilityLabel } from './accessibilityLabel';
 import { ChangeChip } from './ChangeChip';
+import { GoldShine, goldShineInk } from './GoldShine';
 import { Row } from './Row';
 import { Shimmer, SkeletonGroup } from './Shimmer';
 import {
@@ -53,6 +55,8 @@ interface ValueRowProps {
   children?: ReactNode;
   /** The label column's width, when the row is not inside a ValueRowGroup. */
   labelWidth?: number | undefined;
+  /** A value that is new: it shines and the row says so when spoken. */
+  isNew?: boolean | undefined;
 }
 
 /**
@@ -76,12 +80,15 @@ export function ValueRow({
   testID,
   children,
   labelWidth,
+  isNew = false,
 }: ValueRowProps) {
   const { isDark } = useTheme();
+  const { t } = useTranslation();
   const column = useLabelColumn();
   const measureId = useId();
   const width = labelWidth ?? column?.width ?? undefined;
   const palette = themePalette(isDark);
+  const newInk = goldShineInk(isDark);
 
   const body = (
     <>
@@ -105,7 +112,13 @@ export function ValueRow({
         {label}
       </Text>
       <View style={styles.valueColumn} testID={testID ? `${testID}-value` : undefined}>
-        <Text style={[styles.value, { color: valueColor }]}>{value}</Text>
+        {isNew ? (
+          <GoldShine {...(testID ? { testID: `${testID}-shine` } : {})} style={styles.shine}>
+            <Text style={[styles.value, { color: newInk }]}>{value}</Text>
+          </GoldShine>
+        ) : (
+          <Text style={[styles.value, { color: valueColor }]}>{value}</Text>
+        )}
         {secondary ? (
           <Text style={[styles.secondary, { color: palette.textSecondary }]}>{secondary}</Text>
         ) : null}
@@ -161,7 +174,8 @@ export function ValueRow({
             value,
             secondary,
             activity.name,
-            activity.date
+            activity.date,
+            isNew && t('common.newBest')
           )}
         >
           {body}
@@ -244,6 +258,13 @@ const styles = StyleSheet.create({
   value: {
     ...typography.bodyBold,
     fontVariant: ['tabular-nums'],
+  },
+  // Padding and the matching negative margin keep the value where it sat, so the row's size holds.
+  shine: {
+    alignSelf: 'flex-start',
+    paddingHorizontal: spacing.xs,
+    marginHorizontal: -spacing.xs,
+    borderRadius: layout.borderRadiusSm,
   },
   secondary: {
     ...typography.caption,

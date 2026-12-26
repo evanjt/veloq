@@ -907,6 +907,8 @@ impl PersistentEngine {
 /// kinds are not sections.
 pub(crate) fn section_counts(
     activity_id: &str,
+    start_secs: f64,
+    now_secs: i64,
     indicators: &[crate::FfiActivityIndicator],
 ) -> crate::FfiActivitySectionCounts {
     use std::collections::HashMap;
@@ -930,16 +932,26 @@ pub(crate) fn section_counts(
         activity_id: activity_id.to_string(),
         sections: best.len() as u32,
         prs: at(2),
+        // The activity holds every PR it counts, so its own date is theirs.
+        has_recent_pr: crate::persistence::records::is_recent_when_record(
+            at(2) > 0,
+            start_secs,
+            now_secs,
+            crate::persistence::records::RECENT_RECORD_WINDOW_DAYS,
+        ),
         faster: at(1),
         slower: at(-1),
     }
 }
 
 /// The counts of every activity in `activity_ids` that has a section
-/// indicator, in the order the ids come.
+/// indicator, in the order the ids come. `starts` holds each activity's start
+/// in epoch seconds, and an activity with none is never recent.
 pub(crate) fn section_counts_of(
     activity_ids: &[String],
     indicators: &[crate::FfiActivityIndicator],
+    starts: &std::collections::HashMap<String, f64>,
+    now_secs: i64,
 ) -> Vec<crate::FfiActivitySectionCounts> {
     activity_ids
         .iter()
@@ -949,7 +961,8 @@ pub(crate) fn section_counts_of(
                 .filter(|i| &i.activity_id == id)
                 .cloned()
                 .collect();
-            let counts = section_counts(id, &own);
+            let start = starts.get(id).copied().unwrap_or(f64::NAN);
+            let counts = section_counts(id, start, now_secs, &own);
             (counts.sections > 0).then_some(counts)
         })
         .collect()
@@ -971,6 +984,32 @@ pub(crate) fn encounter_card_count(encounters: &[crate::FfiSectionEncounter]) ->
 /// pooled reader and a lock holder cannot answer differently.
 pub(crate) mod pooled {
     use rusqlite::Connection;
+
+    /// The start, in epoch seconds, of each of `activity_ids` the catalogue holds.
+    pub(crate) fn activity_starts(
+        conn: &Connection,
+        activity_ids: &[String],
+    ) -> std::collections::HashMap<String, f64> {
+        if activity_ids.is_empty() {
+            return Default::default();
+        }
+        let sql = format!(
+            "SELECT activity_id, date FROM activity_metrics WHERE activity_id IN ({})",
+            crate::persistence::sql::question_marks(activity_ids.len())
+        );
+        let Ok(mut stmt) = conn.prepare(&sql) else {
+            return Default::default();
+        };
+        let params: Vec<&dyn rusqlite::types::ToSql> = activity_ids
+            .iter()
+            .map(|id| id as &dyn rusqlite::types::ToSql)
+            .collect();
+        stmt.query_map(params.as_slice(), |row| {
+            Ok((row.get::<_, String>(0)?, row.get::<_, i64>(1)? as f64))
+        })
+        .map(|rows| rows.filter_map(Result::ok).collect())
+        .unwrap_or_default()
+    }
 
     /// The indicators recorded against each of `activity_ids`.
     pub(crate) fn activity_indicators(
@@ -1029,6 +1068,8 @@ pub(crate) mod pooled {
 #[cfg(test)]
 mod section_count_tests {
     use super::section_counts;
+    const DAY: i64 = 86_400;
+    const NOW: i64 = 1_800_000_000;
     use crate::FfiActivityIndicator;
 
     fn indicator(kind: &str, section: &str, direction: &str, trend: i8) -> FfiActivityIndicator {
@@ -1050,7 +1091,7 @@ mod section_count_tests {
     #[test]
     fn a_section_crossed_both_ways_counts_once_by_its_best_standing() {
         let counts = section_counts(
-            "ride",
+            "ride", NOW as f64, NOW,
             &[
                 indicator("section_pr", "A", "same", 1),
                 indicator("section_trend", "A", "reverse", 1),
@@ -1066,7 +1107,7 @@ mod section_count_tests {
     #[test]
     fn faster_beats_slower_across_directions_and_stable_counts_in_no_bucket() {
         let counts = section_counts(
-            "ride",
+            "ride", NOW as f64, NOW,
             &[
                 indicator("section_trend", "A", "same", -1),
                 indicator("section_trend", "A", "reverse", 1),
@@ -1080,9 +1121,27 @@ mod section_count_tests {
         );
     }
 
+    /// A PR set 13 days ago is recent and one 15 days ago is not. Faster
+    /// trends are not records, so they never shine however new.
+    #[test]
+    fn a_pr_is_recent_by_its_holders_age_and_a_trend_never_is() {
+        let pr = [indicator("section_pr", "A", "same", 1)];
+        let trend = [indicator("section_trend", "A", "same", 1)];
+        for (days, indicators, recent) in [
+            (13, &pr, true),
+            (15, &pr, false),
+            (0, &trend, false),
+            (-1, &pr, false),
+        ] {
+            let at = (NOW - days * DAY) as f64;
+            let counts = section_counts("ride", at, NOW, indicators);
+            assert_eq!(counts.has_recent_pr, recent, "{days} days");
+        }
+    }
+
     #[test]
     fn no_indicators_count_nothing() {
-        let counts = section_counts("ride", &[]);
+        let counts = section_counts("ride", NOW as f64, NOW, &[]);
         assert_eq!(
             (counts.sections, counts.prs, counts.faster, counts.slower),
             (0, 0, 0, 0)
@@ -1092,7 +1151,7 @@ mod section_count_tests {
     #[test]
     fn standings_never_exceed_sections() {
         let counts = section_counts(
-            "ride",
+            "ride", NOW as f64, NOW,
             &[
                 indicator("section_pr", "A", "same", 1),
                 indicator("section_pr", "A", "reverse", 1),

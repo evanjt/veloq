@@ -628,9 +628,21 @@ function generateActivities(): ApiActivity[] {
   return activities;
 }
 
-function generateWellness(): ApiWellness[] {
+// Sample data standing in for a source: intervals.icu serves fitness, fatigue and ramp rate
+// on each wellness day, so the demo writes them, folded from its own ride loads.
+function generateWellness(activities: readonly ApiActivity[]): ApiWellness[] {
   const wellness: ApiWellness[] = [];
   const referenceDate = getDemoReferenceDate();
+
+  const loadByDay = new Map<string, number>();
+  for (const a of activities) {
+    const day = a.start_date_local.slice(0, 10);
+    loadByDay.set(day, (loadByDay.get(day) ?? 0) + (a.icu_training_load ?? 0));
+  }
+  const opening = getTrainingDay(365, formatLocalDate(addLocalDays(referenceDate, -365)));
+  let ctl = opening.targetCTL;
+  let atl = opening.targetCTL;
+  const ctlHistory: number[] = [];
 
   for (let daysAgo = 365; daysAgo >= 0; daysAgo--) {
     const date = addLocalDays(referenceDate, -daysAgo);
@@ -639,14 +651,16 @@ function generateWellness(): ApiWellness[] {
     const ctx = getTrainingDay(daysAgo, dateStr);
 
     const isRest = rng() < ctx.restDayProbability;
-    const dailyTss = isRest
-      ? 0
-      : Math.round(
-          ctx.targetCTL * ctx.volumeMultiplier * ctx.intensityMultiplier * (0.8 + rng() * 0.4)
-        );
+    // Drawn for its rng sequence, which the other fields' values follow.
+    rng();
 
-    // Stand-in for recent load, from the day's plan rather than a fold: the figures the
-    // engine folds from ride loads are not written here.
+    const load = loadByDay.get(dateStr) ?? 0;
+    ctl += (load - ctl) / 42;
+    atl += (load - atl) / 7;
+    ctlHistory.push(ctl);
+    const weekAgo = ctlHistory[ctlHistory.length - 8] ?? ctlHistory[0];
+
+    // Stand-in for recent load, from the day's plan rather than the fold.
     const recentLoad = ctx.targetCTL * ctx.volumeMultiplier * ctx.intensityMultiplier;
 
     const fitnessBonus = Math.max(0, (ctx.ftpWatts - 235) / 30) * 4;
@@ -687,8 +701,9 @@ function generateWellness(): ApiWellness[] {
 
     wellness.push({
       id: dateStr,
-      ctlLoad: Math.round(dailyTss),
-      atlLoad: Math.round(dailyTss),
+      ctl: Math.round(ctl * 10) / 10,
+      atl: Math.round(atl * 10) / 10,
+      rampRate: Math.round((ctl - weekAgo) * 10) / 10,
       sportInfo: [
         { type: 'Ride', eftp: ctx.ftpWatts, wPrime: 15000, pMax: Math.round(ctx.ftpWatts * 3.2) },
         { type: 'Run', eftp: Math.round(ctx.runPaceMs * 120), wPrime: 20000, pMax: 600 },
@@ -717,7 +732,7 @@ const stableActivities = generateStableTestActivities();
 export const fixtures = {
   athlete: DEMO_ATHLETE,
   activities: [...stableActivities, ...generatedActivities],
-  wellness: generateWellness(),
+  wellness: generateWellness([...stableActivities, ...generatedActivities]),
 };
 
 export function getActivity(id: string): ApiActivity | undefined {

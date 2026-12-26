@@ -390,8 +390,11 @@ export function useActivityStats({
     // Temperature/Conditions
     const temp = activity.weatherTemp ?? activity.sensorTemp;
     if (temp != null) {
-      // Build context from available weather data
-      const conditionParts: string[] = [];
+      // The temperature is intervals.icu's weather when it holds one, else the device's sensor.
+      const fromWeather = activity.weatherTemp != null;
+      const conditionParts: string[] = fromWeather
+        ? [t('activity.stats.weatherFromIntervals')]
+        : [];
       const feelsLike = activity.feelsLike;
       if (feelsLike != null && Math.abs(feelsLike - temp) >= FEELS_LIKE_THRESHOLD) {
         conditionParts.push(
@@ -408,17 +411,13 @@ export function useActivityStats({
         );
       }
       const contextStr =
-        conditionParts.length > 0
-          ? conditionParts.join(', ')
-          : activity.hasWeather
-            ? t('activity.stats.weatherData')
-            : t('activity.stats.deviceSensor');
+        conditionParts.length > 0 ? conditionParts.join(', ') : t('activity.stats.deviceSensor');
 
       result.push({
         title: t('activity.stats.conditions'),
         kind: 'conditions',
         value: formatTemperature(temp, isMetric),
-        icon: activity.hasWeather ? 'weather-partly-cloudy' : 'thermometer',
+        icon: fromWeather ? 'weather-partly-cloudy' : 'thermometer',
         context: contextStr,
         explanation: t(METRIC_EXPLANATION_KEYS['Conditions'] as never),
         details: [
@@ -440,6 +439,9 @@ export function useActivityStats({
             : unserved && !activity.hasWeather
               ? needsIntervalsRow(t('activity.stats.conditions'), t)
               : null,
+          fromWeather
+            ? { label: t('activity.stats.weatherSource'), value: t('activity.stats.intervalsIcu') }
+            : null,
         ].filter(Boolean) as { label: string; value: string }[],
       });
     }

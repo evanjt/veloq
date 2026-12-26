@@ -119,6 +119,7 @@ describe('saveCommands', () => {
           savedWorkoutId: undefined,
           copiedFromActivityId: 'a9',
         },
+        clear: [],
       },
     });
   });
@@ -149,6 +150,7 @@ describe('fillCommand', () => {
     fromWeek: '2026-12-14',
     fromEnd: '2026-12-20',
     fromActivities: false,
+    weeks: [],
     lines: [
       { week: MONDAY, day: '2026-12-21', sport: 'Run', text: 'A' },
       { week: MONDAY, day: '2026-12-23', sport: 'Run', text: 'B' },

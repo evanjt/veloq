@@ -150,6 +150,16 @@ describe('strength set sheet', () => {
     expect(screen.queryByText(/strength\.recorder\.setCarried/)).toBeNull();
   });
 
+  it('asks the athlete to check a set the watch file filled, and says nothing of one they did', async () => {
+    await open(liveSession({ reps: 10, fromWatchFile: true }));
+    expect(screen.getByText('strength.recorder.setFromWatchFile')).toBeTruthy();
+  });
+
+  it('shows no watch file line on a set the phone heard', async () => {
+    await open(liveSession({ reps: 10, fromWatchFile: false }));
+    expect(screen.queryByText('strength.recorder.setFromWatchFile')).toBeNull();
+  });
+
   it.each([
     [[2], 'strength.recorder.setCarriedOne:3'],
     [[2, 3], 'strength.recorder.setCarriedPair:3,4'],

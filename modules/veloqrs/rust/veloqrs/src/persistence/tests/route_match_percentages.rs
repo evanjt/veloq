@@ -91,7 +91,13 @@ fn test_measure_match_percentages_replaces_a_stored_direction_with_the_measured_
             .map(|activity_id| ActivityMatchInfo {
                 activity_id: activity_id.to_string(),
                 match_percentage: 0.0,
-                direction: Direction::Same,
+                // The chosen reference was held reversed against the one
+                // before it.
+                direction: if activity_id == "c" {
+                    Direction::Reverse
+                } else {
+                    Direction::Same
+                },
             })
             .to_vec(),
     )]);
@@ -115,6 +121,47 @@ fn test_measure_match_percentages_replaces_a_stored_direction_with_the_measured_
     };
     assert_eq!(direction("a"), Direction::Reverse);
     assert_eq!(direction("b"), Direction::Reverse);
+    assert_eq!(direction("c"), Direction::Same);
+}
+
+#[test]
+fn test_measure_match_percentages_makes_a_partial_representative_the_same_direction() {
+    let tracks: HashMap<&str, Vec<GpsPoint>> = HashMap::from([
+        ("a", corridor(false)),
+        ("b", corridor(false)),
+        ("c", corridor(false)),
+    ]);
+    let seed = HashMap::from([(
+        "r_1".to_string(),
+        ["a", "b", "c"]
+            .map(|activity_id| ActivityMatchInfo {
+                activity_id: activity_id.to_string(),
+                match_percentage: 30.0,
+                direction: if activity_id == "b" {
+                    Direction::Partial
+                } else {
+                    Direction::Same
+                },
+            })
+            .to_vec(),
+    )]);
+
+    let measured = crate::persistence::routes::measure_match_percentages(
+        &[group()],
+        &seed,
+        &tracematch::MatchConfig::default(),
+        |id| tracks.get(id).cloned(),
+        None,
+        &HashMap::new(),
+        Some("b"),
+    );
+
+    let chosen = measured["r_1"]
+        .iter()
+        .find(|m| m.activity_id == "b")
+        .unwrap();
+    assert_eq!(chosen.match_percentage, 100.0);
+    assert_eq!(chosen.direction, Direction::Same);
 }
 
 fn route_of_members(count: usize) -> RouteGroup {

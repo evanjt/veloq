@@ -380,14 +380,43 @@ describe('SectionStatsCards', () => {
           const tree = await renderCalendar(false);
 
           // A year's best is not the record, so it carries no trophy at all.
-          const gold = trophies(tree).filter(
-            (icon) => icon.props.color === trophyMetal(false).top
-          );
+          const gold = trophies(tree).filter((icon) => icon.props.color === trophyMetal(false).top);
           expect(gold).toHaveLength(0);
           expect(tree.queryAllByText('PR')).toHaveLength(0);
           const yearTrophies = trophies(tree).filter((icon) => icon.props.size === iconSize.sm);
           expect(yearTrophies).toHaveLength(0);
         });
+      });
+
+      describe('the calendar record mark when the engine says it is recent', () => {
+        beforeAll(async () => {
+          await initialiseI18n('en-AU');
+        });
+
+        vaultIt('speaks the forward year and month record trophies as a new record', async () => {
+          const tree = render(
+            <SectionStatsCards
+              calendarSummary={{ ...summary, forwardPrIsRecent: true }}
+              isDark={false}
+              basis="speed"
+              recordsSettled
+            />
+          );
+          fireEvent.press(tree.getByLabelText('Year 2026'));
+
+          expect(tree.getAllByRole('image', { name: 'New personal record' })).toHaveLength(2);
+          expect(tree.getAllByRole('image', { name: 'Personal record' })).toHaveLength(2);
+        });
+
+        vaultIt(
+          'keeps every record trophy still when the engine does not call the record recent',
+          async () => {
+            const tree = await renderCalendar(true);
+
+            expect(tree.queryAllByRole('image', { name: 'New personal record' })).toHaveLength(0);
+            expect(tree.getAllByRole('image', { name: 'Personal record' })).toHaveLength(4);
+          }
+        );
       });
 
       describe('the scatter while time streams are outstanding', () => {

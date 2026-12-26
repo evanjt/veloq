@@ -24,7 +24,7 @@ import {
   FitnessChartCard,
   PerformanceCurveSection,
   FitnessTrendSections,
-  SportToggleSelector,
+  FitnessSportRow,
   BestEffortsHeaderButton,
   WellnessTrendsCard,
   WeekPlanCard,
@@ -252,7 +252,7 @@ function FitnessScreenContent() {
     isError,
     error,
     refetch,
-    hasNewBestEfforts,
+    newBestEffortsDays,
   } = useFitnessScreenData({ timeRange, sportMode, place });
 
   // Until the athlete picks a sport, it follows what the library is mostly
@@ -318,12 +318,12 @@ function FitnessScreenContent() {
           <BestEffortsHeaderButton
             testID="fitness-best-efforts-button"
             period={timeRange}
-            isNew={hasNewBestEfforts}
+            newDays={newBestEffortsDays}
           />
         </TabHeaderActions>
       ),
     }),
-    [timeRange, hasNewBestEfforts, editLayout]
+    [timeRange, newBestEffortsDays, editLayout]
   );
 
   const tabs = useMemo<SwipeableTab[]>(
@@ -408,9 +408,7 @@ function FitnessScreenContent() {
       onInteractionChange={handleInteractionChange}
     />
   );
-  const sportToggle = (
-    <SportToggleSelector sportMode={sportMode} onSportModeChange={setSportMode} />
-  );
+  const sportToggle = <FitnessSportRow sportMode={sportMode} onSportModeChange={setSportMode} />;
   const rangeAndSport = (
     <>
       {dayBar}
@@ -506,7 +504,7 @@ function FitnessScreenContent() {
       stage >= WEEK_STAGE ? (
         <View key="plan" style={styles.frame}>
           <Card variant="flat">
-            <WeekPlanCard today={formatLocalDate(new Date())} activities={loadDots} />
+            <WeekPlanCard today={formatLocalDate(new Date())} />
           </Card>
         </View>
       ) : null,

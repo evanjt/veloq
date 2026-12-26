@@ -150,7 +150,9 @@ pub(crate) async fn perform_sync_from<S: Source>(
     // still land.
     let census_succeeded = step!(
         FfiSyncStep::Census,
-        sync_activity_history_summary(install, source).await
+        sync_activity_history_summary(install, source)
+            .await
+            .map(|_| ())
     );
     // Then the newest owed window on its own, ahead of the rest of the
     // library. The first-launch standby lifts on the first stored activity

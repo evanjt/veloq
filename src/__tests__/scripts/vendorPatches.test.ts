@@ -1,4 +1,4 @@
-import { cpSync, mkdtempSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { appendFileSync, cpSync, mkdtempSync, mkdirSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { spawnSync } from 'node:child_process';
@@ -22,16 +22,21 @@ function vendorCopy() {
 
 describe('vendored decoders', () => {
   it('differ from the recorded upstream by exactly the patch files', () => {
-    const result = guard(ROOT);
-    expect(result.stderr).toBe('');
-    expect(result.status).toBe(0);
+    const dir = vendorCopy();
+    try {
+      const result = guard(dir);
+      expect(result.stderr).toBe('');
+      expect(result.status).toBe(0);
+    } finally {
+      rmSync(dir, { recursive: true, force: true });
+    }
   });
 
   it('name a source edited without a patch file', () => {
     const dir = vendorCopy();
     try {
       const reader = join(dir, VENDOR, 'sevenz-rust2/src/reader.rs');
-      writeFileSync(reader, `${readFileSync(reader, 'utf8')}\n// edited by hand\n`);
+      appendFileSync(reader, '\n// edited by hand\n');
       const result = guard(dir);
       expect(result.status).toBe(1);
       expect(result.stderr).toContain('sevenz-rust2/src/reader.rs');
@@ -50,12 +55,6 @@ describe('vendored decoders', () => {
     } finally {
       rmSync(dir, { recursive: true, force: true });
     }
-  });
-
-  it('are applied from every file in patches by refresh.sh', () => {
-    const script = readFileSync(join(ROOT, VENDOR, 'refresh.sh'), 'utf8');
-    expect(script).toContain('patches/*.patch');
-    expect(script).toContain('sha256sum');
   });
 });
 

@@ -78,6 +78,14 @@ describe('a confirmation', () => {
     expect(Alert.alert).not.toHaveBeenCalled();
   });
 
+  it('gives the accept and the cancel ids a flow can tap in any language', () => {
+    const onConfirm = jest.fn();
+    confirmAction({ title: 'Sign out?', confirmLabel: 'Sign out', cancelLabel: 'Stay', onConfirm });
+    expect(within(screen.getByTestId('dialog-cancel')).getByText('Stay')).toBeTruthy();
+    fireEvent.press(screen.getByTestId('dialog-accept'));
+    expect(onConfirm).toHaveBeenCalledTimes(1);
+  });
+
   it('runs the confirm once and closes', () => {
     const onConfirm = jest.fn();
     confirmAction({ title: 'Sign out?', confirmLabel: 'Sign out', cancelLabel: 'Stay', onConfirm });

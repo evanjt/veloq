@@ -46,30 +46,64 @@
       "series": "読み取れませんでした: {{names}}",
       "original": "元のファイルを読み取れませんでした。保存されたデータから作成したファイルを得るには、このアクティビティをFITでエクスポートしてください。"
     },
-    "provenance": {
-      "garminOnPhone": "Garmin のファイルから補完",
-      "fileOnPhone": "この端末のファイルから取り込み",
-      "phone": "このスマートフォンで記録",
-      "healthConnect": "Health Connect から",
-      "healthConnectWriter": "Health Connect から、{{app}} が書き込み",
-      "appleHealth": "Apple Health から",
-      "partFrom": "{{source}}の{{part}}。",
-      "part": {
-        "track": "マップ",
-        "series": "グラフ",
-        "laps": "ラップ",
-        "figures": "負荷",
-        "zones": "ゾーン",
-        "strength": "セット",
-        "body": "名前とメモ"
+    "places": {
+      "title": "保存場所",
+      "thisPhone": "このスマートフォン",
+      "onThisPhone": "このスマートフォン内",
+      "intervals": "intervals.icu",
+      "garmin": "Garmin",
+      "files": "インポートしたファイル",
+      "healthConnect": "Health Connect",
+      "appleHealth": "Apple Health",
+      "originalKept": "元のファイルを保持",
+      "added": "{{day}}に追加",
+      "recorded": "Veloqで記録",
+      "recordedOn": "{{day}}にVeloqで記録",
+      "gave": "提供: {{parts}}",
+      "gaveEverything": "ここに表示されているすべてを提供",
+      "linked_one": "{{count}}件のソースを1つのアクティビティとしてリンク",
+      "linked_other": "{{count}}件のソースを1つのアクティビティとしてリンク",
+      "garminUnresolved": "Veloqが確定できなかったGarminの一致候補があります。",
+      "withheld": "intervals.icuが詳細を非公開にしています。",
+      "twice": "intervals.icuに2件あります。",
+      "cameFromGarmin": "Garminからintervals.icuに届きました。VeloqはGarminを確認していません。",
+      "failedReason": "アップロード失敗: {{reason}}",
+      "writtenBy": "{{app}}による記録",
+      "open": "intervals.icuで開く",
+      "connectGarmin": "Garminを接続",
+      "uploadNow": "今すぐアップロード",
+      "retryUpload": "アップロードを再試行",
+      "status": {
+        "notUploaded": "未アップロード",
+        "waiting": "アップロード待ち",
+        "uploading": "アップロード中",
+        "sentNotConfirmed": "送信済み、未確認",
+        "needsPermission": "許可が必要",
+        "uploadFailed": "アップロード失敗",
+        "uploaded": "{{day}}にアップロード",
+        "uploadedUndated": "アップロード済み",
+        "listed": "{{day}}に確認",
+        "listedUndated": "intervals.icu上",
+        "gone": "intervals.icuから消えました（{{day}}に確認）",
+        "goneUndated": "intervals.icuにありません",
+        "otherAccount": "別のアカウント",
+        "notConnected": "未確認、未接続",
+        "notConnectedShort": "未接続",
+        "notChecked": "未確認",
+        "read": "{{day}}に読み込み",
+        "readUndated": "読み込み済み"
       },
-      "from": {
-        "intervals": "intervals.icu",
-        "garmin": "Garmin",
-        "files": "インポートしたファイル",
-        "phone": "このスマートフォン",
-        "healthConnect": "Health Connect",
-        "appleHealth": "Apple ヘルスケア"
+      "part": {
+        "body": "名前とメモ",
+        "cadence": "ケイデンス",
+        "figures": "負荷",
+        "heartrate": "心拍数",
+        "laps": "ラップ",
+        "series": "グラフ",
+        "strength": "セット",
+        "track": "マップ",
+        "watts": "パワー",
+        "zones": "ゾーン"
       }
     },
     "notificationClaim": {
@@ -94,7 +128,7 @@
     },
     "duration": "時間",
     "explanations": {
-      "conditions": "天気データまたはデバイスセンサーからの温度。",
+      "conditions": "intervals.icuがアクティビティについて持つ天気の温度、またはデバイスセンサーからの温度。",
       "energy": "心拍数、パワー、持続時間から推定されるエネルギー消費量。",
       "heartRate": "アクティビティ中の平均心拍数。",
       "newGround": "このアクティビティが通過した地図タイルのうち、これまでのアクティビティが通過していなかったものの割合です。タイルの幅は緯度により約150〜300 mで、新しい道の距離ではなくタイルの被覆率を示します。",
@@ -154,7 +188,9 @@
       "strain": "ストレイン",
       "temperature": "温度",
       "trimp": "TRIMP",
-      "weatherData": "天気データ",
+      "weatherFromIntervals": "天気はintervals.icu",
+      "weatherSource": "天気の出典",
+      "intervalsIcu": "intervals.icu",
       "wind": "風",
       "windSpeed": "風速{{speed}}",
       "fatigueThatDay": "その日の疲労（ATL）",
@@ -202,6 +238,7 @@
     "gainSentNoneRecordedStat": "↑ intervals.icu から {{sent}}、記録なし",
     "gainSentNoneRecordedLabel": "獲得標高: intervals.icu からは {{sent}} が送られました。デバイスの記録はありません",
     "averagePower": "平均パワー",
+    "averagePace": "平均ペース",
     "averageHeartRate": "平均心拍数",
     "trainingLoad": "トレーニング負荷",
     "loadStat": "負荷 {{value}}",
@@ -310,9 +347,15 @@
     "elevationOwed": "標高データを取得しています"
   },
   "activitySummary": {
+    "detailsLost": "このアクティビティの保存済みの詳細が破損しており、コピーも残っていません。",
+    "detailsLostFound": "{{date}}に確認されました。",
     "downloading": "このアクティビティをダウンロード中…",
     "notDownloaded": "アクティビティはまだダウンロードされていません",
     "openActivity": "詳細を表示",
+    "removedDeletedInHealthStore": "取り込み元のヘルスストアで削除されました。",
+    "removedGoneAtIntervals": "intervals.icuにはもうありません。",
+    "removedInVeloq": "Veloqで削除されました。",
+    "removedOn": "{{date}}に削除されました。",
     "signIn": "サインイン",
     "unavailable": "このアクティビティをダウンロードできませんでした。"
   },
@@ -389,7 +432,6 @@
     "leaveDemoMessage": "サンプルのアクティビティを閉じてサインイン画面に戻ります。デモの内容は保存されません。",
     "leaveDemoConfirm": "終了",
     "failedToClear": "キャッシュのクリアに失敗しました。再試行してください。",
-    "failedToDisconnect": "切断に失敗しました。再試行してください。",
     "accountChangeTitle": "別のアカウントが検出されました",
     "demoLibraryTitle": "ライブラリはこのデバイスにあります",
     "unnamedLibraryMessage_one": "この端末にはアカウントが特定できないライブラリ（アクティビティ{{count}}件）があります。あなたのものなら残すと、このアカウントで同期されます。そうでなければ削除してください。",
@@ -439,7 +481,7 @@
       "thresholds": "ソースから得たしきい値、トレーニングゾーン、プロフィール情報",
       "heatmapHidden": "ヒートマップで非表示にしたアクティビティ",
       "savedViews": "保存したページと並び順",
-      "weekPlan": "週の予定に書いた項目",
+      "weekPlan": "あなたが書いた予定",
       "sensors": "ペアリングしたセンサー",
       "strengthSessions": "筋力トレーニングの記録と保存したワークアウト",
       "strengthEquipment": "筋トレ器具：バー、プレート、固定重量",
@@ -511,6 +553,8 @@
     "exportOpenGuide": "書き出したファイルをパソコンで開く方法",
     "exportEncryptedAfterKey": "復旧キーを保存すると、暗号化された書き出しを選べます。",
     "exportConfirm": "書き出す",
+    "exportBusyTitle": "エクスポートを開始できません",
+    "exportBusy": "{{form}}のエクスポートはまだ実行中です。完了してから、もう一方を開始してください。",
     "importBackup": "バックアップをインポート",
     "legacyImportMessage": "インポートすると、テーマ、単位、地図の設定、そしてセクションとルートの名前が置き換わります。置き換えられた値は保持されません。",
     "replaceSettings": "設定を置き換える",
@@ -537,6 +581,12 @@
     "wellnessUnprotected": "{{sources}}のウェルネスデータは、最も古い{{date}}の分から、この端末にしかなく、バックアップにも含まれません。",
     "wellnessSourceFiles": "取り込んだファイル",
     "pausedForKey": "復旧キーを保存するまで、バックアップは一時停止しています",
+    "foreignRecordTitle": "このスマートフォンにある別のライブラリのバックアップ",
+    "foreignRecordRestore": "復元",
+    "foreignRecordReplace": "置き換える",
+    "foreignRecordReplaceTitle": "このバックアップを置き換えますか？",
+    "foreignRecordReplaceMessage": "次のバックアップで、このスマートフォンにある別のライブラリのバックアップが上書きされます。元に戻せません。",
+    "foreignRecordHeld": "バックアップは保留中です。このスマートフォンには別のライブラリのバックアップがあります",
     "pausedForKeyAction": "復旧キーを保存",
     "catchUpTitle": "追いつき中",
     "catchUpStored": "アクティビティの{{percent}}が完全な形で保存されています",
@@ -560,10 +610,11 @@
     "statusMonthsSent": "{{total}}か月中{{done}}か月を送信済み",
     "backupNow": "今すぐバックアップ",
     "carrierFolderNone": "フォルダ未選択",
+    "noPlaceSet": "保存先が設定されていません。「保存先」で選んでください。",
+    "destinationsAutoOff": "自動バックアップはオフのため、オンにするまでコピーは作成されません。",
     "carrierFolderChoose": "選択",
     "carrierFolderChange": "変更",
     "carrierFolderRemove": "削除",
-    "carrierFolderStop": "停止",
     "carrierGoogleDriveSignIn": "ログイン",
     "carrierGoogleDriveSignOut": "ログアウト",
     "carrierGoogleDriveSignInFailed": "Google にログインできませんでした。接続を確認してもう一度お試しください。",
@@ -684,6 +735,9 @@
     "namesNotRestored_other": "{{count}}件のルート名は復元されませんでした。それらのルートは他のルートと統合されたためです。",
     "historyNotRestored_one": "存在しなくなった{{count}}件の区間の履歴はバックアップファイルに残され、復元されませんでした。",
     "historyNotRestored_other": "存在しなくなった{{count}}件の区間の履歴はバックアップファイルに残され、復元されませんでした。",
+    "itemsNotRead_one": "ファイル内の{{count}}件は読み取れず、復元されませんでした。",
+    "itemsNotRead_other": "ファイル内の{{count}}件は読み取れず、復元されませんでした。",
+    "activitiesStopped": "名前と設定は復元されましたが、アクティビティの保存が途中で止まりました。同じファイルをもう一度インポートすると続きから再開します。",
     "destinationUnavailable": "バックアップの保存先を利用できません。",
     "backupFailedMessage": "バックアップを完了できませんでした。バックアップ先を確認して再試行してください。",
     "backupFailedAuth": "サーバーがユーザー名またはパスワードを拒否しました。",
@@ -693,6 +747,8 @@
     "backupFailedServer": "サーバーが応答しませんでした。後でもう一度試します。",
     "backupFailedTransport": "サーバーに接続できませんでした。後でもう一度試します。",
     "backupFailedFolder": "Veloq からバックアップフォルダーにアクセスできなくなりました。フォルダーをもう一度選択してください。",
+    "backupFailedFolderWrite": "Veloq はバックアップをフォルダーに書き込めませんでした。空き容量を確認してください。後でもう一度試します。",
+    "backupFailedKeyRead": "Veloq は復旧キーを読み取れませんでした。次回の実行でもう一度試します。",
     "backupFailedIcloud": "Veloq の iCloud Drive がオフになっているか、この iPhone が iCloud にサインインしていません。iPhone の設定でオンにしてください。",
     "backupFailedIcloudScope": "このフォルダは iCloud Drive にあり、名前、区間、設定のみ保存できます。別の場所のフォルダを選ぶか、アクティビティデータとウェルネスをオフにしてください。",
     "backupFailedDevice": "Veloq はこの端末にバックアップを書き込めませんでした。空き容量を確認して、もう一度バックアップしてください。",
@@ -829,7 +885,10 @@
     "packHeldLetGoMessage_one": "{{count}} 件のアクティビティは復元されません。次のバックアップは、それらを含むコピーを置き換え、元に戻せません。",
     "packHeldLetGoMessage_other": "{{count}} 件のアクティビティは復元されません。次のバックアップは、それらを含むコピーを置き換え、元に戻せません。",
     "recoveryKeyNewUnlisted": "このスマートフォンには新しいリカバリーキーがありますが、まだ保存されていません。最新のバックアップであることを示す保存先がどのファイルにもないためです。バックアップ画面で保存してください。",
-    "retiredGetBackFailed": "古いキーはこのスマートフォンで開けないか、{{destination}} が応答しませんでした。接続できるようになってから、もう一度お試しください。"
+    "retiredGetBackFailed": "古いキーはこのスマートフォンで開けないか、{{destination}} が応答しませんでした。接続できるようになってから、もう一度お試しください。",
+    "sharedFilesLostTitle": "共有されなかったファイルがあります",
+    "sharedFilesLost_other": "{{count}} 件のファイルをVeloqにコピーできず、除外されました。",
+    "sharedFilesLost_one": "{{count}} 件のファイルをVeloqにコピーできず、除外されました。"
   },
   "backupDestinations": {
     "device": "この端末",
@@ -851,6 +910,7 @@
     "allTimeSubtitle": "キャッシュされた全履歴の自己ベスト記録。",
     "powerBests": "パワー",
     "climbingBests": "登坂",
+    "nothingNew": "この期間に新しい記録はありません",
     "climbingSourceExcluded_one": "{{count}}件のアクティビティには標高データがありません。",
     "climbingSourceExcluded_other": "{{count}}件のアクティビティには標高データがありません。",
     "climbingOwed": "登坂ベストはまだ計算中です。",
@@ -860,7 +920,9 @@
       "mile": "マイル",
       "metres": "{{value}}m",
       "kilometres": "{{value}}km"
-    }
+    },
+    "newSince_other": "前回以降の更新: {{sections}}",
+    "newSince_one": "前回以降の更新: {{sections}}"
   },
   "cache": {
     "allActivitiesSynced": "すべてのアクティビティが同期されました",
@@ -1026,6 +1088,8 @@
     },
     "quarantine": {
       "separator": "、",
+      "replacedTitle": "ライブラリが空のものに置き換えられました",
+      "replacedBody": "この端末が記憶していたライブラリを開けませんでした。記録、自分のセクション、編集内容が失われている可能性があります。バックアップから戻せます。",
       "warningTitle": "一部のデータを復元できませんでした",
       "warningBody": "ライブラリを再構築した際に、{{lost}} を読み込めませんでした。再構築の前に作成したバックアップがあれば戻せます。",
       "lost": {
@@ -1698,9 +1762,11 @@
     "apiKeyPlaceholder": "APIキーをここに貼り付け",
     "apiKeyRequired": "APIキーが必要です",
     "connecting": "接続中…",
-    "connectionFailed": "接続に失敗しました。APIキーを確認して再試行してください。",
     "createAccount": "intervals.icuのアカウントを作成",
     "startWithoutAccount": "アカウントなしで始める",
+    "startRecord": "このスマートフォンで記録",
+    "recordBrings": "ここで記録し、このスマートフォンに保存します。アカウントは不要です。",
+    "compareKindFitness": "フィットネスとコンディション",
     "disclaimer": "Veloqはintervals.icuとは一切関連していません",
     "getApiKey": "APIキーを取得",
     "invalidApiKey": "無効なAPIキーです。キーを確認して再試行してください。",
@@ -1765,7 +1831,6 @@
     "garminOnlyConnect": "Garminキーで接続",
     "loginHeading": "アクティビティを取り込む",
     "startStore": "{{store}}で始める",
-    "compareBothDescription": "intervals.icu とGarminキーを組み合わせ、互いに足りないものを補います。",
     "noAccountCaption": "Veloq には独自のアカウントはありません。これらはあとから追加も削除もでき、ライブラリは残ります。"
   },
   "mapScreen": {
@@ -1832,6 +1897,7 @@
     "closeRouteCard": "ルートを閉じる",
     "closeSectionCard": "セクションを閉じる",
     "closeSectionHistoryCard": "セクションの履歴を閉じる",
+    "closeRouteHistoryCard": "ルート履歴を閉じる",
     "closeSectionLapsCard": "ラップを閉じる",
     "closeCalendarCard": "カレンダーを閉じる",
     "closeActivityCard": "アクティビティを閉じる",
@@ -2450,6 +2516,10 @@
     "summaryFaster_other": "{{count}} 速い",
     "summarySlower_one": "{{count}} 遅い",
     "summarySlower_other": "{{count}} 遅い",
+    "summaryChanged_one": "{{count}} 変更",
+    "summaryChanged_other": "{{count}} 変更",
+    "summaryUnchanged": "変更されたセクションなし",
+    "summaryChecking": "変更を確認中",
     "scatterOffScale_one": "{{count}}件が範囲外",
     "scatterOffScale_other": "{{count}}件が範囲外",
     "scatterNewRecord": "新記録、{{gain}}",
@@ -2508,6 +2578,8 @@
     "deltaTypicalSlowerThanReference": "{{from}}〜{{to}}：基準より{{time}}遅い",
     "deltaTypicalFasterThanReference": "{{from}}〜{{to}}：基準より{{time}}速い",
     "legendEarlierVersion": "以前のバージョン",
+    "legendBefore": "変更前（{{date}}まで）",
+    "legendAfter": "変更後（{{date}}から）",
     "resetReference": "基準をリセット",
     "resetReferenceConfirm": "自動の基準選択に戻しますか？すべてのアクティビティとの一致が再計算され、一部が追加または削除される場合があります。",
     "reverse": "逆方向",
@@ -2721,6 +2793,14 @@
       "healthConnect": "Health Connect から",
       "appleHealth": "Apple ヘルスケアから",
       "wellness": "ウェルネスの記録から"
+    },
+    "changes": {
+      "title": "変更",
+      "was": "以前は {{value}}",
+      "empty": "変更はまだありません",
+      "emptyDescription": "アクティビティの数値が変わると、ここに変更が表示されます。",
+      "incomplete": "一部のアクティビティが未ダウンロードのため、以前の変更が欠けている可能性があります。",
+      "loadFailed": "変更を読み込めませんでした。"
     }
   },
   "settings": {
@@ -3627,6 +3707,7 @@
       "finish": "終了",
       "setsOfTotal": "{{total}}セット中{{done}}セット",
       "heartRateBpm": "{{bpm}} bpm",
+      "heartRateTrace": "直近数分間の心拍数",
       "changeWorkout": "ワークアウトを変更",
       "discardWorkout": "ワークアウトを破棄",
       "workoutMenu": "ワークアウトメニュー",
@@ -3653,6 +3734,7 @@
       "setTitle": "{{exercise}} · {{n}}セット目",
       "setRest": "休憩 {{time}}",
       "setLastTime": "前回 {{value}}",
+      "setFromWatchFile": "ウォッチのファイルから。回数を確認してください",
       "setCarriedOne": "セット{{first}}が続く",
       "setCarriedPair": "セット{{first}}と{{last}}が続く",
       "setCarriedRange": "セット{{first}}から{{last}}が続く",
@@ -3692,8 +3774,6 @@
       "resting": "休憩中 {{time}}",
       "refused": "その変更は受け付けられませんでした。",
       "reviewName": "筋トレセッション",
-      "saveAsWorkout": "ワークアウトとして保存",
-      "saveAsWorkoutHint": "このセッションの種目とセットを、次から再開できるように保存します。",
       "moveUp": "上へ移動",
       "moveDown": "下へ移動",
       "groupWithPrevious": "上の種目とグループ化",
@@ -3731,7 +3811,6 @@
       "noneTickedTitle": "完了したセットがありません",
       "noneTickedMessage": "手動で記録するか、ワークアウトを破棄してください。",
       "logManually": "手動で記録",
-      "forgottenTitle": "{{time}}の時点でワークアウトを終了しますか？",
       "import": "読み込む",
       "confirmSet": "確定",
       "confirmSetCountdown": "確定 ({{seconds}})",
@@ -3799,8 +3878,6 @@
     "editsParked": "intervals.icu が更新を拒否しました: {{reason}}",
     "pairExplain": "これらは 1 つのアクティビティになります。このスマートフォンのセットは、{{source}}の記録とともに保持されます。ペアは後で解除できます。",
     "pairConfirm": "ペアにする",
-    "pairedNote": "このスマートフォンと{{source}}で記録されました。セットはスマートフォンのものです。心拍数は{{source}}のものです。",
-    "intervalsTwice": "intervals.icu にこのワークアウトが 2 件あります。Veloq はどちらのコピーも削除しません。",
     "otherSource": "別のソース",
     "cannotUnpair": "このペアは解除できません。結合された記録には、あらためて保存できる専用のファイルがありません。",
     "refusal": {
@@ -3865,7 +3942,8 @@
       "connected": "接続済み",
       "noData": "接続済み、データなし",
       "reconnecting": "再接続中…",
-      "disconnected": "未接続"
+      "disconnected": "未接続",
+      "needsPairing": "別のスマートフォンとペアリングされています。ここで再度ペアリングしてください。"
     },
     "silent": {
       "heartRate": "接続済みですが、心拍数を送信していません。デバイスで心拍数のブロードキャストをオンにしてください。",
@@ -3924,6 +4002,10 @@
     "headline_shorter_start": "始点側が短くなりました、{{from}} → {{to}}",
     "headline_shorter_end": "終点側が短くなりました、{{from}} → {{to}}",
     "headline_shorter_both": "両端が短くなりました、{{from}} → {{to}}",
+    "headline_side": "横に{{distance}}移動しました",
+    "passesNewLine_one": "{{of}}件中{{count}}件のアクティビティがこのラインを通っています。",
+    "passesNewLine_other": "{{of}}件中{{count}}件のアクティビティがこのラインを通っています。",
+    "beforeAndAfter": "変更前と変更後",
     "reason_usage_change_start": "始点は、アクティビティの大半({{of}}件中{{activities}}件)が折り返す、またはループする地点になりました。",
     "reason_usage_change_end": "終点は、アクティビティの大半({{of}}件中{{activities}}件)が折り返す、またはループする地点になりました。",
     "reason_usage_change_both": "両端は、アクティビティの大半({{of}}件中{{activities}}件)が折り返す、またはループする地点になりました。",
@@ -4004,6 +4086,7 @@
     "kind_reference_anchored_in_place": "ラインの元になったアクティビティに関連付けました",
     "kind_name_released": "名前が別のセクションに移りました",
     "kind_name_taken": "別のセクションから名前を引き継ぎました",
+    "kind_sport_changed": "スポーツが{{from}}から{{to}}に変わりました",
     "kind_trimmed": "あなたがトリミングしました",
     "kind_expanded": "アクティビティの範囲で描き直し",
     "kind_bounds_reset": "元の範囲に戻した",
@@ -4012,11 +4095,57 @@
     "kind_accepted": "あなたが承認しました",
     "kind_renamed": "あなたが名前を変更しました",
     "kind_absorbed": "別の区間をこの区間に統合",
+    "kind_drawn": "あなたが描きました",
+    "kind_excluded": "あなたがアクティビティを除外しました",
+    "kind_included": "あなたがアクティビティを再び含めました",
+    "kind_unaccepted": "あなたが自動検出に戻しました",
+    "kind_attached": "あなたがアクティビティを追加しました",
+    "kind_hidden": "あなたが非表示にしました",
+    "kind_shown": "あなたが再表示しました",
+    "kind_unpinned": "あなたがラインの固定を解除しました",
+    "kind_activity_removed": "アクティビティが削除されました",
     "splitFrom": "分割元",
     "splitInto": "分割先",
     "unavailable": "区間を表示できません",
     "revertVersion": "戻す バージョン{{version}}",
-    "retiredIntro": "アップデートにより、これらのセクションは置き換えられました。削除はされず、保存されています。「復元」を押すと、元の状態に戻ります。"
+    "retiredIntro": "アップデートにより、これらのセクションは置き換えられました。削除はされず、保存されています。「復元」を押すと、元の状態に戻ります。",
+    "relation_record_gained": "このアクティビティが新記録を出しました。",
+    "relation_record_lost": "このアクティビティが以前の記録を持っていました。",
+    "relation_reference": "このアクティビティにラインを置きました。"
+  },
+  "routeHistory": {
+    "otherRoute": "別のルート",
+    "quiet_one": "小さな変更 {{count}} 件",
+    "quiet_other": "小さな変更 {{count}} 件",
+    "formed_one": "{{count}}件のアクティビティから新しいルート",
+    "formed_other": "{{count}}件のアクティビティから新しいルート",
+    "joined_one": "{{count}}件のアクティビティが追加",
+    "joined_other": "{{count}}件のアクティビティが追加",
+    "joinedFrom_one": "{{name}}から{{count}}件のアクティビティが追加",
+    "joinedFrom_other": "{{name}}から{{count}}件のアクティビティが追加",
+    "left_one": "{{count}}件のアクティビティが外れた",
+    "left_other": "{{count}}件のアクティビティが外れた",
+    "leftTo_one": "{{count}}件のアクティビティが{{name}}へ移動",
+    "leftTo_other": "{{count}}件のアクティビティが{{name}}へ移動",
+    "absorbed": "{{name}}を統合、{{from}} → {{to}}",
+    "merged": "{{name}}に統合",
+    "split": "{{name}}が分離、{{from}} → {{to}}",
+    "dissolved": "解消",
+    "referenceMoved": "ラインは{{name}}から",
+    "referenceMovedUnnamed": "ラインは別のアクティビティから",
+    "changed": "変更",
+    "renamed": "あなたが名前を変更しました",
+    "excluded": "あなたがアクティビティを除外しました",
+    "included": "あなたがアクティビティを再び含めました",
+    "referenceSet": "あなたが別の基準アクティビティを選びました",
+    "referenceReset": "基準を自動に戻しました",
+    "recordedSince": "{{date}}から記録",
+    "retired_merged": "このルートは別のルートに統合されました",
+    "retired_dissolved": "このルートは解消されました",
+    "retiredInto": "{{name}}を開く",
+    "older": "以前の変更を表示",
+    "changesTitle": "ルートの変更",
+    "matchPercent": "一致 {{percent}}"
   },
   "namedCorridors": {
     "emptyHint": "区間のページから名前を変えると、名前はここに残ります",
@@ -4049,7 +4178,10 @@
     "headerRunning_other": "バックグラウンド処理 {{count}} 件を実行中",
     "headerStopped_one": "バックグラウンド処理 {{count}} 件が途中で停止",
     "headerStopped_other": "バックグラウンド処理 {{count}} 件が途中で停止",
-    "headerIdle": "すべてのバックグラウンド処理が完了",
+    "headerIdle": "すべて最新です",
+    "headerIdleWaiting_one": "実行中なし、{{count}} 件待機中",
+    "headerIdleWaiting_other": "実行中なし、{{count}} 件待機中",
+    "unreadable": "ジョブを読み込めませんでした",
     "headerOffline": "オフライン",
     "headerPaused": "同期は{{time}}まで一時停止中",
     "headerRefreshing": "更新中",
@@ -4057,19 +4189,37 @@
     "offlineDetail": "オンラインに戻ると、同期とアップロードが再開されます",
     "lastRunNoChange": "変更なし",
     "lastRunStopped": "停止",
-    "lastRunActivities_one": "{{count}}件のアクティビティ",
-    "lastRunActivities_other": "{{count}}件のアクティビティ",
-    "lastRunSections_one": "{{count}}件のセクション",
-    "lastRunSections_other": "{{count}}件のセクション",
-    "lastRunAdded_one": "新規{{count}}件",
-    "lastRunAdded_other": "新規{{count}}件",
-    "lastRunChanged_one": "変更{{count}}件",
-    "lastRunChanged_other": "変更{{count}}件",
-    "lastRunRetired_one": "削除{{count}}件",
-    "lastRunRetired_other": "削除{{count}}件",
-    "lastRunFailed_one": "失敗{{count}}件",
-    "lastRunFailed_other": "失敗{{count}}件",
+    "unit": {
+      "activities_one": "{{count}}件のアクティビティ",
+      "activities_other": "{{count}}件のアクティビティ",
+      "sections_one": "{{count}}件のセクション",
+      "sections_other": "{{count}}件のセクション",
+      "routes_one": "{{count}}件のルート",
+      "routes_other": "{{count}}件のルート",
+      "tiles_one": "{{count}}個のタイル",
+      "tiles_other": "{{count}}個のタイル",
+      "days_one": "{{count}}日",
+      "days_other": "{{count}}日",
+      "files_one": "{{count}}個のファイル",
+      "files_other": "{{count}}個のファイル",
+      "parts_one": "{{count}}個のパーツ",
+      "parts_other": "{{count}}個のパーツ",
+      "recordings_one": "{{count}}件の記録",
+      "recordings_other": "{{count}}件の記録"
+    },
+    "lastRunCompared": "比較対象 {{amount}}",
+    "lastRunAdded": "新規 {{amount}}",
+    "lastRunChanged": "変更 {{amount}}",
+    "lastRunRetired": "削除 {{amount}}",
+    "lastRunFailed": "失敗 {{amount}}",
     "page": {
+      "destinations": "保存先",
+      "destinationSent": "{{time}}に送信済み",
+      "destinationOwedSince": "{{time}}から未送信",
+      "destinationOwed": "未送信",
+      "destinationNone": "まだ何も送信していません",
+      "sendAgain": "再送信",
+      "backupSettings": "バックアップの設定",
       "purpose": {
         "detection": "アクティビティの中から、何度も走ったり漕いだりする場所を探し、セクションとして名前を付けます。",
         "elevationBackfill": "アクティビティに足りない標高の値をダウンロードし、上りや勾配を正しくします。",
@@ -4078,8 +4228,9 @@
         "passRecount": "更新で通過の数え方が変わった後に、各アクティビティが各セクションを通過した回数を数え直します。",
         "libraryCheck": "ライブラリを保存しているファイルが読み取れるか確認します。",
         "partRepair": "一部のデータが読み取れないまま保存されたアクティビティを修復します。",
-        "temperatureBackfill": "アクティビティに足りない気温の値をダウンロードします。",
+        "temperatureBackfill": "スマートフォンにすでにあるファイルから気温を読み取り、気温のないアクティビティに追加します。",
         "partRederive": "更新後に、各アクティビティの保存データを元のファイルから再構築します。通信は使いません。",
+        "restoreFromFiles": "データが失われたアクティビティを、スマートフォンが保管している元のファイルから保存し直します。通信は使いません。",
         "sync": "新しいアクティビティと変更されたアクティビティを intervals.icu から取得します。",
         "originalFiles": "アクティビティの元ファイルを intervals.icu からダウンロードします。",
         "garminPull": "Garmin デバイスで記録したアクティビティを取得します。",
@@ -4092,9 +4243,19 @@
         "newGround": "各アクティビティが、それ以前のアクティビティではカバーされていなかった新しいエリアをどれだけ追加したかを計測します。",
         "offlineMap": "アクティビティの周辺のベース地図をダウンロードし、通信がなくても地図を表示できるようにします。",
         "routeGrouping": "アプリの他の処理と並行して、バックグラウンドでアクティビティをルートに再グループ化します。",
-        "gpxExport": "ライブラリのトラックを、保存や移動ができる GPX アーカイブに書き出します。"
+        "gpxExport": "ライブラリのトラックを、保存や移動ができる GPX アーカイブに書き出します。",
+        "activityFigures": "スマートフォンにすでにあるデータから、各アクティビティのベスト記録、ゾーン時間、カーブの数値、地図のラインを算出します。Veloq がこれらを保存する前に保存されたアクティビティが対象です。",
+        "libraryCopy": "再構築で置き換えられたファイルから、ライブラリの残りを移します。同期、区間の検出、ダウンロードは完了するまで待機します。"
       },
       "more": "詳細",
+      "source": {
+        "intervalsIcu": "intervals.icuからデータを取得します",
+        "garmin": "Garminからデータを取得します",
+        "mapTiles": "地図タイルサーバーからデータを取得します",
+        "backupPlaces": "バックアップ用に選んだ場所にコピーを送ります",
+        "thisDevice": "この端末内で動作します。どのサービスにも問い合わせません。",
+        "weather": "intervals.icuが各アクティビティについて保持している天気を含みます。Veloqは天気サービスに問い合わせず、そのために位置情報も送りません。"
+      },
       "unknown": "このバージョンのアプリはこのジョブを認識しません。",
       "progress": "進行状況",
       "inHand": "{{name}}、{{date}}",
@@ -4114,7 +4275,8 @@
       "runDuration": "所要時間 {{time}}",
       "runUnderSecond": "1秒未満",
       "rebuildKept": "ライブラリを再構築、すべて保持",
-      "rebuildLost": "ライブラリを再構築、{{lost}} を読み込めませんでした"
+      "rebuildLost": "ライブラリを再構築、{{lost}} を読み込めませんでした",
+      "olderRuns": "以前の実行を表示"
     },
     "errors": {
       "title": "エラー",
@@ -4128,7 +4290,10 @@
         "unreadableFile": "ファイルを読み込めませんでした",
         "storageFull": "ストレージの空き容量が足りません",
         "other": "その他の問題が発生しました"
-      }
+      },
+      "importAgain": "ファイルをもう一度読み込むと元に戻せます。",
+      "garminRide": "Garminのアクティビティ {{id}}",
+      "garminRideNotStored": "この端末には保存されていません"
     },
     "group": {
       "syncAndDownloads": "同期とダウンロード",
@@ -4145,8 +4310,9 @@
       "passRecount": "区間の通過回数を再集計中",
       "libraryCheck": "ライブラリファイルを確認中",
       "partRepair": "破損したアクティビティを修復中",
-      "temperatureBackfill": "気温をダウンロード中",
+      "temperatureBackfill": "保存済みファイルから気温を読み取り中",
       "partRederive": "保存済みアクティビティを更新中",
+      "restoreFromFiles": "保存済みファイルからアクティビティを復元中",
       "sync": "アクティビティを同期中",
       "originalFiles": "元ファイルをダウンロード中",
       "garminPull": "Garmin のアクティビティ",
@@ -4160,6 +4326,8 @@
       "offlineMap": "オフライン地図をダウンロード中",
       "routeGrouping": "ルートをグループ化中",
       "gpxExport": "トラックを書き出し中",
+      "activityFigures": "アクティビティの数値を算出中",
+      "libraryCopy": "ライブラリをコピー中",
       "unknown": "バックグラウンドジョブ"
     },
     "row": {
@@ -4176,7 +4344,17 @@
       "waitUpstreamNoTime": "intervals.icu から待機を求められました",
       "waitPoolNoTime": "全員の同期を続けるため、追加のダウンロードを一時停止しています",
       "waitJob": "{{job}}を待っています",
-      "waitAthlete": "操作をお待ちしています"
+      "waitAthlete": "操作をお待ちしています",
+      "waitNextLaunch": "アプリが次に開くのを待っています",
+      "waitNextTrigger": "再送信を待っています",
+      "stoppedBy": "あなたが停止、{{time}}",
+      "owedActivities_one": "残り{{count}}件のアクティビティ",
+      "owedActivities_other": "残り{{count}}件のアクティビティ",
+      "owedRecordings_one": "残り{{count}}件の記録",
+      "owedRecordings_other": "残り{{count}}件の記録",
+      "owedCopies_one": "あと{{count}}件のコピーを送信",
+      "owedCopies_other": "あと{{count}}件のコピーを送信",
+      "failedDestinations": "{{names}}に送信できませんでした"
     },
     "run": {
       "title": "実行",
@@ -4188,6 +4366,7 @@
       "duration": "所要時間",
       "counts": "処理内容",
       "handled": "対象",
+      "compared": "比較対象",
       "added": "追加",
       "changed": "変更",
       "retired": "除外",
@@ -4205,7 +4384,28 @@
         "outOfReach": "一部の項目に到達できません",
         "error": "失敗しました: {{reason}}",
         "unknown": "この実行では記録されていません"
-      }
+      },
+      "things": {
+        "activity": "アクティビティ",
+        "section": "区間",
+        "route": "ルート",
+        "file": "ファイル",
+        "recording": "記録",
+        "month": "月",
+        "import": "インポート",
+        "index": "インデックス"
+      },
+      "groups": {
+        "trigger": "開始のきっかけ",
+        "added": "{{things}}: 追加 ({{count}})",
+        "changed": "{{things}}: 変更 ({{count}})",
+        "removed": "{{things}}: 削除 ({{count}})",
+        "failed": "{{things}}: 失敗 ({{count}})",
+        "skipped": "{{things}}: スキップ ({{count}})"
+      },
+      "notListed": "この実行では対象が記録されていません",
+      "openJob": "このジョブを開く",
+      "showMore": "さらに表示"
     },
     "controls": {
       "title": "操作",
@@ -4229,7 +4429,8 @@
         "catchUp": "このインストールの1日あたりのリクエスト枠で追いつきます。",
         "retryFailed": "諦めたアクティビティをもう一度求めます。",
         "catchUpPace_one": "1日{{count}}件のリクエストに切り替えます。1日のリクエスト枠から使います。",
-        "catchUpPace_other": "1日{{count}}件のリクエストに切り替えます。1日のリクエスト枠から使います。"
+        "catchUpPace_other": "1日{{count}}件のリクエストに切り替えます。1日のリクエスト枠から使います。",
+        "openSource": "Garminがキーを拒否しました。Garminのページで差し替えてください。"
       },
       "reason": {
         "heldUntil": "{{time}}まで待機中",
@@ -4244,6 +4445,7 @@
       },
       "notStoppable": {
         "passRecount": "自動的に終わり、途中で止めることはできません。すべてのセクションが1つの規則で数え直されるためです。",
+        "libraryCopy": "自動的に終わり、途中で止めることはできません。同期とダウンロードがこれを待っており、止めると移す内容を再度取得してしまうためです。",
         "default": "このジョブは自動的に終わり、途中で止めることはできません。"
       },
       "confirm": {
@@ -4252,8 +4454,23 @@
         "backup": "書き込み中のファイルは破棄されます。",
         "cancelRun": "実行をキャンセル",
         "keep": "続ける"
-      }
-    }
+      },
+      "openSource": "Garminのページを開く"
+    },
+    "allJobs": "すべてのジョブ",
+    "headlineNothing": "対応が必要なものはありません",
+    "lastRan": "前回の実行 {{time}}",
+    "needsYou": "対応が必要",
+    "notNeededYet": "まだ不要",
+    "recent": "最近",
+    "runningNow": "実行中",
+    "waitingBlock": "待機中、自動で開始します",
+    "headlineNeedsYou_other": "対応が必要なジョブ {{count}} 件",
+    "headlineNeedsYou_one": "対応が必要なジョブ {{count}} 件",
+    "headlineRunning_other": "{{count}} 件を実行中",
+    "headlineRunning_one": "{{count}} 件を実行中",
+    "headlineWaiting_other": "{{count}} 件が待機中",
+    "headlineWaiting_one": "{{count}} 件が待機中"
   },
   "summaryCardPeriod": {
     "hint": "期間を切り替えます"
@@ -4420,8 +4637,10 @@
   },
   "a11y": {
     "personalRecord": "自己ベスト",
+    "newPersonalRecord": "自己ベスト更新",
     "recordLap": "最速ラップ",
     "isNew": "新着",
+    "newRecord": "新記録",
     "prs": "自己ベスト: {{n}}",
     "faster": "速い: {{n}}",
     "slower": "遅い: {{n}}",
@@ -4535,6 +4754,8 @@
     "garminAllow": "許可",
     "garminRefuse": "拒否",
     "title": "リンク済みデバイス",
+    "groupWeb": "ウェブページと API",
+    "groupWatches": "ウォッチ",
     "intro": "リンクしたデバイスは、このスマートフォンのライブラリを閲覧できます。データはスマートフォンからそのデバイスへ直接送られます。Veloqが開いていなくても、数秒間だけ変更内容の送信をこのスマートフォンに求めることができます。接続中は画面がオンのままになります。",
     "directTitle": "このネットワークで直接接続する",
     "directDescription": "同じネットワーク上のリンク済みデバイスは、Veloqを開いている間、Veloqの補助サーバーを通さずにこのスマートフォンへ接続できます。",
@@ -6161,7 +6382,8 @@
       "bodyHint": "図から筋肉を選ぶ",
       "downloadFit": "FIT をダウンロード",
       "downloadJson": "JSON をダウンロード",
-      "import": "読み込む"
+      "import": "読み込む",
+      "restInvalid": "秒、または1:30のようにm:ssで入力してください。"
     },
     "live": {
       "heading": "ライブセッション",
@@ -6372,7 +6594,8 @@
       "bulkGpxCount_other": "{{count}} 件の GPX を ZIP で書き出す",
       "bulkFit": "FIT を ZIP で書き出す",
       "bulkFitCount_one": "{{count}} 件の FIT を ZIP で書き出す",
-      "bulkFitCount_other": "{{count}} 件の FIT を ZIP で書き出す"
+      "bulkFitCount_other": "{{count}} 件の FIT を ZIP で書き出す",
+      "keyNotSaved": "先に復元キーをスマートフォンに保存してください。"
     },
     "copy": {
       "switch": "このコンピューターにコピーを保存",
@@ -6464,10 +6687,16 @@
         "sport": "スポーツ",
         "add": "行を追加",
         "added": "行を追加しました",
-        "fill": "先週から入力",
-        "fillNone": "先週から追加するものはありません。",
-        "fillAdd": "{{count}} 行を追加",
-        "filled": "先週の行を追加しました"
+        "fill": "週をコピー",
+        "fillNone": "その週から追加するものはありません",
+        "fillAdd": "{{count}} 行をこの週に追加",
+        "filled": "この週に追加しました",
+        "noEarlier": "コピーできる前の週はまだありません",
+        "weekPick": "コピーする週",
+        "weekOption": "{{start}} ～ {{end}} · 予定 {{planned}} · 完了 {{done}}",
+        "sourcePick": "コピーする内容",
+        "sourcePlanned": "予定",
+        "sourceDone": "完了"
       },
       "plannedTime": "予定時間",
       "plannedDistance": "予定距離",
@@ -6777,7 +7006,9 @@
         "cutover": "切り替え",
         "passRecount": "通過回数の再集計",
         "libraryCheck": "ライブラリのチェック",
-        "partRepair": "パートの修復"
+        "partRepair": "パートの修復",
+        "activityFigures": "アクティビティの数値",
+        "libraryCopy": "ライブラリのコピー"
       },
       "outcome": {
         "complete": "完了",
@@ -9060,7 +9291,7 @@
     "steps": {
       "one": "ウォッチで筋トレのアクティビティとその設定を開きます。",
       "two": "データ画面を選び、画面を追加します。",
-      "three": "その画面のフィールドをVeloqのトレーニングフィールドに設定します。",
+      "three": "その画面のフィールドをVeloqフィールドに設定します。",
       "four": "Veloqでトレーニングを開始すると、ウォッチが追従します。"
     },
     "test": {
@@ -9084,12 +9315,11 @@
       "starting": "接続を開始しています",
       "noWatch": "通信範囲内にウォッチがありません",
       "fieldNotInstalled": "ウォッチにトレーニング画面がありません",
-      "fieldNotOpen": "トレーニング画面が開いていません",
-      "openNoLift": "開いていますが、トレーニングは開始されていません",
       "planOnItsWay": "プランを送信中",
       "planOnWatch": "プランはウォッチにあります",
       "watchGone": "ウォッチが通信範囲外に出ました",
-      "fieldNeedsUpdate": "Veloq画面の更新が必要です"
+      "fieldNeedsUpdate": "Veloq画面の更新が必要です",
+      "connected": "接続済み"
     },
     "action": {
       "sendPlanAgain": "プランを再送信",
@@ -9116,6 +9346,28 @@
         "noWatch": "ウォッチなし",
         "unavailable": "利用できません"
       }
+    },
+    "notRead": "ウォッチから読み取れませんでした",
+    "syncNow": "今すぐ同期",
+    "syncNowHint": "ウォッチに足りないセクションを送り、保持しているものを問い合わせます。",
+    "helpTitle": "設定とヘルプ",
+    "cannotDo": "Veloqは画面の追加やアクティビティの開始はできません。ウォッチでのみ行えます。",
+    "sections": {
+      "title": "ウォッチのセクション",
+      "held": "ウォッチ上",
+      "unconfirmed": "送信済み、未確認",
+      "none": "まだ送信していません"
     }
+  },
+  "pickDate": {
+    "day": "日",
+    "month": "月",
+    "year": "年",
+    "earlier": "前の{{part}}",
+    "later": "次の{{part}}",
+    "previousMonth": "前の月",
+    "nextMonth": "次の月",
+    "selected": "選択中",
+    "unavailable": "選択できません"
   }
 }

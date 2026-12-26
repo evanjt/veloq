@@ -20,6 +20,7 @@ import {
 } from '@/features/recording/lib/storage/recordingLibrary';
 import { activities, engine } from 'veloqrs';
 import type { RecordingLibraryEntry } from '@/types';
+import { initialiseI18n } from '@/i18n';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/veloqrsStub').withOverrides({
@@ -94,6 +95,10 @@ const MANUAL: RecordingLibraryEntry = {
   activityType: 'WeightTraining',
   name: 'Gym',
 };
+
+beforeAll(async () => {
+  await initialiseI18n('en-GB');
+});
 
 beforeEach(() => {
   mockSignedIn = 'i296629';

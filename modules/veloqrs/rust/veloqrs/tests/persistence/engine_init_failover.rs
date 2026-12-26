@@ -481,8 +481,9 @@ fn init_survives_corrupt_database() {
     assert_eq!(count, 0);
     drop(conn);
 
-    // A second corruption event replaces the previous quarantine generation
-    // instead of accumulating files.
+    // A second corruption event whose file yields nothing keeps the previous
+    // generation too, since the newer file may be the only copy of what the
+    // fresh library lacks.
     // Sleep so the epoch-seconds suffix differs from generation one.
     std::thread::sleep(std::time::Duration::from_millis(1100));
     // The sidecars go with it. The live database is WAL and has a
@@ -498,19 +499,23 @@ fn init_survives_corrupt_database() {
         .iter()
         .filter(|n| !n.ends_with("-wal") && !n.ends_with("-shm"))
         .collect();
+    let first = generation_one
+        .iter()
+        .find(|n| !n.ends_with("-wal") && !n.ends_with("-shm"))
+        .unwrap();
     assert_eq!(
         db_generations.len(),
-        1,
-        "only one quarantine generation may remain, got {:?}",
+        2,
+        "both quarantine generations must remain, got {:?}",
         generation_two
     );
-    assert_eq!(
-        db_generations[0],
-        generation_one
-            .iter()
-            .find(|n| !n.ends_with("-wal") && !n.ends_with("-shm"))
-            .unwrap(),
-        "the first generation holds the original library and is the one kept"
+    assert!(
+        db_generations.iter().any(|n| *n == first),
+        "the first generation holds the original library and must be kept"
+    );
+    assert!(
+        db_generations.iter().any(|n| *n != first),
+        "the second corruption must add a new generation"
     );
 }
 
@@ -574,10 +579,12 @@ fn a_second_quarantine_that_reads_nothing_keeps_both_generations() {
     assert_eq!(fs::read(&earlier_wal).unwrap(), b"the original log");
     let newer: Vec<String> = quarantine_files(tmp.path())
         .into_iter()
-        .filter(|name| !name.starts_with("routes.db.corrupt-1"))
+        .filter(|name| name != "routes.db.corrupt-1" && name != "routes.db.corrupt-1-wal")
         .collect();
     assert!(
-        newer.iter().any(|name| !name.ends_with("-wal")),
+        newer
+            .iter()
+            .any(|name| !name.ends_with("-wal") && !name.ends_with("-shm")),
         "the newer generation was deleted though nothing was read from it: {newer:?}"
     );
 }
@@ -2037,16 +2044,68 @@ fn a_rebuild_over_a_damaged_owned_table_reports_it_lost() {
             let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
         }
         let leaves = child_pages(&db_path, table);
-        assert!(leaves.len() > 3, "test premise: {table} spans several leaves");
+        assert!(
+            leaves.len() > 3,
+            "test premise: {table} spans several leaves"
+        );
         corrupt_page(&db_path, &db_str, leaves[1]);
 
         take_quarantine_report();
+        let own = rusqlite::Connection::open(&db_path).unwrap();
+        let check =
+            veloqrs::persistence::library_check::run_check(&own, &db_str).expect("the check runs");
+        assert!(check.damaged, "{table}: test premise: the check finds it");
+        drop(own);
         init_after_damage(&db_str);
 
         let report = take_quarantine_report().expect("the rebuild is reported");
         assert_eq!(report.rides_lost, 0, "{table}: every catalogue row is kept");
         assert!(report.anything_lost, "{table}: its unread rows are a loss");
     }
+}
+
+/// Scenario: one leaf page of the stored section shapes is overwritten and
+/// the open rebuilds the library.
+/// Expected behaviour: every shape that still reads is kept, since no detect
+/// draws the history of a line again.
+#[test]
+fn a_rebuild_over_one_unreadable_geometry_row_keeps_the_others() {
+    let _serial_state = crate::serial_state();
+    let _serial = SERIAL.lock().unwrap_or_else(|e| e.into_inner());
+    let tmp = TempDir::new().unwrap();
+    let db_path = tmp.path().join("shapes.db");
+    let db_str = db_path.to_string_lossy().into_owned();
+    drop(PersistentEngine::new(&db_str).unwrap());
+    {
+        let conn = rusqlite::Connection::open(&db_path).unwrap();
+        conn.execute_batch("PRAGMA foreign_keys = OFF; BEGIN")
+            .unwrap();
+        for i in 0..300 {
+            conn.execute(
+                "INSERT INTO section_geometry (section_id, version, blob, point_count)
+                 VALUES (?1, 1, zeroblob(600), 0)",
+                [format!("shape-{i}")],
+            )
+            .unwrap();
+        }
+        conn.execute_batch("COMMIT").unwrap();
+        let _ = conn.query_row("PRAGMA wal_checkpoint(TRUNCATE)", [], |_| Ok(()));
+    }
+    let leaves = child_pages(&db_path, "section_geometry");
+    assert!(leaves.len() > 3, "test premise: several leaves");
+    corrupt_page(&db_path, &db_str, leaves[1]);
+    corrupt_table_pages(&db_path, &db_str, "heatmap_hidden_activities");
+
+    take_quarantine_report();
+    init_after_damage(&db_str);
+
+    take_quarantine_report().expect("the rebuild is reported");
+    veloqrs::persistence::library::carry::run_owed();
+    let kept: i64 = rusqlite::Connection::open(&db_path)
+        .unwrap()
+        .query_row("SELECT COUNT(*) FROM section_geometry", [], |r| r.get(0))
+        .unwrap();
+    assert!(kept > 150, "the readable shapes stay, got {kept}");
 }
 
 /// A library with one custom section, checkpointed so its rows sit in the main
@@ -2102,8 +2161,9 @@ fn a_rebuild_over_a_file_with_a_ruined_first_page_reports_a_loss() {
     assert!(report.anything_lost);
 }
 
-/// Scenario: the main file is cut to zero bytes.
-/// Expected behaviour: the rebuild is reported as a loss.
+/// Scenario: the main file is cut to zero bytes while its log still holds frames.
+/// Expected behaviour: the rebuild is reported as a loss. With no log the empty
+/// file reads as a fresh install.
 #[test]
 fn a_rebuild_over_a_zero_byte_file_reports_a_loss() {
     let _serial_state = crate::serial_state();
@@ -2113,6 +2173,7 @@ fn a_rebuild_over_a_zero_byte_file_reports_a_loss() {
     let db_str = db_path.to_string_lossy().into_owned();
     library_with_a_custom_section(&db_path, &db_str);
     fs::write(&db_path, b"").unwrap();
+    fs::write(format!("{db_str}-wal"), vec![0x37u8; 4096]).unwrap();
 
     take_quarantine_report();
     init_after_damage(&db_str);

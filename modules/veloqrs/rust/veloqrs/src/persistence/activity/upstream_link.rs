@@ -207,9 +207,15 @@ impl PersistentEngine {
             )?;
             // The ride's own upload landed as this id, so its session takes it.
             self.rehome_sessions_held_by(activity_id, synced_id, Some(intervals_id))?;
+            let source = super::history::holder_token(&self.db, activity_id);
             super::super::ride_rows::move_athlete_rows(self, activity_id, synced_id)?;
             super::super::ride_rows::move_sources(&self.db, activity_id, synced_id)?;
-            let memory = self.remove_activity_rows(activity_id)?;
+            let memory = self.remove_activity_rows(
+                activity_id,
+                super::removal::RemovalCause::JoinedAnother,
+                None,
+            )?;
+            super::history::note_joined(&self.db, synced_id, activity_id, source.as_deref())?;
             self.commit_activity_removal(memory)
         })();
         result?;
@@ -258,10 +264,13 @@ impl PersistentEngine {
                 crate::persistence::ride_uploads::INTERVALS,
                 intervals_id,
             )?;
+            let source = super::history::holder_token(&self.db, copy);
             super::super::ride_rows::move_athlete_rows(self, copy, kept)?;
             super::super::ride_rows::move_sources(&self.db, copy, kept)?;
             super::super::activity_held_back::carry(&self.db, copy, kept)?;
-            let memory = self.remove_activity_rows(copy)?;
+            let memory =
+                self.remove_activity_rows(copy, super::removal::RemovalCause::JoinedAnother, None)?;
+            super::history::note_joined(&self.db, kept, copy, source.as_deref())?;
             if super::super::ride_sources::live_intervals_ref(&self.db, kept).is_none() {
                 super::super::ride_sources::link_intervals(
                     &self.db,

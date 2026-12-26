@@ -285,8 +285,14 @@ mod tests {
 
     #[test]
     fn a_pair_above_the_movement_categories_reads_as_the_pair_sharing_its_label() {
-        assert_eq!(canonical(49, 31).map(|e| (e.category, e.name)), Some((28, 61)));
-        assert_eq!(canonical(28, 61).map(|e| (e.category, e.name)), Some((28, 61)));
+        assert_eq!(
+            canonical(49, 31).map(|e| (e.category, e.name)),
+            Some((28, 61))
+        );
+        assert_eq!(
+            canonical(28, 61).map(|e| (e.category, e.name)),
+            Some((28, 61))
+        );
         assert_eq!(canonical_pair(49, Some(31)), (28, Some(61)));
         assert_eq!(canonical_pair(49, None), (49, None));
     }
@@ -300,8 +306,8 @@ mod tests {
                 .map(|o| o.category)
                 .min()
                 .unwrap();
-            let has_movement = all()
-                .any(|o| o.label_key == e.label_key && o.category <= LAST_MOVEMENT_CATEGORY);
+            let has_movement =
+                all().any(|o| o.label_key == e.label_key && o.category <= LAST_MOVEMENT_CATEGORY);
             if has_movement {
                 assert!(chosen.category <= LAST_MOVEMENT_CATEGORY);
             } else {

@@ -11,16 +11,19 @@ use crate::persistence::climb_bests::in_connection_write_txn;
 use crate::persistence::strength::saved::SavedError;
 use crate::persistence::strength::saved::saved_workouts;
 use crate::persistence::strength::signature::{RECENT_GROUP_LIMIT, exercises_of, recent};
+use crate::persistence::strength::watch_press::{self, Outcome, Turn, forget_settled};
 use crate::persistence::strength_live::last_times;
-use crate::persistence::strength_sessions::{StrengthSession, athlete_weight_unit_on};
+use crate::persistence::strength_sessions::{
+    SessionKind, StrengthSession, athlete_weight_unit_on, read_session,
+};
 use crate::strength::live_edit::LiveError;
 use crate::strength::live_edit::StartFrom;
 use crate::strength::muscles::exercise_display_name;
 use crate::strength::watch_link::{
     HeldPlan, Hello, LinkFacts, LinkState, Meaning, Owed, StartChoice, StartEntry, StartKind,
-    WatchPause, WatchReading, WatchSet, WatchStatus, ack_message, apply_event, over_message,
-    plan_sets, read_hello, read_message, read_reading, read_start, start_list_message,
-    watch_status,
+    Taken, WatchEvent, WatchPause, WatchReading, WatchSet, WatchStatus, ack_message, over_message,
+    plan_sets, read_hello, read_message, read_reading, read_start, start_list_message, take_press,
+    unknown_message, watch_status,
 };
 
 /// What a message from the watch did.
@@ -40,7 +43,7 @@ pub struct WatchAnswer {
 fn read_link(conn: &Connection, session_id: &str) -> SqlResult<Option<LinkState>> {
     conn.query_row(
         "SELECT last_seq, place_no, plan_rev, plan, place, owed, paused_at, heard_at,
-                address_no, addresses
+                address_no, addresses, moved_no
          FROM strength_watch_link WHERE session_id = ?1",
         [session_id],
         |row| {
@@ -58,6 +61,7 @@ fn read_link(conn: &Connection, session_id: &str) -> SqlResult<Option<LinkState>
                 heard_at: row.get(7)?,
                 address_no: row.get(8)?,
                 addresses: serde_json::from_str(&addresses).unwrap_or_default(),
+                moved_no: row.get(10)?,
             })
         },
     )
@@ -71,8 +75,8 @@ fn write_link(conn: &Connection, session_id: &str, link: &LinkState) -> SqlResul
     conn.execute(
         "INSERT OR REPLACE INTO strength_watch_link
              (session_id, last_seq, place_no, plan_rev, plan, place, owed,
-              paused_at, heard_at, address_no, addresses)
-         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11)",
+              paused_at, heard_at, address_no, addresses, moved_no)
+         VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12)",
         params![
             session_id,
             link.last_seq,
@@ -85,6 +89,7 @@ fn write_link(conn: &Connection, session_id: &str, link: &LinkState) -> SqlResul
             link.heard_at,
             link.address_no,
             text(serde_json::to_string(&link.addresses))?,
+            link.moved_no,
         ],
     )?;
     Ok(())
@@ -99,19 +104,56 @@ pub(crate) fn watch_pause(
     Ok(read_link(conn, &session.id)?.and_then(|link| link.pause(session, now)))
 }
 
+/// Whether the watch's pause still holds the live `session` at `now`: a pause it has said
+/// nothing after for [`crate::strength::live_edit::FORGOTTEN_AFTER_SECS`] ends the lift at the
+/// pause, as an assumed ending.
+pub(crate) fn pause_holds(
+    conn: &Connection,
+    session: &StrengthSession,
+    now: i64,
+) -> SqlResult<bool> {
+    Ok(read_link(conn, &session.id)?.is_some_and(|link| {
+        link.pause(session, now).is_some_and(|pause| {
+            let heard = link.heard_at.unwrap_or(pause.at).max(pause.at);
+            now - heard < crate::strength::live_edit::FORGOTTEN_AFTER_SECS
+        })
+    }))
+}
+
 /// Whether a watch follows `session_id`.
 pub(crate) fn is_followed(conn: &Connection, session_id: &str) -> SqlResult<bool> {
     Ok(read_link(conn, session_id)?.is_some())
 }
 
-/// Drop the link of every session but `live`: a finished or discarded
-/// session has no watch to answer.
-pub(crate) fn forget_other_links(conn: &Connection, live: Option<&str>) -> SqlResult<()> {
-    conn.execute(
-        "DELETE FROM strength_watch_link WHERE session_id IS NOT ?1",
-        [live],
-    )?;
-    Ok(())
+/// Whether the live `session` has ended and is not held paused on the watch,
+/// so a new start saves it.
+fn lift_has_ended(conn: &Connection, session: &StrengthSession, now: i64) -> SqlResult<bool> {
+    Ok(session.ended_at.is_some() && watch_pause(conn, session, now)?.is_none())
+}
+
+/// Whether the library holds `session_id` as a lift that is over: finished,
+/// or discarded while a watch followed it.
+fn lift_is_over(conn: &Connection, session_id: &str) -> SqlResult<bool> {
+    conn.query_row(
+        "SELECT EXISTS (SELECT 1 FROM strength_sessions
+                        WHERE id = ?1 AND kind IN ('finished', 'dropped'))",
+        [session_id],
+        |row| row.get(0),
+    )
+}
+
+/// Run `work` with each commit written through to the disk, then put the
+/// setting back. SQLite refuses the change inside a transaction, so inside one
+/// the work runs as the transaction's own setting has it.
+fn with_full_sync<T>(conn: &Connection, work: impl FnOnce() -> SqlResult<T>) -> SqlResult<T> {
+    if !conn.is_autocommit() {
+        return work();
+    }
+    let held: i64 = conn.query_row("PRAGMA synchronous", [], |row| row.get(0))?;
+    conn.pragma_update(None, "synchronous", "FULL")?;
+    let result = work();
+    conn.pragma_update(None, "synchronous", held)?;
+    result
 }
 
 /// The plan of the session as it stands, in the athlete's unit, with what was
@@ -184,12 +226,13 @@ impl PersistentEngine {
     pub fn watch_join(&self, now: i64) -> Result<Vec<Value>, LiveError> {
         let messages = in_connection_write_txn(&self.db, |_| {
             let Some(session) = self.live_strength_session()? else {
+                forget_settled(&self.db, None, now)?;
                 return Ok(Ok::<_, LiveError>(vec![start_list_message(
                     &start_entries(&self.db)?,
                     now,
                 )]));
             };
-            forget_other_links(&self.db, Some(&session.id))?;
+            forget_settled(&self.db, Some(&session.id), now)?;
             let mut link = read_link(&self.db, &session.id)?.unwrap_or_default();
             link.joined(&session, &plan_now(&self.db, &session)?);
             let messages = link.take_owed(&session, now);
@@ -229,21 +272,20 @@ impl PersistentEngine {
     /// The `over` the watch is owed after the phone finished or discarded the
     /// lift it followed: one message, then no longer owed. Empty otherwise.
     pub fn watch_over(&self, now: i64) -> Result<Vec<Value>, LiveError> {
-        let mut undo = self.live_undo();
-        let id = undo.over.take();
-        if id.is_some() {
-            undo.over_sent.clone_from(&id);
-        }
-        Ok(id.map(|id| vec![over_message(&id, now)]).unwrap_or_default())
+        let id = self.live_undo().over.take();
+        Ok(id
+            .map(|id| vec![over_message(&id, now)])
+            .unwrap_or_default())
     }
 
-    /// Start the lift a watch chose from the start list, once: while a lift is
-    /// live, or when the entry is gone, nothing starts. The new lift owes the
-    /// watch its plan.
-    fn watch_start(&self, choice: &StartChoice) -> Result<WatchAnswer, LiveError> {
-        let now = chrono::Utc::now().timestamp();
+    /// Start the lift a watch chose from the start list, once: while a lift
+    /// runs or is paused, or when the entry is gone, nothing starts. A lift that
+    /// has ended is saved by the start. The new lift owes the watch its plan.
+    fn watch_start(&self, choice: &StartChoice, now: i64) -> Result<WatchAnswer, LiveError> {
         in_connection_write_txn(&self.db, |_| {
-            if let Some(session) = self.live_strength_session()? {
+            if let Some(session) = self.live_strength_session()?
+                && !lift_has_ended(&self.db, &session, now)?
+            {
                 return Ok(Ok(WatchAnswer {
                     reply: None,
                     session: Some(session),
@@ -286,8 +328,8 @@ impl PersistentEngine {
 
     /// Keep what a field's hello says of itself. A plan it names that is not
     /// the live one, or none while a lift runs or is held paused, makes the
-    /// live plan owed. With no lift live, the answer is the start list, and a
-    /// lift in review is answered with nothing.
+    /// live plan owed. With no lift live, or a lift in review and none held,
+    /// the answer is the start list, since a start saves the lift in review.
     fn watch_hello(&self, hello: Hello, now: i64) -> Result<WatchAnswer, LiveError> {
         let answer = in_connection_write_txn(&self.db, |_| {
             let session = self.live_strength_session()?;
@@ -295,6 +337,11 @@ impl PersistentEngine {
             let mut reply = None;
             if hello.is_lift_screen() {
                 match &session {
+                    Some(session)
+                        if hello.holds.is_none() && lift_has_ended(&self.db, session, now)? =>
+                    {
+                        reply = Some(start_list_message(&start_entries(&self.db)?, now));
+                    }
                     Some(session) => {
                         if let Some(mut link) = read_link(&self.db, &session.id)? {
                             let wanted = if hello.holds.is_some() {
@@ -322,24 +369,19 @@ impl PersistentEngine {
         })
         .map_err(LiveError::from)?;
         let mut answer = answer;
+        // The library, not memory, says the lift is over, so a restart still owes the `over`.
+        let over = match hello.holds.as_ref().filter(|_| !hello.sets_field) {
+            Some(held) => {
+                lift_is_over(&self.db, &held.session_id)?.then(|| held.session_id.clone())
+            }
+            None => None,
+        };
         let mut undo = self.live_undo();
         if !hello.sets_field {
-            // A watch still holding a lift that is over is owed its `over` again. One that holds
-            // another lift, or none, has taken it, so it is owed no more.
-            let held = hello.holds.as_ref().map(|held| held.session_id.as_str());
-            let pending = undo.over.clone().or_else(|| undo.over_sent.clone());
-            match pending {
-                Some(id) if held == Some(id.as_str()) => {
-                    undo.over_due = Some(id);
-                    answer.owed = true;
-                }
-                Some(_) => {
-                    undo.over = None;
-                    undo.over_sent = None;
-                    undo.over_due = None;
-                }
-                None => {}
+            if over.is_some() {
+                answer.owed = true;
             }
+            undo.over_due = over;
         }
         undo.heard.hello(hello, now);
         Ok(answer)
@@ -415,7 +457,7 @@ impl PersistentEngine {
             return self.watch_hello(hello, now);
         }
         if let Some(choice) = read_start(text).map_err(|e| LiveError::WatchMessage(e.0))? {
-            return self.watch_start(&choice);
+            return self.watch_start(&choice, now);
         }
         if let Some(reading) = read_reading(text).map_err(|e| LiveError::WatchMessage(e.0))? {
             return self.watch_reading(&reading);
@@ -430,52 +472,154 @@ impl PersistentEngine {
                 owed: false,
             });
         };
+        self.watch_press(&event, text, now)
+    }
+
+    /// Store one press and take it into the lift it names, in one transaction
+    /// written through to the disk before the acknowledgement goes: a power cut
+    /// after the answer cannot lose it. A press for the live lift applies to it,
+    /// running or in review. One for a finished lift corrects its sets and its
+    /// file. One for a lift discarded here is held against it. One for a lift
+    /// this phone never held is not acknowledged, so the watch keeps it.
+    fn watch_press(
+        &self,
+        event: &WatchEvent,
+        text: &str,
+        now: i64,
+    ) -> Result<WatchAnswer, LiveError> {
         // Taken before the transaction, in the order a phone edit takes them.
         let mut undo = self.live_undo();
-        in_connection_write_txn(&self.db, |_| {
-            let Some(mut session) = self.live_strength_session()? else {
-                return Ok(WatchAnswer {
-                    reply: Some(ack_message(&event.session_id, event.seq)),
-                    session: None,
+        // The file as it was, put back when the database does not take the change.
+        let mut written: Option<(std::path::PathBuf, Option<Vec<u8>>)> = None;
+        let outcome = with_full_sync(&self.db, || {
+            in_connection_write_txn(&self.db, |_| {
+                let live = self.live_strength_session()?;
+                let named = match &live {
+                    Some(session) if session.id == event.session_id => Some(session.clone()),
+                    _ => read_session(&self.db, &event.session_id)?.filter(|found| {
+                        matches!(found.kind, SessionKind::Finished | SessionKind::Dropped)
+                    }),
+                };
+                let Some(mut session) = named else {
+                    // A field with no install tag cannot send past an unanswered press.
+                    if event.src.is_none() {
+                        watch_press::store(&self.db, event, text, Outcome::Held, now)?;
+                        return Ok(WatchAnswer {
+                            reply: Some(ack_message(&event.session_id, event.seq)),
+                            session: live,
+                            changed: false,
+                            owed: false,
+                        });
+                    }
+                    return Ok(WatchAnswer {
+                        reply: Some(unknown_message(&event.session_id)),
+                        session: live,
+                        changed: false,
+                        owed: false,
+                    });
+                };
+                let is_live = session.kind == SessionKind::Live;
+                let held_link = read_link(&self.db, &session.id)?;
+                let mut link = held_link.clone().unwrap_or_default();
+                let answered = |ack: u32, session: Option<StrengthSession>| WatchAnswer {
+                    reply: Some(ack_message(&event.session_id, ack)),
+                    session,
                     changed: false,
                     owed: false,
-                });
-            };
-            let before = session.clone();
-            let mut link = read_link(&self.db, &session.id)?.unwrap_or_default();
-            let applied = apply_event(&mut session, &mut link, &event);
-            // A press made before the watch last joined was waiting while the join's place went
-            // out, which the watch took or dropped without it: the place after it is owed.
-            if applied.changed && undo.joined_at.is_some_and(|joined| event.at <= joined) {
-                link.owed = link.owed.max(Owed::Place);
-            }
-            // Whatever the link owes after the press, a stale one's plan included, goes now.
-            let owed = link.owed != Owed::Nothing;
-            if applied.changed {
-                self.save_strength_session(&session)?;
-                undo.edits += 1;
-                let edits = undo.edits;
-                // A stop ends the lift and the link with it, so there is no watch left to move.
-                undo.watch = (!matches!(
-                    event.meaning,
-                    Meaning::Stop | Meaning::Pause | Meaning::Resume
-                ))
-                .then_some((edits, before));
-            }
-            if applied.taken {
+                };
+                let gap = match watch_press::judge(&self.db, event, link.last_seq)? {
+                    Turn::Repeat { ack } | Turn::Wait { ack } => return Ok(answered(ack, live)),
+                    Turn::Used { ack } => {
+                        watch_press::store(&self.db, event, text, Outcome::Repeat, now)?;
+                        return Ok(answered(ack, live));
+                    }
+                    Turn::Take { gap } => gap,
+                };
+                if let Some(gap) = gap {
+                    watch_press::store_gap(&self.db, event, gap, now)?;
+                }
+                let before = session.clone();
+                let taken = if session.kind == SessionKind::Dropped {
+                    Taken {
+                        changed: false,
+                        held: true,
+                    }
+                } else {
+                    take_press(&mut session, &mut link, event)
+                };
+                link.last_seq = event.seq;
+                let outcome = if taken.held {
+                    Outcome::Held
+                } else {
+                    Outcome::Applied
+                };
+                watch_press::store(&self.db, event, text, outcome, now)?;
+                if !is_live {
+                    if taken.changed {
+                        crate::persistence::strength::sessions::mark_sets_corrected(
+                            &self.db,
+                            &session.id,
+                        )?;
+                        // The phone's file follows the corrected sets, and nothing goes upstream here.
+                        let root = crate::net::upload_recording::files_root();
+                        if let Err(refused) =
+                            self.rewrite_recorded_files(&session, root.as_deref(), &mut written)?
+                        {
+                            log::warn!(
+                                "veloqrs: [strength] file of {} not rewritten: {refused}",
+                                session.id
+                            );
+                            self.save_strength_session(&session)?;
+                        }
+                    }
+                    if held_link.is_some() {
+                        write_link(&self.db, &session.id, &link)?;
+                    }
+                    return Ok(answered(event.seq, live));
+                }
+                // A press made before the watch last joined was waiting while the join's place
+                // went out, which the watch took or dropped without it: the place after it is owed.
+                if taken.changed && undo.joined_at.is_some_and(|joined| event.at <= joined) {
+                    link.owed = link.owed.max(Owed::Place);
+                }
+                // Whatever the link owes after the press, a stale one's plan included, goes now.
+                let owed = link.owed != Owed::Nothing;
+                if taken.changed {
+                    self.save_strength_session(&session)?;
+                    if matches!(event.meaning, Meaning::Stop | Meaning::Resume) {
+                        crate::persistence::strength_sessions::mark_end_proved(
+                            &self.db,
+                            &session.id,
+                            event.meaning == Meaning::Stop && session.ended_at.is_some(),
+                        )?;
+                    }
+                    undo.edits += 1;
+                    let edits = undo.edits;
+                    // A stop ends the lift and the link with it, so there is no watch left to move.
+                    undo.watch = (!matches!(
+                        event.meaning,
+                        Meaning::Stop | Meaning::Pause | Meaning::Resume
+                    ))
+                    .then_some((edits, before));
+                }
                 if let Some(bpm) = event.heart_rate {
                     self.keep_watch_heart_rate(&undo, &session, bpm, event.at)?;
                 }
                 write_link(&self.db, &session.id, &link)?;
-            }
-            Ok(WatchAnswer {
-                reply: Some(ack_message(&event.session_id, applied.ack)),
-                session: Some(session),
-                changed: applied.changed,
-                owed,
+                Ok(WatchAnswer {
+                    reply: Some(ack_message(&event.session_id, event.seq)),
+                    session: Some(session),
+                    changed: taken.changed,
+                    owed,
+                })
             })
-        })
-        .map_err(LiveError::from)
+        });
+        if outcome.is_err()
+            && let Some((path, before)) = written
+        {
+            crate::persistence::strength_sessions::restore_file(&path, before.as_deref());
+        }
+        outcome.map_err(LiveError::from)
     }
 }
 

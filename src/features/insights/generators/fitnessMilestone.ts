@@ -9,7 +9,7 @@ import { formatSignedPercentage } from '@/shared/format';
 import { verdictRung } from '@/shared/format/trend';
 import type { DataPoint, HistoryMark, Insight, FtpTrend, PaceTrend, TFunc } from '../types';
 import { makeInsight } from '../lib/insightBuilder';
-import { INSIGHTS_CONFIG, confidenceFrom } from '../lib/config';
+import type { InsightCandidate, LocaleKey, WordingContext } from '../lib/insightCandidate';
 import type { InsightTone } from '@/theme';
 import { fitnessTarget } from '@/shared/app/fitnessEntry';
 import { sparkline } from '../lib/sparkline';
@@ -67,8 +67,8 @@ function historySpan(
   return from && to ? { from: from / 1000, to: to / 1000 } : undefined;
 }
 
-function addPaceMilestoneInsight(
-  insights: Insight[],
+function paceMilestone(
+  candidate: InsightCandidate,
   pace: PaceTrend | null | undefined,
   now: number,
   t: TFunc,
@@ -81,44 +81,27 @@ function addPaceMilestoneInsight(
     isMetric: boolean;
     lineKey: string;
     titleKeys: { up: string; down: string };
+    declining: boolean;
   }
-): void {
-  if (
-    !pace ||
-    typeof pace.latestPace !== 'number' ||
-    typeof pace.previousPace !== 'number' ||
-    typeof pace.gainPercent !== 'number' ||
-    typeof pace.deltaSeconds !== 'number' ||
-    pace.latestPace <= 0 ||
-    pace.previousPace <= 0 ||
-    pace.latestPace === pace.previousPace
-  ) {
-    return;
+): Insight | null {
+  if (!pace || typeof pace.gainPercent !== 'number' || typeof pace.deltaSeconds !== 'number') {
+    return null;
   }
   const latestText = options.isMetric ? pace.latestPaceMetricText : pace.latestPaceImperialText;
   const previousText = options.isMetric
     ? pace.previousPaceMetricText
     : pace.previousPaceImperialText;
-  if (latestText == null || previousText == null) return;
+  if (latestText == null || previousText == null) return null;
 
-  // The engine measured the move per kilometre or per 100 m, so both numbers
-  // are read rather than derived: only the unit and the rounding are ours.
+  // A change that prints as no seconds in the athlete's own unit is not
+  // worded: the engine measured it per kilometre or per 100 m, and only the
+  // unit and the rounding are ours.
   const deltaSecs = Math.round(
     paceSecondsForUnit(pace.deltaSeconds, options.sport, options.isMetric)
   );
+  if (deltaSecs === 0) return null;
   const gainPercent = Math.round(pace.gainPercent);
-  const declining = pace.latestPace < pace.previousPace;
-
-  if (
-    Math.sign(pace.gainPercent) !== (declining ? -1 : 1) ||
-    Math.sign(pace.deltaSeconds) !== (declining ? -1 : 1) ||
-    (declining && Math.abs(pace.gainPercent) < INSIGHTS_CONFIG.thresholds.minPaceDeclinePercent) ||
-    // The engine's arrow is the one judge of a gain: flat is inside the trend table's deadband.
-    pace.glyph === '→' ||
-    deltaSecs === 0 ||
-    gainPercent === 0
-  )
-    return;
+  const declining = options.declining;
 
   const current: DataPoint = {
     label: t('insights.data.currentPace'),
@@ -138,171 +121,206 @@ function addPaceMilestoneInsight(
     unit: options.paceUnit,
     date: daySeconds(pace.previousDate),
   };
-  insights.push(
-    makeInsight({
-      id: options.id,
-      category: 'fitness_milestone',
-      priority: 2,
-      icon: options.icon as Insight['icon'],
-      iconTone: declining ? verdictRung('declined') : options.iconTone,
-      title: t(declining ? options.titleKeys.down : options.titleKeys.up),
-      subtitle: t('insights.milestone.paceSource'),
-      line: t(options.lineKey, {
-        change: printedValue(paceChange),
-        current: printedValue(current),
-        previous: previousWithDay(previous),
-      }),
-      navigationTarget: fitnessTarget({ date: dayOf(pace.latestDate) }),
-      timestamp: now,
-      // The snapshots the pace history was read from. A step measured off
-      // three is a thinner claim than the same step off twenty.
-      confidence: confidenceFrom('fitness_milestone', pace.sampleCount ?? 0),
-      meta: {
-        sourceTimestamp: dateToMs(pace.latestDate) ?? now,
-        comparisonKind: 'self',
-        fitnessMetric: options.sport,
+  return makeInsight({
+    id: options.id,
+    category: 'fitness_milestone',
+    priority: candidate.priority as Insight['priority'],
+    icon: options.icon as Insight['icon'],
+    iconTone: declining ? verdictRung('declined') : options.iconTone,
+    title: t(declining ? options.titleKeys.down : options.titleKeys.up),
+    subtitle: t('insights.milestone.paceSource'),
+    line: t(options.lineKey, {
+      change: printedValue(paceChange),
+      current: printedValue(current),
+      previous: previousWithDay(previous),
+    }),
+    navigationTarget: fitnessTarget({ date: dayOf(pace.latestDate) }),
+    timestamp: now,
+    confidence: candidate.confidence ?? null,
+    meta: {
+      sourceTimestamp: candidate.sourceDate * 1000,
+      comparisonKind: 'self',
+      fitnessMetric: options.sport,
+    },
+    supportingData: {
+      ...sparkline(
+        pace.history,
+        t('insights.data.paceHistory'),
+        fitnessTarget({ date: dayOf(pace.latestDate) }),
+        {
+          mark: historySpan(pace.previousDate, pace.latestDate),
+          format: paceSeriesFormat(pace.history, options.isMetric, options.paceUnit),
+          marksOnSamples: true,
+        }
+      ),
+      trend: {
+        direction: declining ? 'down' : 'up',
+        verdict: declining ? 'declined' : 'improved',
       },
-      supportingData: {
-        ...sparkline(
-          pace.history,
-          t('insights.data.paceHistory'),
-          fitnessTarget({ date: dayOf(pace.latestDate) }),
-          {
-            mark: historySpan(pace.previousDate, pace.latestDate),
-            format: paceSeriesFormat(pace.history, options.isMetric, options.paceUnit),
-            marksOnSamples: true,
-          }
-        ),
-        trend: {
-          direction: declining ? 'down' : 'up',
-          verdict: declining ? 'declined' : 'improved',
-        },
-        hero: current,
-        change: paceChange,
-        dataPoints: [current, previous, paceChange],
-      },
-      methodology: {
-        description: t('insights.methodology.criticalSpeedDescription'),
-      },
-    })
-  );
+      hero: current,
+      change: paceChange,
+      dataPoints: [current, previous, paceChange],
+    },
+    methodology: {
+      description: t('insights.methodology.criticalSpeedDescription'),
+    },
+  });
 }
 
-export function generateFitnessMilestoneInsights(
-  ftpTrend: FtpTrend | null,
-  paceTrend: PaceTrend | null | undefined,
-  swimPaceTrend: PaceTrend | null | undefined,
+/** The locale keys a milestone card reads. */
+export const FITNESS_MILESTONE_WORDS: readonly LocaleKey[] = [
+  { key: 'insights.data.currentFtp' },
+  { key: 'insights.data.change' },
+  { key: 'insights.data.previousFtp' },
+  { key: 'insights.milestone.eftpDown' },
+  { key: 'insights.milestone.eftpUp' },
+  { key: 'insights.milestone.powerSource' },
+  { key: 'insights.line.eftp' },
+  { key: 'insights.data.ftpHistory' },
+  { key: 'insights.methodology.ftpEstimation' },
+  { key: 'insights.data.currentPace' },
+  { key: 'insights.data.improvement' },
+  { key: 'insights.data.previousPace' },
+  { key: 'insights.milestone.paceSource' },
+  { key: 'insights.milestone.runUp' },
+  { key: 'insights.milestone.runDown' },
+  { key: 'insights.milestone.swimUp' },
+  { key: 'insights.milestone.swimDown' },
+  { key: 'insights.line.runPace' },
+  { key: 'insights.line.swimPace' },
+  { key: 'insights.data.paceHistory' },
+  { key: 'insights.methodology.criticalSpeedDescription' },
+];
+
+function ftpMilestone(
+  candidate: InsightCandidate,
+  ftp: FtpTrend | null | undefined,
+  declining: boolean,
   now: number,
-  t: TFunc,
-  isMetric = true
-): Insight[] {
-  const insights: Insight[] = [];
-
-  // FTP increase
-  const ftp = ftpTrend;
+  t: TFunc
+): Insight | null {
   if (
-    ftp &&
-    typeof ftp.latestFtp === 'number' &&
-    typeof ftp.previousFtp === 'number' &&
-    typeof ftp.deltaWatts === 'number' &&
-    ftp.latestFtp > 0 &&
-    ftp.previousFtp > 0 &&
-    ftp.latestFtp !== ftp.previousFtp
+    !ftp ||
+    typeof ftp.latestFtp !== 'number' ||
+    typeof ftp.previousFtp !== 'number' ||
+    typeof ftp.deltaWatts !== 'number'
   ) {
-    const delta = ftp.deltaWatts;
-    const declining = ftp.latestFtp < ftp.previousFtp;
-    const minChange = declining
-      ? INSIGHTS_CONFIG.thresholds.minFtpDeclineWatts
-      : INSIGHTS_CONFIG.thresholds.minFtpChangeWatts;
-    if (Math.sign(delta) === (declining ? -1 : 1) && Math.abs(delta) >= minChange) {
-      const currentFtp: DataPoint = {
-        label: t('insights.data.currentFtp'),
-        value: Math.round(ftp.latestFtp),
-        unit: 'W',
-        context: declining ? 'neutral' : 'good',
-        date: daySeconds(ftp.latestDate),
-      };
-      const ftpChange: DataPoint = {
-        label: t('insights.data.change'),
-        value: `${declining ? '' : '+'}${delta}`,
-        unit: 'W',
-        context: declining ? 'neutral' : 'good',
-      };
-      const previousFtp: DataPoint = {
-        label: t('insights.data.previousFtp'),
-        value: Math.round(ftp.previousFtp),
-        unit: 'W',
-        date: daySeconds(ftp.previousDate),
-      };
-      insights.push(
-        makeInsight({
-          id: 'fitness_milestone-ftp',
-          category: 'fitness_milestone',
-          priority: 2,
-          icon: 'lightning-bolt',
-          iconTone: declining ? verdictRung('declined') : 'positive',
-          title: t(declining ? 'insights.milestone.eftpDown' : 'insights.milestone.eftpUp'),
-          subtitle: t('insights.milestone.powerSource'),
-          line: t('insights.line.eftp', {
-            change: printedValue(ftpChange),
-            current: printedValue(currentFtp),
-            previous: previousWithDay(previousFtp),
-          }),
-          navigationTarget: fitnessTarget({ date: dayOf(ftp.latestDate) }),
-          timestamp: now,
-          confidence: confidenceFrom('fitness_milestone', ftp.sampleCount ?? 0),
-          meta: {
-            sourceTimestamp: dateToMs(ftp.latestDate) ?? now,
-            comparisonKind: 'self',
-            fitnessMetric: 'power',
-          },
-          supportingData: {
-            ...sparkline(
-              ftp.history,
-              t('insights.data.ftpHistory'),
-              fitnessTarget({ date: dayOf(ftp.latestDate) }),
-              {
-                mark: historySpan(ftp.previousDate, ftp.latestDate),
-                format: formatPower,
-              }
-            ),
-            trend: {
-              direction: declining ? 'down' : 'up',
-              verdict: declining ? 'declined' : 'improved',
-            },
-            hero: currentFtp,
-            change: ftpChange,
-            dataPoints: [currentFtp, previousFtp, ftpChange],
-          },
-          methodology: {
-            description: t('insights.methodology.ftpEstimation'),
-          },
-        })
-      );
-    }
+    return null;
   }
-
-  addPaceMilestoneInsight(insights, paceTrend ?? null, now, t, {
-    id: 'fitness_milestone-pace',
-    icon: 'run-fast',
-    iconTone: 'positive',
-    paceUnit: paceUnitLabel(isMetric),
-    sport: 'run',
-    isMetric,
-    lineKey: 'insights.line.runPace',
-    titleKeys: { up: 'insights.milestone.runUp', down: 'insights.milestone.runDown' },
+  const delta = ftp.deltaWatts;
+  const currentFtp: DataPoint = {
+    label: t('insights.data.currentFtp'),
+    value: Math.round(ftp.latestFtp),
+    unit: 'W',
+    context: declining ? 'neutral' : 'good',
+    date: daySeconds(ftp.latestDate),
+  };
+  const ftpChange: DataPoint = {
+    label: t('insights.data.change'),
+    value: `${declining ? '' : '+'}${delta}`,
+    unit: 'W',
+    context: declining ? 'neutral' : 'good',
+  };
+  const previousFtp: DataPoint = {
+    label: t('insights.data.previousFtp'),
+    value: Math.round(ftp.previousFtp),
+    unit: 'W',
+    date: daySeconds(ftp.previousDate),
+  };
+  return makeInsight({
+    id: 'fitness_milestone-ftp',
+    category: 'fitness_milestone',
+    priority: candidate.priority as Insight['priority'],
+    icon: 'lightning-bolt',
+    iconTone: declining ? verdictRung('declined') : 'positive',
+    title: t(declining ? 'insights.milestone.eftpDown' : 'insights.milestone.eftpUp'),
+    subtitle: t('insights.milestone.powerSource'),
+    line: t('insights.line.eftp', {
+      change: printedValue(ftpChange),
+      current: printedValue(currentFtp),
+      previous: previousWithDay(previousFtp),
+    }),
+    navigationTarget: fitnessTarget({ date: dayOf(ftp.latestDate) }),
+    timestamp: now,
+    confidence: candidate.confidence ?? null,
+    meta: {
+      sourceTimestamp: candidate.sourceDate * 1000,
+      comparisonKind: 'self',
+      fitnessMetric: 'power',
+    },
+    supportingData: {
+      ...sparkline(
+        ftp.history,
+        t('insights.data.ftpHistory'),
+        fitnessTarget({ date: dayOf(ftp.latestDate) }),
+        {
+          mark: historySpan(ftp.previousDate, ftp.latestDate),
+          format: formatPower,
+        }
+      ),
+      trend: {
+        direction: declining ? 'down' : 'up',
+        verdict: declining ? 'declined' : 'improved',
+      },
+      hero: currentFtp,
+      change: ftpChange,
+      dataPoints: [currentFtp, previousFtp, ftpChange],
+    },
+    methodology: {
+      description: t('insights.methodology.ftpEstimation'),
+    },
   });
+}
 
-  addPaceMilestoneInsight(insights, swimPaceTrend ?? null, now, t, {
-    id: 'fitness_milestone-swim-pace',
-    icon: 'swim',
-    iconTone: 'info',
-    paceUnit: swimPaceUnitLabel(isMetric),
-    sport: 'swim',
-    isMetric,
-    lineKey: 'insights.line.swimPace',
-    titleKeys: { up: 'insights.milestone.swimUp', down: 'insights.milestone.swimDown' },
-  });
-
-  return insights;
+/**
+ * A milestone the engine decided: eFTP, running critical speed or swimming
+ * CSS moved past its threshold. The engine decides whether the move is worth
+ * saying, and this words it from the step the bundle carries.
+ */
+export function fitnessMilestoneInsight(
+  candidate: InsightCandidate,
+  context: WordingContext
+): Insight | null {
+  const { t, now } = context;
+  const isMetric = context.isMetric ?? true;
+  const fitness = context.fitness;
+  switch (candidate.key) {
+    case 'fitness_milestone.eftp_up':
+    case 'fitness_milestone.eftp_down':
+      return ftpMilestone(
+        candidate,
+        fitness?.ftp,
+        candidate.key === 'fitness_milestone.eftp_down',
+        now,
+        t
+      );
+    case 'fitness_milestone.run_up':
+    case 'fitness_milestone.run_down':
+      return paceMilestone(candidate, fitness?.runPace, now, t, {
+        id: 'fitness_milestone-pace',
+        icon: 'run-fast',
+        iconTone: 'positive',
+        paceUnit: paceUnitLabel(isMetric),
+        sport: 'run',
+        isMetric,
+        lineKey: 'insights.line.runPace',
+        titleKeys: { up: 'insights.milestone.runUp', down: 'insights.milestone.runDown' },
+        declining: candidate.key === 'fitness_milestone.run_down',
+      });
+    case 'fitness_milestone.swim_up':
+    case 'fitness_milestone.swim_down':
+      return paceMilestone(candidate, fitness?.swimPace, now, t, {
+        id: 'fitness_milestone-swim-pace',
+        icon: 'swim',
+        iconTone: 'info',
+        paceUnit: swimPaceUnitLabel(isMetric),
+        sport: 'swim',
+        isMetric,
+        lineKey: 'insights.line.swimPace',
+        titleKeys: { up: 'insights.milestone.swimUp', down: 'insights.milestone.swimDown' },
+        declining: candidate.key === 'fitness_milestone.swim_down',
+      });
+    default:
+      return null;
+  }
 }

@@ -71,11 +71,13 @@ function screen(): BestEffortsData {
     sports: [
       {
         sport: 'Ride',
+        held: true,
         fetched: false,
         efforts: [{ kind: FfiBestEffortKind.Duration, checkpoint: 300, isNew: false }],
       },
       {
         sport: 'Run',
+        held: true,
         fetched: true,
         efforts: [
           { kind: FfiBestEffortKind.Distance, checkpoint: 1000, isNew: false },
@@ -93,6 +95,7 @@ function screen(): BestEffortsData {
       },
       {
         sport: 'Swim',
+        held: true,
         fetched: false,
         efforts: [{ kind: FfiBestEffortKind.Distance, checkpoint: 400, isNew: false }],
       },
@@ -165,6 +168,7 @@ describe('the rows read from the screen read', () => {
       sports: [
         {
           sport: 'Ride',
+          held: true,
           fetched: true,
           efforts: [
             { kind: FfiBestEffortKind.Duration, checkpoint: 300, value: 300, wattsPerKg: 4.2 },
@@ -195,6 +199,7 @@ describe('the rows read from the screen read', () => {
       sports: [
         {
           sport: 'Run',
+          held: true,
           fetched: true,
           efforts: [
             {

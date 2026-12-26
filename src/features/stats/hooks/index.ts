@@ -3,6 +3,8 @@ export { usePaceCurve } from './usePaceCurve';
 export { usePowerCurve } from './usePowerCurve';
 export {
   bestEffortsOf,
+  newBestSectionsOf,
+  wallClockNowMs,
   climbBestsOf,
   climbStatusOf,
   type ClimbStatus,

@@ -15,10 +15,15 @@ import {
 export function sectionChangedCandidate(change: SectionChangeInput): FfiInsightCandidate {
   return {
     category: 'section_changed',
-    key: `section_changed.${change.kind}`,
+    key:
+      change.subject === 'route'
+        ? `section_changed.route_${change.kind}`
+        : `section_changed.${change.kind === 'superseded' ? 'replaced' : change.kind}`,
     args: [{ name: 'name', text: change.sectionName }],
     sourceDate: change.at / 1000,
-    sectionId: change.sectionId,
+    ...(change.subject === 'route'
+      ? { routeId: change.sectionId }
+      : { sectionId: change.sectionId }),
     priority: 3,
     rows: [],
     history: [],

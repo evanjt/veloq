@@ -7,15 +7,17 @@ import { Icon } from '@/shared/ui/Icon';
 import { RowGroup } from '@/shared/ui/RowGroup';
 import { useTheme } from '@/shared/app';
 import { colors, darkColors, iconSize } from '@/theme';
+import { useBackupRowDate } from '@/features/settings/hooks/useLastBackupTimestamp';
 import { backupLeadAction } from '@/features/settings/lib/backup/backupLeadAction';
+import { destinationNames } from '@/features/settings/lib/backup/destinationNames';
 import { openRecoverySetupStep } from '@/features/settings/lib/backup/recoverySetup';
-import { carrierName } from '@/features/settings/lib/backup/restorePoints';
 import { SettingsCard } from '../SettingsCard';
 import { settingsStyles } from '../settingsStyles';
 import { RecoveryKeyRow } from '../RecoveryKeyRow';
 import { BackupStatusLine } from '../BackupStatusLine';
 import { CarrierFailure } from './CarrierFailure';
 import { CatchUpSection } from './CatchUpSection';
+import { ForeignRecordRow, useHoldsForeignRecord } from './ForeignRecordRow';
 import { describeBackupRun } from './describeBackupRun';
 import { backupStyles as styles } from './backupStyles';
 import {
@@ -43,18 +45,32 @@ export function BackupSummaryView({
     webdavSet,
     webdavUrl,
     sharedFolder,
+    deviceCopyStopped,
     backupStatus,
     carrierFailures,
     icloudActive,
   } = destinations;
 
-  const destinationNames = [
-    t('backupDestinations.device'),
-    ...(icloudActive ? [carrierName(t, 'icloud')] : []),
-    ...(folderName ? [carrierName(t, 'folder')] : []),
-    ...(driveAccount ? [carrierName(t, 'googleDrive')] : []),
-    ...(webdavSet ? [carrierName(t, 'webdav')] : []),
-  ].join(', ');
+  // Read on focus, so coming back from Destinations or a backup refreshes the row.
+  const rowDate = useBackupRowDate();
+  const [foreignHeld, setForeignHeld] = useHoldsForeignRecord();
+  // An iCloud Drive copy may not have run yet, so an iPhone with it active names its places.
+  const onlyOnPhone = rowDate?.kind === 'phoneOnly' && !icloudActive;
+  const otherPlaces = icloudActive || driveAccount !== null || webdavSet || folderName !== null;
+  // A stopped device copy writes nothing on the phone, so it is no place, and with nothing else set
+  // up the page says so and leads to Destinations.
+  const destinationsSubtitle =
+    deviceCopyStopped && !otherPlaces
+      ? t('backup.noPlaceSet')
+      : onlyOnPhone
+        ? t('backup.onPhoneOnly')
+        : destinationNames(t, [
+            ...(deviceCopyStopped ? [] : ['device']),
+            ...(icloudActive ? ['icloud'] : []),
+            ...(folderName ? ['folder'] : []),
+            ...(driveAccount ? ['googleDrive'] : []),
+            ...(webdavSet ? ['webdav'] : []),
+          ]);
 
   const runStatus = describeBackupRun(t, run.backupResult, run.backupError, run.runResult, {
     webdav: webdavUrl ?? '',
@@ -133,8 +149,25 @@ export function BackupSummaryView({
                   </Txt>
                 )
               ) : null}
-              {carrierFailures.device ? (
-                <CarrierFailure failure={carrierFailures.device} testID="backup-device-failure" />
+              {foreignHeld ? (
+                <StatusLine tone="info" message={t('backup.foreignRecordHeld')}>
+                  <Txt testID="backup-foreign-held" role="caption" tone="danger">
+                    {t('backup.foreignRecordHeld')}
+                  </Txt>
+                </StatusLine>
+              ) : carrierFailures.device ? (
+                <CarrierFailure
+                  failure={carrierFailures.device}
+                  slot="device"
+                  testID="backup-device-failure"
+                />
+              ) : null}
+              {carrierFailures.key ? (
+                <CarrierFailure
+                  failure={carrierFailures.key}
+                  slot="key"
+                  testID="backup-key-read-failure"
+                />
               ) : null}
               {run.backupStopped ? (
                 <StatusLine tone="info" message={t('backup.stoppedForNow')}>
@@ -189,6 +222,7 @@ export function BackupSummaryView({
             onValueChange={run.handleToggleAutoBackup}
             testID="backup-auto-switch"
           />
+          {foreignHeld ? <ForeignRecordRow onAnswered={() => setForeignHeld(false)} /> : null}
           <RecoveryKeyRow status={run.keyStatus} />
         </RowGroup>
       </SettingsCard>
@@ -198,17 +232,17 @@ export function BackupSummaryView({
       <SettingsCard>
         <RowGroup>
           <NavRow
+            testID="backup-destinations-row"
+            icon="cloud-sync-outline"
+            title={t('backup.sectionDestinations')}
+            subtitle={destinationsSubtitle}
+            onPress={() => router.push('/backup-destinations')}
+          />
+          <NavRow
             testID="backup-restore-row"
             icon="backup-restore"
             title={t('backup.sectionRestore')}
             onPress={() => router.push('/backup-restore')}
-          />
-          <NavRow
-            testID="backup-destinations-row"
-            icon="cloud-sync-outline"
-            title={t('backup.sectionDestinations')}
-            subtitle={destinationNames}
-            onPress={() => router.push('/backup-destinations')}
           />
           <NavRow
             testID="backup-export-row"

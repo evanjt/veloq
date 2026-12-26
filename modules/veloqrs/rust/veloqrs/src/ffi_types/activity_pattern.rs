@@ -24,6 +24,42 @@ pub struct FfiActivityBody {
     pub raw: String,
 }
 
+/// What the library knows of an activity it no longer opens: what it was
+/// called and when it started, from the rows that outlive the body. Each is
+/// `None` when nothing held it.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiActivityGone {
+    pub name: Option<String>,
+    pub sport_type: Option<String>,
+    /// The local start day, as `YYYY-MM-DD`.
+    pub start_day: Option<String>,
+    /// Metres.
+    pub distance: Option<f64>,
+    /// When it was removed, or when its details were found lost, as epoch
+    /// seconds.
+    /// Unit: epoch_second.
+    pub at: Option<f64>,
+    /// Why it was removed: `gone_at_intervals`, `deleted_in_health_store` or
+    /// `removed_in_veloq`. `None` for a removal that predates the history row.
+    pub cause: Option<String>,
+}
+
+/// What the detail screen finds under an activity id.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiActivityRead {
+    /// The activity is held, and this is its record.
+    Held { record: FfiActivityRecord },
+    /// The library removed it, so no download will bring it back.
+    Removed { gone: FfiActivityGone },
+    /// Its stored details failed their check and no copy is left to repair
+    /// them from.
+    DetailsLost { gone: FfiActivityGone },
+    /// Nothing is stored, or a repair is still owed: a download may fill it.
+    NotHeld,
+}
+
 /// One stored activity as the detail screen reads it, typed from the body
 /// intervals.icu sent. A figure the body does not carry is `None`; the three
 /// the screen always draws are zero instead, as a manual entry sends them.
@@ -697,6 +733,11 @@ pub struct FfiFeedCard {
     /// Metres per second.
     /// Unit: metre_per_second.
     pub average_speed: Option<f64>,
+    /// The average as pace per kilometre or per 100 m, for a sport read as a
+    /// pace. None for any other sport and for a speed with no pace.
+    pub average_pace_metric_text: Option<String>,
+    /// The average as pace per mile or per 100 yd, for a sport read as a pace.
+    pub average_pace_imperial_text: Option<String>,
     /// Metres per second.
     /// Unit: metre_per_second.
     pub max_speed: Option<f64>,

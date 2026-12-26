@@ -1540,11 +1540,15 @@ pub(crate) mod pooled {
                     )
                 })
                 .map_or(0.0, |metrics| metrics.distance);
-            let mut attempts = route_attempts(
-                &route_performances_of(conn, route_id, None, sport_type_filter),
-                distance,
-                laps::Rows::Included,
+            let performed = route_performances_of(conn, route_id, None, sport_type_filter);
+            let outings = crate::persistence::ride_identity::outings_among(
+                conn,
+                performed
+                    .performances
+                    .iter()
+                    .map(|p| p.activity_id.as_str()),
             );
+            let mut attempts = route_attempts(&performed, distance, laps::Rows::Included, &outings);
             whole_activities(&mut attempts);
             super::lap_series(
                 &line,

@@ -14,7 +14,11 @@ import {
   retiredSealAt,
   type RetirementOptions,
 } from '@/features/settings/lib/autobackup/keyRetirement';
-import { base32Lower, readRetiredKeys, supersededOwed } from '@/features/settings/lib/autobackup/ridePacks';
+import {
+  base32Lower,
+  readRetiredKeys,
+  supersededOwed,
+} from '@/features/settings/lib/autobackup/ridePacks';
 import type { BackupBackend } from '@/features/settings/lib/autobackup/backends/types';
 import { fromHex, toHex } from '@/shared/format/hex';
 import { missingObjectFailure } from '@/features/settings/lib/autobackup/backends/errors';

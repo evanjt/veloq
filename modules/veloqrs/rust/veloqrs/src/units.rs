@@ -390,11 +390,19 @@ mod tests {
             ("a rise on foot", 3.70, 3.80, false, Some(("4:23", 7))),
             ("a fall on foot", 3.80, 3.70, false, Some(("4:30", -7))),
             ("a rise in the water", 1.25, 1.30, true, Some(("1:17", 3))),
-            ("a step inside the printed second", 3.800, 3.801, false, None),
+            (
+                "a step inside the printed second",
+                3.800,
+                3.801,
+                false,
+                None,
+            ),
         ];
         for (name, before, after, is_swim, expected) in cases {
             let change = pace_step_change(before, after, is_swim, true);
-            let read = change.as_ref().map(|(pace, seconds)| (pace.as_str(), *seconds));
+            let read = change
+                .as_ref()
+                .map(|(pace, seconds)| (pace.as_str(), *seconds));
             assert_eq!(read, expected, "{name}");
         }
     }

@@ -12,7 +12,6 @@ import {
 } from '@/features/insights/lib/engineEnums';
 import { SOURCE_KIND } from '@/shared/format/sourceKind';
 import { ledgerDate } from '@/features/routes/lib/sectionLedger';
-import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import {
   normaliseStrengthProgression,
   normaliseStrengthSummary,
@@ -167,7 +166,6 @@ export function insightsOf(
     strength: {
       summary: normaliseStrengthSummary,
       progression: normaliseStrengthProgression,
-      cards: generateStrengthInsights,
     },
   });
 }

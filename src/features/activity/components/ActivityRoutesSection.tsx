@@ -3,7 +3,8 @@ import { ScrollView, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
 import { RoutePerformanceSection, DataRangeFooter } from '@/features/routes';
 import { ComponentErrorBoundary, EmptyState, useBottomClearance } from '@/shared/ui';
-import type { RouteGroup as EngineRouteGroup } from 'veloqrs';
+import type { ActivityRouteChange, RouteGroup as EngineRouteGroup } from 'veloqrs';
+import { ActivityRouteChanges } from './ActivityRouteChanges';
 import type { ActivityType } from '@/types';
 import { spacing } from '@/theme';
 import { usePagerPageScrollProps } from '@/shared/ui/pagerPageScroll';
@@ -21,7 +22,11 @@ interface ActivityRoutesSectionProps {
   cacheDays: number;
   isDark: boolean;
   routeGroups: readonly EngineRouteGroup[];
+  /** Route changes whose history rows name this activity, drawn with or without a route now. */
+  routeChanges?: readonly ActivityRouteChange[] | undefined;
 }
+
+const NO_ROUTE_CHANGES: readonly ActivityRouteChange[] = [];
 
 export const ActivityRoutesSection = React.memo(function ActivityRoutesSection({
   activityId,
@@ -33,6 +38,7 @@ export const ActivityRoutesSection = React.memo(function ActivityRoutesSection({
   cacheDays,
   isDark,
   routeGroups,
+  routeChanges = NO_ROUTE_CHANGES,
 }: ActivityRoutesSectionProps) {
   const { t } = useTranslation();
   const pageScroll = usePagerPageScrollProps();
@@ -68,6 +74,8 @@ export const ActivityRoutesSection = React.memo(function ActivityRoutesSection({
           variant="compact"
         />
       )}
+
+      <ActivityRouteChanges changes={routeChanges} isDark={isDark} />
 
       <DataRangeFooter days={cacheDays} isDark={isDark} />
     </ScrollView>

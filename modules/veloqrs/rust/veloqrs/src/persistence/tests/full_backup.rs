@@ -794,6 +794,22 @@ fn sync_profile(engine: &mut PersistentEngine) {
 /// What the athlete made on top of what intervals.icu holds.
 pub(super) fn athlete_work(engine: &mut PersistentEngine) {
     let now = FIRST_START + 70 * DAY;
+    super::activities::history::write_on(
+        &engine.db,
+        Some(&super::job_runs::RunKey::mint()),
+        &super::activities::history::Change {
+            activity_id: ROAD_RIDES[0].to_string(),
+            event: "figure_changed".to_string(),
+            field: Some("distance".to_string()),
+            before_value: Some("41000".to_string()),
+            after_value: Some("41250".to_string()),
+            source: Some("intervals".to_string()),
+            actor: Some("sync".to_string()),
+            details: Some(serde_json::json!({"unit": "m"})),
+            ..Default::default()
+        },
+    )
+    .unwrap();
     let section: String = engine
         .db
         .query_row(
@@ -824,6 +840,12 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
         )
         .unwrap();
     assert!(engine.pin_section_geometry(&section, version).unwrap());
+    crate::persistence::watch_sections::set_choice(
+        &engine.db,
+        &section,
+        Some(crate::persistence::watch_sections::WatchChoice::Always),
+    )
+    .unwrap();
     let track = engine.get_gps_track(ROAD_RIDES[0]).unwrap();
     let cut = track[40..=120].to_vec();
     let custom = engine
@@ -842,6 +864,24 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
             .rematch_activity_to_section(WIDE_RIDE, &custom)
             .unwrap()
     );
+    // A section made and deleted stays on the retired list, which a restore
+    // must rebuild from the ledger it carries.
+    let dropped = track[130..=190].to_vec();
+    let deleted = engine
+        .create_section(crate::sections::CreateSectionParams {
+            sport_type: "Ride".to_string(),
+            distance_meters: tracematch::matching::calculate_route_distance(&dropped),
+            polyline: dropped,
+            name: Some("Harbour drag".to_string()),
+            source_activity_id: Some(ROAD_RIDES[0].to_string()),
+            start_index: Some(130),
+            end_index: Some(190),
+        })
+        .unwrap();
+    engine.delete_user_made_section(&deleted).unwrap();
+    for table in ["retired_section_ids", "retired_section_counts"] {
+        assert!(rows_of(&engine.db, table) > 0, "{table} holds no row");
+    }
     let route: String = engine
         .db
         .query_row("SELECT id FROM route_groups ORDER BY id LIMIT 1", [], |r| {
@@ -902,14 +942,54 @@ pub(super) fn athlete_work(engine: &mut PersistentEngine) {
                 day: Some("2026-01-07".into()),
                 sport: "Run".into(),
                 text: "Lakeside intervals".into(),
-                saved_workout_id: None,
-                copied_from_activity_id: None,
-                follow: None,
+                ..Default::default()
             },
         },
         now,
     )
     .unwrap();
+    // Every column an entry may set, so each is held to come back as it went.
+    use super::week_plan::{WeekPlanDraft, WeekPlanKind, WeekPlanPriority};
+    for draft in [
+        WeekPlanDraft {
+            week: "2026-01-05".into(),
+            day: Some("2026-01-08".into()),
+            sport: "Ride".into(),
+            text: "Tempo".into(),
+            starts_at: Some("06:30".into()),
+            planned_seconds: Some(4_500.0),
+            planned_metres: Some(42_500.5),
+            note: Some("Bring two bottles".into()),
+            workout_id: Some("workout-tempo".into()),
+            series_id: Some("series-tempo".into()),
+            only_in_veloq: Some(true),
+            ..Default::default()
+        },
+        WeekPlanDraft {
+            week: "2026-01-05".into(),
+            day: Some("2026-01-10".into()),
+            sport: "Run".into(),
+            text: "Harbour half".into(),
+            kind: Some(WeekPlanKind::Race),
+            end_day: Some("2026-01-11".into()),
+            priority: Some(WeekPlanPriority::B),
+            goal_seconds: Some(5_400.0),
+            ..Default::default()
+        },
+        WeekPlanDraft {
+            week: "2026-01-05".into(),
+            kind: Some(WeekPlanKind::Target),
+            target_load: Some(420.0),
+            ..Default::default()
+        },
+    ] {
+        super::week_plan::apply(
+            &engine.db,
+            super::week_plan::WeekPlanCommand::Add { draft },
+            now,
+        )
+        .unwrap();
+    }
     super::strength::equipment::replace(
         &engine.db,
         &crate::strength::loading::EquipmentSetup::from_entered(
@@ -1074,6 +1154,15 @@ fn handset(engine: &mut PersistentEngine, path: &Path) {
     engine
         .db
         .execute(
+            "INSERT INTO strength_watch_press
+                 (session_id, src, seq, at, meaning, message, outcome, received_at)
+             VALUES ('lift', 'w1', 1, 1800000040, 'end', '{}', 'applied', 1800000041)",
+            [],
+        )
+        .unwrap();
+    engine
+        .db
+        .execute(
             "INSERT INTO lift_pairs (recording_id, parted_at) VALUES ('lift', 1)",
             [],
         )
@@ -1193,7 +1282,7 @@ fn dump(db: &Connection, table: &str) -> Rows {
     let columns = columns(db, table);
     let mut keys: Vec<(i64, &str)> = columns
         .iter()
-        .filter(|(_, pk)| *pk > 0)
+        .filter(|(name, pk)| *pk > 0 && name != "run_key")
         .map(|(name, pk)| (*pk, name.as_str()))
         .collect();
     keys.sort_unstable();
@@ -1615,6 +1704,11 @@ const ALLOWED: &[Allowed] = &[
     ("remote_identity", ROWS, HANDSET),
     ("remote_spent", ROWS, HANDSET),
     ("strength_watch_link", ROWS, HANDSET),
+    (
+        "strength_watch_press",
+        ROWS,
+        "a press of a lift the library holds no session for stays behind",
+    ),
     ("link_wakes", ROWS, HANDSET),
     (
         "recordings",
@@ -1646,12 +1740,6 @@ const OPEN_FORM: &str = "the open export carries each ride's file and rows, and 
 const ALLOWED_OPEN_FORM: &[Allowed] = &[
     ("ride_identity", "device_serial", OPEN_FORM),
     ("ride_identity", "created_unix", OPEN_FORM),
-    (
-        "ride_original_extras",
-        "source",
-        "the open form names no source beside a file held next to the original, so a \
-         restore reads it from the file",
-    ),
 ];
 
 pub(super) fn every_kept_table_holds_a_row(db: &Connection) {
@@ -1800,6 +1888,10 @@ const DERIVED_EXEMPT: &[(&str, &str)] = &[
     (
         "original_absent",
         "records an upstream answer that held no file, which a library built from stored rides never meets",
+    ),
+    (
+        "original_backfill",
+        "records an upstream refusal of an original file, which a library built from stored rides never meets",
     ),
     (
         "library_rebuild_losses",
@@ -2202,6 +2294,18 @@ const ALLOWED_FROM_RELEASED: &[Allowed] = &[
         "section_history",
         ROWS,
         "a detected section's history is written when the re-synced rides cut it again",
+    ),
+    (
+        "section_geometry",
+        ROWS,
+        "a detected section's first line is written when the re-synced rides cut it again, and \
+         a record carries the lines its history and pins name",
+    ),
+    (
+        "route_history",
+        ROWS,
+        "a release before the route history carries none, so the upgraded library starts each \
+         route from a baseline and the restored one from the forming its re-synced rides make",
     ),
     (
         "section_intents",

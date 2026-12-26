@@ -37,12 +37,13 @@ interface LoadPair {
 /**
  * Each row's fitness and fatigue, a row with none taking the last known pair so the line
  * holds where the athlete did not sync. A gap before the first known pair takes that pair,
- * and a series with none is zero.
+ * and a range where no row holds one answers none, never zero.
  */
 export function carriedLoads(rows: readonly WellnessData[]): LoadPair[] {
   const firstKnown = rows.find((r) => r.ctl !== undefined || r.atl !== undefined);
-  let ctl = firstKnown?.ctl ?? 0;
-  let atl = firstKnown?.atl ?? 0;
+  if (!firstKnown) return [];
+  let ctl = firstKnown.ctl ?? 0;
+  let atl = firstKnown.atl ?? 0;
   return rows.map((row) => {
     ctl = row.ctl ?? ctl;
     atl = row.atl ?? atl;

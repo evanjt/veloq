@@ -73,6 +73,7 @@ export function buildSectionMarkers(
         sectionId: overlay.id,
         label,
         isPR: isPRMarker,
+        isRecent: isPRMarker && overlay.isRecent === true,
         colorIndex: sectionPaletteIndex(overlay.id),
       },
       geometry: { type: 'Point', coordinates: position },

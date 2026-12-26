@@ -32,6 +32,18 @@ jest.mock('@/features/settings/lib/deviceApproval', () => ({
   requestDeviceApproval: jest.fn(async () => ({})),
 }));
 jest.mock('react-i18next', () => require('@/__tests__/__shared__/i18nMock').keysOnly());
+// Records each notice the export names, and still raises it as the app does.
+const mockInform = jest.fn();
+jest.mock('@/shared/ui/dialog', () => {
+  const actual = jest.requireActual('@/shared/ui/dialog');
+  return {
+    ...actual,
+    inform: (args: Parameters<typeof actual.inform>[0]) => {
+      mockInform(args);
+      return actual.inform(args);
+    },
+  };
+});
 
 jest.mock('@/features/settings/lib/backup/backup', () => {
   const actual = jest.requireActual('@/features/settings/lib/backup/backup');
@@ -256,6 +268,35 @@ describe('stopping an export', () => {
     expect(Alert.alert).not.toHaveBeenCalled();
     expect(result.current.stillRunning).toBe(false);
     expect(result.current.cancelled).toBe(true);
+  });
+
+  it('says which export is still going when the other form is asked for, and shares nothing', async () => {
+    stoppableWrite();
+    const { result } = await renderHook(() => useExportRecordBackup());
+
+    await act(async () => {
+      void result.current.exportRecordBackup('decrypted');
+    });
+    await act(async () => {
+      await jest.advanceTimersByTimeAsync(FOREGROUND_BACKUP_TIMEOUT_MS + 2_000);
+    });
+
+    let outcome!: unknown;
+    await act(async () => {
+      outcome = await result.current.exportRecordBackup('encrypted');
+    });
+
+    expect(outcome).toBe('busy');
+    expect(mockInform).toHaveBeenCalledWith({
+      title: 'backup.exportBusyTitle',
+      message: 'backup.exportBusy',
+    });
+    expect(shareExistingFile).not.toHaveBeenCalled();
+
+    await act(async () => {
+      result.current.cancel();
+    });
+    await flush();
   });
 
   it('asks nothing of the engine with no backup running', async () => {

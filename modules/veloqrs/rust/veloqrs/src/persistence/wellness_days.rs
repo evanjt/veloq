@@ -41,7 +41,8 @@ const NIGHT_GAP_SECS: f64 = 3.0 * 3600.0;
 const NEIGHBOURS: [i64; 5] = [0, -1, 1, -2, 2];
 
 /// A reading of one vital, with the offset of the place it was taken.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiHealthPlatformReading")]
 pub struct HealthPlatformReading {
     /// Unix seconds.
@@ -54,7 +55,8 @@ pub struct HealthPlatformReading {
 }
 
 /// An interval asleep.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiHealthPlatformSleep")]
 pub struct HealthPlatformSleep {
     pub start_unix: f64,
@@ -66,7 +68,8 @@ pub struct HealthPlatformSleep {
 }
 
 /// Days cut by one zone: every day from `from` to `to`, both included.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiWellnessZoneRun")]
 pub struct WellnessZoneRun {
     pub from: String,
@@ -75,7 +78,8 @@ pub struct WellnessZoneRun {
 }
 
 /// One read of a health store's vitals, as the store gave them.
-#[derive(Debug, Clone, Default, uniffi::Record)]
+#[derive(Debug, Clone, Default, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiHealthPlatformReadings")]
 pub struct HealthPlatformReadings {
     /// Beats per minute.
@@ -113,7 +117,8 @@ pub struct HealthPlatformReadings {
 }
 
 /// What a read stored, and what the reader holds after it.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
 #[uniffi(name = "FfiHealthPlatformStored")]
 pub struct HealthPlatformStored {
     /// The dates whose shown day changed.
@@ -462,13 +467,12 @@ impl PersistentEngine {
             Some(last) if last.date > readings.today => last.date.as_str(),
             _ => readings.today.as_str(),
         };
-        let coverage = (!readings.scope_kinds.is_empty() && from <= to).then(|| {
-            HealthReadCoverage {
+        let coverage =
+            (!readings.scope_kinds.is_empty() && from <= to).then(|| HealthReadCoverage {
                 from: from.to_string(),
                 to: to.to_string(),
                 kinds: readings.scope_kinds.clone(),
-            }
-        });
+            });
         let changed = self.write_health_platform_read(kind, &composed.days, coverage.as_ref())?;
         Ok(HealthPlatformStored {
             changed,
@@ -962,11 +966,17 @@ mod tests {
             ..read()
         };
         let kept = engine
-            .store_health_platform_readings(FfiSourceKind::AppleHealth, &again(vec!["steps".into()]))
+            .store_health_platform_readings(
+                FfiSourceKind::AppleHealth,
+                &again(vec!["steps".into()]),
+            )
             .unwrap();
         assert!(kept.changed.is_empty());
         let cleared = engine
-            .store_health_platform_readings(FfiSourceKind::AppleHealth, &again(vec!["weight".into()]))
+            .store_health_platform_readings(
+                FfiSourceKind::AppleHealth,
+                &again(vec!["weight".into()]),
+            )
             .unwrap();
         assert_eq!(cleared.changed, vec!["2026-03-10".to_string()]);
     }

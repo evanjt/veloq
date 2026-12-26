@@ -28,7 +28,13 @@ interface DetailFallbackProps {
   notFoundMessage: string;
   /** A missing record the ledger knows: how it left, and where it went when that is live. */
   retired?:
-    | { title: string; linkLabel?: string | undefined; onOpenLink?: (() => void) | undefined }
+    | {
+        title: string;
+        linkLabel?: string | undefined;
+        onOpenLink?: (() => void) | undefined;
+        /** Opens the ledger of the record that left. */
+        onOpenHistory?: (() => void) | undefined;
+      }
     | undefined;
   /** Re-runs the read after a failure. */
   onRetry: () => void;
@@ -71,6 +77,10 @@ export function DetailFallback({
               title={retired.title}
               actionLabel={retired.linkLabel}
               onAction={retired.onOpenLink}
+              actionTestID="detail-fallback-open"
+              secondaryActionLabel={retired.onOpenHistory ? t('sectionHistory.title') : undefined}
+              onSecondaryAction={retired.onOpenHistory}
+              secondaryActionTestID="detail-fallback-history"
             />
           ) : status.kind === 'missing' ? (
             <EmptyState icon="map-marker-question-outline" title={notFoundMessage} />

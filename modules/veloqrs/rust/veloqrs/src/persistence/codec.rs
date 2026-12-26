@@ -453,9 +453,22 @@ pub(crate) fn track_blob(
     activity_id: &str,
 ) -> rusqlite::Result<Option<Vec<u8>>> {
     use rusqlite::OptionalExtension;
+    #[cfg(test)]
+    TRACK_READS.with(|n| n.set(n.get() + 1));
     conn.prepare_cached("SELECT track_data FROM gps_tracks WHERE activity_id = ?")?
         .query_row([activity_id], |row| row.get::<_, Vec<u8>>(0))
         .optional()
+}
+
+#[cfg(test)]
+thread_local! {
+    static TRACK_READS: std::cell::Cell<usize> = const { std::cell::Cell::new(0) };
+}
+
+/// Stored tracks read one at a time on this thread.
+#[cfg(test)]
+pub(crate) fn track_reads() -> usize {
+    TRACK_READS.with(std::cell::Cell::get)
 }
 
 /// Read and decode one stored track. A query that cannot run is `Corrupt`,

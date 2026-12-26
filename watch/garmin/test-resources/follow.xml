@@ -3,6 +3,7 @@
     <jsonData id="FollowDetour" filename="../follow/detour.json"/>
     <jsonData id="FollowNested" filename="../follow/nested.json"/>
     <jsonData id="FollowReverse" filename="../follow/reverse.json"/>
+    <jsonData id="FollowShortcut" filename="../follow/shortcut.json"/>
     <jsonData id="FollowStop" filename="../follow/stop.json"/>
     <jsonData id="FollowThrough" filename="../follow/through.json"/>
 </resources>

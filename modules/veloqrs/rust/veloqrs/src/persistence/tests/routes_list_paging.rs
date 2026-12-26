@@ -1092,7 +1092,13 @@ fn the_usual_time_leaves_out_partial_matches_and_attempts_off_the_distance() {
     let engine = PersistentEngine::in_memory().expect("engine");
     add_group(&engine, "lap", 5, "Ride");
     for (n, time) in [(0, 2_760), (1, 2_880), (2, 2_220), (3, 2_280), (4, 1_500)] {
-        set_attempt(&engine, "lap", n, ("Ride", day(2025, 4, 1 + n), time), false);
+        set_attempt(
+            &engine,
+            "lap",
+            n,
+            ("Ride", day(2025, 4, 1 + n), time),
+            false,
+        );
     }
     engine
         .db
@@ -1952,8 +1958,8 @@ fn the_bounds_are_drawn_over_the_routes_the_minimum_leaves() {
 
 /// Steps SQLite's virtual machine takes to run `read` on `engine`'s connection.
 fn vm_steps(engine: &mut PersistentEngine, read: impl FnOnce(&PersistentEngine)) -> usize {
-    use std::sync::atomic::{AtomicUsize, Ordering};
     use std::sync::Arc;
+    use std::sync::atomic::{AtomicUsize, Ordering};
     let steps = Arc::new(AtomicUsize::new(0));
     let counted = Arc::clone(&steps);
     engine
@@ -1997,16 +2003,29 @@ fn the_date_span_is_read_from_the_ends_of_the_date_index() {
     let mut small = library_dated(60);
     let mut large = library_dated(180);
     let mut span = (None, None);
-    let a = vm_steps(&mut small, |e| span = super::routes_screen::activity_date_span(&e.db));
-    assert_eq!(span, (Some(1_700_000_000), Some(1_700_000_000 + 59 * 86_400)));
-    let b = vm_steps(&mut large, |e| span = super::routes_screen::activity_date_span(&e.db));
+    let a = vm_steps(&mut small, |e| {
+        span = super::routes_screen::activity_date_span(&e.db)
+    });
+    assert_eq!(
+        span,
+        (Some(1_700_000_000), Some(1_700_000_000 + 59 * 86_400))
+    );
+    let b = vm_steps(&mut large, |e| {
+        span = super::routes_screen::activity_date_span(&e.db)
+    });
     assert_eq!(
         span,
         (Some(1_700_000_000), Some(1_700_000_000 + 179 * 86_400))
     );
-    assert_eq!(b, a, "the date span stepped {b} against 180 rides and {a} against 60");
+    assert_eq!(
+        b, a,
+        "the date span stepped {b} against 180 rides and {a} against 60"
+    );
     let empty = PersistentEngine::in_memory().expect("engine");
-    assert_eq!(super::routes_screen::activity_date_span(&empty.db), (None, None));
+    assert_eq!(
+        super::routes_screen::activity_date_span(&empty.db),
+        (None, None)
+    );
 }
 
 /// What the figures table holds as a route's climb per kilometre.
@@ -2327,4 +2346,161 @@ fn the_retired_counts_step_through_departures_and_not_the_whole_ledger() {
         b <= a,
         "the retired counts stepped {b} against 180 ledger rows and {a} against 60"
     );
+}
+
+/// A ledger with `retired` sections retired, every third of them archived.
+fn ledger_with_retired(retired: usize) -> PersistentEngine {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    for i in 0..retired {
+        let id = format!("gone{i}");
+        engine
+            .append_section_history(&id, "formed", None, None)
+            .expect("formed");
+        engine
+            .append_section_history(&id, "dissolved", None, None)
+            .expect("retire");
+        if i % 3 == 0 {
+            engine
+                .append_section_history(&id, "archived", Some("{}"), Some(1))
+                .expect("archive");
+        }
+    }
+    engine
+}
+
+/// Scenario: the retired screen's two figures are counted with 15 sections
+/// retired, then with 45.
+///
+/// Expected behaviour: the counts are right, and the larger ledger costs no
+/// more steps, since the counts are stored and not found per section.
+#[test]
+fn the_retired_counts_step_no_further_for_more_retired_sections() {
+    let mut small = ledger_with_retired(15);
+    let mut large = ledger_with_retired(45);
+    let mut counts = (0, 0);
+    let a = vm_steps(&mut small, |e| {
+        counts = super::sections::history::pooled::retired_counts(&e.db);
+    });
+    assert_eq!(counts, (15, 5));
+    let b = vm_steps(&mut large, |e| {
+        counts = super::sections::history::pooled::retired_counts(&e.db);
+    });
+    assert_eq!(counts, (45, 15));
+    assert!(
+        b <= a,
+        "the retired counts stepped {b} against 45 retired sections and {a} against 15"
+    );
+}
+
+/// The retired list and how many of it hold an archived row, built in full.
+fn listed_retired_counts(engine: &PersistentEngine) -> (u32, u32) {
+    let list = engine.retired_sections();
+    let archived = list
+        .iter()
+        .filter(|r| {
+            engine
+                .db
+                .query_row(
+                    "SELECT 1 FROM section_history WHERE section_id = ?1 AND kind = 'archived'",
+                    [&r.section_id],
+                    |_| Ok(()),
+                )
+                .is_ok()
+        })
+        .count();
+    (list.len() as u32, archived as u32)
+}
+
+/// Scenario: sections leave the catalogue in every way the ledger records,
+/// are archived, come back, have ledger rows rewritten, re-keyed and removed,
+/// and the whole ledger is cleared.
+///
+/// Expected behaviour: after every write the stored counts are what building
+/// the retired list gives.
+#[test]
+fn the_retired_counts_follow_every_write_to_the_ledger_and_the_catalogue() {
+    let mut engine = PersistentEngine::in_memory().expect("engine");
+    let live = engine
+        .create_section(crate::sections::CreateSectionParams {
+            sport_type: "Ride".into(),
+            polyline: vec![
+                crate::GpsPoint::new(46.0, 6.0),
+                crate::GpsPoint::new(46.005, 6.0),
+                crate::GpsPoint::new(46.01, 6.0),
+            ],
+            distance_meters: 1_100.0,
+            name: Some("Harbour climb".into()),
+            source_activity_id: None,
+            start_index: None,
+            end_index: None,
+        })
+        .expect("create section");
+    let check = |engine: &PersistentEngine, step: &str, expected: (u32, u32)| {
+        let stored = super::sections::history::pooled::retired_counts(&engine.db);
+        assert_eq!(stored, listed_retired_counts(engine), "after {step}");
+        assert_eq!(stored, expected, "after {step}");
+    };
+    let departures = [
+        ("a", "dissolved", None),
+        ("b", "merged", Some("{\"into\":\"x\"}")),
+        ("c", "superseded", Some("{\"into\":\"x\"}")),
+        ("d", "superseded", Some("{\"superseded_by\":\"x\"}")),
+        ("f", "superseded", Some("{}")),
+        ("g", "superseded", Some("not json")),
+    ];
+    for (id, kind, details) in departures {
+        engine
+            .append_section_history(id, kind, details, None)
+            .expect("departure");
+    }
+    check(&engine, "the departures", (4, 0));
+    for id in ["a", "c", "f"] {
+        engine
+            .append_section_history(id, "archived", Some("{}"), Some(1))
+            .expect("archive");
+    }
+    check(&engine, "the archives", (4, 2));
+    engine
+        .append_section_history("a", "formed", None, None)
+        .expect("formed again");
+    check(&engine, "a later row on a retired section", (3, 1));
+    engine
+        .append_section_history(&live, "dissolved", None, None)
+        .expect("departure of a live section");
+    check(&engine, "a departure of a section still listed", (3, 1));
+    engine
+        .db
+        .execute("DELETE FROM sections WHERE id = ?1", [&live])
+        .unwrap();
+    check(&engine, "its row leaving the catalogue", (4, 1));
+    let write = |engine: &PersistentEngine, sql: &str, expected: (u32, u32)| {
+        engine.db.execute_batch(sql).unwrap();
+        check(engine, sql, expected);
+    };
+    write(
+        &engine,
+        "UPDATE section_history SET details = '{\"into\":\"y\"}' WHERE section_id = 'f'",
+        (5, 2),
+    );
+    write(
+        &engine,
+        "UPDATE section_history SET kind = 'formed' WHERE section_id = 'b'",
+        (4, 2),
+    );
+    write(
+        &engine,
+        "UPDATE section_history SET section_id = 'c2' WHERE section_id = 'c'",
+        (4, 2),
+    );
+    write(
+        &engine,
+        "DELETE FROM section_history WHERE section_id = 'c2' AND kind = 'archived'",
+        (4, 1),
+    );
+    write(
+        &engine,
+        "DELETE FROM section_history WHERE section_id = 'a' AND kind = 'formed'",
+        (5, 2),
+    );
+    write(&engine, "DELETE FROM section_history", (0, 0));
 }

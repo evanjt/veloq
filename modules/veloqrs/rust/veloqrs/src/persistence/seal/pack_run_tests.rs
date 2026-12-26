@@ -17,7 +17,7 @@ use rusqlite::{Connection, params};
 use super::super::tests::{Counter, cheap_sealing};
 use super::*;
 use crate::persistence::PersistentEngine;
-use crate::persistence::originals::keep_original;
+use crate::persistence::originals::{keep_original, set_aside};
 use crate::persistence::seal::activity::mark_activity_carried;
 use crate::persistence::seal::layout::KEY_ID_LEN;
 use crate::persistence::seal::pack::{
@@ -343,6 +343,82 @@ fn a_new_kept_original_gathers_its_month() {
 }
 
 #[test]
+fn a_file_set_aside_beside_a_kept_original_gathers_its_month() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    keep_original(
+        &engine.db,
+        "c",
+        crate::persistence::SourceKind::Files,
+        "fit",
+        &crate::fit::recorded_ride_fit(),
+        10,
+    )
+    .unwrap();
+    run_carried(&engine, dir.path(), &sealing);
+    set_aside(
+        &engine.db,
+        "c",
+        crate::persistence::SourceKind::Phone,
+        "fit",
+        &crate::fit::pool_swim_fit(),
+        11,
+    )
+    .unwrap();
+    let gathered = gathered_by(|| {
+        run(&engine, dir.path(), &sealing);
+    });
+    assert_eq!(gathered, 1);
+}
+
+#[test]
+fn a_census_row_the_pack_carries_that_moves_gathers_its_month() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_census (athlete_id, intervals_id, start_date_local, icu_sync_date)
+             VALUES ('ath', 'c', '2023-12-05T12:00:00', '2023-12-05T13:00:00')",
+            [],
+        )
+        .unwrap();
+    run_carried(&engine, dir.path(), &sealing);
+    engine
+        .db
+        .execute(
+            "UPDATE activity_census SET has_series = 1 WHERE intervals_id = 'c'",
+            [],
+        )
+        .unwrap();
+    let gathered = gathered_by(|| {
+        run(&engine, dir.path(), &sealing);
+    });
+    assert_eq!(gathered, 1);
+}
+
+#[test]
+fn a_stamp_moved_under_the_same_bytes_reads_its_month_and_sends_it_not_again() {
+    let engine = seeded();
+    let dir = tempfile::tempdir().unwrap();
+    let sealing = cheap_sealing(b"1234");
+    run_carried(&engine, dir.path(), &sealing);
+    engine
+        .db
+        .execute("UPDATE pack_state SET stamp = x'00'", [])
+        .unwrap();
+
+    let mut second = None;
+    let gathered = gathered_by(|| second = Some(run(&engine, dir.path(), &sealing)));
+    let second = second.unwrap();
+
+    assert_eq!(gathered, 2);
+    assert_eq!(names(&second), [manifest_name(&sealing.key_id)]);
+}
+
+#[test]
 fn a_removed_ride_gathers_its_month() {
     let gathered = months_gathered_after(|db| {
         db.execute("DELETE FROM activity_bodies WHERE activity_id = 'b'", [])
@@ -469,7 +545,11 @@ fn a_month_owing_a_repair_is_not_staged_for_a_destination_that_lacks_it() {
     declare_object_carriers(&engine, &["folder", "webdav"]);
     let held = run(&engine, dir.path(), &sealing);
     let december = pack_name(&sealing.key_id, month("2023-12"));
-    assert!(!names(&held).contains(&december.as_str()), "{:?}", names(&held));
+    assert!(
+        !names(&held).contains(&december.as_str()),
+        "{:?}",
+        names(&held)
+    );
 
     engine
         .db

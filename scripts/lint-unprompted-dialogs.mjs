@@ -111,7 +111,9 @@ if (
 }
 
 if (unlisted.length > 0) {
-  console.error('A dialog raised from an effect. A warning the athlete did not ask for goes to the');
+  console.error(
+    'A dialog raised from an effect. A warning the athlete did not ask for goes to the'
+  );
   console.error('notification panel through postPanelNotice, never a dialog:\n');
   for (const file of unlisted) console.error(`  ${file}`);
 }
@@ -121,7 +123,9 @@ if (background.length > 0) {
   for (const file of background) console.error(`  ${file}`);
 }
 if (stale.length > 0) {
-  console.error('\nA baseline entry that is stale: its file raises no dialog from an effect. Delete');
+  console.error(
+    '\nA baseline entry that is stale: its file raises no dialog from an effect. Delete'
+  );
   console.error('the line from scripts/baselines/unprompted-dialog-baseline.json:\n');
   for (const file of stale) console.error(`  ${file}`);
 }

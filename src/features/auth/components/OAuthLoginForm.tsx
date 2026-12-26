@@ -17,6 +17,7 @@ export const OAuthLoginForm = React.memo(function OAuthLoginForm({
     <Button
       testID="login-oauth-button"
       label={isLoading ? t('login.connecting') : t('login.loginWithIntervals')}
+      variant="secondary"
       onPress={onLogin}
       loading={isLoading}
       icon="login"

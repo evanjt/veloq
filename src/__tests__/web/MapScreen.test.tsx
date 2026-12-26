@@ -14,6 +14,7 @@ import { closeLabelDialog, currentLabelTarget } from '../../../web/connect/label
 import { MapPane } from '../../../web/connect/map/MapPane';
 import { keepMapChoice, MAP_CHOICE_KEY } from '../../../web/connect/map/mapChoice';
 import { RoutesMap } from '../../../web/connect/map/RoutesMap';
+import type { KeptSeconds } from '../../../web/connect/map/view';
 import { settleVariants, useVariant } from '../__shared__/moduleVariants';
 
 jest.mock('../../../web/connect/map/MapPane', () =>
@@ -904,7 +905,7 @@ describe('connectPageMapSpec', () => {
       isMetric: true,
       nameNeedle: '',
     };
-    const everyDay = { from: null, upTo: null };
+    const everyDay: KeptSeconds = { from: null, upTo: null };
     const tracks = (count: number, kept = everyDay) => ({ ask, stamp: 7, count, kept });
     const source = (spec: ReturnType<typeof mapSpec>) =>
       spec.sources.tracks as { kind: string; data: unknown };

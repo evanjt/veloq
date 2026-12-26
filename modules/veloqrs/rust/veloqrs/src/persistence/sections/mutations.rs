@@ -53,6 +53,8 @@ impl PersistentEngine {
     ) -> Result<(), String> {
         let flag = i64::from(excluded);
         self.in_write_txn(|e| {
+            let before = super::changes::members_on(&e.db, section_id)
+                .map_err(|err| format!("Failed to read the section's passes: {err}"))?;
             let changed = match start_index {
                 Some(start) => e.db.execute(
                     "UPDATE section_activities SET excluded = ?
@@ -71,6 +73,25 @@ impl PersistentEngine {
                     "Section {section_id} holds no traversal of activity {activity_id} to change"
                 ));
             }
+            let kind = if excluded {
+                super::history::KIND_EXCLUDED
+            } else {
+                super::history::KIND_INCLUDED
+            };
+            super::changes::write_change_on(
+                &e.db,
+                super::changes::ChangeDraft::new(
+                    section_id,
+                    kind,
+                    super::changes::Actor::Athlete,
+                )
+                .details(Some(
+                    serde_json::json!({ "activity_id": activity_id, "start_index": start_index })
+                        .to_string(),
+                ))
+                .members_before(Some(&before)),
+            )
+            .map_err(|err| format!("Failed to record the {kind} edit: {err}"))?;
             e.refresh_section_badges(&[section_id]);
             Ok(())
         })?;
@@ -125,8 +146,25 @@ impl PersistentEngine {
         self.set_section_exclusion(section_id, activity_id, None, false)
     }
 
-    /// Create a new section.
+    /// Create a new section the athlete drew, and tell the ledger.
     pub fn create_section(&mut self, params: CreateSectionParams) -> Result<String, String> {
+        self.create_section_told(params, true)
+    }
+
+    /// Create a section a restore places, whose ledger rows the record
+    /// carries, so no row of the athlete's drawing is written.
+    pub(crate) fn create_section_unrecorded(
+        &mut self,
+        params: CreateSectionParams,
+    ) -> Result<String, String> {
+        self.create_section_told(params, false)
+    }
+
+    fn create_section_told(
+        &mut self,
+        params: CreateSectionParams,
+        told: bool,
+    ) -> Result<String, String> {
         if let Some(name) = params.name.as_deref() {
             self.check_new_section_name(&params.polyline, name)
                 .map_err(|e| e.to_string())?;
@@ -268,6 +306,14 @@ impl PersistentEngine {
             engine.match_activities_to_section(&id, &params.polyline, &params.sport_type)?;
             if section_type == SectionType::Custom {
                 engine.supersede_covered_auto_sections(&id)?;
+            }
+            if told {
+                engine.record_edit_event(
+                    &id,
+                    super::history::KIND_DRAWN,
+                    serde_json::json!({ "source_activity_id": params.source_activity_id }),
+                    None,
+                )?;
             }
             Ok(())
         })?;
@@ -467,6 +513,12 @@ impl PersistentEngine {
                 .map_err(|e| format!("Failed to unaccept section: {}", e))?;
             self.drop_section_pin(id);
             self.hand_back_accepted_section(id)?;
+            self.record_edit_event(
+                id,
+                super::history::KIND_UNACCEPTED,
+                serde_json::json!({}),
+                None,
+            )?;
         }
         Ok(())
     }
@@ -995,6 +1047,25 @@ impl PersistentEngine {
         activity_id: &str,
         section_id: &str,
     ) -> Result<bool, String> {
+        self.rematch_told(activity_id, section_id, true)
+    }
+
+    /// [`Self::rematch_activity_to_section`] for a restore, whose ledger rows
+    /// the record carries, so the attach writes none of its own.
+    pub(crate) fn rematch_activity_to_section_unrecorded(
+        &mut self,
+        activity_id: &str,
+        section_id: &str,
+    ) -> Result<bool, String> {
+        self.rematch_told(activity_id, section_id, false)
+    }
+
+    fn rematch_told(
+        &mut self,
+        activity_id: &str,
+        section_id: &str,
+        told: bool,
+    ) -> Result<bool, String> {
         let track = match self.get_gps_track(activity_id) {
             Some(t) if t.len() >= 3 => t,
             _ => return Ok(false),
@@ -1014,6 +1085,8 @@ impl PersistentEngine {
         let heartrate = self.load_heartrate_series(activity_id);
         let power = self.load_power_series(activity_id);
         self.in_write_txn(|engine| {
+            let before = super::changes::members_on(&engine.db, section_id)
+                .map_err(|err| format!("Failed to read the section's passes: {err}"))?;
             for portion in &portions {
                 engine.add_section_activity_with_portion(
                     section_id,
@@ -1022,7 +1095,24 @@ impl PersistentEngine {
                     power.as_deref(),
                 )?;
             }
-            engine.record_forced_match(section_id, activity_id)
+            engine.record_forced_match(section_id, activity_id)?;
+            if !told {
+                return Ok(());
+            }
+            super::changes::write_change_on(
+                &engine.db,
+                super::changes::ChangeDraft::new(
+                    section_id,
+                    super::history::KIND_ATTACHED,
+                    super::changes::Actor::Athlete,
+                )
+                .details(Some(
+                    serde_json::json!({ "activity_id": activity_id }).to_string(),
+                ))
+                .members_before(Some(&before)),
+            )
+            .map(|_| ())
+            .map_err(|err| format!("Failed to record the attach: {err}"))
         })?;
         self.refresh_section_in_memory(section_id);
         self.invalidate_section_cache(section_id);
@@ -1452,6 +1542,10 @@ mod bulk_acceptance;
 #[cfg(test)]
 #[path = "tests/bulk_visibility.rs"]
 mod bulk_visibility;
+
+#[cfg(test)]
+#[path = "tests/athlete_ledger.rs"]
+mod athlete_ledger;
 
 /// The details an `accepted` event stores: the version the section was pinned
 /// at, when it was, so an undo can pin it there again.

@@ -3,7 +3,7 @@ title: intervals.icu
 description: Was die Anmeldung mit intervals.icu bringt, wie es aktuell bleibt und OAuth im Vergleich zu einem API-Schlüssel.
 sidebar:
   order: 2
-translatedFrom: f3e663110ea5fc2464c37c80e64b213625b57526
+translatedFrom: 1b15a343fe66e6317625e76a25c6151508f42bdf
 claims:
   - says: The intervals.icu source brings activities, wellness, fitness and form, the training calendar, and profile and zones.
     proof: src/features/settings/components/SourcesList.tsx#BRINGS_NOUNS
@@ -32,7 +32,9 @@ Aktivitäten, Wellness, Fitness und Form, den Trainingskalender sowie dein Profi
 - **OAuth** ist der übliche Weg. Du meldest dich auf der eigenen Seite von intervals.icu an, Veloq bittet um Lesezugriff auf deine Aktivitäten, Wellness, den Kalender und die Einstellungen und bittet nur dann um Schreibzugriff, wenn die erste Aufzeichnung hochgeladen werden soll. Der Austausch läuft über ein kleines Relay, das das Geheimnis der App aufbewahrt und keine Daten von dir. Damit kann intervals.icu Benachrichtigungen an das Telefon schicken.
 - **Ein API-Schlüssel** ist ein Schlüssel, den du aus deinen intervals.icu-Einstellungen kopierst. Veloq prüft ihn bei intervals.icu, bevor es ihn behält. Er kann keine Push-Benachrichtigungen empfangen.
 
-Öffne die Quelle in deiner Liste der Quellen, um von einem zum anderen zu wechseln. Welchen du nutzt, steht auf der Seite der Quelle.
+Öffne die Quelle in deiner Liste **{{label sources.title}}**, um von einem zum anderen zu wechseln. Welchen du nutzt, steht auf der Seite der Quelle.
+
+{{gallery source-detail intervals}}
 
 ## Entfernen
 

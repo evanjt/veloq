@@ -22,6 +22,7 @@ fn outcome(end: &Result<Result<Checked, Halt>, Refused>) -> &'static str {
         Ok(Err(Halt::Cancelled)) => "stopped",
         Err(Refused::NoKey) => "noKey",
         Err(Refused::Held(_)) => "busy",
+        Err(Refused::Paused) => "paused",
     }
 }
 

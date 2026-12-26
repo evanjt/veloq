@@ -5,13 +5,18 @@
 //! linked browser put a candidate into words and rank it; none of them decides
 //! again whether it qualifies.
 //!
-//! A category is moved here one at a time and keeps its thresholds. One not
-//! yet moved sends no candidate, and the app still makes its card from the
-//! rest of the bundle.
+//! Each category keeps the thresholds it had when the app decided it.
 
+pub mod efficiency;
+pub mod fitness_milestone;
+pub mod hrv;
+pub mod period_comparison;
 pub mod route;
 pub mod section_changed;
+pub mod section_pr;
 pub mod section_trend;
+pub mod stale_pr;
+pub mod strength;
 
 #[cfg(test)]
 mod tests;
@@ -24,6 +29,22 @@ mod tests;
     expect(dead_code, reason = "the list the app's words are checked against")
 )]
 pub const MESSAGE_KEYS: &[&str] = &[
+    section_pr::RECORD,
+    section_pr::FASTER,
+    hrv::RISING,
+    hrv::STEADY,
+    hrv::FALLING,
+    hrv::LAST_TWO_DAYS,
+    period_comparison::WEEK,
+    period_comparison::AVERAGE,
+    fitness_milestone::EFTP_UP,
+    fitness_milestone::EFTP_DOWN,
+    fitness_milestone::RUN_UP,
+    fitness_milestone::RUN_DOWN,
+    fitness_milestone::SWIM_UP,
+    fitness_milestone::SWIM_DOWN,
+    stale_pr::SINGLE,
+    stale_pr::GROUP,
     section_trend::KEY,
     route::RECORD,
     route::FASTER,
@@ -33,11 +54,32 @@ pub const MESSAGE_KEYS: &[&str] = &[
     section_changed::SPLIT,
     section_changed::RESTORED,
     section_changed::REVERTED,
+    efficiency::MOVED,
+    strength::SNAPSHOT,
+    strength::BALANCE_WATCH,
+    strength::BALANCE_IMBALANCED,
+    strength::BALANCE_ONE_SIDED,
+    strength::PROGRESSION_UP,
+    strength::PROGRESSION_DOWN,
 ];
 
 /// What the insights read has already worked out, which the categories decide
 /// from.
 pub struct Inputs<'a> {
+    /// The recent section records, newest first.
+    pub recent_prs: &'a [crate::FfiRecentPr],
+    /// The HRV verdict over the read's window, when it took one.
+    pub hrv_trend: Option<&'a crate::FfiHrvTrend>,
+    /// The weeks the volume card compares.
+    pub weeks: period_comparison::Weeks<'a>,
+    /// The eFTP step the milestone reads.
+    pub ftp: &'a crate::FfiFtpTrend,
+    /// The running critical speed step.
+    pub run_pace: &'a crate::FfiPaceTrend,
+    /// The swimming CSS step.
+    pub swim_pace: &'a crate::FfiPaceTrend,
+    /// The sections whose record a fitness gain makes worth another go.
+    pub stale_prs: &'a [crate::FfiStalePrOpportunity],
     /// Every eligible section trend per sport, the records and stale records
     /// already taken out.
     pub trend_sections: &'a [crate::FfiRankedSectionsBySport],
@@ -52,16 +94,29 @@ pub struct Inputs<'a> {
     pub route_counts: route::Counts,
     /// The ledger's visible changes on live sections inside the asked window.
     pub section_changes: &'a [crate::FfiSectionChange],
+    /// The heart rate trends at a matched pace, strongest evidence first.
+    pub efficiency_trends: &'a [crate::FfiEfficiencyTrend],
+    /// The month and weeks of strength work, when there is any.
+    pub strength: Option<&'a crate::FfiStrengthInsightSeries>,
     /// The read's own clock.
     /// Unit: epoch_second.
     pub now: i64,
 }
 
-/// Every candidate the moved categories find in one read, in the order the
-/// app's own generators made their cards: the ranking breaks a tie of scores
-/// in this order.
+/// Every candidate one read finds, in the order the app made their cards
+/// when it decided them: the ranking breaks a tie of scores in this order.
 pub fn candidates(inputs: &Inputs<'_>) -> Vec<crate::FfiInsightCandidate> {
-    let mut found = Vec::new();
+    let now = inputs.now;
+    let mut found = section_pr::candidates(inputs.recent_prs, now);
+    found.extend(hrv::candidate(inputs.hrv_trend, now));
+    found.extend(period_comparison::candidate(&inputs.weeks, now));
+    found.extend(fitness_milestone::candidates(
+        inputs.ftp,
+        inputs.run_pace,
+        inputs.swim_pace,
+        now,
+    ));
+    found.extend(stale_pr::candidate(inputs.stale_prs, now));
     found.extend(section_trend::candidate(
         inputs.trend_sections,
         inputs.trend_faster_count,
@@ -74,6 +129,8 @@ pub fn candidates(inputs: &Inputs<'_>) -> Vec<crate::FfiInsightCandidate> {
         inputs.now,
     ));
     found.extend(section_changed::candidates(inputs.section_changes));
+    found.extend(efficiency::candidates(inputs.efficiency_trends, now));
+    found.extend(strength::candidates(inputs.strength, now));
     found
 }
 

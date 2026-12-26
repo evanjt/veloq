@@ -180,6 +180,7 @@ function exerciseSets(a: DemoActivity): Result<'activity.exerciseSets'> {
     phoneRecorded: false,
     uploaded: false,
     replacementOwed: false,
+    watchOffers: [],
     replacementParked: null,
   };
 }
@@ -448,6 +449,9 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     powerZones: a.avgPower ? powerBands(a) : [],
     powerZoneSeconds: a.avgPower ? sumSeconds(powerBands(a)) : 0,
     ledgerChanges: [],
+    routeChanges: [],
+    changeState: 'unchanged',
+    changedSectionCount: 0,
     intervalsId: a.id,
     poolSwim: a.sport.family === 'water' && !a.sport.gps ? poolSwim(a) : null,
     syncFailure: null,
@@ -464,6 +468,7 @@ function activityDetail(a: DemoActivity): Result<'activity.detail'> {
     seriesComputedHere: false,
     suppliedParts: [],
     filledSeries: [],
+    placesSummary: { heldAt: [], attention: null },
     serverFigures: true,
     heatmapHidden: false,
     replacedClimb: null,
@@ -937,6 +942,8 @@ function performanceData(
     lapRecords: records,
     bestForwardIsRecord: true,
     bestReverseIsRecord: false,
+    bestForwardIsRecentRecord: false,
+    bestReverseIsRecentRecord: false,
     trendCurves: {
       forwardSpeed: speedBandOf(demoTrendBand(attempts), distance),
       forwardTime: demoTrendBand(attempts),
@@ -1155,8 +1162,12 @@ function routeDetail(index: number): Result<'route.detail'> {
       { id: 'directions', shown: true, anchor: false, sportFamilies: [] },
       { id: 'performance', shown: true, anchor: true, sportFamilies: [] },
       { id: 'calendar', shown: true, anchor: false, sportFamilies: [] },
+      { id: 'history', shown: true, anchor: false, sportFamilies: [] },
       { id: 'export', shown: true, anchor: false, sportFamilies: [] },
     ],
+    historyCount: 0,
+    recordedSince: null,
+    retirement: null,
   };
 }
 
@@ -1180,6 +1191,9 @@ function sectionEventDetails(
     splitInto: [],
     boundaries: [],
     summary: null,
+    memberCount: null,
+    sportFrom: null,
+    sportTo: null,
     ...partial,
   };
 }
@@ -1333,8 +1347,24 @@ function sectionHistory(index: number): Result<'section.history'> {
       },
     ],
     geometryVersions: [
-      { version: 1, createdAt: isoLocal(LIBRARY_END - 300 * DAY), milestone: true, pinned: false },
-      { version: 2, createdAt: isoLocal(LIBRARY_END - 140 * DAY), milestone: false, pinned: false },
+      {
+        version: 1,
+        createdAt: isoLocal(LIBRARY_END - 300 * DAY),
+        milestone: true,
+        pinned: false,
+        lengthMetres: sectionLength(index),
+        eventId: index * 10 + 1,
+        eventKind: 'formed',
+      },
+      {
+        version: 2,
+        createdAt: isoLocal(LIBRARY_END - 140 * DAY),
+        milestone: false,
+        pinned: false,
+        lengthMetres: sectionLength(index),
+        eventId: index * 10 + 2,
+        eventKind: 'recut',
+      },
     ],
     pinnedVersion: null,
     names: attempts.map((t) => ({
@@ -1686,6 +1716,7 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
         warmUp: false,
         done: at === 0 || (at === 1 && n < 1),
         needsValue: false,
+        fromWatchFile: false,
       })),
     })),
     groups: [],
@@ -1699,6 +1730,7 @@ function liveSession(): NonNullable<Result<'strength.live'>['session']> {
     volume: 1480,
     heartRateAvg: null,
     latestHeartRate: null,
+    heartRateTrace: [],
     lastDoneExercise: 1,
     pairedEventId: null,
     lineId: null,
@@ -1848,6 +1880,7 @@ const RECORDINGS: Result<'recordings.list'>['recordings'] = [
   streamsPath: null,
   activityType: type as string,
   name: name as string,
+  nameTyped: false,
   startTime: LIBRARY_END - (at + 1) * 2 * DAY,
   durationSeconds: duration as number,
   distanceMeters: distance as number,
@@ -2177,6 +2210,7 @@ function bestEfforts(): Result<'fitness.bestEfforts'> {
     sports: [
       {
         sport: 'Ride',
+        held: true,
         fetched: true,
         efforts: checkpoints.map((checkpoint, at) => ({
           kind: 'duration' as const,
@@ -3009,6 +3043,10 @@ export function moreResults(
       fromEnd: '2026-01-11',
       fromActivities: false,
       lines: [],
+      weeks: [
+        { week: '2026-01-05', planned: 2, done: 3 },
+        { week: '2025-12-29', planned: 0, done: 4 },
+      ],
     },
     'calendar.fetchWindow': {
       oldest: new Date(LIBRARY_END - 30 * DAY).toISOString().slice(0, 10),

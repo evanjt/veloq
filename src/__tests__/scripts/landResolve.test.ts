@@ -67,6 +67,22 @@ const LAND_VARS = {
   VELOQ_LAND_BASE: 'main',
 };
 
+/** Leaves a cherry-pick conflicted in a generated file, the case that provisions the tree. */
+function conflictInGeneratedFile(root: string): void {
+  const generated = 'web/connect/schema.json';
+  write(root, generated, 'base\n');
+  runGit(['add', '-A'], root);
+  runGit(['commit', '-q', '-m', 'Generated'], root);
+  write(root, generated, 'job\n');
+  runGit(['commit', '-q', '-am', 'Job'], root);
+  runGit(['checkout', '-q', 'main'], root);
+  runGit(['merge', '-q', '--ff-only', 'job~1'], root);
+  write(root, generated, 'main\n');
+  runGit(['commit', '-q', '-am', 'Main'], root);
+  const pick = spawnSync('git', ['cherry-pick', 'job'], { cwd: root, env: gitFreeEnv() });
+  expect(pick.status).not.toBe(0);
+}
+
 function resolver(root: string): { status: number | null; signal: string | null; output: string } {
   const run = spawnSync('sh', ['scripts/land-resolve.sh'], {
     cwd: root,
@@ -91,8 +107,8 @@ function recordedChild(pidFile: string): number {
 
 describe('landResolveBound', () => {
   /**
-   * Scenario: a landing's merge conflicts, so `scripts/land-resolve.sh` provisions the landing tree
-   * first. The provisioning step hangs on a child that never returns, and the resolver waits on it
+   * Scenario: a landing's merge conflicts in a generated file, so `scripts/land-resolve.sh`
+   * provisions the landing tree before regenerating it. The provisioning step hangs on a child that never returns, and the resolver waits on it
    * with no bound, holding every landing behind it. A resolver that aborts after its own tools
    * start leaves those tools running in the gate tree.
    * Expected behaviour: a provisioning step that does not return is killed within its bound, with
@@ -122,6 +138,7 @@ describe('landResolveBound', () => {
   describe('land resolver bounds provisioning', () => {
     it('kills a hung provisioning step and its children, and exits non-zero', () => {
       const { root, pidFile } = fixture('sleep 600 &\necho $! > PIDFILE\nwait', 'exit 0');
+      conflictInGeneratedFile(root);
       const { status, signal, output } = resolver(root);
       const child = recordedChild(pidFile);
       expect(signal).toBeNull();

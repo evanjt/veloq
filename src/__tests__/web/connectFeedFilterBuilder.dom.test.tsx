@@ -52,7 +52,13 @@ const handler = (method: string) => {
       maxDistance: 2,
       minMovingTime: 1,
       maxMovingTime: 2,
-      figures: [{ figure: 'load', min: 10, max: 300 }],
+      figures: [
+        { figure: 'load', min: 10, max: 300 },
+        { figure: 'averageSpeed', min: 2, max: 15 },
+        { figure: 'elapsedTime', min: 600, max: 36000 },
+        { figure: 'climb', min: 0, max: 2000 },
+        { figure: 'temperature', min: -5, max: 35 },
+      ],
       sports: [{ value: 'Gravel ride', count: 4 }],
       devices: [{ value: 'Edge 840', count: 3 }],
     };
@@ -279,9 +285,7 @@ describe('the activities filter builder', () => {
 
     it('shows Clear all for a sport family with no chip of its own, and clears it', async () => {
       await mount('#/activities?sport=ride');
-      expect(
-        screen.queryByRole('button', { name: /connectPage\.builder\.remove/ })
-      ).toBeNull();
+      expect(screen.queryByRole('button', { name: /connectPage\.builder\.remove/ })).toBeNull();
       fireEvent.click(screen.getByRole('button', { name: 'connectPage.builder.clearAll' }));
       await settle();
       expect(window.location.hash).not.toContain('sport=');

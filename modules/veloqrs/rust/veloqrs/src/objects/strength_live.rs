@@ -29,8 +29,8 @@ use crate::strength::weight::{WeightUnit, display_weight, stored_weight_kg};
 use crate::{
     FfiFocusState, FfiLiveEdit, FfiLiveEditKind, FfiLiveHeartRate, FfiLiveStrengthExercise,
     FfiLiveStrengthGroup, FfiLiveStrengthOutcome, FfiLiveStrengthSession, FfiLiveStrengthSet,
-    FfiPlanStep, FfiStrengthSavedWorkout, FfiStrengthStartData, FfiStrengthStartGroup,
-    FfiStrengthStartKind, FfiWatchAnswer,
+    FfiStrengthSavedWorkout, FfiStrengthStartData, FfiStrengthStartGroup, FfiStrengthStartKind,
+    FfiWatchAnswer,
 };
 use rusqlite::Connection;
 
@@ -158,6 +158,7 @@ pub(crate) fn session_to_ffi_at(
                         warm_up: set.warm_up,
                         done: set.done,
                         needs_value: set.reps.is_none() && set.duration_secs.is_none(),
+                        from_watch_file: set.from_watch_file,
                         working_no,
                         last_reps: before.and_then(|set| set.reps),
                         last_display_weight: before
@@ -252,6 +253,7 @@ pub(crate) fn session_to_ffi_at(
                 at: reading.at as f64,
                 fresh_until: (reading.at + LIVE_HEART_RATE_WINDOW_SECS) as f64,
             }),
+        heart_rate_trace: session.heart_rate_trace(now),
         last_done_exercise: last_done_exercise(session),
     })
 }
@@ -508,6 +510,40 @@ pub(crate) fn record_heart_rate(
     engine.record_live_heart_rate(bpm, now).map_err(database)
 }
 
+/// Give each ended lift a start just saved its activity row and plan line, then tell the app and
+/// wake the upload schedule for it.
+fn after_start(engine: &mut PersistentEngine) {
+    if engine.live_undo().settled.is_empty() {
+        return;
+    }
+    engine.place_settled_lifts();
+    crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+    crate::observer::notify(crate::observer::Announcement::RecordingsChanged);
+    crate::net::upload_schedule::start_or_wake();
+}
+
+/// Save the lift in hand when its time has come, on the upload schedule's every wake, which
+/// is also the first thing the engine does after an open.
+pub(crate) fn settle_due_lift() {
+    let now = chrono::Utc::now().timestamp();
+    let settled = with_engine(|engine| {
+        let context = engine.settle_context()?;
+        if engine.write_owed_lift_files(&context, now)? > 0 {
+            crate::observer::notify(crate::observer::Announcement::RecordingsChanged);
+        }
+        let settled = engine.settle_due_lift(now, &context);
+        after_start(engine);
+        settled
+    });
+    match settled {
+        Ok(Ok(Some(_))) => {
+            crate::observer::notify(crate::observer::Announcement::RecordingsChanged);
+        }
+        Ok(Ok(None)) | Err(_) => {}
+        Ok(Err(error)) => log::warn!("veloqrs: [strength] the lift in hand was not saved: {error}"),
+    }
+}
+
 fn start_session(
     engine: &PersistentEngine,
     kind: FfiStrengthStartKind,
@@ -589,7 +625,11 @@ impl StrengthManager {
         id: Option<String>,
         now: f64,
     ) -> Result<FfiLiveStrengthSession, VeloqError> {
-        with_engine(|engine| start_session(engine, kind, id, crate::ffi_types::int_from_wire(now)))?
+        with_engine(|engine| {
+            let started = start_session(engine, kind, id, crate::ffi_types::int_from_wire(now));
+            after_start(engine);
+            started
+        })?
     }
 
     /// Start the live session from the lines of a planned workout: each line
@@ -600,7 +640,7 @@ impl StrengthManager {
     /// recording of the session is paired to. Refused while one is live.
     fn start_live_strength_session_from_plan(
         &self,
-        lines: Vec<FfiPlanStep>,
+        lines: Vec<PlanStep>,
         paired_event_id: Option<f64>,
         line_id: Option<String>,
         now: f64,
@@ -608,18 +648,14 @@ impl StrengthManager {
         with_engine(|engine| {
             let started = engine.start_live_strength_session(
                 &StartFrom::Plan {
-                    lines: lines
-                        .into_iter()
-                        .map(|line| PlanStep {
-                            text: line.text,
-                            seconds: line.seconds,
-                        })
-                        .collect(),
+                    lines,
                     paired_event_id: paired_event_id.map(crate::ffi_types::int_from_wire),
                     line_id,
                 },
                 crate::ffi_types::int_from_wire(now),
-            )?;
+            );
+            after_start(engine);
+            let started = started?;
             session_to_ffi(
                 &started,
                 engine.athlete_weight_unit().map_err(database)?,
@@ -644,6 +680,67 @@ impl StrengthManager {
     /// one stored before its start began it, or that is no heart rate, is dropped.
     fn record_live_heart_rate(&self, bpm: u32, now: f64) -> Result<bool, VeloqError> {
         with_engine(|engine| record_heart_rate(engine, bpm, crate::ffi_types::int_from_wire(now)))?
+    }
+
+    /// Say that the review of the lift `session_id` is open, or with `None` that none is. While
+    /// it is open the lift is saved only by the athlete or by a new start.
+    fn set_lift_review_open(&self, session_id: Option<String>) -> Result<(), VeloqError> {
+        with_engine(|engine| engine.set_lift_review_open(session_id))
+    }
+
+    /// Keep the name typed in the review of the live lift `session_id`, which the lift is saved
+    /// under when a start or its own time saves it. An empty name forgets it. Answers whether
+    /// that lift is still the live one.
+    fn keep_lift_draft_name(&self, session_id: String, name: String) -> Result<bool, VeloqError> {
+        with_engine_try(|engine| engine.keep_lift_draft_name(&session_id, Some(&name)))
+    }
+
+    /// Save the live lift `session_id` from its review: its FIT under `files_root`, the session
+    /// finished, its recording row, its activity row and the plan line it came from, in the one
+    /// save a lift that saves itself takes. `name_typed` says the athlete changed the suggested
+    /// name, and `keep_on_device` keeps the row on the phone. `NoSets` when no set was done, with
+    /// nothing changed. Refused as not found when that lift is no longer the live one.
+    fn save_reviewed_lift(
+        &self,
+        session_id: String,
+        name: String,
+        name_typed: bool,
+        keep_on_device: bool,
+        files_root: String,
+        now: f64,
+    ) -> Result<super::recordings::FfiStrengthFinish, VeloqError> {
+        use crate::strength::recording::{FinishError, Reviewed, StrengthFinish};
+        let files_root = crate::net::transport::strip_file_scheme(&files_root).to_string();
+        crate::net::upload_recording::set_files_root(&files_root);
+        let answer = with_engine(|engine| {
+            let context = engine.settle_context().map_err(FinishError::from)?;
+            let reviewed = Reviewed {
+                name: &name,
+                name_typed,
+                keep_on_device,
+            };
+            let saved = engine.save_reviewed_lift(
+                &session_id,
+                &reviewed,
+                crate::ffi_types::int_from_wire(now),
+                &context,
+            );
+            if matches!(saved, Ok(StrengthFinish::Finished(_))) {
+                crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
+                crate::observer::notify(crate::observer::Announcement::RecordingsChanged);
+            }
+            saved
+        })?;
+        match answer {
+            Ok(StrengthFinish::Finished(entry)) => {
+                Ok(super::recordings::FfiStrengthFinish::Finished { entry: *entry })
+            }
+            Ok(StrengthFinish::NoSets) => Ok(super::recordings::FfiStrengthFinish::NoSets),
+            Err(error @ FinishError::NoLiveSession) => Err(VeloqError::NotFound {
+                msg: error.to_string(),
+            }),
+            Err(error) => Err(VeloqError::database(error.to_string())),
+        }
     }
 
     /// Drop the live session and everything in it; the library is unchanged.
@@ -688,7 +785,9 @@ impl StrengthManager {
     /// message to send back with the session after it.
     fn watch_message(&self, message: String) -> Result<FfiWatchAnswer, VeloqError> {
         with_engine(|engine| {
-            let answer = engine.watch_message(&message)?;
+            let answer = engine.watch_message(&message);
+            after_start(engine);
+            let answer = answer?;
             let unit = engine.athlete_weight_unit().map_err(database)?;
             let outcome = answer
                 .session
@@ -895,6 +994,35 @@ mod tests {
         assert_eq!(fresh.bpm, 142);
         assert_eq!(fresh.at, (NOW + 158) as f64);
         assert_eq!(read(NOW + 218), None, "a reading kept 60 s ago is absent");
+    }
+
+    #[test]
+    fn the_live_read_carries_a_short_trace_of_the_recent_readings() {
+        let (_dir, engine) = engine();
+        engine
+            .start_live_strength_session(&StartFrom::Blank, NOW)
+            .unwrap();
+        // One reading a second for 400 s, climbing a beat every 10 s from 100.
+        for i in 0..400i64 {
+            engine
+                .record_live_heart_rate(100 + (i / 10) as u32, NOW + i)
+                .unwrap();
+        }
+        let session = engine.live_strength_session().unwrap().unwrap();
+        let trace = session_to_ffi_at(&session, WeightUnit::Kilogram, &engine.db, NOW + 400)
+            .unwrap()
+            .heart_rate_trace;
+        assert!(!trace.is_empty() && trace.len() <= 30, "{}", trace.len());
+        assert!(
+            trace.windows(2).all(|w| w[0] <= w[1]),
+            "oldest first: {trace:?}"
+        );
+        // The oldest 100 s fall outside the 5 minute window.
+        assert!(trace[0] >= 110, "{trace:?}");
+        let quiet = session_to_ffi_at(&session, WeightUnit::Kilogram, &engine.db, NOW + 1000)
+            .unwrap()
+            .heart_rate_trace;
+        assert!(quiet.is_empty());
     }
 
     #[test]

@@ -568,7 +568,6 @@ pub const TYPE_LABELS: &[(&str, &str)] = &[
     ("indoor_climbing", "RockClimbing"),
     ("Rock Climb", "RockClimbing"),
     // Apple Health, as its reader names each type.
-    ("biking", "Ride"),
     ("biking_stationary", "Ride"),
     ("running_treadmill", "Treadmill"),
     (

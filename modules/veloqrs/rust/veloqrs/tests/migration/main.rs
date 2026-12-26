@@ -112,6 +112,7 @@ mod migration_strength_rest_target;
 mod migration_strength_session_paired_event;
 
 mod migration_strength_sessions;
+mod migration_strength_sets_corrected;
 mod migration_strength_watch_link;
 mod migration_watch_file_sets;
 
@@ -125,8 +126,11 @@ mod migration_job_runs;
 
 mod migration_route_list_counts;
 
+mod migration_retired_section_counts;
 mod migration_route_catalogue_figures;
+mod migration_route_history;
 mod migration_routes_screen_lookups;
+mod migration_section_changes;
 
 mod migration_metrics_caches;
 
@@ -152,6 +156,7 @@ mod migration_filled_readings;
 mod migration_push_runs_posted_entry;
 
 mod migration_garmin_checks;
+mod migration_watch_sections;
 
 mod migration_section_rank_measures;
 
@@ -219,8 +224,14 @@ mod migration_drop_computed_figure_settings;
 
 mod migration_watch_link_address;
 
+mod migration_strength_watch_press;
+
 mod migration_phone_series_checked;
 
 mod migration_strength_session_line;
 
 mod migration_exercise_set_side;
+
+mod migration_representative_direction_same;
+// A lift in review from before the session kept its account, typed name and ending survives.
+mod migration_lift_settle_state;

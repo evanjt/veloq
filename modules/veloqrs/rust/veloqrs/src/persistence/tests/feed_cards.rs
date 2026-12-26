@@ -894,6 +894,10 @@ fn test_feed_sport_search_reads_only_the_pages_bodies() {
 
     assert_eq!(page.cards.len(), 30);
     assert_eq!(page.matched_count, 300);
-    assert_eq!(*SCANS_WITH_BODY.lock_recover(), 0, "the scan selected bodies");
+    assert_eq!(
+        *SCANS_WITH_BODY.lock_recover(),
+        0,
+        "the scan selected bodies"
+    );
     assert_eq!(*BODY_BY_KEY.lock_recover(), 30);
 }

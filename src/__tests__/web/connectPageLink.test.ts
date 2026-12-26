@@ -2064,9 +2064,9 @@ describe('connectPageLink', () => {
       await settle(() => session.get().state.name === 'connected');
       await settle(() => peers[0].channel.sent.some((t) => JSON.parse(t).method === 'link.hello'));
       const hello = peers[0].channel.sent
-        .map((t) => JSON.parse(t) as { method: string; params: { keepsCopy: boolean } })
+        .map((t) => JSON.parse(t) as { method: string; params: { client: { keepsCopy: boolean } } })
         .find((ask) => ask.method === 'link.hello');
-      expect(hello?.params.keepsCopy).toBe(true);
+      expect(hello?.params.client.keepsCopy).toBe(true);
     });
 
     it('keeps the link as usual when the phone confirms it for good', async () => {

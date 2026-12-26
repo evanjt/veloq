@@ -3,7 +3,7 @@ title: Drempels en profiel
 description: Waar je FTP, hartslagen en zones vandaan komen, van wie het cijfer telt en wat er staat als niemand er een gaf.
 sidebar:
   order: 7
-translatedFrom: 71f07cd53a6ca3edd319983b119ae6bb8e42cdce
+translatedFrom: 689c8d35dc8e5546ff6cdfda36364f63776ac91d
 claims:
   - says: A threshold is read for the day of the activity.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/sport_settings.rs#thresholds_for
@@ -13,6 +13,8 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/zone_settings.rs#zone_bounds
   - says: The Thresholds and profile screen is a row in Settings.
     proof: src/features/settings/screens/SettingsTabScreen.tsx
+  - says: An activity's time in each zone is counted against the zones cut from the thresholds.
+    proof: modules/veloqrs/rust/veloqrs/src/persistence/fitness/ride_metrics.rs#settle_zone_times
 ---
 
 Je activiteiten worden gescoord tegen je drempels: het vermogen, de hartslag of het tempo dat je ongeveer een uur kunt volhouden. Krijg je ze ongeveer goed, dan betekenen je belasting, zones en vorm iets.
@@ -20,6 +22,8 @@ Je activiteiten worden gescoord tegen je drempels: het vermogen, de hartslag of 
 Veloq neemt deze uit je bronnen. Je typt ze niet in Veloq. Open **{{label thresholds.title}}** vanuit Instellingen, onder **{{label settings.groupCollects}}**, om elke waarde te zien en waar hij vandaan kwam. Je kunt er ook komen vanaf een lege drempelkaart bij Trends, en vanaf de opmerking bij de hartslagzones van een activiteit die om je maximum vraagt.
 
 {{walk settings-thresholds}}
+
+Open bovenaan de pagina **{{label thresholds.changes.title}}** voor een gedateerde lijst van elke wijziging van je FTP, drempelhartslag, maximale hartslag en drempeltempo, per sport gegroepeerd en met de nieuwste eerst. Een wijziging opent de activiteit die hem als eerste droeg. Als sommige activiteiten niet zijn gedownload, zegt de lijst dat eerdere wijzigingen kunnen ontbreken.
 
 ## Wat erop staat
 

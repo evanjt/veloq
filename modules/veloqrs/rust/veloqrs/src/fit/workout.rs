@@ -858,9 +858,9 @@ fn step_read(
             count: number(&step, &["repeat_steps", "target_value"])
                 .map_or(1, |n| n.min(f64::from(u32::MAX)) as u32),
         }
-    } else if duration.is_some_and(|d| {
-        (DURATION_REPEAT_UNTIL_STEPS_COMPLETE..=DURATION_REPEAT_LAST).contains(&d)
-    }) {
+    } else if duration
+        .is_some_and(|d| (DURATION_REPEAT_UNTIL_STEPS_COMPLETE..=DURATION_REPEAT_LAST).contains(&d))
+    {
         // A repeat until a time, a distance or an effort has no count of rounds.
         return Err(out_of_range("duration_type", Some(row)));
     } else if code::<u8>(&step, "intensity") == Some(INTENSITY_REST) {

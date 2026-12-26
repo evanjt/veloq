@@ -51,7 +51,6 @@ import { useQueries, useRead } from '../useRead';
 import type { FfiBestEffort } from '../schema';
 import type { PageProps } from './types';
 
-
 /** The text of a checkpoint figure: watts, beats a minute, or the time taken for a distance. */
 function effortText(kind: CurveKind, effort: FfiBestEffort): string {
   if (kind === 'pace') return effort.time === null ? '' : attemptTime(effort.time);

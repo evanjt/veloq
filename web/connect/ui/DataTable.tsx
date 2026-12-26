@@ -440,7 +440,8 @@ export function DataTable<Row>(props: {
   dense?: boolean;
   /**
    * `selection` keeps the bar off the table while nothing is selected, for a page whose filter
-   * row sits in its page header: the bar then holds only the selection and its actions.
+   * row sits in its page header: the bar then holds only the selection and its actions, and a
+   * table with an id keeps its column chooser and CSV save in it at all times.
    */
   bar?: 'selection';
   /** A last row pinned under the rows, such as the count or totals of what is listed. */
@@ -1313,9 +1314,10 @@ export function DataTable<Row>(props: {
       data-dense={props.dense || undefined}
       onContextMenuCapture={props.rowActions ? onContextMenuCapture : undefined}
     >
-      {(labels && (props.bar !== 'selection' || kept.keys.length > 0)) || props.header ? (
+      {(labels && (props.bar !== 'selection' || kept.keys.length > 0 || props.tableId)) ||
+      props.header ? (
         <TableHead header={props.header}>
-          {labels && (props.bar !== 'selection' || kept.keys.length > 0) ? (
+          {labels && (props.bar !== 'selection' || kept.keys.length > 0 || props.tableId) ? (
             <div data-kit="table-bar">
               {props.filter ? <ListFilter {...props.filter} /> : null}
               {props.toolbar}
@@ -1395,7 +1397,7 @@ export function DataTable<Row>(props: {
                   {props.header?.count ?? labels.count(rows.length)}
                 </span>
               )}
-              {props.tableId && props.bar !== 'selection' ? (
+              {props.tableId ? (
                 <span
                   data-kit="table-chooser"
                   onKeyDown={(event) => {

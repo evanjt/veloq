@@ -42,9 +42,7 @@ export function awaitExportPrivacyAnswer(t: TFunction): Promise<boolean> {
         {
           label: t('export.privacyAskLeaveOut'),
           onPress: () =>
-            resolve(
-              writeSettingsNow({ [RADIUS_KEY]: LEAVE_OUT_RADIUS_M, [HOME_CHOSEN_KEY]: '1' })
-            ),
+            resolve(writeSettingsNow({ [RADIUS_KEY]: LEAVE_OUT_RADIUS_M, [HOME_CHOSEN_KEY]: '1' })),
         },
       ],
     });

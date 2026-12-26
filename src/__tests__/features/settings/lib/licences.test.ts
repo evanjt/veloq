@@ -55,13 +55,16 @@ describe('licence notices', () => {
   });
 
   it('gives the data sources no notice, so their rows do not expand', () => {
-    const registry = entries.find((entry) => entry.name === 'Regional internet registry statistics');
+    const registry = entries.find(
+      (entry) => entry.name === 'Regional internet registry statistics'
+    );
     expect(licenseNotice(registry!)).toBeUndefined();
   });
 
   it('shows the whole MIT text, warranty and liability clauses included', () => {
     const entry = entries.find((candidate) => candidate.name === 'React')!;
-    const text = licenseNotice(entry)!.text;
+    // The text keeps the source file's line breaks, so compare with whitespace collapsed.
+    const text = licenseNotice(entry)!.text.replace(/\s+/g, ' ');
     expect(text).toContain('Permission is hereby granted');
     expect(text).toContain('IN NO EVENT SHALL THE AUTHORS OR COPYRIGHT HOLDERS BE LIABLE');
   });

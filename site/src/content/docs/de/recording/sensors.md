@@ -3,7 +3,7 @@ title: Sensoren
 description: Einen Brustgurt, einen Leistungsmesser oder einen Trittfrequenzsensor koppeln, und was Veloq tut, wenn zwei dasselbe senden.
 sidebar:
   order: 3
-translatedFrom: 0bb4a77968ea06d6e46aa72d11d99a920e53b3fd
+translatedFrom: f0424948bdaef00960911befd0d60ee145959844
 claims:
   - says: Veloq reads heart rate, cycling power, cycling speed and cadence, and running speed and cadence sensors over Bluetooth LE.
     proof: src/features/sensors/lib/gatt.ts
@@ -27,7 +27,7 @@ Ein Sensor gibt einer Aufzeichnung, was ein Telefon nicht messen kann: deine Her
 
 {{walk settings-sensors}}
 
-Weck zuerst den Sensor auf: leg den Gurt an oder dreh die Kurbeln. Tippe dann auf **{{label sensors.scan}}** und neben deinem Sensor auf **{{label sensors.pair}}**. Gekoppelte Sensoren verbinden sich von selbst wieder, wenn du eine Aufzeichnung startest. Du kannst auch auf eine leere Sensorkachel im Aufzeichnungsbildschirm tippen oder auf den Sensor-Chip im Bildschirm zum Aufzeichnen.
+Weck zuerst den Sensor auf: leg den Gurt an oder dreh die Kurbeln. Tippe dann auf **{{label sensors.scan}}** und neben deinem Sensor auf **{{label sensors.pair}}**. Gekoppelte Sensoren verbinden sich von selbst wieder, wenn du eine Aufzeichnung startest. Eine Kachel für Herzfrequenz, Leistung oder Trittfrequenz erscheint standardmäßig erst, wenn ein Sensor gekoppelt ist, der sie liefert, und sie kommt beim nächsten Start nach dem Koppeln zurück. Du kannst auch auf den Sensor-Chip im Bildschirm zum Aufzeichnen.
 
 ## Was er lesen kann
 

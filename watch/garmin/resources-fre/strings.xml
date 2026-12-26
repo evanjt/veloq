@@ -1,6 +1,6 @@
 <resources>
     <strings>
-        <string id="AppName">Veloq lift</string>
+        <string id="AppName">Veloq</string>
         <string id="Rest">Repos</string>
         <string id="SetOf">Série $1$ sur $2$</string>
         <string id="LastTime">La dernière fois $1$</string>
@@ -18,6 +18,8 @@
         <string id="Version">Version</string>
         <string id="Waiting">Pas encore de séance</string>
         <string id="WaitingHint">Lancez-en une dans Veloq</string>
+        <string id="UpdateField">Mettre à jour l'écran Veloq</string>
+        <string id="UpdateFieldHint">Mettre à jour depuis le magasin Connect IQ</string>
         <string id="Starting">Séance en cours de lancement</string>
         <string id="NoAnswer">Veloq n'a pas répondu</string>
         <string id="NoAnswerHint">Ouvrez l'écran de musculation sur le téléphone</string>
@@ -26,6 +28,17 @@
         <string id="AvgHr">FC moy.</string>
         <string id="Now">En cours</string>
         <string id="Done">Fait</string>
+        <string id="SectionsReadyOne">$1$ section prête</string>
+        <string id="SectionsReadyMany">$1$ sections prêtes</string>
+        <string id="CameOn">Reçues $1$</string>
+        <string id="CameToday">Reçues aujourd’hui</string>
+        <string id="LastRun">Dernier $1$</string>
+        <string id="WaitingGps">En attente du GPS</string>
+        <string id="NoSectionsYet">Pas encore de sections</string>
+        <string id="FirstTime">Première fois</string>
+        <string id="GapSeconds">$1$ s</string>
+        <string id="SectionsOnly">Les sections sont pour la course</string>
+        <string id="SectionsOff">Les sections sont désactivées</string>
         <string id="NoLift">Aucune séance en cours</string>
         <string id="StartEmpty">Vide</string>
         <string id="ExercisesOne">$1$ exercice</string>
@@ -36,7 +49,7 @@
         <string id="TimesMany">$1$ fois</string>
         <string id="PhoneAway">Téléphone hors de portée</string>
         <string id="PhoneAwayHint">Rapprochez-le, Bluetooth activé</string>
-        <string id="OpenVeloq">Ouvrez Veloq sur le téléphone</string>
+        <string id="OpenVeloq">Ouvrez Veloq</string>
         <string id="PressStart">Appuyez sur START</string>
         <string id="Paused">En pause</string>
         <string id="LapEnds">LAP termine la série</string>

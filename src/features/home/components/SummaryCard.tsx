@@ -1,7 +1,6 @@
-import React, { useState, useCallback, useEffect } from 'react';
+import React, { useState, useCallback } from 'react';
 import { View, StyleSheet } from 'react-native';
 import { Text } from 'react-native-paper';
-import { runWhenIdle } from '@/shared/async/runWhenIdle';
 import { navigateTo } from '@/shared/app/navigation';
 import { useTheme } from '@/shared/app';
 import {
@@ -32,7 +31,7 @@ import {
 } from './SummaryCardSparkline';
 import { SummaryCardPeriodButton, PERIOD_CAPTION_LINE } from './SummaryCardPeriodButton';
 
-import { drawsRhr, hrvSparklineHeight, SummaryCardHRVSparkline } from './SummaryCardHRVSparkline';
+import { hrvSparklineHeight, SummaryCardHRVSparkline } from './SummaryCardHRVSparkline';
 import { Card } from '@/shared/ui/Card';
 import { StatTile, statValueRole } from '@/shared/ui/StatTile';
 import { useMeasuredWidth } from '@/shared/charts';
@@ -126,8 +125,8 @@ export interface SummaryCardProps {
   showSparkline: boolean;
   /** The settings preview: the sparklines take no scrub or tap. */
   settingsPreview?: boolean | undefined;
-  /** Whether a best effort is new, from the engine: the trophy draws gold and shining. */
-  hasNewBestEfforts?: boolean | undefined;
+  /** The period in days Best efforts opens on while a best is new, from the engine: the trophy draws gold and shining. */
+  newBestEffortsDays?: number | undefined;
 
   // Supporting metrics (max 4)
   supportingMetrics: SupportingMetric[];
@@ -175,7 +174,7 @@ export const SummaryCard = React.memo(function SummaryCard({
   rhrRead,
   showSparkline,
   settingsPreview = false,
-  hasNewBestEfforts = false,
+  newBestEffortsDays,
   supportingMetrics,
 }: SummaryCardProps) {
   const { t } = useTranslation();
@@ -183,20 +182,14 @@ export const SummaryCard = React.memo(function SummaryCard({
   const { width: sparklineWidth, onLayout: onSparklineLayout } = useMeasuredWidth();
   const { isDark } = useTheme();
   const [scrubValues, setScrubValues] = useState<ScrubValues | null>(null);
-  const [sparklinesReady, setSparklinesReady] = useState(false);
-  useEffect(() => {
-    return runWhenIdle(() => setSparklinesReady(true));
-  }, []);
 
   const handleScrub = useCallback((values: ScrubValues | null) => {
     setScrubValues(values);
   }, []);
 
-  // Which sparkline the card holds. Its row and the hero's layout are settled
-  // from the first frame, and only the plot waits for the first idle moment,
-  // so drawing it moves nothing. The series a sparkline needs are carried on
-  // the flag rather than checked again at the call site, so the plot cannot be
-  // reached without them.
+  // Which sparkline the card holds. It draws as soon as its series are present.
+  // The series a sparkline needs are carried on the flag rather than checked
+  // again at the call site, so the plot cannot be reached without them.
   const isHrvMode = heroMetric === 'hrv';
   const isFormMode = heroMetric === 'form';
   const fitnessSparkline =
@@ -427,7 +420,7 @@ export const SummaryCard = React.memo(function SummaryCard({
                 <BestEffortsHeaderButton
                   testID="summary-card-best-efforts-button"
                   period={BEST_EFFORTS_DEFAULT_PERIOD}
-                  isNew={hasNewBestEfforts}
+                  newDays={newBestEffortsDays}
                   compact
                 />
               </View>
@@ -441,27 +434,23 @@ export const SummaryCard = React.memo(function SummaryCard({
               style={styles.sparklineRow}
               onLayout={onSparklineLayout}
             >
-              {sparklinesReady ? (
-                <SummaryCardSparkline
-                  fitnessData={fitnessSparkline.fitness}
-                  fatigueData={fatigueData}
-                  fitnessLine={fitnessLine}
-                  fatigueLine={fatigueLine}
-                  fitnessScale={fitnessScale}
-                  fatigueScale={fatigueScale}
-                  showFatigueLane={showFatigueLine}
-                  riseDays={longPeriod ? undefined : fitnessRiseDays}
-                  joinZones={longPeriod}
-                  formData={fitnessSparkline.form}
-                  formZoneData={fitnessSparkline.zones}
-                  formTextData={fitnessSparkline.texts}
-                  width={sparklineWidth}
-                  onScrub={settingsPreview ? undefined : handleScrub}
-                  onTap={settingsPreview ? undefined : onHeroPress}
-                />
-              ) : (
-                <View style={{ height: fitnessSparklineHeight(showFatigueLine) }} />
-              )}
+              <SummaryCardSparkline
+                fitnessData={fitnessSparkline.fitness}
+                fatigueData={fatigueData}
+                fitnessLine={fitnessLine}
+                fatigueLine={fatigueLine}
+                fitnessScale={fitnessScale}
+                fatigueScale={fatigueScale}
+                showFatigueLane={showFatigueLine}
+                riseDays={longPeriod ? undefined : fitnessRiseDays}
+                joinZones={longPeriod}
+                formData={fitnessSparkline.form}
+                formZoneData={fitnessSparkline.zones}
+                formTextData={fitnessSparkline.texts}
+                width={sparklineWidth}
+                onScrub={settingsPreview ? undefined : handleScrub}
+                onTap={settingsPreview ? undefined : onHeroPress}
+              />
               {periodButton(FITNESS_BUTTON_AT)}
             </View>
           ) : null}
@@ -471,20 +460,16 @@ export const SummaryCard = React.memo(function SummaryCard({
               style={styles.sparklineRow}
               onLayout={onSparklineLayout}
             >
-              {sparklinesReady ? (
-                <SummaryCardHRVSparkline
-                  hrvData={hrvSparkline}
-                  rhrData={rhrData}
-                  hrvRead={hrvRead}
-                  rhrRead={rhrRead}
-                  period={period}
-                  width={sparklineWidth}
-                  onScrub={settingsPreview ? undefined : handleScrub}
-                  onTap={settingsPreview ? undefined : onHeroPress}
-                />
-              ) : (
-                <View style={{ height: hrvSparklineHeight(drawsRhr(hrvSparkline, rhrData)) }} />
-              )}
+              <SummaryCardHRVSparkline
+                hrvData={hrvSparkline}
+                rhrData={rhrData}
+                hrvRead={hrvRead}
+                rhrRead={rhrRead}
+                period={period}
+                width={sparklineWidth}
+                onScrub={settingsPreview ? undefined : handleScrub}
+                onTap={settingsPreview ? undefined : onHeroPress}
+              />
               {periodButton(HRV_BUTTON_AT)}
             </View>
           ) : null}

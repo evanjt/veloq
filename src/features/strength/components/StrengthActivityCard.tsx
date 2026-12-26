@@ -229,7 +229,7 @@ function StrengthActivityCardInner({ activity, strengthData }: StrengthActivityC
                 `${t('strength.setsLabel')}: ${strengthData.setCount}`,
                 strengthData.totalWeight > 0 &&
                   `${t('strength.totalLabel')}: ${formatWeightRounded(strengthData.totalWeight, isMetric)}`,
-                ...activitySecondaryStatLabels(activity, t),
+                ...activitySecondaryStatLabels(activity, isMetric, t),
                 ...activityEnergyAndWeatherLabels(activity, isMetric, t)
               )}
               {...cardActions}

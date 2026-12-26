@@ -3,7 +3,7 @@ title: Quand quelque chose ne va pas
 description: Ce que signifient les messages de sauvegarde et de restauration, et que faire pour chacun.
 sidebar:
   order: 8
-translatedFrom: 162f04c2b51ce0c73daea7ec3fa9dbe238b85830
+translatedFrom: 7b6635bd70463dba5a1b765c50c1e8dc372394dc
 claims:
   - says: A failed backup says why on the Backup & restore screen, with the time of the last failed attempt.
     proof: src/features/settings/lib/backup/backupFailure.ts
@@ -36,7 +36,7 @@ Ouvre **{{label backup.title}}**. Un échec s'affiche sur la destination concern
 
 **Le serveur n'a pas répondu** et **Veloq n'a pas pu joindre le serveur** ne sont pas de ta faute, et n'exigent rien de toi. Veloq réessaie plus tard. Il en va de même pour une sauvegarde qu'il a écrite mais n'a pas pu relire pour la vérifier.
 
-Une courte panne n'est pas affichée. Si une destination n'a pas répondu depuis trois jours ou plus, l'écran Sauvegarde et restauration la nomme sur une ligne à part avec le jour de sa dernière réponse, et l'échec s'affiche sur cette destination. La ligne du haut ne nomme que les endroits qui détiennent la copie la plus récente. Dès que la destination répond à nouveau, sa ligne et l'échec disparaissent.
+Une courte panne n'est pas affichée. Si une destination n'a pas répondu depuis trois jours ou plus, l'écran Sauvegarde et restauration la nomme sur une ligne à part avec le jour de sa dernière réponse, et l'échec s'affiche sur cette destination. La ligne du haut ne nomme que les endroits qui détiennent la copie la plus récente. Dès que la destination répond à nouveau, sa ligne et l'échec disparaissent. La ligne de la sauvegarde sur l'écran des tâches en arrière-plan donne la même réponse : elle attend tant qu'une copie est due et n'a besoin de toi que pour un échec que cet écran nomme.
 
 ## Une restauration n'a pas abouti
 

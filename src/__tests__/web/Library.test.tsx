@@ -45,7 +45,7 @@ const KEY = 'tkn-0123456789-abcdef';
 
 const session = { importArchive: async () => undefined } as never;
 
-const snapshot = { upload: null, libraryExport: null, writeNotice: null } as never;
+const snapshot = { upload: null, libraryExport: null, writeNotice: null };
 
 async function settle() {
   for (let at = 0; at < 8; at += 1) {
@@ -94,7 +94,7 @@ async function open(phone: ReturnType<typeof fakePhone>) {
       phone.wrap(
         <LibraryPage
           session={session}
-          snapshot={snapshot}
+          snapshot={snapshot as never}
           route={{ id: 'sources', query: [['selected', 'garmin']] } as never}
         />
       )
@@ -502,6 +502,7 @@ describe('connectPageLibrary', () => {
         controls: [],
         notStoppable: false,
         failedActivities: 0,
+        failedDestinations: [],
         ...over,
       });
       const jobs = {
@@ -738,7 +739,9 @@ describe('connectPageLibrary', () => {
         answer(method, {
           ...NEVER_BACKUP,
           lastBackupAt: 1_765_000_000_000,
-          destinations: [{ id: 'folder', lastAt: 1_765_000_000_000, ridesBackedUp: 0 }],
+          destinations: [
+            { id: 'folder', lastAt: 1_765_000_000_000, ridesBackedUp: 0, behind: false },
+          ],
           monthsPending: 3,
         })
       );
@@ -751,7 +754,9 @@ describe('connectPageLibrary', () => {
         answer(method, {
           ...NEVER_BACKUP,
           lastBackupAt: 1_765_000_000_000,
-          destinations: [{ id: 'device', lastAt: 1_765_000_000_000, ridesBackedUp: 0 }],
+          destinations: [
+            { id: 'device', lastAt: 1_765_000_000_000, ridesBackedUp: 0, behind: false },
+          ],
           notRestored: 14,
           namesNotRestored: 3,
         })
@@ -777,7 +782,9 @@ describe('connectPageLibrary', () => {
         answer(method, {
           ...NEVER_BACKUP,
           lastBackupAt: 1_765_000_000_000,
-          destinations: [{ id: 'device', lastAt: 1_765_000_000_000, ridesBackedUp: 0 }],
+          destinations: [
+            { id: 'device', lastAt: 1_765_000_000_000, ridesBackedUp: 0, behind: false },
+          ],
           notRestored: 5,
         })
       );
@@ -794,7 +801,9 @@ describe('connectPageLibrary', () => {
         answer(method, {
           ...NEVER_BACKUP,
           lastBackupAt: 1_765_000_000_000,
-          destinations: [{ id: 'device', lastAt: 1_765_000_000_000, ridesBackedUp: 0 }],
+          destinations: [
+            { id: 'device', lastAt: 1_765_000_000_000, ridesBackedUp: 0, behind: false },
+          ],
         })
       );
       expect(has(root, 'settings-backup-left-out-banner')).toBe(false);

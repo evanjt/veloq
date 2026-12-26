@@ -6,61 +6,137 @@ module FollowEarth {
     const METRES_PER_DEGREE = 111319.490793d;
 }
 
-// One section line as the follower holds it: its points in metres east and north of its first
-// point, the ground along it to each point, and its two gate headings.
+// One section line as the follower holds it, both directions of it: its points in metres east and
+// north of its first point, its gate headings and each direction's best pass.
+//
+// All of it is whole bytes in one array, which is what lets a 128 KB watch hold every section the
+// engine sends: a float array costs 8 bytes an element and this costs 2 for a point and 1 for a
+// second, and an idle section holds no object beyond this one. The array holds, in order:
+//   the points' east then north, n signed 16-bit values each in steps of `unit` metres, 0.1 or
+//     coarser for a section wider than 3.2 km, low byte first
+//   the four headings, signed 16-bit in ten-thousandths
+//   one byte, 1 for a forward direction held and 2 for a reverse one, the sum when both
+//   each direction held, forward first: a byte for its step in tenths of a second, its best and
+//     last time as 24-bit tenths of a second, then n bytes, each the seconds from the point
+//     before to this one in whole steps, which a reader adds up in the order the pass meets them
 class FollowLine {
     var id as String;
     var name as String;
-    var lat0 as Double;
-    var lon0 as Double;
-    // Metres east in a degree of longitude at the first point.
-    var eastPerDegree as Double;
-    var xs as Array<Float> = [] as Array<Float>;
-    var ys as Array<Float> = [] as Array<Float>;
-    var along as Array<Float> = [] as Array<Float>;
+    // The first point in millionths of a degree.
+    var lat0 as Number;
+    var lon0 as Number;
+    // Metres east in a millionth of a degree of longitude at the first point.
+    var eastPerMicro as Float;
+    var n as Number = 0;
+    var unit as Float = 0.1;
+    var data as ByteArray = []b;
     var length as Float = 0.0;
-    // The start gate's heading then the end gate's, each east then north, in the line's direction.
-    var heads as Array<Float> = [] as Array<Float>;
+    // The pass in each direction while it is being followed, or null.
+    var forward as Following or Null = null;
+    var back as Following or Null = null;
 
     function initialize(id as String, name as String, lat as Double, lon as Double, points as Array,
-            headings as Array) {
+            headings as Array, runs as Array) {
         self.id = id;
         self.name = name;
-        lat0 = lat;
-        lon0 = lon;
-        eastPerDegree = (FollowEarth.METRES_PER_DEGREE * Math.cos(Math.toRadians(lat))).toDouble();
-        for (var i = 0; i + 1 < points.size(); i += 2) {
-            var x = Follow.real(points[i]);
-            var y = Follow.real(points[i + 1]);
-            if (xs.size() > 0) {
-                var last = xs.size() - 1;
-                length += Follow.hypot(x - xs[last], y - ys[last]);
-            }
-            xs.add(x);
-            ys.add(y);
-            along.add(length);
+        lat0 = Math.round(lat * 1000000.0d).toNumber();
+        lon0 = Math.round(lon * 1000000.0d).toNumber();
+        eastPerMicro = (FollowEarth.METRES_PER_DEGREE * Math.cos(Math.toRadians(lat)) / 1000000.0d).toFloat();
+        n = points.size() / 2;
+        // The directions that fit the line, forward first.
+        var held = [null, null];
+        for (var i = 0; i < runs.size(); i++) {
+            var run = runs[i];
+            if (!(run instanceof Array) || (run as Array).size() != 3 + n) { continue; }
+            var which = Follow.real((run as Array)[0]) != 0 ? 1 : 0;
+            if (held[which] == null) { held[which] = run; }
         }
-        for (var i = 0; i < 4; i++) { heads.add(i < headings.size() ? Follow.real(headings[i]) : 0.0); }
+        var mask = (held[0] != null ? 1 : 0) + (held[1] != null ? 2 : 0);
+        if (n < 2 || mask == 0) { return; }
+        var reach = 0.0;
+        for (var i = 0; i < 2 * n; i++) {
+            var v = Follow.real(points[i]).abs();
+            if (v > reach) { reach = v; }
+        }
+        unit = Follow.stepFor(reach, 32000.0);
+        var base = 4 * n + 9;
+        data = new [base + ((mask & 1) != 0 ? n + 7 : 0) + ((mask & 2) != 0 ? n + 7 : 0)]b;
+        for (var i = 0; i < n; i++) {
+            Follow.put16(data, 2 * i, Math.round(Follow.real(points[2 * i]) / unit).toNumber());
+            Follow.put16(data, 2 * (n + i), Math.round(Follow.real(points[2 * i + 1]) / unit).toNumber());
+        }
+        for (var i = 0; i < 4; i++) {
+            var h = i < headings.size() ? Follow.real(headings[i]) : 0.0;
+            Follow.put16(data, 4 * n + 2 * i, Math.round(h * 10000.0).toNumber());
+        }
+        data[4 * n + 8] = mask;
+        for (var which = 0; which < 2; which++) {
+            if (held[which] != null) {
+                Follow.packRun(data, base, held[which] as Array, n);
+                base += n + 7;
+            }
+        }
+        var ax = x(0);
+        var ay = y(0);
+        for (var i = 1; i < n; i++) {
+            var bx = x(i);
+            var by = y(i);
+            length += Follow.hypot(bx - ax, by - ay);
+            ax = bx;
+            ay = by;
+        }
     }
+
+    // Metres east of the first point to the i-th point.
+    function x(i as Number) as Float {
+        var v = data[2 * i] | (data[2 * i + 1] << 8);
+        return (v >= 32768 ? v - 65536 : v) * unit;
+    }
+
+    function y(i as Number) as Float {
+        var j = 2 * (n + i);
+        var v = data[j] | (data[j + 1] << 8);
+        return (v >= 32768 ? v - 65536 : v) * unit;
+    }
+
+    // The i-th of the four headings.
+    function heading(i as Number) as Float {
+        var j = 4 * n + 2 * i;
+        var v = data[j] | (data[j + 1] << 8);
+        return (v >= 32768 ? v - 65536 : v) / 10000.0;
+    }
+
+    // Where a direction's bytes start in `data`, or -1 when the line holds no such direction.
+    function record(reverse as Boolean) as Number {
+        var mask = data[4 * n + 8];
+        if ((mask & (reverse ? 2 : 1)) == 0) { return -1; }
+        return 4 * n + 9 + (reverse && (mask & 1) != 0 ? n + 7 : 0);
+    }
+
+    // A direction's best or last time at `from`, 1 or 4 bytes into its record, in seconds.
+    function time(reverse as Boolean, from as Number) as Float {
+        var j = record(reverse) + from;
+        return (data[j] | (data[j + 1] << 8) | (data[j + 2] << 16)) / 10.0;
+    }
+
+    function following(reverse as Boolean) as Following or Null { return reverse ? back : forward; }
 
     // Metres east and north of the first point, for a position in degrees.
     function local(lat as Double, lon as Double) as Array<Float> {
-        return [((lon - lon0) * eastPerDegree).toFloat(),
-            ((lat - lat0) * FollowEarth.METRES_PER_DEGREE).toFloat()];
+        return [((lon * 1000000.0d - lon0) * eastPerMicro).toFloat(),
+            ((lat * 1000000.0d - lat0) * FollowEarth.METRES_PER_DEGREE / 1000000.0d).toFloat()];
     }
 }
 
-// One direction of one section, followed on its own: idle until a start, then on the line, or off
-// it and waiting to re-join.
+// One direction of one section while it is being followed: on the line, or off it and waiting to
+// re-join. It exists from a start until the section is let go, and keeps no copy of the line.
 class Following {
     var line as FollowLine;
     var reverse as Boolean;
-    // The best pass's seconds at each point, in the order the pass meets them.
-    var seconds as Array<Float>;
-    var best as Float;
-    var last as Float;
+    var best as Float = 0.0;
+    var last as Float = 0.0;
 
-    var state as Number = Follow.IDLE;
+    var state as Number = Follow.ON;
     // The section clock's start: the gate crossing, in the follower's seconds.
     var startAt as Float = 0.0;
     // Metres along the line in the pass's direction, only ever growing while followed.
@@ -73,42 +149,46 @@ class Following {
     var offAt as Float = 0.0;
     // The progress when it went off the line, which a re-join has to reach.
     var leftAt as Float = 0.0;
+    // The ground re-joins have skipped, which may not pass a tenth of the line.
+    var skipped as Float = 0.0;
     var shown as Boolean = false;
 
-    function initialize(line as FollowLine, reverse as Boolean, seconds as Array<Float>, best as Float,
-            last as Float) {
+    function initialize(line as FollowLine, reverse as Boolean) {
         self.line = line;
         self.reverse = reverse;
-        self.seconds = seconds;
-        self.best = best;
-        self.last = last;
+        best = line.time(reverse, 1);
+        last = line.time(reverse, 4);
     }
 
-    function count() as Number { return line.xs.size(); }
+    function count() as Number { return line.n; }
 
-    // The line index of the pass's k-th point.
-    function at(k as Number) as Number { return reverse ? line.xs.size() - 1 - k : k; }
+    // The reads below decode in place and call nothing: the watch's stack is small and these run
+    // inside the loops of the longest frames. `k` counts the points in the pass's order.
+    function x(k as Number) as Float {
+        var d = line.data;
+        var i = 2 * (reverse ? line.n - 1 - k : k);
+        var v = d[i] | (d[i + 1] << 8);
+        return (v >= 32768 ? v - 65536 : v) * line.unit;
+    }
 
-    function x(k as Number) as Float { return line.xs[at(k)]; }
-
-    function y(k as Number) as Float { return line.ys[at(k)]; }
-
-    // Metres along the line to the pass's k-th point, in the pass's direction.
-    function along(k as Number) as Float {
-        return reverse ? line.length - line.along[at(k)] : line.along[k];
+    function y(k as Number) as Float {
+        var d = line.data;
+        var i = 2 * ((reverse ? line.n - 1 - k : k) + line.n);
+        var v = d[i] | (d[i + 1] << 8);
+        return (v >= 32768 ? v - 65536 : v) * line.unit;
     }
 
     // The gate the pass enters by, as [east, north, heading east, heading north]. A reverse pass
     // enters by the end gate, turned round.
     function startGate() as Array<Float> {
-        var h = line.heads;
-        return reverse ? [x(0), y(0), -h[2], -h[3]] : [x(0), y(0), h[0], h[1]];
+        var l = line;
+        return reverse ? [x(0), y(0), -l.heading(2), -l.heading(3)] : [x(0), y(0), l.heading(0), l.heading(1)];
     }
 
     function endGate() as Array<Float> {
-        var h = line.heads;
+        var l = line;
         var n = count() - 1;
-        return reverse ? [x(n), y(n), -h[0], -h[1]] : [x(n), y(n), h[2], h[3]];
+        return reverse ? [x(n), y(n), -l.heading(0), -l.heading(1)] : [x(n), y(n), l.heading(2), l.heading(3)];
     }
 
     function left() as Float { return line.length - progress; }
@@ -116,49 +196,78 @@ class Following {
     // The best pass's clock at metres along, read between the points either side.
     function bestAt(metres as Float) as Float {
         var n = count();
+        var d = line.data;
+        var rec = line.record(reverse);
+        var step = d[rec] / 10.0;
+        var ax = x(0);
+        var ay = y(0);
+        var a0 = 0.0;
+        var steps = d[rec + 7];
         for (var k = 0; k + 1 < n; k++) {
-            var a1 = along(k + 1);
+            var bx = x(k + 1);
+            var by = y(k + 1);
+            var a1 = a0 + Follow.hypot(bx - ax, by - ay);
+            var more = steps + d[rec + 8 + k];
             if (metres <= a1 || k + 2 == n) {
-                var a0 = along(k);
-                var span = a1 - a0;
-                var u = span > 0 ? (metres - a0) / span : 0.0;
+                var u = a1 > a0 ? (metres - a0) / (a1 - a0) : 0.0;
                 if (u < 0) { u = 0.0; }
                 if (u > 1) { u = 1.0; }
-                return seconds[k] + u * (seconds[k + 1] - seconds[k]);
+                return (steps + u * (more - steps)) * step;
             }
+            a0 = a1;
+            ax = bx;
+            ay = by;
+            steps = more;
         }
-        return seconds.size() > 0 ? seconds[seconds.size() - 1] : 0.0;
+        return steps * step;
     }
 
     // The nearest place on the line between `lowM` and `highM` metres along, as
-    // [metres along, metres away, the segment it lies on].
+    // [metres along, metres away, the segment it lies on]. The points are read in place, in the
+    // pass's order, and the locals are few and reused: this is the deepest frame on a watch whose
+    // stack is small.
     function nearest(px as Float, py as Float, lowM as Float, highM as Float) as Array {
         var bestDistance = -1.0;
         var bestAlong = lowM;
         var bestSegment = 0;
-        var n = count();
-        for (var k = 0; k + 1 < n; k++) {
-            var a0 = along(k);
-            var a1 = along(k + 1);
-            if (a1 < lowM) { continue; }
-            if (a0 > highM) { break; }
-            var ax = x(k);
-            var ay = y(k);
-            var vx = x(k + 1) - ax;
-            var vy = y(k + 1) - ay;
-            var span = a1 - a0;
-            var length2 = vx * vx + vy * vy;
-            var u = length2 > 0 ? ((px - ax) * vx + (py - ay) * vy) / length2 : 0.0;
-            var low = span > 0 && a0 < lowM ? (lowM - a0) / span : 0.0;
-            var high = span > 0 && a1 > highM ? (highM - a0) / span : 1.0;
-            if (u < low) { u = low; }
-            if (u > high) { u = high; }
-            var d = Follow.hypot(px - (ax + u * vx), py - (ay + u * vy));
-            if (bestDistance < 0 || d < bestDistance) {
-                bestDistance = d;
-                bestAlong = a0 + u * span;
-                bestSegment = k;
+        var d = line.data;
+        // The byte of the pass's first point, east, and the north of it is 2 * line.n bytes on.
+        var at = reverse ? 2 * (line.n - 1) : 0;
+        var v = d[at] | (d[at + 1] << 8);
+        var ax = (v >= 32768 ? v - 65536 : v) * line.unit;
+        v = d[at + 2 * line.n] | (d[at + 2 * line.n + 1] << 8);
+        var ay = (v >= 32768 ? v - 65536 : v) * line.unit;
+        var a0 = 0.0;
+        for (var k = 0; k + 1 < line.n; k++) {
+            at += reverse ? -2 : 2;
+            v = d[at] | (d[at + 1] << 8);
+            var bx = (v >= 32768 ? v - 65536 : v) * line.unit;
+            v = d[at + 2 * line.n] | (d[at + 2 * line.n + 1] << 8);
+            var by = (v >= 32768 ? v - 65536 : v) * line.unit;
+            var vx = bx - ax;
+            var vy = by - ay;
+            var span = Math.sqrt(vx * vx + vy * vy).toFloat();
+            var a1 = a0 + span;
+            if (a1 >= lowM) {
+                if (a0 > highM) { break; }
+                var u = span > 0 ? ((px - ax) * vx + (py - ay) * vy) / (vx * vx + vy * vy) : 0.0;
+                var low = span > 0 && a0 < lowM ? (lowM - a0) / span : 0.0;
+                var high = span > 0 && a1 > highM ? (highM - a0) / span : 1.0;
+                if (u < low) { u = low; }
+                if (u > high) { u = high; }
+                // The segment's own vector is spent, so the miss distance reuses it.
+                vx = px - (ax + u * vx);
+                vy = py - (ay + u * vy);
+                v = Math.sqrt(vx * vx + vy * vy).toFloat();
+                if (bestDistance < 0 || v < bestDistance) {
+                    bestDistance = v;
+                    bestAlong = a0 + u * span;
+                    bestSegment = k;
+                }
             }
+            a0 = a1;
+            ax = bx;
+            ay = by;
         }
         return [bestAlong, bestDistance < 0 ? 1000000000.0 : bestDistance, bestSegment];
     }
@@ -215,12 +324,20 @@ class Follow {
     // Below this a speed is a stop, and a time taken back to a gate uses this instead.
     const SLOWEST_MPS = 0.5;
 
-    var followings as Array<Following> = [] as Array<Following>;
+    // The sections held, which cost only their bytes until one is being run.
+    var lines as Array<FollowLine> = [] as Array<FollowLine>;
+    // Stands in for each direction that is not being followed, so a start is looked for without
+    // making an object of every section on every fix.
+    var mProbe as Following or Null = null;
     // The section on screen, or null.
     var mOn as Following or Null = null;
     // The finish on screen until mDoneUntil, or null.
     var mDone as Dictionary or Null = null;
     var mDoneUntil as Float = 0.0;
+    // The last finish that was shown, by name and seconds, and how many there have been.
+    var lastName as String or Null = null;
+    var lastTime as Float = 0.0;
+    var finished as Number = 0;
     var mPrevAt as Float or Null = null;
     var mPrevLat as Double = 0.0d;
     var mPrevLon as Double = 0.0d;
@@ -248,17 +365,10 @@ class Follow {
         }
         var o = origin as Array;
         var line = new FollowLine(id as String, name instanceof String ? name as String : id as String,
-            degrees(o[0]), degrees(o[1]), points as Array, headings as Array);
+            degrees(o[0]), degrees(o[1]), points as Array, headings as Array, directions as Array);
         if (line.length <= 0) { return; }
-        var runs = directions as Array;
-        for (var i = 0; i < runs.size(); i++) {
-            var run = runs[i];
-            if (!(run instanceof Array) || (run as Array).size() != 3 + line.xs.size()) { continue; }
-            var r = run as Array;
-            var seconds = [] as Array<Float>;
-            for (var k = 3; k < r.size(); k++) { seconds.add(real(r[k])); }
-            followings.add(new Following(line, real(r[0]) != 0, seconds, real(r[1]), real(r[2])));
-        }
+        lines.add(line);
+        if (mProbe == null) { mProbe = new Following(line, line.record(false) >= 0 ? false : true); }
     }
 
     // One fix: elapsed seconds and the position in degrees.
@@ -271,14 +381,19 @@ class Follow {
             moved = hypot(((lon - mPrevLon) * eastPerDegree).toFloat(),
                 ((lat - mPrevLat) * FollowEarth.METRES_PER_DEGREE).toFloat());
         }
-        for (var i = 0; i < followings.size(); i++) {
-            var f = followings[i];
-            if (f.state == IDLE) {
-                tryStart(f, t, lat, lon, moved, dt);
-            } else if (f.state == OFF) {
-                rejoin(f, t, lat, lon, moved, dt);
-            } else {
-                advance(f, t, lat, lon, moved, dt);
+        for (var i = 0; i < lines.size(); i++) {
+            var line = lines[i];
+            for (var r = 0; r < 2; r++) {
+                var reverse = r == 1;
+                var f = line.following(reverse);
+                if (f == null) {
+                    if (line.record(reverse) >= 0) { tryStart(line, reverse, t, lat, lon, moved, dt); }
+                } else if (f.state == OFF) {
+                    // Called from here and not from the re-join, to spare the watch's stack a frame.
+                    if (rejoin(f, t, lat, lon, dt)) { advance(f, t, lat, lon, 0.0, dt); }
+                } else {
+                    advance(f, t, lat, lon, moved, dt);
+                }
             }
         }
         mPrevAt = t;
@@ -289,23 +404,36 @@ class Follow {
 
     // The activity ended: a section within reach of its end finishes there, and the rest go.
     function end(t as Float) as Void {
-        for (var i = 0; i < followings.size(); i++) {
-            var f = followings[i];
-            if (f.state == IDLE) { continue; }
-            if (nearEnd(f)) {
-                finish(f, projectedEnd(f), t);
-            } else {
-                drop(f, t);
+        for (var i = 0; i < lines.size(); i++) {
+            for (var r = 0; r < 2; r++) {
+                var f = lines[i].following(r == 1);
+                if (f == null) { continue; }
+                if (nearEnd(f)) {
+                    finish(f, projectedEnd(f), t);
+                } else {
+                    drop(f, t);
+                }
             }
         }
         mPrevAt = null;
         choose();
     }
 
+    // A section is being followed, or a finish is on screen, so the sections are not swapped under
+    // the athlete.
+    function busy() as Boolean {
+        if (mOn != null || mDone != null) { return true; }
+        for (var i = 0; i < lines.size(); i++) {
+            if (lines[i].forward != null || lines[i].back != null) { return true; }
+        }
+        return false;
+    }
+
     // What the screen shows at `t`, or null for nothing. A finish is
-    // { "k" => "finish", "id", "name", "time", "best", "last" }, the two gaps in seconds, positive
-    // when slower. A section being run is { "k" => "on" or "off", "id", "name", "time", "gap" },
-    // the gap to the best at the same place and null while off the line.
+    // { "k" => "finish", "id", "name", "time", "best", "last", "frac" }, the two gaps in seconds,
+    // positive when slower and null with no time to compare. A section being run is
+    // { "k" => "on" or "off", "id", "name", "time", "gap", "frac" }, the gap to the best at the
+    // same place, null while off the line or with no best, and the share of the line covered.
     function screen(t as Float) as Dictionary or Null {
         if (mDone != null) {
             if (t < mDoneUntil) { return mDone; }
@@ -320,15 +448,19 @@ class Follow {
             "id" => f.line.id,
             "name" => f.line.name,
             "time" => time,
-            "gap" => (on ? time - f.bestAt(f.progress) : null)
+            "gap" => (on && f.best > 0 ? time - f.bestAt(f.progress) : null),
+            "frac" => f.progress / f.line.length
         };
     }
 
-    function tryStart(f as Following, t as Float, lat as Double, lon as Double, moved as Float,
-            dt as Float) as Void {
+    function tryStart(line as FollowLine, reverse as Boolean, t as Float, lat as Double, lon as Double,
+            moved as Float, dt as Float) as Void {
         if (mPrevAt == null || moved < MOVING_M || dt <= 0) { return; }
+        var f = mProbe as Following;
+        f.line = line;
+        f.reverse = reverse;
         var gate = f.startGate();
-        var here = f.line.local(lat, lon);
+        var here = line.local(lat, lon);
         var dx = here[0] - gate[0];
         var dy = here[1] - gate[1];
         // Cheap first: a start lies within the window and the corridor of the gate.
@@ -338,7 +470,7 @@ class Follow {
         if (side <= 0) { return; }
         var near = f.nearest(here[0], here[1], 0.0, START_WINDOW_M);
         if ((near[1] as Float) > CORRIDOR_M) { return; }
-        var before = f.line.local(mPrevLat, mPrevLon);
+        var before = line.local(mPrevLat, mPrevLon);
         var mx = here[0] - before[0];
         var my = here[1] - before[1];
         var k = near[2] as Number;
@@ -353,15 +485,13 @@ class Follow {
         } else {
             startAt = t - (near[0] as Float) / slowest(moved / dt);
         }
-        f.state = ON;
-        f.startAt = startAt;
-        f.progress = near[0] as Float;
-        f.progressAt = t;
-        f.offFixes = 0;
-        f.stalled = 0.0;
-        f.shown = false;
-        note("start", f, startAt);
-        seen(f);
+        var started = new Following(line, reverse);
+        if (reverse) { line.back = started; } else { line.forward = started; }
+        started.startAt = startAt;
+        started.progress = near[0] as Float;
+        started.progressAt = t;
+        note("start", started, startAt);
+        seen(started);
     }
 
     function advance(f as Following, t as Float, lat as Double, lon as Double, moved as Float,
@@ -416,17 +546,21 @@ class Follow {
         }
     }
 
-    // Off the line: taken back within the corridor at or beyond where it left, let go after
-    // REJOIN_S.
-    function rejoin(f as Following, t as Float, lat as Double, lon as Double, moved as Float,
-            dt as Float) as Void {
+    // Off the line: taken back within the corridor at or beyond where it left, unless that skips
+    // more than a tenth of the line, and let go after REJOIN_S.
+    function rejoin(f as Following, t as Float, lat as Double, lon as Double, dt as Float) as Boolean {
         if (t - f.offAt > REJOIN_S) {
             drop(f, t);
-            return;
+            return false;
         }
         var here = f.line.local(lat, lon);
         var near = f.nearest(here[0], here[1], f.leftAt, f.line.length);
-        if ((near[1] as Float) > CORRIDOR_M) { return; }
+        if ((near[1] as Float) > CORRIDOR_M) { return false; }
+        var skip = (near[0] as Float) - f.progress;
+        if (skip > 0) {
+            if (f.skipped + skip > (1.0 - FINISH_SHARE) * f.line.length) { return false; }
+            f.skipped += skip;
+        }
         f.state = ON;
         f.offFixes = 0;
         f.stalled = 0.0;
@@ -435,7 +569,7 @@ class Follow {
         }
         f.progressAt = t;
         note("back", f, t);
-        advance(f, t, lat, lon, 0.0, dt);
+        return true;
     }
 
     // Covered enough and within reach of the end gate.
@@ -459,19 +593,28 @@ class Follow {
                 "id" => f.line.id,
                 "name" => f.line.name,
                 "time" => time,
-                "best" => time - f.best,
-                "last" => time - f.last
+                "best" => f.best > 0 ? time - f.best : null,
+                "last" => f.last > 0 ? time - f.last : null,
+                "frac" => 1.0
             };
             mDoneUntil = t + FINISH_HOLD_S;
+            lastName = f.line.name;
+            lastTime = time;
+            finished += 1;
         }
-        f.state = IDLE;
-        f.shown = false;
+        release(f);
     }
 
     function drop(f as Following, t as Float) as Void {
         note("drop", f, t);
+        release(f);
+    }
+
+    // The pass is over: the section goes back to costing only its bytes.
+    function release(f as Following) as Void {
         f.state = IDLE;
         f.shown = false;
+        if (f.reverse) { f.line.back = null; } else { f.line.forward = null; }
     }
 
     function seen(f as Following) as Void {
@@ -485,10 +628,12 @@ class Follow {
         var held = mOn;
         if (held != null && (held.state == IDLE || !held.shown)) { held = null; }
         var nearest = null;
-        for (var i = 0; i < followings.size(); i++) {
-            var f = followings[i];
-            if (f.state == IDLE || !f.shown) { continue; }
-            if (nearest == null || f.left() < (nearest as Following).left()) { nearest = f; }
+        for (var i = 0; i < lines.size(); i++) {
+            for (var r = 0; r < 2; r++) {
+                var f = lines[i].following(r == 1);
+                if (f == null || !f.shown) { continue; }
+                if (nearest == null || f.left() < (nearest as Following).left()) { nearest = f; }
+            }
         }
         if (held == null ||
                 (nearest != null && (nearest as Following).left() <= (held as Following).left() - SWITCH_M)) {
@@ -503,6 +648,56 @@ class Follow {
     }
 
     function slowest(speed as Float) as Float { return speed < SLOWEST_MPS ? SLOWEST_MPS : speed; }
+
+    // The step a 16-bit value is stored in so `most` fits under `steps`: a tenth, or coarser.
+    static function stepFor(most as Float, steps as Float) as Float {
+        var step = most / steps;
+        return step < 0.1 ? 0.1 : step;
+    }
+
+    // Stores a 16-bit value low byte first at the byte `at`, held to what 16 bits carry.
+    static function put16(bytes as ByteArray, at as Number, value as Number) as Void {
+        var v = value;
+        if (v < -32768) { v = -32768; }
+        if (v > 65535) { v = 65535; }
+        if (v < 0) { v += 65536; }
+        bytes[at] = v & 0xFF;
+        bytes[at + 1] = (v >> 8) & 0xFF;
+    }
+
+    // Stores a direction at `base`: its step, its best and last in tenths of a second, then the
+    // seconds at each of `n` points as whole steps from the point before. A step is rounded
+    // against the seconds already stored, so a point is never more than half a step out.
+    static function packRun(bytes as ByteArray, base as Number, run as Array, n as Number) as Void {
+        var widest = 0;
+        var before = 0;
+        for (var k = 0; k < n; k++) {
+            var tenths = Math.round(real(run[3 + k]) * 10.0).toNumber();
+            if (tenths - before > widest) { widest = tenths - before; }
+            before = tenths;
+        }
+        var step = (widest + 249) / 250;
+        if (step < 1) { step = 1; }
+        if (step > 255) { step = 255; }
+        bytes[base] = step;
+        for (var j = 0; j < 2; j++) {
+            var v = Math.round(real(run[1 + j]) * 10.0).toNumber();
+            if (v < 0) { v = 0; }
+            if (v > 16777215) { v = 16777215; }
+            bytes[base + 1 + 3 * j] = v & 0xFF;
+            bytes[base + 2 + 3 * j] = (v >> 8) & 0xFF;
+            bytes[base + 3 + 3 * j] = (v >> 16) & 0xFF;
+        }
+        var held = 0;
+        for (var k = 0; k < n; k++) {
+            var tenths = Math.round(real(run[3 + k]) * 10.0).toNumber();
+            var whole = Math.round((tenths - held).toFloat() / step).toNumber();
+            if (whole < 0) { whole = 0; }
+            if (whole > 255) { whole = 255; }
+            bytes[base + 7 + k] = whole;
+            held += whole * step;
+        }
+    }
 
     static function hypot(x as Float, y as Float) as Float { return Math.sqrt(x * x + y * y).toFloat(); }
 

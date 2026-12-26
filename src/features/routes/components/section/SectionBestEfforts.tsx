@@ -87,8 +87,10 @@ export function SectionBestEfforts({
                 <GoldTrophy
                   testID="section-best-effort-record"
                   size={iconSize.sm}
-                  shine={false}
-                  label={t('a11y.personalRecord')}
+                  shine={effort.isRecentRecord}
+                  label={t(
+                    effort.isRecentRecord ? 'a11y.newPersonalRecord' : 'a11y.personalRecord'
+                  )}
                 />
               ) : null}
             </Row>

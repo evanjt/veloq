@@ -10,14 +10,6 @@ struct WellnessReading {
   var date: String? = nil
 }
 
-/// Days already read and cut by one zone: every day from `from` to `to`
-/// (YYYY-MM-DD), both included.
-struct WellnessZoneRun {
-  let from: String
-  let to: String
-  let utcOffsetSecs: Int
-}
-
 /// One interval of the asleep stages.
 struct SleepInterval {
   let startUnix: Double

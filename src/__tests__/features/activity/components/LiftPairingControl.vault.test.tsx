@@ -1,9 +1,9 @@
 /**
  * Scenario: a lift this phone recorded can be paired with a recording from elsewhere on its day.
  *
- * Expected behaviour: pressing a candidate only selects it, Pair pairs once, a pair is always
- * described with its source, a pair that cannot be parted still says why, and a refusal is shown
- * as translated text rather than the engine's sentence.
+ * Expected behaviour: pressing a candidate only selects it, Pair pairs once, a pair is left to
+ * the Where it is sheet, and a refusal is shown as translated text rather than the engine's
+ * sentence.
  */
 import React from 'react';
 import { fireEvent, render, screen, waitFor } from '@testing-library/react-native';
@@ -63,13 +63,9 @@ describe('LiftPairingControl', () => {
     await waitFor(() => expect(onChanged).toHaveBeenCalledWith('i1'));
   });
 
-  it('names the source of a pair and why it cannot be parted', () => {
-    open({ paired: true, canPart: false, partners: [], source: 'sources.kind.garmin' });
-    expect(screen.getByTestId('lift-pair-note').props.children).toBe(
-      'Recorded on this phone and by Garmin. Your sets are from the phone. Heart rate is from Garmin.'
-    );
-    expect(screen.getByTestId('lift-cannot-unpair')).toBeTruthy();
-    expect(screen.queryByTestId('lift-unpair')).toBeNull();
+  it('draws nothing for a pair, which the Where it is sheet shows and parts', () => {
+    open({ paired: true, canPart: true, partners: [], source: 'sources.kind.garmin' });
+    expect(screen.queryByTestId('lift-pairing')).toBeNull();
   });
 
   it('shows a refusal as translated text', async () => {
@@ -88,33 +84,5 @@ describe('LiftPairingControl', () => {
         message: 'These two recordings cannot be paired.',
       })
     );
-  });
-
-  it('says intervals.icu holds the workout twice only when the pair holds two copies', () => {
-    const { unmount } = render(
-      <LiftPairingControl
-        activityId="phone-1"
-        pairing={
-          {
-            paired: true,
-            canPart: true,
-            partners: [],
-            source: 'sources.kind.garmin',
-            intervalsCopies: 2,
-          } as never
-        }
-        onChanged={jest.fn()}
-      />
-    );
-    expect(screen.getByTestId('lift-intervals-twice')).toBeTruthy();
-    unmount();
-    open({
-      paired: true,
-      canPart: true,
-      partners: [],
-      source: 'sources.kind.garmin',
-      intervalsCopies: 1,
-    });
-    expect(screen.queryByTestId('lift-intervals-twice')).toBeNull();
   });
 });

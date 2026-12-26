@@ -126,7 +126,7 @@ const rowOf = (row: IndexRow, equipment: ReadonlyMap<string, string>): ExerciseL
     primary: row.primaryMuscles,
     secondary: row.secondaryMuscles,
     // A row with no name id has no exercise to look up, so it is left blank rather than guessed.
-    equipment: row.exerciseNameId === null ? null : equipment.get(id) ?? null,
+    equipment: row.exerciseNameId === null ? null : (equipment.get(id) ?? null),
     sessions: row.sessions,
     lastDone: row.lastDone,
     bestSet: row.bestSet,

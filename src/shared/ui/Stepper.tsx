@@ -9,7 +9,7 @@
  * and VoiceOver's own navigation still reach each one.
  */
 
-import React from 'react';
+import React, { useCallback } from 'react';
 import { StyleSheet, View } from 'react-native';
 import { Text } from 'react-native-paper';
 

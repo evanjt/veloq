@@ -304,7 +304,8 @@ fn gather(conn: &Connection, listed: &[Listed]) -> Result<Gathered, String> {
 }
 
 /// Tables a ride's pack is read from beyond the ride-keyed mirror tables, keyed
-/// by `activity_id` apart from `activities`, which is keyed by `id`.
+/// by `activity_id` apart from `activities`, which is keyed by `id`. The census
+/// row is read by its own lookup, so [`stamp_census`] stamps it.
 const STAMPED_TABLES: &[&str] = &[
     "activity_bodies",
     "gps_tracks",
@@ -312,7 +313,6 @@ const STAMPED_TABLES: &[&str] = &[
     "activity_streams",
     "interval_bodies",
     "ride_identity",
-    "activity_census",
     "ride_sources",
     "ride_parts",
     "ride_originals",
@@ -346,6 +346,7 @@ fn month_stamp(
         for table in &tables {
             stamp_row(conn, &mut stamp, table, "activity_id", &ride.key)?;
         }
+        stamp_census(conn, &mut stamp, &ride.key)?;
     }
     Ok(stamp.finish())
 }
@@ -355,8 +356,51 @@ fn stamp_text(stamp: &mut Sha256Stream, text: &str) {
     stamp.update(text.as_bytes());
 }
 
+/// The census row the pack reads for `key`, through the same lookup, with each
+/// field the pack carries.
+fn stamp_census(conn: &Connection, stamp: &mut Sha256Stream, key: &str) -> Result<(), String> {
+    stamp_text(stamp, "activity_census");
+    let Some(row) = super::ride_bytes::read_census(conn, key).map_err(pack_error)? else {
+        stamp.update(b"n");
+        return Ok(());
+    };
+    stamp.update(b"r");
+    stamp_text(stamp, &row.athlete_id);
+    stamp_text(stamp, &row.intervals_id);
+    for text in [&row.start_date_local, &row.created, &row.icu_sync_date] {
+        match text {
+            Some(text) => {
+                stamp.update(b"t");
+                stamp_text(stamp, text);
+            }
+            None => stamp.update(b"n"),
+        }
+    }
+    stamp.update(&[u8::from(row.has_latlng), u8::from(row.has_series)]);
+    Ok(())
+}
+
+/// The number of columns of `table`, or `None` when this library does not have
+/// it. A table it has that cannot be read is an error, never a skip.
+fn table_column_count(conn: &Connection, table: &str) -> Result<Option<usize>, String> {
+    match conn.prepare_cached(&format!("SELECT * FROM {table} LIMIT 0")) {
+        Ok(statement) => Ok(Some(statement.column_count())),
+        Err(error) => {
+            let present: bool = conn
+                .query_row(
+                    "SELECT EXISTS (SELECT 1 FROM sqlite_master WHERE type = 'table' AND name = ?1)",
+                    params![table],
+                    |row| row.get(0),
+                )
+                .map_err(sql)?;
+            if present { Err(sql(error)) } else { Ok(None) }
+        }
+    }
+}
+
 /// Every cell of `table`'s rows for `key`, each tagged with its type and
-/// length. A table this library does not have adds its name and nothing else.
+/// length, in an order that takes every column, so a `WITHOUT ROWID` table has
+/// one too. A table this library does not have adds its name and nothing else.
 fn stamp_row(
     conn: &Connection,
     stamp: &mut Sha256Stream,
@@ -366,11 +410,18 @@ fn stamp_row(
 ) -> Result<(), String> {
     use rusqlite::types::ValueRef;
     stamp_text(stamp, table);
-    let Ok(mut statement) = conn.prepare_cached(&format!(
-        "SELECT * FROM {table} WHERE {key_column} = ?1 ORDER BY rowid"
-    )) else {
+    let Some(columns) = table_column_count(conn, table)? else {
         return Ok(());
     };
+    let order = (1..=columns)
+        .map(|column| column.to_string())
+        .collect::<Vec<_>>()
+        .join(", ");
+    let mut statement = conn
+        .prepare_cached(&format!(
+            "SELECT * FROM {table} WHERE {key_column} = ?1 ORDER BY {order}"
+        ))
+        .map_err(sql)?;
     let width = statement.column_count();
     let mut rows = statement.query(params![key]).map_err(sql)?;
     while let Some(row) = rows.next().map_err(sql)? {
@@ -639,13 +690,11 @@ fn pack_months(
         // A pack still holding the whole copy of a part owed a repair stays as
         // it is for every destination, the one that lacks it too: sealing the
         // month again would send that destination the damaged stored part.
-        let owing_base = same_key
-            .filter(|_| same_bytes.is_none())
-            .filter(|row| {
-                held_read(|| holds_whole_copy_of_owing_ride(conn, row, rides).map_err(sql))
-                    // A read that fails leaves the month as it is.
-                    .unwrap_or(true)
-            });
+        let owing_base = same_key.filter(|_| same_bytes.is_none()).filter(|row| {
+            held_read(|| holds_whole_copy_of_owing_ride(conn, row, rides).map_err(sql))
+                // A read that fails leaves the month as it is.
+                .unwrap_or(true)
+        });
         let unchanged_base = same_bytes.or(owing_base);
         let unchanged = same_bytes.filter(|_| !lacking).or(owing_base);
         // A month nothing moved in, sealed again only for the destinations that

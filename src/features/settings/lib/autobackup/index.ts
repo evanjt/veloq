@@ -53,12 +53,14 @@ export {
   forgetBackupFolder,
   isBackupFolderOnPhone,
   isSharedBackupFolder,
+  startBackupFolder,
   stopBackupFolder,
+  isDeviceCopyStopped,
   icloudBackend,
   isIcloudSupported,
   isIcloudSwitchOn,
   setIcloudSwitch,
 } from './backends';
-export { failureMessageKey } from './backends/errors';
+export { failureMessageKey, failureMessageKeyFor } from './backends/errors';
 export type { BackupBackend, BackupEntry, RestoreSource } from './backends';
 export type { BackupFailure, BackupRunResult, BackupRowDate } from './autoBackup';

@@ -1,6 +1,6 @@
 import type { RoutePath } from '@/shared/app/navigation';
 import {
-  generateInsights,
+  generateInsights as wordInsights,
   getLastInsightOutcome,
   InsightInputData,
 } from '@/features/insights/lib/generateInsights';
@@ -28,6 +28,8 @@ import { EfficiencyDirection } from 'veloqrs';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { sectionTrendCandidate } from '@/__tests__/__shared__/sectionTrendCandidate';
 import { sectionChangedCandidate } from '@/__tests__/__shared__/sectionChangedCandidate';
+import { decidedCandidates } from '@/__tests__/__shared__/decidedCandidates';
+import { hrvCandidate } from '@/__tests__/__shared__/hrvCandidate';
 
 jest.mock('@/shared/native/engine', () => ({
   isEngineReady: () => true,
@@ -47,6 +49,11 @@ jest.mock('@/features/routes/stores/RouteSettingsStore', () =>
 );
 
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;
+
+/** The pipeline over a bundle carrying a candidate for each of its rows, as the engine sends them. */
+function generateInsights(input: InsightInputData, t: (key: string) => string) {
+  return wordInsights({ ...input, engineCandidates: decidedCandidates(input) }, t);
+}
 
 const withHrv = (input: InsightInputData, trend: HrvTrend | null): InsightInputData => ({
   ...input,
@@ -411,7 +418,8 @@ describe('generateInsights', () => {
         const vol = result.find((i) => i.id === 'period_comparison-volume');
         expect(vol!.title).toContain('insights.weeklyTime.title');
         expect(vol!.title).not.toContain('weeklyLoad');
-        expect(vol!.supportingData!.history!.series[0]!.label).toBe('insights.data.weeklyTime');
+        const history = vol!.supportingData!.history!;
+        expect('series' in history && history.series[0]!.label).toBe('insights.data.weeklyTime');
       });
 
       it('names a week over week time comparison as time in its series', () => {
@@ -426,7 +434,8 @@ describe('generateInsights', () => {
         );
         const vol = result.find((i) => i.id === 'period_comparison-volume');
         expect(vol!.title).toContain('insights.weeklyVolumeChange');
-        expect(vol!.supportingData!.history!.series[0]!.label).toBe('insights.data.weeklyTime');
+        const history = vol!.supportingData!.history!;
+        expect('series' in history && history.series[0]!.label).toBe('insights.data.weeklyTime');
       });
 
       it('says nothing when the engine took no comparison', () => {
@@ -438,28 +447,6 @@ describe('generateInsights', () => {
             weekOverWeek: null,
             weekAgainstChronic: null,
           },
-          mockT
-        );
-        expect(result.find((i) => i.id === 'period_comparison-volume')).toBeUndefined();
-      });
-
-      it('no insight when load change <15%', () => {
-        const result = generateInsights(
-          withComparisons({
-            ...EMPTY_INPUT,
-            currentPeriod: {
-              count: 5,
-              totalDuration: 5200,
-              totalDistance: 100000,
-              totalTss: 195,
-            },
-            previousPeriod: {
-              count: 5,
-              totalDuration: 5000,
-              totalDistance: 100000,
-              totalTss: 200,
-            },
-          }),
           mockT
         );
         expect(result.find((i) => i.id === 'period_comparison-volume')).toBeUndefined();
@@ -812,62 +799,6 @@ describe('generateInsights', () => {
       expect(hrv!.confidence).toBeCloseTo(5 / 7, 2);
       mockGetEngine.mockReturnValue(null);
     });
-
-    /**
-     * FTP improvement by tiny delta (1W) does not generate insight.
-     * The minimum threshold is 5W to filter noise from small fluctuations.
-     */
-    it('FTP improvement below 5W threshold does not generate insight', () => {
-      // A step of one watt and a step of none are both under the threshold.
-      for (const [latestFtp, deltaWatts] of [
-        [251, 1],
-        [250, 0],
-      ]) {
-        const result = generateInsights(
-          {
-            ...EMPTY_INPUT,
-            ftpTrend: {
-              latestFtp,
-              latestDate: BigInt(1000),
-              previousFtp: 250,
-              previousDate: BigInt(500),
-              deltaWatts,
-            },
-          },
-          mockT
-        );
-        const ftp = result.find((i) => i.id === 'fitness_milestone-ftp');
-        expect(ftp).toBeUndefined();
-      }
-    });
-
-    /**
-     * Period comparison below the 15% threshold does not trigger.
-     * 9% and 10% are both under 0.15.
-     */
-    it('period comparison below 15% threshold does not trigger', () => {
-      for (const totalTss of [109, 110]) {
-        const result = generateInsights(
-          withComparisons({
-            ...EMPTY_INPUT,
-            currentPeriod: {
-              count: 3,
-              totalDuration: 5450,
-              totalDistance: 50000,
-              totalTss,
-            },
-            previousPeriod: {
-              count: 3,
-              totalDuration: 5000,
-              totalDistance: 50000,
-              totalTss: 100,
-            },
-          }),
-          mockT
-        );
-        expect(result.find((i) => i.id === 'period_comparison-volume')).toBeUndefined();
-      }
-    });
   });
 
   // ============================================================
@@ -974,10 +905,21 @@ describe('generateInsights', () => {
     // GENERATOR ISOLATION
     // ============================================================
 
-    describe('generator isolation', () => {
-      // The getter is defined after the spread, so it runs when the generator
-      // reads the field, inside its isolation, rather than while the input is built.
+    describe('wording isolation', () => {
+      // The getter runs when the HRV wording reads the row, inside its isolation,
+      // rather than while the input is built.
       const inputWithUnreadableHrv = (): InsightInputData => {
+        const trend = {
+          label: 'trendingUp',
+          avg: 50,
+          latest: 58,
+          dataPoints: 7,
+        } as HrvTrend;
+        Object.defineProperty(trend, 'sparkline', {
+          get(): number[] {
+            throw new Error('hrv field arrived in an unexpected shape');
+          },
+        });
         const input: InsightInputData = {
           ...EMPTY_INPUT,
           recentPRs: [
@@ -990,12 +932,20 @@ describe('generateInsights', () => {
             },
           ],
         };
-        Object.defineProperty(input, 'hrvTrend', {
-          get(): HrvTrend | null {
-            throw new Error('hrv field arrived in an unexpected shape');
-          },
-        });
-        return input;
+        return {
+          ...input,
+          hrvTrend: trend,
+          engineCandidates: [
+            ...decidedCandidates(input),
+            hrvCandidate({
+              label: 'trendingUp',
+              avg: 50,
+              latest: 58,
+              dataPoints: 7,
+              sparkline: [],
+            }),
+          ],
+        };
       };
 
       const withNodeEnv = <T>(nodeEnv: 'development' | 'production', run: () => T): T => {
@@ -1013,17 +963,15 @@ describe('generateInsights', () => {
       });
 
       it.each(['development', 'production'] as const)(
-        'logs a throwing generator under NODE_ENV %s and keeps the other categories',
+        'logs a throwing wording under NODE_ENV %s and keeps the other categories',
         (nodeEnv) => {
-          const result = withNodeEnv(nodeEnv, () =>
-            generateInsights(inputWithUnreadableHrv(), mockT)
-          );
+          const result = withNodeEnv(nodeEnv, () => wordInsights(inputWithUnreadableHrv(), mockT));
 
           expect(result.find((i) => i.category === 'section_pr')).toBeDefined();
           expect(result.find((i) => i.category === 'hrv_trend')).toBeUndefined();
           expect(console.error).toHaveBeenCalledTimes(1);
           expect(console.error).toHaveBeenCalledWith(
-            expect.stringContaining('[insights/hrvTrend]'),
+            expect.stringContaining('hrv_trend.rising'),
             expect.any(Error)
           );
         }

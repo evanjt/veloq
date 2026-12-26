@@ -15,7 +15,10 @@ impl PersistentEngine {
         settled: bool,
         unavailable: &BTreeSet<String>,
     ) -> Result<bool, String> {
-        if row.table == "section_forced_matches" {
+        if matches!(
+            row.table.as_str(),
+            "section_forced_matches" | "watch_section_choices"
+        ) {
             return Ok(row.ground.is_none());
         }
         if row.table != "section_history" {

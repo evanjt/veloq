@@ -487,7 +487,8 @@ pub struct FfiWellnessSummary {
     /// Unit: millisecond.
     pub hrv: Option<f64>,
     pub hrv_trend: Option<String>,
-    /// The day `hrv` was read from. Unit: epoch_second.
+    /// The day `hrv` was read from.
+    /// Unit: epoch_second.
     pub hrv_date: Option<f64>,
     /// The source of the newest HRV reading, absent with none or with a
     /// source this build does not name.
@@ -495,12 +496,14 @@ pub struct FfiWellnessSummary {
     /// Unit: beat_per_minute.
     pub rhr: Option<f64>,
     pub rhr_trend: Option<String>,
-    /// The day `rhr` was read from. Unit: epoch_second.
+    /// The day `rhr` was read from.
+    /// Unit: epoch_second.
     pub rhr_date: Option<f64>,
     /// Unit: kilogram.
     pub weight: Option<f64>,
     pub weight_trend: Option<String>,
-    /// The day `weight` was read from. Unit: epoch_second.
+    /// The day `weight` was read from.
+    /// Unit: epoch_second.
     pub weight_date: Option<f64>,
     /// The newest row's fatigue, rounded as `fitness` is. It has no arrow of its own.
     /// Unit: tss.

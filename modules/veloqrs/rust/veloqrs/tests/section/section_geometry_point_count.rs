@@ -184,11 +184,7 @@ fn a_fuller_track_arriving_keeps_the_line_cut_from_the_old_one() {
     {
         let mut engine = PersistentEngine::new(path.to_str().unwrap()).expect("engine");
         engine
-            .add_activities_batch(vec![(
-                "a1".into(),
-                track(POINTS + 5, 0.0),
-                "Ride".into(),
-            )])
+            .add_activities_batch(vec![("a1".into(), track(POINTS + 5, 0.0), "Ride".into())])
             .expect("a fuller copy arrives");
     }
 

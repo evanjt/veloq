@@ -422,15 +422,58 @@ describe('RoutePerformanceSection', () => {
         performances: [{ activityId: 'a_1', movingTime: 1000, direction: 'same', speed: 5 }],
         currentDirectionBest: { bestTime: 980 },
       };
-      const view = await render(
-        <RoutePerformanceSection routeGroups={[]} activityId="a_1" activityType="Ride" />
-      );
+      // The record flag is the route read's own, so the read marks this attempt best.
+      useVariant('@/features/routes/hooks/useSectionDetailData', 1);
+      try {
+        const view = await render(
+          <RoutePerformanceSection routeGroups={[]} activityId="a_1" activityType="Ride" />
+        );
 
-      expect(view.getByTestId('route-performance-record')).toHaveProp('accessibilityRole', 'image');
-      expect(view.getByTestId('route-performance-record-glyph')).toHaveStyle({
-        color: trophyMetal(false).top,
-      });
+        expect(view.getByTestId('route-performance-record')).toHaveProp(
+          'accessibilityRole',
+          'image'
+        );
+        expect(
+          view.getByTestId('route-performance-record-glyph', { includeHiddenElements: true })
+        ).toHaveStyle({
+          color: trophyMetal(false).top,
+        });
+      } finally {
+        useVariant('@/features/routes/hooks/useSectionDetailData', 0);
+      }
     });
+
+    vaultIt(
+      'shines the route best as a new record when the engine says the best is recent',
+      async () => {
+        mockStanding = {
+          currentRank: 1,
+          attemptCount: 4,
+          performances: [{ activityId: 'a_1', movingTime: 1000, direction: 'same', speed: 5 }],
+          currentDirectionBest: { bestTime: 980 },
+        };
+        const [point] = mockPerformance.chartData.points;
+        if (!point) throw new Error('the fixture holds one chart point');
+        const wasRecent = point.isRecentBest;
+        point.isRecentBest = true;
+        useVariant('@/features/routes/hooks/useSectionDetailData', 1);
+        try {
+          const view = await render(
+            <RoutePerformanceSection routeGroups={[]} activityId="a_1" activityType="Ride" />
+          );
+
+          expect(
+            view.getByTestId('route-performance-record-canvas', { includeHiddenElements: true })
+          ).toBeTruthy();
+          expect(view.getByTestId('route-performance-record').props.accessibilityLabel).toBe(
+            'a11y.newPersonalRecord'
+          );
+        } finally {
+          point.isRecentBest = wasRecent;
+          useVariant('@/features/routes/hooks/useSectionDetailData', 0);
+        }
+      }
+    );
 
     it("states a slower attempt's gap as the engine's route highlight gives it", async () => {
       mockStanding = {

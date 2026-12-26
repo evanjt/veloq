@@ -3,7 +3,7 @@ title: Als er iets misgaat
 description: Wat de berichten over back-up en herstel betekenen, en wat je ermee doet.
 sidebar:
   order: 8
-translatedFrom: 162f04c2b51ce0c73daea7ec3fa9dbe238b85830
+translatedFrom: 7b6635bd70463dba5a1b765c50c1e8dc372394dc
 claims:
   - says: A failed backup says why on the Backup & restore screen, with the time of the last failed attempt.
     proof: src/features/settings/lib/backup/backupFailure.ts
@@ -36,7 +36,7 @@ Open **{{label backup.title}}**. Een fout verschijnt bij de bestemming die faald
 
 **De server reageerde niet** en **Veloq kon de server niet bereiken** zijn niet jouw schuld en vragen niets van je. Veloq probeert het later opnieuw. Hetzelfde geldt voor een back-up die hij schreef maar niet kon teruglezen om te controleren.
 
-Een korte storing wordt niet getoond. Heeft een bestemming drie dagen of langer niet geantwoord, dan noemt het scherm Back-up en herstel hem op een eigen regel met de dag waarop hij voor het laatst antwoordde, en de fout verschijnt bij die bestemming. De bovenste regel noemt alleen de plekken die de nieuwste kopie hebben. Zodra de bestemming weer antwoordt verdwijnen zijn regel en de fout.
+Een korte storing wordt niet getoond. Heeft een bestemming drie dagen of langer niet geantwoord, dan noemt het scherm Back-up en herstel hem op een eigen regel met de dag waarop hij voor het laatst antwoordde, en de fout verschijnt bij die bestemming. De bovenste regel noemt alleen de plekken die de nieuwste kopie hebben. Zodra de bestemming weer antwoordt verdwijnen zijn regel en de fout. De back-upregel op het scherm met achtergrondtaken geeft hetzelfde antwoord: hij wacht zolang een kopie openstaat en heeft je alleen nodig voor een fout die dit scherm noemt.
 
 ## Een herstel is niet gelukt
 

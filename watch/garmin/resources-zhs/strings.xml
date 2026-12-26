@@ -1,6 +1,6 @@
 <resources>
     <strings>
-        <string id="AppName">Veloq lift</string>
+        <string id="AppName">Veloq</string>
         <string id="Rest">休息</string>
         <string id="SetOf">第 $1$ 组，共 $2$ 组</string>
         <string id="LastTime">上次 $1$</string>
@@ -18,6 +18,8 @@
         <string id="Version">版本</string>
         <string id="Waiting">暂无训练</string>
         <string id="WaitingHint">在 Veloq 中开始</string>
+        <string id="UpdateField">更新 Veloq 屏幕</string>
+        <string id="UpdateFieldHint">从 Connect IQ 商店更新</string>
         <string id="Starting">正在开始训练</string>
         <string id="NoAnswer">Veloq 没有回应</string>
         <string id="NoAnswerHint">请在手机上打开力量训练界面</string>
@@ -26,6 +28,17 @@
         <string id="AvgHr">平均心率</string>
         <string id="Now">当前</string>
         <string id="Done">完成</string>
+        <string id="SectionsReadyOne">$1$ 个分段就绪</string>
+        <string id="SectionsReadyMany">$1$ 个分段就绪</string>
+        <string id="CameOn">接收于 $1$</string>
+        <string id="CameToday">今天接收</string>
+        <string id="LastRun">上次 $1$</string>
+        <string id="WaitingGps">等待 GPS</string>
+        <string id="NoSectionsYet">还没有分段</string>
+        <string id="FirstTime">首次</string>
+        <string id="GapSeconds">$1$ 秒</string>
+        <string id="SectionsOnly">分段仅用于跑步</string>
+        <string id="SectionsOff">分段已关闭</string>
         <string id="NoLift">没有进行中的训练</string>
         <string id="StartEmpty">空白</string>
         <string id="ExercisesOne">$1$ 个动作</string>
@@ -36,7 +49,7 @@
         <string id="TimesMany">$1$ 次</string>
         <string id="PhoneAway">手机不在范围内</string>
         <string id="PhoneAwayHint">请靠近手机并开启蓝牙</string>
-        <string id="OpenVeloq">在手机上打开 Veloq</string>
+        <string id="OpenVeloq">打开 Veloq</string>
         <string id="PressStart">按 START</string>
         <string id="Paused">已暂停</string>
         <string id="LapEnds">按 LAP 结束本组</string>

@@ -612,14 +612,17 @@ describe('the first signed-in launch', () => {
 
     expect(alert).not.toHaveBeenCalled();
     expect(mockPostNotice).toHaveBeenCalledWith(
-      expect.objectContaining({ title: 'backup.notRestoredTitle', body: 'backup.backupDifferentAccount' })
+      expect.objectContaining({
+        title: 'backup.notRestoredTitle',
+        body: 'backup.backupDifferentAccount',
+      })
     );
     expect(mockMarkAnswered).toHaveBeenCalledTimes(1);
     expect(heldFiles()).toEqual([]);
   });
 
   it('tells an in-app refusal of the key the athlete entered, with no panel notice', async () => {
-    await holdImportWhileSignedOut(PICKED_SEALED, NAME);
+    await holdImportWhileSignedOut(PICKED_SEALED, 'veloq-backup-2026-03-14-073005.sealed');
     mockEngineState.ready = true;
     mockRestoreRecordBackup.mockRejectedValueOnce(new Error('Record belongs to another athlete'));
     const notice = jest.spyOn(Notice, 'showNotice');

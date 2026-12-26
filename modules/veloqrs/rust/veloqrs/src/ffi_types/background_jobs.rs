@@ -36,6 +36,11 @@ pub struct FfiJobsListData {
     /// while older activities are still joining. `None` once the counts are
     /// written, and for a library that never staged.
     pub staged_history: Option<FfiStagedHistory>,
+    /// How many jobs need the athlete, run and wait.
+    pub headline: crate::persistence::job_registry::FfiJobsHeadline,
+    /// The newest runs that added, changed or removed something, at most
+    /// three, newest first.
+    pub recent: Vec<crate::persistence::job_runs::JobRunEntry>,
 }
 
 /// The library at a staged cut, as tracks with a decided elevation out of all
@@ -156,19 +161,116 @@ pub struct FfiJobDetailRun {
     pub duration_ms: Option<crate::WholeNumber>,
 }
 
-/// One past run, opened from its job's page: its record, how long it took and
-/// the errors it left standing.
-#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+/// One past run, opened from its job's page: its record, how long it took,
+/// what it touched by name and what failed.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiJobRunDetail {
     /// Start, finish, outcome, counts, why it ended and what it left.
     pub run: crate::persistence::job_runs::JobRunEntry,
+    /// The unit of each count the run keeps.
+    pub units: crate::persistence::job_registry::FfiJobUnits,
     /// Finish less start, `None` when the start is not known.
     /// Unit: millisecond.
     pub duration_ms: Option<crate::WholeNumber>,
-    /// The errors the run wrote that still stand, each reason with its count
-    /// of activities, largest first. A failure a later run cleared is gone.
+    /// What failed, each reason with its count of items, largest first. A run
+    /// that kept what it touched reads its own failed items, which a later
+    /// success does not clear. An older run reads the errors written inside
+    /// its time that still stand.
     pub failures: Vec<crate::persistence::job_failures::FfiJobFailureCount>,
+    /// Whether the run kept what it touched. A run from before items were kept
+    /// lists no group and says so.
+    pub items_recorded: bool,
+    /// What the run touched, a group per role and kind, in the order the page
+    /// shows them. A group carries its true total and its first rows.
+    pub groups: Vec<FfiRunGroup>,
+}
+
+/// What a run did with the things in one group.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiRunRole {
+    /// They arrived to start the run.
+    Trigger,
+    Added,
+    /// Changed. A ledger group of sections or routes lists every change the
+    /// run made, a forming and a retirement included.
+    Changed,
+    Removed,
+    Failed,
+    /// The run passed over them, each for the reason it gives.
+    Skipped,
+}
+
+/// What kind of thing a group holds.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, serde::Serialize, uniffi::Enum)]
+#[serde(rename_all = "camelCase")]
+pub enum FfiRunThing {
+    Activity,
+    Section,
+    Route,
+    /// A file, by its name.
+    File,
+    /// A recording made on the phone.
+    Recording,
+    /// A month, as `YYYY-MM`.
+    Month,
+    /// An import of a collection.
+    Import,
+    /// An index the library keeps.
+    Index,
+}
+
+/// One group of what a run touched.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRunGroup {
+    pub role: FfiRunRole,
+    pub thing: FfiRunThing,
+    /// Every row the group holds, beyond the ones carried.
+    /// Unit: count.
+    pub total: u32,
+    /// The first rows, at most fifty. The rest come a page at a time from the
+    /// run's rows read.
+    pub rows: Vec<FfiRunRow>,
+}
+
+/// One thing a run touched.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRunRow {
+    /// The id the run named: an activity's key, a section's or a route's id,
+    /// a file's name.
+    pub id: String,
+    /// The id it opens under now, the one a merge moved it to. `None` when the
+    /// library no longer holds it or the thing has no page, and the row is
+    /// plain text.
+    pub opens: Option<String>,
+    /// The library's name for it, else the name the run kept. `None` when
+    /// neither holds one.
+    pub name: Option<String>,
+    /// The part of the thing the row is about, empty for the whole of it.
+    pub detail: String,
+    /// Why it failed or was skipped. `None` on any other row, and for a reason
+    /// this build does not know.
+    pub reason: Option<crate::persistence::job_runs::FfiRunEnd>,
+    /// The ledger row of a section change, as the section's history reads it.
+    pub section_change: Option<crate::persistence::sections::history::ActivityLedgerChange>,
+    /// What happened to a route: formed, joined, left, split, absorbed,
+    /// reference_moved, merged or dissolved.
+    pub route_change: Option<String>,
+}
+
+/// Where a page of a job's runs starts: the oldest run the page before
+/// listed.
+#[derive(Debug, Clone, PartialEq, Eq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiRunCursor {
+    /// When that run finished.
+    /// Unit: epoch_millisecond.
+    pub finished_at: crate::WholeNumber,
+    /// Its id in the history.
+    pub id: crate::WholeNumber,
 }
 
 /// One job's page: its row, progress, limits and last runs.
@@ -196,4 +298,13 @@ pub struct FfiJobDetail {
     /// Whether route matching is switched off, which holds the elevation
     /// download off. Read on the elevation download's page.
     pub route_matching_off: bool,
+    /// Each backup destination with when it last took a copy and whether it is
+    /// owed one, by id in id order, on the backup's page. Empty for every
+    /// other job.
+    pub backup_destinations: Vec<crate::persistence::backup_destinations::FfiBackupJobDestination>,
+    /// The service the job gets its data from.
+    pub source: crate::persistence::job_registry::FfiJobSource,
+    /// Whether the job's requests carry the weather the service holds for
+    /// each activity. The weather is never looked up by position or time.
+    pub brings_weather: bool,
 }

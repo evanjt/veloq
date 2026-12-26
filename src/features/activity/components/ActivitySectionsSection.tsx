@@ -504,6 +504,30 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
     [sectionAction]
   );
 
+  // The newest change of each section the activity has a row for, which the row draws. The
+  // changes arrive newest first. What has no row is left for the footer.
+  const { rowChanges, footerChanges } = useMemo(() => {
+    const onRow = new Set(groups.map((group) => group.sectionId));
+    const newest = new Map<string, ActivityLedgerChange>();
+    const rest: ActivityLedgerChange[] = [];
+    for (const change of ledgerChanges) {
+      if (!onRow.has(change.sectionId)) rest.push(change);
+      else if (!newest.has(change.sectionId)) newest.set(change.sectionId, change);
+    }
+    return { rowChanges: newest, footerChanges: rest };
+  }, [groups, ledgerChanges]);
+
+  const handleChangeOpen = useCallback(
+    (change: ActivityLedgerChange) => {
+      openDetail({
+        kind: 'section-history',
+        id: change.sectionId,
+        params: { event: String(change.eventId) },
+      });
+    },
+    [openDetail]
+  );
+
   // FlatList key extractor
   const keyExtractor = useCallback((item: SectionEncounterGroup) => item.sectionId, []);
 
@@ -528,6 +552,8 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
           actionsFor={sectionActions}
           scrubHandlers={scrubHandlers}
           swipeableRefs={swipeableRefs}
+          change={rowChanges.get(item.sectionId)}
+          onOpenChange={handleChangeOpen}
         />
       );
     },
@@ -546,6 +572,8 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
       sectionActions,
       scrubHandlers,
       swipeableRefs,
+      rowChanges,
+      handleChangeOpen,
     ]
   );
 
@@ -574,6 +602,12 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
             return t('sections.summaryPrs', { count: part.n });
           case 'faster':
             return t('sections.summaryFaster', { count: part.n });
+          case 'changed':
+            return t('sections.summaryChanged', { count: part.n });
+          case 'unchanged':
+            return t('sections.summaryUnchanged');
+          case 'checking':
+            return t('sections.summaryChecking');
           default:
             return t('sections.summarySlower', { count: part.n });
         }
@@ -610,12 +644,12 @@ export const ActivitySectionsSection = React.memo(function ActivitySectionsSecti
   const renderSectionsListFooter = useCallback(() => {
     return (
       <>
-        <ActivityLedgerChanges changes={ledgerChanges} isDark={isDark} />
+        <ActivityLedgerChanges changes={footerChanges} isDark={isDark} />
 
         <DataRangeFooter days={cacheDays} isDark={isDark} />
       </>
     );
-  }, [isDark, cacheDays, ledgerChanges]);
+  }, [isDark, cacheDays, footerChanges]);
 
   return (
     <View

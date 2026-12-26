@@ -100,7 +100,9 @@
 //   pinned     every action and reusable workflow from outside this repository
 //              and GitHub's own actions/* is pinned to a full commit sha, since
 //              a tag or branch moves at the will of whoever holds that repository
-//              and the release jobs hand these steps the signing keys
+//              and the release jobs hand these steps the signing keys. The
+//              tracematch submodule's workflows and actions are held to this
+//              rule alone, since it publishes its own releases from its own .github
 //   runtimes   no step pins an action at a version whose runtime is Node 20,
 //              which the runner has deprecated and forces onto Node 24, a sha
 //              pin judged by the tag in its trailing comment
@@ -140,7 +142,7 @@ import { join } from 'node:path';
 
 import { load } from 'js-yaml';
 
-import { indexedSources, refuseEmptyListing } from './lib/indexedSources.mjs';
+import { indexedSources, refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
 
 const root = guardRoot(import.meta.url);
@@ -543,6 +545,19 @@ function checkPinned(file, where, uses) {
       `${uses} is not pinned to a commit. Pin the full 40-character sha with the tag in a trailing comment.`
     );
   }
+}
+
+/** A submodule's workflow or action, held to the pin rule and no other. */
+function checkSubmodulePins(file, doc) {
+  const steps = (list, where) =>
+    (list ?? []).forEach((step, i) =>
+      checkPinned(file, `${where} step ${step.name ?? step.uses ?? i + 1}`, step.uses)
+    );
+  for (const [id, job] of Object.entries(doc.jobs ?? {})) {
+    checkPinned(file, `job ${id}`, job.uses);
+    steps(job.steps, `job ${id}`);
+  }
+  steps(doc.runs?.steps, 'action');
 }
 
 /** Caller-controlled text, which an expression pastes into the script verbatim. */
@@ -1966,25 +1981,43 @@ refuseEmptyListing(sources, 'Workflow guard');
 checkNodePin(sources);
 checkReleaseAge(sources);
 
+// The tracematch submodule has its own .github and publishes its own releases
+// from it. A submodule that is not checked out lists nothing, and is not read.
+const SUBMODULE = 'modules/veloqrs/rust/tracematch';
+for (const [file, bytes] of treeSources(join(root, SUBMODULE), [
+  '.github/workflows',
+  '.github/actions',
+])) {
+  sources.set(`${SUBMODULE}/${file}`, bytes);
+}
+
 const parsed = new Map();
 for (const [file, bytes] of sources) {
-  const isWorkflow = /^\.github\/workflows\/[^/]+\.ya?ml$/.test(file);
-  const isAction = /^\.github\/actions\/[^/]+\/action\.ya?ml$/.test(file);
+  const pinnedOnly = file.startsWith(`${SUBMODULE}/`);
+  const local = pinnedOnly ? file.slice(SUBMODULE.length + 1) : file;
+  const isWorkflow = /^\.github\/workflows\/[^/]+\.ya?ml$/.test(local);
+  const isAction = /^\.github\/actions\/[^/]+\/action\.ya?ml$/.test(local);
   if (!isWorkflow && !isAction) continue;
   try {
     const source = bytes.toString('utf8');
     for (const [, pinned, tag] of source.matchAll(PIN_COMMENT)) PIN_TAGS.set(pinned, tag);
     const doc = load(source);
-    if (doc && typeof doc === 'object') parsed.set(file, { doc, isAction });
+    if (doc && typeof doc === 'object') parsed.set(file, { doc, isAction, pinnedOnly });
   } catch (error) {
     fail(file, '', `does not parse: ${error.message.split('\n')[0]}`);
   }
 }
 const workflows = new Map(
-  [...parsed].filter(([, { isAction }]) => !isAction).map(([file, { doc }]) => [file, doc])
+  [...parsed]
+    .filter(([, { isAction, pinnedOnly }]) => !isAction && !pinnedOnly)
+    .map(([file, { doc }]) => [file, doc])
 );
 
-for (const [file, { doc, isAction }] of parsed) {
+for (const [file, { doc, isAction, pinnedOnly }] of parsed) {
+  if (pinnedOnly) {
+    checkSubmodulePins(file, doc);
+    continue;
+  }
   checkRustProfile(file, 'env', doc.env);
   if (isAction) {
     stepsOf(file, doc.runs?.steps, '', false);

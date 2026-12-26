@@ -110,13 +110,29 @@ pub enum ClusterProjectionRead {
     Refused,
 }
 
-/// Replace the stored clusters with `clusters`. Runs inside the transaction
-/// that writes the evidence row, so the two never describe different caches.
+/// Make the stored clusters equal `clusters`, writing only the clusters and
+/// members that differ from what is stored. Runs inside the transaction that writes the
+/// evidence row, so the two never describe different caches.
+///
+/// A store that adds one activity adds one member, so the rows written do
+/// not follow the library, even when one pooled cluster holds all of it.
 fn write_cluster_rows(
     conn: &Connection,
     clusters: &[tracematch::sections::ClusterProjection],
 ) -> SqlResult<()> {
-    clear_cluster_rows(conn)?;
+    let mut stored_lat = conn.prepare_cached(
+        "SELECT projection_lat FROM evidence_clusters WHERE sport = ?1 AND cluster = ?2",
+    )?;
+    let mut stored_members = conn.prepare_cached(
+        "SELECT activity_id FROM evidence_cluster_members
+         WHERE sport = ?1 AND cluster = ?2 ORDER BY activity_id",
+    )?;
+    let mut drop_member = conn.prepare_cached(
+        "DELETE FROM evidence_cluster_members WHERE sport = ?1 AND cluster = ?2 AND activity_id = ?3",
+    )?;
+    let mut set_lat = conn.prepare_cached(
+        "UPDATE evidence_clusters SET projection_lat = ?1 WHERE sport = ?2 AND cluster = ?3",
+    )?;
     let mut cluster_row = conn.prepare_cached(
         "INSERT INTO evidence_clusters (sport, cluster, projection_lat) VALUES (?1, ?2, ?3)",
     )?;
@@ -124,14 +140,73 @@ fn write_cluster_rows(
         "INSERT OR IGNORE INTO evidence_cluster_members (sport, cluster, activity_id)
          VALUES (?1, ?2, ?3)",
     )?;
-    let mut index: HashMap<&str, i64> = HashMap::new();
+    let mut counts: HashMap<&str, i64> = HashMap::new();
     for cluster in clusters {
-        let next = index.entry(cluster.sport.as_str()).or_insert(0);
+        let next = counts.entry(cluster.sport.as_str()).or_insert(0);
         let at = *next;
         *next += 1;
-        cluster_row.execute(params![cluster.sport, at, cluster.projection_lat])?;
-        for id in &cluster.member_ids {
-            member_row.execute(params![cluster.sport, at, id])?;
+
+        let mut wanted: Vec<&str> = cluster.member_ids.iter().map(String::as_str).collect();
+        wanted.sort_unstable();
+        wanted.dedup();
+        let lat: Option<Option<f64>> = stored_lat
+            .query_row(params![cluster.sport, at], |r| r.get(0))
+            .optional()?;
+        match lat {
+            None => {
+                cluster_row.execute(params![cluster.sport, at, cluster.projection_lat])?;
+            }
+            Some(held) if held != cluster.projection_lat => {
+                set_lat.execute(params![cluster.projection_lat, cluster.sport, at])?;
+            }
+            Some(_) => {}
+        }
+        // A merge sorted-walks the stored ids against the wanted ones, so a
+        // cluster that gained one member writes that member and no other.
+        let held: Vec<String> = stored_members
+            .query_map(params![cluster.sport, at], |r| r.get(0))?
+            .collect::<SqlResult<_>>()?;
+        let (mut i, mut j) = (0, 0);
+        while i < held.len() || j < wanted.len() {
+            let order = match (held.get(i), wanted.get(j)) {
+                (Some(h), Some(w)) => h.as_str().cmp(w),
+                (Some(_), None) => std::cmp::Ordering::Less,
+                (None, _) => std::cmp::Ordering::Greater,
+            };
+            match order {
+                std::cmp::Ordering::Equal => {
+                    i += 1;
+                    j += 1;
+                }
+                std::cmp::Ordering::Less => {
+                    drop_member.execute(params![cluster.sport, at, held[i]])?;
+                    i += 1;
+                }
+                std::cmp::Ordering::Greater => {
+                    member_row.execute(params![cluster.sport, at, wanted[j]])?;
+                    j += 1;
+                }
+            }
+        }
+    }
+
+    // Whatever sits past the clusters now wanted, or under a sport no cluster
+    // names, belongs to a cache that no longer exists.
+    let held: Vec<(String, i64)> = conn
+        .prepare_cached("SELECT sport, MAX(cluster) FROM evidence_clusters GROUP BY sport")?
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?)))?
+        .collect::<SqlResult<_>>()?;
+    for (sport, top) in held {
+        let keep = counts.get(sport.as_str()).copied().unwrap_or(0);
+        if top >= keep {
+            conn.execute(
+                "DELETE FROM evidence_cluster_members WHERE sport = ?1 AND cluster >= ?2",
+                params![sport, keep],
+            )?;
+            conn.execute(
+                "DELETE FROM evidence_clusters WHERE sport = ?1 AND cluster >= ?2",
+                params![sport, keep],
+            )?;
         }
     }
     Ok(())
@@ -377,5 +452,85 @@ impl PersistentEngine {
                 false
             }
         }
+    }
+}
+
+#[cfg(test)]
+mod cluster_rows_tests {
+    use super::*;
+    use tracematch::sections::ClusterProjection;
+
+    fn cluster(sport: &str, ids: &[&str], lat: Option<f64>) -> ClusterProjection {
+        ClusterProjection {
+            sport: sport.into(),
+            member_ids: ids.iter().map(|s| s.to_string()).collect(),
+            projection_lat: lat,
+        }
+    }
+
+    fn stored(conn: &Connection) -> Vec<(String, i64, Option<f64>, Vec<String>)> {
+        let mut out = Vec::new();
+        let mut q = conn
+            .prepare("SELECT sport, cluster, projection_lat FROM evidence_clusters ORDER BY 1, 2")
+            .unwrap();
+        let rows: Vec<(String, i64, Option<f64>)> = q
+            .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        for (sport, at, lat) in rows {
+            let ids = conn
+                .prepare(
+                    "SELECT activity_id FROM evidence_cluster_members
+                     WHERE sport = ?1 AND cluster = ?2 ORDER BY 1",
+                )
+                .unwrap()
+                .query_map(params![sport, at], |r| r.get(0))
+                .unwrap()
+                .map(Result::unwrap)
+                .collect();
+            out.push((sport, at, lat, ids));
+        }
+        out
+    }
+
+    /// Storing one activity into one pooled cluster that holds a whole library
+    /// writes that member's row, not the library's, and a change of shape
+    /// still leaves the stored clusters equal to the wanted ones.
+    #[test]
+    fn a_cluster_gaining_one_member_writes_one_row() {
+        let conn = Connection::open_in_memory().unwrap();
+        conn.execute_batch(include_str!(
+            "../../../migrations/m20261222_004802_evidence_clusters.sql"
+        ))
+        .unwrap();
+        let ids: Vec<String> = (0..200).map(|i| format!("a{i:03}")).collect();
+        let all: Vec<&str> = ids.iter().map(String::as_str).collect();
+
+        write_cluster_rows(&conn, &[cluster("All", &all[..199], Some(46.0))]).unwrap();
+        let before = conn.total_changes();
+        write_cluster_rows(&conn, &[cluster("All", &all, Some(46.0))]).unwrap();
+        assert_eq!(conn.total_changes() - before, 1);
+        assert_eq!(stored(&conn)[0].3.len(), 200);
+
+        // A merge drops a cluster, moves a latitude, and drops a sport.
+        write_cluster_rows(
+            &conn,
+            &[
+                cluster("All", &all[..3], None),
+                cluster("Run", &["r1"], Some(1.0)),
+            ],
+        )
+        .unwrap();
+        write_cluster_rows(&conn, &[cluster("All", &["a001", "zz"], Some(2.0))]).unwrap();
+        assert_eq!(
+            stored(&conn),
+            vec![(
+                "All".to_string(),
+                0,
+                Some(2.0),
+                vec!["a001".to_string(), "zz".to_string()]
+            )]
+        );
     }
 }

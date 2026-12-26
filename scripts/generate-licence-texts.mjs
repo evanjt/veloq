@@ -34,7 +34,10 @@ const output = join(root, 'src/features/settings/lib/licenceTexts.generated.ts')
 
 const require = createRequire(join(nodeModules, 'x.js'));
 const ts = require('typescript');
-const entries = parseLicenceEntries(ts, readFile(join(root, 'src/features/settings/lib/licences.ts')));
+const entries = parseLicenceEntries(
+  ts,
+  readFile(join(root, 'src/features/settings/lib/licences.ts'))
+);
 const lock = readFile(join(root, 'modules/veloqrs/rust/Cargo.lock'));
 const inverse = Object.fromEntries(Object.entries(displayNames).map(([pkg, name]) => [name, pkg]));
 
@@ -124,15 +127,20 @@ for (const entry of entries.values()) {
   if (!found) {
     // A package that ships no licence file still states its licence and author in its manifest:
     // it takes the standard text another package carries for that licence, under its own author.
-    const standard = alternatives.find((id) => ['MIT', 'ISC', 'Apache-2.0'].includes(id) && texts.has(id));
-    const manifest = sources.find((source) => source.dir && authorLine(source.dir, source.npm).length);
+    const standard = alternatives.find(
+      (id) => ['MIT', 'ISC', 'Apache-2.0'].includes(id) && texts.has(id)
+    );
+    const manifest = sources.find(
+      (source) => source.dir && authorLine(source.dir, source.npm).length
+    );
     if (standard && manifest) {
       notices[entry.name] = { text: standard, copyright: authorLine(manifest.dir, manifest.npm) };
     } else unresolved.push(entry.name);
     continue;
   }
   let copyright = copyrightLines(found.text);
-  if (copyright.length === 0 && found.source.dir) copyright = authorLine(found.source.dir, found.source.npm);
+  if (copyright.length === 0 && found.source.dir)
+    copyright = authorLine(found.source.dir, found.source.npm);
   // A licence file that names no holder, in a package whose manifest names no author either, is
   // credited to the package's authors in general.
   if (copyright.length === 0 && /^(MIT|ISC|BSD)/.test(found.id))
@@ -156,13 +164,18 @@ const lines = [
   '}',
   '',
   'export const LICENCE_TEXTS: Record<string, string> = {',
-  ...[...texts].sort(([a], [b]) => a.localeCompare(b)).map(([key, body]) => `  ${quote(key)}: ${quote(body)},`),
+  ...[...texts]
+    .sort(([a], [b]) => a.localeCompare(b))
+    .map(([key, body]) => `  ${quote(key)}: ${quote(body)},`),
   '};',
   '',
   'export const LICENCE_NOTICES: Record<string, LicenceNotice> = {',
   ...Object.keys(notices)
     .sort()
-    .map((name) => `  ${quote(name)}: { text: ${quote(notices[name].text)}, copyright: ${JSON.stringify(notices[name].copyright)} },`),
+    .map(
+      (name) =>
+        `  ${quote(name)}: { text: ${quote(notices[name].text)}, copyright: ${JSON.stringify(notices[name].copyright)} },`
+    ),
   '};',
   '',
 ];

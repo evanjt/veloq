@@ -86,6 +86,7 @@ pub(crate) const SECTION_ID_COLUMNS: &[IdColumn] = &[
     column("section_intents", "id"),
     column("section_numbers", "section_id"),
     column("section_pins", "section_id"),
+    column("watch_section_choices", "section_id"),
     column("section_rank_inputs", "section_id"),
     column("section_rank_measures", "section_id"),
     column("retired_ground_lines", "section_id"),
@@ -106,6 +107,7 @@ pub(crate) const ROUTE_ID_COLUMNS: &[IdColumn] = &[
     column("route_names", "route_id"),
     column("route_numbers", "route_id"),
     column("activity_matches", "route_id"),
+    column("route_history", "route_id"),
     column_when(
         "activity_indicators",
         "target_id",
@@ -147,18 +149,36 @@ pub(crate) fn keep_ids(conn: &Connection, recorded: &KeptIds) -> SqlResult<()> {
     Ok(())
 }
 
-/// The highest ordinal of a recorded `r_<n>` route id, which a route mint
-/// stays past, or zero.
+/// The highest ordinal of an `r_<n>` route id a restore recorded or the
+/// route history names, which a route mint stays past, or zero. A route that
+/// merged away or dissolved keeps its history under its id, so the id is
+/// never given to other ground.
 pub(crate) fn kept_route_floor(conn: &Connection) -> u64 {
-    kept_ids(conn)
+    let ordinal = |id: &str| id.strip_prefix("r_").and_then(|n| n.parse::<u64>().ok());
+    let kept = kept_ids(conn)
         .map(|kept| {
             kept.routes
                 .iter()
-                .filter_map(|id| id.strip_prefix("r_").and_then(|n| n.parse().ok()))
+                .filter_map(|id| ordinal(id))
                 .max()
                 .unwrap_or(0)
         })
-        .unwrap_or(0)
+        .unwrap_or(0);
+    let told = exists(conn, "route_history")
+        .and_then(|held| {
+            if !held {
+                return Ok(0);
+            }
+            conn.query_row(
+                "SELECT COALESCE(MAX(CAST(substr(route_id, 3) AS INTEGER)), 0)
+                 FROM route_history WHERE route_id GLOB 'r_[0-9]*'",
+                [],
+                |row| row.get::<_, i64>(0),
+            )
+            .map(|n| u64::try_from(n).unwrap_or(0))
+        })
+        .unwrap_or(0);
+    kept.max(told)
 }
 
 fn exists(conn: &Connection, table: &str) -> SqlResult<bool> {

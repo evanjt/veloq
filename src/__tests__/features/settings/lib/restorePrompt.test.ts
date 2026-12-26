@@ -3,7 +3,9 @@ import {
   answerRestorePrompt,
   findNewestBackup,
   restorePromptDue,
+  offerRestorePrompt,
 } from '@/features/settings/lib/backup/restorePrompt';
+import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 
 jest.mock('veloqrs', () =>
@@ -79,6 +81,7 @@ jest.mock('@/shared/native/engine', () =>
       getEngine: () => ({
         getSetting: (key: string) => mockSettings.get(key) ?? null,
         setSetting: (key: string, value: string) => mockSettings.set(key, value),
+        sealedKeyId: async () => new Uint8Array([9, 9, 9, 9]).buffer,
       }),
     }),
     () => ({
@@ -208,14 +211,8 @@ describe('restorePrompt', () => {
       expect(restorePromptDue(0, true)).toBe(false);
     });
 
-    it('is due on a library that holds activities when a sealed record from another library waits', () => {
-      expect(restorePromptDue(40, true, true)).toBe(true);
-    });
-
-    it('is not due for another library’s record once answered, or when nothing was found', () => {
-      expect(restorePromptDue(40, false, true)).toBe(false);
-      mockSettings.set('__platform_record_answered', '1');
-      expect(restorePromptDue(40, true, true)).toBe(false);
+    it('is not due on a library that holds activities, whatever sealed record waits on the phone', () => {
+      expect(restorePromptDue(40, true)).toBe(false);
     });
 
     it('never returns once it is dismissed', () => {
@@ -223,6 +220,41 @@ describe('restorePrompt', () => {
       answerRestorePrompt();
       expect(restorePromptDue(0, true)).toBe(false);
       expect(restorePromptDue(0, true)).toBe(false);
+    });
+  });
+
+  describe('the offer on the feed', () => {
+    const drive = [entry('veloq-2026-12-24.zip', '2026-12-24T13:50:00.000Z')];
+
+    beforeEach(() => {
+      useVariant('@/features/settings/lib/autobackup/backends', 1);
+      useVariant('@/shared/storage/platformRecord', 1);
+      mockDrive = drive;
+      useWhatsNewStore.getState().setRestoreOffer(null);
+    });
+
+    afterEach(() => {
+      useVariant('@/features/settings/lib/autobackup/backends', 0);
+      useVariant('@/shared/storage/platformRecord', 0);
+      mockDrive = [];
+    });
+
+    const offered = () => useWhatsNewStore.getState().restoreOffer;
+
+    it('names nothing on a library in use, though a sealed record from another library waits', async () => {
+      mockSealedRecord = { exists: true, size: 900, modificationTime: 1_700_000_000 };
+      await offerRestorePrompt(40, () => true);
+      expect(offered()).toBeNull();
+    });
+
+    it('names nothing when the launch could not count the library', async () => {
+      await offerRestorePrompt(null, () => true);
+      expect(offered()).toBeNull();
+    });
+
+    it('names the Drive backup on an empty library', async () => {
+      await offerRestorePrompt(0, () => true);
+      expect(offered()).toMatchObject({ source: 'googleDrive' });
     });
   });
 

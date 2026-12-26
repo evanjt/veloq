@@ -26,6 +26,9 @@ import type {
   FfiBackupScope,
   SuggestedHome,
   FfiBackupScreenData,
+  FfiBackupFailureKind,
+  FfiDestinationFailure,
+  FfiDestinationStep,
   FfiCacheScreenData,
   FfiHistoryRangeEstimate,
   FfiExperimentalExamples,
@@ -36,6 +39,11 @@ import type {
   FfiJobCommandOutcome,
   FfiJobDetail,
   FfiJobRunDetail,
+  FfiJobDetailRun,
+  FfiRunCursor,
+  FfiRunRole,
+  FfiRunRow,
+  FfiRunThing,
   FfiFailedActivity,
   FfiFailureCursor,
   FfiJobFailureReason,
@@ -169,6 +177,46 @@ export function getRunningBackupRun(host: DelegateHost): number | undefined {
 export function getExportHomeSuggestion(host: DelegateHost): SuggestedHome | undefined {
   if (!host.ready) return undefined;
   return host.timed('getExportHomeSuggestion', () => host.engine.settings().exportHomeSuggestion());
+}
+
+/**
+ * Record one step of an upload to a backup destination, its objects slot or the phone's own:
+ * started, sent with the target it took the copy at, failed with its kind, skipped, or a failure
+ * cleared. The engine keeps the owed list and the destination's stamp from the step. Answers whether the upload goes on,
+ * false once the athlete stopped the backup while it was in flight. A failed write throws the
+ * engine's error.
+ */
+export function backupDestinationStep(
+  host: DelegateHost,
+  id: string,
+  step: FfiDestinationStep
+): boolean {
+  if (!host.ready) throw new Error('The engine is not open');
+  return host.timed('backupDestinationStep', () =>
+    host.engine.settings().backupDestination(id, step)
+  );
+}
+
+/**
+ * Whether a failure of `kind` is still there on the next attempt without the athlete acting, as
+ * the engine decides which copies stay owed. False when the engine is not open.
+ */
+export function backupFailurePermanent(host: DelegateHost, kind: FfiBackupFailureKind): boolean {
+  if (!host.ready) return false;
+  return host.timed('backupFailurePermanent', () =>
+    host.engine.settings().backupFailurePermanent(kind)
+  );
+}
+
+/**
+ * Every backup failure on record, each marked with whether the athlete is told of it now. Empty
+ * when the engine is not open.
+ */
+export function getBackupDestinationFailures(host: DelegateHost): FfiDestinationFailure[] {
+  if (!host.ready) return [];
+  return host.timed('getBackupDestinationFailures', () =>
+    host.engine.settings().backupDestinationFailures()
+  );
 }
 
 /** Turn one backup scope on or off for this install. A failed write throws the engine's error. */
@@ -419,6 +467,36 @@ export function getJobDetailData(host: DelegateHost, job: string): FfiJobDetail 
 export function getJobRunData(host: DelegateHost, id: number): FfiJobRunDetail | undefined {
   if (!host.ready) return undefined;
   return host.timed('getJobRunData', () => host.engine.settings().jobRunData(id));
+}
+
+/**
+ * A later page of one group of a past run, after the `offset` rows its page
+ * already shows: 50 at most, empty once the group holds no more.
+ */
+export function getJobRunRows(
+  host: DelegateHost,
+  id: number,
+  role: FfiRunRole,
+  thing: FfiRunThing,
+  offset: number
+): FfiRunRow[] {
+  if (!host.ready) return [];
+  return host.timed('getJobRunRows', () =>
+    host.engine.settings().jobRunRows(id, role, thing, offset)
+  );
+}
+
+/**
+ * The job's runs older than `before`, the oldest run its page lists, newest
+ * first, 20 at most.
+ */
+export function getJobRunsBefore(
+  host: DelegateHost,
+  job: string,
+  before: FfiRunCursor
+): FfiJobDetailRun[] {
+  if (!host.ready) return [];
+  return host.timed('getJobRunsBefore', () => host.engine.settings().jobRunsBefore(job, before));
 }
 
 /**

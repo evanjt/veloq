@@ -7,7 +7,6 @@
 export type DestinationAction =
   | 'folderChoose'
   | 'folderChange'
-  | 'folderStop'
   | 'folderRemove'
   | 'driveSignIn'
   | 'driveSignOut'
@@ -27,11 +26,12 @@ interface DestinationActions {
 
 export function destinationActions(state: DestinationActionState): DestinationActions {
   if (state.carrier === 'folder') {
+    // On Android the row's switch turns the copy on and off, so no stop sits here.
+    if (state.platform === 'android') {
+      return { primary: state.set ? 'folderChange' : null, more: [] };
+    }
     if (!state.set) return { primary: 'folderChoose', more: [] };
-    return {
-      primary: 'folderChange',
-      more: [state.platform === 'android' ? 'folderStop' : 'folderRemove'],
-    };
+    return { primary: 'folderChange', more: ['folderRemove'] };
   }
   if (state.carrier === 'googleDrive') {
     return {

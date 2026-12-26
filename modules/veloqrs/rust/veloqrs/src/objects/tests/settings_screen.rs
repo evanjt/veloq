@@ -251,7 +251,7 @@ fn store_page_during_sync(id: &str, name: &str) {
             .unwrap()
     })
     .unwrap();
-    crate::net::sync::SYNC_SERVICE.note_bodies_changed(stored.changed);
+    crate::net::sync::SYNC_SERVICE.note_bodies_stored(&stored);
 }
 
 /// Scenario: a sync rewrites a stored activity whose body moved upstream, and

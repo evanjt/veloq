@@ -283,7 +283,7 @@ impl SyncService {
         inner.deferred_until = None;
         inner.run_cause = cause;
         inner.run_started_ms = Some(now_ms());
-        inner.run_bodies_at_start = None;
+        inner.run_ledger = SyncLedger::begin();
         Ok(token)
     }
 
@@ -326,26 +326,50 @@ impl SyncService {
         }
     }
 
-    /// Note how many activity bodies the library holds as the running job
-    /// begins, so its end can say how many it added. A count is a read, so it
-    /// goes through the pooled reader and waits on no writer. The end is
-    /// written under the install the run claimed, so a library swapped in
-    /// between records nothing.
+    /// Forget the bodies the running job has named, as a pass of it begins.
     pub(crate) fn note_bodies_at_start(&self) {
-        let held = crate::error::with_reader(stored_bodies).ok().flatten();
         let mut inner = self.inner.lock_recover();
-        inner.run_bodies_at_start = held;
-        inner.run_bodies_changed = 0;
+        inner.run_ledger.added.clear();
+        inner.run_ledger.changed.clear();
     }
 
-    /// Add the bodies a stored page replaced to the running job's count. A
+    /// Add what a stored page inserted and replaced to the running job. A
     /// page stored while no run holds the slot is not a sync's and counts
     /// for none.
-    pub(crate) fn note_bodies_changed(&self, changed: usize) {
+    pub(crate) fn note_bodies_stored(&self, stored: &crate::persistence::activity::StoredBodies) {
         let mut inner = self.inner.lock_recover();
         if inner.run_started_ms.is_some() {
-            inner.run_bodies_changed += changed as u64;
+            inner.run_ledger.added.extend(stored.added.iter().cloned());
+            inner
+                .run_ledger
+                .changed
+                .extend(stored.changed_ids.iter().cloned());
         }
+    }
+
+    /// Add what the census did to the running job.
+    pub(crate) fn note_census(&self, outcome: &crate::persistence::activity::CensusOutcome) {
+        let mut inner = self.inner.lock_recover();
+        if inner.run_started_ms.is_some() {
+            inner.run_ledger.removed += outcome.removed.len() as u32;
+            inner.run_ledger.kept.extend(outcome.kept.iter().cloned());
+        }
+    }
+
+    /// Name an activity whose body the running job could not fetch.
+    pub(crate) fn note_body_failed(&self, activity_id: &str, reason: String) {
+        let mut inner = self.inner.lock_recover();
+        if inner.run_started_ms.is_some() {
+            inner
+                .run_ledger
+                .failed
+                .push((activity_id.to_string(), reason));
+        }
+    }
+
+    /// The key the running job's history row and removals are written under.
+    pub(crate) fn run_key(&self) -> Option<crate::persistence::job_runs::RunKey> {
+        self.inner.lock_recover().run_ledger.key.clone()
     }
 
     /// The sync holding the slot now, for the background jobs read. `None`
@@ -456,8 +480,7 @@ impl SyncService {
             let started = inner.run_started_ms.take().map(|started_ms| EndedSync {
                 started_ms,
                 cause: inner.run_cause,
-                bodies_at_start: inner.run_bodies_at_start.take(),
-                bodies_changed: std::mem::take(&mut inner.run_bodies_changed),
+                ledger: std::mem::take(&mut inner.run_ledger),
                 outcome: RunOutcome::Failed,
                 ended_because: FfiRunEnd::error(
                     crate::persistence::job_failures::FfiJobFailureReason::Other,
@@ -943,12 +966,11 @@ pub(crate) struct RunningSync {
 }
 
 /// A sync run that has ended, as its history row is written.
-#[derive(Debug, Clone, Copy)]
+#[derive(Debug, Clone)]
 pub(crate) struct EndedSync {
     pub(crate) started_ms: i64,
     pub(crate) cause: SyncCause,
-    pub(crate) bodies_at_start: Option<u64>,
-    pub(crate) bodies_changed: u64,
+    pub(crate) ledger: SyncLedger,
     pub(crate) outcome: RunOutcome,
     pub(crate) ended_because: FfiRunEnd,
 }
@@ -1001,18 +1023,34 @@ pub(super) fn sync_outcome(failed: bool, shown: bool, success: bool, deferred: b
     }
 }
 
-/// The activity bodies the library holds.
-pub(super) fn stored_bodies(conn: &rusqlite::Connection) -> Option<u64> {
-    conn.query_row("SELECT COUNT(*) FROM activity_bodies", [], |row| {
-        row.get::<_, i64>(0)
-    })
-    .ok()
-    .and_then(|count| u64::try_from(count).ok())
+/// What a sync run did to the library, named where it did it. The census
+/// names the activities it removed under the run's key, so only their count
+/// is held here.
+#[derive(Debug, Clone, Default)]
+pub(crate) struct SyncLedger {
+    pub(crate) key: Option<crate::persistence::job_runs::RunKey>,
+    pub(crate) added: Vec<String>,
+    pub(crate) changed: Vec<String>,
+    pub(crate) removed: u32,
+    /// Activities that left intervals.icu and stay for a section's sake.
+    pub(crate) kept: Vec<String>,
+    /// Activities whose body could not be fetched, with the end token of why.
+    pub(crate) failed: Vec<(String, String)>,
+}
+
+impl SyncLedger {
+    pub(crate) fn begin() -> Self {
+        Self {
+            key: Some(crate::persistence::job_runs::RunKey::mint()),
+            ..Self::default()
+        }
+    }
 }
 
 /// Write the run `ended` describes into the library at `install`, which the
-/// background jobs screen lists. `added` is the growth in stored bodies and
-/// `changed` the bodies the run replaced with a different one.
+/// background jobs screen lists. `added` is the bodies the run inserted,
+/// `changed` the bodies it replaced with a different one and `retired` the
+/// activities its census removed.
 pub(super) fn record_sync_end(install: u64, ended: EndedSync) {
     let _ = crate::persistence::with_persistent_engine_for(install, |engine| {
         write_sync_end(&engine.db, ended);
@@ -1021,27 +1059,63 @@ pub(super) fn record_sync_end(install: u64, ended: EndedSync) {
 
 /// [`record_sync_end`] on `conn`.
 pub(crate) fn write_sync_end(conn: &rusqlite::Connection, ended: EndedSync) {
-    let added = ended
-        .bodies_at_start
-        .zip(stored_bodies(conn))
-        .map_or(0, |(before, after)| after.saturating_sub(before));
-    let added = u32::try_from(added).unwrap_or(u32::MAX);
-    let changed = u32::try_from(ended.bodies_changed).unwrap_or(u32::MAX);
-    crate::persistence::job_runs::record_sync_run(
+    use crate::persistence::job_runs::{RunItem, RunItemRole};
+    let ledger = ended.ledger;
+    let count = |len: usize| u32::try_from(len).unwrap_or(u32::MAX);
+    let (added, changed, retired, failed) = (
+        count(ledger.added.len()),
+        count(ledger.changed.len()),
+        ledger.removed,
+        count(ledger.failed.len()),
+    );
+    let run = JobRun {
+        job: BackgroundJob::Sync,
+        finished_at: crate::WholeNumber(now_ms()),
+        outcome: ended.outcome,
+        handled: added.saturating_add(changed).saturating_add(retired),
+        added,
+        changed,
+        retired,
+        failed,
+        ended_because: Some(ended.ended_because),
+        left: None,
+    };
+    let notable = added + changed + retired + failed > 0 || ended.outcome == RunOutcome::Failed;
+    let Some(key) = ledger.key.filter(|_| notable) else {
+        crate::persistence::job_runs::record_sync_run(
+            conn,
+            &run,
+            Some(ended.started_ms),
+            ended.cause,
+        );
+        return;
+    };
+    let items: Vec<RunItem> = ledger
+        .added
+        .iter()
+        .map(|id| RunItem::activity(RunItemRole::Added, id))
+        .chain(
+            ledger
+                .changed
+                .iter()
+                .map(|id| RunItem::activity(RunItemRole::Changed, id)),
+        )
+        .chain(ledger.failed.iter().map(|(id, reason)| {
+            RunItem::activity(RunItemRole::Failed, id).with_reason(reason.clone())
+        }))
+        .chain(
+            ledger
+                .kept
+                .iter()
+                .map(|id| RunItem::activity(RunItemRole::Skipped, id)),
+        )
+        .collect();
+    crate::persistence::job_runs::record_sync_run_items(
         conn,
-        &JobRun {
-            job: BackgroundJob::Sync,
-            finished_at: crate::WholeNumber(now_ms()),
-            outcome: ended.outcome,
-            handled: added.saturating_add(changed),
-            added,
-            changed,
-            retired: 0,
-            failed: 0,
-            ended_because: Some(ended.ended_because),
-            left: None,
-        },
+        &run,
         Some(ended.started_ms),
         ended.cause,
+        &key,
+        &items,
     );
 }

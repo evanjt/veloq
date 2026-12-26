@@ -15,15 +15,6 @@ use std::path::Path;
 use tempfile::TempDir;
 use veloqrs::PersistentEngine;
 
-fn library_id_rows(conn: &Connection) -> i64 {
-    conn.query_row(
-        "SELECT COUNT(*) FROM settings WHERE key = '__library_id'",
-        [],
-        |row| row.get(0),
-    )
-    .unwrap()
-}
-
 fn count(conn: &Connection, table: &str) -> i64 {
     conn.query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
         row.get(0)
@@ -74,7 +65,7 @@ fn upgrade(path: &Path, map: Option<&str>) -> Vec<(String, String, f64, Option<i
             count(&conn, "activities"),
             count(&conn, "gps_tracks"),
             // A signed-in library's athlete id moves into the sources table.
-            count(&conn, "settings")
+            kept_settings(&conn)
                 - i64::from(map.is_some())
                 - count_where(&conn, "settings", "key = '__athlete_id'"),
         )
@@ -87,8 +78,7 @@ fn upgrade(path: &Path, map: Option<&str>) -> Vec<(String, String, f64, Option<i
         (
             count(&conn, "activities"),
             count(&conn, "gps_tracks"),
-            // The open mints the library's own id, which is a new row, not a kept one.
-            count(&conn, "settings") - library_id_rows(&conn)
+            kept_settings(&conn)
         ),
         before,
         "every row is kept, the map leaves the settings and the athlete id moves to the sources"

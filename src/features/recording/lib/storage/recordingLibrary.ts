@@ -146,8 +146,6 @@ export interface SaveRecordingParams {
   pairedEventId?: number | undefined;
   /** What the athlete wrote on the review screen. */
   notes?: string | undefined;
-  /** The effort from 1 to 10, absent when the slider was never moved. */
-  rpe?: number | undefined;
   uploadStatus: Extract<RecordingUploadStatus, 'pending' | 'localOnly'>;
   /**
    * The library the ride was recorded in, taken when Save was tapped. The
@@ -161,41 +159,26 @@ function newRecordingId(): string {
   return `${Date.now()}-${Math.random().toString(36).slice(2, 8)}`;
 }
 
-export interface FinishStrengthParams {
-  name: string;
-  /** The effort from 1 to 10, absent when the slider was never moved. */
-  rpe?: number | undefined;
-  /** The library the session was recorded in, taken when Save was tapped. */
-  ownerId: string;
-  /** The row waits on the device instead of joining the upload queue. */
-  keepOnDevice: boolean;
-  /** Keep the finished session as a saved workout called `name` as well. */
-  saveAsWorkout: boolean;
-}
-
 /**
- * Finish the live strength session as a recording. The engine writes the FIT of
- * its done sets and the row in one transaction, so the library holds both or
- * neither. Null when no set was done: nothing was written and the session is
- * still live. Throws when the engine refuses or is not open.
+ * Save the live lift `sessionId` from its review. The engine writes the FIT of its done sets, the
+ * session, the recording row, the activity row and the plan line in the one save a lift that
+ * saves itself takes, to the account the lift was started under. Null when no set was done:
+ * nothing was written and the lift is still live. Throws when the engine refuses, as it does once
+ * a start or the lift's own time has saved it.
  */
-export function finishStrengthRecording(
-  params: FinishStrengthParams
-): RecordingLibraryEntry | null {
-  const signedIn = recordingOwnerId();
-  const othersSignedIn = !!signedIn && signedIn !== params.ownerId;
-  const answer = store(true).finishStrengthRecording({
-    recordingId: newRecordingId(),
-    name: params.name,
-    athleteId: connectedIntervalsAccount() ?? undefined,
-    nowSeconds: Date.now() / 1000,
-    rpe: params.rpe,
-    keepOnDevice: params.keepOnDevice || othersSignedIn,
+export function saveReviewedLift(params: {
+  sessionId: string;
+  name: string;
+  nameTyped: boolean;
+  keepOnDevice: boolean;
+}): RecordingLibraryEntry | null {
+  const answer = store(true).saveReviewedLift({
+    ...params,
     filesRoot: DOCUMENTS_ROOT,
-    saveAsWorkout: params.saveAsWorkout,
+    nowSeconds: Date.now() / 1000,
   });
   if (answer.kind === 'noSets') return null;
-  log.log(`Finished strength session as recording ${answer.entry.id} (${params.name})`);
+  log.log(`Saved lift ${params.sessionId} as recording ${answer.entry.id} (${params.name})`);
   return toLibraryEntry(answer.entry);
 }
 
@@ -266,7 +249,6 @@ export async function saveRecording(
       avgHeartrate: params.avgHeartrate,
       pairedEventId: params.pairedEventId,
       notes: params.notes?.trim() ? params.notes : undefined,
-      rpe: params.rpe,
       createdAt: Date.now(),
       // The sign-in hold has already run when another athlete is signed in by
       // the time the write lands, so the row is held here instead.

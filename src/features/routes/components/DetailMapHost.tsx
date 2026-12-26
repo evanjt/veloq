@@ -29,7 +29,8 @@ const MAP_CAMERA = 'mapCamera';
 /**
  * What a card was opened with: the host's route for its root card, the push for any other.
  * `activityId` is the activity the page was opened from, the only one the map key calls "This
- * activity", and `previewVersion` a stored version of a section that History asked to show.
+ * activity", and `previewVersion` a stored version of a section, or a change's pair of them,
+ * that History asked to show.
  */
 type DetailMapHostParams = MapSheetCardParams;
 
@@ -85,6 +86,7 @@ function SubjectMap({
   switch (kind) {
     case 'route':
     case 'route-calendar':
+    case 'route-history':
       return <RouteDetailMap routeId={id} pageActivityId={params.activityId} />;
     case 'section':
     case 'section-history':

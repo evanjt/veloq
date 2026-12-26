@@ -15,7 +15,7 @@ import { act, create, type ReactTestInstance, type ReactTestRenderer } from 'rea
 
 import { saveBytes, saveText } from '../../../web/connect/download';
 import { ActivityLanes } from '../../../web/connect/charts/ActivityLanes';
-import { km, totalClock } from '../../../web/connect/format';
+import { attemptTime, km } from '../../../web/connect/format';
 import { ActivityMap } from '../../../web/connect/map/ActivityMap';
 import { RecordingPage } from '../../../web/connect/pages/Recording';
 import { RecordingsPage } from '../../../web/connect/pages/Recordings';
@@ -295,9 +295,7 @@ describe('the recording page', () => {
       (node) => node.type === 'span' && node.props.id === 'crosshair-reading'
     );
     expect(data.distance[2]).toBeGreaterThan(0);
-    expect(textOf(reading)).toBe(
-      `${km(data.distance[2])} · ${totalClock(data.time[2])}`
-    );
+    expect(textOf(reading)).toBe(`${km(data.distance[2])} · ${attemptTime(data.time[2])}`);
   });
 
   it('holds no range brushed on one recording when the address moves to a recording already read', async () => {

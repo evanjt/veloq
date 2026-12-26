@@ -290,8 +290,19 @@ describe('detached-unit.sh', () => {
 veloq_detach veloq-test-unit ${dir}/out.log true one two
 wait
 echo "$VELOQ_DETACH_MODE" > ${dir}/mode`;
-    spawnSync('bash', ['-c', script], {
-      env: { ...process.env, PATH: `${bin}:${process.env.PATH}` },
+    // Without systemd the PATH is the fake bin alone: the host's real systemd-run must not be found.
+    const searchPath = process.env.PATH ?? '';
+    if (!withSystemd) {
+      for (const tool of ['bash', 'env', 'nohup', 'true']) {
+        const real = searchPath
+          .split(':')
+          .map((d) => path.join(d, tool))
+          .find((f) => fs.existsSync(f));
+        if (real) fs.symlinkSync(real, path.join(bin, tool));
+      }
+    }
+    spawnSync(withSystemd ? 'bash' : path.join(bin, 'bash'), ['-c', script], {
+      env: { ...process.env, PATH: withSystemd ? `${bin}:${searchPath}` : bin },
       encoding: 'utf8',
     });
     return dir;

@@ -90,9 +90,15 @@ export function drawnSectionDirection(
   return trimRange ? null : (shownDirection ?? null);
 }
 
+/** Whether a change's pair is drawn: the line it drew is on the map. */
+export function versionPairShown(layers: Pick<SectionMapLayers, 'afterGeoJSON'>): boolean {
+  return layers.afterGeoJSON.type === 'Feature';
+}
+
 export function buildSectionSources(input: SectionLayerInput): Record<string, MapSourceSpec> {
   return {
     shadow: { kind: 'geojson', data: input.shadowGeoJSON },
+    'version-after': { kind: 'geojson', data: input.afterGeoJSON },
     extension: { kind: 'geojson', data: input.extensionGeoJSON },
     // line-gradient addresses the line by line-progress, which needs line metrics;
     // the source stays the same in every mode and only the paint changes.
@@ -139,6 +145,8 @@ export function buildSectionLayers(
 
   const roundLine = { 'line-cap': 'round', 'line-join': 'round' };
   const traceVisible = hasAllTraces && !!highlightedTraceFilter;
+  // A change's two lines are drawn alone: the line before it dashed, under the line it drew.
+  const pairShown = versionPairShown(input);
 
   const layers: MapLayerSpec[] = [
     {
@@ -146,7 +154,11 @@ export function buildSectionLayers(
       type: 'line',
       source: 'shadow',
       layout: roundLine,
-      paint: { 'line-color': palette.muted, 'line-width': size(2) },
+      paint: {
+        'line-color': palette.muted,
+        'line-width': size(pairShown ? 3 : 2),
+        ...(pairShown ? { 'line-dasharray': [...SECTION_LINE_DASH] } : {}),
+      },
     },
   ];
 
@@ -239,17 +251,32 @@ export function buildSectionLayers(
         source: 'section',
         palette,
         scale,
-        context: sectionContext,
+        context: sectionContext || pairShown,
         gradient: deltaBands ? lineBandExpression(deltaBands, palette) : null,
         color: sectionContext ? undefined : sectionColour,
         lineWidth: sectionContext ? 2 : 4,
-        linePaint:
-          !deltaBands && sectionColour && !sectionContext
+        linePaint: {
+          ...(!deltaBands && sectionColour && !sectionContext
             ? { 'line-dasharray': [...SECTION_LINE_DASH] }
-            : {},
+            : {}),
+          // Hidden, not unmounted, so the pair's toggle swaps paint and keeps every source.
+          ...(pairShown ? { 'line-opacity': 0 } : {}),
+        },
       })
     );
   }
+
+  // Declared on both maps, so the line a change drew can be shown in fullscreen too.
+  layers.push(
+    ...subjectLineLayers({
+      idPrefix: 'version-after',
+      source: 'version-after',
+      palette,
+      scale,
+      context: !pairShown,
+      linePaint: { 'line-opacity': pairShown ? 1 : 0 },
+    })
+  );
 
   // Fullscreen draws the section as the base map's route line, at its width.
   layers.push(buildDeltaGapLayer(palette, size(showExtensionAndSection && sectionContext ? 2 : 4)));

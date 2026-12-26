@@ -86,7 +86,9 @@ function useBackgroundJobsMark(): BackgroundJobsMark {
       case 'refreshing':
         return t('backgroundJobs.headerRefreshing');
       default:
-        return t('backgroundJobs.headerIdle');
+        return summary.waiting > 0
+          ? t('backgroundJobs.headerIdleWaiting', { count: summary.waiting })
+          : t('backgroundJobs.headerIdle');
     }
   })();
   // A sync past the notice threshold says its step and counts; otherwise the

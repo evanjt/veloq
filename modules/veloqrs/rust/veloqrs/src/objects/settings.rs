@@ -113,6 +113,44 @@ impl SettingsManager {
         with_reader(crate::persistence::screens::backup_scopes)?
     }
 
+    /// Record one step of an upload to a backup destination, or to its
+    /// objects slot or the phone's own (`device`): started, sent, failed with
+    /// its kind, skipped, or a failure cleared. The owed list and the
+    /// destination's stamp are written from the step. Answers whether the upload goes on,
+    /// false once the athlete stopped the backup while it was in flight.
+    fn backup_destination(
+        &self,
+        id: String,
+        step: crate::persistence::backup_destinations::FfiDestinationStep,
+    ) -> Result<bool, VeloqError> {
+        with_settings_writer(|conn| {
+            crate::persistence::backup_destinations::destination_step(conn, &id, &step)
+        })
+    }
+
+    /// Whether a failure of `kind` is still there on the next attempt without
+    /// the athlete acting.
+    fn backup_failure_permanent(
+        &self,
+        kind: crate::persistence::backup_destinations::FfiBackupFailureKind,
+    ) -> bool {
+        kind.permanent()
+    }
+
+    /// Every backup failure on record, each marked with whether the athlete
+    /// is told of it now, in id order.
+    fn backup_destination_failures(
+        &self,
+    ) -> Result<Vec<crate::persistence::backup_destinations::FfiDestinationFailure>, VeloqError>
+    {
+        with_reader_try(|conn| {
+            crate::persistence::backup_destinations::failures_at(
+                conn,
+                crate::persistence::attempts::now_ms(),
+            )
+        })
+    }
+
     /// The id of the running backup for `cancel_run`, or nothing running. Read
     /// from the job, not the database.
     fn running_backup_run(&self) -> Option<f64> {
@@ -481,13 +519,38 @@ impl SettingsManager {
     }
 
     /// One past run of a job, by the id its page lists it under: start,
-    /// finish, counts, why it ended, what it left and the errors it left
-    /// standing. `None` when the history no longer holds it.
+    /// finish, counts, why it ended, what it left, the sections, routes and
+    /// activities it touched by name, and what failed. `None` when the history
+    /// no longer holds it.
     fn job_run_data(
         &self,
         id: crate::WholeNumber,
     ) -> Result<Option<crate::FfiJobRunDetail>, VeloqError> {
         with_reader(|conn| crate::persistence::screens::job_run_data(conn, id))?
+    }
+
+    /// A later page of one group of a past run, after the `offset` rows its
+    /// page already shows: fifty at most, empty once the group holds no more.
+    fn job_run_rows(
+        &self,
+        id: crate::WholeNumber,
+        role: crate::FfiRunRole,
+        thing: crate::FfiRunThing,
+        offset: u32,
+    ) -> Result<Vec<crate::FfiRunRow>, VeloqError> {
+        with_reader(|conn| {
+            crate::persistence::screens::job_run_rows(conn, id, role, thing, offset)
+        })?
+    }
+
+    /// The job's runs older than `before`, the oldest run its page lists,
+    /// newest first, twenty at most.
+    fn job_runs_before(
+        &self,
+        job: crate::persistence::job_runs::BackgroundJob,
+        before: crate::FfiRunCursor,
+    ) -> Result<Vec<crate::FfiJobDetailRun>, VeloqError> {
+        with_reader(|conn| crate::persistence::screens::job_runs_before(conn, job, &before))?
     }
 
     /// One page of the activities a job failed on for one reason, newest

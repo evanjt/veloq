@@ -1,6 +1,7 @@
 import { preset } from '../../../web/connect/period';
 import {
   attemptsOf,
+  hasBothDirections,
   referenceTimeOf,
   routePageAsks,
   sideOf,
@@ -20,6 +21,7 @@ const attempt = (
   speed: 1000 / movingTime,
   movingTime,
   isBest: false,
+  direction: 'same',
   ...standing,
   avgHr: null,
   avgPower: null,
@@ -86,11 +88,20 @@ describe('connectPageRouteViews', () => {
       expect(referenceTimeOf(rows, 'b')).toBe(700);
     });
 
-    it('falls back to the fastest when none is named or the name is not among the rows', () => {
+    it('has no reference time when none is named or the name is not among the rows', () => {
       const rows = [attempt('a', 500), attempt('b', 700)];
-      expect(referenceTimeOf(rows, null)).toBe(500);
-      expect(referenceTimeOf(rows, 'gone')).toBe(500);
+      expect(referenceTimeOf(rows, null)).toBeNull();
+      expect(referenceTimeOf(rows, 'gone')).toBeNull();
       expect(referenceTimeOf([], 'gone')).toBeNull();
+    });
+  });
+
+  describe('the direction column', () => {
+    it('shows only when the route has attempts both ways', () => {
+      const one = [attempt('a', 500), attempt('b', 700)];
+      const both = [...one, { ...attempt('c', 600), direction: 'reverse' }];
+      expect(hasBothDirections(one)).toBe(false);
+      expect(hasBothDirections(both)).toBe(true);
     });
   });
 

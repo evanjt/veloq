@@ -49,6 +49,7 @@ fn outings(attempts: &[Attempt], excluded: bool) -> Vec<crate::SectionPerformanc
                 outside_distance_band: a.outside_band,
                 match_percentage: None,
                 is_record: false,
+                is_recent_record: false,
                 estimated: false,
                 vam_m_per_h: None,
                 vertical_w_per_kg: None,

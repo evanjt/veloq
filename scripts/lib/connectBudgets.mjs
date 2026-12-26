@@ -21,6 +21,7 @@ const DEFAULT_LOCALE = 'en-GB';
 const NOT_LOADED = [
   /\.map$/,
   /LICENSE.*\.txt$/,
+  /NOTICES\.txt$/,
   /^index\.html$/,
   /^(schema|builds)\.json$/,
   /^sw\.js$/,

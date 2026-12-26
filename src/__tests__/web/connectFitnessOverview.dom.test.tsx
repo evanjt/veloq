@@ -66,7 +66,7 @@ const screenData = {
   loadDots: [],
   loadTrend: null,
   months: [],
-  weeklyHours: [],
+  volume: [],
   comparisons: {
     week: {
       currentStats: stats(5, 44_700, 128_000, 557),

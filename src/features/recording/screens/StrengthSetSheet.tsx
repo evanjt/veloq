@@ -376,6 +376,14 @@ export function StrengthSetSheet() {
             {lastTime}
           </Text>
         ) : null}
+        {set.fromWatchFile ? (
+          <Text
+            testID="strength-set-from-watch"
+            style={[styles.caption, { color: palette.textSecondary }]}
+          >
+            {t('strength.recorder.setFromWatchFile')}
+          </Text>
+        ) : null}
         {carried ? (
           <Text
             testID="strength-set-carried"

@@ -16,7 +16,7 @@ export {
   tapTargetFromPushData,
 } from './lib/pushPayload';
 export type { LinkWake } from './lib/pushPayload';
-export { INSIGHTS_CONFIG, confidenceFrom } from './lib/config';
+export { INSIGHTS_CONFIG } from './lib/config';
 export { HISTORY_MIN_POINTS } from './lib/sparkline';
 export { printedValue } from './lib/printedValue';
 export type { HistorySeries, InsightHistory } from './types';

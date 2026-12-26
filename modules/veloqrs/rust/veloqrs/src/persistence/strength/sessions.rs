@@ -28,8 +28,13 @@ pub(crate) const SESSION_TABLES: &[&str] = &[
     "strength_session_sets",
     "strength_session_groups",
     "strength_session_rests",
+    "strength_watch_press",
     "strength_session_heart_rate",
 ];
+
+/// The journal of watch presses, which a save of a session never rewrites: the
+/// watch may press after the phone saves.
+pub(crate) const PRESS_TABLE: &str = "strength_watch_press";
 
 /// The table of heart rate readings, which a save of a session never rewrites.
 pub(crate) const HEART_RATE_TABLE: &str = "strength_session_heart_rate";
@@ -67,6 +72,10 @@ pub enum SessionKind {
     /// A saved workout the athlete deleted. Its rows stay so the phone can
     /// list and recover it, and no reader of saved workouts sees it.
     Removed,
+    /// A lift discarded on the phone while a watch followed it, kept so a set
+    /// the watch still sends has a lift to be held against. No reader of lifts
+    /// sees it.
+    Dropped,
 }
 
 impl SessionKind {
@@ -76,6 +85,7 @@ impl SessionKind {
             SessionKind::Finished => "finished",
             SessionKind::Saved => "saved",
             SessionKind::Removed => "removed",
+            SessionKind::Dropped => "dropped",
         }
     }
 
@@ -85,6 +95,7 @@ impl SessionKind {
             "finished" => Some(SessionKind::Finished),
             "saved" => Some(SessionKind::Saved),
             "removed" => Some(SessionKind::Removed),
+            "dropped" => Some(SessionKind::Dropped),
             _ => None,
         }
     }
@@ -146,6 +157,12 @@ pub struct SessionHeartRate {
 
 /// How long after it was taken a reading still counts as the live one.
 pub const LIVE_HEART_RATE_WINDOW_SECS: i64 = 15;
+
+/// How far back the live header's trace reaches.
+pub const HEART_RATE_TRACE_WINDOW_SECS: i64 = 300;
+
+/// The most points the live header's trace holds.
+pub const HEART_RATE_TRACE_POINTS: usize = 30;
 
 /// The lowest and highest reading a sensor can report as a heart rate. A
 /// strap that has lost contact reports 0, which is no reading.
@@ -216,6 +233,25 @@ impl StrengthSession {
             .max_by_key(|r| r.at)
             .copied()
             .filter(|r| now - r.at <= LIVE_HEART_RATE_WINDOW_SECS)
+    }
+
+    /// The readings of the last [`HEART_RATE_TRACE_WINDOW_SECS`] before `now`, oldest first, as
+    /// the mean of each of at most [`HEART_RATE_TRACE_POINTS`] equal runs.
+    pub fn heart_rate_trace(&self, now: i64) -> Vec<u32> {
+        let mut recent: Vec<&SessionHeartRate> = self
+            .heart_rate
+            .iter()
+            .filter(|r| r.at <= now && now - r.at <= HEART_RATE_TRACE_WINDOW_SECS)
+            .collect();
+        recent.sort_by_key(|r| r.at);
+        let points = recent.len().min(HEART_RATE_TRACE_POINTS);
+        (0..points)
+            .map(|i| {
+                let run = &recent[i * recent.len() / points..(i + 1) * recent.len() / points];
+                let sum: u32 = run.iter().map(|r| u32::from(r.bpm)).sum();
+                (f64::from(sum) / run.len() as f64).round() as u32
+            })
+            .collect()
     }
 
     /// The mean of the readings, rounded to a whole beat; empty with none.
@@ -473,6 +509,15 @@ pub(crate) fn working_sides(session: &StrengthSession) -> Vec<Option<String>> {
         .collect()
 }
 
+/// Note that the athlete corrected the sets of a finished lift.
+pub(crate) fn mark_sets_corrected(conn: &Connection, id: &str) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE strength_sessions SET sets_corrected = 1 WHERE id = ?1",
+        [id],
+    )?;
+    Ok(())
+}
+
 /// Make one correction to a finished session, or refuse it and change nothing.
 pub(crate) fn apply_recorded_edit(
     session: &mut StrengthSession,
@@ -642,17 +687,11 @@ pub(crate) fn finished_session_claiming(
     id.map_or(Ok(None), |id| read_session(conn, &id))
 }
 
-/// How far a watch file's span may sit outside its session's span and still be
-/// that lift: a late start on either side, or an activity saved early and
-/// started again.
-pub(crate) const NAMED_SESSION_SLACK_SECS: i64 = 4 * 3600;
-
 /// The row the finished session `session_id` is held under, when the library
-/// stores that row and the file's span, from `start` for `len` seconds, lies
-/// within [`NAMED_SESSION_SLACK_SECS`] of the session's own: where a watch's
-/// file naming the session belongs. A file that names the session but ran on
-/// another day is another workout. A read that stores nothing asks the same
-/// question the store does.
+/// stores that row and the file's span, from `start` for `len` seconds, overlaps
+/// the session's own: where a watch's file naming the session belongs. A file
+/// that names the session but ran apart from it is another workout. A read that
+/// stores nothing asks the same question the store does.
 pub(crate) fn row_of_finished_session_on(
     conn: &Connection,
     session_id: &str,
@@ -664,9 +703,9 @@ pub(crate) fn row_of_finished_session_on(
          WHERE s.id = ?1 AND s.kind = 'finished' AND s.activity_key IS NOT NULL
            AND (EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = s.activity_key)
                 OR EXISTS (SELECT 1 FROM activities a WHERE a.id = s.activity_key))
-           AND COALESCE(s.started_at, s.created_at) - ?4 <= ?2 + ?3
-           AND COALESCE(s.ended_at, s.started_at, s.created_at) + ?4 >= ?2",
-        params![session_id, start, len.max(0), NAMED_SESSION_SLACK_SECS],
+           AND COALESCE(s.started_at, s.created_at) <= ?2 + ?3
+           AND COALESCE(s.ended_at, s.started_at, s.created_at) >= ?2",
+        params![session_id, start, len.max(0)],
         |row| row.get(0),
     )
     .optional()
@@ -688,7 +727,7 @@ fn write_session(conn: &Connection, session: &StrengthSession) -> SqlResult<()> 
     let id = session.id.as_str();
     for table in SESSION_TABLES[1..]
         .iter()
-        .filter(|table| **table != HEART_RATE_TABLE)
+        .filter(|table| **table != HEART_RATE_TABLE && **table != PRESS_TABLE)
     {
         conn.execute(&format!("DELETE FROM {table} WHERE session_id = ?1"), [id])?;
     }
@@ -782,6 +821,74 @@ fn write_session(conn: &Connection, session: &StrengthSession) -> SqlResult<()> 
         rest_stmt.execute(params![id, seq as i64, rest.started_at, rest.duration_secs])?;
     }
     Ok(())
+}
+
+/// What saving an ended lift reads of its session beyond what the session carries. A save of the
+/// session leaves these columns as they are.
+#[derive(Debug, Clone, Default, PartialEq)]
+pub(crate) struct SettleState {
+    /// The intervals.icu account the lift was started under.
+    pub(crate) account_id: Option<String>,
+    /// The name typed in the lift's review.
+    pub(crate) draft_name: Option<String>,
+    /// The lift was ended by a stop, on the phone or the watch, rather than by silence.
+    pub(crate) end_proved: bool,
+}
+
+/// The [`SettleState`] of `id`, the default for an id nothing holds.
+pub(crate) fn settle_state(conn: &Connection, id: &str) -> SqlResult<SettleState> {
+    Ok(conn
+        .query_row(
+            "SELECT account_id, draft_name, end_proved FROM strength_sessions WHERE id = ?1",
+            [id],
+            |row| {
+                Ok(SettleState {
+                    account_id: row.get(0)?,
+                    draft_name: row.get(1)?,
+                    end_proved: row.get(2)?,
+                })
+            },
+        )
+        .optional()?
+        .unwrap_or_default())
+}
+
+/// Keep the account `id` was started under.
+pub(crate) fn stamp_account(conn: &Connection, id: &str, account: Option<&str>) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE strength_sessions SET account_id = ?2 WHERE id = ?1",
+        params![id, account],
+    )?;
+    Ok(())
+}
+
+/// Keep the recording of `id` whose file a save could not write, or with `None` that none is
+/// owed.
+pub(crate) fn owe_file(conn: &Connection, id: &str, recording: Option<&str>) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE strength_sessions SET unwritten_recording = ?2 WHERE id = ?1",
+        params![id, recording],
+    )?;
+    Ok(())
+}
+
+/// Keep whether `id` was ended by a stop.
+pub(crate) fn mark_end_proved(conn: &Connection, id: &str, proved: bool) -> SqlResult<()> {
+    conn.execute(
+        "UPDATE strength_sessions SET end_proved = ?2 WHERE id = ?1",
+        params![id, proved],
+    )?;
+    Ok(())
+}
+
+/// Keep the name typed in the review of the live lift `id`, or forget it with `None`. Answers
+/// whether `id` is the live lift.
+pub(crate) fn keep_draft_name(conn: &Connection, id: &str, name: Option<&str>) -> SqlResult<bool> {
+    let name = name.map(str::trim).filter(|name| !name.is_empty());
+    Ok(conn.execute(
+        "UPDATE strength_sessions SET draft_name = ?2 WHERE id = ?1 AND kind = 'live'",
+        params![id, name],
+    )? > 0)
 }
 
 pub(crate) fn read_session(conn: &Connection, id: &str) -> SqlResult<Option<StrengthSession>> {
@@ -984,7 +1091,7 @@ fn project(engine: &PersistentEngine, key: &str, session: &StrengthSession) -> S
 }
 
 /// Put a file back as it was: its old bytes, or gone when it had none.
-fn restore_file(path: &std::path::Path, before: Option<&[u8]>) {
+pub(crate) fn restore_file(path: &std::path::Path, before: Option<&[u8]>) {
     let restored = match before {
         Some(bytes) => std::fs::write(path, bytes),
         None => std::fs::remove_file(path),
@@ -1089,7 +1196,7 @@ impl PersistentEngine {
     /// the session and its library rows, and the kept phone original. `written`
     /// takes the file as it was, so a caller whose transaction fails can put
     /// it back. A failed write of the file changes nothing.
-    fn rewrite_recorded_files(
+    pub(crate) fn rewrite_recorded_files(
         &self,
         session: &StrengthSession,
         files_root: Option<&std::path::Path>,
@@ -1142,6 +1249,7 @@ impl PersistentEngine {
             // A correction also owes the file while an upload that may have
             // landed is in doubt: whichever way the next attempt settles, it
             // may be the earlier file that intervals.icu holds.
+            mark_sets_corrected(&self.db, &session.id)?;
             let owes = owes_own_upload(&self.db, &session)?
                 || match session.activity_key.as_deref() {
                     Some(key) => crate::persistence::ride_uploads::in_doubt_for(&self.db, key)?,
@@ -1406,6 +1514,14 @@ impl PersistentEngine {
             {
                 return Ok(0);
             }
+            let corrected: bool = self.db.query_row(
+                "SELECT sets_corrected FROM strength_sessions WHERE id = ?1",
+                [&session.id],
+                |row| row.get(0),
+            )?;
+            if corrected {
+                return Ok(0);
+            }
             let filled =
                 crate::strength::watch_link::fill_from_watch_file(&mut session, &lift.active_sets);
             if filled > 0 {
@@ -1572,6 +1688,9 @@ impl PersistentEngine {
         let mut names = Vec::new();
         let mut values = Vec::new();
         for column in columns {
+            if table == PRESS_TABLE && column == "no" {
+                continue;
+            }
             let Some(value) = row.values.get(&column) else {
                 continue;
             };
@@ -1589,10 +1708,17 @@ impl PersistentEngine {
             values.push(value);
         }
         let marks = question_marks(names.len());
+        // The place `no` is this phone's own order, so a press lands after the
+        // ones held and a press already stored is kept.
+        let verb = if table == PRESS_TABLE {
+            "INSERT OR IGNORE"
+        } else {
+            "INSERT OR REPLACE"
+        };
         self.db
             .execute(
                 &format!(
-                    "INSERT OR REPLACE INTO {table} ({}) VALUES ({marks})",
+                    "{verb} INTO {table} ({}) VALUES ({marks})",
                     names.join(", ")
                 ),
                 rusqlite::params_from_iter(values),
@@ -2147,8 +2273,7 @@ mod tests {
             .unwrap();
         assert_eq!(hold(&engine), (Some(60.0), Some(60.0)));
 
-        let refused =
-            engine.edit_recorded_strength_set(LIFT_KEY, &edit(Some(-1.0)), dir.path());
+        let refused = engine.edit_recorded_strength_set(LIFT_KEY, &edit(Some(-1.0)), dir.path());
         assert!(matches!(refused, Err(RecordedEditError::InvalidValue)));
         assert_eq!(hold(&engine), (Some(60.0), Some(60.0)));
 
@@ -2456,16 +2581,52 @@ mod tests {
         );
     }
 
+    /// A file that names a lift joins it only when the two spans overlap: a
+    /// file named for it that ran hours after it ended is another activity.
+    #[test]
+    fn a_named_file_joins_a_lift_only_when_the_times_overlap() {
+        let dir = TempDir::new().unwrap();
+        let engine = finished_lift(&dir);
+        let session = engine
+            .finished_strength_session_for(LIFT_KEY)
+            .unwrap()
+            .unwrap();
+        engine
+            .db
+            .execute(
+                "INSERT OR IGNORE INTO activity_bodies (activity_id, date, raw) VALUES (?1, 0, '{}')",
+                [LIFT_KEY],
+            )
+            .unwrap();
+        let on = |start: i64, len: i64| {
+            row_of_finished_session_on(&engine.db, &session.id, start, len).unwrap()
+        };
+        assert_eq!(on(LIFT_START + 60, 600).as_deref(), Some(LIFT_KEY));
+        assert_eq!(on(LIFT_START - 300, 600).as_deref(), Some(LIFT_KEY));
+        assert_eq!(on(LIFT_START + 3 * 3600, 3600), None);
+        assert_eq!(on(LIFT_START - 3 * 3600, 600), None);
+    }
+
     /// A set the phone missed that the watch's file supplies is in the
     /// recording's file and the kept original once it is filled, and filling
     /// sends nothing upstream on its own.
     #[test]
     fn a_fill_from_the_watch_rewrites_the_recording_file_and_kept_original() {
         let dir = TempDir::new().unwrap();
-        let engine = finished_lift(&dir);
+        // The app hands over its documents directory at launch, so the finish keeps the file.
         crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
-        let mut session = engine.finished_strength_session_for(LIFT_KEY).unwrap().unwrap();
-        let last = session.exercises.last_mut().unwrap().sets.last_mut().unwrap();
+        let engine = finished_lift(&dir);
+        let mut session = engine
+            .finished_strength_session_for(LIFT_KEY)
+            .unwrap()
+            .unwrap();
+        let last = session
+            .exercises
+            .last_mut()
+            .unwrap()
+            .sets
+            .last_mut()
+            .unwrap();
         last.done = false;
         last.done_at = None;
         let unit = engine.athlete_weight_unit().unwrap();
@@ -2485,7 +2646,7 @@ mod tests {
                 repetitions: Some(15),
                 weight_kg: Some(99.0),
                 duration_secs: Some(30.0),
-                start_time: Some(LIFT_START + 900),
+                start_time: Some(LIFT_START + 340),
                 corrected_from: None,
                 side: None,
             }],
@@ -2506,6 +2667,119 @@ mod tests {
             )
             .unwrap();
         assert_eq!(owed, 0);
+    }
+
+    /// Scenario: a lift saved on the watch offline pairs with the phone's
+    /// session, which holds 8, 8 and 10 reps, and the watch's own file kept
+    /// beside the phone's reads 5 reps for the first set, the same 8 for the
+    /// second and 0 for the third.
+    ///
+    /// Expected behaviour: the screen read offers 5 for the first set alone
+    /// and the sets keep the athlete's own counts.
+    #[test]
+    fn the_finished_lift_read_offers_the_watchs_reps_beside_the_athletes_own() {
+        use crate::fit::strength::{SetKind, StrengthSession as FitSession, WrittenSet};
+        let dir = TempDir::new().unwrap();
+        crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
+        let engine = finished_lift(&dir);
+        let session = engine
+            .finished_strength_session_for(LIFT_KEY)
+            .unwrap()
+            .unwrap();
+        let ends: Vec<i64> = session
+            .exercises
+            .iter()
+            .flat_map(|e| e.sets.iter().filter_map(|s| s.done_at))
+            .collect();
+        let reps = [5, 8, 0];
+        let sets = ends
+            .iter()
+            .zip(reps.into_iter().zip([21.0, 21.0, 30.0]))
+            .map(|(end, (reps, kg))| WrittenSet {
+                kind: SetKind::Active,
+                category: Some(PRESS.0),
+                name: Some(PRESS.1),
+                repetitions: Some(reps),
+                weight_kg: Some(kg),
+                start_offset_secs: (end - 20 - LIFT_START) as u32,
+                duration_secs: 20.0,
+                side: None,
+            })
+            .collect();
+        let watch = FitSession {
+            start_unix: LIFT_START,
+            sets,
+            heart_rate: Vec::new(),
+            weight_unit: crate::strength::weight::WeightUnit::Kilogram,
+        };
+        crate::persistence::originals::set_aside(
+            &engine.db,
+            LIFT_KEY,
+            crate::persistence::SourceKind::Garmin,
+            "fit",
+            &watch.to_fit_naming(&session.id),
+            LIFT_START,
+        )
+        .unwrap();
+
+        let read = crate::objects::strength::exercise_session_from(&engine.db, LIFT_KEY).unwrap();
+
+        assert_eq!(
+            read.watch_offers,
+            vec![crate::FfiWatchSetOffer {
+                set_order: 0,
+                reps: Some(5),
+                weight_kg: None
+            }]
+        );
+        let own: Vec<_> = read.sets.iter().map(|s| s.repetitions).collect();
+        assert_eq!(own, vec![Some(8), Some(8), Some(10)]);
+    }
+
+    /// Scenario: the athlete corrected a set of a finished lift, then the
+    /// watch's file arrives with a set the phone never heard.
+    ///
+    /// Expected behaviour: nothing is filled, so a correction is never
+    /// overwritten by a file the athlete has already judged.
+    #[test]
+    fn a_watch_file_fills_nothing_after_the_athlete_corrected_the_lift() {
+        let dir = TempDir::new().unwrap();
+        crate::net::upload_recording::set_files_root(dir.path().to_str().unwrap());
+        let engine = finished_lift(&dir);
+        let mut session = engine
+            .finished_strength_session_for(LIFT_KEY)
+            .unwrap()
+            .unwrap();
+        let last = session
+            .exercises
+            .last_mut()
+            .unwrap()
+            .sets
+            .last_mut()
+            .unwrap();
+        last.done = false;
+        last.done_at = None;
+        engine.save_strength_session(&session).unwrap();
+        engine
+            .edit_recorded_strength_set(LIFT_KEY, &values(0, 6, 18.5), dir.path())
+            .unwrap();
+        let lift = crate::fit::FitWatchLift {
+            session_id: session.id.clone(),
+            active_sets: vec![crate::fit::FitExerciseSet {
+                set_order: 0,
+                exercise_category: 99,
+                exercise_name: None,
+                set_type: crate::fit::STORED_ACTIVE,
+                repetitions: Some(15),
+                weight_kg: Some(99.0),
+                duration_secs: Some(30.0),
+                start_time: Some(LIFT_START + 340),
+                corrected_from: None,
+                side: None,
+            }],
+        };
+
+        assert_eq!(engine.fill_from_watch_file(LIFT_KEY, &lift).unwrap(), 0);
     }
 
     fn parse_sets(bytes: &[u8]) -> Vec<(u16, Option<u16>, Option<f64>)> {

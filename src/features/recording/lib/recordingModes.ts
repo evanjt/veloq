@@ -73,6 +73,11 @@ export function getRecordingMode(type: ActivityType): RecordingMode {
   return Object.hasOwn(RECORDING_MODE_MAP, type) ? RECORDING_MODE_MAP[type] : 'manual';
 }
 
+/** Whether the recorder can start a sport at all, which the default sport skips past. */
+export function canRecordSport(type: ActivityType): boolean {
+  return Object.hasOwn(RECORDING_MODE_MAP, type);
+}
+
 /**
  * The sport a recording link names, or null when the recorder does not know
  * it. Any app or web page can open a recording link, so the sport is checked

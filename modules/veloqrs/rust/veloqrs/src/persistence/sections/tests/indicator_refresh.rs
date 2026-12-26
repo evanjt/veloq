@@ -240,6 +240,26 @@ fn restoring_a_merged_donor_gives_the_kept_section_its_chips_from_before_the_mer
 }
 
 #[test]
+fn a_merged_donor_history_read_names_the_version_to_restore() {
+    let mut engine = library(false);
+    let kept = custom(&mut engine, "Long straight", 0, POINTS - 1);
+    let donor = custom(&mut engine, "Middle", 20, 179);
+    engine.merge_user_sections(&kept, &donor).unwrap();
+
+    let retirement = engine
+        .section_detail_data(&donor)
+        .retirement
+        .expect("the donor's departure");
+    let expected = crate::persistence::sections::history::pooled::retirement_of(&engine.db, &donor)
+        .and_then(|retired| retired.restorable_version);
+    assert!(expected.is_some());
+    assert_eq!(
+        retirement.restorable_version.map(|v| v.0),
+        expected.map(|v| v.0)
+    );
+}
+
+#[test]
 fn a_refresh_inside_an_open_write_transaction_writes_the_rows() {
     let mut engine = library(false);
     let sid = custom(&mut engine, "Long straight", 0, POINTS - 1);

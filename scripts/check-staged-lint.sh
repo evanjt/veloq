@@ -5,7 +5,9 @@ set -e
 
 repo=${VELOQ_STAGED_LINT_REPO:-$(git rev-parse --show-toplevel)}
 
-staged=$(git -c core.quotePath=off diff --cached --name-only --diff-filter=ACMR)
+# A gitlink (mode 160000) is a submodule pin, not a file: eslint exits on it as an unmatched pattern.
+staged=$(git -c core.quotePath=off diff --cached --raw --no-abbrev --diff-filter=ACMR |
+  awk -F'\t' '{ split($1, m, " "); if (m[2] != "160000") print $2 }')
 [ -n "$staged" ] || exit 0
 
 # The whole index, not the staged paths alone: the config and any plugin it loads

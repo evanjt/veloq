@@ -17,9 +17,9 @@ import { applyHeldImport } from '../heldImport';
 import { applyOpenedFile } from './openedBackup';
 import { offerRestorePrompt } from './restorePrompt';
 
-/** `launchCount` is the activity count read before the launch sync stores any. */
+/** `launchCount` is the library count read before the launch sync stores any, null when unread. */
 export async function runLaunchRestores(
-  launchCount: number,
+  launchCount: number | null,
   t: TFunction,
   isCurrent: () => boolean
 ): Promise<void> {

@@ -28,7 +28,7 @@ export type InsightsRead = {
  */
 export function useInsights(): InsightsRead {
   const settings = useRead('settings.get', { keys: INSIGHT_SETTING_KEYS });
-  const profile = useRead('settings.profile', {});
+  const profile = useRead('settings.profile', { unused: null });
   const chosen = insightsSettings(settings.data, profile.data?.unitSystem);
   const data = useRead('insights.data', insightsAsk(chosen));
   const held = settings.data !== undefined || data.data !== undefined;

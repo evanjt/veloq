@@ -3,16 +3,16 @@ title: Apple Health
 description: Trainingen en, als je dat kiest, welzijn binnenhalen uit Apple Health op een iPhone.
 sidebar:
   order: 4
-translatedFrom: a3858d00d9db9652bd1aede6e030511c386899ac
+translatedFrom: 0c90fa1fb0e31cb62a27f20948f328ce1c0b1476
 claims:
   - says: Apple Health brings activities and wellness from the health store on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
   - says: Veloq reads from Apple Health and writes nothing to it.
     proof: src/features/health/lib/appleHealthAvailable.ts
   - says: Wellness from Apple Health is a switch of its own, which reads resting heart rate, HRV, sleep, body weight and steps into your wellness days.
-    proof: src/features/settings/components/SourcesList.tsx#wellnessDescription
+    proof: src/i18n/locales/en-GB.json#wellnessDescription
   - says: Deleting a workout in the health app removes it from Veloq unless you have added to it.
-    proof: src/features/settings/components/SourcesList.tsx#healthDeleteRemoves
+    proof: src/i18n/locales/en-GB.json#healthDeleteRemoves
   - says: Adding Apple Health asks first whether sealed copies of its data may go to the backup storage you chose.
     proof: src/features/settings/lib/autobackup/healthNotice.ts
   - says: Apple Health is ranked among the wellness sources after intervals.icu, Garmin and Health Connect.

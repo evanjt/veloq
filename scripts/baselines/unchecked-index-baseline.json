@@ -17,7 +17,6 @@
   "src/features/routes/lib": 6,
   "src/features/sensors/lib": 13,
   "src/features/settings/components/whatsNew": 3,
-  "src/features/settings/lib/backup": 1,
   "src/features/stats/components": 13,
   "src/features/stats/lib": 8,
   "src/features/strength/lib/polygons": 12,

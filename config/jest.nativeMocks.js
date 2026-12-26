@@ -31,6 +31,13 @@ function mockIcon(displayName) {
     for (const key of ICON_ACCESSIBILITY_PROPS) {
       if (props[key] !== undefined) forwarded[key] = props[key];
     }
+    // The real glyph draws its colour as text style, so a test can read it.
+    // Flat object keeps `style.color` readable and any forwarded style survives.
+    if (props.color !== undefined) {
+      forwarded.style = Object.assign({}, ...[forwarded.style].flat(Infinity).filter(Boolean), {
+        color: props.color,
+      });
+    }
     return React.createElement(View, { ref, ...forwarded }, props.children);
   });
   Component.displayName = displayName;
@@ -39,6 +46,9 @@ function mockIcon(displayName) {
 
 // The icon set loads its font through expo-font and expo-asset on mount, and
 // under Jest the asset registry holds no font, so a mounted icon throws.
+// One component behind both import paths, so a test finds the glyph the app draws by its type.
+const mockMaterialCommunityIcons = mockIcon('MaterialCommunityIcons');
+
 jest.mock('@expo/vector-icons', () => {
   const iconSets = [
     'AntDesign',
@@ -59,7 +69,7 @@ jest.mock('@expo/vector-icons', () => {
   ];
   const exports = { createIconSet: () => mockIcon('Icon') };
   for (const name of iconSets) {
-    exports[name] = mockIcon(name);
+    exports[name] = name === 'MaterialCommunityIcons' ? mockMaterialCommunityIcons : mockIcon(name);
   }
   return exports;
 });
@@ -67,7 +77,7 @@ jest.mock('@expo/vector-icons', () => {
 // The one icon set Paper loads by its own path, for the icons its fields draw.
 jest.mock('@expo/vector-icons/MaterialCommunityIcons', () => ({
   __esModule: true,
-  default: mockIcon('MaterialCommunityIcons'),
+  default: mockMaterialCommunityIcons,
 }));
 
 jest.mock('react-native-webview', () => ({

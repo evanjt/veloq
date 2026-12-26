@@ -29,10 +29,10 @@ export { GarminOfferCard } from './components/GarminOfferCard';
 export { NotificationsCard } from './components/NotificationsCard';
 export { SectionsChangedCard } from './components/SectionsChangedCard';
 export { useDaysOfUse } from './hooks/useLaunchSurfaces';
-export { useFeedAsk, useSupportEligible } from './hooks/useFeedAsk';
+export { useFeedAsk, useSupportEligible, useTourOnDemand } from './hooks/useFeedAsk';
 export { useGarminOffer } from './hooks/useGarminOffer';
 export { RestoreChooser } from './components/RestoreChooser';
-export { captureQuarantineReport } from './lib/backup/quarantineReport';
+export { captureQuarantineReport, warnWhenLibraryReplaced } from './lib/backup/quarantineReport';
 export { cleanUpRetiredBackupSettings } from './lib/autobackup/autoBackup';
 export { startBackupKeyReminder } from './lib/autobackup/backupKeyReminder';
 export {
@@ -48,6 +48,7 @@ export {
   useBackupPausedForKey,
 } from './hooks/useLastBackupTimestamp';
 export { resumeRecordImport, type ExportForm } from './lib/backup/backup';
+export { resumePausedRecordImport } from './lib/backup/pausedImport';
 export { ExportFormSheet } from './components/ExportFormSheet';
 export { WebdavSheet } from './components/WebdavSheet';
 export { ExportPrivacyRow } from './components/ExportPrivacyRow';
@@ -66,7 +67,7 @@ export { useDebugStore, initialiseDebugStore } from './stores/DebugStore';
 export { developerLinksOpen, developmentBuild } from './lib/developerLinks';
 export { devSourcesAction, runDevSourcesAction } from './lib/devSources';
 export type { SectionRowStyle } from './lib/sectionRowStyles';
-export { useExperimental, useGarminAccountShown } from './lib/experimental';
+export { useExperimental, useGarminAccountShown, useSurfaceShown } from './lib/experimental';
 export {
   getNotificationPreferences,
   initialiseNotificationPreferences,
@@ -145,6 +146,13 @@ export {
 export { GarminConnector } from './components/GarminConnector';
 export { GarminWatchPage, refreshWatchPage } from './components/GarminWatchPage';
 export { GARMIN_KEY_PAGE, connectGarminKey, restoreGarminKey } from './lib/garmin/garminConnector';
+export {
+  getWatchSectionSync,
+  subscribeWatchSectionSync,
+  syncSectionsToWatch,
+  type WatchSectionSyncPhase,
+  type WatchSectionSyncView,
+} from './lib/garmin/watchSectionSync';
 export { useAccountScreen } from './hooks/useAccountScreen';
 export { LinkedDevices } from './components/LinkedDevices';
 export { LinkedDeviceScreen } from './components/LinkedDeviceScreen';

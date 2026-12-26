@@ -59,21 +59,37 @@ describe('demoActivityStreams', () => {
 
 describe('demo fitness figures', () => {
   /**
-   * Scenario: the demo generator folded its own linear averages into every ride and
-   * wellness day, so the demo's fitness matched neither the engine's fold nor its rides.
+   * Scenario: the demo stands in for a library intervals.icu serves, so its wellness days
+   * carry the fitness, fatigue and ramp rate a source states. They were left blank on the
+   * belief that the engine folds them, and the Fitness tab drew a flat line at zero.
    *
-   * Expected behaviour: the demo writes ride loads only; fitness, fatigue and ramp rate
-   * are left to the engine's fold of those loads.
+   * Expected behaviour: every demo day carries a finite, positive fitness and fatigue, and
+   * fitness falls across a rest phase and rises across a build phase.
    */
-  it('writes no fitness, fatigue or ramp rate on a wellness day', () => {
+  vaultIt('gives every wellness day a fitness and fatigue that follow the plan', () => {
     const { getWellness } =
       require('@/shared/demo/activity') as typeof import('@/shared/demo/activity');
-    const days = getWellness() as unknown as Record<string, unknown>[];
+    const { getTrainingDay } =
+      require('@/shared/demo/fitness/periodization') as typeof import('@/shared/demo/fitness/periodization');
+    const days = getWellness();
     expect(days.length).toBeGreaterThan(0);
-    const withFigures = days.filter(
-      (d) => d.ctl !== undefined || d.atl !== undefined || d.rampRate !== undefined
-    );
-    expect(withFigures).toEqual([]);
+    for (const d of days) {
+      expect(Number.isFinite(d.ctl)).toBe(true);
+      expect(Number.isFinite(d.atl)).toBe(true);
+      expect(d.ctl).toBeGreaterThan(0);
+      expect(d.atl).toBeGreaterThan(0);
+      expect(Number.isFinite(d.rampRate)).toBe(true);
+    }
+    const last = days.length - 1;
+    const across = (phase: string) => {
+      const idx = days
+        .map((_, i) => i)
+        .filter((i) => getTrainingDay(last - i, days[i].id).phase === phase);
+      expect(idx.length).toBeGreaterThan(7);
+      return days[idx[idx.length - 1]].ctl! - days[idx[0]].ctl!;
+    };
+    expect(across('illness')).toBeLessThan(0);
+    expect(across('build2')).toBeGreaterThan(0);
   });
 
   it('keeps a load on every ride and no folded fitness or fatigue', () => {

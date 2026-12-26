@@ -230,3 +230,90 @@ fn each_period_is_stored_with_its_days() {
     .unwrap();
     assert_eq!(held.period, "1m");
 }
+
+/// A library with the tables the default reads and nothing in them: files and
+/// recordings only, no source that brings fitness.
+fn library_without_fitness() -> Connection {
+    let conn = settings_table();
+    conn.execute_batch(
+        "CREATE TABLE library_sources (kind TEXT PRIMARY KEY, enabled INTEGER NOT NULL);
+         CREATE TABLE wellness_intervals (date TEXT PRIMARY KEY, ctl REAL, atl REAL);",
+    )
+    .unwrap();
+    conn
+}
+
+fn serve_ctl_day(conn: &Connection) {
+    conn.execute(
+        "INSERT INTO wellness_intervals (date, ctl, atl) VALUES ('2026-12-01', 40.0, 45.0)",
+        [],
+    )
+    .unwrap();
+}
+
+/// Scenario: an athlete records and imports files, with no source that brings
+/// fitness. They change the card's period, and later connect intervals.icu
+/// data that serves a day of fitness.
+///
+/// Expected behaviour: the card leads with the week's time and has no eFTP
+/// slot. Changing the period stores no headline, so once fitness is served it
+/// takes the lead by itself.
+#[test]
+fn a_library_without_fitness_leads_with_the_week_until_fitness_is_served() {
+    let conn = library_without_fitness();
+    let before = read(&conn);
+    assert_eq!(before.hero_metric, "weekHours");
+    assert_eq!(before.supporting_metrics, ["weekCount", "weight"]);
+    assert!(!before.supporting_metrics.contains(&"ftp".to_string()));
+
+    let stored = write(
+        &conn,
+        SummaryPrefs {
+            period: "3m".to_string(),
+            ..before.clone()
+        },
+    )
+    .unwrap();
+    assert_eq!(stored.hero_metric, "weekHours");
+    assert_eq!(read(&conn).period, "3m");
+
+    serve_ctl_day(&conn);
+    let after = read(&conn);
+    assert_eq!(after.hero_metric, "fitness");
+    assert_eq!(after.supporting_metrics, ["ftp", "weekHours", "weight"]);
+    assert_eq!(after.period, "3m");
+}
+
+#[test]
+fn a_library_holding_fitness_or_connected_to_intervals_keeps_the_fitness_card() {
+    let held = library_without_fitness();
+    serve_ctl_day(&held);
+    assert_eq!(read(&held), default_choice());
+
+    let connected = library_without_fitness();
+    connected
+        .execute(
+            "INSERT INTO library_sources (kind, enabled) VALUES ('intervals', 1)",
+            [],
+        )
+        .unwrap();
+    assert_eq!(read(&connected), default_choice());
+}
+
+/// Scenario: an athlete picked fitness by hand in a library with none.
+///
+/// Expected behaviour: the pick differs from the default, so it is stored and
+/// returned unchanged.
+#[test]
+fn a_hero_picked_by_hand_that_differs_from_the_default_is_kept() {
+    let conn = library_without_fitness();
+    let picked = write(&conn, prefs("fitness", true, &["ftp", "weight"])).unwrap();
+    assert_eq!(picked.hero_metric, "fitness");
+    assert_eq!(read(&conn).hero_metric, "fitness");
+    assert_eq!(read(&conn).supporting_metrics, ["ftp", "weight"]);
+}
+
+#[test]
+fn the_week_headline_is_a_hero_the_card_can_draw() {
+    assert!(HERO_METRICS.contains(&"weekHours"));
+}

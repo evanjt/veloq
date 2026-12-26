@@ -60,11 +60,8 @@ pub(super) struct SyncInner {
     /// once it has ended, and for a claim that started nothing, so only a run
     /// that was attempted is recorded.
     pub(super) run_started_ms: Option<i64>,
-    /// The activity bodies the library held as the running job began, so its
-    /// end can say how many it added.
-    pub(super) run_bodies_at_start: Option<u64>,
-    /// The stored bodies the running job has replaced with a different body.
-    pub(super) run_bodies_changed: u64,
+    /// What the running job has stored, replaced, removed and failed on.
+    pub(super) run_ledger: SyncLedger,
 }
 
 impl SyncInner {
@@ -206,8 +203,7 @@ impl Default for SyncInner {
             transient_retried: false,
             run_cause: SyncCause::Schedule,
             run_started_ms: None,
-            run_bodies_at_start: None,
-            run_bodies_changed: 0,
+            run_ledger: SyncLedger::default(),
         }
     }
 }

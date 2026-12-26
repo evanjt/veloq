@@ -305,7 +305,11 @@ fn stored_wellness_days_announce_the_wellness_read_once() {
     const WELLNESS_STORED: &str = "body_stored:wellness:";
 
     let run_id = scan_of(install, &archive, Origin::Picker).scan.run_id;
-    assert_eq!(recorder.count(WELLNESS_STORED), 0, "the scan stores nothing");
+    assert_eq!(
+        recorder.count(WELLNESS_STORED),
+        0,
+        "the scan stores nothing"
+    );
     let first = confirmed(install, run_id);
     let stored = test_engine(install, |e| FfiImportResult::read(&e.db, run_id))
         .unwrap()

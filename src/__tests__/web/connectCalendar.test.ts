@@ -754,6 +754,18 @@ describe("the athlete's own lines beside a source's events", () => {
     savedWorkoutName: null,
     copiedFromActivityId: null,
     recordedActivityId: null,
+    kind: 'session',
+    endDay: day,
+    startsAt: null,
+    plannedSeconds: 3600,
+    plannedMetres: null,
+    targetLoad: null,
+    note: 'Bring gels',
+    workoutId: null,
+    priority: null,
+    goalSeconds: null,
+    seriesId: null,
+    onlyInVeloq: false,
     position: 0,
     createdAt: 1,
     updatedAt: 1,
@@ -837,10 +849,27 @@ describe("the athlete's own lines beside a source's events", () => {
     ]);
     const before = line('line-a', '2026-10-06');
     const placed = placeLine(before as never, null);
+    // An edit leaves a field it sends empty as it was, so the undo names each empty one.
     expect(placed.undo([{ before: [before], after: [] }])).toEqual([
       {
         method: 'calendar.weekEdit',
-        params: { id: 'line-a', draft: expect.objectContaining({ day: '2026-10-06' }) },
+        params: {
+          id: 'line-a',
+          draft: expect.objectContaining({
+            day: '2026-10-06',
+            plannedSeconds: 3600,
+            note: 'Bring gels',
+          }),
+          clear: [
+            'startsAt',
+            'plannedMetres',
+            'targetLoad',
+            'workoutId',
+            'priority',
+            'goalSeconds',
+            'seriesId',
+          ],
+        },
       },
     ]);
     const other = line('line-c', '2026-10-07');

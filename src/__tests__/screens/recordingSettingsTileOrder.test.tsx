@@ -16,6 +16,7 @@ import RecordingDataFieldsScreen from '@/app/recording-data-fields';
 import { Card } from '@/shared/ui';
 import { answerSheet } from '../__shared__/answerSheet';
 import { useSheetRequest } from '@/shared/app/sheetRequest';
+import { useSensorStore } from '@/features/sensors';
 import { useRecordingPreferences } from '@/features/recording/stores/RecordingPreferencesStore';
 
 const STORAGE_KEY = 'veloq-recording-preferences';
@@ -69,6 +70,11 @@ beforeEach(async () => {
   mockPush.mockClear();
   delete mockParams.request;
   await AsyncStorage.clear();
+  // A strap is paired, so the defaults hold heart rate as they did before sensors were asked.
+  useSensorStore.setState({
+    knownSensors: [{ id: 'strap', name: 'Strap', kinds: ['heartRate'] }],
+    suppliedKinds: {},
+  });
   useRecordingPreferences.setState({
     recordedActivityTypes: [],
     dataFields: {
@@ -168,9 +174,9 @@ describe('recording settings tile order', () => {
     await answerSheet(mockPush, mockParams, 'cadence');
     const runLayout = ['pace', 'distance', 'heartrate', 'cadence'];
     await waitFor(() =>
-      expect(useRecordingPreferences.getState().dataFields.gps).toEqual(runLayout)
+      expect(useRecordingPreferences.getState().dataFields['gps:run']).toEqual(runLayout)
     );
-    expect(await storedFields('gps')).toEqual(runLayout);
+    expect(await storedFields('gps:run')).toEqual(runLayout);
   });
 
   it('lists each field once, with no second chip grid', async () => {
@@ -188,8 +194,10 @@ describe('recording settings tile order', () => {
     const view = await render(<RecordingDataFieldsScreen />);
     void fireEvent.press(view.getByTestId('settings-tile-remove-gps-1'));
     const layout = ['pace', 'heartrate', 'movingTime'];
-    await waitFor(() => expect(useRecordingPreferences.getState().dataFields.gps).toEqual(layout));
-    expect(await storedFields('gps')).toEqual(layout);
+    await waitFor(() =>
+      expect(useRecordingPreferences.getState().dataFields['gps:run']).toEqual(layout)
+    );
+    expect(await storedFields('gps:run')).toEqual(layout);
   });
 
   it('offers no removal on the last field of a mode', async () => {
@@ -219,8 +227,10 @@ describe('recording settings tile order', () => {
     void fireEvent.press(view.getByTestId('settings-add-gps'));
     await answerSheet(mockPush, mockParams, 'cadence');
     const layout = ['pace', 'distance', 'heartrate', 'movingTime', 'cadence'];
-    await waitFor(() => expect(useRecordingPreferences.getState().dataFields.gps).toEqual(layout));
-    expect(await storedFields('gps')).toEqual(layout);
+    await waitFor(() =>
+      expect(useRecordingPreferences.getState().dataFields['gps:run']).toEqual(layout)
+    );
+    expect(await storedFields('gps:run')).toEqual(layout);
   });
 
   it('adds nothing when the picker is dismissed', async () => {

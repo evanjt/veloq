@@ -83,6 +83,8 @@ export { secretReveal, type SecretReveal } from './secretReveal';
 export type { IconButtonProps } from './IconButton';
 export { Stepper, StepperControl, stepValue } from './Stepper';
 export type { StepperControlProps, StepperProps, StepperScale } from './Stepper';
+export { DatePicker } from './DatePicker';
+export type { DatePickerProps } from './DatePicker';
 export { SheetActions, SheetHeader } from './SheetHeader';
 export type { SheetActionsProps, SheetConfirm, SheetHeaderProps } from './SheetHeader';
 export { CHART_EMPTY_FULL, CHART_EMPTY_INLINE, EmptyState } from './EmptyState';

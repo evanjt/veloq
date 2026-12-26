@@ -9,9 +9,12 @@
 //! is recorded in `original_absent`, so it is asked once.
 //!
 //! The queue is derived, never stored: the activities that hold no original and
-//! no absence mark. A connection failure or a refusal leaves the activity
-//! unmarked, so the next pass asks again. A 401 or a refusal ends the pass
-//! rather than spending the library on rejected requests.
+//! no absence mark. A 403 is recorded as withheld in `original_backfill`, and an
+//! error about the one activity or a file that will not store is counted there,
+//! so neither is asked for ahead of every older file on each pass. A new census
+//! version or the athlete's Try again puts them back. A connection failure or a
+//! refusal leaves the activity unmarked, so the next pass asks again. A 401 or a
+//! refusal ends the pass rather than spending the library on rejected requests.
 //!
 //! A corrected activity's climb is read from its file, so those are asked for
 //! first and settled as they land (see
@@ -27,12 +30,14 @@ use crate::net::LiveSource;
 use crate::net::governor::{Dispatch, Intent, Lane};
 use crate::net::source::Source;
 use crate::net::stream_backfill::SeriesPermission;
-use crate::net::transport::NetError;
+use crate::net::transport::{FailedAsk, NetError};
 use crate::persistence::attempts::now_ms;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
+};
 use crate::persistence::originals::{
-    OwedOriginal, format_of, keep_served, mark_original_absent, originals_owed,
-    originals_owed_count,
+    OwedOriginal, count_original_attempt, format_of, keep_served, mark_original_absent,
+    originals_owed, originals_owed_count, withhold_original,
 };
 use crate::persistence::recorded_climbs::{self, OwedClimb};
 use crate::persistence::{engine_install, with_persistent_engine_for};
@@ -243,14 +248,45 @@ pub(crate) async fn fetch_batch(
 }
 
 /// What one batch's store step did.
-#[derive(Debug, Default, PartialEq, Eq)]
+#[derive(Debug, Default)]
 pub(crate) struct Applied {
     pub kept: u32,
     pub absent: u32,
+    /// The activities counted above, each named once.
+    pub items: Vec<RunItem>,
+}
+
+/// Two tallies are equal when their counts are: the items only name what the
+/// counts hold.
+impl PartialEq for Applied {
+    fn eq(&self, other: &Self) -> bool {
+        (self.kept, self.absent) == (other.kept, other.absent)
+    }
+}
+
+impl Eq for Applied {}
+
+impl Applied {
+    /// A file kept for the activity `id`.
+    pub(crate) fn keep(&mut self, id: &str) {
+        self.kept += 1;
+        self.items.push(RunItem::activity(RunItemRole::Changed, id));
+    }
+
+    /// The server holds no file for the activity `id`, which is passed over.
+    pub(crate) fn find_absent(&mut self, id: &str) {
+        self.absent += 1;
+        self.items.push(
+            RunItem::activity(RunItemRole::Skipped, id).with_reason(FfiRunEnd::OutOfReach.token()),
+        );
+    }
 }
 
 /// Keep each fetched file and mark each activity without one, in one pass over
-/// the connection. A full disk ends the batch.
+/// the connection. A 403 is recorded as withheld, and an error about the one
+/// activity or a file that will not store is counted against it, so neither is
+/// asked for ahead of the older files on every pass. A full disk ends the
+/// batch.
 pub(crate) fn apply_batch(
     conn: &rusqlite::Connection,
     results: &[(String, Fetched)],
@@ -261,10 +297,19 @@ pub(crate) fn apply_batch(
         let stored = match fetched {
             Fetched::File(bytes) => {
                 keep_served(conn, id, ORIGINAL_SOURCE, format_of(bytes), bytes, now)
-                    .map(|()| applied.kept += 1)
+                    .map(|()| applied.keep(id))
             }
-            Fetched::NoFile => mark_original_absent(conn, id, now).map(|()| applied.absent += 1),
-            Fetched::Failed(_) => Ok(()),
+            Fetched::NoFile => {
+                mark_original_absent(conn, id, now).map(|()| applied.find_absent(id))
+            }
+            Fetched::Failed(e) => match e.failed_ask() {
+                FailedAsk::Withheld => {
+                    log::info!("[Originals] {id} withheld by upstream (403)");
+                    withhold_original(conn, id, now)
+                }
+                FailedAsk::Answered => count_original_attempt(conn, id, now),
+                FailedAsk::Walk | FailedAsk::Unreachable => Ok(()),
+            },
         };
         let stored = stored.and_then(|()| {
             match fetched {
@@ -276,7 +321,12 @@ pub(crate) fn apply_batch(
         if let Err(e) = stored {
             match NetError::storage(format!("keeping the original of {id}"), &e) {
                 full @ NetError::StorageFull(_) => return Err(full),
-                other => log::warn!("[Originals] {other}"),
+                other => {
+                    log::warn!("[Originals] {other}");
+                    if let Err(e) = count_original_attempt(conn, id, now) {
+                        log::warn!("[Originals] counting the ask for {id} failed: {e}");
+                    }
+                }
             }
         }
     }
@@ -339,7 +389,10 @@ impl Stopped {
         match self {
             Self::Unauthorized => (RunOutcome::Failed, FfiRunEnd::error(Reason::SignInExpired)),
             Self::SignedOut => (RunOutcome::Stopped, FfiRunEnd::Stopped),
-            Self::Refused(_) => (RunOutcome::Deferred, FfiRunEnd::ServerWait),
+            Self::Refused(refusal) => (
+                RunOutcome::Deferred,
+                crate::net::backfill_pass::refused_end(refusal.rate_limited),
+            ),
             Self::Offline | Self::NothingToWorkWith => (RunOutcome::Deferred, FfiRunEnd::Offline),
             Self::StorageFull => (RunOutcome::Failed, FfiRunEnd::error(Reason::StorageFull)),
             Self::Superseded => (RunOutcome::Stopped, FfiRunEnd::AppClosed),
@@ -382,7 +435,7 @@ pub(crate) fn record_part_run(
     } else {
         (RunOutcome::Partial, FfiRunEnd::Finished)
     });
-    record_job_run(
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::OriginalFiles,
@@ -391,12 +444,13 @@ pub(crate) fn record_part_run(
             handled,
             added: 0,
             changed: applied.kept,
-            retired: applied.absent,
+            retired: 0,
             failed: 0,
             ended_because: Some(ended_because),
             left: Some(left),
         },
         Some(started_at),
+        &applied.items,
     );
 }
 
@@ -451,6 +505,7 @@ async fn drain(
             Some(Ok(a)) => {
                 total.kept += a.kept;
                 total.absent += a.absent;
+                total.items.extend(a.items);
             }
         }
         if let Some(refusal) = refused {
@@ -566,6 +621,7 @@ pub fn autostart_original_backfill() -> bool {
     let climbs_may = climbs_may_start(waiting, permission);
     let hold = crate::net::resume::original_files_hold().map(|hold| hold.until);
     let asks = whole || climbs_may;
+    crate::net::governor::GOVERNOR.note_originals_owed(chrono::Utc::now(), asks);
     // A hold with files owed must leave a wake behind: an earlier wake may have
     // fired and cleared the schedule, and nothing else restarts the download at
     // the reset.

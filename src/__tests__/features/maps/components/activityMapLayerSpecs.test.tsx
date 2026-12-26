@@ -5,6 +5,7 @@ import {
   buildActivityLayers,
   buildActivitySources,
   activityMapImages,
+  FULLSCREEN_MAP_IMAGES,
 } from '@/features/maps/lib/activityMapLayerSpecs';
 import { trophyMetal } from '@/theme';
 import { mapTapTarget } from '@/features/maps/lib/mapTapTarget';
@@ -174,10 +175,38 @@ describe('activityMapLayerSpecs', () => {
       const image = activityMapImages(base === 'dark').find((spec) => 'drawn' in spec);
       expect(image?.id).toBeDefined();
       for (const layer of [inline, fullscreen]) {
-        expect(layer?.layout?.['icon-image']).toBe(image?.id);
-        expect(layer?.paint).not.toHaveProperty('icon-color');
+        expect(layer?.layout?.['icon-image']).toEqual([
+          'case',
+          ['==', ['get', 'isRecent'], true],
+          expect.any(String),
+          image?.id,
+        ]);
+        expect(layer).toBeDefined();
+        expect(layer?.paint ?? {}).not.toHaveProperty('icon-color');
       }
     });
+
+    it.each(['light', 'dark'] as const)(
+      'chooses the shining %s trophy for a recent feature and the still one otherwise',
+      (base) => {
+        const images = activityMapImages(base === 'dark');
+        const still = images.find((spec) => 'drawn' in spec && !spec.drawn.shine);
+        const shining = images.find((spec) => 'drawn' in spec && spec.drawn.shine);
+        expect(shining).toBeDefined();
+        expect(shining?.id).not.toBe(still?.id);
+        for (const layer of prLayers(base)) {
+          expect(layer?.layout?.['icon-image']).toEqual([
+            'case',
+            ['==', ['get', 'isRecent'], true],
+            shining?.id,
+            still?.id,
+          ]);
+        }
+        expect(
+          FULLSCREEN_MAP_IMAGES.filter((spec) => 'drawn' in spec && spec.drawn.shine)
+        ).toHaveLength(2);
+      }
+    );
 
     it('registers one image per theme, drawn in that theme metal', () => {
       const light = activityMapImages(false).find((spec) => 'drawn' in spec);

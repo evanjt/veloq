@@ -24,7 +24,7 @@ import {
 import type { KnownSensor } from '@/features/sensors/types';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { SENSOR_NO_DATA_MS, sensorConnectionHealth } from '@/features/sensors/lib/connectionHealth';
-import { Platform } from 'react-native';
+import { PermissionsAndroid, Platform } from 'react-native';
 import { BleErrorCode } from 'react-native-ble-plx';
 import { sessionSensorRows } from '@/features/sensors/lib/sensorRows';
 import { sensorLinkEvents, clearSensorLinkTrace } from '@/features/sensors/lib/sensorLinkTrace';
@@ -1689,6 +1689,11 @@ describe('sensorSilentLink', () => {
       jest.useFakeTimers();
       await disconnectAllSensors();
       jest.clearAllMocks();
+      // Jest has no native module behind PermissionsAndroid, so an unanswered ask reads as a refusal.
+      jest.spyOn(PermissionsAndroid, 'requestMultiple').mockResolvedValue({
+        [PermissionsAndroid.PERMISSIONS.BLUETOOTH_SCAN]: 'granted',
+        [PermissionsAndroid.PERMISSIONS.BLUETOOTH_CONNECT]: 'granted',
+      } as never);
       clearSensorLinkTrace();
       deliver = null;
       advertiseSensorSilentLink = null;
@@ -1697,6 +1702,7 @@ describe('sensorSilentLink', () => {
     });
 
     afterEach(async () => {
+      stopScan();
       await disconnectAllSensors();
       jest.useRealTimers();
       Object.defineProperty(Platform, 'OS', { value: originalOs, configurable: true });

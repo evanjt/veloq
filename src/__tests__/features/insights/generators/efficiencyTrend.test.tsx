@@ -5,13 +5,10 @@ import {
   EfficiencyTrend as EfficiencyTrendInsightSignalDelta,
   HrvTrend,
 } from 'veloqrs';
-import { generateEfficiencyTrendInsights } from '@/features/insights/generators/efficiencyTrend';
-import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
 import { makeInsight } from '@/features/insights/lib/insightBuilder';
 import { applyMixAndCap, scoreInsight } from '@/features/insights/lib/rules';
 import type { FtpTrend, PaceTrend, Insight } from '@/features/insights/types';
 import { verdictRung } from '@/shared/format/trend';
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
 import { datedSeries } from '@/__tests__/__shared__/datedSeries';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
 import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
@@ -20,6 +17,9 @@ import { createInstance } from 'i18next';
 import { SectionEfficiencyCard } from '@/features/routes/components/section/SectionEfficiencyCard';
 import { parseComparedBlocks } from '@/shared/format/efficiencyBlocks';
 import { useUnitPreference } from '@/shared/app/UnitPreferenceStore';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
+import { fitnessMilestoneCards } from '@/__tests__/__shared__/fitnessMilestoneCandidate';
+import { efficiencyCards } from '@/__tests__/__shared__/efficiencyCandidate';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -235,35 +235,31 @@ describe('efficiencyTrend', () => {
       useVariant('veloqrs', 0);
     });
 
-    it('reports a fall at twice the rising eFTP floor and rejects one just below it', () => {
-      const [decline] = generateFitnessMilestoneInsights(ftp(-10), null, null, NOW, t);
+    it('words an eFTP fall as a fall, with its change', () => {
+      const [decline] = fitnessMilestoneCards(ftp(-10), null, null, NOW, t);
 
       expect(decline.title).toBe('insights.milestone.eftpDown');
       expect(
         decline.supportingData?.dataPoints?.find((point) => point.label === 'insights.data.change')
           ?.value
       ).toBe('-10');
-      expect(generateFitnessMilestoneInsights(ftp(-22), null, null, NOW, t)).toHaveLength(1);
-      expect(generateFitnessMilestoneInsights(ftp(-9), null, null, NOW, t)).toHaveLength(0);
     });
 
-    it('reports a critical speed fall at twice the rising pace floor', () => {
-      const [decline] = generateFitnessMilestoneInsights(null, pace(-2), null, NOW, t);
+    it('words a critical speed fall as a fall', () => {
+      const [decline] = fitnessMilestoneCards(null, pace(-2), null, NOW, t);
 
       expect(decline.title).toBe('insights.milestone.runDown');
-      expect(generateFitnessMilestoneInsights(null, pace(-1.9), null, NOW, t)).toHaveLength(0);
     });
 
-    it('states a rising heart rate as a change and ignores a flat trend', () => {
-      const [rise] = generateEfficiencyTrendInsights([efficiency('worsening')], NOW, t);
+    it('states a rising heart rate as a change', () => {
+      const [rise] = efficiencyCards([efficiency('worsening')], NOW, t);
 
       expect(rise.title).toBe('insights.efficiencyTrend.title');
       expect(rise.supportingData?.trend).toEqual({ direction: 'up', verdict: 'moved' });
-      expect(generateEfficiencyTrendInsights([efficiency('flat')], NOW, t)).toHaveLength(0);
     });
 
     it('keeps a well-founded decline ahead of lower-scoring cards from other categories', () => {
-      const [decline] = generateFitnessMilestoneInsights(ftp(-10), null, null, NOW, t);
+      const [decline] = fitnessMilestoneCards(ftp(-10), null, null, NOW, t);
       const categories = [
         'section_changed',
         'section_changed',
@@ -314,7 +310,7 @@ describe('efficiencyTrend', () => {
      */
 
     it('carries the HR/pace series onto the insight', () => {
-      const [insight] = generateEfficiencyTrendInsights([trend()], NOW, t);
+      const [insight] = efficiencyCards([trend()], NOW, t);
 
       expect(insight.supportingData?.history).toMatchObject({
         kind: 'sparkline',
@@ -328,7 +324,7 @@ describe('efficiencyTrend', () => {
     });
 
     it('keeps one insight per sport on the same section, each naming its own sport', () => {
-      const insights = generateEfficiencyTrendInsights(
+      const insights = efficiencyCards(
         [trend({ sportType: 'Ride' }), trend({ sportType: 'Run' })],
         NOW,
         t
@@ -404,11 +400,11 @@ describe('efficiencyTrend', () => {
 
       describe('icon tone follows the verdict', () => {
         it.each([
-          ['a falling eFTP', () => generateFitnessMilestoneInsights(ftp({}), null, null, NOW, t)],
+          ['a falling eFTP', () => fitnessMilestoneCards(ftp({}), null, null, NOW, t)],
           [
             'a rising eFTP',
             () =>
-              generateFitnessMilestoneInsights(
+              fitnessMilestoneCards(
                 ftp({ latestFtp: 190, previousFtp: 170, deltaWatts: 20 }),
                 null,
                 null,
@@ -416,10 +412,7 @@ describe('efficiencyTrend', () => {
                 t
               ),
           ],
-          [
-            'a falling critical speed',
-            () => generateFitnessMilestoneInsights(null, pace({}), null, NOW, t),
-          ],
+          ['a falling critical speed', () => fitnessMilestoneCards(null, pace({}), null, NOW, t)],
         ])('%s', (_name, build) => {
           const [insight] = build();
           const verdict = insight.supportingData?.trend?.verdict;
@@ -430,7 +423,7 @@ describe('efficiencyTrend', () => {
         });
 
         it.each([0, 2])('an efficiency trend of direction %s carries no verdict', (direction) => {
-          const [insight] = generateEfficiencyTrendInsights([efficiency(direction)], NOW, t);
+          const [insight] = efficiencyCards([efficiency(direction)], NOW, t);
 
           expect(insight.supportingData?.trend?.verdict).toBe('moved');
           expect(insight.iconTone).toBe('neutral');
@@ -475,7 +468,7 @@ describe('efficiencyTrend', () => {
 
     describe('the HRV trend insight', () => {
       it('declares no delta when every day of the window reads the same', () => {
-        const [insight] = generateHrvTrendInsight(
+        const [insight] = hrvCards(
           hrv({
             label: 'stable',
             avg: 60,
@@ -491,7 +484,7 @@ describe('efficiencyTrend', () => {
       });
 
       it('declares no delta when the engine sends no series at all', () => {
-        const [insight] = generateHrvTrendInsight(
+        const [insight] = hrvCards(
           hrv({
             label: 'trendingUp',
             avg: 60,
@@ -509,7 +502,7 @@ describe('efficiencyTrend', () => {
 
     describe("the reading is the engine's", () => {
       it('carries the HRV delta the engine took, not one read off the sparkline', () => {
-        const [insight] = generateHrvTrendInsight(
+        const [insight] = hrvCards(
           hrv({
             label: 'trendingUp',
             avg: 60,
@@ -528,7 +521,7 @@ describe('efficiencyTrend', () => {
 
     describe('the efficiency trend insight', () => {
       it('declares no delta when the engine sent no per-effort series', () => {
-        const [insight] = generateEfficiencyTrendInsights(
+        const [insight] = efficiencyCards(
           [withoutSignalDelta(efficiencyInsightSignalDelta({ points: [] }))],
           NOW,
           t
@@ -567,9 +560,7 @@ describe('heartRateAtMatchedPace', () => {
   });
 
   function card(trend: EfficiencyTrend) {
-    const [insight] = generateEfficiencyTrendInsights([trend], NOW, (key, params) =>
-      mockT(key, params)
-    );
+    const [insight] = efficiencyCards([trend], NOW, (key, params) => mockT(key, params));
     if (!insight) throw new Error('no efficiency card');
     return insight;
   }
@@ -677,11 +668,7 @@ describe('heartRateAtMatchedPace', () => {
   });
 
   it("keeps the engine's order of evidence rather than putting improvements first", () => {
-    const insights = generateEfficiencyTrendInsights(
-      [efficiency('worsening'), efficiency('improving')],
-      NOW,
-      t
-    );
+    const insights = efficiencyCards([efficiency('worsening'), efficiency('improving')], NOW, t);
 
     expect(insights.map((insight) => insight.id)).toEqual([
       'efficiency_trend-worsening-Ride',
@@ -693,7 +680,7 @@ describe('heartRateAtMatchedPace', () => {
     const whole = matchedTrend();
     delete whole.comparison;
 
-    expect(generateEfficiencyTrendInsights([whole], NOW, t)).toHaveLength(0);
+    expect(efficiencyCards([whole], NOW, t)).toHaveLength(0);
   });
 
   it('states watts for a ride matched on power', () => {

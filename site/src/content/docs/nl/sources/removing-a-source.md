@@ -3,7 +3,7 @@ title: Een bron verwijderen
 description: Wat het verwijderen van een bron stopt, wat het laat staan en het ene dat het wist.
 sidebar:
   order: 6
-translatedFrom: dbfd1f624469f655550fb49a9a23ae57c0f50f2a
+translatedFrom: 45799f1f07914ee21a350cde76bdb3f904e35cca
 claims:
   - says: Removing a source disables its row and stamps it rather than deleting it, so adding it back is the same row, and it touches no row of any other table.
     proof: modules/veloqrs/rust/veloqrs/src/persistence/library/sources.rs
@@ -12,18 +12,18 @@ claims:
   - says: The things that can stop are planned workouts, search, uploads, alerts, how you felt, and weather and other activity figures.
     proof: src/features/settings/lib/sourceRemoval.ts#stoppedWords
   - says: Recordings waiting to upload are refused when intervals.icu is removed.
-    proof: src/features/settings/lib/sourceRemoval.ts#removeWaitingUploads
+    proof: src/features/settings/lib/sourceRemoval.ts
   - says: Removing the Garmin source deletes the Garmin key from the phone, and removing the intervals.icu OAuth source also ends Veloq's access at intervals.icu.
     proof: src/features/settings/lib/sourceRemoval.ts#withRemovalEffects
   - says: A removed source stays in the list with its activities kept, and adding it back goes through the add sheet.
-    proof: src/features/settings/components/SourcesList.tsx#removedKeeps
+    proof: src/i18n/locales/en-GB.json#removedKeeps
 ---
 
 Je kunt een bron op elk moment eraf halen, één voor één. De bibliotheek staat op je telefoon, dus verwijderen verandert wat de bibliotheek blijft ontvangen, niet wat hij al bevat.
 
 ## Wat blijft staan
 
-Elke activiteit en elk cijfer dat de bron bracht blijft staan en telt nog mee in je secties, records en heatmap. Intervals.icu verwijderen haalt je ritten niet van de telefoon, en Garmin verwijderen haalt je Garmin-ritten er niet af.
+Elke activiteit en elk cijfer dat de bron bracht blijft staan en telt nog mee in je secties, records en heatmap. intervals.icu verwijderen haalt je ritten niet van de telefoon, en Garmin verwijderen haalt je Garmin-ritten er niet af.
 
 ## Wat de bevestiging je vertelt
 
@@ -32,7 +32,7 @@ Elke activiteit en elk cijfer dat de bron bracht blijft staan en telt nog mee in
 De pagina van de bron heeft een rij, **{{label sources.remove}}**, die hem verwijdert. Hij vraagt één keer om bevestiging en noemt, voor die bron:
 
 - wat stopt: geplande trainingen, zoeken, uploads, meldingen, hoe je je voelde, en weer en andere activiteitscijfers, waar ze van alleen die bron komen
-- geplande trainingen die verborgen zijn tot je intervals.icu weer toevoegt
+- geplande trainingen vanaf vandaag, die verborgen zijn tot je intervals.icu weer toevoegt. Voorbije dagen houden wat ervoor gepland was
 - opnames die op upload wachten, die worden geweigerd
 - hoeveel activiteiten een andere bron ook heeft, en hoeveel in geen andere zitten en op de telefoon blijven
 - de profielgegevens en drempels die hij leverde, het enige dat wordt gewist

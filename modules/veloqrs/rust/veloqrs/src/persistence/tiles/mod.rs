@@ -115,10 +115,12 @@ struct LoadedTracks<T = crate::heatmap::raster::ProjectedTrack> {
 ///
 /// This is the one owner of whether the run's dirty marker may clear: see
 /// [`TileGeneration::leaves_set_dirty`].
-#[derive(Debug, Default, Clone, Copy)]
+#[derive(Debug, Default, Clone)]
 struct TileGeneration {
     generated: u32,
     corrupt: usize,
+    /// The activities counted in `corrupt`.
+    corrupt_ids: Vec<String>,
     /// Activities whose tracks could not be read this time, through no fault
     /// of the track itself.
     unresolved: usize,
@@ -460,6 +462,7 @@ impl PersistentEngine {
             let mut remarked = false;
             let cancelled;
             let corrupt;
+            let corrupt_ids;
             let unreadable_now;
             let undrawn;
             let ran_from = started_on.clone();
@@ -490,6 +493,7 @@ impl PersistentEngine {
                 // another pass would plan from.
                 cancelled = run.cancelled;
                 corrupt = run.corrupt;
+                corrupt_ids = run.corrupt_ids.clone();
                 unreadable_now = run.corrupt + run.unresolved;
                 undrawn = run.undrawn;
                 if run.cancelled {
@@ -522,6 +526,7 @@ impl PersistentEngine {
                         planned: total_clone.load(Ordering::SeqCst),
                         drawn: generated,
                         unreadable: u32::try_from(unreadable_now).unwrap_or(u32::MAX),
+                        unreadable_ids: corrupt_ids,
                         undrawn,
                         cancelled,
                     },
@@ -965,6 +970,7 @@ fn background_generate_tiles(
         );
         return TileGeneration {
             corrupt: corrupt.len(),
+            corrupt_ids: corrupt.iter().map(|(id, _)| id.clone()).collect(),
             unresolved,
             ..TileGeneration::default()
         };
@@ -1070,6 +1076,7 @@ fn background_generate_tiles(
         return TileGeneration {
             generated,
             corrupt: corrupt.len(),
+            corrupt_ids: corrupt.iter().map(|(id, _)| id.clone()).collect(),
             unresolved,
             cancelled: true,
             ..TileGeneration::default()
@@ -1093,6 +1100,7 @@ fn background_generate_tiles(
     TileGeneration {
         generated,
         corrupt: corrupt.len(),
+        corrupt_ids: corrupt.iter().map(|(id, _)| id.clone()).collect(),
         unresolved,
         undrawn: undrawn.load(Ordering::SeqCst),
         ..TileGeneration::default()

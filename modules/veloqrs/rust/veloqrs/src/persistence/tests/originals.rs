@@ -678,3 +678,30 @@ fn the_beat_intervals_are_empty_without_an_intact_fit_original() {
         );
     }
 }
+
+/// Scenario: the re-encode pass looks for deflate FIT bodies among originals
+/// whose bodies are large.
+///
+/// Expected behaviour: it finds them from an index in each table, never by
+/// scanning the rows, so the pages read do not grow with the size of the bodies.
+#[test]
+fn the_reencode_key_read_does_not_scan_original_bodies() {
+    let engine = engine();
+    for table in ["ride_originals", "ride_original_extras"] {
+        let plan: Vec<String> = engine
+            .db
+            .prepare(&format!(
+                "EXPLAIN QUERY PLAN SELECT activity_id FROM {table}
+                  WHERE body_codec = 'deflate' AND format = 'fit' AND activity_id > ?1"
+            ))
+            .unwrap()
+            .query_map(["a"], |r| r.get::<_, String>(3))
+            .unwrap()
+            .map(Result::unwrap)
+            .collect();
+        assert!(
+            plan.iter().any(|s| s.contains("COVERING INDEX")),
+            "{table} is read in full: {plan:?}"
+        );
+    }
+}

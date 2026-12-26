@@ -34,7 +34,10 @@ export function resumeOwedPacksOnDevice(): Promise<ResumedPackOffer | null> {
 
 /** The owed restore that waits for a record key this phone does not hold, or null. */
 export function owedRestoreWaitingOnDevice(): Promise<OwedRestoreAwaitingKey | null> {
-  return owedRestoreAwaitingKey({ carriers: [...backupCarriers, icloudBackend], isSetUp: carrierIsSetUp });
+  return owedRestoreAwaitingKey({
+    carriers: [...backupCarriers, icloudBackend],
+    isSetUp: carrierIsSetUp,
+  });
 }
 
 /**
@@ -46,7 +49,10 @@ export function enterKeyForOwedRestore(): Promise<ResumedPackOffer | null> {
 }
 
 async function resume(
-  asking: Pick<Parameters<typeof resumeOwedPackOffer>[0], 'recoveryKey' | 'holdsKey' | 'retryRefused'> = {}
+  asking: Pick<
+    Parameters<typeof resumeOwedPackOffer>[0],
+    'recoveryKey' | 'holdsKey' | 'retryRefused'
+  > = {}
 ): Promise<ResumedPackOffer | null> {
   const engine = getEngine();
   if (!engine || !isEngineReady()) return null;

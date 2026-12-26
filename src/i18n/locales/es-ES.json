@@ -201,17 +201,11 @@
   "strength": {
     "watch": {
       "sheet": {
-        "nearbyNote": "Con el móvil bloqueado, el reloj espera a que abras Veloq.",
-        "stage": {
-          "fieldNeedsUpdate": "La pantalla de Veloq del reloj necesita una actualización. Actualízala desde la tienda Connect IQ."
-        }
+        "nearbyNote": "Con el móvil bloqueado, el reloj espera a que abras Veloq."
       }
     }
   },
   "garminWatch": {
-    "nearbyNote": "Con el móvil bloqueado, el reloj espera a que abras Veloq.",
-    "stage": {
-      "fieldNeedsUpdate": "La pantalla de Veloq necesita una actualización"
-    }
+    "nearbyNote": "Con el móvil bloqueado, el reloj espera a que abras Veloq."
   }
 }

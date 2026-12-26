@@ -571,6 +571,16 @@ fn export_privacy(engine: &PersistentEngine, lat: f64, lng: f64, radius_m: f64) 
     }
 }
 
+/// Answers the export privacy question with no zone, so the export trims nothing.
+fn answer_no_privacy_zone(engine: &PersistentEngine) {
+    engine
+        .set_setting(
+            crate::persistence::settings_keys::EXPORT_PRIVACY_RADIUS_M,
+            "0",
+        )
+        .unwrap();
+}
+
 fn exported_fit(engine: &PersistentEngine, key: &str) -> crate::persistence::export::ActivityFit {
     crate::persistence::export::activity_fit_file_from(&engine.db, key).unwrap()
 }
@@ -644,6 +654,7 @@ fn a_rebuilt_file_times_the_ride_by_the_moving_time_its_body_holds() {
     let engine = engine();
     seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
     seed_stopped_ride(&engine, "i100", 40.0);
+    answer_no_privacy_zone(&engine);
 
     let activity = exported_activity(&engine, "i100");
 
@@ -656,6 +667,7 @@ fn a_moving_time_longer_than_the_clock_is_held_to_the_clock() {
     let engine = engine();
     seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
     seed_stopped_ride(&engine, "i100", 500.0);
+    answer_no_privacy_zone(&engine);
 
     let activity = exported_activity(&engine, "i100");
 
@@ -1006,6 +1018,7 @@ fn a_kept_fit_file_is_offered_when_the_track_has_no_times() {
     seed_synced_ride(&engine, "i100", "2023-11-14T10:05:00Z");
     drop_times(&engine, "i100");
     seed_kept_original(&engine, "i100", "fit", &crate::fit::recorded_ride_fit());
+    answer_no_privacy_zone(&engine);
 
     assert!(matches!(
         exported_fit(&engine, "i100"),
@@ -1119,6 +1132,7 @@ fn a_kept_fit_original_on_an_untracked_ride_is_exported_as_kept() {
         .save_provisional_activity("i200", Vec::new(), &untracked_body("i200"))
         .unwrap();
     seed_kept_original(&engine, "i200", "fit", &crate::fit::recorded_ride_fit());
+    answer_no_privacy_zone(&engine);
 
     assert_eq!(fit_source(&engine, "i200"), Some(FitSource::Kept));
     let crate::persistence::export::ActivityFit::Ready(file) = exported_fit(&engine, "i200") else {
@@ -1346,7 +1360,11 @@ fn a_series_filled_from_a_second_recording_keeps_its_source_through_a_restore() 
         .unwrap();
     let ride = collect_ride(&source.db, "i100").unwrap().unwrap();
     let packed = unpack_rows(&pack_rows(&ride).unwrap()).unwrap();
-    let hr = packed.streams.iter().find(|s| s.kind == "heartrate").unwrap();
+    let hr = packed
+        .streams
+        .iter()
+        .find(|s| s.kind == "heartrate")
+        .unwrap();
     assert_eq!(hr.filled_from.as_deref(), Some("garmin"));
     assert_eq!(hr.filled_lag, Some(-4));
 
@@ -1544,7 +1562,7 @@ fn a_restore_decides_where_a_ride_lives_after_a_sync_in_flight_has_committed() {
         let (go, wait_for_go) = std::sync::mpsc::channel::<()>();
         let restoring = {
             let path = path.clone();
-            std::thread::spawn(move || {
+            crate::threads::spawn_named("veloq-test-rst", move || {
                 let restore = PersistentEngine::new(&path).unwrap();
                 ready.send(()).unwrap();
                 wait_for_go.recv().unwrap();
@@ -1552,11 +1570,11 @@ fn a_restore_decides_where_a_ride_lives_after_a_sync_in_flight_has_committed() {
             })
         };
         opened.recv().unwrap();
-        sync.db.execute_batch("BEGIN IMMEDIATE").unwrap();
+        let page = crate::persistence::WriteTxn::begin(&sync.db).unwrap();
         go.send(()).unwrap();
         std::thread::sleep(std::time::Duration::from_millis(400));
         seed_synced_ride(&sync, "i100", "2023-11-14T10:05:00Z");
-        sync.db.execute_batch("COMMIT").unwrap();
+        page.commit().unwrap();
 
         let restored = restoring.join().unwrap().unwrap();
 

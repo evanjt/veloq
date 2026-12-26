@@ -1,6 +1,6 @@
 <resources>
     <strings>
-        <string id="AppName">Veloq lift</string>
+        <string id="AppName">Veloq</string>
         <string id="Rest">Descanso</string>
         <string id="SetOf">Série $1$ de $2$</string>
         <string id="LastTime">Da última vez $1$</string>
@@ -18,6 +18,8 @@
         <string id="Version">Versão</string>
         <string id="Waiting">Ainda sem treino</string>
         <string id="WaitingHint">Inicie um no Veloq</string>
+        <string id="UpdateField">Atualize o ecrã do Veloq</string>
+        <string id="UpdateFieldHint">Atualize-o pela loja Connect IQ</string>
         <string id="Starting">A iniciar o treino</string>
         <string id="NoAnswer">O Veloq não respondeu</string>
         <string id="NoAnswerHint">Abra o ecrã de força no telemóvel</string>
@@ -26,6 +28,17 @@
         <string id="AvgHr">FC média</string>
         <string id="Now">Agora</string>
         <string id="Done">Feita</string>
+        <string id="SectionsReadyOne">$1$ secção pronta</string>
+        <string id="SectionsReadyMany">$1$ secções prontas</string>
+        <string id="CameOn">Recebidas $1$</string>
+        <string id="CameToday">Recebidas hoje</string>
+        <string id="LastRun">Última $1$</string>
+        <string id="WaitingGps">A aguardar o GPS</string>
+        <string id="NoSectionsYet">Ainda sem secções</string>
+        <string id="FirstTime">Primeira vez</string>
+        <string id="GapSeconds">$1$ s</string>
+        <string id="SectionsOnly">As secções são para corridas</string>
+        <string id="SectionsOff">As secções estão desligadas</string>
         <string id="NoLift">Nenhum treino a decorrer</string>
         <string id="StartEmpty">Vazio</string>
         <string id="ExercisesOne">$1$ exercício</string>
@@ -36,7 +49,7 @@
         <string id="TimesMany">$1$ vezes</string>
         <string id="PhoneAway">Telemóvel fora de alcance</string>
         <string id="PhoneAwayHint">Aproxime-o, Bluetooth ligado</string>
-        <string id="OpenVeloq">Abra o Veloq no telemóvel</string>
+        <string id="OpenVeloq">Abra o Veloq</string>
         <string id="PressStart">Prima START</string>
         <string id="Paused">Em pausa</string>
         <string id="LapEnds">LAP termina a série</string>

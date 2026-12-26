@@ -89,7 +89,7 @@ tags:
 # What an export holds is drawn as text above the export button.
 - assertVisible:
     id: "backup-export-info"
-    text: "Export saves everything as a .zip.*still show where you live.*"
+    text: "Export saves everything as a .zip.*home location.*"
 - takeScreenshot: "screenshots/backup-export-info"
 
 - assertNotVisible:

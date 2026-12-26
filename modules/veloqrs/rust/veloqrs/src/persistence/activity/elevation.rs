@@ -685,24 +685,16 @@ impl PersistentEngine {
     /// request. A track settled flat is an answer about the activity and stays
     /// settled; an unreachable one never was an answer.
     fn release_withheld_elevation(&self) -> SqlResult<u64> {
-        let released = self.db.execute(
-            "UPDATE gps_tracks SET elevation_state = ?1, elevation_attempts = 0, \
-                    elevation_settled_version = NULL \
-             WHERE elevation_state IN (?2, ?3)",
-            params![
-                i64::from(ELEVATION_STATE_UNKNOWN),
-                i64::from(ELEVATION_STATE_WITHHELD),
-                i64::from(ELEVATION_STATE_UNREACHABLE),
-            ],
-        )?;
-        Ok(released as u64)
+        Self::release_withheld_elevation_on(&self.db)
     }
 
-    /// Ask again for every track and series upstream withheld, on the
-    /// athlete's request, and return how many went back to the queues. What
-    /// Retry now calls before it restarts the downloads.
+    /// Ask again for every track, series and original file upstream withheld,
+    /// on the athlete's request, and return how many went back to the queues.
+    /// What Retry now calls before it restarts the downloads.
     pub fn release_withheld_downloads(&self) -> SqlResult<u64> {
-        Ok(self.release_withheld_elevation()? + self.release_withheld_streams()?)
+        Ok(self.release_withheld_elevation()?
+            + self.release_withheld_streams()?
+            + crate::persistence::originals::release_withheld_originals(&self.db)?)
     }
 
     /// How many stored tracks sit in each elevation provenance state. Any value
@@ -727,5 +719,36 @@ impl PersistentEngine {
             }
         }
         Ok(counts)
+    }
+}
+
+impl PersistentEngine {
+    /// Ask again for every withheld or unreachable track over `conn`.
+    pub(crate) fn release_withheld_elevation_on(conn: &rusqlite::Connection) -> SqlResult<u64> {
+        let released = conn.execute(
+            "UPDATE gps_tracks SET elevation_state = ?1, elevation_attempts = 0, \
+                    elevation_settled_version = NULL \
+             WHERE elevation_state IN (?2, ?3)",
+            params![
+                i64::from(ELEVATION_STATE_UNKNOWN),
+                i64::from(ELEVATION_STATE_WITHHELD),
+                i64::from(ELEVATION_STATE_UNREACHABLE),
+            ],
+        )?;
+        Ok(released as u64)
+    }
+
+    /// How many tracks the elevation download was refused or could not reach, which
+    /// Retry failed asks for again.
+    pub(crate) fn withheld_elevation_count(conn: &rusqlite::Connection) -> SqlResult<u64> {
+        let count: i64 = conn.query_row(
+            "SELECT COUNT(*) FROM gps_tracks WHERE elevation_state IN (?1, ?2)",
+            params![
+                i64::from(ELEVATION_STATE_WITHHELD),
+                i64::from(ELEVATION_STATE_UNREACHABLE),
+            ],
+            |row| row.get(0),
+        )?;
+        Ok(count.max(0) as u64)
     }
 }

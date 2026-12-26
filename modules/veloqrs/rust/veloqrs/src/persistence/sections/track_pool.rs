@@ -323,8 +323,9 @@ mod tests {
         store(&mut engine, &streams);
         let tracks: Vec<_> = ids.iter().map(|id| track(id, POINTS)).collect();
 
-        let (held, peak) =
-            crate::test_alloc::peak_live_during(|| load_seconds_chunked(&engine.db, &tracks).unwrap());
+        let (held, peak) = crate::test_alloc::peak_live_during(|| {
+            load_seconds_chunked(&engine.db, &tracks).unwrap()
+        });
 
         assert_eq!(held.len(), TRACKS);
         assert!(held.iter().all(|row| row.len() == POINTS));

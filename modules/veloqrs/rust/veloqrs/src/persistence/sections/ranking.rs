@@ -398,6 +398,25 @@ pub(crate) fn recency_score(days_since_last: u32) -> f64 {
     (-f64::from(days_since_last) / 180.0).exp()
 }
 
+/// The recency term's weight in the relevance score.
+pub(crate) const RECENCY_WEIGHT: f64 = 0.35;
+
+/// The engagement term's weight in the relevance score.
+pub(crate) const ENGAGEMENT_WEIGHT: f64 = 0.15;
+
+/// How often a section is traversed against the most traversed one: the log of
+/// its count over the log of the most, so a section traversed twice already
+/// counts and the most traversed one is not far ahead of the next.
+pub(crate) fn engagement_score(traversal_count: u32, max_traversal_count: usize) -> f64 {
+    if traversal_count >= 2 && max_traversal_count >= 2 {
+        f64::from(traversal_count).ln() / (max_traversal_count as f64).ln()
+    } else if traversal_count >= 1 {
+        0.1
+    } else {
+        0.0
+    }
+}
+
 impl PersistentEngine {
     /// Section-detail chart payload. Iterates performance records + lap
     /// traversals already in Rust to emit one chart point per lap, plus
@@ -768,6 +787,7 @@ mod workout_trend_encoding_tests {
             outside_distance_band: false,
             match_percentage: None,
             is_record: false,
+            is_recent_record: false,
             estimated: false,
             vam_m_per_h: None,
             vertical_w_per_kg: None,
@@ -807,6 +827,7 @@ mod workout_trend_encoding_tests {
             outside_distance_band: false,
             match_percentage: None,
             is_record: false,
+            is_recent_record: false,
             estimated: false,
             vam_m_per_h: None,
             vertical_w_per_kg: None,
@@ -1160,6 +1181,7 @@ mod workout_trend_encoding_tests {
                 outside_distance_band: false,
                 match_percentage: None,
                 is_record: false,
+                is_recent_record: false,
                 estimated: false,
                 vam_m_per_h: None,
                 vertical_w_per_kg: None,
@@ -1309,7 +1331,8 @@ pub(crate) mod pooled {
     use super::complete_traversal_clause;
 
     use super::{
-        TRAVERSALS_BY_SPORT, TREND_DEADBAND, TraversalRow, improvement_signal, recency_score,
+        ENGAGEMENT_WEIGHT, RECENCY_WEIGHT, TRAVERSALS_BY_SPORT, TREND_DEADBAND, TraversalRow,
+        engagement_score, improvement_signal, recency_score,
     };
 
     /// The sections a workout list is built over, before any performance is
@@ -1535,20 +1558,12 @@ pub(crate) mod pooled {
         let days_since_last = crate::calendar_days_between(inputs.last_date, now_secs);
         let recency_score = recency_score(days_since_last);
 
-        // ln(traversal_count) / ln(max_traversal_count)
-        let engagement_score = if inputs.traversal_count >= 2 && max_traversal_count >= 2 {
-            (inputs.traversal_count as f64).ln() / (max_traversal_count as f64).ln()
-        } else if inputs.traversal_count >= 1 {
-            // Single traversal: small engagement score
-            0.1
-        } else {
-            0.0
-        };
+        let engagement_score = engagement_score(inputs.traversal_count, max_traversal_count);
 
-        let relevance_score = 0.35 * recency_score
+        let relevance_score = RECENCY_WEIGHT * recency_score
             + 0.30 * inputs.improvement_score
             + 0.20 * inputs.anomaly_score
-            + 0.15 * engagement_score;
+            + ENGAGEMENT_WEIGHT * engagement_score;
 
         crate::FfiRankedSection {
             section_id: inputs.section_id.clone(),
@@ -1761,6 +1776,28 @@ pub(crate) mod pooled {
     /// Both halves read one snapshot. A commit between them that marked a
     /// section the stored half kept would rank it twice, and one that cleared
     /// a mark the stored half skipped would drop it.
+    /// Each visible section with a counted traversal in one of the sports, as
+    /// (section id, traversals, last date), the traversals and the date taken
+    /// over those sports alone. Read from the stored rank inputs.
+    pub(crate) fn traversals_in(conn: &Connection, sports: &[&str]) -> Vec<(String, u32, i64)> {
+        let mut by_section: BTreeMap<String, (u32, i64)> = BTreeMap::new();
+        let by_sport = read_inputs(conn);
+        for sport in sports {
+            for inputs in by_sport.get(*sport).into_iter().flatten() {
+                let entry = by_section
+                    .entry(inputs.section_id.clone())
+                    .or_insert((0, i64::MIN));
+                entry.0 += inputs.traversal_count;
+                entry.1 = entry.1.max(inputs.last_date);
+            }
+        }
+        by_section
+            .into_iter()
+            .filter(|(_, (count, _))| *count > 0)
+            .map(|(id, (count, last))| (id, count, last))
+            .collect()
+    }
+
     fn read_inputs(conn: &Connection) -> HashMap<String, Vec<RankInputs>> {
         if let Err(e) = conn.execute_batch("SAVEPOINT rank_read") {
             log::error!("veloqrs: [RankedSections] Failed to open the read: {}", e);

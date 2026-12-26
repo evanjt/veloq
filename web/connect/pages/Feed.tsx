@@ -883,22 +883,19 @@ function ActiveFilters({ query }: { query: FeedQuery }) {
         return {
           key: `sport:${n.value}`,
           text: n.value,
-          remove: () =>
-            set({ ...filters, sports: filters.sports.filter((v) => v !== n.value) }),
+          remove: () => set({ ...filters, sports: filters.sports.filter((v) => v !== n.value) }),
         };
       case 'device':
         return {
           key: `device:${n.value}`,
           text: n.value,
-          remove: () =>
-            set({ ...filters, devices: filters.devices.filter((v) => v !== n.value) }),
+          remove: () => set({ ...filters, devices: filters.devices.filter((v) => v !== n.value) }),
         };
       case 'label':
         return {
           key: `label:${n.value}`,
           text: n.value,
-          remove: () =>
-            set({ ...filters, labels: filters.labels.filter((v) => v !== n.value) }),
+          remove: () => set({ ...filters, labels: filters.labels.filter((v) => v !== n.value) }),
         };
       case 'flag':
         return {

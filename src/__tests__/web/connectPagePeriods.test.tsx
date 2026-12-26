@@ -319,8 +319,16 @@ describe('Periods page', () => {
     };
     curveSet = {
       curves: [
-        { power: null, pace: { distances: [400, 1000], times: [90, 260], activityIds: [] }, hr: null },
-        { power: null, pace: { distances: [400, 1000], times: [95, 270], activityIds: [] }, hr: null },
+        {
+          power: null,
+          pace: { distances: [400, 1000], times: [90, 260], activityIds: [] },
+          hr: null,
+        },
+        {
+          power: null,
+          pace: { distances: [400, 1000], times: [95, 270], activityIds: [] },
+          hr: null,
+        },
       ],
       checkpoints: [],
     };

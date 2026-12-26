@@ -567,6 +567,12 @@ describe('accountChange', () => {
         it('lets Try Demo over an empty one go ahead without asking', () => {
           expect(accountChangeAction(real(0), 'demo')).toBe('keep');
         });
+
+        it('asks before Try Demo replaces one that holds only a plan line or a saved workout', () => {
+          expect(accountChangeAction({ ...real(0), holdsAthleteData: true }, 'demo')).toBe(
+            'confirm-then-wipe'
+          );
+        });
       });
 
       describe('a demo library', () => {

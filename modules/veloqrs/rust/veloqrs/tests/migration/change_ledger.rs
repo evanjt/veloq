@@ -332,6 +332,12 @@ pub const CHANGES: &[Change] = &[
         reason: "a mark is a trigger's note that a row changed, and clearing the climb bests marks each of them",
     },
     Change {
+        table: "link_marks",
+        kind: Kind::Cache,
+        by: By::Hook("fill_calendar_columns"),
+        reason: "a mark is a trigger's note that a row changed, and reading each received calendar event into its typed columns marks it",
+    },
+    Change {
         table: "activity_climb_bests",
         kind: Kind::Cache,
         by: By::Migration("m20261220_162948_climb_bests_family.sql"),
@@ -518,6 +524,24 @@ pub const CHANGES: &[Change] = &[
         kind: Kind::TableDropped,
         by: By::Migration("041_remove_unused_metrics_copies.sql"),
         reason: "a stored history that nothing reads",
+    },
+    Change {
+        table: "activity_matches",
+        kind: Kind::RowsRewritten {
+            column: "direction",
+            value: "reverse",
+        },
+        by: By::Migration("m20261224_082718_representative_direction_same.sql"),
+        reason: "a route's chosen reference was stored as reverse, and the reference is its own route's same direction, so the row says so and keeps its match",
+    },
+    Change {
+        table: "activity_matches",
+        kind: Kind::RowsRewritten {
+            column: "direction",
+            value: "partial",
+        },
+        by: By::Migration("m20261224_082718_representative_direction_same.sql"),
+        reason: "a route's chosen reference was stored as partial, and the reference is its own route's same direction, so the row says so and keeps its match",
     },
     Change {
         table: "schema_info",

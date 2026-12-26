@@ -83,12 +83,7 @@ fn garmin_only_library() -> (TempDir, PersistentEngine) {
     let (dir, mut engine) = engine();
     set_ride_zones(&engine);
     for (day, id) in RIDES.iter().enumerate() {
-        ingest_into(
-            &mut engine,
-            &listed(*id),
-            &hour_at_ftp(day as i64).to_fit(),
-        )
-        .expect("stored");
+        ingest_into(&mut engine, &listed(*id), &hour_at_ftp(day as i64).to_fit()).expect("stored");
     }
     (dir, engine)
 }

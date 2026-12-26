@@ -28,6 +28,26 @@ const DYNAMIC_PREFIXES = [
 // Closed sets, built at runtime from a value the sweep cannot see but whose
 // members are enumerable from the source.
 const DYNAMIC_KEYS = [
+  // The probe key of the connect page locale chunk test, read through a mock bundle.
+  'common.or',
+  // The date picker's day, month and year steppers, named from the part they step.
+  'pickDate.day',
+  'pickDate.month',
+  'pickDate.year',
+  // A job run's change and thing words, named from each group's kind and what it touched.
+  'backgroundJobs.run.groups.added',
+  'backgroundJobs.run.groups.changed',
+  'backgroundJobs.run.groups.failed',
+  'backgroundJobs.run.groups.removed',
+  'backgroundJobs.run.groups.skipped',
+  'backgroundJobs.run.things.activity',
+  'backgroundJobs.run.things.file',
+  'backgroundJobs.run.things.import',
+  'backgroundJobs.run.things.index',
+  'backgroundJobs.run.things.month',
+  'backgroundJobs.run.things.recording',
+  'backgroundJobs.run.things.route',
+  'backgroundJobs.run.things.section',
   // The title and description keys of each notification kind, which the engine
   // names in `notificationTypes()` and NotificationSection.tsx passes to `t`.
   'notifications.settings.sectionPr',
@@ -89,6 +109,23 @@ const DYNAMIC_KEYS = [
   'sectionHistory.headline_shorter_start',
   'sectionHistory.headline_shorter_end',
   'sectionHistory.headline_shorter_both',
+  // `sectionHistory.headline_${role}` in sectionChangeCopy.ts, over HAND_OVER_ROLES.
+  'sectionHistory.headline_replaced',
+  'sectionHistory.headline_took_over',
+  'sectionHistory.headline_merged_into',
+  'sectionHistory.headline_absorbed',
+  // `sectionHistory.relation_${relation}` in sectionChangeCopy.ts, over RELATION_LINES.
+  'sectionHistory.relation_record_gained',
+  'sectionHistory.relation_record_lost',
+  'sectionHistory.relation_reference',
+  // `routeHistory.retired_${retirement.kind}` in RouteHistoryCard.tsx and RouteDetailCard.tsx.
+  'routeHistory.retired_merged',
+  'routeHistory.retired_dissolved',
+  // `insights.line.sectionChanged.${kind}` in generators/sectionChanged.ts, over KINDS.
+  'insights.line.sectionChanged.recut',
+  'insights.line.sectionChanged.split',
+  'insights.line.sectionChanged.restored',
+  'insights.line.sectionChanged.reverted',
   // `sectionHistory.reason_${reason.kind}_${part}` in sectionChangeCopy.ts, over REASON_KINDS.
   'sectionHistory.reason_usage_change_start',
   'sectionHistory.reason_usage_change_end',
@@ -225,6 +262,7 @@ const DYNAMIC_KEYS = [
   'garminWatch.stage.planOnItsWay',
   'garminWatch.stage.planOnWatch',
   'garminWatch.stage.watchGone',
+  'garminWatch.stage.fieldNeedsUpdate',
   // `garminWatch.action.${actionKey}` in GarminWatchPage.tsx, over actionLabelKey's three labels.
   'garminWatch.action.sendPlanAgain',
   'garminWatch.action.tryAgain',
@@ -263,6 +301,7 @@ const DYNAMIC_KEYS = [
   'strength.watch.sheet.stage.planOnItsWay',
   'strength.watch.sheet.stage.planOnWatch',
   'strength.watch.sheet.stage.watchGone',
+  'strength.watch.sheet.stage.fieldNeedsUpdate',
   // `strength.watch.sheet.plan.${planKey(...)}` in StrengthWatchSheet.tsx, over the four plan states.
   'strength.watch.sheet.plan.onWatch',
   'strength.watch.sheet.plan.onItsWay',

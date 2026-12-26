@@ -314,12 +314,12 @@ it("redirects over another athlete's library without wiping or asking", async ()
 
 it('writes the whole library to the stored-count mirror, not the GPS-backed set', async () => {
   mockEngineHolder.engine = engine({
-    launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 7 })),
+    launchData: jest.fn(() => ({ activityCount: 0, libraryCount: 7, holdsAthleteData: false })),
   });
   await render(<AuthGate>{null}</AuthGate>);
 
   await waitFor(() => expect(mockDismissTo).toHaveBeenCalledWith('/'));
-  expect(rememberStoredActivityCount).toHaveBeenCalledWith(7);
+  expect(rememberStoredActivityCount).toHaveBeenCalledWith(7, false);
 });
 
 it("keeps another athlete's library whose activities have no GPS", async () => {

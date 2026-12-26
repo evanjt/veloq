@@ -124,4 +124,3 @@ describe('the grade lane title under a right-to-left layout', () => {
     expect(drawnValue(await drawGradeLane())).toMatch(/-0\.2$/);
   });
 });
-

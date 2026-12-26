@@ -194,3 +194,71 @@ fn a_ride_stored_mid_run_is_folded_whole_by_the_next_run() {
         "the ride stored mid-run lost sections the next run should fold it onto"
     );
 }
+
+/// Scenario: a first detection is folding a pool when a time stream is stored
+/// for one of its rides, then the run applies.
+/// Expected behaviour: the ride is not marked processed, since the run cut it
+/// without that clock, so the next run reads it again.
+#[test]
+fn a_time_stream_stored_while_a_run_folds_leaves_its_ride_unprocessed() {
+    let corpus = LifecycleCorpus::generate(&LifecycleConfig {
+        bucket_a_count: 30,
+        bucket_b_delta_count: 0,
+        bucket_d_delta_count: 0,
+        bucket_e_delta_count: 0,
+        parallel_street_count: 0,
+        ..LifecycleConfig::default()
+    });
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("stream_mid_run.db");
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    for activity in corpus.through_a() {
+        store_lifecycle(&mut engine, activity);
+    }
+    let pooled = corpus.through_a()[0];
+
+    let running = engine.detect_sections_background();
+    let clock: Vec<u32> = (0..pooled.gps_points.len() as u32).collect();
+    let stored = engine.store_time_streams_flat(&[pooled.id.clone()], &clock, &[0]);
+    assert_eq!(stored, vec![pooled.id.clone()]);
+    apply_as_the_worker(&mut engine, running);
+
+    assert_eq!(engine.activities_awaiting_detection().unwrap(), 1);
+    let handle = engine.detect_sections_background();
+    let (output, _) = handle.recv_with_cache();
+    let (_, pool) = output.expect("the next run read the ride again");
+    assert!(pool.contains(&pooled.id));
+}
+
+/// Scenario: as above, with the ride's track replaced by another in the
+/// window.
+/// Expected behaviour: the same: the run's cut of the old track is not taken
+/// as the ride's detection.
+#[test]
+fn a_track_replaced_while_a_run_folds_leaves_its_ride_unprocessed() {
+    let corpus = LifecycleCorpus::generate(&LifecycleConfig {
+        bucket_a_count: 30,
+        bucket_b_delta_count: 0,
+        bucket_d_delta_count: 0,
+        bucket_e_delta_count: 0,
+        parallel_street_count: 0,
+        ..LifecycleConfig::default()
+    });
+    let dir = TempDir::new().unwrap();
+    let path = dir.path().join("track_mid_run.db");
+    let mut engine = PersistentEngine::new(path.to_str().unwrap()).unwrap();
+    for activity in corpus.through_a() {
+        store_lifecycle(&mut engine, activity);
+    }
+    let pooled = corpus.through_a()[0];
+
+    let running = engine.detect_sections_background();
+    let mut other = pooled.gps_points.clone();
+    other.truncate(other.len() / 2);
+    engine
+        .add_activity(pooled.id.clone(), other, pooled.sport_type.clone())
+        .unwrap();
+    apply_as_the_worker(&mut engine, running);
+
+    assert_eq!(engine.activities_awaiting_detection().unwrap(), 1);
+}

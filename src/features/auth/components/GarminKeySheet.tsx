@@ -14,7 +14,7 @@ import {
 } from '@/shared/ui';
 import type { TextFieldHandle } from '@/shared/ui/TextField';
 import { useTheme } from '@/shared/app';
-import { colors, darkColors, layout, opacity, spacing } from '@/theme';
+import { colors, darkColors, layout, opacity, spacing, stroke } from '@/theme';
 
 interface GarminKeySheetProps {
   visible: boolean;
@@ -98,72 +98,72 @@ export function GarminKeySheet({
               keyboardShouldPersistTaps="handled"
               showsVerticalScrollIndicator={false}
             >
-            <Txt role="bodyBold">{title}</Txt>
-            {description ? (
+              <Txt role="bodyBold">{title}</Txt>
+              {description ? (
+                <Txt role="bodySmall" tone="secondary">
+                  {description}
+                </Txt>
+              ) : null}
               <Txt role="bodySmall" tone="secondary">
-                {description}
+                {t('login.garminSheetStep1')}
               </Txt>
-            ) : null}
-            <Txt role="bodySmall" tone="secondary">
-              {t('login.garminSheetStep1')}
-            </Txt>
-            <TextLink
-              label={t('garmin.getKey')}
-              onPress={onOpenKeyPage}
-              icon="open-in-new"
-              iconPosition="trailing"
-            />
-            <Txt role="bodySmall" tone="secondary">
-              {t('login.garminSheetStep2')}
-            </Txt>
-            <Txt role="bodySmall" tone="secondary">
-              {t('login.garminSheetStep3')}
-            </Txt>
-            <Button
-              testID="garmin-sheet-paste"
-              label={t('login.garminSheetPaste')}
-              variant="secondary"
-              size="sm"
-              onPress={() => void paste()}
-              icon="content-paste"
-            />
-            <TextField
-              ref={field}
-              testID="garmin-sheet-input"
-              label={t('garmin.keyLabel')}
-              value={key}
-              onChangeText={setKey}
-              secureTextEntry
-              autoCapitalize="none"
-              autoCorrect={false}
-              editable={!busy}
-            />
-            <Txt role="bodySmall" tone="secondary">
-              {t('garmin.privacy')}
-            </Txt>
-            {error ? (
-              <InlineNotice
-                testID="garmin-sheet-error"
-                tone="error"
-                icon="alert-circle-outline"
-                title={error}
+              <TextLink
+                label={t('garmin.getKey')}
+                onPress={onOpenKeyPage}
+                icon="open-in-new"
+                iconPosition="trailing"
               />
-            ) : null}
-            <Button
-              testID="garmin-sheet-connect"
-              label={submitLabel}
-              onPress={() => onSubmit(key)}
-              loading={busy}
-              disabled={!key.trim() || busy}
-            />
-            <Button
-              testID="garmin-sheet-dismiss"
-              label={dismissLabel}
-              variant="ghost"
-              size="sm"
-              onPress={onDismiss}
-              disabled={busy}
-            />
+              <Txt role="bodySmall" tone="secondary">
+                {t('login.garminSheetStep2')}
+              </Txt>
+              <Txt role="bodySmall" tone="secondary">
+                {t('login.garminSheetStep3')}
+              </Txt>
+              <Button
+                testID="garmin-sheet-paste"
+                label={t('login.garminSheetPaste')}
+                variant="secondary"
+                size="sm"
+                onPress={() => void paste()}
+                icon="content-paste"
+              />
+              <TextField
+                ref={field}
+                testID="garmin-sheet-input"
+                label={t('garmin.keyLabel')}
+                value={key}
+                onChangeText={setKey}
+                secureTextEntry
+                autoCapitalize="none"
+                autoCorrect={false}
+                editable={!busy}
+              />
+              <Txt role="bodySmall" tone="secondary">
+                {t('garmin.privacy')}
+              </Txt>
+              {error ? (
+                <InlineNotice
+                  testID="garmin-sheet-error"
+                  tone="error"
+                  icon="alert-circle-outline"
+                  title={error}
+                />
+              ) : null}
+              <Button
+                testID="garmin-sheet-connect"
+                label={submitLabel}
+                onPress={() => onSubmit(key)}
+                loading={busy}
+                disabled={!key.trim() || busy}
+              />
+              <Button
+                testID="garmin-sheet-dismiss"
+                label={dismissLabel}
+                variant="ghost"
+                size="sm"
+                onPress={onDismiss}
+                disabled={busy}
+              />
             </ScrollView>
           </View>
         </KeyboardLift>
@@ -182,7 +182,7 @@ const styles = StyleSheet.create({
   lift: { flexShrink: 1 },
   sheet: {
     flexShrink: 1,
-    borderWidth: StyleSheet.hairlineWidth,
+    borderWidth: stroke.hairline,
     borderRadius: layout.borderRadiusXxl,
     overflow: 'hidden',
   },

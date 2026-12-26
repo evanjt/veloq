@@ -399,8 +399,9 @@ static TABLES: &[Table] = &[
     t(
         "calendar_event_bodies",
         Mirror,
-        "planned workouts as the server sent them",
-    ).feeds(&[item(Calendar, "event_id")]),
+        "planned workouts as each account's calendar sent them. A sync refills only the connected \
+         account's, so a rebuild keeps a removed or replaced account's rows",
+    ).feeds(&[item(Calendar, "event_id")]).unrefillable(),
     t(
         "activity_curves",
         Derived,
@@ -460,6 +461,11 @@ static TABLES: &[Table] = &[
         "original_absent",
         Derived,
         "the activities intervals.icu was asked for an original file and holds none for, so the fetch does not ask again; a derived clear empties it, and the next pass asks once more",
+    ).feeds_none(),
+    t(
+        "original_backfill",
+        Derived,
+        "the activities whose original file intervals.icu refused with a 403 or answered with an error about that activity, at the version the census named, so the fetch does not ask for them ahead of every older file; a new version, Try again or a derived clear empties it, and the next pass asks once more",
     ).feeds_none(),
     t(
         "garmin_original_absent",
@@ -680,6 +686,12 @@ static TABLES: &[Table] = &[
          unlinks them and a backup never carries them",
     ).feeds_none(),
     t(
+        "watch_sections",
+        Identity,
+        "the revision of each section composed for each watch and the one the watch last \
+         named as held; a sign-out takes them and a backup never carries them",
+    ).feeds_none(),
+    t(
         "remote_writes",
         Identity,
         "what each linked browser changed, the last 200 writes and up to 500 deletes, imports and \
@@ -826,6 +838,13 @@ static TABLES: &[Table] = &[
         "the activities the athlete hid from the heatmap, which a sync that refills the activities does not restore",
     ).feeds(&[item(Activities, "activity_id")]),
     t(
+        "activity_history",
+        Record,
+        "what changed on an activity and when this library noticed: figures a sync rewrote, \
+         removals, joined and separated copies, edits and passed bests; kept past the activity \
+         it names, until a sign-out",
+    ).feeds(&[item(Activities, "activity_id")]),
+    t(
         "activity_edits",
         Record,
         "the name, sport, description and effort the athlete set on an activity, laid over \
@@ -885,6 +904,18 @@ static TABLES: &[Table] = &[
         "the number each route is shown under, which the athlete knows it by",
     ).feeds(&[item(Routes, "route_id")]),
     t(
+        "route_history",
+        Record,
+        "what happened to a route and when: formed, joined, left, merged, absorbed, split, \
+         dissolved and a new reference, with the activities each change moved; kept past the \
+         route it names, until a sign-out",
+    ).feeds(&[item(Routes, "route_id")]),
+    t(
+        "route_history_activity",
+        Derived,
+        "the activity ids each route history row names, kept level with the history by triggers",
+    ).feeds_none(),
+    t(
         "schema_migrations",
         Meta,
         "the migrations the library has applied, by name",
@@ -906,7 +937,11 @@ static TABLES: &[Table] = &[
         "the laps a detect cut, re-cut by the next one",
         "the `excluded` column is the athlete taking one lap out of a section",
     ).feeds(&[item(Sections, "section_id"), item(Activities, "activity_id")]),
-    t("section_geometry", Derived, "the shapes a detect drew").feeds(&[item(Sections, "section_id")]),
+    t(
+        "section_geometry",
+        Record,
+        "the line each section had at each version, which no detect draws again",
+    ).feeds(&[item(Sections, "section_id")]),
     t(
         "section_forced_matches",
         Record,
@@ -959,6 +994,11 @@ static TABLES: &[Table] = &[
     ).feeds(&[item(Sections, "section_id")]),
     t("section_pins", Record, "sections the athlete pinned").feeds(&[item(Sections, "section_id")]).losing(Loss::Named),
     t(
+        "watch_section_choices",
+        Record,
+        "sections the athlete always includes on the watch or leaves off it",
+    ).feeds_none().losing(Loss::Named),
+    t(
         "strength_sessions",
         Record,
         "strength sessions recorded on the phone and the workouts the athlete saved; side \
@@ -985,6 +1025,12 @@ static TABLES: &[Table] = &[
         "the rest periods of a recorded strength session as they happened",
     ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
     t(
+        "strength_watch_press",
+        Record,
+        "every press a watch sent for a recorded strength session, stored before it was \
+         acknowledged, with what became of it, so a press held for the athlete is kept",
+    ).feeds_none(),
+    t(
         "strength_session_heart_rate",
         Record,
         "the heart rate readings taken while a strength session was live",
@@ -1004,6 +1050,16 @@ static TABLES: &[Table] = &[
         Record,
         "the fixed-weight dumbbells and kettlebells the athlete owns, a row per kind and weight",
     ).feeds(&[domain(Strength)]).losing(Loss::Lifts),
+    t(
+        "retired_section_ids",
+        Derived,
+        "each section the ledger lists as retired and whether it holds an archived row, kept by triggers on the ledger and the sections table",
+    ).feeds_none(),
+    t(
+        "retired_section_counts",
+        Derived,
+        "how many retired sections hold an archived row and how many do not, kept by triggers",
+    ).feeds_none(),
     t(
         "section_list_counts",
         Derived,
@@ -1216,6 +1272,7 @@ static SCOPES: &[(&str, Scoping)] = &[
     ),
     ("manual_entries", Scoping::Whole(Metadata)),
     ("heatmap_hidden_activities", Scoping::Whole(Metadata)),
+    ("activity_history", Scoping::Whole(Metadata)),
     ("activity_edits", Scoping::Whole(Metadata)),
     ("activity_labels", Scoping::Whole(Metadata)),
     ("library_sources", Scoping::Whole(Metadata)),
@@ -1236,14 +1293,17 @@ static SCOPES: &[(&str, Scoping)] = &[
     ("exercise_set_corrections", Scoping::Whole(Metadata)),
     ("route_names", Scoping::Whole(Metadata)),
     ("route_numbers", Scoping::Whole(Metadata)),
+    ("route_history", Scoping::Whole(Metadata)),
     ("route_groups", Scoping::Whole(Metadata)),
     ("section_activities", Scoping::Whole(Metadata)),
     ("activity_matches", Scoping::Whole(Metadata)),
     ("section_forced_matches", Scoping::Whole(Metadata)),
+    ("section_geometry", Scoping::Whole(Metadata)),
     ("section_history", Scoping::Whole(Metadata)),
     ("section_intents", Scoping::Whole(Metadata)),
     ("section_numbers", Scoping::Whole(Metadata)),
     ("section_pins", Scoping::Whole(Metadata)),
+    ("watch_section_choices", Scoping::Whole(Metadata)),
     ("sections", Scoping::Whole(Metadata)),
     ("settings", Scoping::Whole(Metadata)),
     (
@@ -1263,6 +1323,7 @@ static SCOPES: &[(&str, Scoping)] = &[
         Scoping::Split(&[(Metadata, SAVED_SESSION), (Activity, RECORDED_SESSION)]),
     ),
     ("strength_session_rests", Scoping::Whole(Activity)),
+    ("strength_watch_press", Scoping::Whole(Activity)),
     ("strength_session_heart_rate", Scoping::Whole(Activity)),
     ("strength_equipment_bars", Scoping::Whole(Metadata)),
     ("strength_equipment_plates", Scoping::Whole(Metadata)),
@@ -1407,6 +1468,12 @@ const MERGE_RULES: &[(&str, OnMerge)] = &[
     (
         "removed_rides",
         OnMerge::Stays("it is the tombstone of the going key, written when that row is removed"),
+    ),
+    (
+        "activity_history",
+        OnMerge::Stays(
+            "a row names the key the ride had when the change was written, and a read follows the join",
+        ),
     ),
     (
         "import_entries",

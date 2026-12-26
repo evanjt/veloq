@@ -27,6 +27,13 @@ jest.mock('@/shared/app/navigation', () => ({
   navigateTo: jest.fn(),
 }));
 
+let mockReduceMotion = false;
+jest.mock('@/shared/ui/reduceMotion', () => ({
+  ...jest.requireActual('@/shared/ui/reduceMotion'),
+  useMotion: (name: string) =>
+    mockReduceMotion ? {} : jest.requireActual('@/theme/motion').motionPresets[name],
+}));
+
 /** Saturday 19 December 2026. */
 const TODAY = new Date(2026, 11, 19, 10, 0);
 /** The Monday four weeks before today's, so five columns are held. */
@@ -234,6 +241,23 @@ describe('PeriodDayBar', () => {
       bottom: 0,
       left: 0,
     });
+  });
+
+  it('gives the day line no entering or exiting animation with reduce motion on', async () => {
+    mockReduceMotion = true;
+    try {
+      await mount({ selectedDate: THURSDAY });
+      const overlay = screen.getByTestId('fitness-range-day-overlay');
+      expect(overlay.props.entering).toBeUndefined();
+      expect(overlay.props.exiting).toBeUndefined();
+    } finally {
+      mockReduceMotion = false;
+    }
+  });
+
+  it('fades the day line in with reduce motion off', async () => {
+    await mount({ selectedDate: THURSDAY });
+    expect(screen.getByTestId('fitness-range-day-overlay').props.entering).toBeDefined();
   });
 
   it('opens the activities of the selected day from its line', async () => {

@@ -324,7 +324,7 @@ export function ExercisePage({ route }: PageProps) {
   const nowWallSeconds = useMemo(() => wallSeconds(settledNow()), []);
   const screen = useRead(
     'strength.screen',
-    exercise === null ? null : { nowWallSeconds, periodDays: strengthPeriodDays('1y') }
+    exercise === null ? null : { nowWallSeconds, periodDays: strengthPeriodDays('1y'), endTs: null }
   );
   const muscles = exercise === null ? [] : exerciseMuscles(screen.data?.exercises ?? [], exercise);
   if (category === null)

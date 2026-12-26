@@ -1,6 +1,6 @@
 //! The Java entry points the push worker calls.
 //!
-//! Sixteen symbols, and none installs a callback vtable: that is the whole
+//! Seventeen symbols, and none installs a callback vtable: that is the whole
 //! reason this is hand-written rather than a generated Kotlin binding. All
 //! block, which is what an expedited worker wants, since it is already off the
 //! main thread and has a budget measured in seconds.
@@ -398,5 +398,30 @@ pub extern "system" fn Java_com_veloq_PushBridge_nativeConfirmPushPosted<'local>
             read(&mut env, &body).unwrap_or_default()
         };
         super::runs::confirm_push_posted(crate::persistence::engine_install(), &key, &title, &body);
+    })
+}
+
+/// `com.veloq.WatchSectionsBridge.nativeHeld`. Records one `held` message from a watch. False when
+/// the engine would not open or the message was not a whole one.
+#[unsafe(no_mangle)]
+pub extern "system" fn Java_com_veloq_WatchSectionsBridge_nativeHeld<'local>(
+    mut env: JNIEnv<'local>,
+    _class: JClass<'local>,
+    db_path: JString<'local>,
+    message: JString<'local>,
+) -> jboolean {
+    crate::ffi_refuse_on_panic("watch held", u8::from(false), || {
+        let (Some(db_path), Some(message)) = (read(&mut env, &db_path), read(&mut env, &message))
+        else {
+            log::warn!("[push] a watch acknowledgement was handed a string it could not read");
+            return u8::from(false);
+        };
+        match super::record_watch_held(&db_path, &message) {
+            Ok(_) => u8::from(true),
+            Err(e) => {
+                log::warn!("[push] watch acknowledgement refused: {e}");
+                u8::from(false)
+            }
+        }
     })
 }

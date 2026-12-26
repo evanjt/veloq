@@ -278,7 +278,7 @@ fn every_end_a_run_records_reads_back_the_same() {
             &JobRun {
                 ended_because: Some(end),
                 left: Some(i as u32),
-                ..detection_run(finished_at, 1, 0, 0)
+                ..detection_run(finished_at, 1, 0, 1)
             },
             Some(finished_at - 500),
         );
@@ -753,6 +753,7 @@ fn a_download_run_records_the_counts_it_kept() {
         landed: 3,
         failed: 0,
         owed: 0,
+        ..Default::default()
     };
     assert_eq!(
         recorded(3, landed, PassEnd::Settled),
@@ -769,6 +770,7 @@ fn a_download_run_records_the_counts_it_kept() {
         landed: 1,
         failed: 0,
         owed: 0,
+        ..Default::default()
     };
     assert_eq!(
         recorded(3, cut, PassEnd::Cancelled),
@@ -779,6 +781,7 @@ fn a_download_run_records_the_counts_it_kept() {
         landed: 2,
         failed: 1,
         owed: 0,
+        ..Default::default()
     };
     assert_eq!(
         recorded(3, gave_up, PassEnd::Settled),
@@ -795,6 +798,7 @@ fn a_download_run_records_the_counts_it_kept() {
         landed: 2,
         failed: 0,
         owed: 1,
+        ..Default::default()
     };
     assert_eq!(
         recorded(3, backing_off, PassEnd::Settled),
@@ -867,36 +871,143 @@ fn a_run_keeps_500_items_of_a_role_and_still_counts_all_of_them() {
     let entry = job_run_history(&engine.db, 1).unwrap().remove(0);
     assert_eq!(entry.changed, 600, "the count is the run's, not the list's");
     assert_eq!(kept.skipped, 600);
+    let detail = job_run_data(&engine.db, entry.id)
+        .unwrap()
+        .expect("the run");
+    let skipped = detail
+        .groups
+        .iter()
+        .find(|group| group.role == crate::FfiRunRole::Skipped)
+        .expect("the run lists what it passed over");
+    assert_eq!(
+        (skipped.total, skipped.rows.len()),
+        (600, 50),
+        "the page says how many were passed over and carries the first fifty"
+    );
 }
 
 #[test]
 fn trimming_a_run_from_the_history_removes_its_items() {
-    use super::{HISTORY_DAYS, RunItem, RunItemRole, record_job_run_items};
+    use super::{HISTORY_RUNS_PER_JOB, RunItem, RunItemRole, record_job_run_items};
     let engine = PersistentEngine::in_memory().unwrap();
     let first = 1_791_000_000_000;
-    record_job_run_items(
-        &engine.db,
-        &detection_run(first, 1, 0, 1),
-        None,
-        &[RunItem::activity(RunItemRole::Changed, "a")],
-    );
-    record_job_run_items(
-        &engine.db,
-        &detection_run(first + (HISTORY_DAYS + 1) * 86_400_000, 1, 0, 1),
-        None,
-        &[RunItem::activity(RunItemRole::Changed, "b")],
-    );
+    for n in 0..=HISTORY_RUNS_PER_JOB {
+        record_job_run_items(
+            &engine.db,
+            &detection_run(first + n * 1_000, 1, 0, 1),
+            None,
+            &[RunItem::activity(RunItemRole::Changed, format!("i{n:03}"))],
+        );
+    }
 
-    assert_eq!(job_run_history(&engine.db, 10).unwrap().len(), 1);
+    assert_eq!(
+        job_run_history(&engine.db, 500).unwrap().len(),
+        HISTORY_RUNS_PER_JOB as usize
+    );
     let left: Vec<String> = engine
         .db
-        .prepare("SELECT item_id FROM job_run_items ORDER BY item_id")
+        .prepare("SELECT item_id FROM job_run_items ORDER BY item_id LIMIT 1")
         .unwrap()
         .query_map([], |row| row.get(0))
         .unwrap()
         .collect::<Result<_, _>>()
         .unwrap();
-    assert_eq!(left, ["b"], "the trimmed run's items went with it");
+    assert_eq!(left, ["i001"], "the trimmed run's items went with it");
+}
+
+fn job_run(job: BackgroundJob, finished_at: i64, added: u32, changed: u32) -> JobRun {
+    JobRun {
+        job,
+        ..detection_run(finished_at, 1, added, changed)
+    }
+}
+
+fn history_rows_of(engine: &PersistentEngine, job: BackgroundJob) -> i64 {
+    engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM job_run_log WHERE job = ?1",
+            [job.token()],
+            |row| row.get(0),
+        )
+        .unwrap()
+}
+
+/// Scenario: a rebuild and a detection that changed a section, then a year
+/// of offline map runs that fetched tiles.
+///
+/// Expected behaviour: both change runs still read back, and the map job
+/// holds only its newest 100.
+#[test]
+fn a_run_that_changed_something_outlives_300_map_runs_and_400_days() {
+    use super::{HISTORY_RUNS_PER_JOB, RunKey, record_keyed_job_run};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let day = 86_400_000;
+    let start = 1_791_000_000_000;
+    record_job_run(
+        &engine.db,
+        &job_run(BackgroundJob::PartRederive, start, 0, 5),
+        None,
+    );
+    let key = RunKey::mint();
+    engine
+        .db
+        .execute(
+            "INSERT INTO section_history (section_id, kind, run_key) VALUES ('s1', 'formed', ?1)",
+            [key.as_str()],
+        )
+        .unwrap();
+    record_keyed_job_run(
+        &engine.db,
+        &job_run(BackgroundJob::Detection, start + 1_000, 1, 0),
+        None,
+        &key,
+    );
+    for n in 0..300 {
+        record_job_run(
+            &engine.db,
+            &job_run(
+                BackgroundJob::OfflineMap,
+                start + 2_000 + n * 400 * day / 300,
+                4,
+                0,
+            ),
+            None,
+        );
+    }
+
+    assert_eq!(history_rows_of(&engine, BackgroundJob::PartRederive), 1);
+    assert_eq!(history_rows_of(&engine, BackgroundJob::Detection), 1);
+    assert_eq!(
+        history_rows_of(&engine, BackgroundJob::OfflineMap),
+        HISTORY_RUNS_PER_JOB
+    );
+}
+
+/// Scenario: an idle detection, an idle regroup and a map pass that fetched
+/// nothing finish.
+///
+/// Expected behaviour: none adds a history row, and each moves its job's
+/// last-run row.
+#[test]
+fn an_idle_run_moves_the_last_run_row_and_adds_no_history_row() {
+    let engine = PersistentEngine::in_memory().unwrap();
+    for (n, job) in [
+        BackgroundJob::Detection,
+        BackgroundJob::RouteGrouping,
+        BackgroundJob::OfflineMap,
+    ]
+    .into_iter()
+    .enumerate()
+    {
+        let at = 1_791_000_000_000 + n as i64;
+        record_job_run(&engine.db, &job_run(job, at, 0, 0), None);
+
+        assert_eq!(history_rows_of(&engine, job), 0, "{job:?} is idle");
+        let data = read(&engine);
+        let last = run_of(&data, job.token()).expect("the last run moved");
+        assert_eq!(last.finished_at, crate::WholeNumber(at));
+    }
 }
 
 #[test]
@@ -986,4 +1097,331 @@ fn removing_an_activity_drops_the_items_that_name_it_and_a_sign_out_drops_the_re
 
     engine.clear().unwrap();
     assert_eq!(count(&engine, "job_run_items"), 0);
+}
+
+/// Scenario: the pass rule moved and two sections are recounted, one of which
+/// holds a row from the old rule.
+///
+/// Expected behaviour: the run handled both, changed only the one whose rows
+/// moved, and names it with its pass counts before and after.
+#[test]
+fn a_recount_names_only_the_sections_whose_rows_moved() {
+    use super::RunItemRole;
+    use tracematch::GpsPoint;
+    let _serial = crate::test_globals::serial_global_state();
+    let mut engine = PersistentEngine::in_memory().unwrap();
+    let line = |lng: f64| -> Vec<GpsPoint> {
+        (0..200)
+            .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.0001, lng))
+            .collect()
+    };
+    let ride = |lng: f64| -> Vec<GpsPoint> {
+        (-40..240)
+            .map(|i| GpsPoint::new(46.2 + f64::from(i) * 0.0001, lng))
+            .collect()
+    };
+    let mut ids = Vec::new();
+    for (name, lng) in [("west", 7.3), ("east", 7.6)] {
+        let polyline = line(lng);
+        let id = engine
+            .create_section(crate::sections::CreateSectionParams {
+                sport_type: "Ride".into(),
+                polyline: polyline.clone(),
+                distance_meters: tracematch::matching::calculate_route_distance(&polyline),
+                name: Some(name.into()),
+                source_activity_id: None,
+                start_index: None,
+                end_index: None,
+            })
+            .unwrap();
+        engine
+            .add_activity(format!("ride-{name}"), ride(lng), "Ride".into())
+            .unwrap();
+        engine
+            .match_activities_to_section(&id, &polyline, "Ride")
+            .unwrap();
+        ids.push(id);
+    }
+    engine
+        .db
+        .execute(
+            "UPDATE section_activities SET end_index = end_index + 7 WHERE section_id = ?",
+            [&ids[0]],
+        )
+        .unwrap();
+
+    let report = engine.recount_every_section(crate::persistence::engine_install());
+    crate::persistence::sections::pass_rule::record_pass_recount(&engine.db, &report, 1_000);
+
+    let last = job_runs(&engine.db).unwrap();
+    let run = last
+        .iter()
+        .find(|run| run.job == BackgroundJob::PassRecount)
+        .expect("the recount recorded its run");
+    assert_eq!((run.handled, run.changed, run.failed), (2, 1, 0));
+    let items = named_items(&engine, BackgroundJob::PassRecount).expect("the run kept its items");
+    assert_eq!(ids_of(&items, RunItemRole::Changed), [ids[0].as_str()]);
+    assert_eq!(items.items[0].detail, "1 -> 1");
+}
+
+/// The (section, kind) of each row in the run's section group, with its total.
+fn listed_sections(detail: &crate::FfiJobRunDetail) -> (u32, Vec<(String, String)>) {
+    let group = detail
+        .groups
+        .iter()
+        .find(|group| {
+            (group.role, group.thing) == (crate::FfiRunRole::Changed, crate::FfiRunThing::Section)
+        })
+        .expect("the run lists the sections it changed");
+    let rows = group
+        .rows
+        .iter()
+        .map(|row| {
+            let change = row.section_change.as_ref().expect("a ledger change");
+            (change.section_id.clone(), change.kind.clone())
+        })
+        .collect();
+    (group.total, rows)
+}
+
+/// Scenario: one detection run forms a section, re-cuts another and dissolves a
+/// third, and in the same second the athlete re-cuts a fourth by hand.
+///
+/// Expected behaviour: the run's page lists exactly the three changes the run
+/// made, by the key its transaction held, and not the athlete's edit, which a
+/// read by the run's time would take for one of its own.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_detection_run_lists_the_sections_it_changed_and_not_an_edit_in_the_same_second() {
+    use super::{RunKey, hold_run_key, release_run_key, write_keyed_run};
+    use crate::persistence::sections::changes::{Actor, ChangeDraft, write_change_on};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let at = "2026-12-01 14:02:00";
+    let finished = 1_796_133_720_000;
+    let key = RunKey::mint();
+    hold_run_key(&engine.db, &key).unwrap();
+    for (section, kind) in [
+        ("hill-climb", "formed"),
+        ("river-path", "recut"),
+        ("old-bridge", "dissolved"),
+    ] {
+        write_change_on(
+            &engine.db,
+            ChangeDraft::new(section, kind, Actor::Detector).at(Some(at)),
+        )
+        .unwrap();
+    }
+    write_keyed_run(
+        &engine.db,
+        &JobRun {
+            retired: 1,
+            ..detection_run(finished, 3, 1, 1)
+        },
+        Some(finished - 41_000),
+        &key,
+        Some(&[]),
+    )
+    .unwrap();
+    release_run_key(&engine.db).unwrap();
+    write_change_on(
+        &engine.db,
+        ChangeDraft::new("lake-loop", "recut", Actor::Athlete).at(Some(at)),
+    )
+    .unwrap();
+
+    let id = job_run_history(&engine.db, 1).unwrap()[0].id;
+    let detail = job_run_data(&engine.db, id).unwrap().expect("the run");
+    assert!(detail.items_recorded);
+    let (total, rows) = listed_sections(&detail);
+    assert_eq!(total, 3);
+    assert_eq!(
+        rows,
+        [
+            ("hill-climb".to_string(), "formed".to_string()),
+            ("river-path".to_string(), "recut".to_string()),
+            ("old-bridge".to_string(), "dissolved".to_string()),
+        ],
+        "the run's own changes, in the order it made them, and not the hand edit"
+    );
+}
+
+/// Scenario: a track download fails on one ride, and a later attempt lands it,
+/// which releases the ride's key in the attempt store as done.
+///
+/// Expected behaviour: the run that failed still names the ride under its
+/// failures, with the reason it failed for, because the run reads its own
+/// items and not the attempt store's errors still standing.
+#[test]
+#[cfg_attr(not(feature = "vault"), ignore = "vault")]
+fn a_failed_item_is_still_named_after_its_key_is_released_as_done() {
+    use super::{RunItem, RunItemRole, record_job_run_items};
+    use crate::persistence::attempts::{JobKey, Release};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let started = 1_791_000_000_000;
+    let finished = started + 60_000;
+    let key = JobKey::new("gps_track", &["ride-x"]);
+    let error = "transport error: timed out";
+    engine.claim_job(&key, started + 1_000).unwrap();
+    engine
+        .release_job(
+            &key,
+            Release::failed(
+                crate::persistence::start::FfiStartOutcome::Offline,
+                Some(error),
+            ),
+            started + 2_000,
+        )
+        .unwrap();
+    record_job_run_items(
+        &engine.db,
+        &JobRun {
+            job: BackgroundJob::TrackDownload,
+            finished_at: crate::WholeNumber(finished),
+            outcome: RunOutcome::Partial,
+            handled: 2,
+            added: 1,
+            changed: 0,
+            retired: 0,
+            failed: 1,
+            ended_because: Some(FfiRunEnd::Finished),
+            left: Some(0),
+        },
+        Some(started),
+        &[RunItem::activity(RunItemRole::Failed, "ride-x")
+            .with_label("Morning loop")
+            .with_reason(FfiRunEnd::from_error_text(error).token())],
+    );
+    let id = job_run_history(&engine.db, 1).unwrap()[0].id;
+    engine
+        .release_job(&key, Release::Done, finished + 60_000)
+        .unwrap();
+
+    let detail = job_run_data(&engine.db, id).unwrap().expect("the run");
+    assert_eq!(
+        detail.failures,
+        vec![FfiJobFailureCount {
+            reason: FfiJobFailureReason::Offline,
+            activities: 1,
+        }]
+    );
+    let failed = detail
+        .groups
+        .iter()
+        .find(|group| group.role == crate::FfiRunRole::Failed)
+        .expect("the run lists what failed");
+    let named: Vec<_> = failed
+        .rows
+        .iter()
+        .map(|row| (row.id.as_str(), row.name.as_deref(), row.reason))
+        .collect();
+    assert_eq!(
+        named,
+        [("ride-x", Some("Morning loop"), Some(FfiRunEnd::Offline))]
+    );
+}
+
+/// Scenario: a run rewrites one ride's distance in the transaction that holds
+/// its key, and in another transaction a second ride's distance changes outside
+/// any run.
+///
+/// Expected behaviour: the run's page lists the first ride with the figure
+/// that changed, and not the second.
+#[test]
+fn a_run_lists_the_activity_whose_figure_it_changed_and_not_one_changed_outside_it() {
+    use super::{RunKey, hold_run_key, release_run_key, write_keyed_run};
+    use crate::persistence::activity::history::{Cause, note_figure_changes};
+    let engine = PersistentEngine::in_memory().unwrap();
+    let key = RunKey::mint();
+    let (was, now) = (r#"{"distance":10000.0}"#, r#"{"distance":12000.0}"#);
+    hold_run_key(&engine.db, &key).unwrap();
+    note_figure_changes(&engine.db, "ride-in", was, now, Cause::Measured).unwrap();
+    write_keyed_run(
+        &engine.db,
+        &detection_run(1_796_133_720_000, 1, 0, 1),
+        Some(1_796_133_700_000),
+        &key,
+        Some(&[]),
+    )
+    .unwrap();
+    release_run_key(&engine.db).unwrap();
+    note_figure_changes(&engine.db, "ride-out", was, now, Cause::Measured).unwrap();
+
+    let id = job_run_history(&engine.db, 1).unwrap()[0].id;
+    let detail = job_run_data(&engine.db, id).unwrap().expect("the run");
+    let group = detail
+        .groups
+        .iter()
+        .find(|group| {
+            (group.role, group.thing) == (crate::FfiRunRole::Changed, crate::FfiRunThing::Activity)
+        })
+        .expect("the run lists the activities it changed");
+    let rows: Vec<(&str, &str)> = group
+        .rows
+        .iter()
+        .map(|row| (row.id.as_str(), row.detail.as_str()))
+        .collect();
+    assert_eq!(group.total, 1);
+    assert_eq!(rows, [("ride-in", "distance")]);
+}
+
+/// Scenario: a Garmin pull stores one ride and gives up on another, and a later
+/// pull stores the ride it gave up on.
+///
+/// Expected behaviour: the first run's page names the stored ride as added and
+/// the given-up ride as failed with its reason, and still does once the later
+/// pull has stored that ride.
+#[test]
+fn a_garmin_pull_names_its_stored_and_given_up_rides_after_a_later_pull_stores_one() {
+    use crate::net::garmin::pull::{Progress, PullRun, record_pull_run};
+    use crate::persistence::origin::garmin_source_key;
+    let engine = PersistentEngine::in_memory().unwrap();
+    let progress = |stored, given_up| Progress {
+        stored,
+        reached: None,
+        backfill_done: false,
+        given_up,
+    };
+    record_pull_run(
+        &engine.db,
+        &PullRun {
+            started_at: 1_000,
+            before: progress(0, 0),
+            after: progress(1, 1),
+            end: Ok(()),
+            stored_keys: vec![garmin_source_key(101)],
+            given_up: vec![202],
+        },
+    );
+    record_pull_run(
+        &engine.db,
+        &PullRun {
+            started_at: 5_000,
+            before: progress(1, 1),
+            after: progress(2, 0),
+            end: Ok(()),
+            stored_keys: vec![garmin_source_key(202)],
+            given_up: Vec::new(),
+        },
+    );
+
+    let runs = job_run_history(&engine.db, 2).unwrap();
+    let first = runs
+        .iter()
+        .find(|run| run.started_at.map(|s| s.0) == Some(1_000));
+    let detail = job_run_data(&engine.db, first.expect("first run").id)
+        .unwrap()
+        .expect("the run");
+    assert!(detail.items_recorded);
+    let listed = |role| -> Vec<String> {
+        detail
+            .groups
+            .iter()
+            .filter(|group| group.role == role)
+            .flat_map(|group| group.rows.iter().map(|row| row.id.clone()))
+            .collect()
+    };
+    assert_eq!(listed(crate::FfiRunRole::Added), [garmin_source_key(101)]);
+    assert_eq!(listed(crate::FfiRunRole::Failed), [garmin_source_key(202)]);
+    assert_eq!(detail.failures.len(), 1);
+    assert_eq!(detail.failures[0].reason, FfiJobFailureReason::Other);
 }

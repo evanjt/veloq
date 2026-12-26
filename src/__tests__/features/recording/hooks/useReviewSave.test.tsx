@@ -162,8 +162,12 @@ jest.mock('@/features/auth', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('@/features/auth', [
     () => ({
       isOAuthConfigured: () => true,
+      useIntervalsKeySwitch: () => ({ switchToApiKey: jest.fn(), keySheet: null }),
     }),
-    () => ({ isOAuthConfigured: () => true }),
+    () => ({
+      isOAuthConfigured: () => true,
+      useIntervalsKeySwitch: () => ({ switchToApiKey: jest.fn(), keySheet: null }),
+    }),
   ])
 );
 
@@ -943,25 +947,15 @@ describe('useReviewSave', () => {
        * Expected behaviour: both reach the library row the upload reads, now or
        * from the queue after a relaunch.
        */
-      it("saves the review's notes and effort on the ride", async () => {
+      it("saves the review's notes on the ride and no effort", async () => {
         mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
 
-        const { result } = await renderHook(() =>
-          useReviewSave(makeArgs({ notes: 'legs heavy', rpe: 8 }))
-        );
+        const { result } = await renderHook(() => useReviewSave(makeArgs({ notes: 'legs heavy' })));
         await act(() => result.current.handleSave());
 
         expect(mockSaveRecording).toHaveBeenCalledWith(
-          expect.objectContaining({ notes: 'legs heavy', rpe: 8 })
+          expect.objectContaining({ notes: 'legs heavy' })
         );
-      });
-
-      it('saves no effort when the slider was never moved', async () => {
-        mockUploadRecording.mockResolvedValue({ outcome: FfiUploadOutcome.Uploaded });
-
-        const { result } = await renderHook(() => useReviewSave(makeArgs({ rpe: null })));
-        await act(() => result.current.handleSave());
-
         expect(mockSaveRecording.mock.calls[0][0].rpe).toBeUndefined();
       });
 
@@ -1294,13 +1288,6 @@ describe('useReviewSave', () => {
           expect.objectContaining({ uploadStatus: 'localOnly' })
         );
         expect(uploadRecordingNow).not.toHaveBeenCalled();
-      });
-
-      it('saves the effort chosen after the session on the row', async () => {
-        const { result } = await renderHook(() => useReviewSave({ ...args(), rpe: 7 }));
-        await act(() => result.current.handleSave());
-
-        expect(saveRecording).toHaveBeenCalledWith(expect.objectContaining({ rpe: 7 }));
       });
     });
   });

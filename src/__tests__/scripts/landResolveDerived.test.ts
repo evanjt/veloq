@@ -54,15 +54,28 @@ function locale(keys: Record<string, string>): string {
 }
 
 /** A repository on main with the job branch cherry-picked onto it, left conflicted. */
-function conflicted(): { root: string; claudeMarker: string; files: string } {
+function conflicted(): {
+  root: string;
+  claudeMarker: string;
+  provisionMarker: string;
+  files: string;
+} {
   const root = mkdtempSync(join(tmpdir(), 'land-resolve-derived-'));
   roots.push(root);
   const claudeMarker = join(root, 'claude.called');
+  // Outside the repository, so the marker is no stray file in the merge.
+  const provisionMarker = `${root}.provisioned`;
+  roots.push(provisionMarker);
   copyReal(root, 'scripts/land-resolve.sh');
   copyReal(root, 'scripts/bounded-step.sh');
   copyReal(root, 'scripts/merge-locale-json.mjs');
   copyReal(root, 'scripts/lib/generated-files.txt');
-  write(root, 'scripts/provision-job-tree.sh', '#!/bin/sh\nexit 0\n', 0o755);
+  write(
+    root,
+    'scripts/provision-job-tree.sh',
+    `#!/bin/sh\ntouch ${provisionMarker}\nexit 0\n`,
+    0o755
+  );
   write(root, 'scripts/regenerate-link-files.mjs', REGENERATE);
   write(root, 'bin/claude', `#!/bin/sh\ntouch ${claudeMarker}\nexit 0\n`, 0o755);
   write(root, 'src/methods.src', 'a\nmid\nz\n');
@@ -87,7 +100,7 @@ function conflicted(): { root: string; claudeMarker: string; files: string } {
   const pick = spawnSync('git', ['cherry-pick', 'job'], { cwd: root, env: gitFreeEnv() });
   expect(pick.status).not.toBe(0);
   const files = runGit(['diff', '--name-only', '--diff-filter=U'], root).trim();
-  return { root, claudeMarker, files };
+  return { root, claudeMarker, provisionMarker, files };
 }
 
 function resolver(root: string, files: string) {
@@ -108,7 +121,7 @@ function resolver(root: string, files: string) {
 
 describe('land resolver settles derived files itself', () => {
   it('regenerates a generated file and unions locale keys with no model call', () => {
-    const { root, claudeMarker, files } = conflicted();
+    const { root, claudeMarker, provisionMarker, files } = conflicted();
     expect(files).toContain('web/connect/schema.json');
     expect(files).toContain('modules/veloqrs/cpp/generated/veloqrs.hpp');
     expect(files).toContain('src/i18n/locales/en.json');
@@ -117,6 +130,8 @@ describe('land resolver settles derived files itself', () => {
 
     expect(run.status).toBe(0);
     expect(existsSync(claudeMarker)).toBe(false);
+    // Regenerating needs the built engine, so the tree is provisioned for it.
+    expect(existsSync(provisionMarker)).toBe(true);
     expect(runGit(['diff', '--name-only', '--diff-filter=U'], root).trim()).toBe('');
     expect(readFileSync(join(root, 'web/connect/schema.json'), 'utf8')).toBe('gen:a b mid z c\n');
     expect(readFileSync(join(root, 'modules/veloqrs/cpp/generated/veloqrs.hpp'), 'utf8')).toBe(
@@ -131,8 +146,8 @@ describe('land resolver settles derived files itself', () => {
     expect(staged).toContain('src/i18n/locales/en.json');
   });
 
-  it('still hands a conflict in an ordinary file to the model', () => {
-    const { root, claudeMarker } = conflicted();
+  it('hands a conflict in an ordinary file to the model without provisioning the tree', () => {
+    const { root, claudeMarker, provisionMarker } = conflicted();
     runGit(['cherry-pick', '--abort'], root);
     write(root, 'src/plain.ts', 'export const a = 1;\n');
     runGit(['add', '-A'], root);
@@ -147,6 +162,8 @@ describe('land resolver settles derived files itself', () => {
     const run = resolver(root, 'src/plain.ts');
 
     expect(existsSync(claudeMarker)).toBe(true);
+    // Provisioning builds the engine, minutes the model does not need for ordinary source.
+    expect(existsSync(provisionMarker)).toBe(false);
     expect(run.status).not.toBe(0);
   });
 });

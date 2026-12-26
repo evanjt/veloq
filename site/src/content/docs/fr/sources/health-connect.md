@@ -3,7 +3,7 @@ title: Health Connect
 description: Importer séances et bien-être depuis les apps d'un téléphone Android via Health Connect.
 sidebar:
   order: 5
-translatedFrom: 66857361974570e8b3db1356f25fe55ea15369a6
+translatedFrom: bca3fec3521cf8e0b85c7e3fb9baca57eb73fe46
 claims:
   - says: Health Connect brings activities and wellness from apps on the phone.
     proof: src/features/settings/components/AddSourceSheet.tsx#DETAIL_KEY
@@ -19,7 +19,7 @@ claims:
     proof: modules/veloqrs/rust/veloqrs/src/persistence/wellness_resolve.rs#PRECEDENCE
 ---
 
-Sur Android, Health Connect est l'endroit où les apps de ton téléphone déposent leurs séances et leurs chiffres du quotidien. Veloq le lit comme une source unique, donc une sortie enregistrée par une app de montre ou de vélo peut arriver dans la bibliothèque sans compte.
+Sur Android, Health Connect est l'endroit où les apps de ton téléphone déposent leurs séances et leurs chiffres du quotidien. Veloq le lit comme une source unique, donc une activité enregistrée par une app de montre ou de vélo peut arriver dans la bibliothèque sans compte.
 
 ## L'ajouter
 

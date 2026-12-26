@@ -36,11 +36,11 @@ import {
 import { ABSENT } from '@/shared/format/absent';
 import { attemptGap, attemptTime } from '../../../../web/connect/format';
 import { wallClockSecondsToLocalDate } from '@/shared/time/startDate';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
 import type { Insight, PeriodComparison, TFunc } from '@/features/insights/types';
 import { seasonValueText } from '@/features/stats/lib/seasonValue';
 import { CHART_CONFIGS } from '@/features/activity/lib/chartConfig';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -650,7 +650,7 @@ describe('format', () => {
 
     describe('the period comparison prints its change once', () => {
       it('carries the same percent in the title and the change row on a rise', () => {
-        const [card] = generatePeriodComparisonInsights(
+        const [card] = periodComparisonCards(
           stats(450),
           stats(340),
           stats(1300),
@@ -666,7 +666,7 @@ describe('format', () => {
       });
 
       it('carries the same percent in the title and the change row on a fall', () => {
-        const [card] = generatePeriodComparisonInsights(
+        const [card] = periodComparisonCards(
           stats(250),
           stats(340),
           stats(1300),
@@ -682,7 +682,7 @@ describe('format', () => {
       });
 
       it('carries the same percent in a rest week against the four-week average', () => {
-        const [card] = generatePeriodComparisonInsights(
+        const [card] = periodComparisonCards(
           stats(0, 0),
           stats(200),
           stats(1300),

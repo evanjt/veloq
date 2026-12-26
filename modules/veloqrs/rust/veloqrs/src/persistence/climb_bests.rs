@@ -28,9 +28,10 @@ use std::sync::atomic::AtomicBool;
 
 use rusqlite::{Connection, OptionalExtension, Result as SqlResult, params};
 
+use super::PersistentEngine;
+use super::activity_figures::{Library, Part, Published, Tally, work_off};
 use super::codec::{self, TrackRead};
 use super::records::activity_sport_sql;
-use super::{PersistentEngine, with_persistent_engine_for};
 use crate::metrics::vertical_power::{CLIMB_WINDOWS_S, ClimbBest, best_climb_windows};
 use crate::persistence::start::FfiStartOutcome;
 use crate::sport::{UNPOWERED_ELEVATION_EXCLUDED, climbing_family, sql_list};
@@ -271,7 +272,7 @@ fn measure(
 /// What a measurable activity looks like before it has rows: a climbing sport
 /// whose stored track and time stream agree in length and that holds no row.
 /// A stream of another length is never measured, so it is never owed.
-fn owed_from_sql() -> String {
+pub(crate) fn owed_from_sql() -> String {
     format!(
         "FROM activities a
          JOIN gps_tracks g ON g.activity_id = a.id
@@ -370,26 +371,14 @@ impl PersistentEngine {
     }
 }
 
-/// Work the owed rows off in pages, each under its own hold of the engine
-/// lock, so a sync or a read waits for one page and not for the library.
-/// Stops when nothing is owed, when the library it began against is replaced,
-/// or when a page fails.
-fn run_pass(install: u64) -> usize {
-    let mut attempted = HashSet::new();
-    let mut total = 0;
-    loop {
-        match with_persistent_engine_for(install, |engine| {
-            engine.backfill_climb_bests_page(&mut attempted, PAGE)
-        }) {
-            Some(Ok(0)) | None => return total,
-            Some(Ok(done)) => total += done,
-            Some(Err(error)) => {
-                log::warn!("[Climb] backfill stopped: {error}");
-                return total;
-            }
-        }
-        std::thread::yield_now();
-    }
+/// Work the owed rows off in pages and record the run. Every activity taken
+/// leaves the owed set, so each one taken has gained its rows.
+pub(crate) fn run_pass_in(library: &mut impl Library) -> Tally {
+    work_off(library, "best efforts", |engine, attempted| {
+        engine
+            .backfill_climb_bests_page(attempted, PAGE)
+            .map(|took| (took, took))
+    })
 }
 
 /// Start a pass on a thread of its own when rows are owed.
@@ -407,9 +396,11 @@ pub fn start_backfill() -> FfiStartOutcome {
         return FfiStartOutcome::Busy;
     };
     let install = super::engine_install();
+    let part = Part::begin();
     crate::threads::spawn_named("veloq-climb", move || {
         let _slot = slot;
-        if run_pass(install) > 0 {
+        part.set_out();
+        if run_pass_in(&mut Published(install)).changed > 0 {
             crate::observer::notify(crate::observer::Announcement::ActivitiesStored);
         }
     });

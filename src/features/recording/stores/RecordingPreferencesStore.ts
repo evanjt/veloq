@@ -10,7 +10,14 @@ import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import type { DataFieldType } from '../types';
 import type { ActivityType } from '@/types';
 
-import { capFields, chosenLayouts, fieldsForMode, placeFieldInSlot } from '../lib/dataFields';
+import {
+  capFields,
+  chosenLayouts,
+  fieldsForMode,
+  layoutKey,
+  placeFieldInSlot,
+  type SuppliedMetric,
+} from '../lib/dataFields';
 import { parseRecordingType } from '../lib/recordingModes';
 
 const STORAGE_KEY = 'veloq-recording-preferences';
@@ -74,13 +81,15 @@ interface RecordingPreferencesState {
   /**
    * Shows `field` in tile `index` of a mode, swapping with the tile that already
    * shows it. `sport` is the recording on screen, whose default the edit starts
-   * from when the mode has no chosen layout.
+   * from when its family has no chosen layout, and `supplied` the sensors that
+   * default was made for. The layout is stored for the sport's family alone.
    */
   setSlotField: (
     mode: string,
     index: number,
     field: DataFieldType,
-    sport?: ActivityType | null
+    sport?: ActivityType | null,
+    supplied?: readonly SuppliedMetric[]
   ) => void;
   setMapCollapsed: (mode: string, collapsed: boolean) => void;
   /** Sets the upload default and marks the first-ride question answered. */
@@ -267,11 +276,13 @@ export const useRecordingPreferences = create<RecordingPreferencesState>((set, g
       void keep({ dataFields: { ...get().dataFields, [mode]: capFields(fields) } });
     },
 
-    setSlotField: (mode, index, field, sport) => {
+    setSlotField: (mode, index, field, sport, supplied) => {
       const { dataFields } = get();
-      const current = fieldsForMode(dataFields, mode, sport);
+      const current = fieldsForMode(dataFields, mode, sport, supplied);
       const next = placeFieldInSlot(current, index, field);
-      if (next !== current) void keep({ dataFields: { ...dataFields, [mode]: next } });
+      if (next !== current) {
+        void keep({ dataFields: { ...dataFields, [layoutKey(mode, sport)]: next } });
+      }
     },
 
     setMapCollapsed: (mode, collapsed) => {

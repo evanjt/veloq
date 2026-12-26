@@ -140,9 +140,33 @@ describe('SectionLapList', () => {
       <SectionLapList isDark={false} records={[withFragment, record('b', [5, 20])]} {...noop} />
     );
     expect(queryByTestId('section-lap-record-a-40-canvas')).toBeNull();
-    expect(getByTestId('section-lap-record-a-40-glyph')).toHaveStyle({
+    expect(
+      getByTestId('section-lap-record-a-40-glyph', { includeHiddenElements: true })
+    ).toHaveStyle({
       color: trophyMetal(false).top,
     });
+  });
+
+  vaultIt('shines the lap record as a new record when the engine says it is recent', async () => {
+    const withFragment = { ...record('a', [10, 40]) };
+    withFragment.laps = [
+      { ...withFragment.laps[0]!, time: 40, isRecord: false },
+      {
+        ...withFragment.laps[1]!,
+        direction: 'same' as const,
+        time: 95,
+        isRecord: true,
+        isRecentRecord: true,
+      },
+    ];
+    const { getByTestId, queryByTestId } = await render(
+      <SectionLapList isDark={false} records={[withFragment, record('b', [5, 20])]} {...noop} />
+    );
+
+    expect(queryByTestId('section-lap-record-a-40-canvas')).toBeTruthy();
+    expect(getByTestId('section-lap-record-a-40').props.accessibilityLabel).toBe(
+      'a11y.newPersonalRecord'
+    );
   });
 
   it("shows a lap's stored mean watts, and nothing for a lap without power", async () => {

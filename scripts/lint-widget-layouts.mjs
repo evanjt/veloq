@@ -191,8 +191,12 @@ for (const [file, bytes] of layouts) {
 // is never bound, shown or pressed.
 for (const [file, bytes] of layouts) {
   const seen = new Set();
-  for (const [, id] of bytes.toString('utf8').replace(/<!--[\s\S]*?-->/g, '').matchAll(/android:id="@\+id\/([^"]+)"/g)) {
-    if (seen.has(id)) found.push(`${file}: the id ${id} is declared twice, and only the first view is reached`);
+  for (const [, id] of bytes
+    .toString('utf8')
+    .replace(/<!--[\s\S]*?-->/g, '')
+    .matchAll(/android:id="@\+id\/([^"]+)"/g)) {
+    if (seen.has(id))
+      found.push(`${file}: the id ${id} is declared twice, and only the first view is reached`);
     seen.add(id);
   }
 }

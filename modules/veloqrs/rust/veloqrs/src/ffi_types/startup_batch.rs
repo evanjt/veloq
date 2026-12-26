@@ -35,8 +35,8 @@ pub struct FfiStartupData {
     /// The stats an activity card draws along its primary row, in order, hidden
     /// ones included so the editor can offer them.
     pub feed_card_blocks: Vec<FfiLayoutBlock>,
-    /// Whether a best effort is new since the athlete last opened Best efforts,
+    /// The period, in days, Best efforts should open on to show what is new,
     /// the same fact the Fitness read carries, so the summary card's trophy
-    /// shines without a second call.
-    pub has_new_best_efforts: bool,
+    /// shines without a second call. Absent when nothing is new.
+    pub new_best_efforts_days: Option<u32>,
 }

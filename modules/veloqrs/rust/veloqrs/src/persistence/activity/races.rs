@@ -61,7 +61,8 @@ impl PersistentEngine {
             ride_rows::move_athlete_rows(self, race, leg)?;
             ride_door::hold_race_row(&self.db, race, leg)?;
             originals::set_files_beside(&self.db, race, leg)?;
-            let memory = self.remove_activity_rows(race)?;
+            let memory =
+                self.remove_activity_rows(race, super::removal::RemovalCause::CoveredByLegs, None)?;
             self.commit_activity_removal(memory)?;
             Ok(true)
         })();

@@ -419,9 +419,14 @@ export const googleDriveBackend: BackupBackend = {
    * Delete the zips the retention rule drops. The listing is read after the
    * write, so a zip that did not land deletes nothing.
    */
-  async prune(writtenId: string, keyIdOf?: KeyIdOf): Promise<void> {
+  async prune(writtenId: string, keyIdOf?: KeyIdOf, protectedId?: string): Promise<void> {
     const operation = 'Delete old backups';
-    const doomed = await prunable(await googleDriveBackend.listBackups(), writtenId, keyIdOf);
+    const doomed = await prunable(
+      await googleDriveBackend.listBackups(),
+      writtenId,
+      keyIdOf,
+      protectedId
+    );
     if (doomed.length === 0) return;
     const token = await accessToken(operation);
     for (const name of doomed) {

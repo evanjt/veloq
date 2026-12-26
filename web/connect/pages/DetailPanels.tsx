@@ -59,7 +59,7 @@ export function DetailPanels({
 }) {
   const { t } = useTranslation();
   const settings = useRead('settings.get', { keys: INSIGHT_SETTING_KEYS });
-  const profile = useRead('settings.profile', {});
+  const profile = useRead('settings.profile', { unused: null });
   const panels = panelsOf(performance, direction, experimentalPanels(settings.data));
   // The unit system the engine resolved for the athlete, as the insights cards read it.
   const isMetric = insightsSettings(settings.data, profile.data?.unitSystem).isMetric;

@@ -11,7 +11,9 @@
 
 use crate::net::import::repair::parts_from_original;
 use crate::persistence::PersistentEngine;
-use crate::persistence::job_runs::{BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run};
+use crate::persistence::job_runs::{
+    BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
+};
 use rusqlite::{Connection, OptionalExtension, params};
 
 /// The series the pass adds.
@@ -28,6 +30,8 @@ pub struct Batch {
     pub unchanged: u32,
     /// Rides a storage error left owed, which the next run meets again.
     pub failed: u32,
+    /// The rides counted in `failed`.
+    pub failed_keys: Vec<String>,
     /// The last key looked at, the cursor of the next batch.
     pub last: Option<String>,
 }
@@ -166,6 +170,7 @@ pub(crate) fn temperature_batch(engine: &mut PersistentEngine, after: &str, limi
             Err(e) => {
                 log::warn!("veloqrs: [temperature] {key} was not read: {e}");
                 out.failed += 1;
+                out.failed_keys.push(key.clone());
                 continue;
             }
         }
@@ -188,6 +193,7 @@ pub(crate) fn temperature_all(engine: &mut PersistentEngine, limit: usize) -> Ba
         total.decoded += batch.decoded;
         total.unchanged += batch.unchanged;
         total.failed += batch.failed;
+        total.failed_keys.extend(batch.failed_keys);
         after = last;
     }
     total.last = Some(after).filter(|a| !a.is_empty());
@@ -235,16 +241,17 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
             total.decoded += batch.decoded;
             total.unchanged += batch.unchanged;
             total.failed += batch.failed;
+            total.failed_keys.extend(batch.failed_keys);
             after = last;
-            std::thread::yield_now();
+            crate::persistence::yield_to_waiters();
         }
         let handled = total.added.len() as u32 + total.unchanged + total.failed;
         crate::persistence::with_persistent_engine_for(install, |engine| {
             record_run(
                 &engine.db,
                 handled,
-                total.added.len() as u32,
-                total.failed,
+                &total.added,
+                &total.failed_keys,
                 started_at,
             );
         });
@@ -256,15 +263,25 @@ pub fn start_backfill() -> crate::persistence::start::FfiStartOutcome {
 }
 
 /// Record a pass over `handled` activities that wrote temperature into `changed`
-/// and could not read the file of `failed`, which stay out of reach.
+/// and could not read the file of `failed`, which stay out of reach, naming each.
 pub(crate) fn record_run(
     conn: &rusqlite::Connection,
     handled: u32,
-    changed: u32,
-    failed: u32,
+    changed: &[String],
+    failed: &[String],
     started_at: i64,
 ) {
-    record_job_run(
+    let items: Vec<RunItem> = changed
+        .iter()
+        .map(|key| RunItem::activity(RunItemRole::Changed, key.as_str()))
+        .chain(failed.iter().map(|key| {
+            RunItem::activity(RunItemRole::Failed, key.as_str())
+                .with_reason(FfiRunEnd::OutOfReach.token())
+        }))
+        .collect();
+    let count = |keys: &[String]| u32::try_from(keys.len()).unwrap_or(u32::MAX);
+    let (changed, failed) = (count(changed), count(failed));
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::TemperatureBackfill,
@@ -287,5 +304,6 @@ pub(crate) fn record_run(
             left: Some(0),
         },
         Some(started_at),
+        &items,
     );
 }

@@ -3,7 +3,7 @@ title: Capteurs
 description: Appairer une ceinture cardio, un capteur de puissance ou de cadence, et ce que fait Veloq quand deux d'entre eux envoient la même chose.
 sidebar:
   order: 3
-translatedFrom: 0bb4a77968ea06d6e46aa72d11d99a920e53b3fd
+translatedFrom: f0424948bdaef00960911befd0d60ee145959844
 claims:
   - says: Veloq reads heart rate, cycling power, cycling speed and cadence, and running speed and cadence sensors over Bluetooth LE.
     proof: src/features/sensors/lib/gatt.ts
@@ -27,7 +27,7 @@ Ouvre **{{label navigation.settings}}**, puis **{{label sensors.title}}** sous *
 
 {{walk settings-sensors}}
 
-Réveille d'abord le capteur : mets la ceinture, ou fais tourner les manivelles. Appuie ensuite sur **{{label sensors.scan}}**, puis sur **{{label sensors.pair}}** à côté du tien. Les capteurs appairés se reconnectent tout seuls quand tu démarres un enregistrement. Tu peux aussi appuyer sur une tuile de capteur vide sur l'écran d'enregistrement, ou sur la pastille capteur de l'écran de démarrage.
+Réveille d'abord le capteur : mets la ceinture, ou fais tourner les manivelles. Appuie ensuite sur **{{label sensors.scan}}**, puis sur **{{label sensors.pair}}** à côté du tien. Les capteurs appairés se reconnectent tout seuls quand tu démarres un enregistrement. Une tuile de fréquence cardiaque, de puissance ou de cadence ne s'affiche par défaut qu'une fois appairé un capteur qui la fournit, et elle revient au démarrage suivant après l'appairage. Tu peux aussi appuyer sur la pastille capteur de l'écran de démarrage.
 
 ## Ce qu'il sait lire
 

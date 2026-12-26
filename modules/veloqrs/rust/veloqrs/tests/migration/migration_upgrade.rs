@@ -20,7 +20,7 @@
 //! the quarantine test runs in this file's own process, the same arrangement
 //! `tests/engine_init_failover.rs` relies on.
 
-use super::migration_support::open_seed;
+use super::migration_support::{MINTED_AT_OPEN, open_seed};
 use rusqlite::{Connection, params};
 use rusqlite_migration::{M, Migrations};
 use std::fs;
@@ -366,7 +366,7 @@ fn upgrade_from_previous_version_lands_on_the_current_schema() {
 
     // Tables and columns migration 12 introduces have to be present, otherwise
     // "the migration ran" means nothing.
-    // The open mints the library's own id, which is the one settings row.
+    // The open mints the library's own rows, which are the only settings rows.
     let settings: Vec<String> = conn
         .prepare("SELECT key FROM settings")
         .unwrap()
@@ -375,9 +375,8 @@ fn upgrade_from_previous_version_lands_on_the_current_schema() {
         .map(Result::unwrap)
         .collect();
     assert_eq!(
-        settings,
-        ["__library_id"],
-        "settings must exist and hold only the library id"
+        settings, MINTED_AT_OPEN,
+        "settings must exist and hold only the rows the open mints"
     );
     for table in ["wellness", "exercise_sets", "activity_indicators"] {
         assert_eq!(

@@ -494,9 +494,10 @@ pub(crate) fn finite_clock(streams: &[StreamDto]) -> Option<Vec<f64>> {
 
 /// The curves of `kinds` one activity's stored streams make: power for a sport
 /// that measures it, pace for one that is run or swum, heart rate for any.
-/// Empty figures, not an absent row, when the streams hold nothing to
-/// summarise, except heart rate, which is absent for an activity with no
-/// heart-rate stream.
+/// A kind whose streams were read and hold no figure comes back with empty
+/// points, so it is settled. One whose streams are absent or cannot be read
+/// is left out, so it stays owed. Heart rate is left out for an activity with
+/// no heart-rate stream.
 fn ride_curves(
     conn: &Connection,
     id: &str,
@@ -508,32 +509,44 @@ fn ride_curves(
         id,
         "time,watts,velocity_smooth,distance,heartrate",
     ) else {
-        return kinds
-            .iter()
-            .filter(|k| **k != hr_curve::KIND)
-            .map(|k| (*k, Vec::new()))
-            .collect();
+        return Vec::new();
     };
-    let streams: Vec<StreamDto> = serde_json::from_str(&raw).unwrap_or_default();
+    let Ok(streams) = serde_json::from_str::<Vec<StreamDto>>(&raw) else {
+        return Vec::new();
+    };
     let time_ok = finite_clock(&streams);
     let mut out = Vec::new();
     for &kind in kinds {
         let points = match kind {
-            "power" => stream_values(&streams, "watts")
-                .map(|watts| {
-                    let per_second = held_per_second(time_ok.as_deref(), &watts);
-                    if per_second.is_empty() {
-                        Vec::new()
-                    } else {
-                        mean_max(&per_second, &POWER_DURATIONS)
-                    }
-                })
-                .unwrap_or_default(),
+            "power" => {
+                let Some(watts) = stream_values(&streams, "watts") else {
+                    continue;
+                };
+                let per_second = held_per_second(time_ok.as_deref(), &watts);
+                if per_second.is_empty() {
+                    Vec::new()
+                } else {
+                    mean_max(&per_second, &POWER_DURATIONS)
+                }
+            }
             hr_curve::KIND => match hr_curve::heart_rate_points(&streams) {
                 Some(points) => points,
                 None => continue,
             },
-            _ => pace_points(&streams, time_ok.as_deref(), pace_speed_ceiling(sport)),
+            _ => {
+                if stream_values(&streams, "distance").is_none()
+                    && stream_values(&streams, "velocity_smooth").is_none()
+                {
+                    continue;
+                }
+                pace_points(&streams, time_ok.as_deref(), pace_speed_ceiling(sport))
+            }
+        };
+        // A figure that is all zero is no figure: an empty row settles it.
+        let points = if kind != hr_curve::KIND && !points.iter().any(|v| *v > 0.0) {
+            Vec::new()
+        } else {
+            points
         };
         out.push((kind, points));
     }
@@ -640,7 +653,10 @@ fn load_rides(conn: &Connection, kind: &str, sport: &str) -> SqlResult<Vec<RideC
             points: codec::deserialize(&blob).unwrap_or_default(),
         })
     })?;
-    rows.collect()
+    // An empty row only settles an activity that holds no figure, and must not
+    // move a window's earliest date.
+    rows.filter(|ride| ride.as_ref().map_or(true, |ride| !ride.points.is_empty()))
+        .collect()
 }
 
 /// The rides in the window that intervals.icu does not serve: those no
@@ -1297,13 +1313,30 @@ pub(crate) fn pace_curve_ending(
 /// stored server body reads in place of a ride that left its window all read
 /// them.
 ///
-/// A kind whose streams hold nothing to summarise gets no row, so a later
-/// write that brings the series is the one that makes it; an activity with no
-/// heart-rate stream gets none either.
+/// A kind whose streams were read and hold no figure gets an empty row, so
+/// the backfill does not owe it again and a later write that brings a figure
+/// replaces it. A kind with no readable series gets no row, and stays owed; an
+/// activity with no heart-rate stream gets none either.
 ///
 /// Answers whether any figure was stored.
 pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool> {
-    let sport: Option<String> = conn
+    match compute_streamed(conn, id)? {
+        Some(summary) => store_summary(conn, &summary),
+        None => Ok(false),
+    }
+}
+
+/// The figures of one activity worked out from its stored streams, with what
+/// they were worked out from, so the write can tell they are still current.
+pub(crate) struct Summary {
+    id: String,
+    sport: String,
+    streams: String,
+    curves: Vec<(&'static str, Vec<f32>)>,
+}
+
+fn ride_sport(conn: &Connection, id: &str) -> SqlResult<Option<String>> {
+    Ok(conn
         .query_row(
             concat!(
                 "SELECT COALESCE(
@@ -1316,19 +1349,57 @@ pub(crate) fn summarise_streamed(conn: &Connection, id: &str) -> SqlResult<bool>
             |row| row.get::<_, Option<String>>(0),
         )
         .optional()?
-        .flatten();
-    let Some(sport) = sport else {
-        return Ok(false);
+        .flatten())
+}
+
+/// The kinds and sizes of the activity's stored series: a write between the
+/// read and the store changes it.
+fn streams_mark(conn: &Connection, id: &str) -> SqlResult<String> {
+    conn.query_row(
+        "SELECT COALESCE(group_concat(kind || ':' || length(data), ','), '')
+           FROM (SELECT kind, data FROM activity_streams WHERE activity_id = ?1 ORDER BY kind)",
+        params![id],
+        |row| row.get(0),
+    )
+}
+
+/// Work out an activity's figures without writing, so a reader connection can
+/// do it off the engine lock. `None` when it is no stored ride.
+pub(crate) fn compute_streamed(conn: &Connection, id: &str) -> SqlResult<Option<Summary>> {
+    let Some(sport) = ride_sport(conn, id)? else {
+        return Ok(None);
     };
+    let streams = streams_mark(conn, id)?;
     let mut kinds = curve_kinds_for(&sport);
     kinds.push(hr_curve::KIND);
+    let curves = ride_curves(conn, id, &sport, &kinds);
+    Ok(Some(Summary {
+        id: id.to_string(),
+        sport,
+        streams,
+        curves,
+    }))
+}
+
+/// Store a summary, unless the activity's sport or streams changed since it
+/// was worked out: the write that changed them kept its own figures.
+/// Answers whether any figure was stored.
+pub(crate) fn store_summary(conn: &Connection, summary: &Summary) -> SqlResult<bool> {
+    let id = summary.id.as_str();
+    if ride_sport(conn, id)?.as_deref() != Some(summary.sport.as_str())
+        || streams_mark(conn, id)? != summary.streams
+    {
+        return Ok(false);
+    }
     let mut stored = false;
-    for (kind, points) in ride_curves(conn, id, &sport, &kinds) {
+    for (kind, points) in &summary.curves {
+        let kind = *kind;
         // A heart-rate stream that holds no reading still leaves its row, so
         // the backfill does not owe the activity again.
-        if points.iter().any(|v| *v > 0.0) || (kind == hr_curve::KIND && !points.is_empty()) {
-            store_ride_curve(conn, id, kind, &points)?;
-            stored = true;
+        let figure = points.iter().any(|v| *v > 0.0);
+        if figure || kind != hr_curve::KIND || !points.is_empty() {
+            store_ride_curve(conn, id, kind, points)?;
+            stored |= figure || kind == hr_curve::KIND;
         }
     }
     Ok(stored)

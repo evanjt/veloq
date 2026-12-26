@@ -26,7 +26,9 @@ jest.mock('expo-router', () => ({
 jest.mock('@shopify/react-native-skia', () => {
   const ReactLib = require('react');
   const { View: HostView } = require('react-native');
+  const { mockSkia } = require('../../__shared__/nativeViewStandIns');
   return {
+    ...mockSkia(),
     Canvas: ({ children, ...props }: { children?: React.ReactNode }) =>
       ReactLib.createElement(HostView, props, children),
     Group: ({ children }: { children?: React.ReactNode }) =>
@@ -39,21 +41,24 @@ jest.mock('@shopify/react-native-skia', () => {
   };
 });
 
+// The unlabelled mark is hidden from a reader on purpose, so every query reaches hidden nodes.
+const hidden = { includeHiddenElements: true };
+
 async function mount(props: Partial<React.ComponentProps<typeof GoldTrophy>> = {}) {
   await render(<GoldTrophy size={iconSize.md} testID="mark" {...props} />);
 }
 
 function measure() {
-  fireEvent(screen.getByTestId('mark-canvas'), 'layout', {
+  fireEvent(screen.getByTestId('mark-canvas', hidden), 'layout', {
     nativeEvent: { layout: { width: 20, height: 20 } },
   });
 }
 
 const stars = () =>
-  screen.queryAllByTestId('skia-path').filter((node) => node.props.path === SPARKLE_PATH);
+  screen.queryAllByTestId('skia-path', hidden).filter((node) => node.props.path === SPARKLE_PATH);
 const bands = () =>
   screen
-    .queryAllByTestId('skia-gradient')
+    .queryAllByTestId('skia-gradient', hidden)
     .filter((node) => (node.props.colors as string[]).length === 3);
 
 describe('GoldTrophy', () => {
@@ -63,15 +68,15 @@ describe('GoldTrophy', () => {
 
   it('draws a still mark as the glyph with no canvas', async () => {
     await mount({ shine: false });
-    expect(screen.getByTestId('mark-glyph')).toBeTruthy();
-    expect(screen.queryByTestId('mark-canvas')).toBeNull();
+    expect(screen.getByTestId('mark-glyph', hidden)).toBeTruthy();
+    expect(screen.queryByTestId('mark-canvas', hidden)).toBeNull();
   });
 
   it('shows the glyph until a shining canvas has measured', async () => {
     await mount();
-    expect(screen.getByTestId('mark-glyph')).toBeTruthy();
+    expect(screen.getByTestId('mark-glyph', hidden)).toBeTruthy();
     measure();
-    expect(screen.queryByTestId('mark-glyph')).toBeNull();
+    expect(screen.queryByTestId('mark-glyph', hidden)).toBeNull();
   });
 
   it('draws the band and no stars below the medium size', async () => {
@@ -92,7 +97,7 @@ describe('GoldTrophy', () => {
     mockReduceMotion = true;
     await mount();
     measure();
-    expect(screen.getByTestId('mark-canvas')).toBeTruthy();
+    expect(screen.getByTestId('mark-canvas', hidden)).toBeTruthy();
     expect(bands()).toHaveLength(0);
     expect(stars()).toHaveLength(0);
   });
@@ -106,12 +111,12 @@ describe('GoldTrophy', () => {
   it.each([true, false])('is hidden from the reader without a label, shining %s', async (shine) => {
     await mount({ shine });
     expect(screen.queryByRole('image')).toBeNull();
-    expect(screen.getByTestId('mark').props.accessibilityElementsHidden).toBe(true);
+    expect(screen.getByTestId('mark', hidden).props.accessibilityElementsHidden).toBe(true);
   });
 
   it('takes the caller style on its box and keeps its own size', async () => {
     await mount({ shine: false, style: { marginLeft: 4 } });
-    expect(screen.getByTestId('mark')).toHaveStyle({
+    expect(screen.getByTestId('mark', hidden)).toHaveStyle({
       marginLeft: 4,
       width: iconSize.md,
       height: iconSize.md,

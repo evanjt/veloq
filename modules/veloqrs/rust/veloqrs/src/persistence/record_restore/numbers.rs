@@ -186,7 +186,11 @@ pub(super) fn recorded_section_ids(entries: &[RecordRow]) -> BTreeSet<String> {
         .filter(|row| {
             matches!(
                 row.table.as_str(),
-                "section_numbers" | "section_history" | "section_pins" | "section_forced_matches"
+                "section_numbers"
+                    | "section_history"
+                    | "section_pins"
+                    | "section_forced_matches"
+                    | "watch_section_choices"
             )
         })
         .filter_map(|row| string(&row.values, "section_id"))

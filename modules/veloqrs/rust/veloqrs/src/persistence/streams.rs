@@ -572,6 +572,7 @@ impl PersistentEngine {
                  ON CONFLICT(activity_id) DO UPDATE SET
                     attempts = attempts + 1,
                     failure = NULL,
+                    unreachable = 0,
                     settled_version = excluded.settled_version,
                     updated_at = excluded.updated_at"
             ),
@@ -585,18 +586,40 @@ impl PersistentEngine {
     /// The ask counts against the attempt limit like any other that settled
     /// nothing. A later answer, empty or stored, ends the failure.
     pub fn record_stream_backfill_failure(&self, activity_id: &str, reason: &str) -> SqlResult<()> {
+        self.count_stream_backfill_failure(activity_id, reason, false)
+    }
+
+    /// Count one ask the server or the connection failed while the link was
+    /// known to work. It counts like any failure, and the row is marked so
+    /// the athlete's Try again asks again for a series that never reached an
+    /// answer.
+    pub fn record_stream_backfill_unreachable(
+        &self,
+        activity_id: &str,
+        reason: &str,
+    ) -> SqlResult<()> {
+        self.count_stream_backfill_failure(activity_id, reason, true)
+    }
+
+    fn count_stream_backfill_failure(
+        &self,
+        activity_id: &str,
+        reason: &str,
+        unreachable: bool,
+    ) -> SqlResult<()> {
         self.db.execute(
             &format!(
                 "INSERT INTO activity_stream_backfill
-                    (activity_id, attempts, updated_at, settled_version, failure)
-                 VALUES (?1, 1, strftime('%s', 'now'), ({STREAM_CENSUS_VERSION}), ?2)
+                    (activity_id, attempts, updated_at, settled_version, failure, unreachable)
+                 VALUES (?1, 1, strftime('%s', 'now'), ({STREAM_CENSUS_VERSION}), ?2, ?3)
                  ON CONFLICT(activity_id) DO UPDATE SET
                     attempts = attempts + 1,
                     failure = excluded.failure,
+                    unreachable = excluded.unreachable,
                     settled_version = excluded.settled_version,
                     updated_at = excluded.updated_at"
             ),
-            params![activity_id, reason],
+            params![activity_id, reason, unreachable],
         )?;
         Ok(())
     }
@@ -621,13 +644,11 @@ impl PersistentEngine {
         Ok(())
     }
 
-    /// Ask again for every withheld series, on the athlete's request.
+    /// Ask again for every series upstream withheld, that was unreachable or
+    /// that ran out of attempts by failing, on the athlete's request. A series
+    /// upstream answered for stays settled.
     pub(super) fn release_withheld_streams(&self) -> SqlResult<u64> {
-        let released = self.db.execute(
-            "DELETE FROM activity_stream_backfill WHERE withheld = 1",
-            [],
-        )?;
-        Ok(released as u64)
+        release_withheld_streams_on(&self.db)
     }
 
     /// Record that an answer to the full series ask carried nothing this store
@@ -643,6 +664,7 @@ impl PersistentEngine {
                  ON CONFLICT(activity_id) DO UPDATE SET
                     attempts = MAX(attempts, excluded.attempts),
                     failure = NULL,
+                    unreachable = 0,
                     settled_version = excluded.settled_version,
                     updated_at = excluded.updated_at"
             ),
@@ -1069,4 +1091,28 @@ mod tests {
         // transaction and the next writer can begin its own.
         assert!(engine.db.is_autocommit());
     }
+}
+
+/// The series Retry failed asks for again: refused, unreachable, or failed until
+/// the attempts ran out. One test shared by the release and its count.
+const STREAM_GIVEN_UP: &str = "(withheld = 1 OR unreachable = 1
+     OR (failure IS NOT NULL AND attempts >= ?1))";
+
+/// Ask again for every given-up series over `conn`.
+pub(crate) fn release_withheld_streams_on(conn: &Connection) -> SqlResult<u64> {
+    let released = conn.execute(
+        &format!("DELETE FROM activity_stream_backfill WHERE {STREAM_GIVEN_UP}"),
+        params![crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT],
+    )?;
+    Ok(released as u64)
+}
+
+/// How many series are given up, which Retry failed asks for again.
+pub(crate) fn given_up_stream_count(conn: &Connection) -> SqlResult<u64> {
+    let count: i64 = conn.query_row(
+        &format!("SELECT COUNT(*) FROM activity_stream_backfill WHERE {STREAM_GIVEN_UP}"),
+        params![crate::net::stream_backfill::STREAM_ATTEMPT_LIMIT],
+        |row| row.get(0),
+    )?;
+    Ok(count.max(0) as u64)
 }

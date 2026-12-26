@@ -60,12 +60,9 @@ fn clock(ride: &PackedRide, streams: &[StreamRow]) -> Option<(Vec<f64>, Vec<crat
         .map(|t| t.unwrap_or(f64::NAN))
         .collect();
     if !points.is_empty() {
-        let time = times
-            .filter(|t| t.len() == points.len())
-            .or_else(|| {
-                Some(from_series)
-                    .filter(|t| t.len() == points.len() && t.iter().all(|s| s.is_finite()))
-            })?;
+        let time = times.filter(|t| t.len() == points.len()).or_else(|| {
+            Some(from_series).filter(|t| t.len() == points.len() && t.iter().all(|s| s.is_finite()))
+        })?;
         return Some((time, points));
     }
     let time = times.or_else(|| (!from_series.is_empty()).then_some(from_series))?;
@@ -248,7 +245,7 @@ fn paused_seconds(body: Option<&super::ride_bytes::BodyRow>, time: &[f64]) -> f6
         .and_then(|b| serde_json::from_str::<serde_json::Value>(&b.raw).ok())
         .and_then(|raw| raw.get("moving_time")?.as_f64())
         .filter(|m| m.is_finite());
-    elapsed
-        .zip(moving)
-        .map_or(0.0, |(elapsed, moving)| (elapsed - moving).clamp(0.0, elapsed))
+    elapsed.zip(moving).map_or(0.0, |(elapsed, moving)| {
+        (elapsed - moving).clamp(0.0, elapsed)
+    })
 }

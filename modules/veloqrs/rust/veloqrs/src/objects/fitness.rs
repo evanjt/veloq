@@ -152,6 +152,17 @@ impl FitnessManager {
             .map_err(|msg| VeloqError::Refused { msg })
     }
 
+    /// One week, any day of it, as the Plan card draws it: Any day, then Monday
+    /// to Sunday, each with its workouts and races and the activity that
+    /// answered each.
+    fn get_week_plan_screen(
+        &self,
+        week: String,
+    ) -> Result<crate::persistence::week_plan::WeekPlanScreen, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::week_screen(conn, &week))?
+            .map_err(|msg| VeloqError::Refused { msg })
+    }
+
     /// The steps `text` reads as for `sport`, as a saved line with those words
     /// would answer them, empty when the line stays text. Writes nothing.
     fn read_week_plan_steps(
@@ -163,13 +174,27 @@ impl FitnessManager {
     }
 
     /// What filling the week holding `week` from the week holding `from_week`
-    /// would add, both any day of their week. Writes nothing.
+    /// would add, both any day of their week, from its lines or its
+    /// activities as `source` says. Writes nothing.
     fn week_plan_fill(
         &self,
         week: String,
         from_week: String,
+        source: Option<crate::persistence::week_plan::WeekPlanSource>,
     ) -> Result<crate::persistence::week_plan::WeekPlanFill, VeloqError> {
-        with_reader(|conn| crate::persistence::week_plan::fill_preview(conn, &week, &from_week))?
+        with_reader(|conn| {
+            crate::persistence::week_plan::fill_preview(conn, &week, &from_week, source)
+        })?
+        .map_err(|msg| VeloqError::Refused { msg })
+    }
+
+    /// The weeks before the one holding `week` that a fill can copy from,
+    /// newest first, each with the lines planned and the activities done.
+    fn week_plan_fill_weeks(
+        &self,
+        week: String,
+    ) -> Result<Vec<crate::persistence::week_plan::WeekPlanFillWeek>, VeloqError> {
+        with_reader(|conn| crate::persistence::week_plan::fill_weeks(conn, &week))?
             .map_err(|msg| VeloqError::Refused { msg })
     }
 
@@ -257,6 +282,13 @@ impl FitnessManager {
     fn begin_best_efforts_visit(&self) -> Result<(), VeloqError> {
         let now = crate::clock::Clock::now().now_seconds;
         with_engine_try(|e| e.begin_best_efforts_visit(now))
+    }
+
+    /// Give the demo library a prior Best Efforts visit and judge it, so a
+    /// demo visit shows new bests. Call after the demo curves are stored.
+    fn seed_demo_best_efforts_seen(&self) -> Result<(), VeloqError> {
+        let clock = crate::clock::Clock::now();
+        with_engine_try(|e| e.seed_demo_best_efforts_seen(clock))
     }
 
     /// Sync a batch of wellness rows from the intervals.icu API into SQLite.
@@ -347,34 +379,40 @@ impl FitnessManager {
         with_reader(|conn| crate::persistence::screens::pooled::insights_data(conn, &params))
     }
 
-    /// The feed's first paint in a single engine lock: the summary card and
-    /// the GPS preview tracks. `params.current_end` supplies wall-clock now;
-    /// the rest of the insights bundle is fetched by the insights tab
-    /// when it opens, not here.
-    fn get_startup_data(
+    /// The feed's first paint: the summary card and the GPS preview tracks.
+    /// `params.current_end` supplies wall-clock now; the rest of the insights
+    /// bundle is fetched by the insights tab when it opens, not here.
+    ///
+    /// Read on a worker thread, off the engine lock: the feed's first paint is
+    /// committed rows and nothing the engine holds in memory, so a sync page
+    /// mid-transaction does not hold the first screen, and the JS thread keeps
+    /// drawing while it runs.
+    async fn get_startup_data(
         &self,
         params: crate::FfiInsightsParams,
         preview_activity_ids: Vec<String>,
     ) -> Result<crate::FfiStartupData, VeloqError> {
-        // Off the engine lock: the feed's first paint is committed rows and
-        // nothing the engine holds in memory, so a sync page mid-transaction
-        // does not hold the first screen the athlete sees.
         let params = with_week_bounds(params);
-        let install = crate::persistence::engine_install();
-        let remote_search = crate::net::sync::SYNC_SERVICE.remote_search_offered();
-        let (data, refilled) = with_reader(|conn| {
-            crate::persistence::screens::pooled::startup_data_refilling(
-                conn,
-                crate::ffi_types::int_from_wire(params.current_start),
-                crate::ffi_types::int_from_wire(params.current_end),
-                crate::ffi_types::int_from_wire(params.prev_start),
-                crate::ffi_types::int_from_wire(params.prev_end),
-                &preview_activity_ids,
-                remote_search,
-            )
-        })?;
-        crate::persistence::activities::persist_refilled_signatures(install, &refilled);
-        Ok(data)
+        crate::runtime::ASYNC_RUNTIME
+            .spawn_blocking(move || {
+                let install = crate::persistence::engine_install();
+                let remote_search = crate::net::sync::SYNC_SERVICE.remote_search_offered();
+                let (data, refilled) = with_reader(|conn| {
+                    crate::persistence::screens::pooled::startup_data_refilling(
+                        conn,
+                        crate::ffi_types::int_from_wire(params.current_start),
+                        crate::ffi_types::int_from_wire(params.current_end),
+                        crate::ffi_types::int_from_wire(params.prev_start),
+                        crate::ffi_types::int_from_wire(params.prev_end),
+                        &preview_activity_ids,
+                        remote_search,
+                    )
+                })?;
+                crate::persistence::activities::persist_refilled_signatures(install, &refilled);
+                Ok(data)
+            })
+            .await
+            .map_err(|e| VeloqError::database(e.to_string()))?
     }
 
     /// The home-screen widget snapshot, as the JSON the widgets read, composed

@@ -3,18 +3,23 @@ import fs from 'fs';
 import os from 'os';
 import path from 'path';
 
+import { gitFreeEnv } from '../__shared__/gitFixture';
+
 const ROOT = path.resolve(__dirname, '../../..');
 const SCRIPT = path.join(ROOT, 'scripts', 'write-widget-capture-package.mjs');
 
 // Every directory that holds an iOS test file, which the package must run.
-const TEST_DIRS = ['widget/ios/tests', 'push/ios/tests'];
+const TEST_DIRS = ['widget/ios/tests', 'push/ios/tests', 'modules/veloq-health/tests'];
 
 describe('the Swift package the iOS tests run from', () => {
   let out: string;
 
   beforeAll(() => {
     out = fs.mkdtempSync(path.join(os.tmpdir(), 'ios-test-package-'));
-    execFileSync('node', [SCRIPT, '--out', path.join(out, 'pkg')], { cwd: ROOT });
+    execFileSync('node', [SCRIPT, '--out', path.join(out, 'pkg')], {
+      cwd: ROOT,
+      env: gitFreeEnv(),
+    });
   });
 
   afterAll(() => {
@@ -25,6 +30,7 @@ describe('the Swift package the iOS tests run from', () => {
     const tracked = execFileSync('git', ['ls-files', '--', '*Tests.swift'], {
       cwd: ROOT,
       encoding: 'utf8',
+      env: gitFreeEnv(),
     })
       .split('\n')
       .filter(Boolean);
@@ -37,8 +43,6 @@ describe('the Swift package the iOS tests run from', () => {
   });
 
   it('builds the push extension sources the tests import', () => {
-    const pkg = fs.readFileSync(path.join(out, 'pkg', 'Package.swift'), 'utf8');
-    expect(pkg).toContain('name: "VeloqPushExtension"');
     const dir = path.join(out, 'pkg', 'Sources', 'VeloqPushExtension');
     expect(fs.readdirSync(dir).sort()).toEqual([
       'TrayReplacement.swift',

@@ -7,7 +7,7 @@ claims:
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
   - says: One range picker serves the Fitness, Performance and Trends pages, and the sport chips sit on Performance and Trends.
-    proof: src/features/fitness/components/SportToggleSelector.tsx
+    proof: src/features/fitness/components/FitnessSportRow.tsx
   - says: On the Fitness page the range picker sits over a strip of the year's days, and pressing or dragging on it selects a day that the fitness and wellness charts read until it is cleared.
     proof: src/features/stats/components/PeriodDayBar.tsx
   - says: The cards on a page can be hidden or reordered from the screen's edit sheet.

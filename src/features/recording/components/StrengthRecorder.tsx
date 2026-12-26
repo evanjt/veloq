@@ -4,7 +4,7 @@ import { useTranslation } from 'react-i18next';
 
 import { readPlannedWorkout } from '@/features/recording/lib/plannedWorkout';
 import { toPlanStep } from '@/features/recording/lib/planFollow';
-import { useForgottenWorkout } from '@/features/recording/hooks/useForgottenWorkout';
+import { useWorkoutOnReturn } from '@/features/recording/hooks/useWorkoutOnReturn';
 import {
   useStrengthPausedWatch,
   useStrengthStartWatch,
@@ -103,7 +103,7 @@ export function StrengthRecorder({
     });
     live.discard();
   };
-  useForgottenWorkout(live, logManually);
+  useWorkoutOnReturn(live);
   const [finishingPause, setFinishingPause] = useState(false);
 
   if (live.session && live.session.endedAt != null && live.session.watchPausedAt != null) {
@@ -112,6 +112,7 @@ export function StrengthRecorder({
         <>
           {plainHeader}
           <StrengthWatchPaused
+            session={live.session}
             offered={live.session.watchFinishOffered}
             onFinish={() => setFinishingPause(true)}
             onResume={() => live.edit({ kind: 'Resume' })}

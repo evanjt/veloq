@@ -306,9 +306,49 @@ fn band_names(edges: &[f64; 4], unit: &str) -> Vec<String> {
     names
 }
 
+/// What an adopted line did to the one it replaced. A line is unmoved when it
+/// is the same line by the rule that counts a return.
+fn adoption_class(g: Gap, swapped: bool) -> &'static str {
+    if g.p95 < 0.0 {
+        "no line to compare"
+    } else if g.p95 >= 10.0 {
+        "sideways 10 m or more"
+    } else if g.p95 >= 5.0 {
+        "sideways 5-10 m"
+    } else if g.start.max(g.end) >= 100.0 {
+        "ends alone, 100 m or more"
+    } else if g.start.max(g.end) >= 50.0 {
+        "ends alone, 50-100 m"
+    } else if g.start.max(g.end) >= 25.0 {
+        "ends alone, 25-50 m"
+    } else if g.start.max(g.end) >= 10.0 {
+        "ends alone, 10-25 m"
+    } else if swapped {
+        "unmoved, reference swapped"
+    } else {
+        "unmoved, same reference"
+    }
+}
+
+/// Adopted lines of one class, and those of them that went back.
+#[derive(Default)]
+struct Split {
+    adopted: u64,
+    quiet: u64,
+    back: u64,
+    back_quiet: u64,
+    back_swapped: u64,
+    back_arrival_is_reference: u64,
+    back_no_arrival_near: u64,
+    back_longer: u64,
+}
+
 #[derive(Default)]
 struct Counts {
     rows: BTreeMap<String, u64>,
+    quiet_rows: BTreeMap<String, u64>,
+    rebased_beside: BTreeMap<String, u64>,
+    split: BTreeMap<&'static str, Split>,
     adopted: u64,
     adopted_back_5: u64,
     restored_10: u64,
@@ -370,10 +410,12 @@ fn main() {
         engine.save_processed_activity_ids(&ids).expect("processed");
 
         let now = view(&mut engine);
-        let rows: Vec<(i64, String, String, Option<String>)> = conn
-            .prepare("SELECT id, section_id, kind, details FROM section_history WHERE id > ?1 ORDER BY id")
+        let rows: Vec<(i64, String, String, Option<String>, bool)> = conn
+            .prepare("SELECT id, section_id, kind, details, quiet FROM section_history WHERE id > ?1 ORDER BY id")
             .unwrap()
-            .query_map([seen], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?)))
+            .query_map([seen], |r| {
+                Ok((r.get(0)?, r.get(1)?, r.get(2)?, r.get(3)?, r.get(4)?))
+            })
             .unwrap()
             .map(Result::unwrap)
             .collect();
@@ -382,8 +424,26 @@ fn main() {
         }
         let new: BTreeSet<&str> = chunk.iter().map(|a| a.id.as_str()).collect();
         let step_no = arrived;
-        for (_, sid, kind, details) in &rows {
+        let reason_of = |details: &Option<String>| -> Option<String> {
+            let d: serde_json::Value = serde_json::from_str(details.as_deref()?).ok()?;
+            Some(d.get("reason")?.as_str()?.to_string())
+        };
+        let recut_reasons: HashMap<&str, String> = rows
+            .iter()
+            .filter(|r| r.2 == "recut")
+            .map(|r| (r.1.as_str(), reason_of(&r.3).unwrap_or("no reason".into())))
+            .collect();
+        for (_, sid, kind, details, quiet) in &rows {
             *c.rows.entry(kind.clone()).or_default() += 1;
+            if *quiet {
+                *c.quiet_rows.entry(kind.clone()).or_default() += 1;
+            }
+            if kind == "pr_rebased" {
+                let beside = recut_reasons
+                    .get(sid.as_str())
+                    .map_or("no re-cut row".to_string(), |r| format!("re-cut, {r}"));
+                *c.rebased_beside.entry(beside).or_default() += 1;
+            }
             if kind == "dissolved" {
                 retired_at.insert(sid.clone(), step_no);
             }
@@ -419,8 +479,23 @@ fn main() {
                         }
                     })
                 });
+                let swapped = matches!((b, a), (Some(x), Some(y)) if x.rep != y.rep);
+                let s = c.split.entry(adoption_class(g, swapped)).or_default();
+                s.adopted += 1;
+                s.quiet += u64::from(*quiet);
                 if returned {
                     c.adopted_back_5 += 1;
+                    s.back += 1;
+                    s.back_quiet += u64::from(*quiet);
+                    s.back_swapped += u64::from(swapped);
+                    let to = d.get("to_reference").and_then(|r| r.as_str());
+                    s.back_arrival_is_reference += u64::from(to.is_some_and(|r| new.contains(r)));
+                    let near = chunk
+                        .iter()
+                        .any(|t| touches(&t.pts, lb) || touches(&t.pts, la));
+                    s.back_no_arrival_near += u64::from(!near);
+                    let m = |k: &str| d.get(k).and_then(|v| v.as_f64()).unwrap_or(0.0);
+                    s.back_longer += u64::from(m("to_distance_m") > m("from_distance_m"));
                 }
             }
             let same_members = matches!((b, a), (Some(x), Some(y)) if x.members == y.members);
@@ -510,6 +585,36 @@ fn main() {
         per(c.adopted),
         per(c.adopted_back_5)
     );
+    println!(
+        "adopted re-cuts by what the line did: adopted, quiet, back, back and quiet, back with the reference swapped, back with the arrival as reference, back with no arrival within 50 m, back and longer"
+    );
+    for (class, s) in &c.split {
+        println!(
+            "  {class}: {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}, {:.1}",
+            per(s.adopted),
+            per(s.quiet),
+            per(s.back),
+            per(s.back_quiet),
+            per(s.back_swapped),
+            per(s.back_arrival_is_reference),
+            per(s.back_no_arrival_near),
+            per(s.back_longer)
+        );
+    }
+    let sum = |f: fn(&Split) -> u64| c.split.values().map(f).sum::<u64>();
+    println!(
+        "told adopted re-cuts {:.1}, back within five arrivals {:.1}",
+        per(sum(|s| s.adopted - s.quiet)),
+        per(sum(|s| s.back - s.back_quiet))
+    );
+    println!("quiet rows by kind");
+    for (kind, n) in &c.quiet_rows {
+        println!("  {kind} {:.1}", per(*n));
+    }
+    println!("pr_rebased rows by the section's re-cut row in the same step");
+    for (beside, n) in &c.rebased_beside {
+        println!("  {beside} {:.1}", per(*n));
+    }
     println!(
         "retired sections restored within ten arrivals {:.1}",
         per(c.restored_10)

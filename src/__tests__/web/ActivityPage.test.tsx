@@ -1467,6 +1467,7 @@ describe('connectPageActivityPage', () => {
         phoneRecorded,
         uploaded: false,
         replacementOwed: false,
+        watchOffers: [],
         replacementParked: null,
       });
       const buttonsNamed = (root: ReactTestRenderer, label: string) =>

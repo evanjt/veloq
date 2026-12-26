@@ -45,6 +45,8 @@ export interface ActivityRouteHighlight {
   routeId: string;
   routeName: string;
   isPr: boolean;
+  /** The record is recent by the engine's rule. */
+  isRecentPr: boolean;
   trend: number; // -1=slower, 0=neutral, 1=faster vs preceding avg
   /** Seconds vs route PR moving time. Negative = ahead, positive = behind, 0 = same. Null when no comparison. */
   timeDeltaSeconds: number | null;
@@ -88,12 +90,13 @@ function routeKey(highlight: ActivityRouteHighlight): string {
     routeId,
     routeName,
     isPr,
+    isRecentPr,
     trend,
     timeDeltaSeconds,
     prImprovementSeconds,
     usualGapSeconds,
   } = highlight;
-  return `${routeId}|${routeName}|${isPr}|${trend}|${timeDeltaSeconds}|${prImprovementSeconds}|${usualGapSeconds}`;
+  return `${routeId}|${routeName}|${isPr}|${isRecentPr}|${trend}|${timeDeltaSeconds}|${prImprovementSeconds}|${usualGapSeconds}`;
 }
 
 /** The stored object when the content matches, otherwise `value`, now stored. */
@@ -215,6 +218,7 @@ export function useActivitySectionHighlights(
           routeId: r.routeId,
           routeName: r.routeName,
           isPr: r.isPr,
+          isRecentPr: r.isRecentPr,
           trend: r.trend,
           timeDeltaSeconds: r.timeDeltaSeconds ?? null,
           prImprovementSeconds: r.prImprovementSeconds ?? null,

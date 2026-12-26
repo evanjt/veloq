@@ -361,6 +361,30 @@ pub(crate) fn release_held_leases_in(db: &rusqlite::Connection, generation: i64)
     Ok(())
 }
 
+/// File one failure of `key` for good, without a lease: the attempt count
+/// grows and the cause is kept, whether or not the key was claimed. For a pass
+/// that walks its own queue and only has to say what it could not store.
+pub(crate) fn record_failure_in(
+    db: &rusqlite::Connection,
+    key: &JobKey,
+    refusal: FfiStartOutcome,
+    error: &str,
+    now: i64,
+) -> SqlResult<()> {
+    db.execute(
+        "INSERT INTO job_attempts
+             (key, attempts, last_attempt_at, last_refusal, last_error, lease_gen)
+         VALUES (?1, 1, ?2, ?3, ?4, 0)
+         ON CONFLICT(key) DO UPDATE SET
+             attempts = attempts + 1,
+             last_attempt_at = excluded.last_attempt_at,
+             last_refusal = excluded.last_refusal,
+             last_error = excluded.last_error",
+        params![key.as_str(), now, format!("{refusal:?}"), error],
+    )?;
+    Ok(())
+}
+
 /// [`PersistentEngine::release_job`] on a connection of its own, for work that
 /// claimed through an engine it can no longer reach.
 pub(crate) fn release_job_in(

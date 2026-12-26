@@ -12,7 +12,7 @@ import {
   type StrengthProgressionRecord,
   type StrengthSummary,
 } from '@/features/strength/light';
-import { INSIGHTS_CONFIG, confidenceFrom } from '../lib/config';
+import type { InsightCandidate, LocaleKey, WordingContext } from '../lib/insightCandidate';
 import { HISTORY_MIN_POINTS } from '../lib/sparkline';
 import { printedValue } from '../lib/printedValue';
 import type { HistorySeries, InsightHistory } from '../types';
@@ -22,7 +22,7 @@ type TFunc = (key: string, params?: Record<string, string | number>) => string;
 
 const STRENGTH_TARGET: RoutePath = '/insights?tab=strength';
 
-function weekMark(weekly: StrengthSummary[]) {
+function weekMark(weekly: readonly StrengthSummary[]) {
   return { date: weekly.at(-1)?.startTs ?? 0 };
 }
 
@@ -31,7 +31,7 @@ function weekMark(weekly: StrengthSummary[]) {
  * states its figure instead.
  */
 function weeklyBars(
-  weekly: StrengthSummary[],
+  weekly: readonly StrengthSummary[],
   series: HistorySeries[]
 ): { history?: InsightHistory; dataTarget: RoutePath } {
   const weeks = Math.min(...series.map((s) => s.points.length));
@@ -48,8 +48,9 @@ function weeklyBars(
 }
 
 function buildStrengthBalanceInsight(
+  candidate: InsightCandidate,
   pair: StrengthBalancePair,
-  weekly: StrengthSummary[],
+  weekly: readonly StrengthSummary[],
   now: number,
   t: TFunc
 ): Insight {
@@ -87,10 +88,8 @@ function buildStrengthBalanceInsight(
   return {
     id: `strength_balance-${pair.id}`,
     category: 'strength_balance',
-    priority: pair.status === 'watch' ? 3 : 2,
-    // The sets on both sides are the whole population: a ratio from two sets
-    // says far less about a habit than the same ratio from twenty.
-    confidence: confidenceFrom('strength_balance', pair.leftWeightedSets + pair.rightWeightedSets),
+    priority: candidate.priority as Insight['priority'],
+    confidence: candidate.confidence ?? null,
     title,
     subtitle: `${pair.leftLabel} ${formatSetCount(pair.leftWeightedSets)} · ${pair.rightLabel} ${formatSetCount(pair.rightWeightedSets)} · ${formatBalanceRatio(pair, t)}`,
     line,
@@ -149,20 +148,15 @@ function buildStrengthBalanceInsight(
 }
 
 function buildStrengthProgressionInsight(
+  candidate: InsightCandidate,
   progression: StrengthProgressionRecord,
-  weekly: StrengthSummary[],
+  weekly: readonly StrengthSummary[],
   monthlyWeightedSets: number,
   now: number,
   t: TFunc
 ): Insight | null {
-  if (monthlyWeightedSets < INSIGHTS_CONFIG.repetition.strength_min_sets) return null;
-
-  const hasRecentVolume = progression.weeklyWeightedSets.some((weightedSets) => weightedSets > 0);
-
-  // The engine's trend is the verdict on the change; it is not re-tested here.
-  if (!hasRecentVolume || progression.trend === 'flat') {
-    return null;
-  }
+  // The engine's trend is the verdict on the change, and it is not re-tested here.
+  if (progression.trend === 'flat') return null;
 
   // Weekly sets move with no judgement: the arrow points, the colour stays neutral.
   const verdict = trendVerdict('weekSets', progression.trend);
@@ -205,14 +199,8 @@ function buildStrengthProgressionInsight(
   return {
     id: `strength_progression-${muscleSlug}`,
     category: 'strength_progression',
-    priority: 3,
-    // The weeks with any volume in them, not every week in the window: a
-    // fortnight of training does not become six weeks of evidence by sitting
-    // inside a six-week window.
-    confidence: confidenceFrom(
-      'strength_progression',
-      progression.weeklyWeightedSets.filter((weightedSets) => weightedSets > 0).length
-    ),
+    priority: candidate.priority as Insight['priority'],
+    confidence: candidate.confidence ?? null,
     title,
     subtitle:
       progression.changePct == null
@@ -238,7 +226,7 @@ function buildStrengthProgressionInsight(
       comparisonKind: 'self',
       // The engine's reading, the same rule the HRV and efficiency trends
       // are scored on, so the ranker compares like with like.
-      signalDelta: progression.signalDelta ?? undefined,
+      signalDelta: candidate.signalDelta,
     },
     supportingData: {
       hero: recent,
@@ -300,8 +288,9 @@ function buildStrengthProgressionInsight(
 }
 
 function buildStrengthSnapshotInsight(
+  candidate: InsightCandidate,
   summary: StrengthSummary,
-  weekly: StrengthSummary[],
+  weekly: readonly StrengthSummary[],
   now: number,
   t: TFunc
 ): Insight {
@@ -321,8 +310,8 @@ function buildStrengthSnapshotInsight(
   return {
     id: 'strength_snapshot',
     category: 'strength_progression',
-    priority: 4,
-    confidence: confidenceFrom('strength_progression', summary.activityCount),
+    priority: candidate.priority as Insight['priority'],
+    confidence: candidate.confidence ?? null,
     title: t('insights.strengthSnapshot.title', { count: summary.activityCount }),
     subtitle,
     line: t('insights.line.strengthSnapshot', {
@@ -364,45 +353,79 @@ function buildStrengthSnapshotInsight(
   };
 }
 
-export function generateStrengthInsights(
-  monthlySummary: StrengthSummary | null,
-  weeklySummaries: StrengthSummary[],
-  progressions: StrengthProgressionRecord[],
-  now: number,
-  t: TFunc
-): Insight[] {
-  if (!monthlySummary || monthlySummary.activityCount === 0 || weeklySummaries.length === 0) {
-    return [];
+/** The locale keys a strength card reads. */
+export const STRENGTH_WORDS: readonly LocaleKey[] = [
+  { key: 'insights.strengthBalance.allOneSideTitle' },
+  { key: 'insights.strengthBalance.oneSidedBody' },
+  { key: 'insights.strengthBalance.ratioBody' },
+  { key: 'insights.strengthBalance.ratioLabel' },
+  { key: 'insights.line.strengthOneSided' },
+  { key: 'insights.line.strengthBalance' },
+  { key: 'strength.sets' },
+  { key: 'insights.strengthBalance.statusLabel' },
+  { key: 'insights.strengthBalance.formula' },
+  { key: 'insights.strengthBalance.algorithm' },
+  { key: 'insights.strengthProgression.volumeUpTitle' },
+  { key: 'insights.strengthProgression.downTitle' },
+  { key: 'insights.strengthProgression.shiftBody' },
+  { key: 'insights.strengthProgression.changeLabel' },
+  { key: 'strength.newSignal' },
+  { key: 'insights.strengthProgression.recent2Weeks' },
+  { key: 'insights.strengthProgression.earlier2Weeks' },
+  { key: 'strength.last4Weeks' },
+  { key: 'insights.strengthProgression.vsEarlier' },
+  { key: 'insights.line.strengthNewSignal' },
+  { key: 'insights.line.strengthProgression' },
+  { key: 'insights.strengthProgression.sparklineLabel' },
+  { key: 'strength.recentAvg' },
+  { key: 'strength.earlierAvg' },
+  { key: 'strength.peakWeek' },
+  { key: 'insights.strengthProgression.fourWeekTotal' },
+  { key: 'insights.strengthProgression.formula' },
+  { key: 'insights.strengthProgression.algorithm' },
+  { key: 'insights.strengthSnapshot.subtitleWithTop' },
+  { key: 'insights.strengthSnapshot.subtitle' },
+  { key: 'insights.strengthSnapshot.title', plural: true },
+  { key: 'insights.line.strengthSnapshot', plural: true },
+  { key: 'insights.strengthSnapshot.body' },
+  { key: 'insights.strengthSnapshot.sessionsLabel' },
+  { key: 'insights.strengthSnapshot.setsLabel' },
+  { key: 'insights.strengthSnapshot.muscleGroupsLabel' },
+  { key: 'insights.strengthSnapshot.formula' },
+  { key: 'insights.strengthSnapshot.algorithm' },
+];
+
+/**
+ * A strength card the engine decided: the month's snapshot, the pair it names
+ * or the muscle it names. The engine decides which are worth a card, and this
+ * words each from the rollups the bundle carries. None with no strength work.
+ */
+export function strengthInsight(
+  candidate: InsightCandidate,
+  context: WordingContext
+): Insight | null {
+  const strength = context.strength;
+  if (!strength || strength.weekly.length === 0) return null;
+  const { t, now } = context;
+  const { monthly, weekly } = strength;
+  const named = candidate.rows[0]?.id;
+  if (candidate.key === 'strength.snapshot') {
+    return buildStrengthSnapshotInsight(candidate, monthly, weekly, now, t);
   }
-
-  const insights: Insight[] = [];
-
-  // Surface a snapshot only when there is enough volume to be informative,
-  // passing at the same minimum as the per-muscle gate.
-  if (monthlySummary.totalSets >= INSIGHTS_CONFIG.repetition.strength_min_sets) {
-    insights.push(buildStrengthSnapshotInsight(monthlySummary, weeklySummaries, now, t));
+  if (candidate.category === 'strength_balance') {
+    const pair = buildStrengthBalancePairs(monthly.balance, t).find((entry) => entry.id === named);
+    return pair ? buildStrengthBalanceInsight(candidate, pair, weekly, now, t) : null;
   }
-
-  const balancePair = buildStrengthBalancePairs(monthlySummary.balance, t).find(
-    (pair) => pair.status === 'watch' || pair.status === 'imbalanced' || pair.status === 'one-sided'
+  const progression = strength.progressions.find((entry) => entry.muscleSlug === named);
+  if (!progression) return null;
+  const monthlyWeightedSets =
+    monthly.muscleVolumes.find((muscle) => muscle.slug === named)?.weightedSets ?? 0;
+  return buildStrengthProgressionInsight(
+    candidate,
+    progression,
+    weekly,
+    monthlyWeightedSets,
+    now,
+    t
   );
-  if (balancePair) {
-    insights.push(buildStrengthBalanceInsight(balancePair, weeklySummaries, now, t));
-  }
-
-  const monthlyWeightedSets = new Map(
-    monthlySummary.muscleVolumes.map((muscle) => [muscle.slug, muscle.weightedSets])
-  );
-  for (const progression of progressions) {
-    const insight = buildStrengthProgressionInsight(
-      progression,
-      weeklySummaries,
-      monthlyWeightedSets.get(progression.muscleSlug) ?? 0,
-      now,
-      t
-    );
-    if (insight) insights.push(insight);
-  }
-
-  return insights;
 }

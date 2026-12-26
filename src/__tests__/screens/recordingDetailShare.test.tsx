@@ -16,6 +16,11 @@ import { useRecordingLibrary } from '@/features/recording/hooks/useRecordingLibr
 import { goBack } from '@/shared/app/navigation';
 import { recordings, settings } from 'veloqrs';
 
+// The popup's real open waits on a timer and a measured layout, which a loaded worker misses.
+jest.mock('@/shared/ui/ContextMenu', () =>
+  require('../__shared__/inlineMenu').contextMenuOpenAtOnce()
+);
+jest.mock('react-native-paper', () => require('../__shared__/inlineMenu').paperWithInlineMenu());
 jest.mock('veloqrs', () =>
   require('../__shared__/veloqrsStub').withOverrides({
     settings: require('../__shared__/veloqrsStub').namespacesOver(() =>

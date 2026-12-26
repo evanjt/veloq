@@ -754,6 +754,77 @@ fn twenty_minutes(data: &FfiBestEffortsData) -> (Option<f64>, Option<String>) {
     (effort.value, effort.activity_id.clone())
 }
 
+/// A library row for `sport`, with `avg_power` when the activity carried a meter.
+fn held_row(
+    engine: &PersistentEngine,
+    id: &str,
+    sport: &str,
+    avg_power: Option<i64>,
+    days_ago: i64,
+) {
+    engine
+        .db
+        .execute(
+            "INSERT INTO activity_metrics (activity_id, name, date, distance, moving_time,
+                                           elapsed_time, elevation_gain, sport_type, avg_power)
+             VALUES (?1, ?1, ?2, 0, 0, 0, 0, ?3, ?4)",
+            rusqlite::params![id, NOW - days_ago * DAY, sport, avg_power],
+        )
+        .unwrap();
+}
+
+fn held_names(data: &FfiBestEffortsData) -> Vec<(&str, bool)> {
+    data.sports
+        .iter()
+        .map(|s| (s.sport.as_str(), s.held))
+        .collect()
+}
+
+#[test]
+fn a_sport_the_library_never_held_is_not_held_in_any_period() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = PersistentEngine::in_memory().unwrap();
+    held_row(&engine, "old-run", "TrailRun", None, 400);
+    for days in [7, SEASON, ALL_TIME] {
+        let data = read(&engine, days);
+        assert_eq!(
+            held_names(&data),
+            [("Ride", false), ("Run", true), ("Swim", false)],
+            "{days} day read"
+        );
+        // A run of any family keeps its climbing card, and a ride's goes.
+        let climbs: Vec<&str> = data.climbing.iter().map(|c| c.sport.as_str()).collect();
+        assert_eq!(climbs, ["Run"], "{days} day read");
+    }
+}
+
+#[test]
+fn a_ride_without_power_holds_no_power_card_until_one_carries_a_meter() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = PersistentEngine::in_memory().unwrap();
+    held_row(&engine, "plain", "Ride", None, 3);
+    held_row(&engine, "zero", "GravelRide", Some(0), 3);
+    assert_eq!(
+        held_names(&read(&engine, SEASON)),
+        [("Ride", false), ("Run", false), ("Swim", false)]
+    );
+    held_row(&engine, "metered", "VirtualRide", Some(180), 500);
+    assert_eq!(
+        held_names(&read(&engine, 7)),
+        [("Ride", true), ("Run", false), ("Swim", false)]
+    );
+}
+
+#[test]
+fn a_stored_effort_holds_its_sport_though_no_activity_row_names_it() {
+    let _serial = crate::test_globals::serial_global_state();
+    let engine = PersistentEngine::in_memory().unwrap();
+    engine
+        .set_curve_body(CurveKind::Power, "Ride", SEASON, false, RIDE_POWER)
+        .unwrap();
+    assert!(sport(&read(&engine, SEASON), "Ride").held);
+}
+
 #[test]
 fn a_period_that_closed_earlier_reads_the_rides_inside_it_and_not_the_stored_curve() {
     let _serial = crate::test_globals::serial_global_state();
@@ -877,7 +948,7 @@ mod seen {
     }
 
     fn has_new(engine: &PersistentEngine) -> bool {
-        crate::persistence::fitness::bests_seen::read(&engine.db).has_fresh()
+        crate::persistence::fitness::bests_seen::read_for_screens(&engine.db).has_fresh()
     }
 
     fn marked(data: &FfiBestEffortsData) -> Vec<f64> {
@@ -931,10 +1002,6 @@ mod seen {
     #[test]
     fn the_feed_and_fitness_reads_both_say_a_best_is_new_until_a_visit() {
         let engine = PersistentEngine::in_memory().unwrap();
-        let feed_says_new = |engine: &PersistentEngine| {
-            crate::persistence::screens::pooled::startup_data(&engine.db, 0, 1, 0, 1, &[], false)
-                .has_new_best_efforts
-        };
         let fitness_says_new = |engine: &PersistentEngine| has_new(engine);
 
         store_power(&engine, &[SEASON, ALL_TIME], 300, "p4");
@@ -987,6 +1054,43 @@ mod seen {
         assert!(!has_new(&engine));
     }
 
+    /// Scenario: the demo library stores curves whose holders are a recent
+    /// ride at some checkpoints and an old ride at the rest, then is seeded.
+    /// Expected behaviour: after one visit the 30 and 90 day periods are new,
+    /// the rows held by the recent ride are marked, and the longer periods and
+    /// the rows held by the old ride are not.
+    #[test]
+    fn a_seeded_demo_library_shows_a_new_best_in_the_recent_periods() {
+        let engine = PersistentEngine::in_memory().unwrap();
+        arrive(&engine, "recent", NOW - 3 * DAY);
+        arrive(&engine, "old", NOW - 60 * DAY);
+        let body = |holders: &str| {
+            format!(
+                r#"{{"list":[{{"secs":[60,300,1200],"values":[400,300,250],"activity_id":[{holders}]}}]}}"#
+            )
+        };
+        for (days, holders) in [
+            (30, r#""recent","old","recent""#),
+            (90, r#""recent","old","recent""#),
+            (180, r#""old","old","old""#),
+            (0, r#""old","old","old""#),
+        ] {
+            engine
+                .set_curve_body(CurveKind::Power, "Ride", days, false, &body(holders))
+                .unwrap();
+        }
+        engine.seed_demo_best_efforts_seen(clock_at(NOW)).unwrap();
+        engine.begin_best_efforts_visit(NOW).unwrap();
+
+        let month = read(&engine, 30);
+        assert_eq!(marked(&month), vec![60.0, 1200.0]);
+        assert_eq!(month.new_periods, vec![30.0, 90.0]);
+        assert_eq!(marked(&read(&engine, 90)), vec![60.0, 1200.0]);
+        let long = read(&engine, ALL_TIME);
+        assert!(marked(&long).is_empty());
+        assert_eq!(long.new_periods, vec![30.0, 90.0]);
+    }
+
     fn fifteen_new(data: &FfiBestEffortsData, name: &str) -> bool {
         climbing(data, name)
             .bests
@@ -996,15 +1100,111 @@ mod seen {
             .is_new
     }
 
+    /// A run climb with the activity row the judgement reads its start from.
+    fn climbed_on_record(engine: &mut PersistentEngine, id: &str, rep_m: f64, days_ago: i64) {
+        climbed(engine, id, "Run", rep_m, days_ago);
+        arrive(engine, id, NOW - days_ago * DAY);
+    }
+
+    fn climbing_bests_on(engine: &PersistentEngine) {
+        engine
+            .set_setting(
+                crate::persistence::settings::settings_keys::EXPERIMENTAL,
+                r#"{"features":{"climbingBests":true}}"#,
+            )
+            .unwrap();
+    }
+
+    fn feed_says_new(engine: &PersistentEngine) -> bool {
+        crate::persistence::screens::pooled::startup_data(&engine.db, 0, 1, 0, 1, &[], false)
+            .new_best_efforts_days
+            .is_some()
+    }
+
+    #[test]
+    fn a_climb_beaten_with_climbing_bests_unset_is_new_nowhere() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        climbed_on_record(&mut engine, "first", 10.0, 10);
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        climbed_on_record(&mut engine, "steeper", 20.0, 5);
+        judge(&engine);
+        assert!(!has_new(&engine));
+        assert!(!feed_says_new(&engine));
+        engine.begin_best_efforts_visit(VISIT_2).unwrap();
+        let data = read(&engine, ALL_TIME);
+        assert!(!fifteen_new(&data, "Run"));
+        assert!(data.new_periods.is_empty());
+    }
+
+    #[test]
+    fn a_climb_beaten_with_climbing_bests_on_is_new_on_every_read() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        climbing_bests_on(&engine);
+        climbed_on_record(&mut engine, "first", 10.0, 10);
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        climbed_on_record(&mut engine, "steeper", 20.0, 5);
+        judge(&engine);
+        assert!(has_new(&engine));
+        assert!(feed_says_new(&engine));
+        engine.begin_best_efforts_visit(VISIT_2).unwrap();
+        let data = read(&engine, ALL_TIME);
+        assert!(fifteen_new(&data, "Run"));
+        assert!(data.new_periods.contains(&0.0));
+    }
+
+    #[test]
+    fn removing_the_marked_holder_puts_the_runner_up_out_of_gold() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        climbing_bests_on(&engine);
+        climbed_on_record(&mut engine, "runner-up", 10.0, 240);
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        climbed_on_record(&mut engine, "today", 20.0, 0);
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_2).unwrap();
+        assert!(fifteen_new(&read(&engine, ALL_TIME), "Run"));
+
+        engine.remove_activity("today").unwrap();
+        for days in [ALL_TIME, SEASON] {
+            let data = read(&engine, days);
+            assert_eq!(
+                fifteen_seconds(climbing(&data, "Run")).1.as_deref(),
+                (days == ALL_TIME).then_some("runner-up")
+            );
+            assert!(!fifteen_new(&data, "Run"));
+            assert!(data.new_periods.is_empty());
+        }
+    }
+
+    #[test]
+    fn removing_a_fresh_holder_before_a_visit_puts_the_trophy_out() {
+        let mut engine = PersistentEngine::in_memory().unwrap();
+        climbing_bests_on(&engine);
+        climbed_on_record(&mut engine, "first", 10.0, 240);
+        judge(&engine);
+        engine.begin_best_efforts_visit(VISIT_1).unwrap();
+        climbed_on_record(&mut engine, "today", 20.0, 0);
+        judge(&engine);
+        assert!(has_new(&engine));
+        assert!(feed_says_new(&engine));
+
+        engine.remove_activity("today").unwrap();
+        assert!(!has_new(&engine));
+        assert!(!feed_says_new(&engine));
+    }
+
     #[test]
     fn a_steeper_climb_stored_outside_a_sync_is_new_for_one_visit() {
         let mut engine = PersistentEngine::in_memory().unwrap();
-        climbed(&mut engine, "first", "Run", 10.0, 10);
+        climbing_bests_on(&engine);
+        climbed_on_record(&mut engine, "first", 10.0, 10);
         judge(&engine);
         engine.begin_best_efforts_visit(VISIT_1).unwrap();
         assert!(!fifteen_new(&read(&engine, ALL_TIME), "Run"));
 
-        climbed(&mut engine, "steeper", "Run", 20.0, 5);
+        climbed_on_record(&mut engine, "steeper", 20.0, 5);
         engine.begin_best_efforts_visit(VISIT_2).unwrap();
         let data = read(&engine, ALL_TIME);
         assert!(fifteen_new(&data, "Run"));
@@ -1026,7 +1226,7 @@ mod seen {
         assert!(!row.contains("climb"));
         engine.begin_best_efforts_visit(VISIT_1).unwrap();
 
-        climbed(&mut engine, "first", "Run", 10.0, 10);
+        climbed_on_record(&mut engine, "first", 10.0, 10);
         engine.begin_best_efforts_visit(VISIT_2).unwrap();
         let data = read(&engine, ALL_TIME);
         assert!(!fifteen_new(&data, "Run"));

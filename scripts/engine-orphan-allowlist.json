@@ -76,13 +76,11 @@
     "section_identity_fingerprint": "fingerprint read by tests",
     "set_activity_metrics_extended": "called only from tests, benches or examples",
     "stream_backfill_remaining": "called only from tests, benches or examples",
-    "strength_session_fit": "called only from tests, benches or examples",
     "unplaced_records": "called only from tests, benches or examples",
     "unuploaded_recording_count": "called only from tests, benches or examples",
     "wellness_summary": "wellness summary read by tests"
   },
   "noCallers": {
-    "append_section_history_at": "no caller since its only tests were removed with the vault",
     "change_card_support": "no caller since its only tests were removed with the vault",
     "get_activity_names": "no caller since its only tests were removed with the vault",
     "get_all_map_signatures": "no caller since its only tests were removed with the vault",

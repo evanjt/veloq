@@ -33,7 +33,7 @@ import { KEPT_LABELS } from './settings';
 import { useSettingsReads } from './settingsReads';
 import { useLiveNow } from './useLiveSession';
 import { PhoneInFront } from './useRead';
-import { SavedViewsPalette } from './ViewsControl';
+import { SavedViewsPalette } from './SavedViewsPalette';
 import { openTray } from './trayOpen';
 import { PAIRING, isLinking, pairView } from './connection';
 import { useLabelTarget } from './labelTarget';

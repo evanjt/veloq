@@ -179,23 +179,15 @@ fn fill_removals(
     Ok(())
 }
 
-/// Stored planned workouts dated `today` or later. A note, a target, a season
-/// line and a race are calendar events too, but not workouts the plan hides.
+/// Offered planned workouts dated `today` or later. A note, a target, a
+/// season line and a race are calendar events too, but not workouts the plan
+/// hides.
 fn planned_from(conn: &rusqlite::Connection, today: i64) -> rusqlite::Result<u32> {
-    let mut stmt = conn.prepare("SELECT raw FROM calendar_event_bodies WHERE date >= ?1")?;
-    let raws = stmt.query_map([today], |row| row.get::<_, String>(0))?;
-    let mut count = 0;
-    for raw in raws {
-        let body: serde_json::Value = serde_json::from_str(&raw?).unwrap_or_default();
-        let kind = body.get("category").and_then(|c| c.as_str());
-        if matches!(
-            crate::persistence::calendar::category(kind),
-            crate::persistence::calendar::FfiPlannedCategory::Workout
-        ) {
-            count += 1;
-        }
-    }
-    Ok(count)
+    let Some(day) = chrono::DateTime::from_timestamp(today, 0) else {
+        return Ok(0);
+    };
+    let day = day.format("%Y-%m-%d").to_string();
+    crate::persistence::calendar_store::Offer::on(conn, &day)?.workouts_from(conn, &day)
 }
 
 /// Uploads to `kind` its target has not confirmed and that are still owed, not

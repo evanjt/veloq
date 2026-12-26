@@ -54,16 +54,32 @@ describe('a recent route record is the gold mark, spoken as a personal record', 
     await initialiseI18n();
   });
 
-  it('draws the record mark in the trophy metal, with no canvas', () => {
+  it('shines the record mark and speaks it as a new record', () => {
     render(
       <RouteInsightContent
         insight={insightWith({ ...routeWith(0), isRecentRecord: true } as SupportingRoute)}
       />
     );
-    expect(screen.queryByTestId('route-insight-record-hill-run-forward-canvas')).toBeNull();
-    expect(screen.getByTestId('route-insight-record-hill-run-forward-glyph')).toHaveStyle({
+    expect(
+      screen.getByTestId('route-insight-record-hill-run-forward-canvas', {
+        includeHiddenElements: true,
+      })
+    ).toBeTruthy();
+    expect(screen.getByRole('image', { name: 'New personal record' })).toBeTruthy();
+  });
+
+  it('draws the record mark in the trophy metal under the shine', () => {
+    render(
+      <RouteInsightContent
+        insight={insightWith({ ...routeWith(0), isRecentRecord: true } as SupportingRoute)}
+      />
+    );
+    expect(
+      screen.getByTestId('route-insight-record-hill-run-forward-glyph', {
+        includeHiddenElements: true,
+      })
+    ).toHaveStyle({
       color: trophyMetal(false).top,
     });
-    expect(screen.getByRole('image', { name: 'Personal record' })).toBeTruthy();
   });
 });

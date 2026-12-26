@@ -3,7 +3,7 @@ import { create } from 'zustand';
 import { getSetting, setSetting, removeSetting } from '@/shared/storage';
 import { showWhileStoring } from '@/shared/storage/showWhileStoring';
 import { debug } from '@/shared/debug/debug';
-import { scopeIncludesWrite } from '@/features/auth/light';
+import { heldLevel, heldScopeString, lowerToRead, scopeIncludesWrite } from '@/features/auth/light';
 
 const log = debug.create('UploadPermission');
 const STORAGE_KEY = 'veloq-upload-permission';
@@ -43,6 +43,8 @@ interface UploadPermissionState {
   setFromOAuthScope: (scope: string) => void;
   setNeedsUpgrade: (v: boolean) => void;
   setHasWritePermission: (v: boolean) => void;
+  /** A refused write lowers its own category in the stored list, and no other. */
+  refuseWrite: (category: string) => void;
   dismissBanner: () => void;
   /** Record the ride anyway, keeping it on the device. */
   continueWithoutScope: () => void;
@@ -126,11 +128,30 @@ export const useUploadPermissionStore = create<UploadPermissionState>((set, get)
     setNeedsUpgrade: (v) => set({ needsUpgrade: v }),
 
     setHasWritePermission: (v) => {
+      if (!v) {
+        get().refuseWrite('ACTIVITY');
+        return;
+      }
+      const held = get();
+      const scopes = heldScopeString(held).replace('ACTIVITY:READ', 'ACTIVITY:WRITE');
       keep({
-        hasWritePermission: v,
-        needsUpgrade: !v,
+        hasWritePermission: true,
+        needsUpgrade: false,
+        grantedScopes: scopes.includes('ACTIVITY:') ? scopes : `${scopes},ACTIVITY:WRITE`,
         isLoaded: true,
-        ...(v && { recordingWithoutScope: false }),
+        recordingWithoutScope: false,
+      });
+    },
+
+    refuseWrite: (category) => {
+      const scopes = lowerToRead(heldScopeString(get()), category);
+      const activityWrite =
+        heldLevel({ grantedScopes: scopes, hasWritePermission: null }, 'ACTIVITY') === 'WRITE';
+      keep({
+        hasWritePermission: activityWrite,
+        needsUpgrade: !activityWrite,
+        grantedScopes: scopes,
+        isLoaded: true,
       });
     },
 

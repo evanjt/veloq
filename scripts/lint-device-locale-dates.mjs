@@ -3,7 +3,8 @@
 //
 // With the device on en-US and the app on ja, `toLocaleDateString()`,
 // `Intl.DateTimeFormat()` and a call that passes `undefined` or a fixed 'en-US' render English
-// month names. The debug screens are the two exempt files: their readers are developers.
+// month names. The debug screens are exempt, since their readers are developers, and so is the
+// host's clock read, which formats nothing and asks the device for its own hour cycle.
 
 import { refuseEmptyListing, treeSources } from './lib/indexedSources.mjs';
 import { guardRoot } from './lib/guardArgs.mjs';
@@ -13,6 +14,8 @@ const ROOT = guardRoot(import.meta.url);
 const EXEMPT = new Set([
   'src/features/settings/components/DebugScreen.tsx',
   'src/features/routes/components/SyncDebugSection.tsx',
+  // Reads the device's own clock setting, which is the one place the device locale is the point.
+  'src/shared/format/hostEnv.ts',
 ]);
 const DEVICE_LOCALE_CALL =
   /\b(?:toLocale(?:Date|Time)?String|Intl\.DateTimeFormat)\(\s*(?:\)|undefined\b|'en-US')/g;

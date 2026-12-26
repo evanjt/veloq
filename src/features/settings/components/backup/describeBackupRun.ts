@@ -1,6 +1,6 @@
 import { Platform } from 'react-native';
 import type { TFunction } from 'i18next';
-import { failureMessageKey, type BackupRunResult } from '@/features/settings/lib/autobackup';
+import { failureMessageKeyFor, type BackupRunResult } from '@/features/settings/lib/autobackup';
 import { carrierName } from '@/features/settings/lib/backup/restorePoints';
 
 interface BackupRunStatus {
@@ -57,7 +57,7 @@ export function describeBackupRun(
     const notWritten = t('backup.carrierNotWritten', { destination: carrierName(t, id) });
     if (outcome.status === 'failed') {
       const kind = outcome.kind === 'unknown' ? 'transport' : outcome.kind;
-      missed.push({ id, state: 'failed', lines: [notWritten, t(failureMessageKey(kind))] });
+      missed.push({ id, state: 'failed', lines: [notWritten, t(failureMessageKeyFor(id, kind))] });
     } else if (outcome.status === 'skipped' && outcome.reason === 'no-radio') {
       missed.push({ id, state: 'owed', lines: [notWritten, t('backup.carrierSentWhenOnline')] });
     }

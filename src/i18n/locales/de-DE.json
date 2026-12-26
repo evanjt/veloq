@@ -46,30 +46,64 @@
       "series": "Nicht lesbar: {{names}}.",
       "original": "Die Originaldatei konnte nicht gelesen werden. Exportiere diese Aktivität als FIT, um eine aus den gespeicherten Daten erstellte Datei zu erhalten."
     },
-    "provenance": {
-      "garminOnPhone": "Aus deiner Garmin-Datei ergänzt",
-      "fileOnPhone": "Aus einer Datei auf diesem Telefon importiert",
-      "phone": "Auf diesem Telefon aufgezeichnet",
-      "healthConnect": "Aus Health Connect",
-      "healthConnectWriter": "Aus Health Connect, geschrieben von {{app}}",
-      "appleHealth": "Aus Apple Health",
-      "partFrom": "{{part}} von {{source}}.",
-      "part": {
-        "track": "Karte",
-        "series": "Diagramme",
-        "laps": "Runden",
-        "figures": "Belastung",
-        "zones": "Zonen",
-        "strength": "Sätze",
-        "body": "Name und Notizen"
+    "places": {
+      "title": "Wo sie liegt",
+      "thisPhone": "Dieses Handy",
+      "onThisPhone": "Auf diesem Handy",
+      "intervals": "intervals.icu",
+      "garmin": "Garmin",
+      "files": "Importierte Datei",
+      "healthConnect": "Health Connect",
+      "appleHealth": "Apple Health",
+      "originalKept": "Originaldatei behalten",
+      "added": "Hinzugefügt am {{day}}",
+      "recorded": "In Veloq aufgezeichnet",
+      "recordedOn": "In Veloq aufgezeichnet am {{day}}",
+      "gave": "Lieferte: {{parts}}",
+      "gaveEverything": "Lieferte alles, was hier zu sehen ist",
+      "linked_one": "{{count}} Quelle, als eine Aktivität verknüpft",
+      "linked_other": "{{count}} Quellen, als eine Aktivität verknüpft",
+      "garminUnresolved": "Garmin hat eine Übereinstimmung, die Veloq nicht klären konnte.",
+      "withheld": "Details von intervals.icu zurückgehalten.",
+      "twice": "Zweimal auf intervals.icu.",
+      "cameFromGarmin": "Kam über Garmin zu intervals.icu. Veloq hat Garmin nicht geprüft.",
+      "failedReason": "Upload fehlgeschlagen: {{reason}}",
+      "writtenBy": "Geschrieben von {{app}}",
+      "open": "Auf intervals.icu öffnen",
+      "connectGarmin": "Garmin verbinden",
+      "uploadNow": "Jetzt hochladen",
+      "retryUpload": "Upload erneut versuchen",
+      "status": {
+        "notUploaded": "Nicht hochgeladen",
+        "waiting": "Wartet auf Upload",
+        "uploading": "Wird hochgeladen",
+        "sentNotConfirmed": "Gesendet, nicht bestätigt",
+        "needsPermission": "Berechtigung nötig",
+        "uploadFailed": "Upload fehlgeschlagen",
+        "uploaded": "Hochgeladen am {{day}}",
+        "uploadedUndated": "Hochgeladen",
+        "listed": "Geprüft am {{day}}",
+        "listedUndated": "Auf intervals.icu",
+        "gone": "Nicht mehr auf intervals.icu, bemerkt am {{day}}",
+        "goneUndated": "Nicht mehr auf intervals.icu",
+        "otherAccount": "Unter einem anderen Konto",
+        "notConnected": "Nicht geprüft, nicht verbunden",
+        "notConnectedShort": "Nicht verbunden",
+        "notChecked": "Nicht geprüft",
+        "read": "Gelesen am {{day}}",
+        "readUndated": "Gelesen"
       },
-      "from": {
-        "intervals": "intervals.icu",
-        "garmin": "Garmin",
-        "files": "eine importierte Datei",
-        "phone": "diesem Handy",
-        "healthConnect": "Health Connect",
-        "appleHealth": "Apple Health"
+      "part": {
+        "body": "Name und Notizen",
+        "cadence": "Trittfrequenz",
+        "figures": "Belastung",
+        "heartrate": "Herzfrequenz",
+        "laps": "Runden",
+        "series": "Diagramme",
+        "strength": "Sätze",
+        "track": "Karte",
+        "watts": "Leistung",
+        "zones": "Zonen"
       }
     },
     "notificationClaim": {
@@ -94,7 +128,7 @@
     },
     "duration": "Dauer",
     "explanations": {
-      "conditions": "Temperatur aus Wetterdaten oder deinem Gerätesensor.",
+      "conditions": "Temperatur aus dem Wetter, das intervals.icu für die Aktivität hat, oder aus deinem Gerätesensor.",
       "energy": "Geschätzter Energieverbrauch aus Herzfrequenz, Leistung und Dauer.",
       "heartRate": "Durchschnittliche Herzfrequenz während der Aktivität.",
       "newGround": "Der Anteil der Kartenkacheln dieser Aktivität, die keine frühere Aktivität berührt hatte. Eine Kachel ist je nach Breitengrad etwa 150 bis 300 m breit; gemessen wird also die Kachelabdeckung, nicht die Strecke auf neuen Wegen.",
@@ -154,7 +188,9 @@
       "strain": "Belastung",
       "temperature": "Temperatur",
       "trimp": "TRIMP",
-      "weatherData": "Wetterdaten",
+      "weatherFromIntervals": "Wetter von intervals.icu",
+      "weatherSource": "Wetterquelle",
+      "intervalsIcu": "intervals.icu",
       "wind": "Wind",
       "windSpeed": "{{speed}} Wind",
       "fatigueThatDay": "Ermüdung an dem Tag (ATL)",
@@ -202,6 +238,7 @@
     "gainSentNoneRecordedStat": "↑ {{sent}} von intervals.icu, nichts aufgezeichnet",
     "gainSentNoneRecordedLabel": "Höhenmeter: intervals.icu hat {{sent}} gesendet. Das Gerät hat keine aufgezeichnet",
     "averagePower": "Durchschnittliche Leistung",
+    "averagePace": "Durchschnittliches Tempo",
     "averageHeartRate": "Durchschnittliche Herzfrequenz",
     "trainingLoad": "Trainingsbelastung",
     "loadStat": "{{value}} Belastung",
@@ -310,9 +347,15 @@
     "elevationOwed": "Höhendaten werden abgerufen"
   },
   "activitySummary": {
+    "detailsLost": "Die gespeicherten Details dieser Aktivität sind beschädigt und es ist keine Kopie mehr vorhanden.",
+    "detailsLostFound": "Am {{date}} festgestellt.",
     "downloading": "Diese Aktivität wird heruntergeladen…",
     "notDownloaded": "Aktivität noch nicht heruntergeladen",
     "openActivity": "Details anzeigen",
+    "removedDeletedInHealthStore": "Sie wurde im Gesundheitsspeicher gelöscht, aus dem sie stammt.",
+    "removedGoneAtIntervals": "Sie ist nicht mehr auf intervals.icu.",
+    "removedInVeloq": "Sie wurde in Veloq entfernt.",
+    "removedOn": "Am {{date}} entfernt.",
     "signIn": "Anmelden",
     "unavailable": "Diese Aktivität konnte nicht heruntergeladen werden."
   },
@@ -389,7 +432,6 @@
     "leaveDemoMessage": "Die Beispielfahrten werden geschlossen und du kehrst zur Anmeldung zurück. Nichts aus der Demo wird gespeichert.",
     "leaveDemoConfirm": "Verlassen",
     "failedToClear": "Cache konnte nicht gelöscht werden. Bitte versuche es erneut.",
-    "failedToDisconnect": "Trennung fehlgeschlagen. Bitte versuche es erneut.",
     "accountChangeTitle": "Anderes Konto erkannt",
     "demoLibraryTitle": "Deine Bibliothek liegt auf diesem Gerät",
     "unnamedLibraryMessage_one": "Auf diesem Gerät liegt eine Bibliothek mit {{count}} Aktivität, die keinem Konto zugeordnet ist. Wenn sie dir gehört, behalte sie und sie wird mit diesem Konto synchronisiert. Sonst lösche sie.",
@@ -439,7 +481,7 @@
       "thresholds": "Schwellenwerte, Trainingszonen und Profilangaben aus deinen Quellen",
       "heatmapHidden": "Aktivitäten, die in der Heatmap ausgeblendet sind",
       "savedViews": "Gespeicherte Seiten und ihre Reihenfolge",
-      "weekPlan": "Die Zeilen deines Wochenplans",
+      "weekPlan": "Der Plan, den du geschrieben hast",
       "sensors": "Gekoppelte Sensoren",
       "strengthSessions": "Krafttrainingseinheiten und gespeicherte Workouts",
       "strengthEquipment": "Krafttrainingsgeräte: Stangen, Scheiben und feste Gewichte",
@@ -511,6 +553,8 @@
     "exportOpenGuide": "So öffnest du einen Export auf einem Computer",
     "exportEncryptedAfterKey": "Ein verschlüsselter Export steht zur Verfügung, sobald der Wiederherstellungsschlüssel gespeichert ist.",
     "exportConfirm": "Exportieren",
+    "exportBusyTitle": "Export nicht gestartet",
+    "exportBusy": "Dein Export ({{form}}) läuft noch. Warte, bis er fertig ist, bevor du den anderen startest.",
     "importBackup": "Sicherung importieren",
     "legacyImportMessage": "Beim Importieren werden dein Design, deine Einheiten, deine Karteneinstellungen und die Namen deiner Abschnitte und Routen ersetzt. Die ersetzten Werte werden nicht aufbewahrt.",
     "replaceSettings": "Einstellungen ersetzen",
@@ -537,6 +581,12 @@
     "wellnessUnprotected": "Wellnesstage aus {{sources}}, die ältesten vom {{date}}, liegen nur auf diesem Telefon und sind nicht gesichert.",
     "wellnessSourceFiles": "Importierte Dateien",
     "pausedForKey": "Backups sind pausiert, bis du deinen Wiederherstellungsschlüssel speicherst",
+    "foreignRecordTitle": "Backup einer anderen Bibliothek auf diesem Telefon",
+    "foreignRecordRestore": "Wiederherstellen",
+    "foreignRecordReplace": "Ersetzen",
+    "foreignRecordReplaceTitle": "Dieses Backup ersetzen?",
+    "foreignRecordReplaceMessage": "Das nächste Backup überschreibt das Backup einer anderen Bibliothek auf diesem Telefon. Das lässt sich nicht rückgängig machen.",
+    "foreignRecordHeld": "Backups sind angehalten: Dieses Telefon enthält ein Backup einer anderen Bibliothek",
     "pausedForKeyAction": "Wiederherstellungsschlüssel speichern",
     "catchUpTitle": "Aufholen",
     "catchUpStored": "{{percent}} deiner Aktivitäten sind vollständig gespeichert",
@@ -560,10 +610,11 @@
     "statusMonthsSent": "{{done}} von {{total}} Monaten gesendet",
     "backupNow": "Jetzt sichern",
     "carrierFolderNone": "Kein Ordner gewählt",
+    "noPlaceSet": "Kein Ziel festgelegt. Wähle eines unter Ziele.",
+    "destinationsAutoOff": "Die automatische Sicherung ist aus, darum entsteht keine Kopie, bis du sie einschaltest.",
     "carrierFolderChoose": "Wählen",
     "carrierFolderChange": "Ändern",
     "carrierFolderRemove": "Entfernen",
-    "carrierFolderStop": "Stoppen",
     "carrierGoogleDriveSignIn": "Anmelden",
     "carrierGoogleDriveSignOut": "Abmelden",
     "carrierGoogleDriveSignInFailed": "Anmeldung bei Google fehlgeschlagen. Prüfe die Verbindung und versuche es erneut.",
@@ -684,6 +735,9 @@
     "namesNotRestored_other": "{{count}} Routennamen wurden nicht wiederhergestellt, weil ihre Routen mit anderen zusammengeführt wurden.",
     "historyNotRestored_one": "Der Verlauf von {{count}} Abschnitt, den es nicht mehr gibt, bleibt in der Sicherungsdatei und wurde nicht wiederhergestellt.",
     "historyNotRestored_other": "Der Verlauf von {{count}} Abschnitten, die es nicht mehr gibt, bleibt in der Sicherungsdatei und wurde nicht wiederhergestellt.",
+    "itemsNotRead_one": "{{count}} Eintrag in der Datei konnte nicht gelesen werden und wurde nicht wiederhergestellt.",
+    "itemsNotRead_other": "{{count}} Einträge in der Datei konnten nicht gelesen werden und wurden nicht wiederhergestellt.",
+    "activitiesStopped": "Namen und Einstellungen sind wiederhergestellt, aber das Speichern der Aktivitäten wurde unterbrochen. Importiere dieselbe Datei erneut, um fortzufahren.",
     "destinationUnavailable": "Der Backup-Speicherort ist nicht verfügbar.",
     "backupFailedMessage": "Backup konnte nicht abgeschlossen werden. Überprüfe das Sicherungsziel und versuche es erneut.",
     "backupFailedAuth": "Der Server hat deinen Benutzernamen oder dein Passwort abgelehnt.",
@@ -693,6 +747,8 @@
     "backupFailedServer": "Der Server hat nicht geantwortet. Veloq versucht es später erneut.",
     "backupFailedTransport": "Veloq konnte den Server nicht erreichen. Es versucht es später erneut.",
     "backupFailedFolder": "Veloq kann den Backup-Ordner nicht mehr erreichen. Wähle den Ordner erneut aus.",
+    "backupFailedFolderWrite": "Veloq konnte das Backup nicht in den Ordner schreiben. Prüfe, ob dort freier Speicher vorhanden ist. Veloq versucht es später erneut.",
+    "backupFailedKeyRead": "Veloq konnte den Wiederherstellungsschlüssel nicht lesen. Veloq versucht es beim nächsten Durchlauf erneut.",
     "backupFailedIcloud": "iCloud Drive ist für Veloq ausgeschaltet, oder dieses iPhone ist nicht bei iCloud angemeldet. Schalte es in den Einstellungen des iPhones ein.",
     "backupFailedIcloudScope": "Dieser Ordner liegt in iCloud Drive, das nur Namen, Abschnitte und Einstellungen aufnimmt. Wähle einen Ordner an anderer Stelle oder schalte Aktivitätsdaten und Wellness aus.",
     "backupFailedDevice": "Veloq konnte das Backup nicht auf diesem Telefon schreiben. Prüfe, ob freier Speicher vorhanden ist, und sichere dann erneut.",
@@ -829,7 +885,10 @@
     "packHeldLetGoMessage_one": "{{count}} Aktivität wird nicht wiederhergestellt. Die nächste Sicherung ersetzt die Kopie, die sie enthält, und sie lässt sich nicht zurückholen.",
     "packHeldLetGoMessage_other": "{{count}} Aktivitäten werden nicht wiederhergestellt. Die nächste Sicherung ersetzt die Kopie, die sie enthält, und sie lassen sich nicht zurückholen.",
     "recoveryKeyNewUnlisted": "Dieses Telefon hat einen neuen Wiederherstellungsschlüssel, der noch nicht gesichert ist, weil keine Datei ein Ziel nennt, das sie als neueste Sicherung ausweist. Sichere ihn auf dem Sicherungsbildschirm.",
-    "retiredGetBackFailed": "Der alte Schlüssel lässt sich auf diesem Telefon nicht öffnen, oder {{destination}} hat nicht geantwortet. Versuche es erneut, wenn es erreichbar ist."
+    "retiredGetBackFailed": "Der alte Schlüssel lässt sich auf diesem Telefon nicht öffnen, oder {{destination}} hat nicht geantwortet. Versuche es erneut, wenn es erreichbar ist.",
+    "sharedFilesLostTitle": "Einige Dateien nicht geteilt",
+    "sharedFilesLost_one": "{{count}} Datei konnte nicht in Veloq kopiert werden und wurde ausgelassen.",
+    "sharedFilesLost_other": "{{count}} Dateien konnten nicht in Veloq kopiert werden und wurden ausgelassen."
   },
   "backupDestinations": {
     "device": "dieses Gerät",
@@ -851,6 +910,7 @@
     "allTimeSubtitle": "Persönliche Bestleistungen aus deinem gesamten zwischengespeicherten Verlauf.",
     "powerBests": "Leistung",
     "climbingBests": "Klettern",
+    "nothingNew": "Nichts Neues in diesem Zeitraum",
     "climbingSourceExcluded_one": "{{count}} Aktivität hat keine Höhendaten.",
     "climbingSourceExcluded_other": "{{count}} Aktivitäten haben keine Höhendaten.",
     "climbingOwed": "Die Kletter-Bestwerte werden noch berechnet.",
@@ -860,7 +920,9 @@
       "mile": "Meile",
       "metres": "{{value}} m",
       "kilometres": "{{value}} km"
-    }
+    },
+    "newSince_one": "Neu seit dem letzten Besuch: {{sections}}",
+    "newSince_other": "Neu seit dem letzten Besuch: {{sections}}"
   },
   "cache": {
     "allActivitiesSynced": "Alle Aktivitäten synchronisiert",
@@ -1026,6 +1088,8 @@
     },
     "quarantine": {
       "separator": ", ",
+      "replacedTitle": "Deine Bibliothek wurde durch eine leere ersetzt",
+      "replacedBody": "Die Bibliothek, die dieses Gerät kannte, wurde nicht geöffnet. Aufzeichnungen, eigene Abschnitte und Bearbeitungen können fehlen. Ein Backup kann sie zurückbringen.",
       "warningTitle": "Ein Teil deiner Daten konnte nicht wiederhergestellt werden",
       "warningBody": "Die Bibliothek wurde neu aufgebaut und konnte {{lost}} nicht lesen. Ein Backup, das vor dem Neuaufbau erstellt wurde, kann sie zurückholen.",
       "lost": {
@@ -1698,9 +1762,11 @@
     "apiKeyPlaceholder": "API-Schlüssel hier einfügen",
     "apiKeyRequired": "API-Schlüssel erforderlich",
     "connecting": "Verbinde…",
-    "connectionFailed": "Verbindung fehlgeschlagen. Bitte überprüfe deinen API-Schlüssel und versuche es erneut.",
     "createAccount": "intervals.icu-Konto erstellen",
     "startWithoutAccount": "Ohne Konto starten",
+    "startRecord": "Auf diesem Handy aufzeichnen",
+    "recordBrings": "Zeichnet hier auf und bleibt auf diesem Handy. Kein Konto nötig.",
+    "compareKindFitness": "Fitness und Form",
     "disclaimer": "Veloq ist nicht mit intervals.icu verbunden",
     "getApiKey": "Deinen API-Schlüssel abrufen",
     "invalidApiKey": "Ungültiger API-Schlüssel. Bitte überprüfe deinen Schlüssel und versuche es erneut.",
@@ -1765,7 +1831,6 @@
     "garminOnlyConnect": "Mit Garmin-Schlüssel verbinden",
     "loginHeading": "Aktivitäten hereinholen",
     "startStore": "Mit {{store}} starten",
-    "compareBothDescription": "intervals.icu und dein Garmin-Schlüssel zusammen, sodass jedes ergänzt, was dem anderen fehlt.",
     "noAccountCaption": "Veloq hat kein eigenes Konto. Du kannst jede dieser Quellen später hinzufügen oder entfernen, und deine Bibliothek bleibt."
   },
   "mapScreen": {
@@ -1832,6 +1897,7 @@
     "closeRouteCard": "Strecke schließen",
     "closeSectionCard": "Abschnitt schließen",
     "closeSectionHistoryCard": "Abschnittsverlauf schließen",
+    "closeRouteHistoryCard": "Routenverlauf schließen",
     "closeSectionLapsCard": "Runden schließen",
     "closeCalendarCard": "Kalender schließen",
     "closeActivityCard": "Aktivität schließen",
@@ -2450,6 +2516,10 @@
     "summaryFaster_other": "{{count}} schneller",
     "summarySlower_one": "{{count}} langsamer",
     "summarySlower_other": "{{count}} langsamer",
+    "summaryChanged_one": "{{count}} geändert",
+    "summaryChanged_other": "{{count}} geändert",
+    "summaryUnchanged": "kein Abschnitt geändert",
+    "summaryChecking": "Änderungen werden geprüft",
     "scatterOffScale_one": "{{count}} außerhalb der Skala",
     "scatterOffScale_other": "{{count}} außerhalb der Skala",
     "scatterNewRecord": "Neuer Rekord, {{gain}}",
@@ -2508,6 +2578,8 @@
     "deltaTypicalSlowerThanReference": "{{from}}–{{to}}: {{time}} langsamer als deine Referenz",
     "deltaTypicalFasterThanReference": "{{from}}–{{to}}: {{time}} schneller als deine Referenz",
     "legendEarlierVersion": "Frühere Version",
+    "legendBefore": "Vorher, bis {{date}}",
+    "legendAfter": "Nachher, ab {{date}}",
     "resetReference": "Referenz zurücksetzen",
     "resetReferenceConfirm": "Zur automatischen Referenzauswahl zurückkehren? Übereinstimmungen mit deinen Aktivitäten werden neu berechnet, dabei können einige hinzukommen oder entfallen.",
     "reverse": "Umgekehrt",
@@ -2721,6 +2793,14 @@
       "healthConnect": "Von Health Connect",
       "appleHealth": "Von Apple Health",
       "wellness": "Aus deinen Wellness-Tagen"
+    },
+    "changes": {
+      "title": "Änderungen",
+      "was": "war {{value}}",
+      "empty": "Noch keine Änderungen",
+      "emptyDescription": "Eine Änderung erscheint hier, sobald eine Aktivität einen anderen Wert trägt.",
+      "incomplete": "Einige Aktivitäten sind nicht heruntergeladen, deshalb können frühere Änderungen fehlen.",
+      "loadFailed": "Die Änderungen konnten nicht gelesen werden."
     }
   },
   "settings": {
@@ -3627,6 +3707,7 @@
       "finish": "Beenden",
       "setsOfTotal": "{{done}} von {{total}} Sätzen",
       "heartRateBpm": "{{bpm}} S/min",
+      "heartRateTrace": "Puls der letzten Minuten",
       "changeWorkout": "Training wechseln",
       "discardWorkout": "Training verwerfen",
       "workoutMenu": "Trainingsmenü",
@@ -3653,6 +3734,7 @@
       "setTitle": "{{exercise}} · Satz {{n}}",
       "setRest": "Pause {{time}}",
       "setLastTime": "Letztes Mal {{value}}",
+      "setFromWatchFile": "Aus der Uhrdatei. Wiederholungen prüfen",
       "setCarriedOne": "Satz {{first}} folgt",
       "setCarriedPair": "Sätze {{first}} und {{last}} folgen",
       "setCarriedRange": "Sätze {{first}} bis {{last}} folgen",
@@ -3692,8 +3774,6 @@
       "resting": "Pause {{time}}",
       "refused": "Diese Änderung wurde abgelehnt.",
       "reviewName": "Krafttraining",
-      "saveAsWorkout": "Als Training speichern",
-      "saveAsWorkoutHint": "Behält die Übungen und Sätze dieser Einheit, um später wieder davon zu starten.",
       "moveUp": "Nach oben",
       "moveDown": "Nach unten",
       "groupWithPrevious": "Mit der Übung darüber gruppieren",
@@ -3731,7 +3811,6 @@
       "noneTickedTitle": "Noch keine Sätze erledigt",
       "noneTickedMessage": "Manuell erfassen oder das Training verwerfen.",
       "logManually": "Manuell erfassen",
-      "forgottenTitle": "Training mit Stand {{time}} beenden?",
       "import": "Importieren",
       "confirmSet": "Bestätigen",
       "confirmSetCountdown": "Bestätigen ({{seconds}})",
@@ -3799,8 +3878,6 @@
     "editsParked": "intervals.icu hat die Änderung abgelehnt: {{reason}}",
     "pairExplain": "Diese werden zu einer Aktivität. Deine Sätze von diesem Handy bleiben erhalten, zusammen mit der Aufzeichnung von {{source}}. Du kannst die Paarung später lösen.",
     "pairConfirm": "Koppeln",
-    "pairedNote": "Auf diesem Handy und von {{source}} aufgezeichnet. Deine Sätze stammen vom Handy. Die Herzfrequenz stammt von {{source}}.",
-    "intervalsTwice": "intervals.icu enthält dieses Training doppelt. Veloq löscht dort keine der beiden Kopien.",
     "otherSource": "eine andere Quelle",
     "cannotUnpair": "Diese Paarung kann nicht gelöst werden: Die Aufzeichnung, die dazugekommen ist, hat keine eigene Datei, die erneut gespeichert werden könnte.",
     "refusal": {
@@ -3865,7 +3942,8 @@
       "connected": "Verbunden",
       "noData": "Verbunden, keine Daten",
       "reconnecting": "Verbindung wird wiederhergestellt…",
-      "disconnected": "Nicht verbunden"
+      "disconnected": "Nicht verbunden",
+      "needsPairing": "Mit einem anderen Telefon gekoppelt. Koppele es hier erneut."
     },
     "silent": {
       "heartRate": "Verbunden, sendet keinen Puls. Schalte die Pulsübertragung am Gerät ein.",
@@ -3924,6 +4002,10 @@
     "headline_shorter_start": "Am Anfang kürzer, {{from}} → {{to}}",
     "headline_shorter_end": "Am Ende kürzer, {{from}} → {{to}}",
     "headline_shorter_both": "An beiden Enden kürzer, {{from}} → {{to}}",
+    "headline_side": "Um {{distance}} seitlich verschoben",
+    "passesNewLine_one": "{{count}} deiner {{of}} Aktivitäten folgt jetzt dieser Linie.",
+    "passesNewLine_other": "{{count}} deiner {{of}} Aktivitäten folgen jetzt dieser Linie.",
+    "beforeAndAfter": "Vorher und nachher",
     "reason_usage_change_start": "Der Anfang beginnt jetzt dort, wo die meisten deiner Aktivitäten ({{activities}} von {{of}}) umkehren oder eine Schleife fahren.",
     "reason_usage_change_end": "Das Ende liegt jetzt dort, wo die meisten deiner Aktivitäten ({{activities}} von {{of}}) umkehren oder eine Schleife fahren.",
     "reason_usage_change_both": "Beide Enden liegen jetzt dort, wo die meisten deiner Aktivitäten ({{activities}} von {{of}}) umkehren oder eine Schleife fahren.",
@@ -4004,6 +4086,7 @@
     "kind_reference_anchored_in_place": "Mit der Aktivität verknüpft, von der die Linie stammt",
     "kind_name_released": "Sein Name ging auf einen anderen Abschnitt über",
     "kind_name_taken": "Hat einen Namen von einem anderen Abschnitt übernommen",
+    "kind_sport_changed": "Sportart von {{from}} zu {{to}} gewechselt",
     "kind_trimmed": "Du hast ihn zugeschnitten",
     "kind_expanded": "Über einen Bereich einer Aktivität neu gezeichnet",
     "kind_bounds_reset": "Ursprüngliche Ausdehnung wiederhergestellt",
@@ -4012,11 +4095,57 @@
     "kind_accepted": "Du hast ihn übernommen",
     "kind_renamed": "Du hast ihn umbenannt",
     "kind_absorbed": "Ein anderer Abschnitt wurde hier zusammengeführt",
+    "kind_drawn": "Du hast ihn gezeichnet",
+    "kind_excluded": "Du hast eine Aktivität ausgeschlossen",
+    "kind_included": "Du hast eine Aktivität wieder eingerechnet",
+    "kind_unaccepted": "Du hast ihn wieder der Erkennung überlassen",
+    "kind_attached": "Du hast eine Aktivität zugeordnet",
+    "kind_hidden": "Du hast ihn ausgeblendet",
+    "kind_shown": "Du hast ihn wieder eingeblendet",
+    "kind_unpinned": "Du hast die Fixierung der Linie gelöst",
+    "kind_activity_removed": "Eine Aktivität wurde entfernt",
     "splitFrom": "Abgetrennt von",
     "splitInto": "Aufgeteilt in",
     "unavailable": "Abschnitt nicht verfügbar",
     "revertVersion": "Zurücksetzen Version {{version}}",
-    "retiredIntro": "Ein Update hat diese Abschnitte ersetzt. Sie bleiben erhalten und werden nicht gelöscht. Wiederherstellen bringt einen so zurück, wie er war."
+    "retiredIntro": "Ein Update hat diese Abschnitte ersetzt. Sie bleiben erhalten und werden nicht gelöscht. Wiederherstellen bringt einen so zurück, wie er war.",
+    "relation_record_gained": "Diese Aktivität hat den neuen Rekord aufgestellt.",
+    "relation_record_lost": "Diese Aktivität hielt vorher den Rekord.",
+    "relation_reference": "Die Linie wurde auf dieser Aktivität gesetzt."
+  },
+  "routeHistory": {
+    "otherRoute": "einer anderen Route",
+    "quiet_one": "{{count}} kleine Änderung",
+    "quiet_other": "{{count}} kleine Änderungen",
+    "formed_one": "Neue Route aus {{count}} Aktivität",
+    "formed_other": "Neue Route aus {{count}} Aktivitäten",
+    "joined_one": "{{count}} Aktivität hinzugekommen",
+    "joined_other": "{{count}} Aktivitäten hinzugekommen",
+    "joinedFrom_one": "{{count}} Aktivität von {{name}} hinzugekommen",
+    "joinedFrom_other": "{{count}} Aktivitäten von {{name}} hinzugekommen",
+    "left_one": "{{count}} Aktivität entfernt",
+    "left_other": "{{count}} Aktivitäten entfernt",
+    "leftTo_one": "{{count}} Aktivität zu {{name}} verschoben",
+    "leftTo_other": "{{count}} Aktivitäten zu {{name}} verschoben",
+    "absorbed": "{{name}} übernommen, {{from}} → {{to}}",
+    "merged": "Mit {{name}} zusammengeführt",
+    "split": "{{name}} abgetrennt, {{from}} → {{to}}",
+    "dissolved": "Aufgelöst",
+    "referenceMoved": "Linie stammt jetzt von {{name}}",
+    "referenceMovedUnnamed": "Linie stammt jetzt von einer anderen Aktivität",
+    "changed": "Geändert",
+    "renamed": "Du hast sie umbenannt",
+    "excluded": "Du hast eine Aktivität ausgeschlossen",
+    "included": "Du hast eine Aktivität wieder eingerechnet",
+    "referenceSet": "Du hast eine andere Referenzaktivität gewählt",
+    "referenceReset": "Referenz wieder automatisch",
+    "recordedSince": "Aufgezeichnet seit {{date}}",
+    "retired_merged": "Diese Route wurde mit einer anderen zusammengeführt",
+    "retired_dissolved": "Diese Route wurde aufgelöst",
+    "retiredInto": "{{name}} öffnen",
+    "older": "Ältere Änderungen zeigen",
+    "changesTitle": "Routenänderungen",
+    "matchPercent": "{{percent}} Übereinstimmung"
   },
   "namedCorridors": {
     "emptyHint": "Benenne einen Abschnitt auf seiner Seite um, dann bleibt der Name hier erhalten",
@@ -4049,7 +4178,10 @@
     "headerRunning_other": "{{count}} Hintergrundaufgaben laufen",
     "headerStopped_one": "{{count}} Hintergrundaufgabe vorzeitig gestoppt",
     "headerStopped_other": "{{count}} Hintergrundaufgaben vorzeitig gestoppt",
-    "headerIdle": "Alle Hintergrundaufgaben erledigt",
+    "headerIdle": "Alles ist aktuell",
+    "headerIdleWaiting_one": "Nichts läuft, {{count}} wartet",
+    "headerIdleWaiting_other": "Nichts läuft, {{count}} warten",
+    "unreadable": "Aufgaben konnten nicht gelesen werden",
     "headerOffline": "Offline",
     "headerPaused": "Synchronisierung pausiert bis {{time}}",
     "headerRefreshing": "Wird aktualisiert",
@@ -4057,19 +4189,37 @@
     "offlineDetail": "Synchronisierung und Uploads werden fortgesetzt, sobald du wieder online bist",
     "lastRunNoChange": "Keine Änderungen",
     "lastRunStopped": "Gestoppt",
-    "lastRunActivities_one": "{{count}} Aktivität",
-    "lastRunActivities_other": "{{count}} Aktivitäten",
-    "lastRunSections_one": "{{count}} Abschnitt",
-    "lastRunSections_other": "{{count}} Abschnitte",
-    "lastRunAdded_one": "{{count}} neu",
-    "lastRunAdded_other": "{{count}} neu",
-    "lastRunChanged_one": "{{count}} geändert",
-    "lastRunChanged_other": "{{count}} geändert",
-    "lastRunRetired_one": "{{count}} entfernt",
-    "lastRunRetired_other": "{{count}} entfernt",
-    "lastRunFailed_one": "{{count}} fehlgeschlagen",
-    "lastRunFailed_other": "{{count}} fehlgeschlagen",
+    "unit": {
+      "activities_one": "{{count}} Aktivität",
+      "activities_other": "{{count}} Aktivitäten",
+      "sections_one": "{{count}} Abschnitt",
+      "sections_other": "{{count}} Abschnitte",
+      "routes_one": "{{count}} Route",
+      "routes_other": "{{count}} Routen",
+      "tiles_one": "{{count}} Kachel",
+      "tiles_other": "{{count}} Kacheln",
+      "days_one": "{{count}} Tag",
+      "days_other": "{{count}} Tage",
+      "files_one": "{{count}} Datei",
+      "files_other": "{{count}} Dateien",
+      "parts_one": "{{count}} Teil",
+      "parts_other": "{{count}} Teile",
+      "recordings_one": "{{count}} Aufzeichnung",
+      "recordings_other": "{{count}} Aufzeichnungen"
+    },
+    "lastRunCompared": "verglichen mit {{amount}}",
+    "lastRunAdded": "{{amount}} neu",
+    "lastRunChanged": "{{amount}} geändert",
+    "lastRunRetired": "{{amount}} entfernt",
+    "lastRunFailed": "{{amount}} fehlgeschlagen",
     "page": {
+      "destinations": "Ziele",
+      "destinationSent": "Gesendet {{time}}",
+      "destinationOwedSince": "Ausstehend seit {{time}}",
+      "destinationOwed": "Ausstehend",
+      "destinationNone": "Noch nichts gesendet",
+      "sendAgain": "Erneut senden",
+      "backupSettings": "Backup-Einstellungen",
       "purpose": {
         "detection": "Sucht in deinen Aktivitäten nach Orten, die du immer wieder fährst oder läufst, und benennt sie als Abschnitte.",
         "elevationBackfill": "Lädt die Höhenwerte herunter, die deinen Aktivitäten fehlen, damit Anstiege und Steigungen stimmen.",
@@ -4078,8 +4228,9 @@
         "passRecount": "Zählt neu, wie oft jede deiner Aktivitäten jeden Abschnitt passiert hat, nachdem ein Update geändert hat, wie eine Passage gezählt wird.",
         "libraryCheck": "Prüft, ob die Datei mit deiner Bibliothek lesbar ist.",
         "partRepair": "Repariert Aktivitäten, die mit teilweise unlesbaren Daten gespeichert wurden.",
-        "temperatureBackfill": "Lädt die Temperaturwerte herunter, die deinen Aktivitäten fehlen.",
+        "temperatureBackfill": "Liest die Temperaturwerte aus den Dateien, die schon auf dem Telefon liegen, und ergänzt sie bei Aktivitäten, denen sie fehlen.",
         "partRederive": "Baut die gespeicherten Daten jeder Aktivität nach einem Update aus ihrer Originaldatei neu auf. Es wird keine Verbindung benötigt.",
+        "restoreFromFiles": "Speichert Aktivitäten, deren Daten fehlen, erneut aus den Originaldateien, die dein Telefon behalten hat. Es wird keine Verbindung benötigt.",
         "sync": "Holt neue und geänderte Aktivitäten von intervals.icu.",
         "originalFiles": "Lädt die Originaldateien deiner Aktivitäten von intervals.icu herunter.",
         "garminPull": "Holt Aktivitäten, die auf deinem Garmin-Gerät aufgezeichnet wurden.",
@@ -4092,9 +4243,19 @@
         "newGround": "Misst, wie viel neue Strecke jede Aktivität bringt, die deine früheren nicht abgedeckt haben.",
         "offlineMap": "Lädt die Basiskarte rund um deine Touren, damit die Karte auch ohne Verbindung funktioniert.",
         "routeGrouping": "Gruppiert deine Aktivitäten im Hintergrund erneut zu Routen, während die App weiterläuft.",
-        "gpxExport": "Schreibt die Tracks deiner Bibliothek in ein GPX-Archiv, das du behalten oder woanders ablegen kannst."
+        "gpxExport": "Schreibt die Tracks deiner Bibliothek in ein GPX-Archiv, das du behalten oder woanders ablegen kannst.",
+        "activityFigures": "Berechnet für jede Aktivität die Bestleistungen, Zonenzeiten, Kurvenwerte und die Kartenlinie aus dem, was schon auf dem Telefon liegt, für Aktivitäten, die gespeichert wurden, bevor Veloq sie behielt.",
+        "libraryCopy": "Holt den Rest deiner Bibliothek aus der Datei, die ein Neuaufbau ersetzt hat. Synchronisierung, Abschnittssuche und Downloads warten, bis er fertig ist."
       },
       "more": "Mehr",
+      "source": {
+        "intervalsIcu": "Bezieht seine Daten von intervals.icu",
+        "garmin": "Bezieht seine Daten von Garmin",
+        "mapTiles": "Bezieht seine Daten vom Kartenkachel-Server",
+        "backupPlaces": "Schickt seine Kopien an die Orte, die du für Sicherungen gewählt hast",
+        "thisDevice": "Arbeitet auf diesem Telefon. Es fragt keinen Dienst an.",
+        "weather": "Enthält das Wetter, das intervals.icu zu jeder Aktivität hält. Veloq fragt keinen Wetterdienst an und sendet dafür keine Position."
+      },
       "unknown": "Diese Aufgabe kennt diese Version der App nicht.",
       "progress": "Fortschritt",
       "inHand": "{{name}}, {{date}}",
@@ -4114,7 +4275,8 @@
       "runDuration": "Dauerte {{time}}",
       "runUnderSecond": "Unter einer Sekunde",
       "rebuildKept": "Bibliothek neu aufgebaut, alles behalten",
-      "rebuildLost": "Bibliothek neu aufgebaut, nicht lesbar: {{lost}}"
+      "rebuildLost": "Bibliothek neu aufgebaut, nicht lesbar: {{lost}}",
+      "olderRuns": "Ältere Durchläufe anzeigen"
     },
     "errors": {
       "title": "Fehler",
@@ -4128,7 +4290,10 @@
         "unreadableFile": "Die Datei konnte nicht gelesen werden",
         "storageFull": "Nicht genug Speicherplatz",
         "other": "Etwas anderes ist schiefgelaufen"
-      }
+      },
+      "importAgain": "Importiere die Datei erneut, um sie zurückzuholen.",
+      "garminRide": "Garmin-Aktivität {{id}}",
+      "garminRideNotStored": "Nie auf diesem Gerät gespeichert"
     },
     "group": {
       "syncAndDownloads": "Synchronisierung und Downloads",
@@ -4145,8 +4310,9 @@
       "passRecount": "Abschnittsdurchfahrten werden neu gezählt",
       "libraryCheck": "Bibliotheksdatei wird geprüft",
       "partRepair": "Beschädigte Aktivitäten werden repariert",
-      "temperatureBackfill": "Temperaturen werden geladen",
+      "temperatureBackfill": "Temperaturen aus gespeicherten Dateien lesen",
       "partRederive": "Gespeicherte Aktivitäten werden aktualisiert",
+      "restoreFromFiles": "Aktivitäten aus behaltenen Dateien wiederherstellen",
       "sync": "Aktivitäten werden synchronisiert",
       "originalFiles": "Originaldateien werden geladen",
       "garminPull": "Garmin-Aktivitäten",
@@ -4160,6 +4326,8 @@
       "offlineMap": "Offline-Karte wird geladen",
       "routeGrouping": "Routen werden gruppiert",
       "gpxExport": "Tracks werden exportiert",
+      "activityFigures": "Aktivitätswerte werden berechnet",
+      "libraryCopy": "Deine Bibliothek wird kopiert",
       "unknown": "Hintergrundaufgabe"
     },
     "row": {
@@ -4176,7 +4344,17 @@
       "waitUpstreamNoTime": "intervals.icu hat um eine Pause gebeten",
       "waitPoolNoTime": "Nachladen pausiert, damit die Synchronisierung aller weiterläuft",
       "waitJob": "Wartet auf {{job}}",
-      "waitAthlete": "Wartet auf dich"
+      "waitAthlete": "Wartet auf dich",
+      "waitNextLaunch": "Wartet auf den nächsten App-Start",
+      "waitNextTrigger": "Wartet auf den nächsten Sendeversuch",
+      "stoppedBy": "Von dir gestoppt, {{time}}",
+      "owedActivities_one": "{{count}} Aktivität übrig",
+      "owedActivities_other": "{{count}} Aktivitäten übrig",
+      "owedRecordings_one": "{{count}} Aufzeichnung übrig",
+      "owedRecordings_other": "{{count}} Aufzeichnungen übrig",
+      "owedCopies_one": "{{count}} Kopie noch zu senden",
+      "owedCopies_other": "{{count}} Kopien noch zu senden",
+      "failedDestinations": "Nicht gesendet an {{names}}"
     },
     "run": {
       "title": "Durchlauf",
@@ -4188,6 +4366,7 @@
       "duration": "Dauer",
       "counts": "Geleistete Arbeit",
       "handled": "Übernommen",
+      "compared": "Verglichen mit",
       "added": "Hinzugefügt",
       "changed": "Geändert",
       "retired": "Entfernt",
@@ -4205,7 +4384,28 @@
         "outOfReach": "Einige Einträge sind nicht erreichbar",
         "error": "Fehlgeschlagen: {{reason}}",
         "unknown": "Für diesen Durchlauf nicht erfasst"
-      }
+      },
+      "things": {
+        "activity": "Aktivitäten",
+        "section": "Abschnitte",
+        "route": "Routen",
+        "file": "Dateien",
+        "recording": "Aufzeichnungen",
+        "month": "Monate",
+        "import": "Importe",
+        "index": "Indizes"
+      },
+      "groups": {
+        "trigger": "Ausgelöst durch",
+        "added": "{{things}}: hinzugefügt ({{count}})",
+        "changed": "{{things}}: geändert ({{count}})",
+        "removed": "{{things}}: entfernt ({{count}})",
+        "failed": "{{things}}: fehlgeschlagen ({{count}})",
+        "skipped": "{{things}}: übersprungen ({{count}})"
+      },
+      "notListed": "Welche es waren, wurde für diesen Durchlauf nicht festgehalten",
+      "openJob": "Diesen Job öffnen",
+      "showMore": "Mehr anzeigen"
     },
     "controls": {
       "title": "Steuerung",
@@ -4229,7 +4429,8 @@
         "catchUp": "Holt nach, was aussteht, mit dem täglichen Anteil an Anfragen dieser Installation.",
         "retryFailed": "Fragt erneut nach den Aktivitäten, bei denen es aufgegeben hat.",
         "catchUpPace_one": "Wechselt auf {{count}} Anfrage pro Tag, aus dem Anfrageanteil des Tages.",
-        "catchUpPace_other": "Wechselt auf {{count}} Anfragen pro Tag, aus dem Anfrageanteil des Tages."
+        "catchUpPace_other": "Wechselt auf {{count}} Anfragen pro Tag, aus dem Anfrageanteil des Tages.",
+        "openSource": "Garmin hat den Schlüssel abgelehnt. Ersetze ihn auf der Garmin-Seite."
       },
       "reason": {
         "heldUntil": "Wartet bis {{time}}",
@@ -4244,6 +4445,7 @@
       },
       "notStoppable": {
         "passRecount": "Das endet von selbst und kann nicht mittendrin angehalten werden, weil jeder Abschnitt nach einer einzigen Regel neu gezählt wird.",
+        "libraryCopy": "Das endet von selbst und kann nicht mittendrin angehalten werden, weil Synchronisierung und Downloads darauf warten und sonst erneut laden würden, was es herüberholt.",
         "default": "Dieser Auftrag endet von selbst und kann nicht mittendrin angehalten werden."
       },
       "confirm": {
@@ -4252,8 +4454,23 @@
         "backup": "Die Datei, die gerade geschrieben wird, wird verworfen.",
         "cancelRun": "Lauf abbrechen",
         "keep": "Weiterlaufen lassen"
-      }
-    }
+      },
+      "openSource": "Garmin-Seite öffnen"
+    },
+    "allJobs": "Alle Aufgaben",
+    "headlineNothing": "Nichts braucht dich",
+    "lastRan": "Zuletzt gelaufen {{time}}",
+    "needsYou": "Braucht dich",
+    "notNeededYet": "Noch nicht nötig",
+    "recent": "Zuletzt",
+    "runningNow": "Läuft gerade",
+    "waitingBlock": "Wartet, startet von selbst",
+    "headlineNeedsYou_one": "{{count}} Aufgabe braucht dich",
+    "headlineNeedsYou_other": "{{count}} Aufgaben brauchen dich",
+    "headlineRunning_one": "{{count}} laufen",
+    "headlineRunning_other": "{{count}} laufen",
+    "headlineWaiting_one": "{{count}} warten",
+    "headlineWaiting_other": "{{count}} warten"
   },
   "summaryCardPeriod": {
     "hint": "Wechselt den Zeitraum"
@@ -4420,8 +4637,10 @@
   },
   "a11y": {
     "personalRecord": "Persönliche Bestleistung",
+    "newPersonalRecord": "Neue persönliche Bestleistung",
     "recordLap": "Rekordrunde",
     "isNew": "Neu",
+    "newRecord": "Neuer Rekord",
     "prs": "Bestzeiten: {{n}}",
     "faster": "Schneller: {{n}}",
     "slower": "Langsamer: {{n}}",
@@ -4535,6 +4754,8 @@
     "garminAllow": "Erlauben",
     "garminRefuse": "Ablehnen",
     "title": "Verknüpfte Geräte",
+    "groupWeb": "Webseite und API",
+    "groupWatches": "Uhren",
     "intro": "Ein verknüpftes Gerät kann diese Bibliothek durchsuchen. Deine Daten gehen direkt vom Telefon zu diesem Gerät. Es kann das Telefon bitten, Änderungen für einige Sekunden zu senden, auch wenn Veloq nicht geöffnet ist. Der Bildschirm bleibt an, solange die Verbindung besteht.",
     "directTitle": "Auf diesem Netzwerk direkt verbinden",
     "directDescription": "Ein verknüpftes Gerät im selben Netzwerk erreicht dieses Telefon ohne den Hilfsserver von Veloq, solange Veloq geöffnet ist.",
@@ -6161,7 +6382,8 @@
       "bodyHint": "Wähle einen Muskel auf der Figur",
       "downloadFit": "FIT herunterladen",
       "downloadJson": "JSON herunterladen",
-      "import": "Importieren"
+      "import": "Importieren",
+      "restInvalid": "Gib Sekunden oder m:ss ein, etwa 1:30."
     },
     "live": {
       "heading": "Live-Einheit",
@@ -6372,7 +6594,8 @@
       "bulkGpxCount_other": "{{count}} GPX als ZIP exportieren",
       "bulkFit": "FIT als ZIP exportieren",
       "bulkFitCount_one": "{{count}} FIT als ZIP exportieren",
-      "bulkFitCount_other": "{{count}} FIT als ZIP exportieren"
+      "bulkFitCount_other": "{{count}} FIT als ZIP exportieren",
+      "keyNotSaved": "speichere zuerst den Wiederherstellungsschlüssel auf dem Telefon."
     },
     "copy": {
       "switch": "Eine Kopie auf diesem Computer behalten",
@@ -6464,10 +6687,16 @@
         "sport": "Sportart",
         "add": "Zeile hinzufügen",
         "added": "Zeile hinzugefügt",
-        "fill": "Von letzter Woche übernehmen",
-        "fillNone": "Aus der letzten Woche gibt es nichts zu übernehmen.",
-        "fillAdd": "{{count}} Zeilen hinzufügen",
-        "filled": "Zeilen aus der letzten Woche hinzugefügt"
+        "fill": "Eine Woche übernehmen",
+        "fillNone": "Aus dieser Woche gibt es nichts zu übernehmen",
+        "fillAdd": "{{count}} Zeilen zu dieser Woche hinzufügen",
+        "filled": "Zu dieser Woche hinzugefügt",
+        "noEarlier": "Noch keine frühere Woche zum Übernehmen",
+        "weekPick": "Woche zum Übernehmen",
+        "weekOption": "{{start}} bis {{end}} · {{planned}} geplant · {{done}} erledigt",
+        "sourcePick": "Was übernommen wird",
+        "sourcePlanned": "Geplant",
+        "sourceDone": "Erledigt"
       },
       "plannedTime": "Geplante Zeit",
       "plannedDistance": "Geplante Distanz",
@@ -6777,7 +7006,9 @@
         "cutover": "Umstellung",
         "passRecount": "Durchgangszählung",
         "libraryCheck": "Bibliotheksprüfung",
-        "partRepair": "Teilreparatur"
+        "partRepair": "Teilreparatur",
+        "activityFigures": "Aktivitätswerte",
+        "libraryCopy": "Bibliothekskopie"
       },
       "outcome": {
         "complete": "Abgeschlossen",
@@ -7388,7 +7619,7 @@
     "weighted_bent_knee_reverse_hyperextension": "Reverse Hyperextension mit gebeugten Knien und Gewicht",
     "hollow_hold_and_roll": "Hollow Hold mit Rollen",
     "weighted_hollow_hold_and_roll": "Hollow Hold mit Rollen und Gewicht",
-    "kicks": "Kicks",
+    "kicks": "Tritte",
     "weighted_kicks": "Kicks mit Gewicht",
     "knee_raises": "Knieheben",
     "weighted_knee_raises": "Knieheben mit Gewicht",
@@ -8680,7 +8911,7 @@
     "hammer_slam": "Hammerschlag",
     "stair_stepper": "Stepper",
     "chest_fly": "Fliegende",
-    "dip": "Dip",
+    "dip": "Dips",
     "hip_drop": "Hip Drop",
     "knee_drive_jump": "Kniesprung",
     "knee_to_chest": "Knie zur Brust",
@@ -8693,7 +8924,7 @@
     "rollout": "Rollout",
     "single_leg_deadlift": "Einbeiniges Kreuzheben",
     "single_leg_squat": "Einbeinige Kniebeuge",
-    "split": "Split",
+    "split": "Spagat",
     "squat_jump": "Kniebeugesprung",
     "tricep_press": "Trizepsdrücken",
     "y_fly": "Y-Fly",
@@ -9060,7 +9291,7 @@
     "steps": {
       "one": "Öffne auf der Uhr die Aktivität Krafttraining und ihre Einstellungen.",
       "two": "Wähle Datenseiten und füge eine Seite hinzu.",
-      "three": "Setze ein Feld darauf auf das Veloq-Trainingsfeld.",
+      "three": "Setze ein Feld darauf auf das Veloq-Feld.",
       "four": "Starte ein Training in Veloq. Die Uhr folgt ihm."
     },
     "test": {
@@ -9084,12 +9315,11 @@
       "starting": "Verbindung wird hergestellt",
       "noWatch": "Keine Uhr in Reichweite",
       "fieldNotInstalled": "Die Krafttraining-Ansicht ist nicht auf der Uhr",
-      "fieldNotOpen": "Die Krafttraining-Ansicht ist nicht geöffnet",
-      "openNoLift": "Geöffnet, kein Training gestartet",
       "planOnItsWay": "Plan ist unterwegs",
       "planOnWatch": "Plan ist auf der Uhr",
       "watchGone": "Die Uhr ist außer Reichweite",
-      "fieldNeedsUpdate": "Der Veloq-Bildschirm muss aktualisiert werden"
+      "fieldNeedsUpdate": "Der Veloq-Bildschirm muss aktualisiert werden",
+      "connected": "Verbunden"
     },
     "action": {
       "sendPlanAgain": "Plan erneut senden",
@@ -9116,6 +9346,28 @@
         "noWatch": "keine Uhr",
         "unavailable": "nicht verfügbar"
       }
+    },
+    "notRead": "Nicht von der Uhr gelesen",
+    "syncNow": "Jetzt synchronisieren",
+    "syncNowHint": "Sendet die Abschnitte, die der Uhr fehlen, und fragt sie, was sie hält.",
+    "helpTitle": "Einrichtung und Hilfe",
+    "cannotDo": "Veloq kann den Bildschirm nicht hinzufügen und keine Aktivität starten. Das geht nur an der Uhr.",
+    "sections": {
+      "title": "Abschnitte auf der Uhr",
+      "held": "Auf der Uhr",
+      "unconfirmed": "Gesendet, nicht bestätigt",
+      "none": "Noch nichts gesendet"
     }
+  },
+  "pickDate": {
+    "day": "Tag",
+    "month": "Monat",
+    "year": "Jahr",
+    "earlier": "{{part}} zurück",
+    "later": "{{part}} vor",
+    "previousMonth": "Vorheriger Monat",
+    "nextMonth": "Nächster Monat",
+    "selected": "ausgewählt",
+    "unavailable": "nicht verfügbar"
   }
 }

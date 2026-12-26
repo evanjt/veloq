@@ -3,12 +3,12 @@ title: Fitness in vijf minuten
 description: De tab Fitness, zijn vier pagina's en het ene idee dat uitlegt van wie het cijfer is waar je naar kijkt.
 sidebar:
   order: 2
-translatedFrom: c501eb3cebf1560863eca219bdef6e7029001f58
+translatedFrom: 3c57dc3e4abf3463f82c616ca3eff6ca147ce3ed
 claims:
   - says: The Fitness tab has four pages, Fitness, Calendar, Performance and Trends.
     proof: src/features/fitness/screens/FitnessScreen.tsx
   - says: One range picker serves the Fitness, Performance and Trends pages, and the sport chips sit on Performance and Trends.
-    proof: src/features/fitness/components/SportToggleSelector.tsx
+    proof: src/features/fitness/components/FitnessSportRow.tsx
   - says: On the Fitness page the range picker sits over a strip of the year's days, and pressing or dragging on it selects a day that the fitness and wellness charts read until it is cleared.
     proof: src/features/stats/components/PeriodDayBar.tsx
   - says: The cards on a page can be hidden or reordered from the screen's edit sheet.
@@ -39,7 +39,7 @@ Trek omlaag om een synchronisatie te vragen.
 Belasting, fitness, vermoeidheid en vorm zijn van intervals.icu. Veloq toont ze zoals intervals.icu ze levert en rekent er zelf geen uit:
 
 - **Alleen intervals.icu.** Elk cijfer is van intervals.icu.
-- **Intervals.icu plus andere bronnen** (bestanden, Garmin, de eigen opnames van de telefoon). Fitness, vermoeidheid en vorm zijn de dagen van intervals.icu. Een activiteit die intervals.icu niet heeft, heeft geen belasting en voegt er niets aan toe.
+- **intervals.icu plus andere bronnen** (bestanden, Garmin, de eigen opnames van de telefoon). Fitness, vermoeidheid en vorm zijn de dagen van intervals.icu. Een activiteit die intervals.icu niet heeft, heeft geen belasting en voegt er niets aan toe.
 - **Geen intervals.icu.** Er is geen belasting, fitness, vermoeidheid of vorm. Totalen, de kalender, curves, beste inspanningen en welzijn zijn er nog wel.
 
 [Van wie het cijfer is](../whose-number-it-is/) geeft het detail, en de korte lijst van wat je zonder intervals.icu niet krijgt.

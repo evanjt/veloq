@@ -13,8 +13,10 @@
 import React from 'react';
 import { StyleSheet, View, type StyleProp, type ViewStyle } from 'react-native';
 import { Text } from 'react-native-paper';
+import { useTranslation } from 'react-i18next';
 import { SlotIcon, type SlotGlyph } from '@/shared/activity/SportIcon';
 import { DENSE_TEXT_SCALE } from './DenseText';
+import { GoldShine } from './GoldShine';
 import {
   colors,
   darkColors,
@@ -72,26 +74,39 @@ interface BadgeProps {
   size?: BadgeSize;
   /** A leading glyph, drawn at the extra-small icon size in the ink. */
   icon?: SlotGlyph | undefined;
+  /**
+   * Draws the pill in the trophy's shining gold, for a recent record. Honoured on the `record`
+   * tone only. Mounting it fresh replays the sweep, so a recycled cell keys the badge on what it
+   * shows.
+   */
+  shine?: boolean | undefined;
   isDark: boolean;
   style?: StyleProp<ViewStyle>;
   testID?: string;
 }
 
-export function Badge({ tone, text, label, size = 'md', icon, isDark, style, testID }: BadgeProps) {
+export function Badge({
+  tone,
+  text,
+  label,
+  size = 'md',
+  icon,
+  shine = false,
+  isDark,
+  style,
+  testID,
+}: BadgeProps) {
+  const { t } = useTranslation();
   const { fill, ink } = badgePaint(tone, isDark);
   const height = BADGE_HEIGHT[size];
-  return (
-    <View
-      accessible
-      accessibilityLabel={label ?? String(text)}
-      style={[
-        styles.badge,
-        size === 'sm' ? styles.sm : styles.md,
-        { minHeight: height, minWidth: height, backgroundColor: fill },
-        style,
-      ]}
-      testID={testID}
-    >
+  const shines = shine && tone === 'record';
+  const pill = [
+    styles.badge,
+    size === 'sm' ? styles.sm : styles.md,
+    { minHeight: height, minWidth: height },
+  ];
+  const content = (
+    <>
       {icon ? (
         <SlotIcon
           glyph={icon}
@@ -104,6 +119,26 @@ export function Badge({ tone, text, label, size = 'md', icon, isDark, style, tes
       <Text maxFontSizeMultiplier={DENSE_TEXT_SCALE} style={[styles.text, { color: ink }]}>
         {text}
       </Text>
+    </>
+  );
+  const spoken = shines ? t('a11y.newRecord') : (label ?? String(text));
+  if (shines) {
+    return (
+      <View accessible accessibilityLabel={spoken} style={style} testID={testID}>
+        <GoldShine style={pill} {...(testID ? { testID: `${testID}-shine` } : {})}>
+          {content}
+        </GoldShine>
+      </View>
+    );
+  }
+  return (
+    <View
+      accessible
+      accessibilityLabel={spoken}
+      style={[pill, { backgroundColor: fill }, style]}
+      testID={testID}
+    >
+      {content}
     </View>
   );
 }

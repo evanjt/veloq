@@ -60,6 +60,7 @@ const stored = { id: 'ride-7', name: 'Harbour loop', isDetail: true };
 
 const engineActivityRecordReadFailure = {
   getActivityRecord: jest.fn(),
+  getActivityAbsence: jest.fn(),
   syncActivityDetail: jest.fn(),
   subscribe: jest.fn(() => () => {}),
 };
@@ -182,6 +183,26 @@ describe('activityRecordReadFailure', () => {
       expect(view.result.current.error).toBeNull();
       expect(engineActivityRecordReadFailure.syncActivityDetail).not.toHaveBeenCalled();
     });
+
+    it.each(['removed', 'detailsLost'])(
+      'tells an activity that is %s and asks for no download',
+      async (kind) => {
+        const absence = { kind, gone: { name: 'Hill loop', at: 1_777_800_000 } };
+        engineActivityRecordReadFailure.getActivityRecord.mockReturnValue(null);
+        engineActivityRecordReadFailure.getActivityAbsence.mockReturnValue(absence);
+
+        const view = await renderHook(() => useActivity('ride-7'), {
+          wrapper: wrapperActivityRecordReadFailure,
+        });
+        await act(async () => {
+          await jest.runAllTimersAsync();
+        });
+
+        expect(view.result.current.absence).toEqual(absence);
+        expect(view.result.current.bodyStatus).toBe('idle');
+        expect(engineActivityRecordReadFailure.syncActivityDetail).not.toHaveBeenCalled();
+      }
+    );
 
     it('comes back when a re-read of an open activity fails once', async () => {
       engineActivityRecordReadFailure.getActivityRecord.mockReturnValue(stored);

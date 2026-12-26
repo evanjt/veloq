@@ -13,7 +13,11 @@
  * tap prop and takes the default action as an `activate` entry.
  */
 
-import { Platform, type AccessibilityActionEvent, type AccessibilityActionInfo } from 'react-native';
+import {
+  Platform,
+  type AccessibilityActionEvent,
+  type AccessibilityActionInfo,
+} from 'react-native';
 
 export interface AccessibleAction {
   /** The name the platform dispatches by. `longpress` is the platform's own hold. */
@@ -23,7 +27,7 @@ export interface AccessibleAction {
   run: () => void;
 }
 
-export interface AccessibleActionProps {
+interface AccessibleActionProps {
   accessibilityActions: AccessibilityActionInfo[] | undefined;
   onAccessibilityAction: ((event: AccessibilityActionEvent) => void) | undefined;
   /** iOS only: the double tap that runs the default action. */

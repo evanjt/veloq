@@ -43,7 +43,7 @@ export const RecentEffortsList = React.memo(function RecentEffortsList({
       <Text style={[styles.heading, isDark && styles.headingDark]}>
         {t('insights.data.recentEfforts')}
       </Text>
-      {recentEfforts.map(({ record, direction, time, isPr: isPR, delta }, index) => (
+      {recentEfforts.map(({ record, direction, time, isPr: isPR, isRecent, delta }, index) => (
         <ValueRow
           key={`${record.activityId}-${direction}`}
           label={formatShortDate(record.activityDate)}
@@ -52,7 +52,13 @@ export const RecentEffortsList = React.memo(function RecentEffortsList({
           secondary={!isPR && delta != null ? `+${formatDuration(delta)}` : null}
           accessory={
             isPR ? (
-              <Badge tone="record" icon="trophy" text={t('sections.legendPr')} isDark={isDark} />
+              <Badge
+                tone="record"
+                icon="trophy"
+                text={t('sections.legendPr')}
+                shine={isRecent}
+                isDark={isDark}
+              />
             ) : null
           }
           activity={{ id: record.activityId, name: record.activityName }}

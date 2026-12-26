@@ -40,7 +40,9 @@ import {
   listSharedFolder,
   readFromBookmarkedFolder,
   readFromSharedFolder,
+  startBackupFolder,
   stopBackupFolder,
+  isDeviceCopyStopped,
   writeToBookmarkedFolder,
   writeToSharedFolder,
 } from '@/shared/native/backupFolder';
@@ -60,7 +62,14 @@ import { debug } from '@/shared/debug/debug';
 
 const log = debug.create('FolderBackend');
 
-export { forgetBackupFolder, isBackupFolderOnPhone, isSharedBackupFolder, stopBackupFolder };
+export {
+  forgetBackupFolder,
+  isBackupFolderOnPhone,
+  isDeviceCopyStopped,
+  isSharedBackupFolder,
+  startBackupFolder,
+  stopBackupFolder,
+};
 
 function folderUnavailable(operation: string, cause: unknown): BackupTransferError {
   const detail = errorMessage(cause);
@@ -252,7 +261,8 @@ async function readSidecar(name: string): Promise<BackupEntry | null> {
   } catch {
     return null;
   } finally {
-    if (scratch) await FileSystem.deleteAsync(fileUri(scratch), { idempotent: true }).catch(() => {});
+    if (scratch)
+      await FileSystem.deleteAsync(fileUri(scratch), { idempotent: true }).catch(() => {});
   }
 }
 

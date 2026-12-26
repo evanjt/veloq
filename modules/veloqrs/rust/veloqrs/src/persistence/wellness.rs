@@ -962,8 +962,7 @@ pub(crate) mod pooled {
         // An HRV compares only with earlier days of its own method, and the
         // newest reading is shown whatever the method most days carry.
         let hrv_rows = same_hrv_method(&rows, &methods, hrv_day);
-        let rhr_day =
-            served_day(&rows, |r| r.resting_hr).filter(|d| fresh(&latest.date, &d.date));
+        let rhr_day = served_day(&rows, |r| r.resting_hr).filter(|d| fresh(&latest.date, &d.date));
         let weight_day = served_day(&rows, |r| r.weight).filter(|d| fresh(&latest.date, &d.date));
 
         // One row answers for both loads: the newest day holding both, the

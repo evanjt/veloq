@@ -164,6 +164,7 @@ impl Drop for SerialGuard {
     fn drop(&mut self) {
         reset_process_words_and_flags();
         PAUSES_RECORDED.store(false, Ordering::SeqCst);
+        crate::net::owed_work::reset_for_test();
         wait_for_detection_workers();
         wait_for_regroup_workers();
         crate::persistence::tiles::finish_test_tile_pass();
@@ -189,6 +190,7 @@ pub(crate) fn serial_global_state() -> SerialGuard {
     reset_process_words_and_flags();
     PAUSED_NANOS.store(0, Ordering::SeqCst);
     PAUSES_RECORDED.store(true, Ordering::SeqCst);
+    crate::net::owed_work::reset_for_test();
     drain_backfill();
     wait_for_detection_workers();
     wait_for_regroup_workers();

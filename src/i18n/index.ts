@@ -1,6 +1,6 @@
 import i18n from 'i18next';
 import { initReactI18next } from 'react-i18next';
-import { getLocales } from 'expo-localization';
+import { platformLocales } from './platformLocales';
 import 'intl-pluralrules';
 
 import { LOCALE_FALLBACKS, type SupportedLocale } from './types';
@@ -9,7 +9,7 @@ import { resolveLocaleChain } from './resolveLocale';
 import { localesToLoad, loadLocale, ROOT_LOCALE } from './localeBundles';
 import { PSEUDO_LOCALE, pseudoResource, registeredLocales } from './pseudoLocale';
 
-/** A language the platform reports, as `getLocales` gives it. */
+/** A language the platform reports, as `platformLocales` gives it. */
 export type PlatformLocale = { languageTag: string; languageCode?: string | null };
 
 /**
@@ -25,7 +25,7 @@ export function matchLocale(locales: readonly PlatformLocale[]): SupportedLocale
  * Get the best matching locale from device settings
  */
 export function getDeviceLocale(): SupportedLocale {
-  return matchLocale(getLocales());
+  return matchLocale(platformLocales());
 }
 
 /**

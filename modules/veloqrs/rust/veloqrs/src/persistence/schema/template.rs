@@ -20,6 +20,8 @@ thread_local! {
     /// migrations to apply. Kept per thread, so a pass another test runs on its
     /// own thread does not move the count this thread reads.
     pub(in crate::persistence) static MIGRATION_PASSES: Cell<usize> = const { Cell::new(0) };
+    /// The times this thread read the migration scripts for their tables.
+    pub(in crate::persistence) static SCRIPT_PARSES: Cell<usize> = const { Cell::new(0) };
 }
 
 /// The key of a template: the identity of the test binary and the migration scripts.

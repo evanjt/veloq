@@ -219,9 +219,7 @@ const ACTIVITY_MIME_TYPES = [
 const OWN_EXTENSIONS = ['veloq', 'veloqdb', 'sealed'];
 const ACTIVITY_EXTENSIONS = READABLE.map((row) => row.suffix.slice(1));
 
-const pathPatterns = [
-  ...[...OWN_EXTENSIONS, ...ACTIVITY_EXTENSIONS].flatMap(endingInAnyDepth),
-];
+const pathPatterns = [...[...OWN_EXTENSIONS, ...ACTIVITY_EXTENSIONS].flatMap(endingInAnyDepth)];
 
 const VIEW_FILTERS = [
   {

@@ -36,7 +36,6 @@ export function DestinationActionsControl({
   const labels: Record<DestinationAction, { label: string; testID: string }> = {
     folderChoose: { label: t('backup.carrierFolderChoose'), testID: 'backup-folder-choose' },
     folderChange: { label: t('backup.carrierFolderChange'), testID: 'backup-folder-choose' },
-    folderStop: { label: t('backup.carrierFolderStop'), testID: 'backup-folder-stop' },
     folderRemove: { label: t('backup.carrierFolderRemove'), testID: 'backup-folder-remove' },
     driveSignIn: {
       label: t('backup.carrierGoogleDriveSignIn'),

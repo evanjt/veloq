@@ -22,7 +22,10 @@ const rows = [
 describe('useSectionHistory', () => {
   it('reads the ledger from its own call, newest first, with numbers', async () => {
     const getHistory = jest.fn(() => rows);
-    (getEngine as jest.Mock).mockReturnValue({ getSectionHistory: getHistory });
+    (getEngine as jest.Mock).mockReturnValue({
+      getSectionHistory: getHistory,
+      subscribe: () => () => {},
+    });
 
     const { result } = await renderHook(() => useSectionHistory('sec1'));
 
@@ -35,7 +38,10 @@ describe('useSectionHistory', () => {
 
   it('reads again when the refresh key moves, as after a revert', async () => {
     const getHistory = jest.fn(() => rows);
-    (getEngine as jest.Mock).mockReturnValue({ getSectionHistory: getHistory });
+    (getEngine as jest.Mock).mockReturnValue({
+      getSectionHistory: getHistory,
+      subscribe: () => () => {},
+    });
 
     const { rerender } = await renderHook(
       ({ key }: { key: number }) => useSectionHistory('sec1', key),
@@ -50,7 +56,10 @@ describe('useSectionHistory', () => {
     const getHistory = jest.fn(() => {
       throw new Error('Database');
     });
-    (getEngine as jest.Mock).mockReturnValue({ getSectionHistory: getHistory });
+    (getEngine as jest.Mock).mockReturnValue({
+      getSectionHistory: getHistory,
+      subscribe: () => () => {},
+    });
 
     const none = await renderHook(() => useSectionHistory(undefined));
     expect(none.result.current).toEqual([]);

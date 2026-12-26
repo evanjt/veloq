@@ -1,11 +1,7 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { AppState, View, StyleSheet } from 'react-native';
 import { useTranslation } from 'react-i18next';
-import {
-  settings,
-  Preset,
-  type NotificationTypes,
-} from 'veloqrs';
+import { settings, Preset, type NotificationTypes } from 'veloqrs';
 import { useTheme } from '@/shared/app';
 import { useAuthStore } from '@/shared/app/AuthStore';
 import { sourceFor } from '@/shared/app/source';
@@ -271,6 +267,8 @@ export function NotificationSection() {
 
   const source = sourceFor({ authMethod, isDemoMode });
   const { canEnable, garminKeyLost, garminSupplies, timing } = useNotifyAnswer(source);
+  // Only a session that registers a token owes the notice about what the server stores.
+  const sendsToServer = useRegistersToken(source);
   const availability = notificationAvailability({
     source,
     canEnable,

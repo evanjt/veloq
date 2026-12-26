@@ -8,7 +8,6 @@ import { useTranslation } from 'react-i18next';
 
 import { crosshair, seriesRange, type ChartData } from '../chart';
 import {
-  attemptTime,
   distanceUnit,
   cadenceUnitLabel,
   distanceValue,
@@ -331,9 +330,7 @@ export function ActivityLanes(props: {
             key={shown}
             xs={shown === 'distance' ? data.distance : data.time}
             xKind={shown === 'distance' ? 'number' : 'duration'}
-            xFormat={(value) =>
-              shown === 'distance' ? distanceValue(value) : attemptTime(value)
-            }
+            xFormat={(value) => (shown === 'distance' ? distanceValue(value) : attemptTime(value))}
             xHeading={(value) =>
               shown === 'distance'
                 ? `${distanceValue(value)} ${distanceUnit()}`

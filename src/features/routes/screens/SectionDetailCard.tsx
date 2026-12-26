@@ -460,6 +460,7 @@ function SectionDetailCardContent({
                 onOpenLink: retirement.into
                   ? () => router.replace(`/section/${retirement.into}`)
                   : undefined,
+                onOpenHistory: openHistory,
               }
             : undefined
         }

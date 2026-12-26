@@ -79,6 +79,7 @@ fn lap(
         outside_distance_band: false,
         match_percentage: None,
         is_record: false,
+        is_recent_record: false,
         estimated: false,
         vam_m_per_h: None,
         vertical_w_per_kg: None,
@@ -111,16 +112,19 @@ fn record(
 }
 
 fn calendar(records: Vec<crate::SectionPerformanceRecord>) -> Option<crate::CalendarSummary> {
-    super::calendar_from(&crate::SectionPerformanceResult {
-        records,
-        best_forward_record: None,
-        best_reverse_record: None,
-        best_forward_is_pr: false,
-        best_reverse_is_pr: false,
-        forward_stats: None,
-        reverse_stats: None,
-        outing_copies: Vec::new(),
-    })
+    super::calendar_from(
+        &crate::SectionPerformanceResult {
+            records,
+            best_forward_record: None,
+            best_reverse_record: None,
+            best_forward_is_pr: false,
+            best_reverse_is_pr: false,
+            forward_stats: None,
+            reverse_stats: None,
+            outing_copies: Vec::new(),
+        },
+        crate::persistence::sections::ranking::wall_now(),
+    )
 }
 
 /// Scenario: one March ride laps a circuit section three times forward.

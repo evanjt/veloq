@@ -196,6 +196,17 @@ describe('climbingBests', () => {
       expect(screen.getAllByText('5 min').length).toBeGreaterThan(0);
       expect(screen.queryByText(/NaN/)).toBeNull();
     });
+
+    it('shines a new climbing best and leaves the others plain', async () => {
+      const bests = climbBestsOf(read, 'Running', Date.now()).map((best) => ({
+        ...best,
+        isNew: best.windowS === 15,
+      }));
+      await render(<ClimbingBestRows bests={bests} />);
+
+      expect(screen.getByTestId('season-bests-climbing-15-shine')).toBeTruthy();
+      expect(screen.queryByTestId('season-bests-climbing-600-shine')).toBeNull();
+    });
   });
 
   describe('climbStatusOf', () => {

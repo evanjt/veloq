@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React from 'react';
 import { Text } from 'react-native-paper';
 import { useTranslation } from 'react-i18next';
 import type { TFunction } from 'i18next';
@@ -9,8 +9,8 @@ import { Button, ProgressRow, textStyle } from '@/shared/ui';
 import { objectFailureId, type BackupFailure } from '@/features/settings/lib/autobackup';
 import { formatFullDate } from '@/shared/format/format';
 import { SOURCE_NAME_KEY, sourceKindOfWord } from '@/shared/format/syncErrorReason';
+import { destinationNames } from '@/features/settings/lib/backup/destinationNames';
 import { carrierName } from '@/features/settings/lib/backup/restorePoints';
-import { OWED_NOTICE_AFTER_MS } from '@/features/settings/lib/autobackup/backends/errors';
 import { settingsStyles } from './settingsStyles';
 
 /** The fields of the engine's backup screen read that the status line prints. */
@@ -30,31 +30,11 @@ type BackupStatus = Pick<
 
 type Destination = BackupStatus['destinations'][number];
 
-function destinationName(t: TFunction, id: string): string {
-  return id === 'device' ? t('backupDestinations.device') : carrierName(t, id);
-}
-
 /** The date of the newest copy across the places that hold one. */
 function newestCopy(destinations: Destination[]): number | undefined {
   return destinations.length > 0
     ? Math.max(...destinations.map((destination) => destination.lastAt))
     : undefined;
-}
-
-/**
- * The places behind the newest copy that have gone unanswered for
- * `OWED_NOTICE_AFTER_MS`, oldest first. The newest copy is the one the main line
- * dates, so a place holding it is never listed here.
- */
-function behindDestinations(destinations: Destination[], now: number): Destination[] {
-  const newest = newestCopy(destinations);
-  if (newest === undefined) return [];
-  return destinations
-    .filter(
-      (destination) =>
-        destination.lastAt < newest && now - destination.lastAt >= OWED_NOTICE_AFTER_MS
-    )
-    .sort((a, b) => a.lastAt - b.lastAt);
 }
 
 /**
@@ -72,10 +52,12 @@ function backupStatusText(t: TFunction, status: BackupStatus | undefined): strin
   }
   const newest = newestCopy(status.destinations) ?? status.lastBackupAt;
   const date = formatFullDate(new Date(newest));
-  const holders = status.destinations
-    .filter((destination) => destination.lastAt === newest)
-    .map((destination) => destinationName(t, destination.id))
-    .join(', ');
+  const holders = destinationNames(
+    t,
+    status.destinations
+      .filter((destination) => destination.lastAt === newest)
+      .map((destination) => destination.id)
+  );
   const parts = [
     holders
       ? t('backup.statusBackedUp', { date, destinations: holders })
@@ -168,11 +150,12 @@ export function BackupStatusLine({
 }: BackupStatusLineProps) {
   const { t } = useTranslation();
   const { isDark } = useTheme();
-  // Each place's age is read when the line mounts, so the line is not re-dated while it stays on screen.
-  const [mountedAt] = useState(() => Date.now());
   const text = backupStatusText(t, status);
   if (text === null) return null;
-  const behind = behindDestinations(status?.destinations ?? [], mountedAt);
+  // The engine decides which places are behind, so every surface agrees.
+  const behind = (status?.destinations ?? [])
+    .filter((destination) => destination.behind)
+    .sort((a, b) => a.lastAt - b.lastAt);
   const wellness = wellnessUnprotectedText(t, status);
   const months = monthsShown ? monthsProgress(t, status, running) : null;
   const style = [textStyle('body', 'primary', isDark), settingsStyles.actionRowFill];
@@ -190,7 +173,7 @@ export function BackupStatusLine({
           style={style}
         >
           {t('backup.statusBehind', {
-            destination: destinationName(t, destination.id),
+            destination: destinationNames(t, [destination.id]),
             date: formatFullDate(new Date(destination.lastAt)),
           })}
         </Text>
@@ -199,7 +182,7 @@ export function BackupStatusLine({
         <React.Fragment key={id}>
           <Text testID={testID ? `${testID}-full-${id}` : undefined} style={style}>
             {t('backup.statusDestinationFull', {
-              destination: destinationName(t, id),
+              destination: destinationNames(t, [id]),
               done: sent,
               total: status?.monthsTotal ?? 0,
             })}

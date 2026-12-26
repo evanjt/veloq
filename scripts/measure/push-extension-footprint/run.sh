@@ -325,7 +325,7 @@ DB="$CONTAINER/routes.db"
 # context.
 SEEDED="$WORK/library-seeded.db"
 ENGINE="$ROOT/modules/veloqrs/rust/veloqrs"
-RELEASE_KEY=$(sed -n 's/^pub const RELEASE_KEY: &str = "\(.*\)";$/\1/p' "$ENGINE/src/notifications.rs")
+RELEASE_KEY=$(sed -n 's/^pub const RELEASE_KEY: &str = "\(.*\)";$/\1/p' "$ENGINE/src/notifications/templates.rs")
 RELEASE=$(sed -n 's/^version = "\(.*\)"$/\1/p' "$ENGINE/Cargo.toml" | head -1)
 [[ -n $RELEASE_KEY && -n $RELEASE ]] || { echo "error: no release key or version in the engine" >&2; exit 1; }
 cp "$LIBRARY" "$SEEDED"

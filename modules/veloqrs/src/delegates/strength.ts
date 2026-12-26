@@ -51,6 +51,7 @@ const EMPTY_SESSION: FfiExerciseSession = {
   phoneRecorded: false,
   uploaded: false,
   replacementOwed: false,
+  watchOffers: [],
 };
 
 export function getExerciseSets(host: DelegateHost, activityId: string): FfiExerciseSession {
@@ -431,6 +432,29 @@ export function editLiveStrengthSession(
     host.engine
       .strength()
       .editLiveStrengthSession({ ...edit, kind: FfiLiveEditKind[edit.kind] }, now)
+  );
+}
+
+/**
+ * Say that the review of the lift `sessionId` is open, or with null that none is. While it is
+ * open the engine saves the lift only when the athlete does or a new lift starts.
+ */
+export function setLiftReviewOpen(host: DelegateHost, sessionId: string | null): void {
+  if (!host.ready) return;
+  host.timed('setLiftReviewOpen', () =>
+    host.engine.strength().setLiftReviewOpen(sessionId ?? undefined)
+  );
+}
+
+/**
+ * Keep the name typed in the review of the live lift `sessionId`, which the lift is saved under
+ * when a start or its own time saves it. An empty name forgets it. False when that lift is no
+ * longer the live one or the engine is closed.
+ */
+export function keepLiftDraftName(host: DelegateHost, sessionId: string, name: string): boolean {
+  if (!host.ready) return false;
+  return host.timed('keepLiftDraftName', () =>
+    host.engine.strength().keepLiftDraftName(sessionId, name)
   );
 }
 

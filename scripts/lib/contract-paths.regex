@@ -1,1 +1,1 @@
-^(modules/|web/|src/plugins/|widget/|watch/|push/|share/|oauth-proxy/src/|app\.config\.js$|app\.json$)
+^(modules/|web/|site/src/content/docs/|src/plugins/|widget/|watch/|push/|share/|oauth-proxy/src/|app\.config\.js$|app\.json$)

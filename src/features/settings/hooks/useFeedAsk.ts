@@ -56,6 +56,18 @@ export function useTourOffer(): TourOffer | null {
     : null;
 }
 
+/**
+ * Starts the whole tour from somewhere other than its feed card, or null while
+ * that card is itself in front or the tour is not for this athlete (demo).
+ */
+export function useTourOnDemand(): (() => void) | null {
+  const isDemoMode = useAuthStore((s) => s.isDemoMode);
+  const isLoaded = useWhatsNewStore((s) => s.isLoaded);
+  const startTour = useWhatsNewStore((s) => s.startTour);
+  const offered = useTourOffer() !== null;
+  return isLoaded && !isDemoMode && !offered ? () => startTour('tutorial') : null;
+}
+
 /** The sections-changed notice has a state to show and its cutover is not running or failed. */
 export function useSectionsChangedEligible(): boolean {
   const total = useArchivedRetiredCount();

@@ -46,30 +46,64 @@
       "series": "无法读取：{{names}}",
       "original": "无法读取原始文件。将此次活动导出为 FIT，即可获得由已保存数据生成的文件。"
     },
-    "provenance": {
-      "garminOnPhone": "由你的 Garmin 文件补全",
-      "fileOnPhone": "从这部手机上的文件导入",
-      "phone": "在此手机上记录",
-      "healthConnect": "来自 Health Connect",
-      "healthConnectWriter": "来自 Health Connect,由 {{app}} 写入",
-      "appleHealth": "来自 Apple Health",
-      "partFrom": "来自{{source}}的{{part}}。",
-      "part": {
-        "track": "地图",
-        "series": "图表",
-        "laps": "分段",
-        "figures": "负荷",
-        "zones": "区间",
-        "strength": "组数",
-        "body": "名称和备注"
+    "places": {
+      "title": "所在位置",
+      "thisPhone": "这部手机",
+      "onThisPhone": "在这部手机上",
+      "intervals": "intervals.icu",
+      "garmin": "Garmin",
+      "files": "导入的文件",
+      "healthConnect": "Health Connect",
+      "appleHealth": "Apple Health",
+      "originalKept": "已保留原始文件",
+      "added": "{{day}} 添加",
+      "recorded": "在 Veloq 中记录",
+      "recordedOn": "{{day}} 在 Veloq 中记录",
+      "gave": "提供了：{{parts}}",
+      "gaveEverything": "提供了此处显示的全部内容",
+      "linked_one": "{{count}} 个来源，已关联为一项活动",
+      "linked_other": "{{count}} 个来源，已关联为一项活动",
+      "garminUnresolved": "Garmin 有一个 Veloq 无法确定的匹配。",
+      "withheld": "intervals.icu 保留了详细信息。",
+      "twice": "在 intervals.icu 上有两份。",
+      "cameFromGarmin": "通过 Garmin 来到 intervals.icu。Veloq 尚未检查 Garmin。",
+      "failedReason": "上传失败：{{reason}}",
+      "writtenBy": "由 {{app}} 写入",
+      "open": "在 intervals.icu 上打开",
+      "connectGarmin": "连接 Garmin",
+      "uploadNow": "立即上传",
+      "retryUpload": "重试上传",
+      "status": {
+        "notUploaded": "未上传",
+        "waiting": "等待上传",
+        "uploading": "正在上传",
+        "sentNotConfirmed": "已发送，未确认",
+        "needsPermission": "需要权限",
+        "uploadFailed": "上传失败",
+        "uploaded": "{{day}} 上传",
+        "uploadedUndated": "已上传",
+        "listed": "{{day}} 已检查",
+        "listedUndated": "在 intervals.icu 上",
+        "gone": "已不在 intervals.icu 上，{{day}} 发现",
+        "goneUndated": "已不在 intervals.icu 上",
+        "otherAccount": "在另一个账户下",
+        "notConnected": "未检查，未连接",
+        "notConnectedShort": "未连接",
+        "notChecked": "未检查",
+        "read": "{{day}} 读取",
+        "readUndated": "已读取"
       },
-      "from": {
-        "intervals": "intervals.icu",
-        "garmin": "Garmin",
-        "files": "导入的文件",
-        "phone": "这部手机",
-        "healthConnect": "Health Connect",
-        "appleHealth": "Apple 健康"
+      "part": {
+        "body": "名称和备注",
+        "cadence": "踏频",
+        "figures": "负荷",
+        "heartrate": "心率",
+        "laps": "分段",
+        "series": "图表",
+        "strength": "组数",
+        "track": "地图",
+        "watts": "功率",
+        "zones": "区间"
       }
     },
     "notificationClaim": {
@@ -94,7 +128,7 @@
     },
     "duration": "时长",
     "explanations": {
-      "conditions": "来自天气数据或您设备传感器的温度。",
+      "conditions": "来自intervals.icu为该活动提供的天气的温度，或来自您设备传感器的温度。",
       "energy": "根据心率、功率和持续时间估算的能量消耗。",
       "heartRate": "活动期间的平均心率。",
       "newGround": "本次活动经过的地图图块中，此前任何活动都未经过的比例。图块宽度随纬度约为150至300米，因此衡量的是图块覆盖率，而不是新道路上的距离。",
@@ -154,7 +188,9 @@
       "strain": "压力",
       "temperature": "温度",
       "trimp": "训练冲量",
-      "weatherData": "天气数据",
+      "weatherFromIntervals": "天气来自intervals.icu",
+      "weatherSource": "天气来源",
+      "intervalsIcu": "intervals.icu",
       "wind": "风速",
       "windSpeed": "风速 {{speed}}",
       "fatigueThatDay": "当天疲劳 (ATL)",
@@ -202,6 +238,7 @@
     "gainSentNoneRecordedStat": "↑ intervals.icu 发送的 {{sent}}，未记录",
     "gainSentNoneRecordedLabel": "爬升：intervals.icu 发送了 {{sent}}。设备未记录",
     "averagePower": "平均功率",
+    "averagePace": "平均配速",
     "averageHeartRate": "平均心率",
     "trainingLoad": "训练负荷",
     "loadStat": "负荷 {{value}}",
@@ -310,9 +347,15 @@
     "elevationOwed": "正在获取海拔数据"
   },
   "activitySummary": {
+    "detailsLost": "此活动已保存的详情已损坏，且没有可用的副本。",
+    "detailsLostFound": "于{{date}}发现。",
     "downloading": "正在下载此活动…",
     "notDownloaded": "活动尚未下载",
     "openActivity": "查看详情",
+    "removedDeletedInHealthStore": "它已在来源的健康存储中被删除。",
+    "removedGoneAtIntervals": "它已不在intervals.icu上。",
+    "removedInVeloq": "它已在Veloq中被删除。",
+    "removedOn": "已于{{date}}删除。",
     "signIn": "登录",
     "unavailable": "无法下载此活动。"
   },
@@ -389,7 +432,6 @@
     "leaveDemoMessage": "示例活动将关闭，您将返回登录页面。演示中的内容不会保存。",
     "leaveDemoConfirm": "退出",
     "failedToClear": "清除缓存失败。请重试。",
-    "failedToDisconnect": "断开连接失败。请重试。",
     "accountChangeTitle": "检测到不同账户",
     "demoLibraryTitle": "资料库在此设备上",
     "unnamedLibraryMessage_one": "此设备上有一个未标明账户的资料库，含 {{count}} 项活动。如果是你的，保留后将以此账户同步。否则请删除。",
@@ -439,7 +481,7 @@
       "thresholds": "数据源提供的阈值、训练区间和个人资料数据",
       "heatmapHidden": "在热力图中隐藏的活动",
       "savedViews": "已保存的页面及其顺序",
-      "weekPlan": "你写下的周计划条目",
+      "weekPlan": "你写下的计划",
       "sensors": "已配对的传感器",
       "strengthSessions": "力量训练记录和已保存的训练",
       "strengthEquipment": "力量器械：杠铃杆、杠铃片和固定重量",
@@ -511,6 +553,8 @@
     "exportOpenGuide": "如何在电脑上打开导出的文件",
     "exportEncryptedAfterKey": "保存恢复密钥后，即可使用加密导出。",
     "exportConfirm": "导出",
+    "exportBusyTitle": "未开始导出",
+    "exportBusy": "{{form}}导出仍在进行中，请等它完成后再开始另一种。",
     "importBackup": "导入备份",
     "legacyImportMessage": "导入会替换你的主题、单位、地图设置，以及路段和路线的名称。被替换的值不会保留。",
     "replaceSettings": "替换设置",
@@ -537,6 +581,12 @@
     "wellnessUnprotected": "来自{{sources}}的健康数据，最早从{{date}}起，只在这部手机上，未备份。",
     "wellnessSourceFiles": "导入的文件",
     "pausedForKey": "保存恢复密钥之前，备份已暂停",
+    "foreignRecordTitle": "此手机上来自另一个资料库的备份",
+    "foreignRecordRestore": "恢复",
+    "foreignRecordReplace": "替换",
+    "foreignRecordReplaceTitle": "替换此备份？",
+    "foreignRecordReplaceMessage": "下一次备份会覆盖此手机上来自另一个资料库的备份，且无法撤销。",
+    "foreignRecordHeld": "备份已暂停：此手机保留着来自另一个资料库的备份",
     "pausedForKeyAction": "保存恢复密钥",
     "catchUpTitle": "补全中",
     "catchUpStored": "你的活动中有 {{percent}} 已完整保存",
@@ -560,10 +610,11 @@
     "statusMonthsSent": "已发送 {{done}}/{{total}} 个月",
     "backupNow": "立即备份",
     "carrierFolderNone": "未选择文件夹",
+    "noPlaceSet": "尚未设置保存位置。请在“目的地”中选择。",
+    "destinationsAutoOff": "自动备份已关闭，在重新开启前不会生成副本。",
     "carrierFolderChoose": "选择",
     "carrierFolderChange": "更改",
     "carrierFolderRemove": "移除",
-    "carrierFolderStop": "停止",
     "carrierGoogleDriveSignIn": "登录",
     "carrierGoogleDriveSignOut": "退出登录",
     "carrierGoogleDriveSignInFailed": "无法登录 Google。请检查网络连接后重试。",
@@ -684,6 +735,9 @@
     "namesNotRestored_other": "{{count}} 个路线名称未恢复，因为其路线已与其他路线合并。",
     "historyNotRestored_one": "{{count}} 个已不存在的路段的历史保留在备份文件中，未恢复。",
     "historyNotRestored_other": "{{count}} 个已不存在的路段的历史保留在备份文件中，未恢复。",
+    "itemsNotRead_one": "文件中有 {{count}} 项无法读取，未恢复。",
+    "itemsNotRead_other": "文件中有 {{count}} 项无法读取，未恢复。",
+    "activitiesStopped": "名称和设置已恢复，但活动的存储中途停止。再次导入同一文件即可继续。",
     "destinationUnavailable": "备份位置不可用。",
     "backupFailedMessage": "无法完成备份。请检查备份目标并重试。",
     "backupFailedAuth": "服务器拒绝了您的用户名或密码。",
@@ -693,6 +747,8 @@
     "backupFailedServer": "服务器没有响应，稍后会重试。",
     "backupFailedTransport": "无法连接到服务器，稍后会重试。",
     "backupFailedFolder": "Veloq 无法再访问备份文件夹。请重新选择该文件夹。",
+    "backupFailedFolderWrite": "Veloq 无法将备份写入该文件夹。请检查是否有可用空间。Veloq 稍后会重试。",
+    "backupFailedKeyRead": "Veloq 无法读取恢复密钥。Veloq 会在下次运行时重试。",
     "backupFailedIcloud": "Veloq 的 iCloud 云盘已关闭，或此 iPhone 未登录 iCloud。请在 iPhone 的设置中打开。",
     "backupFailedIcloudScope": "此文件夹位于 iCloud Drive，只能保存名称、路段和设置。请选择其他位置的文件夹，或关闭活动数据和健康数据。",
     "backupFailedDevice": "Veloq 无法在此手机上写入备份。请检查是否有可用存储空间，然后重新备份。",
@@ -829,7 +885,10 @@
     "packHeldLetGoMessage_one": "{{count}} 个活动将不会恢复。下一次备份会替换保存它们的副本,之后无法找回。",
     "packHeldLetGoMessage_other": "{{count}} 个活动将不会恢复。下一次备份会替换保存它们的副本,之后无法找回。",
     "recoveryKeyNewUnlisted": "此手机有一把尚未保存的新恢复密钥,因为没有任何文件指明可证明其为最新备份的目标位置。请在备份界面保存。",
-    "retiredGetBackFailed": "此手机无法打开旧密钥,或 {{destination}} 没有响应。请在可连接时重试。"
+    "retiredGetBackFailed": "此手机无法打开旧密钥,或 {{destination}} 没有响应。请在可连接时重试。",
+    "sharedFilesLostTitle": "部分文件未共享",
+    "sharedFilesLost_other": "{{count}} 个文件无法复制到 Veloq，已被略过。",
+    "sharedFilesLost_one": "{{count}} 个文件无法复制到 Veloq，已被略过。"
   },
   "backupDestinations": {
     "device": "此设备",
@@ -851,6 +910,7 @@
     "allTimeSubtitle": "缓存历史记录中的个人最佳成绩。",
     "powerBests": "功率",
     "climbingBests": "爬升",
+    "nothingNew": "此时间段内没有新纪录",
     "climbingSourceExcluded_one": "{{count}} 项活动没有海拔数据。",
     "climbingSourceExcluded_other": "{{count}} 项活动没有海拔数据。",
     "climbingOwed": "爬升最佳成绩仍在计算中。",
@@ -860,7 +920,9 @@
       "mile": "英里",
       "metres": "{{value}} 米",
       "kilometres": "{{value}} 公里"
-    }
+    },
+    "newSince_other": "自上次查看以来的新纪录：{{sections}}",
+    "newSince_one": "自上次查看以来的新纪录：{{sections}}"
   },
   "cache": {
     "allActivitiesSynced": "所有活动已同步",
@@ -1026,6 +1088,8 @@
     },
     "quarantine": {
       "separator": "、",
+      "replacedTitle": "你的资料库被空库替换",
+      "replacedBody": "此设备记住的资料库未能打开。录制、你自己的路段和编辑可能已丢失。备份可以将它们找回。",
       "warningTitle": "部分数据无法恢复",
       "warningBody": "资料库已重建，但无法读取：{{lost}}。重建前制作的备份可以找回这些数据。",
       "lost": {
@@ -1698,9 +1762,11 @@
     "apiKeyPlaceholder": "在此粘贴您的 API 密钥",
     "apiKeyRequired": "需要 API 密钥",
     "connecting": "连接中…",
-    "connectionFailed": "连接失败。请检查您的 API 密钥并重试。",
     "createAccount": "创建 intervals.icu 帐户",
     "startWithoutAccount": "无需账户即可开始",
+    "startRecord": "在这部手机上记录",
+    "recordBrings": "在此记录，保存在这部手机上。无需账号。",
+    "compareKindFitness": "体能与状态",
     "disclaimer": "Veloq 与 intervals.icu 无关",
     "getApiKey": "获取您的 API 密钥",
     "invalidApiKey": "无效的 API 密钥。请检查您的密钥并重试。",
@@ -1765,7 +1831,6 @@
     "garminOnlyConnect": "使用 Garmin 密钥连接",
     "loginHeading": "导入你的活动",
     "startStore": "从 {{store}} 开始",
-    "compareBothDescription": "intervals.icu 与 Garmin 密钥一起使用，各自补上对方缺少的数据。",
     "noAccountCaption": "Veloq 没有自己的账户。你可以稍后添加或移除其中任何一个来源，你的训练库会保留。"
   },
   "mapScreen": {
@@ -1832,6 +1897,7 @@
     "closeRouteCard": "关闭路线",
     "closeSectionCard": "关闭路段",
     "closeSectionHistoryCard": "关闭路段历史",
+    "closeRouteHistoryCard": "关闭路线历史",
     "closeSectionLapsCard": "关闭圈数",
     "closeCalendarCard": "关闭日历",
     "closeActivityCard": "关闭活动",
@@ -2450,6 +2516,10 @@
     "summaryFaster_other": "{{count}} 段更快",
     "summarySlower_one": "{{count}} 段更慢",
     "summarySlower_other": "{{count}} 段更慢",
+    "summaryChanged_one": "{{count}} 已更改",
+    "summaryChanged_other": "{{count}} 已更改",
+    "summaryUnchanged": "没有分区更改",
+    "summaryChecking": "正在检查更改",
     "scatterOffScale_one": "{{count}}个超出范围",
     "scatterOffScale_other": "{{count}}个超出范围",
     "scatterNewRecord": "新纪录，{{gain}}",
@@ -2508,6 +2578,8 @@
     "deltaTypicalSlowerThanReference": "{{from}}–{{to}}：比你的基准慢 {{time}}",
     "deltaTypicalFasterThanReference": "{{from}}–{{to}}：比你的基准快 {{time}}",
     "legendEarlierVersion": "较早版本",
+    "legendBefore": "之前，至{{date}}",
+    "legendAfter": "之后，自{{date}}",
     "resetReference": "重置参考",
     "resetReferenceConfirm": "返回自动选择参考路段？与您活动的匹配会重新计算，可能会增加或减少一些。",
     "reverse": "反向",
@@ -2721,6 +2793,14 @@
       "healthConnect": "来自 Health Connect",
       "appleHealth": "来自 Apple 健康",
       "wellness": "来自你的健康日"
+    },
+    "changes": {
+      "title": "变更",
+      "was": "原为 {{value}}",
+      "empty": "暂无变更",
+      "emptyDescription": "当某个活动带有不同的数值时，变更会显示在这里。",
+      "incomplete": "部分活动尚未下载，因此较早的变更可能缺失。",
+      "loadFailed": "无法读取这些变更。"
     }
   },
   "settings": {
@@ -3627,6 +3707,7 @@
       "finish": "完成",
       "setsOfTotal": "已完成 {{done}}/{{total}} 组",
       "heartRateBpm": "{{bpm}} 次/分",
+      "heartRateTrace": "最近几分钟的心率",
       "changeWorkout": "更换训练",
       "discardWorkout": "放弃训练",
       "workoutMenu": "训练菜单",
@@ -3653,6 +3734,7 @@
       "setTitle": "{{exercise}} · 第 {{n}} 组",
       "setRest": "休息 {{time}}",
       "setLastTime": "上次 {{value}}",
+      "setFromWatchFile": "来自手表文件。请核对次数",
       "setCarriedOne": "第{{first}}组随后",
       "setCarriedPair": "第{{first}}和{{last}}组随后",
       "setCarriedRange": "第{{first}}至{{last}}组随后",
@@ -3692,8 +3774,6 @@
       "resting": "休息 {{time}}",
       "refused": "该更改被拒绝。",
       "reviewName": "力量训练",
-      "saveAsWorkout": "保存为训练",
-      "saveAsWorkoutHint": "保存本次训练的动作和组数，方便之后再次开始。",
       "moveUp": "上移",
       "moveDown": "下移",
       "groupWithPrevious": "与上方动作组合",
@@ -3731,7 +3811,6 @@
       "noneTickedTitle": "尚未完成任何一组",
       "noneTickedMessage": "可手动记录，或放弃本次训练。",
       "logManually": "手动记录",
-      "forgottenTitle": "按 {{time}} 结束本次训练？",
       "import": "导入",
       "confirmSet": "确认",
       "confirmSetCountdown": "确认 ({{seconds}})",
@@ -3799,8 +3878,6 @@
     "editsParked": "intervals.icu 拒绝了此次更新：{{reason}}",
     "pairExplain": "它们将合并为一次活动。这部手机的组数连同来自{{source}}的记录一起保留。你之后可以取消配对。",
     "pairConfirm": "配对",
-    "pairedNote": "由这部手机和{{source}}记录。组数来自手机。心率来自{{source}}。",
-    "intervalsTwice": "intervals.icu 中有两份这次训练。Veloq 不会删除那里的任何一份。",
     "otherSource": "另一个来源",
     "cannotUnpair": "无法取消此配对：并入的记录没有可重新保存的独立文件。",
     "refusal": {
@@ -3865,7 +3942,8 @@
       "connected": "已连接",
       "noData": "已连接，无数据",
       "reconnecting": "正在重新连接…",
-      "disconnected": "未连接"
+      "disconnected": "未连接",
+      "needsPairing": "已与另一部手机配对。请在此重新配对。"
     },
     "silent": {
       "heartRate": "已连接，未发送心率。请在设备上开启心率广播。",
@@ -3924,6 +4002,10 @@
     "headline_shorter_start": "起点处变短，{{from}} → {{to}}",
     "headline_shorter_end": "终点处变短，{{from}} → {{to}}",
     "headline_shorter_both": "两端都变短，{{from}} → {{to}}",
+    "headline_side": "横向移动了{{distance}}",
+    "passesNewLine_one": "你的{{of}}次活动中有{{count}}次现在走这条线。",
+    "passesNewLine_other": "你的{{of}}次活动中有{{count}}次现在走这条线。",
+    "beforeAndAfter": "前后对比",
     "reason_usage_change_start": "起点现在位于你的大多数活动（{{of}}次中的{{activities}}次）折返或绕圈的位置。",
     "reason_usage_change_end": "终点现在位于你的大多数活动（{{of}}次中的{{activities}}次）折返或绕圈的位置。",
     "reason_usage_change_both": "两端现在都位于你的大多数活动（{{of}}次中的{{activities}}次）折返或绕圈的位置。",
@@ -4004,6 +4086,7 @@
     "kind_reference_anchored_in_place": "已关联到路线来源的活动",
     "kind_name_released": "它的名称已转移到另一个路段",
     "kind_name_taken": "从另一个路段接管了名称",
+    "kind_sport_changed": "运动类型从{{from}}变为{{to}}",
     "kind_trimmed": "你裁剪了它",
     "kind_expanded": "已按某次活动的范围重绘",
     "kind_bounds_reset": "已恢复原始范围",
@@ -4012,11 +4095,57 @@
     "kind_accepted": "你接受了它",
     "kind_renamed": "你重命名了它",
     "kind_absorbed": "另一路段已并入此路段",
+    "kind_drawn": "你绘制了它",
+    "kind_excluded": "你排除了一个活动",
+    "kind_included": "你重新计入了一个活动",
+    "kind_unaccepted": "你把它交回给自动检测",
+    "kind_attached": "你关联了一个活动",
+    "kind_hidden": "你隐藏了它",
+    "kind_shown": "你重新显示了它",
+    "kind_unpinned": "你取消了它的线路固定",
+    "kind_activity_removed": "一个活动被移除",
     "splitFrom": "拆分自",
     "splitInto": "拆分为",
     "unavailable": "路段不可用",
     "revertVersion": "恢复 版本{{version}}",
-    "retiredIntro": "更新替换了这些路段。它们被保留而非删除，“恢复”可将其还原为原样。"
+    "retiredIntro": "更新替换了这些路段。它们被保留而非删除，“恢复”可将其还原为原样。",
+    "relation_record_gained": "这次活动创下了新纪录。",
+    "relation_record_lost": "这次活动此前保持着纪录。",
+    "relation_reference": "该线路是按这次活动放置的。"
+  },
+  "routeHistory": {
+    "otherRoute": "另一条路线",
+    "quiet_one": "{{count}} 处小改动",
+    "quiet_other": "{{count}} 处小改动",
+    "formed_one": "由 {{count}} 次活动形成的新路线",
+    "formed_other": "由 {{count}} 次活动形成的新路线",
+    "joined_one": "新增 {{count}} 次活动",
+    "joined_other": "新增 {{count}} 次活动",
+    "joinedFrom_one": "从{{name}}新增 {{count}} 次活动",
+    "joinedFrom_other": "从{{name}}新增 {{count}} 次活动",
+    "left_one": "移出 {{count}} 次活动",
+    "left_other": "移出 {{count}} 次活动",
+    "leftTo_one": "{{count}} 次活动移至{{name}}",
+    "leftTo_other": "{{count}} 次活动移至{{name}}",
+    "absorbed": "并入了{{name}}，{{from}} → {{to}}",
+    "merged": "已并入{{name}}",
+    "split": "{{name}}已分出，{{from}} → {{to}}",
+    "dissolved": "已解散",
+    "referenceMoved": "路线现取自{{name}}",
+    "referenceMovedUnnamed": "路线现取自另一次活动",
+    "changed": "已更改",
+    "renamed": "你重命名了它",
+    "excluded": "你排除了一个活动",
+    "included": "你重新计入了一个活动",
+    "referenceSet": "你选择了另一个参考活动",
+    "referenceReset": "参考已恢复为自动",
+    "recordedSince": "自 {{date}} 起记录",
+    "retired_merged": "此路线已并入另一条路线",
+    "retired_dissolved": "此路线已解散",
+    "retiredInto": "打开{{name}}",
+    "older": "显示更早的更改",
+    "changesTitle": "路线变更",
+    "matchPercent": "匹配度 {{percent}}"
   },
   "namedCorridors": {
     "emptyHint": "在路段页面重命名后，名称会保存在这里",
@@ -4049,7 +4178,10 @@
     "headerRunning_other": "{{count}} 个后台任务正在运行",
     "headerStopped_one": "{{count}} 个后台任务提前停止",
     "headerStopped_other": "{{count}} 个后台任务提前停止",
-    "headerIdle": "所有后台任务已完成",
+    "headerIdle": "一切都是最新的",
+    "headerIdleWaiting_one": "无任务运行，{{count}} 个等待中",
+    "headerIdleWaiting_other": "无任务运行，{{count}} 个等待中",
+    "unreadable": "无法读取任务",
     "headerOffline": "离线",
     "headerPaused": "同步已暂停至{{time}}",
     "headerRefreshing": "正在更新",
@@ -4057,19 +4189,37 @@
     "offlineDetail": "恢复联网后，同步和上传会继续",
     "lastRunNoChange": "无变化",
     "lastRunStopped": "已停止",
-    "lastRunActivities_one": "{{count}} 项活动",
-    "lastRunActivities_other": "{{count}} 项活动",
-    "lastRunSections_one": "{{count}} 个路段",
-    "lastRunSections_other": "{{count}} 个路段",
-    "lastRunAdded_one": "新增 {{count}} 项",
-    "lastRunAdded_other": "新增 {{count}} 项",
-    "lastRunChanged_one": "更改 {{count}} 项",
-    "lastRunChanged_other": "更改 {{count}} 项",
-    "lastRunRetired_one": "移除 {{count}} 项",
-    "lastRunRetired_other": "移除 {{count}} 项",
-    "lastRunFailed_one": "失败 {{count}} 项",
-    "lastRunFailed_other": "失败 {{count}} 项",
+    "unit": {
+      "activities_one": "{{count}} 项活动",
+      "activities_other": "{{count}} 项活动",
+      "sections_one": "{{count}} 个路段",
+      "sections_other": "{{count}} 个路段",
+      "routes_one": "{{count}} 条路线",
+      "routes_other": "{{count}} 条路线",
+      "tiles_one": "{{count}} 个图块",
+      "tiles_other": "{{count}} 个图块",
+      "days_one": "{{count}} 天",
+      "days_other": "{{count}} 天",
+      "files_one": "{{count}} 个文件",
+      "files_other": "{{count}} 个文件",
+      "parts_one": "{{count}} 个部分",
+      "parts_other": "{{count}} 个部分",
+      "recordings_one": "{{count}} 条录音",
+      "recordings_other": "{{count}} 条录音"
+    },
+    "lastRunCompared": "对比 {{amount}}",
+    "lastRunAdded": "新增 {{amount}} 项",
+    "lastRunChanged": "更改 {{amount}} 项",
+    "lastRunRetired": "移除 {{amount}} 项",
+    "lastRunFailed": "失败 {{amount}} 项",
     "page": {
+      "destinations": "目的地",
+      "destinationSent": "已于 {{time}} 发送",
+      "destinationOwedSince": "自 {{time}} 起待发送",
+      "destinationOwed": "待发送",
+      "destinationNone": "尚未发送任何内容",
+      "sendAgain": "重新发送",
+      "backupSettings": "备份设置",
       "purpose": {
         "detection": "在你的活动中查找反复经过的地方，并将它们命名为路段。",
         "elevationBackfill": "下载活动缺少的海拔读数，让爬升和坡度更准确。",
@@ -4078,8 +4228,9 @@
         "passRecount": "在更新改变经过次数的计算方式后，重新统计每项活动经过每个路段的次数。",
         "libraryCheck": "检查保存你资料库的文件是否可以读取。",
         "partRepair": "修复保存时部分数据无法读取的活动。",
-        "temperatureBackfill": "下载活动缺少的温度读数。",
+        "temperatureBackfill": "从手机上已有的文件中读取气温，并添加到缺少气温的活动中。",
         "partRederive": "更新后，根据原始文件重建每项活动的已存储数据。不使用网络连接。",
+        "restoreFromFiles": "当活动数据缺失时，根据手机保留的原始文件重新存储活动。不使用网络连接。",
         "sync": "从 intervals.icu 获取新增和已更改的活动。",
         "originalFiles": "从 intervals.icu 下载活动的原始文件。",
         "garminPull": "获取在你的 Garmin 设备上记录的活动。",
@@ -4092,9 +4243,19 @@
         "newGround": "测量每项活动相对于之前活动新覆盖的区域。",
         "offlineMap": "下载你活动路线周围的基础地图，让地图在没有网络时也能显示。",
         "routeGrouping": "在后台重新把你的活动分组为路线，应用其余部分照常运行。",
-        "gpxExport": "将资料库中的轨迹写入一个 GPX 存档，供你保存或转移。"
+        "gpxExport": "将资料库中的轨迹写入一个 GPX 存档，供你保存或转移。",
+        "activityFigures": "根据手机上已有的数据，为每个活动计算最佳成绩、区间时间、曲线数据和地图路线，适用于 Veloq 开始保存这些数据之前存储的活动。",
+        "libraryCopy": "从重建时被替换的文件中迁移资料库的其余部分。同步、路段识别和下载会等待它完成。"
       },
       "more": "更多",
+      "source": {
+        "intervalsIcu": "从 intervals.icu 获取数据",
+        "garmin": "从 Garmin 获取数据",
+        "mapTiles": "从地图瓦片服务器获取数据",
+        "backupPlaces": "把副本发送到你为备份选择的位置",
+        "thisDevice": "在本手机上运行，不向任何服务发出请求。",
+        "weather": "包含 intervals.icu 为每次活动保存的天气。Veloq 不请求任何天气服务，也不为此发送位置。"
+      },
       "unknown": "此版本的应用不认识这项任务。",
       "progress": "进度",
       "inHand": "{{name}}，{{date}}",
@@ -4114,7 +4275,8 @@
       "runDuration": "用时 {{time}}",
       "runUnderSecond": "不到1秒",
       "rebuildKept": "资料库已重建，全部保留",
-      "rebuildLost": "资料库已重建，无法读取：{{lost}}"
+      "rebuildLost": "资料库已重建，无法读取：{{lost}}",
+      "olderRuns": "显示更早的运行"
     },
     "errors": {
       "title": "错误",
@@ -4128,7 +4290,10 @@
         "unreadableFile": "无法读取该文件",
         "storageFull": "存储空间不足",
         "other": "出现了其他问题"
-      }
+      },
+      "importAgain": "重新导入该文件即可恢复。",
+      "garminRide": "Garmin 活动 {{id}}",
+      "garminRideNotStored": "从未保存在此设备上"
     },
     "group": {
       "syncAndDownloads": "同步和下载",
@@ -4145,8 +4310,9 @@
       "passRecount": "重新统计路段经过次数",
       "libraryCheck": "检查资料库文件",
       "partRepair": "修复受损活动",
-      "temperatureBackfill": "下载温度数据",
+      "temperatureBackfill": "正在从已保存的文件读取气温",
       "partRederive": "正在更新已存储的活动",
+      "restoreFromFiles": "正在从保留的文件恢复活动",
       "sync": "同步活动",
       "originalFiles": "下载原始文件",
       "garminPull": "Garmin 活动",
@@ -4160,6 +4326,8 @@
       "offlineMap": "下载离线地图",
       "routeGrouping": "分组路线",
       "gpxExport": "导出轨迹",
+      "activityFigures": "正在计算活动数据",
+      "libraryCopy": "正在复制你的资料库",
       "unknown": "后台任务"
     },
     "row": {
@@ -4176,7 +4344,17 @@
       "waitUpstreamNoTime": "intervals.icu 要求等待",
       "waitPoolNoTime": "补充下载已暂停，以便所有人的同步继续进行",
       "waitJob": "等待{{job}}",
-      "waitAthlete": "等待你操作"
+      "waitAthlete": "等待你操作",
+      "waitNextLaunch": "等待应用再次打开",
+      "waitNextTrigger": "等待重新发送",
+      "stoppedBy": "由你停止，{{time}}",
+      "owedActivities_one": "还剩 {{count}} 项活动",
+      "owedActivities_other": "还剩 {{count}} 项活动",
+      "owedRecordings_one": "还剩 {{count}} 条记录",
+      "owedRecordings_other": "还剩 {{count}} 条记录",
+      "owedCopies_one": "还有 {{count}} 份副本待发送",
+      "owedCopies_other": "还有 {{count}} 份副本待发送",
+      "failedDestinations": "未发送到{{names}}"
     },
     "run": {
       "title": "运行",
@@ -4188,6 +4366,7 @@
       "duration": "用时",
       "counts": "完成的工作",
       "handled": "处理",
+      "compared": "对比范围",
       "added": "新增",
       "changed": "更改",
       "retired": "移除",
@@ -4205,7 +4384,28 @@
         "outOfReach": "部分项目无法获取",
         "error": "失败：{{reason}}",
         "unknown": "此次运行未记录"
-      }
+      },
+      "things": {
+        "activity": "活动",
+        "section": "路段",
+        "route": "路线",
+        "file": "文件",
+        "recording": "记录",
+        "month": "月份",
+        "import": "导入",
+        "index": "索引"
+      },
+      "groups": {
+        "trigger": "触发来源",
+        "added": "{{things}}：新增 ({{count}})",
+        "changed": "{{things}}：更改 ({{count}})",
+        "removed": "{{things}}：移除 ({{count}})",
+        "failed": "{{things}}：失败 ({{count}})",
+        "skipped": "{{things}}：跳过 ({{count}})"
+      },
+      "notListed": "此次运行未记录具体是哪些",
+      "openJob": "打开此任务",
+      "showMore": "显示更多"
     },
     "controls": {
       "title": "控制",
@@ -4229,7 +4429,8 @@
         "catchUp": "使用此安装的每日请求份额来追上进度。",
         "retryFailed": "再次请求它放弃的活动。",
         "catchUpPace_one": "改为每天 {{count}} 次请求,从当天的请求份额中支出。",
-        "catchUpPace_other": "改为每天 {{count}} 次请求,从当天的请求份额中支出。"
+        "catchUpPace_other": "改为每天 {{count}} 次请求,从当天的请求份额中支出。",
+        "openSource": "Garmin 拒绝了该密钥。请在 Garmin 页面更换。"
       },
       "reason": {
         "heldUntil": "等待至 {{time}}",
@@ -4244,6 +4445,7 @@
       },
       "notStoppable": {
         "passRecount": "它会自行完成,无法中途停止,因为每个路段都按同一规则重新计数。",
+        "libraryCopy": "它会自行结束，无法中途停止，因为同步和下载在等待它，否则会重新获取它正在迁移的内容。",
         "default": "此任务会自行完成,无法中途停止。"
       },
       "confirm": {
@@ -4252,8 +4454,23 @@
         "backup": "正在写入的文件将被丢弃。",
         "cancelRun": "取消运行",
         "keep": "继续运行"
-      }
-    }
+      },
+      "openSource": "打开 Garmin 页面"
+    },
+    "allJobs": "所有任务",
+    "headlineNothing": "没有需要你处理的任务",
+    "lastRan": "上次运行 {{time}}",
+    "needsYou": "需要你处理",
+    "notNeededYet": "暂时不需要",
+    "recent": "最近",
+    "runningNow": "正在运行",
+    "waitingBlock": "等待中，会自动开始",
+    "headlineNeedsYou_other": "{{count}} 个任务需要你处理",
+    "headlineNeedsYou_one": "{{count}} 个任务需要你处理",
+    "headlineRunning_other": "{{count}} 个正在运行",
+    "headlineRunning_one": "{{count}} 个正在运行",
+    "headlineWaiting_other": "{{count}} 个正在等待",
+    "headlineWaiting_one": "{{count}} 个正在等待"
   },
   "summaryCardPeriod": {
     "hint": "切换时间段"
@@ -4420,8 +4637,10 @@
   },
   "a11y": {
     "personalRecord": "个人最佳",
+    "newPersonalRecord": "刷新个人最佳",
     "recordLap": "最快圈",
     "isNew": "新",
+    "newRecord": "新纪录",
     "prs": "个人最佳：{{n}}",
     "faster": "更快：{{n}}",
     "slower": "更慢：{{n}}",
@@ -4535,6 +4754,8 @@
     "garminAllow": "允许",
     "garminRefuse": "拒绝",
     "title": "已关联的设备",
+    "groupWeb": "网页和 API",
+    "groupWatches": "手表",
     "intro": "已关联的设备可以浏览此资料库。你的数据直接从手机发送到该设备。即使 Veloq 未打开，它也可以请求这部手机在几秒内发送变更。连接期间屏幕会保持常亮。",
     "directTitle": "在此网络上直接连接",
     "directDescription": "同一网络中已关联的设备可在 Veloq 打开期间，不经过 Veloq 的辅助服务器直接连接此手机。",
@@ -6161,7 +6382,8 @@
       "bodyHint": "在人体图上选择肌肉",
       "downloadFit": "下载 FIT",
       "downloadJson": "下载 JSON",
-      "import": "导入"
+      "import": "导入",
+      "restInvalid": "请输入秒数，或 m:ss 形式，例如 1:30。"
     },
     "live": {
       "heading": "实时训练",
@@ -6372,7 +6594,8 @@
       "bulkGpxCount_other": "将 {{count}} 个 GPX 导出为 ZIP",
       "bulkFit": "将 FIT 导出为 ZIP",
       "bulkFitCount_one": "将 {{count}} 个 FIT 导出为 ZIP",
-      "bulkFitCount_other": "将 {{count}} 个 FIT 导出为 ZIP"
+      "bulkFitCount_other": "将 {{count}} 个 FIT 导出为 ZIP",
+      "keyNotSaved": "请先把恢复密钥保存到手机上。"
     },
     "copy": {
       "switch": "在此电脑上保留副本",
@@ -6464,10 +6687,16 @@
         "sport": "运动",
         "add": "添加一行",
         "added": "已添加该行",
-        "fill": "从上周填充",
-        "fillNone": "上周没有可添加的内容。",
-        "fillAdd": "添加 {{count}} 行",
-        "filled": "已添加上周的行"
+        "fill": "复制一周",
+        "fillNone": "该周没有可添加的内容",
+        "fillAdd": "将 {{count}} 行添加到本周",
+        "filled": "已添加到本周",
+        "noEarlier": "还没有可复制的更早一周",
+        "weekPick": "要复制的一周",
+        "weekOption": "{{start}} 至 {{end}} · {{planned}} 项计划 · {{done}} 项完成",
+        "sourcePick": "复制什么",
+        "sourcePlanned": "计划",
+        "sourceDone": "完成"
       },
       "plannedTime": "计划时间",
       "plannedDistance": "计划距离",
@@ -6777,7 +7006,9 @@
         "cutover": "切换",
         "passRecount": "经过次数重新统计",
         "libraryCheck": "资料库检查",
-        "partRepair": "分段修复"
+        "partRepair": "分段修复",
+        "activityFigures": "活动数据",
+        "libraryCopy": "资料库复制"
       },
       "outcome": {
         "complete": "完成",
@@ -9060,7 +9291,7 @@
     "steps": {
       "one": "在手表上打开力量训练活动及其设置。",
       "two": "选择数据屏幕，然后添加一个屏幕。",
-      "three": "把其中一个字段设为 Veloq 训练字段。",
+      "three": "把其中一个字段设为 Veloq 字段。",
       "four": "在 Veloq 中开始训练，手表会跟随。"
     },
     "test": {
@@ -9084,12 +9315,11 @@
       "starting": "正在建立连接",
       "noWatch": "无手表在范围内",
       "fieldNotInstalled": "手表上没有训练页面",
-      "fieldNotOpen": "训练页面未打开",
-      "openNoLift": "已打开，尚未开始训练",
       "planOnItsWay": "计划正在发送",
       "planOnWatch": "计划已在手表上",
       "watchGone": "手表已超出范围",
-      "fieldNeedsUpdate": "Veloq 屏幕需要更新"
+      "fieldNeedsUpdate": "Veloq 屏幕需要更新",
+      "connected": "已连接"
     },
     "action": {
       "sendPlanAgain": "重新发送计划",
@@ -9116,6 +9346,28 @@
         "noWatch": "无手表",
         "unavailable": "不可用"
       }
+    },
+    "notRead": "未从手表读取",
+    "syncNow": "立即同步",
+    "syncNowHint": "发送手表缺少的路段，并询问手表已保存的内容。",
+    "helpTitle": "设置与帮助",
+    "cannotDo": "Veloq 无法添加屏幕或开始活动，只有手表可以。",
+    "sections": {
+      "title": "手表上的路段",
+      "held": "在手表上",
+      "unconfirmed": "已发送，未确认",
+      "none": "尚未发送"
     }
+  },
+  "pickDate": {
+    "day": "日",
+    "month": "月",
+    "year": "年",
+    "earlier": "上一个{{part}}",
+    "later": "下一个{{part}}",
+    "previousMonth": "上个月",
+    "nextMonth": "下个月",
+    "selected": "已选择",
+    "unavailable": "不可选"
   }
 }

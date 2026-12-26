@@ -7,23 +7,33 @@ import { selectionFrame } from '@/features/maps/lib/selectionFrame';
 import {
   chosenAttemptPoint,
   effortSelection,
-  focusedVersion,
+  focusedVersions,
+  versionPairId,
+  versionPairSelection,
   versionSelection,
 } from '@/features/routes/lib/sectionFocusSubject';
 import type { MapSelection } from '@/shared/app/mapSelection';
 
-describe('focusedVersion', () => {
+describe('focusedVersions', () => {
   it('reads the version a selection holds', () => {
-    expect(focusedVersion(versionSelection(4), undefined)).toBe(4);
+    expect(focusedVersions(versionSelection(4), undefined)).toEqual({ kind: 'one', version: 4 });
   });
 
   it('falls back to a previewed version when no version is held', () => {
-    expect(focusedVersion(null, '2')).toBe(2);
-    expect(focusedVersion({ kind: 'effort', id: 'a1' }, '2')).toBe(2);
+    expect(focusedVersions(null, '2')).toEqual({ kind: 'one', version: 2 });
+    expect(focusedVersions({ kind: 'effort', id: 'a1' }, '2')).toEqual({ kind: 'one', version: 2 });
   });
 
   it('prefers the held version over a preview', () => {
-    expect(focusedVersion(versionSelection(7), '2')).toBe(7);
+    expect(focusedVersions(versionSelection(7), '2')).toEqual({ kind: 'one', version: 7 });
+  });
+
+  it('reads a change held on the map or passed to a card as its pair', () => {
+    const pair = { kind: 'pair', before: 3, after: 5 };
+    expect(focusedVersions(versionPairSelection(3, 5), undefined)).toEqual(pair);
+    expect(focusedVersions(null, versionPairId(3, 5))).toEqual(pair);
+    expect(focusedVersions(null, '3:x')).toBeNull();
+    expect(focusedVersions(null, '3:5:7')).toBeNull();
   });
 });
 
@@ -54,7 +64,7 @@ describe('chosenAttemptPoint', () => {
     expect(chosenAttemptPoint(shown, effort('a2'), null, true)?.activityId).toBe('a2');
   });
 
-  it('over a map, takes the lap the panel selected, not the activity\'s first', () => {
+  it("over a map, takes the lap the panel selected, not the activity's first", () => {
     expect(chosenAttemptPoint(shown, effortSelection(shown[2]), 'p3', true)?.id).toBe('p3');
     expect(chosenAttemptPoint(shown, effortSelection(shown[1]), 'p2', true)?.id).toBe('p2');
   });

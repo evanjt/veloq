@@ -1372,20 +1372,20 @@ fn test_ledger_row_keeps_the_line_of_the_version_it_names() {
     let ledger = payload
         .entries
         .iter()
-        .find(|row| row.table == "section_history")
+        .find(|row| {
+            row.table == "section_history"
+                && row.values.get("kind").and_then(|kind| kind.as_str()) == Some("recut")
+        })
         .unwrap();
-    let carried: Vec<GpsPoint> = serde_json::from_str(
-        ledger
-            .ground
-            .as_ref()
-            .unwrap()
-            .polyline_json
-            .as_deref()
-            .unwrap(),
-    )
-    .unwrap();
+    use base64::Engine;
+    let ground = ledger.ground.as_ref().unwrap();
+    assert!(ground.rep_activity_id.is_none());
+    assert!(ground.polyline_json.is_none());
+    let bytes = base64::engine::general_purpose::STANDARD
+        .decode(ground.polyline_encoded.as_deref().unwrap())
+        .unwrap();
+    let carried = crate::persistence::codec::decode_polyline(&bytes).unwrap();
     assert_eq!(carried.len(), older.len());
-    assert!(ledger.ground.as_ref().unwrap().rep_activity_id.is_none());
 }
 
 /// A section re-cut so version 2 was pruned: stored versions 1 and 3, a ledger
@@ -1697,6 +1697,66 @@ fn test_a_restore_keeps_the_correction_the_library_already_holds() {
     let read = labels(&restored);
     assert_eq!(read[1], (0, Some(9), Some((23, Some(2)))));
     assert_eq!(read[2], (28, Some(3), Some((23, Some(2)))));
+}
+
+/// Scenario: a finished lift holds one press the engine applied and one it
+/// held, and a press names a lift the library no longer has. The library is
+/// backed up and restored on a fresh engine.
+///
+/// Expected behaviour: both presses of the finished lift come back with their
+/// outcomes and the press of the missing lift stays behind.
+#[test]
+fn test_the_watch_press_journal_of_a_finished_lift_survives_a_restore() {
+    let _serial = crate::test_globals::serial_global_state();
+    let dir = TempDir::new().unwrap();
+    let source =
+        PersistentEngine::new(dir.path().join("press-source.db").to_str().unwrap()).unwrap();
+    source
+        .db
+        .execute(
+            "INSERT INTO strength_sessions (id, kind, created_at) VALUES ('lift-a', 'finished', 1)",
+            [],
+        )
+        .unwrap();
+    for (session, seq, meaning, outcome) in [
+        ("lift-a", 1, "end", "applied"),
+        ("lift-a", 2, "carry", "held"),
+        ("lift-gone", 1, "end", "applied"),
+    ] {
+        source
+            .db
+            .execute(
+                "INSERT INTO strength_watch_press
+                 (session_id, src, seq, at, meaning, message, outcome, received_at)
+                 VALUES (?1, 'w1', ?2, 1800000000 + ?2, ?3, '{}', ?4, 1800000100)",
+                rusqlite::params![session, seq, meaning, outcome],
+            )
+            .unwrap();
+    }
+    let json = serde_json::to_string(
+        &crate::persistence::record_backup::collect_record_payload(&source.db).unwrap(),
+    )
+    .unwrap();
+    let mut restored =
+        PersistentEngine::new(dir.path().join("press-restored.db").to_str().unwrap()).unwrap();
+
+    restored.restore_record_json(&json).unwrap();
+
+    let rows: Vec<(String, u32, String)> = restored
+        .db
+        .prepare("SELECT session_id, seq, outcome FROM strength_watch_press ORDER BY no")
+        .unwrap()
+        .query_map([], |r| Ok((r.get(0)?, r.get(1)?, r.get(2)?)))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(
+        rows,
+        vec![
+            ("lift-a".to_string(), 1, "applied".to_string()),
+            ("lift-a".to_string(), 2, "held".to_string()),
+        ]
+    );
 }
 
 /// A library whose cutover retired `old-climb` over `ride-1`'s 10..40,
@@ -2226,6 +2286,7 @@ fn test_payload_read_from_a_zip_places_a_route_name_by_its_members() {
                 rep_reversed: false,
                 point_count: None,
                 polyline_json: None,
+                polyline_encoded: None,
                 activity_ids: Some(vec!["ride-a".to_string(), "ride-b".to_string()]),
                 milestone: None,
                 version_created_at: None,
@@ -3657,6 +3718,13 @@ fn a_pack_runs_activity_object_restores_the_library_wide_mirror_rows() {
                  VALUES ('power', 'Ride', 42, 0, '{\"watts\":[401.5]}', 1700000456.75);",
         )
         .unwrap();
+    // The library's reader fills every row it holds, as an upgrade does.
+    crate::persistence::calendar_store::refill_stale(
+        &source.db,
+        crate::persistence::calendar_store::READER_VERSION,
+        10,
+    )
+    .unwrap();
     let sealing = cheap_sealing(b"secret");
     let staging = dir.path().join("staging");
     std::fs::create_dir(&staging).unwrap();
@@ -3967,6 +4035,18 @@ fn ledger_marks(engine: &PersistentEngine) -> Vec<LedgerMarks> {
 /// and the second restore adds nothing.
 #[test]
 fn test_quiet_rows_and_athlete_edits_read_the_same_after_a_restore() {
+    quiet_rows_and_athlete_edits_read_the_same_after_a_restore("2025-01-02 00:00:00");
+}
+
+/// Scenario: as above, with the quiet re-cut written in the same second as the
+/// told one, as one detector pass writes them.
+/// Expected behaviour: the quiet row still names the told row's version.
+#[test]
+fn test_a_quiet_row_written_in_the_told_rows_second_names_it_after_a_restore() {
+    quiet_rows_and_athlete_edits_read_the_same_after_a_restore("2025-01-01 00:00:00");
+}
+
+fn quiet_rows_and_athlete_edits_read_the_same_after_a_restore(quiet_at: &str) {
     let dir = TempDir::new().unwrap();
     let mut source = PersistentEngine::new(dir.path().join("marks.db").to_str().unwrap()).unwrap();
     source
@@ -4010,7 +4090,7 @@ fn test_quiet_rows_and_athlete_edits_read_the_same_after_a_restore() {
             None,
         ),
         (
-            "2025-01-02 00:00:00",
+            quiet_at,
             "recut",
             "{\"q\":1}",
             Some(8),

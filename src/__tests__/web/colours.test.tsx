@@ -107,7 +107,7 @@ describe('connectPageSectionCompare', () => {
         expect(charts.length).toBeGreaterThan(0);
         for (const chart of charts) {
           expect(chart.props.yTitle).toBe('mph');
-          expect(chart.props.format(10)).toBe('22.4 mph');
+          expect(chart.props.format(22.4)).toBe('22.4 mph');
         }
         const first = charts[0]!.props.series[0].values as number[];
         expect(first[0]).toBeCloseTo((5 * 3600) / 1609.344, 5);

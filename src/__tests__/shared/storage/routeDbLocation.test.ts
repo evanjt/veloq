@@ -2,6 +2,7 @@ import { useEngineStatus } from '@/shared/native/engineStatus';
 import { excludeExistingFromBackup } from '@/shared/native/backupExclusion';
 import {
   openLibraryAsync,
+  deviceSecretSettled,
   ROUTE_DB_FILES,
   routeDbDirectory,
   routeDbFilePaths,
@@ -10,6 +11,12 @@ import {
 
 jest.mock('@/shared/native/backupExclusion', () => ({
   excludeExistingFromBackup: jest.fn(),
+}));
+
+const mockProvideDeviceSecret = jest.fn<Promise<boolean>, []>(async () => true);
+
+jest.mock('@/shared/native/deviceSecret', () => ({
+  provideDeviceSecret: () => mockProvideDeviceSecret(),
 }));
 
 jest.mock('expo-file-system', () => ({
@@ -144,6 +151,24 @@ describe('openLibraryAsync', () => {
 
       expect(seen).toEqual([false]);
       expect(useEngineStatus.getState().libraryOpening).toBe(false);
+    });
+  });
+
+  describe('the device secret', () => {
+    it('does not hold the open back, and is settled for the callers that need it', async () => {
+      let release: (held: boolean) => void = () => {};
+      mockProvideDeviceSecret.mockReturnValueOnce(new Promise((resolve) => (release = resolve)));
+      const engine = { openWithPath: jest.fn(async () => true) };
+
+      await expect(openLibraryAsync(engine, DB)).resolves.toBe(true);
+
+      let settled = false;
+      const waiting = deviceSecretSettled().then(() => (settled = true));
+      await Promise.resolve();
+      expect(settled).toBe(false);
+      release(true);
+      await waiting;
+      expect(settled).toBe(true);
     });
   });
 

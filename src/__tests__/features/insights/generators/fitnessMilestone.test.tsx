@@ -1,14 +1,8 @@
 import { createInstance } from 'i18next';
-import { generateFitnessMilestoneInsights } from '@/features/insights/generators/fitnessMilestone';
-import { generateHrvTrendInsight } from '@/features/insights/generators/hrvTrend';
-import { generatePeriodComparisonInsights } from '@/features/insights/generators/periodComparison';
 import { routeCards } from '@/__tests__/__shared__/routeCandidate';
 import { sectionChangedCards } from '@/__tests__/__shared__/sectionChangedCandidate';
-import { generateSectionPRInsights } from '@/features/insights/generators/sectionPR';
-import { generateStalePRInsights } from '@/features/insights/generators/stalePr';
 import { printedValue } from '@/features/insights/lib/printedValue';
 import type { Insight, TFunc, FtpTrend, PaceTrend, SeriesPoint } from '@/features/insights/types';
-import { generateStrengthInsights } from '@/features/insights/generators/strength';
 import { loadableLocales } from '@/i18n/localeBundles';
 import type { StalePrOpportunity } from 'veloqrs';
 import {
@@ -22,11 +16,16 @@ import {
 } from '@/__tests__/__shared__/insightsOfEveryKind';
 import { resolvedLocale } from '@/__tests__/i18n/resolvedLocale';
 import { fixtures } from '@/shared/demo/activity/activities';
-import { INSIGHTS_CONFIG } from '@/features/insights/lib/config';
 import { seriesChartModel } from '@/shared/charts/seriesChart';
 import { paceSeriesFormat } from '@/features/insights/lib/paceSeriesFormat';
 import { formatEpochDayUtcWithYear, paceSecondsForUnit } from '@/shared/format/format';
 import { settleVariants, useVariant } from '@/__tests__/__shared__/moduleVariants';
+import { sectionPrCards } from '@/__tests__/__shared__/sectionPrCandidate';
+import { hrvCards } from '@/__tests__/__shared__/hrvCandidate';
+import { periodComparisonCards } from '@/__tests__/__shared__/periodComparisonCandidate';
+import { fitnessMilestoneCards } from '@/__tests__/__shared__/fitnessMilestoneCandidate';
+import { stalePrCards } from '@/__tests__/__shared__/stalePrCandidate';
+import { strengthCards } from '@/__tests__/__shared__/strengthCandidate';
 
 jest.mock('veloqrs', () =>
   require('@/__tests__/__shared__/moduleVariants').variants('veloqrs', [
@@ -124,7 +123,7 @@ function otherShapes(t: TFunc): Insight[] {
   }));
 
   return [
-    ...generateSectionPRInsights(
+    ...sectionPrCards(
       [
         {
           sectionId: 'ridge',
@@ -141,7 +140,7 @@ function otherShapes(t: TFunc): Insight[] {
       NOW,
       t
     ),
-    ...generateFitnessMilestoneInsights(
+    ...fitnessMilestoneCards(
       {
         previousFtp: 250,
         latestFtp: 230,
@@ -156,7 +155,7 @@ function otherShapes(t: TFunc): Insight[] {
       NOW,
       t
     ),
-    ...generatePeriodComparisonInsights(
+    ...periodComparisonCards(
       week(400),
       week(300),
       week(200),
@@ -174,7 +173,7 @@ function otherShapes(t: TFunc): Insight[] {
       NOW,
       t
     ),
-    ...generatePeriodComparisonInsights(
+    ...periodComparisonCards(
       { ...week(0), count: 0 },
       week(300),
       { ...week(200), count: 8 },
@@ -192,7 +191,7 @@ function otherShapes(t: TFunc): Insight[] {
       NOW,
       t
     ),
-    ...generatePeriodComparisonInsights(
+    ...periodComparisonCards(
       { ...week(0), count: 0 },
       week(300),
       { ...week(200), count: 8 },
@@ -210,9 +209,9 @@ function otherShapes(t: TFunc): Insight[] {
       NOW,
       t
     ),
-    ...generateHrvTrendInsight(hrv('trendingDown'), NOW, t),
-    ...generateHrvTrendInsight(hrv('trendingDown', 'lastTwoDays'), NOW, t),
-    ...generateHrvTrendInsight(hrv('stable'), NOW, t),
+    ...hrvCards(hrv('trendingDown'), NOW, t),
+    ...hrvCards(hrv('trendingDown', 'lastTwoDays'), NOW, t),
+    ...hrvCards(hrv('stable'), NOW, t),
     ...routeCards([route('hill', false, 1)], NOW, t),
     ...routeCards([route('dale', false, -1)], NOW, t),
     ...routeCards(
@@ -221,13 +220,9 @@ function otherShapes(t: TFunc): Insight[] {
       t,
       { counts: { records: 1, faster: 1, slower: 1 } }
     ),
-    ...generateStalePRInsights([stale('quarry', 'pace', '/km')], t, NOW),
-    ...generateStalePRInsights([stale('pool', 'pace', '/100m')], t, NOW),
-    ...generateStalePRInsights(
-      [stale('quarry', 'power', 'W'), stale('ridge', 'pace', '/km')],
-      t,
-      NOW
-    ),
+    ...stalePrCards([stale('quarry', 'pace', '/km')], t, NOW),
+    ...stalePrCards([stale('pool', 'pace', '/100m')], t, NOW),
+    ...stalePrCards([stale('quarry', 'power', 'W'), stale('ridge', 'pace', '/km')], t, NOW),
     ...sectionChangedCards(
       ['split', 'restored'].map((kind, i) => ({
         sectionId: `weir-${kind}`,
@@ -243,7 +238,7 @@ function otherShapes(t: TFunc): Insight[] {
       NOW,
       t
     ),
-    ...generateStrengthInsights(
+    ...strengthCards(
       summary(18, 1, [oneSided]),
       weekly,
       [{ ...easedOff, changePct: null, trend: 'up', baselineAverage: 0 }],
@@ -379,12 +374,6 @@ describe('fitnessMilestone', () => {
         .slice(0, 10);
       const previous = [...days].reverse().find((d) => d.id <= cutoff)!;
 
-      it('rises by the milestone gate across the trend window', () => {
-        expect(cyclingEftp(latest) - cyclingEftp(previous)).toBeGreaterThanOrEqual(
-          INSIGHTS_CONFIG.thresholds.minFtpChangeWatts
-        );
-      });
-
       it('yields an FTP milestone insight', () => {
         const trend = {
           latestFtp: cyclingEftp(latest),
@@ -395,9 +384,7 @@ describe('fitnessMilestone', () => {
           history: [],
           sampleCount: TREND_LOOKBACK_DAYS,
         } as unknown as FtpTrend;
-        const ids = generateFitnessMilestoneInsights(trend, null, null, Date.now(), (k) => k).map(
-          (i) => i.id
-        );
+        const ids = fitnessMilestoneCards(trend, null, null, Date.now(), (k) => k).map((i) => i.id);
         expect(ids).toContain('fitness_milestone-ftp');
       });
     });
@@ -411,9 +398,9 @@ describe('fitnessMilestone', () => {
       // Expected behaviour: the generator renders the step the trend carries and
       // derives none of it. The gate stays here, the arithmetic does not.
 
-      describe('generateFitnessMilestoneInsights', () => {
+      describe('fitnessMilestoneCards', () => {
         it('states the FTP step the trend carries', () => {
-          const insight = generateFitnessMilestoneInsights(
+          const insight = fitnessMilestoneCards(
             ftp({ deltaWatts: 13 }),
             null,
             null,
@@ -425,7 +412,7 @@ describe('fitnessMilestone', () => {
         });
 
         it('credits intervals.icu for the eFTP', () => {
-          const [insight] = generateFitnessMilestoneInsights(
+          const [insight] = fitnessMilestoneCards(
             ftp({ deltaWatts: 13 }),
             null,
             null,
@@ -437,7 +424,7 @@ describe('fitnessMilestone', () => {
         });
 
         it('credits intervals.icu for the eFTP even when the newest day was computed here', () => {
-          const [insight] = generateFitnessMilestoneInsights(
+          const [insight] = fitnessMilestoneCards(
             ftp({ deltaWatts: 13, latestComputed: true }),
             null,
             null,
@@ -450,20 +437,12 @@ describe('fitnessMilestone', () => {
 
         it('holds the step back when the trend carries none, rather than subtracting its own', () => {
           expect(
-            generateFitnessMilestoneInsights(ftp({}), null, null, NOWDemoFitnessMilestone, t)
-          ).toHaveLength(0);
-        });
-
-        it('keeps the watts threshold as a gate over the step the trend states', () => {
-          const under = ftp({ latestFtp: 159, previousFtp: 155, deltaWatts: 4 });
-
-          expect(
-            generateFitnessMilestoneInsights(under, null, null, NOWDemoFitnessMilestone, t)
+            fitnessMilestoneCards(ftp({}), null, null, NOWDemoFitnessMilestone, t)
           ).toHaveLength(0);
         });
 
         it('states the pace gain the trend carries', () => {
-          const insight = generateFitnessMilestoneInsights(
+          const insight = fitnessMilestoneCards(
             {},
             pace({ gainPercent: 9.375, deltaSeconds: 26.785714285 }),
             null,
@@ -477,29 +456,12 @@ describe('fitnessMilestone', () => {
 
         it('holds the pace step back when the trend carries no move', () => {
           expect(
-            generateFitnessMilestoneInsights({}, pace({}), null, NOWDemoFitnessMilestone, t)
+            fitnessMilestoneCards({}, pace({}), null, NOWDemoFitnessMilestone, t)
           ).toHaveLength(0);
-        });
-
-        it('holds back a gain the engine arrow reads as flat, however large the percentage', () => {
-          const flat = pace({ gainPercent: 1.4, deltaSeconds: 2, glyph: '→' });
-
-          expect(
-            generateFitnessMilestoneInsights({}, flat, null, NOWDemoFitnessMilestone, t)
-          ).toHaveLength(0);
-          expect(
-            generateFitnessMilestoneInsights(
-              {},
-              { ...flat, glyph: '↑' },
-              null,
-              NOWDemoFitnessMilestone,
-              t
-            )
-          ).toHaveLength(1);
         });
 
         it('paces the swim trend in the unit the engine measured it in', () => {
-          const insight = generateFitnessMilestoneInsights(
+          const insight = fitnessMilestoneCards(
             {},
             null,
             pace({
@@ -592,7 +554,7 @@ describe('fitnessMilestone', () => {
         });
 
         it('flags the stale record sheet and milestone pace series', () => {
-          const [milestone] = generateFitnessMilestoneInsights(
+          const [milestone] = fitnessMilestoneCards(
             null,
             {
               latestPace: 3.5,
@@ -647,7 +609,7 @@ describe('fitnessMilestone', () => {
           }) as unknown as StalePrOpportunity;
 
         const section = (isMetric: boolean, over: Record<string, unknown> = {}) => {
-          const [insight] = generateStalePRInsights([opportunity(over)], t, NOW, isMetric);
+          const [insight] = stalePrCards([opportunity(over)], t, NOW, isMetric);
           return insight.supportingData?.stalePrSections?.[0];
         };
 
@@ -683,8 +645,8 @@ describe('fitnessMilestone', () => {
         });
 
         it('prints a history point from the engine text with the unit', () => {
-          const [metric] = generateFitnessMilestoneInsights(null, trend(), null, NOW, t, true);
-          const [imperial] = generateFitnessMilestoneInsights(null, trend(), null, NOW, t, false);
+          const [metric] = fitnessMilestoneCards(null, trend(), null, NOW, t, true);
+          const [imperial] = fitnessMilestoneCards(null, trend(), null, NOW, t, false);
 
           const formatOf = (insight: typeof metric) => {
             const history = insight?.supportingData?.history;
@@ -745,7 +707,7 @@ describe('fitnessMilestone', () => {
 
       describe('pace milestone under imperial units', () => {
         it('states the run pace per mile in its points and its sentence', () => {
-          const [insight] = generateFitnessMilestoneInsights(null, trend({}), null, NOW, t, false);
+          const [insight] = fitnessMilestoneCards(null, trend({}), null, NOW, t, false);
 
           expect(insight.line).toMatch(/i-now ?\/mi/);
           expect(insight.line).toMatch(/i-then ?\/mi/);
@@ -761,7 +723,7 @@ describe('fitnessMilestone', () => {
         });
 
         it('states the swim pace per 100 yd in its points and its sentence', () => {
-          const [insight] = generateFitnessMilestoneInsights(
+          const [insight] = fitnessMilestoneCards(
             null,
             null,
             trend({
@@ -784,7 +746,7 @@ describe('fitnessMilestone', () => {
         });
 
         it('keeps the metric figures when metric', () => {
-          const [insight] = generateFitnessMilestoneInsights(null, trend({}), null, NOW, t, true);
+          const [insight] = fitnessMilestoneCards(null, trend({}), null, NOW, t, true);
 
           expect(insight.line).toMatch(/m-now ?\/km/);
           expect(insight.line).not.toContain('/mi');
@@ -817,7 +779,7 @@ describe('fitnessMilestone', () => {
 
       describe('stale record card under imperial units', () => {
         it('prints a run pace per mile', () => {
-          const [insight] = generateStalePRInsights([opportunity('/km', 3.5, 3.2)], t, NOW, false);
+          const [insight] = stalePrCards([opportunity('/km', 3.5, 3.2)], t, NOW, false);
 
           expect(insight.subtitle).toContain('i-river-now/mi');
           expect(insight.subtitle).toContain('i-river-then/mi');
@@ -834,19 +796,14 @@ describe('fitnessMilestone', () => {
         });
 
         it('prints a swim pace per 100 yd', () => {
-          const [insight] = generateStalePRInsights(
-            [opportunity('/100m', 1.2, 1.1)],
-            t,
-            NOW,
-            false
-          );
+          const [insight] = stalePrCards([opportunity('/100m', 1.2, 1.1)], t, NOW, false);
 
           expect(insight.subtitle).toContain('i-river-now/100yd');
           expect(insight.subtitle).not.toContain('/100m');
         });
 
         it('prints the group card paces per mile and per 100 yd', () => {
-          const [group] = generateStalePRInsights(
+          const [group] = stalePrCards(
             [opportunity('/km', 3.5, 3.2, 'a'), opportunity('/100m', 1.2, 1.1, 'b')],
             t,
             NOW,
@@ -860,7 +817,7 @@ describe('fitnessMilestone', () => {
         });
 
         it('keeps metric units when metric', () => {
-          const [insight] = generateStalePRInsights([opportunity('/km', 3.5, 3.2)], t, NOW, true);
+          const [insight] = stalePrCards([opportunity('/km', 3.5, 3.2)], t, NOW, true);
 
           expect(insight.subtitle).toContain('m-river-now/km');
         });

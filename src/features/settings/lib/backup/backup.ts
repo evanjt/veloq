@@ -81,6 +81,7 @@ export type ExportForm = 'encrypted' | 'decrypted';
 
 /** A record export whose wait lapsed, kept until its write ends and its file is offered. */
 interface PendingRecordExport {
+  readonly form: ExportForm;
   readonly uri: string;
   readonly work: Promise<void>;
   settled(): boolean;
@@ -97,7 +98,8 @@ export function unreadableOriginalsOfLastExport(): readonly UnreadableOriginal[]
   return unreadableOfLastExport;
 }
 
-export type RecordExportOutcome = 'complete' | 'still-running' | 'nothing-pending' | 'not-approved';
+export type RecordExportOutcome =
+  'complete' | 'still-running' | 'nothing-pending' | 'not-approved' | 'busy';
 
 /**
  * Write the library archive in `form`, once the slot is free, and return the
@@ -128,12 +130,16 @@ async function writeLibraryArchive(
  * The wait, the queue behind another backup write included, has the
  * foreground ceiling. Past it this answers `still-running` and the file is
  * offered by `resumePendingRecordExport` once the write has ended.
+ *
+ * A lapsed export owes its file in the form it was asked for, so a request for
+ * the other form answers `busy` and shares nothing.
  */
 export async function exportRecordBackup(
   form: ExportForm,
   anchor?: ShareAnchor
 ): Promise<RecordExportOutcome> {
-  if (pendingExport) return resumePendingRecordExport(anchor);
+  const owed = pendingExport;
+  if (owed) return owed.form === form ? resumePendingRecordExport(anchor) : 'busy';
   // The decrypted form is the whole library in the clear, so it asks the phone's lock first. The
   // encrypted form stays open, and a file already written is offered above without asking again.
   if (form === 'decrypted' && (await requestDeviceApproval('decryptedExport')) === null) {
@@ -171,6 +177,7 @@ export async function exportRecordBackup(
   if (outcome.state === 'stillRunning' && !sharing) {
     lapsed = true;
     pendingExport = {
+      form,
       get uri() {
         return uri;
       },
@@ -256,6 +263,16 @@ export interface RestoreAge {
   newest?: boolean | undefined;
   /** When the backup was written, as an ISO string, where its listing gives it. */
   writtenAt?: string | undefined;
+}
+
+/** What an import's rides left undone beside a record that is restored, for its notice. */
+function recordLeftOver(
+  imported: Pick<FfiArchiveImport, 'ridesRefused' | 'ridesError'>
+): Pick<RestoreReport, 'ridesRefused' | 'activitiesStopped'> {
+  return {
+    ...(imported.ridesRefused > 0 && { ridesRefused: imported.ridesRefused }),
+    ...(imported.ridesError !== undefined && { activitiesStopped: true }),
+  };
 }
 
 interface RecordRestoreOutcome extends RestoreReport {
@@ -483,7 +500,10 @@ export async function restoreRecordBackup(
     // A zip of recordings is the file import's, which the engine has started on it. This path
     // restores a record, so it answers that the file is not one.
     if (!imported.record) throw new RestoreRefusedError('failed');
-    const result = imported.record;
+    const result: RecordRestoreOutcome = {
+      ...imported.record,
+      ...recordLeftOver(imported),
+    };
     await settleRestoredRecord(result);
     return { ...result, recoveryKey: await keepTypedRecoveryKey(engine, path, newest) };
   } finally {
@@ -574,7 +594,7 @@ export async function reinitialiseAllStores(): Promise<void> {
   const results = await Promise.allSettled(initialisers.map(([, init]) => init()));
   results.forEach((result, index) => {
     if (result.status === 'rejected') {
-      log.error(`${initialisers[index][0]} failed`, result.reason);
+      log.error(`${initialisers[index]?.[0]} failed`, result.reason);
     }
   });
   signalRestoreCompleted();

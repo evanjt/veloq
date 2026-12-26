@@ -375,7 +375,20 @@ impl PersistentEngine {
         athlete_id: &str,
         rows: &[(String, i64, String)],
         upstream_ids: &[String],
+        metrics: Vec<ActivityMetrics>,
+    ) -> SqlResult<StoredBodies> {
+        self.store_synced_activity_bodies_in_run(athlete_id, rows, upstream_ids, metrics, None)
+    }
+
+    /// As [`Self::store_synced_activity_bodies_counted`] for a run: the figure
+    /// changes the page writes carry the run's key.
+    pub(crate) fn store_synced_activity_bodies_in_run(
+        &mut self,
+        athlete_id: &str,
+        rows: &[(String, i64, String)],
+        upstream_ids: &[String],
         mut metrics: Vec<ActivityMetrics>,
+        run_key: Option<&crate::persistence::job_runs::RunKey>,
     ) -> SqlResult<StoredBodies> {
         if rows.len() != upstream_ids.len() || rows.len() != metrics.len() {
             return Err(rusqlite::Error::InvalidParameterName(
@@ -384,9 +397,17 @@ impl PersistentEngine {
         }
         let mut rows = rows.to_vec();
         crate::persistence::begin_write_txn(&self.db)?;
+        if let Some(key) = run_key
+            && let Err(error) = crate::persistence::job_runs::hold_run_key(&self.db, key)
+        {
+            crate::persistence::rollback_write_txn(&self.db);
+            return Err(error);
+        }
         let mut orphans: Vec<String> = Vec::new();
         let mut ambiguous = 0;
         let mut changed = 0usize;
+        let mut added: Vec<String> = Vec::new();
+        let mut changed_ids: Vec<String> = Vec::new();
         let result = (|| {
             // The keys were chosen before this write took the lock, and an
             // upload can claim an id in between. The claim is read again under
@@ -485,15 +506,36 @@ impl PersistentEngine {
                 keeps_body[index] = keeps || other_copy;
                 if !keeps && !other_copy {
                     let before = stored_raw(&self.db, local_id)?;
+                    let had_served = super::super::ride_parts::origin_of(
+                        &self.db,
+                        local_id,
+                        Part::ServerFigures,
+                    )?
+                    .is_some();
                     // The figures a joined file gave the stored body ride onto
                     // the served one, as every other served write carries them.
                     let carried = with_file_figures(&self.db, local_id, raw)?;
                     body.execute(params![local_id, date, carried, athlete_id, upstream_id])?;
                     let after = stored_raw(&self.db, local_id)?;
-                    if let Some(before) = before
-                        && after.as_ref().is_some_and(|after| *after != before)
+                    if had_served
+                        && let (Some(before), Some(after)) = (&before, &after)
+                        && before != after
                     {
-                        changed += 1;
+                        super::history::note_figure_changes(
+                            &self.db,
+                            local_id,
+                            before,
+                            after,
+                            super::history::Cause::Served,
+                        )?;
+                    }
+                    match before {
+                        None => added.push(local_id.clone()),
+                        Some(before) if after.as_ref().is_some_and(|after| *after != before) => {
+                            changed += 1;
+                            changed_ids.push(local_id.clone());
+                        }
+                        Some(_) => {}
                     }
                     // The row's figures are those of the body now stored, which
                     // is the kept detail or the served one with the file's
@@ -542,7 +584,10 @@ impl PersistentEngine {
             }
             Ok(())
         })();
-        let result = match result {
+        let result = match result.and_then(|()| match run_key {
+            Some(_) => crate::persistence::job_runs::release_run_key(&self.db),
+            None => Ok(()),
+        }) {
             Ok(()) => crate::persistence::commit_write_txn(&self.db),
             Err(error) => {
                 crate::persistence::rollback_write_txn(&self.db);
@@ -559,7 +604,12 @@ impl PersistentEngine {
         // A leg the page brought may complete a race stored before it.
         self.settle_covered_races();
         self.invalidate_perf_cache();
-        Ok(StoredBodies { ambiguous, changed })
+        Ok(StoredBodies {
+            ambiguous,
+            changed,
+            added,
+            changed_ids,
+        })
     }
 
     /// One activity's untyped body, or None when the engine has not got it.
@@ -593,12 +643,16 @@ impl PersistentEngine {
 }
 
 /// What a stored page did beyond writing its rows.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub struct StoredBodies {
     /// Activities stored on their own because several rows held the same ride.
     pub ambiguous: usize,
     /// Stored bodies the page replaced with a different body.
     pub changed: usize,
+    /// The keys the page inserted, which held no body before.
+    pub added: Vec<String>,
+    /// The keys whose stored body the page replaced with a different one.
+    pub changed_ids: Vec<String>,
 }
 
 fn stored_raw(conn: &rusqlite::Connection, activity_id: &str) -> SqlResult<Option<String>> {

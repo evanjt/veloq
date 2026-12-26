@@ -41,6 +41,16 @@ export interface RestoreReport extends RestoreDrops {
    * in it, so they are not brought in by this restore.
    */
   databaseCopy?: boolean | undefined;
+  /**
+   * Items the file lists that this build could not read, activities and any other kind. They stay
+   * in the file.
+   */
+  ridesRefused?: number | undefined;
+  /**
+   * The record is restored but storing the file's activities stopped part way. Importing the same
+   * file again carries on.
+   */
+  activitiesStopped?: boolean | undefined;
 }
 
 /** `held`: the backup waits for the sign-in that lets it land. Otherwise it is in, with its drops. */
@@ -145,6 +155,8 @@ export function showRestoreNotice(
   const origin = libraryOriginNow();
   const lines = [t(restoredLineKey(origin)), ...restoreDropLines(outcome, t)];
   if (outcome.databaseCopy) lines.push(t(databaseCopyLineKey(origin)));
+  if (outcome.ridesRefused) lines.push(t('backup.itemsNotRead', { count: outcome.ridesRefused }));
+  if (outcome.activitiesStopped) lines.push(t('backup.activitiesStopped'));
   const keyLine = recoveryKeyLine(outcome.recoveryKey);
   if (keyLine) lines.push(t(keyLine));
   if (alone) lines.push(t('backup.restoreSiblingsHint'));

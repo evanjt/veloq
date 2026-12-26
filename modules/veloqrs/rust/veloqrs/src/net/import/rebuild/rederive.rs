@@ -667,7 +667,7 @@ pub fn start_pass() -> crate::persistence::start::FfiStartOutcome {
             };
             total.add(batch);
             after = last;
-            std::thread::yield_now();
+            crate::persistence::yield_to_waiters();
         }
         let changed = total.changed.len();
         log::info!(

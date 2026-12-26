@@ -328,6 +328,121 @@ fn ground_left_and_returned_to_reads_dissolved_then_restored_on_one_id() {
     }
 }
 
+/// The ids a ledger row lists as around it.
+fn around_of(row: &veloqrs::persistence::sections::SectionHistoryEvent) -> Vec<String> {
+    details_of(row)["around"]
+        .as_array()
+        .map(|ids| {
+            ids.iter()
+                .filter_map(|id| id.as_str().map(str::to_string))
+                .collect()
+        })
+        .unwrap_or_default()
+}
+
+/// Scenario: nine rides of one corridor arrive in one step beside a ride
+/// 1.5 km away on other ground.
+/// Expected behaviour: the corridor's formed row lists the nine rides that
+/// rode it and not the ride elsewhere, and the far ground's row never lists
+/// a corridor ride. Ground left and returned to writes a restored row that
+/// lists the rides that came back.
+#[test]
+fn a_formed_or_returned_section_names_the_activities_that_rode_it() {
+    let (mut engine, _dir) = fresh_engine();
+    let rides_a = corridor_rides("ca", 0.0, 9, 0);
+    let rides_b = corridor_rides("cb", 1_500.0, 9, 10);
+    let mut pool = refs(&rides_a);
+    pool.extend(refs(&rides_b));
+    let cold = ingest_step(&mut engine, "cold", &pool).snapshot;
+    let (id_a, fp_a) = section_on(&cold, &corridor_ground(0.0)).expect("corpus fault: corridor A");
+    let (id_b, _) = section_on(&cold, &corridor_ground(1_500.0)).expect("corpus fault: corridor B");
+
+    fn row_of(
+        engine: &veloqrs::PersistentEngine,
+        id: &str,
+        kind: &str,
+    ) -> veloqrs::persistence::sections::SectionHistoryEvent {
+        let rows = ledger(engine, id);
+        let row = rows.iter().find(|row| row.kind == kind).cloned();
+        row.unwrap_or_else(|| panic!("{id}: no {kind} row, ledger {:?}", kinds(&rows)))
+    }
+    let mut named = around_of(&row_of(&engine, &id_a, "formed"));
+    named.sort();
+    let mut expected: Vec<String> = fp_a.activity_ids.iter().cloned().collect();
+    expected.sort();
+    assert_eq!(
+        named, expected,
+        "the formed row lists the rides on its ground"
+    );
+    assert!(
+        around_of(&row_of(&engine, &id_b, "formed"))
+            .iter()
+            .all(|id| id.starts_with("cb_")),
+        "a ride on other ground is listed"
+    );
+
+    for aid in &fp_a.activity_ids {
+        engine.remove_activity(aid).expect("remove_activity");
+    }
+    drain(&mut engine, "gone", DEBOUNCE);
+    let back: Vec<&LifecycleActivity> = rides_a
+        .iter()
+        .filter(|a| fp_a.activity_ids.contains(&a.id))
+        .collect();
+    ingest_step(&mut engine, "back", &back);
+    let mut returned = around_of(&row_of(&engine, &id_a, "restored"));
+    returned.sort();
+    assert_eq!(
+        returned, expected,
+        "the restored row lists the rides that came back"
+    );
+}
+
+/// Scenario: nine rides form a corridor, then twelve runs of the same ground
+/// arrive, so most of its activities are runs.
+/// Expected behaviour: the corridor writes one sport row naming both sports,
+/// and no section born a run writes one.
+#[test]
+fn a_section_whose_activities_change_sport_says_so_once() {
+    let (mut engine, _dir) = fresh_engine();
+    let rides = corridor_rides("ca", 0.0, 9, 0);
+    let cold = ingest_step(&mut engine, "cold", &refs(&rides)).snapshot;
+    let (id, _) = section_on(&cold, &corridor_ground(0.0)).expect("corpus fault: corridor");
+
+    let runs: Vec<LifecycleActivity> = corridor_rides("cr", 0.0, 12, 20)
+        .into_iter()
+        .map(|mut run| {
+            run.sport_type = "Run".to_string();
+            run
+        })
+        .collect();
+    ingest_step(&mut engine, "runs", &refs(&runs));
+
+    assert_eq!(
+        engine.get_section_by_id(&id).map(|s| s.sport_type),
+        Some("Run".to_string()),
+        "corpus fault: the corridor did not turn to runs"
+    );
+    let rows = ledger(&engine, &id);
+    let sport: Vec<_> = rows.iter().filter(|r| r.kind == "sport_changed").collect();
+    assert_eq!(sport.len(), 1, "one sport row, ledger {:?}", kinds(&rows));
+    let details = details_of(sport[0]);
+    assert_eq!(
+        (&details["from_sport"], &details["to_sport"]),
+        (&"Ride".into(), &"Run".into()),
+        "{details}"
+    );
+    for other in engine.get_sections().iter().filter(|s| s.id != id) {
+        assert!(
+            ledger(&engine, &other.id)
+                .iter()
+                .all(|r| r.kind != "sport_changed"),
+            "{}: a section born this step writes a sport row",
+            other.id
+        );
+    }
+}
+
 // ------------------------------------------------------------ PR re-basing
 
 // ----------------------------------------------------------------- retired
@@ -448,4 +563,107 @@ fn a_named_section_survives_a_recut_of_its_ground() {
             .all(|e| e.kind != "split"),
         "a pinned section is not split"
     );
+}
+
+// ------------------------------------------------------------ line support
+
+/// How far east of the old corridor the new one runs.
+const MOVED_BY_M: f64 = 40.0;
+
+/// Over the ledgers of every live section and of `id`: the rows that stored
+/// the passes on each line, and the re-cut rows that stored none.
+fn tally_counts(engine: &veloqrs::PersistentEngine, id: &str) -> (usize, usize) {
+    let mut ids: Vec<String> = engine.get_sections().iter().map(|s| s.id.clone()).collect();
+    if !ids.iter().any(|live| live == id) {
+        ids.push(id.to_string());
+    }
+    let rows: Vec<_> = ids.iter().flat_map(|id| ledger(engine, id)).collect();
+    let counted = |row: &veloqrs::persistence::sections::SectionHistoryEvent| {
+        details_of(row).get("passes_new_line").is_some()
+    };
+    (
+        rows.iter().filter(|row| counted(row)).count(),
+        rows.iter()
+            .filter(|row| row.kind == "recut" && !counted(row))
+            .count(),
+    )
+}
+
+/// Scenario: fifteen rides lay a corridor in one sync. Rides 40 m to the east
+/// then arrive one sync each until the section's line moves onto them; on the
+/// way the line is redrawn by a metre or two.
+/// Expected behaviour: the told re-cut stores how many passes follow each
+/// line, the fifteen on the old one and every ride laid on the new one, and
+/// the three confirmations it waited for of the three it needed. A sync whose
+/// changes store no counts, the quiet redraws among them, reads no member
+/// track.
+#[test]
+fn a_moved_line_stores_the_passes_on_each_line_and_its_confirmations() {
+    use veloqrs::persistence::sections::line_support_tracks_read;
+
+    let (mut engine, _dir) = fresh_engine();
+    let old = corridor_rides("lo", 0.0, 15, 0);
+    let snap = ingest_step(&mut engine, "old", &refs(&old)).snapshot;
+    let (id, _) = section_on(&snap, &corridor_ground(0.0)).expect("corpus fault: no corridor");
+
+    let moved: Vec<LifecycleActivity> = (0..40)
+        .map(|i| {
+            let jitter = ((i % 7) as f64 - 3.0) * 1.5;
+            act(
+                format!("ln_{i:02}"),
+                30 + i as i64,
+                corridor_ride(MOVED_BY_M, jitter),
+            )
+        })
+        .collect();
+    let mut laid = 0u32;
+    let mut quiet_recuts = 0;
+    let summary = loop {
+        let ride = moved
+            .get(laid as usize)
+            .expect("the line never moved onto the new corridor");
+        let (counted_before, quiet_before) = tally_counts(&engine, &id);
+        let read_before = line_support_tracks_read();
+        ingest_step(&mut engine, "moved", &[ride]);
+        laid += 1;
+        let read = line_support_tracks_read() - read_before;
+        let (counted, quiet) = tally_counts(&engine, &id);
+        quiet_recuts += quiet.saturating_sub(quiet_before);
+        if counted == counted_before {
+            assert_eq!(
+                read, 0,
+                "ride {laid}: a change that counted nothing read tracks"
+            );
+        }
+        // The move itself: the re-cut whose new line runs most of the way
+        // over to the new corridor.
+        let moved_row = ledger(&engine, &id).into_iter().find(|row| {
+            row.kind == "recut"
+                && details_of(row)["measured"]["sideways_m"]
+                    .as_f64()
+                    .is_some_and(|m| m > MOVED_BY_M / 2.0)
+        });
+        if let Some(moved_row) = moved_row {
+            assert!(read > 0, "the move was counted without reading a track");
+            break engine
+                .linked_section_history(&id)
+                .into_iter()
+                .find(|row| row.id == moved_row.id as f64)
+                .and_then(|row| row.details?.summary)
+                .expect("the move reads no summary");
+        }
+    };
+    assert!(quiet_recuts > 0, "corpus fault: no quiet redraw on the way");
+    assert_eq!(
+        summary.passes_new_line,
+        Some(laid),
+        "every ride on the new line"
+    );
+    assert_eq!(
+        summary.passes_old_line,
+        Some(15),
+        "every ride on the old line"
+    );
+    assert_eq!(summary.confirmed, Some(3));
+    assert_eq!(summary.confirmations_needed, Some(3));
 }

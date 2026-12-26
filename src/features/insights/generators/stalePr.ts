@@ -15,15 +15,18 @@ import {
   paceUnitLabel,
   swimPaceUnitLabel,
 } from '@/shared/format/format';
-import type { StalePrOpportunity as EngineStalePrOpportunity } from 'veloqrs';
 import { toActivityType } from '@/types';
 import {
   isCyclingActivity,
   isPaceSport,
   isSwimmingActivity,
 } from '@/shared/activity/activityUtils';
-import { confidenceFrom, INSIGHTS_CONFIG } from '../lib/config';
-import insightsAsk from '../lib/insightsAsk.json';
+import {
+  numberArg,
+  type InsightCandidate,
+  type LocaleKey,
+  type WordingContext,
+} from '../lib/insightCandidate';
 import { sectionWithSport } from '../lib/cardSport';
 import { markedActivity, sparkline } from '../lib/sparkline';
 import { sectionPairKey } from '../lib/sectionIdentity';
@@ -248,7 +251,8 @@ function sheetSection(
   opportunity: StalePROpportunity,
   t: TFunc,
   nowMs: number,
-  isMetric: boolean
+  isMetric: boolean,
+  candidate: InsightCandidate
 ): StalePrSheetSection {
   const metric = metricLabelFor(opportunity, t);
   const efforts = opportunity.recentEfforts ?? [];
@@ -281,7 +285,7 @@ function sheetSection(
       metric,
       previous: fitnessText(opportunity, 'previous', isMetric),
       gain: gainText(opportunity.gainPercent),
-      window: insightsAsk.limits.staleCrossingWindowDays,
+      window: numberArg(candidate, 'crossing_window_days'),
     }),
     effort: effortText(opportunity, t, isMetric),
     fitness: fitnessSeries,
@@ -298,14 +302,14 @@ function sheetSection(
 }
 
 /** The rules the engine applied, with the thresholds it applied them at. */
-function methodologyText(t: TFunc): string {
+function methodologyText(t: TFunc, candidate: InsightCandidate): string {
   return t('insights.stalePr.methodology', {
-    visits: INSIGHTS_CONFIG.repetition.stale_pr_min_lifetime,
-    days: insightsAsk.limits.staleThresholdDays,
-    window: insightsAsk.limits.staleCrossingWindowDays,
-    age: insightsAsk.limits.staleRecordMaxAgeDays,
-    gain: formatPercent(INSIGHTS_CONFIG.thresholds.staleMinGainPercent, 0),
-    max: INSIGHTS_CONFIG.thresholds.staleMaxOpportunities,
+    visits: numberArg(candidate, 'min_traversals'),
+    days: numberArg(candidate, 'threshold_days'),
+    window: numberArg(candidate, 'crossing_window_days'),
+    age: numberArg(candidate, 'max_record_age_days'),
+    gain: formatPercent(numberArg(candidate, 'min_gain_percent'), 0),
+    max: numberArg(candidate, 'max_opportunities'),
   });
 }
 
@@ -315,6 +319,7 @@ function methodologyText(t: TFunc): string {
  */
 export function stalePROpportunityToInsight(
   opportunity: StalePROpportunity,
+  candidate: InsightCandidate,
   t: TFunc,
   now?: number,
   isMetric = true
@@ -348,10 +353,10 @@ export function stalePROpportunityToInsight(
   return {
     id: `stale_pr-${sectionPairKey(opportunity.sectionId, opportunity.sportType)}`,
     category: 'stale_pr',
-    priority: 2,
+    priority: candidate.priority as Insight['priority'],
     // The lifetime traversals are what makes a stale record worth chasing:
     // one that stood over two visits is a weaker claim than one over twenty.
-    confidence: confidenceFrom('stale_pr', opportunity.traversalCount),
+    confidence: candidate.confidence ?? null,
     title: t('insights.stalePr.title', {
       section: sectionWithSport(opportunity.sectionName, opportunity.sportType, t),
     }),
@@ -383,7 +388,7 @@ export function stalePROpportunityToInsight(
     isNew: false,
     meta: {
       comparisonKind: 'self',
-      repetitionCount: opportunity.traversalCount,
+      repetitionCount: candidate.repetitionCount,
       // The engine offers a record only for a crossing made inside its window,
       // so the card is as old as that window allows and the gate reads it so.
       sourceTimestamp: timestamp,
@@ -395,7 +400,7 @@ export function stalePROpportunityToInsight(
     supportingData: {
       ...opportunityHistory(opportunity, t),
       sections: [supportingSection(opportunity)],
-      stalePrSections: [sheetSection(opportunity, t, timestamp, isMetric)],
+      stalePrSections: [sheetSection(opportunity, t, timestamp, isMetric, candidate)],
       hero: current,
       change: gain,
       dataPoints: [
@@ -413,10 +418,10 @@ export function stalePROpportunityToInsight(
       ],
       // The gain in the unit the engine compared, watts or metres a second.
       formula: gainFormula(metricLabel, opportunity, isPower ? 0 : 2, t),
-      algorithmDescription: methodologyText(t),
+      algorithmDescription: methodologyText(t, candidate),
     },
     methodology: {
-      description: methodologyText(t),
+      description: methodologyText(t, candidate),
     },
   };
 }
@@ -427,33 +432,72 @@ export function stalePROpportunityToInsight(
 
 const MAX_STALE_PR_SECTIONS_IN_BODY = 3;
 
+/** The locale keys a stale record card reads. */
+export const STALE_PR_WORDS: readonly LocaleKey[] = [
+  { key: 'insights.data.recentEfforts' },
+  { key: 'insights.stalePr.metricCyclingEftp' },
+  { key: 'insights.stalePr.metricSwimCss' },
+  { key: 'insights.stalePr.metricRunningCriticalSpeed' },
+  { key: 'units.watts' },
+  { key: 'units.metresPerSecond' },
+  { key: 'insights.stalePr.metricGain' },
+  { key: 'insights.stalePr.visitedOther', plural: true },
+  { key: 'insights.stalePr.visitedRide', plural: true },
+  { key: 'insights.stalePr.visitedWalk', plural: true },
+  { key: 'insights.stalePr.visitedHike', plural: true },
+  { key: 'insights.stalePr.visitedSwim', plural: true },
+  { key: 'insights.stalePr.visitedRun', plural: true },
+  { key: 'insights.stalePr.sheetEffortPower' },
+  { key: 'insights.stalePr.sheetEffortSwim' },
+  { key: 'insights.stalePr.sheetEffortRun' },
+  { key: 'insights.stalePr.sheetEfforts' },
+  { key: 'insights.stalePr.sheetSummary' },
+  { key: 'insights.stalePr.sheetGap', plural: true },
+  { key: 'insights.stalePr.methodology' },
+  { key: 'insights.stalePr.currentMetric' },
+  { key: 'insights.stalePr.title' },
+  { key: 'insights.stalePr.subtitle' },
+  { key: 'insights.line.stalePrPower' },
+  { key: 'insights.line.stalePrSwim' },
+  { key: 'insights.line.stalePrRun' },
+  { key: 'insights.stalePr.prMetric' },
+  { key: 'insights.stalePr.prTime' },
+  { key: 'insights.stalePr.groupSubtitle' },
+  { key: 'insights.stalePr.groupTitle', plural: true },
+  { key: 'insights.line.stalePrGroup', plural: true },
+  { key: 'insights.stalePr.groupMore' },
+  { key: 'insights.sectionWithSport' },
+];
+
+const pairOf = (sectionId: string, sportType: string) => `${sectionId}:${sportType}`;
+
 /**
- * Generate stale-PR insights: single card when 1 opportunity, group card when 2+.
- *
- * The engine does the whole filter, sort and cap from SQLite-resident FTP and
- * pace trends and ranked-section metadata, so TS never sees the raw candidates
- * and never decides which ones qualify. The rows ride the insights bundle: this
- * used to make an engine call of its own on top of the heaviest read in the
- * tree, and pass back the sections to exclude, which the engine can see for
- * itself in the `recentPrs` of the same bundle.
+ * The stale record card the engine decided: one section's, or one over all of
+ * them. The engine decides which records qualify, in its order, and this
+ * words the rows the bundle carries for them. None when the bundle holds none.
  */
-export function generateStalePRInsights(
-  opportunities: readonly EngineStalePrOpportunity[] | undefined,
-  t: TFunc,
-  now: number,
-  isMetric = true
-): Insight[] {
+export function stalePrInsight(
+  candidate: InsightCandidate,
+  context: WordingContext
+): Insight | null {
+  const { t, now } = context;
+  const isMetric = context.isMetric ?? true;
+  const byPair = new Map(
+    (context.stalePrOpportunities ?? []).map((row) => [pairOf(row.sectionId, row.sportType), row])
+  );
   // The row is taken whole and only the metric narrowed, so a field the engine
   // adds to the record reaches the card without a copy here to forget it.
-  const filtered: StalePROpportunity[] = (opportunities ?? []).map((r) => ({
-    ...r,
-    fitnessMetric: r.fitnessMetric === 'power' ? 'power' : 'pace',
-  }));
+  const filtered: StalePROpportunity[] = candidate.rows.flatMap((listed) => {
+    const row = byPair.get(pairOf(listed.id, listed.sportType));
+    return row ? [{ ...row, fitnessMetric: row.fitnessMetric === 'power' ? 'power' : 'pace' }] : [];
+  });
 
   const firstOpportunity = filtered[0];
-  if (!firstOpportunity) return [];
-  if (filtered.length === 1)
-    return [stalePROpportunityToInsight(firstOpportunity, t, now, isMetric)];
+  if (!firstOpportunity) return null;
+  if (candidate.key === 'stale_pr.single') {
+    return stalePROpportunityToInsight(firstOpportunity, candidate, t, now, isMetric);
+  }
+  if (candidate.key !== 'stale_pr.group') return null;
 
   // The group names each metric's value now, once. The value on a record's
   // day is that section's own, so no one section's speaks for the group.
@@ -477,48 +521,46 @@ export function generateStalePRInsights(
     )
     .join('\n');
 
-  return [
-    {
-      id: 'stale_pr-group',
-      category: 'stale_pr',
-      priority: 2,
-      // The group stands on the thinnest section in it, not the sum: one
-      // well-visited section does not make the others' records solid.
-      confidence: confidenceFrom('stale_pr', Math.min(...filtered.map((o) => o.traversalCount))),
-      icon: 'lightning-bolt',
-      iconTone: 'opportunity',
-      title: t('insights.stalePr.groupTitle', { count: filtered.length }),
-      line: t('insights.line.stalePrGroup', { count: filtered.length }),
-      subtitle: subtitleParts.join(', '),
-      body:
-        filtered
-          .slice(0, MAX_STALE_PR_SECTIONS_IN_BODY)
-          .map((o) => sectionWithSport(o.sectionName, o.sportType, t))
-          .join(', ') +
-        (filtered.length > MAX_STALE_PR_SECTIONS_IN_BODY
-          ? ` ${t('insights.stalePr.groupMore', { n: filtered.length - MAX_STALE_PR_SECTIONS_IN_BODY })}`
-          : ''),
-      navigationTarget: `/section/${firstOpportunity.sectionId}`,
-      timestamp: now,
-      isNew: false,
-      meta: {
-        comparisonKind: 'self',
-        // Every member crossed inside the engine's window, so the group is
-        // dated by that crossing. Repetitions: one thin member should not let a
-        // group through a gate that member would fail alone.
-        sourceTimestamp: now,
-        repetitionCount: Math.min(...filtered.map((o) => o.traversalCount)),
-      },
-      supportingData: {
-        ...opportunityHistory(firstOpportunity, t),
-        sections: filtered.map(supportingSection),
-        stalePrSections: filtered.map((o) => sheetSection(o, t, now, isMetric)),
-        formula,
-        algorithmDescription: methodologyText(t),
-      },
-      methodology: {
-        description: methodologyText(t),
-      },
+  return {
+    id: 'stale_pr-group',
+    category: 'stale_pr',
+    priority: candidate.priority as Insight['priority'],
+    // The group stands on the thinnest section in it, not the sum: one
+    // well-visited section does not make the others' records solid.
+    confidence: candidate.confidence ?? null,
+    icon: 'lightning-bolt',
+    iconTone: 'opportunity',
+    title: t('insights.stalePr.groupTitle', { count: filtered.length }),
+    line: t('insights.line.stalePrGroup', { count: filtered.length }),
+    subtitle: subtitleParts.join(', '),
+    body:
+      filtered
+        .slice(0, MAX_STALE_PR_SECTIONS_IN_BODY)
+        .map((o) => sectionWithSport(o.sectionName, o.sportType, t))
+        .join(', ') +
+      (filtered.length > MAX_STALE_PR_SECTIONS_IN_BODY
+        ? ` ${t('insights.stalePr.groupMore', { n: filtered.length - MAX_STALE_PR_SECTIONS_IN_BODY })}`
+        : ''),
+    navigationTarget: `/section/${firstOpportunity.sectionId}`,
+    timestamp: now,
+    isNew: false,
+    meta: {
+      comparisonKind: 'self',
+      // Every member crossed inside the engine's window, so the group is
+      // dated by that crossing. Repetitions: one thin member should not let a
+      // group through a gate that member would fail alone.
+      sourceTimestamp: now,
+      repetitionCount: candidate.repetitionCount,
     },
-  ];
+    supportingData: {
+      ...opportunityHistory(firstOpportunity, t),
+      sections: filtered.map(supportingSection),
+      stalePrSections: filtered.map((o) => sheetSection(o, t, now, isMetric, candidate)),
+      formula,
+      algorithmDescription: methodologyText(t, candidate),
+    },
+    methodology: {
+      description: methodologyText(t, candidate),
+    },
+  };
 }

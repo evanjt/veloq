@@ -30,6 +30,7 @@ fn named(activity_id: &str, date: i64, distance: f64, time: f64) -> SectionPerfo
             outside_distance_band: false,
             match_percentage: None,
             is_record: false,
+            is_recent_record: false,
             estimated: false,
             vam_m_per_h: None,
             vertical_w_per_kg: None,
@@ -115,7 +116,10 @@ fn test_record_gain_ignores_a_slower_effort_after_the_record() {
         ],
     );
     let steps = crate::persistence::records::section_record_progression(&result, false);
-    assert_eq!(steps.last().expect("a record step").improvement_secs, Some(10.0));
+    assert_eq!(
+        steps.last().expect("a record step").improvement_secs,
+        Some(10.0)
+    );
     let compared = crate::persistence::records::section_record_comparison(&result, false)
         .expect("a record and a rival");
     assert_eq!(compared.rival_activity_id, "upload_a");

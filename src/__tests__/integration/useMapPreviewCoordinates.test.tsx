@@ -115,9 +115,7 @@ const engine = {
 };
 
 function announceRemoved(activityIds: string[], activityGone: boolean) {
-  listeners
-    .get('activitiesRemoved')
-    ?.forEach((cb) => cb({ activityIds, activityGone } as never));
+  listeners.get('activitiesRemoved')?.forEach((cb) => cb({ activityIds, activityGone } as never));
 }
 
 function announceMutated(activityIds: string[]) {

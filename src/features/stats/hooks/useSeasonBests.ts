@@ -4,6 +4,7 @@ import {
   PRIMARY_SPORT_ENGINE_TYPE,
   type PrimarySport,
 } from '@/features/fitness';
+import { localWallClockToEpochSeconds } from '@/shared/time/startDate';
 import type { BestEffortsData, BestEffort as ReadBestEffort } from 'veloqrs';
 import type { TFunction } from 'i18next';
 
@@ -119,4 +120,32 @@ export function climbStatusOf(
 ): ClimbStatus {
   const row = data?.climbing.find((c) => c.sport === PRIMARY_SPORT_ENGINE_TYPE[sport]);
   return { owed: row?.owed ?? 0, sourceExcluded: row?.sourceExcluded ?? 0 };
+}
+
+/**
+ * The clock a new best's age is read against, in the same wall-clock-as-UTC form as the start it
+ * is subtracted from. `Date.now()` is a true instant and would be off by the device's offset.
+ */
+export function wallClockNowMs(): number {
+  return localWallClockToEpochSeconds(new Date()) * 1000;
+}
+
+export type NewBestSection = 'power' | 'running' | 'swimming' | 'climbing';
+
+/** The sections of the page holding a new best, in the order the page draws them. */
+export function newBestSectionsOf(
+  data: BestEffortsData | null | undefined,
+  climbingShown: boolean
+): NewBestSection[] {
+  if (!data) return [];
+  const sections: NewBestSection[] = [];
+  const hasNew = (sport: string) =>
+    data.sports.find((s) => s.sport === sport)?.efforts.some((e) => e.isNew) ?? false;
+  if (hasNew('Ride')) sections.push('power');
+  if (hasNew('Run')) sections.push('running');
+  if (hasNew('Swim')) sections.push('swimming');
+  if (climbingShown && data.climbing.some((c) => c.bests.some((b) => b.isNew))) {
+    sections.push('climbing');
+  }
+  return sections;
 }

@@ -64,7 +64,7 @@ pub(super) fn run_tile_pass_retry() {
 }
 
 /// What one tile pass did, as its run record keeps it.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, PartialEq, Eq)]
 pub(crate) struct TileRun {
     /// Tiles the pass planned to draw.
     pub(crate) planned: u32,
@@ -72,6 +72,8 @@ pub(crate) struct TileRun {
     pub(crate) drawn: u32,
     /// Activities whose track did not read, whose tiles the next pass redraws.
     pub(crate) unreadable: u32,
+    /// The activities among those counted whose ids the pass knows.
+    pub(crate) unreadable_ids: Vec<String>,
     /// Tiles it drew or marked but could not save, which stay owed.
     pub(crate) undrawn: u32,
     /// Whether it was stopped before its plan ended.
@@ -82,8 +84,16 @@ pub(crate) struct TileRun {
 /// read and, for a stopped pass, the tiles it left undrawn.
 pub(crate) fn record_tile_run(conn: &Connection, started_at: i64, run: TileRun) {
     use crate::persistence::job_runs::{
-        BackgroundJob, FfiRunEnd, JobRun, RunOutcome, record_job_run,
+        BackgroundJob, FfiRunEnd, JobRun, RunItem, RunItemRole, RunOutcome, record_job_run_items,
     };
+    let items: Vec<RunItem> = run
+        .unreadable_ids
+        .iter()
+        .map(|id| {
+            RunItem::activity(RunItemRole::Failed, id.as_str())
+                .with_reason(FfiRunEnd::OutOfReach.token())
+        })
+        .collect();
     let (outcome, ended_because, left) = if run.cancelled {
         (
             RunOutcome::Stopped,
@@ -95,7 +105,7 @@ pub(crate) fn record_tile_run(conn: &Connection, started_at: i64, run: TileRun) 
     } else {
         (RunOutcome::Complete, FfiRunEnd::Finished, 0)
     };
-    record_job_run(
+    record_job_run_items(
         conn,
         &JobRun {
             job: BackgroundJob::HeatmapTiles,
@@ -110,6 +120,7 @@ pub(crate) fn record_tile_run(conn: &Connection, started_at: i64, run: TileRun) 
             left: Some(left),
         },
         Some(started_at),
+        &items,
     );
 }
 

@@ -204,6 +204,9 @@ pub struct FfiLiveStrengthSet {
     /// The set has neither reps nor a duration, so there is nothing to tick until a value is
     /// entered for it.
     pub needs_value: bool,
+    /// The set was done on the watch and the phone never heard it, so its time came from the
+    /// watch's file and its reps and weight are the plan's. An edit clears it.
+    pub from_watch_file: bool,
     /// The set's place among the exercise's working sets, from 1; none for a warm-up.
     /// Unit: count.
     pub working_no: Option<u32>,
@@ -336,6 +339,10 @@ pub struct FfiLiveStrengthSession {
     /// The newest heart rate reading, from a strap or a watch, while it is recent enough to be
     /// the live one; none once it is older or when none was kept.
     pub latest_heart_rate: Option<FfiLiveHeartRate>,
+    /// The last few minutes of readings, oldest first, thinned to a short line for the header's
+    /// trace; empty when none came in that time.
+    /// Unit: beat_per_minute.
+    pub heart_rate_trace: Vec<u32>,
     /// The exercise whose set was done last, by index; none before any set is done.
     /// Unit: index.
     pub last_done_exercise: Option<u32>,
@@ -561,15 +568,6 @@ pub struct FfiLiveEdit {
     pub flag: Option<bool>,
 }
 
-/// One line of a planned workout as the plan holds it: its text, and the length
-/// of its step, which stays apart from the text.
-#[derive(Debug, Clone, PartialEq, uniffi::Record)]
-pub struct FfiPlanStep {
-    pub text: String,
-    /// Unit: second.
-    pub seconds: Option<f64>,
-}
-
 /// Where a new live strength session takes its exercises from.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize, uniffi::Enum)]
 #[serde(rename_all = "camelCase")]
@@ -657,6 +655,23 @@ pub struct FfiExerciseSession {
     /// Why intervals.icu refused the replacement file for good, so it is no
     /// longer sent. `None` while it is sent or owes nothing.
     pub replacement_parked: Option<String>,
+    /// What the watch's own file holds for finished sets of a phone-recorded
+    /// session, offered beside the athlete's values and never applied.
+    pub watch_offers: Vec<FfiWatchSetOffer>,
+}
+
+/// The reps and weight a watch's file holds for one finished set, where they
+/// differ from the set's own.
+#[derive(Debug, Clone, PartialEq, serde::Serialize, uniffi::Record)]
+#[serde(rename_all = "camelCase")]
+pub struct FfiWatchSetOffer {
+    /// The set's `set_order` in the session's sets.
+    /// Unit: identifier.
+    pub set_order: u32,
+    /// Unit: count.
+    pub reps: Option<u32>,
+    /// Unit: kilogram.
+    pub weight_kg: Option<f64>,
 }
 
 /// A muscle group activation, matching react-native-body-highlighter slug format.

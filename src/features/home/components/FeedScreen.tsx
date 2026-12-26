@@ -75,6 +75,7 @@ import {
   TerrainSnapshotWebView,
   type TerrainSnapshotWebViewRef,
 } from '@/features/maps';
+import { useHasFitnessSource } from '@/features/fitness';
 import { colors, darkColors, spacing, themePalette } from '@/theme';
 import { CARD_MARGIN } from '@/features/activity/light';
 import {
@@ -429,11 +430,14 @@ function FeedScreenContent() {
     engine: engineState,
   });
   const standingBy = emptyState === 'standby';
+  const hasFitnessSource = useHasFitnessSource();
   const summaryPhase = summaryCardPhase({
     enabled: summaryCard.enabled,
     emptyState,
     bundleLoading: summaryLoading,
     firstReadFailed: startupFailed && engineState === 'ready',
+    holdsFitness: hasFitnessSource,
+    hasFilter: filtered,
   });
   // The first-sync view carries the sync's progress, so the floating pill steps
   // aside while it is in front and comes back once the first cards land.
@@ -811,7 +815,7 @@ function FeedScreenContent() {
             hrvRead={hrvRead}
             rhrRead={rhrRead}
             showSparkline={showSparkline}
-            hasNewBestEfforts={startupData?.hasNewBestEfforts ?? false}
+            newBestEffortsDays={startupData?.newBestEffortsDays}
             supportingMetrics={supportingMetrics}
           />
         ) : null}

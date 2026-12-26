@@ -33,6 +33,7 @@ const engine = {
   replaceCalendarEvents: jest.fn(),
   triggerRefresh: jest.fn(),
   announceBodyStored: jest.fn(),
+  seedDemoBestEffortsSeen: jest.fn(),
 };
 
 const mockGetEngine = getEngine as jest.MockedFunction<typeof getEngine>;

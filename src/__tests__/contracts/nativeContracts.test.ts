@@ -37,6 +37,7 @@ import {
 import { VELOQ_TILE_SCHEME, tileExtension } from '@/features/maps/lib/tileTransport';
 import { sectionPalette } from '@/theme/colors';
 import { underPointKey } from '@/features/maps/lib/underPoint';
+import { STRENGTH_NAME_KEY } from '@/i18n/notificationTemplates';
 import { FfiUnderPointKind } from '../__shared__/veloqrsStub';
 import { VELOQ_WEBVIEW_COMPONENT_NAME } from '@/features/maps/lib/veloqWebView';
 import { SATELLITE_SOURCES, TERRAIN_3D_CONFIG } from '@/features/maps/components/mapStyles';
@@ -47,6 +48,7 @@ import {
   LOAD_METRIC,
 } from '@/features/insights/lib/engineEnums';
 import { SOURCE_KIND } from '@/shared/format/sourceKind';
+import { recentRecordWindow } from '@/features/insights/lib/insightsParamsFor';
 import { LIBERTY_SOURCES } from '@/features/maps/styles/liberty/sources';
 import { widgetPalette } from '@/shared/theme/widgetTheme';
 import { headerPrototypes, prototypeMismatches, rustPrototype } from './cPrototypes';
@@ -68,6 +70,7 @@ import { LAYOUT_BLOCK_LABEL_KEYS } from '@/shared/app/layoutBlockLabels';
 import { PHASE_DISPLAY_KEYS } from '@/features/routes/lib/detectionProgress';
 import { SUPPORTED_LOCALES } from '@/i18n/types';
 import { MUSCLE_NAME_KEYS } from '@/features/strength/lib/muscleNames';
+import { MESSAGE_WORDS } from '@/features/insights/lib/candidateWords';
 import { AVAILABLE_METRICS, HERO_METRICS } from '@/features/settings/stores/summaryCardPreferences';
 import {
   ELEVATION_GAIN_HYSTERESIS_M,
@@ -209,6 +212,15 @@ it('builds a section group key in the form the engine parses it by', () => {
   expect(key).toBe(`46200000_7350000_14_${prefix}climb`);
 });
 
+// The app stores the name a lift takes in its language under a key, and the engine saves a lift
+// that ended with no name under what it reads at that key. A rename on either side fails.
+it('stores the lift name under the key the engine reads it by', () => {
+  const key = read(`${RUST}/notifications.rs`).match(
+    /pub const STRENGTH_NAME_KEY: &str = "([^"]*)";/
+  )?.[1];
+  expect(key).toBe(STRENGTH_NAME_KEY);
+});
+
 // The profile hook, the account screens, the calories estimate and the strength
 // body read the engine's athlete profile by these generated names. The test
 // doubles for the profile are records, so a field the Rust record stops
@@ -301,7 +313,7 @@ it('types every field the feed card reads in the engine card record', () => {
 // The FTP milestone compares eFTP against the value this many days earlier,
 // and every locale's methodology says so in words.
 it('says the FTP comparison window Rust uses in every locale', () => {
-  const days = read(`${RUST}/persistence/fitness/derivations.rs`).match(
+  const days = read(`${RUST}/persistence/fitness/derivations/pooled/trends.rs`).match(
     /const FTP_LOOKBACK_DAYS: i64 = (\d+);/
   )?.[1];
   expect(days).toBeDefined();
@@ -360,11 +372,22 @@ const CONTRACTS: Contract[] = [
     agree: 'iOS and Android push through the one composed entry',
     a: {
       file: `${PUSH_RS}/c.rs`,
-      has: 'super::activity_push_json(activity_id, athlete_id, event_type)',
+      has: 'super::activity_push_json_delivering(activity_id, athlete_id, event_type)',
     },
     b: {
       file: `${PUSH_RS}/jni.rs`,
       has: 'super::activity_push_json(&activity_id, &athlete_id, event_type.as_deref())',
+    },
+  },
+  {
+    agree: 'the plain and the delivering push entries share the one composed path',
+    a: {
+      file: `${PUSH_RS}/mod.rs`,
+      has: /pub fn activity_push_json\([^)]*\)[^{]*\{\s*activity_push_json_for\(/,
+    },
+    b: {
+      file: `${PUSH_RS}/mod.rs`,
+      has: /pub fn activity_push_json_delivering\([^)]*\)[^{]*\{\s*activity_push_json_for\(/,
     },
   },
   {
@@ -1084,6 +1107,17 @@ const CONTRACTS: Contract[] = [
     },
   },
   {
+    agree: 'the watch sections bridge declares the JNI symbol Rust exports for an acknowledgement',
+    a: {
+      file: `${TILE_ANDROID}/WatchSectionsBridge.java`,
+      has: 'private static native boolean nativeHeld(String dbPath, String message);',
+    },
+    b: {
+      file: `${PUSH_RS}/jni.rs`,
+      has: "fn Java_com_veloq_WatchSectionsBridge_nativeHeld<'local>(",
+    },
+  },
+  {
     agree: 'the import service is declared with the foreground type it starts with',
     a: {
       file: 'modules/veloqrs/android/src/main/AndroidManifest.xml',
@@ -1451,7 +1485,11 @@ const CONTRACTS: Contract[] = [
       has: new RegExp(`"${key}":\\s*"[^"]*${text}[^"]*"`),
     });
     const rate = { file: 'oauth-proxy/src/http.ts', has: 'RATE_LIMIT_WINDOW_SECONDS = 60;' };
-    const seen = { file: 'oauth-proxy/src/webhook.ts', has: '{ expirationTtl: 300 }' };
+    // The lifetime constant is 300 and the ledger claim is the one that uses it.
+    const seen = {
+      file: 'oauth-proxy/src/webhook.ts',
+      has: /(?=[\s\S]*DEDUPE_TTL_SECONDS = 300;)[\s\S]*claim\(seen, DEDUPE_TTL_SECONDS\)/,
+    };
     const exchange = {
       file: 'oauth-proxy/src/oauth.ts',
       has: 'EXCHANGE_CODE_TTL_SECONDS = 120;',
@@ -2127,13 +2165,49 @@ it.each(SUPPORTED_LOCALES)('names every engine phase in %s', (locale) => {
   }
 });
 
-/** Every slug `exercise_muscle_groups` can put in a `MuscleActivation`. */
+const INSIGHTS_RS = `${RUST}/persistence/insights`;
+
+/** The string a `module::NAME` entry of the engine's insight key list names. */
+function insightConstant(module: string, name: string): string {
+  const found = new RegExp(`pub const ${name}: &str = "([^"]+)";`).exec(
+    read(`${INSIGHTS_RS}/${module}.rs`)
+  );
+  if (!found?.[1]) throw new Error(`${module}::${name} is not a string constant`);
+  return found[1];
+}
+
+/** Every key the engine says an insight candidate can carry, read from its own list. */
+function insightMessageKeys(): string[] {
+  const list = /pub const MESSAGE_KEYS: &\[&str\] = &\[([^\]]*)\];/.exec(
+    read(`${INSIGHTS_RS}/mod.rs`)
+  )?.[1];
+  if (list == null) return [];
+  return list
+    .split(',')
+    .map((entry) => entry.trim())
+    .filter((entry) => entry.length > 0)
+    .map((entry) => {
+      const literal = /^"([^"]+)"$/.exec(entry);
+      if (literal?.[1]) return literal[1];
+      const at = /^(\w+)::(\w+)$/.exec(entry);
+      if (!at?.[1] || !at[2]) throw new Error(`cannot read the entry ${entry}`);
+      return insightConstant(at[1], at[2]);
+    });
+}
+
+/**
+ * Every slug a set can credit: the engine's `MUSCLES` list, plus the slugs `category_muscles`
+ * writes, so a slug missing from the list still reaches the name check.
+ */
 function muscleSlugsInRust(): string[] {
   const source = read(`${RUST}/strength/muscles.rs`);
-  const start = source.indexOf('pub fn exercise_muscle_groups');
-  if (start === -1) return [];
-  const table = source.slice(start, source.indexOf('\n}', start));
-  return [...table.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+  const slugs = (from: string, end: string): string[] => {
+    const start = source.indexOf(from);
+    if (start === -1) return [];
+    const body = source.slice(start, source.indexOf(end, start));
+    return [...body.matchAll(/"([a-z-]+)"/g)].map((m) => m[1]);
+  };
+  return [...slugs('pub const MUSCLES', '];'), ...slugs('fn category_muscles', '\n}')];
 }
 
 const bindingExports = valueExports(path.join(BINDING, 'index.ts'));
@@ -2215,6 +2289,12 @@ const SETS: SetContract[] = [
     a: muscleSlugsInRust,
     b: () => Object.keys(MUSCLE_NAME_KEYS),
   },
+  {
+    agree: 'every insight key the engine can send has words in the app, and the app words no other',
+    mode: 'equal',
+    a: insightMessageKeys,
+    b: () => Object.keys(MESSAGE_WORDS),
+  },
   // The Jest stub for the binding cannot import the generated module, so it
   // carries its own copy of each enum, held here member for member and value
   // for value.
@@ -2222,6 +2302,7 @@ const SETS: SetContract[] = [
     [
       ['FfiReferenceSource', stub.FfiReferenceSource],
       ['FfiPlannedCategory', stub.FfiPlannedCategory],
+      ['FfiWeekPlanKind', stub.FfiWeekPlanKind],
       ['FfiPlanTarget', stub.FfiPlanTarget],
       ['FfiPlanLineKind', stub.FfiPlanLineKind],
       ['FfiTargetMetric', stub.FfiTargetMetric],
@@ -2902,7 +2983,7 @@ describe('the connect page schema follows the engine', () => {
       .sort();
     // A value past 2^53 would lose digits as a JSON number. These records hold
     // an instant in epoch milliseconds or seconds, which stays exact until the year 287396,
-    // a length in seconds, a stored geometry version number, or a history row id, which counts
+    // a length in seconds, a stored geometry or section version number, or a history row id, which counts
     // up from one.
     // A record added to a method that carries a count or an id of this width
     // is a decision to make here, not a surprise on a page.
@@ -2913,6 +2994,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiGarminPull',
       'FfiJobRow',
       'FfiJobRun',
+      'FfiJobRunEntry',
       'FfiLibraryCheck',
       'FfiLibraryRebuild',
       'FfiLinkActivityPreview',
@@ -2922,6 +3004,7 @@ describe('the connect page schema follows the engine', () => {
       'FfiRetiredSection',
       'FfiRoutePerformance',
       'FfiSectionPerformanceRecord',
+      'FfiSectionRetirement',
     ]);
   });
 
@@ -3105,4 +3188,20 @@ describe('every name the walk reads is taken at every entry point', () => {
       for (const mime of row.mimeTypes) expect(picks(mime)).toBe(true);
     }
   );
+});
+
+describe('the Sections list narrows to the window the engine counts recent records over', () => {
+  const constant = (name: string) =>
+    Number(
+      read(`${RUST}/persistence/insights/section_pr.rs`).match(
+        new RegExp(`pub const ${name}: u32 = (\\d+);`)
+      )?.[1]
+    );
+
+  it('holds the engine window and outing floor', () => {
+    expect(recentRecordWindow()).toEqual({
+      days: constant('RECENT_WINDOW_DAYS'),
+      minOutings: constant('MIN_OUTINGS'),
+    });
+  });
 });

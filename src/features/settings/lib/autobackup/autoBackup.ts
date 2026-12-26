@@ -83,6 +83,7 @@ import { readBackCopyUri } from '@/shared/storage/cacheFiles';
 import { TIME } from '@/shared/app/time';
 import { errorMessage } from '@/shared/format/errorMessage';
 import { plainPath } from '@/shared/native/plainPath';
+import { isDeviceCopyStopped } from '@/shared/native/backupFolder';
 import {
   DEVICE_FAILURE_ID,
   SETTING_AUTO_BACKUP_ENABLED,
@@ -91,10 +92,15 @@ import {
   SETTING_ICLOUD_NOTICE_ANSWERED,
   SETTING_LAST_BACKUP,
   SETTING_LAST_FAILURE,
+  SETTING_FAILURE_TARGETS,
   SETTING_LAST_ATTEMPT,
   SETTING_LAST_RECORD_SEALED,
   SETTING_OBJECT_CARRIERS,
   SETTING_OWED_CARRIERS,
+  SETTING_OWED_ASKED,
+  dropScheduledOwedCarriers,
+  SETTING_FOREIGN_RECORD_ANSWERED,
+  dropUnknownOwedCarriers,
   SETTING_PLATFORM_RECORD_ANSWERED,
   SETTING_RETIRED_BACKEND_ID,
   SETTING_WAITING_ON_KEY,
@@ -109,19 +115,23 @@ import {
   owedCarriersDue,
   recordBackupFailure,
   recordDeviceFailure,
+  recordKeyReadFailure,
+  clearKeyReadFailure,
   backupAttemptHolds,
   forgetBackupAttempt,
   writeBackupAttempt,
   getRecordedFailures,
   destinationRetargeted,
+  destinationSent,
+  endDestination,
+  startDestination,
   type BackupDestination,
   copyInHand,
   setCopyInHand,
   SETTING_COPY_IN_HAND,
   carryWebdavStamp,
-  stampDestination,
+  skipDestination,
   writeObjectCarriers,
-  writeOwedCarriers,
   writeWaitingOnKey,
 } from './backupLedger';
 import { writeSettingNow } from '@/shared/storage/settingsStorage';
@@ -152,6 +162,8 @@ const STALE_INTERVAL_MS = 7 * TIME.DAY; // 7 days
 /** Enable or disable auto-backup. */
 export function setAutoBackupEnabled(enabled: boolean): boolean {
   const stored = writeSettingNow(SETTING_AUTO_BACKUP_ENABLED, enabled ? '1' : '0');
+  // Off writes nothing more on the schedule's word, so what it still owed goes with it.
+  if (stored && !enabled) dropScheduledOwedCarriers();
   notifyPausedForKey();
   return stored;
 }
@@ -203,8 +215,10 @@ export function forgetBackupCarrier(): void {
     SETTING_LAST_BACKUP,
     SETTING_LAST_RECORD_SEALED,
     SETTING_LAST_FAILURE,
+    SETTING_FAILURE_TARGETS,
     SETTING_LAST_ATTEMPT,
     SETTING_OWED_CARRIERS,
+    SETTING_OWED_ASKED,
     SETTING_OBJECT_CARRIERS,
     SETTING_WAITING_ON_KEY,
     SETTING_DESTINATION_STAMPS,
@@ -232,6 +246,19 @@ export function isPlatformRecordAnswered(): boolean {
 /** Record that the zip in the documents directory needs no offer. */
 export function markPlatformRecordAnswered(): void {
   writeSettingNow(SETTING_PLATFORM_RECORD_ANSWERED, '1');
+}
+
+/** Whether the athlete has answered for the sealed record another library left here. */
+export function isForeignRecordAnswered(): boolean {
+  return settings.getSetting(SETTING_FOREIGN_RECORD_ANSWERED) === '1';
+}
+
+/**
+ * Let the next run write over the record another library left on the phone. Only the athlete's
+ * own answer for that record sets it, never a card for another place.
+ */
+export function answerForeignRecord(): void {
+  writeSettingNow(SETTING_FOREIGN_RECORD_ANSWERED, '1');
 }
 
 /** Read records awaiting a matching activity or ground for the backup screen. */
@@ -265,6 +292,14 @@ async function carriersToRun(force: boolean): Promise<'all' | Set<string> | null
   const owed = owedCarriersDue();
   if (owed.length === 0 || !(await isRadioUp())) return null;
   return new Set(owed);
+}
+
+async function anyCarrierAvailable(): Promise<boolean> {
+  for (const carrier of backupCarriers) {
+    await settleCarrier(carrier);
+    if (carrier.unread?.() || (await carrier.isAvailable())) return true;
+  }
+  return false;
 }
 
 /** What one carrier did in a run. */
@@ -360,11 +395,12 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
   try {
     read = await readBackupSeal();
   } catch (error) {
-    // A key that cannot be read stops every trigger, so each one records it for the status line.
-    // The next run that reads it clears the record.
-    recordDeviceFailure();
+    // A key that cannot be read stops every trigger, so each one records it for the status line,
+    // and the next good read clears it, due or not.
+    recordKeyReadFailure();
     throw error;
   }
+  clearKeyReadFailure();
   // The key the run starts under: a change of the recovery key makes a new one,
   // and nothing more is written or sent under the old.
   const startedUnder = readHeldBackupKeyId();
@@ -384,6 +420,11 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     return NOTHING_WRITTEN;
   }
   if (libraryMoved()) return NOTHING_WRITTEN;
+  // With the device copy stopped and no other place set, the schedule has nowhere to send a copy,
+  // and the private one would only sit on the phone.
+  if (!force && targets === 'all' && isDeviceCopyStopped() && !(await anyCarrierAvailable())) {
+    return NOTHING_WRITTEN;
+  }
 
   const timestamp = new Date().toISOString();
   const carriers: Record<string, CarrierOutcome> = {};
@@ -414,7 +455,6 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     if (libraryMoved()) return NOTHING_WRITTEN;
     // This library wrote the zip, so a later launch never offers it back.
     markPlatformRecordAnswered();
-    stampDestination('device', Date.now());
 
     const fileInfo = await FileSystem.getInfoAsync(writtenUri);
     if (!fileInfo.exists) {
@@ -424,7 +464,8 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     // here, before any carrier takes them.
     await requireSealedUnder(engine, writtenUri, seal);
     writeWaitingOnKey(false);
-    clearBackupFailure(DEVICE_FAILURE_ID);
+    // The record is on the phone and sealed, so the phone is stamped and its failure forgotten.
+    destinationSent(DEVICE_FAILURE_ID);
 
     const deviceName = thisDeviceName();
     const installId = thisInstallId();
@@ -449,20 +490,19 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     };
     // A carrier that cannot be tried now is owed the zip, and leaves the stamp
     // unwritten. A permanent failure is shown to the athlete instead, and the
-    // stamp is not written when nothing at all took the zip.
-    const owed: string[] = [];
-    const wasOwed = new Set(getOwedCarriers());
+    // stamp is not written when nothing at all took the zip. The engine keeps the owed list
+    // from each destination's step, and a carrier the run does not reach stays as it was.
+    dropUnknownOwedCarriers();
     // Whether a copy is owed for a reason that passes, which the next trigger
     // retries. One waiting on a sign-in does not hold the schedule back.
     let anyOwedPassing = false;
     let anyFailed = false;
     let anyWritten = false;
+    // Set when the athlete stopped the backup while an upload was in flight.
+    let stopped = false;
     for (const carrier of backupCarriers) {
-      if (targets !== 'all' && !targets.has(carrier.id)) {
-        // An owed carrier this run did not reach is waiting on the athlete.
-        if (wasOwed.has(carrier.id)) owed.push(carrier.id);
-        continue;
-      }
+      // An owed carrier this run does not reach is waiting on the athlete.
+      if (targets !== 'all' && !targets.has(carrier.id)) continue;
       if (libraryMoved()) return { wroteZip: false, carriers: {} };
       // A carrier that may not hold these scopes is left out, and nothing is owed to it.
       await settleCarrier(carrier);
@@ -470,17 +510,18 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
         log.log(`${carrier.id} does not take these scopes, skipping`);
         const refusal = carrier.scopeRefusal?.(scopes);
         if (refusal) {
-          recordBackupFailure(carrier.id, refusal);
+          recordBackupFailure(carrier.id, refusal, force);
           carriers[carrier.id] = { status: 'failed', kind: refusal.kind };
           anyFailed = true;
           continue;
         }
+        skipDestination(carrier.id, false, force);
         carriers[carrier.id] = { status: 'skipped', reason: 'unavailable' };
         continue;
       }
       if (!(await carrier.isAvailable())) {
         if (carrier.addressProblem?.()) {
-          recordBackupFailure(carrier.id, addressFailure('Back up', 'refused'));
+          recordBackupFailure(carrier.id, addressFailure('Back up', 'refused'), force);
           carriers[carrier.id] = { status: 'failed', kind: 'address' };
           anyFailed = true;
           continue;
@@ -489,11 +530,12 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
           // Its setup could not be read, which is not the same as none: the copy is owed.
           log.log(`${carrier.id} setup could not be read, keeping the copy owed`);
           carriers[carrier.id] = { status: 'skipped', reason: 'unread' };
-          owed.push(carrier.id);
+          skipDestination(carrier.id, true, force);
           anyOwedPassing = true;
           continue;
         }
         log.log(`${carrier.id} not set up, skipping`);
+        skipDestination(carrier.id, false, force);
         carriers[carrier.id] = { status: 'skipped', reason: 'unavailable' };
         continue;
       }
@@ -501,42 +543,56 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
       if (carrier.isRemote && !(await isRadioUp())) {
         log.log(`Radio is down, keeping platform archive for a later ${carrier.id} upload`);
         carriers[carrier.id] = { status: 'skipped', reason: 'no-radio' };
-        owed.push(carrier.id);
+        skipDestination(carrier.id, true, force);
         anyOwedPassing = true;
         continue;
       }
       await removeCopyInHand(carrier);
-      let backupId = '';
-      const intendedName = backupFileName(entry.timestamp, entry.sealed);
-      try {
-        if (libraryMoved()) return NOTHING_WRITTEN;
-        if (carrier.deleteBackup) setCopyInHand(carrier.id, intendedName);
-        backupId = await carrier.upload(writtenUri, entry);
-        if (libraryMoved()) return NOTHING_WRITTEN;
-        await verifyCarrierCopy(carrier, backupId, sentZip(writtenUri));
-        setCopyInHand(carrier.id, null);
-      } catch (error) {
-        if (backupId && !libraryMoved()) await removeCopyInHand(carrier);
-        const msg = errorMessage(error);
-        log.warn(`Auto-backup to ${carrier.id} failed:`, msg);
-        if (libraryMoved()) return NOTHING_WRITTEN;
-        recordBackupFailure(carrier.id, error);
-        const kind = isBackupTransferError(error) ? error.kind : 'unknown';
-        carriers[carrier.id] = { status: 'failed', kind };
-        anyFailed = true;
-        if (!isBackupTransferError(error) || error.keepsCopyOwed) owed.push(carrier.id);
-        if (!isBackupTransferError(error) || !error.permanent) anyOwedPassing = true;
-        continue;
+      // The engine is told each upload opens and how it ends, so the jobs row reads it running,
+      // and a stop the athlete asks for meanwhile ends the loop once this destination ends.
+      if (!startDestination(carrier.id)) {
+        stopped = true;
+        break;
       }
-      if (libraryMoved()) return NOTHING_WRITTEN;
-      await pruneCarrier(carrier, backupId);
-      clearBackupFailure(carrier.id);
-      stampDestination(carrier.id, Date.now());
-      carriers[carrier.id] = { status: 'written' };
-      anyWritten = true;
+      let open = true;
+      const end = (goOn: boolean): void => {
+        open = false;
+        if (!goOn) stopped = true;
+      };
+      try {
+        let backupId = '';
+        const intendedName = backupFileName(entry.timestamp, entry.sealed);
+        try {
+          if (libraryMoved()) return NOTHING_WRITTEN;
+          if (carrier.deleteBackup) setCopyInHand(carrier.id, intendedName);
+          backupId = await carrier.upload(writtenUri, entry);
+          if (libraryMoved()) return NOTHING_WRITTEN;
+          await verifyCarrierCopy(carrier, backupId, sentZip(writtenUri));
+          setCopyInHand(carrier.id, null);
+        } catch (error) {
+          if (backupId && !libraryMoved()) await removeCopyInHand(carrier);
+          const msg = errorMessage(error);
+          log.warn(`Auto-backup to ${carrier.id} failed:`, msg);
+          if (libraryMoved()) return NOTHING_WRITTEN;
+          end(recordBackupFailure(carrier.id, error, force));
+          const kind = isBackupTransferError(error) ? error.kind : 'unknown';
+          carriers[carrier.id] = { status: 'failed', kind };
+          anyFailed = true;
+          if (!isBackupTransferError(error) || !error.permanent) anyOwedPassing = true;
+          if (stopped) break;
+          continue;
+        }
+        if (libraryMoved()) return NOTHING_WRITTEN;
+        await pruneCarrier(carrier, backupId);
+        end(destinationSent(carrier.id));
+        carriers[carrier.id] = { status: 'written' };
+        anyWritten = true;
+        if (stopped) break;
+      } finally {
+        // A return for a moved library, or a throw, still ends the upload in the engine.
+        if (open) endDestination(carrier.id);
+      }
     }
-
-    writeOwedCarriers(owed);
     // A carrier that took the zip settles the schedule. The ones that failed
     // passingly stay in the owed list and are retried alone, so the zip is not
     // rewritten and re-sent to carriers that already hold it.
@@ -552,6 +608,8 @@ async function runBackupOnce(force: boolean): Promise<BackupRunResult> {
     }
     if (libraryMoved()) return NOTHING_WRITTEN;
     log.log(`Record backup complete: ${entry.sizeBytes} bytes`);
+    // A stop sends nothing more, so the ride packs wait for the next run.
+    if (stopped) return { wroteZip: true, carriers };
     const superseded = await carryRidePacks(engine, seal, carriers, libraryMoved, scopes);
     await removeRetiredSets(seal, scopes, libraryMoved, superseded);
     return { wroteZip: true, carriers };
@@ -872,15 +930,16 @@ export async function sendHeldObjects(): Promise<void> {
 }
 
 /**
- * Whether the documents directory holds a sealed record whose key id is not `ownKeyId` (hex, or null
- * when no key is held) while the offer for it is unanswered. Reads only the header, so it needs no
- * secret; a record that cannot be read, or a plain one, is not foreign.
+ * Whether the documents directory holds a sealed record whose key id is not `ownKeyId` (hex) while
+ * the athlete has not answered for it. Reads only the header, so it needs no secret; a record that
+ * cannot be read, or a plain one, is not foreign, and a key id not yet read (null) is unknown, and
+ * unknown is not foreign.
  */
 export async function holdsUnansweredForeignRecord(
   engine: NonNullable<ReturnType<typeof getEngine>>,
   ownKeyId: string | null
 ): Promise<boolean> {
-  if (isPlatformRecordAnswered()) return false;
+  if (ownKeyId === null || isForeignRecordAnswered()) return false;
   const uri = platformRecordUri(true);
   if (!uri) return false;
   try {
@@ -930,7 +989,12 @@ async function sealedRecordKeyId(carrier: BackupCarrier, backupId: string): Prom
 async function pruneCarrier(carrier: BackupCarrier, writtenId: string): Promise<void> {
   if (!carrier.prune) return;
   try {
-    await carrier.prune(writtenId, (backupId) => sealedRecordKeyId(carrier, backupId));
+    const waiting = deviceOwedLedger.read();
+    await carrier.prune(
+      writtenId,
+      (backupId) => sealedRecordKeyId(carrier, backupId),
+      waiting?.carrierId === carrier.id ? waiting.entryId : undefined
+    );
   } catch (error) {
     log.warn(`Pruning old backups on ${carrier.id} failed:`, errorMessage(error));
   }

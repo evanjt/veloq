@@ -12,13 +12,7 @@ import type { TFunction } from 'i18next';
 import * as FileSystem from 'expo-file-system/legacy';
 
 import { platformRecordUri } from '@/shared/storage/platformRecord';
-import {
-  holdsUnansweredForeignRecord,
-  isPlatformRecordAnswered,
-  markPlatformRecordAnswered,
-} from '../autobackup/autoBackup';
-import { readHeldBackupKeyId } from './backupSeal';
-import { getEngine } from '@/shared/native/engine';
+import { isPlatformRecordAnswered, markPlatformRecordAnswered } from '../autobackup/autoBackup';
 import {
   googleDriveBackend,
   icloudBackend,
@@ -55,18 +49,12 @@ export interface FoundBackup {
 /**
  * Whether to offer a restore. `activityCount` is read before the launch sync.
  * A first launch with no backup found offers nothing: restoring from a file or
- * a server stays in Settings, Backup. A sealed record from another library is
- * offered whatever the activity count, since the run refuses to write over it
- * until the offer is answered.
+ * a server stays in Settings, Backup. A library already in use is never
+ * offered one, and a sealed record from another library waits in Settings,
+ * Backup, where it is named.
  */
-export function restorePromptDue(
-  activityCount: number,
-  backupFound: boolean,
-  foreignRecord = false
-): boolean {
-  return (
-    backupFound && (activityCount === 0 || foreignRecord) && !isPlatformRecordAnswered()
-  );
+export function restorePromptDue(activityCount: number, backupFound: boolean): boolean {
+  return backupFound && activityCount === 0 && !isPlatformRecordAnswered();
 }
 
 /**
@@ -198,24 +186,19 @@ export function answerRestorePrompt(): void {
 
 /**
  * Offers the restore once the library is known to be empty: when the launch
- * found no activities, a backup can be seen and nothing has answered the offer.
+ * counted no activities, a backup can be seen and nothing has answered the offer.
+ * `libraryCount` is null when the launch could not read one, which offers nothing.
  * `isCurrent` is read before and after the backup lookup, so a launch that has
  * been superseded in the meantime offers nothing. The feed's card shows the
  * offer until it is answered.
  */
 export async function offerRestorePrompt(
-  launchCount: number,
+  libraryCount: number | null,
   isCurrent: () => boolean
 ): Promise<void> {
-  if (!isCurrent()) return;
-  const engine = getEngine();
-  const foreign =
-    launchCount > 0 &&
-    engine !== null &&
-    (await holdsUnansweredForeignRecord(engine, readHeldBackupKeyId()));
-  if (launchCount > 0 && !foreign) return;
+  if (libraryCount !== 0 || !isCurrent()) return;
   const found = await findNewestBackup();
-  if (found && isCurrent() && restorePromptDue(launchCount, true, foreign)) {
+  if (found && isCurrent() && restorePromptDue(libraryCount, true)) {
     useWhatsNewStore.getState().setRestoreOffer(found);
   }
 }

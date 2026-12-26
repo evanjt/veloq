@@ -221,6 +221,11 @@ interface VeloqWatchModule {
   }>;
   openStore(appId: string): boolean;
   send(message: Record<string, unknown>): Promise<string>;
+  /** A section sync's hold, with no foreground service. `releaseSync` releases it, `stop` does not. */
+  holdSync(appId: string): string;
+  releaseSync(): void;
+  /** A section batch, behind every lift message and never while a lift holds the link. */
+  sendSync(message: Record<string, unknown>): Promise<string>;
   addListener(
     name: 'onMessage' | 'onState' | 'onRetry',
     listener: (event: {

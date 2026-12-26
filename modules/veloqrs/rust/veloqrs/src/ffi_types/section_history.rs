@@ -65,6 +65,13 @@ pub struct FfiSectionEventDetails {
     /// the row's version and the one before. Absent on a row that is not a
     /// detector change.
     pub summary: Option<FfiSectionChangeSummary>,
+    /// The activities on the section once the change was made. Absent on a
+    /// row written before rows counted them.
+    /// Unit: count.
+    pub member_count: Option<u32>,
+    /// A sport change's sport before and after.
+    pub sport_from: Option<String>,
+    pub sport_to: Option<String>,
 }
 
 /// The headline of a ledger row and at most one reason, computed in the
@@ -78,9 +85,24 @@ pub struct FfiSectionChangeSummary {
     /// The line's length in metres in the row's version.
     /// Unit: metre.
     pub length_after: Option<f64>,
-    /// The part of the line that moved: `start`, `end`, `both`, or `split`
-    /// for a split. Absent when neither end moved.
+    /// The part of the line that moved: `start`, `end`, `both`, `side` for a
+    /// told re-cut whose ends stayed and whose line moved beside the old one,
+    /// or `split` for a split. Absent when nothing moved.
     pub moved: Option<String>,
+    /// How far the new line runs beside the old over the ground they share,
+    /// the mean distance as the writer measured it. Absent on a row written
+    /// before the writer measured it, and on a kind that is not a re-cut or a
+    /// split.
+    /// Unit: metre.
+    pub offset_metres: Option<f64>,
+    /// The stored version of the line the change replaced, present only
+    /// while that line is stored. Absent outside the section's history.
+    /// Unit: identifier.
+    pub version_before: Option<f64>,
+    /// The stored version of the line the change drew, present only while
+    /// that line is stored. Absent outside the section's history.
+    /// Unit: identifier.
+    pub version_after: Option<f64>,
     /// For a split, the distance along the line in metres where it was cut.
     /// Unit: metre.
     pub at_metres: Option<f64>,
@@ -103,6 +125,23 @@ pub struct FfiSectionChangeSummary {
     /// For a split, how many sections it left behind.
     /// Unit: count.
     pub piece_count: Option<u32>,
+    /// For a change that moved the line, the section's passes over the ground
+    /// that moved that run nearer the new line. A pass that never covers that
+    /// ground is in neither count. Absent when the row recorded none: a row
+    /// written before the count was kept, or a change shown quietly.
+    /// Unit: count.
+    pub passes_new_line: Option<u32>,
+    /// The section's passes over the ground that moved that run nearer the
+    /// line the change replaced.
+    /// Unit: count.
+    pub passes_old_line: Option<u32>,
+    /// The detects that confirmed the change before it was shown. Absent on a
+    /// change that waited for none.
+    /// Unit: count.
+    pub confirmed: Option<u32>,
+    /// The confirmations the change needed before it was shown.
+    /// Unit: count.
+    pub confirmations_needed: Option<u32>,
 }
 
 /// One boundary record, reduced to its counts. `count` of `of` is the share
@@ -180,12 +219,27 @@ pub struct FfiSectionGeometryVersion {
     pub created_at: String,
     pub milestone: bool,
     pub pinned: bool,
+    /// The line's length, as the row that wrote it measured it, else as the
+    /// stored line reads. Absent when neither gives one.
+    /// Unit: metre.
+    pub length_metres: Option<f64>,
+    /// The ledger row that wrote this version, its id and kind. Absent on a
+    /// version no listed row names.
+    /// Unit: identifier.
+    pub event_id: Option<f64>,
+    pub event_kind: Option<String>,
 }
 
 /// A recent change on a live section, for the insights feed.
 #[derive(Debug, Clone, Serialize, Deserialize, uniffi::Record)]
 #[serde(rename_all = "camelCase")]
 pub struct FfiSectionChange {
+    /// `section` or `route`: what `section_id` names.
+    pub subject: String,
+    /// The ledger row's id, which the history opens at.
+    /// Unit: identifier.
+    pub event_id: f64,
+    /// The section's id, or the route's when `subject` is `route`.
     pub section_id: String,
     /// The name the athlete is shown for the section: their own, else its
     /// number, else the composition from its split parent. The id when the
@@ -193,6 +247,10 @@ pub struct FfiSectionChange {
     pub section_name: String,
     pub kind: String,
     pub at: String,
+    /// What the change did: the lengths either side, the end that moved, the
+    /// reason and the survivor of a hand-over. Absent on a route, and on a row
+    /// that stored none.
+    pub summary: Option<FfiSectionChangeSummary>,
     /// The section's line as it now stands, delta+varint encoded and thinned
     /// as `FfiRecentPr.encoded_polyline` is. Empty when it cannot be read.
     #[serde(with = "crate::remote::bytes")]

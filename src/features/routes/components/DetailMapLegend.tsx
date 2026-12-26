@@ -1,7 +1,7 @@
 /**
  * Legend for the section and route detail maps: a row for each layer the map
  * draws over the subject's own line, the picked activity or lap, the ledger
- * version being shown, the scale the line is banded on and the direction its
+ * version being shown or a change's line before and after it, the scale the line is banded on and the direction its
  * chevrons show. The subject's line needs no row.
  */
 
@@ -15,9 +15,10 @@ import {
   directionColours,
   MapKey,
   MapKeySwatch,
+  SECTION_LINE_DASH,
   type LineDirection,
 } from '@/features/maps';
-import { formatFullDate } from '@/shared/format/format';
+import { formatFullDate, formatShortDate } from '@/shared/format/format';
 import { Txt } from '@/shared/ui';
 import type { MapPalette } from '@/theme';
 
@@ -35,6 +36,11 @@ export interface DetailMapLegendLayers {
   showActivity: boolean;
   /** A ledger version's line is drawn behind the subject's line. */
   showEarlierVersion?: boolean | undefined;
+  /**
+   * A change's line before it and the line it drew are drawn alone, both named by when the change
+   * was made. Absent when no pair is drawn.
+   */
+  versionPair?: { date?: Date | undefined } | undefined;
   /** The colour of the picked attempt's line, which its row repeats; the base's ink when absent. */
   attemptColour?: string | undefined;
   /** The subject's line is banded by how far ahead or behind the shown attempt is. */
@@ -61,10 +67,13 @@ interface DetailMapLegendProps extends DetailMapLegendLayers {
 export function hasLegendLayers({
   showActivity,
   showEarlierVersion = false,
+  versionPair,
   showDelta,
   direction = null,
 }: DetailMapLegendLayers): boolean {
-  return showActivity || showEarlierVersion || showDelta || direction !== null;
+  return (
+    showActivity || showEarlierVersion || versionPair != null || showDelta || direction !== null
+  );
 }
 
 const DIRECTION_LABEL_KEYS = {
@@ -92,10 +101,12 @@ export function DetailMapLegend({
   showActivity,
   attemptColour,
   showEarlierVersion = false,
+  versionPair,
   showDelta,
   showDeltaGaps = false,
   direction = null,
 }: DetailMapLegendProps) {
+  const pairDate = versionPair?.date ? formatShortDate(versionPair.date) : null;
   const { t } = useTranslation();
   const chevron = directionColours(palette);
 
@@ -137,6 +148,29 @@ export function DetailMapLegend({
           label={t('sections.legendEarlierVersion')}
           isDark={isDark}
         />
+      ) : null}
+      {versionPair ? (
+        <>
+          <MapKeySwatch
+            testID={`${testID}-before`}
+            swatch={palette.muted}
+            dash={SECTION_LINE_DASH}
+            label={
+              pairDate
+                ? t('sections.legendBefore', { date: pairDate })
+                : t('sections.legendEarlierVersion')
+            }
+            isDark={isDark}
+          />
+          <MapKeySwatch
+            testID={`${testID}-after`}
+            swatch={palette.route}
+            label={
+              pairDate ? t('sections.legendAfter', { date: pairDate }) : t('sectionHistory.current')
+            }
+            isDark={isDark}
+          />
+        </>
       ) : null}
     </MapKey>
   );

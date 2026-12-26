@@ -1,6 +1,6 @@
 <resources>
     <strings>
-        <string id="AppName">Veloq lift</string>
+        <string id="AppName">Veloq</string>
         <string id="Rest">Pause</string>
         <string id="SetOf">Sæt $1$ af $2$</string>
         <string id="LastTime">Sidste gang $1$</string>
@@ -18,6 +18,8 @@
         <string id="Version">Version</string>
         <string id="Waiting">Ingen træning endnu</string>
         <string id="WaitingHint">Start en i Veloq</string>
+        <string id="UpdateField">Opdater Veloq-skærmen</string>
+        <string id="UpdateFieldHint">Opdater den fra Connect IQ-butikken</string>
         <string id="Starting">Starter træningen</string>
         <string id="NoAnswer">Veloq svarede ikke</string>
         <string id="NoAnswerHint">Åbn styrkeskærmen på telefonen</string>
@@ -26,6 +28,17 @@
         <string id="AvgHr">Gns. puls</string>
         <string id="Now">Nu</string>
         <string id="Done">Færdig</string>
+        <string id="SectionsReadyOne">$1$ afsnit klar</string>
+        <string id="SectionsReadyMany">$1$ afsnit klar</string>
+        <string id="CameOn">Hentet $1$</string>
+        <string id="CameToday">Hentet i dag</string>
+        <string id="LastRun">Sidst $1$</string>
+        <string id="WaitingGps">Venter på GPS</string>
+        <string id="NoSectionsYet">Ingen afsnit endnu</string>
+        <string id="FirstTime">Første gang</string>
+        <string id="GapSeconds">$1$ s</string>
+        <string id="SectionsOnly">Afsnit er til løb</string>
+        <string id="SectionsOff">Afsnit er slået fra</string>
         <string id="NoLift">Ingen træning i gang</string>
         <string id="StartEmpty">Tom</string>
         <string id="ExercisesOne">$1$ øvelse</string>
@@ -36,7 +49,7 @@
         <string id="TimesMany">$1$ gange</string>
         <string id="PhoneAway">Telefon uden for rækkevidde</string>
         <string id="PhoneAwayHint">Hold den tæt på, Bluetooth til</string>
-        <string id="OpenVeloq">Åbn Veloq på telefonen</string>
+        <string id="OpenVeloq">Åbn Veloq</string>
         <string id="PressStart">Tryk START</string>
         <string id="Paused">Sat på pause</string>
         <string id="LapEnds">LAP afslutter sættet</string>

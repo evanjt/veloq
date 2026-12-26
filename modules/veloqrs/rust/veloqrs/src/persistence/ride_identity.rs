@@ -596,8 +596,9 @@ pub fn outings_among<'a>(
 /// [`START_TOLERANCE_SECS`], and the two run for most of one another. So two
 /// lifts are one when they run at once for at least half of the shorter. Only
 /// a lift is paired so: an endurance ride keeps the start rule, since two of
-/// those can overlap without being one. More than one candidate links nothing,
-/// as with the start.
+/// those can overlap without being one. A phone lift never pairs with a row
+/// that already holds another phone lift. More than one candidate links
+/// nothing, as with the start.
 pub fn overlapping_lift_for(
     conn: &Connection,
     identity: &RideIdentity,
@@ -637,7 +638,9 @@ pub fn overlapping_lift_for(
     let keys = rows
         .into_iter()
         .filter(|(_, sport, _, _, _, phone, tracked)| {
-            (from_phone || *phone) && lifts(sport, *tracked)
+            // A row already holding a phone lift is that lift's own, so a second
+            // phone lift is another workout, as two lifts in one watch file are.
+            (if from_phone { !*phone } else { *phone }) && lifts(sport, *tracked)
         })
         .filter(|(_, _, local, utc, elapsed, _, _)| {
             let (theirs, ours) = match (utc, identity.start_utc) {
@@ -689,24 +692,21 @@ pub fn record_watch_session(conn: &Connection, key: &str, session_id: &str) -> S
 }
 
 /// The row stored from a watch's file that names the session `session_id`
-/// and ran within the slack of the session's own span, the rule that joins a
-/// file to the session. A file that named it on another day is another ride.
+/// and ran while the session did, the rule that joins a file to the session.
+/// A file that named it but ran apart from it is another ride.
 pub fn row_naming_session(conn: &Connection, session_id: &str) -> SqlResult<Option<String>> {
     conn.query_row(
         "SELECT i.activity_id FROM ride_identity i
          JOIN strength_sessions s ON s.id = i.watch_session_id
          WHERE i.watch_session_id = ?1
-           AND COALESCE(s.started_at, s.created_at) - ?2
+           AND COALESCE(s.started_at, s.created_at)
                <= COALESCE(i.start_utc, i.start_local) + COALESCE(i.elapsed_secs, 0)
-           AND COALESCE(s.ended_at, s.started_at, s.created_at) + ?2
+           AND COALESCE(s.ended_at, s.started_at, s.created_at)
                >= COALESCE(i.start_utc, i.start_local)
            AND (EXISTS (SELECT 1 FROM activity_bodies b WHERE b.activity_id = i.activity_id)
                 OR EXISTS (SELECT 1 FROM activities a WHERE a.id = i.activity_id))
          ORDER BY i.activity_id LIMIT 1",
-        params![
-            session_id,
-            crate::persistence::strength_sessions::NAMED_SESSION_SLACK_SECS
-        ],
+        params![session_id],
         |row| row.get(0),
     )
     .optional()

@@ -19,12 +19,14 @@ import { Alert } from 'react-native';
 import { adoptStoredDetectionSwitch } from '@/features/routes';
 
 import {
+  FOREGROUND_BACKUP_TIMEOUT_MS,
   SignInRequiredError,
   checkRecordBackup,
   convertLegacyBackupToRecord,
   discardRecordImport,
   discardUnplacedRecords,
   exportRecordBackup,
+  forgetPendingRecordExport,
   restoreRecordBackup,
   restoreBackup,
   resumeRecordImport,
@@ -45,8 +47,13 @@ jest.mock('@/features/settings/lib/deviceApproval', () => ({
 }));
 jest.mock('veloqrs', () => require('@/__tests__/__shared__/veloqrsStub'));
 /** What the engine's archive import answers for a record it restored and rides it stored. */
-function imported(record: object, rides = { stored: 0, skipped: 0, refused: 0 }) {
+function imported(
+  record: object,
+  rides = { stored: 0, skipped: 0, refused: 0 },
+  ridesError?: string
+) {
   return {
+    ridesError,
     form: 2,
     record,
     ridesStored: rides.stored,
@@ -368,6 +375,45 @@ describe('record backup export', () => {
     expect(mockEngine.runLibraryExport).not.toHaveBeenCalled();
     expect(shareExistingFile).not.toHaveBeenCalled();
   });
+
+  describe('while a lapsed export still owes its file', () => {
+    afterEach(() => forgetPendingRecordExport());
+
+    it.each([
+      { lapsed: 'decrypted', asked: 'encrypted' },
+      { lapsed: 'encrypted', asked: 'decrypted' },
+    ] as const)(
+      'answers busy to a request for the $asked form, sharing nothing, then shares the $lapsed file',
+      async ({ lapsed, asked }) => {
+        setBackupSealSource(async () => seal);
+        let finishWrite: () => void = () => {};
+        mockEngine.runLibraryExport.mockImplementationOnce(
+          () =>
+            new Promise((resolve) => {
+              finishWrite = () => resolve({});
+            })
+        );
+
+        jest.useFakeTimers();
+        try {
+          const lapsing = exportRecordBackup(lapsed);
+          await jest.advanceTimersByTimeAsync(FOREGROUND_BACKUP_TIMEOUT_MS + 2_000);
+          expect(await lapsing).toBe('still-running');
+
+          finishWrite();
+          await jest.advanceTimersByTimeAsync(1_000);
+
+          await expect(exportRecordBackup(asked)).resolves.toBe('busy');
+          expect(shareExistingFile).not.toHaveBeenCalled();
+
+          await expect(exportRecordBackup(lapsed)).resolves.toBe('complete');
+          expect(shareExistingFile).toHaveBeenCalledTimes(1);
+        } finally {
+          jest.useRealTimers();
+        }
+      }
+    );
+  });
 });
 
 describe('record backup import', () => {
@@ -512,6 +558,37 @@ describe('record backup import', () => {
     await expect(restoreRecordBackup('content://picked/rides.zip')).rejects.toMatchObject({
       refusal: 'failed',
     });
+  });
+
+  it('carries the count of items the engine could not read into the outcome', async () => {
+    mockEngine.importArchive.mockResolvedValueOnce(
+      imported(
+        { placed: 1, unplaced: 0, missingActivityIds: [] },
+        { stored: 3, skipped: 0, refused: 2 }
+      )
+    );
+
+    const result = await restoreRecordBackup('content://picked/export.zip');
+
+    expect(result.ridesRefused).toBe(2);
+    expect(result.activitiesStopped).toBeUndefined();
+  });
+
+  it('answers with the record and settles when storing activities fails after it committed', async () => {
+    mockEngine.importArchive.mockResolvedValueOnce(
+      imported(
+        { placed: 4, unplaced: 0, missingActivityIds: [] },
+        { stored: 1, skipped: 0, refused: 0 },
+        'The phone storage is full'
+      )
+    );
+    (queryClient.invalidateQueries as jest.Mock).mockClear();
+
+    const result = await restoreRecordBackup('content://picked/export.zip');
+
+    expect(result.placed).toBe(4);
+    expect(result.activitiesStopped).toBe(true);
+    expect(queryClient.invalidateQueries).toHaveBeenCalledWith();
   });
 
   it('asks the engine for the rides of an export as well as its record', async () => {

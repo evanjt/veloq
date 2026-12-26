@@ -671,7 +671,14 @@ function runPageMapSurfaceScripts() {
 describe('drawn images', () => {
   const drawn = (id: string) => ({
     id,
-    drawn: { path: 'M0 0H4V4Z', box: 4, top: '#ffd700', bottom: '#b8860b', size: 96, pixelRatio: 2 },
+    drawn: {
+      path: 'M0 0H4V4Z',
+      box: 4,
+      top: '#ffd700',
+      bottom: '#b8860b',
+      size: 96,
+      pixelRatio: 2,
+    },
   });
 
   function runDrawnPage(held: Set<string>) {
@@ -679,6 +686,7 @@ describe('drawn images', () => {
     const calls: unknown[][] = [];
     const ctx = {
       scale: (...a: unknown[]) => calls.push(['scale', ...a]),
+      clearRect: (...a: unknown[]) => calls.push(['clear', ...a]),
       createLinearGradient: (...a: unknown[]) => {
         calls.push(['gradient', ...a]);
         return { addColorStop: (...c: unknown[]) => calls.push(['stop', ...c]) };

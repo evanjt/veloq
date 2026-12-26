@@ -24,6 +24,7 @@ import {
 } from '@/features/settings/lib/backup/offerBesideRecord';
 import { useWhatsNewStore } from '@/features/settings/stores/WhatsNewStore';
 import { settings } from 'veloqrs';
+import { missingObjectFailure } from '@/features/settings/lib/autobackup/backends/errors';
 import { queryClient } from '@/shared/query/QueryProvider';
 import { backupKey } from '@/features/settings/lib/backup/backupKey';
 import { platformKey as deviceKey } from '@/features/settings/lib/platformKey';
@@ -578,6 +579,89 @@ describe('resumeOwedPackOffer', () => {
     expect(owed.value).toMatchObject({ held: true });
   });
 
+  describe('when the record the entry names is gone', () => {
+    function missingCarrier(listed: string[]) {
+      const downloaded: string[] = [];
+      const c = {
+        ...carrier(),
+        download: async (id: string) => {
+          downloaded.push(id);
+          if (id === 'rec-1') throw missingObjectFailure('Download backup', id);
+        },
+        listBackups: async () =>
+          listed.map((id) => ({ id, timestamp: '', sizeBytes: 1, appVersion: '1' })),
+      };
+      return { c, downloaded };
+    }
+
+    it('works from the newest record left under the same key id', async () => {
+      const { e, imported } = engine();
+      const owed = store();
+      owed.value = { carrierId: 'webdav', entryId: 'rec-1', consented: true, keyId: SEAL_KEY_ID };
+      const { c, downloaded } = missingCarrier(['rec-2', 'rec-1']);
+
+      const result = await resumeOwedPackOffer({
+        engine: e,
+        carriers: [c],
+        files,
+        platformKey: platform,
+        holdsKey: async () => true,
+        owed,
+        restoreCopy: async () => '/r',
+      });
+
+      expect(downloaded).toEqual(['rec-1', 'rec-2', 'rec-2']);
+      expect(result?.kind).toBe('summary');
+      expect(imported).toHaveLength(2);
+      expect(owed.value).toBeNull();
+    });
+
+    it('clears an entry that is not held when no other record is left', async () => {
+      const { e } = engine();
+      const owed = store();
+      owed.value = { carrierId: 'webdav', entryId: 'rec-1', consented: true, keyId: SEAL_KEY_ID };
+      const { c } = missingCarrier(['rec-1']);
+
+      const result = await resumeOwedPackOffer({
+        engine: e,
+        carriers: [c],
+        files,
+        platformKey: platform,
+        holdsKey: async () => true,
+        owed,
+        restoreCopy: async () => '/r',
+      });
+
+      expect(result).toBeNull();
+      expect(owed.value).toBeNull();
+    });
+
+    it('keeps a held entry when no other record is left', async () => {
+      const { e } = engine();
+      const owed = store();
+      owed.value = {
+        carrierId: 'webdav',
+        entryId: 'rec-1',
+        consented: false,
+        held: true,
+        keyId: SEAL_KEY_ID,
+      };
+      const { c } = missingCarrier(['rec-1']);
+
+      await resumeOwedPackOffer({
+        engine: e,
+        carriers: [c],
+        files,
+        platformKey: platform,
+        holdsKey: async () => true,
+        owed,
+        restoreCopy: async () => '/r',
+      });
+
+      expect(owed.value).toMatchObject({ held: true, keyId: SEAL_KEY_ID });
+    });
+  });
+
   it('runs a consented offer once the carrier answers', async () => {
     const { e, imported } = engine();
     const owed = store();
@@ -966,7 +1050,7 @@ describe('an owed restore whose key is not held', () => {
   });
 });
 
-describe('an owed restore whose record the phone\'s own recovery key does not open', () => {
+describe("an owed restore whose record the phone's own recovery key does not open", () => {
   /**
    * Scenario: a restore opened with a typed key was cut short, and after the restart this phone
    * holds a recovery key of its own, which is offered for every key id and does not open the record.
@@ -1027,7 +1111,7 @@ describe('an owed restore whose record the phone\'s own recovery key does not op
     expect(download).not.toHaveBeenCalled();
   });
 
-  it('tries again once the held key has changed, and on the athlete\'s own tap', async () => {
+  it("tries again once the held key has changed, and on the athlete's own tap", async () => {
     const owed = store();
     owed.write(entry);
     await resume(owed);

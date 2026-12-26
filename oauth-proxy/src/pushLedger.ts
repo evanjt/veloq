@@ -24,7 +24,9 @@ export class PushLedger extends DurableObject<Env> {
     super(ctx, env);
     ctx.blockConcurrencyWhile(async () => {
       const sql = ctx.storage.sql;
-      sql.exec('CREATE TABLE IF NOT EXISTS events (key TEXT PRIMARY KEY, expires INTEGER NOT NULL)');
+      sql.exec(
+        'CREATE TABLE IF NOT EXISTS events (key TEXT PRIMARY KEY, expires INTEGER NOT NULL)'
+      );
       sql.exec(
         'CREATE TABLE IF NOT EXISTS receipts (id TEXT PRIMARY KEY, athlete_id TEXT NOT NULL, token TEXT NOT NULL, platform TEXT NOT NULL, legacy INTEGER NOT NULL, expires INTEGER NOT NULL)'
       );
@@ -37,8 +39,11 @@ export class PushLedger extends DurableObject<Env> {
     const now = Date.now();
     sql.exec('DELETE FROM events WHERE key = ? AND expires <= ?', key, now);
     const expires = now + ttlSeconds * 1000;
-    const written = sql.exec('INSERT OR IGNORE INTO events (key, expires) VALUES (?, ?)', key, expires)
-      .rowsWritten;
+    const written = sql.exec(
+      'INSERT OR IGNORE INTO events (key, expires) VALUES (?, ?)',
+      key,
+      expires
+    ).rowsWritten;
     if (written === 0) return false;
     await this.arm(expires);
     return true;

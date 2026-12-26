@@ -8,7 +8,7 @@
 use super::{PairingRefusal, lift_pairing_of, parted};
 use crate::net::garmin::ingest::{Kept, prepare_file, store};
 use crate::objects::activities::tests::strength_join::{
-    START, finish_on_phone, join, sets_under, store_watch_at, watch_fit_at,
+    START, finish_as, finish_on_phone, join, sets_under, store_watch_at, watch_fit_at,
 };
 use crate::persistence::ride_uploads::UploadTransition;
 use crate::persistence::{PersistentEngine, SourceKind};
@@ -562,6 +562,55 @@ fn a_lift_uploaded_from_the_phone_pairs_with_the_watch_copy_that_arrives_later()
             "intervals.icu holds the upload, and the watch's copy when it came through it"
         );
     }
+}
+
+/// What was set aside for the watch's side of the lift recorded as `r1`.
+fn set_aside(engine: &PersistentEngine) -> Option<Vec<u8>> {
+    engine
+        .db
+        .query_row(
+            "SELECT partner_sets FROM lift_pairs WHERE recording_id = 'r1'",
+            [],
+            |row| row.get(0),
+        )
+        .ok()
+        .flatten()
+}
+
+/// Scenario: a lift is recorded on the phone and the watch's file of it
+/// arrives, once before the phone saves and once after.
+///
+/// Expected behaviour: either way the watch's own sets are set aside for
+/// parting, so the order the two reach the library in changes nothing.
+#[test]
+fn the_watchs_sets_are_set_aside_whichever_side_arrives_first() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = library(dir.path());
+    let fit = finish_on_phone(&engine, dir.path(), START + 60);
+    let prepared = prepare_file(PHONE, &fit).unwrap();
+    store(
+        &mut engine,
+        &prepared,
+        &fit,
+        Kept::Table {
+            source: SourceKind::Phone,
+        },
+    )
+    .unwrap();
+    assert!(set_aside(&engine).is_none(), "nothing to set aside yet");
+
+    store_watch_at(&mut engine, 9001, START, 60);
+
+    assert_eq!(rows(&engine), vec![PHONE], "one activity");
+    assert!(set_aside(&engine).is_some(), "the phone saved first");
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = library(dir.path());
+    store_watch_at(&mut engine, 9001, START, 60);
+    let fit = finish_on_phone(&engine, dir.path(), START + 60);
+    assert!(join(&mut engine, &fit).is_some());
+
+    assert!(set_aside(&engine).is_some(), "the watch's file came first");
 }
 
 /// Scenario: an uploaded lift joined by the watch's intervals.icu copy, which
@@ -1671,4 +1720,284 @@ fn a_phone_lift_with_a_pending_upload_that_joins_a_synced_copy_reads_paired_and_
         "i600 keeps its own source: {:?}",
         holders(&engine, "i600")
     );
+}
+
+fn history_of(
+    engine: &PersistentEngine,
+    key: &str,
+    event: &str,
+) -> Vec<super::super::activity::history::HistoryRow> {
+    crate::persistence::activities::pooled::changes_of(&engine.db, key)
+        .unwrap()
+        .into_iter()
+        .filter(|row| row.change.event == event)
+        .collect()
+}
+
+/// Scenario: a phone lift is paired with the watch copy by hand, then parted.
+///
+/// Expected behaviour: the pair leaves one dated joined row under the key that
+/// stays, naming the key that went and its source, and no removal row. The
+/// parting leaves one dated separated row under each key, each naming the other.
+#[test]
+fn pairing_and_parting_a_lift_leave_dated_history_rows_and_no_removal() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = library(dir.path());
+    store_watch_at(&mut engine, 9001, START, 60);
+    phone_lift(&mut engine, dir.path(), START + 3_600);
+
+    engine.pair_lift(PHONE, WATCH).unwrap();
+    let joined = history_of(&engine, WATCH, "joined");
+    assert_eq!(joined.len(), 1, "{joined:?}");
+    assert_eq!(joined[0].change.other_activity_id.as_deref(), Some(PHONE));
+    assert_eq!(joined[0].change.source.as_deref(), Some("phone"));
+    assert!(!joined[0].at.is_empty());
+    assert!(history_of(&engine, PHONE, "removed").is_empty());
+
+    engine.part_lift(WATCH).unwrap();
+    for (key, other) in [(WATCH, PHONE), (PHONE, WATCH)] {
+        let parted = history_of(&engine, key, "separated");
+        assert_eq!(parted.len(), 1, "{key}: {parted:?}");
+        assert_eq!(parted[0].change.other_activity_id.as_deref(), Some(other));
+        assert!(!parted[0].at.is_empty());
+    }
+    assert!(history_of(&engine, PHONE, "removed").is_empty());
+}
+
+/// Finish a lift on the phone as `recording_id` and store its own row.
+fn phone_lift_as(
+    engine: &mut PersistentEngine,
+    dir: &std::path::Path,
+    start: i64,
+    recording_id: &str,
+) {
+    let fit = finish_as(engine, dir, start, recording_id);
+    let key = format!("local-recording-{recording_id}");
+    let prepared = prepare_file(&key, &fit).unwrap();
+    store(
+        engine,
+        &prepared,
+        &fit,
+        Kept::Table {
+            source: SourceKind::Phone,
+        },
+    )
+    .unwrap();
+}
+
+/// Scenario: two lifts are recorded on the phone half an hour apart, and one
+/// watch activity runs across both of them.
+///
+/// Expected behaviour: neither phone lift is merged into the other or
+/// dropped; each keeps its own session and its four sets.
+#[test]
+fn two_phone_lifts_inside_one_watch_activity_stay_two() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = library(dir.path());
+    phone_lift_as(&mut engine, dir.path(), START, "r1");
+    phone_lift_as(&mut engine, dir.path(), START + 1_800, "r2");
+    store_watch_at(&mut engine, 9001, START, 1_000);
+
+    let sessions: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM strength_sessions WHERE kind = 'finished'",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(sessions, 2);
+    let keys: Vec<String> = engine
+        .db
+        .prepare("SELECT activity_key FROM strength_sessions WHERE kind = 'finished' ORDER BY activity_key")
+        .unwrap()
+        .query_map([], |row| row.get(0))
+        .unwrap()
+        .collect::<Result<_, _>>()
+        .unwrap();
+    assert_eq!(keys.len(), 2);
+    assert_ne!(keys[0], keys[1], "each lift keeps its own row");
+    let sets: Vec<i64> = keys.iter().map(|k| sets_under(&engine, k)).collect();
+    assert_eq!(sets, vec![4, 4]);
+}
+
+/// Scenario: a watch activity is stored first, then two phone lifts inside it
+/// finish and are saved.
+///
+/// Expected behaviour: at most one lift joins the watch row. The other keeps
+/// its own row and all its sets, so no lift's sets are lost to the join.
+#[test]
+fn a_second_phone_lift_inside_a_watch_activity_keeps_its_own_row() {
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = library(dir.path());
+    let watch_row = store_watch_at(&mut engine, 9001, START, 1_000);
+    let first = finish_as(&engine, dir.path(), START + 20, "r1");
+    let joined = join(&mut engine, &first);
+    assert_eq!(joined.as_deref(), Some(watch_row.as_str()));
+    phone_lift_as(&mut engine, dir.path(), START + 1_800, "r2");
+
+    assert_eq!(sets_under(&engine, &watch_row), 4, "the first lift's sets");
+    assert_eq!(sets_under(&engine, "local-recording-r2"), 4);
+    let held: i64 = engine
+        .db
+        .query_row(
+            "SELECT COUNT(*) FROM strength_sessions
+             WHERE kind = 'finished' AND activity_key = ?1",
+            [&watch_row],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(held, 1, "one session per row");
+}
+
+/// Scenario: a four-set lift is followed on the phone, which hears the first
+/// set only, and two watch files naming it arrive, the first holding the next
+/// two sets and the second holding the last.
+///
+/// Expected behaviour: each file fills the sets it overlaps and no more. The
+/// set the phone heard is never changed, and every set ends done.
+#[test]
+fn several_watch_files_each_fill_the_sets_they_overlap() {
+    use crate::fit::strength::{SetKind, StrengthSession as WatchSession, WrittenSet};
+    use crate::persistence::strength_live::{LiveEdit, PlanStep, StartFrom};
+
+    let dir = tempfile::tempdir().unwrap();
+    let mut engine = library(dir.path());
+    engine
+        .start_live_strength_session(
+            &StartFrom::Plan {
+                lines: vec![PlanStep::with_text("Goblet squat 16kg 4x10")],
+                paired_event_id: None,
+                line_id: None,
+            },
+            START,
+        )
+        .unwrap();
+    engine
+        .edit_live_strength_session(&LiveEdit::Begin, START)
+        .unwrap();
+    engine
+        .edit_live_strength_session(
+            &LiveEdit::CompleteSet {
+                exercise: 0,
+                set: 0,
+                done: None,
+            },
+            START + 100,
+        )
+        .unwrap();
+    let session_id = engine.live_strength_session().unwrap().unwrap().id;
+    let file = |start: i64, offsets: &[u32]| {
+        let sets = offsets
+            .iter()
+            .map(|&offset| WrittenSet {
+                kind: SetKind::Active,
+                category: Some(28),
+                name: Some(1),
+                repetitions: Some(10),
+                weight_kg: Some(16.0),
+                start_offset_secs: offset,
+                duration_secs: 30.0,
+                side: None,
+            })
+            .collect();
+        WatchSession {
+            start_unix: start,
+            sets,
+            heart_rate: Vec::new(),
+            weight_unit: crate::strength::weight::WeightUnit::Kilogram,
+        }
+        .to_fit_naming(&session_id)
+    };
+    let finished = engine
+        .finish_strength_recording(&crate::strength::recording::FinishRecording {
+            recording_id: "r1",
+            name: "Strength",
+            athlete_id: None,
+            now: START + 700,
+            rpe: None,
+            keep_on_device: false,
+            files_root: dir.path(),
+            save_as_workout: false,
+        })
+        .unwrap();
+    assert!(matches!(
+        finished,
+        crate::strength::recording::StrengthFinish::Finished(_)
+    ));
+    let phone_fit = std::fs::read(dir.path().join("recordings/r1.fit")).unwrap();
+    let key = phone_key(&mut engine, &phone_fit);
+    let ingest = |engine: &mut PersistentEngine, id: i64, start: i64, fit: &[u8]| {
+        let gmt = chrono::DateTime::from_timestamp(start, 0)
+            .unwrap()
+            .format("%Y-%m-%d %H:%M:%S")
+            .to_string();
+        let listed: crate::net::garmin::wire::ListedActivity =
+            serde_json::from_value(serde_json::json!({
+                "activityId": id,
+                "activityName": "Strength",
+                "startTimeLocal": gmt,
+                "startTimeGMT": gmt,
+                "activityType": {"typeKey": "strength_training"},
+            }))
+            .unwrap();
+        crate::net::garmin::ingest::ingest_into(engine, &listed, fit).unwrap();
+    };
+    let state = |engine: &PersistentEngine, key: &str| -> Vec<(bool, bool)> {
+        let id = engine
+            .db
+            .query_row(
+                "SELECT id FROM strength_sessions WHERE kind = 'finished' AND activity_key = ?1",
+                [key],
+                |row| row.get::<_, String>(0),
+            )
+            .unwrap();
+        engine.get_strength_session(&id).unwrap().unwrap().exercises[0]
+            .sets
+            .iter()
+            .map(|set| (set.done, set.from_watch_file))
+            .collect()
+    };
+    let before = state(&engine, &key);
+    ingest(
+        &mut engine,
+        9002,
+        START + 200,
+        &file(START + 200, &[0, 100]),
+    );
+    let mid = state(&engine, &key);
+    ingest(&mut engine, 9003, START + 500, &file(START + 500, &[0]));
+    let after = state(&engine, &key);
+    assert_eq!(
+        before,
+        vec![
+            (true, false),
+            (false, false),
+            (false, false),
+            (false, false)
+        ]
+    );
+    assert_eq!(
+        mid,
+        vec![(true, false), (true, true), (true, true), (false, false)]
+    );
+    assert_eq!(
+        after,
+        vec![(true, false), (true, true), (true, true), (true, true)]
+    );
+}
+
+/// Save the phone's finished lift as its own row and answer the row's key.
+fn phone_key(engine: &mut PersistentEngine, fit: &[u8]) -> String {
+    let prepared = prepare_file(PHONE, fit).unwrap();
+    store(
+        engine,
+        &prepared,
+        fit,
+        Kept::Table {
+            source: SourceKind::Phone,
+        },
+    )
+    .unwrap();
+    PHONE.to_string()
 }

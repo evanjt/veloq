@@ -29,39 +29,43 @@ export function UploadPermissionNotice() {
 
   return (
     <>
-    <InlineNotice
-      testID="settings-upload-permission"
-      tone="warning"
-      icon="shield-alert-outline"
-      title={t('recording.writePermissionNotGranted', 'Write permission not granted')}
-      detail={t(
-        'recording.uploadsWaitForAccess',
-        'Uploads wait until you grant access. Recordings stay on this device until then.'
-      )}
-      action={
-        <>
-          <GrantAccessButton
-            testID="settings-grant-access"
-            onPress={upgradePermissions}
-            loading={isUpgrading}
-            small
-          />
-          {offersApiKey ? (
-            <UseApiKeyButton onPress={apiKey.switchToApiKey} small testID="settings-use-api-key" />
-          ) : null}
-        </>
-      }
-      style={styles.container}
-    >
-      {error ? (
-        <StatusLine tone="error" message={error}>
-          <Text style={[styles.errorText, { color: palette.errorText }]} numberOfLines={2}>
-            {error}
-          </Text>
-        </StatusLine>
-      ) : null}
-    </InlineNotice>
-    {apiKey.keySheet}
+      <InlineNotice
+        testID="settings-upload-permission"
+        tone="warning"
+        icon="shield-alert-outline"
+        title={t('recording.writePermissionNotGranted', 'Write permission not granted')}
+        detail={t(
+          'recording.uploadsWaitForAccess',
+          'Uploads wait until you grant access. Recordings stay on this device until then.'
+        )}
+        action={
+          <>
+            <GrantAccessButton
+              testID="settings-grant-access"
+              onPress={upgradePermissions}
+              loading={isUpgrading}
+              small
+            />
+            {offersApiKey ? (
+              <UseApiKeyButton
+                onPress={apiKey.switchToApiKey}
+                small
+                testID="settings-use-api-key"
+              />
+            ) : null}
+          </>
+        }
+        style={styles.container}
+      >
+        {error ? (
+          <StatusLine tone="error" message={error}>
+            <Text style={[styles.errorText, { color: palette.errorText }]} numberOfLines={2}>
+              {error}
+            </Text>
+          </StatusLine>
+        ) : null}
+      </InlineNotice>
+      {apiKey.keySheet}
     </>
   );
 }

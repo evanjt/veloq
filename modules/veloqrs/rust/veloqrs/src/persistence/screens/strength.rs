@@ -357,20 +357,20 @@ pub fn exercise_picker_data(
         &ranked,
         &followers,
     )
-        .into_iter()
-        .map(|row| crate::FfiExercisePickerRow {
-            category: row.category,
-            name: row.name,
-            label_key: row.label_key.to_string(),
-            display_name: catalogue::display_name(row.category, row.name)
-                .unwrap_or_else(|| catalogue::english(row.label_key)),
-            equipment: catalogue::lookup(row.category, row.name)
-                .map_or("other", |e| e.equipment.slug())
-                .to_string(),
-            last_done_days: row.last_done_days,
-            usually_next: row.usually_next,
-        })
-        .collect();
+    .into_iter()
+    .map(|row| crate::FfiExercisePickerRow {
+        category: row.category,
+        name: row.name,
+        label_key: row.label_key.to_string(),
+        display_name: catalogue::display_name(row.category, row.name)
+            .unwrap_or_else(|| catalogue::english(row.label_key)),
+        equipment: catalogue::lookup(row.category, row.name)
+            .map_or("other", |e| e.equipment.slug())
+            .to_string(),
+        last_done_days: row.last_done_days,
+        usually_next: row.usually_next,
+    })
+    .collect();
     Ok(crate::FfiExercisePickerData { rows, ..vocabulary })
 }
 

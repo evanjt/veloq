@@ -43,7 +43,9 @@ export default {
         const line = tables[language].split('\n').find((l) => l.includes(`"${key}":`));
         if (line === undefined) out.push(`${file}  the ${language} table has no ${key}`);
         else if (!line.includes(PHRASES[language]))
-          out.push(`${file}  ${key} in ${language} does not say the "${PHRASES[language]}" is kept`);
+          out.push(
+            `${file}  ${key} in ${language} does not say the "${PHRASES[language]}" is kept`
+          );
       }
     }
     return out;

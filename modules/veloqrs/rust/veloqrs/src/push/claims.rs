@@ -161,7 +161,8 @@ fn placement_word(placement: super::runs::Placement) -> &'static str {
 }
 
 /// Write one claim and trim the table to [`KEPT_ROWS`] and [`KEPT_DAYS`], on
-/// the caller's connection, so it lands in the transaction of the run it
+/// the caller's connection, sparing the newest delivered claim of each
+/// activity whatever its age, since it says what the athlete was told, so it lands in the transaction of the run it
 /// belongs to.
 ///
 /// A withheld entry is recorded with no delivery time: the tray was not
@@ -199,8 +200,10 @@ pub(crate) fn write(conn: &Connection, settled: &Settled<'_>, claim: &Claim) -> 
     ])?;
     conn.prepare_cached(
         "DELETE FROM push_claims
-         WHERE ts < (SELECT MAX(ts) FROM push_claims) - ?1
-            OR id NOT IN (SELECT id FROM push_claims ORDER BY id DESC LIMIT ?2)",
+         WHERE (ts < (SELECT MAX(ts) FROM push_claims) - ?1
+                OR id NOT IN (SELECT id FROM push_claims ORDER BY id DESC LIMIT ?2))
+           AND id NOT IN (SELECT MAX(id) FROM push_claims
+                          WHERE placement <> 'withhold' GROUP BY activity_id)",
     )?
     .execute(params![KEPT_DAYS * 86_400, KEPT_ROWS])?;
     Ok(())
@@ -293,4 +296,58 @@ fn read_row(row: &rusqlite::Row<'_>) -> SqlResult<RecordedClaim> {
         facts: row.get(15)?,
         delivered_at: row.get(16)?,
     })
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    fn write_one(conn: &Connection, activity: &str, placement: super::super::runs::Placement) {
+        let settled = Settled {
+            activity_id: activity,
+            path: ClaimPath::Webhook,
+            outcome: "posted",
+            placement,
+            title: "New record",
+            body: "A record on the Quarry Lap",
+        };
+        write(conn, &settled, &Claim::default()).expect("the claim");
+    }
+
+    fn count_of(conn: &Connection, activity: &str) -> i64 {
+        conn.query_row(
+            "SELECT COUNT(*) FROM push_claims WHERE activity_id = ?1",
+            [activity],
+            |row| row.get(0),
+        )
+        .unwrap()
+    }
+
+    /// Scenario: a ride's entry reached the tray, then 201 claims for other
+    /// rides followed and the ride's claim aged past 90 days.
+    ///
+    /// Expected behaviour: the delivered claim is still there, and a withheld
+    /// one of another ride is not spared.
+    #[test]
+    fn a_delivered_claim_outlives_201_later_claims_and_91_days() {
+        use super::super::runs::Placement;
+        let engine = crate::persistence::PersistentEngine::in_memory().unwrap();
+        write_one(&engine.db, "kept", Placement::Post);
+        write_one(&engine.db, "dropped", Placement::Withhold);
+        engine
+            .db
+            .execute("UPDATE push_claims SET ts = ts - 91 * 86400", [])
+            .unwrap();
+        for n in 0..201 {
+            write_one(&engine.db, &format!("later{n}"), Placement::Withhold);
+        }
+
+        assert_eq!(count_of(&engine.db, "kept"), 1);
+        assert_eq!(count_of(&engine.db, "dropped"), 0);
+        let rows: i64 = engine
+            .db
+            .query_row("SELECT COUNT(*) FROM push_claims", [], |row| row.get(0))
+            .unwrap();
+        assert_eq!(rows, KEPT_ROWS + 1, "the kept claim stands beside the 200");
+    }
 }

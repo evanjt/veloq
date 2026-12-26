@@ -35,7 +35,10 @@ fn stale_portion(activity: &str) -> tracematch::SectionPortion {
 }
 
 fn engine_with_stale_member() -> PersistentEngine {
-    let mut engine = PersistentEngine::in_memory().unwrap();
+    with_stale_member(PersistentEngine::in_memory().unwrap())
+}
+
+fn with_stale_member(mut engine: PersistentEngine) -> PersistentEngine {
     for id in ["m1", "m2"] {
         engine
             .add_activity(id.into(), northbound(), "Ride".into())
@@ -93,8 +96,11 @@ fn registry_spans(engine: &PersistentEngine, activity: &str) -> Vec<(u32, u32, S
 }
 
 fn stored_spans(engine: &PersistentEngine, activity: &str) -> Vec<(u32, u32)> {
-    let mut stmt = engine
-        .db
+    stored_spans_on(&engine.db, activity)
+}
+
+fn stored_spans_on(conn: &rusqlite::Connection, activity: &str) -> Vec<(u32, u32)> {
+    let mut stmt = conn
         .prepare(
             "SELECT start_index, end_index FROM section_activities
              WHERE section_id = ? AND activity_id = ? ORDER BY start_index",
@@ -167,10 +173,15 @@ fn a_member_whose_track_does_not_read_keeps_its_portions() {
 
 #[test]
 fn the_repair_runs_once_per_install() {
-    let mut engine = engine_with_stale_member();
+    let (_dir, path) = library_with_stale_member();
 
-    assert!(engine.recut_registry_portions_once());
-    assert!(!engine.recut_registry_portions_once());
+    let mut engine = open(&path);
+    let first = engine.wait_for_section_repairs().and_then(|r| r.recut);
+    drop(engine);
+    let mut engine = open(&path);
+
+    assert!(first.is_some_and(|recut| recut.stored));
+    assert!(engine.wait_for_section_repairs().is_none());
 }
 
 fn standing_rank_marks(engine: &PersistentEngine) -> i64 {
@@ -219,4 +230,167 @@ fn a_pass_differing_only_in_its_stored_distance_is_not_re_cut() {
     engine.section_identity_reseed();
 
     assert_eq!(engine.recut_registry_portions(), 0);
+}
+
+const MARKER: &str = "registry_portions_recut";
+
+/// A library on disk whose registry holds the stale member, as an install
+/// left it before the repair.
+fn library_with_stale_member() -> (tempfile::TempDir, String) {
+    let dir = tempfile::TempDir::new().expect("tempdir");
+    let path = dir.path().join("recut.db").to_str().unwrap().to_string();
+    let engine = with_stale_member(PersistentEngine::new(&path).unwrap());
+    engine.section_identity_persist();
+    drop(engine);
+    (dir, path)
+}
+
+fn open(path: &str) -> PersistentEngine {
+    let mut engine = PersistentEngine::new(path).unwrap();
+    engine.load().unwrap();
+    engine
+}
+
+fn marked(path: &str) -> bool {
+    rusqlite::Connection::open(path)
+        .unwrap()
+        .query_row(
+            "SELECT COUNT(*) FROM schema_info WHERE key = ?1",
+            [MARKER],
+            |r| r.get::<_, i64>(0),
+        )
+        .unwrap()
+        > 0
+}
+
+fn fresh_cut(engine: &PersistentEngine) -> Vec<(u32, u32, String)> {
+    tracematch::track_portions("m1", &northbound(), &northbound(), &engine.section_config)
+        .iter()
+        .map(|p| (p.start_index, p.end_index, p.direction.to_string()))
+        .collect()
+}
+
+/// Scenario: the first open after an update finds the repair owed.
+/// Expected behaviour: the open reads no member track on its own thread, and
+/// once the repair settles the member holds the cut over its section's line
+/// and the marker is set.
+#[test]
+fn the_open_reads_no_member_track_and_the_repair_settles_behind_it() {
+    let (_dir, path) = library_with_stale_member();
+    let before = crate::persistence::codec::track_reads();
+
+    let mut engine = open(&path);
+
+    assert_eq!(
+        crate::persistence::codec::track_reads(),
+        before,
+        "the open read a member track on its own thread"
+    );
+    engine.wait_for_pass_recount();
+    let expected = fresh_cut(&engine);
+    assert_eq!(registry_spans(&engine, "m1"), expected);
+    assert_eq!(
+        stored_spans(&engine, "m1"),
+        expected.iter().map(|e| (e.0, e.1)).collect::<Vec<_>>(),
+    );
+    assert!(marked(&path));
+}
+
+/// Scenario: the repair's store fails between the rows and the marker, as a
+/// kill part-way through it would leave it.
+/// Expected behaviour: the rows and the marker are both as they were, and the
+/// next open makes the repair whole.
+#[test]
+fn a_repair_stopped_part_way_leaves_the_rows_and_the_marker_unset() {
+    let (_dir, path) = library_with_stale_member();
+    let raw = rusqlite::Connection::open(&path).unwrap();
+    raw.execute_batch(&format!(
+        "CREATE TRIGGER stop_the_marker BEFORE INSERT ON schema_info
+         WHEN NEW.key = '{MARKER}' BEGIN SELECT RAISE(ABORT, 'stopped'); END;"
+    ))
+    .unwrap();
+    let held = stored_spans_on(&raw, "m1");
+    assert_eq!(held, vec![(40, 120)]);
+
+    let mut engine = open(&path);
+    engine.wait_for_pass_recount();
+    drop(engine);
+
+    assert!(!marked(&path), "the marker was set without the rows");
+    assert_eq!(
+        stored_spans_on(&raw, "m1"),
+        held,
+        "the rows moved without the marker"
+    );
+
+    raw.execute_batch("DROP TRIGGER stop_the_marker;").unwrap();
+    let mut engine = open(&path);
+    engine.wait_for_pass_recount();
+    let expected = fresh_cut(&engine);
+    assert_eq!(
+        stored_spans(&engine, "m1"),
+        expected.iter().map(|e| (e.0, e.1)).collect::<Vec<_>>(),
+    );
+    assert!(marked(&path));
+}
+
+/// Scenario: the app opens a library that owes the repair, as a launch does.
+/// Expected behaviour: the open engine takes the re-cut onto its own memory
+/// and rows under its lock, and the lock hold is recorded.
+#[test]
+fn a_launch_stores_the_re_cut_through_the_open_engine() {
+    let _serial = crate::test_globals::serial_global_state();
+    let (_dir, path) = library_with_stale_member();
+    let before = crate::persistence::codec::track_reads();
+
+    assert!(
+        crate::persistence::persistent_engine_ffi::persistent_engine_init_without_owed_work(
+            path.clone()
+        )
+    );
+    let repairs = crate::persistence::with_persistent_engine(|e| e.section_repairs.take())
+        .flatten()
+        .expect("the open starts the repair")
+        .join()
+        .expect("the repair finishes");
+
+    assert_eq!(crate::persistence::codec::track_reads(), before);
+    let recut = repairs.recut.expect("the re-cut was owed");
+    assert_ne!(recut.thread, std::thread::current().id());
+    assert!(recut.stored && recut.lock_hold.is_some());
+    let (held, expected) =
+        crate::persistence::with_persistent_engine(|e| (registry_spans(e, "m1"), fresh_cut(e)))
+            .unwrap();
+    assert_eq!(held, expected);
+    assert!(marked(&path));
+    crate::persistence::clear_persistent_engine();
+}
+
+/// Scenario: the registry is written again while the re-cut reads tracks.
+/// Expected behaviour: the re-cut does not write over it, and the marker stays
+/// unset so the next open cuts the registry as it then stands.
+#[test]
+fn a_registry_that_moved_during_the_cut_is_not_written_over() {
+    let (_dir, path) = library_with_stale_member();
+    let mut engine = open(&path);
+    let mut repairs = engine
+        .section_repairs
+        .take()
+        .expect("the open starts the repair")
+        .join()
+        .unwrap();
+    engine
+        .db
+        .execute(
+            "UPDATE identity_state SET blob = blob || x'00' WHERE key = ?1",
+            [crate::persistence::sections::SECTION_IDENTITY_KEY],
+        )
+        .unwrap();
+
+    let recut = repairs.recut.as_mut().expect("the re-cut was owed");
+    engine.store_handed_back_recut(recut);
+
+    assert!(!recut.stored);
+    assert!(!marked(&path));
+    assert_eq!(stored_spans(&engine, "m1"), vec![(40, 120)]);
 }

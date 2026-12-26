@@ -39,6 +39,15 @@ export const FIXED_LABEL_LEDGER_KINDS: ReadonlySet<string> = new Set([
   'accepted',
   'renamed',
   'absorbed',
+  'drawn',
+  'excluded',
+  'included',
+  'unaccepted',
+  'attached',
+  'hidden',
+  'shown',
+  'unpinned',
+  'activity_removed',
 ]);
 
 /** The ledger writes SQLite datetimes in UTC without a zone marker. */
